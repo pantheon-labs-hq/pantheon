@@ -2068,12 +2068,13 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         "20.000 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent12 Live 3 Spawned 4 Ticking 3 Paused 0`n" +
         "21.000 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent13 Live 4 Spawned 5 Ticking 4 Paused 0`n" +
         "22.000 AI [Info]: OnAgentCreated /Npc/TscEsoptrolystAgentB Live 5 Spawned 6 Ticking 5 Paused 0`n" +
+        "23.000 AI [Info]: OnAgentCreated /Npc/MesaPrimeTMWAgent453 Live 6 Spawned 7 Ticking 6 Paused 0`n" +
         "300.000 Script [Info]: EndOfMatch.lua: Mission Succeeded`n" +
         "400.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeA1.lp(4294967295) finished loading resources, connect mode=0`n"
     $spS = ConvertFrom-PantheonEeLog -Text $spLog; $spR = ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $spLog)
-    Test-Check 'EE.log (2026-12-12, parser 18): the creatures a mission makes are counted by type on the mission and its record; the extract keeps them' {
+    Test-Check 'EE.log (2026-12-12, parsers 18-19): the creatures a mission makes are counted by type (a lettered type with its letter, a Prime too) on the mission and its record; the extract keeps them' {
         $ok = $true
-        foreach ($set in @($spS, $spR)) { $m = @($set.missions)[0]; $ok = $ok -and @($set.missions).Count -eq 1 -and $m['enemies']['TscSoldato'] -eq 2 -and $m['enemies']['TscEsoptrolyst'] -eq 1 -and $m['enemies'].Count -eq 2 }
+        foreach ($set in @($spS, $spR)) { $m = @($set.missions)[0]; $ok = $ok -and @($set.missions).Count -eq 1 -and $m['enemies']['TscSoldato'] -eq 2 -and $m['enemies']['TscEsoptrolystB'] -eq 1 -and $m['enemies']['MesaPrimeTMW'] -eq 1 -and $m['enemies'].Count -eq 3 }
         $rec = & (Get-Module Pantheon.EeLog) { param($x) ConvertTo-PantheonMissionRecord -Session $x -Activity @($x.missions)[0] } $spS
         $ok -and $rec.enemies['TscSoldato'] -eq 2 }
     # (s59, parser 17) Back in a Fornax hub after a mission: the log never names the hub (it is named only when picked on
@@ -3365,9 +3366,9 @@ info={
         '30.200 AI [Info]: OnAgentCreated /Npc/DaxHorseAgent Live 32 Spawned 33 Ticking 32 Paused 0'
         '30.300 AI [Info]: OnAgentCreated /Npc/TscEsoptrolystAgentD Live 33 Spawned 34 Ticking 33 Paused 0'
         '30.400 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent12 Live 34 Spawned 35 Ticking 34 Paused 0')
-    Test-Check 'Live (2026-12-12): every creature the mission makes is counted by type, a lettered type under its base' {
+    Test-Check 'Live (2026-12-12): every creature the mission makes is counted by type, a lettered type with its letter (the Hokra brothers)' {
         $e = @($en.a.enemies); $c = @{}; foreach ($x in $e) { $c[$x.kind] = $x.count }
-        $e.Count -eq 4 -and $e[0].kind -eq 'HMTauDaxArcher' -and $c['HMTauDaxArcher'] -eq 2 -and $c['DaxHorse'] -eq 1 -and $c['TscEsoptrolyst'] -eq 1 -and $c['TscVulchie'] -eq 1 }
+        $e.Count -eq 4 -and $e[0].kind -eq 'HMTauDaxArcher' -and $c['HMTauDaxArcher'] -eq 2 -and $c['DaxHorse'] -eq 1 -and $c['TscEsoptrolystD'] -eq 1 -and $c['TscVulchie'] -eq 1 }
     $ds = & $mode 'MT_ARTIFACT' @(
         '30.000 Script [Info]: SentientArtifactMission.lua: Disruption: State change: ARTIFACT_ROUND'
         '40.000 Script [Info]: SentientArtifactMission.lua: Disruption: Starting defense for artifact 1'

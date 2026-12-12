@@ -754,8 +754,9 @@ function Add-PantheonLiveLines {
         if ($line.Contains('OnAgentCreated /Npc/')) {
             $ag = $Live.activity
             if ($ag -and $ag.kind -eq 'mission') {
-                $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<k>[A-Za-z_]+?)(?:Agent[A-Z]?)?\d*\s')
-                if ($am.Success) { $kk = $am.Groups['k'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1 }
+                # A lettered type keeps its letter ("TscEsoptrolystAgentD" is "TscEsoptrolystD": each letter is another Hokra brother).
+                $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<k>[A-Za-z_]+?)(?:Agent(?<v>[A-Z])?)?\d*\s')
+                if ($am.Success) { $kk = $am.Groups['k'].Value + $am.Groups['v'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1 }
             }
         }
         try {

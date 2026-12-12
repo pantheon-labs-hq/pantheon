@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.80
+- Every enemy type is named: the Fornax Drowners, the Hokra brothers by their letter, and a readable name for types not named anywhere yet
+
 ## 0.1.79
 - Every mission record keeps the enemies it made; Lachesis shows them and what they can drop for any mission
 

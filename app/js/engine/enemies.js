@@ -9,8 +9,21 @@
 'use strict';
 
 (function (global) {
-  // Creatures that are not enemies to loot: companions, mounts, decoys and objectives.
-  const NOT_ENEMY = /ZanukaPet|SiriusOrion|VoidClone|Sentinel|Horse|GenericDisarmed|Charm|PickupGuide|Specterball|Kubrow|Kavat|Predasite|Vulpaphyla|Defense$/;
+  // Creatures that are not enemies to loot: companions, mounts, decoys, a Warframe's summons (Brysko's hound) and objectives.
+  const NOT_ENEMY = /ZanukaPet|SiriusOrion|VoidClone|Sentinel|Horse|GenericDisarmed|Charm|PickupGuide|Specterball|Kubrow|Kavat|Predasite|Vulpaphyla|^Brysko|Defense$/;
+
+  // (2026-12-12) Types the wiki's enemy data does not have yet, named from other sources:
+  // - "Tsc" types are the Fornax Drowners (the wiki's "Damage/Fornax Drowners" list: Drowner Soldato, Drowner
+  //   Brachiolyst, ... and Fornax Vulchie): "Tsc" + X is "Drowner X", with the renames below.
+  // - The Hokra brothers are "TscEsoptrolystAgent" + a letter: on the owner's log every lettered spawn followed its
+  //   brother's spawn bark, the same letter for the same brother in four missions (A Gef, B Sten, C Skrot, D Ruuv,
+  //   E Vekk; the barks write Gef and Skrot where the drop tables have Zef and Skoth).
+  const ALIASES = {
+    TscVulchie: 'Fornax Vulchie', TscVomalyst: 'Drowner Vomvalyst',
+    TscEsoptrolystA: 'Hokra-Zef', TscEsoptrolystB: 'Hokra-Sten', TscEsoptrolystC: 'Hokra-Skoth', TscEsoptrolystD: 'Hokra-Ruuv', TscEsoptrolystE: 'Hokra-Vekk'
+  };
+  // Leading words a type carries that are not part of a name (High Moon, Fornax Drowners as Tsc is read above).
+  const TYPE_PREFIX = { HM: 'High Moon', Tau: null };
 
   function tokens(s) { return String(s || '').match(/[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+/g) || []; }
   function typeOf(internalName) { return String(internalName || '').split('/').pop().replace(/(Agent|Avatar)$/, ''); }
@@ -83,7 +96,11 @@
         cache.set(kind, out);
         return out;
       }
-      let r = direct(kind);
+      const named = n => { const hit = table.get(nameKey(n)); return { names: [hit ? hit.name : n], drops: hit ? hit.drops : [] }; };
+      let r = null;
+      if (ALIASES[kind]) r = Object.assign(named(ALIASES[kind]), { how: 'alias' });
+      if (!r) r = direct(kind);
+      if (!r && /^Tsc[A-Z]/.test(kind)) r = Object.assign(named('Drowner ' + tokens(kind.slice(3)).join(' ')), { how: 'drowner' });
       if (!r) {
         const t = tokens(kind);
         for (let cut = 1; !r && t.length - cut >= 2; cut++) {
@@ -94,12 +111,18 @@
           r = withExtra.length ? { names: withExtra, how: 'base', variant: base.variant } : { names: base.names, how: 'base', variant: [base.variant, extra].filter(Boolean).join(', ') };
         }
       }
-      if (!r) {
+      if (!r && !/^Tsc[A-Z]/.test(kind)) {
         const last = tokens(kind).pop();
         const hits = last && last.length > 3 ? [...table.values()].filter(e => nameKey(e.name).split(' ').pop() === last.toLowerCase()) : [];
         if (hits.length && hits.every(h => sameDrops(h, hits[0]))) r = { names: hits.map(h => h.name), how: 'word' };
       }
-      const out = r ? Object.assign({ name: r.names.join(' or '), drops: (table.get(nameKey(r.names[0])) || { drops: [] }).drops }, r) : null;
+      // Not named anywhere yet: a name read from the type's own words ("HMTauDaxHammerLeap": "Dax Hammer Leap", High Moon).
+      if (!r) {
+        const t = tokens(kind), where = [];
+        while (t.length > 1 && t[0] in TYPE_PREFIX) { const p = t.shift(); if (TYPE_PREFIX[p]) where.push(TYPE_PREFIX[p]); }
+        r = { names: [t.join(' ')], how: 'words', variant: where.join(', ') || null, drops: [] };
+      }
+      const out = Object.assign({ name: r.names.join(' or '), drops: r.drops || (table.get(nameKey(r.names[0])) || { drops: [] }).drops }, r);
       cache.set(kind, out);
       return out;
     };

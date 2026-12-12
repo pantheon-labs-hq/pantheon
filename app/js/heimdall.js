@@ -28,9 +28,8 @@ function heimdallStart() {
 // and the chance of at least one. Companions and mounts are counted apart. Bosses come from the boss list by name.
 function heimdallPct(p) { return p >= 99.5 && p < 100 ? '>99%' : p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p >= 0.1 ? p.toFixed(2) + '%' : p.toFixed(3) + '%'; }
 function heimdallEnemies(a) {
-  const creatures = (a.enemies || []).slice();
-  for (const b of a.bosses || []) if (b && b.name) creatures.push({ kind: 'name:' + b.name, count: 1 });
-  return enemyDropParts(creatures, { live: true });
+  // The bosses are among the creatures by type (the Hokra brothers as lettered Esoptrolysts), so not added again by name.
+  return enemyDropParts((a.enemies || []).slice(), { live: true });
 }
 
 // The drop tables and the wiki's enemies joined once (enemies.js); loads them when missing and calls back when ready.
@@ -55,14 +54,14 @@ function enemyDropParts(creatures, opts) {
   const match = enemyMatcher(opts.onReady || null);
   const r = PantheonEnemies.expectDrops(list, match);
   const total = r.enemies.reduce((n, e) => n + e.count, 0), others = r.others.reduce((n, e) => n + e.count, 0);
-  const HOW = { type: 'the wiki\'s own type', family: 'same family', base: 'its base type', word: 'by name only', name: 'boss, by name' };
+  const HOW = { type: 'the wiki\'s own type', family: 'same family', base: 'its base type', word: 'by name only', name: 'boss, by name', alias: 'named from the wiki and the log', drowner: 'a Fornax Drowner', words: 'not named yet: read from its type' };
   const label = e => e.kind.startsWith('name:') ? e.kind.slice(5) : e.kind;
   const out = [el(h, {}, 'Enemies in this mission'),
     el('p', { class: 'dim' }, total.toLocaleString() + ' enemies made' + so + (others ? ', and ' + others.toLocaleString() + ' companions, mounts and decoys' : '') +
       '. The game writes every creature it makes in the host\'s log, so when someone else hosts, fewer may show. Made is not killed: drops below assume every one is killed.'),
     el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Made'), el('th', {}, 'Enemy'), el('th', {}, 'Type in the log')),
-      ...r.enemies.map(e => el('tr', {}, el('td', {}, e.count.toLocaleString()), el('td', {}, e.name || el('span', { class: 'dim' }, match ? 'not in the drop tables' : '…')),
-        el('td', { class: 'dim' }, label(e) + (e.how ? ' (' + HOW[e.how] + (e.variant ? ', ' + e.variant : '') + ')' : '')))))];
+      ...r.enemies.map(e => el('tr', {}, el('td', {}, e.count.toLocaleString()), el('td', {}, !e.name ? el('span', { class: 'dim' }, '…') : e.how === 'words' ? el('span', { class: 'dim' }, e.name) : e.name),
+        el('td', { class: 'dim' }, label(e) + (e.how ? ' (' + HOW[e.how] + (e.variant ? ', ' + e.variant : '') + (match && !e.drops.length ? '; no drops in the drop tables' : '') + ')' : '')))))];
   if (!match) { out.push(el('p', { class: 'dim' }, 'Loading the drop tables…')); return out; }
   if (!r.items.length) return out;
   out.push(el(h, {}, 'What they can drop'),
