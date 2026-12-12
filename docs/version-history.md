@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.81
+- Enemy lists: one name per type, your pets and converted Lich and the objectives kept apart, Grineer turrets and cameras named, a Defense's own names with Eximus and levels, and Kuva siphons counted
+
 ## 0.1.80
 - Every enemy type is named: the Fornax Drowners, the Hokra brothers by their letter, and a readable name for types not named anywhere yet
 

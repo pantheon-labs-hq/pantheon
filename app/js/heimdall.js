@@ -27,9 +27,14 @@ function heimdallStart() {
 // lowest chance first: the drop tables' chance per kill, and if every one of them were killed, how many to expect
 // and the chance of at least one. Companions and mounts are counted apart. Bosses come from the boss list by name.
 function heimdallPct(p) { return p >= 99.5 && p < 100 ? '>99%' : p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p >= 0.1 ? p.toFixed(2) + '%' : p.toFixed(3) + '%'; }
+// (2026-12-12) Kuva siphons in a Kuva Survival: started, finished, destroyed, running now.
+function heimdallSiphons(s) {
+  const run = Math.max(0, s.started - s.done - s.lost);
+  return 'Kuva siphons: ' + s.started + ' started, ' + s.done + ' finished, ' + s.lost + ' destroyed' + (run ? ', ' + run + ' running' : '');
+}
 function heimdallEnemies(a) {
   // The bosses are among the creatures by type (the Hokra brothers as lettered Esoptrolysts), so not added again by name.
-  return enemyDropParts((a.enemies || []).slice(), { live: true });
+  return enemyDropParts((a.enemies || []).slice(), { live: true, info: a.enemyInfo });
 }
 
 // The drop tables and the wiki's enemies joined once (enemies.js); loads them when missing and calls back when ready.
@@ -52,15 +57,20 @@ function enemyDropParts(creatures, opts) {
   if (!list.length || typeof PantheonEnemies === 'undefined') return [];
   const h = opts.h || 'h2', so = opts.live ? ' so far' : '';
   const match = enemyMatcher(opts.onReady || null);
-  const r = PantheonEnemies.expectDrops(list, match);
+  // opts.info: a Defense mission's own names, Eximus and levels by type (its wave script names each creature it queues).
+  const r = PantheonEnemies.expectDrops(list, match, opts.info || null, match ? match.byName : null);
+  const lv = e => e.levelMin == null ? '' : e.levelMin === e.levelMax ? String(e.levelMin) : e.levelMin + '–' + e.levelMax;
+  const hasInfo = r.enemies.some(e => e.levelMin != null);
   const total = r.enemies.reduce((n, e) => n + e.count, 0), others = r.others.reduce((n, e) => n + e.count, 0);
-  const HOW = { type: 'the wiki\'s own type', family: 'same family', base: 'its base type', word: 'by name only', name: 'boss, by name', alias: 'named from the wiki and the log', drowner: 'a Fornax Drowner', words: 'not named yet: read from its type' };
+  const HOW = { type: 'the wiki\'s own type', family: 'same family', base: 'its base type', word: 'by name only', name: 'boss, by name', alias: 'a name Pantheon knows for it', drowner: 'a Fornax Drowner', words: 'not named yet: read from its type', game: 'the game\'s own name' };
   const label = e => e.kind.startsWith('name:') ? e.kind.slice(5) : e.kind;
   const out = [el(h, {}, 'Enemies in this mission'),
     el('p', { class: 'dim' }, total.toLocaleString() + ' enemies made' + so + (others ? ', and ' + others.toLocaleString() + ' companions, mounts and decoys' : '') +
-      '. The game writes every creature it makes in the host\'s log, so when someone else hosts, fewer may show. Made is not killed: drops below assume every one is killed.'),
-    el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Made'), el('th', {}, 'Enemy'), el('th', {}, 'Type in the log')),
+      '. The game writes every creature it makes in the host\'s log, so when someone else hosts, fewer may show. Made is not killed: drops below assume every one is killed.' +
+      (hasInfo ? ' Eximus and levels are what the wave script wrote as it sent each one in.' : '')),
+    el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Made'), el('th', {}, 'Enemy'), ...(hasInfo ? [el('th', {}, 'Eximus'), el('th', {}, 'Level')] : []), el('th', {}, 'Type in the log')),
       ...r.enemies.map(e => el('tr', {}, el('td', {}, e.count.toLocaleString()), el('td', {}, !e.name ? el('span', { class: 'dim' }, '…') : e.how === 'words' ? el('span', { class: 'dim' }, e.name) : e.name),
+        ...(hasInfo ? [el('td', {}, e.eximus ? e.eximus.toLocaleString() : ''), el('td', {}, lv(e))] : []),
         el('td', { class: 'dim' }, label(e) + (e.how ? ' (' + HOW[e.how] + (e.variant ? ', ' + e.variant : '') + (match && !e.drops.length ? '; no drops in the drop tables' : '') + ')' : '')))))];
   if (!match) { out.push(el('p', { class: 'dim' }, 'Loading the drop tables…')); return out; }
   if (!r.items.length) return out;
@@ -342,6 +352,7 @@ function heimdallActivityCards(a, now, live) {
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,
       a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
       a.jesters ? a.jesters + ' Jesters in the mission' : null,
+      a.siphons ? heimdallSiphons(a.siphons) : null,
       a.bypassKeys || a.bypassUsed ? 'Bypass keys dropped: ' + (a.bypassKeys || 0) + ', used: ' + (a.bypassUsed || 0) : null));
     // The gear that gained XP (written at the mission's end), named from the account when it is loaded.
     if ((a.used || []).length) {

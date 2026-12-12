@@ -9,8 +9,14 @@
 'use strict';
 
 (function (global) {
-  // Creatures that are not enemies to loot: companions, mounts, decoys, a Warframe's summons (Brysko's hound) and objectives.
-  const NOT_ENEMY = /ZanukaPet|SiriusOrion|VoidClone|Sentinel|Horse|GenericDisarmed|Charm|PickupGuide|Specterball|Kubrow|Kavat|Predasite|Vulpaphyla|^Brysko|Defense$/;
+  // Creatures that are not enemies to loot: the player's companions ("CatbrowPet", their Void clones, Khora's
+  // Venari "KhoraKavat"), mounts, decoys, a Warframe's summons (Brysko's hound), objectives (the defense target
+  // "DefenseAgentMoving", a Kuva siphon "SurvivalKuvaExtractor") and a converted Lich or Sister ("AllyNemesis": the
+  // readers rename one the log calls an ally encounter). (2026-12-12) Only pets: the Grineer's own beasts are
+  // enemies ("CombatCatbrow" a Hyekka, "FortressCombatKubrow" a Kuva Drahk).
+  // The Helminth Charger's Strain maggots and pods ("StrainMaggot", "PodMinion") fight for the player: the game's ally
+  // counter on their creature line goes up with each one.
+  const NOT_ENEMY = /VoidClone|Pet$|SiriusOrion|Sentinel|Horse|GenericDisarmed|Charm|PickupGuide|Specterball|Kavat$|Predasite|Vulpaphyla|^Brysko|Defense$|^Defense(Agent)?Moving$|KuvaExtractor$|^AllyNemesis$|^StrainMaggot$|^PodMinion$/;
 
   // (2026-12-12) Types the wiki's enemy data does not have yet, named from other sources:
   // - "Tsc" types are the Fornax Drowners (the wiki's "Damage/Fornax Drowners" list: Drowner Soldato, Drowner
@@ -20,6 +26,10 @@
   //   E Vekk; the barks write Gef and Skrot where the drop tables have Zef and Skoth).
   const ALIASES = {
     TscVulchie: 'Fornax Vulchie', TscVomalyst: 'Drowner Vomvalyst',
+    // (2026-12-12, the owner's Kuva Fortress survival) the Fortress's cameras and Grineer turrets: the wiki's turret
+    // names would only guess (Corpus and Orokin sentries among them)
+    GfsSecurityCamera: 'Security Camera', GfsSecurityCameraTop: 'Security Camera', GfsSecurityCameraWallMounted: 'Security Camera',
+    GrineerAutoTurret: 'Grineer Auto Turret', GrineerAutoTurretRocket: 'Grineer Rocket Turret', GrineerAutoTurretFlame: 'Grineer Flame Turret',
     TscEsoptrolystA: 'Hokra-Zef', TscEsoptrolystB: 'Hokra-Sten', TscEsoptrolystC: 'Hokra-Skoth', TscEsoptrolystD: 'Hokra-Ruuv', TscEsoptrolystE: 'Hokra-Vekk'
   };
   // Leading words a type carries that are not part of a name (High Moon, Fornax Drowners as Tsc is read above).
@@ -27,6 +37,16 @@
 
   function tokens(s) { return String(s || '').match(/[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+/g) || []; }
   function typeOf(internalName) { return String(internalName || '').split('/').pop().replace(/(Agent|Avatar)$/, ''); }
+  // "GrineerAutoTurretAgentRocket": the log's types sometimes carry "Agent" inside; the matcher reads them without it.
+  function plainKind(k) { return String(k || '').replace(/Agent(?=[A-Z])/, ''); }
+  // Of several names for one type (tileset versions: "Drekar Elite Lancer", "Elite Arid Lancer", "Elite Lancer"), the
+  // one whose words every other has: the plain name. None: all of them.
+  function plainName(names) {
+    if (!names || names.length < 2) return names;
+    const words = n => n.toLowerCase().split(/\s+/);
+    const base = names.filter(n => names.every(o => words(n).every(w => words(o).includes(w)))).sort((a, b) => a.length - b.length)[0];
+    return base ? [base] : names;
+  }
   function nameKey(n) { return String(n || '').replace(/\s*\(Level[^)]*\)\s*$/, '').trim().toLowerCase(); }
 
   // { type (lower case) -> [names] } from the wiki's enemy records.
@@ -86,19 +106,22 @@
       return null;
     };
     const cache = new Map();
-    return function identify(kind) {
-      if (cache.has(kind)) return cache.get(kind);
+    const identifyFn = function identify(kindIn) {
+      if (cache.has(kindIn)) return cache.get(kindIn);
+      const kind = String(kindIn).startsWith('name:') ? kindIn : plainKind(kindIn);
       // 'name:Hokra-Ruuv': a boss the log names (Heimdall's boss list), looked up in the drop tables by name.
       if (String(kind).startsWith('name:')) {
         const want = nameKey(kind.slice(5)).replace(/[^a-z0-9]/g, '');
         const hit = [...table.values()].find(e => nameKey(e.name).replace(/[^a-z0-9]/g, '') === want);
         const out = hit ? { name: hit.name, names: [hit.name], how: 'name', drops: hit.drops } : null;
-        cache.set(kind, out);
+        cache.set(kindIn, out);
         return out;
       }
       const named = n => { const hit = table.get(nameKey(n)); return { names: [hit ? hit.name : n], drops: hit ? hit.drops : [] }; };
       let r = null;
       if (ALIASES[kind]) r = Object.assign(named(ALIASES[kind]), { how: 'alias' });
+      // A Kuva Lich ("KuvaLichFemaleA"): what it gives comes from Mercy or its vanquishing, not a drop table.
+      if (!r && /^KuvaLich/.test(kind)) r = { names: ['Kuva Lich'], how: 'alias', drops: [] };
       if (!r) r = direct(kind);
       if (!r && /^Tsc[A-Z]/.test(kind)) r = Object.assign(named('Drowner ' + tokens(kind.slice(3)).join(' ')), { how: 'drowner' });
       if (!r) {
@@ -122,22 +145,36 @@
         while (t.length > 1 && t[0] in TYPE_PREFIX) { const p = t.shift(); if (TYPE_PREFIX[p]) where.push(TYPE_PREFIX[p]); }
         r = { names: [t.join(' ')], how: 'words', variant: where.join(', ') || null, drops: [] };
       }
+      r.names = plainName(r.names);
       const out = Object.assign({ name: r.names.join(' or '), drops: r.drops || (table.get(nameKey(r.names[0])) || { drops: [] }).drops }, r);
-      cache.set(kind, out);
+      cache.set(kindIn, out);
       return out;
     };
+    // A name the game wrote, looked up in the drop tables: { name, drops } or null.
+    identifyFn.byName = n => table.get(nameKey(n)) || null;
+    return identifyFn;
   }
 
   // The mission's creatures ([{ kind, count }]) as enemies and what they can drop. Returns { enemies: [{ kind, count,
   // name, how, variant, drops }], others: [{ kind, count }] (companions and mounts), items: [{ item, chance (the best
   // per kill), expected (if every one were killed), atLeastOne (0-1), from: [names] }] lowest chance first }.
-  function expectDrops(creatures, identify) {
+  // (2026-12-12) info: { kind -> { name, eximus, levelMin, levelMax } }, what a Defense mission's wave script wrote
+  // as it queued each one ("Next spawn (...): L131 Elite Lancer EXIMUS"): the game's own name comes first, its drops
+  // from the drop tables by that name when they have it.
+  function expectDrops(creatures, identify, info, lookup) {
     const enemies = [], others = [];
     for (const c of creatures || []) {
       if (!c || !c.kind || !(c.count > 0)) continue;
-      if (NOT_ENEMY.test(c.kind)) { others.push({ kind: c.kind, count: c.count }); continue; }
-      const m = identify ? identify(c.kind) : null;
-      enemies.push(Object.assign({ kind: c.kind, count: c.count }, m ? { name: m.name, how: m.how, variant: m.variant || null, drops: m.drops } : { name: null, how: null, variant: null, drops: [] }));
+      if (NOT_ENEMY.test(c.kind) || NOT_ENEMY.test(plainKind(c.kind))) { others.push({ kind: c.kind, count: c.count }); continue; }
+      let m = identify ? identify(c.kind) : null;
+      const gi = info && info[c.kind];
+      if (gi && gi.name) {
+        const byName = lookup ? lookup(gi.name) : null;
+        m = { name: gi.name, how: 'game', variant: null, drops: byName && byName.drops.length ? byName.drops : (m ? m.drops : []) };
+      }
+      const e = Object.assign({ kind: c.kind, count: c.count }, m ? { name: m.name, how: m.how, variant: m.variant || null, drops: m.drops } : { name: null, how: null, variant: null, drops: [] });
+      if (gi) { e.eximus = gi.eximus || 0; e.levelMin = gi.levelMin || null; e.levelMax = gi.levelMax || null; }
+      enemies.push(e);
     }
     const items = new Map();
     for (const e of enemies) {
@@ -155,7 +192,7 @@
     return { enemies, others, items: list };
   }
 
-  const api = { matcher, expectDrops, dropTable, typeIndex, tokens, NOT_ENEMY };
+  const api = { matcher, expectDrops, dropTable, typeIndex, tokens, plainKind, plainName, NOT_ENEMY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonEnemies = api;
 })(typeof window !== 'undefined' ? window : globalThis);

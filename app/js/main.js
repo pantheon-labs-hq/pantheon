@@ -2187,7 +2187,8 @@ function renderLachesis() {
       el('option', Object.assign({ value: m.id }, m === chosen ? { selected: '' } : {}), formatLocal(m.startedAt) + ' · ' + missionPlace(m) + ' · ' + (missionTypeLabel(m.missionType) || '') + (m.steelPath ? ' (Steel Path)' : ''))));
     sel.onchange = () => { lachesisView.enemiesOf = sel.value; show('lachesis'); };
     parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Enemies and drops'), el('label', { class: 'dim' }, 'Mission ', sel),
-      ...enemyDropParts(chosen.enemies, { h: 'h3', onReady: () => { if (current === 'lachesis') show('lachesis'); } })));
+      chosen.siphons ? el('p', {}, heimdallSiphons(chosen.siphons)) : null,
+      ...enemyDropParts(chosen.enemies, { h: 'h3', info: chosen.enemyInfo, onReady: () => { if (current === 'lachesis') show('lachesis'); } })));
   }
   // (s59) The bounties, stage by stage, from the game's log (app/js/bounty-records.js).
   const bountyCount = typeof PantheonBounties !== 'undefined' ? PantheonBounties.bountyRuns(ms).length : 0;

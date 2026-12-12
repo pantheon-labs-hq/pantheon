@@ -2069,14 +2069,21 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         "21.000 AI [Info]: OnAgentCreated /Npc/TscSoldatoAgent13 Live 4 Spawned 5 Ticking 4 Paused 0`n" +
         "22.000 AI [Info]: OnAgentCreated /Npc/TscEsoptrolystAgentB Live 5 Spawned 6 Ticking 5 Paused 0`n" +
         "23.000 AI [Info]: OnAgentCreated /Npc/MesaPrimeTMWAgent453 Live 6 Spawned 7 Ticking 6 Paused 0`n" +
+        "24.000 Script [Info]: WaveDefend.lua: Next spawn (enemy #5, attempt #1, spawnTable[5]): L133 Hyekka Master EXIMUS`n" +
+        "24.001 AI [Info]: OnAgentCreated /Npc/CatMaster140 Live 7 Spawned 8 Ticking 7 Paused 0`n" +
+        "25.000 AI [Info]: OnAgentCreated /Npc/KuvaLichFemaleAAgent38 Live 8 Spawned 9 Ticking 8 Paused 0`n" +
+        "25.001 Script [Info]: SetupNemesis.lua: ally encounter`n" +
+        "26.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...`n" +
+        "27.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor destroyed with id 2`n" +
         "300.000 Script [Info]: EndOfMatch.lua: Mission Succeeded`n" +
         "400.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeA1.lp(4294967295) finished loading resources, connect mode=0`n"
     $spS = ConvertFrom-PantheonEeLog -Text $spLog; $spR = ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $spLog)
-    Test-Check 'EE.log (2026-12-12, parsers 18-19): the creatures a mission makes are counted by type (a lettered type with its letter, a Prime too) on the mission and its record; the extract keeps them' {
+    Test-Check 'EE.log (2026-12-12, parsers 18-20): the creatures a mission makes by type (a lettered type with its letter, a Prime too, a converted Lich apart), a Defense''s own names, Eximus and levels, and Kuva siphons, on the mission and its record; the extract keeps them' {
         $ok = $true
-        foreach ($set in @($spS, $spR)) { $m = @($set.missions)[0]; $ok = $ok -and @($set.missions).Count -eq 1 -and $m['enemies']['TscSoldato'] -eq 2 -and $m['enemies']['TscEsoptrolystB'] -eq 1 -and $m['enemies']['MesaPrimeTMW'] -eq 1 -and $m['enemies'].Count -eq 3 }
+        foreach ($set in @($spS, $spR)) { $m = @($set.missions)[0]; $ok = $ok -and @($set.missions).Count -eq 1 -and $m['enemies']['TscSoldato'] -eq 2 -and $m['enemies']['TscEsoptrolystB'] -eq 1 -and $m['enemies']['MesaPrimeTMW'] -eq 1 -and $m['enemies']['AllyNemesis'] -eq 1 -and $m['enemies'].Count -eq 5 -and
+            $m['enemyInfo']['CatMaster']['name'] -eq 'Hyekka Master' -and $m['enemyInfo']['CatMaster']['eximus'] -eq 1 -and $m['enemyInfo']['CatMaster']['levelMax'] -eq 133 -and $m['siphons']['started'] -eq 1 -and $m['siphons']['lost'] -eq 1 }
         $rec = & (Get-Module Pantheon.EeLog) { param($x) ConvertTo-PantheonMissionRecord -Session $x -Activity @($x.missions)[0] } $spS
-        $ok -and $rec.enemies['TscSoldato'] -eq 2 }
+        $ok -and $rec.enemies['TscSoldato'] -eq 2 -and $rec.enemyInfo['CatMaster']['name'] -eq 'Hyekka Master' -and $rec.siphons['started'] -eq 1 }
     # (s59, parser 17) Back in a Fornax hub after a mission: the log never names the hub (it is named only when picked on
     # the star chart), so the Tau table names it; the hub's "for mission MT_PVP" is not kept as its mission type.
     $backLog = "0.436 Sys [Diag]: Current time: Sun Nov 22 22:34:41 2026 [UTC: Mon Nov 23 05:34:41 2026]`n" +
@@ -3369,6 +3376,25 @@ info={
     Test-Check 'Live (2026-12-12): every creature the mission makes is counted by type, a lettered type with its letter (the Hokra brothers)' {
         $e = @($en.a.enemies); $c = @{}; foreach ($x in $e) { $c[$x.kind] = $x.count }
         $e.Count -eq 4 -and $e[0].kind -eq 'HMTauDaxArcher' -and $c['HMTauDaxArcher'] -eq 2 -and $c['DaxHorse'] -eq 1 -and $c['TscEsoptrolystD'] -eq 1 -and $c['TscVulchie'] -eq 1 }
+    # 2026-12-12 (the owner's Grineer defense and Kuva survival): the wave script's names, Eximus and levels; a converted
+    # Lich; Kuva siphons started, finished and destroyed
+    $wd = & $mode 'MT_DEFENSE' @(
+        '30.000 Script [Info]: WaveDefend.lua: Next spawn (enemy #1, attempt #1, spawnTable[1]): L131 Elite Lancer'
+        '30.001 AI [Info]: OnAgentCreated /Npc/EliteRifleLancer26 Live 10 Spawned 11 Ticking 10 Paused 0'
+        '30.200 Script [Info]: WaveDefend.lua: Next spawn (enemy #2, attempt #1, spawnTable[2]): L133 Elite Lancer EXIMUS'
+        '30.201 AI [Info]: OnAgentCreated /Npc/EliteRifleLancer27 Live 11 Spawned 12 Ticking 11 Paused 0'
+        '30.400 AI [Info]: OnAgentCreated /Npc/CatbrowPetAgent Live 12 Spawned 13 Ticking 12 Paused 0'
+        '31.000 AI [Info]: OnAgentCreated /Npc/KuvaLichFemaleAAgent38 Live 13 Spawned 14 Ticking 13 Paused 0'
+        '31.001 Script [Info]: SetupNemesis.lua: ally encounter'
+        '40.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...'
+        '41.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...'
+        '50.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor defense completed with id 3'
+        '60.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor destroyed with id 2')
+    Test-Check 'Live (2026-12-12): a Defense''s own names, Eximus and levels by type; a converted Lich is no enemy; Kuva siphons started, finished and destroyed (an alert)' {
+        $a = $wd.a; $c = @{}; foreach ($x in @($a.enemies)) { $c[$x.kind] = $x.count }; $gi = $a.enemyInfo['EliteRifleLancer']
+        $c['EliteRifleLancer'] -eq 2 -and $c['AllyNemesis'] -eq 1 -and -not $c.ContainsKey('KuvaLichFemaleA') -and $gi.name -eq 'Elite Lancer' -and $gi.eximus -eq 1 -and $gi.levelMin -eq 131 -and $gi.levelMax -eq 133 -and
+        -not $a.enemyInfo.Contains('CatbrowPet') -and $a.siphons.started -eq 2 -and $a.siphons.done -eq 1 -and $a.siphons.lost -eq 1 -and
+        ($wd.ev -contains 'Kuva siphon started (2 running)') -and ($wd.notify -contains 'Kuva siphon destroyed (1 done, 1 lost)') }
     $ds = & $mode 'MT_ARTIFACT' @(
         '30.000 Script [Info]: SentientArtifactMission.lua: Disruption: State change: ARTIFACT_ROUND'
         '40.000 Script [Info]: SentientArtifactMission.lua: Disruption: Starting defense for artifact 1'

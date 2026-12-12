@@ -148,6 +148,12 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         # (2026-12-12) Every other creature a mission makes, by type ("OnAgentCreated /Npc/HMTauDaxArcherAgent45 Live 30
         # ..."): the mission's enemies (companions and mounts too), counted per type. The host's log has all of them.
         '|.*?OnAgentCreated /Npc/(?<agent>[A-Za-z_]+?)(?:Agent(?<agentv>[A-Z])?)?\d*\s' +
+        # (parser 20) A Defense mission's wave script names each creature it queues, with its level ("WaveDefend.lua: Next
+        # spawn (enemy #51, attempt #1, spawnTable[51]): L131 Elite Lancer EXIMUS"; the creature is made right after); a
+        # converted Lich or Sister ("SetupNemesis.lua: ally encounter" after its creature); Kuva siphons in a Kuva Survival.
+        '|.*?WaveDefend\.lua: Next spawn \([^)\r\n]*\): L(?<nslv>\d+) (?<nsname>[^\r\n]+?)(?<nsex> EXIMUS)?[ \t\r]*$' +
+        '|.*?SetupNemesis\.lua: (?<nemally>ally encounter)' +
+        '|.*?Survival: Kuva: Extractor (?<siphon>setup started|defense completed|destroyed)' +
         # (s59) Bounties (seen 2026-12-09 in a Fortuna bounty): the job chosen at the board ("Active jobId set to
         # /Lotus/Types/Gameplay/Venus/Jobs/Narmer/NarmerVenusCullJobAssassinate_6_SolarisUnitedHub1_<world-state id>"),
         # its start in the open world ("EidolonMissions.lua - Starting job MASTER'S VOICE (NARMER)"), each stage given
@@ -403,6 +409,7 @@ function ConvertFrom-PantheonEeLog {
     $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false }
     $lastT = $startMs
     $squadNow = 1
+    $nextSpawn = $null; $lastAgent = $null   # (parser 20) the wave script's last queued name; the creature made last
     $lastBoost = $null; $arbitration = $null   # (s58, plan 40 phase 4) the Arbitration's bonus gear, the latest written
     $awaiting = $null; $awaitingUntil = [long]0   # the mission whose end-of-mission results may still come
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
@@ -669,7 +676,34 @@ function ConvertFrom-PantheonEeLog {
         }
         if ($m.Groups['squad'].Success) { $squadNow = [int]$m.Groups['squad'].Value; if ($cur -and $squadNow -gt $cur.squadMax) { $cur.squadMax = $squadNow }; continue }
         if ($m.Groups['agent'].Success) {
-            if ($cur) { if (-not $cur.Contains('enemies')) { $cur['enemies'] = [ordered]@{} }; $en = $cur['enemies']; $ak = $m.Groups['agent'].Value + $m.Groups['agentv'].Value; $en[$ak] = [int]$en[$ak] + 1 }
+            if ($cur) {
+                if (-not $cur.Contains('enemies')) { $cur['enemies'] = [ordered]@{} }; $en = $cur['enemies']; $ak = $m.Groups['agent'].Value + $m.Groups['agentv'].Value; $en[$ak] = [int]$en[$ak] + 1; $lastAgent = $ak
+                if ($nextSpawn) {
+                    if (-not $cur.Contains('enemyInfo')) { $cur['enemyInfo'] = [ordered]@{} }
+                    $ei = $cur['enemyInfo']
+                    if (-not $ei.Contains($ak)) { $ei[$ak] = [ordered]@{ name = $nextSpawn.name; eximus = 0; levelMin = $nextSpawn.level; levelMax = $nextSpawn.level } }
+                    $gi = $ei[$ak]
+                    if ($nextSpawn.eximus) { $gi['eximus'] = [int]$gi['eximus'] + 1 }
+                    if ($nextSpawn.level -lt $gi['levelMin']) { $gi['levelMin'] = $nextSpawn.level }; if ($nextSpawn.level -gt $gi['levelMax']) { $gi['levelMax'] = $nextSpawn.level }
+                }
+            }
+            $nextSpawn = $null
+            continue
+        }
+        if ($m.Groups['nsname'].Success) { $nextSpawn = @{ name = $m.Groups['nsname'].Value; level = [int]$m.Groups['nslv'].Value; eximus = $m.Groups['nsex'].Success }; continue }
+        if ($m.Groups['nemally'].Success) {
+            if ($cur -and $lastAgent -and $cur.Contains('enemies') -and [int]$cur['enemies'][$lastAgent] -gt 0) {
+                $en = $cur['enemies']; $en[$lastAgent] = [int]$en[$lastAgent] - 1; if ($en[$lastAgent] -le 0) { $en.Remove($lastAgent) }
+                $en['AllyNemesis'] = [int]$en['AllyNemesis'] + 1; $lastAgent = $null
+            }
+            continue
+        }
+        if ($m.Groups['siphon'].Success) {
+            if ($cur) {
+                if (-not $cur.Contains('siphons')) { $cur['siphons'] = [ordered]@{ started = 0; done = 0; lost = 0 } }
+                $sk = @{ 'setup started' = 'started'; 'defense completed' = 'done'; 'destroyed' = 'lost' }[$m.Groups['siphon'].Value]
+                $cur['siphons'][$sk] = [int]$cur['siphons'][$sk] + 1
+            }
             continue
         }
         if (-not $cur) { continue }
@@ -963,7 +997,7 @@ function ConvertFrom-PantheonEeLog {
 # and DE's ExportRegions has no Tau hubs, so a stay reached after a mission or a Ringway ride is named from here when
 # the log itself does not name it.
 $script:EeHubNames = @{ FornaxDocksHub1 = @('Manifold 90-BF', 'FORNAX'); FornaxJunkyardHub2 = @('Elder Rustgarden', 'FORNAX'); FornaxCasinoHub = @('Lastbloom Lounge', 'FORNAX'); PeritaHub = @('World-Seeder Oasis', 'Perita') }
-$script:EeParserVersion = 19         # 19 (2026-12-12): a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeParserVersion = 20         # 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest')
 $script:EeHubLevelRx = '/Hub/|HUB|Hub\.level|LabHub|(?i)/[A-Za-z]*Hub/'
@@ -1183,6 +1217,9 @@ function Get-PantheonEeEvidence {
         elseif ($g['taufin'].Success) { $line = "$s Script [Info]: LiminalBossArenaScript.lua: TauBattleMissionFinale, selected boss battle tag: $($g['taufin'].Value)" }
         elseif ($g['tauarena'].Success) { $line = "$s Script [Info]: $($g['tauarenas'].Value)ArenaScript.lua: New Arena State:  $($g['tauarena'].Value)" }
         elseif ($g['agent'].Success) { $line = "$s AI [Info]: OnAgentCreated /Npc/$($g['agent'].Value)Agent$($g['agentv'].Value)0 Live 0" }
+        elseif ($g['nsname'].Success) { $line = "$s Script [Info]: WaveDefend.lua: Next spawn (enemy #0, attempt #1, spawnTable[0]): L$($g['nslv'].Value) $($g['nsname'].Value)" + $(if ($g['nsex'].Success) { ' EXIMUS' } else { '' }) }
+        elseif ($g['nemally'].Success) { $line = "$s Script [Info]: SetupNemesis.lua: ally encounter" }
+        elseif ($g['siphon'].Success) { $line = "$s Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor $($g['siphon'].Value)" }
         elseif ($g['tauprime'].Success) { $line = "$s AI [Info]: OnAgentCreated /Npc/$($g['tauprime'].Value)$($g['tauprimek'].Value)Agent0 Live 0" }
         # (s59) bounties: game paths, the bounty's name and the game's states
         elseif ($g['jobid'].Success) { $line = "$s Script [Info]: ThemedSquadOverlay.lua: Active jobId set to $($g['jobid'].Value)" }
@@ -1492,6 +1529,7 @@ function ConvertTo-PantheonMissionRecord {
         # s58 (plan 40): endless rewards paid out with their rotations; a fissure's relics, relic rounds and own rewards
         endless = (Get-PantheonEeField $Activity 'endless'); fissure = (Get-PantheonEeField $Activity 'fissure')
         tau = (Get-PantheonEeField $Activity 'tau')   # s59: a Recall's objectives, Primes, Focus upgrades and finale
+        enemyInfo = (Get-PantheonEeField $Activity 'enemyInfo'); siphons = (Get-PantheonEeField $Activity 'siphons')   # parser 20
         enemies = (Get-PantheonEeField $Activity 'enemies')   # 2026-12-12: every creature the mission made, type -> count
         jobs = @(Get-PantheonEeField $Activity 'jobs' | Where-Object { $_ })   # s59: the bounties played in it, stage by stage
         checks = @(Get-PantheonEeField $Activity 'checks' | Where-Object { $_ })   # layer 2 (and 3, 4 at the ledger)

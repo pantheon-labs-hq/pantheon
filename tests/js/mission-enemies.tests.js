@@ -7,6 +7,10 @@
     'Test Arcus': { General: { Name: 'Test Arcus', InternalName: '/Lotus/Types/Enemies/Test/Dax/TestDaxArcher/AnarchTestDaxArcherAgent' } },
     'Test Gladius': { General: { Name: 'Test Gladius', InternalName: '/Lotus/Types/Enemies/Test/Dax/TestDaxSwordsman/AnarchTestDaxSwordsmanAgent' } },
     'Test Lancer': { General: { Name: 'Test Lancer', InternalName: '/Lotus/Types/Enemies/Grineer/TestRifleLancer' } },
+    'Test Turret': { General: { Name: 'Test Turret', InternalName: '/Lotus/Types/Enemies/Grineer/GrineerAutoTurretAgent' } },
+    'Test Elite Lancer': { General: { Name: 'Test Elite Lancer', InternalName: '/Lotus/Types/Enemies/Grineer/TestEliteLancerAgent' } },
+    'Arid Test Elite Lancer': { General: { Name: 'Arid Test Elite Lancer', InternalName: '/Lotus/Types/Enemies/Grineer/Desert/TestEliteLancerAgent' } },
+    'Test Elite Frontier Lancer': { General: { Name: 'Test Elite Frontier Lancer', InternalName: '/Lotus/Types/Enemies/Grineer/Forest/TestEliteLancerAgent' } },
     'No Type': { General: { Name: 'No Type' } }
   };
   const drops = {
@@ -37,6 +41,18 @@
   T('enemies (2026-12-12): a type named nowhere gets a name from its own words, its leading words as where it is from; summons and mounts are no enemies', () =>
     id('HMTauDaxHammerLeap').name === 'Dax Hammer Leap' && id('HMTauDaxHammerLeap').how === 'words' && id('HMTauDaxHammerLeap').variant === 'High Moon' && id('Nothing').name === 'Nothing' &&
     P.NOT_ENEMY.test('BryskoHound') && P.NOT_ENEMY.test('DaxHorse') && !P.NOT_ENEMY.test('TscSoldato'));
+  T('enemies (2026-12-12): tileset versions of one type show its plain name; a type with "Agent" inside is read without it; the Grineer turrets and cameras by name; a Kuva Lich', () =>
+    id('TestEliteLancer').name === 'Test Elite Lancer' && id('GrineerAutoTurretAgentRocket').name === 'Grineer Rocket Turret' && id('GrineerAutoTurret').how === 'alias' &&
+    id('GfsSecurityCameraAgentWallMounted').name === 'Security Camera' && id('KuvaLichFemaleA').name === 'Kuva Lich' && id('KuvaLichFemaleA').drops.length === 0 &&
+    P.plainName(['Pale Test', 'Grey Test']).length === 2);
+  T('enemies (2026-12-12): the player\'s pets, a converted Lich and the objectives are no enemies; the Grineer\'s own beasts are', () =>
+    ['CatbrowPet', 'VoidCloneCatbrowPet', 'KhoraKavat', 'DefenseAgentMoving', 'SurvivalKuvaExtractor', 'AllyNemesis', 'StrainMaggot', 'PodMinion'].every(k => P.NOT_ENEMY.test(k)) &&
+    !['CombatCatbrow', 'FortressCombatKubrow', 'CatMaster', 'FortressBeastMaster'].some(k => P.NOT_ENEMY.test(k)));
+  T('enemies (2026-12-12): a Defense\'s own name comes first, with its drops by that name, Eximus and levels', () => {
+    const r = P.expectDrops([{ kind: 'OddLancerType', count: 4 }], id, { OddLancerType: { name: 'Test Lancer', eximus: 1, levelMin: 131, levelMax: 133 } }, id.byName);
+    const e = r.enemies[0];
+    return e.name === 'Test Lancer' && e.how === 'game' && e.drops.length === 1 && e.eximus === 1 && e.levelMin === 131 && e.levelMax === 133;
+  });
   T('enemies (2026-12-12): drops for the mission, rarest first, with how many to expect and the chance of at least one; companions and mounts apart', () => {
     const r = P.expectDrops([{ kind: 'HMTestDaxArcher', count: 1000 }, { kind: 'TestRifleLancer', count: 10 }, { kind: 'DaxHorse', count: 5 }, { kind: 'Unknown', count: 3 }, { kind: 'name:Test Boss', count: 1 }], id);
     const rare = r.items[0], common = r.items.find(i => i.item === 'Common Mod');

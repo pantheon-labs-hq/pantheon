@@ -74,6 +74,12 @@ function New-PantheonLiveActivity {
         # (2026-12-12) Every creature the mission makes, by kind ("OnAgentCreated /Npc/HMTauDaxArcherAgent45": the host's
         # log, so all of them when you host): kind -> how many. Companions and mounts are in it too; the page sorts them out.
         enemies = @{}
+        # (2026-12-12) What a Defense mission's wave script wrote as it queued each creature ("WaveDefend.lua: Next spawn
+        # (...): L131 Elite Lancer EXIMUS"; the creature is made right after): kind -> @{ name; eximus; levelMin; levelMax }.
+        # lastKind: the creature made last (a converted Lich's "ally encounter" follows its own). Kuva siphons in a Kuva
+        # Survival ("Survival: Kuva: Extractor setup started... / defense completed / destroyed").
+        enemyInfo = @{}; nextSpawn = $null; lastKind = $null
+        siphons = @{ started = 0; done = 0; lost = 0 }
         babau = 0; scrubberWarnings = 0   # Hell-Scrubs overtaken (each a Techrot Babau), and Amir's warnings before
         forecastWarned = @{ boss = [long]0; rain = [long]0 }   # the window each 'is due' warning was given for (its start)
         gruzzlings = 0; focus = [long]0; mechReadyAt = [long]0   # (s59) Gruzzlings seen, Focus from orbs, when the Necramech console is ready again
@@ -300,6 +306,10 @@ $script:LiveRules = @(
     # (s59) Survival's clock starts at ENDLESS; a capsule used is written with the clock's second. Mobile Defense
     # writes each terminal's stage with its length and the target's health then. Void Cascade counts pillars.
     @{ key = 'State Change: ENDLESS'; rx = 'SurvivalMission\.lua: (?<vc>Zariman Survival \(Void Cascade\)|Survival): State Change: ENDLESS'; name = 'survivalClock' }
+    # (2026-12-12) A converted Lich or Sister: the line after its creature says it fights for the player (renamed
+    # 'AllyNemesis', so not counted as an enemy). Kuva siphons in a Kuva Survival.
+    @{ key = 'SetupNemesis.lua: ally encounter'; rx = 'SetupNemesis\.lua: ally encounter'; name = 'nemesisAlly' }
+    @{ key = 'Survival: Kuva: Extractor'; rx = 'Survival: Kuva: Extractor (?<s>setup started|defense completed|destroyed)'; name = 'siphon' }
     @{ key = 'Capsule activated at'; rx = 'SurvivalMission\.lua: Survival: Capsule activated at (?<s>\d+) seconds'; name = 'capsule' }
     @{ key = 'Defense stage'; rx = 'MobileDefense\.lua: Mobile Defense: Defense stage (?<n>\d+) of (?<of>\d+) (?<what>started|done)(?:\. Time: (?<t>\d+) Health: (?<hp>[\d.]+))?'; name = 'mdStage' }
     # (2026-12-11, the owner's cascade on Tau) The game's panel reads 'Round: 2 | Exolizers retired: 5': 'Pillars used' is the
@@ -756,8 +766,22 @@ function Add-PantheonLiveLines {
             if ($ag -and $ag.kind -eq 'mission') {
                 # A lettered type keeps its letter ("TscEsoptrolystAgentD" is "TscEsoptrolystD": each letter is another Hokra brother).
                 $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<k>[A-Za-z_]+?)(?:Agent(?<v>[A-Z])?)?\d*\s')
-                if ($am.Success) { $kk = $am.Groups['k'].Value + $am.Groups['v'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1 }
+                if ($am.Success) {
+                    $kk = $am.Groups['k'].Value + $am.Groups['v'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1; $ag.lastKind = $kk
+                    if ($ag.nextSpawn) {
+                        $ns = $ag.nextSpawn; $ag.nextSpawn = $null
+                        if (-not $ag.enemyInfo.ContainsKey($kk)) { $ag.enemyInfo[$kk] = @{ name = $ns.name; eximus = 0; levelMin = $ns.level; levelMax = $ns.level } }
+                        $gi = $ag.enemyInfo[$kk]
+                        if ($ns.eximus) { $gi.eximus++ }
+                        if ($ns.level -lt $gi.levelMin) { $gi.levelMin = $ns.level }; if ($ns.level -gt $gi.levelMax) { $gi.levelMax = $ns.level }
+                    }
+                }
             }
+        }
+        elseif ($line.Contains('WaveDefend.lua: Next spawn')) {
+            $ag = $Live.activity
+            $nm = [regex]::Match($line, 'Next spawn \([^)]*\): L(?<lv>\d+) (?<nm>.+?)(?<ex> EXIMUS)?\s*$')
+            if ($ag -and $ag.kind -eq 'mission' -and $nm.Success) { $ag.nextSpawn = @{ name = $nm.Groups['nm'].Value; level = [int]$nm.Groups['lv'].Value; eximus = $nm.Groups['ex'].Success } }
         }
         try {
         $rule = $null
@@ -883,6 +907,26 @@ function Add-PantheonLiveLines {
                 if ($a) {
                     $a.objective.mode = 'voidcascade'; $n = [int]$m.Groups['n'].Value; $a.objective.tier = $n - 1
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Round $($n - 1) done (rewards given): round $n begins"
+                }
+            }
+            'nemesisAlly' {
+                if ($a -and $a.lastKind -and [int]$a.enemies[$a.lastKind] -gt 0) {
+                    $lk = $a.lastKind; $a.enemies[$lk] = [int]$a.enemies[$lk] - 1; if ($a.enemies[$lk] -le 0) { $a.enemies.Remove($lk) }
+                    $a.enemies['AllyNemesis'] = [int]$a.enemies['AllyNemesis'] + 1; $a.lastKind = $null
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Your converted Lich came in to fight for you'
+                }
+            }
+            'siphon' {
+                if ($a) {
+                    $sp = $a.siphons
+                    switch ($m.Groups['s'].Value) {
+                        'setup started' { $sp.started++ }
+                        'defense completed' { $sp.done++ }
+                        'destroyed' { $sp.lost++ }
+                    }
+                    $run = $sp.started - $sp.done - $sp.lost; if ($run -lt 0) { $run = 0 }
+                    $txt = switch ($m.Groups['s'].Value) { 'setup started' { "Kuva siphon started ($run running)" } 'defense completed' { "Kuva siphon finished ($($sp.done) done, $($sp.lost) lost)" } default { "Kuva siphon destroyed ($($sp.done) done, $($sp.lost) lost)" } }
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind $(if ($m.Groups['s'].Value -eq 'destroyed') { 'alert' } else { 'objective' }) -Text $txt -Notify:($m.Groups['s'].Value -eq 'destroyed')
                 }
             }
             'capsule' {
@@ -1482,6 +1526,8 @@ function Get-PantheonLiveView {
             vote = $(if ($a.vote) { [ordered]@{ at = $a.vote.at; result = $a.vote.result; hostOn = [bool]$a.vote.hostOn; choices = @($a.vote.choices.Keys | ForEach-Object { [ordered]@{ who = $_; stay = [bool]$a.vote.choices[$_] } }) } } else { $null }); votes = $a.votes
             standing = $a.standing; standingAt = $a.standingAt
             enemies = @($a.enemies.Keys | Sort-Object { -$a.enemies[$_] }, { $_ } | ForEach-Object { [ordered]@{ kind = $_; count = $a.enemies[$_] } })
+            enemyInfo = $(if ($a.enemyInfo -and $a.enemyInfo.Count) { $ei = [ordered]@{}; foreach ($k in ($a.enemyInfo.Keys | Sort-Object)) { $x = $a.enemyInfo[$k]; $ei[$k] = [ordered]@{ name = $x.name; eximus = $x.eximus; levelMin = $x.levelMin; levelMax = $x.levelMax } }; $ei } else { $null })
+            siphons = $(if ($a.siphons -and $a.siphons.started) { [ordered]@{ started = $a.siphons.started; done = $a.siphons.done; lost = $a.siphons.lost } } else { $null })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
