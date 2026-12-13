@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.86
+- Boss and Black Rain rings over the game for the whole of a mission they come in: the chance in the next 10 seconds, a boss on its way or up (and for how long), the last kill time; Black Rain falling and for how long, and how long the last one lasted. Boss and Black Rain alerts slide out of their ring. Life support's Time Left sits beside its percentage and keeps counting down on pale maps; Pantheon no longer reads its own boxes on the screen.
+
 ## 0.1.85
 - Life support's time left sits right of LIFE SUPPORT SYSTEM (it covered the title, and the screen reader lost the percentage under it); life support is read every second and follows the screen closely (it could stick on an old value)
 
