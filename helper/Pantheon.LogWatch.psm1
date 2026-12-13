@@ -48,6 +48,8 @@ $script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPicku
 
 # The page's own rule for creatures that are not enemies (app\js\engine\enemies.js).
 $script:LogWatchPageNotEnemy = $null
+# Words the name lines can carry that are not players' names.
+$script:LogWatchNotNames = @('Player', 'player', 'None', 'none', 'null', 'NULL', 'Host', 'host', 'Client', 'client')
 try {
     $ej = Join-Path $PSScriptRoot '..\app\js\engine\enemies.js'
     if (Test-Path -LiteralPath $ej) { $em = [regex]::Match([IO.File]::ReadAllText($ej), 'const NOT_ENEMY = /(.+?)/;'); if ($em.Success) { $script:LogWatchPageNotEnemy = $em.Groups[1].Value } }
@@ -57,13 +59,17 @@ function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
     # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
     param([string]$Line, [string[]]$Names)
-    $t = [regex]::Replace($Line.TrimEnd(), '^\s*\d+\.\d+\s+', '')
+    $t = [regex]::Replace($Line.TrimEnd(), '^\s*!?\d+\.\d+\s+', '')
     if ($t -match '^\s') {
         $m = [regex]::Match($t, '^\s+([A-Za-z_][\w.]*)\s*=')
         if ($m.Success) { return '  ' + $m.Groups[1].Value + '=*' }
         $t = '  ' + $t.Trim()
     }
-    foreach ($n in $Names) { if ($n -and $n.Length -ge 3) { $t = $t.Replace($n, '<player>') } }
+    # A name only as a whole word, never inside a game path ("/Lotus/Types/Player/..."), never a common word.
+    foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $script:LogWatchNotNames) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?!\w)', '<player>') } }
+    # Other players' names in matchmaking lines: "Received ping from 12 (SomeName - 40ms)", "(host: <id>, SomeName#...)".
+    $t = [regex]::Replace($t, '(ping from \d+ \()[^)]*?( - )', '$1<player>$2')
+    $t = [regex]::Replace($t, '(\(host: \S+, )[^,]+', '$1<player>')
     $t = [regex]::Replace($t, '(/Lotus/[^/\s"'']+/[^/\s"'']+)/[^\s,;)"''\]]*', '$1/~')
     $t = [regex]::Replace($t, '\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b', '<guid>')
     $t = [regex]::Replace($t, '0x[0-9A-Fa-f]+', '<hex>')
@@ -80,7 +86,7 @@ function Get-PantheonLogWatchCatalog {
     $out = New-Object System.Collections.ArrayList
     if ($Path -and (Test-Path -LiteralPath $Path)) {
         $j = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($e in @($j.entries)) { $get = { param($n) $p = $e.PSObject.Properties[$n]; if ($p) { [string]$p.Value } else { '' } }; [void]$out.Add(@{ prefix = (& $get 'prefix'); type = (& $get 'type'); status = (& $get 'status'); note = (& $get 'note') }) }
+        foreach ($e in @($j.entries)) { $get = { param($n) $p = $e.PSObject.Properties[$n]; if ($p) { [string]$p.Value } else { '' } }; [void]$out.Add(@{ prefix = (& $get 'prefix'); type = (& $get 'type'); match = (& $get 'match'); status = (& $get 'status'); note = (& $get 'note') }) }
     }
     return @($out)
 }
@@ -90,6 +96,7 @@ function Get-PantheonLogWatchCatalogStatus {
     foreach ($e in $Catalog) {
         if ($e.type -and $Type -eq $e.type) { return $e.status }
         if ($e.prefix -and $Type.StartsWith($e.prefix)) { return $e.status }
+        if ($e['match'] -and $Type -match $e['match']) { return $e.status }
     }
     return $null
 }
@@ -150,9 +157,18 @@ function Add-PantheonLogWatchLines {
     # Sorts each line by its type. A type is sorted once, from the first line of it seen (a rule, the catalog, or unknown);
     # a type the live rules only miss is sorted again from each new line until one is read.
     param($Watch, [string[]]$Lines, [long]$NowMs, [string[]]$Names)
+    if (-not $Watch.Contains('names')) { $Watch.names = @{} }
+    $newTypes = New-Object System.Collections.ArrayList
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
-        $t = ConvertTo-PantheonLogWatchType -Line $line -Names $Names
+        # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
+        $nm = [regex]::Match($line, '(?:JOIN message from |AddSquadMember: |user name=|has new player: |Player name is |CanJoinSquadSession\(|AddPlayerToSession\()(?<n>[^\s,()]+)')
+        if ($nm.Success) {
+            $who = $nm.Groups['n'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), ''
+            if ($who.Length -ge 3 -and -not $Watch.names.ContainsKey($who)) { $Watch.names[$who] = $true }
+        }
+        $all = @($Names) + @($Watch.names.Keys)
+        $t = ConvertTo-PantheonLogWatchType -Line $line -Names $all
         $e = $Watch.types[$t]
         if (-not $e) {
             if ($Watch.types.Count -ge $script:LogWatchMaxTypes) { $Watch.overflow++; continue }
@@ -169,7 +185,7 @@ function Add-PantheonLogWatchLines {
             if (-not $e.known -and $Watch.caughtUp -and $e.status -in 'unknown', 'miss') {
                 [void]$Watch.newInWindow.Add($t)
                 $what = $(if ($e.status -eq 'miss') { "A line with the key of rule $($rule.Substring(5)) that its pattern does not read" } else { 'A new kind of line nothing reads' })
-                Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind $e.status -Text $what -Data ([ordered]@{ type = $t; example = $e.example })
+                [void]$newTypes.Add(@{ kind = $e.status; text = $what; type = $t; example = $e.example })
                 if ($Watch.Contains('live') -and $Watch.live) { Start-PantheonLogWatchSituation -Watch $Watch -Live $Watch.live -Kind "new-$($e.status)" -Text "$what`: $t" -NowMs $NowMs }
             }
             $e.known = $true
@@ -186,6 +202,9 @@ function Add-PantheonLogWatchLines {
             foreach ($p in $Watch.pending) { if ($p.after.Count -lt $script:LogWatchSituationAfter) { [void]$p.after.Add($masked) } }
         }
     }
+    # New kinds of line: each fed on its own, or (a burst, as when a player joins) one entry with the first few.
+    if ($newTypes.Count -gt 0 -and $newTypes.Count -le 4) { foreach ($n in $newTypes) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind $n.kind -Text $n.text -Data ([ordered]@{ type = $n.type; example = $n.example }) } }
+    elseif ($newTypes.Count -gt 4) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'unknown' -Text "$($newTypes.Count) new kinds of line nothing reads (Read-PantheonLogWatch -Unknown lists them)" -Data ([ordered]@{ type = (@($newTypes | Select-Object -First 6 | ForEach-Object { $_.type }) -join ' || ') }) }
 }
 
 function Add-PantheonLogWatchTerms {

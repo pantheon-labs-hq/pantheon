@@ -206,7 +206,9 @@ function heimdallActivityCards(a, now, live) {
     if (rx !== null && rx !== undefined) bits.unshift('reactant ' + rx + '/10');
     return who(n) + (bits.length ? ' · ' + bits.join(', ') : '');
   };
-  cards.push(heimdallCard('Squad', a.squad ? String(a.squad) + (a.squad === 1 ? ' player' : ' players') : null, ...(a.players || []).map(playerLine),
+  // (2026-12-12, the owner's Incursion: one left and another took the place) The squad now, without those who left.
+  const inSquad = a.squad ? a.squad - (a.left || []).length : 0;
+  cards.push(heimdallCard('Squad', a.squad ? String(inSquad) + (inSquad === 1 ? ' player' : ' players') + (inSquad !== a.squad ? ' (' + a.squad + ' in all)' : '') : null, ...(a.players || []).map(playerLine),
     a.migrations ? a.migrations + (a.migrations === 1 ? ' host migration' : ' host migrations') : null,
     heimdallVote(a.vote, a.votes)));
   const pets = downs.filter(d => d.what === 'companion');
@@ -242,7 +244,7 @@ function heimdallActivityCards(a, now, live) {
       if (d.sandstorm) {
         const BONUS = { WAIT_FOR_CRYSTAL: 'waiting for the next crystal', WAIT_FOR_PICK_UP: 'crystal out: pick it up', WAIT_FOR_DEPOSIT: 'carrying the crystal: deposit it', COMBAT: 'elite squad: kill the commander', REWARD: 'medallion dropped' };
         // The log says who goes into the storm but not who leaves it: in a squad only your entries are told apart.
-        const solo = (a.squad || 1) <= 1, stormMs = (d.stormMs || 0) + (d.inStorm && d.stormAt && !ended ? now - d.stormAt : 0);
+        const solo = ((a.squad || 1) - (a.left || []).length) <= 1, stormMs = (d.stormMs || 0) + (d.inStorm && d.stormAt && !ended ? now - d.stormAt : 0);
         const mine = d.myEntries != null ? d.myEntries : d.stormEntries || 0;
         extra = [
           solo ? (d.inStorm && !ended ? 'In the sandstorm' + (d.stormAt ? ' for ' + heimdallSpan(now - d.stormAt) : '') : 'Out of the sandstorm') : null,

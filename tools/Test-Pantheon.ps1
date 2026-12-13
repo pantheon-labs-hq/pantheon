@@ -3533,6 +3533,10 @@ info={
     Add-PantheonLiveLines -Live $sy -Lines @('    minEnemyLevel=117', '    maxEnemyLevel=119')
     $syf = (Get-PantheonLiveView -Live $sy).activity
     Test-Check 'Live (2026-12-12): the mission''s faction (Corpus) and enemy levels (117-119) from its MissionInfo' { $syf.faction -eq 'Corpus' -and $syf.enemyLevels.min -eq 117 -and $syf.enemyLevels.max -eq 119 }
+    # A mission with no faction line (the owner's Zariman Void Flood, 2026-12-12): its enemy spec names it.
+    $zf = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $zf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Everview Arc (Zariman)', '    enemySpec=/Lotus/Types/Game/EnemySpecs/Zariman/ZarimanCorruptedAISpec', '    extraEnemySpec=/Lotus/Types/Game/EnemySpecs/Zariman/ZarimanCorpusSquad')
+    Test-Check 'Live (2026-12-12): with no faction line the enemy spec names the faction (Corrupted); a second spec does not change it' { (Get-PantheonLiveView -Live $zf).activity.faction -eq 'Corrupted' }
     # A hub with no name of ours (2026-12-12, the EE.log watcher's flag: the dojo was shown as its clan id).
     $dj = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $dj -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Dojo', '30.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location 0123456789abcdef01234567')
@@ -3692,6 +3696,15 @@ info={
     Test-Check 'Live modes (s59): Void Flood: fractures closed, the corruption meter, conditions by their screen names (added and removed), the Thrax' {
         $vf.a.objective.mode -eq 'voidflood' -and $vf.d.closed -eq 1 -and $vf.d.meter -eq 46.5 -and $vf.d.meterMax -eq 184 -and (@($vf.d.conditions) -join ',') -eq 'Chaotic Vitoplast' -and
         ($vf.notify -contains 'Condition added: Riot Moas') -and ($vf.ev -contains 'Condition removed: Riot Moas') -and $vf.d.thrax -eq 1 -and ($vf.notify -contains 'Thrax spawned') }
+    # The Zariman's opt-in Void Angel in a Void Flood (the owner's, 2026-12-12): a boss; its Ethereal Angel does not make
+    # the mission a Void Armageddon.
+    $za = & $mode 'MT_CORRUPTION' @(
+        '30.000 Script [Info]: ZarimanCorruptionMission.lua: Starting mission',
+        '40.000 Script [Info]: ZarimanHandleVoidAngelSpawns.lua: ANGL Enabling Angel Avatar',
+        '45.000 Script [Info]: VoidAngel.lua: Ethereal Angel destroyed, removing Angel buff',
+        '60.000 Script [Info]: ZarimanHandleVoidAngelSpawns.lua: ANGL Opt-In Void Angel Killed!')
+    Test-Check 'Live modes (2026-12-12): a Zariman opt-in Void Angel is a boss, spawned and killed; its Ethereal Angel keeps the mode' {
+        @($za.a.bosses).Count -eq 1 -and $za.a.bosses[0].name -eq 'Void Angel' -and $za.a.bosses[0].killedAt -gt 0 -and $za.a.objective.mode -ne 'armageddon' -and ($za.ev -contains 'Void Angel killed') }
     $va = & $mode 'MT_ARMAGEDDON' @(
         '30.000 Script [Info]: DynamicAssassinateEndless.lua: Active branch is Alpha, target is Barracks2240'
         '40.000 Script [Info]: DynamicAssassinateEndless.lua: Clearing target Barracks2240 in  branch Alpha'
@@ -3830,6 +3843,16 @@ info={
     $lwAlone = @(powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1')'; `$w = New-PantheonLogWatchState -Root '$lwRoot-alone' -CatalogPath ''; Add-PantheonLogWatchLines -Watch `$w -Lines @('1.0 AI [Info]: OnAgentCreated /Npc/FooAgent1 Live') -NowMs 1 -Names @(); `$w.counts.read" 2>&1 | ForEach-Object { "$_" }) -join ' '
     Remove-Item -LiteralPath "$lwRoot-alone" -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Log watcher (2026-12-12): loaded alone (as in the helper), it still sorts lines with the live rules' { $lwAlone -eq '1' }
+    # A squad joining (the owner's Incursion, 2026-12-12): names learnt from the join lines are masked in every type after,
+    # and a burst of new kinds of line is one feed entry.
+    $ljRoot = $lwRoot + '-join'
+    $lj = New-PantheonLogWatchState -Root $ljRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json'); $lj.caughtUp = $true
+    Add-PantheonLogWatchLines -Watch $lj -NowMs 1 -Names @() -Lines @('1.0 Net [Info]: MatchingServiceWeb::ProcessSquadMessage received JOIN message from Joiner77, loadout: 5 bytes', '2.0 Sys [Info]: Odd thing for Joiner77 now', '3.0 Sys [Info]: odd a', '3.0 Sys [Info]: odd b', '3.0 Sys [Info]: odd c', '3.0 Sys [Info]: odd d', '4.0 Game [Info]: TennoAvatar12 - changing anim controller to X')
+    $ljFeed = @(Get-Content -LiteralPath (Join-Path $ljRoot 'feed.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+    Remove-Item -LiteralPath $ljRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'Log watcher (2026-12-12): a joining player''s name is masked in the types after; a burst of new types is one entry; a catalog match entry sorts a line' {
+        -not (@($lj.types.Keys) -match 'Joiner77') -and $lj.types.ContainsKey('Sys [Info]: Odd thing for <player> now') -and
+        $ljFeed.Count -eq 1 -and $ljFeed[0].text -like '5 new kinds of line*' -and $lj.types['Game [Info]: TennoAvatar# - changing anim controller to X'].status -eq 'noise' }
     Test-Check 'P3: views with unknown fields, markup, bad numbers or too many filters are refused' {
         $bad = { param($body) (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Headers $auth -Body $body).Status }
         (& $bad (& $viewJson 'BAD' 'x' '')) -eq 400 -and (& $bad (& $viewJson 'view00000002' 'a <b>' '')) -eq 400 -and

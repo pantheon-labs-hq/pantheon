@@ -1,5 +1,5 @@
 {
-  "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
+  "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type; match: a regular expression anywhere in a type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
   "entries": [
     {
       "prefix": "Sys [Info]: Player is #% towards all available items at max rank",
@@ -115,6 +115,121 @@
       "prefix": "Sys [Info]: RegionMgrImpl::SetLevel",
       "status": "watch",
       "note": "the level (place) loaded"
+    },
+    {
+      "prefix": "Script [Info]: MapRedux.lua: MapRedux::NodeRollOver",
+      "status": "watch",
+      "note": "star chart hover: the lexicon names nodes from it"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: Cached mission name",
+      "status": "watch",
+      "note": "the lexicon names nodes from it"
+    },
+    {
+      "prefix": "  missionUpgrades=",
+      "status": "watch",
+      "note": "MissionInfo: the mission's upgrades (Incursion and other modifiers)"
+    },
+    {
+      "prefix": "  UpgradeType=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  OperationType=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  Value=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  ValidType=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  DamageType=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  SymbolFilter=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  UpgradeObject=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  ValidPostures=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  ValidModifiers=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  InvalidModifiers=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  IsAutonomous=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "  ValidProcTypes=",
+      "status": "watch",
+      "note": "MissionInfo: a mission upgrade's part"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: Host changed to gameModeId",
+      "status": "watch",
+      "note": "matchmaking: the host found (with the node)"
+    },
+    {
+      "prefix": "Sys [Info]: Have player and loadout!",
+      "status": "watch",
+      "note": "a player joined (with the name)"
+    },
+    {
+      "prefix": "Script [Info]: MissionIntro.lua: MissionName",
+      "status": "watch",
+      "note": "the mission intro"
+    },
+    {
+      "prefix": "Script [Info]: RadialSolarMapLite.lua: Duviri: rolled mood",
+      "status": "watch",
+      "note": "Duviri: the Spiral's mood"
+    },
+    {
+      "prefix": "Script [Info]: MapRedux.lua: Duviri: rolled mood",
+      "status": "watch",
+      "note": "Duviri: the Spiral's mood"
+    },
+    {
+      "prefix": "  extraEnemySpec=",
+      "status": "watch",
+      "note": "MissionInfo: a second enemy set"
+    },
+    {
+      "prefix": "  hubLevelTag=",
+      "status": "watch",
+      "note": "MissionInfo: the hub level"
+    },
+    {
+      "match": "generated as an owned Cave selection",
+      "status": "watch",
+      "note": "Duviri: the Circuit's Warframe and weapon picks"
     },
     {
       "prefix": "Sys [Info]: ResourceLoader",
@@ -630,6 +745,261 @@
       "prefix": "Net [Info]: SendSessionUpdate",
       "status": "noise",
       "note": "network session"
+    },
+    {
+      "prefix": "Net [",
+      "status": "noise",
+      "note": "network and matchmaking"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: SolNode",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: SquadOverlay:OnFindPublicSessions",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Profile hash",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Portal at point",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: Avatar ",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Game [Info]: LOADOUT:",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Game [Info]: ========",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Game [Info]: Found pending connection",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Game [Info]: Received ResourceBatchCompletedRMI",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Contact received",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Accepted challenge",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Starting load for",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Load complete for",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Host received request for",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Host sending",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: LotusHumanPlayer::SendLoadOut",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Setting Sentinel state",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Sys [Info]: Budget overrun",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Script [Info]: LotusGameRules.lua: AmmoDropTableAtten",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: nemesis",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: no nemesis",
+      "status": "noise",
+      "note": "squad join and loadout sync"
+    },
+    {
+      "prefix": "Controllers:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Agent: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Motion: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Anim: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Damage: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Inventory: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Player sentinel:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Avatar: ",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Spawned by:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Original player:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Auth player:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "# - loaded:",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Sys [Info]: received reward activity tracker",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Sys [Info]: Host adding request",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Sys [Info]: <player> --",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Sys [Info]: /Lotus/Characters/",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Game [Info]: GrineerEmplacementStanding",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "prefix": "Script [Info]: FocusBoost.lua",
+      "status": "noise",
+      "note": "engine: join, loadout sync and debug dumps"
+    },
+    {
+      "match": " - changing anim controller",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "match": "InitializeUltimateAbility",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "match": "Avatar# is player av: ",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Flushing",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Seed override",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Server: Connection with",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: UnregisterRemote",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: invalidating cache for absent player",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: <player> ignored",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: EndOfMatch.lua: <player> - IsInTrigger",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: LisetCustomizations.lua",
+      "status": "noise",
+      "note": "engine"
     }
   ]
 }

@@ -368,6 +368,9 @@ $script:LiveRules = @(
     @{ key = '    syndicateTitle='; rx = '^\s+syndicateTitle=\{(?<r>\d+)'; name = 'syndicateTitle' }
     # (2026-12-12, the EE.log watcher's flag) The mission's faction and its enemies' levels, from the same block.
     @{ key = '    faction='; rx = '^\s+faction=FC_(?<f>\w+)\s*$'; name = 'faction' }
+    # Missions often write no faction (hubs do): the enemy spec names it ("CorpusGasExterminateMixed"), as the saved
+    # missions' reader does (Pantheon.EeLog.psm1).
+    @{ key = 'nemySpec='; rx = '^\s+(?:extraE|e)nemySpec=\S*?(?<f>(?i:Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch))'; name = 'enemySpec' }
     @{ key = '    minEnemyLevel='; rx = '^\s+minEnemyLevel=(?<n>\d+)'; name = 'minEnemyLevel' }
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
@@ -498,6 +501,10 @@ $script:LiveRules = @(
     @{ key = 'Angel branch:'; rx = 'DynamicAssassinateEndless\.lua: Angel branch: (?<b>\w+)'; name = 'mode'; what = 'vaAngelComing' }
     @{ key = 'All angels were spawned'; rx = 'DynamicAssassinateEndless\.lua: All angels were spawned'; name = 'mode'; what = 'vaAngel' }
     @{ key = 'Ethereal Angel destroyed'; rx = 'VoidAngel\.lua: Ethereal Angel destroyed'; name = 'mode'; what = 'vaEthereal' }
+    # (2026-12-12, the owner's Zariman Void Flood) The Zariman's opt-in Void Angel, in any Zariman mission: up when
+    # its body is enabled, killed with its own line. Its Ethereal Angels are destroyed the same way as Armageddon's.
+    @{ key = 'ANGL Enabling Angel Avatar'; rx = 'ZarimanHandleVoidAngelSpawns\.lua: ANGL Enabling Angel Avatar'; name = 'mode'; what = 'zaAngel' }
+    @{ key = 'ANGL Opt-In Void Angel Killed'; rx = 'ZarimanHandleVoidAngelSpawns\.lua: ANGL Opt-In Void Angel Killed'; name = 'mode'; what = 'zaAngelKilled' }
     @{ key = 'Killed all the angels'; rx = 'DynamicAssassinateEndless\.lua: Killed all the angels'; name = 'mode'; what = 'vaAngelKilled' }
     @{ key = 'after Round'; rx = 'DynamicAssassinateEndless\.lua: Gave reward tier (?<tier>\d+) after Round (?<r>\d+)'; name = 'mode'; what = 'vaRound' }
     # Mirror Defense
@@ -593,7 +600,17 @@ function Add-PantheonLiveModeLine {
             [void]$A.bosses.Add(@{ name = 'Void Angel'; level = $A.pendingBossLevel; spawnedAt = $At; killedAt = [long]0 })
             & $ev 'boss' 'Void Angel spawned' -Notify
         }
-        'vaEthereal' { & $set 'armageddon'; & $ev 'boss' 'Ethereal Angel destroyed: the Void Angel lost its buff' }
+        'vaEthereal' { & $ev 'boss' 'Ethereal Angel destroyed: the Void Angel lost its buff' }   # Zariman missions have them too: not a mode
+        'zaAngel' {
+            if (-not @($A.bosses | Where-Object { $_.name -eq 'Void Angel' -and -not $_.killedAt }).Count) {
+                [void]$A.bosses.Add(@{ name = 'Void Angel'; level = $null; spawnedAt = $At; killedAt = [long]0 })
+                & $ev 'boss' 'Void Angel spawned' -Notify
+            }
+        }
+        'zaAngelKilled' {
+            foreach ($b in $A.bosses) { if ($b.name -eq 'Void Angel' -and -not $b.killedAt) { $b.killedAt = $At } }
+            & $ev 'boss' 'Void Angel killed'
+        }
         'vaAngelKilled' {
             & $set 'armageddon'
             foreach ($b in $A.bosses) { if ($b.name -eq 'Void Angel' -and -not $b.killedAt) { $b.killedAt = $At } }
@@ -1016,6 +1033,9 @@ function Add-PantheonLiveLines {
                     $names = @{ GRINEER = 'Grineer'; CORPUS = 'Corpus'; INFESTATION = 'Infested'; OROKIN = 'Corrupted'; SENTIENT = 'Sentient'; NARMER = 'Narmer'; MITW = 'The Murmur'; SCALDRA = 'Scaldra'; TECHROT = 'Techrot' }
                     $a.faction = $(if ($names.ContainsKey($f)) { $names[$f] } else { (Get-Culture).TextInfo.ToTitleCase(($f -replace '_', ' ').ToLower()) })
                 }
+            }
+            'enemySpec' {
+                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('faction') -and $a.faction)) { $a.faction = (Get-Culture).TextInfo.ToTitleCase($m.Groups['f'].Value.ToLowerInvariant()) }
             }
             'minEnemyLevel' { if ($a -and $a.kind -eq 'mission') { $a.enemyLevels = @{ min = [int]$m.Groups['n'].Value; max = [int]$m.Groups['n'].Value } } }
             'maxEnemyLevel' { if ($a -and $a.kind -eq 'mission' -and $a.Contains('enemyLevels') -and $a.enemyLevels) { $a.enemyLevels.max = [int]$m.Groups['n'].Value } }
