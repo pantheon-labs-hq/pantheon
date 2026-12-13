@@ -953,6 +953,12 @@ function Read-PantheonLivePanel {
         $out = @($out | Where-Object { $o = $_; -not @($hued | Where-Object { $o.x -ge $_.x - 12 -and $o.x -le $_.x + 12 + 14 * ([string]$_.value).Length -and [math]::Abs($_.y - $o.y) -le 10 }).Count })
         $out += $hued
     }
+    # (2026-12-12) The cryopod's health bar under its red number (a defense): its share full, as a 'bar' token.
+    $red = @($out | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'red' -and $_.x -lt 300 -and $_.value -ge 100 } | Select-Object -First 1)
+    if ($red.Count) {
+        $f = [Pantheon.Vision]::CryoBarFill($Bitmap, [int]$red[0].y)
+        if ($f -ge 0) { $out += @{ kind = 'bar'; value = [math]::Round($f, 3); of = $null; x = 89; y = [int]$red[0].y; after = $false; hue = 'red' } }
+    }
     return @($out | Sort-Object { $_.y }, { $_.x })
 }
 

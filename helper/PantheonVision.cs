@@ -1485,6 +1485,33 @@ namespace Pantheon
             return rows;
         }
 
+        // (2026-12-12, the owner's defense on Belenus) The Defense cryopod's health bar: a thin red line under its numbers,
+        // drawn tilted from about 89 to 203 (1080-high pixels, 12 to 18 rows under the numbers' middle), emptying from
+        // the left. Its share full: from the left end of the red run that reaches the right end. -1 when it is not seen.
+        public static double CryoBarFill(Bitmap src, int lineY)
+        {
+            double s = src.Height / 1080.0;
+            int x0 = (int)(80 * s), x1 = (int)(215 * s), y0 = (int)((lineY + 11) * s), y1 = (int)((lineY + 21) * s);
+            var area = Rectangle.Intersect(new Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1), new Rectangle(0, 0, src.Width, src.Height));
+            if (area.Width < 20 || area.Height < 3) return -1;
+            int w = area.Width, h = area.Height;
+            var red = new bool[w];
+            BitmapData d = src.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                byte[] px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length);
+                for (int x = 0; x < w; x++) for (int y = 0; y < h && !red[x]; y++) { int i = y * d.Stride + x * 3; int b = px[i], g = px[i + 1], r = px[i + 2]; if (r > 150 && r > g + 70 && r > b + 70) red[x] = true; }
+            }
+            finally { src.UnlockBits(d); }
+            int right = -1; for (int x = w - 1; x >= 0; x--) if (red[x]) { right = x; break; }
+            if (right < 0 || area.X + right < (int)(196 * s)) return -1;
+            int left = right, gap = 0;
+            for (int x = right - 1; x >= 0; x--) { if (red[x]) { left = x; gap = 0; } else if (++gap > (int)Math.Max(2, 3 * s)) break; }
+            double full = (area.X + right) - 89 * s + 1;
+            if (full <= 0) return -1;
+            return Math.Min(1.0, (right - left + 1) / full);
+        }
+
         public static List<PanelLine> PanelShapes(Bitmap src, Rectangle area)
         {
             var lines = new List<PanelLine>();

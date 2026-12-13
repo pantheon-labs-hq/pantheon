@@ -3341,6 +3341,17 @@ info={
     $cyLone = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 3; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' })
     Test-Check 'Live (2026-12-12): the cryopod ring is its health (100%) with its shields as yes or no (4,400 left: yes), gone 10 s after the last look of its health' {
         $cyr -and $cyr.pct -eq 100 -and $cyr.shield -eq $true -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 27000) }
+    # (2026-12-12, the owner's defense on Belenus) Pantheon started with the cryopod at 18%: the highest health seen is
+    # not its full health; its bar's share (18.3%) gives it, and the ring and its alerts say about 18%, not 100%.
+    $cb = New-PantheonLiveState -Path 'none'
+    $cb.activity = [ordered]@{ kind = 'mission'; state = 'playing'; objective = [ordered]@{ mode = 'defense'; panel = $null } }
+    $cbTok = { param($h) @(@{ kind = 'number'; value = 1746; of = 0; x = 78; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = $h; of = 0; x = 123; y = 145; after = $false; hue = 'red' }, @{ kind = 'bar'; value = 0.183; of = $null; x = 89; y = 145; after = $false; hue = 'red' }) }
+    foreach ($i in 0..3) { Add-PantheonLivePanelSample -Live $cb -At (10000 + 2000 * $i) -Tokens (& $cbTok 36127) }
+    $cbr = Get-PantheonLiveCryopodRing -Activity $cb.activity -NowMs 16500
+    Test-Check 'Live (2026-12-12): the cryopod ring takes its full health from its bar when the highest seen is too low (18%, not 100%)' { $cbr -and $cbr.pct -eq 18 }
+    $cbLow = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { [void](Import-PantheonLiveVision); `$c = [System.Drawing.Image]::FromFile('$(Join-Path $repoRoot 'tests\fixtures\pictures\panel-defense-cryopod-low.png')'); `$b = New-Object System.Drawing.Bitmap 1920, 1080; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.DrawImage(`$c, 30, 60, `$c.Width, `$c.Height); `$g.Dispose(); `$c.Dispose(); `$v = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens (Read-PantheonLivePanel -Bitmap `$b); 'shields=' + `$v.cryopodShields.value + ' health=' + `$v.cryopodHealth.value + ' bar=' + `$v.cryopodBar.value }") 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Test-Check 'Screen reader (2026-12-12): the cryopod at 18.7% (36,127 of about 192,700): its numbers and its bar read (0.17 to 0.20)' {
+        $cbLow -match 'shields=1746 health=36127 bar=(0\.\d+)' -and [double]$Matches[1] -ge 0.17 -and [double]$Matches[1] -le 0.2 }
     # Shields spent and health falling: a look near the health taken is taken at once; the shields' fall takes three looks.
     foreach ($at in 18000, 20000, 22000) { Add-PantheonLivePanelSample -Live $cy -At $at -Tokens (& $cyTok 0 33012) }
     $cyr2 = Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 22500
@@ -3580,6 +3591,8 @@ info={
     $orOne = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = $orBox.LifeLeftAt })) { $r -join ',' })
     $orTwo = @(foreach ($r in (Get-PantheonOverlayRects -Box $orBox)) { $r -join ',' })
     $orOld = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = [DateTime]::UtcNow.AddSeconds(-10) })) { $r -join ',' })
+    $orPop = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ PopRect = @(372, 121, 260, 50) })) { $r -join ',' })
+    Test-Check 'Overlay (2026-12-12): a cryopod alert sliding out of its ring is blanked out of the panel before it is read' { $orPop.Count -eq 1 -and $orPop[0] -eq '372,121,260,50' }
     # 0.1.86 wrote $State.RainCurve, which the helper's state did not have: every live update failed under strict mode
     # and no ring or time left was drawn. Every $State.<Field> the helper sets must be in the state it starts with.
     $stText = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))

@@ -125,7 +125,7 @@ namespace Pantheon {
             $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
             $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
             $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-            $gold = $(if ($popBox.anchor -eq 'rain') { $rainBox.color } else { $gaugeBox.color })
+            $gold = $(if ($popBox.anchor -eq 'rain') { $rainBox.color } elseif ($popBox.anchor -eq 'cryo') { [System.Drawing.Color]::FromArgb(255, 232, 96, 64) } else { $gaugeBox.color })
             $g.FillRectangle((New-Object System.Drawing.SolidBrush $gold), 0, 4, 4, $h - 8)
             $sz = $g.MeasureString($popBox.text, $popBox.font, $w - 24)
             $g.DrawString($popBox.text, $popBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), (New-Object System.Drawing.RectangleF 14, ([single](($h - $sz.Height) / 2)), ([single]($w - 24)), ([single]$sz.Height)))
@@ -137,14 +137,29 @@ namespace Pantheon {
             $pb = $popBox; $now = [DateTime]::UtcNow
             if ($pb.phase -eq 'idle') { if ($popQ.Count) { $pb.phase = 'wait' } else { return } }
             if ($pb.phase -eq 'wait') {
-                $anc = $(if ($popQ[0].anchor -eq 'rain') { $rainG } else { $gauge })
-                if (-not $anc.Visible) { return }
+                $anc = $(if ($popQ[0].anchor -eq 'rain') { $rainG } elseif ($popQ[0].anchor -eq 'cryo') { $rings } else { $gauge })
+                # (2026-12-12) The cryopod's ring went away before its alert came out: the alert is dropped (it was queued
+                # here only while the ring showed, and a late one would be stale).
+                if (-not $anc.Visible) { if ($popQ[0].anchor -eq 'cryo') { $popQ.RemoveAt(0); $pb.phase = 'idle' }; return }
                 $pb.text = [string]$popQ[0].text; $pb.anchor = [string]$popQ[0].anchor; $popQ.RemoveAt(0)
                 $gb = $anc.Bounds; $k = $gb.Height / 66.0
                 $ppx = [int][Math]::Max(13, 15 * $k)
                 if ($ppx -ne $pb.px) { if ($pb.font) { $pb.font.Dispose() }; $pb.px = $ppx; $pb.font = New-Object System.Drawing.Font('Segoe UI', [single]$ppx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
                 $mg = $pop.CreateGraphics(); $tw = $mg.MeasureString($pb.text, $pb.font).Width; $mg.Dispose()
                 $pb.full = [int][Math]::Min(520 * $k, $tw + 30); $pb.h = $gb.Height; $pb.x = $gb.Right + [int](6 * $k); $pb.y = $gb.Y
+                # (2026-12-12, the owner's ask: the defense target's health alerts slide out like the boss ones) From the
+                # cryopod's ring: level with it, right of its blue ring (the ring's middle is the form's, 32 rows across).
+                if ($pb.anchor -eq 'cryo') {
+                    $rk = $ringBox.k; $cd = @($ringBox.data | Where-Object { $_['cryo'] } | Select-Object -First 1)
+                    $cy = $(if ($cd.Count) { ([double]$cd[0].y + 26 - $ringBox.top) * $rk } else { $gb.Height / 2.0 })
+                    $pb.h = [int](48 * $rk); $pb.x = $gb.X + [int]($gb.Width / 2.0 + 38 * $rk); $pb.y = $gb.Y + [int]($cy - $pb.h / 2.0)
+                    $ppx = [int][Math]::Max(13, 15 * $rk)
+                    if ($ppx -ne $pb.px) { if ($pb.font) { $pb.font.Dispose() }; $pb.px = $ppx; $pb.font = New-Object System.Drawing.Font('Segoe UI', [single]$ppx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                    $mg = $pop.CreateGraphics(); $tw = $mg.MeasureString($pb.text, $pb.font).Width; $mg.Dispose()
+                    $pb.full = [int][Math]::Min(520 * $rk, $tw + 30)
+                    # Its box in 1080-high rows, for the helper to blank out before reading the panel (Get-PantheonOverlayRects).
+                    $ar = $Box.Area; if ($ar -and $ar.Width -gt 0 -and $rk -gt 0) { $Box.PopRect = @([int](($pb.x - $ar.X) / $rk), [int](($pb.y - $ar.Y) / $rk), [int]($pb.full / $rk) + 2, [int]($pb.h / $rk) + 2) }
+                }
                 $pb.w = 1.0; $pb.phase = 'out'
                 $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, 1, $pb.h
                 $pop.Show()
@@ -154,7 +169,7 @@ namespace Pantheon {
             switch ($pb.phase) {
                 'out' { $pb.w = [Math]::Min($pb.full, $pb.w + $step); if ($pb.w -ge $pb.full) { $pb.phase = 'hold'; $pb.until = $now.AddSeconds(6) } }
                 'hold' { if ($now -gt $pb.until -or ($popQ.Count -and $now -gt $pb.until.AddSeconds(-3))) { $pb.phase = 'in' }; return }
-                'in' { $pb.w = [Math]::Max(0, $pb.w - $step); if ($pb.w -le 0) { $pop.Hide(); $pb.phase = 'idle'; return } }
+                'in' { $pb.w = [Math]::Max(0, $pb.w - $step); if ($pb.w -le 0) { $pop.Hide(); $pb.phase = 'idle'; $Box.PopRect = $null; return } }
             }
             $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, ([int][Math]::Max(1, $pb.w)), $pb.h
             $pop.Invalidate()
@@ -381,6 +396,8 @@ namespace Pantheon {
             while ($Box.Queue.Count -gt 0) {
                 $q = $Box.Queue[0]; $Box.Queue.RemoveAt(0)
                 if ([string]$q.kind -in 'boss', 'rain') { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = [string]$q.text; anchor = [string]$q.kind }) }; continue }
+                # (2026-12-12, the owner's ask) The cryopod's health alerts slide out of its ring while it shows; a toast otherwise.
+                if ([string]$q.kind -eq 'alert' -and ([string]$q.text).StartsWith('The cryopod') -and $rings.Visible -and @($ringBox.data | Where-Object { $_['cryo'] }).Count) { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = [string]$q.text; anchor = 'cryo' }) }; continue }
                 $secs = $(if ($q.kind -in 'alert', 'boss', 'rain') { 7 } else { 5 })
                 [void]$shown.Add(@{ text = [string]$q.text; kind = [string]$q.kind; until = $now.AddSeconds($secs); h = 0 })
                 while ($shown.Count -gt 3) { $shown.RemoveAt(0) }
@@ -426,6 +443,8 @@ function Get-PantheonOverlayRects {
     $now = [DateTime]::UtcNow
     $ld = $Box['LifeLeft']
     if ($ld -and $Box['LifeLeftAt'] -and ($now - [DateTime]$Box['LifeLeftAt']).TotalSeconds -lt 4) { $out += ,@(([int]$ld.x + 46), ([int]$ld.y - 3), 118, 21) }
+    # (2026-12-12) The cryopod's alert sliding out of its ring.
+    if ($Box['PopRect']) { $out += ,@($Box['PopRect']) }
     $sd = @($Box['Siphons'] | Where-Object { $_ })
     if ($sd.Count -and $Box['SiphonsAt'] -and ($now - [DateTime]$Box['SiphonsAt']).TotalSeconds -lt 4) {
         $ys = @($sd | ForEach-Object { [int]$_.y }); $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum

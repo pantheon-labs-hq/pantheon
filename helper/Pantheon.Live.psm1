@@ -1493,6 +1493,8 @@ function ConvertTo-PantheonPanelValues {
             if ($c.Count -and $r.Count) { $r = @($r | Where-Object { $_.x -gt $c[0].x -and $_.x -lt $c[0].x + 160 -and [math]::Abs($_.y - $c[0].y) -le 6 }) }
             if ($c.Count) { $v.cryopodShields = @{ value = $c[0].value; x = $c[0].x; y = $c[0].y } }
             if ($r.Count) { $v.cryopodHealth = @{ value = $r[0].value; x = $r[0].x; y = $r[0].y } }
+            # Its health bar's share full (the reader's 'bar' token on its line), for its full health.
+            if ($r.Count) { $bar = @($t | Where-Object { $_.kind -eq 'bar' -and [math]::Abs($_.y - $r[0].y) -le 3 } | Select-Object -First 1); if ($bar.Count) { $v.cryopodBar = @{ value = [double]$bar[0].value; x = 89; y = $r[0].y } } }
         }
         'mirrordefense' {
             $f = @($t | Where-Object { $_.kind -eq 'fraction' -and $_.value -le $_.of -and $_.of -le 200 })
@@ -1550,6 +1552,16 @@ function Add-PantheonLivePanelSample {
     $o = $a.objective
     if (-not $o.panel) { $o.panel = @{}; $o.panelSeen = @{}; $o.panelMax = @{}; $o.panelAlerted = @{} }
     $vals = ConvertTo-PantheonPanelValues -Mode $o.mode -Tokens $Tokens
+    # (2026-12-12, the owner's defense on Belenus) The cryopod's full health, from its bar: its health over the bar's
+    # share, kept from the last 9 looks with the bar between 10% and 92% (thinner or fuller, a pixel is too much).
+    if ($vals.Contains('cryopodBar')) {
+        $bf = [double]$vals['cryopodBar'].value; $vals.Remove('cryopodBar')
+        if ($vals.Contains('cryopodHealth') -and $bf -ge 0.1 -and $bf -le 0.92) {
+            if (-not $o.Contains('cryoFull')) { $o.cryoFull = New-Object System.Collections.ArrayList }
+            [void]$o.cryoFull.Add([double]$vals['cryopodHealth'].value / $bf)
+            while ($o.cryoFull.Count -gt 9) { $o.cryoFull.RemoveAt(0) }
+        }
+    }
     if ($o.mode -eq 'survival' -and $a.Contains('siphonBars') -and $a.siphonBars.Count) { Add-PantheonLiveSiphonSample -A $a -At $At -Tokens $Tokens }
     foreach ($name in @($vals.Keys)) {
         $nv = $vals[$name]
@@ -1604,6 +1616,20 @@ function ConvertTo-PantheonSyndicateName {
     return ($Key -creplace '(?<=[a-z])(?=[A-Z])', ' ')
 }
 
+function Get-PantheonLiveCryopodFull {
+    # (2026-12-12) The cryopod's full health: the highest seen, unless its bar says otherwise (the median of 3 looks or
+    # more, more than 12% away): Pantheon started after the cryopod was hit (the highest seen is too low), or a misread
+    # was taken. Its health shown now is the least it can be.
+    param($Objective, [double]$Health)
+    $o = $Objective
+    $seen = [double]$o.panelMax['cryopodHealth']
+    if ($o.Contains('cryoFull') -and $o.cryoFull.Count -ge 3) {
+        $s = @($o.cryoFull | Sort-Object); $med = [double]$s[[int][math]::Floor($s.Count / 2)]
+        if ($seen -le 0 -or [math]::Abs($seen - $med) / $med -gt 0.12) { return [math]::Max($med, $Health) }
+    }
+    return [math]::Max($seen, $Health)
+}
+
 function Get-PantheonLiveCryopodRing {
     # (2026-12-12, the owner's ask) The Defense cryopod's ring: its health over the highest seen (pct), and whether it
     # has shields (shield: $true / $false, the blue ring outside; $null when not read in the last 15 s, as they are
@@ -1615,7 +1641,7 @@ function Get-PantheonLiveCryopodRing {
     $o = $a.objective; $s = $o.panel['cryopodShields']; $h = $o.panel['cryopodHealth']
     if (-not $h -or ($NowMs - [long]$h.at) -gt 10000) { return $null }
     if ($s -and ($NowMs - [long]$s.at) -gt 15000) { $s = $null }
-    $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
+    $mh = Get-PantheonLiveCryopodFull -Objective $o -Health ([double]$h.value)
     if ($mh -le 0) { return $null }
     return @{ pct = [int][math]::Round(100 * $h.value / $mh); y = [int]$h.y; shield = $(if ($s) { [double]$s.value -gt 0 } else { $null }); shields = $(if ($s) { $s.value } else { $null }); health = $h.value }
 }
@@ -1693,7 +1719,7 @@ function Test-PantheonLivePanelAlert {
     if ($Name -eq 'lifeSupport') { $pct = $Value }
     else {
         if (-not $o.panelMax[$Name] -or $Value -gt $o.panelMax[$Name]) { $o.panelMax[$Name] = $Value; $o.panelAlerted[$Name] = @{} }
-        $pct = 100.0 * $Value / $o.panelMax[$Name]
+        $pct = $(if ($Name -eq 'cryopodHealth') { 100.0 * $Value / (Get-PantheonLiveCryopodFull -Objective $o -Health $Value) } else { 100.0 * $Value / $o.panelMax[$Name] })
     }
     if (-not $o.panelAlerted[$Name]) { $o.panelAlerted[$Name] = @{} }
     $done = $o.panelAlerted[$Name]
