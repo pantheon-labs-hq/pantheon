@@ -1830,6 +1830,41 @@
       "match": "Canceling Dodge Roll because of Equip",
       "status": "noise",
       "note": "movement"
+    },
+    {
+      "match": "AscensionMission\\.lua: ",
+      "status": "noise",
+      "note": "Ascension set-up, agents, the pod (the phases are read)"
+    },
+    {
+      "match": "LoopDefend\\.lua: (?!Loop Defense wave)",
+      "status": "noise",
+      "note": "the cave defense set-up (the waves are read)"
+    },
+    {
+      "match": "SpawnPet\\.lua: (No nemesis data|NemesisGe)",
+      "status": "noise",
+      "note": "a nemesis guard"
+    },
+    {
+      "match": "RadialBlindAbility\\.lua: PPF",
+      "status": "noise",
+      "note": "a blind fading"
+    },
+    {
+      "match": "BursaSpawnScript\\.lua: Bursa spawner unhandled",
+      "status": "noise",
+      "note": "Bursa spawner"
+    },
+    {
+      "match": "Ending nemesis encounter",
+      "status": "noise",
+      "note": "a nemesis gone"
+    },
+    {
+      "match": "^\\s+/Lotus/Types/Lore/",
+      "status": "noise",
+      "note": "a mission's song fragment list"
     }
   ]
 }

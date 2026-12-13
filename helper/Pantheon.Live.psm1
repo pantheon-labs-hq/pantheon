@@ -526,6 +526,8 @@ $script:LiveRules = @(
     @{ key = 'Logged in '; rx = 'Sys \[Info\]: Logged in (?<who>\S+)'; name = 'self' }
     # "<who> was downed by 315 / 314 damage from a level 155 Entropic using a DarkKuvaEximusGuidedProj" (the "from"
     # and "level" parts are not always there); "was killed by" is the same shape.
+    # (2026-12-13) A Loop Defense's 'Scheduling simulated damage' is not a down: caught first and left alone.
+    @{ key = 'Scheduling simulated damage'; name = 'mode'; what = 'none' }
     @{ key = ' damage'; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from a (?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using a (?<with>\S+))?\s*$'; name = 'down' }
     @{ key = 'using Second Chance'; rx = 'Player revived using Second Chance'; name = 'secondChance' }
     @{ key = 'NotifyDied'; rx = 'Sentinel with ID \d+ owned by (?<who>[^/]+)/'; name = 'companionDied' }
@@ -580,6 +582,11 @@ $script:LiveRules = @(
     @{ key = 'Pillars corrupted increased'; rx = 'Void Cascade\): Pillars corrupted increased to: (?<n>\d+)'; name = 'mode'; what = 'vcCorrupted' }
     # Disruption
     # (2026-12-13, the owner's Legacyte Harvest, MT_ENDLESS_CAPTURE) Kalymos comes, tracks a Legacyte, the fight, the capture.
+    # (2026-12-13, the owner's Ascension on Brutus, with a Sister of Parvos at the top) The cave, the pod, the elevator's ride
+    # (an assault squad boards every 31 s or so), the Sister, extraction.
+    @{ key = 'AscensionMission.lua: Changing state to: '; rx = 'Changing state to: (?<k>CAVE PHASE|POD INTO ELEVATOR PHASE|ELEVATOR PHASE|SISTER_FIGHT|EXTRACTION PHASE)'; name = 'mode'; what = 'asState' }
+    @{ key = 'AscensionMission.lua: Starting Assault Elevator'; name = 'mode'; what = 'asAssault' }
+    @{ key = 'Sister of Parvos died on Ascension'; name = 'mode'; what = 'asSister' }
     # (2026-12-13, the owner's Kuva Flood on a reactor Sabotage, Gradivus) The reactor's steps, and the Kuva siphon told by
     # the Lotus's and the Worm Queen's lines (the log has no other trace of it).
     @{ key = 'Sabotage: Coolant Cells Removed: '; rx = 'Coolant Cells Removed: (?<n>\d+) / (?<t>\d+)'; name = 'mode'; what = 'sbCoolant' }
@@ -692,6 +699,29 @@ function Add-PantheonLiveModeLine {
     $n = $(if ($M.Groups['n'].Success) { [int]$M.Groups['n'].Value } else { 0 })
     $set = { param([string]$Mode) $o.mode = $Mode }
     switch ($What) {
+        'none' { }
+        # --- (2026-12-13) Ascension: the cave, the pod, the elevator's ride, the Sister at the top, extraction
+        'asState' {
+            & $set 'ascension'; $d.stateAt = $At
+            $mmss = { param([long]$ms) $sec = [int][math]::Floor($ms / 1000); '{0}:{1:00}' -f [int][math]::Floor($sec / 60), ($sec % 60) }
+            switch ($M.Groups['k'].Value) {
+                'CAVE PHASE' { $d.state = 'cave'; & $ev 'objective' 'Ascension: hold the cave' }
+                'POD INTO ELEVATOR PHASE' { $d.state = 'pod'; & $ev 'objective' 'Cave cleared: get the pod into the elevator' }
+                'ELEVATOR PHASE' { $d.state = 'elevator'; $d.rideAt = $At; & $ev 'objective' 'The elevator is rising: hold it until the top' -Notify }
+                'SISTER_FIGHT' {
+                    $d.state = 'sister'; $d.sisterAt = $At
+                    $ride = $(if ($d.rideAt) { ' after ' + (& $mmss ($At - [long]$d.rideAt)) } else { '' })
+                    & $ev 'objective' "The elevator is at the top$($ride): a Sister of Parvos is here" -Notify
+                }
+                'EXTRACTION PHASE' { $d.state = 'extract'; & $ev 'objective' 'Ascension done: extract' }
+            }
+        }
+        'asAssault' { & $set 'ascension'; $d.assaults = [int]$d.assaults + 1; if ($d.assaults -eq 1) { & $ev 'objective' 'An assault squad is boarding the elevator' } }
+        'asSister' {
+            & $set 'ascension'; $d.sisterDone = $At
+            $tt = $(if ($d.sisterAt) { $sec = [int][math]::Floor(($At - [long]$d.sisterAt) / 1000); ' in {0}:{1:00}' -f [int][math]::Floor($sec / 60), ($sec % 60) } else { '' })
+            & $ev 'objective' "Sister of Parvos killed$tt" -Notify
+        }
         # --- (2026-12-13) A reactor Sabotage's steps, and a Kuva siphon outside a Kuva Survival (a Kuva Flood)
         'sbCoolant' { $d.coolant = $n; $d.coolantOf = [int]$M.Groups['t'].Value; & $ev 'objective' "Coolant cell removed ($n of $($d.coolantOf))" }
         'sbFuel' { $d.fuel = [int]$d.fuel + 1; & $ev 'objective' 'Fuel cell in' }

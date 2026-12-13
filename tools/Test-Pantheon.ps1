@@ -3819,6 +3819,27 @@ info={
         ($kfEv -contains 'Coolant cell removed (1 of 1)') -and ($kfEv -contains 'Fuel cell in') -and ($kfEv -contains 'Reactor console hacked: it is going critical') -and
         ($kfEv -contains 'A magnetic hazard across the map') -and ($kfEv -contains 'A Kuva siphon is up: destroy its tendrils') -and
         ($kfEv -contains 'Siphon tendril destroyed (2 so far)') -and @($kfEv | Where-Object { $_ -eq 'Kuva siphon destroyed' }).Count -eq 1 }
+    # (2026-12-13, the owner's Ascension on Brutus) The cave, the pod, the ride, the Sister of Parvos at the top, extraction.
+    $as = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $as -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Brutus (Uranus) - THE STEEL PATH',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASCENSION with location SolNode1',
+        '30.000 Script [Info]: AscensionMission.lua: Changing state to: CAVE PHASE',
+        '35.000 Script [Info]: LoopDefend.lua: Scheduling simulated damage',
+        '100.000 Script [Info]: AscensionMission.lua: Changing state to: POD INTO ELEVATOR PHASE',
+        '130.000 Script [Info]: AscensionMission.lua: Changing state to: ELEVATOR PHASE',
+        '190.000 Script [Info]: AscensionMission.lua: Starting Assault Elevator',
+        '221.000 Script [Info]: AscensionMission.lua: Starting Assault Elevator',
+        '399.000 Script [Info]: AscensionMission.lua: Changing state to: SISTER_FIGHT',
+        '417.500 Script [Info]: AscensionMission.lua: Sister of Parvos died on Ascension, give reward!',
+        '417.600 Script [Info]: AscensionMission.lua: Changing state to: EXTRACTION PHASE')
+    $asEv = @($as.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): Ascension: the cave, the pod, the ride (timed), one assault told, the Sister killed (timed), extract' {
+        $as.activity.objective.mode -eq 'ascension' -and $as.activity.objective.detail.assaults -eq 2 -and
+        ($asEv -contains 'Ascension: hold the cave') -and ($asEv -contains 'Cave cleared: get the pod into the elevator') -and
+        ($asEv -contains 'The elevator is rising: hold it until the top') -and @($asEv | Where-Object { $_ -eq 'An assault squad is boarding the elevator' }).Count -eq 1 -and
+        ($asEv -contains 'The elevator is at the top after 4:29: a Sister of Parvos is here') -and ($asEv -contains 'Sister of Parvos killed in 0:18') -and
+        ($asEv -contains 'Ascension done: extract') -and -not @($as.events | Where-Object { $_.kind -eq 'down' }).Count }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

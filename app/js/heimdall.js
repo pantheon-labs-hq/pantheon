@@ -320,6 +320,14 @@ function heimdallActivityCards(a, now, live) {
       extra = [Number(d.score || 0).toLocaleString() + ' destruction points', d.squads ? (d.squadsKilled || 0) + ' of ' + d.squads + ' hit squads killed' : null].filter(Boolean).join(' · ');
     }
     // (s59) The modes of the owner's gauntlet, from objective.detail (Pantheon.Live.psm1, Add-PantheonLiveModeLine).
+    // (2026-12-13) Ascension: the cave, the pod, the elevator's ride, the Sister, extraction.
+    else if (o.mode === 'ascension') {
+      const d = o.detail || {};
+      value = { cave: 'Hold the cave', pod: 'Get the pod into the elevator', elevator: 'The elevator is rising', sister: 'Kill the Sister of Parvos', extract: 'Extract' }[d.state] || 'Ascension';
+      if (d.state === 'sister' && d.sisterDone) value = 'Extract';
+      note = d.stateAt && !ended && d.state !== 'extract' ? 'For ' + heimdallSpan(now - d.stateAt) : null;
+      extra = [d.assaults ? d.assaults + (d.assaults === 1 ? ' assault squad' : ' assault squads') + ' on the elevator' : null, d.sisterDone && d.sisterAt ? 'Sister killed in ' + heimdallSpan(d.sisterDone - d.sisterAt) : null].filter(Boolean).join(' · ');
+    }
     // (2026-12-13) A reactor Sabotage (and a Kuva Flood's siphon on it).
     else if (o.mode === 'sabotage' && o.detail && (o.detail.coolant || o.detail.fuel || o.detail.hacked || o.detail.siphonAt)) {
       const d = o.detail;
