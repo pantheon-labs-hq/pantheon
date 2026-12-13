@@ -1495,7 +1495,7 @@ namespace Pantheon
             try
             {
                 byte[] px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length);
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = PanelLuma == 1 ? Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])) : PanelLuma == 2 ? (byte)((Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) + Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]))) / 2) : Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
             }
             finally { src.UnlockBits(d); }
             // Text stands above its surroundings: brighter than the mean of a square around it by PanelContrast (the
@@ -1661,6 +1661,8 @@ namespace Pantheon
         }
         public static List<int[]> LastPieces; public static Rectangle LastArea;   // for looking at the cut
         public static int PanelThreshold = 60, PanelContrast = 30, PanelWindow = 12;
+        // How a pixel's lightness is taken: 0 its brightest channel, 1 its dimmest (white text on a coloured background), 2 between.
+        public static int PanelLuma = 0;
 
         // The taught characters (helper\panel-glyphs.json), set once by the caller.
         static List<Tuple<string, ulong[], double, double>> panelGlyphs = new List<Tuple<string, ulong[], double, double>>();

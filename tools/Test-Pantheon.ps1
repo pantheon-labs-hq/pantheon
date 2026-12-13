@@ -3275,6 +3275,23 @@ info={
     Remove-Item -LiteralPath $freshScript -ErrorAction SilentlyContinue
     Test-Check 'Screen reader (s59): its first load in a fresh helper does not throw under strict mode, and the panel and squad readers load their taught characters' {
         ($fresh -join ' ') -match 'vision=True panel=True squad=True' -and -not (($fresh -join ' ') -match 'threw|cannot be retrieved') }
+    # (2026-12-12) White text on a yellow background (the owner's Fornax survival): by each pixel's brightest channel the
+    # percentage is lost in the background; read by its dimmest too, it is 72%.
+    $yellowScript = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-yellow-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    [IO.File]::WriteAllText($yellowScript, @"
+`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking
+& `$m {
+    [void](Import-PantheonLiveVision)
+    `$crop = [System.Drawing.Image]::FromFile('$(Join-Path $repoRoot 'tests\fixtures\pictures\panel-life-support-yellow.png')')
+    `$b = New-Object System.Drawing.Bitmap 1920, 1080
+    `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.DrawImage(`$crop, 30, 60, `$crop.Width, `$crop.Height); `$g.Dispose(); `$crop.Dispose()
+    `$t = Read-PantheonLivePanel -Bitmap `$b; `$b.Dispose()
+    @(`$t | Where-Object { `$_.kind -eq 'percent' } | ForEach-Object { "`$(`$_.value)@`$(`$_.x)" }) -join ' '
+}
+"@)
+    $yellow = @(powershell -NoProfile -ExecutionPolicy Bypass -File $yellowScript 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Remove-Item -LiteralPath $yellowScript -ErrorAction SilentlyContinue
+    Test-Check 'Screen reader (2026-12-12): life support read on a yellow background (each pixel by its dimmest channel too)' { $yellow -match '(^| )72@11[0-9]( |$)' }
     # --- (s59) Trades with players and purchases from vendors, followed live ---
     $tl = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $tl -Lines @(

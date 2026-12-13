@@ -911,9 +911,21 @@ function Read-PantheonLivePanel {
     }
     $s = $Bitmap.Height / 1080.0
     $area = New-Object System.Drawing.Rectangle ([int](30 * $s)), ([int](60 * $s)), ([int](430 * $s)), ([int]($(if ($Tall) { 460 } else { 260 }) * $s))
-    $lines = [Pantheon.Vision]::PanelShapes($Bitmap, $area)
-    [Pantheon.Vision]::ReadPanelText($lines)
-    return @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters } })
+    # (2026-12-12) Read twice: by each pixel's brightest channel (red text, the siphons' health) and by its dimmest
+    # (white text on a yellow, cyan or pale background, where the brightest channel is as bright as the text). On the
+    # owner's screenshots of the day the life support percentage was read on 6 of 10 by the first alone, 8 by the
+    # second. A token the second reads at the place of one the first read replaces it.
+    $read = {
+        param([int]$luma)
+        [Pantheon.Vision]::PanelLuma = $luma
+        $lines = [Pantheon.Vision]::PanelShapes($Bitmap, $area)
+        [Pantheon.Vision]::ReadPanelText($lines)
+        @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters } })
+    }
+    try { $bright = @(& $read 0); $white = @(& $read 1) } finally { [Pantheon.Vision]::PanelLuma = 0 }
+    $out = @($white)
+    foreach ($t in $bright) { if (-not @($white | Where-Object { [math]::Abs($_.x - $t.x) -le 12 -and [math]::Abs($_.y - $t.y) -le 8 }).Count) { $out += $t } }
+    return @($out | Sort-Object { $_.y }, { $_.x })
 }
 
 function Import-PantheonLiveVision {
