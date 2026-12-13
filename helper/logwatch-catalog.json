@@ -1755,6 +1755,21 @@
       "match": "Store(Redux|LandingPage)\\.lua: ",
       "status": "noise",
       "note": "the Market"
+    },
+    {
+      "match": "WaveDefend\\.lua: --- ",
+      "status": "noise",
+      "note": "a Defense wave's spawn table (each spawn is read)"
+    },
+    {
+      "match": "WaveDefend\\.lua: Could not spawn ",
+      "status": "noise",
+      "note": "a Defense spawn with no room"
+    },
+    {
+      "match": "^Script \\[Info\\]: #Defense\\.lua: ",
+      "status": "noise",
+      "note": "the 1999 Defense zones"
     }
   ]
 }
