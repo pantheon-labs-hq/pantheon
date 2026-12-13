@@ -28,9 +28,12 @@ function heimdallStart() {
 // and the chance of at least one. Companions and mounts are counted apart. Bosses come from the boss list by name.
 function heimdallPct(p) { return p >= 99.5 && p < 100 ? '>99%' : p >= 10 ? p.toFixed(0) + '%' : p >= 1 ? p.toFixed(1) + '%' : p >= 0.1 ? p.toFixed(2) + '%' : p.toFixed(3) + '%'; }
 // (2026-12-12) Kuva siphons in a Kuva Survival: started, finished, destroyed, running now.
-function heimdallSiphons(s) {
+function heimdallSiphons(s, health) {
+  // health (live only): the running siphons' health read from the objective panel, oldest first.
   const run = Math.max(0, s.started - s.done - s.lost);
-  return 'Kuva siphons: ' + s.started + ' started, ' + s.done + ' finished, ' + s.lost + ' destroyed' + (run ? ', ' + run + ' running' : '');
+  const hp = (health || []).map(h => h.pct == null ? 'not read yet' : h.pct + '%');
+  return 'Kuva siphons: ' + s.started + ' started, ' + s.done + ' finished, ' + s.lost + ' destroyed' + (run ? ', ' + run + ' running' : '') +
+    (hp.length ? ' (health ' + hp.join(', ') + ')' : '');
 }
 function heimdallEnemies(a) {
   // The bosses are among the creatures by type (the Hokra brothers as lettered Esoptrolysts), so not added again by name.
@@ -352,7 +355,8 @@ function heimdallActivityCards(a, now, live) {
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,
       a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
       a.jesters ? a.jesters + ' Jesters in the mission' : null,
-      a.siphons ? heimdallSiphons(a.siphons) : null,
+      a.siphons ? heimdallSiphons(a.siphons, a.siphonHealth) : null,
+      a.larvlings ? 'Kuva Larvlings: ' + a.larvlings + ' (a mercy on one makes a Kuva Lich)' : null,
       a.fastUntil && a.fastUntil > now && !ended ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null,
       a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));
     // The gear that gained XP (written at the mission's end), named from the account when it is loaded.

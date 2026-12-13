@@ -80,6 +80,9 @@ function New-PantheonLiveActivity {
         # Survival ("Survival: Kuva: Extractor setup started... / defense completed / destroyed").
         enemyInfo = @{}; nextSpawn = $null; lastKind = $null
         siphons = @{ started = 0; done = 0; lost = 0 }
+        # (2026-12-12, the owner's ask: a ring with each running siphon's health) Each running siphon in the order it
+        # started, its health read from the objective panel (Add-PantheonLiveSiphonSample): @{ value; max; y; at; seen; seenAt }.
+        siphonBars = New-Object System.Collections.ArrayList
         # (2026-12-12) Which player each Warframe in the mission is ("TennoAvatar3080 with ID 3080 [...] has new player:
         # <name>"): a Security Bypass picked up names the avatar. bypassMine: the ones the player picked up.
         avatars = @{}; bypassMine = 0
@@ -379,6 +382,9 @@ $script:LiveRules = @(
     # (2026-12-12, the owner's Kuva Fortress survival) A Security Bypass picked up, by whom (the action line after it is
     # the same pick-up); the alarm panel hacked at the start of a Kuva survival.
     @{ key = 'Sending /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed'; rx = 'DSurvivalSecurityBypassUsed\w* to (?<who>\S+)'; name = 'bypassSpent' }
+    # (2026-12-12, the owner's ask) A Kuva Larvling (its mercy makes a Kuva Lich): its creature, with the Queen's guard's
+    # transmission ("KuvaLich/LichTeaseEvent/...") at the same moment.
+    @{ key = 'OnAgentCreated /Npc/KuvaLarvling'; rx = 'OnAgentCreated /Npc/KuvaLarvling'; name = 'larvling' }
     @{ key = 'Security Bypass picked up by'; rx = 'Security Bypass picked up by (?<av>\S+)'; name = 'bypassPick' }
     @{ key = 'Survival: Alarm panel hacked'; rx = 'Survival: Alarm panel hacked'; name = 'alarmHacked' }
     @{ key = 'Spawned SecurityCredentialsPickup'; rx = 'Spawned SecurityCredentialsPickup'; name = 'bypassKey' }
@@ -948,9 +954,17 @@ function Add-PantheonLiveLines {
                 if ($a) {
                     $sp = $a.siphons
                     switch ($m.Groups['s'].Value) {
-                        'setup started' { $sp.started++ }
-                        'defense completed' { $sp.done++ }
-                        'destroyed' { $sp.lost++ }
+                        'setup started' { $sp.started++; [void]$a.siphonBars.Add(@{ value = $null; max = 0; y = 0; at = 0; seen = $null; seenAt = 0 }) }
+                        # A defense lasts the same time for each, so the one that finishes is the oldest; the one destroyed
+                        # is taken to be the one with the least health read.
+                        'defense completed' { $sp.done++; if ($a.siphonBars.Count) { $a.siphonBars.RemoveAt(0) } }
+                        'destroyed' {
+                            $sp.lost++
+                            if ($a.siphonBars.Count) {
+                                $lo = 0; for ($i = 1; $i -lt $a.siphonBars.Count; $i++) { if ($null -ne $a.siphonBars[$i].value -and ($null -eq $a.siphonBars[$lo].value -or $a.siphonBars[$i].value / [math]::Max(1, $a.siphonBars[$i].max) -lt $a.siphonBars[$lo].value / [math]::Max(1, $a.siphonBars[$lo].max))) { $lo = $i } }
+                                $a.siphonBars.RemoveAt($lo)
+                            }
+                        }
                     }
                     $run = $sp.started - $sp.done - $sp.lost; if ($run -lt 0) { $run = 0 }
                     $txt = switch ($m.Groups['s'].Value) { 'setup started' { "Kuva siphon started ($run running)" } 'defense completed' { "Kuva siphon finished ($($sp.done) done, $($sp.lost) lost)" } default { "Kuva siphon destroyed ($($sp.done) done, $($sp.lost) lost)" } }
@@ -1221,6 +1235,9 @@ function Add-PantheonLiveLines {
                 }
                 if ($a) { $a.bypassSpentAt = $at }
             }
+            'larvling' {
+                if ($a) { $a.larvlings = [int]$a.larvlings + 1; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'A Kuva Larvling is here: a mercy on it makes a Kuva Lich' -Notify }
+            }
             'alarmHacked' { if ($a) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Alarm panel hacked' } }
             'xp' {
                 if ($a -and $a.kind -eq 'mission') {
@@ -1311,7 +1328,7 @@ function ConvertTo-PantheonPanelValues {
     switch ($Mode) {
         'survival' {
             $p = @($t | Where-Object { $_.kind -eq 'percent' -and $_.x -lt 200 -and $_.value -le 100 })
-            if ($p.Count) { $v.lifeSupport = @{ value = $p[0].value } }
+            if ($p.Count) { $v.lifeSupport = @{ value = $p[0].value; x = $p[0].x; y = $p[0].y } }
         }
         'mirrordefense' {
             $f = @($t | Where-Object { $_.kind -eq 'fraction' -and $_.value -le $_.of -and $_.of -le 200 })
@@ -1369,6 +1386,7 @@ function Add-PantheonLivePanelSample {
     $o = $a.objective
     if (-not $o.panel) { $o.panel = @{}; $o.panelSeen = @{}; $o.panelMax = @{}; $o.panelAlerted = @{} }
     $vals = ConvertTo-PantheonPanelValues -Mode $o.mode -Tokens $Tokens
+    if ($o.mode -eq 'survival' -and $a.Contains('siphonBars') -and $a.siphonBars.Count) { Add-PantheonLiveSiphonSample -A $a -At $At -Tokens $Tokens }
     foreach ($name in @($vals.Keys)) {
         $nv = $vals[$name]
         # An alert waits for a later look near the accepted value (a misread can repeat once: 30% read twice as 3%).
@@ -1388,9 +1406,60 @@ function Add-PantheonLivePanelSample {
         $secs = $(if ($old) { [math]::Max(0, ($At - $old.at) / 1000.0) } else { 0 })
         $big = $old -and $(if ($name -in 'lifeSupport', 'tenno', 'opponent', 'conversion', 'alert') { [math]::Abs($nv.value - $old.value) -gt 15 + 3 * $secs } else { [math]::Abs($nv.value - $old.value) -gt (0.15 + 0.05 * $secs) * [math]::Max([double]$old.value, [double]$o.panelMax[$name]) })
         if ($agree -lt $(if ($big) { 3 } else { 2 })) { continue }
-        $o.panel[$name] = @{ value = $nv.value; of = $nv.of; at = $At; since = $At }
+        $o.panel[$name] = @{ value = $nv.value; of = $nv.of; at = $At; since = $At; x = $nv.x; y = $nv.y }
+        # Life support's steps, for the time it has left (Get-PantheonLiveLifeSupportLeft).
+        if ($name -eq 'lifeSupport') {
+            if (-not $o.Contains('lsSteps')) { $o.lsSteps = New-Object System.Collections.ArrayList }
+            [void]$o.lsSteps.Add(@{ at = $At; value = [double]$nv.value })
+            while ($o.lsSteps.Count -gt 60) { $o.lsSteps.RemoveAt(0) }
+        }
         Test-PantheonLivePanelAlert -Live $Live -A $a -Name $name -Value ([double]$nv.value) -At $At -Rearm
 
+    }
+}
+
+function Get-PantheonLiveLifeSupportLeft {
+    # (2026-12-12, the owner's ask: "an overlay next to the life support percentage indicator that indicates estimated
+    # time left") The log says when life support's icons change, never its percentage: the time left comes from the
+    # panel's readings. The rate is how fast it fell since it last rose (a capsule), over 6 s at least; the time left is
+    # what was read last over that rate, less the time since. $null when there is no fall to go by or the reading is
+    # older than 6 s. @{ seconds; pct; x; y } (x, y: the percentage's place, in 1080-high rows).
+    param($Activity, [long]$NowMs)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'survival') { return $null }
+    $o = $a.objective
+    if (-not $o.Contains('lsSteps') -or -not $o.panel -or -not $o.panel.lifeSupport) { return $null }
+    $ls = $o.panel.lifeSupport
+    if (($NowMs - [long]$ls.at) -gt 6000) { return $null }
+    $st = $o.lsSteps; $n = $st.Count
+    if ($n -lt 2) { return $null }
+    $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -gt $st[$i - 1].value) { $j = $i; break } }
+    $first = $st[$j]; $last = $st[$n - 1]
+    $span = ($last.at - $first.at) / 1000.0; $fell = $first.value - $last.value
+    if ($span -lt 6 -or $fell -le 0) { return $null }
+    $left = $last.value / ($fell / $span) - ($NowMs - $last.at) / 1000.0
+    return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y }
+}
+
+function Add-PantheonLiveSiphonSample {
+    # (2026-12-12, the owner's Kuva survival) Each running siphon has a block in the objective panel, under life support:
+    # its health (a red number alone on its line, 9300 full in that run, 8383 in another), a red bar, KUVA HARVESTER
+    # and its timer. Blocks stack in the order the siphons started; when one ends the others move up. A block's number
+    # is taken when two looks in a row agree (the second at most 2% over and 25% under the first: a siphon under fire
+    # loses health between looks); its first value is its 100% (the panel shows no maximum).
+    param($A, [long]$At, $Tokens)
+    $bars = $A.siphonBars
+    $nums = @($Tokens | Where-Object { $_.kind -eq 'number' -and -not $_.after -and $_.value -ge 1000 -and $_.value -lt 1000000 -and $_.x -lt 130 -and $_.y -ge 200 } | Sort-Object { $_.y })
+    # Blocks are about 85 rows apart: a number closer under another is not a block (a damage number).
+    $blocks = New-Object System.Collections.ArrayList
+    foreach ($n in $nums) { if (-not $blocks.Count -or $n.y - $blocks[$blocks.Count - 1].y -ge 55) { [void]$blocks.Add($n) } }
+    for ($i = 0; $i -lt [math]::Min($blocks.Count, $bars.Count); $i++) {
+        $b = $bars[$i]; $v = [double]$blocks[$i].value
+        $ok = $null -ne $b.seen -and ($At - $b.seenAt) -le 6000 -and $v -le $b.seen * 1.02 + 1 -and $v -ge $b.seen * 0.75 -and ($b.max -eq 0 -or $v -le $b.max * 1.02)
+        $b.seen = $v; $b.seenAt = $At
+        if (-not $ok) { continue }
+        $b.value = $v; $b.at = $At; $b.y = [int]$blocks[$i].y
+        if ($v -gt $b.max) { $b.max = $v }
     }
 }
 
@@ -1580,6 +1649,9 @@ function Get-PantheonLiveView {
             enemies = @($a.enemies.Keys | Sort-Object { -$a.enemies[$_] }, { $_ } | ForEach-Object { [ordered]@{ kind = $_; count = $a.enemies[$_] } })
             enemyInfo = $(if ($a.enemyInfo -and $a.enemyInfo.Count) { $ei = [ordered]@{}; foreach ($k in ($a.enemyInfo.Keys | Sort-Object)) { $x = $a.enemyInfo[$k]; $ei[$k] = [ordered]@{ name = $x.name; eximus = $x.eximus; levelMin = $x.levelMin; levelMax = $x.levelMax } }; $ei } else { $null })
             siphons = $(if ($a.siphons -and $a.siphons.started) { [ordered]@{ started = $a.siphons.started; done = $a.siphons.done; lost = $a.siphons.lost } } else { $null })
+            # The running siphons' health, oldest first (pct $null until read); larvlings: Kuva Larvlings seen.
+            siphonHealth = $(if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { @($a.siphonBars | ForEach-Object { [ordered]@{ pct = $(if ($null -ne $_.value -and $_.max) { [int][math]::Round(100 * $_.value / $_.max) } else { $null }); value = $_.value; y = $_.y; at = $_.at } }) } else { $null })
+            larvlings = $(if ($a.Contains('larvlings')) { $a.larvlings } else { 0 })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
@@ -1611,4 +1683,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance

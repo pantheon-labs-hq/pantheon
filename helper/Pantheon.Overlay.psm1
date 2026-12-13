@@ -13,6 +13,11 @@
 # (2026-12-11, the owner's ask) And in a mission with bosses, a small gauge at the left edge: the chance of a boss in the
 # next 10 seconds (Box.Gauge: @{ pct; at; curve }, Box.GaugeAt), a bar and its percentage over a strip of how the
 # chance rises from the last boss on. It goes when the helper stops refreshing it.
+# (2026-12-12, the owner's ask) And in a Kuva survival, a ring beside each running Kuva siphon's block in the objective
+# panel with its health left (Box.Siphons: @(@{ pct; y }), y the block's number in 1080-high rows; Box.SiphonsAt). They
+# go when the helper stops refreshing them.
+# (2026-12-12, the owner's ask) And in a survival, "Time Left: N:NN" beside life support's percentage (Box.LifeLeft:
+# @{ text; x; y }, the percentage's place in 1080-high rows; Box.LifeLeftAt).
 
 Set-StrictMode -Version 2.0
 
@@ -63,6 +68,38 @@ namespace Pantheon {
         $gauge.TransparencyKey = $gauge.BackColor
         $gauge.Size = New-Object System.Drawing.Size 10, 10
         $gaugeBox = @{ key = ''; data = $null; px = 0; small = $null; big = $null }
+        $rings = New-Object Pantheon.ToastForm
+        $rings.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $rings.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $rings.ShowInTaskbar = $false
+        $rings.TopMost = $true
+        $rings.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $rings.TransparencyKey = $rings.BackColor
+        $rings.Size = New-Object System.Drawing.Size 10, 10
+        # top: the form's top in 1080-high rows; k: pixels per row; font for the percentages.
+        $ringBox = @{ key = ''; data = @(); k = 1.0; top = 200; px = 0; font = $null }
+        $life = New-Object Pantheon.ToastForm
+        $life.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $life.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $life.ShowInTaskbar = $false
+        $life.TopMost = $true
+        $life.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $life.TransparencyKey = $life.BackColor
+        $life.Size = New-Object System.Drawing.Size 10, 10
+        $lifeBox = @{ key = ''; text = ''; px = 0; font = $null }
+        $life.add_Paint({
+            param($s, $e)
+            if (-not $lifeBox.font) { return }
+            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+            $w = $life.Width - 1; $h = $life.Height - 1; $rad = [Math]::Min(6, [int]($h / 2))
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+            $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+            $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+            $sz = $g.MeasureString($lifeBox.text, $lifeBox.font)
+            $g.DrawString($lifeBox.text, $lifeBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
+            $path.Dispose()
+        })
         $colours = @{ alert = @(232, 96, 64); boss = @(214, 170, 72); rain = @(150, 110, 220); squad = @(90, 170, 230); hint = @(64, 200, 220); objective = @(200, 200, 200); extra = @(140, 210, 120) }
         $fontBox = @{ px = 16; font = (New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)) }
         $form.add_Paint({
@@ -139,10 +176,31 @@ namespace Pantheon {
             }
             $path.Dispose()
         })
+        $rings.add_Paint({
+            param($s, $e)
+            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+            $k = $ringBox.k; $r = 26 * $k; $cx = [single]($rings.Width / 2.0)
+            foreach ($d in @($ringBox.data)) {
+                # The block: its number at y, then its bar, KUVA HARVESTER and its timer; the ring sits level with the middle.
+                $cy = [single](([double]$d.y + 26 - $ringBox.top) * $k)
+                $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
+                $col = $(if ($pct -gt 50) { [System.Drawing.Color]::FromArgb(255, 110, 200, 120) } elseif ($pct -gt 25) { [System.Drawing.Color]::FromArgb(255, 214, 170, 72) } else { [System.Drawing.Color]::FromArgb(255, 232, 96, 64) })
+                $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), [single]($cx - $r - 3 * $k), [single]($cy - $r - 3 * $k), [single](2 * $r + 6 * $k), [single](2 * $r + 6 * $k))
+                $w = [single][Math]::Max(3, 5 * $k)
+                $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)), $w), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+                if ($pct -gt 0) {
+                    $pen = New-Object System.Drawing.Pen $col, $w
+                    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+                    $g.DrawArc($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r), -90, [single](3.6 * $pct))
+                }
+                $t = "$pct%"; $sz = $g.MeasureString($t, $ringBox.font)
+                $g.DrawString($t, $ringBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
+            }
+        })
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $life.Close(); $life.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (s59) The Portau panel: shown while the helper keeps it fresh (within 3 s).
             $lines = @($Box.Panel)
             $fresh = $lines.Count -gt 0 -and $Box.PanelAt -and ([DateTime]::UtcNow - [DateTime]$Box.PanelAt).TotalSeconds -lt 3
@@ -188,6 +246,47 @@ namespace Pantheon {
                     $gauge.Invalidate()
                 }
             }
+            # The siphon rings: shown while the helper keeps them fresh (within 3 s).
+            $sd = @($Box.Siphons)
+            $sFresh = $sd.Count -gt 0 -and $Box.SiphonsAt -and ([DateTime]::UtcNow - [DateTime]$Box.SiphonsAt).TotalSeconds -lt 3
+            if (-not $sFresh) { if ($rings.Visible) { $rings.Hide() }; $ringBox.key = '' }
+            else {
+                $sa = $Box.Area
+                if (-not $sa -or $sa.Width -le 0) { $sa = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                $skey = (@($sd | ForEach-Object { "$($_.pct)@$($_.y)" }) -join ',') + "|$($sa.X),$($sa.Y),$($sa.Height)"
+                if ($skey -ne $ringBox.key) {
+                    $ringBox.key = $skey; $ringBox.data = $sd
+                    $k = $sa.Height / 1080.0; $ringBox.k = $k
+                    $tops = @($sd | ForEach-Object { [int]$_.y }); $lo = ($tops | Measure-Object -Minimum).Minimum; $hi = ($tops | Measure-Object -Maximum).Maximum
+                    $ringBox.top = $lo - 16
+                    $spx = [int][Math]::Max(11, 15 * $k)
+                    if ($spx -ne $ringBox.px) { if ($ringBox.font) { $ringBox.font.Dispose() }; $ringBox.px = $spx; $ringBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$spx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                    # Right of the panel's text (KUVA HARVESTER ends about 225 rows in), the ring's middle at 262.
+                    $rings.Bounds = New-Object System.Drawing.Rectangle ([int]($sa.X + 228 * $k)), ([int]($sa.Y + $ringBox.top * $k)), ([int](68 * $k)), ([int](($hi - $lo + 90) * $k))
+                    if (-not $rings.Visible) { $rings.Show() }
+                    $rings.Invalidate()
+                }
+            }
+            # Life support's time left: shown while the helper keeps it fresh (within 3 s).
+            $ld = $Box.LifeLeft
+            $lFresh = $ld -and $Box.LifeLeftAt -and ([DateTime]::UtcNow - [DateTime]$Box.LifeLeftAt).TotalSeconds -lt 3
+            if (-not $lFresh) { if ($life.Visible) { $life.Hide() }; $lifeBox.key = '' }
+            else {
+                $la = $Box.Area
+                if (-not $la -or $la.Width -le 0) { $la = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                $lkey = "$($ld.text)|$($ld.x),$($ld.y)|$($la.X),$($la.Y),$($la.Height)"
+                if ($lkey -ne $lifeBox.key) {
+                    $lifeBox.key = $lkey; $lifeBox.text = [string]$ld.text
+                    $k = $la.Height / 1080.0
+                    $lpx = [int][Math]::Max(11, 15 * $k)
+                    if ($lpx -ne $lifeBox.px) { if ($lifeBox.font) { $lifeBox.font.Dispose() }; $lifeBox.px = $lpx; $lifeBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$lpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                    # Right of the percentage (about 45 rows wide from where it starts), level with it.
+                    $lw = [int](122 * $k); $lh = [int](24 * $k)
+                    $life.Bounds = New-Object System.Drawing.Rectangle ([int]($la.X + ([int]$ld.x + 52) * $k)), ([int]($la.Y + ([int]$ld.y - 12) * $k)), $lw, $lh
+                    if (-not $life.Visible) { $life.Show() }
+                    $life.Invalidate()
+                }
+            }
             $now = [DateTime]::UtcNow
             $changed = $false
             while ($Box.Queue.Count -gt 0) {
@@ -230,7 +329,7 @@ namespace Pantheon {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA

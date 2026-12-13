@@ -45,7 +45,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.UpdaterPanel.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overlay.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1') -Force
 
-$script:PantheonVersion = '0.1.82'
+$script:PantheonVersion = '0.1.83'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -610,14 +610,18 @@ function Update-PantheonLiveWatch {
     Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Update-PantheonOverlay -State $State
     Update-PantheonBossGauge -State $State
+    Update-PantheonSiphonRings -State $State
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
     if ($user.liveScreen -eq 'off' -or $env:PANTHEON_NO_SCREEN) { return }
     $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $boss = Test-PantheonLiveBossWindow -Live $State.Live -NowMs $nowMs
-    # (s59) The objective panel: every 2 seconds in a mode whose panel numbers are read.
-    $panel = (Test-PantheonLivePanelWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.panelLookAt) -ge 2000)
+    # (s59) The objective panel: every 2 seconds in a mode whose panel numbers are read; every second while Kuva
+    # siphons run (their health rings follow it).
+    $sa = $State.Live.activity
+    $siphonsUp = [bool]($sa -and $sa.Contains('siphonBars') -and $sa.siphonBars.Count)
+    $panel = (Test-PantheonLivePanelWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.panelLookAt) -ge $(if ($siphonsUp) { 1000 } else { 2000 }))
     # (s59) The squad panel's reactant counts: every 2 seconds in a fissure with others.
     $squad = (Test-PantheonLiveSquadWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.squadLookAt) -ge 2000)
     # (s59) Portau: the table twice a second while a game is on (the log says when), for the advice over the game.
@@ -635,7 +639,7 @@ function Update-PantheonLiveWatch {
         }
         if ($panel) {
             $State.Live.panelLookAt = $nowMs
-            $tokens = Read-PantheonLivePanel -Bitmap $bmp
+            $tokens = Read-PantheonLivePanel -Bitmap $bmp -Tall:$siphonsUp
             if ($null -ne $tokens) { Add-PantheonLivePanelSample -Live $State.Live -At $nowMs -Tokens $tokens }
         }
         if ($portau) {
@@ -803,6 +807,37 @@ function Update-PantheonBossGauge {
     $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
 }
 
+function Update-PantheonSiphonRings {
+    # (2026-12-12, the owner's ask: "a circle health bar that has a percent value that matches the health bar of the
+    # kuva siphon. multiple siphons can be active at once.") Over the game, beside each running siphon's block in the
+    # objective panel: a ring with its health left (Pantheon.Overlay.psm1 draws them, Box.Siphons @(@{ pct; y })). Only
+    # a health read in the last 4 s; they go when the helper stops refreshing them (siphons done, the Esc menu, Warframe
+    # not in front).
+    param($State)
+    if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
+    $a = $State.Live.activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return }
+    if ($State.Live.escMenuAt) { return }
+    if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $rings = @()
+    if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { $rings = @($a.siphonBars | Where-Object { $null -ne $_.value -and $_.max -and ($nowMs - [long]$_.at) -le 4000 } | ForEach-Object { @{ pct = [int][Math]::Round(100 * $_.value / $_.max); y = [int]$_.y } }) }
+    # (2026-12-12, the owner's ask) Life support's time left, beside its percentage.
+    $lsl = Get-PantheonLiveLifeSupportLeft -Activity $a -NowMs $nowMs
+    if (-not $rings.Count -and -not $lsl) { return }
+    if (-not (Import-PantheonLiveVision)) { return }
+    $win = [Pantheon.Vision]::WarframeInFront()
+    if ($win -eq [IntPtr]::Zero) { return }
+    if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
+    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
+    $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
+    if ($rings.Count) { $State.Overlay.Box.Siphons = $rings; $State.Overlay.Box.SiphonsAt = [DateTime]::UtcNow }
+    if ($lsl) {
+        $State.Overlay.Box.LifeLeft = @{ text = ('Time Left: {0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y }
+        $State.Overlay.Box.LifeLeftAt = [DateTime]::UtcNow
+    }
+}
+
 function Update-PantheonOverlay {
     # (s59, plan 46 C6) The live events marked to notify (downs, bosses, Black Rain, the health and reactant alerts)
     # as toasts over the game, only while Warframe is in front and the setting liveOverlay is on. The window starts
@@ -841,7 +876,8 @@ function Read-PantheonLiveSquad {
 function Read-PantheonLivePanel {
     # (s59) The numbers on the objective panel (top left) of one frame, as tokens with places in 1080-high pixels.
     # $null when the taught characters cannot be loaded.
-    param([System.Drawing.Bitmap]$Bitmap)
+    # -Tall: down to 520 rows, for the Kuva siphons' blocks under life support (two reach about 380).
+    param([System.Drawing.Bitmap]$Bitmap, [switch]$Tall)
     if ([Pantheon.Vision]::PanelGlyphCount -eq 0) {
         if ($script:PanelGlyphsFailed) { return $null }
         try {
@@ -851,7 +887,7 @@ function Read-PantheonLivePanel {
         } catch { $script:PanelGlyphsFailed = $true; return $null }
     }
     $s = $Bitmap.Height / 1080.0
-    $area = New-Object System.Drawing.Rectangle ([int](30 * $s)), ([int](60 * $s)), ([int](430 * $s)), ([int](260 * $s))
+    $area = New-Object System.Drawing.Rectangle ([int](30 * $s)), ([int](60 * $s)), ([int](430 * $s)), ([int]($(if ($Tall) { 460 } else { 260 }) * $s))
     $lines = [Pantheon.Vision]::PanelShapes($Bitmap, $area)
     [Pantheon.Vision]::ReadPanelText($lines)
     return @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters } })

@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.83
+- Over the game in a Kuva survival: a ring with each running Kuva siphon's health, read from the objective panel (several at once); in any survival, life support's time left beside its percentage; a Kuva Larvling is told when it arrives
+
 ## 0.1.82
 - An Acolyte on Heimdall takes its own name and level from the first hit it lands (the spawn line gives only the mission's level); Security Bypasses picked up and used, and by whom, with the double-speed time each use adds, in any survival (pick-ups were read as uses before), and the alarm panel hacked
 

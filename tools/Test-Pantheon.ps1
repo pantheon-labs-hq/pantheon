@@ -3394,6 +3394,41 @@ info={
         '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 137, ActiveJob: true, Recalculated Level: 137'
         '41.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!'
         '45.000 Game [Info]: Maggot was killed by 1,000 / 7,471 damage from a level 147 Misery using a EtherScytheWeapon')
+    # 2026-12-12: Kuva siphons' health from the objective panel (the owner's Kuva survival: 9300 full, two at once), and a Kuva Larvling.
+    $sv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Taveuni (Kuva Fortress)', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode1',
+        '30.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...',
+        '31.000 AI [Info]: OnAgentCreated /Npc/KuvaLarvlingFemaleAgent102 Live 69 Spawned 64 Ticking 46 Paused 19 IgnoredTicking 11 MonitoredTicking 35 AllyLive 3 AllyActive 3 NeutralActive 0')
+    $sv.activity.state = 'playing'
+    $s0 = [long]$sv.activity.startedAt + 20000
+    $sLook = { param([long]$at, [int[]]$vals) $tk = @(@{ kind = 'percent'; value = 52; x = 115; y = 145 }, @{ kind = 'timer'; value = 120; x = 40; y = 225; after = $true }); $yy = 274; foreach ($v in $vals) { $tk += @{ kind = 'number'; value = $v; x = 42; y = $yy }; $yy += 86 }; Add-PantheonLivePanelSample -Live $sv -At $at -Tokens $tk }
+    & $sLook $s0 @(9300); $svOne = $sv.activity.siphonBars[0].value          # one look: not taken
+    & $sLook ($s0 + 1000) @(9300); & $sLook ($s0 + 2000) @(8184)               # under fire: taken at once (within 25%)
+    $svHurt = $sv.activity.siphonBars[0].value
+    & $sLook ($s0 + 3000) @(91840)                                              # a misread (a digit too many): not taken
+    $svMis = $sv.activity.siphonBars[0].value
+    Add-PantheonLiveLines -Live $sv -Lines @('60.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...')
+    & $sLook ($s0 + 4000) @(7904, 9300); & $sLook ($s0 + 5000) @(7904, 9300)
+    $svTwo = (Get-PantheonLiveView -Live $sv).activity.siphonHealth
+    Add-PantheonLiveLines -Live $sv -Lines @('91.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor defense completed with id 7')
+    $svLeft = @($sv.activity.siphonBars)
+    $svEv = @($sv.events | Where-Object { $_.notify } | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-12): Kuva siphons'' health read from the panel, two at once, oldest first; a finished one leaves; a Kuva Larvling is told' {
+        $null -eq $svOne -and $svHurt -eq 8184 -and $svMis -eq 8184 -and @($svTwo).Count -eq 2 -and $svTwo[0].pct -eq 85 -and $svTwo[1].pct -eq 100 -and
+        $svLeft.Count -eq 1 -and $svLeft[0].value -eq 9300 -and ($svEv -contains 'A Kuva Larvling is here: a mercy on it makes a Kuva Lich') -and (Get-PantheonLiveView -Live $sv).activity.larvlings -eq 1 }
+    # Life support's time left: 80% falling 1 point every 2 s since a capsule raised it, so 80 x 2 s = 2:40.
+    $lv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
+    $lv.activity.state = 'playing'
+    $l0 = [long]$lv.activity.startedAt + 20000
+    $lLook = { param([long]$at, [int]$v) Add-PantheonLivePanelSample -Live $lv -At $at -Tokens @(@{ kind = 'percent'; value = $v; x = 115; y = 145 }) }
+    # A look a second; a value is taken at its second look (each % is on screen 2 s).
+    foreach ($i in 0..11) { & $lLook ($l0 + 1000 * $i) (60 - [math]::Floor($i / 2)) }            # falling before the capsule
+    foreach ($i in 0..21) { & $lLook ($l0 + 30000 + 1000 * $i) (90 - [math]::Floor($i / 2)) }    # a capsule: 90, then down 1 every 2 s
+    $lLeft = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 51000)
+    $lStale = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 71000)
+    Test-Check 'Live (2026-12-12): life support''s time left from its fall since the last capsule; none once the reading is old' {
+        $lLeft -and [math]::Abs($lLeft.seconds - 160) -le 4 -and $lLeft.x -eq 115 -and $lLeft.y -eq 145 -and $null -eq $lStale }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
