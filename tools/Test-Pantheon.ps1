@@ -3766,8 +3766,26 @@ info={
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ARTIFACT with location SolNode1',
         '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 170, ActiveJob: true, Recalculated Level: 170',
         '52.000 AI [Info]: OnAgentCreated /Npc/HeavyAcolyteAgent169 Live 19 Spawned 117 Ignored Ticking 17 Paused 2', '52.200 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
-    Test-Check 'Live (2026-12-13): an Acolyte is named from its body (HeavyAcolyteAgent: Malice)' { @($an.activity.bosses)[-1].name -eq 'Malice' -and @($an.events | Where-Object { $_.text -eq 'Malice spawned (level 170): beware, Magnetize pulls you into a bubble for his Opticor: roll out' }).Count -eq 1 }
-    Test-Check 'Live (2026-12-13): the ring warns about the boss that is up' { (Get-PantheonLiveBossRing -Activity $an.activity -NowMs ([long]$an.activity.bosses[-1].spawnedAt + 5000)).note -eq 'Beware: Magnetize pulls you into a bubble for his Opticor: roll out' }
+    Test-Check 'Live (2026-12-13): an Acolyte is named from its body (HeavyAcolyteAgent: Malice)' { @($an.activity.bosses)[-1].name -eq 'Malice' -and @($an.events | Where-Object { $_.text -eq 'Malice spawned (level 170): beware, his Magnetize bubble turns your own damage back on you: stop shooting, roll out' }).Count -eq 1 }
+    Test-Check 'Live (2026-12-13): the ring warns about the boss that is up' { (Get-PantheonLiveBossRing -Activity $an.activity -NowMs ([long]$an.activity.bosses[-1].spawnedAt + 5000)).note -eq 'Beware: his Magnetize bubble turns your own damage back on you: stop shooting, roll out' }
+    # (2026-12-13, the owner's Legacyte Harvest) Kalymos, the hunt, the fight and each capture; the rewards keep it going.
+    $lh = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Legacyte Harvest (Hollvania)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ENDLESS_CAPTURE with location SolNode850',
+        '22.000 Script [Info]: InfestedCapture.lua: Changing state to: WAITING FOR KALYMOS',
+        '40.000 Script [Info]: InfestedCapture.lua: Changing state to: LOCATING THE ENEMY',
+        '120.000 Script [Info]: InfestedCapture.lua: Adjusted InfestedCaptureWeaveMutalist''s health due to round Scaling: 20146624, adjustedHealth: 20146624',
+        '120.100 Script [Info]: InfestedCapture.lua: Changing state to: FIGHT PHASE',
+        '167.900 Script [Info]: InfestedCapture.lua: CompleteCapture',
+        '167.901 Script [Info]: InfestedCapture.lua: Host - first reward',
+        '168.000 Script [Info]: InfestedCapture.lua: Changing state to: WAITING FOR KALYMOS')
+    $lhEv = @($lh.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): Legacyte Harvest: Kalymos, the hunt, the fight (the Legacyte named) and the capture with its time' {
+        $lh.activity.objective.mode -eq 'legacyte' -and $lh.activity.objective.detail.caught -eq 1 -and $lh.activity.objective.detail.state -eq 'wait' -and
+        ($lhEv -contains 'Legacyte Harvest: waiting for Kalymos') -and ($lhEv -contains 'Kalymos is tracking a Legacyte') -and
+        ($lhEv -contains 'Legacyte found: Weave Mutalist: fight it') -and ($lhEv -contains 'Legacyte captured in 0:47 (1 this mission)') -and
+        @($lhEv | Where-Object { $_ -eq 'Legacyte Harvest: waiting for Kalymos' }).Count -eq 1 }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

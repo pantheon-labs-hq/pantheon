@@ -320,6 +320,14 @@ function heimdallActivityCards(a, now, live) {
       extra = [Number(d.score || 0).toLocaleString() + ' destruction points', d.squads ? (d.squadsKilled || 0) + ' of ' + d.squads + ' hit squads killed' : null].filter(Boolean).join(' · ');
     }
     // (s59) The modes of the owner's gauntlet, from objective.detail (Pantheon.Live.psm1, Add-PantheonLiveModeLine).
+    // (2026-12-13) Legacyte Harvest: Kalymos tracks a Legacyte, the fight, the captures.
+    else if (o.mode === 'legacyte') {
+      const d = o.detail || {};
+      const since = d.stateAt && !ended ? ' for ' + heimdallSpan(now - d.stateAt) : '';
+      value = d.state === 'fight' ? 'Fight' + (d.foe ? ': ' + d.foe : ' the Legacyte') : d.state === 'locate' ? 'Kalymos is tracking a Legacyte' : d.state === 'wait' ? 'Waiting for Kalymos' : d.caught ? 'Legacyte captured' : 'Legacyte Harvest';
+      note = (d.state === 'fight' || d.state === 'locate' || d.state === 'wait') && since ? since.trim().replace(/^for/, 'For') : null;
+      extra = [(d.caught || 0) + ' captured', d.lastFight ? 'last fight ' + Math.floor(d.lastFight / 60) + ':' + String(d.lastFight % 60).padStart(2, '0') : null, d.foeHealth && d.state === 'fight' ? Number(d.foeHealth).toLocaleString() + ' health' : null].filter(Boolean).join(' · ');
+    }
     else if (o.mode === 'disruption') {
       const d = o.detail || {};
       value = d.round ? 'Round ' + d.round + ': ' + (d.roundDone || 0) + ' of 4 conduits' : 'Disruption';

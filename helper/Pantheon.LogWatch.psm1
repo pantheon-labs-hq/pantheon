@@ -336,7 +336,7 @@ function Get-PantheonLogWatchFlags {
     }
     # (2026-12-13) An endless mission's reward round (a clock, or a Defense's waves) sets the outcome so far and goes on.
     $ob = $a['objective']
-    $endless = $ob -and ($ob['clockAt'] -or ($ob['mode'] -eq 'defense' -and $ob['wave']))
+    $endless = $ob -and ($ob['clockAt'] -or ($ob['mode'] -eq 'defense' -and $ob['wave']) -or ($ob['mode'] -eq 'legacyte' -and $ob['detail'] -and $ob['detail']['caught']))
     if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing' -and -not $endless) {
         $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a['outcome']) but still shown as being played"; after = 90000 }
     }

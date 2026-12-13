@@ -1795,6 +1795,21 @@
       "match": "SentientArtifactMission\\.lua: Disruption: (Session locked|Total artifacts complete|State change|Interval timer|Endless mission reward given|Void tear reward screen)",
       "status": "noise",
       "note": "Disruption state lines (the round and rewards are read elsewhere)"
+    },
+    {
+      "match": "InfestedCapture\\.lua: (Starting script|INFESTED CAPTURE MODE|Kalymos Spawned|ModeState|Starting up CheckCapture|CheckCapture|Host)",
+      "status": "noise",
+      "note": "Legacyte Harvest setup, checks and rewards (the capture is read)"
+    },
+    {
+      "match": "CaptureDoppelgangerAvatarScript\\.lua: Adjusted",
+      "status": "noise",
+      "note": "a Legacyte's health before round scaling (the scaled one is read)"
+    },
+    {
+      "match": "HudRedux\\.lua: No texture pack for impact message",
+      "status": "noise",
+      "note": "HUD"
     }
   ]
 }

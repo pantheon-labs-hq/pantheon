@@ -577,6 +577,10 @@ $script:LiveRules = @(
     @{ key = 'MayhemMission.lua: ModeState = '; rx = 'MayhemMission\.lua: ModeState = (?<s>[A-Z_]+)'; name = 'mode'; what = 'mhState' }
     @{ key = 'Pillars corrupted increased'; rx = 'Void Cascade\): Pillars corrupted increased to: (?<n>\d+)'; name = 'mode'; what = 'vcCorrupted' }
     # Disruption
+    # (2026-12-13, the owner's Legacyte Harvest, MT_ENDLESS_CAPTURE) Kalymos comes, tracks a Legacyte, the fight, the capture.
+    @{ key = 'InfestedCapture.lua: Changing state to: '; rx = 'Changing state to: (?<k>WAITING FOR KALYMOS|LOCATING THE ENEMY|FIGHT PHASE)'; name = 'mode'; what = 'lhState' }
+    @{ key = 'due to round Scaling'; rx = 'Adjusted InfestedCapture(?<k>\w+?)''s health due to round Scaling: \d+, adjustedHealth: (?<n>\d+)'; name = 'mode'; what = 'lhFoe' }
+    @{ key = 'InfestedCapture.lua: CompleteCapture'; name = 'mode'; what = 'lhCaught' }
     @{ key = 'State change: ARTIFACT_ROUND'; rx = 'Disruption: State change: ARTIFACT_ROUND(?<done>_DONE)?\s*$'; name = 'mode'; what = 'dsRound' }
     @{ key = 'Starting defense for artifact'; rx = 'Disruption: Starting defense for artifact (?<n>\d+)'; name = 'mode'; what = 'dsStart' }
     @{ key = 'Completed defense for artifact'; rx = 'Disruption: Completed defense for artifact (?<n>\d+)'; name = 'mode'; what = 'dsDone' }
@@ -657,7 +661,7 @@ $script:LiveKeys = [string[]]@($script:LiveRules | ForEach-Object { $_.key })
 # Any boss: if it downs you it escapes, and its Steel Essence goes with it.
 $script:LiveBossWarnings = @{
     'Angst'      = 'her scream drains everyone''s health, map-wide: kill her fast'
-    'Malice'     = 'Magnetize pulls you into a bubble for his Opticor: roll out'
+    'Malice'     = 'his Magnetize bubble turns your own damage back on you: stop shooting, roll out'
     'Mania'      = 'hooks you from range; his shield stops bullets: melee or blast him'
     'Misery'     = 'knocks you down from range; less damage the harder you hit'
     'Torment'    = 'her barrage stacks Corrosive and staggers: get out of its line'
@@ -679,6 +683,25 @@ function Add-PantheonLiveModeLine {
     $n = $(if ($M.Groups['n'].Success) { [int]$M.Groups['n'].Value } else { 0 })
     $set = { param([string]$Mode) $o.mode = $Mode }
     switch ($What) {
+        # --- (2026-12-13) Legacyte Harvest: Kalymos comes, tracks a Legacyte, the fight, the capture (a reward each)
+        'lhState' {
+            & $set 'legacyte'
+            switch ($M.Groups['k'].Value) {
+                'WAITING FOR KALYMOS' { $d.state = 'wait'; $d.stateAt = $At; if (-not $d.caught) { & $ev 'objective' 'Legacyte Harvest: waiting for Kalymos' } }
+                'LOCATING THE ENEMY' { $d.state = 'locate'; $d.stateAt = $At; & $ev 'objective' 'Kalymos is tracking a Legacyte' }
+                'FIGHT PHASE' {
+                    $d.state = 'fight'; $d.stateAt = $At; $d.fightAt = $At
+                    & $ev 'objective' ('Legacyte found' + $(if ($d.foe) { ": $($d.foe)" } else { '' }) + ': fight it') -Notify
+                }
+            }
+        }
+        'lhFoe' { & $set 'legacyte'; $d.foe = ($M.Groups['k'].Value -creplace '([a-z])([A-Z])', '$1 $2'); $d.foeHealth = $n }
+        'lhCaught' {
+            & $set 'legacyte'; $d.caught = [int]$d.caught + 1; $d.state = 'caught'; $d.stateAt = $At
+            $secs = $(if ($d.fightAt) { [int][math]::Floor(($At - [long]$d.fightAt) / 1000) } else { 0 }); $d.lastFight = $secs
+            $tt = $(if ($secs) { ' in {0}:{1:00}' -f [int][math]::Floor($secs / 60), ($secs % 60) } else { '' })
+            & $ev 'objective' "Legacyte captured$tt ($($d.caught) this mission)" -Notify
+        }
         # --- Disruption: rounds of four conduits; each conduit's Demolyst
         'dsRound' {
             & $set 'disruption'
@@ -1307,7 +1330,7 @@ function Add-PantheonLiveLines {
                     # An endless mission's clock has started: this is a reward round, not the end (it read 'Mission succeeded'
                     # in the middle of the owner's cascade, 2026-12-11).
                     # (2026-12-13, the owner's Arbitration) A Defense with waves under way is a reward round too.
-                    $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave)
+                    $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave) -or ($a.objective.mode -eq 'legacyte' -and $a.objective.detail.caught)
                     # A success after the squad voted to leave is the end, not a reward round.
                     if ($a.Contains('vote') -and $a.vote -and $a.vote['result'] -eq 'leave') { $endless = $false }
                     if ($endless -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
