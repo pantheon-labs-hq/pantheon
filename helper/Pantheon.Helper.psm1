@@ -1,4 +1,4 @@
-# Pantheon local helper (Windows PowerShell 5.1).
+﻿# Pantheon local helper (Windows PowerShell 5.1).
 #
 # What it does: serves the Pantheon page from the app folder and a small JSON API,
 # listening on 127.0.0.1 only.
@@ -2377,7 +2377,7 @@ function Start-PantheonHelper {
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
-        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null   # s59, plan 46 C6: toasts over the game; the boss chance curve (2026-12-11)
+        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null

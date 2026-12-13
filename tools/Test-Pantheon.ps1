@@ -3467,13 +3467,22 @@ info={
     $rrFall = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 100000)
     $rrAfter = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 200000) -Chance @{ now = 0.05 }
     Test-Check 'Live (2026-12-12): the Black Rain ring: falling and for how long, then how long it lasted, with its chance' {
-        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:30' -and
+        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:55' -and
         $null -eq (Get-PantheonLiveRainRing -Activity $bn.activity -NowMs $r0) }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $orBox = @{ LifeLeft = @{ text = 'Time Left: 3:58'; x = 114; y = 211 }; LifeLeftAt = [DateTime]::UtcNow; Siphons = @(@{ pct = 85; y = 341 }); SiphonsAt = [DateTime]::UtcNow }
     $orOne = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = $orBox.LifeLeftAt })) { $r -join ',' })
     $orTwo = @(foreach ($r in (Get-PantheonOverlayRects -Box $orBox)) { $r -join ',' })
     $orOld = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = [DateTime]::UtcNow.AddSeconds(-10) })) { $r -join ',' })
+    # 0.1.86 wrote $State.RainCurve, which the helper's state did not have: every live update failed under strict mode
+    # and no ring or time left was drawn. Every $State.<Field> the helper sets must be in the state it starts with.
+    $stText = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))
+    $stStart = $stText.IndexOf('$state = [pscustomobject]@{'); $stEnd = $stText.IndexOf("`n    }", $stStart)
+    $stKeys = @([regex]::Matches($stText.Substring($stStart, $stEnd - $stStart), '(?m)(?:^\s+|;\s*)([A-Za-z]+)\s*=') | ForEach-Object { $_.Groups[1].Value })
+    $stSet = @([regex]::Matches($stText, '\$State\.([A-Z][A-Za-z]+)\s*=(?!=)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $stMissing = @($stSet | Where-Object { $stKeys -notcontains $_ })
+    Test-Check 'Helper (2026-12-12): every field the helper sets on its state is there from the start' { $stStart -gt 0 -and $stKeys.Count -gt 10 -and $stMissing.Count -eq 0 }
+    if ($stMissing.Count) { Write-Host "   missing from the state: $($stMissing -join ', ')" }
     Test-Check 'Overlay (2026-12-12): the places of its own boxes over the panel, to blank out of a frame before reading it (none once stale)' {
         $orOne.Count -eq 1 -and $orOne[0] -eq '160,203,118,21' -and $orTwo.Count -eq 2 -and $orTwo[1] -eq '228,325,68,90' -and $orOld.Count -eq 0 }
     $bp = & $mode 'MT_SURVIVAL' @(

@@ -171,15 +171,17 @@ function Get-PantheonLiveBossRing {
 
 function Get-PantheonLiveRainRing {
     # (2026-12-12, the owner's ask: the boss ring's things for Black Rain) In a mission rain can fall in: falling, for
-    # how long (its signs within the last 45 s), or the chance in the next 10 seconds; note: how long the last one lasted.
+    # how long, or the chance in the next 10 seconds; note: how long the last one lasted. The log has no end: it is taken
+    # as 25 s after the last sign (a Vulchie spawning, an enemy dying in its enrage). The owner's Fornax survival,
+    # 2026-12-12: signs from 13816 to 13885 (log seconds), the rain seen to stop at about 13908, so 92 s.
     param($Activity, [long]$NowMs, $Chance)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.Contains('blackRain') -or -not $a.blackRain.possible) { return $null }
     $r = $a.blackRain
     $mmss = { param([double]$s) $s = [math]::Max(0, [math]::Round($s)); '{0}:{1:00}' -f [int][math]::Floor($s / 60), [int]($s % 60) }
-    $falling = $r.lastStart -and $r['lastSign'] -and ($NowMs - [long]$r.lastSign) -lt 45000
+    $falling = $r.lastStart -and $r['lastSign'] -and ($NowMs - [long]$r.lastSign) -lt 25000
     $len = $r['lastLength']
-    if (-not $falling -and $r.lastStart -and $r['lastSign'] -ge $r.lastStart) { $len = ($r.lastSign - $r.lastStart) / 1000.0 }
+    if (-not $falling -and $r.lastStart -and $r['lastSign'] -ge $r.lastStart) { $len = ($r.lastSign - $r.lastStart) / 1000.0 + 25 }
     $note = $(if ($null -ne $len -and -not $falling) { "Last lasted about $(& $mmss $len)" } elseif ($null -ne $r['lastLength']) { "Last lasted about $(& $mmss $r.lastLength)" } else { $null })
     if ($falling) { return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note } }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
@@ -403,6 +405,7 @@ $script:LiveRules = @(
     @{ key = 'Setting JobChallengeState to 1'; rx = 'TauChallengeMgr\.lua: Setting JobChallengeState to 1\b'; name = 'jobChallengeDone' }
     @{ key = '_RainCheck'; rx = '_RainCheck'; name = 'rainSign' }
     @{ key = 'TscVulchieAgent'; rx = 'OnAgentCreated /Npc/TscVulchieAgent'; name = 'rainSign' }
+    @{ key = "during it's enrage"; rx = "was destroyed during it's enrage"; name = 'rainSign' }
     @{ key = 'Relic for this mission'; rx = 'want to equip (?<relic>.+? Relic) for this mission'; name = 'relic' }
     @{ key = 'ProjectionRewardChoice.lua: Got rewards'; rx = 'ProjectionRewardChoice\.lua: Got rewards'; name = 'relicRound' }
     # The player's own relic's reward each round (the others' come only as account ids), the relic's refinement as it
@@ -1130,7 +1133,7 @@ function Add-PantheonLiveLines {
                 # (2026-12-12) The log has no end: a rain is taken to last from its first sign to its last (over once
                 # the signs stop for 45 s, Get-PantheonLiveRainRing).
                 if ($a -and $a.kind -eq 'mission' -and $at -and ($at - $a.blackRain.lastStart) -gt 120000) {
-                    if ($a.blackRain.lastStart -and $a.blackRain.lastSign -ge $a.blackRain.lastStart) { $a.blackRain.lastLength = ($a.blackRain.lastSign - $a.blackRain.lastStart) / 1000.0 }
+                    if ($a.blackRain.lastStart -and $a.blackRain.lastSign -ge $a.blackRain.lastStart) { $a.blackRain.lastLength = ($a.blackRain.lastSign - $a.blackRain.lastStart) / 1000.0 + 25 }
                     $a.blackRain.starts++; $a.blackRain.lastStart = $at; $a.blackRain.possible = $true
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'rain' -Text 'Black Rain is falling' -Notify
                     $w = $script:LiveForecast.rainAfterStart
