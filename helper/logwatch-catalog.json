@@ -1665,6 +1665,11 @@
       "match": "SummonParatroopersContextAction",
       "status": "noise",
       "note": "the paratrooper console set-up"
+    },
+    {
+      "match": " BaseLeapBehavior Action\\[ ",
+      "status": "noise",
+      "note": "a leaping enemy (Techrot maggots)"
     }
   ]
 }
