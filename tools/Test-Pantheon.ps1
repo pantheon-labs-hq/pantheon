@@ -3744,6 +3744,16 @@ info={
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode852')
     $nb.activity.state = 'playing'; $nb.activity.startedAt = $nb.logStartMs + 30000; $nb.activity.steelPath = $true
     Test-Check 'Live (2026-12-13): no boss forecast on an assassination mission (field bosses do not spawn there)' { $null -eq (Get-PantheonLiveForecast -Activity $nb.activity).boss }
+    # (2026-12-13, the owner's Stage Defense) A wave's resource handed out, named, with the total this mission.
+    $wg = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $wg -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Solstice Square (Hollvania)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode858',
+        '90.000 Script [Info]: WaveDefend.lua: Giving 9 of /Lotus/Types/Gameplay/1999Wf/Resources/1999ResourceDefense to player(s) SomeTenno,',
+        '190.000 Script [Info]: WaveDefend.lua: Giving 11 of /Lotus/Types/Gameplay/1999Wf/Resources/1999ResourceDefense to player(s) SomeTenno,')
+    $wgEv = @($wg.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a Defense wave''s resource is named, with the total this mission' {
+        ($wgEv -contains 'Wave reward: 9 Beating Heartstrings (9 this mission)') -and ($wgEv -contains 'Wave reward: 11 Beating Heartstrings (20 this mission)') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

@@ -145,7 +145,13 @@ function Get-PantheonLiveForecast {
         if ($last) { $out.boss = & $win ([long]$last.killedAt) $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = [long]$last.killedAt; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
         elseif ($a.steelPath -or $a.node -match '^Tau' -or $a.name -match 'FORNAX|PERITA') {
             if ($a.objective.clockAt) { $out.boss = & $win ([long]$a.objective.clockAt) $script:LiveForecast.bossFirstClock 'clock'; $out.boss.base = [long]$a.objective.clockAt; $out.boss.gaps = $script:LiveForecast.bossGapsFirstClock }
-            elseif ($a.startedAt) { $out.boss = & $win ([long]$a.startedAt) $script:LiveForecast.bossFirstStart 'mission' }
+            elseif ($a.startedAt) {
+                $out.boss = & $win ([long]$a.startedAt) $script:LiveForecast.bossFirstStart 'mission'
+                # (2026-12-13, the owner: the ring never moved in a Defense) The window's own points as the gaps, as for the
+                # rain: without them the chance was empty and the ring stayed at 0.
+                $fw = $script:LiveForecast.bossFirstStart; $out.boss.base = [long]$a.startedAt
+                $out.boss.gaps = @($fw[0], (($fw[0] + $fw[1]) / 2), $fw[1], $fw[1], (($fw[1] + $fw[2]) / 2), $fw[2])
+            }
         }
     }
     if ($a.blackRain.possible) {
@@ -561,6 +567,7 @@ $script:LiveRules = @(
     @{ key = 'AssassinateTankMission.lua: Barricade destroyed'; rx = 'Barricade destroyed'; name = 'mode'; what = 'tankBarricade' }
     @{ key = 'Remaining health of barricade: '; rx = 'Remaining health of barricade: (?<n>\d+)'; name = 'mode'; what = 'tankBarHp' }
     @{ key = 'LasrianTankAvatarScript.lua: Weakpoint Destroyed'; rx = 'Weakpoint Destroyed'; name = 'mode'; what = 'tankWeak' }
+    @{ key = 'WaveDefend.lua: Giving '; rx = 'WaveDefend\.lua: Giving (?<n>\d+) of (?<item>\S+) to player'; name = 'mode'; what = 'waveGive' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
     @{ key = 'MayhemMission.lua: Spawning hit squad'; rx = 'Spawning hit squad: num=(?<n>\d+), level=Range\[(?<lo>\d+), (?<hi>\d+)\]'; name = 'mode'; what = 'mhSquad' }
@@ -640,6 +647,8 @@ $script:LiveRules = @(
 # (2026-12-11) The screens where the inventory changes, by the file the log names, and what the game calls them.
 $script:LiveInventoryScreens = @{ DiegeticFoundry = 'Foundry'; StoreRedux = 'Market'; InventoryTest = 'Inventory'; ThemedProjectionManager = 'Void Relics'; DiegeticArtifactCards = 'Mods' }
 $script:LiveKeys = [string[]]@($script:LiveRules | ForEach-Object { $_.key })
+# (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
+$script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
 
 $script:LiveConditionNames = @{ Chaos = 'Chaotic Vitoplast'; RiotMoas = 'Riot Moas'; Damaging = 'Hazardous Vitoplast' }
 $script:LiveElements = @('Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Viral', 'Void')
@@ -835,6 +844,15 @@ function Add-PantheonLiveModeLine {
         'tankBarHp' { & $set 'tank'; $d.barricadeHealth = $n }
         'tankBarricade' { & $set 'tank'; $d.barricades = [int]$d.barricades + 1; $d.barricadeHealth = $null; & $ev 'objective' "Barricade destroyed ($($d.barricades))" }
         'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints) of 16)" }   # 16 on the H-09 (two runs, 2026-12-13)
+        # --- (2026-12-13, the owner's Stage Defense on Hollvania) A wave's resource handed out: "Giving 9 of
+        # .../1999ResourceDefense to player(s) <name>," (Beating Heartstrings), the total this mission kept.
+        'waveGive' {
+            $item = $M.Groups['item'].Value -replace '^.*/', ''
+            $nm = $(if ($script:LiveWaveGiveNames.ContainsKey($item)) { $script:LiveWaveGiveNames[$item] } else { ($item -creplace '^\d*Resource', '' -creplace '([a-z])([A-Z])', '$1 $2').Trim() })
+            if (-not $d.Contains('given')) { $d.given = @{} }
+            $d.given[$nm] = [int]$d.given[$nm] + $n
+            & $ev 'objective' "Wave reward: $n $nm ($($d.given[$nm]) this mission)"
+        }
         'twArena' {
             $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
             $phase = switch -Regex ($s) {
