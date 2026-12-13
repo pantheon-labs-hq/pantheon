@@ -61,7 +61,7 @@ function New-PantheonLiveActivity {
         relics = New-Object System.Collections.ArrayList; relicRounds = 0
         relicRolls = New-Object System.Collections.ArrayList; relicsOpened = 0   # the player's own relic's reward each round; relics opened
         bosses = New-Object System.Collections.ArrayList; pendingBossLevel = $null; lastBark = $null
-        blackRain = @{ possible = $false; starts = 0; lastStart = [long]0 }
+        blackRain = @{ possible = $false; starts = 0; lastStart = [long]0; lastSign = [long]0; lastLength = $null }
         screens = @{}; eventCount = 0
         # C2 (s59): downs and deaths (players and companions), revives, players who left, host migrations, Jesters,
         # Bypass keys, and the gear that gained XP (the player's own, at the mission's end).
@@ -139,8 +139,51 @@ function Get-PantheonLiveForecast {
         if ($a.blackRain.lastStart) { $out.rain = & $win ([long]$a.blackRain.lastStart) $script:LiveForecast.rainAfterStart 'start' }
         elseif ($a.objective.clockAt) { $out.rain = & $win ([long]$a.objective.clockAt) $script:LiveForecast.rainFirstClock 'clock' }
         if ($out.rain) { $out.rain.Remove('likelyFrom'); $out.rain.Remove('likelyTo') }   # rains are too spread out for one likely minute
+        # (2026-12-12) For the ring's chance: the window's own points as the gaps (the rain's gaps are not all kept).
+        if ($out.rain) {
+            $rb = $(if ($a.blackRain.lastStart) { [long]$a.blackRain.lastStart } else { [long]$a.objective.clockAt }); $rw = $(if ($a.blackRain.lastStart) { $script:LiveForecast.rainAfterStart } else { $script:LiveForecast.rainFirstClock })
+            $out.rain.base = $rb; $out.rain.gaps = @($rw[0], (($rw[0] + $rw[1]) / 2), $rw[1], $rw[1], (($rw[1] + $rw[2]) / 2), $rw[2])
+        }
     }
     return $out
+}
+
+function Get-PantheonLiveBossRing {
+    # (2026-12-12, the owner's ask: "stay on screen during eligible missions, and say how quickly the boss was killed")
+    # What the boss ring over the game shows, for the whole of a mission bosses come in: @{ pct; title; sub; note } or
+    # $null when none can come. A boss up: full, its name and how long it has been up; announced: full, on its way;
+    # otherwise the chance in the next 10 seconds (0 while it cannot be worked out). note: the last boss's kill time.
+    param($Activity, [long]$NowMs, $Chance)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return $null }
+    $mmss = { param([double]$s) $s = [math]::Max(0, [math]::Round($s)); '{0}:{1:00}' -f [int][math]::Floor($s / 60), [int]($s % 60) }
+    $up = $null; $done = $null
+    for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { $b = $a.bosses[$i]; if (-not $b.killedAt) { if (-not $up) { $up = $b } } elseif (-not $done) { $done = $b } }
+    $note = $null
+    if ($done) { $note = $(if ($done.escaped) { "Last got away after $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } elseif ($done.spawnedAt) { "Last killed in $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } else { $null }) }
+    if ($up) { return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note } }
+    if ($null -ne $a.pendingBossLevel) { return @{ pct = 100; title = 'Boss'; sub = 'on its way'; note = $note } }
+    $f = Get-PantheonLiveForecast -Activity $a
+    if (-not $f.boss -and -not $a.bosses.Count) { return $null }
+    $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
+    return @{ pct = $pct; title = 'Boss'; sub = 'in the next 10 s'; note = $note }
+}
+
+function Get-PantheonLiveRainRing {
+    # (2026-12-12, the owner's ask: the boss ring's things for Black Rain) In a mission rain can fall in: falling, for
+    # how long (its signs within the last 45 s), or the chance in the next 10 seconds; note: how long the last one lasted.
+    param($Activity, [long]$NowMs, $Chance)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.Contains('blackRain') -or -not $a.blackRain.possible) { return $null }
+    $r = $a.blackRain
+    $mmss = { param([double]$s) $s = [math]::Max(0, [math]::Round($s)); '{0}:{1:00}' -f [int][math]::Floor($s / 60), [int]($s % 60) }
+    $falling = $r.lastStart -and $r['lastSign'] -and ($NowMs - [long]$r.lastSign) -lt 45000
+    $len = $r['lastLength']
+    if (-not $falling -and $r.lastStart -and $r['lastSign'] -ge $r.lastStart) { $len = ($r.lastSign - $r.lastStart) / 1000.0 }
+    $note = $(if ($null -ne $len -and -not $falling) { "Last lasted about $(& $mmss $len)" } elseif ($null -ne $r['lastLength']) { "Last lasted about $(& $mmss $r.lastLength)" } else { $null })
+    if ($falling) { return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note } }
+    $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
+    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next 10 s'; note = $note }
 }
 
 function Get-PantheonLiveBossChance {
@@ -1081,9 +1124,13 @@ function Add-PantheonLiveLines {
                 }
             }
             'rainSign' {
+                if ($a -and $a.kind -eq 'mission' -and $at -and $a.Contains('blackRain')) { $a.blackRain.lastSign = [long]$at }
                 # Enemies turning hive-drowned and Vulchies arriving come only with the rain; a sign more than two
                 # minutes after the last start is a new rain (s59: starts were 6 to 7.5 minutes apart).
+                # (2026-12-12) The log has no end: a rain is taken to last from its first sign to its last (over once
+                # the signs stop for 45 s, Get-PantheonLiveRainRing).
                 if ($a -and $a.kind -eq 'mission' -and $at -and ($at - $a.blackRain.lastStart) -gt 120000) {
+                    if ($a.blackRain.lastStart -and $a.blackRain.lastSign -ge $a.blackRain.lastStart) { $a.blackRain.lastLength = ($a.blackRain.lastSign - $a.blackRain.lastStart) / 1000.0 }
                     $a.blackRain.starts++; $a.blackRain.lastStart = $at; $a.blackRain.possible = $true
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'rain' -Text 'Black Rain is falling' -Notify
                     $w = $script:LiveForecast.rainAfterStart
@@ -1719,4 +1766,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing

@@ -639,6 +639,12 @@ function Update-PantheonLiveWatch {
         }
         if ($panel) {
             $State.Live.panelLookAt = $nowMs
+            # Pantheon's own boxes over the panel are blanked out first (the capture includes them).
+            if ($State.Overlay -and -not $State.Overlay.Box.Ended) {
+                $ks = $bmp.Height / 1080.0
+                $gx = [System.Drawing.Graphics]::FromImage($bmp)
+                try { foreach ($r in (Get-PantheonOverlayRects -Box $State.Overlay.Box)) { $gx.FillRectangle([System.Drawing.Brushes]::Black, [int]($r[0] * $ks), [int]($r[1] * $ks), [int]($r[2] * $ks) + 1, [int]($r[3] * $ks) + 1) } } finally { $gx.Dispose() }
+            }
             $tokens = Read-PantheonLivePanel -Bitmap $bmp -Tall:$siphonsUp
             if ($null -ne $tokens) { Add-PantheonLivePanelSample -Live $State.Live -At $nowMs -Tokens $tokens }
         }
@@ -791,20 +797,37 @@ function Update-PantheonBossGauge {
     # log says the controls are the player's again (the log is a few seconds late both ways).
     if ($State.Live.escMenuAt) { return }
     if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
+    # (2026-12-12, the owner's ask) For the whole of a mission bosses come in: the chance, a boss on its way or up (and
+    # for how long), the last one's kill time (Get-PantheonLiveBossRing).
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $f = Get-PantheonLiveForecast -Activity $State.Live.activity
-    if (-not $f.boss -or -not $f.boss.gaps) { return }
+    $c = $null
+    if ($f.boss -and $f.boss.gaps) {
+        $cache = $State.GaugeCurve
+        $c = Get-PantheonLiveBossChance -Window $f.boss -NowMs $nowMs -Curve $(if ($cache -and $cache.base -eq $f.boss.base) { $cache.curve } else { $null })
+        if ($c) { $State.GaugeCurve = @{ base = $f.boss.base; curve = $c.curve } }
+    }
+    $ring = Get-PantheonLiveBossRing -Activity $State.Live.activity -NowMs $nowMs -Chance $c
+    # (2026-12-12) Black Rain the same, its ring under the boss one.
+    $rc = $null
+    if ($f.rain -and $f.rain.gaps) {
+        $rcache = $State.RainCurve
+        $rc = Get-PantheonLiveBossChance -Window $f.rain -NowMs $nowMs -Curve $(if ($rcache -and $rcache.base -eq $f.rain.base) { $rcache.curve } else { $null })
+        if ($rc) { $State.RainCurve = @{ base = $f.rain.base; curve = $rc.curve } }
+    }
+    $rring = Get-PantheonLiveRainRing -Activity $State.Live.activity -NowMs $nowMs -Chance $rc
+    if (-not $ring -and -not $rring) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
     if ($win -eq [IntPtr]::Zero) { return }
-    $cache = $State.GaugeCurve
-    $c = Get-PantheonLiveBossChance -Window $f.boss -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -Curve $(if ($cache -and $cache.base -eq $f.boss.base) { $cache.curve } else { $null })
-    if (-not $c) { return }
-    $State.GaugeCurve = @{ base = $f.boss.base; curve = $c.curve }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
-    $State.Overlay.Box.Gauge = @{ pct = [int][Math]::Round(100 * $c.now); at = $c.at / $c.end; curve = $c.curve }
-    $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
+    if ($ring) {
+        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring.note; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
+        $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
+    }
+    if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring.note }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
 }
 
 function Update-PantheonSiphonRings {

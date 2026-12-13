@@ -11,18 +11,23 @@
 # few lines the helper refreshes; Box.PanelAt when it last did) in a box at the top middle, above the other side's
 # cards. It goes when the helper stops refreshing it.
 # (2026-12-11, the owner's ask) And in a mission with bosses, a small gauge at the left edge: the chance of a boss in the
-# next 10 seconds (Box.Gauge: @{ pct; at; curve }, Box.GaugeAt), a bar and its percentage over a strip of how the
-# chance rises from the last boss on. It goes when the helper stops refreshing it.
+# next 10 seconds (Box.Gauge: @{ pct; at; curve }, Box.GaugeAt): since 2026-12-12 a ring with the percentage inside (the
+# owner's ask; the bar and the strip of how the chance rises are gone, the curve is still sent). It goes when the helper stops refreshing it.
 # (2026-12-12, the owner's ask) And in a Kuva survival, a ring beside each running Kuva siphon's block in the objective
 # panel with its health left (Box.Siphons: @(@{ pct; y }), y the block's number in 1080-high rows; Box.SiphonsAt). They
 # go when the helper stops refreshing them.
 # (2026-12-12, the owner's ask) And in a survival, "Time Left: N:NN" beside life support's percentage (Box.LifeLeft:
 # @{ text; x; y }, the percentage's place in 1080-high rows; Box.LifeLeftAt).
+# (2026-12-12, the owner's ask) Boss notifications are not toasts at the top: each slides out to the right of the boss
+# chance ring, stays 6 s and slides back in (the ring shows at 100% meanwhile if the helper has stopped sending it).
+# Black Rain the same (Box.Rain, Box.RainAt): its ring under the boss one, its notifications sliding out from it.
 
 Set-StrictMode -Version 2.0
 
 $script:OverlayScript = {
     param($Box)
+    # The time-left box's place in 1080-high rows (x, y, width, height) from the percentage's place.
+    function Get-PantheonOverlayLifeRect { param([int]$X, [int]$Y) return @(($X + 46), ($Y - 8), 118, 21) }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -67,7 +72,18 @@ namespace Pantheon {
         $gauge.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $gauge.TransparencyKey = $gauge.BackColor
         $gauge.Size = New-Object System.Drawing.Size 10, 10
-        $gaugeBox = @{ key = ''; data = $null; px = 0; small = $null; big = $null }
+        $gaugeBox = @{ key = ''; data = $null; px = 0; small = $null; big = $null; name = 'boss'; slot = 0; title = 'Boss'; color = [System.Drawing.Color]::FromArgb(255, 214, 170, 72) }
+        # (2026-12-12, the owner's ask: "all the same things for black rain") The Black Rain ring, under the boss one.
+        $rainG = New-Object Pantheon.ToastForm
+        $rainG.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $rainG.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $rainG.ShowInTaskbar = $false
+        $rainG.TopMost = $true
+        $rainG.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $rainG.TransparencyKey = $rainG.BackColor
+        $rainG.Size = New-Object System.Drawing.Size 10, 10
+        $rainBox = @{ key = ''; data = $null; px = 0; small = $null; big = $null; name = 'rain'; slot = 1; title = 'Black Rain'; color = [System.Drawing.Color]::FromArgb(255, 150, 120, 230) }
+        $gauge.Tag = $gaugeBox; $rainG.Tag = $rainBox
         $rings = New-Object Pantheon.ToastForm
         $rings.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $rings.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -87,6 +103,63 @@ namespace Pantheon {
         $life.TransparencyKey = $life.BackColor
         $life.Size = New-Object System.Drawing.Size 10, 10
         $lifeBox = @{ key = ''; text = ''; px = 0; font = $null }
+        $pop = New-Object Pantheon.ToastForm
+        $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $pop.ShowInTaskbar = $false
+        $pop.TopMost = $true
+        $pop.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $pop.TransparencyKey = $pop.BackColor
+        $pop.Size = New-Object System.Drawing.Size 10, 10
+        # phase: idle, wait (queued, for the ring to show), out, hold, in. w: the width shown; full: the box's width.
+        $popQ = New-Object System.Collections.ArrayList
+        $popBox = @{ phase = 'idle'; text = ''; w = 0.0; full = 0; h = 0; x = 0; y = 0; until = [DateTime]::MinValue; font = $null; px = 0 }
+        $pop.add_Paint({
+            param($s, $e)
+            if (-not $popBox.font -or $popBox.full -le 0) { return }
+            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+            # The whole box drawn with its right edge at the form's: it seems to come out from behind the ring.
+            $ox = [single]($pop.Width - $popBox.full); $w = $popBox.full - 1; $h = $pop.Height - 1; $rad = 8
+            $g.TranslateTransform($ox, 0)
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+            $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+            $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+            $gold = $(if ($popBox.anchor -eq 'rain') { $rainBox.color } else { $gaugeBox.color })
+            $g.FillRectangle((New-Object System.Drawing.SolidBrush $gold), 0, 4, 4, $h - 8)
+            $sz = $g.MeasureString($popBox.text, $popBox.font, $w - 24)
+            $g.DrawString($popBox.text, $popBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), (New-Object System.Drawing.RectangleF 14, ([single](($h - $sz.Height) / 2)), ([single]($w - 24)), ([single]$sz.Height)))
+            $path.Dispose()
+        })
+        $popTimer = New-Object System.Windows.Forms.Timer
+        $popTimer.Interval = 16
+        $popTimer.add_Tick({
+            $pb = $popBox; $now = [DateTime]::UtcNow
+            if ($pb.phase -eq 'idle') { if ($popQ.Count) { $pb.phase = 'wait' } else { return } }
+            if ($pb.phase -eq 'wait') {
+                $anc = $(if ($popQ[0].anchor -eq 'rain') { $rainG } else { $gauge })
+                if (-not $anc.Visible) { return }
+                $pb.text = [string]$popQ[0].text; $pb.anchor = [string]$popQ[0].anchor; $popQ.RemoveAt(0)
+                $gb = $anc.Bounds; $k = $gb.Height / 66.0
+                $ppx = [int][Math]::Max(13, 15 * $k)
+                if ($ppx -ne $pb.px) { if ($pb.font) { $pb.font.Dispose() }; $pb.px = $ppx; $pb.font = New-Object System.Drawing.Font('Segoe UI', [single]$ppx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                $mg = $pop.CreateGraphics(); $tw = $mg.MeasureString($pb.text, $pb.font).Width; $mg.Dispose()
+                $pb.full = [int][Math]::Min(520 * $k, $tw + 30); $pb.h = $gb.Height; $pb.x = $gb.Right + [int](6 * $k); $pb.y = $gb.Y
+                $pb.w = 1.0; $pb.phase = 'out'
+                $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, 1, $pb.h
+                $pop.Show()
+            }
+            # About a fifth of a second each way.
+            $step = $pb.full / 12.0
+            switch ($pb.phase) {
+                'out' { $pb.w = [Math]::Min($pb.full, $pb.w + $step); if ($pb.w -ge $pb.full) { $pb.phase = 'hold'; $pb.until = $now.AddSeconds(6) } }
+                'hold' { if ($now -gt $pb.until -or ($popQ.Count -and $now -gt $pb.until.AddSeconds(-3))) { $pb.phase = 'in' }; return }
+                'in' { $pb.w = [Math]::Max(0, $pb.w - $step); if ($pb.w -le 0) { $pop.Hide(); $pb.phase = 'idle'; return } }
+            }
+            $pop.Bounds = New-Object System.Drawing.Rectangle $pb.x, $pb.y, ([int][Math]::Max(1, $pb.w)), $pb.h
+            $pop.Invalidate()
+        })
+        $popTimer.Start()
         $life.add_Paint({
             param($s, $e)
             if (-not $lifeBox.font) { return }
@@ -137,45 +210,42 @@ namespace Pantheon {
             }
             $path.Dispose()
         })
-        $gauge.add_Paint({
+        $gaugePaint = {
+            # (2026-12-12, the owner's ask: "more like the defense objective health percentage circle") A ring with the
+            # chance inside, like the game's own objective circles and Pantheon's siphon rings, and what it is beside it.
             param($s, $e)
+            $gaugeBox = $s.Tag; $gauge = $s
             $d = $gaugeBox.data; if (-not $d) { return }
-            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
             $w = $gauge.Width - 1; $h = $gauge.Height - 1; $rad = 8; $k = $gaugeBox.px / 14.0
             $path = New-Object System.Drawing.Drawing2D.GraphicsPath
             $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
             $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
             $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-            $gold = [System.Drawing.Color]::FromArgb(255, 214, 170, 72)
-            $g.FillRectangle((New-Object System.Drawing.SolidBrush $gold), 0, 4, 4, $h - 8)
-            $pad = [int](12 * $k)
-            $g.DrawString('Boss in the next 10 s', $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))), [single]$pad, [single](8 * $k))
-            $pctText = "$([int]$d.pct)%"
-            $pw = $g.MeasureString($pctText, $gaugeBox.big).Width
-            $g.DrawString($pctText, $gaugeBox.big, (New-Object System.Drawing.SolidBrush $gold), [single]($w - $pw - 6 * $k), [single](2 * $k))
-            # The bar.
-            $by = [int](34 * $k); $bw = $w - 2 * $pad; $bh = [int][Math]::Max(5, 7 * $k)
-            $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 48, 52, 62))), $pad, $by, $bw, $bh)
-            $g.FillRectangle((New-Object System.Drawing.SolidBrush $gold), $pad, $by, [int]($bw * [Math]::Min(1, [double]$d.pct / 100)), $bh)
-            # The curve: how the chance rises from the last boss on, scaled to its top, and a mark at now.
-            $cy = $by + $bh + [int](8 * $k); $ch = $h - $cy - [int](8 * $k)
-            $curve = @($d.curve); $n = $curve.Count
-            if ($n -ge 2 -and $ch -gt 6) {
-                $top = 0.01; foreach ($v in $curve) { if ($v -gt $top) { $top = $v } }
-                $pts = New-Object 'System.Collections.Generic.List[System.Drawing.PointF]'
-                $pts.Add((New-Object System.Drawing.PointF ([single]$pad), ([single]($cy + $ch))))
-                for ($i = 0; $i -lt $n; $i++) { $pts.Add((New-Object System.Drawing.PointF ([single]($pad + $bw * $i / ($n - 1))), ([single]($cy + $ch - $ch * $curve[$i] / $top)))) }
-                $pts.Add((New-Object System.Drawing.PointF ([single]($pad + $bw)), ([single]($cy + $ch))))
-                $g.FillPolygon((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 48, 52, 62))), $pts.ToArray())
-                $line = $pts.GetRange(1, $n).ToArray()
-                $g.DrawLines((New-Object System.Drawing.Pen $gold, ([single][Math]::Max(1.5, 1.6 * $k))), $line)
-                $mx = [single]($pad + $bw * [Math]::Min(1, [Math]::Max(0, [double]$d.at)))
-                $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 236, 236, 240)), 1
-                $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
-                $g.DrawLine($pen, $mx, [single]$cy, $mx, [single]($cy + $ch))
+            $gold = $gaugeBox.color
+            $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
+            $r = [single](24 * $k); $cx = [single](10 * $k + $r); $cy = [single]($h / 2.0)
+            $pw = [single][Math]::Max(3, 5 * $k)
+            $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)), $pw), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+            if ($pct -gt 0) {
+                $pen = New-Object System.Drawing.Pen $gold, $pw
+                $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+                $g.DrawArc($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r), -90, [single](3.6 * $pct))
             }
+            $t = "$pct%"; $sz = $g.MeasureString($t, $gaugeBox.small)
+            $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
+            $tx = [single]($cx + $r + 10 * $k)
+            $grey = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))
+            # The words the helper sends (title, sub, note: the last boss's kill time), defaults for the plain chance.
+            $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next 10 s' }); $t3 = [string]$d['note']
+            $lh = $g.MeasureString('Ag', $gaugeBox.small).Height - 2 * $k
+            $ty = [single]($cy - $lh * $(if ($t3) { 1.5 } else { 1 }))
+            $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
+            $g.DrawString($t2, $gaugeBox.small, $grey, $tx, [single]($ty + $lh))
+            if ($t3) { $g.DrawString($t3, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 150, 200, 150))), $tx, [single]($ty + 2 * $lh)) }
             $path.Dispose()
-        })
+        }
+        $gauge.add_Paint($gaugePaint); $rainG.add_Paint($gaugePaint)
         $rings.add_Paint({
             param($s, $e)
             $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
@@ -200,7 +270,7 @@ namespace Pantheon {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $life.Close(); $life.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (s59) The Portau panel: shown while the helper keeps it fresh (within 3 s).
             $lines = @($Box.Panel)
             $fresh = $lines.Count -gt 0 -and $Box.PanelAt -and ([DateTime]::UtcNow - [DateTime]$Box.PanelAt).TotalSeconds -lt 3
@@ -223,27 +293,31 @@ namespace Pantheon {
                     $panel.Invalidate()
                 }
             }
-            # The boss chance gauge: shown while the helper keeps it fresh (within 3 s).
-            $gd = $Box.Gauge
-            $gFresh = $gd -and $Box.GaugeAt -and ([DateTime]::UtcNow - [DateTime]$Box.GaugeAt).TotalSeconds -lt 3
-            if (-not $gFresh) { if ($gauge.Visible) { $gauge.Hide() }; $gaugeBox.key = '' }
-            else {
+            # The boss and Black Rain rings: each shown while the helper keeps it fresh (within 3 s).
+            foreach ($gp in @(@($gauge, $gaugeBox, 'Gauge'), @($rainG, $rainBox, 'Rain'))) {
+                $gf = $gp[0]; $gbx = $gp[1]
+                $gd = $Box[$gp[2]]; $gdAt = $Box[$gp[2] + 'At']
+                $gFresh = $gd -and $gdAt -and ([DateTime]::UtcNow - [DateTime]$gdAt).TotalSeconds -lt 3
+                # A notification slides out from its ring: the ring stays (full: it has come) while it shows.
+                $popHere = ($popBox.phase -ne 'idle' -and $popBox.anchor -eq $gbx.name) -or @($popQ | Where-Object { $_.anchor -eq $gbx.name }).Count
+                if (-not $gFresh -and $popHere) { $gd = @{ pct = 100 }; $gFresh = $true }
+                if (-not $gFresh) { if ($gf.Visible) { $gf.Hide() }; $gbx.key = ''; continue }
                 $ga = $Box.Area
                 if (-not $ga -or $ga.Width -le 0) { $ga = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
-                $gkey = '{0}|{1:N3}|{2}|{3}' -f $gd.pct, $gd.at, $ga.Height, @($gd.curve).Count
-                if ($gkey -ne $gaugeBox.key) {
-                    $gaugeBox.key = $gkey; $gaugeBox.data = $gd
+                $gkey = '{0}|{1}|{2}|{3}|{4}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height
+                if ($gkey -ne $gbx.key) {
+                    $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
-                    if ($gpx -ne $gaugeBox.px) {
-                        if ($gaugeBox.small) { $gaugeBox.small.Dispose(); $gaugeBox.big.Dispose() }
-                        $gaugeBox.px = $gpx
-                        $gaugeBox.small = New-Object System.Drawing.Font('Segoe UI', [single]$gpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-                        $gaugeBox.big = New-Object System.Drawing.Font('Segoe UI', [single]($gpx * 1.6), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                    if ($gpx -ne $gbx.px) {
+                        if ($gbx.small) { $gbx.small.Dispose(); $gbx.big.Dispose() }
+                        $gbx.px = $gpx
+                        $gbx.small = New-Object System.Drawing.Font('Segoe UI', [single]$gpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                        $gbx.big = New-Object System.Drawing.Font('Segoe UI', [single]($gpx * 1.6), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
                     }
                     $gk = $gpx / 14.0
-                    $gauge.Bounds = New-Object System.Drawing.Rectangle ([int]($ga.X + $ga.Width * 0.012)), ([int]($ga.Y + $ga.Height * 0.40)), ([int](230 * $gk)), ([int](88 * $gk))
-                    if (-not $gauge.Visible) { $gauge.Show() }
-                    $gauge.Invalidate()
+                    $gf.Bounds = New-Object System.Drawing.Rectangle ([int]($ga.X + $ga.Width * 0.012)), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk)), ([int](236 * $gk)), ([int](66 * $gk))
+                    if (-not $gf.Visible) { $gf.Show() }
+                    $gf.Invalidate()
                 }
             }
             # The siphon rings: shown while the helper keeps them fresh (within 3 s).
@@ -280,11 +354,11 @@ namespace Pantheon {
                     $k = $la.Height / 1080.0
                     $lpx = [int][Math]::Max(11, 15 * $k)
                     if ($lpx -ne $lifeBox.px) { if ($lifeBox.font) { $lifeBox.font.Dispose() }; $lifeBox.px = $lpx; $lifeBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$lpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
-                    # Level with LIFE SUPPORT SYSTEM and its percentage, right of the title, and outside the part of the
-                    # panel the helper reads (to 460 rows across): over the percentage it covered the title, and the
-                    # reader saw it and lost the percentage on half its looks (the owner's Kuva survival, 2026-12-12).
-                    $lw = [int](122 * $k); $lh = [int](26 * $k)
-                    $life.Bounds = New-Object System.Drawing.Rectangle ([int]($la.X + 468 * $k)), ([int]($la.Y + ([int]$ld.y - 20) * $k)), $lw, $lh
+                    # Right of the percentage, under LIFE SUPPORT SYSTEM (owner: "closer to the life support UI"). The
+                    # helper blanks this box out of the frame before reading the panel (it lost the percentage under
+                    # it). Box: the same place in Get-PantheonOverlayRects.
+                    $lr = Get-PantheonOverlayLifeRect -X ([int]$ld.x) -Y ([int]$ld.y)
+                    $life.Bounds = New-Object System.Drawing.Rectangle ([int]($la.X + $lr[0] * $k)), ([int]($la.Y + $lr[1] * $k)), ([int]($lr[2] * $k)), ([int]($lr[3] * $k))
                     if (-not $life.Visible) { $life.Show() }
                     $life.Invalidate()
                 }
@@ -293,6 +367,7 @@ namespace Pantheon {
             $changed = $false
             while ($Box.Queue.Count -gt 0) {
                 $q = $Box.Queue[0]; $Box.Queue.RemoveAt(0)
+                if ([string]$q.kind -in 'boss', 'rain') { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = [string]$q.text; anchor = [string]$q.kind }) }; continue }
                 $secs = $(if ($q.kind -in 'alert', 'boss', 'rain') { 7 } else { 5 })
                 [void]$shown.Add(@{ text = [string]$q.text; kind = [string]$q.kind; until = $now.AddSeconds($secs); h = 0 })
                 while ($shown.Count -gt 3) { $shown.RemoveAt(0) }
@@ -328,10 +403,28 @@ namespace Pantheon {
     }
 }
 
+function Get-PantheonOverlayRects {
+    # (2026-12-12) Where the overlay draws over the objective panel just now, in 1080-high rows (@(x, y, w, h) each):
+    # the helper blanks these out of a frame before reading the panel, so it never reads its own boxes (the siphon
+    # ring's "100%" was read as a percentage, and the percentage was lost under the time-left box).
+    param($Box)
+    $out = @()
+    if (-not $Box) { return ,$out }
+    $now = [DateTime]::UtcNow
+    $ld = $Box['LifeLeft']
+    if ($ld -and $Box['LifeLeftAt'] -and ($now - [DateTime]$Box['LifeLeftAt']).TotalSeconds -lt 4) { $out += ,@(([int]$ld.x + 46), ([int]$ld.y - 8), 118, 21) }
+    $sd = @($Box['Siphons'] | Where-Object { $_ })
+    if ($sd.Count -and $Box['SiphonsAt'] -and ($now - [DateTime]$Box['SiphonsAt']).TotalSeconds -lt 4) {
+        $ys = @($sd | ForEach-Object { [int]$_.y }); $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum
+        $out += ,@(228, ($lo - 16), 68, ($hi - $lo + 90))
+    }
+    return ,$out
+}
+
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
@@ -379,4 +472,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Stop-PantheonOverlay, Get-PantheonOverlayToasts
+Export-ModuleMember -Function Start-PantheonOverlay, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects

@@ -3446,6 +3446,36 @@ info={
     Test-Check 'Live (2026-12-12): a syndicate''s death squad is told at its warning (9 s ahead) and on arrival' {
         ($ds.notify -contains 'New Loka sent a death squad: it arrives in about 9 s') -and ($ds.ev -contains "New Loka's death squad is here") -and $ds.a.deathSquads -eq 1 -and
         @($ds.ev | Where-Object { $_ -like '*sent a death squad*' }).Count -eq 1 }
+    # The boss ring's words (2026-12-12): up with its time, the last kill's time, none outside a boss mission.
+    $br = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $br -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
+    $br.activity.state = 'playing'; $b0 = [long]$br.activity.startedAt
+    [void]$br.activity.bosses.Add(@{ name = 'Misery'; level = 100; spawnedAt = $b0 + 60000; killedAt = $b0 + 102000 })
+    [void]$br.activity.bosses.Add(@{ name = 'Doppelganger'; level = $null; spawnedAt = $b0 + 400000; killedAt = [long]0 })
+    $brUp = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 425000)
+    $br.activity.bosses[1].killedAt = $b0 + 430000
+    $brAfter = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 440000) -Chance @{ now = 0.12 }
+    $bn = New-PantheonLiveState -Path 'none'
+    $brNone = Get-PantheonLiveBossRing -Activity $bn.activity -NowMs $b0
+    Test-Check 'Live (2026-12-12): the boss ring all mission: a boss up and for how long, the chance after, the last kill time' {
+        $brUp.pct -eq 100 -and $brUp.title -eq 'Doppelganger' -and $brUp.sub -eq 'up for 0:25' -and $brUp.note -eq 'Last killed in 0:42' -and
+        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next 10 s' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone }
+    # Black Rain's ring: falling and for how long, then how long it lasted (first sign to last).
+    $rr = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode', '200.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent12', '230.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent13', '290.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent14')
+    $rr.activity.state = 'playing'; $r0 = [long]$rr.activity.blackRain.lastStart
+    $rrFall = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 100000)
+    $rrAfter = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 200000) -Chance @{ now = 0.05 }
+    Test-Check 'Live (2026-12-12): the Black Rain ring: falling and for how long, then how long it lasted, with its chance' {
+        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:30' -and
+        $null -eq (Get-PantheonLiveRainRing -Activity $bn.activity -NowMs $r0) }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
+    $orBox = @{ LifeLeft = @{ text = 'Time Left: 3:58'; x = 114; y = 211 }; LifeLeftAt = [DateTime]::UtcNow; Siphons = @(@{ pct = 85; y = 341 }); SiphonsAt = [DateTime]::UtcNow }
+    $orOne = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = $orBox.LifeLeftAt })) { $r -join ',' })
+    $orTwo = @(foreach ($r in (Get-PantheonOverlayRects -Box $orBox)) { $r -join ',' })
+    $orOld = @(foreach ($r in (Get-PantheonOverlayRects -Box @{ LifeLeft = $orBox.LifeLeft; LifeLeftAt = [DateTime]::UtcNow.AddSeconds(-10) })) { $r -join ',' })
+    Test-Check 'Overlay (2026-12-12): the places of its own boxes over the panel, to blank out of a frame before reading it (none once stale)' {
+        $orOne.Count -eq 1 -and $orOne[0] -eq '160,203,118,21' -and $orTwo.Count -eq 2 -and $orTwo[1] -eq '228,325,68,90' -and $orOld.Count -eq 0 }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
