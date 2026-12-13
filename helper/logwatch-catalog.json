@@ -1460,6 +1460,41 @@
       "match": "^Script \\[Info\\]: \\w+\\.lua: ObjectiveText\\.lua::ClearPrimaryObjText\\(",
       "status": "noise",
       "note": "the objective text cleared"
+    },
+    {
+      "match": "^Game \\[Info\\]: \\w*Avatar# (removing|adding) invis request ",
+      "status": "noise",
+      "note": "invisibility requests (any avatar)"
+    },
+    {
+      "match": "^Game \\[Info\\]: Avatar::ProcessRemoteActions \\w+Avatar# Setting PM_",
+      "status": "noise",
+      "note": "a squad mate's dodge synced"
+    },
+    {
+      "prefix": "Sys [Info]: Has valid connection: ",
+      "status": "noise",
+      "note": "network"
+    },
+    {
+      "prefix": "Sys [Info]: UpdateSquadConnection: ",
+      "status": "noise",
+      "note": "a squad connection timing out (leaving is read elsewhere)"
+    },
+    {
+      "prefix": "Sys [Warning]: Budget overran creating ",
+      "status": "noise",
+      "note": "level building timing"
+    },
+    {
+      "match": "^Sys \\[Warning\\]: LotusWeapon::OnLevelNotify\\(\\) \\S+ failed to create level up effects",
+      "status": "noise",
+      "note": "a weapon rank-up effect missing"
+    },
+    {
+      "match": "^Sys \\[Info\\]: \\w+Avatar# with ID # new player=null, had ",
+      "status": "noise",
+      "note": "an avatar handed back (the player is read from has new player)"
     }
   ]
 }
