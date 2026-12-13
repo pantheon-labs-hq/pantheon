@@ -1535,6 +1535,26 @@
       "prefix": "Script [Info]: TauTwinsAssassination.lua: ",
       "status": "noise",
       "note": "the twins mission's steps (the arena states are read)"
+    },
+    {
+      "prefix": "Script [Info]: TauHighwayMission.lua: ",
+      "status": "noise",
+      "note": "a Ringway leg (the stretch reached is read)"
+    },
+    {
+      "prefix": "Script [Info]: TauHighwayLib.lua: ",
+      "status": "noise",
+      "note": "Ringway driving"
+    },
+    {
+      "prefix": "Script [Info]: FornaxHighwayStream.lua: ",
+      "status": "noise",
+      "note": "Ringway streaming"
+    },
+    {
+      "prefix": "Script [Info]: HighwayVehicle.lua: ",
+      "status": "noise",
+      "note": "Ringway vehicles"
     }
   ]
 }

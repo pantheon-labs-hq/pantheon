@@ -296,6 +296,12 @@ function heimdallActivityCards(a, now, live) {
       value = 'The twins: ' + d.twinPhase.charAt(0).toLowerCase() + d.twinPhase.slice(1);
       note = d.twinPhaseAt && !ended && d.twinPhase !== 'Defeated' ? 'for ' + heimdallSpan(now - d.twinPhaseAt) : null;
     }
+    // (2026-12-13) A Ringway leg: the stretch of road reached.
+    else if (o.mode === 'highway') {
+      const d = o.detail || {};
+      value = d.stretch ? 'Stretch ' + d.stretch : 'On the Ringway';
+      note = 'A leg is 6 to 8 stretches';
+    }
     else if (o.mode === 'mayhem') {
       const d = o.detail || {};
       value = d.state === 'EXTRACT' ? 'Done: extract' : d.level ? 'Danger level ' + d.level : 'Mayhem';

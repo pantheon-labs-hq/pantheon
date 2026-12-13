@@ -536,6 +536,7 @@ $script:LiveRules = @(
     @{ key = 'FornaxMissions/Racket/DRacket'; rx = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacket(?:First)?ChipsDelivered'; name = 'mode'; what = 'rkDelivered' }
     @{ key = 'Racket Debug - Deposit Cap Updated'; rx = 'Deposit Cap Updated: (?<cap>\d+) - Player Cap Updated: (?<carry>\d+)'; name = 'mode'; what = 'rkCap' }
     @{ key = 'SentientTwinArenaScript.lua: New Arena State:'; rx = 'SentientTwinArenaScript\.lua: New Arena State:\s+(?<s>.+?)\s*$'; name = 'mode'; what = 'twArena' }
+    @{ key = 'TauHighwayMission.lua: entered group id'; rx = 'TauHighwayMission\.lua: entered group id (?<n>\d+)'; name = 'mode'; what = 'hwGroup' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
     @{ key = 'MayhemMission.lua: Spawning hit squad'; rx = 'Spawning hit squad: num=(?<n>\d+), level=Range\[(?<lo>\d+), (?<hi>\d+)\]'; name = 'mode'; what = 'mhSquad' }
@@ -767,6 +768,9 @@ function Add-PantheonLiveModeLine {
         }
         # --- Mayhem (Fornax): destruction points, danger levels, hit squads
         'mhScore' { & $set 'mayhem'; $d.score = [long]$d.score + $n }
+        # --- (2026-12-13, the owner's Ringway drive) A highway leg: the stretch of road reached (the legs are 6 to 8 long,
+        # and the log does not say how many in advance).
+        'hwGroup' { & $set 'highway'; if ($n -gt [int]$d.stretch) { $d.stretch = $n; $d.stretchAt = $At } }
         # --- (2026-12-13, the owner's Assassination bounty) The twins of Fornax (Jeldrin and Zoff): the arena's phase,
         # from its own state lines, and the moments worth telling.
         'twArena' {
@@ -1173,7 +1177,8 @@ function Add-PantheonLiveLines {
             'standing' {
                 if ($a -and $a.kind -eq 'mission') {
                     $n = [long]$m.Groups['n'].Value
-                    if ($n -ne $a.standing) { $a.standing = $n; $a.standingAt = $at; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Standing so far: ' + $n.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)) }
+                    # (2026-12-13) A Ringway leg gives none: "Standing so far: 0" is not told.
+                    if ($n -ne $a.standing -and ($n -gt 0 -or $a.standing)) { $a.standing = $n; $a.standingAt = $at; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Standing so far: ' + $n.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)) }
                 }
             }
             'result' {
