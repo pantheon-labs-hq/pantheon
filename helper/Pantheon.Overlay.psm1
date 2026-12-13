@@ -280,6 +280,9 @@ namespace Pantheon {
         $timer.Interval = 200
         $timer.add_Tick({
             if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
+            # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
+            foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $pop)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } }
             # (s59) The Portau panel: shown while the helper keeps it fresh (within 3 s).
             $lines = @($Box.Panel)
             $fresh = $lines.Count -gt 0 -and $Box.PanelAt -and ([DateTime]::UtcNow - [DateTime]$Box.PanelAt).TotalSeconds -lt 3
