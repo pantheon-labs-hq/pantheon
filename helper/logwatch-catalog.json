@@ -2,6 +2,26 @@
   "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type; match: a regular expression anywhere in a type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
   "entries": [
     {
+      "prefix": "Script [Info]: EidolonJobBoard.lua:",
+      "status": "watch",
+      "note": "the bounty board"
+    },
+    {
+      "prefix": "Sys [Info]: UIConsoleTrigger::Open()",
+      "status": "watch",
+      "note": "a console opened (a job board, a vendor screen)"
+    },
+    {
+      "prefix": "Sys [Info]: Starting dialogue ",
+      "status": "watch",
+      "note": "which vendor or NPC is talked to"
+    },
+    {
+      "prefix": "Script [Info]: Hub.lua: Location ",
+      "status": "watch",
+      "note": "which hub (with Hub level name)"
+    },
+    {
       "prefix": "Script [Info]: SlotWeapon.lua: ",
       "status": "watch",
       "note": "a weapon the random-event roll gave was picked up (with RngSlotMachine.lua)"
@@ -1260,6 +1280,61 @@
       "prefix": "Game [Info]: MultiAvatarTrigger: ",
       "status": "noise",
       "note": "who is inside a gate trigger (extraction, the hub gate)"
+    },
+    {
+      "prefix": "Game [Info]: Init town game rules - hub level name:",
+      "status": "noise",
+      "note": "hub loading (the hub is read from Hub level name)"
+    },
+    {
+      "prefix": "Game [Info]: New main level info:",
+      "status": "noise",
+      "note": "level loading"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: _VerifyNewWarStatus",
+      "status": "noise",
+      "note": "UI quest check"
+    },
+    {
+      "prefix": "Game [Info]: LotusHub::DestroyPeers",
+      "status": "noise",
+      "note": "hub networking"
+    },
+    {
+      "prefix": "Sys [Info]: RegisterWithHubArbiter",
+      "status": "noise",
+      "note": "hub networking"
+    },
+    {
+      "prefix": "Sys [Info]: LotusHub HMSG_JOIN:",
+      "status": "noise",
+      "note": "hub chat channel joined"
+    },
+    {
+      "prefix": "Script [Info]: TauMafiaTitleCard.lua:",
+      "status": "noise",
+      "note": "title card debug"
+    },
+    {
+      "prefix": "Script [Info]: HighwayVehicle.lua:",
+      "status": "noise",
+      "note": "hub traffic"
+    },
+    {
+      "prefix": "Sys [Info]: Dialogue: ",
+      "status": "noise",
+      "note": "dialogue menu"
+    },
+    {
+      "prefix": "Script [Info]: SiriusOrionPassive.lua:",
+      "status": "noise",
+      "note": "a frame passive applied (hub peers too)"
+    },
+    {
+      "match": "Queuing new transmission: ",
+      "status": "noise",
+      "note": "an NPC voice line queued"
     }
   ]
 }
