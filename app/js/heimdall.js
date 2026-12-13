@@ -353,7 +353,8 @@ function heimdallActivityCards(a, now, live) {
       a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
       a.jesters ? a.jesters + ' Jesters in the mission' : null,
       a.siphons ? heimdallSiphons(a.siphons) : null,
-      a.bypassKeys || a.bypassUsed ? 'Bypass keys dropped: ' + (a.bypassKeys || 0) + ', used: ' + (a.bypassUsed || 0) : null));
+      a.fastUntil && a.fastUntil > now && !ended ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null,
+      a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));
     // The gear that gained XP (written at the mission's end), named from the account when it is loaded.
     if ((a.used || []).length) {
       const name = u => (typeof itemNameById === 'function' ? itemNameById(u.itemId, u.slot) : u.itemId);

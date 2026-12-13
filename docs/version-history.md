@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.82
+- An Acolyte on Heimdall takes its own name and level from the first hit it lands (the spawn line gives only the mission's level); Security Bypasses picked up and used, and by whom, with the double-speed time each use adds, in any survival (pick-ups were read as uses before), and the alarm panel hacked
+
 ## 0.1.81
 - Enemy lists: one name per type, your pets and converted Lich and the objectives kept apart, Grineer turrets and cameras named, a Defense's own names with Eximus and levels, and Kuva siphons counted
 

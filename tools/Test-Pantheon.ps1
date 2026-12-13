@@ -3390,6 +3390,29 @@ info={
         '41.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor setup started...'
         '50.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor defense completed with id 3'
         '60.000 Script [Info]: SurvivalMission.lua: Survival: Kuva: Extractor destroyed with id 2')
+    $ac = & $mode 'MT_SURVIVAL' @(
+        '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 137, ActiveJob: true, Recalculated Level: 137'
+        '41.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!'
+        '45.000 Game [Info]: Maggot was killed by 1,000 / 7,471 damage from a level 147 Misery using a EtherScytheWeapon')
+    $bp = & $mode 'MT_SURVIVAL' @(
+        "21.500 Sys [Info]: Logged in SomeTenno"
+        '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
+        '22.100 Sys [Info]: TennoAvatar3090 with ID 3090 [0x1E58FE55830] has new player: OtherTenno'
+        '30.000 Script [Info]: SurvivalMission.lua: Survival: Alarm panel hacked'
+        '40.000 Script [Info]: SurvivalMission.lua: Survival: Spawned SecurityCredentialsPickup at pos: Vector(1, 2, 3) Created by Capsule ID3'
+        '50.000 Script [Info]: SurvivalPickups.lua: Security Bypass picked up by TennoAvatar3080'
+        '50.001 Phys [Warning]:     SurvivalSecurityCredentialsAction'
+        '90.000 Script [Info]: SurvivalPickups.lua: Security Bypass picked up by TennoAvatar3090'
+        '95.000 Game [Info]: TRANSMISSION: Sending /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed0270Lotus to SomeTenno'
+        '95.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed0270Lotus'
+        '95.010 Phys [Warning]:     SurvivalSecurityCredentialsAction'
+        '120.000 Game [Info]: TRANSMISSION: Sending /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed0270Lotus to OtherTenno')
+    Test-Check 'Live (2026-12-12): Security Bypasses dropped, picked up and used, by whom; the alarm panel hacked' {
+        $bp.a.bypassKeys -eq 1 -and $bp.a.bypassUsed -eq 2 -and $bp.a.bypassMine -eq 1 -and ($bp.ev -contains 'You picked up a Security Bypass') -and
+        ($bp.ev -contains 'OtherTenno picked up a Security Bypass') -and ($bp.ev -contains 'Alarm panel hacked') -and $bp.a.bypassSpent -eq 2 -and ($bp.ev -contains 'You used a Security Bypass: the reward clock runs at double speed for about a minute') -and
+        ($bp.ev -contains 'OtherTenno used a Security Bypass: the reward clock runs at double speed for about 2 minutes') -and $bp.a.fastUntil -gt 0 }
+    Test-Check 'Live (2026-12-12): an Acolyte takes its own name and level from the first hit it lands (the spawn line gives the mission''s level)' {
+        $b = @($ac.a.bosses)[0]; @($ac.a.bosses).Count -eq 1 -and $b.name -eq 'Misery' -and $b.level -eq 147 }
     Test-Check 'Live (2026-12-12): a Defense''s own names, Eximus and levels by type; a converted Lich is no enemy; Kuva siphons started, finished and destroyed (an alert)' {
         $a = $wd.a; $c = @{}; foreach ($x in @($a.enemies)) { $c[$x.kind] = $x.count }; $gi = $a.enemyInfo['EliteRifleLancer']
         $c['EliteRifleLancer'] -eq 2 -and $c['AllyNemesis'] -eq 1 -and -not $c.ContainsKey('KuvaLichFemaleA') -and $gi.name -eq 'Elite Lancer' -and $gi.eximus -eq 1 -and $gi.levelMin -eq 131 -and $gi.levelMax -eq 133 -and

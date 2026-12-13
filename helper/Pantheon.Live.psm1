@@ -80,6 +80,13 @@ function New-PantheonLiveActivity {
         # Survival ("Survival: Kuva: Extractor setup started... / defense completed / destroyed").
         enemyInfo = @{}; nextSpawn = $null; lastKind = $null
         siphons = @{ started = 0; done = 0; lost = 0 }
+        # (2026-12-12) Which player each Warframe in the mission is ("TennoAvatar3080 with ID 3080 [...] has new player:
+        # <name>"): a Security Bypass picked up names the avatar. bypassMine: the ones the player picked up.
+        avatars = @{}; bypassMine = 0
+        # A Security Bypass put in the console: Lotus's "bypass used" line, sent to the player who used it. In the owner's
+        # Kuva survival (2026-12-12) the reward round it was used in took 246 s against 306-307 s: the clock ran at double
+        # speed for about a minute. Uses stack for time, not speed (owner): each adds about a minute to the end (fastUntil).
+        bypassSpent = 0; bypassSpentAt = [long]0; fastUntil = [long]0
         babau = 0; scrubberWarnings = 0   # Hell-Scrubs overtaken (each a Techrot Babau), and Amir's warnings before
         forecastWarned = @{ boss = [long]0; rain = [long]0 }   # the window each 'is due' warning was given for (its start)
         gruzzlings = 0; focus = [long]0; mechReadyAt = [long]0   # (s59) Gruzzlings seen, Focus from orbs, when the Necramech console is ready again
@@ -369,6 +376,11 @@ $script:LiveRules = @(
     @{ key = 'change=UNREGISTERED'; rx = 'PlayersChanged\. Player=(?<who>[^,]+), change=UNREGISTERED'; name = 'playerLeft' }
     @{ key = 'FinalizeHostMigration - complete'; rx = 'FinalizeHostMigration - complete'; name = 'migration' }
     @{ key = 'RngSentSlotMachine instances'; rx = 'Spawned (?<n>\d+) RngSentSlotMachine instances'; name = 'jesters' }
+    # (2026-12-12, the owner's Kuva Fortress survival) A Security Bypass picked up, by whom (the action line after it is
+    # the same pick-up); the alarm panel hacked at the start of a Kuva survival.
+    @{ key = 'Sending /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed'; rx = 'DSurvivalSecurityBypassUsed\w* to (?<who>\S+)'; name = 'bypassSpent' }
+    @{ key = 'Security Bypass picked up by'; rx = 'Security Bypass picked up by (?<av>\S+)'; name = 'bypassPick' }
+    @{ key = 'Survival: Alarm panel hacked'; rx = 'Survival: Alarm panel hacked'; name = 'alarmHacked' }
     @{ key = 'Spawned SecurityCredentialsPickup'; rx = 'Spawned SecurityCredentialsPickup'; name = 'bypassKey' }
     @{ key = 'TauSurvivalSecurityCredentialsAction'; rx = 'TauSurvivalSecurityCredentialsAction'; name = 'bypassUsed' }
     @{ key = 'has gained'; rx = 'Weapon in slot (?<slot>\w+) with ID (?<id>[0-9a-fA-F]{24}) has gained (?<xp>\d+) XP'; name = 'xp' }
@@ -778,6 +790,22 @@ function Add-PantheonLiveLines {
                 }
             }
         }
+        if ($line.Contains(' has new player: ') -and $Live.activity) {
+            $am = [regex]::Match($line, '(?<av>TennoAvatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
+            if ($am.Success) { $Live.activity.avatars[$am.Groups['av'].Value] = $am.Groups['who'].Value }
+        }
+        # (2026-12-12) An Acolyte's real name and level: the spawn line's level is the mission's ("Spawning Stalker, Max
+        # Enemy Level: 137"), but when it hurts something of the player's the game names it with its own level ("Maggot was
+        # killed by 1,000 / 7,471 damage from a level 147 Misery using a EtherScytheWeapon"): the latest boss not yet killed
+        # takes both.
+        if ($line.Contains(' from a level ')) {
+            $ag = $Live.activity
+            $am = [regex]::Match($line, ' from a level (?<lv>\d+) (?<who>Angst|Malice|Mania|Misery|Torment|Violence) using ')
+            if ($ag -and $am.Success -and $ag.bosses.Count) {
+                $b = $null; for ($i = $ag.bosses.Count - 1; $i -ge 0; $i--) { if (-not $ag.bosses[$i].killedAt) { $b = $ag.bosses[$i]; break } }
+                if ($b -and $b.name -in @('Acolyte', $am.Groups['who'].Value)) { $b.name = $am.Groups['who'].Value; $b.level = [int]$am.Groups['lv'].Value }
+            }
+        }
         elseif ($line.Contains('WaveDefend.lua: Next spawn')) {
             $ag = $Live.activity
             $nm = [regex]::Match($line, 'Next spawn \([^)]*\): L(?<lv>\d+) (?<nm>.+?)(?<ex> EXIMUS)?\s*$')
@@ -1166,10 +1194,34 @@ function Add-PantheonLiveLines {
                 if ($a) { $a.bypassKeys++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Bypass key dropped ($($a.bypassKeys))" }
             }
             'bypassUsed' {
-                # One use writes the line once or twice within seconds.
-                if ($a -and (-not $a.bypassLastAt -or ($at - $a.bypassLastAt) -gt 30000)) { $a.bypassUsed++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Bypass used' }
+                # The Tau survival's line for a bypass picked up; once or twice within seconds for one. (Read as a use until
+                # 2026-12-12: the Kuva survival writes the same action line with its "Security Bypass picked up by" line.)
+                if ($a -and (-not $a.bypassLastAt -or ($at - $a.bypassLastAt) -gt 30000)) { $a.bypassUsed++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Security Bypass picked up' }
                 if ($a) { $a.bypassLastAt = $at }
             }
+            'bypassPick' {
+                if ($a) {
+                    $a.bypassUsed++; $a.bypassLastAt = $at
+                    $who = $a.avatars[$m.Groups['av'].Value]
+                    $strip = { param([string]$s) ($s -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim() }
+                    $mine = $who -and $Live.self -and (& $strip $who) -eq (& $strip ([string]$Live.self))
+                    if ($mine) { $a.bypassMine++ }
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text $(if ($mine) { 'You picked up a Security Bypass' } elseif ($who) { (& $strip $who) + ' picked up a Security Bypass' } else { 'Security Bypass picked up' })
+                }
+            }
+            'bypassSpent' {
+                if ($a -and (-not $a.bypassSpentAt -or ($at - $a.bypassSpentAt) -gt 5000)) {
+                    $a.bypassSpent++
+                    $a.fastUntil = [math]::Max([long]$a.fastUntil, [long]$at) + 60000
+                    $left = [math]::Round(($a.fastUntil - $at) / 60000.0)
+                    $strip = { param([string]$s) ($s -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim() }
+                    $who = & $strip $m.Groups['who'].Value
+                    $mine = $Live.self -and $who -eq (& $strip ([string]$Live.self))
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ($(if ($mine) { 'You used' } else { "$who used" }) + ' a Security Bypass: the reward clock runs at double speed for about ' + $(if ($left -le 1) { 'a minute' } else { "$left minutes" }))
+                }
+                if ($a) { $a.bypassSpentAt = $at }
+            }
+            'alarmHacked' { if ($a) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Alarm panel hacked' } }
             'xp' {
                 if ($a -and $a.kind -eq 'mission') {
                     $id = $m.Groups['id'].Value.ToLowerInvariant(); $slot = $m.Groups['slot'].Value; $xp = [int]$m.Groups['xp'].Value
@@ -1533,7 +1585,7 @@ function Get-PantheonLiveView {
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
             screens = @($a.screens.Keys | Sort-Object | ForEach-Object { [ordered]@{ name = $_; count = $a.screens[$_] } })
             downs = @($a.downs | ForEach-Object { [ordered]@{ who = $_.who; what = $_.what; how = $_.how; at = $_.at; by = $_.by; level = $_.level; with = $_.with; revivedAt = $_.revivedAt } })
-            left = @($a.left); migrations = $a.migrations; jesters = $a.jesters; bypassKeys = $a.bypassKeys; bypassUsed = $a.bypassUsed
+            left = @($a.left); migrations = $a.migrations; jesters = $a.jesters; bypassKeys = $a.bypassKeys; bypassUsed = $a.bypassUsed; bypassMine = $a.bypassMine; bypassSpent = $a.bypassSpent; fastUntil = $a.fastUntil
             secondChances = $a.secondChances; companionDeaths = $a.companionDeaths; gruzzlings = $a.gruzzlings; babau = $a.babau; scrubberWarnings = $a.scrubberWarnings; forecast = (Get-PantheonLiveForecast -Activity $a); focus = $a.focus; mechReadyAt = $a.mechReadyAt
             used = @($a.used | ForEach-Object { [ordered]@{ slot = $_.slot; itemId = $_.itemId; xp = $_.xp } })
             challenges = @($a.challenges | ForEach-Object { [ordered]@{ key = $_.key; name = $_.name; target = $_.target; steps = $_.steps; lastStepAt = $_.lastStepAt; doneAt = $_.doneAt } })
