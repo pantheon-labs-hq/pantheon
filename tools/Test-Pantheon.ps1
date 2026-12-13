@@ -3627,6 +3627,20 @@ info={
         '95.000 Script [Info]: TauRacketMission.lua: ModeState = 4 (ModeState)')
     Test-Check 'Live (2026-12-13): a client in a Racket counts deliveries from the radio, and sees the Black Rain it joined in' {
         ($rc.ev -contains 'Chips delivered (delivery 2 this district)') -and ($rc.ev -contains 'District 1 cleared (2 deliveries)') -and ($rc.ev -contains 'Black Rain is falling') -and $rc.a.blackRain.starts -eq 1 }
+    # (2026-12-13, the owner's ask) Each squad member's Warframe, from the animation set the mission gives their avatar.
+    Set-PantheonLiveFrameNames -Names @{ DemonFrame = 'Uriel'; Wraith = 'Sevagoth' }
+    $sqf = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sqf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode',
+        '30.000 Sys [Info]: TennoAvatar10 with ID 10 [0x1] has new player: SomeTenno', '30.050 Game [Info]: TennoAvatar10 - changing anim controller to SiriusOrionAnimController',
+        '60.000 Sys [Info]: TennoAvatar20 with ID 20 [0x2] has new player: MateOne', '60.040 Game [Info]: TennoAvatar20 - changing anim controller to DemonFrameAnimController',
+        '61.000 Sys [Info]: TennoAvatar30 with ID 30 [0x3] has new player: MateTwo', '61.040 Game [Info]: TennoAvatar30 - set damage controller: /Lotus/Powersuits/Wraith/WraithDamageController', '61.041 Game [Info]: TennoAvatar30 - changing anim controller to WraithAnimController',
+        '62.000 Sys [Info]: TennoAvatar40 with ID 40 [0x4] has new player: MateThree',
+        '63.000 Game [Info]: TennoAvatarHubPeer5 - changing anim controller to FairyAnimController')
+    $sqfV = (Get-PantheonLiveView -Live $sqf).activity.frames
+    Set-PantheonLiveFrameNames -Names @{}
+    Test-Check 'Live (2026-12-13): each squad member''s Warframe is named from their avatar''s animation set (none for a standard set or a hub avatar)' {
+        $sqfV['MateOne'] -eq 'Uriel' -and $sqfV['MateTwo'] -eq 'Sevagoth' -and $sqfV['SomeTenno'] -eq 'Sirius Orion' -and -not $sqfV.Contains('MateThree') -and @($sqfV.Keys).Count -eq 3 -and
+        (Get-PantheonLiveLineRule -Line 'Game [Info]: TennoAvatar20 - changing anim controller to DemonFrameAnimController') -eq 'frameKind' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
@@ -3927,12 +3941,12 @@ info={
     # and a burst of new kinds of line is one feed entry.
     $ljRoot = $lwRoot + '-join'
     $lj = New-PantheonLogWatchState -Root $ljRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json'); $lj.caughtUp = $true
-    Add-PantheonLogWatchLines -Watch $lj -NowMs 1 -Names @() -Lines @('1.0 Net [Info]: MatchingServiceWeb::ProcessSquadMessage received JOIN message from Joiner77, loadout: 5 bytes', '2.0 Sys [Info]: Odd thing for Joiner77 now', '3.0 Sys [Info]: odd a', '3.0 Sys [Info]: odd b', '3.0 Sys [Info]: odd c', '3.0 Sys [Info]: odd d', '4.0 Game [Info]: TennoAvatar12 - changing anim controller to X')
+    Add-PantheonLogWatchLines -Watch $lj -NowMs 1 -Names @() -Lines @('1.0 Net [Info]: MatchingServiceWeb::ProcessSquadMessage received JOIN message from Joiner77, loadout: 5 bytes', '2.0 Sys [Info]: Odd thing for Joiner77 now', '3.0 Sys [Info]: odd a', '3.0 Sys [Info]: odd b', '3.0 Sys [Info]: odd c', '3.0 Sys [Info]: odd d', '4.0 Game [Info]: TennoAvatarHubTown12 tried to execute /Layer1/TalkAction2 but already running /Layer1/TalkAction2')
     $ljFeed = @(Get-Content -LiteralPath (Join-Path $ljRoot 'feed.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
     Remove-Item -LiteralPath $ljRoot -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Log watcher (2026-12-12): a joining player''s name is masked in the types after; a burst of new types is one entry; a catalog match entry sorts a line' {
         -not (@($lj.types.Keys) -match 'Joiner77') -and $lj.types.ContainsKey('Sys [Info]: Odd thing for <player> now') -and
-        $ljFeed.Count -eq 1 -and $ljFeed[0].text -like '5 new kinds of line*' -and $lj.types['Game [Info]: TennoAvatar# - changing anim controller to X'].status -eq 'noise' }
+        $ljFeed.Count -eq 1 -and $ljFeed[0].text -like '5 new kinds of line*' -and $lj.types['Game [Info]: TennoAvatarHubTown# tried to execute /Layer#/TalkAction# but already running /Layer#/TalkAction#'].status -eq 'noise' }
     Test-Check 'P3: views with unknown fields, markup, bad numbers or too many filters are refused' {
         $bad = { param($body) (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Headers $auth -Body $body).Status }
         (& $bad (& $viewJson 'BAD' 'x' '')) -eq 400 -and (& $bad (& $viewJson 'view00000002' 'a <b>' '')) -eq 400 -and

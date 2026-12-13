@@ -606,6 +606,22 @@ function Update-PantheonLiveWatch {
     if ($State.Live -and [math]::Abs($now - $State.Live.checkedAt) -lt 450) { return }
     if (-not $State.Live) {
         $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
+        # (2026-12-13) The squad's Warframes are named from the game data: each Warframe's folder ("/Lotus/Powersuits/
+        # DemonFrame/...") to its base name (the entry that is not a Prime or a variant: the shortest name).
+        try {
+            $cur = Get-PantheonCurrentData -Settings $State.Settings
+            $wf = $(if ($cur) { Join-Path (Join-Path (Join-Path (Join-Path $State.Settings.DataRoot 'gamedata') $cur.build) 'raw') 'ExportWarframes.json' } else { $null })
+            if ($wf -and (Test-Path -LiteralPath $wf)) {
+                $names = @{}
+                foreach ($w in @((Get-Content -LiteralPath $wf -Raw -Encoding UTF8 | ConvertFrom-Json).ExportWarframes)) {
+                    $fm = [regex]::Match([string]$w.uniqueName, '^/Lotus/Powersuits/(?<k>[A-Za-z]+)/[A-Za-z]+$')
+                    if (-not $fm.Success -or -not $w.name) { continue }
+                    $k = $fm.Groups['k'].Value; $n = ([string]$w.name).Trim()
+                    if (-not $names.ContainsKey($k) -or $n.Length -lt $names[$k].Length) { $names[$k] = $n }
+                }
+                Set-PantheonLiveFrameNames -Names $names
+            }
+        } catch { Write-Host "Warframe names: $($_.Exception.Message)" }
         # (2026-12-12, the owner's ask) The EE.log watcher, in dev builds only: it takes every line the live reader reads.
         $State.LogWatch = $null
         if (Test-PantheonDevBuild -Settings $State.Settings) {

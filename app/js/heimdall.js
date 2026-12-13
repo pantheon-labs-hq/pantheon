@@ -206,7 +206,9 @@ function heimdallActivityCards(a, now, live) {
   const playerLine = n => {
     const mine = downs.filter(d => d.what === 'player' && d.who === n);
     const down = mine.filter(d => d.how === 'downed').length, killed = mine.filter(d => d.how === 'killed').length, now = a.state !== 'ended' && mine.some(d => d.how === 'downed' && !d.revivedAt);
-    const bits = [down ? down + (down === 1 ? ' down' : ' downs') : null, killed ? killed + ' killed' : null, now ? 'DOWN NOW' : null, (a.left || []).includes(n) ? 'left' : null].filter(Boolean);
+    // (2026-12-13) The player's Warframe, when the log names it.
+    const frame = (a.frames || {})[n];
+    const bits = [frame || null, down ? down + (down === 1 ? ' down' : ' downs') : null, killed ? killed + ' killed' : null, now ? 'DOWN NOW' : null, (a.left || []).includes(n) ? 'left' : null].filter(Boolean);
     // (s59) Reactant in a fissure, read from the screen: yours from the panel's ring, teammates' from the squad panel.
     const rx = a.reactant ? (self && n === self ? a.reactant.own : ((a.reactant.mates || []).find(m => m.name === n) || {}).value) : null;
     if (rx !== null && rx !== undefined) bits.unshift('reactant ' + rx + '/10');

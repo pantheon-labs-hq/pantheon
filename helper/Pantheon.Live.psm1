@@ -89,6 +89,10 @@ function New-PantheonLiveActivity {
         # (2026-12-12) Which player each Warframe in the mission is ("TennoAvatar3080 with ID 3080 [...] has new player:
         # <name>"): a Security Bypass picked up names the avatar. bypassMine: the ones the player picked up.
         avatars = @{}; bypassMine = 0
+        # (2026-12-13, the owner's ask) Each Warframe's kind, by avatar: "TennoAvatar1917 - changing anim controller to
+        # DemonFrameAnimController" (the game's folder name for the Warframe). Only Warframes with their own animation set
+        # write it (5 of 6 seen); a Prime cannot be told from its base Warframe.
+        frames = @{}
         # A Security Bypass put in the console: Lotus's "bypass used" line, sent to the player who used it. In the owner's
         # Kuva survival (2026-12-12) the reward round it was used in took 246 s against 306-307 s: the clock ran at double
         # speed for about a minute. Uses stack for time, not speed (owner): each adds about a minute to the end (fastUntil).
@@ -342,6 +346,24 @@ function Get-PantheonLiveBountyClock {
     if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt']) { return $null }
     $left = [double]$j.limit - ($NowMs - [long]$j.clockFrom) / 1000.0
     return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key }
+}
+
+# (2026-12-13) Warframe names by the game's folder name ("DemonFrame" -> "Uriel"), set by the helper from the game data.
+$script:LiveFrameNames = @{}
+function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
+
+function Get-PantheonLiveSquadFrames {
+    # Each player's Warframe (by name), from the avatars the mission made for them: @{ player = name }.
+    param($Activity)
+    $out = [ordered]@{}
+    $a = $Activity
+    if (-not $a -or -not $a.Contains('frames') -or -not $a.Contains('avatars')) { return $out }
+    foreach ($av in @($a.avatars.Keys)) {
+        $k = $a.frames[$av]; $who = ([string]$a.avatars[$av] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+        if (-not $k -or -not $who) { continue }
+        $out[$who] = $(if ($script:LiveFrameNames.ContainsKey($k)) { $script:LiveFrameNames[$k] } else { ($k -creplace '([a-z])([A-Z])', '$1 $2') })
+    }
+    return $out
 }
 
 function ConvertTo-PantheonLiveChallengeName {
@@ -915,6 +937,7 @@ function Get-PantheonLiveLineRule {
     if ($Line.Contains(' trade') -or $Line.Contains('Purchase') -or $Line.Contains('Conversation option') -or $Line.Contains('Vendor.swf') -or $Line.Contains('DialogWithCards') -or $Line.Contains('Manifest) starting')) { return 'trade' }
     if ($Line.Contains('OnAgentCreated /Npc/')) { return 'agent' }
     if ($Line.Contains(' has new player: ')) { return 'newPlayer' }
+    if ($Line.Contains(' - changing anim controller to ')) { return 'frameKind' }
     if ($Line.Contains(' from a level ')) { return 'acolyteLevel' }
     if ($Line.Contains('WaveDefend.lua: Next spawn')) { return 'nextSpawn' }
     if (Test-Path variable:miss) { return $miss }
@@ -949,6 +972,10 @@ function Add-PantheonLiveLines {
                     }
                 }
             }
+        }
+        if ($line.Contains(' - changing anim controller to ') -and $Live.activity) {
+            $fm = [regex]::Match($line, '(?<av>TennoAvatar\d+) - changing anim controller to (?<k>\w+?)AnimController\b')
+            if ($fm.Success -and $fm.Groups['k'].Value -ne 'Tenno' -and $Live.activity.Contains('frames')) { $Live.activity.frames[$fm.Groups['av'].Value] = $fm.Groups['k'].Value }
         }
         if ($line.Contains(' has new player: ') -and $Live.activity) {
             $am = [regex]::Match($line, '(?<av>TennoAvatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
@@ -1955,7 +1982,7 @@ function Get-PantheonLiveView {
         if (-not $a) { return $null }
         [ordered]@{
             kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = [bool]$a.steelPath; fissure = [bool]$a.fissure
-            state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; squad = $a.squad; players = @($a.players)
+            state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; squad = $a.squad; players = @($a.players); frames = (Get-PantheonLiveSquadFrames -Activity $a)
             faction = $(if ($a.Contains('faction')) { $a.faction } else { $null }); enemyLevels = $(if ($a.Contains('enemyLevels') -and $a.enemyLevels) { [ordered]@{ min = $a.enemyLevels.min; max = $a.enemyLevels.max } } else { $null })
             objective = [ordered]@{ mode = $a.objective.mode; wave = $a.objective.wave; waveTotal = $a.objective.waveTotal; tier = $a.objective.tier; tierAt = $a.objective.tierAt; clockAt = $a.objective.clockAt; capsules = $a.objective.capsules; capsuleAt = $a.objective.capsuleAt; stage = $a.objective.stage; stages = $a.objective.stages; stageSeconds = $a.objective.stageSeconds; stageAt = $a.objective.stageAt; stageDone = $a.objective.stageDone; targetHealth = $a.objective.targetHealth; targetHealthFirst = $a.objective.targetHealthFirst; pillars = $a.objective.pillars; detail = $a.objective.detail
                 panel = $(if ($a.objective.panel) { $pv = [ordered]@{}; foreach ($k in ($a.objective.panel.Keys | Sort-Object)) { $x = $a.objective.panel[$k]; $pv[$k] = [ordered]@{ value = $x.value; of = $x.of; at = $x.at; max = $a.objective.panelMax[$k] } }; $pv } else { $null })
@@ -2003,4 +2030,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
