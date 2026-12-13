@@ -1372,9 +1372,9 @@
       "note": "a Warframe grapple or parazon launch"
     },
     {
-      "prefix": "Script [Info]: SentSlotMachine.lua: Spawning a ",
+      "prefix": "Script [Info]: SentSlotMachine.lua: ",
       "status": "noise",
-      "note": "Fornax civilians and props spawned"
+      "note": "Fornax civilians and hub NPCs spawned (or not)"
     },
     {
       "prefix": "Game [Info]: LotusHub::HubChanged",
@@ -1385,6 +1385,16 @@
       "prefix": "Script [Info]: ChatRedux.lua: ",
       "status": "noise",
       "note": "chat tabs opened or closed"
+    },
+    {
+      "prefix": "Script [Info]: Conversation.lua: Dialog tag=",
+      "status": "noise",
+      "note": "an NPC dialog the game could not find"
+    },
+    {
+      "prefix": "Sys [Info]: OnSetNodeIntroCompletedResult",
+      "status": "noise",
+      "note": "a node intro marked as seen"
     }
   ]
 }
