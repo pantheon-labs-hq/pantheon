@@ -1915,6 +1915,11 @@
       "match": "^\\s*\\}\\s*$",
       "status": "noise",
       "note": "the end of a dumped block"
+    },
+    {
+      "match": "^Game \\[Info\\]: /Lotus/Powersuits/",
+      "status": "noise",
+      "note": "a Warframe's files listed while loading (the Warframe is read from its animation controller)"
     }
   ]
 }
