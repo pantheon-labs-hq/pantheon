@@ -3800,6 +3800,25 @@ info={
     Test-Check 'Live (2026-12-13): a solo endless run: the reward round goes on, the success at extraction is the end' {
         ($exEv -contains 'Rewards given: the mission goes on') -and @($exEv | Where-Object { $_ -eq 'Mission succeeded' }).Count -eq 1 -and
         [array]::IndexOf($exEv, 'Rewards given: the mission goes on') -lt [array]::IndexOf($exEv, 'Mission succeeded') }
+    # (2026-12-13, the owner's Kuva Flood on Gradivus) A reactor Sabotage's steps and the Kuva siphon, from its transmissions.
+    $kf = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $kf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Gradivus (Mars) - Kuva Flood',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SABOTAGE with location SolNode65',
+        '100.000 Script [Info]: SabotageModular.lua: Sabotage: Coolant Cells Removed: 1 / 1',
+        '110.000 Script [Info]: SabotageModular.lua: Sabotage: Fuel cell added to fuel slot',
+        '120.000 Script [Info]: SabotageModular.lua: Sabotage: Console hacked, fire attack stage starting',
+        '125.000 Script [Info]: SabotageModular.lua: Elemental Layers: Level-wide magnetic event',
+        '150.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKSApproachSiphonLotus',
+        '190.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKSBraidDestroyedLotus',
+        '250.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKSBraidDestroyedWormQueen',
+        '300.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKSSiphonDestroyedWormQueen',
+        '300.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKSSiphonDestroyedLotus')
+    $kfEv = @($kf.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a reactor Sabotage''s steps and a Kuva Flood''s siphon (destroyed told once)' {
+        ($kfEv -contains 'Coolant cell removed (1 of 1)') -and ($kfEv -contains 'Fuel cell in') -and ($kfEv -contains 'Reactor console hacked: it is going critical') -and
+        ($kfEv -contains 'A magnetic hazard across the map') -and ($kfEv -contains 'A Kuva siphon is up: destroy its tendrils') -and
+        ($kfEv -contains 'Siphon tendril destroyed (2 so far)') -and @($kfEv | Where-Object { $_ -eq 'Kuva siphon destroyed' }).Count -eq 1 }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

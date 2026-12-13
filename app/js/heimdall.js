@@ -320,6 +320,13 @@ function heimdallActivityCards(a, now, live) {
       extra = [Number(d.score || 0).toLocaleString() + ' destruction points', d.squads ? (d.squadsKilled || 0) + ' of ' + d.squads + ' hit squads killed' : null].filter(Boolean).join(' · ');
     }
     // (s59) The modes of the owner's gauntlet, from objective.detail (Pantheon.Live.psm1, Add-PantheonLiveModeLine).
+    // (2026-12-13) A reactor Sabotage (and a Kuva Flood's siphon on it).
+    else if (o.mode === 'sabotage' && o.detail && (o.detail.coolant || o.detail.fuel || o.detail.hacked || o.detail.siphonAt)) {
+      const d = o.detail;
+      value = d.siphonAt && !d.siphonDone ? 'Kuva siphon: ' + (d.braids || 0) + ' tendrils destroyed' : d.hacked ? 'Reactor going critical' : d.fuel ? 'Fuel cell in: hack the console' : 'Reactor: ' + d.coolant + ' of ' + d.coolantOf + ' coolant cells out';
+      note = d.hazard && d.hacked && !ended ? 'A ' + d.hazard + ' hazard across the map' : null;
+      extra = [d.coolantOf ? 'coolant ' + (d.coolant || 0) + ' of ' + d.coolantOf : null, d.fuel ? 'fuel in' : null, d.hacked ? 'console hacked' : null, d.siphonDone ? 'Kuva siphon destroyed' : null].filter(Boolean).join(' · ');
+    }
     // (2026-12-13) Legacyte Harvest: Kalymos tracks a Legacyte, the fight, the captures.
     else if (o.mode === 'legacyte') {
       const d = o.detail || {};

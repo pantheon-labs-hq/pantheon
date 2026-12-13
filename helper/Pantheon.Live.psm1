@@ -580,6 +580,13 @@ $script:LiveRules = @(
     @{ key = 'Pillars corrupted increased'; rx = 'Void Cascade\): Pillars corrupted increased to: (?<n>\d+)'; name = 'mode'; what = 'vcCorrupted' }
     # Disruption
     # (2026-12-13, the owner's Legacyte Harvest, MT_ENDLESS_CAPTURE) Kalymos comes, tracks a Legacyte, the fight, the capture.
+    # (2026-12-13, the owner's Kuva Flood on a reactor Sabotage, Gradivus) The reactor's steps, and the Kuva siphon told by
+    # the Lotus's and the Worm Queen's lines (the log has no other trace of it).
+    @{ key = 'Sabotage: Coolant Cells Removed: '; rx = 'Coolant Cells Removed: (?<n>\d+) / (?<t>\d+)'; name = 'mode'; what = 'sbCoolant' }
+    @{ key = 'Sabotage: Fuel cell added'; name = 'mode'; what = 'sbFuel' }
+    @{ key = 'Sabotage: Console hacked'; name = 'mode'; what = 'sbHacked' }
+    @{ key = 'Elemental Layers: Level-wide '; rx = 'Level-wide (?<k>\w+) event'; name = 'mode'; what = 'sbHazard' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/KuvaSiphons/DKS'; rx = 'KuvaSiphons/DKS(?<k>ApproachSiphon|BraidDestroyed|SiphonDestroyed)'; name = 'mode'; what = 'kfSiphon' }
     @{ key = 'InfestedCapture.lua: Changing state to: '; rx = 'Changing state to: (?<k>WAITING FOR KALYMOS|LOCATING THE ENEMY|FIGHT PHASE)'; name = 'mode'; what = 'lhState' }
     @{ key = 'due to round Scaling'; rx = 'Adjusted InfestedCapture(?<k>\w+?)''s health due to round Scaling: \d+, adjustedHealth: (?<n>\d+)'; name = 'mode'; what = 'lhFoe' }
     @{ key = 'InfestedCapture.lua: CompleteCapture'; name = 'mode'; what = 'lhCaught' }
@@ -685,6 +692,20 @@ function Add-PantheonLiveModeLine {
     $n = $(if ($M.Groups['n'].Success) { [int]$M.Groups['n'].Value } else { 0 })
     $set = { param([string]$Mode) $o.mode = $Mode }
     switch ($What) {
+        # --- (2026-12-13) A reactor Sabotage's steps, and a Kuva siphon outside a Kuva Survival (a Kuva Flood)
+        'sbCoolant' { $d.coolant = $n; $d.coolantOf = [int]$M.Groups['t'].Value; & $ev 'objective' "Coolant cell removed ($n of $($d.coolantOf))" }
+        'sbFuel' { $d.fuel = [int]$d.fuel + 1; & $ev 'objective' 'Fuel cell in' }
+        'sbHacked' { $d.hacked = $At; & $ev 'objective' 'Reactor console hacked: it is going critical' -Notify }
+        'sbHazard' { $d.hazard = $M.Groups['k'].Value.ToLower(); & $ev 'objective' "A $($d.hazard) hazard across the map" }
+        'kfSiphon' {
+            if ($o.mode -ne 'survival') {
+                switch ($M.Groups['k'].Value) {
+                    'ApproachSiphon' { if (-not $d.siphonAt) { $d.siphonAt = $At; & $ev 'objective' 'A Kuva siphon is up: destroy its tendrils' -Notify } }
+                    'BraidDestroyed' { $d.braids = [int]$d.braids + 1; & $ev 'objective' "Siphon tendril destroyed ($($d.braids) so far)" }
+                    'SiphonDestroyed' { if (-not $d.siphonDone) { $d.siphonDone = $At; & $ev 'objective' 'Kuva siphon destroyed' -Notify } }
+                }
+            }
+        }
         # --- (2026-12-13) Legacyte Harvest: Kalymos comes, tracks a Legacyte, the fight, the capture (a reward each)
         'lhState' {
             & $set 'legacyte'

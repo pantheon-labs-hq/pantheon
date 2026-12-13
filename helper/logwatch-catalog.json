@@ -1810,6 +1810,26 @@
       "match": "HudRedux\\.lua: No texture pack for impact message",
       "status": "noise",
       "note": "HUD"
+    },
+    {
+      "match": "SabotageModular\\.lua: (Alarm System|Elemental Layers: (Started|Completed|Starting))",
+      "status": "noise",
+      "note": "reactor alarms and hazard set-up (the hazard is read)"
+    },
+    {
+      "match": "ElementalLayerSetup\\.lua: ",
+      "status": "noise",
+      "note": "hazard set-up"
+    },
+    {
+      "match": "AristocratManagerDespawn\\.lua: ",
+      "status": "noise",
+      "note": "clean-up"
+    },
+    {
+      "match": "Canceling Dodge Roll because of Equip",
+      "status": "noise",
+      "note": "movement"
     }
   ]
 }
