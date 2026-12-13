@@ -1770,6 +1770,21 @@
       "match": "^Script \\[Info\\]: #Defense\\.lua: ",
       "status": "noise",
       "note": "the 1999 Defense zones"
+    },
+    {
+      "match": "TempleDefenseAvatar\\.lua: ",
+      "status": "noise",
+      "note": "the Stage Defense avatar"
+    },
+    {
+      "match": "PvpTeamSelect\\.lua: ",
+      "status": "noise",
+      "note": "Faceoff (PvPvE) matchmaking"
+    },
+    {
+      "match": "Dialog::CreateOkCancel\\(description=",
+      "status": "noise",
+      "note": "a yes/no dialog"
     }
   ]
 }

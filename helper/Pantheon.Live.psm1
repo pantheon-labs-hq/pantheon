@@ -1278,6 +1278,8 @@ function Add-PantheonLiveLines {
                     # in the middle of the owner's cascade, 2026-12-11).
                     # (2026-12-13, the owner's Arbitration) A Defense with waves under way is a reward round too.
                     $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave)
+                    # A success after the squad voted to leave is the end, not a reward round.
+                    if ($a.Contains('vote') -and $a.vote -and $a.vote['result'] -eq 'leave') { $endless = $false }
                     if ($endless -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
                     else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
                 }

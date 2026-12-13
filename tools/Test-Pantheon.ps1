@@ -3691,7 +3691,12 @@ info={
         '30.000 Script [Info]: WaveDefend.lua: Starting wave 8, spawning a total of 66 tier-0 enemies (29 simultaneous, 0% chance of eximus)',
         '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
     $dfEv = @($df.events | ForEach-Object { $_.text })
-    Test-Check 'Live (2026-12-13): a Defense''s reward round mid-waves is told as rewards, not as the mission succeeded' { ($dfEv -contains 'Rewards given: the mission goes on') -and -not ($dfEv -contains 'Mission succeeded') }
+    # ... and after the squad voted to leave, the success is the end.
+    Add-PantheonLiveLines -Live $df -Lines @('300.000 Game [Info]: Received continue response from player 0 wants to continue? 0.', '300.200 Game [Info]: Everyone wants to cancel!', '301.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    $df.activity.outcome = $null
+    Add-PantheonLiveLines -Live $df -Lines @('302.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    $dfEnd = @($df.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a Defense''s reward round mid-waves is told as rewards, not as the mission succeeded' { ($dfEv -contains 'Rewards given: the mission goes on') -and -not ($dfEv -contains 'Mission succeeded') -and ($dfEnd -contains 'Mission succeeded') }
     # (2026-12-13, the owner's Hell-Scrub) A Lancer at the paratrooper console: told, stopped, or the paratroopers came.
     $pc = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $pc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
