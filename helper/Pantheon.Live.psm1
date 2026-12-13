@@ -402,7 +402,8 @@ function ConvertTo-PantheonLiveChallengeName {
 function ConvertTo-PantheonLiveWeaponText {
     param([string]$With)
     if (-not $With -or $With -cmatch 'Suit[A-Z]?$') { return '' }
-    return ($With -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()
+    # (2026-12-13) "LasBatonWeapon" is the Las Baton: the trailing "Weapon" dropped.
+    return ($With -creplace '(?<=[a-z0-9])Weapon$', '' -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()
 }
 
 # The lines the companion reads, tried in order on each line that holds the quick key (a plain substring, cheap).
@@ -533,7 +534,7 @@ $script:LiveRules = @(
     # Hell-Scrub survival (Hollvania): Amir warns 'LastChance' about 15 s before a Hell-Scrub is overtaken; 'SpawnedEnemy'
     # as it is, when a Techrot Babau comes out of it (the owner's mission of 2026-12-11: 14 of 14 Babau so).
     @{ key = '/DScrubber'; rx = 'Received Transmission: \S*/DScrubber(?<what>LastChance|SpawnedEnemy)'; name = 'scrubber' }
-    @{ key = 'Created /Lotus/Interface/'; rx = 'Created /Lotus/Interface/(?<swf>\w+)\.swf'; name = 'screen' }
+    @{ key = 'Created /Lotus/Interface/'; rx = 'Created /Lotus/Interface/(?:\w+/)*(?<swf>\w+)\.swf'; name = 'screen' }
     # (s59) Each mode's progress, as the owner's gauntlet logged it (2026-12-10; planning note 46). Read by
     # Add-PantheonLiveModeLine; `what` says which line it is. Keys are chosen so no rule above takes the line first.
     # (s59) Fornax's own modes, from the owner's runs of 2026-12-11. Racket: districts open (TauRacketMission ModeState 3),
@@ -549,6 +550,11 @@ $script:LiveRules = @(
     @{ key = 'SentientTwinArenaScript.lua: New Arena State:'; rx = 'SentientTwinArenaScript\.lua: New Arena State:\s+(?<s>.+?)\s*$'; name = 'mode'; what = 'twArena' }
     @{ key = 'TauHighwayMission.lua: entered group id'; rx = 'TauHighwayMission\.lua: entered group id (?<n>\d+)'; name = 'mode'; what = 'hwGroup' }
     @{ key = 'BalloonConsoleControl.lua: Paratrooper Console: '; rx = 'Paratrooper Console: (?<k>Attaching marker|Console interact failed|Completed paratrooper)'; name = 'mode'; what = 'paraConsole' }
+    @{ key = 'AssassinateTankMission.lua: Setting '; rx = 'Setting (?<lvl>primary|secondary) objective text: \S*/(?<k>\w+)'; name = 'mode'; what = 'tankObj' }
+    @{ key = 'AssassinateTankMission.lua: Clearing secondary objective'; rx = 'Clearing secondary objective'; name = 'mode'; what = 'tankHintClear' }
+    @{ key = 'AssassinateTankMission.lua: Barricade destroyed'; rx = 'Barricade destroyed'; name = 'mode'; what = 'tankBarricade' }
+    @{ key = 'Remaining health of barricade: '; rx = 'Remaining health of barricade: (?<n>\d+)'; name = 'mode'; what = 'tankBarHp' }
+    @{ key = 'LasrianTankAvatarScript.lua: Weakpoint Destroyed'; rx = 'Weakpoint Destroyed'; name = 'mode'; what = 'tankWeak' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
     @{ key = 'MayhemMission.lua: Spawning hit squad'; rx = 'Spawning hit squad: num=(?<n>\d+), level=Range\[(?<lo>\d+), (?<hi>\d+)\]'; name = 'mode'; what = 'mhSquad' }
@@ -793,6 +799,28 @@ function Add-PantheonLiveModeLine {
             elseif ($k -like 'Console interact failed*') { & $ev 'objective' 'Paratrooper call stopped' }
             elseif ($k -like 'Completed*') { $d.paraCalls = [int]$d.paraCalls + 1; & $ev 'objective' "Paratroopers called in ($($d.paraCalls) this mission)" -Notify }
         }
+        # --- (2026-12-13, the owner's Assassinate: H-09 Tank on Hollvania) The tank hunt: the objective the game shows
+        # (find the tank, break the barricades with a rocket launcher, one taken from a paratrooper), each barricade's
+        # health and its end, and the tank's weakpoints destroyed.
+        'tankObj' {
+            & $set 'tank'
+            $k = $M.Groups['k'].Value
+            $txt = switch ($k) {
+                'AssassinationFindTank' { 'Find the tank'; break }
+                'AssassinationDestroyBarricade' { 'Destroy the barricade'; break }
+                'AssassinationShootBarricade' { 'Shoot the barricade with a rocket launcher'; break }
+                'AssassinationAcquireRPG' { 'Get a rocket launcher: kill a paratrooper'; break }
+                default { ($k -creplace '^Assassination', '' -creplace '([a-z])([A-Z])', '$1 $2').Trim() }
+            }
+            if ($M.Groups['lvl'].Value -eq 'primary') {
+                if ($d.tankStep -ne $txt) { $d.tankStep = $txt; $d.tankStepAt = $At; & $ev 'objective' "Tank: $($txt.ToLower())" }
+            }
+            elseif ($d.tankHint -ne $txt) { $d.tankHint = $txt; & $ev 'objective' $txt }
+        }
+        'tankHintClear' { $d.tankHint = $null }
+        'tankBarHp' { & $set 'tank'; $d.barricadeHealth = $n }
+        'tankBarricade' { & $set 'tank'; $d.barricades = [int]$d.barricades + 1; $d.barricadeHealth = $null; & $ev 'objective' "Barricade destroyed ($($d.barricades))" }
+        'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints))" -Notify }
         'twArena' {
             $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
             $phase = switch -Regex ($s) {
@@ -1475,7 +1503,16 @@ function Add-PantheonLiveLines {
                     $withText = ConvertTo-PantheonLiveWeaponText -With $with
                     $text = "$name $verb" + $(if ($src.Count) { ' by ' + ($src -join ' ') } else { '' }) + $(if ($withText) { " (with $withText)" } else { '' })
                     $notify = ($what -eq 'player' -and $name -ne 'You')
-                    if ($notify) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Notify } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text }
+                    # (2026-12-13, the owner's tank hunt) A named copy of a companion (a clone, "Laika", "Hound") dies outright
+                    # over and over: its death is told once a minute at most (each is still kept in downs).
+                    $quiet = $false
+                    if ($what -eq 'companion' -and $d.how -eq 'killed' -and $who -notmatch 'Avatar\d+$') {
+                        if (-not $a.Contains('copyDeathAt')) { $a['copyDeathAt'] = @{} }
+                        $quiet = $a['copyDeathAt'].ContainsKey($who) -and ($at - [long]$a['copyDeathAt'][$who]) -lt 60000
+                        if (-not $quiet) { $a['copyDeathAt'][$who] = $at }
+                    }
+                    if ($quiet) { }
+                    elseif ($notify) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Notify } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text }
                 }
             }
             'revive' {

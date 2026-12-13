@@ -297,6 +297,17 @@ function heimdallActivityCards(a, now, live) {
       note = d.twinPhaseAt && !ended && d.twinPhase !== 'Defeated' ? 'for ' + heimdallSpan(now - d.twinPhaseAt) : null;
     }
     // (2026-12-13) A Ringway leg: the stretch of road reached.
+    // (2026-12-13) The H-09 tank hunt: the step the game shows, the barricade's health, weakpoints destroyed.
+    else if (o.mode === 'tank') {
+      const d = o.detail || {};
+      value = d.tankStep || 'The tank';
+      const bits = [];
+      if (d.tankHint) bits.push(d.tankHint);
+      if (d.barricadeHealth != null) bits.push('barricade health ' + Number(d.barricadeHealth).toLocaleString());
+      if (d.barricades) bits.push(d.barricades + ' barricade' + (d.barricades === 1 ? '' : 's') + ' down');
+      if (d.weakpoints) bits.push(d.weakpoints + ' weakpoint' + (d.weakpoints === 1 ? '' : 's') + ' destroyed');
+      note = bits.join(' · ');
+    }
     else if (o.mode === 'highway') {
       const d = o.detail || {};
       value = d.stretch ? 'Stretch ' + d.stretch : 'On the Ringway';

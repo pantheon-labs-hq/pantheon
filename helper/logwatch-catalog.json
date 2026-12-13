@@ -1670,6 +1670,86 @@
       "match": " BaseLeapBehavior Action\\[ ",
       "status": "noise",
       "note": "a leaping enemy (Techrot maggots)"
+    },
+    {
+      "match": "SnakeHack\\.lua: ",
+      "status": "noise",
+      "note": "the Hollvania hacking minigame"
+    },
+    {
+      "match": "DestructibleBarricade\\.lua: Barricade-deco hit",
+      "status": "noise",
+      "note": "a barricade hit"
+    },
+    {
+      "match": "DestructibleBarricade\\.lua: Remaining health of barricade: .*creating destroy vfx",
+      "status": "noise",
+      "note": "a barricade gone"
+    },
+    {
+      "match": "CloneFriend\\.lua: ",
+      "status": "noise",
+      "note": "a companion cloned"
+    },
+    {
+      "match": "RetroMap\\.lua: ",
+      "status": "noise",
+      "note": "the Hollvania map"
+    },
+    {
+      "match": "EntratiTexturePacks\\.lua: ",
+      "status": "noise",
+      "note": "level set-up"
+    },
+    {
+      "match": "SetupNemesisPickups\\.lua: ",
+      "status": "noise",
+      "note": "Lich pickups not spawned"
+    },
+    {
+      "match": "Tried to assign new cover",
+      "status": "noise",
+      "note": "enemy cover AI"
+    },
+    {
+      "match": "Transmission\\.lua: CheckAdvanceToNext",
+      "status": "noise",
+      "note": "the radio queue"
+    },
+    {
+      "match": "HudRedux\\.lua: Dumping queued transmissions",
+      "status": "noise",
+      "note": "the radio queue"
+    },
+    {
+      "match": "LasrianTankAvatarScript\\.lua: WEAKPOINT PARENT",
+      "status": "noise",
+      "note": "the tank set-up"
+    },
+    {
+      "match": "UsePowerSuitAbilitiesBehavior stopped",
+      "status": "noise",
+      "note": "enemy AI"
+    },
+    {
+      "match": "SnapPickupToGround\\.lua: ",
+      "status": "noise",
+      "note": "a pickup placed"
+    },
+    {
+      "match": "Teleport agent ",
+      "status": "noise",
+      "note": "an enemy teleported"
+    },
+    {
+      "match": "does not map to root channel",
+      "status": "noise",
+      "note": "an animation warning"
+    },
+    {
+      "match": "AnimScene::GetSequenceRate",
+      "status": "noise",
+      "note": "an animation warning"
     }
   ]
 }

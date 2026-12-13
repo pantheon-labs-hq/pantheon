@@ -3704,6 +3704,27 @@ info={
     $pcEv = @($pc.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a Lancer at the paratrooper console is told; stopped, or the paratroopers called in' {
         @($pcEv | Where-Object { $_ -eq 'A Lancer is calling paratroopers at a console: stop him' }).Count -eq 2 -and ($pcEv -contains 'Paratrooper call stopped') -and ($pcEv -contains 'Paratroopers called in (1 this mission)') }
+    # (2026-12-13, the owner's Assassinate: H-09 Tank) The tank hunt: the game's objective, barricades, weakpoints.
+    $tk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $tk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Assassinate: H-09 Tank (Hollvania)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode852',
+        '30.000 Script [Info]: AssassinateTankMission.lua: Setting primary objective text: /Lotus/Language/1999/AssassinationDestroyBarricade',
+        '31.000 Script [Info]: AssassinateTankMission.lua: Setting secondary objective text: /Lotus/Language/1999/AssassinationAcquireRPG',
+        '32.000 Script [Info]: AssassinateTankMission.lua: Setting secondary objective text: /Lotus/Language/1999/AssassinationAcquireRPG',
+        '40.000 Script [Info]: DestructibleBarricade.lua: Remaining health of barricade: 1200, destroyed layer(s): none',
+        '50.000 Script [Info]: AssassinateTankMission.lua: Barricade destroyed: /Layer1/Layer2/DestructibleLASxMilitaryBarricadeLayerA3 @ Vector(-1, -2, 3)',
+        '60.000 Script [Info]: AssassinateTankMission.lua: Setting primary objective text: /Lotus/Language/1999/AssassinationFindTank',
+        '70.000 Script [Info]: LasrianTankAvatarScript.lua: Weakpoint Destroyed',
+        '75.000 Game [Info]: ZanukaPetAvatar13 was downed by 9 / 9 damage from a level 168 Scaldra Jaeger using a LasBatonWeapon',
+        '80.000 Game [Info]: Laika was killed by 22 / 27 damage from a level 170 H-09 Efervon Tank using a LasrianTankPowersuit',
+        '90.000 Game [Info]: Laika was killed by 1 / 4 damage from a level 170 H-09 Efervon Tank using a LasrianTankPowersuit',
+        '150.000 Game [Info]: Laika was killed by 1 / 4 damage from a level 170 H-09 Efervon Tank using a LasrianTankPowersuit')
+    $tkEv = @($tk.events | ForEach-Object { $_.text }); $tkD = $tk.activity.objective.detail
+    Test-Check 'Live (2026-12-13): the H-09 tank hunt: the game''s step and hint (each once), barricade health and its end, weakpoints; "Weapon" dropped from a weapon''s name; a companion copy''s deaths told once a minute' {
+        $tk.activity.objective.mode -eq 'tank' -and $tkD.tankStep -eq 'Find the tank' -and $tkD.barricades -eq 1 -and $null -eq $tkD.barricadeHealth -and $tkD.weakpoints -eq 1 -and
+        @($tkEv | Where-Object { $_ -eq 'Get a rocket launcher: kill a paratrooper' }).Count -eq 1 -and ($tkEv -contains 'Tank: destroy the barricade') -and
+        ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'Laika died*' }).Count -eq 2 -and @($tk.activity.downs).Count -eq 4 }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
