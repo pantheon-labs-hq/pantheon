@@ -275,10 +275,13 @@ namespace Pantheon {
             # The words the helper sends (title, sub, note: the last boss's kill time), defaults for the plain chance.
             $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next minute' }); $t3 = [string]$d['note']
             $lh = $g.MeasureString('Ag', $gaugeBox.small).Height - 2 * $k
-            $ty = [single]($cy - $lh * $(if ($t3) { 1.5 } else { 1 }))
+            # (2026-12-13) A boss's warning ("Beware: ...") is longer than a kill time: wrapped at about 34 characters, in orange.
+            $t3l = @(); if ($t3) { $cur = ''; foreach ($w in ($t3 -split ' ')) { if ($cur -and ($cur.Length + 1 + $w.Length) -gt 34) { $t3l += $cur; $cur = $w } else { $cur = $(if ($cur) { "$cur $w" } else { $w }) } }; if ($cur) { $t3l += $cur } }
+            $ty = [single]($cy - $lh * (1 + $t3l.Count / 2))
             $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
             $g.DrawString($t2, $gaugeBox.small, $grey, $tx, [single]($ty + $lh))
-            if ($t3) { $g.DrawString($t3, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 150, 200, 150))), $tx, [single]($ty + 2 * $lh)) }
+            $t3c = $(if ($t3 -like 'Beware*') { [System.Drawing.Color]::FromArgb(255, 240, 150, 70) } else { [System.Drawing.Color]::FromArgb(255, 150, 200, 150) })
+            for ($li = 0; $li -lt $t3l.Count; $li++) { $g.DrawString($t3l[$li], $gaugeBox.small, (New-Object System.Drawing.SolidBrush $t3c), $tx, [single]($ty + (2 + $li) * $lh)) }
             $path.Dispose()
         }
         $gauge.add_Paint($gaugePaint); $rainG.add_Paint($gaugePaint)

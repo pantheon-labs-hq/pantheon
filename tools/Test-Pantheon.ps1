@@ -3766,7 +3766,8 @@ info={
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ARTIFACT with location SolNode1',
         '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 170, ActiveJob: true, Recalculated Level: 170',
         '52.000 AI [Info]: OnAgentCreated /Npc/HeavyAcolyteAgent169 Live 19 Spawned 117 Ignored Ticking 17 Paused 2', '52.200 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
-    Test-Check 'Live (2026-12-13): an Acolyte is named from its body (HeavyAcolyteAgent: Malice)' { @($an.activity.bosses)[-1].name -eq 'Malice' -and @($an.events | Where-Object { $_.text -eq 'Malice spawned (level 170)' }).Count -eq 1 }
+    Test-Check 'Live (2026-12-13): an Acolyte is named from its body (HeavyAcolyteAgent: Malice)' { @($an.activity.bosses)[-1].name -eq 'Malice' -and @($an.events | Where-Object { $_.text -eq 'Malice spawned (level 170): beware, Magnetize pulls you into a bubble for his Opticor: roll out' }).Count -eq 1 }
+    Test-Check 'Live (2026-12-13): the ring warns about the boss that is up' { (Get-PantheonLiveBossRing -Activity $an.activity -NowMs ([long]$an.activity.bosses[-1].spawnedAt + 5000)).note -eq 'Beware: Magnetize pulls you into a bubble for his Opticor: roll out' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

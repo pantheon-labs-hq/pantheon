@@ -180,7 +180,10 @@ function Get-PantheonLiveBossRing {
     for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { $b = $a.bosses[$i]; if (-not $b.killedAt) { if (-not $up) { $up = $b } } elseif (-not $done) { $done = $b } }
     $note = $null
     if ($done) { $note = $(if ($done.escaped) { "Last got away after $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } elseif ($done.spawnedAt) { "Last killed in $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } else { $null }) }
-    if ($up) { return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note } }
+    if ($up) {
+        if ($script:LiveBossWarnings.ContainsKey([string]$up.name)) { $note = 'Beware: ' + $script:LiveBossWarnings[[string]$up.name] }
+        return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note }
+    }
     if ($null -ne $a.pendingBossLevel) { return @{ pct = 100; title = 'Boss'; sub = 'on its way'; note = $note } }
     $f = Get-PantheonLiveForecast -Activity $a
     if (-not $f.boss -and -not $a.bosses.Count) { return $null }
@@ -648,6 +651,19 @@ $script:LiveRules = @(
 $script:LiveInventoryScreens = @{ DiegeticFoundry = 'Foundry'; StoreRedux = 'Market'; InventoryTest = 'Inventory'; ThemedProjectionManager = 'Void Relics'; DiegeticArtifactCards = 'Mods' }
 $script:LiveKeys = [string[]]@($script:LiveRules | ForEach-Object { $_.key })
 # (2026-12-13) Each Acolyte by its body's type.
+# (2026-12-13, the owner's ask: "each acolyte/hokra should have a warning") What to watch for, told when one spawns and
+# shown on the ring while it is up. The Acolytes from the wiki's pages (2026-12-13); the Hokra brothers have no wiki page
+# yet, so only what the log has shown (Zef hit 8 times with EsoptrolystDashTrigger); the others get theirs when seen.
+# Any boss: if it downs you it escapes, and its Steel Essence goes with it.
+$script:LiveBossWarnings = @{
+    'Angst'      = 'her scream drains everyone''s health, map-wide: kill her fast'
+    'Malice'     = 'Magnetize pulls you into a bubble for his Opticor: roll out'
+    'Mania'      = 'hooks you from range; his shield stops bullets: melee or blast him'
+    'Misery'     = 'knocks you down from range; less damage the harder you hit'
+    'Torment'    = 'her barrage stacks Corrosive and staggers: get out of its line'
+    'Violence'   = 'Silence within 10 m for 10 s: keep away, or Silence him first'
+    'Hokra Zef'  = 'he dashes into you: keep moving sideways'
+}
 $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
@@ -1405,7 +1421,8 @@ function Add-PantheonLiveLines {
                     $b = @{ name = $who; level = $a.pendingBossLevel; spawnedAt = $at; killedAt = [long]0 }
                     [void]$a.bosses.Add($b); $a.pendingBossLevel = $null
                     $lvl = $(if ($b.level) { " (level $($b.level))" } else { '' })
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$who spawned$lvl" -Notify
+                    $warn = $(if ($script:LiveBossWarnings.ContainsKey($who)) { ': beware, ' + $script:LiveBossWarnings[$who] } else { '' })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$who spawned$lvl$warn" -Notify
                 }
             }
             'hokraName' {
