@@ -3529,6 +3529,10 @@ info={
     $sy = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $sy -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: E Gate (Venus) - SYNDICATE', '20.001 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"SolNode128_Syndicate"} with MissionInfo: ', '    missionType=MT_DEFENSE', '    faction=FC_CORPUS', '    syndicateTag=SteelMeridianSyndicate', '    syndicateXP=5840', '    syndicateTitle={5,5}', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode128')
     $syv = (Get-PantheonLiveView -Live $sy).activity.syndicate
+    # The same block's faction and enemy levels (2026-12-12, the EE.log watcher's flag).
+    Add-PantheonLiveLines -Live $sy -Lines @('    minEnemyLevel=117', '    maxEnemyLevel=119')
+    $syf = (Get-PantheonLiveView -Live $sy).activity
+    Test-Check 'Live (2026-12-12): the mission''s faction (Corpus) and enemy levels (117-119) from its MissionInfo' { $syf.faction -eq 'Corpus' -and $syf.enemyLevels.min -eq 117 -and $syf.enemyLevels.max -eq 119 }
     Test-Check 'Live (2026-12-12): a syndicate mission: Steel Meridian, 5,840 standing on success, rank 5' { $syv -and $syv.name -eq 'Steel Meridian' -and $syv.bonus -eq 5840 -and $syv.rank -eq 5 }
     # The boss ring's words (2026-12-12): up with its time, the last kill's time, none outside a boss mission.
     $br = New-PantheonLiveState -Path 'none'
@@ -3803,7 +3807,7 @@ info={
     $lw = New-PantheonLogWatchState -Root $lwRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
     Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 1000
     $lwLive.watchBuffer.Add('4.0 Sys [Info]: a brand new kind of line 7')
-    $lwLive.activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; enemies = @{ GenericDisarmed = 3; FooLancer = 2 } }
+    $lwLive.activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; enemies = @{ GenericDisarmed = 3; FooLancer = 2; FooNewKubrowThing = 1 } }
     Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 2000
     Save-PantheonLogWatchTypes -Watch $lw -NowMs 2000
     $lwFeed = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" })
@@ -3812,8 +3816,12 @@ info={
     Test-Check 'Log watcher (2026-12-12): catalog noise, lines nothing reads and the caught-up summary are counted' { $lw.counts.noise -eq 1 -and $lw.counts.unknown -ge 2 -and ($lwFeed -join ' ') -match 'caughtUp' }
     Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
     Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
-    Test-Check 'Log watcher (2026-12-12): an enemy made again when disarmed, counted as an enemy, is flagged once' { @($lwFeed | Where-Object { $_ -match 'flag\s+GenericDisarmed' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'FooLancer is counted' }
+    Test-Check 'Log watcher (2026-12-12): a companion-like creature the page would show as an enemy is flagged once; ones the page drops (GenericDisarmed) and real enemies are not' { @($lwFeed | Where-Object { $_ -match 'flag\s+FooNewKubrowThing' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'GenericDisarmed looks|FooLancer looks' }
     Remove-Item -LiteralPath $lwRoot -Recurse -Force -ErrorAction SilentlyContinue
+    # The helper loads the watcher in its own scope, where the live module's functions are not seen unless it imports them.
+    $lwAlone = @(powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1')'; `$w = New-PantheonLogWatchState -Root '$lwRoot-alone' -CatalogPath ''; Add-PantheonLogWatchLines -Watch `$w -Lines @('1.0 AI [Info]: OnAgentCreated /Npc/FooAgent1 Live') -NowMs 1 -Names @(); `$w.counts.read" 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Remove-Item -LiteralPath "$lwRoot-alone" -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'Log watcher (2026-12-12): loaded alone (as in the helper), it still sorts lines with the live rules' { $lwAlone -eq '1' }
     Test-Check 'P3: views with unknown fields, markup, bad numbers or too many filters are refused' {
         $bad = { param($body) (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Headers $auth -Body $body).Status }
         (& $bad (& $viewJson 'BAD' 'x' '')) -eq 400 -and (& $bad (& $viewJson 'view00000002' 'a <b>' '')) -eq 400 -and

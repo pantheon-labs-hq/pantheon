@@ -1,4 +1,6 @@
 Set-StrictMode -Version Latest
+# The line sorter (Get-PantheonLiveLineRule): imported here, as each module only sees what it imports itself.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -DisableNameChecking
 
 # Pantheon EE.log watcher (2026-12-12, the owner's ask; dev builds only).
 #
@@ -43,6 +45,13 @@ $script:LogWatchTermRules = @(
 # Creatures the game makes that are not enemies (the owner's Carpo Incursion, 2026-12-12): the player's companion and its
 # Void Bond clones, the hound's parts, the pickup guide, and enemies made again when disarmed.
 $script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPickupGuide|GenericDisarmed|\w*Sentinel\w*|\w*Kubrow\w*|\w*Kavat\w*|\w*Predasite\w*|\w*Vulpaphyla\w*|\w*MoaPet\w*|\w*Helminth\w*)$'
+
+# The page's own rule for creatures that are not enemies (app\js\engine\enemies.js).
+$script:LogWatchPageNotEnemy = $null
+try {
+    $ej = Join-Path $PSScriptRoot '..\app\js\engine\enemies.js'
+    if (Test-Path -LiteralPath $ej) { $em = [regex]::Match([IO.File]::ReadAllText($ej), 'const NOT_ENEMY = /(.+?)/;'); if ($em.Success) { $script:LogWatchPageNotEnemy = $em.Groups[1].Value } }
+} catch { }
 
 function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
@@ -297,14 +306,16 @@ function Get-PantheonLogWatchFlags {
         if ($null -eq $b['level'] -and $b['spawnedAt'] -and ($b['killedAt'] -or ($NowMs - [long]$b['spawnedAt']) -gt 180000)) { $out += @{ key = "bossLevel|$mk|$($b['name'])|$($b['spawnedAt'])"; text = "$($b['name'])'s level is not known (the log gives an Acolyte's only when it damages something)" } }
     }
     if ($a.Contains('enemies') -and $a.enemies) {
-        $not = @($a.enemies.Keys | Where-Object { $_ -match $script:LogWatchNotEnemies })
-        foreach ($k in $not) { $out += @{ key = "notEnemy|$mk|$k"; text = "$k is counted as an enemy but is not one (a companion, a clone, or an enemy made again when disarmed)" } }
+        # The page drops creatures that are not enemies by its own rule (NOT_ENEMY in app\js\engine\enemies.js); a kind
+        # that looks like one of them but slips past that rule would be shown as an enemy.
+        $not = @($a.enemies.Keys | Where-Object { $_ -match $script:LogWatchNotEnemies -and -not ($script:LogWatchPageNotEnemy -and $_ -match $script:LogWatchPageNotEnemy) })
+        foreach ($k in $not) { $out += @{ key = "notEnemy|$mk|$k"; text = "$k looks like a companion, clone or summon but the page would show it as an enemy" } }
     }
     if ($a.Contains('outcome') -and $a.outcome -and $a.state -eq 'playing') {
         $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a.outcome) but still shown as being played"; after = 90000 }
     }
-    if (-not $a.Contains('faction') -or -not $a.faction) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction is not kept (the log''s MissionInfo has it)'; after = 30000 } }
-    if (-not $a.Contains('enemyLevels') -or -not $a.enemyLevels) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels are not kept (the log''s MissionInfo has them)'; after = 30000 } }
+    if (-not $a.Contains('faction') -or -not $a.faction) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
+    if (-not $a.Contains('enemyLevels') -or -not $a.enemyLevels) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
     return $out
 }
 
