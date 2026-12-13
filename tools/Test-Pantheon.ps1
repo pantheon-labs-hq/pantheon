@@ -3712,6 +3712,8 @@ info={
         '30.000 Script [Info]: AssassinateTankMission.lua: Setting primary objective text: /Lotus/Language/1999/AssassinationDestroyBarricade',
         '31.000 Script [Info]: AssassinateTankMission.lua: Setting secondary objective text: /Lotus/Language/1999/AssassinationAcquireRPG',
         '32.000 Script [Info]: AssassinateTankMission.lua: Setting secondary objective text: /Lotus/Language/1999/AssassinationAcquireRPG',
+        '33.000 Script [Info]: AssassinateTankMission.lua: Clearing secondary objective text',
+        '34.000 Script [Info]: AssassinateTankMission.lua: Setting secondary objective text: /Lotus/Language/1999/AssassinationAcquireRPG',
         '40.000 Script [Info]: DestructibleBarricade.lua: Remaining health of barricade: 1200, destroyed layer(s): none',
         '50.000 Script [Info]: AssassinateTankMission.lua: Barricade destroyed: /Layer1/Layer2/DestructibleLASxMilitaryBarricadeLayerA3 @ Vector(-1, -2, 3)',
         '60.000 Script [Info]: AssassinateTankMission.lua: Setting primary objective text: /Lotus/Language/1999/AssassinationFindTank',

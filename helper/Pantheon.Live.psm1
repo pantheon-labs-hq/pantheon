@@ -824,7 +824,12 @@ function Add-PantheonLiveModeLine {
             if ($M.Groups['lvl'].Value -eq 'primary') {
                 if ($d.tankStep -ne $txt) { $d.tankStep = $txt; $d.tankStepAt = $At; & $ev 'objective' "Tank: $($txt.ToLower())" }
             }
-            elseif ($d.tankHint -ne $txt) { $d.tankHint = $txt; & $ev 'objective' $txt }
+            # The game clears the hint and sets it again often: told only when it differs from the last one told, or a
+            # barricade has fallen since (the same hint for the next barricade).
+            else {
+                $d.tankHint = $txt
+                if ($d.tankHintTold -ne $txt -or [int]$d.tankHintBarricades -ne [int]$d.barricades) { $d.tankHintTold = $txt; $d.tankHintBarricades = [int]$d.barricades; & $ev 'objective' $txt }
+            }
         }
         'tankHintClear' { $d.tankHint = $null }
         'tankBarHp' { & $set 'tank'; $d.barricadeHealth = $n }
