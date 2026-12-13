@@ -841,6 +841,9 @@ function Update-PantheonBossGauge {
         $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring.note; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
         $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
     }
+    # (2026-12-13) In a Racket the game's chip counter is at the left, where the rings go: they move right of it.
+    $ga0 = $State.Live.activity
+    if ($State.Overlay) { $State.Overlay.Box.GaugeX = $(if ($ga0 -and $ga0.kind -eq 'mission' -and $ga0.objective -and $ga0.objective.mode -eq 'racket') { 300 } else { $null }) }
     if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring.note }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
 }
 

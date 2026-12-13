@@ -1335,6 +1335,11 @@
       "match": "Queuing new transmission: ",
       "status": "noise",
       "note": "an NPC voice line queued"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: ",
+      "status": "noise",
+      "note": "the squad overlay UI"
     }
   ]
 }

@@ -331,7 +331,11 @@ namespace Pantheon {
                 if (-not $gFresh) { if ($gf.Visible) { $gf.Hide() }; $gbx.key = ''; continue }
                 $ga = $Box.Area
                 if (-not $ga -or $ga.Width -le 0) { $ga = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
-                $gkey = '{0}|{1}|{2}|{3}|{4}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height
+                # (2026-12-13, the owner: "on racket missions, the black rain overlay blocks the game UI") Box.GaugeX: the
+                # rings' left edge in 1080-high rows when the game draws something of its own at the left (a Racket's chip
+                # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
+                $gx0 = $Box['GaugeX']
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
@@ -342,7 +346,8 @@ namespace Pantheon {
                         $gbx.big = New-Object System.Drawing.Font('Segoe UI', [single]($gpx * 1.6), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
                     }
                     $gk = $gpx / 14.0
-                    $gf.Bounds = New-Object System.Drawing.Rectangle ([int]($ga.X + $ga.Width * 0.012)), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk)), ([int](236 * $gk)), ([int](66 * $gk))
+                    $gleft = $(if ($gx0) { $ga.X + [double]$gx0 * $ga.Height / 1080.0 } else { $ga.X + $ga.Width * 0.012 })
+                    $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$gleft), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk)), ([int](236 * $gk)), ([int](66 * $gk))
                     if (-not $gf.Visible) { $gf.Show() }
                     $gf.Invalidate()
                 }
