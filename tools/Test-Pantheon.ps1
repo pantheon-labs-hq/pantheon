@@ -3316,7 +3316,9 @@ info={
     $gsErr = & (Get-Module Pantheon.Helper) { param($root)
         $lv = New-PantheonLiveState -Path 'none'; $lv.offset = 10; $lv.fileLength = 10
         $lv.activity = [ordered]@{ kind = 'mission'; state = 'playing'; name = 'Somewhere (Saturn) - THE STEEL PATH'; node = 'SolNode999'; steelPath = $true; startedAt = [long]1000; bosses = @(); pendingBossLevel = $null; blackRain = @{ possible = $false }; objective = [ordered]@{ mode = 'defense'; clockAt = $null; panel = $null } }
-        $st = [pscustomobject]@{ Live = $lv; Settings = [pscustomobject]@{ ConfigRoot = $root }; GaugeCurve = $null; RainCurve = $null; Overlay = $null }
+        # A stand-in overlay: with the game in front the step would start a real one over it from this test process (whose
+        # end then stopped its thread: a .NET "pipeline has been stopped" box over the owner's game, 2026-12-12).
+        $st = [pscustomobject]@{ Live = $lv; Settings = [pscustomobject]@{ ConfigRoot = $root }; GaugeCurve = $null; RainCurve = $null; Overlay = [pscustomobject]@{ Box = [hashtable]::Synchronized(@{ Ended = $false }) } }
         try { Update-PantheonBossGauge -State $st; '' } catch { $_.Exception.Message }
     } $gsRoot
     Remove-Item -LiteralPath $gsRoot -Recurse -Force -ErrorAction SilentlyContinue
@@ -3333,8 +3335,8 @@ info={
     # Spent shields: a 0 right before the health counts; a lone 0 does not.
     $cyZero = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 0; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = 192178; of = 0; x = 88; y = 145; after = $false; hue = 'red' })
     $cyLone = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 3; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' })
-    Test-Check 'Live (2026-12-12): the cryopod ring is its health (100%) with its shields as yes or no (4,400 left: yes), gone 4 s after the last look of its health' {
-        $cyr -and $cyr.pct -eq 100 -and $cyr.shield -eq $true -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 21000) }
+    Test-Check 'Live (2026-12-12): the cryopod ring is its health (100%) with its shields as yes or no (4,400 left: yes), gone 10 s after the last look of its health' {
+        $cyr -and $cyr.pct -eq 100 -and $cyr.shield -eq $true -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 27000) }
     # Shields spent and health falling: a look near the health taken is taken at once; the shields' fall takes three looks.
     foreach ($at in 18000, 20000, 22000) { Add-PantheonLivePanelSample -Live $cy -At $at -Tokens (& $cyTok 0 33012) }
     $cyr2 = Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 22500

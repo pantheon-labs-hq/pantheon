@@ -1539,12 +1539,13 @@ function ConvertTo-PantheonSyndicateName {
 function Get-PantheonLiveCryopodRing {
     # (2026-12-12, the owner's ask) The Defense cryopod's ring: its health over the highest seen (pct), and whether it
     # has shields (shield: $true / $false, the blue ring outside; $null when not read in the last 15 s, as they are
-    # missed more often), at its line (1080-high rows). $null unless its health was read in the last 4 s.
+    # missed more often), at its line (1080-high rows). $null unless its health was read in the last 10 s (a busy scene
+    # misses looks for several seconds; the health moves slowly, owner's Steel Path defense).
     param($Activity, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'defense' -or -not $a.objective.panel) { return $null }
     $o = $a.objective; $s = $o.panel['cryopodShields']; $h = $o.panel['cryopodHealth']
-    if (-not $h -or ($NowMs - [long]$h.at) -gt 4000) { return $null }
+    if (-not $h -or ($NowMs - [long]$h.at) -gt 10000) { return $null }
     if ($s -and ($NowMs - [long]$s.at) -gt 15000) { $s = $null }
     $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
     if ($mh -le 0) { return $null }
