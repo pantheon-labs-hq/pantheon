@@ -834,7 +834,7 @@ function Add-PantheonLiveModeLine {
         'tankHintClear' { $d.tankHint = $null }
         'tankBarHp' { & $set 'tank'; $d.barricadeHealth = $n }
         'tankBarricade' { & $set 'tank'; $d.barricades = [int]$d.barricades + 1; $d.barricadeHealth = $null; & $ev 'objective' "Barricade destroyed ($($d.barricades))" }
-        'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints))" }
+        'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints) of 16)" }   # 16 on the H-09 (two runs, 2026-12-13)
         'twArena' {
             $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
             $phase = switch -Regex ($s) {

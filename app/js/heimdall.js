@@ -305,7 +305,7 @@ function heimdallActivityCards(a, now, live) {
       if (d.tankHint) bits.push(d.tankHint);
       if (d.barricadeHealth != null) bits.push('barricade health ' + Number(d.barricadeHealth).toLocaleString());
       if (d.barricades) bits.push(d.barricades + ' barricade' + (d.barricades === 1 ? '' : 's') + ' down');
-      if (d.weakpoints) bits.push(d.weakpoints + ' weakpoint' + (d.weakpoints === 1 ? '' : 's') + ' destroyed');
+      if (d.weakpoints) bits.push(d.weakpoints + ' of 16 weakpoints destroyed');
       note = bits.join(' · ');
     }
     else if (o.mode === 'highway') {

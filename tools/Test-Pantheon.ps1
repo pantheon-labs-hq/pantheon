@@ -3726,7 +3726,7 @@ info={
     Test-Check 'Live (2026-12-13): the H-09 tank hunt: the game''s step and hint (each once), barricade health and its end, weakpoints; "Weapon" dropped from a weapon''s name; a companion copy''s deaths told once a minute' {
         $tk.activity.objective.mode -eq 'tank' -and $tkD.tankStep -eq 'Find the tank' -and $tkD.barricades -eq 1 -and $null -eq $tkD.barricadeHealth -and $tkD.weakpoints -eq 1 -and
         @($tkEv | Where-Object { $_ -eq 'Get a rocket launcher: kill a paratrooper' }).Count -eq 1 -and ($tkEv -contains 'Tank: destroy the barricade') -and
-        ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'Laika died*' }).Count -eq 2 -and @($tk.activity.downs).Count -eq 4 }
+        ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1 of 16)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'Laika died*' }).Count -eq 2 -and @($tk.activity.downs).Count -eq 4 }
     # (2026-12-13, the owner's H-09 tank hunt) Straight to the ship with no MISSION_SCORE: the mission is over.
     $sh = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $sh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
