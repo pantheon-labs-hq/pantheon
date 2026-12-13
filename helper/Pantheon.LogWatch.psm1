@@ -57,7 +57,7 @@ function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
     # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
     param([string]$Line, [string[]]$Names)
-    $t = [regex]::Replace($Line, '^\s*\d+\.\d+\s+', '')
+    $t = [regex]::Replace($Line.TrimEnd(), '^\s*\d+\.\d+\s+', '')
     if ($t -match '^\s') {
         $m = [regex]::Match($t, '^\s+([A-Za-z_][\w.]*)\s*=')
         if ($m.Success) { return '  ' + $m.Groups[1].Value + '=*' }
@@ -298,24 +298,27 @@ function Get-PantheonLogWatchFlags {
     param($Live, [long]$NowMs)
     $out = @()
     $a = $Live.activity
-    if (-not $a -or $a.kind -ne 'mission') { return $out }
-    $mk = "$($a.startedAt)"
-    foreach ($b in @($(if ($a.Contains('bosses')) { $a.bosses } else { @() }))) {
+    if ($a -and $a['name'] -and [string]$a['name'] -match '^[0-9a-f]{24}$|^[A-Za-z]*Node\d+(_\w+)?$|_HUB$') {
+        $out += @{ key = "rawName|$($a['startedAt'])|$($a['name'])"; text = "The $($a['kind']) is shown by its code ($($a['name'])), not a name"; after = 5000 }
+    }
+    if (-not $a -or $a['kind'] -ne 'mission') { return $out }
+    $mk = "$($a['startedAt'])"
+    foreach ($b in @($(if ($a.Contains('bosses')) { $a['bosses'] } else { @() }))) {
         # Raised when the boss is killed (or has been up 3 minutes) with no level: an Acolyte's own level is only in the
         # log when it damages something, and other bosses' not at all yet.
         if ($null -eq $b['level'] -and $b['spawnedAt'] -and ($b['killedAt'] -or ($NowMs - [long]$b['spawnedAt']) -gt 180000)) { $out += @{ key = "bossLevel|$mk|$($b['name'])|$($b['spawnedAt'])"; text = "$($b['name'])'s level is not known (the log gives an Acolyte's only when it damages something)" } }
     }
-    if ($a.Contains('enemies') -and $a.enemies) {
+    if ($a.Contains('enemies') -and $a['enemies']) {
         # The page drops creatures that are not enemies by its own rule (NOT_ENEMY in app\js\engine\enemies.js); a kind
         # that looks like one of them but slips past that rule would be shown as an enemy.
-        $not = @($a.enemies.Keys | Where-Object { $_ -match $script:LogWatchNotEnemies -and -not ($script:LogWatchPageNotEnemy -and $_ -match $script:LogWatchPageNotEnemy) })
+        $not = @($a['enemies'].Keys | Where-Object { $_ -match $script:LogWatchNotEnemies -and -not ($script:LogWatchPageNotEnemy -and $_ -match $script:LogWatchPageNotEnemy) })
         foreach ($k in $not) { $out += @{ key = "notEnemy|$mk|$k"; text = "$k looks like a companion, clone or summon but the page would show it as an enemy" } }
     }
-    if ($a.Contains('outcome') -and $a.outcome -and $a.state -eq 'playing') {
-        $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a.outcome) but still shown as being played"; after = 90000 }
+    if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing') {
+        $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a['outcome']) but still shown as being played"; after = 90000 }
     }
-    if (-not $a.Contains('faction') -or -not $a.faction) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
-    if (-not $a.Contains('enemyLevels') -or -not $a.enemyLevels) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
+    if (-not $a.Contains('faction') -or -not $a['faction']) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
+    if (-not $a.Contains('enemyLevels') -or -not $a['enemyLevels']) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
     return $out
 }
 

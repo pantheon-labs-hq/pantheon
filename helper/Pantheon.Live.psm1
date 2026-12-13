@@ -947,6 +947,12 @@ function Add-PantheonLiveLines {
                 if ($mt -eq 'MT_PVP') {
                     # Every hub writes "for mission MT_PVP" when the game sets it up (parser 17): a hub stay.
                     $hub = Get-PantheonLiveHubName -Location $loc
+                    # (2026-12-12, the EE.log watcher) A hub without a name of ours keeps the name its "Mission name" line
+                    # gave ("Dojo"); a clan dojo's location is the clan's id.
+                    if ($hub -eq ($loc -replace '_HUB$', '')) {
+                        if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.name -and $a.name -ne $loc) { $hub = $a.name }
+                        elseif ($loc -match '^[0-9a-f]{24}$') { $hub = 'Dojo' }
+                    }
                     $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name $hub -At $at
                     $act.node = $loc; $act.state = 'playing'
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $hub"

@@ -3533,6 +3533,14 @@ info={
     Add-PantheonLiveLines -Live $sy -Lines @('    minEnemyLevel=117', '    maxEnemyLevel=119')
     $syf = (Get-PantheonLiveView -Live $sy).activity
     Test-Check 'Live (2026-12-12): the mission''s faction (Corpus) and enemy levels (117-119) from its MissionInfo' { $syf.faction -eq 'Corpus' -and $syf.enemyLevels.min -eq 117 -and $syf.enemyLevels.max -eq 119 }
+    # A hub with no name of ours (2026-12-12, the EE.log watcher's flag: the dojo was shown as its clan id).
+    $dj = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $dj -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Dojo', '30.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location 0123456789abcdef01234567')
+    $djA = (Get-PantheonLiveView -Live $dj).activity
+    $dk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $dk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '30.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location 0123456789abcdef01234567')
+    $dkA = (Get-PantheonLiveView -Live $dk).activity
+    Test-Check 'Live (2026-12-12): a hub with no name of ours takes its Mission name line''s (Dojo); a clan id alone is the Dojo too' { $djA.kind -eq 'hub' -and $djA.name -eq 'Dojo' -and $dkA.name -eq 'Dojo' }
     Test-Check 'Live (2026-12-12): a syndicate mission: Steel Meridian, 5,840 standing on success, rank 5' { $syv -and $syv.name -eq 'Steel Meridian' -and $syv.bonus -eq 5840 -and $syv.rank -eq 5 }
     # The boss ring's words (2026-12-12): up with its time, the last kill's time, none outside a boss mission.
     $br = New-PantheonLiveState -Path 'none'
