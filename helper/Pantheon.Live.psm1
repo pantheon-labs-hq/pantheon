@@ -1207,7 +1207,9 @@ function Add-PantheonLiveLines {
                     $a.outcome = $(if ($m.Groups['res'].Value -eq 'Succeeded') { 'succeeded' } else { 'failed' })
                     # An endless mission's clock has started: this is a reward round, not the end (it read 'Mission succeeded'
                     # in the middle of the owner's cascade, 2026-12-11).
-                    if ($a.objective.clockAt -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
+                    # (2026-12-13, the owner's Arbitration) A Defense with waves under way is a reward round too.
+                    $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave)
+                    if ($endless -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
                     else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
                 }
             }

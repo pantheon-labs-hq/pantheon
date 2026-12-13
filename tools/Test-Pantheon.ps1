@@ -3681,6 +3681,15 @@ info={
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub',
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TauNode107', '30.000 Script [Info]: TauHighwayMission.lua: entered group id 1', '31.000 Script [Info]: TauHighwayMission.lua: spawning groups from 4 through 5', '40.000 Script [Info]: TauHighwayMission.lua: entered group id 2')
     Test-Check 'Live (2026-12-13): a highway leg driven on from a hub is named from the hub; the stretch reached is kept' { $hw.activity.name -eq 'Highway from Lastbloom Lounge' -and $hw.activity.node -eq 'TauNode107' -and $hw.activity.objective.mode -eq 'highway' -and $hw.activity.objective.detail.stretch -eq 2 }
+    # (2026-12-13, the owner's Arbitration) A Defense's reward round mid-waves is not the end.
+    $df = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $df -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Taranis (Void) - Arbitration',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode1',
+        '30.000 Script [Info]: WaveDefend.lua: Starting wave 8, spawning a total of 66 tier-0 enemies (29 simultaneous, 0% chance of eximus)',
+        '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    $dfEv = @($df.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a Defense''s reward round mid-waves is told as rewards, not as the mission succeeded' { ($dfEv -contains 'Rewards given: the mission goes on') -and -not ($dfEv -contains 'Mission succeeded') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

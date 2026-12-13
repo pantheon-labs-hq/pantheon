@@ -334,7 +334,10 @@ function Get-PantheonLogWatchFlags {
         $not = @($a['enemies'].Keys | Where-Object { $_ -match $script:LogWatchNotEnemies -and -not ($script:LogWatchPageNotEnemy -and $_ -match $script:LogWatchPageNotEnemy) })
         foreach ($k in $not) { $out += @{ key = "notEnemy|$mk|$k"; text = "$k looks like a companion, clone or summon but the page would show it as an enemy" } }
     }
-    if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing') {
+    # (2026-12-13) An endless mission's reward round (a clock, or a Defense's waves) sets the outcome so far and goes on.
+    $ob = $a['objective']
+    $endless = $ob -and ($ob['clockAt'] -or ($ob['mode'] -eq 'defense' -and $ob['wave']))
+    if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing' -and -not $endless) {
         $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a['outcome']) but still shown as being played"; after = 90000 }
     }
     # (2026-12-13) A bounty challenge that looks timed with no time limit in Heimdall's table: its countdown cannot show.
