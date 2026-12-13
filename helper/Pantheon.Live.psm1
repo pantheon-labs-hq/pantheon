@@ -528,6 +528,7 @@ $script:LiveRules = @(
     # and "level" parts are not always there); "was killed by" is the same shape.
     # (2026-12-13) A Loop Defense's 'Scheduling simulated damage' is not a down: caught first and left alone.
     @{ key = 'Scheduling simulated damage'; name = 'mode'; what = 'none' }
+    @{ key = ' - set damage controller: '; name = 'mode'; what = 'none' }
     @{ key = ' damage'; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from a (?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using a (?<with>\S+))?\s*$'; name = 'down' }
     @{ key = 'using Second Chance'; rx = 'Player revived using Second Chance'; name = 'secondChance' }
     @{ key = 'NotifyDied'; rx = 'Sentinel with ID \d+ owned by (?<who>[^/]+)/'; name = 'companionDied' }

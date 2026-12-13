@@ -1865,6 +1865,56 @@
       "match": "^\\s+/Lotus/Types/Lore/",
       "status": "noise",
       "note": "a mission's song fragment list"
+    },
+    {
+      "match": "TauChallengeMgr\\.lua: (Failing Mission because twins enraged|Twins killed success)",
+      "status": "noise",
+      "note": "written every frame during the twins fight (the bounty challenge is read from its own lines)"
+    },
+    {
+      "match": "^(Game|Sys) \\[Info\\]: TRANSMISSION: (Sending|Received Transmission)",
+      "status": "noise",
+      "note": "transmissions (the ones that matter have their own rules)"
+    },
+    {
+      "match": "CheckInventoryOwnership\\.lua: ",
+      "status": "noise",
+      "note": "store ownership checks"
+    },
+    {
+      "match": "Received PING_REQUEST from",
+      "status": "noise",
+      "note": "network pings"
+    },
+    {
+      "match": "Removing streamed layer: ",
+      "status": "noise",
+      "note": "level streaming"
+    },
+    {
+      "match": "UnlockAchievement\\(",
+      "status": "noise",
+      "note": "platform achievements"
+    },
+    {
+      "match": "CritOnHit\\.lua: CritOnHit Reset",
+      "status": "noise",
+      "note": "a mod's buff reset"
+    },
+    {
+      "match": "HighLevelNav nodes|NavigationImpl::|CompleteHighLevelGrapInit|Entire process took # frames",
+      "status": "noise",
+      "note": "navigation build"
+    },
+    {
+      "match": "^Game \\[Info\\]: (\\(|\\)|Level transform: Matrix)\\s*$",
+      "status": "noise",
+      "note": "a level transform dump"
+    },
+    {
+      "match": "^\\s*\\}\\s*$",
+      "status": "noise",
+      "note": "the end of a dumped block"
     }
   ]
 }
