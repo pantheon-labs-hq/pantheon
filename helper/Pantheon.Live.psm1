@@ -453,6 +453,8 @@ $script:LiveRules = @(
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
+    # (2026-12-13) The squad at extraction: the success that follows is the end (a solo endless run has no leave vote).
+    @{ key = 'EOM: All players extracting'; name = 'extracting' }
     # (2026-12-13, the owner's H-09 tank hunt) The ship loading: a mission that wrote no MISSION_SCORE (an assassination
     # whose end screen closed itself, straight to the ship) is over; the player is on the ship.
     @{ key = 'FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip'; rx = 'OpenLevel - /Lotus/Levels/Proc/PlayerShip'; name = 'ship' }
@@ -1324,7 +1326,9 @@ function Add-PantheonLiveLines {
                 }
             }
             'result' {
-                if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) {
+                # (2026-12-13, the owner's solo Hell-Scrub) After a reward round has set the outcome, the success at extraction
+                # is still told as the end.
+                if ($a -and $a.kind -eq 'mission' -and (-not $a.outcome -or ($a['extracting'] -and $a['rewardRound'] -and -not $a['endTold']))) {
                     # Endless missions write this at each rotation too: it is the outcome so far; the mission ends at MISSION_SCORE.
                     $a.outcome = $(if ($m.Groups['res'].Value -eq 'Succeeded') { 'succeeded' } else { 'failed' })
                     # An endless mission's clock has started: this is a reward round, not the end (it read 'Mission succeeded'
@@ -1333,10 +1337,12 @@ function Add-PantheonLiveLines {
                     $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave) -or ($a.objective.mode -eq 'legacyte' -and $a.objective.detail.caught)
                     # A success after the squad voted to leave is the end, not a reward round.
                     if ($a.Contains('vote') -and $a.vote -and $a.vote['result'] -eq 'leave') { $endless = $false }
-                    if ($endless -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
-                    else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
+                    if ($a['extracting']) { $endless = $false }
+                    if ($endless -and $a.outcome -eq 'succeeded') { $a['rewardRound'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
+                    else { $a['endTold'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
                 }
             }
+            'extracting' { if ($a -and $a.kind -eq 'mission') { $a['extracting'] = $true } }
             'ship' {
                 if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'ended') {
                     $a.state = 'ended'; $a.endedAt = $at

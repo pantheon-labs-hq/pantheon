@@ -3786,6 +3786,20 @@ info={
         ($lhEv -contains 'Legacyte Harvest: waiting for Kalymos') -and ($lhEv -contains 'Kalymos is tracking a Legacyte') -and
         ($lhEv -contains 'Legacyte found: Weave Mutalist: fight it') -and ($lhEv -contains 'Legacyte captured in 0:47 (1 this mission)') -and
         @($lhEv | Where-Object { $_ -eq 'Legacyte Harvest: waiting for Kalymos' }).Count -eq 1 }
+    # (2026-12-13, the owner's solo Hell-Scrub) A reward round, then extraction: the second success is the end.
+    $ex = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ex -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Somewhere (Somewhere)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ENDLESS_CAPTURE with location SolNode850',
+        '30.000 Script [Info]: InfestedCapture.lua: Changing state to: FIGHT PHASE',
+        '60.000 Script [Info]: InfestedCapture.lua: CompleteCapture',
+        '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded',
+        '96.000 Script [Info]: ExtractionTimer.lua: EOM: All players extracting',
+        '96.010 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    $exEv = @($ex.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a solo endless run: the reward round goes on, the success at extraction is the end' {
+        ($exEv -contains 'Rewards given: the mission goes on') -and @($exEv | Where-Object { $_ -eq 'Mission succeeded' }).Count -eq 1 -and
+        [array]::IndexOf($exEv, 'Rewards given: the mission goes on') -lt [array]::IndexOf($exEv, 'Mission succeeded') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
