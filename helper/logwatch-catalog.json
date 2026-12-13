@@ -1365,6 +1365,26 @@
       "prefix": "Sys [Info]: FlashMgrImpl::Shutdown",
       "status": "noise",
       "note": "shutdown"
+    },
+    {
+      "prefix": "Script [Info]: LaunchActionClone.lua: ",
+      "status": "noise",
+      "note": "a Warframe grapple or parazon launch"
+    },
+    {
+      "prefix": "Script [Info]: SentSlotMachine.lua: Spawning a ",
+      "status": "noise",
+      "note": "Fornax civilians and props spawned"
+    },
+    {
+      "prefix": "Game [Info]: LotusHub::HubChanged",
+      "status": "noise",
+      "note": "leaving a hub (the hub change is read elsewhere)"
+    },
+    {
+      "prefix": "Script [Info]: ChatRedux.lua: ",
+      "status": "noise",
+      "note": "chat tabs opened or closed"
     }
   ]
 }
