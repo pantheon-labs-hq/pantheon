@@ -3641,6 +3641,17 @@ info={
     Test-Check 'Live (2026-12-13): each squad member''s Warframe is named from their avatar''s animation set (none for a standard set or a hub avatar)' {
         $sqfV['MateOne'] -eq 'Uriel' -and $sqfV['MateTwo'] -eq 'Sevagoth' -and $sqfV['SomeTenno'] -eq 'Sirius Orion' -and -not $sqfV.Contains('MateThree') -and @($sqfV.Keys).Count -eq 3 -and
         (Get-PantheonLiveLineRule -Line 'Game [Info]: TennoAvatar20 - changing anim controller to DemonFrameAnimController') -eq 'frameKind' }
+    # (2026-12-13, the owner's bounties) A loadout changed in a bounty's countdown re-syncs the hub it was chosen in: the
+    # bounty keeps its name (it was shown by its node code, and its faction and levels went to the wrong activity).
+    $rs = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rs -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauDestroyDecorationChallenge_Name',
+        '30.000 Script [Info]: LoadOutRedux.lua: OnSaveLoadOutCompleteCommon',
+        '30.001 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '40.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode125')
+    Test-Check 'Live (2026-12-13): a loadout changed in a bounty''s countdown (the hub re-synced) does not end the bounty' {
+        $rs.activity.kind -eq 'mission' -and $rs.activity.name -eq 'Bounty: Destroy Decoration' -and $rs.activity.node -eq 'TauNode125' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

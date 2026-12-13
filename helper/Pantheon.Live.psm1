@@ -1035,7 +1035,9 @@ function Add-PantheonLiveLines {
             'build' { $Live.build = $m.Groups['build'].Value }
             'missionName' {
                 $name = ConvertTo-PantheonLiveMissionName -Name $m.Groups['name'].Value
+                $fromNode = $(if ($a -and $a.kind -eq 'hub') { [string]$a.node } else { $null })
                 $act = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $name -At $at
+                $act.fromNode = $fromNode
                 $act.steelPath = $name -match 'STEEL PATH'
                 $act.fissure = $name -match 'Fissure'
                 foreach ($r in $Live.pendingRelics) { [void]$act.relics.Add($r); $act.fissure = $true }
@@ -1046,6 +1048,10 @@ function Add-PantheonLiveLines {
                 $mt = $m.Groups['mt'].Value; $loc = $m.Groups['loc'].Value
                 if ($mt -eq 'MT_PVP') {
                     # Every hub writes "for mission MT_PVP" when the game sets it up (parser 17): a hub stay.
+                    # (2026-12-13, the owner's bounties) A loadout changed during a mission's countdown re-syncs the hub the
+                    # mission was chosen in ("LoadOutRedux.lua: OnSaveLoadOutCompleteCommon", then this line): the mission
+                    # still loads, it is not a return to the hub.
+                    if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and $a['fromNode'] -eq $loc) { break }
                     $hub = Get-PantheonLiveHubName -Location $loc
                     # (2026-12-12, the EE.log watcher) A hub without a name of ours keeps the name its "Mission name" line
                     # gave ("Dojo"); a clan dojo's location is the clan's id.
