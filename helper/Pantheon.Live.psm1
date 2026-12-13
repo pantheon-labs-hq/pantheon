@@ -647,6 +647,8 @@ $script:LiveRules = @(
 # (2026-12-11) The screens where the inventory changes, by the file the log names, and what the game calls them.
 $script:LiveInventoryScreens = @{ DiegeticFoundry = 'Foundry'; StoreRedux = 'Market'; InventoryTest = 'Inventory'; ThemedProjectionManager = 'Void Relics'; DiegeticArtifactCards = 'Mods' }
 $script:LiveKeys = [string[]]@($script:LiveRules | ForEach-Object { $_.key })
+# (2026-12-13) Each Acolyte by its body's type.
+$script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
 
@@ -1126,6 +1128,18 @@ function Add-PantheonLiveLines {
         # Enemy Level: 137"), but when it hurts something of the player's the game names it with its own level ("Maggot was
         # killed by 1,000 / 7,471 damage from a level 147 Misery using a EtherScytheWeapon"): the latest boss not yet killed
         # takes both.
+        # (2026-12-13, the owner's Disruption: Malice killed in 11 s, before it hurt anything, was told only as "Acolyte")
+        # The Acolyte's body names it when it is made: "OnAgentCreated /Npc/HeavyAcolyteAgent169" (Control is Torment, seen
+        # with its hits; the others by the game's own names for them).
+        if ($line.Contains('OnAgentCreated /Npc/') -and $line.Contains('AcolyteAgent')) {
+            $ag = $Live.activity
+            $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<t>Striker|Heavy|Rogue|AreaCaster|Control|Duellist)AcolyteAgent')
+            if ($ag -and $am.Success) {
+                # The body comes a moment before 'spawned persistent enemy': named as the Hokra brothers' bark is.
+                $pat = [long]0; $sm = [regex]::Match($line, '^\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                $ag.lastBark = @{ name = $script:LiveAcolyteNames[$am.Groups['t'].Value]; at = $pat }
+            }
+        }
         if ($line.Contains(' from a level ')) {
             $ag = $Live.activity
             $am = [regex]::Match($line, ' from a level (?<lv>\d+) (?<who>Angst|Malice|Mania|Misery|Torment|Violence) using ')
