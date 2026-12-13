@@ -1555,6 +1555,16 @@
       "prefix": "Script [Info]: HighwayVehicle.lua: ",
       "status": "noise",
       "note": "Ringway vehicles"
+    },
+    {
+      "prefix": "Script [Info]: EventVendor.lua: ",
+      "status": "noise",
+      "note": "an event vendor opened"
+    },
+    {
+      "prefix": "Script [Info]: GenericVendor.lua: ",
+      "status": "noise",
+      "note": "a vendor opened"
     }
   ]
 }

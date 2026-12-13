@@ -587,7 +587,7 @@ $script:LiveRules = @(
     @{ key = 'Power Required is'; rx = 'EntratiVoidVaults\.lua: Power Required is (?<n>\d+)'; name = 'mode'; what = 'ncPowerMax' }
     @{ key = 'Power: '; rx = 'EntratiVoidVaults\.lua: Power: (?<n>\d+) / (?<max>\d+)'; name = 'mode'; what = 'ncPower' }
     @{ key = 'Activating key'; rx = 'EntratiBurdenAuras\.lua: Activating key'; name = 'mode'; what = 'ncKey' }
-    @{ key = 'Setting up '; rx = 'EntratiBurdenAuras\.lua: Setting up (?<k>[A-Za-z ]+?)\s*$'; name = 'mode'; what = 'ncBurden' }
+    @{ key = 'EntratiBurdenAuras.lua: Setting up '; rx = 'EntratiBurdenAuras\.lua: Setting up (?<k>[A-Za-z ]+?)\s*$'; name = 'mode'; what = 'ncBurden' }
     @{ key = 'Adding Challenge to player'; rx = 'EntratiBurdenAuras\.lua: Adding Challenge to player'; name = 'mode'; what = 'ncChallenge' }
     @{ key = 'BLEEEEEDING ACTIVATED'; rx = 'EntratiBurdenAuras\.lua: =+ BLE+DING ACTIVATED'; name = 'mode'; what = 'ncBleed' }
     @{ key = 'SEARCHING TERMINAL ACTIVATED'; rx = 'EntratiVoidVaults\.lua: SEARCHING TERMINAL ACTIVATED'; name = 'mode'; what = 'ncTerminal' }
