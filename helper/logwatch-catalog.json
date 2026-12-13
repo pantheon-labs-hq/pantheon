@@ -2,6 +2,16 @@
   "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type; match: a regular expression anywhere in a type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
   "entries": [
     {
+      "prefix": "Script [Info]: SlotWeapon.lua: ",
+      "status": "watch",
+      "note": "a weapon the random-event roll gave was picked up (with RngSlotMachine.lua)"
+    },
+    {
+      "prefix": "Script [Info]: RngSlotMachine.lua: ",
+      "status": "watch",
+      "note": "a random event rolled; Tau Sentient Alarm (2026-12-13, a Steel Path Void Cascade in Black Rain) brought a Sentient squad at once (Vomalyst, Soldato, Summulyst). Seen once"
+    },
+    {
       "match": " is #% towards all available items at max rank",
       "status": "watch",
       "note": "mastery progress toward every item maxed, any player"
@@ -1200,6 +1210,56 @@
       "match": "^Sys \\[Info\\]:\\s+(PendingAdds|NavZones|PendingRems|Idle IO time|Seeked|Wasted|Scheduling)",
       "status": "noise",
       "note": "loading stats"
+    },
+    {
+      "prefix": "Script [Info]: ZarimanSurvivalCorruptionBehavior.lua: Ended channelling",
+      "status": "noise",
+      "note": "a Void Cascade wraith stops corrupting (the exolizer count is read from Pillars corrupted)"
+    },
+    {
+      "prefix": "Script [Info]: ZarimanSurvivalMission.lua: Gave reward tier",
+      "status": "noise",
+      "note": "a Void Cascade round rewarded (Heimdall reads the round from Difficulty increasing)"
+    },
+    {
+      "prefix": "Script [Info]: ZarimanSurvivalMission.lua: Host reward",
+      "status": "noise",
+      "note": "a Void Cascade round rewarded, host side"
+    },
+    {
+      "prefix": "Script [Info]: TeleportOutOfVolume.lua: ",
+      "status": "noise",
+      "note": "an enemy stuck out of bounds is teleported back"
+    },
+    {
+      "prefix": "AI [Info]: Releasing Dynamic Behavior ",
+      "status": "noise",
+      "note": "an enemy drops an AI behaviour (Black Rain enemies show here too; the rain is read from its own lines)"
+    },
+    {
+      "match": "^Script \\[Info\\]: Tsc\\w+\\.lua: Tsc\\w+Avatar# has no ",
+      "status": "noise",
+      "note": "a Black Rain enemy model lacks a bone an ability wants"
+    },
+    {
+      "match": "^Script \\[Info\\]: \\w+(Shotgun|Rifle|Pistol|Weapon)\\.lua: ",
+      "status": "noise",
+      "note": "a weapon script's debug output"
+    },
+    {
+      "match": "^AI \\[Info\\]:\\s+Agent \\S+ \\w+Behavior (started )?child script behavior",
+      "status": "noise",
+      "note": "an enemy AI switching behaviours"
+    },
+    {
+      "prefix": "Script [Info]: EidolonMP.lua: ",
+      "status": "noise",
+      "note": "the open-world gate between a hub and its mission (doors, streaming, return triggers); the outcome is read elsewhere"
+    },
+    {
+      "prefix": "Game [Info]: MultiAvatarTrigger: ",
+      "status": "noise",
+      "note": "who is inside a gate trigger (extraction, the hub gate)"
     }
   ]
 }
