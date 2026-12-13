@@ -1395,6 +1395,21 @@
       "prefix": "Sys [Info]: OnSetNodeIntroCompletedResult",
       "status": "noise",
       "note": "a node intro marked as seen"
+    },
+    {
+      "match": "^Game \\[Info\\]: TennoAvatar\\w*# tried to execute \\S+ but already running ",
+      "status": "noise",
+      "note": "a hub talk action pressed twice"
+    },
+    {
+      "prefix": "Script [Info]: DetectiveObjectiveMarker.lua: ",
+      "status": "noise",
+      "note": "hub objective markers"
+    },
+    {
+      "prefix": "Script [Info]: SentRouletteTable.lua: ",
+      "status": "noise",
+      "note": "the Fornax roulette table decorations"
     }
   ]
 }
