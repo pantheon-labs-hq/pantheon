@@ -643,6 +643,7 @@ function Update-PantheonLiveWatch {
     Update-PantheonOverlay -State $State
     Update-PantheonBossGauge -State $State
     Update-PantheonSiphonRings -State $State
+    Update-PantheonJoker -State $State
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -863,6 +864,57 @@ function Update-PantheonBossGauge {
     $ga0 = $State.Live.activity
     if ($State.Overlay) { $State.Overlay.Box.GaugeX = $(if ($ga0 -and $ga0.kind -eq 'mission' -and $ga0.objective -and $ga0.objective.mode -eq 'racket') { 300 } else { $null }) }
     if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring.note }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
+}
+
+function Update-PantheonJoker {
+    # (2026-12-13, the owner's ask: "Heimdall needs to be able to listen for this audio cue and start looking for the
+    # joker") In a Fornax Spy mission: listen for a vault Joker's chime (Pantheon.Chime, what the PC plays); while it
+    # rings, look at the game about once a second for the Joker's reels (Pantheon.Joker) and show the clearest look
+    # (the biggest) over the game until the next vault is cracked. Frames are looked at in memory and thrown away.
+    param($State)
+    $a = $(if ($State.Live) { $State.Live.activity } else { $null })
+    $spy = $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and [string]$a['missionType'] -eq 'MT_INTEL' -and ([string]$a.node -match '^Tau' -or [string]$a.name -match 'FORNAX')
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    if (-not $spy -or $user.liveScreen -eq 'off' -or $user.liveOverlay -eq 'off' -or $env:PANTHEON_NO_SCREEN -or $env:PANTHEON_OVERLAY -eq 'off') {
+        if ('Pantheon.Chime' -as [type]) { [Pantheon.Chime]::Stop() }
+        $State.Joker = $null
+        return
+    }
+    if (-not (Import-PantheonLiveVision)) { return }
+    [Pantheon.Chime]::Start()
+    $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
+    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; area = 0; key = 0; img = $null } }
+    $j = $State.Joker
+    if ($State.Live.escMenuAt) { return }
+    $win = [Pantheon.Vision]::WarframeInFront()
+    if ($win -eq [IntPtr]::Zero) { return }
+    $now = [Environment]::TickCount
+    if ([Pantheon.Chime]::HitsWithin(5000) -ge 2 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
+        $j.lookedAt = $now
+        $bmp = [Pantheon.Vision]::CaptureWindow($win)
+        if ($bmp) {
+            try {
+                # Never itself: the code box is blanked out first.
+                $jr = $(if ($State.Overlay) { $State.Overlay.Box.JokerRect } else { $null })
+                if ($jr) { $gx = [System.Drawing.Graphics]::FromImage($bmp); $gx.FillRectangle([System.Drawing.Brushes]::Black, [int]$jr[0], [int]$jr[1], [int]$jr[2], [int]$jr[3]); $gx.Dispose() }
+                $score = 0.0
+                $r = [Pantheon.Joker]::Find($bmp, [ref]$score)
+                if ($score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0) {
+                    $ar = $r.Width * $r.Height
+                    if (-not $j.img -or $ar -ge $j.area * 0.8) {
+                        $j.area = $ar; $j.key++
+                        $j.img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(90, 120 * $bmp.Height / 1080.0))
+                    }
+                }
+            } finally { $bmp.Dispose() }
+        }
+    }
+    if (-not $j.img) { return }
+    if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
+    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
+    $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
+    $State.Overlay.Box.Joker = @{ img = $j.img; key = $j.key }
+    $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
 }
 
 function Update-PantheonSiphonRings {
@@ -2450,7 +2502,7 @@ function Start-PantheonHelper {
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
-        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
+        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null

@@ -103,6 +103,16 @@ namespace Pantheon {
         $life.TransparencyKey = $life.BackColor
         $life.Size = New-Object System.Drawing.Size 10, 10
         $lifeBox = @{ key = ''; text = ''; px = 0; font = $null }
+        # (2026-12-13, the owner's ask) A vault Joker's code: its reels as last seen (Box.Joker: @{ img; key }, Box.JokerAt).
+        $joker = New-Object Pantheon.ToastForm
+        $joker.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $joker.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $joker.ShowInTaskbar = $false
+        $joker.TopMost = $true
+        $joker.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $joker.TransparencyKey = $joker.BackColor
+        $joker.Size = New-Object System.Drawing.Size 10, 10
+        $jokerBox = @{ key = ''; img = $null; px = 0; font = $null }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -175,6 +185,20 @@ namespace Pantheon {
             $pop.Invalidate()
         })
         $popTimer.Start()
+        $joker.add_Paint({
+            param($s, $e)
+            if (-not $jokerBox.img -or -not $jokerBox.font) { return }
+            $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+            $w = $joker.Width - 1; $h = $joker.Height - 1; $rad = 8
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+            $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+            $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+            $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
+            $g.DrawString('Vault code', $jokerBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]12, [single]6)
+            $g.DrawImage($jokerBox.img, 10, [int]($jokerBox.px + 14))
+            $path.Dispose()
+        })
         $life.add_Paint({
             param($s, $e)
             if (-not $lifeBox.font) { return }
@@ -420,6 +444,28 @@ namespace Pantheon {
                     $life.Invalidate()
                 }
             }
+            # The Joker's code: shown while the helper keeps it fresh (within 3 s), at the right, a third of the way down.
+            $jd = $Box.Joker
+            $jFresh = $jd -and $jd.img -and $Box.JokerAt -and ([DateTime]::UtcNow - [DateTime]$Box.JokerAt).TotalSeconds -lt 3
+            if (-not $jFresh) { if ($joker.Visible) { $joker.Hide() }; $jokerBox.key = ''; $Box.JokerRect = $null }
+            else {
+                $ja = $Box.Area
+                if (-not $ja -or $ja.Width -le 0) { $ja = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                $jkey = "$($jd.key)|$($ja.X),$($ja.Y),$($ja.Width),$($ja.Height)"
+                if ($jkey -ne $jokerBox.key) {
+                    $jokerBox.key = $jkey; $jokerBox.img = $jd.img
+                    $k = $ja.Height / 1080.0
+                    $jpx = [int][Math]::Max(12, 15 * $k)
+                    if ($jpx -ne $jokerBox.px) { if ($jokerBox.font) { $jokerBox.font.Dispose() }; $jokerBox.px = $jpx; $jokerBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$jpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                    $jw = $jd.img.Width + 20; $jh = $jd.img.Height + $jpx + 24
+                    $jx = [int]($ja.Width - $jw - 24 * $k); $jy = [int]($ja.Height * 0.36)
+                    # Its place in the game's picture, for the helper to blank out before it looks for a Joker.
+                    $Box.JokerRect = @($jx, $jy, $jw, $jh)
+                    $joker.Bounds = New-Object System.Drawing.Rectangle ([int]($ja.X + $jx)), ([int]($ja.Y + $jy)), $jw, $jh
+                    if (-not $joker.Visible) { $joker.Show() }
+                    $joker.Invalidate()
+                }
+            }
             $now = [DateTime]::UtcNow
             $changed = $false
             while ($Box.Queue.Count -gt 0) {
@@ -486,7 +532,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA

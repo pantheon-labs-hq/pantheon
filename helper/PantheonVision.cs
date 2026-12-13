@@ -1,7 +1,8 @@
 // Pantheon screen reading for the trainer and live mode (workshop R133), compiled at run time (Add-Type).
 // Owner's rules: capture the Warframe window only, while it is the window in front; no clicks, keys, hooks or
 // reading the game's memory. This file only finds the window, copies its pixels from the screen, and looks
-// for the enemy's health bar in those pixels. It never sends anything anywhere.
+// for the enemy's health bar in those pixels; and (Chime) hears what the PC plays, as any recorder may. It never
+// sends anything anywhere.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -2455,4 +2456,182 @@ namespace Pantheon
             return list;
         }
     }
+    // (2026-12-13, the owner's ask: Heimdall listens for a Fornax vault Joker's chime, then looks for it and shows its
+    // code) What the PC plays, heard as Windows shares it with any recorder (WASAPI loopback of the default output):
+    // the game's own sound is never touched, and nothing is kept, only when the chime was last heard. The chime is a
+    // bell chord, G C E G (1578, 2106, 2652, 3156 Hz), in several variations behind the music; the owner's recordings
+    // put it 18-36 dB above the sound beside it within a few metres, and away from a Joker never 3 notes over 15 dB.
+    // Measured against the sound around it, so a quiet game hears it as well as a loud one.
+    public static class Chime
+    {
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceEnumerator { int EnumAudioEndpoints(int a, int b, out IntPtr c); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
+        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDevice { int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        [Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioClient { int Initialize(int share, int flags, long dur, long per, IntPtr fmt, IntPtr guid); int GetBufferSize(out uint n); int GetStreamLatency(out long l); int GetCurrentPadding(out uint p); int IsFormatSupported(int s, IntPtr f, out IntPtr c); int GetMixFormat(out IntPtr f); int GetDevicePeriod(out long a, out long b); int Start(); int Stop(); int Reset(); int SetEventHandle(IntPtr h); int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        [Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioCaptureClient { int GetBuffer(out IntPtr d, out uint n, out uint flags, out ulong pos, out ulong qpc); int ReleaseBuffer(uint n); int GetNextPacketSize(out uint n); }
+
+        public static readonly double[] Notes = { 1578, 2106, 2652, 3156 };
+        static readonly double[] Beside = { 1400, 1850, 2380, 2900, 3400 };
+        public static double NoteDb = 8, ChordDb = 15;   // each note over the sound beside it, and the chord's mean
+        static volatile bool run;
+        static System.Threading.Thread thread;
+        static readonly object gate = new object();
+        static readonly List<long> hits = new List<long>();
+        public static string Error = "";
+        public static double LastDb;
+        public static bool Running { get { return run; } }
+
+        public static void Start()
+        {
+            if (run) return;
+            run = true; Error = "";
+            thread = new System.Threading.Thread(Loop) { IsBackground = true, Name = "Pantheon chime" };
+            thread.SetApartmentState(System.Threading.ApartmentState.MTA);
+            thread.Start();
+        }
+        public static void Stop() { run = false; }
+        // How many chimes were heard in the last ms milliseconds.
+        public static int HitsWithin(long ms)
+        {
+            long now = Environment.TickCount;
+            lock (gate) { hits.RemoveAll(t => now - t > 60000); return hits.Count(t => now - t <= ms); }
+        }
+
+        static double Power(float[] m, int start, int n, double f, int rate)
+        {
+            double w = 2 * Math.Cos(2 * Math.PI * f / rate), s1 = 0, s2 = 0;
+            for (int i = 0; i < n; i++) { double x = m[start + i] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / n)); double s = x + w * s1 - s2; s2 = s1; s1 = s; }
+            return s1 * s1 + s2 * s2 - w * s1 * s2;
+        }
+
+        // One stretch of sound (mono, 0.1 s at least): whether the chord rings in it.
+        public static bool Rings(float[] m, int start, int n, int rate, out double db)
+        {
+            double bg = 1e-14; foreach (double f in Beside) bg += Power(m, start, n, f, rate) / Beside.Length;
+            int on = 0; double sum = 0;
+            foreach (double f in Notes) { double d = 10 * Math.Log10(Power(m, start, n, f, rate) / bg + 1e-12); sum += d; if (d >= NoteDb) on++; }
+            db = sum / Notes.Length;
+            return on >= 3 && db >= ChordDb;
+        }
+
+        static void Loop()
+        {
+            while (run)
+            {
+                try { Listen(); }
+                catch (Exception e) { Error = e.Message; }
+                for (int i = 0; i < 50 && run; i++) System.Threading.Thread.Sleep(100);   // the output changed or failed: again in 5 s
+            }
+        }
+
+        static void Listen()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo(); IMMDevice dev;
+            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(0, 1, out dev));
+            Guid iac = typeof(IAudioClient).GUID; object o; Marshal.ThrowExceptionForHR(dev.Activate(ref iac, 23, IntPtr.Zero, out o)); var ac = (IAudioClient)o;
+            IntPtr fmt; Marshal.ThrowExceptionForHR(ac.GetMixFormat(out fmt));
+            int ch = Marshal.ReadInt16(fmt, 2), rate = Marshal.ReadInt32(fmt, 4), block = Marshal.ReadInt16(fmt, 12), bits = Marshal.ReadInt16(fmt, 14);
+            Marshal.ThrowExceptionForHR(ac.Initialize(0, 0x20000, 2000000, 0, fmt, IntPtr.Zero));   // shared, loopback, 0.2 s
+            Guid icc = typeof(IAudioCaptureClient).GUID; Marshal.ThrowExceptionForHR(ac.GetService(ref icc, out o)); var cc = (IAudioCaptureClient)o;
+            int win = rate / 10, hop = rate / 20;   // 0.1 s looked at every 0.05 s
+            var buf = new float[win * 4]; int have = 0; long lastHit = 0;
+            ac.Start();
+            try
+            {
+                while (run)
+                {
+                    System.Threading.Thread.Sleep(20);
+                    uint pk; cc.GetNextPacketSize(out pk);
+                    while (pk > 0)
+                    {
+                        IntPtr d; uint n, fl; ulong a, b; Marshal.ThrowExceptionForHR(cc.GetBuffer(out d, out n, out fl, out a, out b));
+                        var raw = new byte[n * block]; if ((fl & 2) == 0) Marshal.Copy(d, raw, 0, raw.Length);
+                        cc.ReleaseBuffer(n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            double v = 0;
+                            for (int c = 0; c < ch; c++) { int p = i * block + c * (bits / 8); v += bits == 32 ? BitConverter.ToSingle(raw, p) : bits == 16 ? BitConverter.ToInt16(raw, p) / 32768.0 : 0; }
+                            if (have == buf.Length) { Array.Copy(buf, hop, buf, 0, buf.Length - hop); have -= hop; }
+                            buf[have++] = (float)(v / ch);
+                        }
+                        cc.GetNextPacketSize(out pk);
+                    }
+                    while (have >= win)
+                    {
+                        double db; bool r = Rings(buf, 0, win, rate, out db); LastDb = db;
+                        long now = Environment.TickCount;
+                        if (r && now - lastHit > 400) { lastHit = now; lock (gate) hits.Add(now); }
+                        Array.Copy(buf, hop, buf, 0, have - hop); have -= hop;
+                    }
+                }
+            }
+            finally { ac.Stop(); Marshal.FreeCoTaskMem(fmt); }
+        }
+    }
+
+    // (2026-12-13) A vault Joker's face: three reels, each a cyan frame round a pink, blue or white symbol, on a dark
+    // body. Looked for only once its chime is heard. In the owner's screenshots it was found near and far (a face 30 to
+    // 100 px high on a 1080-high game, score 3.8-4.5); a scene without one scored 2.7 at most.
+    public static class Joker
+    {
+        const int K = 8;
+        public static double MinScore = 3.3;
+        public static Rectangle Find(Bitmap b, out double score)
+        {
+            int W = b.Width / K, H = b.Height / K; var cell = new byte[W * H];
+            var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb); int st = d.Stride; var px = new byte[st * b.Height]; Marshal.Copy(d.Scan0, px, 0, px.Length); b.UnlockBits(d);
+            for (int y = 0; y < H * K; y += 2) for (int x = 0; x < W * K; x += 2)
+                {
+                    int p = y * st + x * 3; int bl = px[p], g = px[p + 1], r = px[p + 2]; byte c = 0;
+                    if (bl > 130 && g > 110 && r < 120 && bl > r + 60 && g > r + 40) c = 1;
+                    else if (r > 150 && bl > 120 && g < r - 35 && g < bl - 15) c = 2;
+                    else if (bl > 150 && r < 90 && g < 130 && bl > g + 60) c = 4;
+                    else if (r + g + bl > 450 && bl >= r - 10) c = 8;
+                    cell[(y / K) * W + x / K] |= c;
+                }
+            // Not the HUD's edges (the map, the vault list, the health and ability icons).
+            int x0 = (int)(W * 0.10), x1 = (int)(W * 0.88), y0 = (int)(H * 0.15), y1 = (int)(H * 0.88);
+            double best = 0; Rectangle bb = Rectangle.Empty;
+            for (int w = 6; w <= 40; w++)
+            {
+                int h = Math.Max(3, (int)Math.Round(w * 0.5));
+                for (int y = y0; y + h <= y1; y++) for (int x = x0; x + w <= x1; x++)
+                    {
+                        int pc = 0, cc = 0, bc = 0, wc = 0; int[] sym = new int[3];
+                        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { byte v = cell[(y + j) * W + x + i]; if ((v & 1) != 0) cc++; if ((v & 2) != 0) { pc++; sym[i * 3 / w]++; } if ((v & 4) != 0) { bc++; sym[i * 3 / w]++; } if ((v & 8) != 0) wc++; }
+                        if (pc < 2 || cc + bc < 2) continue;
+                        int cols = (sym[0] > 0 ? 1 : 0) + (sym[1] > 0 ? 1 : 0) + (sym[2] > 0 ? 1 : 0); if (cols < 2) continue;
+                        int ring = 0, rn = 0;
+                        for (int i = -1; i <= w; i++) foreach (int j in new[] { -1, h }) { int xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; rn++; if (cell[yy * W + xx] != 0) ring++; }
+                        for (int j = 0; j < h; j++) foreach (int i in new[] { -1, w }) { int xx = x + i; if (xx < 0 || xx >= W) continue; rn++; if (cell[(y + j) * W + xx] != 0) ring++; }
+                        double fill = (pc * 2 + bc * 1.5 + cc + wc * 0.5) / (double)(w * h);
+                        double s = fill * cols * (1 - (rn > 0 ? (double)ring / rn : 0));
+                        if (s > best) { best = s; bb = new Rectangle(x, y, w, h); }
+                    }
+            }
+            score = best;
+            if (best <= 0) return Rectangle.Empty;
+            // Out to the reels on either side (a seed often holds two of the three), gaps of up to 3 cells.
+            int gx = bb.X, gw = bb.Width, gy = bb.Y, gh = bb.Height, maxW = gw * 3;
+            Func<int, bool> colHas = cx => { if (cx < 0 || cx >= W) return false; for (int j = 0; j < gh; j++) if (cell[(gy + j) * W + cx] != 0) return true; return false; };
+            while (gw < maxW && (colHas(gx - 1) || colHas(gx - 2) || colHas(gx - 3))) { gx--; gw++; }
+            while (gw < maxW && (colHas(gx + gw) || colHas(gx + gw + 1) || colHas(gx + gw + 2))) gw++;
+            var r0 = new Rectangle(gx * K, gy * K, gw * K, gh * K);
+            return Rectangle.Intersect(new Rectangle(0, 0, b.Width, b.Height), new Rectangle(r0.X - r0.Width / 8, r0.Y - r0.Height * 3 / 5, r0.Width * 5 / 4, r0.Height * 11 / 5));
+        }
+
+        // The face cut out and enlarged to a given height, for the overlay.
+        public static Bitmap Crop(Bitmap b, Rectangle r, int height)
+        {
+            int w = Math.Max(1, r.Width * height / Math.Max(1, r.Height));
+            var o = new Bitmap(w, height, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(o)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(b, new Rectangle(0, 0, w, height), r, GraphicsUnit.Pixel); }
+            return o;
+        }
+    }
+
 }

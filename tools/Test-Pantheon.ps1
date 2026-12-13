@@ -3056,6 +3056,19 @@ info={
         @($wa.used).Count -eq 2 -and @($wa.used)[0].xp -eq 5000 -and @($wa.used)[1].itemId -eq '0123456789abcdef01234568' }
     # --- Plan 46: the boss bar on screen, matched to the log's bosses ---
     if (-not ('Pantheon.Vision' -as [type])) { Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonVision.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing, System.Core }
+    # (2026-12-13, the owner's Joker) The chime: G C E G bells in noise, at a whisper and loud, is heard; the noise alone is not.
+    $mkSound = { param([double]$gain, [bool]$bell)
+        $rng = New-Object System.Random 7; $n = 4800; $m = New-Object float[] $n
+        for ($i = 0; $i -lt $n; $i++) {
+            $v = ($rng.NextDouble() - 0.5) * 0.2
+            if ($bell) { foreach ($f in 1578, 2106, 2652, 3156) { $v += 0.05 * [math]::Sin(2 * [math]::PI * $f * $i / 48000) } }
+            $m[$i] = [float]($v * $gain)
+        }
+        $db = 0.0; [Pantheon.Chime]::Rings($m, 0, $n, 48000, [ref]$db)
+    }
+    Test-Check 'Vision (2026-12-13): a Joker''s chime is heard quiet or loud, and noise alone is not' {
+        (& $mkSound 0.01 $true) -and (& $mkSound 1.0 $true) -and -not (& $mkSound 1.0 $false) -and -not (& $mkSound 0.01 $false)
+    }
     # The box as measured on the owner's gauntlet (s59): centred, 608 px long on a 1080-high frame, health/armour on rows
     # 87-94, shields on rows 106-114, the empty part a blue-grey track.
     $frame = { param([string]$kind)
