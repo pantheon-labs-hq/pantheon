@@ -3674,6 +3674,12 @@ info={
     $twcAfter = Get-PantheonLiveBountyClock -Activity $twc.activity -NowMs ([long]$twc.activity.startedAt + 130000 + 60000)
     Test-Check 'Live (2026-12-13): the Assassination Fast Complete bounty''s 6 minutes start when the twins are reached' {
         $null -eq $twcBefore -and $twcAfter.seconds -eq 300 -and (@($twc.events | ForEach-Object { $_.text }) -contains 'Bounty clock started: 6 min to kill the twins') }
+    # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub (no "Mission name" line) is named from it.
+    $hw = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hw -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TauNode107')
+    Test-Check 'Live (2026-12-13): a highway leg driven on from a hub is named from the hub' { $hw.activity.name -eq 'Highway from Lastbloom Lounge' -and $hw.activity.node -eq 'TauNode107' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

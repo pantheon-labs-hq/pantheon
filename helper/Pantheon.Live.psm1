@@ -1099,7 +1099,12 @@ function Add-PantheonLiveLines {
                     $act.node = $loc; $act.state = 'playing'
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $hub"
                 } else {
-                    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'loading') { $a = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $loc -At $at }
+                    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'loading') {
+                        # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub has no "Mission name"
+                        # line: it is named from the hub it leaves.
+                        $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } else { $loc })
+                        $a = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $nm -At $at
+                    }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at
                     $a.objective.mode = Get-PantheonLiveObjectiveMode -MissionType $mt
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Mission started: $($a.name)"
