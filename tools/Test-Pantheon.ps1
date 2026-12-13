@@ -3690,6 +3690,18 @@ info={
         '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
     $dfEv = @($df.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a Defense''s reward round mid-waves is told as rewards, not as the mission succeeded' { ($dfEv -contains 'Rewards given: the mission goes on') -and -not ($dfEv -contains 'Mission succeeded') }
+    # (2026-12-13, the owner's Hell-Scrub) A Lancer at the paratrooper console: told, stopped, or the paratroopers came.
+    $pc = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $pc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Hell-Scrub: Scaldra (Hollvania)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode851',
+        '30.000 Script [Info]: BalloonConsoleControl.lua: Paratrooper Console: Attaching marker to interacting lancer',
+        '35.000 Script [Info]: BalloonConsoleControl.lua: Paratrooper Console: Console interact failed at _T.TimeUntilParatrooperConsoleActivation 2',
+        '50.000 Script [Info]: BalloonConsoleControl.lua: Paratrooper Console: Attaching marker to interacting lancer',
+        '60.000 Script [Info]: BalloonConsoleControl.lua: Paratrooper Console: Completed paratrooper reinforcements call, clearing pathing lancer and _T. variables.')
+    $pcEv = @($pc.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a Lancer at the paratrooper console is told; stopped, or the paratroopers called in' {
+        @($pcEv | Where-Object { $_ -eq 'A Lancer is calling paratroopers at a console: stop him' }).Count -eq 2 -and ($pcEv -contains 'Paratrooper call stopped') -and ($pcEv -contains 'Paratroopers called in (1 this mission)') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

@@ -548,6 +548,7 @@ $script:LiveRules = @(
     @{ key = 'Racket Debug - Deposit Cap Updated'; rx = 'Deposit Cap Updated: (?<cap>\d+) - Player Cap Updated: (?<carry>\d+)'; name = 'mode'; what = 'rkCap' }
     @{ key = 'SentientTwinArenaScript.lua: New Arena State:'; rx = 'SentientTwinArenaScript\.lua: New Arena State:\s+(?<s>.+?)\s*$'; name = 'mode'; what = 'twArena' }
     @{ key = 'TauHighwayMission.lua: entered group id'; rx = 'TauHighwayMission\.lua: entered group id (?<n>\d+)'; name = 'mode'; what = 'hwGroup' }
+    @{ key = 'BalloonConsoleControl.lua: Paratrooper Console: '; rx = 'Paratrooper Console: (?<k>Attaching marker|Console interact failed|Completed paratrooper)'; name = 'mode'; what = 'paraConsole' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
     @{ key = 'MayhemMission.lua: Spawning hit squad'; rx = 'Spawning hit squad: num=(?<n>\d+), level=Range\[(?<lo>\d+), (?<hi>\d+)\]'; name = 'mode'; what = 'mhSquad' }
@@ -784,6 +785,14 @@ function Add-PantheonLiveModeLine {
         'hwGroup' { & $set 'highway'; if ($n -gt [int]$d.stretch) { $d.stretch = $n; $d.stretchAt = $At } }
         # --- (2026-12-13, the owner's Assassination bounty) The twins of Fornax (Jeldrin and Zoff): the arena's phase,
         # from its own state lines, and the moments worth telling.
+        # --- (2026-12-13, the owner's Hell-Scrub) A Lasrian Lancer at the paratrooper console: told while he works it,
+        # and whether he was stopped or the paratroopers came.
+        'paraConsole' {
+            $k = $M.Groups['k'].Value
+            if ($k -like 'Attaching*') { & $ev 'objective' 'A Lancer is calling paratroopers at a console: stop him' -Notify }
+            elseif ($k -like 'Console interact failed*') { & $ev 'objective' 'Paratrooper call stopped' }
+            elseif ($k -like 'Completed*') { $d.paraCalls = [int]$d.paraCalls + 1; & $ev 'objective' "Paratroopers called in ($($d.paraCalls) this mission)" -Notify }
+        }
         'twArena' {
             $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
             $phase = switch -Regex ($s) {

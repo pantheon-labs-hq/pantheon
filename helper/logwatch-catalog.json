@@ -1620,6 +1620,51 @@
       "match": "GenericVendor\\.lua: ",
       "status": "noise",
       "note": "a vendor"
+    },
+    {
+      "match": "RetroMessenger\\.lua: ",
+      "status": "noise",
+      "note": "the 1999 messenger (KIM)"
+    },
+    {
+      "match": "BalloonDropdown\\.lua: ",
+      "status": "noise",
+      "note": "Lasrian paratroopers landing"
+    },
+    {
+      "match": "BalloonConsoleControl\\.lua: ",
+      "status": "noise",
+      "note": "the paratrooper console (the call, its stop and its end are read)"
+    },
+    {
+      "match": "AssassinateTankMission\\.lua: ",
+      "status": "noise",
+      "note": "the Hell-Scrub rocket launcher"
+    },
+    {
+      "match": "LasriaLift\\.lua: ",
+      "status": "noise",
+      "note": "a Höllvania lift"
+    },
+    {
+      "match": "ENCMGR: Encounter ",
+      "status": "noise",
+      "note": "an encounter set piece finished"
+    },
+    {
+      "match": "Stuck Teleport ",
+      "status": "noise",
+      "note": "a stuck enemy teleported"
+    },
+    {
+      "match": "Emplacement - Stop, had ",
+      "status": "noise",
+      "note": "an enemy turret given up"
+    },
+    {
+      "match": "SummonParatroopersContextAction",
+      "status": "noise",
+      "note": "the paratrooper console set-up"
     }
   ]
 }
