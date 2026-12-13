@@ -2,14 +2,14 @@
 
 Version: 0.1.86 (in development)
 
-A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress, and keeps your daily and weekly to-dos in one place.
+A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress and your missions, and keeps your daily and weekly to-dos in one place. While you play, Heimdall follows the mission live and can put small alerts and gauges over the game.
 
-It never touches the game itself. Every number traces back to a source.
+It never clicks, types or reads the game's memory. Every number traces back to a source.
 
 ## Download
-**[Download Pantheon (zip)](https://github.com/scholar-andrew/pantheon/releases/latest/download/Pantheon.zip)**
+**[Download the latest Pantheon](https://github.com/scholar-andrew/pantheon/releases/latest)**
 
-1. Download the zip with the link above.
+1. On that page, under **Assets**, download **Pantheon-<version>.zip**.
 2. Right-click the zip, choose **Properties**, tick **Unblock** if it is there, then **OK**.
 3. Right-click the zip, **Extract All…**, and pick a folder you will keep, for example `Documents\Pantheon`.
 4. In that folder, double-click **Start-Pantheon.cmd**. If Windows SmartScreen asks, choose **More info**, then **Run anyway**.
@@ -30,6 +30,7 @@ Pantheon is a set of pages, each with one job and named after a mythic figure.
 | **Kairos** | See what is on in the game now, what ends soon, and your daily and weekly to-dos. |
 | **Ebisu** | Syndicate standing, the shops, and a shopping list. |
 | **Lachesis** | Your missions: what you played, how long it took and what you earned. |
+| **Heimdall** | The mission you are playing, live, for a second screen: the objective, your squad, bosses and Black Rain with when the next is likely, syndicate death squads, Kuva Larvlings, Security Bypasses and fissure reactant. It can also show alerts over the game, a ring with the chance of a boss (and of Black Rain), a health ring on each Kuva siphon, and the time life support has left. |
 | **Muninn, Norns, Lugh** | What you own, what changed between reads of your account, and how far along you are. |
 | **Mímir, Huginn, Hermes** | Look up any item or ability, read what a game update changed, and see where each number comes from. |
 
@@ -38,6 +39,7 @@ Pantheon is a set of pages, each with one job and named after a mythic figure.
 ## What it reads and what it sends
 - **Your account** comes from AlecaFrame's inventory file on your PC, read only, or from an inventory file you choose. Pantheon works without AlecaFrame.
 - **Nothing about your account leaves your PC** unless you switch a feature on that says so. Pantheon asks Digital Extremes for the public game data and the world state, and a few community sites for public tables.
+- **The game's log and screen**, only if you switch them on: Heimdall and Lachesis read the game's log file `EE.log` (read only), and Heimdall can look at the game's window while it is in front (a boss's health bar, the mission panel's numbers), reading each picture on your PC and throwing it away at once. Its alerts and gauges over the game are windows of its own that clicks go through.
 - **It never touches the game**: no clicks, no keys, no reading of the game's memory.
 
 `docs/security.md` lists every request Pantheon makes and every file it reads or writes.

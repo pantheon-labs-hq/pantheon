@@ -513,7 +513,7 @@ function renderHeimdall() {
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, label)), el('p', { class: 'dim' }, about));
   };
   parts.push(el('h2', {}, 'Beside the log'),
-    sw('liveOverlay', 'Alerts over the game', 'A short note near the top of the game for a few seconds when a teammate goes down, a boss or Black Rain comes, something you defend gets low, or a teammate finds reactant faster. Clicks go through it. Shown in borderless or windowed mode, not in exclusive full screen.'),
+    sw('liveOverlay', 'Alerts over the game', 'Short notes over the game when a teammate goes down, something you defend gets low, or a teammate finds reactant faster; rings at the left edge with the chance of a boss and of Black Rain (their alerts slide out of them); a health ring on each Kuva siphon; life support\'s time left. Clicks go through them. Shown in borderless or windowed mode, not in exclusive full screen.'),
     sw('liveScreen', 'Read the game\'s screen', 'While Warframe is in front, Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
   return parts;
 }
