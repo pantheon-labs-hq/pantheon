@@ -3393,6 +3393,19 @@ info={
         return @{ a = $v.activity; d = $v.activity.objective.detail; ev = @($v.events | ForEach-Object { $_.text }); notify = @($v.events | Where-Object { $_.notify } | ForEach-Object { $_.text }) } }
     # 2026-12-12: the sandstorm survival of Tau's high moon, in the lines of the owner's Ooid run (the player's name made up)
     $sg = [string][char]0xE000   # the platform glyph the game writes after a name
+    # (2026-12-13, the owner's Assassination bounty) The twins of Fornax: the arena's phase from its state lines, the
+    # berserk and execute moments told, and their attacks named in words.
+    $tw = & $mode 'MT_ASSASSINATION' @(
+        "21.500 Sys [Info]: Logged in SomeTenno$sg"
+        '30.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  TWIN BOSS ENCOUNTER STARTING'
+        '31.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  INTRO CIN PLAYING'
+        '60.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 1: ADDS INTERMISSION'
+        '90.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXTERIOR BERSERK PHASE'
+        '95.000 Game [Info]: CatbrowPetAvatar12 was downed by 1 / 1 damage from a SentientTwinSavageLeapBeamTrig using a SentientTwinSavageLeapBeamTrig'
+        '120.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXECUTE')
+    Test-Check 'Live (2026-12-13): the twins'' fight phase is read, berserk and execute are told, their attacks are named in words' {
+        $tw.d.twinPhase -eq 'Execute: finish them' -and ($tw.ev -contains 'The twins: the fight begins') -and ($tw.notify -contains 'The twins: outside: the twins berserk') -and
+        ($tw.notify -contains 'The twins: execute: finish them') -and ($tw.ev -contains "A companion was downed by the twins' savage leap beam") }
     $ss = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno`$sg"
         '22.000 Script [Info]: SurvivalMissionSandstormManager.lua: SandstormManager Init'
@@ -3652,6 +3665,15 @@ info={
         '40.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode125')
     Test-Check 'Live (2026-12-13): a loadout changed in a bounty''s countdown (the hub re-synced) does not end the bounty' {
         $rs.activity.kind -eq 'mission' -and $rs.activity.name -eq 'Bounty: Destroy Decoration' -and $rs.activity.node -eq 'TauNode125' }
+    # (2026-12-13, the owner: "6 minute timer doesn't start until you get to the sisters") The Assassination Fast Complete
+    # bounty's clock starts at the twins' first arena line.
+    $twc = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $twc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TestNode', '21.300 Script [Info]: TauChallengeMgr.lua: Beginning challenge mission: /Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteVeryHardChallenge')
+    $twcBefore = Get-PantheonLiveBountyClock -Activity $twc.activity -NowMs ([long]$twc.activity.startedAt + 100000)
+    Add-PantheonLiveLines -Live $twc -Lines @('151.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  SPAWNING BOSS: INTERIOR PHASE')
+    $twcAfter = Get-PantheonLiveBountyClock -Activity $twc.activity -NowMs ([long]$twc.activity.startedAt + 130000 + 60000)
+    Test-Check 'Live (2026-12-13): the Assassination Fast Complete bounty''s 6 minutes start when the twins are reached' {
+        $null -eq $twcBefore -and $twcAfter.seconds -eq 300 -and (@($twc.events | ForEach-Object { $_.text }) -contains 'Bounty clock started: 6 min to kill the twins') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

@@ -1495,6 +1495,46 @@
       "match": "^Sys \\[Info\\]: \\w+Avatar# with ID # new player=null, had ",
       "status": "noise",
       "note": "an avatar handed back (the player is read from has new player)"
+    },
+    {
+      "prefix": "Script [Info]: SentientTwinTeleportAmbushMain.lua: ",
+      "status": "noise",
+      "note": "the twins' teleport attacks"
+    },
+    {
+      "prefix": "Script [Info]: SentientTwinArenaScript.lua: Old Arena State:",
+      "status": "noise",
+      "note": "the twins' arena (the new state is read)"
+    },
+    {
+      "prefix": "Script [Info]: SentientTwinArenaScript.lua: Preparing Boss Intro Cinematic",
+      "status": "noise",
+      "note": "the twins' intro"
+    },
+    {
+      "match": "^/Lotus/Types/Enemies/~, \\w+:# set$",
+      "status": "noise",
+      "note": "an enemy ability flag"
+    },
+    {
+      "match": "^Phys \\[Warning\\]: \\w+ has no shapes and will have its actor destroyed!",
+      "status": "noise",
+      "note": "a projectile without a body"
+    },
+    {
+      "match": "^Game \\[Error\\]: Net var \\w+ not found, could not clear",
+      "status": "noise",
+      "note": "a boss fight's sync value"
+    },
+    {
+      "match": "^Sys \\[Info\\]: (Clear )?Cinematic ",
+      "status": "noise",
+      "note": "a cutscene playing"
+    },
+    {
+      "prefix": "Script [Info]: TauTwinsAssassination.lua: ",
+      "status": "noise",
+      "note": "the twins mission's steps (the arena states are read)"
     }
   ]
 }

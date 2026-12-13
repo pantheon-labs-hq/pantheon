@@ -335,7 +335,10 @@ function ConvertTo-PantheonLiveItemName {
 # limit: each comes from the game's own objective line ("Complete the mission in 6 minutes", the owner's Fornax Racket).
 # The clock runs from the mission's start (its "Sub Mission failed!" came 360 s after the level was up, 329 s after the
 # challenge's own line). A timed challenge not here is flagged by the log watcher.
-$script:LiveJobLimits = @{ TauFastCompleteVeryHardChallenge = 360 }
+# (2026-12-13, the owner) The Assassination one runs 6 minutes from reaching the twins, not from the mission's start:
+# its clock starts at the twins' first arena line ('twins').
+$script:LiveJobLimits = @{ TauFastCompleteVeryHardChallenge = 360; TauAssassinationFastCompleteVeryHardChallenge = 360 }
+$script:LiveJobClockFrom = @{ TauAssassinationFastCompleteVeryHardChallenge = 'twins' }
 
 function Get-PantheonLiveBountyClock {
     # A timed bounty challenge's time left: @{ seconds; limit; key } while it runs (not done, not failed); $null otherwise.
@@ -343,7 +346,7 @@ function Get-PantheonLiveBountyClock {
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.job) { return $null }
     $j = $a.job
-    if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt']) { return $null }
+    if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt'] -or -not $j['clockFrom']) { return $null }
     $left = [double]$j.limit - ($NowMs - [long]$j.clockFrom) / 1000.0
     return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key }
 }
@@ -532,6 +535,7 @@ $script:LiveRules = @(
     @{ key = 'TauRacketMission.lua: Racket: Client:'; rx = 'Racket: Client:'; name = 'mode'; what = 'rkClient' }
     @{ key = 'FornaxMissions/Racket/DRacket'; rx = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacket(?:First)?ChipsDelivered'; name = 'mode'; what = 'rkDelivered' }
     @{ key = 'Racket Debug - Deposit Cap Updated'; rx = 'Deposit Cap Updated: (?<cap>\d+) - Player Cap Updated: (?<carry>\d+)'; name = 'mode'; what = 'rkCap' }
+    @{ key = 'SentientTwinArenaScript.lua: New Arena State:'; rx = 'SentientTwinArenaScript\.lua: New Arena State:\s+(?<s>.+?)\s*$'; name = 'mode'; what = 'twArena' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
     @{ key = 'MayhemMission.lua: Spawning hit squad'; rx = 'Spawning hit squad: num=(?<n>\d+), level=Range\[(?<lo>\d+), (?<hi>\d+)\]'; name = 'mode'; what = 'mhSquad' }
@@ -763,6 +767,38 @@ function Add-PantheonLiveModeLine {
         }
         # --- Mayhem (Fornax): destruction points, danger levels, hit squads
         'mhScore' { & $set 'mayhem'; $d.score = [long]$d.score + $n }
+        # --- (2026-12-13, the owner's Assassination bounty) The twins of Fornax (Jeldrin and Zoff): the arena's phase,
+        # from its own state lines, and the moments worth telling.
+        'twArena' {
+            $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
+            $phase = switch -Regex ($s) {
+                '^TWIN BOSS ENCOUNTER STARTING|^SPAWNING BOSS: INTERIOR|^INTRO CIN|^SPAWNING TWIN AVATARS' { 'The fight begins'; break }
+                '^BOX HIDE AND SEEK' { 'Hide and seek: find the twins'; break }
+                '^TOGGLING TWIN AVATARS BACK ON|INTERIOR PHASE$' { 'Inside: fight the twins'; break }
+                'ADDS INTERMISSION$' { 'Adds: clear the twins'' summons'; break }
+                'MIDPOINT$|^TRANSITION CINEMATIC' { 'Halfway: moving outside'; break }
+                'EXTERIOR BERSERK PHASE$' { 'Outside: the twins berserk'; break }
+                'EXECUTE$' { 'Execute: finish them'; break }
+                '^BOSS DEFEATED|ENCOUNTER COMPLETE$' { 'Defeated'; break }
+                default { $null }
+            }
+            if ($phase) {
+                $o.mode = $(if ($o.mode) { $o.mode } else { 'assassination' })
+                $first = -not $d.twinPhase
+                if ($d.twinPhase -ne $phase) {
+                    $d.twinPhase = $phase; $d.twinPhaseAt = $At
+                    # A bounty timed from reaching the twins starts its clock now.
+                    $jb = $Live.activity.job
+                    if ($first -and $jb -and $jb['limit'] -and -not $jb['clockFrom'] -and $script:LiveJobClockFrom[[string]$jb.key] -eq 'twins') {
+                        $jb.clockFrom = $At
+                        & $ev 'challenge' ('Bounty clock started: ' + (Format-PantheonLiveMinutes $jb.limit) + ' to kill the twins')
+                    }
+                    if ($first) { & $ev 'objective' 'The twins: the fight begins' }
+                    elseif ($phase -in @('Outside: the twins berserk', 'Execute: finish them')) { & $ev 'objective' "The twins: $($phase.ToLower())" -Notify }
+                    elseif ($phase -eq 'Defeated') { & $ev 'objective' 'The twins defeated' }
+                }
+            }
+        }
         'mhLevel' { & $set 'mayhem'; $d.level = $n; $d.levelAt = $At; & $ev 'objective' ("Danger level $($n): a hit squad is coming") -Notify }
         'mhSquad' { & $set 'mayhem'; $d.squads = [int]$d.squads + 1; $d.squadSize = $n; $d.squadLevel = "$($M.Groups['lo'].Value)-$($M.Groups['hi'].Value)" }
         'mhState' {
@@ -1293,9 +1329,9 @@ function Add-PantheonLiveLines {
                     $a.job = @{ key = $key; name = (ConvertTo-PantheonLiveChallengeName -Key $key); startedAt = $at; doneAt = [long]0; failedAt = [long]0; limit = $null; clockFrom = [long]0; warned = 0 }
                     if ($script:LiveJobLimits.ContainsKey($key)) {
                         $a.job.limit = $script:LiveJobLimits[$key]
-                        $a.job.clockFrom = $(if ($a.startedAt -and $a.startedAt -le $at) { [long]$a.startedAt } else { $at })
+                        $a.job.clockFrom = $(if ($script:LiveJobClockFrom.ContainsKey($key)) { [long]0 } elseif ($a.startedAt -and $a.startedAt -le $at) { [long]$a.startedAt } else { $at })
                     }
-                    $lim = $(if ($a.job.limit) { ' (' + (Format-PantheonLiveMinutes $a.job.limit) + ' to finish)' } else { '' })
+                    $lim = $(if ($a.job.limit) { ' (' + (Format-PantheonLiveMinutes $a.job.limit) + $(if ($script:LiveJobClockFrom[$key] -eq 'twins') { ' from reaching the twins)' } else { ' to finish)' }) } else { '' })
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'challenge' -Text "Bounty challenge: $($a.job.name)$lim"
                 }
             }
@@ -1374,6 +1410,13 @@ function Add-PantheonLiveLines {
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
+                    # (2026-12-13, the twins of Fornax) An attack named by its code ("SentientTwinSavageLeapBeamTrig", the
+                    # same as its "using"): in words, and the "with" dropped.
+                    if ($by -cmatch '^[A-Z][a-z]+(?:[A-Z][a-z0-9]*){2,}$') {
+                        if ($with -eq $by) { $with = '' }
+                        $by = ($by -creplace '(Trig|Trigger|Proj|Projectile)$', '' -creplace '^SentientTwins?', 'Twins ' -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()
+                        $by = $(if ($by -cmatch '^Twins ') { "the twins' " + $by.Substring(6).ToLower() } else { 'a ' + $by })
+                    }
                     $d = @{ who = $who; what = $what; how = $m.Groups['how'].Value; at = $at; by = $by; level = $(if ($m.Groups['lvl'].Success) { [int]$m.Groups['lvl'].Value } else { $null }); with = $with; revivedAt = [long]0 }
                     [void]$a.downs.Add($d)
                     $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } else { $who })

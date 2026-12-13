@@ -290,6 +290,12 @@ function heimdallActivityCards(a, now, live) {
       note = d.state === 3 && !ended ? 'Deliver chips to the recipients' + (d.loadCap ? ' (up to ' + n(d.loadCap) + ' a delivery)' : '') : d.state === 4 || d.state === 5 || d.state === 2 && d.cleared ? 'District cleared: on to the next' : null;
       extra = [n(d.chips) + ' chips in all', (d.cleared || 0) + (d.cleared === 1 ? ' district cleared' : ' districts cleared'), d.carryCap ? 'you carry up to ' + n(d.carryCap) : null].join(' · ');
     }
+    // (2026-12-13) An assassination with a fight the log narrates (the twins of Fornax): its phase.
+    else if (o.mode === 'assassination' && (o.detail || {}).twinPhase) {
+      const d = o.detail;
+      value = 'The twins: ' + d.twinPhase.charAt(0).toLowerCase() + d.twinPhase.slice(1);
+      note = d.twinPhaseAt && !ended && d.twinPhase !== 'Defeated' ? 'for ' + heimdallSpan(now - d.twinPhaseAt) : null;
+    }
     else if (o.mode === 'mayhem') {
       const d = o.detail || {};
       value = d.state === 'EXTRACT' ? 'Done: extract' : d.level ? 'Danger level ' + d.level : 'Mayhem';
