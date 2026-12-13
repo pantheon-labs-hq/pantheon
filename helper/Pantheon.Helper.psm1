@@ -802,7 +802,7 @@ function Update-PantheonBossGauge {
     $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $f = Get-PantheonLiveForecast -Activity $State.Live.activity
     $c = $null
-    if ($f.boss -and $f.boss.gaps) {
+    if ($f.boss -and $f.boss['gaps']) {
         $cache = $State.GaugeCurve
         $c = Get-PantheonLiveBossChance -Window $f.boss -NowMs $nowMs -Curve $(if ($cache -and $cache.base -eq $f.boss.base) { $cache.curve } else { $null })
         if ($c) { $State.GaugeCurve = @{ base = $f.boss.base; curve = $c.curve } }
@@ -810,7 +810,7 @@ function Update-PantheonBossGauge {
     $ring = Get-PantheonLiveBossRing -Activity $State.Live.activity -NowMs $nowMs -Chance $c
     # (2026-12-12) Black Rain the same, its ring under the boss one.
     $rc = $null
-    if ($f.rain -and $f.rain.gaps) {
+    if ($f.rain -and $f.rain['gaps']) {
         $rcache = $State.RainCurve
         $rc = Get-PantheonLiveBossChance -Window $f.rain -NowMs $nowMs -Curve $(if ($rcache -and $rcache.base -eq $f.rain.base) { $rcache.curve } else { $null })
         if ($rc) { $State.RainCurve = @{ base = $f.rain.base; curve = $rc.curve } }
@@ -2477,7 +2477,7 @@ function Start-PantheonHelper {
                 if (-not $state.Running) { break }
                 try { Update-PantheonAlecaWatch -State $state } catch { Write-Host "AlecaFrame watch: $($_.Exception.Message)" }
                 try { Update-PantheonEeLogWatch -State $state } catch { Write-Host "EE.log watch: $($_.Exception.Message)" }
-                try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)" }
+                try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
                 try { Update-PantheonNewsWatch -State $state } catch { Write-Host "News watch: $($_.Exception.Message)" }
                 try { Update-PantheonDeDropsWatch -State $state } catch { Write-Host "Drop tables watch: $($_.Exception.Message)" }
                 try { Update-PantheonBackgroundWatch -State $state } catch { Write-Host "Background watch: $($_.Exception.Message)" }

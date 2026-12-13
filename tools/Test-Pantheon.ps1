@@ -3310,6 +3310,17 @@ info={
     $cryo = @(powershell -NoProfile -ExecutionPolicy Bypass -File $cryoScript 2>&1 | ForEach-Object { "$_" }) -join ' '
     Remove-Item -LiteralPath $cryoScript -ErrorAction SilentlyContinue
     Test-Check 'Screen reader (2026-12-12): the defense cryopod''s shields 5,274 (cyan) and health 36,680 (red), drawn touching' { $cryo -match 'shields=5274 health=36680' }
+    # (2026-12-12, the owner's Steel Path defense on Helene) Before its first boss a Steel Path mission with no clock has
+    # a boss window without the points for the chance: the gauge step threw on every live update (no cryopod ring).
+    $gsRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-gauge-' + [guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $gsRoot)
+    $gsErr = & (Get-Module Pantheon.Helper) { param($root)
+        $lv = New-PantheonLiveState -Path 'none'; $lv.offset = 10; $lv.fileLength = 10
+        $lv.activity = [ordered]@{ kind = 'mission'; state = 'playing'; name = 'Somewhere (Saturn) - THE STEEL PATH'; node = 'SolNode999'; steelPath = $true; startedAt = [long]1000; bosses = @(); pendingBossLevel = $null; blackRain = @{ possible = $false }; objective = [ordered]@{ mode = 'defense'; clockAt = $null; panel = $null } }
+        $st = [pscustomobject]@{ Live = $lv; Settings = [pscustomobject]@{ ConfigRoot = $root }; GaugeCurve = $null; RainCurve = $null; Overlay = $null }
+        try { Update-PantheonBossGauge -State $st; '' } catch { $_.Exception.Message }
+    } $gsRoot
+    Remove-Item -LiteralPath $gsRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'Live (2026-12-12): the boss gauge step does not throw on a Steel Path mission with no clock (a window without points)' { -not $gsErr }
     # Its ring: shields and health together over the highest seen of each; looks agree within 15% (its shields refill).
     $cy = New-PantheonLiveState -Path 'none'
     $cy.activity = [ordered]@{ kind = 'mission'; state = 'playing'; objective = [ordered]@{ mode = 'defense'; panel = $null } }

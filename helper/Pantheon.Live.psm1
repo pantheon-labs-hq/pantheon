@@ -198,7 +198,7 @@ function Get-PantheonLiveBossChance {
     # rising. Returns @{ now (0..1); at (seconds since the base); end; curve (every 5 s) } or $null. Curve: a cached one
     # (same base), as it only changes when a boss comes.
     param($Window, [long]$NowMs, $Curve)
-    if (-not $Window -or -not $Window.gaps -or -not $Window.base) { return $null }
+    if (-not $Window -or -not $Window['gaps'] -or -not $Window['base']) { return $null }
     $gaps = @($Window.gaps); $bw = 25.0
     $phi = { param([double]$z) $t = 1 / (1 + 0.3275911 * [Math]::Abs($z) / [Math]::Sqrt(2)); $y = 1 - (((((1.061405429 * $t - 1.453152027) * $t) + 1.421413741) * $t - 0.284496736) * $t + 0.254829592) * $t * [Math]::Exp(-$z * $z / 2); if ($z -ge 0) { (1 + $y) / 2 } else { (1 - $y) / 2 } }
     $left = { param([double]$t) $s = 0.0; foreach ($x in $gaps) { $s += 1 - (& $phi (($t - $x) / $bw)) }; $s / $gaps.Count }
