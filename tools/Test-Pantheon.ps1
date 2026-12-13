@@ -3496,7 +3496,7 @@ info={
     Test-Check 'Helper (2026-12-12): every field the helper sets on its state is there from the start' { $stStart -gt 0 -and $stKeys.Count -gt 10 -and $stMissing.Count -eq 0 }
     if ($stMissing.Count) { Write-Host "   missing from the state: $($stMissing -join ', ')" }
     Test-Check 'Overlay (2026-12-12): the places of its own boxes over the panel, to blank out of a frame before reading it (none once stale)' {
-        $orOne.Count -eq 1 -and $orOne[0] -eq '160,203,118,21' -and $orTwo.Count -eq 2 -and $orTwo[1] -eq '228,325,68,90' -and $orOld.Count -eq 0 }
+        $orOne.Count -eq 1 -and $orOne[0] -eq '160,208,118,21' -and $orTwo.Count -eq 2 -and $orTwo[1] -eq '228,325,68,90' -and $orOld.Count -eq 0 }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'

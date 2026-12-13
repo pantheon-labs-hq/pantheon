@@ -27,7 +27,7 @@ Set-StrictMode -Version 2.0
 $script:OverlayScript = {
     param($Box)
     # The time-left box's place in 1080-high rows (x, y, width, height) from the percentage's place.
-    function Get-PantheonOverlayLifeRect { param([int]$X, [int]$Y) return @(($X + 46), ($Y - 8), 118, 21) }
+    function Get-PantheonOverlayLifeRect { param([int]$X, [int]$Y) return @(($X + 46), ($Y - 3), 118, 21) }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -412,7 +412,7 @@ function Get-PantheonOverlayRects {
     if (-not $Box) { return ,$out }
     $now = [DateTime]::UtcNow
     $ld = $Box['LifeLeft']
-    if ($ld -and $Box['LifeLeftAt'] -and ($now - [DateTime]$Box['LifeLeftAt']).TotalSeconds -lt 4) { $out += ,@(([int]$ld.x + 46), ([int]$ld.y - 8), 118, 21) }
+    if ($ld -and $Box['LifeLeftAt'] -and ($now - [DateTime]$Box['LifeLeftAt']).TotalSeconds -lt 4) { $out += ,@(([int]$ld.x + 46), ([int]$ld.y - 3), 118, 21) }
     $sd = @($Box['Siphons'] | Where-Object { $_ })
     if ($sd.Count -and $Box['SiphonsAt'] -and ($now - [DateTime]$Box['SiphonsAt']).TotalSeconds -lt 4) {
         $ys = @($sd | ForEach-Object { [int]$_.y }); $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum
