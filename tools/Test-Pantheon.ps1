@@ -3310,6 +3310,10 @@ info={
     $cryo = @(powershell -NoProfile -ExecutionPolicy Bypass -File $cryoScript 2>&1 | ForEach-Object { "$_" }) -join ' '
     Remove-Item -LiteralPath $cryoScript -ErrorAction SilentlyContinue
     Test-Check 'Screen reader (2026-12-12): the defense cryopod''s shields 5,274 (cyan) and health 36,680 (red), drawn touching' { $cryo -match 'shields=5274 health=36680' }
+    # (2026-12-12, the owner's defense on Belenus) Shields 0 and health 192,627 over a white ceiling: the red and cyan
+    # numbers are read by their colour, and the health bar's end does not turn its 1 into a 5.
+    $cryoW = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { [void](Import-PantheonLiveVision); `$c = [System.Drawing.Image]::FromFile('$(Join-Path $repoRoot 'tests\fixtures\pictures\panel-defense-cryopod-white.png')'); `$b = New-Object System.Drawing.Bitmap 1920, 1080; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.DrawImage(`$c, 30, 60, `$c.Width, `$c.Height); `$g.Dispose(); `$c.Dispose(); `$v = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens (Read-PantheonLivePanel -Bitmap `$b); 'shields=' + `$v.cryopodShields.value + ' health=' + `$v.cryopodHealth.value }") 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Test-Check 'Screen reader (2026-12-12): the cryopod read on a white background by its colours (shields 0, health 192,627)' { $cryoW -match 'shields=0 health=192627' }
     # (2026-12-12, the owner's Steel Path defense on Helene) Before its first boss a Steel Path mission with no clock has
     # a boss window without the points for the chance: the gauge step threw on every live update (no cryopod ring).
     $gsRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-gauge-' + [guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $gsRoot)

@@ -1499,7 +1499,7 @@ namespace Pantheon
             {
                 byte[] px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length);
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; col[y * w + x] = (px[i + 2] << 16) | (px[i + 1] << 8) | px[i]; }
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = PanelLuma == 1 ? Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])) : PanelLuma == 2 ? (byte)((Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) + Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]))) / 2) : Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = PanelLuma == 3 ? (byte)Math.Min(255, 2 * Math.Max(0, Math.Max(px[i + 2] - px[i + 1], px[i] - px[i + 2]))) : PanelLuma == 1 ? Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])) : PanelLuma == 2 ? (byte)((Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) + Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]))) / 2) : Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
             }
             finally { src.UnlockBits(d); }
             // Text stands above its surroundings: brighter than the mean of a square around it by PanelContrast (the
@@ -1624,6 +1624,7 @@ namespace Pantheon
                     }
             }
             var glyphs = new List<Glyph>();
+            var idsOf = new Dictionary<Glyph, HashSet<int>>();
             var boxes = new List<Tuple<List<int>, int, int>>();
             foreach (var g in groups) boxes.Add(Tuple.Create(g, g.Min(j => pieces[j][0]), g.Max(j => pieces[j][2])));
             foreach (var bx in boxes)
@@ -1640,7 +1641,8 @@ namespace Pantheon
                 for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (ids.Contains(label[y * w + x])) { int c = col[y * w + x]; sr += c >> 16; sg += (c >> 8) & 255; sb += c & 255; sn++; }
                 char hue = '\0';
                 if (sn > 0) { double mr = sr / (double)sn, mg = sg / (double)sn, mb = sb / (double)sn; if (mr > mg + 40 && mr > mb + 40) hue = 'r'; else if (mb > mr + 40 && mg > mr + 20) hue = 'c'; }
-                glyphs.Add(new Glyph { X0 = x0 + area.X, X1 = x1 + area.X, Y0 = y0 + area.Y, Y1 = y1 + area.Y, Hue = hue, Bits = CellShape((px2, py2) => ids.Contains(label[py2 * w + px2]), x0, y0, gw, gh) });
+                var gnew = new Glyph { X0 = x0 + area.X, X1 = x1 + area.X, Y0 = y0 + area.Y, Y1 = y1 + area.Y, Hue = hue, Bits = CellShape((px2, py2) => ids.Contains(label[py2 * w + px2]), x0, y0, gw, gh) };
+                glyphs.Add(gnew); idsOf[gnew] = ids;
             }
             // Lines: a character joins the line whose middle row it covers (the panel is drawn a little tilted, so the
             // line's middle is followed from its last character).
@@ -1663,6 +1665,28 @@ namespace Pantheon
                 if (ln.Glyphs.Count > 1) ln.Glyphs.RemoveAll(g => (g.Y1 - g.Y0 + 1) < med * 0.3 && (g.X1 - g.X0 + 1) < med * 0.3);
             }
             lines.RemoveAll(l => l.Glyphs.Count == 0);
+            // (2026-12-12, the owner's defense on Belenus) A red or cyan character sticking out more than 2 rows above or
+            // below both its coloured neighbours took in a mark of the same colour (the cryopod's health bar end made its
+            // "1" a "5"): it is cut to their rows and its shape made again.
+            foreach (var ln in lines)
+            {
+                var gs = ln.Glyphs;
+                for (int k = 0; k < gs.Count; k++)
+                {
+                    var gl = gs[k]; if (gl.Hue == '\0' || !idsOf.ContainsKey(gl)) continue;
+                    var nb = new List<Glyph>();
+                    if (k > 0 && gs[k - 1].Hue != '\0') nb.Add(gs[k - 1]);
+                    if (k + 1 < gs.Count && gs[k + 1].Hue != '\0') nb.Add(gs[k + 1]);
+                    if (nb.Count == 0) continue;
+                    int top = nb.Min(g => g.Y0), bot = nb.Max(g => g.Y1);
+                    if (gl.Y0 >= top - 2 && gl.Y1 <= bot + 2) continue;
+                    int ny0 = Math.Max(gl.Y0, top - 1), ny1 = Math.Min(gl.Y1, bot + 1);
+                    if (ny1 - ny0 < 4) continue;
+                    var gid = idsOf[gl]; int lx0 = gl.X0 - area.X, ly0 = ny0 - area.Y;
+                    gl.Bits = CellShape((px2, py2) => gid.Contains(label[py2 * w + px2]), lx0, ly0, gl.X1 - gl.X0 + 1, ny1 - ny0 + 1);
+                    gl.Y0 = ny0; gl.Y1 = ny1;
+                }
+            }
             foreach (var ln in lines)
             {
                 ln.Y0 = ln.Glyphs.Min(g => g.Y0); ln.Y1 = ln.Glyphs.Max(g => g.Y1); ln.X0 = ln.Glyphs[0].X0; ln.X1 = ln.Glyphs[ln.Glyphs.Count - 1].X1;
@@ -1674,6 +1698,9 @@ namespace Pantheon
         public static List<int[]> LastPieces; public static Rectangle LastArea;   // for looking at the cut
         public static int PanelThreshold = 60, PanelContrast = 30, PanelWindow = 12;
         // How a pixel's lightness is taken: 0 its brightest channel, 1 its dimmest (white text on a coloured background), 2 between.
+        // 0: a pixel's brightest channel; 1: its dimmest; 2: their mean; 3 (2026-12-12, the owner's defense on Belenus): its
+        // colour, how far red is above green or blue above red, doubled: red and cyan text stand out on white, grey and
+        // gold backgrounds that hide them from the other three.
         public static int PanelLuma = 0;
 
         // The taught characters (helper\panel-glyphs.json), set once by the caller.

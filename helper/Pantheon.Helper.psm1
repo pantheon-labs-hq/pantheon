@@ -939,9 +939,20 @@ function Read-PantheonLivePanel {
         [Pantheon.Vision]::ReadPanelText($lines)
         @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters; hue = $(if ($_.Hue -eq [char]'r') { 'red' } elseif ($_.Hue -eq [char]'c') { 'cyan' } else { '' }) } })
     }
-    try { $bright = @(& $read 0); $white = @(& $read 1) } finally { [Pantheon.Vision]::PanelLuma = 0 }
+    # (2026-12-12) A third read by colour (PanelLuma 3) for red and cyan numbers (the cryopod's health and shields) on a
+    # bright background: its red and cyan numbers win over the other reads' tokens at their place.
+    try { $bright = @(& $read 0); $white = @(& $read 1); $hued = @(& $read 3 | Where-Object { $_.kind -eq 'number' -and $_.hue -in 'red', 'cyan' }) } finally { [Pantheon.Vision]::PanelLuma = 0 }
     $out = @($white)
     foreach ($t in $bright) { if (-not @($white | Where-Object { [math]::Abs($_.x - $t.x) -le 12 -and [math]::Abs($_.y - $t.y) -le 8 }).Count) { $out += $t } }
+    # Specks of colour read as one digit are left out: a coloured number is kept when it has 3 digits or more, or sits
+    # beside one of the other colour on its line (the cryopod's shields, 0, before its health).
+    $hued = @($hued | Where-Object { $h = $_; ([string]$h.value).Length -ge 3 -or @($hued | Where-Object { $_.hue -ne $h.hue -and [math]::Abs($_.y - $h.y) -le 6 -and [math]::Abs($_.x - $h.x) -le 30 + 14 * ([string]$h.value).Length }).Count })
+    # A coloured number shorter than one of its colour the other reads found at its place lost a digit: that one stays.
+    $hued = @($hued | Where-Object { $h = $_; -not @($out | Where-Object { $_.kind -eq 'number' -and $_.hue -eq $h.hue -and [math]::Abs($_.y - $h.y) -le 10 -and $_.x -le $h.x + 12 -and $_.x + 14 * ([string]$_.value).Length -ge $h.x - 12 -and ([string]$_.value).Length -gt ([string]$h.value).Length }).Count })
+    if ($hued.Count) {
+        $out = @($out | Where-Object { $o = $_; -not @($hued | Where-Object { $o.x -ge $_.x - 12 -and $o.x -le $_.x + 12 + 14 * ([string]$_.value).Length -and [math]::Abs($_.y - $o.y) -le 10 }).Count })
+        $out += $hued
+    }
     return @($out | Sort-Object { $_.y }, { $_.x })
 }
 
