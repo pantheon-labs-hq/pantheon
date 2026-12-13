@@ -1787,7 +1787,7 @@
       "note": "a yes/no dialog"
     },
     {
-      "match": "SentientArtifactMission\\.lua: Playing Transmission",
+      "match": "SentientArtifactMission\\.lua: (?i:playing (conduit start )?transmission)",
       "status": "noise",
       "note": "Disruption transmissions"
     },
