@@ -810,6 +810,9 @@ function Add-PantheonLiveModeLine {
                 'AssassinationDestroyBarricade' { 'Destroy the barricade'; break }
                 'AssassinationShootBarricade' { 'Shoot the barricade with a rocket launcher'; break }
                 'AssassinationAcquireRPG' { 'Get a rocket launcher: kill a paratrooper'; break }
+                'AssassinationTankBoss' { 'Kill the tank: shoot its weakpoints'; break }
+                'AssassinationFindAccessCard' { 'Find the access card'; break }
+                'AssassinationHackConsole' { 'Hack the console'; break }
                 default { ($k -creplace '^Assassination', '' -creplace '([a-z])([A-Z])', '$1 $2').Trim() }
             }
             if ($M.Groups['lvl'].Value -eq 'primary') {
@@ -820,7 +823,7 @@ function Add-PantheonLiveModeLine {
         'tankHintClear' { $d.tankHint = $null }
         'tankBarHp' { & $set 'tank'; $d.barricadeHealth = $n }
         'tankBarricade' { & $set 'tank'; $d.barricades = [int]$d.barricades + 1; $d.barricadeHealth = $null; & $ev 'objective' "Barricade destroyed ($($d.barricades))" }
-        'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints))" -Notify }
+        'tankWeak' { & $set 'tank'; $d.weakpoints = [int]$d.weakpoints + 1; & $ev 'objective' "Tank weakpoint destroyed ($($d.weakpoints))" }
         'twArena' {
             $s = ($M.Groups['s'].Value -replace '\s+', ' ').Trim()
             $phase = switch -Regex ($s) {
