@@ -1792,7 +1792,7 @@
       "note": "Disruption transmissions"
     },
     {
-      "match": "SentientArtifactMission\\.lua: Disruption: (Session locked|Total artifacts complete|State change|Endless mission reward given|Void tear reward screen)",
+      "match": "SentientArtifactMission\\.lua: Disruption: (Session locked|Total artifacts complete|State change|Interval timer|Endless mission reward given|Void tear reward screen)",
       "status": "noise",
       "note": "Disruption state lines (the round and rewards are read elsewhere)"
     }
