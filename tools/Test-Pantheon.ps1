@@ -3426,7 +3426,7 @@ info={
     foreach ($i in 0..11) { & $lLook ($l0 + 1000 * $i) (60 - [math]::Floor($i / 2)) }            # falling before the capsule
     foreach ($i in 0..21) { & $lLook ($l0 + 30000 + 1000 * $i) (90 - [math]::Floor($i / 2)) }    # a capsule: 90, then down 1 every 2 s
     $lLeft = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 51000)
-    $lStale = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 71000)
+    $lStale = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 91000)
     # Read on few looks: steps taken late and bunched (93 held, then 85, 81, 80 close together) do not make the rate.
     $lw = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $lw -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')

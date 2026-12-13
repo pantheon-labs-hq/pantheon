@@ -1495,14 +1495,14 @@ function Get-PantheonLiveLifeSupportLeft {
     # time left") The log says when life support's icons change, never its percentage: the time left comes from the
     # panel's readings. The rate is how fast it fell since it last rose (a capsule), over 6 s at least; the time left is
     # what was read last over that rate, less the time since. $null when there is no fall to go by or the reading is
-    # older than 6 s. @{ seconds; pct; x; y } (x, y: the percentage's place, in 1080-high rows).
+    # older than 30 s (on a pale background the percentage is read only every 10 s or so: Mot, 2026-12-12; the time left counts down in between). @{ seconds; pct; x; y } (x, y: the percentage's place, in 1080-high rows).
     param($Activity, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'survival') { return $null }
     $o = $a.objective
     if (-not $o.Contains('lsSteps') -or -not $o.panel -or -not $o.panel.lifeSupport) { return $null }
     $ls = $o.panel.lifeSupport
-    if (($NowMs - [long]$ls.at) -gt 6000) { return $null }
+    if (($NowMs - [long]$ls.at) -gt 30000) { return $null }
     $st = $o.lsSteps; $n = $st.Count
     if ($n -lt 2) { return $null }
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -gt $st[$i - 1].value) { $j = $i; break } }
