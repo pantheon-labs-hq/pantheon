@@ -3292,6 +3292,35 @@ info={
     $yellow = @(powershell -NoProfile -ExecutionPolicy Bypass -File $yellowScript 2>&1 | ForEach-Object { "$_" }) -join ' '
     Remove-Item -LiteralPath $yellowScript -ErrorAction SilentlyContinue
     Test-Check 'Screen reader (2026-12-12): life support read on a yellow background (each pixel by its dimmest channel too)' { $yellow -match '(^| )72@11[0-9]( |$)' }
+    # (2026-12-12, the owner's E Gate defense) The Warframe Cryopod's shields (cyan) and health (red), drawn touching as
+    # 527436680 in a smaller font than the rest of the panel: told apart by colour, taken as the defense mode's values.
+    $cryoScript = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-cryo-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    [IO.File]::WriteAllText($cryoScript, @"
+`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking
+& `$m {
+    [void](Import-PantheonLiveVision)
+    `$crop = [System.Drawing.Image]::FromFile('$(Join-Path $repoRoot 'tests\fixtures\pictures\panel-defense-cryopod.png')')
+    `$b = New-Object System.Drawing.Bitmap 1920, 1080
+    `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.DrawImage(`$crop, 30, 60, `$crop.Width, `$crop.Height); `$g.Dispose(); `$crop.Dispose()
+    `$t = Read-PantheonLivePanel -Bitmap `$b; `$b.Dispose()
+    `$v = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens `$t
+    'shields=' + `$v.cryopodShields.value + ' health=' + `$v.cryopodHealth.value
+}
+"@)
+    $cryo = @(powershell -NoProfile -ExecutionPolicy Bypass -File $cryoScript 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Remove-Item -LiteralPath $cryoScript -ErrorAction SilentlyContinue
+    Test-Check 'Screen reader (2026-12-12): the defense cryopod''s shields 5,274 (cyan) and health 36,680 (red), drawn touching' { $cryo -match 'shields=5274 health=36680' }
+    # Its ring: shields and health together over the highest seen of each; looks agree within 15% (its shields refill).
+    $cy = New-PantheonLiveState -Path 'none'
+    $cy.activity = [ordered]@{ kind = 'mission'; state = 'playing'; objective = [ordered]@{ mode = 'defense'; panel = $null } }
+    $cyTok = { param($s, $h) @(@{ kind = 'number'; value = $s; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = $h; of = 0; x = 124; y = 145; after = $false; hue = 'red' }) }
+    Add-PantheonLivePanelSample -Live $cy -At 10000 -Tokens (& $cyTok 5287 36680)
+    Add-PantheonLivePanelSample -Live $cy -At 12000 -Tokens (& $cyTok 5221 36680)
+    Add-PantheonLivePanelSample -Live $cy -At 14000 -Tokens (& $cyTok 4500 36680)
+    Add-PantheonLivePanelSample -Live $cy -At 16000 -Tokens (& $cyTok 4400 36680)
+    $cyr = Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 16500
+    Test-Check 'Live (2026-12-12): the cryopod ring follows its refilling shields (4,400 + 36,680 of 5,287 + 36,680 = 98%), gone 4 s after the last look' {
+        $cyr -and $cyr.pct -eq 98 -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 21000) }
     # --- (s59) Trades with players and purchases from vendors, followed live ---
     $tl = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $tl -Lines @(

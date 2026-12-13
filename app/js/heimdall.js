@@ -342,6 +342,7 @@ function heimdallActivityCards(a, now, live) {
     const screen = [
       pn.lifeSupport ? 'Life support ' + pn.lifeSupport.value + '%' : null,
       raw('glyphs', 'Glyphs'), pct('target', 'Target health'),
+      pct('cryopodShields', 'Cryopod shields'), pct('cryopodHealth', 'Cryopod health'),
       raw('reactant', 'Reactant'), pn.tenno ? 'Tenno ' + pn.tenno.value + '%' : null, pn.opponent ? 'Opponent ' + pn.opponent.value + '%' : null,
       pct('exodamperA', 'Exodamper A'), pct('exodamperB', 'Exodamper B'),
       pn.conversion ? 'Conversion ' + pn.conversion.value + '%' : null,

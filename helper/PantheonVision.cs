@@ -43,6 +43,7 @@ namespace Pantheon
         public string Bits;      // 256 characters of 0/1, the shape scaled into 16x16
         public string Label;     // what it was matched to (a status, a digit), or null
         public int Distance;     // how many of the 256 cells differ from that template
+        public char Hue;         // (2026-12-12) panel characters: 'r' red, 'c' cyan, '\0' neither (white, grey)
     }
 
     // (s59) One line of the objective panel: its characters left to right, and the usual character height.
@@ -61,6 +62,7 @@ namespace Pantheon
         public long Value, Of;   // Of: a fraction's whole
         public int X0, X1, Y, Height;
         public bool AfterLetters; // on a line that starts with words (Overguard Exodamper 14583)
+        public char Hue;          // (2026-12-12) its first character's colour: 'r' red, 'c' cyan, '\0' neither
     }
 
     // The text lines of a plate found around a bar: the name, the status icons with their stacks, the level.
@@ -1491,10 +1493,12 @@ namespace Pantheon
             double s = src.Height / 1080.0;
             int w = area.Width, h = area.Height;
             var m = new byte[w * h];
+            var col = new int[w * h];   // each pixel's colour (R << 16 | G << 8 | B), for the characters' hue
             BitmapData d = src.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             try
             {
                 byte[] px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length);
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; col[y * w + x] = (px[i + 2] << 16) | (px[i + 1] << 8) | px[i]; }
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * d.Stride + x * 3; m[y * w + x] = PanelLuma == 1 ? Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])) : PanelLuma == 2 ? (byte)((Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])) + Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]))) / 2) : Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])); }
             }
             finally { src.UnlockBits(d); }
@@ -1559,9 +1563,11 @@ namespace Pantheon
                 keep.Add(k);
             }
             // A piece much wider than high is two characters touching (blurred "7%"): split where the ink is thinnest
-            // about one digit's width from its left (a digit is about 0.75 of its height wide).
-            foreach (int k in keep.ToList())
+            // about one digit's width from its left (a digit is about 0.75 of its height wide). The right part is looked
+            // at again, so three touching digits come apart too (the cryopod's "287", 2026-12-12).
+            for (int qi = 0; qi < keep.Count; qi++)
             {
+                int k = keep[qi];
                 var pb = pieces[k]; int pw = pb[2] - pb[0] + 1, ph = pb[3] - pb[1] + 1;
                 if (pw <= ph * 1.1) continue;
                 int best = int.MaxValue, cut = -1;
@@ -1628,7 +1634,13 @@ namespace Pantheon
                 if (y1 < 0) continue;
                 int gw = x1 - x0 + 1, gh = y1 - y0 + 1;
                 var ids = new HashSet<int>(g.Select(j => j + 1));
-                glyphs.Add(new Glyph { X0 = x0 + area.X, X1 = x1 + area.X, Y0 = y0 + area.Y, Y1 = y1 + area.Y, Bits = CellShape((px2, py2) => ids.Contains(label[py2 * w + px2]), x0, y0, gw, gh) });
+                // (2026-12-12) Its colour, from its pixels' mean: the Defense cryopod's shields (cyan) and health (red)
+                // are drawn touching, "528736680", and are told apart by it.
+                long sr = 0, sg = 0, sb = 0, sn = 0;
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (ids.Contains(label[y * w + x])) { int c = col[y * w + x]; sr += c >> 16; sg += (c >> 8) & 255; sb += c & 255; sn++; }
+                char hue = '\0';
+                if (sn > 0) { double mr = sr / (double)sn, mg = sg / (double)sn, mb = sb / (double)sn; if (mr > mg + 40 && mr > mb + 40) hue = 'r'; else if (mb > mr + 40 && mg > mr + 20) hue = 'c'; }
+                glyphs.Add(new Glyph { X0 = x0 + area.X, X1 = x1 + area.X, Y0 = y0 + area.Y, Y1 = y1 + area.Y, Hue = hue, Bits = CellShape((px2, py2) => ids.Contains(label[py2 * w + px2]), x0, y0, gw, gh) });
             }
             // Lines: a character joins the line whose middle row it covers (the panel is drawn a little tilted, so the
             // line's middle is followed from its last character).
@@ -1700,6 +1712,8 @@ namespace Pantheon
                 {
                     var g = ln.Glyphs[k];
                     if (k > 0 && g.X0 - ln.Glyphs[k - 1].X1 > hgt * 0.5) sb.Append(' ');
+                    // A red and a cyan character side by side are two numbers (the cryopod's shields and health).
+                    else if (k > 0 && g.Hue != '\0' && ln.Glyphs[k - 1].Hue != '\0' && g.Hue != ln.Glyphs[k - 1].Hue) sb.Append(' ');
                     double asp = (g.X1 - g.X0 + 1) / hgt, rise = (g.Y1 - g.Y0 + 1) / hgt;
                     string best = "?"; double bestScore = double.MaxValue;
                     var gw = PackBits(g.Bits);
@@ -1734,7 +1748,7 @@ namespace Pantheon
                     if (part.Length == 0) continue;
                     var m = rx.Match(part); if (!m.Success) continue;
                     var g0 = ln.Glyphs[first]; var g1 = ln.Glyphs[first + part.Length - 1];
-                    var t = new PanelToken { Text = part, X0 = g0.X0, X1 = g1.X1, Y = (ln.Y0 + ln.Y1) / 2, Height = ln.Height, AfterLetters = first > 0 && ln.Text.Substring(0, first).Contains("?") };
+                    var t = new PanelToken { Text = part, X0 = g0.X0, X1 = g1.X1, Y = (ln.Y0 + ln.Y1) / 2, Height = ln.Height, Hue = g0.Hue, AfterLetters = first > 0 && ln.Text.Substring(0, first).Contains("?") };
                     if (m.Groups[1].Success) { t.Kind = "percent"; t.Value = int.Parse(m.Groups[1].Value); }
                     else if (m.Groups[2].Success) { t.Kind = "fraction"; t.Value = int.Parse(m.Groups[2].Value); t.Of = int.Parse(m.Groups[3].Value); }
                     else if (m.Groups[4].Success) { t.Kind = "timer"; t.Value = int.Parse(m.Groups[4].Value) * 60 + int.Parse(m.Groups[5].Value); if (int.Parse(m.Groups[5].Value) > 59) continue; }

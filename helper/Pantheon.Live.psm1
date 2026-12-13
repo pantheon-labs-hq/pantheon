@@ -1392,7 +1392,7 @@ function Update-PantheonLiveTrades {
 # shapes taught from the owner's pictures (helper\panel-glyphs.json); here they become each mode's values. A value is
 # taken once two looks in a row agree (a misread character seldom repeats). Health-like values alert at 75, 50 and
 # 25%, and more strongly under 20% (owner, 2026-12-10).
-$script:PanelModes = @('survival', 'mirrordefense', 'interception', 'armageddon', 'alchemy', 'netracell', 'disruption')
+$script:PanelModes = @('survival', 'defense', 'mirrordefense', 'interception', 'armageddon', 'alchemy', 'netracell', 'disruption')
 $script:PanelAlertSteps = @(75, 50, 25)
 $script:PanelAlertLow = 20
 
@@ -1413,6 +1413,16 @@ function ConvertTo-PantheonPanelValues {
         'survival' {
             $p = @($t | Where-Object { $_.kind -eq 'percent' -and $_.x -lt 200 -and $_.value -le 100 })
             if ($p.Count) { $v.lifeSupport = @{ value = $p[0].value; x = $p[0].x; y = $p[0].y } }
+        }
+        'defense' {
+            # (2026-12-12, the owner's E Gate defense) The Warframe Cryopod: its shields (cyan) and health (red) drawn
+            # touching on one line under WAVES REMAINING, no percentage; the reader tells them apart by colour.
+            # Each is taken alone too (a look often reads one of them only); with both, the red one must follow the cyan.
+            $c = @($t | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'cyan' -and $_.value -ge 10 -and $_.x -lt 130 })
+            $r = @($t | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'red' -and $_.value -ge 100 -and $_.x -lt 300 })
+            if ($c.Count -and $r.Count) { $r = @($r | Where-Object { $_.x -gt $c[0].x -and $_.x -lt $c[0].x + 160 -and [math]::Abs($_.y - $c[0].y) -le 6 }) }
+            if ($c.Count) { $v.cryopodShields = @{ value = $c[0].value; x = $c[0].x; y = $c[0].y } }
+            if ($r.Count) { $v.cryopodHealth = @{ value = $r[0].value; x = $r[0].x; y = $r[0].y } }
         }
         'mirrordefense' {
             $f = @($t | Where-Object { $_.kind -eq 'fraction' -and $_.value -le $_.of -and $_.of -le 200 })
@@ -1480,7 +1490,8 @@ function Add-PantheonLivePanelSample {
         # A countdown (the conduit's timer) agrees when it fell by the time between the looks (2 s either way). Life support
         # agrees within 2 points: it moves a point every few seconds, faster while a capsule fills it, and with a look
         # missed now and then two equal looks were rare (the owner's Kuva survival, 2026-12-12: held at 76% with 95% shown).
-        $agree = $(if ($seen -and ($At - $seen.at) -le 6000 -and $(if ($name -eq 'conduitTime') { [math]::Abs(($seen.value - $nv.value) - ($At - $seen.at) / 1000.0) -le 2 } elseif ($name -eq 'lifeSupport') { [math]::Abs($seen.value - $nv.value) -le 2 } else { $seen.value -eq $nv.value })) { $seen.agree + 1 } else { 1 })
+        # The Defense cryopod's shields and health agree within 15% of the highest seen: its shields refill between looks.
+        $agree = $(if ($seen -and ($At - $seen.at) -le 6000 -and $(if ($name -eq 'conduitTime') { [math]::Abs(($seen.value - $nv.value) - ($At - $seen.at) / 1000.0) -le 2 } elseif ($name -eq 'lifeSupport') { [math]::Abs($seen.value - $nv.value) -le 2 } elseif ($name -in 'cryopodShields', 'cryopodHealth') { [math]::Abs($seen.value - $nv.value) -le [math]::Max(50, 0.15 * [math]::Max([double]$seen.value, [double]$o.panelMax[$name])) } else { $seen.value -eq $nv.value })) { $seen.agree + 1 } else { 1 })
         $o.panelSeen[$name] = @{ value = $nv.value; of = $nv.of; at = $At; agree = $agree }
         $old = $o.panel[$name]
         if ($old -and $old.value -eq $nv.value) {
@@ -1493,6 +1504,8 @@ function Add-PantheonLivePanelSample {
         $big = $old -and $(if ($name -in 'lifeSupport', 'tenno', 'opponent', 'conversion', 'alert') { [math]::Abs($nv.value - $old.value) -gt 15 + 3 * $secs } else { [math]::Abs($nv.value - $old.value) -gt (0.15 + 0.05 * $secs) * [math]::Max([double]$old.value, [double]$o.panelMax[$name]) })
         if ($agree -lt $(if ($big) { 3 } else { 2 })) { continue }
         $o.panel[$name] = @{ value = $nv.value; of = $nv.of; at = $At; since = $At; x = $nv.x; y = $nv.y }
+        # The cryopod's shields are not alerted on; their highest is kept here for its ring (its health's by the alerts).
+        if ($name -eq 'cryopodShields' -and (-not $o.panelMax[$name] -or $nv.value -gt $o.panelMax[$name])) { $o.panelMax[$name] = $nv.value }
         # Life support's steps, for the time it has left (Get-PantheonLiveLifeSupportLeft).
         if ($name -eq 'lifeSupport') {
             if (-not $o.Contains('lsSteps')) { $o.lsSteps = New-Object System.Collections.ArrayList }
@@ -1510,6 +1523,19 @@ function ConvertTo-PantheonSyndicateName {
     $known = @{ NewLoka = 'New Loka'; ArbitersOfHexis = 'Arbiters of Hexis'; Arbiters = 'Arbiters of Hexis'; SteelMeridian = 'Steel Meridian'; CephalonSuda = 'Cephalon Suda'; Suda = 'Cephalon Suda'; RedVeil = 'Red Veil'; Perrin = 'The Perrin Sequence'; PerrinSequence = 'The Perrin Sequence' }
     if ($known.ContainsKey($Key)) { return $known[$Key] }
     return ($Key -creplace '(?<=[a-z])(?=[A-Z])', ' ')
+}
+
+function Get-PantheonLiveCryopodRing {
+    # (2026-12-12, the owner's ask) The Defense cryopod's ring: its shields and health together over the highest seen of
+    # each, at its line (1080-high rows). $null unless both were read in the last 4 s.
+    param($Activity, [long]$NowMs)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'defense' -or -not $a.objective.panel) { return $null }
+    $o = $a.objective; $s = $o.panel['cryopodShields']; $h = $o.panel['cryopodHealth']
+    if (-not $s -or -not $h -or ($NowMs - [long]$s.at) -gt 4000 -or ($NowMs - [long]$h.at) -gt 4000) { return $null }
+    $ms = [math]::Max([double]$s.value, [double]$o.panelMax['cryopodShields']); $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
+    if ($ms + $mh -le 0) { return $null }
+    return @{ pct = [int][math]::Round(100 * ($s.value + $h.value) / ($ms + $mh)); y = [int]$s.y; shields = $s.value; health = $h.value }
 }
 
 function Get-PantheonLiveLifeSupportLeft {
@@ -1580,7 +1606,7 @@ function Test-PantheonLivePanelAlert {
     # -Rearm: only clear the steps the value has climbed back over (a value just taken, before a look confirms it).
     param($Live, $A, [string]$Name, [double]$Value, [long]$At, [switch]$Rearm)
     $o = $A.objective
-    $what = @{ lifeSupport = 'Life support'; target = 'The defense target'; exodamperA = 'Exodamper A'; exodamperB = 'Exodamper B' }[$Name]
+    $what = @{ lifeSupport = 'Life support'; target = 'The defense target'; exodamperA = 'Exodamper A'; exodamperB = 'Exodamper B'; cryopodHealth = 'The cryopod' }[$Name]
     if (-not $what) { return }
     if ($Name -eq 'lifeSupport') { $pct = $Value }
     else {
@@ -1799,4 +1825,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing

@@ -844,6 +844,9 @@ function Update-PantheonSiphonRings {
     if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
     $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $rings = @()
+    # (2026-12-12) The Defense cryopod's ring, right of "Warframe Cryopod".
+    $cr = Get-PantheonLiveCryopodRing -Activity $a -NowMs $nowMs
+    if ($cr) { $rings = @(@{ pct = $cr.pct; y = $cr.y; x = 300 }) }
     if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { $rings = @($a.siphonBars | Where-Object { $null -ne $_.value -and $_.max -and ($nowMs - [long]$_.at) -le 4000 } | ForEach-Object { @{ pct = [int][Math]::Round(100 * $_.value / $_.max); y = [int]$_.y } }) }
     # (2026-12-12, the owner's ask) Life support's time left, beside its percentage.
     $lsl = Get-PantheonLiveLifeSupportLeft -Activity $a -NowMs $nowMs
@@ -920,7 +923,7 @@ function Read-PantheonLivePanel {
         [Pantheon.Vision]::PanelLuma = $luma
         $lines = [Pantheon.Vision]::PanelShapes($Bitmap, $area)
         [Pantheon.Vision]::ReadPanelText($lines)
-        @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters } })
+        @([Pantheon.Vision]::PanelTokens($lines) | ForEach-Object { @{ kind = $_.Kind; value = $_.Value; of = $_.Of; x = [int]($_.X0 / $s); y = [int]($_.Y / $s); after = [bool]$_.AfterLetters; hue = $(if ($_.Hue -eq [char]'r') { 'red' } elseif ($_.Hue -eq [char]'c') { 'cyan' } else { '' }) } })
     }
     try { $bright = @(& $read 0); $white = @(& $read 1) } finally { [Pantheon.Vision]::PanelLuma = 0 }
     $out = @($white)

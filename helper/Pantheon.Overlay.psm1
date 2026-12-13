@@ -336,7 +336,8 @@ namespace Pantheon {
                     $spx = [int][Math]::Max(11, 15 * $k)
                     if ($spx -ne $ringBox.px) { if ($ringBox.font) { $ringBox.font.Dispose() }; $ringBox.px = $spx; $ringBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$spx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
                     # Right of the panel's text (KUVA HARVESTER ends about 225 rows in), the ring's middle at 262.
-                    $rings.Bounds = New-Object System.Drawing.Rectangle ([int]($sa.X + 228 * $k)), ([int]($sa.Y + $ringBox.top * $k)), ([int](68 * $k)), ([int](($hi - $lo + 90) * $k))
+                    $rx = @($sd | Where-Object { $_['x'] } | ForEach-Object { [int]$_['x'] } | Select-Object -First 1); $rx = $(if ($rx.Count) { $rx[0] } else { 228 })
+                    $rings.Bounds = New-Object System.Drawing.Rectangle ([int]($sa.X + $rx * $k)), ([int]($sa.Y + $ringBox.top * $k)), ([int](68 * $k)), ([int](($hi - $lo + 90) * $k))
                     if (-not $rings.Visible) { $rings.Show() }
                     $rings.Invalidate()
                 }
@@ -416,7 +417,8 @@ function Get-PantheonOverlayRects {
     $sd = @($Box['Siphons'] | Where-Object { $_ })
     if ($sd.Count -and $Box['SiphonsAt'] -and ($now - [DateTime]$Box['SiphonsAt']).TotalSeconds -lt 4) {
         $ys = @($sd | ForEach-Object { [int]$_.y }); $lo = ($ys | Measure-Object -Minimum).Minimum; $hi = ($ys | Measure-Object -Maximum).Maximum
-        $out += ,@(228, ($lo - 16), 68, ($hi - $lo + 90))
+        $rx = @($sd | Where-Object { $_['x'] } | ForEach-Object { [int]$_['x'] } | Select-Object -First 1); $rx = $(if ($rx.Count) { $rx[0] } else { 228 })
+        $out += ,@($rx, ($lo - 16), 68, ($hi - $lo + 90))
     }
     return ,$out
 }
