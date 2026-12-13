@@ -424,6 +424,10 @@ $script:LiveRules = @(
     @{ key = 'Setting JobChallengeState to 1'; rx = 'TauChallengeMgr\.lua: Setting JobChallengeState to 1\b'; name = 'jobChallengeDone' }
     @{ key = '_RainCheck'; rx = '_RainCheck'; name = 'rainSign' }
     @{ key = 'TscVulchieAgent'; rx = 'OnAgentCreated /Npc/TscVulchieAgent'; name = 'rainSign' }
+    # (2026-12-13, the owner joined a Racket in Black Rain as a client) A client's log has no OnAgentCreated or _RainCheck:
+    # the rain's state set on joining (2 while it fell) and the Vulchies' animation warnings are its signs.
+    @{ key = 'BlackRainState=2'; rx = 'SetNetPersistentVar called on the client: BlackRainState=2'; name = 'rainSign' }
+    @{ key = 'TscVulchieAnimTreeController'; rx = 'TscVulchie/TscVulchieAnimTreeController'; name = 'rainSign' }
     @{ key = "during it's enrage"; rx = "was destroyed during it's enrage"; name = 'rainSign' }
     @{ key = 'Relic for this mission'; rx = 'want to equip (?<relic>.+? Relic) for this mission'; name = 'relic' }
     @{ key = 'ProjectionRewardChoice.lua: Got rewards'; rx = 'ProjectionRewardChoice\.lua: Got rewards'; name = 'relicRound' }
@@ -472,6 +476,9 @@ $script:LiveRules = @(
     # (KILL_HIT_SQUAD, back to MISSION_START when it is dead), EXTRACT at the end. Before the generic 'ModeState = '.
     @{ key = 'TauRacketMission.lua: ModeState = '; rx = 'TauRacketMission\.lua: ModeState = (?<n>\d+)'; name = 'mode'; what = 'rkState' }
     @{ key = 'TauRacketDepositAvatar.lua: Racket Debug - Deposit Ended'; rx = 'Amount Deposited: (?<amt>[\d.]+)'; name = 'mode'; what = 'rkDeposit' }
+    # (2026-12-13) A client's deposits say 0 chips: it is told it is a client, and counts the deliveries from the radio.
+    @{ key = 'TauRacketMission.lua: Racket: Client:'; rx = 'Racket: Client:'; name = 'mode'; what = 'rkClient' }
+    @{ key = 'FornaxMissions/Racket/DRacket'; rx = 'Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacket(?:First)?ChipsDelivered'; name = 'mode'; what = 'rkDelivered' }
     @{ key = 'Racket Debug - Deposit Cap Updated'; rx = 'Deposit Cap Updated: (?<cap>\d+) - Player Cap Updated: (?<carry>\d+)'; name = 'mode'; what = 'rkCap' }
     @{ key = 'MayhemMission.lua: Awarding'; rx = 'MayhemMission\.lua: Awarding (?<n>\d+) value'; name = 'mode'; what = 'mhScore' }
     @{ key = 'MayhemMission.lua: Reached danger level'; rx = 'MayhemMission\.lua: Reached danger level (?<n>\d+)'; name = 'mode'; what = 'mhLevel' }
@@ -684,9 +691,16 @@ function Add-PantheonLiveModeLine {
         'rkCap' { & $set 'racket'; $d.loadCap = [int]$M.Groups['cap'].Value; $d.carryCap = [int]$M.Groups['carry'].Value }
         'rkState' {
             & $set 'racket'; $prev = [int]$d.state; $d.state = $n; $d.stateAt = $At
-            if ($n -eq 3 -and $prev -ne 3) { $d.district = [int]$d.district + 1; $d.districtChips = 0; $d.districtAt = $At; & $ev 'objective' ("District $($d.district): deliver the chips") }
+            if ($n -eq 3 -and $prev -ne 3) { $d.district = [int]$d.district + 1; $d.districtChips = 0; $d.districtDeliveries = 0; $d.districtAt = $At; & $ev 'objective' ("District $($d.district): deliver the chips") }
             elseif ($n -eq 4 -and $prev -eq 3) { $d.cleared = [int]$d.cleared + 1; & $ev 'objective' ("District $($d.district) cleared (" + ([long]$d.districtChips).ToString('N0') + ' chips)') }
             elseif ($n -eq 7 -and $prev -ne 7) { & $ev 'objective' 'Racket done: extract' -Notify }
+        }
+        'rkClient' { & $set 'racket'; $d.client = $true }
+        'rkDelivered' {
+            if ($d.client) {
+                & $set 'racket'; $d.deposits = [int]$d.deposits + 1; $d.districtDeliveries = [int]$d.districtDeliveries + 1
+                & $ev 'objective' ("Chips delivered (delivery $($d.districtDeliveries) this district)")
+            }
         }
         'rkDeposit' {
             $amt = [math]::Round([double]::Parse($M.Groups['amt'].Value, [Globalization.CultureInfo]::InvariantCulture))
@@ -909,6 +923,18 @@ function Add-PantheonLiveLines {
         if ($line.Contains(' has new player: ') -and $Live.activity) {
             $am = [regex]::Match($line, '(?<av>TennoAvatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
             if ($am.Success) { $Live.activity.avatars[$am.Groups['av'].Value] = $am.Groups['who'].Value }
+            # (2026-12-13, the owner joined a Racket as a client) Only the host writes CreatePlayerForClient: a client's squad
+            # is the players its mission makes Warframes for (TennoAvatar, not the hub's TennoAvatarHubTown). Those already
+            # there when the mission is joined come together in its first 20 s and are not announced.
+            $ga = $Live.activity
+            if ($am.Success -and $ga.kind -eq 'mission' -and $am.Groups['av'].Value -match '^TennoAvatar\d+$') {
+                $who = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                if ($who -and -not ($ga.players -contains $who)) {
+                    [void]$ga.players.Add($who); $ga.squad = $ga.players.Count
+                    $pat = [long]0; $sm = [regex]::Match($line, '^\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                    if ($ga.players.Count -gt 1 -and $pat -and $ga.startedAt -and ($pat - [long]$ga.startedAt) -gt 20000) { Add-PantheonLiveEvent -Live $Live -At $pat -Kind 'squad' -Text "$who joined" }
+                }
+            }
         }
         # (2026-12-12) An Acolyte's real name and level: the spawn line's level is the mission's ("Spawning Stalker, Max
         # Enemy Level: 137"), but when it hurts something of the player's the game names it with its own level ("Maggot was

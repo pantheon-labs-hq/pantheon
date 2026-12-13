@@ -3604,6 +3604,28 @@ info={
     if ($stMissing.Count) { Write-Host "   missing from the state: $($stMissing -join ', ')" }
     Test-Check 'Overlay (2026-12-12): the places of its own boxes over the panel, to blank out of a frame before reading it (none once stale)' {
         $orOne.Count -eq 1 -and $orOne[0] -eq '160,208,118,21' -and $orTwo.Count -eq 2 -and $orTwo[1] -eq '228,325,68,90' -and $orOld.Count -eq 0 }
+    # (2026-12-13, the owner joined a Racket as a client) A client's log has no CreatePlayerForClient: its squad is the
+    # players its Warframes are made for; those there on joining are not announced, a later one is. The hub's avatar is not counted.
+    $cl = & $mode 'MT_SURVIVAL' @(
+        '21.000 Sys [Info]: TennoAvatarHubTown500 with ID 500 [0x1E58FE55800] has new player: SomeTenno',
+        '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: HostTenno',
+        '22.100 Sys [Info]: TennoAvatar3090 with ID 3090 [0x1E58FE55830] has new player: SomeTenno',
+        '23.000 Sys [Info]: TennoAvatar3095 with ID 3095 [0x1E58FE55840] has new player: ThirdTenno',
+        '90.000 Sys [Info]: TennoAvatar3100 with ID 3100 [0x1E58FE55850] has new player: LateTenno')
+    Test-Check 'Live (2026-12-13): a client counts its squad from its Warframes (3 on joining, unannounced; a fourth later, announced)' {
+        $cl.a.squad -eq 4 -and @($cl.ev | Where-Object { $_ -match 'joined' }).Count -eq 1 -and ($cl.ev -contains 'LateTenno joined') }
+    # (2026-12-13) A client in a Racket in Black Rain: its deposits say 0 chips, so deliveries come from the radio; the rain
+    # from the state set on joining (the host's signs are not in a client's log).
+    $rc = & $mode 'MT_SURVIVAL' @(
+        '23.592 Game [Warning]: SetNetPersistentVar called on the client: BlackRainState=2',
+        '24.111 Script [Info]: TauRacketMission.lua: ModeState = 2 (ModeState)',
+        '24.112 Script [Info]: TauRacketMission.lua: Racket: Client: Reward count not yet initialized, setting to 0',
+        '36.527 Script [Info]: TauRacketMission.lua: ModeState = 3 (ModeState)',
+        '72.412 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacketFirstChipsDelivered2210Ikki',
+        '72.531 Script [Info]: TauRacketDepositAvatar.lua: Racket Debug - Deposit Ended. Amount Deposited: 0 | Time Taken: 0',
+        '90.732 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacketChipsDelivered2280Ikki')
+    Test-Check 'Live (2026-12-13): a client in a Racket counts deliveries from the radio, and sees the Black Rain it joined in' {
+        ($rc.ev -contains 'Chips delivered (delivery 2 this district)') -and ($rc.ev -contains 'Black Rain is falling') -and $rc.a.blackRain.starts -eq 1 }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
