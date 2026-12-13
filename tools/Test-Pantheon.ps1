@@ -3330,8 +3330,13 @@ info={
     Add-PantheonLivePanelSample -Live $cy -At 14000 -Tokens (& $cyTok 4500 36680)
     Add-PantheonLivePanelSample -Live $cy -At 16000 -Tokens (& $cyTok 4400 36680)
     $cyr = Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 16500
-    Test-Check 'Live (2026-12-12): the cryopod ring follows its refilling shields (4,400 + 36,680 of 5,287 + 36,680 = 98%), gone 4 s after the last look' {
+    # Spent shields: a 0 right before the health counts; a lone 0 does not.
+    $cyZero = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 0; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = 192178; of = 0; x = 88; y = 145; after = $false; hue = 'red' })
+    $cyLone = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 3; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' })
+    Test-Check 'Live (2026-12-12): the cryopod ring follows its refilling shields (4,400 + 36,680 of 5,287 + 36,680 = 98%), gone 4 s after the last look of its health' {
         $cyr -and $cyr.pct -eq 98 -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 21000) }
+    Test-Check 'Live (2026-12-12): spent cryopod shields (0 right before the health) are read; a lone small cyan number is not' {
+        $cyZero.Contains('cryopodShields') -and $cyZero.cryopodShields.value -eq 0 -and $cyZero.cryopodHealth.value -eq 192178 -and -not $cyLone.Contains('cryopodShields') }
     # --- (s59) Trades with players and purchases from vendors, followed live ---
     $tl = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $tl -Lines @(

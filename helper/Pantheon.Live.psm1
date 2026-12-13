@@ -1418,8 +1418,10 @@ function ConvertTo-PantheonPanelValues {
             # (2026-12-12, the owner's E Gate defense) The Warframe Cryopod: its shields (cyan) and health (red) drawn
             # touching on one line under WAVES REMAINING, no percentage; the reader tells them apart by colour.
             # Each is taken alone too (a look often reads one of them only); with both, the red one must follow the cyan.
-            $c = @($t | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'cyan' -and $_.value -ge 10 -and $_.x -lt 130 })
             $r = @($t | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'red' -and $_.value -ge 100 -and $_.x -lt 300 })
+            # Shields under 10 (spent: "0192178" on the owner's Steel Path run) only with the red health right after them;
+            # a lone small cyan number is a speck.
+            $c = @($t | Where-Object { $_.kind -eq 'number' -and $_.hue -eq 'cyan' -and $_.x -lt 130 -and $(if ($_.value -ge 10) { $true } else { $cx = $_; @($r | Where-Object { $_.x -gt $cx.x -and $_.x -lt $cx.x + 25 -and [math]::Abs($_.y - $cx.y) -le 6 }).Count -gt 0 }) })
             if ($c.Count -and $r.Count) { $r = @($r | Where-Object { $_.x -gt $c[0].x -and $_.x -lt $c[0].x + 160 -and [math]::Abs($_.y - $c[0].y) -le 6 }) }
             if ($c.Count) { $v.cryopodShields = @{ value = $c[0].value; x = $c[0].x; y = $c[0].y } }
             if ($r.Count) { $v.cryopodHealth = @{ value = $r[0].value; x = $r[0].x; y = $r[0].y } }
@@ -1527,15 +1529,18 @@ function ConvertTo-PantheonSyndicateName {
 
 function Get-PantheonLiveCryopodRing {
     # (2026-12-12, the owner's ask) The Defense cryopod's ring: its shields and health together over the highest seen of
-    # each, at its line (1080-high rows). $null unless both were read in the last 4 s.
+    # each, at its line (1080-high rows). $null unless its health was read in the last 4 s; shields last read up to 15 s
+    # ago still count (they are missed more often), older ones are left out.
     param($Activity, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'defense' -or -not $a.objective.panel) { return $null }
     $o = $a.objective; $s = $o.panel['cryopodShields']; $h = $o.panel['cryopodHealth']
-    if (-not $s -or -not $h -or ($NowMs - [long]$s.at) -gt 4000 -or ($NowMs - [long]$h.at) -gt 4000) { return $null }
-    $ms = [math]::Max([double]$s.value, [double]$o.panelMax['cryopodShields']); $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
+    if (-not $h -or ($NowMs - [long]$h.at) -gt 4000) { return $null }
+    if ($s -and ($NowMs - [long]$s.at) -gt 15000) { $s = $null }
+    $ms = $(if ($s) { [math]::Max([double]$s.value, [double]$o.panelMax['cryopodShields']) } else { 0 }); $sv = $(if ($s) { [double]$s.value } else { 0 })
+    $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
     if ($ms + $mh -le 0) { return $null }
-    return @{ pct = [int][math]::Round(100 * ($s.value + $h.value) / ($ms + $mh)); y = [int]$s.y; shields = $s.value; health = $h.value }
+    return @{ pct = [int][math]::Round(100 * ($sv + $h.value) / ($ms + $mh)); y = [int]$h.y; shields = $(if ($s) { $s.value } else { $null }); health = $h.value }
 }
 
 function Get-PantheonLiveLifeSupportLeft {
