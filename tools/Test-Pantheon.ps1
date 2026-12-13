@@ -3920,6 +3920,9 @@ info={
     Remove-Item -LiteralPath $arRoot -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Log watcher (2026-12-13): each launch''s EE.log is mirrored as it grows, once only across a helper restart, and packed when Warframe starts again' {
         $arMirror -eq ($arHead1 + "1.0 Sys [Info]: first`n2.0 Sys [Info]: second`n") -and ($arFiles -join ',') -eq 'EE-2026-12-10_180000.log.gz,EE-2026-12-11_180000.log' }
+    # (2026-12-13) A name run straight into a capitalised word is masked too ("Fence(<name>SpawnFriendly...)").
+    $lwRun = & (Get-Module Pantheon.LogWatch) { ConvertTo-PantheonLogWatchType -Line '9.0 Game [Info]: SignalMultiplayerFence(Joiner0614SpawnFriendlyAgentCrewmateBall) from 3' -Names @('Joiner0614') }
+    Test-Check 'Log watcher (2026-12-13): a player name run into the next word is masked' { $lwRun -eq 'Game [Info]: SignalMultiplayerFence(<player>SpawnFriendlyAgentCrewmateBall) from #' }
     # A squad joining (the owner's Incursion, 2026-12-12): names learnt from the join lines are masked in every type after,
     # and a burst of new kinds of line is one feed entry.
     $ljRoot = $lwRoot + '-join'

@@ -65,8 +65,9 @@ function ConvertTo-PantheonLogWatchType {
         if ($m.Success) { return '  ' + $m.Groups[1].Value + '=*' }
         $t = '  ' + $t.Trim()
     }
-    # A name only as a whole word, never inside a game path ("/Lotus/Types/Player/..."), never a common word.
-    foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $script:LogWatchNotNames) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?!\w)', '<player>') } }
+    # A name only as a whole word, never inside a game path ("/Lotus/Types/Player/..."), never a common word. (2026-12-13) A
+    # name run straight into a capitalised word ("SignalMultiplayerFence(<name>SpawnFriendlyAgent...)") is one too.
+    foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $script:LogWatchNotNames) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?![a-z0-9_])', '<player>') } }
     # Other players' names in matchmaking lines: "Received ping from 12 (SomeName - 40ms)", "(host: <id>, SomeName#...)".
     $t = [regex]::Replace($t, '(ping from \d+ \()[^)]*?( - )', '$1<player>$2')
     $t = [regex]::Replace($t, '(\(host: \S+, )[^,]+', '$1<player>')

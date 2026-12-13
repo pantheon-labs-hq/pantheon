@@ -1445,6 +1445,21 @@
       "match": "^Game \\[Info\\]: TennoAvatar# (removing|adding) invis request ",
       "status": "noise",
       "note": "invisibility requests"
+    },
+    {
+      "prefix": "Game [Info]: SignalMultiplayerFence(",
+      "status": "noise",
+      "note": "a squad mate's ability sync"
+    },
+    {
+      "match": "^Game \\[Error\\]: Unable to create agent: \\S+ \\(invalid avatar type\\)",
+      "status": "noise",
+      "note": "a summon that cannot exist on this map (a Railjack crewmate in a Fornax mission)"
+    },
+    {
+      "match": "^Script \\[Info\\]: \\w+\\.lua: ObjectiveText\\.lua::ClearPrimaryObjText\\(",
+      "status": "noise",
+      "note": "the objective text cleared"
     }
   ]
 }
