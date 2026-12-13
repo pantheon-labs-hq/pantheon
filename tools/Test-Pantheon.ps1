@@ -3435,9 +3435,19 @@ info={
     # Truly 1 point every 3 s from 100; looks read only now and then.
     foreach ($t in @(0, 1, 9, 10, 21, 22, 30, 31, 33, 45, 46, 57, 58, 60)) { & $wLook ($w0 + 1000 * $t) (100 - [math]::Floor($t / 3)) }
     $lSparse = Get-PantheonLiveLifeSupportLeft -Activity $lw.activity -NowMs ($w0 + 60000)
+    # A one-point wobble is not a capsule; after a capsule the last rate is kept until the new stretch is long enough.
+    $lq = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lq -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
+    $lq.activity.state = 'playing'; $q0 = [long]$lq.activity.startedAt + 20000
+    $qv = @{}; for ($t = 0; $t -le 40; $t++) { $qv[$t] = 80 - [math]::Floor($t / 2) }; $qv[12] = $qv[12] + 1; $qv[13] = $qv[13] + 1
+    for ($t = 0; $t -le 40; $t++) { Add-PantheonLivePanelSample -Live $lq -At ($q0 + 1000 * $t) -Tokens @(@{ kind = 'percent'; value = [int]$qv[$t]; x = 114; y = 147 }) }
+    $lWobble = Get-PantheonLiveLifeSupportLeft -Activity $lq.activity -NowMs ($q0 + 40000)
+    foreach ($t in 41, 42, 43, 44) { Add-PantheonLivePanelSample -Live $lq -At ($q0 + 1000 * $t) -Tokens @(@{ kind = 'percent'; value = 75; x = 114; y = 147 }) }
+    $lCapsule = Get-PantheonLiveLifeSupportLeft -Activity $lq.activity -NowMs ($q0 + 44000)
     Test-Check 'Live (2026-12-12): life support''s time left from its fall since the last capsule; none once the reading is old' {
         $lLeft -and [math]::Abs($lLeft.seconds - 160) -le 4 -and $lLeft.x -eq 115 -and $lLeft.y -eq 145 -and $null -eq $lStale -and
-        $lSparse -and [math]::Abs($lSparse.seconds - 240) -le 45 }
+        $lSparse -and [math]::Abs($lSparse.seconds - 240) -le 45 -and
+        $lWobble -and [math]::Abs($lWobble.seconds - 120) -le 15 -and $lCapsule -and [math]::Abs($lCapsule.seconds - 150) -le 20 }
     $ds = & $mode 'MT_EXTERMINATION' @(
         '40.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
         '40.000 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
@@ -3468,8 +3478,8 @@ info={
     $rrAfter = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 200000) -Chance @{ now = 0.05 }
     Add-PantheonLiveLines -Live $rr -Lines @('700.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent40')
     $rrSecond = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 510000)
-    Test-Check 'Live (2026-12-12): the Black Rain ring: falling and for how long, then how long it lasted, with its chance' {
-        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:55' -and $rr.activity.blackRain.starts -eq 2 -and $rrSecond.sub -eq 'falling for 0:10' -and $rrSecond.note -eq 'Last lasted about 1:55' -and
+    Test-Check 'Live (2026-12-12): the Black Rain ring: falling and for how long, its chance, and when the next is likely (two in a row)' {
+        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Next in about 3:10' -and $rr.activity.blackRain.starts -eq 2 -and $rrSecond.sub -eq 'falling for 0:10' -and $rrSecond.note -eq 'Next in about 6:20' -and
         $null -eq (Get-PantheonLiveRainRing -Activity $bn.activity -NowMs $r0) }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $orBox = @{ LifeLeft = @{ text = 'Time Left: 3:58'; x = 114; y = 211 }; LifeLeftAt = [DateTime]::UtcNow; Siphons = @(@{ pct = 85; y = 341 }); SiphonsAt = [DateTime]::UtcNow }

@@ -171,7 +171,7 @@ function Get-PantheonLiveBossRing {
 
 function Get-PantheonLiveRainRing {
     # (2026-12-12, the owner's ask: the boss ring's things for Black Rain) In a mission rain can fall in: falling, for
-    # how long, or the chance in the next 10 seconds; note: how long the last one lasted. The log has no end: it is taken
+    # how long, or the chance in the next 10 seconds; note: when the next is likely. The log has no end: it is taken
     # as 25 s after the last sign (a Vulchie spawning, an enemy dying in its enrage). The owner's Fornax survival,
     # 2026-12-12: signs from 13816 to 13885 (log seconds), the rain seen to stop at about 13908, so 92 s.
     param($Activity, [long]$NowMs, $Chance)
@@ -180,9 +180,13 @@ function Get-PantheonLiveRainRing {
     $r = $a.blackRain
     $mmss = { param([double]$s) $s = [math]::Max(0, [math]::Round($s)); '{0}:{1:00}' -f [int][math]::Floor($s / 60), [int]($s % 60) }
     $falling = $r.lastStart -and $r['lastSign'] -and ($NowMs - [long]$r.lastSign) -lt 25000
-    $len = $r['lastLength']
-    if (-not $falling -and $r.lastStart -and $r['lastSign'] -ge $r.lastStart) { $len = ($r.lastSign - $r.lastStart) / 1000.0 + 25 }
-    $note = $(if ($null -ne $len -and -not $falling) { "Last lasted about $(& $mmss $len)" } elseif ($null -ne $r['lastLength']) { "Last lasted about $(& $mmss $r.lastLength)" } else { $null })
+    # (2026-12-12, the owner: "we don't need estimations for how long it lasted, just when it happens and next time it
+    # will happen") note: when the next is likely, from the forecast's window (no fixed timer: 286 to 500 s apart).
+    $note = $null
+    $f = Get-PantheonLiveForecast -Activity $a
+    if ($f.rain) {
+        $note = $(if ($NowMs -lt $f.rain.likely) { "Next in about $(& $mmss (($f.rain.likely - $NowMs) / 1000))" } elseif ($NowMs -lt $f.rain.to) { 'Next any moment' } else { 'Next overdue' })
+    }
     if ($falling) { return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note } }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
     return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next 10 s'; note = $note }
@@ -1510,20 +1514,25 @@ function Get-PantheonLiveLifeSupportLeft {
     if (($NowMs - [long]$ls.at) -gt 30000) { return $null }
     $st = $o.lsSteps; $n = $st.Count
     if ($n -lt 2) { return $null }
-    $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -gt $st[$i - 1].value) { $j = $i; break } }
+    # A capsule: a rise of 3 points or more. A point either way is the reader's wobble (73, 74, 73 on the owner's
+    # Fornax survival, 2026-12-12), which kept starting the stretch again so the time left never showed.
+    $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -ge $st[$i - 1].value + 3) { $j = $i; break } }
+    $last = $st[$n - 1]
+    # Too short a stretch since the last capsule: the rate from the last stretch that had one (kept on the objective).
+    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Max(0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0)); pct = $last.value; x = $ls.x; y = $ls.y } }; return $null }
     # A line fitted through every step since the top, over 15 s at least: on a bright background the panel is read on
     # few looks, a step is taken late, and two steps alone gave 1:44 for several minutes (the owner's fissure Kuva
     # survival, 2026-12-12: 93% held 20 s, then 85, 81, 80 within 7 s, the screen going 88 down steadily).
     $pts = @(for ($i = $j; $i -lt $n; $i++) { $st[$i] })
-    if ($pts.Count -lt 3) { return $null }
-    $last = $st[$n - 1]
+    if ($pts.Count -lt 3) { return (& $useKept) }
     $span = ($last.at - $pts[0].at) / 1000.0
-    if ($span -lt 15) { return $null }
+    if ($span -lt 15) { return (& $useKept) }
     $mt = 0.0; $mv = 0.0; foreach ($p in $pts) { $mt += ($p.at - $pts[0].at) / 1000.0; $mv += $p.value }; $mt /= $pts.Count; $mv /= $pts.Count
     $sxy = 0.0; $sxx = 0.0; foreach ($p in $pts) { $dt = ($p.at - $pts[0].at) / 1000.0 - $mt; $sxy += $dt * ($p.value - $mv); $sxx += $dt * $dt }
     if ($sxx -le 0) { return $null }
     $rate = -$sxy / $sxx
     if ($rate -le 0) { return $null }
+    $o['lsRate'] = $rate
     $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
     return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y }
 }
