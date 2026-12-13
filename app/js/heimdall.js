@@ -162,7 +162,13 @@ function heimdallChallengeLines(a, totals) {
     const n = Number(counts[key]);
     return ' · ' + (target ? n.toLocaleString() + '/' + Number(target).toLocaleString() : n.toLocaleString() + ' in all') + (totals.at ? ' at the account read of ' + heimdallClock(totals.at) : ' at the last account read');
   };
-  if (a.job) lines.push('Bounty: ' + a.job.name + (a.job.doneAt ? ', done' : ', not done yet') + total(a.job.key));
+  // (2026-12-13) A timed bounty: its time left while it runs.
+  const jobLeft = j => {
+    if (!j.limit || j.doneAt || j.failedAt || !j.clockFrom) return '';
+    const s = Math.max(0, Math.ceil(j.limit - (Date.now() - j.clockFrom) / 1000));
+    return ', ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' left';
+  };
+  if (a.job) lines.push('Bounty: ' + a.job.name + (a.job.doneAt ? ', done' : a.job.failedAt ? ', failed' : ', not done yet' + jobLeft(a.job)) + total(a.job.key));
   for (const c of list) {
     const steps = c.steps ? c.steps + (c.steps === 1 ? ' step' : ' steps') : '';
     lines.push(c.name + ' · ' + (c.doneAt ? 'complete' + (steps ? ' (' + steps + ' this mission)' : '') : steps + ' reached') + total(c.key, c.target));

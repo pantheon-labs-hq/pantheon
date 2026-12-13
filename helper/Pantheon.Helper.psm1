@@ -617,6 +617,8 @@ function Update-PantheonLiveWatch {
     $State.Live.checkedAt = $now
     [void](Update-PantheonLiveFile -Live $State.Live)
     if ($State.LogWatch) {
+        # (2026-12-13) Each game launch's EE.log is mirrored before Warframe's next start writes over it.
+        try { Update-PantheonLogWatchArchive -Watch $State.LogWatch -LogPath $State.Live.path -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { Write-Host "Log mirror: $($_.Exception.Message)" }
         try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
         catch { Write-Host "Log watcher: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
     }
@@ -867,6 +869,11 @@ function Update-PantheonSiphonRings {
     if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { $rings = @($a.siphonBars | Where-Object { $null -ne $_.value -and $_.max -and ($nowMs - [long]$_.at) -le 4000 } | ForEach-Object { @{ pct = [int][Math]::Round(100 * $_.value / $_.max); y = [int]$_.y } }) }
     # (2026-12-12, the owner's ask) Life support's time left, beside its percentage.
     $lsl = Get-PantheonLiveLifeSupportLeft -Activity $a -NowMs $nowMs
+    # (2026-12-13, the owner's ask) A timed bounty's time left, in the same box, right of the bounty's objective line
+    # ("Complete the mission in 6 minutes": its middle about 318 rows down, ending about 400 rows in). Life support's
+    # time left takes the box when both run.
+    $bcl = $(if (-not $lsl) { Get-PantheonLiveBountyClock -Activity $a -NowMs $nowMs } else { $null })
+    if ($bcl) { $lsl = @{ seconds = $bcl.seconds; x = 360; y = 311; label = 'Bounty' } }
     if (-not $rings.Count -and -not $lsl) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
@@ -876,7 +883,7 @@ function Update-PantheonSiphonRings {
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($rings.Count) { $State.Overlay.Box.Siphons = $rings; $State.Overlay.Box.SiphonsAt = [DateTime]::UtcNow }
     if ($lsl) {
-        $State.Overlay.Box.LifeLeft = @{ text = ('Time Left: {0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y }
+        $State.Overlay.Box.LifeLeft = @{ text = ($(if ($lsl['label']) { $lsl['label'] + ': ' } else { 'Time Left: ' }) + '{0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y }
         $State.Overlay.Box.LifeLeftAt = [DateTime]::UtcNow
     }
 }

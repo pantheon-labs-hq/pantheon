@@ -336,6 +336,8 @@ function Get-PantheonLogWatchFlags {
     if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing') {
         $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a['outcome']) but still shown as being played"; after = 90000 }
     }
+    # (2026-12-13) A bounty challenge that looks timed with no time limit in Heimdall's table: its countdown cannot show.
+    if ($a.Contains('job') -and $a['job'] -and -not $a['job']['limit'] -and [string]$a['job']['key'] -match 'Fast|Timed|Time') { $out += @{ key = "jobLimit|$mk"; text = "The bounty challenge $($a['job']['key']) looks timed, but its limit is not in Heimdall's table (read it off the game's objective line)"; after = 5000 } }
     if (-not $a.Contains('faction') -or -not $a['faction']) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
     if (-not $a.Contains('enemyLevels') -or -not $a['enemyLevels']) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
     return $out
@@ -436,4 +438,59 @@ function Save-PantheonLogWatchTypes {
     $Watch.savedAt = $NowMs; $Watch.dirty = $false; $Watch.lexiconDirty = $false
 }
 
-Export-ModuleMember -Function Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes
+function Update-PantheonLogWatchArchive {
+    # (2026-12-13, the owner: "make it so this situation doesn't happen again if warframe restarts") Warframe writes
+    # EE.log anew each time it starts, and a game's whole log was lost before it could be looked at again. Each launch's
+    # log is mirrored here, byte for byte, as it grows: eelog\EE-<launch, UTC>.log, from the "Current time" line at its
+    # head. A mirror is appended from its own length, so a helper restarted mid-game neither loses nor repeats a byte.
+    # When a new launch starts, the older mirrors are packed (.log.gz); the newest -Keep packed ones stay. Local only:
+    # a log holds names and ids.
+    param($Watch, [string]$LogPath, [long]$NowMs, [int]$Keep = 12, [long]$MaxBytesPerCall = 16MB)
+    if (-not $LogPath -or -not (Test-Path -LiteralPath $LogPath)) { return }
+    if ($Watch['archiveAt'] -and ($NowMs - [long]$Watch['archiveAt']) -lt 2000) { return }
+    $Watch['archiveAt'] = $NowMs
+    $dir = Join-Path $Watch.root 'eelog'
+    if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    $fs = [IO.File]::Open($LogPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    try {
+        $len = $fs.Length
+        # A shorter log than last time, or none chosen yet: which launch it is, from its head.
+        if (-not $Watch['archivePath'] -or $len -lt [long]$Watch['archiveLogLen']) {
+            $headLen = [int][math]::Min($len, 65536); $buf = New-Object byte[] $headLen
+            [void]$fs.Seek(0, 'Begin'); $got = $fs.Read($buf, 0, $headLen)
+            $head = [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+            $hm = [regex]::Match($head, 'Current time: .*?\[UTC: (?<u>[^\]]+)\]')
+            if (-not $hm.Success) { return }   # too early in the launch: the next look
+            $id = $null
+            try { $id = [datetime]::ParseExact(($hm.Groups['u'].Value -replace '\s+', ' ').Trim(), 'ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture).ToString('yyyy-MM-dd_HHmmss') } catch { $id = ($hm.Groups['u'].Value -replace '[^\w]+', '-') }
+            $path = Join-Path $dir "EE-$id.log"
+            if ($path -ne $Watch['archivePath']) {
+                $Watch['archivePath'] = $path
+                # The other launches' mirrors are packed; the oldest packed ones go.
+                foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'EE-*.log' | Where-Object { $_.FullName -ne $path })) {
+                    try {
+                        $in = [IO.File]::OpenRead($old.FullName)
+                        try { $out = [IO.File]::Create($old.FullName + '.gz'); try { $gz = New-Object IO.Compression.GZipStream($out, [IO.Compression.CompressionMode]::Compress); try { $in.CopyTo($gz) } finally { $gz.Dispose() } } finally { $out.Dispose() } } finally { $in.Dispose() }
+                        Remove-Item -LiteralPath $old.FullName -Force
+                    } catch { }
+                }
+                @(Get-ChildItem -LiteralPath $dir -Filter 'EE-*.log.gz' | Sort-Object Name -Descending | Select-Object -Skip $Keep) | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        $path = $Watch['archivePath']
+        $have = $(if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path).Length } else { [long]0 })
+        if ($have -gt $len) { return }   # the mirror is ahead of the log: not this launch's (the next look picks again)
+        if ($len -gt $have) {
+            $n = [long][math]::Min($len - $have, $MaxBytesPerCall)
+            [void]$fs.Seek($have, 'Begin')
+            $out = [IO.File]::Open($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+            try {
+                $buf = New-Object byte[] 1048576; $left = $n
+                while ($left -gt 0) { $r = $fs.Read($buf, 0, [int][math]::Min($buf.Length, $left)); if ($r -le 0) { break }; $out.Write($buf, 0, $r); $left -= $r }
+            } finally { $out.Dispose() }
+        }
+        $Watch['archiveLogLen'] = $len
+    } finally { $fs.Dispose() }
+}
+
+Export-ModuleMember -Function Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes

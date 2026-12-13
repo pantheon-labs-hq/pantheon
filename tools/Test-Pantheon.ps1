@@ -3627,6 +3627,25 @@ info={
         '95.000 Script [Info]: TauRacketMission.lua: ModeState = 4 (ModeState)')
     Test-Check 'Live (2026-12-13): a client in a Racket counts deliveries from the radio, and sees the Black Rain it joined in' {
         ($rc.ev -contains 'Chips delivered (delivery 2 this district)') -and ($rc.ev -contains 'District 1 cleared (2 deliveries)') -and ($rc.ev -contains 'Black Rain is falling') -and $rc.a.blackRain.starts -eq 1 }
+    # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
+    # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
+    $bt = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $bt -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode', '52.000 Script [Info]: TauChallengeMgr.lua: Beginning challenge mission: /Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge')
+    $bt.offset = 0; $bt.fileLength = 0; $bt.caughtUpAt = 1
+    $bt0 = [long]$bt.activity.startedAt
+    $btLeft = Get-PantheonLiveBountyClock -Activity $bt.activity -NowMs ($bt0 + 300000)
+    $btN0 = @($bt.events).Count
+    Update-PantheonLiveForecast -Live $bt -NowMs ($bt0 + 298000)
+    $btN1 = @($bt.events).Count
+    Update-PantheonLiveForecast -Live $bt -NowMs ($bt0 + 301000)
+    Update-PantheonLiveForecast -Live $bt -NowMs ($bt0 + 302000)
+    Update-PantheonLiveForecast -Live $bt -NowMs ($bt0 + 331000)
+    $btEv = @($bt.events | ForEach-Object { $_.text })
+    Add-PantheonLiveLines -Live $bt -Lines @('380.000 Script [Info]: TauChallengeMgr.lua: Tau Challenges: Sub Mission failed!')
+    Test-Check 'Live (2026-12-13): a timed bounty counts down 6 minutes from the mission start, warns at 1 min and 30 s, and stops when it fails' {
+        $btLeft.seconds -eq 60 -and $btN1 -eq $btN0 -and ($btEv -contains 'Bounty challenge: Fast Complete (very hard) (6 min to finish)') -and
+        @($btEv | Where-Object { $_ -eq 'Bounty: 1 minute left to finish' }).Count -eq 1 -and ($btEv -contains 'Bounty: 30 seconds left to finish') -and
+        (@($bt.events | ForEach-Object { $_.text }) -contains 'Bounty challenge failed: Fast Complete (very hard)') -and $null -eq (Get-PantheonLiveBountyClock -Activity $bt.activity -NowMs ($bt0 + 340000)) }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
@@ -3883,6 +3902,24 @@ info={
     $lwAlone = @(powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1')'; `$w = New-PantheonLogWatchState -Root '$lwRoot-alone' -CatalogPath ''; Add-PantheonLogWatchLines -Watch `$w -Lines @('1.0 AI [Info]: OnAgentCreated /Npc/FooAgent1 Live') -NowMs 1 -Names @(); `$w.counts.read" 2>&1 | ForEach-Object { "$_" }) -join ' '
     Remove-Item -LiteralPath "$lwRoot-alone" -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Log watcher (2026-12-12): loaded alone (as in the helper), it still sorts lines with the live rules' { $lwAlone -eq '1' }
+    # (2026-12-13, the owner: a game's log was lost when Warframe started again) Each launch's EE.log is mirrored as it
+    # grows; a second watcher (the helper restarted) appends without repeating; a new launch packs the old mirror.
+    $arRoot = $lwRoot + '-mirror'; $arLog = Join-Path $arRoot 'EE.log'
+    [void](New-Item -ItemType Directory -Path $arRoot -Force)
+    $arHead1 = "0.504 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]`n"
+    [IO.File]::WriteAllText($arLog, $arHead1 + "1.0 Sys [Info]: first`n")
+    $ar1 = New-PantheonLogWatchState -Root $arRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    Update-PantheonLogWatchArchive -Watch $ar1 -LogPath $arLog -NowMs 10000
+    [IO.File]::AppendAllText($arLog, "2.0 Sys [Info]: second`n")
+    $ar2 = New-PantheonLogWatchState -Root $arRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    Update-PantheonLogWatchArchive -Watch $ar2 -LogPath $arLog -NowMs 20000
+    $arMirror = [IO.File]::ReadAllText((Join-Path $arRoot 'eelog\EE-2026-12-10_180000.log'))
+    [IO.File]::WriteAllText($arLog, "0.504 Sys [Diag]: Current time: Fri Dec 11 11:00:00 2026 [UTC: Fri Dec 11 18:00:00 2026]`n1.0 Sys [Info]: new launch`n")
+    Update-PantheonLogWatchArchive -Watch $ar2 -LogPath $arLog -NowMs 30000
+    $arFiles = @(Get-ChildItem -LiteralPath (Join-Path $arRoot 'eelog') | ForEach-Object { $_.Name } | Sort-Object)
+    Remove-Item -LiteralPath $arRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'Log watcher (2026-12-13): each launch''s EE.log is mirrored as it grows, once only across a helper restart, and packed when Warframe starts again' {
+        $arMirror -eq ($arHead1 + "1.0 Sys [Info]: first`n2.0 Sys [Info]: second`n") -and ($arFiles -join ',') -eq 'EE-2026-12-10_180000.log.gz,EE-2026-12-11_180000.log' }
     # A squad joining (the owner's Incursion, 2026-12-12): names learnt from the join lines are masked in every type after,
     # and a burst of new kinds of line is one feed entry.
     $ljRoot = $lwRoot + '-join'

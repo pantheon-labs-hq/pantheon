@@ -241,6 +241,18 @@ function Update-PantheonLiveForecast {
         $a.forecastWarned.boss = $f.boss.from
         Add-PantheonLiveEvent -Live $Live -At $NowMs -Kind 'forecast' -Text 'A boss is most likely to spawn in the next minute' -Notify
     }
+    # (2026-12-13) A timed bounty: warned at 1 minute and at 30 seconds left (each once; not for a time already past when
+    # this helper caught up).
+    $bc = Get-PantheonLiveBountyClock -Activity $a -NowMs $NowMs
+    if ($bc) {
+        # A warning is given only near its moment (within 10 s): one long past, as when the helper starts late, is skipped.
+        foreach ($w in 60, 30) {
+            if ($bc.seconds -le $w -and (-not [int]$a.job.warned -or [int]$a.job.warned -gt $w)) {
+                $a.job.warned = $w
+                if ($bc.seconds -gt $w - 10) { Add-PantheonLiveEvent -Live $Live -At $NowMs -Kind 'alert' -Text ('Bounty: ' + $(if ($w -eq 60) { '1 minute' } else { '30 seconds' }) + ' left to finish') -Notify }
+            }
+        }
+    }
     if ($f.rain -and $NowMs -ge $f.rain.from -and $NowMs -lt $f.rain.to -and $a.forecastWarned.rain -ne $f.rain.from) {
         $a.forecastWarned.rain = $f.rain.from
         Add-PantheonLiveEvent -Live $Live -At $NowMs -Kind 'forecast' -Text "Black Rain is due: it usually starts within $(Format-PantheonLiveMinutes (($f.rain.to - $NowMs) / 1000))" -Notify
@@ -313,6 +325,23 @@ function ConvertTo-PantheonLiveItemName {
     param([string]$Key)
     $k = $Key -replace '^PrimeBow', 'ParisPrime'
     return (($k -creplace '(?<=[a-z0-9])(?=[A-Z])', ' ') -creplace '(?<=[A-Z])(?=[A-Z][a-z])', ' ').Trim()
+}
+
+# (2026-12-13, the owner's ask) Bounty challenges with a time limit, in seconds. The log names the challenge but not its
+# limit: each comes from the game's own objective line ("Complete the mission in 6 minutes", the owner's Fornax Racket).
+# The clock runs from the mission's start (its "Sub Mission failed!" came 360 s after the level was up, 329 s after the
+# challenge's own line). A timed challenge not here is flagged by the log watcher.
+$script:LiveJobLimits = @{ TauFastCompleteVeryHardChallenge = 360 }
+
+function Get-PantheonLiveBountyClock {
+    # A timed bounty challenge's time left: @{ seconds; limit; key } while it runs (not done, not failed); $null otherwise.
+    param($Activity, [long]$NowMs)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.job) { return $null }
+    $j = $a.job
+    if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt']) { return $null }
+    $left = [double]$j.limit - ($NowMs - [long]$j.clockFrom) / 1000.0
+    return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key }
 }
 
 function ConvertTo-PantheonLiveChallengeName {
@@ -421,6 +450,7 @@ $script:LiveRules = @(
     @{ key = 'Display Progress: '; rx = 'Sys \[Info\]: Display Progress: (?<key>\w+)\s*$'; name = 'challengeStep' }
     @{ key = 'NotifyWorldStateChallengeCompleted'; rx = 'NotifyWorldStateChallengeCompleted for .*?/(?<key>\w+)\s*$'; name = 'challengeDone' }
     @{ key = 'Beginning challenge mission:'; rx = 'TauChallengeMgr\.lua: Beginning challenge mission: \S*/(?<key>\w+)\s*$'; name = 'jobChallenge' }
+    @{ key = 'Tau Challenges: Sub Mission failed'; rx = 'TauChallengeMgr\.lua: Tau Challenges: Sub Mission failed'; name = 'jobChallengeFailed' }
     @{ key = 'Setting JobChallengeState to 1'; rx = 'TauChallengeMgr\.lua: Setting JobChallengeState to 1\b'; name = 'jobChallengeDone' }
     @{ key = '_RainCheck'; rx = '_RainCheck'; name = 'rainSign' }
     @{ key = 'TscVulchieAgent'; rx = 'OnAgentCreated /Npc/TscVulchieAgent'; name = 'rainSign' }
@@ -1227,8 +1257,19 @@ function Add-PantheonLiveLines {
             'jobChallenge' {
                 if ($a -and $a.kind -eq 'mission') {
                     $key = $m.Groups['key'].Value
-                    $a.job = @{ key = $key; name = (ConvertTo-PantheonLiveChallengeName -Key $key); startedAt = $at; doneAt = [long]0 }
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'challenge' -Text "Bounty challenge: $($a.job.name)"
+                    $a.job = @{ key = $key; name = (ConvertTo-PantheonLiveChallengeName -Key $key); startedAt = $at; doneAt = [long]0; failedAt = [long]0; limit = $null; clockFrom = [long]0; warned = 0 }
+                    if ($script:LiveJobLimits.ContainsKey($key)) {
+                        $a.job.limit = $script:LiveJobLimits[$key]
+                        $a.job.clockFrom = $(if ($a.startedAt -and $a.startedAt -le $at) { [long]$a.startedAt } else { $at })
+                    }
+                    $lim = $(if ($a.job.limit) { ' (' + (Format-PantheonLiveMinutes $a.job.limit) + ' to finish)' } else { '' })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'challenge' -Text "Bounty challenge: $($a.job.name)$lim"
+                }
+            }
+            'jobChallengeFailed' {
+                if ($a -and $a.kind -eq 'mission' -and $a.job -and -not $a.job.doneAt -and -not $a.job['failedAt']) {
+                    $a.job.failedAt = $at
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "Bounty challenge failed: $($a.job.name)" -Notify
                 }
             }
             'jobChallengeDone' {
@@ -1940,7 +1981,7 @@ function Get-PantheonLiveView {
             secondChances = $a.secondChances; companionDeaths = $a.companionDeaths; gruzzlings = $a.gruzzlings; babau = $a.babau; scrubberWarnings = $a.scrubberWarnings; forecast = (Get-PantheonLiveForecast -Activity $a); focus = $a.focus; mechReadyAt = $a.mechReadyAt
             used = @($a.used | ForEach-Object { [ordered]@{ slot = $_.slot; itemId = $_.itemId; xp = $_.xp } })
             challenges = @($a.challenges | ForEach-Object { [ordered]@{ key = $_.key; name = $_.name; target = $_.target; steps = $_.steps; lastStepAt = $_.lastStepAt; doneAt = $_.doneAt } })
-            job = $(if ($a.job) { [ordered]@{ key = $a.job.key; name = $a.job.name; startedAt = $a.job.startedAt; doneAt = $a.job.doneAt } } else { $null })
+            job = $(if ($a.job) { [ordered]@{ key = $a.job.key; name = $a.job.name; startedAt = $a.job.startedAt; doneAt = $a.job.doneAt; failedAt = $a.job['failedAt']; limit = $a.job['limit']; clockFrom = $a.job['clockFrom'] } } else { $null })
             # (s59) Reactant in a fissure: the player's (objective panel) and each teammate's (squad panel), in join order.
             reactant = $(if ($a.reactant) { $mates = @($a.players | Where-Object { $_ -ne $Live.self -and -not ($a.left -contains $_) }); [ordered]@{ own = $(if ($null -ne $a.reactant.ring.value) { [int]$a.reactant.ring.value } elseif ($a.objective.panel.reactant) { [int]$a.objective.panel.reactant.value } else { $null }); mates = @($a.reactant.rows.Keys | Sort-Object { [int]$_ } | ForEach-Object { $r = $a.reactant.rows[$_]; if ($null -ne $r.value) { [ordered]@{ name = $(if ([int]$_ -lt $mates.Count) { $mates[[int]$_] } else { 'Teammate ' + ([int]$_ + 1) }); value = $r.value; at = $r.hist[$r.hist.Count - 1].at } } }) } } else { $null })
         }
@@ -1962,4 +2003,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
