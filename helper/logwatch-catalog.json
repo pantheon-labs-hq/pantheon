@@ -1565,6 +1565,61 @@
       "prefix": "Script [Info]: GenericVendor.lua: ",
       "status": "noise",
       "note": "a vendor opened"
+    },
+    {
+      "match": "^\\s+\\w+=",
+      "status": "noise",
+      "note": "a mission setup block dumped as indented name=value lines (Arbitration, bounties)"
+    },
+    {
+      "match": ": ABLIB: (Apply|Remove)Invis ",
+      "status": "noise",
+      "note": "an ability turning invisibility on or off"
+    },
+    {
+      "match": "EliteAlert: generated boosts for ",
+      "status": "noise",
+      "note": "Arbitration bonus picks (random, not the players' own gear)"
+    },
+    {
+      "match": "ExplodeOnKill\\.lua: ",
+      "status": "noise",
+      "note": "an on-kill explosion"
+    },
+    {
+      "match": "WormHole\\.lua: ",
+      "status": "noise",
+      "note": "a Nova portal"
+    },
+    {
+      "match": "PlayTransmission\\.lua: ",
+      "status": "noise",
+      "note": "a radio transmission waiting"
+    },
+    {
+      "match": "MapRedux\\.lua: Confirm sector ",
+      "status": "noise",
+      "note": "a node confirmed on the star chart (the mission line follows)"
+    },
+    {
+      "match": "Unable to start transmission script instance",
+      "status": "noise",
+      "note": "a transmission that could not start"
+    },
+    {
+      "match": "Script instance '\\w+Passive\\.lua' failed to start for ",
+      "status": "noise",
+      "note": "a Warframe passive not started (hub avatar)"
+    },
+    {
+      "match": "^\\w+, owner: \\w+Avatar#",
+      "status": "noise",
+      "note": "a network owner line (names the host, not the avatar's player)"
+    },
+    {
+      "match": "GenericVendor\\.lua: ",
+      "status": "noise",
+      "note": "a vendor"
     }
   ]
 }
