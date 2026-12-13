@@ -2,6 +2,11 @@
   "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type; match: a regular expression anywhere in a type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
   "entries": [
     {
+      "match": " is #% towards all available items at max rank",
+      "status": "watch",
+      "note": "mastery progress toward every item maxed, any player"
+    },
+    {
       "prefix": "Sys [Info]: Player is #% towards all available items at max rank",
       "status": "watch",
       "note": "mastery: share of all items at max rank"
@@ -1000,6 +1005,201 @@
       "prefix": "Script [Info]: LisetCustomizations.lua",
       "status": "noise",
       "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Spot-building ",
+      "status": "noise",
+      "note": "asset building as types load"
+    },
+    {
+      "prefix": "Sys [Info]: Flush",
+      "status": "noise",
+      "note": "asset cache flushing"
+    },
+    {
+      "prefix": "Game [Error]: No physics proxies for ragdoll",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Loaded #/# resources at",
+      "status": "noise",
+      "note": "loading progress"
+    },
+    {
+      "prefix": "Sys [Info]: Loading region",
+      "status": "noise",
+      "note": "loading"
+    },
+    {
+      "prefix": "Sys [Info]: [Heap:",
+      "status": "noise",
+      "note": "memory dump"
+    },
+    {
+      "prefix": "Sys [Info]: Full connectivity update took",
+      "status": "noise",
+      "note": "engine timing"
+    },
+    {
+      "prefix": "Sys [Info]: EntitlementsSteam::",
+      "status": "noise",
+      "note": "store entitlements check"
+    },
+    {
+      "prefix": "Sys [Info]: OnEntitlementServiceComplete",
+      "status": "noise",
+      "note": "store entitlements check"
+    },
+    {
+      "prefix": "Sys [Info]: CheckEntitlements started",
+      "status": "noise",
+      "note": "store entitlements check"
+    },
+    {
+      "prefix": "Game [Info]: ArsenalInventoryController ScriptSetSpaceMode",
+      "status": "noise",
+      "note": "arsenal screen mode"
+    },
+    {
+      "prefix": "Sys [Info]: Used shared /Lotus/Interface/ClanEmblems/",
+      "status": "noise",
+      "note": "clan emblem cache"
+    },
+    {
+      "prefix": "Game [Info]: SetCurrentServerLayerIndex(",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: TauRainRedeemedOrb.lua: no drop table",
+      "status": "noise",
+      "note": "script debug"
+    },
+    {
+      "prefix": "Sys [Warning]: Tactical map [",
+      "status": "noise",
+      "note": "level navigation data"
+    },
+    {
+      "prefix": "OnUploadChallengeProgressResults:",
+      "status": "noise",
+      "note": "challenge upload bookkeeping"
+    },
+    {
+      "prefix": "Sys [Info]: UploadChallengeProgress nothing changed",
+      "status": "noise",
+      "note": "challenge upload bookkeeping"
+    },
+    {
+      "prefix": "Game [Info]: Received introduction request from",
+      "status": "noise",
+      "note": "network"
+    },
+    {
+      "prefix": "Script [Info]: OdaliskAnchor.lua: ",
+      "status": "noise",
+      "note": "script debug"
+    },
+    {
+      "prefix": "Sys [Info]: Cleaned # resource-objects",
+      "status": "noise",
+      "note": "memory cleanup"
+    },
+    {
+      "prefix": "Sys [Info]: PowerSuit found, using player loadout",
+      "status": "noise",
+      "note": "loadout bookkeeping"
+    },
+    {
+      "prefix": "Sys [Warning]: Ignoring dep to transient type",
+      "status": "noise",
+      "note": "loading"
+    },
+    {
+      "prefix": "Sys [Info]: HostRegion: Acquired",
+      "status": "noise",
+      "note": "loading"
+    },
+    {
+      "prefix": "Script [Info]: PrimeVaultTrader.lua: PrimeVaultTrader: no deco found",
+      "status": "noise",
+      "note": "script debug"
+    },
+    {
+      "prefix": "Sys [Info]: PlayerProfileCommon::SaveProfile",
+      "status": "noise",
+      "note": "profile saves"
+    },
+    {
+      "prefix": "Sys [Info]: Didn't find exact match (portrait region)",
+      "status": "noise",
+      "note": "UI"
+    },
+    {
+      "prefix": "Sys [Info]: Not killed, not garbage, notify GameRules",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Had PreviousCreator, have new creator",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Flushed # bytes",
+      "status": "noise",
+      "note": "memory cleanup"
+    },
+    {
+      "prefix": "Sys [Info]: ResLoader time:",
+      "status": "noise",
+      "note": "loading timing"
+    },
+    {
+      "prefix": "Sys [Info]: LevelLoader finished in",
+      "status": "noise",
+      "note": "loading timing"
+    },
+    {
+      "prefix": "Sys [Info]: Replication mode override",
+      "status": "noise",
+      "note": "network"
+    },
+    {
+      "prefix": "Sys [Info]: Setting initial update of connectivity",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Initial update of connectivity complete",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "match": "^Script \\[Info\\]: Pagemaster\\w*\\.lua: ScopeDebug",
+      "status": "noise",
+      "note": "Pagemaster scope debug"
+    },
+    {
+      "match": "^(Sys|Game) \\[Info\\]: \\s*(# +)+#?\\s*$",
+      "status": "noise",
+      "note": "number table dumps"
+    },
+    {
+      "match": "^Sys \\[Info\\]:\\s*$",
+      "status": "noise",
+      "note": "empty lines"
+    },
+    {
+      "match": "^Game \\[Info\\]: /Lotus/(Types|StoreItems|Weapons)/",
+      "status": "noise",
+      "note": "item path dumps"
+    },
+    {
+      "match": "^Sys \\[Info\\]:\\s+(PendingAdds|NavZones|PendingRems|Idle IO time|Seeked|Wasted|Scheduling)",
+      "status": "noise",
+      "note": "loading stats"
     }
   ]
 }
