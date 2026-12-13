@@ -692,7 +692,7 @@ function Add-PantheonLiveModeLine {
         'rkState' {
             & $set 'racket'; $prev = [int]$d.state; $d.state = $n; $d.stateAt = $At
             if ($n -eq 3 -and $prev -ne 3) { $d.district = [int]$d.district + 1; $d.districtChips = 0; $d.districtDeliveries = 0; $d.districtAt = $At; & $ev 'objective' ("District $($d.district): deliver the chips") }
-            elseif ($n -eq 4 -and $prev -eq 3) { $d.cleared = [int]$d.cleared + 1; & $ev 'objective' ("District $($d.district) cleared (" + ([long]$d.districtChips).ToString('N0') + ' chips)') }
+            elseif ($n -eq 4 -and $prev -eq 3) { $d.cleared = [int]$d.cleared + 1; & $ev 'objective' ("District $($d.district) cleared (" + $(if ($d.client) { "$([int]$d.districtDeliveries) deliveries" } else { ([long]$d.districtChips).ToString('N0') + ' chips' }) + ')') }
             elseif ($n -eq 7 -and $prev -ne 7) { & $ev 'objective' 'Racket done: extract' -Notify }
         }
         'rkClient' { & $set 'racket'; $d.client = $true }

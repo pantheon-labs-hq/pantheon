@@ -3623,9 +3623,10 @@ info={
         '36.527 Script [Info]: TauRacketMission.lua: ModeState = 3 (ModeState)',
         '72.412 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacketFirstChipsDelivered2210Ikki',
         '72.531 Script [Info]: TauRacketDepositAvatar.lua: Racket Debug - Deposit Ended. Amount Deposited: 0 | Time Taken: 0',
-        '90.732 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacketChipsDelivered2280Ikki')
+        '90.732 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/FornaxMissions/Racket/DRacketChipsDelivered2280Ikki',
+        '95.000 Script [Info]: TauRacketMission.lua: ModeState = 4 (ModeState)')
     Test-Check 'Live (2026-12-13): a client in a Racket counts deliveries from the radio, and sees the Black Rain it joined in' {
-        ($rc.ev -contains 'Chips delivered (delivery 2 this district)') -and ($rc.ev -contains 'Black Rain is falling') -and $rc.a.blackRain.starts -eq 1 }
+        ($rc.ev -contains 'Chips delivered (delivery 2 this district)') -and ($rc.ev -contains 'District 1 cleared (2 deliveries)') -and ($rc.ev -contains 'Black Rain is falling') -and $rc.a.blackRain.starts -eq 1 }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'
