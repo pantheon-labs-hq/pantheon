@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.85
+- Life support's time left sits right of LIFE SUPPORT SYSTEM (it covered the title, and the screen reader lost the percentage under it); life support is read every second and follows the screen closely (it could stick on an old value)
+
 ## 0.1.84
 - A syndicate's death squad is told at its warning, about 9 s before it arrives, and when it is here
 

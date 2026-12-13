@@ -280,9 +280,11 @@ namespace Pantheon {
                     $k = $la.Height / 1080.0
                     $lpx = [int][Math]::Max(11, 15 * $k)
                     if ($lpx -ne $lifeBox.px) { if ($lifeBox.font) { $lifeBox.font.Dispose() }; $lifeBox.px = $lpx; $lifeBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$lpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
-                    # Right of the percentage (about 45 rows wide from where it starts), level with it.
-                    $lw = [int](122 * $k); $lh = [int](24 * $k)
-                    $life.Bounds = New-Object System.Drawing.Rectangle ([int]($la.X + ([int]$ld.x + 52) * $k)), ([int]($la.Y + ([int]$ld.y - 12) * $k)), $lw, $lh
+                    # Level with LIFE SUPPORT SYSTEM and its percentage, right of the title, and outside the part of the
+                    # panel the helper reads (to 460 rows across): over the percentage it covered the title, and the
+                    # reader saw it and lost the percentage on half its looks (the owner's Kuva survival, 2026-12-12).
+                    $lw = [int](122 * $k); $lh = [int](26 * $k)
+                    $life.Bounds = New-Object System.Drawing.Rectangle ([int]($la.X + 468 * $k)), ([int]($la.Y + ([int]$ld.y - 20) * $k)), $lw, $lh
                     if (-not $life.Visible) { $life.Show() }
                     $life.Invalidate()
                 }

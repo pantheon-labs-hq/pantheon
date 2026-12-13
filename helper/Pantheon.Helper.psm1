@@ -45,7 +45,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.UpdaterPanel.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overlay.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1') -Force
 
-$script:PantheonVersion = '0.1.84'
+$script:PantheonVersion = '0.1.85'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -621,7 +621,7 @@ function Update-PantheonLiveWatch {
     # siphons run (their health rings follow it).
     $sa = $State.Live.activity
     $siphonsUp = [bool]($sa -and $sa.Contains('siphonBars') -and $sa.siphonBars.Count)
-    $panel = (Test-PantheonLivePanelWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.panelLookAt) -ge $(if ($siphonsUp) { 1000 } else { 2000 }))
+    $panel = (Test-PantheonLivePanelWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.panelLookAt) -ge $(if ($siphonsUp -or ($sa -and $sa.objective -and $sa.objective.mode -eq 'survival')) { 1000 } else { 2000 }))
     # (s59) The squad panel's reactant counts: every 2 seconds in a fissure with others.
     $squad = (Test-PantheonLiveSquadWindow -Live $State.Live) -and (($nowMs - [long]$State.Live.squadLookAt) -ge 2000)
     # (s59) Portau: the table twice a second while a game is on (the log says when), for the advice over the game.

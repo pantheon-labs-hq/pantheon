@@ -1408,8 +1408,10 @@ function Add-PantheonLivePanelSample {
         $acc = $o.panel[$name]
         if ($acc -and $At -gt $acc.since -and [math]::Abs([double]$nv.value - [double]$acc.value) -le [math]::Max(3, 0.03 * [double]$acc.value)) { Test-PantheonLivePanelAlert -Live $Live -A $a -Name $name -Value ([double]$acc.value) -At $At }
         $seen = $o.panelSeen[$name]
-        # A countdown (the conduit's timer) agrees when it fell by the time between the looks (2 s either way).
-        $agree = $(if ($seen -and ($At - $seen.at) -le 6000 -and $(if ($name -eq 'conduitTime') { [math]::Abs(($seen.value - $nv.value) - ($At - $seen.at) / 1000.0) -le 2 } else { $seen.value -eq $nv.value })) { $seen.agree + 1 } else { 1 })
+        # A countdown (the conduit's timer) agrees when it fell by the time between the looks (2 s either way). Life support
+        # agrees within 2 points: it moves a point every few seconds, faster while a capsule fills it, and with a look
+        # missed now and then two equal looks were rare (the owner's Kuva survival, 2026-12-12: held at 76% with 95% shown).
+        $agree = $(if ($seen -and ($At - $seen.at) -le 6000 -and $(if ($name -eq 'conduitTime') { [math]::Abs(($seen.value - $nv.value) - ($At - $seen.at) / 1000.0) -le 2 } elseif ($name -eq 'lifeSupport') { [math]::Abs($seen.value - $nv.value) -le 2 } else { $seen.value -eq $nv.value })) { $seen.agree + 1 } else { 1 })
         $o.panelSeen[$name] = @{ value = $nv.value; of = $nv.of; at = $At; agree = $agree }
         $old = $o.panel[$name]
         if ($old -and $old.value -eq $nv.value) {
@@ -1457,7 +1459,10 @@ function Get-PantheonLiveLifeSupportLeft {
     $st = $o.lsSteps; $n = $st.Count
     if ($n -lt 2) { return $null }
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -gt $st[$i - 1].value) { $j = $i; break } }
-    $first = $st[$j]; $last = $st[$n - 1]
+    # From the first step down after the top: the top itself is taken late (it waits for a second look) and its time
+    # would skew the rate.
+    if ($j + 1 -ge $n) { return $null }
+    $first = $st[$j + 1]; $last = $st[$n - 1]
     $span = ($last.at - $first.at) / 1000.0; $fell = $first.value - $last.value
     if ($span -lt 6 -or $fell -le 0) { return $null }
     $left = $last.value / ($fell / $span) - ($NowMs - $last.at) / 1000.0
