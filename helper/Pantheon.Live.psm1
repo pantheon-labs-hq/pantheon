@@ -1451,6 +1451,14 @@ function Add-PantheonLiveLines {
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
+                    # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
+                    if ($with -match 'Powersuit\s*$') { $with = '' }
+                    # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.
+                    elseif ($with -cmatch '^[A-Z]\w*?Avatar(Leader)?\d*\s*$') {
+                        $owner = ($with.Trim() -creplace '(Avatar(Leader)?)?\d*$', '' -creplace '\d+', '' -creplace '([a-z])([A-Z])', '$1 $2').Trim()
+                        if ($owner) { $by = "$by from an $owner" -replace ' an (?=[^AEIOUaeiou])', ' a ' }
+                        $with = ''
+                    }
                     # (2026-12-13, the twins of Fornax) An attack named by its code ("SentientTwinSavageLeapBeamTrig", the
                     # same as its "using"): in words, and the "with" dropped.
                     if ($by -cmatch '^[A-Z][a-z]+(?:[A-Z][a-z0-9]*){2,}$') {

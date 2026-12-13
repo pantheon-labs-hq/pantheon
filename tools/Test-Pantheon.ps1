@@ -3402,10 +3402,12 @@ info={
         '60.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 1: ADDS INTERMISSION'
         '90.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXTERIOR BERSERK PHASE'
         '95.000 Game [Info]: CatbrowPetAvatar12 was downed by 1 / 1 damage from a SentientTwinSavageLeapBeamTrig using a SentientTwinSavageLeapBeamTrig'
+        '100.000 Game [Info]: ZanukaPetAvatar13 was downed by 3,543 / 3,542 damage from a level 166 Techrot Obsolyte using a Infested1999AncientPowersuit'
+        '101.000 Game [Info]: ZanukaPetAvatar13 was downed by 315 / 314 damage from a level 166 Shock using a InfestedBabau1999AvatarLeader'
         '120.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXECUTE')
     Test-Check 'Live (2026-12-13): the twins'' fight phase is read, berserk and execute are told, their attacks are named in words' {
         $tw.d.twinPhase -eq 'Execute: finish them' -and ($tw.ev -contains 'The twins: the fight begins') -and ($tw.notify -contains 'The twins: outside: the twins berserk') -and
-        ($tw.notify -contains 'The twins: execute: finish them') -and ($tw.ev -contains "A companion was downed by the twins' savage leap beam") }
+        ($tw.notify -contains 'The twins: execute: finish them') -and ($tw.ev -contains "A companion was downed by the twins' savage leap beam") -and ($tw.ev -contains 'A companion was downed by level 166 Techrot Obsolyte') -and ($tw.ev -contains 'A companion was downed by level 166 Shock from an Infested Babau') }
     $ss = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno`$sg"
         '22.000 Script [Info]: SurvivalMissionSandstormManager.lua: SandstormManager Init'
