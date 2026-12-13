@@ -3429,6 +3429,14 @@ info={
     $lStale = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 71000)
     Test-Check 'Live (2026-12-12): life support''s time left from its fall since the last capsule; none once the reading is old' {
         $lLeft -and [math]::Abs($lLeft.seconds - 160) -le 4 -and $lLeft.x -eq 115 -and $lLeft.y -eq 145 -and $null -eq $lStale }
+    $ds = & $mode 'MT_EXTERMINATION' @(
+        '40.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
+        '40.000 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
+        '49.000 Sys [Info]: Spot-building /Lotus/Types/DropTables/NewLokaSpectreBPDropTable'
+        '49.000 Sys [Info]: Spot-loading /Lotus/Types/DropTables/NewLokaSpectreBPDropTable')
+    Test-Check 'Live (2026-12-12): a syndicate''s death squad is told at its warning (9 s ahead) and on arrival' {
+        ($ds.notify -contains 'New Loka sent a death squad: it arrives in about 9 s') -and ($ds.ev -contains "New Loka's death squad is here") -and $ds.a.deathSquads -eq 1 -and
+        @($ds.ev | Where-Object { $_ -like '*sent a death squad*' }).Count -eq 1 }
     $bp = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno"
         '22.000 Sys [Info]: TennoAvatar3080 with ID 3080 [0x1E58FE55820] has new player: SomeTenno'

@@ -356,6 +356,7 @@ function heimdallActivityCards(a, now, live) {
       a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
       a.jesters ? a.jesters + ' Jesters in the mission' : null,
       a.siphons ? heimdallSiphons(a.siphons, a.siphonHealth) : null,
+      a.deathSquads ? 'Syndicate death squads: ' + a.deathSquads : null,
       a.larvlings ? 'Kuva Larvlings: ' + a.larvlings + ' (a mercy on one makes a Kuva Lich)' : null,
       a.fastUntil && a.fastUntil > now && !ended ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null,
       a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));

@@ -1,5 +1,8 @@
 # Version history
 
+## 0.1.84
+- A syndicate's death squad is told at its warning, about 9 s before it arrives, and when it is here
+
 ## 0.1.83
 - Over the game in a Kuva survival: a ring with each running Kuva siphon's health, read from the objective panel (several at once); in any survival, life support's time left beside its percentage; a Kuva Larvling is told when it arrives
 

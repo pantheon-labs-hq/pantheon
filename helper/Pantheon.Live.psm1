@@ -384,6 +384,11 @@ $script:LiveRules = @(
     @{ key = 'Sending /Lotus/Sounds/Dialog/GenericMissions/SurvivalSecurityBypass/DSurvivalSecurityBypassUsed'; rx = 'DSurvivalSecurityBypassUsed\w* to (?<who>\S+)'; name = 'bypassSpent' }
     # (2026-12-12, the owner's ask) A Kuva Larvling (its mercy makes a Kuva Lich): its creature, with the Queen's guard's
     # transmission ("KuvaLich/LichTeaseEvent/...") at the same moment.
+    # (2026-12-12, the owner's Earth exterminate) A syndicate's death squad: its warning transmission
+    # ("Dialog/Syndicates/NewLoka/DConsequence0930NewLoka"), then 9 s later its drop table loads with the squad (five
+    # Infested Ancients there, all of one type in the log: their kinds and deaths are not written).
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/Syndicates/'; rx = 'Dialog/Syndicates/(?<s>\w+)/DConsequence'; name = 'deathSquad' }
+    @{ key = 'SpectreBPDropTable'; rx = 'Spot-loading /Lotus/Types/DropTables/(?<s>\w+?)SpectreBPDropTable'; name = 'deathSquadHere' }
     @{ key = 'OnAgentCreated /Npc/KuvaLarvling'; rx = 'OnAgentCreated /Npc/KuvaLarvling'; name = 'larvling' }
     @{ key = 'Security Bypass picked up by'; rx = 'Security Bypass picked up by (?<av>\S+)'; name = 'bypassPick' }
     @{ key = 'Survival: Alarm panel hacked'; rx = 'Survival: Alarm panel hacked'; name = 'alarmHacked' }
@@ -1235,6 +1240,16 @@ function Add-PantheonLiveLines {
                 }
                 if ($a) { $a.bypassSpentAt = $at }
             }
+            'deathSquad' {
+                if ($a) {
+                    $syn = ConvertTo-PantheonSyndicateName $m.Groups['s'].Value
+                    $a.deathSquads = [int]$a.deathSquads + 1
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$syn sent a death squad: it arrives in about 9 s" -Notify
+                }
+            }
+            'deathSquadHere' {
+                if ($a) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$(ConvertTo-PantheonSyndicateName $m.Groups['s'].Value)'s death squad is here" }
+            }
             'larvling' {
                 if ($a) { $a.larvlings = [int]$a.larvlings + 1; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'A Kuva Larvling is here: a mercy on it makes a Kuva Lich' -Notify }
             }
@@ -1416,6 +1431,14 @@ function Add-PantheonLivePanelSample {
         Test-PantheonLivePanelAlert -Live $Live -A $a -Name $name -Value ([double]$nv.value) -At $At -Rearm
 
     }
+}
+
+function ConvertTo-PantheonSyndicateName {
+    # The syndicates' names as the game's paths write them (NewLoka, ArbitersOfHexis, Perrin...) in words.
+    param([string]$Key)
+    $known = @{ NewLoka = 'New Loka'; ArbitersOfHexis = 'Arbiters of Hexis'; Arbiters = 'Arbiters of Hexis'; SteelMeridian = 'Steel Meridian'; CephalonSuda = 'Cephalon Suda'; Suda = 'Cephalon Suda'; RedVeil = 'Red Veil'; Perrin = 'The Perrin Sequence'; PerrinSequence = 'The Perrin Sequence' }
+    if ($known.ContainsKey($Key)) { return $known[$Key] }
+    return ($Key -creplace '(?<=[a-z])(?=[A-Z])', ' ')
 }
 
 function Get-PantheonLiveLifeSupportLeft {
@@ -1652,6 +1675,7 @@ function Get-PantheonLiveView {
             # The running siphons' health, oldest first (pct $null until read); larvlings: Kuva Larvlings seen.
             siphonHealth = $(if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { @($a.siphonBars | ForEach-Object { [ordered]@{ pct = $(if ($null -ne $_.value -and $_.max) { [int][math]::Round(100 * $_.value / $_.max) } else { $null }); value = $_.value; y = $_.y; at = $_.at } }) } else { $null })
             larvlings = $(if ($a.Contains('larvlings')) { $a.larvlings } else { 0 })
+            deathSquads = $(if ($a.Contains('deathSquads')) { $a.deathSquads } else { 0 })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
