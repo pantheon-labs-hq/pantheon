@@ -139,7 +139,7 @@ function Get-PantheonLiveForecast {
     $win = { param([long]$base, $s, [string]$after) @{ from = $base + 1000 * $s[0]; likely = $base + 1000 * $s[1]; to = $base + 1000 * $s[2]; likelyFrom = $base + 1000 * $s[1] - 30000; likelyTo = $base + 1000 * $s[1] + 30000; after = $after } }
     $alive = @($a.bosses | Where-Object { -not $_.killedAt }).Count -gt 0
     # (2026-12-13, the owner: field bosses, the Acolytes and the Hakra, do not spawn on assassination missions.)
-    $noBoss = [string]$a['missionType'] -eq 'MT_ASSASSINATION'
+    $noBoss = [string]$a['missionType'] -in @('MT_ASSASSINATION', 'MT_ASCENSION')   # (2026-12-13, the owner: no Acolytes in Ascension)
     if (-not $alive -and $null -eq $a.pendingBossLevel -and -not $noBoss) {
         $last = $(if ($a.bosses.Count) { $a.bosses[$a.bosses.Count - 1] } else { $null })
         if ($last) { $out.boss = & $win ([long]$last.killedAt) $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = [long]$last.killedAt; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
@@ -586,6 +586,10 @@ $script:LiveRules = @(
     # (an assault squad boards every 31 s or so), the Sister, extraction.
     @{ key = 'AscensionMission.lua: Changing state to: '; rx = 'Changing state to: (?<k>CAVE PHASE|POD INTO ELEVATOR PHASE|ELEVATOR PHASE|SISTER_FIGHT|EXTRACTION PHASE)'; name = 'mode'; what = 'asState' }
     @{ key = 'AscensionMission.lua: Starting Assault Elevator'; name = 'mode'; what = 'asAssault' }
+    # (2026-12-13, the owner: "the three beacons are used to summon a sister of parvos at the top ... optional") The log
+    # has no line per beacon: Ordis's 'DSisBeacon' line (once, in the owner's run) and then the fight at the top.
+    @{ key = 'Main Elevator reach the top'; name = 'mode'; what = 'asTop' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/JadeShadows/Ascension/DSisBeacon'; name = 'mode'; what = 'asBeacon' }
     @{ key = 'Sister of Parvos died on Ascension'; name = 'mode'; what = 'asSister' }
     # (2026-12-13, the owner's Kuva Flood on a reactor Sabotage, Gradivus) The reactor's steps, and the Kuva siphon told by
     # the Lotus's and the Worm Queen's lines (the log has no other trace of it).
@@ -708,14 +712,16 @@ function Add-PantheonLiveModeLine {
                 'CAVE PHASE' { $d.state = 'cave'; & $ev 'objective' 'Ascension: hold the cave' }
                 'POD INTO ELEVATOR PHASE' { $d.state = 'pod'; & $ev 'objective' 'Cave cleared: get the pod into the elevator' }
                 'ELEVATOR PHASE' { $d.state = 'elevator'; $d.rideAt = $At; & $ev 'objective' 'The elevator is rising: hold it until the top' -Notify }
-                'SISTER_FIGHT' {
-                    $d.state = 'sister'; $d.sisterAt = $At
-                    $ride = $(if ($d.rideAt) { ' after ' + (& $mmss ($At - [long]$d.rideAt)) } else { '' })
-                    & $ev 'objective' "The elevator is at the top$($ride): a Sister of Parvos is here" -Notify
-                }
+                'SISTER_FIGHT' { $d.state = 'sister'; $d.sisterAt = $At; & $ev 'objective' 'The beacons summoned your Sister of Parvos: kill her' -Notify }
                 'EXTRACTION PHASE' { $d.state = 'extract'; & $ev 'objective' 'Ascension done: extract' }
             }
         }
+        'asTop' {
+            & $set 'ascension'; $d.topAt = $At
+            $sec = $(if ($d.rideAt) { [int][math]::Floor(($At - [long]$d.rideAt) / 1000) } else { 0 })
+            & $ev 'objective' ('The elevator is at the top' + $(if ($sec) { ' after {0}:{1:00}' -f [int][math]::Floor($sec / 60), ($sec % 60) } else { '' }))
+        }
+        'asBeacon' { & $set 'ascension'; if (-not $d.beacons) { $d.beacons = $At; & $ev 'objective' 'Sister beacons collected: she will be summoned at the top (Ordis)' } }
         'asAssault' { & $set 'ascension'; $d.assaults = [int]$d.assaults + 1; if ($d.assaults -eq 1) { & $ev 'objective' 'An assault squad is boarding the elevator' } }
         'asSister' {
             & $set 'ascension'; $d.sisterDone = $At
