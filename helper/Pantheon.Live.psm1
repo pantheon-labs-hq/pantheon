@@ -138,7 +138,9 @@ function Get-PantheonLiveForecast {
     # likelyFrom..likelyTo: the one minute most come in (after a kill, 282-342 s: 11 of the 24 bosses seen).
     $win = { param([long]$base, $s, [string]$after) @{ from = $base + 1000 * $s[0]; likely = $base + 1000 * $s[1]; to = $base + 1000 * $s[2]; likelyFrom = $base + 1000 * $s[1] - 30000; likelyTo = $base + 1000 * $s[1] + 30000; after = $after } }
     $alive = @($a.bosses | Where-Object { -not $_.killedAt }).Count -gt 0
-    if (-not $alive -and $null -eq $a.pendingBossLevel) {
+    # (2026-12-13, the owner: field bosses, the Acolytes and the Hakra, do not spawn on assassination missions.)
+    $noBoss = [string]$a['missionType'] -eq 'MT_ASSASSINATION'
+    if (-not $alive -and $null -eq $a.pendingBossLevel -and -not $noBoss) {
         $last = $(if ($a.bosses.Count) { $a.bosses[$a.bosses.Count - 1] } else { $null })
         if ($last) { $out.boss = & $win ([long]$last.killedAt) $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = [long]$last.killedAt; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
         elseif ($a.steelPath -or $a.node -match '^Tau' -or $a.name -match 'FORNAX|PERITA') {
@@ -177,7 +179,7 @@ function Get-PantheonLiveBossRing {
     $f = Get-PantheonLiveForecast -Activity $a
     if (-not $f.boss -and -not $a.bosses.Count) { return $null }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
-    return @{ pct = $pct; title = 'Boss'; sub = 'in the next 10 s'; note = $note }
+    return @{ pct = $pct; title = 'Boss'; sub = 'in the next minute'; note = $note }
 }
 
 function Get-PantheonLiveRainRing {
@@ -200,11 +202,12 @@ function Get-PantheonLiveRainRing {
     }
     if ($falling) { return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note } }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
-    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next 10 s'; note = $note }
+    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next minute'; note = $note }
 }
 
 function Get-PantheonLiveBossChance {
-    # The chance a boss comes in the next 10 seconds (as heimdall.js's heimdallBossChance): from the gaps seen (seconds
+    # (2026-12-13, the owner: the ring should near full as a spawn becomes imminent; over 10 s it stayed near 20%.)
+    # The chance a boss comes in the next minute (as heimdall.js's heimdallBossChance): from the gaps seen (seconds
     # from the window's base), each smoothed by 25 s, the share of those still to come that come within 10 s, kept
     # rising. Returns @{ now (0..1); at (seconds since the base); end; curve (every 5 s) } or $null. Curve: a cached one
     # (same base), as it only changes when a boss comes.
@@ -214,7 +217,7 @@ function Get-PantheonLiveBossChance {
     $phi = { param([double]$z) $t = 1 / (1 + 0.3275911 * [Math]::Abs($z) / [Math]::Sqrt(2)); $y = 1 - (((((1.061405429 * $t - 1.453152027) * $t) + 1.421413741) * $t - 0.284496736) * $t + 0.254829592) * $t * [Math]::Exp(-$z * $z / 2); if ($z -ge 0) { (1 + $y) / 2 } else { (1 - $y) / 2 } }
     $left = { param([double]$t) $s = 0.0; foreach ($x in $gaps) { $s += 1 - (& $phi (($t - $x) / $bw)) }; $s / $gaps.Count }
     # (Max(0.0, ...): with an int 0, PowerShell picks the whole-number Max and every chance came out 0.)
-    $p = { param([double]$t) $l = & $left $t; if ($l -lt 1e-4) { 0.99 } else { [Math]::Min(0.99, [Math]::Max(0.0, ($l - (& $left ($t + 10))) / $l)) } }
+    $p = { param([double]$t) $l = & $left $t; if ($l -lt 1e-4) { 0.99 } else { [Math]::Min(0.99, [Math]::Max(0.0, ($l - (& $left ($t + 60))) / $l)) } }
     $end = ($gaps | Measure-Object -Maximum).Maximum + 60
     if (-not $Curve) {
         $top = 0.0; $Curve = @(for ($t = 0; $t -le $end; $t += 5) { $top = [Math]::Max($top, (& $p $t)); $top })

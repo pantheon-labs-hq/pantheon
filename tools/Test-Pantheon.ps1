@@ -2950,13 +2950,13 @@ info={
         ($t -contains 'Relic chosen: Meso V13 Relic (Exceptional)') -and ($t -contains 'Relic closed (2 this mission): ability range and strength doubled') -and ($t -contains 'Relic closed (3 this mission): you got a buff') -and
         $rl.activity.relicsOpened -eq 3 -and @($rl.activity.relicRolls).Count -eq 1 -and (ConvertTo-PantheonLiveItemName 'LavosPrimeChassisBlueprint') -eq 'Lavos Prime Chassis Blueprint'
     }
-    Test-Check 'Boss chance in the next 10 s (the gauge over the game): none for 3 minutes after a kill, about 12% in the likely minute, only rising, the curve kept' {
+    Test-Check 'Boss chance in the next minute (the gauge over the game; 10 s until 2026-12-13): none for 3 minutes after a kill, about half in the likely minute, nearly full at the end, only rising, the curve kept' {
         $gw = @{ base = [long]1000000; gaps = @(230, 231, 242, 248, 268, 271, 281, 298, 301, 301, 302, 307, 307, 309, 314, 329, 342, 347, 356, 390, 393, 402, 413, 476, 528) }
         $c1 = Get-PantheonLiveBossChance -Window $gw -NowMs (1000000 + 60000)
         $c2 = Get-PantheonLiveBossChance -Window $gw -NowMs (1000000 + 310000) -Curve $c1.curve
         $c3 = Get-PantheonLiveBossChance -Window $gw -NowMs (1000000 + 580000) -Curve $c1.curve
         $rising = $true; for ($i = 1; $i -lt $c1.curve.Count; $i++) { if ($c1.curve[$i] -lt $c1.curve[$i - 1]) { $rising = $false } }
-        $c1.now -lt 0.01 -and $c2.now -gt 0.10 -and $c2.now -lt 0.15 -and $c3.now -gt 0.5 -and $rising -and $c1.end -eq 588 -and
+        $c1.now -lt 0.01 -and $c2.now -gt 0.45 -and $c2.now -lt 0.6 -and $c3.now -gt 0.95 -and $rising -and $c1.end -eq 588 -and
         $null -eq (Get-PantheonLiveBossChance -Window @{ base = [long]1; gaps = $null } -NowMs 5)
     }
     Test-Check 'Forecast: the next boss and Black Rain windows from the survival clock, a kill and a rain start; a warning once per window' {
@@ -3589,7 +3589,7 @@ info={
     $brNone = Get-PantheonLiveBossRing -Activity $bn.activity -NowMs $b0
     Test-Check 'Live (2026-12-12): the boss ring all mission: a boss up and for how long, the chance after, the last kill time' {
         $brUp.pct -eq 100 -and $brUp.title -eq 'Doppelganger' -and $brUp.sub -eq 'up for 0:25' -and $brUp.note -eq 'Last killed in 0:42' -and
-        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next 10 s' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone }
+        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next minute' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone }
     # Black Rain's ring: falling and for how long, then how long it lasted (first sign to last).
     $rr = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $rr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode', '200.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent12', '230.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent13', '290.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent14')
@@ -3735,6 +3735,13 @@ info={
     $shEv = @($sh.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): the ship loading ends a mission that wrote no MISSION_SCORE; the player is on the ship' {
         $sh.activity.kind -eq 'hub' -and $sh.activity.name -eq 'Your ship' -and ($shEv -contains 'Mission over') -and ($shEv -contains 'On your ship') -and $sh.previous.state -eq 'ended' -and $sh.previous.outcome -eq 'succeeded' }
+    # (2026-12-13, the owner) Field bosses do not spawn on assassination missions: no boss window there.
+    $nb = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $nb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Assassinate: H-09 Tank (Hollvania) - THE STEEL PATH',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode852')
+    $nb.activity.state = 'playing'; $nb.activity.startedAt = $nb.logStartMs + 30000; $nb.activity.steelPath = $true
+    Test-Check 'Live (2026-12-13): no boss forecast on an assassination mission (field bosses do not spawn there)' { $null -eq (Get-PantheonLiveForecast -Activity $nb.activity).boss }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

@@ -241,18 +241,28 @@ namespace Pantheon {
             $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
             $r = [single](24 * $k); $cx = [single](10 * $k + $r); $cy = [single]($h / 2.0)
             $pw = [single][Math]::Max(3, 5 * $k)
-            $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)), $pw), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
-            if ($pct -gt 0) {
-                $pen = New-Object System.Drawing.Pen $gold, $pw
-                $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-                $g.DrawArc($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r), -90, [single](3.6 * $pct))
+            # (2026-12-13, the owner) Zones the bar rises through: green no spawn (to 15%), yellow a low chance (to 45%),
+            # orange then red a spawn imminent. Each zone is tinted faintly on the empty track too.
+            # Black Rain (the owner): blue no rain, violet rain approaching, purple rain imminent.
+            $zones = $(if ($gaugeBox.name -eq 'rain') { @(@(0, 15, 80, 140, 240), @(15, 45, 150, 110, 240), @(45, 100, 170, 60, 210)) }
+                else { @(@(0, 15, 90, 200, 110), @(15, 45, 230, 200, 70), @(45, 75, 240, 140, 50), @(75, 100, 230, 70, 60)) })
+            $box = @([single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+            foreach ($z in $zones) {
+                $g.DrawArc((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(70, $z[2], $z[3], $z[4])), $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $z[0]), [single](3.6 * ($z[1] - $z[0])))
+            }
+            foreach ($z in $zones) {
+                if ($pct -le $z[0]) { break }
+                $to = [Math]::Min($pct, $z[1])
+                $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, $z[2], $z[3], $z[4])), $pw
+                if ($z[0] -eq 0) { $pen.StartCap = 'Round' }; if ($to -eq $pct) { $pen.EndCap = 'Round' }
+                $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $z[0]), [single](3.6 * ($to - $z[0])))
             }
             $t = "$pct%"; $sz = $g.MeasureString($t, $gaugeBox.small)
             $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
             $tx = [single]($cx + $r + 10 * $k)
             $grey = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))
             # The words the helper sends (title, sub, note: the last boss's kill time), defaults for the plain chance.
-            $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next 10 s' }); $t3 = [string]$d['note']
+            $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next minute' }); $t3 = [string]$d['note']
             $lh = $g.MeasureString('Ag', $gaugeBox.small).Height - 2 * $k
             $ty = [single]($cy - $lh * $(if ($t3) { 1.5 } else { 1 }))
             $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
