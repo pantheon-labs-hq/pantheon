@@ -358,6 +358,11 @@ $script:LiveRules = @(
     @{ key = 'Host wants to continue'; rx = 'Host wants to continue(?<force>!)?'; name = 'voteHost' }
     @{ key = 'Everyone wants to '; rx = 'Everyone wants to (?<w>continue|cancel)'; name = 'voteResult' }
     @{ key = 'SyndicateXP base for mission'; rx = 'SyndicateXP base for mission: (?<n>\d+)'; name = 'standing' }
+    # (2026-12-12, the owner's Steel Meridian mission on E Gate) A syndicate mission's own lines in the MissionInfo the
+    # host loads: the syndicate, the standing it gives on success and the rank it asks for ({rank,rank}).
+    @{ key = '    syndicateTag='; rx = '^\s+syndicateTag=(?<s>\w+?)(Syndicate)?\s*$'; name = 'syndicateTag' }
+    @{ key = '    syndicateXP='; rx = '^\s+syndicateXP=(?<n>\d+)'; name = 'syndicateXP' }
+    @{ key = '    syndicateTitle='; rx = '^\s+syndicateTitle=\{(?<r>\d+)'; name = 'syndicateTitle' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
     @{ key = 'MISSION_SCORE'; rx = 'Sys \[Info\]: MISSION_SCORE (?<node>\S+)'; name = 'score' }
@@ -959,6 +964,14 @@ function Add-PantheonLiveLines {
                     if ($a.vote.result -eq 'leave') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Notify } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text }
                 }
             }
+            'syndicateTag' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $a.syndicate = @{ name = (ConvertTo-PantheonSyndicateName $m.Groups['s'].Value); bonus = $null; rank = $null }
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "A $($a.syndicate.name) mission"
+                }
+            }
+            'syndicateXP' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.bonus = [int]$m.Groups['n'].Value } }
+            'syndicateTitle' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.rank = [int]$m.Groups['r'].Value } }
             'standing' {
                 if ($a -and $a.kind -eq 'mission') {
                     $n = [long]$m.Groups['n'].Value
@@ -1754,6 +1767,7 @@ function Get-PantheonLiveView {
             siphonHealth = $(if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { @($a.siphonBars | ForEach-Object { [ordered]@{ pct = $(if ($null -ne $_.value -and $_.max) { [int][math]::Round(100 * $_.value / $_.max) } else { $null }); value = $_.value; y = $_.y; at = $_.at } }) } else { $null })
             larvlings = $(if ($a.Contains('larvlings')) { $a.larvlings } else { 0 })
             deathSquads = $(if ($a.Contains('deathSquads')) { $a.deathSquads } else { 0 })
+            syndicate = $(if ($a.Contains('syndicate') -and $a.syndicate) { [ordered]@{ name = $a.syndicate.name; bonus = $a.syndicate.bonus; rank = $a.syndicate.rank } } else { $null })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }

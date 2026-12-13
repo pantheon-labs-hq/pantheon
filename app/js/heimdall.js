@@ -351,6 +351,7 @@ function heimdallActivityCards(a, now, live) {
     cards.push(heimdallCard('Objective', value, note, extra,
       screen.length ? 'On screen: ' + screen.join(' · ') : null,
       a.focus ?'Focus from orbs: ' + Number(a.focus).toLocaleString() : null,
+      a.syndicate ? 'A ' + a.syndicate.name + ' mission' + (a.syndicate.bonus ? ': ' + Number(a.syndicate.bonus).toLocaleString() + ' standing on success' : '') + (a.syndicate.rank ? ' (asks for rank ' + a.syndicate.rank + ')' : '') : null,
       a.standing ? 'Standing so far: ' + Number(a.standing).toLocaleString() + (a.standingAt ? ' (at ' + heimdallClock(a.standingAt) + ')' : '') : null,
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,
       a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,

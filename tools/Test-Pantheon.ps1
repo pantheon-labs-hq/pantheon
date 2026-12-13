@@ -3473,6 +3473,11 @@ info={
     Test-Check 'Live (2026-12-12): a syndicate''s death squad is told at its warning (9 s ahead) and on arrival' {
         ($ds.notify -contains 'New Loka sent a death squad: it arrives in about 9 s') -and ($ds.ev -contains "New Loka's death squad is here") -and $ds.a.deathSquads -eq 1 -and
         @($ds.ev | Where-Object { $_ -like '*sent a death squad*' }).Count -eq 1 }
+    # A syndicate mission (2026-12-12): the syndicate, its success bonus and the rank it asks for, from the MissionInfo.
+    $sy = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sy -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: E Gate (Venus) - SYNDICATE', '20.001 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"SolNode128_Syndicate"} with MissionInfo: ', '    missionType=MT_DEFENSE', '    faction=FC_CORPUS', '    syndicateTag=SteelMeridianSyndicate', '    syndicateXP=5840', '    syndicateTitle={5,5}', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode128')
+    $syv = (Get-PantheonLiveView -Live $sy).activity.syndicate
+    Test-Check 'Live (2026-12-12): a syndicate mission: Steel Meridian, 5,840 standing on success, rank 5' { $syv -and $syv.name -eq 'Steel Meridian' -and $syv.bonus -eq 5840 -and $syv.rank -eq 5 }
     # The boss ring's words (2026-12-12): up with its time, the last kill's time, none outside a boss mission.
     $br = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $br -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
