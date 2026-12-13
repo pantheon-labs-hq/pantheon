@@ -3648,11 +3648,12 @@ info={
         '60.000 Sys [Info]: TennoAvatar20 with ID 20 [0x2] has new player: MateOne', '60.040 Game [Info]: TennoAvatar20 - changing anim controller to DemonFrameAnimController',
         '61.000 Sys [Info]: TennoAvatar30 with ID 30 [0x3] has new player: MateTwo', '61.040 Game [Info]: TennoAvatar30 - set damage controller: /Lotus/Powersuits/Wraith/WraithDamageController', '61.041 Game [Info]: TennoAvatar30 - changing anim controller to WraithAnimController',
         '62.000 Sys [Info]: TennoAvatar40 with ID 40 [0x4] has new player: MateThree',
+        '63.500 Sys [Info]: Starting load for MateFour', '63.600 Sys [Info]: Spot-loading /Lotus/Powersuits/MonkeyKing/MonkeyKingPassive.lua', '63.700 Sys [Info]: Load complete for MateFour', '63.800 Sys [Info]: TennoAvatar50 with ID 50 [0x5] has new player: MateFour', '64.000 Sys [Info]: Spot-loading /Lotus/Powersuits/Fairy/FairyPassive.lua',
         '63.000 Game [Info]: TennoAvatarHubPeer5 - changing anim controller to FairyAnimController')
     $sqfV = (Get-PantheonLiveView -Live $sqf).activity.frames
     Set-PantheonLiveFrameNames -Names @{}
     Test-Check 'Live (2026-12-13): each squad member''s Warframe is named from their avatar''s animation set (none for a standard set or a hub avatar)' {
-        $sqfV['MateOne'] -eq 'Uriel' -and $sqfV['MateTwo'] -eq 'Sevagoth' -and $sqfV['SomeTenno'] -eq 'Sirius Orion' -and -not $sqfV.Contains('MateThree') -and @($sqfV.Keys).Count -eq 3 -and
+        $sqfV['MateOne'] -eq 'Uriel' -and $sqfV['MateTwo'] -eq 'Sevagoth' -and $sqfV['SomeTenno'] -eq 'Sirius Orion' -and -not $sqfV.Contains('MateThree') -and $sqfV['MateFour'] -eq 'Monkey King' -and @($sqfV.Keys).Count -eq 4 -and
         (Get-PantheonLiveLineRule -Line 'Game [Info]: TennoAvatar20 - changing anim controller to DemonFrameAnimController') -eq 'frameKind' }
     # (2026-12-13, the owner's bounties) A loadout changed in a bounty's countdown re-syncs the hub it was chosen in: the
     # bounty keeps its name (it was shown by its node code, and its faction and levels went to the wrong activity).

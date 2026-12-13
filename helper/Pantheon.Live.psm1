@@ -93,6 +93,10 @@ function New-PantheonLiveActivity {
         # DemonFrameAnimController" (the game's folder name for the Warframe). Only Warframes with their own animation set
         # write it (5 of 6 seen); a Prime cannot be told from its base Warframe.
         frames = @{}
+        # (2026-12-13) A second source, by player: the Warframe passive the game loads while that player joins (host only:
+        # "Starting load for <name>" ... "Spot-loading /Lotus/Powersuits/MonkeyKing/MonkeyKingPassive.lua" ... "Load
+        # complete for <name>"). Nothing is loaded when another player already brought the same Warframe.
+        framesByPlayer = @{}
         # A Security Bypass put in the console: Lotus's "bypass used" line, sent to the player who used it. In the owner's
         # Kuva survival (2026-12-12) the reward round it was used in took 246 s against 306-307 s: the clock ran at double
         # speed for about a minute. Uses stack for time, not speed (owner): each adds about a minute to the end (fastUntil).
@@ -365,6 +369,13 @@ function Get-PantheonLiveSquadFrames {
         $k = $a.frames[$av]; $who = ([string]$a.avatars[$av] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
         if (-not $k -or -not $who) { continue }
         $out[$who] = $(if ($script:LiveFrameNames.ContainsKey($k)) { $script:LiveFrameNames[$k] } else { ($k -creplace '([a-z])([A-Z])', '$1 $2') })
+    }
+    if ($a.Contains('framesByPlayer')) {
+        foreach ($who in @($a.framesByPlayer.Keys)) {
+            if ($out.Contains($who)) { continue }
+            $k = $a.framesByPlayer[$who]
+            $out[$who] = $(if ($script:LiveFrameNames.ContainsKey($k)) { $script:LiveFrameNames[$k] } else { ($k -creplace '([a-z])([A-Z])', '$1 $2') })
+        }
     }
     return $out
 }
@@ -1011,6 +1022,15 @@ function Add-PantheonLiveLines {
                         if ($ns.level -lt $gi.levelMin) { $gi.levelMin = $ns.level }; if ($ns.level -gt $gi.levelMax) { $gi.levelMax = $ns.level }
                     }
                 }
+            }
+        }
+        if ($Live.activity -and $Live.activity.Contains('framesByPlayer')) {
+            if ($line.Contains('Starting load for ')) { $lm = [regex]::Match($line, 'Sys \[Info\]: Starting load for (?<who>\S+)\s*$'); if ($lm.Success) { $Live['joinLoading'] = $lm.Groups['who'].Value } }
+            elseif ($line.Contains('Load complete for ')) { $Live['joinLoading'] = $null }
+            elseif ($Live['joinLoading'] -and $line.Contains('Spot-loading /Lotus/Powersuits/')) {
+                $pm = [regex]::Match($line, 'Spot-loading /Lotus/Powersuits/(?<k>[A-Za-z]+)/\k<k>Passive\.lua')
+                $jw = ([string]$Live['joinLoading'] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                if ($pm.Success -and $jw -and -not $Live.activity.framesByPlayer.ContainsKey($jw)) { $Live.activity.framesByPlayer[$jw] = $pm.Groups['k'].Value }
             }
         }
         if ($line.Contains(' - changing anim controller to ') -and $Live.activity) {
