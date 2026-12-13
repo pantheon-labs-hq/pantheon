@@ -30,6 +30,9 @@ function New-PantheonLiveState {
         tradeText = New-Object System.Text.StringBuilder; tradeOpen = $false; tradeDirty = $false
         trades = @(); purchases = @()
         portau = $null   # (s59) the Portau game being played, or the last one
+        # (2026-12-12, the owner's EE.log watcher, dev only) When set, every whole line read is kept here for the watcher
+        # (Pantheon.LogWatch.psm1), which takes them after each look.
+        watchBuffer = $null
     }
     return $live
 }
@@ -825,6 +828,32 @@ function Close-PantheonLivePortau {
     $g.outcome = $(if ($s.me -gt $s.them) { 'won' } elseif ($s.me -lt $s.them) { 'lost' } else { 'tie' })
     $note = $(if ($g.start -lt 0) { ' (from the log; the first card unseen)' } else { '' })
     Add-PantheonLiveEvent -Live $Live -At $At -Kind 'portau' -Text ("Portau: $($g.outcome) $($s.me)-$($s.them)$note")
+}
+
+function Get-PantheonLiveLineRule {
+    # (2026-12-12, the owner's EE.log watcher) What the live reader does with one line: the name of the rule or special
+    # case that takes it ('mode:ssTornado', 'agent', ...), 'miss:<rule>' when a rule's key is in the line but its pattern
+    # does not match (a line shape the rule does not know), or $null when nothing takes it. Mirrors Add-PantheonLiveLines.
+    param([string]$Line)
+    if (-not $Line) { return $null }
+    # The rules come first (the special cases below do not stop them).
+    $k = 0
+    foreach ($key in $script:LiveKeys) {
+        if ($Line.Contains($key)) {
+            $rule = $script:LiveRules[$k]
+            $nm = $(if ($rule.Contains('what')) { "$($rule.name):$($rule.what)" } else { $rule.name })
+            if ([regex]::IsMatch($Line, $rule.rx)) { return $nm }
+            $miss = "miss:$nm"; break
+        }
+        $k++
+    }
+    if ($Line.Contains(' trade') -or $Line.Contains('Purchase') -or $Line.Contains('Conversation option') -or $Line.Contains('Vendor.swf') -or $Line.Contains('DialogWithCards') -or $Line.Contains('Manifest) starting')) { return 'trade' }
+    if ($Line.Contains('OnAgentCreated /Npc/')) { return 'agent' }
+    if ($Line.Contains(' has new player: ')) { return 'newPlayer' }
+    if ($Line.Contains(' from a level ')) { return 'acolyteLevel' }
+    if ($Line.Contains('WaveDefend.lua: Next spawn')) { return 'nextSpawn' }
+    if (Test-Path variable:miss) { return $miss }
+    return $null
 }
 
 function Add-PantheonLiveLines {
@@ -1779,7 +1808,9 @@ function Update-PantheonLiveFile {
     $cut = $text.LastIndexOf("`n")
     if ($cut -lt 0) { $Live.carry = $text; return $true }
     $Live.carry = $text.Substring($cut + 1)
-    Add-PantheonLiveLines -Live $Live -Lines ($text.Substring(0, $cut) -split "`r?`n")
+    $lines = $text.Substring(0, $cut) -split "`r?`n"
+    Add-PantheonLiveLines -Live $Live -Lines $lines
+    if ($null -ne $Live.watchBuffer) { $Live.watchBuffer.AddRange([string[]]$lines) }
     return $true
 }
 
@@ -1839,4 +1870,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing

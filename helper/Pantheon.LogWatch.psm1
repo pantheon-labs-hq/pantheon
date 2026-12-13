@@ -1,0 +1,406 @@
+Set-StrictMode -Version Latest
+
+# Pantheon EE.log watcher (2026-12-12, the owner's ask; dev builds only).
+#
+# Watches every line the game writes to EE.log, beside Heimdall's live reader (Pantheon.Live.psm1), for three things:
+#  1. What we understand: each line is cut down to its type (numbers, ids, long paths and player names taken out),
+#     and each type is sorted as read (a live rule takes it), noise or history (named in helper\logwatch-catalog.json),
+#     miss (a rule's key is in it but its pattern fails) or unknown. The share of lines of each is the coverage.
+#  2. What changes: Heimdall's own events (missions, bosses, downs ...) are copied to a feed with the watcher's own.
+#  3. What is not resolved: flags for values read but not translated, contradictions and the like (Get-PantheonLogWatchFlags).
+#  4. The log's own words (lexicon.json): the names it uses for places, creatures, scripts, screens, states, game paths
+#     and more, each with its category, how often and where it was seen, and its meaning when the log itself gives it
+#     (a node from the "Mission name" line before it, a creature from Defense's "Next spawn" line) or Heimdall knows it.
+#  5. Situations (situations\): the lines around each kind of moment (a boss, a down, a mission's start or end, a new
+#     kind of line ...) filed by the moment and its mission's mode and faction, a few of each kept, for looking up later.
+#
+# Everything is written under the data folder (%LOCALAPPDATA%\Pantheon\dev-logwatch), never into the repository: the
+# examples of lines hold player names. The feed (feed.jsonl, one JSON object a line, numbered) is read with
+# tools\Read-PantheonLogWatch.ps1, which keeps each reader's place (readers.json), so a session can catch up on what
+# happened since its last look and follow it live.
+
+$script:LogWatchMaxTypes = 20000          # types kept; more are counted as 'overflow'
+$script:LogWatchExampleChars = 300
+$script:LogWatchSaveMs = 60000            # the types file is written at most once a minute
+$script:LogWatchCoverageMs = 600000       # a coverage line in the feed every 10 minutes while lines come
+$script:LogWatchLinesPerLook = 4000   # lines sorted a look (twice a second), so catching up never holds the helper long
+$script:LogWatchFeedMaxBytes = 5MB        # then the feed is moved to feed.1.jsonl and a new one started
+$script:LogWatchSituationBefore = 40      # lines (not noise) kept before a moment
+$script:LogWatchSituationAfter = 20       # and after it
+$script:LogWatchSituationKeep = 6         # examples kept of each situation: the first 3 and the latest 3
+# The log's words by category: a pattern whose group 't' is the term. The first that matches a piece of a line wins.
+$script:LogWatchTermRules = @(
+    @{ cat = 'node'; rx = '\b(?<t>(?:Sol|Clan|Settlement|Tau|Zariman|Entrati|Duviri|Hollvania|Event|Pvp|Dark|Crewship|Sentient|Proxima|Railjack)?Node\d+)\b' }
+    @{ cat = 'creature'; rx = '/Npc/(?<t>[A-Za-z_]+?)(?:Agent[A-Z]?)?\d*\b' }
+    @{ cat = 'avatar'; rx = '\b(?<t>[A-Z][A-Za-z]+?Avatar)\d+\b' }
+    @{ cat = 'script'; rx = '\b(?<t>[A-Za-z]\w+)\.lua\b' }
+    @{ cat = 'screen'; rx = '\b(?<t>[A-Za-z]\w+)\.swf\b' }
+    @{ cat = 'missionType'; rx = '\b(?<t>MT_[A-Z_]+)\b' }
+    @{ cat = 'faction'; rx = '\b(?<t>FC_[A-Z_]+)\b' }
+    @{ cat = 'state'; rx = '\b(?<t>(?:SS|LS|PM|CS)_[A-Z_]+)\b' }
+    @{ cat = 'path'; rx = '(?<t>/Lotus/[A-Za-z]+/[A-Za-z]+(?:/[A-Za-z0-9_]+)*)' }
+)
+# Creatures the game makes that are not enemies (the owner's Carpo Incursion, 2026-12-12): the player's companion and its
+# Void Bond clones, the hound's parts, the pickup guide, and enemies made again when disarmed.
+$script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPickupGuide|GenericDisarmed|\w*Sentinel\w*|\w*Kubrow\w*|\w*Kavat\w*|\w*Predasite\w*|\w*Vulpaphyla\w*|\w*MoaPet\w*|\w*Helminth\w*)$'
+
+function ConvertTo-PantheonLogWatchType {
+    # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
+    # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
+    param([string]$Line, [string[]]$Names)
+    $t = [regex]::Replace($Line, '^\s*\d+\.\d+\s+', '')
+    if ($t -match '^\s') {
+        $m = [regex]::Match($t, '^\s+([A-Za-z_][\w.]*)\s*=')
+        if ($m.Success) { return '  ' + $m.Groups[1].Value + '=*' }
+        $t = '  ' + $t.Trim()
+    }
+    foreach ($n in $Names) { if ($n -and $n.Length -ge 3) { $t = $t.Replace($n, '<player>') } }
+    $t = [regex]::Replace($t, '(/Lotus/[^/\s"'']+/[^/\s"'']+)/[^\s,;)"''\]]*', '$1/~')
+    $t = [regex]::Replace($t, '\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b', '<guid>')
+    $t = [regex]::Replace($t, '0x[0-9A-Fa-f]+', '<hex>')
+    $t = [regex]::Replace($t, '\b[0-9a-f]{24}\b', '<id>')
+    $t = [regex]::Replace($t, '-?\d+(?:[.,:]\d+)*', '#')
+    if ($t.Length -gt 180) { $t = $t.Substring(0, 180) + '...' }
+    return $t
+}
+
+function Get-PantheonLogWatchCatalog {
+    # helper\logwatch-catalog.json: the types we know need nothing from us ('noise'), those the history reader takes
+    # ('history') and those to keep an eye on ('watch'), each by its type's start ('prefix') or the whole type ('type').
+    param([string]$Path)
+    $out = New-Object System.Collections.ArrayList
+    if ($Path -and (Test-Path -LiteralPath $Path)) {
+        $j = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($e in @($j.entries)) { $get = { param($n) $p = $e.PSObject.Properties[$n]; if ($p) { [string]$p.Value } else { '' } }; [void]$out.Add(@{ prefix = (& $get 'prefix'); type = (& $get 'type'); status = (& $get 'status'); note = (& $get 'note') }) }
+    }
+    return @($out)
+}
+
+function Get-PantheonLogWatchCatalogStatus {
+    param($Catalog, [string]$Type)
+    foreach ($e in $Catalog) {
+        if ($e.type -and $Type -eq $e.type) { return $e.status }
+        if ($e.prefix -and $Type.StartsWith($e.prefix)) { return $e.status }
+    }
+    return $null
+}
+
+function New-PantheonLogWatchState {
+    # The watcher's state, with the types seen in earlier runs (types.json) and the feed's last number.
+    param([string]$Root, [string]$CatalogPath)
+    if (-not (Test-Path -LiteralPath $Root)) { [void](New-Item -ItemType Directory -Path $Root -Force) }
+    $w = @{
+        root = $Root; catalogPath = $CatalogPath; catalog = @(Get-PantheonLogWatchCatalog -Path $CatalogPath)
+        types = @{}; overflow = [long]0; seq = [long]0; savedAt = [long]0; dirty = $false
+        counts = @{ read = [long]0; noise = [long]0; history = [long]0; watch = [long]0; miss = [long]0; unknown = [long]0 }
+        window = @{ read = [long]0; noise = [long]0; history = [long]0; watch = [long]0; miss = [long]0; unknown = [long]0 }
+        windowAt = [long]0; newInWindow = New-Object System.Collections.ArrayList
+        caughtUp = $false; lastEventId = [long]0; flagged = @{}; snapshot = $null; outcomeSeenAt = [long]0
+        lexicon = @{}; lexiconDirty = $false
+        recent = New-Object System.Collections.Generic.Queue[string]; pending = New-Object System.Collections.ArrayList
+        context = @{ mission = $null; node = $null; missionType = $null; faction = $null; tileset = $null; enemySpec = $null; levels = $null }
+        startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+    $tp = Join-Path $Root 'types.json'
+    if (Test-Path -LiteralPath $tp) {
+        try {
+            $j = Get-Content -LiteralPath $tp -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in @($j.types)) { $w.types[[string]$p.type] = @{ status = [string]$p.status; rule = [string]$p.rule; count = [long]$p.count; first = [long]$p.first; last = [long]$p.last; example = [string]$p.example; known = $true } }
+        } catch { }
+    }
+    $lp = Join-Path $Root 'lexicon.json'
+    if (Test-Path -LiteralPath $lp) {
+        try {
+            $j = Get-Content -LiteralPath $lp -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in @($j.terms)) { $w.lexicon["$($p.category)|$($p.term)"] = @{ term = [string]$p.term; category = [string]$p.category; meaning = [string]$p.meaning; meaningFrom = [string]$p.meaningFrom; count = [long]$p.count; first = [long]$p.first; last = [long]$p.last; scripts = @{} } }
+        } catch { }
+    }
+    $fp = Join-Path $Root 'feed.jsonl'
+    if (Test-Path -LiteralPath $fp) {
+        $lastLine = Get-Content -LiteralPath $fp -Tail 1 -Encoding UTF8
+        if ($lastLine) { try { $w.seq = [long]($lastLine | ConvertFrom-Json).seq } catch { } }
+    }
+    return $w
+}
+
+function Add-PantheonLogWatchFeed {
+    # One entry in the feed: @{ seq; at; kind; text; data }. Kinds: start, caughtUp, event (Heimdall's), state, newType,
+    # miss, flag, coverage.
+    param($Watch, [long]$At, [string]$Kind, [string]$Text, $Data = $null)
+    $Watch.seq++
+    $e = [ordered]@{ seq = $Watch.seq; at = $At; kind = $Kind; text = $Text }
+    if ($null -ne $Data) { $e.data = $Data }
+    $fp = Join-Path $Watch.root 'feed.jsonl'
+    if ((Test-Path -LiteralPath $fp) -and (Get-Item -LiteralPath $fp).Length -gt $script:LogWatchFeedMaxBytes) {
+        Move-Item -LiteralPath $fp -Destination (Join-Path $Watch.root 'feed.1.jsonl') -Force
+    }
+    [IO.File]::AppendAllText($fp, (($e | ConvertTo-Json -Compress -Depth 6) + "`n"), (New-Object Text.UTF8Encoding $false))
+}
+
+function Add-PantheonLogWatchLines {
+    # Sorts each line by its type. A type is sorted once, from the first line of it seen (a rule, the catalog, or unknown);
+    # a type the live rules only miss is sorted again from each new line until one is read.
+    param($Watch, [string[]]$Lines, [long]$NowMs, [string[]]$Names)
+    foreach ($line in $Lines) {
+        if (-not $line -or -not $line.Trim()) { continue }
+        $t = ConvertTo-PantheonLogWatchType -Line $line -Names $Names
+        $e = $Watch.types[$t]
+        if (-not $e) {
+            if ($Watch.types.Count -ge $script:LogWatchMaxTypes) { $Watch.overflow++; continue }
+            $e = @{ status = $null; rule = $null; count = [long]0; first = $NowMs; last = $NowMs; example = $null; known = $false }
+            $Watch.types[$t] = $e
+        }
+        if (-not $e.status -or $e.status -eq 'miss' -or $e.status -eq 'unknown') {
+            $rule = Get-PantheonLiveLineRule -Line $line
+            $cat = Get-PantheonLogWatchCatalogStatus -Catalog $Watch.catalog -Type $t
+            $old = $e.status
+            $e.rule = $rule
+            $e.status = $(if ($rule -and -not $rule.StartsWith('miss:')) { 'read' } elseif ($cat) { $cat } elseif ($rule) { 'miss' } else { 'unknown' })
+            if (-not $e.example -or $e.status -ne $old) { $e.example = $(if ($line.Length -gt $script:LogWatchExampleChars) { $line.Substring(0, $script:LogWatchExampleChars) } else { $line }) }
+            if (-not $e.known -and $Watch.caughtUp -and $e.status -in 'unknown', 'miss') {
+                [void]$Watch.newInWindow.Add($t)
+                $what = $(if ($e.status -eq 'miss') { "A line with the key of rule $($rule.Substring(5)) that its pattern does not read" } else { 'A new kind of line nothing reads' })
+                Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind $e.status -Text $what -Data ([ordered]@{ type = $t; example = $e.example })
+                if ($Watch.Contains('live') -and $Watch.live) { Start-PantheonLogWatchSituation -Watch $Watch -Live $Watch.live -Kind "new-$($e.status)" -Text "$what`: $t" -NowMs $NowMs }
+            }
+            $e.known = $true
+        }
+        $e.count++; $e.last = $NowMs
+        $Watch.counts[$e.status]++; $Watch.window[$e.status]++
+        $Watch.dirty = $true
+        if ($e.status -ne 'noise') {
+            Update-PantheonLogWatchContext -Watch $Watch -Line $line
+            Add-PantheonLogWatchTerms -Watch $Watch -Line $line -NowMs $NowMs
+            $masked = $line; foreach ($n in $Names) { if ($n -and $n.Length -ge 3) { $masked = $masked.Replace($n, '<player>') } }
+            if ($masked.Length -gt 400) { $masked = $masked.Substring(0, 400) + '...' }
+            $Watch.recent.Enqueue($masked); while ($Watch.recent.Count -gt $script:LogWatchSituationBefore) { [void]$Watch.recent.Dequeue() }
+            foreach ($p in $Watch.pending) { if ($p.after.Count -lt $script:LogWatchSituationAfter) { [void]$p.after.Add($masked) } }
+        }
+    }
+}
+
+function Add-PantheonLogWatchTerms {
+    # The log's words in one line into the lexicon, with the script that wrote it (the lines of a block have none).
+    param($Watch, [string]$Line, [long]$NowMs)
+    $sm = [regex]::Match($Line, '\b([A-Za-z]\w+)\.lua:')
+    $script = $(if ($sm.Success) { $sm.Groups[1].Value } else { '' })
+    foreach ($r in $script:LogWatchTermRules) {
+        foreach ($m in [regex]::Matches($Line, $r.rx)) {
+            $term = $m.Groups['t'].Value
+            if (-not $term -or $term.Length -lt 3) { continue }
+            $k = "$($r.cat)|$term"
+            $e = $Watch.lexicon[$k]
+            if (-not $e) { $e = @{ term = $term; category = $r.cat; meaning = ''; meaningFrom = ''; count = [long]0; first = $NowMs; last = $NowMs; scripts = @{} }; $Watch.lexicon[$k] = $e }
+            $e.count++; $e.last = $NowMs
+            if ($script -and $e.scripts.Count -lt 8) { $e.scripts[$script] = $true }
+            $Watch.lexiconDirty = $true
+        }
+    }
+}
+
+function Set-PantheonLogWatchMeaning {
+    # A term's meaning, when the log or Heimdall gives it; a meaning taken from Heimdall's data wins over one guessed.
+    param($Watch, [string]$Category, [string]$Term, [string]$Meaning, [string]$From)
+    if (-not $Term -or -not $Meaning) { return }
+    $k = "$Category|$Term"
+    $e = $Watch.lexicon[$k]
+    if (-not $e) { $e = @{ term = $Term; category = $Category; meaning = ''; meaningFrom = ''; count = [long]0; first = [long]0; last = [long]0; scripts = @{} }; $Watch.lexicon[$k] = $e }
+    if ($e.meaning -ne $Meaning) { $e.meaning = $Meaning; $e.meaningFrom = $From; $Watch.lexiconDirty = $true }
+}
+
+function Update-PantheonLogWatchContext {
+    # What the log says about the mission being loaded: its name, node, type, faction, tileset, enemy set and levels
+    # (the "Mission name" line and the MissionInfo block after it). The node's meaning is its mission's name.
+    param($Watch, [string]$Line)
+    $c = $Watch.context
+    # Other lines that name a node: "EliteAlertMission at SolNode87 (Jupiter - Ganymede)", "Cached mission name=Elara
+    # (Jupiter) - Archon Hunt (SolNode100)".
+    $nm = [regex]::Match($Line, ' at (?<node>[A-Za-z]*Node\d+) \((?<n>[^)]+)\)')
+    if ($nm.Success) { $pp = $nm.Groups['n'].Value -split ' - ', 2; if ($pp.Count -eq 2) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'node' -Term $nm.Groups['node'].Value -Meaning "$($pp[1]) ($($pp[0]))" -From 'a mission at <node> line' } }
+    $nm = [regex]::Match($Line, 'mission name=(?<n>[^=]+?\([^)]+\))[^()]*\((?<node>[A-Za-z]*Node\d+)')
+    if ($nm.Success) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'node' -Term $nm.Groups['node'].Value -Meaning $nm.Groups['n'].Value.Trim() -From 'Cached mission name line' }
+    $nm = [regex]::Match($Line, 'NodeRollOver (?<node>[A-Za-z]*Node\d+) - (?<n>.+?)\s*$')   # the star chart's hover
+    if ($nm.Success) { $e0 = $Watch.lexicon['node|' + $nm.Groups['node'].Value]; if (-not $e0 -or -not $e0.meaning) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'node' -Term $nm.Groups['node'].Value -Meaning ((Get-Culture).TextInfo.ToTitleCase($nm.Groups['n'].Value.ToLower())) -From 'star chart hover line' } }
+    $m = [regex]::Match($Line, 'Mission name: (?<n>.+?)\s*$')
+    if ($m.Success) { $c.mission = $m.Groups['n'].Value; $c.node = $null; $c.missionType = $null; $c.faction = $null; $c.tileset = $null; $c.enemySpec = $null; $c.levels = $null; return }
+    if ($Line -match '^\s+(?<k>missionType|faction|levelOverride|enemySpec|minEnemyLevel|maxEnemyLevel|location)=(?<v>\S+)') {
+        switch ($Matches.k) {
+            'missionType' { $c.missionType = $Matches.v }
+            'faction' { $c.faction = $Matches.v }
+            'levelOverride' { $c.tileset = ($Matches.v -split '/')[-1] }
+            'enemySpec' { $c.enemySpec = ($Matches.v -split '/')[-1] }
+            'minEnemyLevel' { $c.levels = "$($Matches.v)-" }
+            'maxEnemyLevel' { $c.levels = "$($c.levels)$($Matches.v)" }
+            'location' { $c.node = $Matches.v; if ($c.mission) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'node' -Term $Matches.v -Meaning ($c.mission -replace '\s+-\s+.*$', '') -From 'Mission name line' } }
+        }
+    }
+}
+
+function Get-PantheonLogWatchSituationKey {
+    # Where a moment is filed: its kind, then the mission's mode and faction when in one ("boss/extermination-corpus").
+    param($Watch, $Live, [string]$Kind)
+    $a = $Live.activity
+    $mode = $(if ($a -and $a.kind -eq 'mission' -and $a['objective'] -and $a['objective']['mode']) { [string]$a['objective']['mode'] } elseif ($a) { [string]$a.kind } else { 'none' })
+    $fac = $(if ($Watch.context.faction) { ($Watch.context.faction -replace '^FC_', '').ToLower() } else { '' })
+    $k = "$Kind/$mode$(if ($fac) { "-$fac" })"
+    return ($k -replace '[^\w/-]', '_')
+}
+
+function Start-PantheonLogWatchSituation {
+    # A moment: the lines before it now, those after it as they come; written once enough have come (or 60 s passed).
+    param($Watch, $Live, [string]$Kind, [string]$Text, [long]$NowMs)
+    $key = Get-PantheonLogWatchSituationKey -Watch $Watch -Live $Live -Kind $Kind
+    [void]$Watch.pending.Add(@{ key = $key; text = $Text; at = $NowMs; before = $Watch.recent.ToArray(); after = New-Object System.Collections.ArrayList; context = $Watch.context.Clone() })
+}
+
+function Complete-PantheonLogWatchSituations {
+    # Writes the moments whose lines after have come; keeps the first 3 and the latest 3 of each kind; index.json lists them.
+    param($Watch, [long]$NowMs, [switch]$All)
+    $done = @($Watch.pending | Where-Object { $All -or $_.after.Count -ge $script:LogWatchSituationAfter -or ($NowMs - $_.at) -ge 60000 })
+    if (-not $done.Count) { return }
+    $root = Join-Path $Watch.root 'situations'
+    $ip = Join-Path $root 'index.json'
+    $index = @{}
+    if (Test-Path -LiteralPath $ip) { try { $j = Get-Content -LiteralPath $ip -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $index[$p.Name] = @{ count = [long]$p.Value.count; last = [long]$p.Value.last; files = @($p.Value.files); texts = @($p.Value.texts) } } } catch { } }
+    foreach ($s in $done) {
+        $dir = Join-Path $root ($s.key -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+        $name = [DateTimeOffset]::FromUnixTimeMilliseconds($s.at).ToLocalTime().ToString('yyyy-MM-dd_HHmmss') + '.txt'
+        $c = $s.context
+        $head = @("# $($s.text)", "# situation: $($s.key)", "# mission: $($c.mission) | node $($c.node) | $($c.missionType) | $($c.faction) | tileset $($c.tileset) | enemies $($c.enemySpec) $($c.levels)", '# ---- before')
+        $body = $head + @($s.before) + @('# ---- the moment and after') + @($s.after)
+        [IO.File]::WriteAllLines((Join-Path $dir $name), [string[]]$body, (New-Object Text.UTF8Encoding $false))
+        $e = $index[$s.key]; if (-not $e) { $e = @{ count = [long]0; last = [long]0; files = @(); texts = @() }; $index[$s.key] = $e }
+        $e.count++; $e.last = $s.at; $e.files = @($e.files) + $name; $e.texts = @(@($e.texts) + $s.text | Select-Object -Last 6)
+        if ($e.files.Count -gt $script:LogWatchSituationKeep) {
+            $drop = $e.files[3]
+            Remove-Item -LiteralPath (Join-Path $dir $drop) -ErrorAction SilentlyContinue
+            $e.files = @($e.files[0..2]) + @($e.files[4..($e.files.Count - 1)])
+        }
+        [void]$Watch.pending.Remove($s)
+    }
+    $doc = [ordered]@{}; foreach ($k in ($index.Keys | Sort-Object)) { $doc[$k] = [ordered]@{ count = $index[$k].count; last = $index[$k].last; files = @($index[$k].files); texts = @($index[$k].texts) } }
+    [IO.File]::WriteAllText($ip, ($doc | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+}
+
+function Get-PantheonLogWatchFlags {
+    # What is read but not resolved in the live state just now: @(@{ key; text }). The key says what it is about and
+    # where (the mission's start), so a flag is fed once.
+    param($Live, [long]$NowMs)
+    $out = @()
+    $a = $Live.activity
+    if (-not $a -or $a.kind -ne 'mission') { return $out }
+    $mk = "$($a.startedAt)"
+    foreach ($b in @($(if ($a.Contains('bosses')) { $a.bosses } else { @() }))) {
+        # Raised when the boss is killed (or has been up 3 minutes) with no level: an Acolyte's own level is only in the
+        # log when it damages something, and other bosses' not at all yet.
+        if ($null -eq $b['level'] -and $b['spawnedAt'] -and ($b['killedAt'] -or ($NowMs - [long]$b['spawnedAt']) -gt 180000)) { $out += @{ key = "bossLevel|$mk|$($b['name'])|$($b['spawnedAt'])"; text = "$($b['name'])'s level is not known (the log gives an Acolyte's only when it damages something)" } }
+    }
+    if ($a.Contains('enemies') -and $a.enemies) {
+        $not = @($a.enemies.Keys | Where-Object { $_ -match $script:LogWatchNotEnemies })
+        foreach ($k in $not) { $out += @{ key = "notEnemy|$mk|$k"; text = "$k is counted as an enemy but is not one (a companion, a clone, or an enemy made again when disarmed)" } }
+    }
+    if ($a.Contains('outcome') -and $a.outcome -and $a.state -eq 'playing') {
+        $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a.outcome) but still shown as being played"; after = 90000 }
+    }
+    if (-not $a.Contains('faction') -or -not $a.faction) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction is not kept (the log''s MissionInfo has it)'; after = 30000 } }
+    if (-not $a.Contains('enemyLevels') -or -not $a.enemyLevels) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels are not kept (the log''s MissionInfo has them)'; after = 30000 } }
+    return $out
+}
+
+function Get-PantheonLogWatchSnapshot {
+    # The few things whose change is a change of state worth a feed line.
+    param($Live)
+    $a = $Live.activity
+    return [ordered]@{
+        kind = $(if ($a) { $a.kind } else { $null }); name = $(if ($a -and $a.Contains('name')) { $a.name } else { $null })
+        state = $(if ($a -and $a.Contains('state')) { $a.state } else { $null }); outcome = $(if ($a -and $a.Contains('outcome')) { $a.outcome } else { $null })
+        esc = [bool]$Live.escMenuAt; build = $Live.build
+    }
+}
+
+function Update-PantheonLogWatch {
+    # After each look at the log: sorts the new lines, copies Heimdall's new events, notes changes of state and new flags,
+    # writes a coverage line every 10 minutes and the types file once a minute.
+    param($Watch, $Live, [long]$NowMs)
+    $Watch.live = $Live
+    $names = @()
+    if ($Live.self) { $names += [string]$Live.self }
+    if ($Live.activity -and $Live.activity.Contains('players') -and $Live.activity.players) { $names += @([string]$Live.activity.players -split ',\s*') }
+    if ($null -ne $Live.watchBuffer -and $Live.watchBuffer.Count) {
+        $n = [math]::Min($Live.watchBuffer.Count, $script:LogWatchLinesPerLook)
+        $lines = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n)
+        Add-PantheonLogWatchLines -Watch $Watch -Lines $lines -NowMs $NowMs -Names $names
+    }
+    $caught = [long]$Live.offset -ge [long]$Live.fileLength -and [long]$Live.fileLength -gt 0 -and ($null -eq $Live.watchBuffer -or $Live.watchBuffer.Count -eq 0)
+    if (-not $Watch.caughtUp) {
+        if (-not $caught) { return }
+        # The log read up to now: what came before is summed up once, not fed line by line.
+        $Watch.caughtUp = $true; $Watch.windowAt = $NowMs
+        $unk = @($Watch.types.Keys | Where-Object { $Watch.types[$_].status -eq 'unknown' }).Count
+        $c = $Watch.counts; $all = [math]::Max(1, $c.read + $c.noise + $c.history + $c.watch + $c.miss + $c.unknown)
+        Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'caughtUp' -Text ("The log read up to now: {0:n0} lines, {1}% read by Heimdall, {2}% noise or history, {3}% not read; {4} types nothing reads" -f $all, [math]::Round(100 * $c.read / $all), [math]::Round(100 * ($c.noise + $c.history) / $all), [math]::Round(100 * ($c.miss + $c.unknown + $c.watch) / $all), $unk) -Data ([ordered]@{ counts = $c; types = $Watch.types.Count })
+        $Watch.lastEventId = [long]$Live.nextEventId - 1
+        foreach ($k in $Watch.window.Keys.Clone()) { $Watch.window[$k] = 0 }
+        $Watch.snapshot = Get-PantheonLogWatchSnapshot -Live $Live
+    }
+    # Heimdall's events since the last look.
+    foreach ($ev in @($Live.events | Where-Object { [long]$_.id -gt $Watch.lastEventId })) {
+        Add-PantheonLogWatchFeed -Watch $Watch -At ([long]$ev.at) -Kind 'event' -Text ([string]$ev.text) -Data ([ordered]@{ kind = $ev.kind })
+        Start-PantheonLogWatchSituation -Watch $Watch -Live $Live -Kind ([string]$ev.kind) -Text ([string]$ev.text) -NowMs $NowMs
+        $Watch.lastEventId = [long]$ev.id
+    }
+    # Changes of state.
+    $snap = Get-PantheonLogWatchSnapshot -Live $Live
+    $old = $Watch.snapshot
+    if ($old) {
+        $ch = @($snap.Keys | Where-Object { "$($snap[$_])" -ne "$($old[$_])" })
+        if ($ch.Count) {
+            $txt = @($ch | ForEach-Object { "$_ $($old[$_]) -> $($snap[$_])" }) -join '; '
+            Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'state' -Text $txt -Data $snap
+            Start-PantheonLogWatchSituation -Watch $Watch -Live $Live -Kind ('state-' + ($ch -join '-')) -Text $txt -NowMs $NowMs
+        }
+    }
+    $Watch.snapshot = $snap
+    # Flags, each once; some only after it has lasted a while.
+    foreach ($f in @(Get-PantheonLogWatchFlags -Live $Live -NowMs $NowMs)) {
+        if ($Watch.flagged.ContainsKey($f.key)) { continue }
+        $after = $(if ($f.Contains('after')) { [long]$f.after } else { 0 })
+        $seenKey = "seen|$($f.key)"
+        if (-not $Watch.flagged.ContainsKey($seenKey)) { $Watch.flagged[$seenKey] = $NowMs }
+        if ($NowMs - [long]$Watch.flagged[$seenKey] -lt $after) { continue }
+        $Watch.flagged[$f.key] = $NowMs
+        Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'flag' -Text $f.text -Data ([ordered]@{ key = $f.key })
+    }
+    # Coverage every 10 minutes while lines come.
+    $wc = $Watch.window; $wn = $wc.read + $wc.noise + $wc.history + $wc.watch + $wc.miss + $wc.unknown
+    if ($wn -gt 0 -and $NowMs - $Watch.windowAt -ge $script:LogWatchCoverageMs) {
+        Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'coverage' -Text ("Last {0} min: {1:n0} lines, {2}% read, {3}% noise or history, {4}% not read; {5} new types nothing reads" -f [math]::Round(($NowMs - $Watch.windowAt) / 60000), $wn, [math]::Round(100 * $wc.read / $wn), [math]::Round(100 * ($wc.noise + $wc.history) / $wn), [math]::Round(100 * ($wc.miss + $wc.unknown + $wc.watch) / $wn), $Watch.newInWindow.Count) -Data ([ordered]@{ counts = $wc })
+        foreach ($k in $Watch.window.Keys.Clone()) { $Watch.window[$k] = 0 }
+        $Watch.newInWindow.Clear(); $Watch.windowAt = $NowMs
+    }
+    # Meanings Heimdall knows: the creatures Defense's "Next spawn" lines named.
+    $a = $Live.activity
+    if ($a -and $a.Contains('enemyInfo') -and $a.enemyInfo) { foreach ($k in @($a.enemyInfo.Keys)) { $n = $a.enemyInfo[$k]['name']; if ($n) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'creature' -Term $k -Meaning $n -From 'Defense Next spawn line' } } }
+    Complete-PantheonLogWatchSituations -Watch $Watch -NowMs $NowMs
+    if (($Watch.dirty -or $Watch.lexiconDirty) -and $NowMs - $Watch.savedAt -ge $script:LogWatchSaveMs) { Save-PantheonLogWatchTypes -Watch $Watch -NowMs $NowMs }
+}
+
+function Save-PantheonLogWatchTypes {
+    # types.json: every type with its sorting, count, first and last time and an example (local only: examples hold names).
+    param($Watch, [long]$NowMs)
+    $list = @($Watch.types.Keys | Sort-Object { -$Watch.types[$_].count } | ForEach-Object {
+        $e = $Watch.types[$_]; [ordered]@{ type = $_; status = $e.status; rule = $e.rule; count = $e.count; first = $e.first; last = $e.last; example = $e.example } })
+    $doc = [ordered]@{ savedAt = $NowMs; overflow = $Watch.overflow; counts = $Watch.counts; types = $list }
+    $tmp = Join-Path $Watch.root 'types.json.tmp'
+    [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $Watch.root 'types.json') -Force
+    $terms = @($Watch.lexicon.Values | Sort-Object { $_.category }, { -$_.count } | ForEach-Object { [ordered]@{ term = $_.term; category = $_.category; meaning = $_.meaning; meaningFrom = $_.meaningFrom; count = $_.count; first = $_.first; last = $_.last; scripts = @($_.scripts.Keys | Sort-Object) } })
+    $cats = [ordered]@{}; foreach ($g in ($terms | Group-Object { $_.category } | Sort-Object Name)) { $cats[$g.Name] = [ordered]@{ terms = $g.Count; withMeaning = @($g.Group | Where-Object { $_.meaning }).Count } }
+    $ltmp = Join-Path $Watch.root 'lexicon.json.tmp'
+    [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $NowMs; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath $ltmp -Destination (Join-Path $Watch.root 'lexicon.json') -Force
+    $Watch.savedAt = $NowMs; $Watch.dirty = $false; $Watch.lexiconDirty = $false
+}
+
+Export-ModuleMember -Function Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes

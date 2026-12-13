@@ -3785,6 +3785,35 @@ info={
         $vSave.Status -eq 200 -and $vList.Count -eq 1 -and $vList[0].name -eq 'Best Kuva node, Steel Path' -and $vList[0].spec.groupBy -eq 'node' -and $vList[0].spec.period -eq '30' -and
         @($vList[0].spec.filters).Count -eq 2 -and $vList[0].spec.filters[1].value -eq '5' -and $vList[0].spec.rewardKey -like '*Kuva' -and $vList[0].savedAt -gt 0 -and (Test-Path (Join-Path $env:PANTHEON_CONFIG 'views.json'))
     }
+    # (2026-12-12, the owner's ask) The EE.log watcher (dev builds only, Pantheon.LogWatch.psm1): a line's type, what the
+    # live reader does with a line, the feed with each reader's mark, the log's words with their meanings, and flags.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1') -Force
+    Test-Check 'Log watcher (2026-12-12): a line''s type has no time, numbers, ids or player names' {
+        (ConvertTo-PantheonLogWatchType -Line '123.456 Script [Info]: Foo.lua: Spawned 4 things at 0x1F2A for Tester01 at -12.5' -Names @('Tester01')) -eq 'Script [Info]: Foo.lua: Spawned # things at <hex> for <player> at #'
+    }
+    Test-Check 'Log watcher (2026-12-12): the sorter names the rule that reads a line, a rule that misses it, or nothing' {
+        (Get-PantheonLiveLineRule -Line '1.0 AI [Info]: OnAgentCreated /Npc/FooAgent12 Live 3 Spawned 1') -eq 'agent' -and
+        (Get-PantheonLiveLineRule -Line '1.0 Game [Info]: something took damage today') -eq 'miss:down' -and
+        $null -eq (Get-PantheonLiveLineRule -Line '1.0 Sys [Info]: nothing reads this')
+    }
+    $lwRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-logwatch-' + [guid]::NewGuid().ToString('N'))
+    $lwLive = New-PantheonLiveState -Path 'none'; $lwLive.watchBuffer = New-Object System.Collections.Generic.List[string]
+    $lwLive.watchBuffer.AddRange([string[]]@('1.0 Sys [Info]: ResourceLoader 0x1 found 3', '2.0 Script [Info]: MapRedux.lua: MapRedux::NodeRollOver SolNode999 - TEST MOON', '3.0 Sys [Info]: a line nothing reads 5'))
+    $lwLive.offset = 10; $lwLive.fileLength = 10
+    $lw = New-PantheonLogWatchState -Root $lwRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 1000
+    $lwLive.watchBuffer.Add('4.0 Sys [Info]: a brand new kind of line 7')
+    $lwLive.activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; enemies = @{ GenericDisarmed = 3; FooLancer = 2 } }
+    Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 2000
+    Save-PantheonLogWatchTypes -Watch $lw -NowMs 2000
+    $lwFeed = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" })
+    $lwAgain = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" }) -join ' '
+    $lwNode = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Lexicon node 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Test-Check 'Log watcher (2026-12-12): catalog noise, lines nothing reads and the caught-up summary are counted' { $lw.counts.noise -eq 1 -and $lw.counts.unknown -ge 2 -and ($lwFeed -join ' ') -match 'caughtUp' }
+    Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
+    Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
+    Test-Check 'Log watcher (2026-12-12): an enemy made again when disarmed, counted as an enemy, is flagged once' { @($lwFeed | Where-Object { $_ -match 'flag\s+GenericDisarmed' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'FooLancer is counted' }
+    Remove-Item -LiteralPath $lwRoot -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'P3: views with unknown fields, markup, bad numbers or too many filters are refused' {
         $bad = { param($body) (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Headers $auth -Body $body).Status }
         (& $bad (& $viewJson 'BAD' 'x' '')) -eq 400 -and (& $bad (& $viewJson 'view00000002' 'a <b>' '')) -eq 400 -and

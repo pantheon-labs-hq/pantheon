@@ -1,0 +1,630 @@
+{
+  "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
+  "entries": [
+    {
+      "prefix": "Sys [Info]: Player is #% towards all available items at max rank",
+      "status": "watch",
+      "note": "mastery: share of all items at max rank"
+    },
+    {
+      "prefix": "Sys [Info]: Consumable slot",
+      "status": "watch",
+      "note": "gear wheel contents at load"
+    },
+    {
+      "prefix": "Sys [Info]: LotusSentinelAvatar with ID # died of natural causes",
+      "status": "watch",
+      "note": "companion death with what killed it"
+    },
+    {
+      "prefix": "Sys [Info]: LotusSentinelAvatar with ID # owned by",
+      "status": "watch",
+      "note": "companion spawned"
+    },
+    {
+      "prefix": "Script [Info]: WaveDefend.lua: Spawned a",
+      "status": "watch",
+      "note": "defense: each enemy spawned, with where"
+    },
+    {
+      "prefix": "Script [Info]: SurvivalMission.lua: Survival: Spawned miniboss agent",
+      "status": "watch",
+      "note": "survival miniboss"
+    },
+    {
+      "prefix": "Script [Info]: SurvivalMission.lua: Survival: Spawned usable life support capsule",
+      "status": "watch",
+      "note": "survival capsule placed"
+    },
+    {
+      "prefix": "Script [Info]: HudRedux.lua: Queued a transmission",
+      "status": "watch",
+      "note": "transmissions (Lotus, bosses, mission voice)"
+    },
+    {
+      "prefix": "Script [Info]: HudRedux.lua: Queuing new transmission",
+      "status": "watch",
+      "note": "transmissions (Lotus, bosses, mission voice)"
+    },
+    {
+      "prefix": "Script [Info]: MapRedux.lua: levelOverride",
+      "status": "watch",
+      "note": "the tileset of a mission"
+    },
+    {
+      "prefix": "Sys [Info]: Spot-building /Lotus/Types/DropTables",
+      "status": "watch",
+      "note": "drop tables loaded for a mission"
+    },
+    {
+      "prefix": "Script [Info]: PlayerScript.lua: Idle -> combat",
+      "status": "watch",
+      "note": "combat state: idle and combat"
+    },
+    {
+      "prefix": "Script [Info]: PlayerScript.lua: Combat -> idle",
+      "status": "watch",
+      "note": "combat state: idle and combat"
+    },
+    {
+      "prefix": "Net [Info]: GameRulesImpl - changing state",
+      "status": "watch",
+      "note": "the game rules state (waiting, started, ended)"
+    },
+    {
+      "prefix": "Game [Info]: Level loader: ",
+      "status": "watch",
+      "note": "loading states"
+    },
+    {
+      "prefix": "Sys [Info]: EnterState: ",
+      "status": "watch",
+      "note": "the game's own states"
+    },
+    {
+      "prefix": "Sys [Info]: ExitState: ",
+      "status": "watch",
+      "note": "the game's own states"
+    },
+    {
+      "prefix": "Sys [Info]: WM_ACTIVATEAPP",
+      "status": "watch",
+      "note": "the game window gaining or losing focus"
+    },
+    {
+      "prefix": "Script [Info]: WaveDefend.lua: WaveDefend: num enemies left",
+      "status": "watch",
+      "note": "defense: enemies left in the wave"
+    },
+    {
+      "prefix": "Script [Info]: SurvivalMission.lua: Survival: Player message",
+      "status": "watch",
+      "note": "objective messages shown"
+    },
+    {
+      "prefix": "Sys [Info]: Cinematic",
+      "status": "watch",
+      "note": "cinematics played"
+    },
+    {
+      "prefix": "Game [Info]: GetQueuedTransmission returns",
+      "status": "watch",
+      "note": "transmissions played"
+    },
+    {
+      "prefix": "Sys [Info]: RegionMgrImpl::SetLevel",
+      "status": "watch",
+      "note": "the level (place) loaded"
+    },
+    {
+      "prefix": "Sys [Info]: ResourceLoader",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: Resloader",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: Resource load",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: Finished load",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: # unique static loader",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: Spot-loading",
+      "status": "noise",
+      "note": "resource loading"
+    },
+    {
+      "prefix": "Sys [Info]: Using ",
+      "status": "noise",
+      "note": "engine set-up"
+    },
+    {
+      "prefix": "Sys [Info]: Out with the old",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Did not have previous creator",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: CS_",
+      "status": "noise",
+      "note": "network timing"
+    },
+    {
+      "prefix": "Sys [Info]: CreateState",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Waiting for",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Non-Player Sentinel",
+      "status": "noise",
+      "note": "companion set-up"
+    },
+    {
+      "prefix": "Sys [Info]: SentinelAvatar",
+      "status": "noise",
+      "note": "companion set-up"
+    },
+    {
+      "prefix": "Sys [Info]: LotusSentinelAvatar with ID # got creator change",
+      "status": "noise",
+      "note": "companion set-up"
+    },
+    {
+      "prefix": "Sys [Info]: LotusSentinelAvatar with ID # creator Powersuit replicated",
+      "status": "noise",
+      "note": "companion set-up"
+    },
+    {
+      "prefix": "Sys [Info]: Tacklebox slot",
+      "status": "noise",
+      "note": "fishing gear slots"
+    },
+    {
+      "prefix": "Sys [Error]",
+      "status": "noise",
+      "note": "engine errors (Could not, Required by, Unknown property, Keyword ...)"
+    },
+    {
+      "prefix": "Sys [Warning]: Source object",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Warning]: Attempting to",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Warning]: Victim",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Warning]: No items",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Warning]: Invalid item ID for loadout item",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: FindWeapon couldn",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Input [",
+      "status": "noise",
+      "note": "input devices and mapping"
+    },
+    {
+      "prefix": "Snd [",
+      "status": "noise",
+      "note": "sound"
+    },
+    {
+      "prefix": "Gfx [",
+      "status": "noise",
+      "note": "graphics"
+    },
+    {
+      "prefix": "Anim [",
+      "status": "noise",
+      "note": "animation"
+    },
+    {
+      "prefix": "Net [Info]: NAT bound",
+      "status": "noise",
+      "note": "network"
+    },
+    {
+      "prefix": "Game [Info]: Moonwalk debug",
+      "status": "noise",
+      "note": "movement"
+    },
+    {
+      "prefix": "Game [Info]: WallSlideController",
+      "status": "noise",
+      "note": "movement"
+    },
+    {
+      "prefix": "Game [Info]: MotionController",
+      "status": "noise",
+      "note": "movement"
+    },
+    {
+      "prefix": "Game [Info]: BuildLoadOut took",
+      "status": "noise",
+      "note": "engine timing"
+    },
+    {
+      "prefix": "Game [Warning]",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: LotusOperatorAvatar",
+      "status": "noise",
+      "note": "operator set-up"
+    },
+    {
+      "prefix": "Game [Info]: AdultOperatorAvatar",
+      "status": "noise",
+      "note": "operator set-up"
+    },
+    {
+      "prefix": "Game [Info]: OperatorGhostGlaive",
+      "status": "noise",
+      "note": "operator set-up"
+    },
+    {
+      "prefix": "Game [Info]: /Lotus/Upgrades/",
+      "status": "noise",
+      "note": "item list at load"
+    },
+    {
+      "prefix": "Game [Info]: /Lotus/Types/Restoratives/",
+      "status": "noise",
+      "note": "item list at load"
+    },
+    {
+      "prefix": "Sys [Info]: /Lotus/Weapons/CrewShip/",
+      "status": "noise",
+      "note": "item list at load"
+    },
+    {
+      "prefix": "AI [Info]: Teleport Agent",
+      "status": "noise",
+      "note": "AI movement"
+    },
+    {
+      "prefix": "AI [Error]",
+      "status": "noise",
+      "note": "AI"
+    },
+    {
+      "prefix": "AI [Info]: NpcManager",
+      "status": "noise",
+      "note": "AI"
+    },
+    {
+      "prefix": "Script [Info]: SiriusField.lua: Attempted to call",
+      "status": "noise",
+      "note": "script error"
+    },
+    {
+      "prefix": "Script [Info]: OperatorGrappleGlaive.lua",
+      "status": "noise",
+      "note": "operator"
+    },
+    {
+      "prefix": "Script [Info]: OperatorVoidMode.lua",
+      "status": "noise",
+      "note": "operator"
+    },
+    {
+      "prefix": "Script [Info]: OperatorTransference.lua",
+      "status": "noise",
+      "note": "operator"
+    },
+    {
+      "prefix": "Script [Info]: TeleportAndFade.lua",
+      "status": "noise",
+      "note": "movement"
+    },
+    {
+      "prefix": "Script [Info]: Background.lua",
+      "status": "noise",
+      "note": "profile upkeep"
+    },
+    {
+      "prefix": "Script [Info]: LoadOutRedux.lua",
+      "status": "noise",
+      "note": "arsenal screen"
+    },
+    {
+      "prefix": "Script [Info]: MapRedux.lua: DBG",
+      "status": "noise",
+      "note": "HUD"
+    },
+    {
+      "prefix": "Script [Info]: HudRedux.lua: DBG",
+      "status": "noise",
+      "note": "HUD"
+    },
+    {
+      "prefix": "Script [Info]: EndOfMatch.lua: DBG",
+      "status": "noise",
+      "note": "HUD"
+    },
+    {
+      "prefix": "Script [Info]: EndOfMatch.lua: Missing icon data",
+      "status": "noise",
+      "note": "HUD"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: OnSquadCountdown",
+      "status": "noise",
+      "note": "squad screen countdown"
+    },
+    {
+      "prefix": "Script [Info]: SurvivalMission.lua: Survival: HUD: Updated life support icons",
+      "status": "noise",
+      "note": "HUD"
+    },
+    {
+      "prefix": "Sys [Info]: Spot-building /Lotus/Sounds",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: <player>",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: MapRedux.lua: #>",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Using:",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: ThemedSquadOverlay.lua: OnSquadMissionSelected",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "pos: (",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: TennoAvatar# with ID # new player=null",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: AdultOperatorAvatar# with ID # new player=null",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: HoldAllUnreferenced",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: UpgradeManager",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Creating loader for",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: BuildLoadOut for",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: Notifications.lua: codexManifest",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: GiveItem Queuing resource load",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: LotusSentinelAvatar",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Connectivity update",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: Projectile::",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: DiegeticUpgradeCards.lua",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "/EE/",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Finished new region",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: ChatRedux.lua: ChatRedux::AddTab",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: WorldStateWindow.lua: false",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: CreateRenderTargetView",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Net [Info]:        #",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: Transmission.lua: USE SLOW",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: BryskoGrit.lua",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Potential sets",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Fast connectivity",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Phys [",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: StoreInventoryItem",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: Progress.lua: Initialize",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: CancelJobs",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "/Lotus/Powersuits/",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: EndOfMatch.lua: Skip ReturnedToShip",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: Have # loadout",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Script [Info]: PagemasterFinalChapter.lua: ScopeDebug",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Ship ammo synced",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Containers done",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: # batches",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: # extra batches",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Texture streaming",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Shutting down context",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Info]: Context shutdown",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: ZanukaPetAvatar# removing invis",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Sys [Warning]: Can't find",
+      "status": "noise",
+      "note": "engine"
+    },
+    {
+      "prefix": "Game [Info]: /Lotus/Types/Enemies/",
+      "status": "noise",
+      "note": "engine"
+    }
+  ]
+}

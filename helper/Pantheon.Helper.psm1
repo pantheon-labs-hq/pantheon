@@ -37,6 +37,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Ebisu.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Cephalon.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Shops.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Watch.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.LogWatch.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Tray.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Shortcuts.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Window.psm1') -Force
@@ -603,9 +604,22 @@ function Update-PantheonLiveWatch {
     if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { $State.Live = $null; return }
     $now = [Environment]::TickCount
     if ($State.Live -and [math]::Abs($now - $State.Live.checkedAt) -lt 450) { return }
-    if (-not $State.Live) { $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath) }
+    if (-not $State.Live) {
+        $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
+        # (2026-12-12, the owner's ask) The EE.log watcher, in dev builds only: it takes every line the live reader reads.
+        $State.LogWatch = $null
+        if (Test-PantheonDevBuild -Settings $State.Settings) {
+            $State.Live.watchBuffer = New-Object System.Collections.Generic.List[string]
+            try { $State.LogWatch = New-PantheonLogWatchState -Root (Join-Path $State.Settings.DataRoot 'dev-logwatch') -CatalogPath (Join-Path $PSScriptRoot 'logwatch-catalog.json') }
+            catch { Write-Host "Log watcher: $($_.Exception.Message)"; $State.Live.watchBuffer = $null }
+        }
+    }
     $State.Live.checkedAt = $now
     [void](Update-PantheonLiveFile -Live $State.Live)
+    if ($State.LogWatch) {
+        try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
+        catch { Write-Host "Log watcher: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
+    }
     # The next boss and Black Rain: a warning once their window opens (only once the log is read up to now).
     Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Update-PantheonOverlay -State $State
@@ -2384,6 +2398,7 @@ function Start-PantheonHelper {
         Connect    = $null
         EeJob      = $null
         Live       = $null
+        LogWatch   = $null   # (2026-12-12) the EE.log watcher, dev builds only (Pantheon.LogWatch.psm1)
         EeWatch    = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null }
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
