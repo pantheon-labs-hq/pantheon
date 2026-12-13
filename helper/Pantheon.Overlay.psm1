@@ -241,21 +241,32 @@ namespace Pantheon {
             $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
             $r = [single](24 * $k); $cx = [single](10 * $k + $r); $cy = [single]($h / 2.0)
             $pw = [single][Math]::Max(3, 5 * $k)
-            # (2026-12-13, the owner) Zones the bar rises through: green no spawn (to 15%), yellow a low chance (to 45%),
-            # orange then red a spawn imminent. Each zone is tinted faintly on the empty track too.
-            # Black Rain (the owner): blue no rain, violet rain approaching, purple rain imminent.
-            $zones = $(if ($gaugeBox.name -eq 'rain') { @(@(0, 15, 80, 140, 240), @(15, 45, 150, 110, 240), @(45, 100, 170, 60, 210)) }
-                else { @(@(0, 15, 90, 200, 110), @(15, 45, 230, 200, 70), @(45, 75, 240, 140, 50), @(75, 100, 230, 70, 60)) })
+            # (2026-12-13, the owner) The bar's colour slides with the chance: the boss from green (no spawn) through yellow
+            # (a low chance) to orange and red (imminent); Black Rain from blue (no rain) to the Black Rain purple (imminent).
+            # The empty track carries the same colours, faint, so where the bar is heading shows.
+            $stops = $(if ($gaugeBox.name -eq 'rain') { @(@(0, 80, 140, 240), @(100, 150, 60, 200)) }
+                else { @(@(0, 90, 200, 110), @(30, 230, 200, 70), @(65, 240, 140, 50), @(100, 230, 60, 60)) })
+            $colAt = { param([double]$p, [int]$alpha)
+                for ($q = 1; $q -lt $stops.Count; $q++) { if ($p -le $stops[$q][0] -or $q -eq $stops.Count - 1) { break } }
+                $s0 = $stops[$q - 1]; $s1 = $stops[$q]; $u = [Math]::Max(0.0, [Math]::Min(1.0, ($p - $s0[0]) / [double]($s1[0] - $s0[0])))
+                $c3 = @([int]($s0[1] + ($s1[1] - $s0[1]) * $u), [int]($s0[2] + ($s1[2] - $s0[2]) * $u), [int]($s0[3] + ($s1[3] - $s0[3]) * $u))
+                # Faint (alpha under 255): mixed into the dark ring and drawn solid, so overlapping pieces show no seams.
+                if ($alpha -lt 255) { $m = $alpha / 255.0; $c3 = @([int](56 + ($c3[0] - 56) * $m), [int](60 + ($c3[1] - 60) * $m), [int](70 + ($c3[2] - 70) * $m)) }
+                [System.Drawing.Color]::FromArgb(255, $c3[0], $c3[1], $c3[2]) }
             $box = @([single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
-            foreach ($z in $zones) {
-                $g.DrawArc((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(70, $z[2], $z[3], $z[4])), $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $z[0]), [single](3.6 * ($z[1] - $z[0])))
+            for ($p = 0; $p -lt 100; $p += 2) {
+                $g.DrawArc((New-Object System.Drawing.Pen (& $colAt ($p + 1) 60), $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * 2.3))
             }
-            foreach ($z in $zones) {
-                if ($pct -le $z[0]) { break }
-                $to = [Math]::Min($pct, $z[1])
-                $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, $z[2], $z[3], $z[4])), $pw
-                if ($z[0] -eq 0) { $pen.StartCap = 'Round' }; if ($to -eq $pct) { $pen.EndCap = 'Round' }
-                $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $z[0]), [single](3.6 * ($to - $z[0])))
+            if ($pct -gt 0) {
+                # The bar in short pieces, each its own colour (overlapping a little, so no seams show); round at both ends.
+                $cap = New-Object System.Drawing.Pen (& $colAt 0 255), $pw; $cap.StartCap = 'Round'
+                $g.DrawArc($cap, $box[0], $box[1], $box[2], $box[3], -90, [single][Math]::Min(1.0, 3.6 * $pct))
+                for ($p = 0; $p -lt $pct; $p += 1) {
+                    $len = [Math]::Min(1.0, $pct - $p)
+                    $pen = New-Object System.Drawing.Pen (& $colAt ($p + $len / 2) 255), $pw
+                    if ($p + $len -ge $pct) { $pen.EndCap = 'Round' }
+                    $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * $len + $(if ($p + $len -ge $pct) { 0 } else { 0.6 })))
+                }
             }
             $t = "$pct%"; $sz = $g.MeasureString($t, $gaugeBox.small)
             $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
