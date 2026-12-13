@@ -1920,6 +1920,26 @@
       "match": "^Game \\[Info\\]: /Lotus/Powersuits/",
       "status": "noise",
       "note": "a Warframe's files listed while loading (the Warframe is read from its animation controller)"
+    },
+    {
+      "match": "Intel\\.lua: (Spy: (Mission Starting|Faction Conflict|Hud Setup)|No extra AISpec)",
+      "status": "noise",
+      "note": "Spy set-up"
+    },
+    {
+      "match": "Not migrating, MP game mode",
+      "status": "noise",
+      "note": "session mode"
+    },
+    {
+      "match": "Resource flushing disabled",
+      "status": "noise",
+      "note": "loading"
+    },
+    {
+      "match": "RestoreInventoryItem ",
+      "status": "noise",
+      "note": "the arsenal restored on the ship"
     }
   ]
 }

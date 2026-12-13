@@ -455,6 +455,8 @@ $script:LiveRules = @(
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
     # (2026-12-13) The squad at extraction: the success that follows is the end (a solo endless run has no leave vote).
     @{ key = 'EOM: All players extracting'; name = 'extracting' }
+    # (2026-12-13, the owner left a Spy from the menu) The abort: the ship that follows is 'abandoned', not 'over'.
+    @{ key = 'TopMenu.lua: Abort'; name = 'aborted' }
     # (2026-12-13, the owner's H-09 tank hunt) The ship loading: a mission that wrote no MISSION_SCORE (an assassination
     # whose end screen closed itself, straight to the ship) is over; the player is on the ship.
     @{ key = 'FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip'; rx = 'OpenLevel - /Lotus/Levels/Proc/PlayerShip'; name = 'ship' }
@@ -1402,10 +1404,11 @@ function Add-PantheonLiveLines {
                 }
             }
             'extracting' { if ($a -and $a.kind -eq 'mission') { $a['extracting'] = $true } }
+            'aborted' { if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { $a.outcome = 'abandoned' } }
             'ship' {
                 if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'ended') {
                     $a.state = 'ended'; $a.endedAt = $at
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text 'Mission over'
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text $(if ($a.outcome -eq 'abandoned') { 'Mission abandoned' } else { 'Mission over' })
                 }
                 if (-not $a -or $a.kind -ne 'hub' -or $a.name -ne 'Your ship') {
                     $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name 'Your ship' -At $at

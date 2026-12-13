@@ -3842,6 +3842,15 @@ info={
         ($asEv -contains 'The elevator is rising: hold it until the top') -and @($asEv | Where-Object { $_ -eq 'An assault squad is boarding the elevator' }).Count -eq 1 -and
         ($asEv -contains 'The elevator is at the top after 4:28') -and ($asEv -contains 'The beacons summoned your Sister of Parvos: kill her') -and ($asEv -contains 'A Sister beacon picked up: all three summon your Sister of Parvos at the top') -and $null -eq (Get-PantheonLiveForecast -Activity $as.activity).boss -and ($asEv -contains 'Sister of Parvos killed in 0:18') -and
         ($asEv -contains 'Ascension done: extract') -and -not @($as.events | Where-Object { $_.kind -eq 'down' }).Count }
+    # (2026-12-13, the owner left a Spy from the menu) An abort, then the ship: 'Mission abandoned'.
+    $ab = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ab -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SPY (FORNAX) - THE STEEL PATH',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location SolNode1',
+        '234.870 Script [Info]: TopMenu.lua: Abort: host/no session',
+        '235.207 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip')
+    $abEv = @($ab.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a mission left from the menu is told as abandoned' { ($abEv -contains 'Mission abandoned') -and -not ($abEv -contains 'Mission over') -and $ab.previous.outcome -eq 'abandoned' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
