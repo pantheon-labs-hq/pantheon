@@ -338,8 +338,11 @@ function Get-PantheonLogWatchFlags {
     }
     # (2026-12-13) A bounty challenge that looks timed with no time limit in Heimdall's table: its countdown cannot show.
     if ($a.Contains('job') -and $a['job'] -and -not $a['job']['limit'] -and [string]$a['job']['key'] -match 'Fast|Timed|Time') { $out += @{ key = "jobLimit|$mk"; text = "The bounty challenge $($a['job']['key']) looks timed, but its limit is not in Heimdall's table (read it off the game's objective line)"; after = 5000 } }
-    if (-not $a.Contains('faction') -or -not $a['faction']) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
-    if (-not $a.Contains('enemyLevels') -or -not $a['enemyLevels']) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
+    # (2026-12-13) The faction and levels only once the mission is being played: a long load (50 s for a Fornax bounty)
+    # writes MissionInfo only when the level is up, so the wait counts from then.
+    $played = ($a['state'] -eq 'playing')
+    if ($played -and (-not $a.Contains('faction') -or -not $a['faction'])) { $out += @{ key = "faction|$mk"; text = 'The mission''s faction was not read (no MissionInfo faction line, or a new shape of it)'; after = 30000 } }
+    if ($played -and (-not $a.Contains('enemyLevels') -or -not $a['enemyLevels'])) { $out += @{ key = "enemyLevels|$mk"; text = 'The mission''s enemy levels were not read (no MissionInfo level lines, or a new shape of them)'; after = 30000 } }
     return $out
 }
 

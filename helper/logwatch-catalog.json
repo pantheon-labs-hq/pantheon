@@ -1410,6 +1410,41 @@
       "prefix": "Script [Info]: SentRouletteTable.lua: ",
       "status": "noise",
       "note": "the Fornax roulette table decorations"
+    },
+    {
+      "prefix": "Script [Info]: MayhemMission.lua: Destroyed: ",
+      "status": "noise",
+      "note": "one Mayhem destructible smashed (the score comes from its Awarding line)"
+    },
+    {
+      "prefix": "Script [Info]: MayhemMission.lua: Generation created ",
+      "status": "noise",
+      "note": "Mayhem destructibles placed"
+    },
+    {
+      "match": "^Script \\[Info\\]: MayhemMission\\.lua: (Master|Replica)Init!",
+      "status": "noise",
+      "note": "Mayhem mission set up"
+    },
+    {
+      "prefix": "Game [Info]: Hub level name: ",
+      "status": "noise",
+      "note": "the hub a mission left from"
+    },
+    {
+      "prefix": "Game [Info]: OnStateStarted, mission type=",
+      "status": "noise",
+      "note": "the mission type (read from other lines)"
+    },
+    {
+      "prefix": "Script [Info]: GhostAbility.lua: ",
+      "status": "noise",
+      "note": "invisibility applied or removed"
+    },
+    {
+      "match": "^Game \\[Info\\]: TennoAvatar# (removing|adding) invis request ",
+      "status": "noise",
+      "note": "invisibility requests"
     }
   ]
 }
