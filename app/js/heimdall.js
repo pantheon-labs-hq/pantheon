@@ -326,7 +326,7 @@ function heimdallActivityCards(a, now, live) {
       value = { cave: 'Hold the cave', pod: 'Get the pod into the elevator', elevator: 'The elevator is rising', sister: 'Kill your Sister of Parvos', extract: 'Extract' }[d.state] || 'Ascension';
       if (d.state === 'sister' && d.sisterDone) value = 'Extract';
       note = d.stateAt && !ended && d.state !== 'extract' ? 'For ' + heimdallSpan(now - d.stateAt) : null;
-      extra = [d.assaults ? d.assaults + (d.assaults === 1 ? ' assault squad' : ' assault squads') + ' on the elevator' : null, d.beacons ? 'Sister beacons collected' : null, d.sisterDone && d.sisterAt ? 'Sister killed in ' + heimdallSpan(d.sisterDone - d.sisterAt) : null].filter(Boolean).join(' · ');
+      extra = [d.assaults ? d.assaults + (d.assaults === 1 ? ' assault squad' : ' assault squads') + ' on the elevator' : null, d.beacons && !d.sisterAt ? 'Sister beacons being collected' : null, d.sisterDone && d.sisterAt ? 'Sister killed in ' + heimdallSpan(d.sisterDone - d.sisterAt) : null].filter(Boolean).join(' · ');
     }
     // (2026-12-13) A reactor Sabotage (and a Kuva Flood's siphon on it).
     else if (o.mode === 'sabotage' && o.detail && (o.detail.coolant || o.detail.fuel || o.detail.hacked || o.detail.siphonAt)) {

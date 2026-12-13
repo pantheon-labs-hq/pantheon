@@ -3840,7 +3840,7 @@ info={
         $as.activity.objective.mode -eq 'ascension' -and $as.activity.objective.detail.assaults -eq 2 -and
         ($asEv -contains 'Ascension: hold the cave') -and ($asEv -contains 'Cave cleared: get the pod into the elevator') -and
         ($asEv -contains 'The elevator is rising: hold it until the top') -and @($asEv | Where-Object { $_ -eq 'An assault squad is boarding the elevator' }).Count -eq 1 -and
-        ($asEv -contains 'The elevator is at the top after 4:28') -and ($asEv -contains 'The beacons summoned your Sister of Parvos: kill her') -and ($asEv -contains 'Sister beacons collected: she will be summoned at the top (Ordis)') -and $null -eq (Get-PantheonLiveForecast -Activity $as.activity).boss -and ($asEv -contains 'Sister of Parvos killed in 0:18') -and
+        ($asEv -contains 'The elevator is at the top after 4:28') -and ($asEv -contains 'The beacons summoned your Sister of Parvos: kill her') -and ($asEv -contains 'A Sister beacon picked up: all three summon your Sister of Parvos at the top') -and $null -eq (Get-PantheonLiveForecast -Activity $as.activity).boss -and ($asEv -contains 'Sister of Parvos killed in 0:18') -and
         ($asEv -contains 'Ascension done: extract') -and -not @($as.events | Where-Object { $_.kind -eq 'down' }).Count }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.

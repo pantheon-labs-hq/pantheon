@@ -588,7 +588,8 @@ $script:LiveRules = @(
     @{ key = 'AscensionMission.lua: Changing state to: '; rx = 'Changing state to: (?<k>CAVE PHASE|POD INTO ELEVATOR PHASE|ELEVATOR PHASE|SISTER_FIGHT|EXTRACTION PHASE)'; name = 'mode'; what = 'asState' }
     @{ key = 'AscensionMission.lua: Starting Assault Elevator'; name = 'mode'; what = 'asAssault' }
     # (2026-12-13, the owner: "the three beacons are used to summon a sister of parvos at the top ... optional") The log
-    # has no line per beacon: Ordis's 'DSisBeacon' line (once, in the owner's run) and then the fight at the top.
+    # has no line per beacon: Ordis's 'DSisBeacon' line is his warning when the first is picked up (the owner, 2026-12-13): all
+    # three summon the Sister at the top.
     @{ key = 'Main Elevator reach the top'; name = 'mode'; what = 'asTop' }
     @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/JadeShadows/Ascension/DSisBeacon'; name = 'mode'; what = 'asBeacon' }
     @{ key = 'Sister of Parvos died on Ascension'; name = 'mode'; what = 'asSister' }
@@ -722,7 +723,7 @@ function Add-PantheonLiveModeLine {
             $sec = $(if ($d.rideAt) { [int][math]::Floor(($At - [long]$d.rideAt) / 1000) } else { 0 })
             & $ev 'objective' ('The elevator is at the top' + $(if ($sec) { ' after {0}:{1:00}' -f [int][math]::Floor($sec / 60), ($sec % 60) } else { '' }))
         }
-        'asBeacon' { & $set 'ascension'; if (-not $d.beacons) { $d.beacons = $At; & $ev 'objective' 'Sister beacons collected: she will be summoned at the top (Ordis)' } }
+        'asBeacon' { & $set 'ascension'; if (-not $d.beacons) { $d.beacons = $At; & $ev 'objective' 'A Sister beacon picked up: all three summon your Sister of Parvos at the top' } }
         'asAssault' { & $set 'ascension'; $d.assaults = [int]$d.assaults + 1; if ($d.assaults -eq 1) { & $ev 'objective' 'An assault squad is boarding the elevator' } }
         'asSister' {
             & $set 'ascension'; $d.sisterDone = $At
