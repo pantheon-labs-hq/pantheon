@@ -3851,6 +3851,38 @@ info={
         '235.207 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip')
     $abEv = @($ab.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a mission left from the menu is told as abandoned' { ($abEv -contains 'Mission abandoned') -and -not ($abEv -contains 'Mission over') -and $ab.previous.outcome -eq 'abandoned' }
+    # (2026-12-13, the owner's Fornax Spy) Vaults, a Jester's weapon and buff, Air Support, a crewmate, and Skoth (barked as Skrot) with his core broken.
+    $sy = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sy -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SPY (FORNAX) - THE STEEL PATH',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
+        '60.000 Script [Info]: SlotWeapon.lua: SlotMachine weapon picked up by TennoAvatar41',
+        '60.001 Script [Info]: RngSlotMachine.lua: Ammo count of /Lotus/Types/TauFornax/SlotMachine/SingleUseWeaponAmmo in the inventory set to 60',
+        '70.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis',
+        '70.001 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis',
+        '80.000 Script [Info]: Intel.lua: Spy: Vault 1 data console hacked.',
+        '80.001 Script [Info]: Intel.lua: Spy: Popup reward tier 0',
+        '80.002 Script [Info]: Intel.lua: Spy: Vault Status: 3 total, 1 cracked, 0 failed.',
+        '100.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Barks/Battle/TauCitySentients/TscEsoptrolyst/BbSpawnHokraSkrot0370',
+        '100.500 Script [Info]: LotusGameRules.lua: spawned persistent enemy',
+        '110.000 Script [Info]: TscEsoptrolystSiphonGuardAbility.lua: Shattering Core',
+        '120.000 Script [Info]: CrewMember.lua: Setup crew member RJCrewAvatar153',
+        '125.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/ArbitersHexisMale/DRJCrewNearDeathRJAHMale',
+        '126.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/ArbitersHexisMale/DRJCrewEnemyDefeatRJAHMale',
+        '130.000 Sys [Info]: Spot-building /Lotus/Types/TauFornax/SlotMachine/SlotMachineAbilityEfficiencyBuff',
+        '140.000 Script [Info]: Intel.lua: Spy: Vault 3 data console hacked.',
+        '140.001 Script [Info]: Intel.lua: Spy: Popup reward tier 2',
+        '140.002 Script [Info]: Intel.lua: Spy: Vault Status: 3 total, 2 cracked, 0 failed.',
+        '140.003 Script [Info]: Intel.lua: Spy: Mission complete, extraction marked.')
+    $syEv = @($sy.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): Spy vaults, a Jester weapon and buff, Air Support, a crewmate, Skoth named and warned, his core broken' {
+        ($syEv -contains 'Jester weapon: 60 shots') -and ($syEv -contains 'Jester buff: Ability Efficiency') -and
+        (@($syEv | Where-Object { $_ -like 'Air Support called*' }).Count -eq 1) -and ($syEv -contains 'Air Support called (1 this mission)') -and
+        ($syEv -contains 'Vault A cracked, reward tier 0 (1 of 3)') -and ($syEv -contains 'Vault C cracked, reward tier 2 (2 of 3)') -and ($syEv -contains 'All vaults done: extract') -and
+        (@($syEv | Where-Object { $_ -like 'Hokra Skoth spawned*beware*blue core*' }).Count -eq 1) -and ($syEv -contains "Hokra Skoth's sword spin broken: core shattered") -and
+        ($syEv -contains 'A crewmate joined you') -and ($syEv -contains 'Your crewmate is nearly down') -and
+        (Get-PantheonLiveLineRule -Line '70.001 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis') -notlike 'miss:*'
+    }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

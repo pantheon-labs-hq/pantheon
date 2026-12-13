@@ -457,6 +457,20 @@ $script:LiveRules = @(
     @{ key = 'EOM: All players extracting'; name = 'extracting' }
     # (2026-12-13, the owner left a Spy from the menu) The abort: the ship that follows is 'abandoned', not 'over'.
     @{ key = 'TopMenu.lua: Abort'; name = 'aborted' }
+    # (2026-12-13, the owner's Fornax Spy) The vaults: "Intel.lua: Spy: Vault 2 data console hacked.", "Popup reward
+    # tier 1", "Vault Status: 3 total, 2 cracked, 0 failed.", "Mission complete, extraction marked."
+    @{ key = 'Intel.lua: Spy: '; rx = 'Intel\.lua: Spy: (?<t>.+?)\.?\s*$'; name = 'spy' }
+    # Fornax's Jesters (slot machines): a weapon ("SlotMachine weapon picked up by", then its ammo) or a buff, seen only
+    # when the game first builds that buff in the session ("Spot-building .../SlotMachine/SlotMachineAbilityEfficiencyBuff").
+    @{ key = 'SingleUseWeaponAmmo in the inventory set to'; rx = 'SingleUseWeaponAmmo in the inventory set to (?<n>\d+)'; name = 'jester'; what = 'weapon' }
+    @{ key = 'SlotMachine weapon picked up by'; name = 'mode'; what = 'none' }
+    @{ key = 'SlotMachine/SlotMachine'; rx = 'SlotMachine/SlotMachine(?<k>\w+)'; name = 'jester'; what = 'buff' }
+    # Gear: Air Support (Ordis: "support incoming"), an On Call crewmate, and the crewmate's calls.
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/'; rx = 'AirSupport/\w+/D(?<k>[A-Za-z]+)'; name = 'gear'; what = 'airSupport' }
+    @{ key = 'CrewMember.lua: Setup crew member'; name = 'gear'; what = 'crewmate' }
+    @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/'; rx = 'RailjackCrew/\w+/DRJCrew(?<k>[A-Za-z]+?)RJ'; name = 'gear'; what = 'crewCall' }
+    # (2026-12-13, the owner) A Hokra brother's sword spin: shooting the blue core on his back breaks it.
+    @{ key = 'SiphonGuardAbility.lua: Shattering Core'; name = 'coreBroken' }
     # (2026-12-13, the owner's H-09 tank hunt) The ship loading: a mission that wrote no MISSION_SCORE (an assassination
     # whose end screen closed itself, straight to the ship) is over; the player is on the ship.
     @{ key = 'FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip'; rx = 'OpenLevel - /Lotus/Levels/Proc/PlayerShip'; name = 'ship' }
@@ -691,7 +705,10 @@ $script:LiveBossWarnings = @{
     'Torment'    = 'her barrage stacks Corrosive and staggers: get out of its line'
     'Violence'   = 'Silence within 10 m for 10 s: keep away, or Silence him first'
     'Hokra Zef'  = 'he dashes into you: keep moving sideways'
+    'Hokra Skoth' = 'he dashes into you; in his sword spin, shoot the blue core on his back to break it'
 }
+# (2026-12-13) A brother whose bark names him otherwise than his body does ("BbSpawnHokraSkrot", "Hokra-Skoth").
+$script:LiveHokraBarkNames = @{ Skrot = 'Skoth' }
 $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
@@ -1404,6 +1421,47 @@ function Add-PantheonLiveLines {
                 }
             }
             'extracting' { if ($a -and $a.kind -eq 'mission') { $a['extracting'] = $true } }
+            'spy' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $t = $m.Groups['t'].Value
+                    if (-not $a.Contains('spy')) { $a['spy'] = @{ vault = $null; tier = $null; total = 0; cracked = 0; failed = 0 } }
+                    $sp = $a['spy']
+                    if ($t -match '^Vault (\d+) data console hacked') { $sp.vault = [int]$Matches[1]; $sp.tier = $null }
+                    elseif ($t -match '^Popup reward tier (\d+)') { $sp.tier = [int]$Matches[1] }
+                    elseif ($t -match '^Vault Status: (\d+) total, (\d+) cracked, (\d+) failed') {
+                        $was = $sp.cracked; $wasF = $sp.failed
+                        $sp.total = [int]$Matches[1]; $sp.cracked = [int]$Matches[2]; $sp.failed = [int]$Matches[3]
+                        $v = $(if ($sp.vault) { ' ' + [string][char](64 + $sp.vault) } else { '' })
+                        $tail = " ($($sp.cracked) of $($sp.total)" + $(if ($sp.failed) { ", $($sp.failed) failed" } else { '' }) + ')'
+                        if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($null -ne $sp.tier) { ", reward tier $($sp.tier)" } else { '' }) + $tail) -Notify }
+                        elseif ($sp.failed -gt $wasF) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault$v failed$tail" -Notify }
+                        $sp.vault = $null
+                    }
+                    elseif ($t -match '^Mission complete, extraction marked') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'All vaults done: extract' -Notify }
+                }
+            }
+            'jester' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if ($rule.what -eq 'weapon') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'pickup' -Text "Jester weapon: $($m.Groups['n'].Value) shots" }
+                    elseif ($m.Groups['k'].Value -match '^(?<b>\w+)Buff$') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'pickup' -Text ('Jester buff: ' + ($Matches['b'] -creplace '([a-z])([A-Z])', '$1 $2')) }
+                }
+            }
+            'gear' {
+                if ($a -and $a.kind -eq 'mission') {
+                    switch ($rule.what) {
+                        'airSupport' { if ($m.Groups['k'].Value -like 'SupportIncoming*') { $a['airSupport'] = 1 + [int]$a['airSupport']; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support called ($($a['airSupport']) this mission)" } }
+                        'crewmate' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text 'A crewmate joined you' }
+                        'crewCall' { if ($m.Groups['k'].Value -eq 'NearDeath') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'down' -Text 'Your crewmate is nearly down' -Notify } }
+                    }
+                }
+            }
+            'coreBroken' {
+                if ($a) {
+                    $b = $null; for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { if (-not $a.bosses[$i].killedAt) { $b = $a.bosses[$i]; break } }
+                    $who = $(if ($b) { $b.name } else { 'The Hokra brother' })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$who's sword spin broken: core shattered"
+                }
+            }
             'aborted' { if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { $a.outcome = 'abandoned' } }
             'ship' {
                 if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'ended') {
@@ -1519,7 +1577,8 @@ function Add-PantheonLiveLines {
             'hokraName' {
                 # The Esoptrolyst announces which brother is coming, a few seconds either side of the spawn.
                 if ($a) {
-                    $who = 'Hokra ' + $m.Groups['who'].Value
+                    $bk = $m.Groups['who'].Value; if ($script:LiveHokraBarkNames.ContainsKey($bk)) { $bk = $script:LiveHokraBarkNames[$bk] }
+                    $who = 'Hokra ' + $bk
                     $a.lastBark = @{ name = $who; at = $at }
                     $b = $null; for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { if (-not $a.bosses[$i].killedAt) { $b = $a.bosses[$i]; break } }
                     if ($b -and $b.name -eq 'Hokra Brother') { $b.name = $who; foreach ($e in $Live.events) { if ($e.kind -eq 'boss' -and $e.at -eq $b.spawnedAt -and $e.text -like 'Hokra Brother spawned*') { $e.text = $e.text -replace '^Hokra Brother', $who } } }
