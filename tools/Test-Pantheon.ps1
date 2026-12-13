@@ -3466,8 +3466,10 @@ info={
     $rr.activity.state = 'playing'; $r0 = [long]$rr.activity.blackRain.lastStart
     $rrFall = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 100000)
     $rrAfter = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 200000) -Chance @{ now = 0.05 }
+    Add-PantheonLiveLines -Live $rr -Lines @('700.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent40')
+    $rrSecond = Get-PantheonLiveRainRing -Activity $rr.activity -NowMs ($r0 + 510000)
     Test-Check 'Live (2026-12-12): the Black Rain ring: falling and for how long, then how long it lasted, with its chance' {
-        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:55' -and
+        $r0 -gt 0 -and $rrFall.pct -eq 100 -and $rrFall.sub -eq 'falling for 1:40' -and $rrAfter.pct -eq 5 -and $rrAfter.note -eq 'Last lasted about 1:55' -and $rr.activity.blackRain.starts -eq 2 -and $rrSecond.sub -eq 'falling for 0:10' -and $rrSecond.note -eq 'Last lasted about 1:55' -and
         $null -eq (Get-PantheonLiveRainRing -Activity $bn.activity -NowMs $r0) }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $orBox = @{ LifeLeft = @{ text = 'Time Left: 3:58'; x = 114; y = 211 }; LifeLeftAt = [DateTime]::UtcNow; Siphons = @(@{ pct = 85; y = 341 }); SiphonsAt = [DateTime]::UtcNow }

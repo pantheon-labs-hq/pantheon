@@ -1127,7 +1127,6 @@ function Add-PantheonLiveLines {
                 }
             }
             'rainSign' {
-                if ($a -and $a.kind -eq 'mission' -and $at -and $a.Contains('blackRain')) { $a.blackRain.lastSign = [long]$at }
                 # Enemies turning hive-drowned and Vulchies arriving come only with the rain; a sign more than two
                 # minutes after the last start is a new rain (s59: starts were 6 to 7.5 minutes apart).
                 # (2026-12-12) The log has no end: a rain is taken to last from its first sign to its last (over once
@@ -1139,6 +1138,9 @@ function Add-PantheonLiveLines {
                     $w = $script:LiveForecast.rainAfterStart
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'forecast' -Text "Next Black Rain usually in about $(Format-PantheonLiveMinutes $w[1]) ($(Format-PantheonLiveMinutes $w[0]) to $(Format-PantheonLiveMinutes $w[2]))"
                 }
+                # After the start check: a new rain's first sign must not end the last one (it said 7:18, the gap between
+                # the two starts, in the owner's Fornax survival).
+                if ($a -and $a.kind -eq 'mission' -and $at -and $a.Contains('blackRain')) { $a.blackRain.lastSign = [long]$at }
             }
             'relic' {
                 # The first relic is picked on the star chart, before the mission is named: it waits for the mission.
