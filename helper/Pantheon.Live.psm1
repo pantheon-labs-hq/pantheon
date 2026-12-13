@@ -1531,9 +1531,11 @@ function Get-PantheonLiveLifeSupportLeft {
     $sxy = 0.0; $sxx = 0.0; foreach ($p in $pts) { $dt = ($p.at - $pts[0].at) / 1000.0 - $mt; $sxy += $dt * ($p.value - $mv); $sxx += $dt * $dt }
     if ($sxx -le 0) { return $null }
     $rate = -$sxy / $sxx
-    if ($rate -le 0) { return $null }
+    # Not draining (held at full by capsules, 2026-12-12: 99 and 100 for half a minute gave 382:18): nothing shown.
+    if ($rate -lt 0.1) { return $null }
     $o['lsRate'] = $rate
     $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
+    if ($left -gt 900) { return $null }
     return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y }
 }
 
