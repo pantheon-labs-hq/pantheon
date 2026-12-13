@@ -1459,13 +1459,20 @@ function Get-PantheonLiveLifeSupportLeft {
     $st = $o.lsSteps; $n = $st.Count
     if ($n -lt 2) { return $null }
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -gt $st[$i - 1].value) { $j = $i; break } }
-    # From the first step down after the top: the top itself is taken late (it waits for a second look) and its time
-    # would skew the rate.
-    if ($j + 1 -ge $n) { return $null }
-    $first = $st[$j + 1]; $last = $st[$n - 1]
-    $span = ($last.at - $first.at) / 1000.0; $fell = $first.value - $last.value
-    if ($span -lt 6 -or $fell -le 0) { return $null }
-    $left = $last.value / ($fell / $span) - ($NowMs - $last.at) / 1000.0
+    # A line fitted through every step since the top, over 15 s at least: on a bright background the panel is read on
+    # few looks, a step is taken late, and two steps alone gave 1:44 for several minutes (the owner's fissure Kuva
+    # survival, 2026-12-12: 93% held 20 s, then 85, 81, 80 within 7 s, the screen going 88 down steadily).
+    $pts = @(for ($i = $j; $i -lt $n; $i++) { $st[$i] })
+    if ($pts.Count -lt 3) { return $null }
+    $last = $st[$n - 1]
+    $span = ($last.at - $pts[0].at) / 1000.0
+    if ($span -lt 15) { return $null }
+    $mt = 0.0; $mv = 0.0; foreach ($p in $pts) { $mt += ($p.at - $pts[0].at) / 1000.0; $mv += $p.value }; $mt /= $pts.Count; $mv /= $pts.Count
+    $sxy = 0.0; $sxx = 0.0; foreach ($p in $pts) { $dt = ($p.at - $pts[0].at) / 1000.0 - $mt; $sxy += $dt * ($p.value - $mv); $sxx += $dt * $dt }
+    if ($sxx -le 0) { return $null }
+    $rate = -$sxy / $sxx
+    if ($rate -le 0) { return $null }
+    $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
     return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y }
 }
 

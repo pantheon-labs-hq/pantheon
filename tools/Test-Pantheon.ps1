@@ -3427,8 +3427,17 @@ info={
     foreach ($i in 0..21) { & $lLook ($l0 + 30000 + 1000 * $i) (90 - [math]::Floor($i / 2)) }    # a capsule: 90, then down 1 every 2 s
     $lLeft = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 51000)
     $lStale = Get-PantheonLiveLifeSupportLeft -Activity $lv.activity -NowMs ($l0 + 71000)
+    # Read on few looks: steps taken late and bunched (93 held, then 85, 81, 80 close together) do not make the rate.
+    $lw = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lw -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
+    $lw.activity.state = 'playing'; $w0 = [long]$lw.activity.startedAt + 20000
+    $wLook = { param([long]$at, [int]$v) Add-PantheonLivePanelSample -Live $lw -At $at -Tokens @(@{ kind = 'percent'; value = $v; x = 114; y = 210 }) }
+    # Truly 1 point every 3 s from 100; looks read only now and then.
+    foreach ($t in @(0, 1, 9, 10, 21, 22, 30, 31, 33, 45, 46, 57, 58, 60)) { & $wLook ($w0 + 1000 * $t) (100 - [math]::Floor($t / 3)) }
+    $lSparse = Get-PantheonLiveLifeSupportLeft -Activity $lw.activity -NowMs ($w0 + 60000)
     Test-Check 'Live (2026-12-12): life support''s time left from its fall since the last capsule; none once the reading is old' {
-        $lLeft -and [math]::Abs($lLeft.seconds - 160) -le 4 -and $lLeft.x -eq 115 -and $lLeft.y -eq 145 -and $null -eq $lStale }
+        $lLeft -and [math]::Abs($lLeft.seconds - 160) -le 4 -and $lLeft.x -eq 115 -and $lLeft.y -eq 145 -and $null -eq $lStale -and
+        $lSparse -and [math]::Abs($lSparse.seconds - 240) -le 45 }
     $ds = & $mode 'MT_EXTERMINATION' @(
         '40.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
         '40.000 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/Syndicates/NewLoka/DConsequence0930NewLoka'
