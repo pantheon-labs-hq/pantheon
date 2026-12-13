@@ -352,6 +352,7 @@ function heimdallActivityCards(a, now, live) {
     cards.push(heimdallCard('Objective', value, note, extra,
       screen.length ? 'On screen: ' + screen.join(' · ') : null,
       a.focus ?'Focus from orbs: ' + Number(a.focus).toLocaleString() : null,
+      a.faction || a.enemyLevels ? (a.faction ? a.faction + ' enemies' : 'Enemies') + (a.enemyLevels ? ', level ' + a.enemyLevels.min + (a.enemyLevels.max !== a.enemyLevels.min ? '–' + a.enemyLevels.max : '') : '') : null,
       a.syndicate ? 'A ' + a.syndicate.name + ' mission' + (a.syndicate.bonus ? ': ' + Number(a.syndicate.bonus).toLocaleString() + ' standing on success' : '') + (a.syndicate.rank ? ' (asks for rank ' + a.syndicate.rank + ')' : '') : null,
       a.standing ? 'Standing so far: ' + Number(a.standing).toLocaleString() + (a.standingAt ? ' (at ' + heimdallClock(a.standingAt) + ')' : '') : null,
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,

@@ -366,6 +366,10 @@ $script:LiveRules = @(
     @{ key = '    syndicateTag='; rx = '^\s+syndicateTag=(?<s>\w+?)(Syndicate)?\s*$'; name = 'syndicateTag' }
     @{ key = '    syndicateXP='; rx = '^\s+syndicateXP=(?<n>\d+)'; name = 'syndicateXP' }
     @{ key = '    syndicateTitle='; rx = '^\s+syndicateTitle=\{(?<r>\d+)'; name = 'syndicateTitle' }
+    # (2026-12-12, the EE.log watcher's flag) The mission's faction and its enemies' levels, from the same block.
+    @{ key = '    faction='; rx = '^\s+faction=FC_(?<f>\w+)\s*$'; name = 'faction' }
+    @{ key = '    minEnemyLevel='; rx = '^\s+minEnemyLevel=(?<n>\d+)'; name = 'minEnemyLevel' }
+    @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
     @{ key = 'MISSION_SCORE'; rx = 'Sys \[Info\]: MISSION_SCORE (?<node>\S+)'; name = 'score' }
@@ -1000,6 +1004,15 @@ function Add-PantheonLiveLines {
                 }
             }
             'syndicateXP' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.bonus = [int]$m.Groups['n'].Value } }
+            'faction' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $f = $m.Groups['f'].Value
+                    $names = @{ GRINEER = 'Grineer'; CORPUS = 'Corpus'; INFESTATION = 'Infested'; OROKIN = 'Corrupted'; SENTIENT = 'Sentient'; NARMER = 'Narmer'; MITW = 'The Murmur'; SCALDRA = 'Scaldra'; TECHROT = 'Techrot' }
+                    $a.faction = $(if ($names.ContainsKey($f)) { $names[$f] } else { (Get-Culture).TextInfo.ToTitleCase(($f -replace '_', ' ').ToLower()) })
+                }
+            }
+            'minEnemyLevel' { if ($a -and $a.kind -eq 'mission') { $a.enemyLevels = @{ min = [int]$m.Groups['n'].Value; max = [int]$m.Groups['n'].Value } } }
+            'maxEnemyLevel' { if ($a -and $a.kind -eq 'mission' -and $a.Contains('enemyLevels') -and $a.enemyLevels) { $a.enemyLevels.max = [int]$m.Groups['n'].Value } }
             'syndicateTitle' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.rank = [int]$m.Groups['r'].Value } }
             'standing' {
                 if ($a -and $a.kind -eq 'mission') {
@@ -1824,6 +1837,7 @@ function Get-PantheonLiveView {
         [ordered]@{
             kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = [bool]$a.steelPath; fissure = [bool]$a.fissure
             state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; squad = $a.squad; players = @($a.players)
+            faction = $(if ($a.Contains('faction')) { $a.faction } else { $null }); enemyLevels = $(if ($a.Contains('enemyLevels') -and $a.enemyLevels) { [ordered]@{ min = $a.enemyLevels.min; max = $a.enemyLevels.max } } else { $null })
             objective = [ordered]@{ mode = $a.objective.mode; wave = $a.objective.wave; waveTotal = $a.objective.waveTotal; tier = $a.objective.tier; tierAt = $a.objective.tierAt; clockAt = $a.objective.clockAt; capsules = $a.objective.capsules; capsuleAt = $a.objective.capsuleAt; stage = $a.objective.stage; stages = $a.objective.stages; stageSeconds = $a.objective.stageSeconds; stageAt = $a.objective.stageAt; stageDone = $a.objective.stageDone; targetHealth = $a.objective.targetHealth; targetHealthFirst = $a.objective.targetHealthFirst; pillars = $a.objective.pillars; detail = $a.objective.detail
                 panel = $(if ($a.objective.panel) { $pv = [ordered]@{}; foreach ($k in ($a.objective.panel.Keys | Sort-Object)) { $x = $a.objective.panel[$k]; $pv[$k] = [ordered]@{ value = $x.value; of = $x.of; at = $x.at; max = $a.objective.panelMax[$k] } }; $pv } else { $null })
                 # (2026-12-12) Life support's readings and drain rate behind the time left, to check it against the screen.

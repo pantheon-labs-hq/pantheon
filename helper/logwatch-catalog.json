@@ -625,6 +625,11 @@
       "prefix": "Game [Info]: /Lotus/Types/Enemies/",
       "status": "noise",
       "note": "engine"
+    },
+    {
+      "prefix": "Net [Info]: SendSessionUpdate",
+      "status": "noise",
+      "note": "network session"
     }
   ]
 }
