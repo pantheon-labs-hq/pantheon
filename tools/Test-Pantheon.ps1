@@ -3725,6 +3725,16 @@ info={
         $tk.activity.objective.mode -eq 'tank' -and $tkD.tankStep -eq 'Find the tank' -and $tkD.barricades -eq 1 -and $null -eq $tkD.barricadeHealth -and $tkD.weakpoints -eq 1 -and
         @($tkEv | Where-Object { $_ -eq 'Get a rocket launcher: kill a paratrooper' }).Count -eq 1 -and ($tkEv -contains 'Tank: destroy the barricade') -and
         ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'Laika died*' }).Count -eq 2 -and @($tk.activity.downs).Count -eq 4 }
+    # (2026-12-13, the owner's H-09 tank hunt) Straight to the ship with no MISSION_SCORE: the mission is over.
+    $sh = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Assassinate: H-09 Tank (Hollvania)',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode852',
+        '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded',
+        '97.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip')
+    $shEv = @($sh.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): the ship loading ends a mission that wrote no MISSION_SCORE; the player is on the ship' {
+        $sh.activity.kind -eq 'hub' -and $sh.activity.name -eq 'Your ship' -and ($shEv -contains 'Mission over') -and ($shEv -contains 'On your ship') -and $sh.previous.state -eq 'ended' -and $sh.previous.outcome -eq 'succeeded' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

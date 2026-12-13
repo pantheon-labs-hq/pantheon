@@ -1750,6 +1750,11 @@
       "match": "AnimScene::GetSequenceRate",
       "status": "noise",
       "note": "an animation warning"
+    },
+    {
+      "match": "Store(Redux|LandingPage)\\.lua: ",
+      "status": "noise",
+      "note": "the Market"
     }
   ]
 }

@@ -441,6 +441,9 @@ $script:LiveRules = @(
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
+    # (2026-12-13, the owner's H-09 tank hunt) The ship loading: a mission that wrote no MISSION_SCORE (an assassination
+    # whose end screen closed itself, straight to the ship) is over; the player is on the ship.
+    @{ key = 'FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip'; rx = 'OpenLevel - /Lotus/Levels/Proc/PlayerShip'; name = 'ship' }
     @{ key = 'MISSION_SCORE'; rx = 'Sys \[Info\]: MISSION_SCORE (?<node>\S+)'; name = 'score' }
     @{ key = 'Survival: Gave reward tier'; rx = 'SurvivalMission\.lua: Survival: Gave reward tier (?<tier>\d+) at (?<el>[\d.]+)'; name = 'survivalTier' }
     # (s59) Survival's clock starts at ENDLESS; a capsule used is written with the clock's second. Mobile Defense
@@ -1251,6 +1254,17 @@ function Add-PantheonLiveLines {
                     $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave)
                     if ($endless -and $a.outcome -eq 'succeeded') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
                     else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
+                }
+            }
+            'ship' {
+                if ($a -and $a.kind -eq 'mission' -and $a.state -ne 'ended') {
+                    $a.state = 'ended'; $a.endedAt = $at
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text 'Mission over'
+                }
+                if (-not $a -or $a.kind -ne 'hub' -or $a.name -ne 'Your ship') {
+                    $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name 'Your ship' -At $at
+                    $act.node = 'PlayerShip'; $act.state = 'playing'
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text 'On your ship'
                 }
             }
             'score' {
