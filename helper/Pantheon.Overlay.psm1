@@ -249,14 +249,23 @@ namespace Pantheon {
         $rings.add_Paint({
             param($s, $e)
             $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
-            $k = $ringBox.k; $r = 26 * $k; $cx = [single]($rings.Width / 2.0)
+            $k = $ringBox.k; $cx = [single]($rings.Width / 2.0)
             foreach ($d in @($ringBox.data)) {
+                # (2026-12-12, the owner's ask) The cryopod's ring is its health, a little smaller, with a blue ring outside
+                # it while it has shields (a dark one when they are spent).
+                $cryo = [bool]$d['cryo']; $r = $(if ($cryo) { 21 * $k } else { 26 * $k })
                 # The block: its number at y, then its bar, KUVA HARVESTER and its timer; the ring sits level with the middle.
                 $cy = [single](([double]$d.y + 26 - $ringBox.top) * $k)
                 $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
                 $col = $(if ($pct -gt 50) { [System.Drawing.Color]::FromArgb(255, 110, 200, 120) } elseif ($pct -gt 25) { [System.Drawing.Color]::FromArgb(255, 214, 170, 72) } else { [System.Drawing.Color]::FromArgb(255, 232, 96, 64) })
-                $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), [single]($cx - $r - 3 * $k), [single]($cy - $r - 3 * $k), [single](2 * $r + 6 * $k), [single](2 * $r + 6 * $k))
+                $br = $(if ($cryo) { 32 * $k } else { $r + 3 * $k })
+                $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), [single]($cx - $br), [single]($cy - $br), [single](2 * $br), [single](2 * $br))
                 $w = [single][Math]::Max(3, 5 * $k)
+                if ($cryo -and $null -ne $d['shield']) {
+                    $sr = 28 * $k
+                    $scol = $(if ($d['shield']) { [System.Drawing.Color]::FromArgb(255, 70, 150, 255) } else { [System.Drawing.Color]::FromArgb(255, 56, 60, 70) })
+                    $g.DrawEllipse((New-Object System.Drawing.Pen $scol, ([single][Math]::Max(2, 4 * $k))), [single]($cx - $sr), [single]($cy - $sr), [single](2 * $sr), [single](2 * $sr))
+                }
                 $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)), $w), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
                 if ($pct -gt 0) {
                     $pen = New-Object System.Drawing.Pen $col, $w
@@ -327,7 +336,7 @@ namespace Pantheon {
             else {
                 $sa = $Box.Area
                 if (-not $sa -or $sa.Width -le 0) { $sa = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
-                $skey = (@($sd | ForEach-Object { "$($_.pct)@$($_.y)" }) -join ',') + "|$($sa.X),$($sa.Y),$($sa.Height)"
+                $skey = (@($sd | ForEach-Object { "$($_.pct)@$($_.y)s$($_['shield'])" }) -join ',') + "|$($sa.X),$($sa.Y),$($sa.Height)"
                 if ($skey -ne $ringBox.key) {
                     $ringBox.key = $skey; $ringBox.data = $sd
                     $k = $sa.Height / 1080.0; $ringBox.k = $k

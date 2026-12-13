@@ -846,7 +846,7 @@ function Update-PantheonSiphonRings {
     $rings = @()
     # (2026-12-12) The Defense cryopod's ring, right of "Warframe Cryopod".
     $cr = Get-PantheonLiveCryopodRing -Activity $a -NowMs $nowMs
-    if ($cr) { $rings = @(@{ pct = $cr.pct; y = $cr.y; x = 300 }) }
+    if ($cr) { $rings = @(@{ pct = $cr.pct; y = $cr.y; x = 300; shield = $cr.shield; cryo = $true }) }
     if ($a.Contains('siphonBars') -and $a.siphonBars.Count) { $rings = @($a.siphonBars | Where-Object { $null -ne $_.value -and $_.max -and ($nowMs - [long]$_.at) -le 4000 } | ForEach-Object { @{ pct = [int][Math]::Round(100 * $_.value / $_.max); y = [int]$_.y } }) }
     # (2026-12-12, the owner's ask) Life support's time left, beside its percentage.
     $lsl = Get-PantheonLiveLifeSupportLeft -Activity $a -NowMs $nowMs

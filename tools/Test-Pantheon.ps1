@@ -3324,7 +3324,7 @@ info={
     # Its ring: shields and health together over the highest seen of each; looks agree within 15% (its shields refill).
     $cy = New-PantheonLiveState -Path 'none'
     $cy.activity = [ordered]@{ kind = 'mission'; state = 'playing'; objective = [ordered]@{ mode = 'defense'; panel = $null } }
-    $cyTok = { param($s, $h) @(@{ kind = 'number'; value = $s; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = $h; of = 0; x = 124; y = 145; after = $false; hue = 'red' }) }
+    $cyTok = { param($s, $h) @(@{ kind = 'number'; value = $s; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = $h; of = 0; x = (77 + 11 * ([string]$s).Length); y = 145; after = $false; hue = 'red' }) }
     Add-PantheonLivePanelSample -Live $cy -At 10000 -Tokens (& $cyTok 5287 36680)
     Add-PantheonLivePanelSample -Live $cy -At 12000 -Tokens (& $cyTok 5221 36680)
     Add-PantheonLivePanelSample -Live $cy -At 14000 -Tokens (& $cyTok 4500 36680)
@@ -3333,8 +3333,13 @@ info={
     # Spent shields: a 0 right before the health counts; a lone 0 does not.
     $cyZero = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 0; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' }, @{ kind = 'number'; value = 192178; of = 0; x = 88; y = 145; after = $false; hue = 'red' })
     $cyLone = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens @(@{ kind = 'number'; value = 3; of = 0; x = 77; y = 145; after = $false; hue = 'cyan' })
-    Test-Check 'Live (2026-12-12): the cryopod ring follows its refilling shields (4,400 + 36,680 of 5,287 + 36,680 = 98%), gone 4 s after the last look of its health' {
-        $cyr -and $cyr.pct -eq 98 -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 21000) }
+    Test-Check 'Live (2026-12-12): the cryopod ring is its health (100%) with its shields as yes or no (4,400 left: yes), gone 4 s after the last look of its health' {
+        $cyr -and $cyr.pct -eq 100 -and $cyr.shield -eq $true -and $cyr.y -eq 145 -and -not (Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 21000) }
+    # Shields spent and health falling: a look near the health taken is taken at once; the shields' fall takes three looks.
+    foreach ($at in 18000, 20000, 22000) { Add-PantheonLivePanelSample -Live $cy -At $at -Tokens (& $cyTok 0 33012) }
+    $cyr2 = Get-PantheonLiveCryopodRing -Activity $cy.activity -NowMs 22500
+    $cyFast = $cy.activity.objective.panel['cryopodHealth'].at
+    Test-Check 'Live (2026-12-12): spent shields turn the cryopod''s blue ring off; its health (33,012 of 36,680 = 90%) taken from the first look near it' { $cyr2 -and $cyr2.pct -eq 90 -and $cyr2.shield -eq $false -and $cyFast -eq 22000 }
     Test-Check 'Live (2026-12-12): spent cryopod shields (0 right before the health) are read; a lone small cyan number is not' {
         $cyZero.Contains('cryopodShields') -and $cyZero.cryopodShields.value -eq 0 -and $cyZero.cryopodHealth.value -eq 192178 -and -not $cyLone.Contains('cryopodShields') }
     # --- (s59) Trades with players and purchases from vendors, followed live ---

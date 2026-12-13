@@ -1500,6 +1500,15 @@ function Add-PantheonLivePanelSample {
             $old.at = $At
             continue
         }
+        # (2026-12-12, the owner's Steel Path defense) The cryopod's numbers on a busy scene: about 4 looks in 10 miss, so
+        # two good looks in a row were rare and the ring went stale. A look near the value taken in the last 10 s is
+        # taken at once (a misread is rarely that near).
+        if ($old -and $name -in 'cryopodShields', 'cryopodHealth' -and ($At - [long]$old.at) -le 10000 -and [math]::Abs($nv.value - $old.value) -le [math]::Max(50, 0.15 * [math]::Max([double]$old.value, [double]$o.panelMax[$name]))) {
+            $old.value = $nv.value; $old.at = $At; $old.x = $nv.x; $old.y = $nv.y
+            if ($name -eq 'cryopodShields' -and $nv.value -gt [double]$o.panelMax[$name]) { $o.panelMax[$name] = $nv.value }
+            if ($name -eq 'cryopodHealth') { Test-PantheonLivePanelAlert -Live $Live -A $a -Name $name -Value ([double]$nv.value) -At $At -Rearm }
+            continue
+        }
         # Two looks in a row; three for a jump faster than the panel can move (15 points of a %, or 15% of a health,
         # and 3 points or 5% more for each second since the last value), which a misread can make.
         $secs = $(if ($old) { [math]::Max(0, ($At - $old.at) / 1000.0) } else { 0 })
@@ -1528,19 +1537,18 @@ function ConvertTo-PantheonSyndicateName {
 }
 
 function Get-PantheonLiveCryopodRing {
-    # (2026-12-12, the owner's ask) The Defense cryopod's ring: its shields and health together over the highest seen of
-    # each, at its line (1080-high rows). $null unless its health was read in the last 4 s; shields last read up to 15 s
-    # ago still count (they are missed more often), older ones are left out.
+    # (2026-12-12, the owner's ask) The Defense cryopod's ring: its health over the highest seen (pct), and whether it
+    # has shields (shield: $true / $false, the blue ring outside; $null when not read in the last 15 s, as they are
+    # missed more often), at its line (1080-high rows). $null unless its health was read in the last 4 s.
     param($Activity, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or -not $a.objective -or $a.objective.mode -ne 'defense' -or -not $a.objective.panel) { return $null }
     $o = $a.objective; $s = $o.panel['cryopodShields']; $h = $o.panel['cryopodHealth']
     if (-not $h -or ($NowMs - [long]$h.at) -gt 4000) { return $null }
     if ($s -and ($NowMs - [long]$s.at) -gt 15000) { $s = $null }
-    $ms = $(if ($s) { [math]::Max([double]$s.value, [double]$o.panelMax['cryopodShields']) } else { 0 }); $sv = $(if ($s) { [double]$s.value } else { 0 })
     $mh = [math]::Max([double]$h.value, [double]$o.panelMax['cryopodHealth'])
-    if ($ms + $mh -le 0) { return $null }
-    return @{ pct = [int][math]::Round(100 * ($sv + $h.value) / ($ms + $mh)); y = [int]$h.y; shields = $(if ($s) { $s.value } else { $null }); health = $h.value }
+    if ($mh -le 0) { return $null }
+    return @{ pct = [int][math]::Round(100 * $h.value / $mh); y = [int]$h.y; shield = $(if ($s) { [double]$s.value -gt 0 } else { $null }); shields = $(if ($s) { $s.value } else { $null }); health = $h.value }
 }
 
 function Get-PantheonLiveLifeSupportLeft {
