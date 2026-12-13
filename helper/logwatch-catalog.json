@@ -2,6 +2,11 @@
   "note": "Pantheon's EE.log watcher (dev only, helper\\Pantheon.LogWatch.psm1): line types we have looked at. status: noise (engine lines, nothing for a player), history (read by the saved-mission reader, Pantheon.EeLog.psm1), watch (worth reading, not read yet). prefix: the start of a type; type: a whole type; match: a regular expression anywhere in a type. Types are lines without the time, with numbers as #, ids as <id>, long game paths cut to two parts and /~, player names as <player>. No names or ids here: this file is published.",
   "entries": [
     {
+      "prefix": "Sys [Info]: Executing command: /EE/Editor/ToolMenus/Commands/CmdQuit",
+      "status": "watch",
+      "note": "the game is quitting"
+    },
+    {
       "prefix": "Script [Info]: EidolonJobBoard.lua:",
       "status": "watch",
       "note": "the bounty board"
@@ -1340,6 +1345,26 @@
       "prefix": "Script [Info]: ThemedSquadOverlay.lua: ",
       "status": "noise",
       "note": "the squad overlay UI"
+    },
+    {
+      "match": "^Sys \\[Info\\]: /Lotus/\\S+ built # objects in #us",
+      "status": "noise",
+      "note": "asset building timing"
+    },
+    {
+      "prefix": "Sys [Info]: WM_SIZE ",
+      "status": "noise",
+      "note": "the window resized or minimized"
+    },
+    {
+      "prefix": "Sys [Info]: Cache flushed",
+      "status": "noise",
+      "note": "shutdown"
+    },
+    {
+      "prefix": "Sys [Info]: FlashMgrImpl::Shutdown",
+      "status": "noise",
+      "note": "shutdown"
     }
   ]
 }
