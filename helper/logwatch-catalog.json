@@ -1785,6 +1785,16 @@
       "match": "Dialog::CreateOkCancel\\(description=",
       "status": "noise",
       "note": "a yes/no dialog"
+    },
+    {
+      "match": "SentientArtifactMission\\.lua: Playing Transmission",
+      "status": "noise",
+      "note": "Disruption transmissions"
+    },
+    {
+      "match": "SentientArtifactMission\\.lua: Disruption: (Session locked|Total artifacts complete|State change|Endless mission reward given|Void tear reward screen)",
+      "status": "noise",
+      "note": "Disruption state lines (the round and rewards are read elsewhere)"
     }
   ]
 }
