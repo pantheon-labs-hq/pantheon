@@ -4032,6 +4032,11 @@ info={
         $fbEv[0] -eq 'Fissure bonus: Affinity Booster 1.25x (now Affinity 1.25x)' -and $fbEv[4] -like 'Fissure bonus: a random Exceptional relic (now *Resource Drop Chance 1.25x)' -and
         $fbEv[5] -like 'Fissure bonus: Affinity Booster 1.5x (now Affinity 1.5x, Credit 1.25x*' -and $fbEv.Count -eq 6 -and
         @($fbc.events | Where-Object { $_.text -like 'Fissure bonus*' }).Count -eq 0 }
+    $nwr = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $nwr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '50.000 Script [Info]: EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":"RadioLegionIntermission16Syndicate","Level":46,"LevelIncrease":2,"InventoryChanges":{"MiscItems":[{"ItemType":"/Lotus/Types/Items/MiscItems/NoraIntermissionSixteenCreds","ItemCount":30}]},"NewEpisodeReward":true})')
+    Test-Check 'Live (2026-12-14): a Nightwave rank-up is told with the ranks gained and what it gave' {
+        @($nwr.events | Where-Object { $_.text -eq "Nightwave rank 46 reached (+2): 30 Nora's Creds" -and $_.notify }).Count -eq 1 }
     Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
         (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {

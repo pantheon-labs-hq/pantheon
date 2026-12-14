@@ -605,6 +605,9 @@ $script:LiveRules = @(
     # to RADIANT? It will cost 100."), then the relic list filled again when it is done.
     @{ key = 'Dialog::CreateOkCancel(description=Refine '; rx = 'description=Refine (?<relic>\w+ \w+) Relic to (?<tier>[A-Z]+)\? It will cost (?<cost>[\d,]+)'; name = 'relicUpgradeAsk' }
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
+    # (2026-12-14, the owner claimed Nightwave standing) EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":
+    # "RadioLegionIntermission16Syndicate","Level":46,"LevelIncrease":2,"InventoryChanges":{"MiscItems":[{ItemType, ItemCount}]}}).
+    @{ key = 'OnSyndicateLevelUp('; rx = '"AffiliationTag":"RadioLegion\w*","Level":(?<lvl>\d+),"LevelIncrease":(?<inc>\d+)'; name = 'nightwaveRank' }
     @{ key = 'DVRCOpened'; rx = 'Received Transmission: \S*/DVRCOpened'; name = 'relicOpened' }
     @{ key = 'PickUps/VoidTearSealerBuff'; rx = 'Spot-building /Lotus/Types/PickUps/VoidTearSealerBuff(?<kind>[A-Za-z]+)'; name = 'relicBonus' }
     @{ key = 'Revive completed on '; rx = 'Revive completed on (?<full>(?<avatar>\w+?)\d*)$'; name = 'revive' }
@@ -1847,6 +1850,14 @@ function Add-PantheonLiveLines {
                     $tier = (Get-Culture).TextInfo.ToTitleCase($ra.tier.ToLower())
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'relic' -Text "Relic refined: $($ra.relic) to $tier, $($ra.cost) Void Traces ($($Live.refines.count) this session, $('{0:N0}' -f $Live.refines.traces) traces)"
                 }
+            }
+            'nightwaveRank' {
+                $got = @([regex]::Matches($line, '"ItemType":"(?<t>[^"]+)","ItemCount":(?<n>\d+)') | ForEach-Object {
+                    $k = ($_.Groups['t'].Value -split '/')[-1]
+                    $nm = $(if ($k -match '^Nora\w*Creds?$') { "Nora's Creds" } else { ConvertTo-PantheonLiveItemName -Key $k })
+                    "$($_.Groups['n'].Value) $nm" })
+                $inc = [int]$m.Groups['inc'].Value
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'challenge' -Notify -Text ("Nightwave rank $($m.Groups['lvl'].Value) reached" + $(if ($inc -gt 1) { " (+$inc)" } else { '' }) + $(if ($got.Count) { ': ' + ($got -join ', ') } else { '' }))
             }
             'relicOpened' {
                 if ($a -and $a.kind -eq 'mission') {

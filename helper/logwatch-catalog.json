@@ -2150,6 +2150,21 @@
       "match": "^Queueing RMI for #, flags: #, size: #, target: ",
       "status": "noise",
       "note": "a network call to an object"
+    },
+    {
+      "match": "^Script \\[Info\\]: EpisodeChallenges\\.lua: SHOWING ",
+      "status": "noise",
+      "note": "the challenges screen opened"
+    },
+    {
+      "match": "^Script \\[Info\\]: TopMenu\\.lua: TopMenu: Loading ",
+      "status": "noise",
+      "note": "a menu screen loading"
+    },
+    {
+      "match": "^Game \\[Info\\]: \\w+PetAvatar#: hiding",
+      "status": "noise",
+      "note": "a companion hidden (a hub or a menu)"
     }
   ]
 }
