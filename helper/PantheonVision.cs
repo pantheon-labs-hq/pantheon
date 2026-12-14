@@ -2644,8 +2644,9 @@ namespace Pantheon
             }
             score = best;
             if (best <= 0) { return Rectangle.Empty; }
-            // The row: the middle panel and two widths either side, a little above and below.
-            int cx0 = bm.X - bpw * 3, cx1 = bm.Right + bpw * 3, cy0 = bm.Y - bm.Height / 6, cy1 = bm.Bottom + bm.Height / 6;
+            // The row: the middle panel and two widths either side, and well above and below (2026-12-13, the owner: a close or
+            // tilted Joker's symbols were cut in half).
+            int cx0 = bm.X - bpw * 3, cx1 = bm.Right + bpw * 3, cy0 = bm.Y - bm.Height * 3 / 5, cy1 = bm.Bottom + bm.Height * 3 / 5;
             if (cx0 < 0 || cy0 < 0 || cx1 > W || cy1 > H) { score = 0; return Rectangle.Empty; }
             return new Rectangle(cx0 * K, cy0 * K, (cx1 - cx0) * K, (cy1 - cy0) * K);
         }

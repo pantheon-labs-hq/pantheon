@@ -905,7 +905,7 @@ function Update-PantheonJoker {
                 $score = 0.0
                 $r = [Pantheon.Joker]::Find($bmp, [ref]$score)
                 if ($score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0) {
-                    [void]$j.shots.Add(@{ score = $score; img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(90, 120 * $bmp.Height / 1080.0)) })
+                    [void]$j.shots.Add(@{ score = $score; img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(120, 170 * $bmp.Height / 1080.0)) })
                     if ($null -eq $j.shotsFrom) { $j.shotsFrom = $now }
                 }
             } finally { $bmp.Dispose() }
