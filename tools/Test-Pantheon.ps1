@@ -4115,6 +4115,10 @@ info={
         '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999',
         '66.000 Sys [Info]: VoidProjections: OpenVoidProjectionRewardScreen - PostMigration: 0', '72.000 Script [Info]: ProjectionRewardChoice.lua: Got rewards')
     $cvOk.activity.state = 'playing'; Update-PantheonLiveForecast -Live $cvOk -NowMs ($cvT0 + 120000)
+    $cvPod = @{ missionType = 'MT_CONVOY_DEFENSE'; objective = @{ panelMax = @{}; panelAlerted = @{}; cryoFull = (New-Object System.Collections.ArrayList) } }
+    $cvPodL = New-PantheonLiveState -Path 'none'
+    & (Get-Module Pantheon.Live) { param($l, $a) Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 10000 -At 1000; Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 4000 -At 2000 } $cvPodL $cvPod
+    Test-Check 'Live (2026-12-15): in Convoy the cryopod''s health panel is the convoy''s' { @($cvPodL.events | Where-Object { $_.text -like 'The convoy *' }).Count -ge 1 -and @($cvPodL.events | Where-Object { $_.text -like '*cryopod*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

@@ -2406,6 +2406,8 @@ function Test-PantheonLivePanelAlert {
     $o = $A.objective
     $what = @{ lifeSupport = 'Life support'; target = 'The defense target'; exodamperA = 'Exodamper A'; exodamperB = 'Exodamper B'; cryopodHealth = 'The cryopod' }[$Name]
     if (-not $what) { return }
+    # (2026-12-15, the owner's Convoy) Convoy's vehicle has the cryopod's health panel: "The cryopod at 70%" was the convoy.
+    if ($Name -eq 'cryopodHealth' -and [string]$A['missionType'] -eq 'MT_CONVOY_DEFENSE') { $what = 'The convoy' }
     if ($Name -eq 'lifeSupport') { $pct = $Value }
     else {
         if (-not $o.panelMax[$Name] -or $Value -gt $o.panelMax[$Name]) { $o.panelMax[$Name] = $Value; $o.panelAlerted[$Name] = @{} }
