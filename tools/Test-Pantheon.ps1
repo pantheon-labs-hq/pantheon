@@ -4200,6 +4200,31 @@ info={
     Test-Check 'Live (2026-12-14): Kigah''s Thumper: each mine sent into it counted, by player' {
         (@($tm.events | ForEach-Object { $_.text }) -contains 'MateOne sent a mine into the Thumper (1 so far: its armour has 9 plates)') -and
         (@($tm.events | ForEach-Object { $_.text }) -contains 'A Warframe sent a mine into the Thumper (2 so far: its armour has 9 plates)') }
+    $tv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $tv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
+        '40.000 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.100 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.200 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.300 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.400 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.500 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.600 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.700 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.800 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '40.900 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '41.000 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '60.000 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '60.300 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '60.600 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.000 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.100 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.200 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.300 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.400 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '73.500 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!')
+    Test-Check 'Live (2026-12-14): the Thumper''s mines landing (a burst of five or more) told once a volley; three alone are not' {
+        @($tv.events | Where-Object { $_.text -eq 'The Thumper scattered its mines: knock them back into it' }).Count -eq 2 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

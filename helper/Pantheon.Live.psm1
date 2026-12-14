@@ -623,6 +623,10 @@ $script:LiveRules = @(
     # and it flies into the boss, breaking one of the 9 plates its armoured phase shows (the owner's second fight: 9 into it, 9 plates;
     # the first logged 8); one knocked at a spot ("target pos = ") is not counted ("... Minehit by TennoAvatar440, target = HMPrimeThumperBossAvatar480"): counted, by player.
     @{ key = 'ThumperBossTargetedMineProjectile.lua: '; rx = 'Minehit by (?<av>TennoAvatar\d+), target = \w*ThumperBoss'; name = 'thumperMine' }
+    # (2026-12-14, the owner: "the attacks that send out the mines onto the field") No line names the attack; its mines
+    # landing do: a burst of "Projectile::Die() twice on HMThumperTargetedMineProjectile" (11, 3 and 9 within a second in the
+    # owner's fight, his hits on the boss a few seconds after). Five within 2 s is told, once in 8 s.
+    @{ key = 'Projectile::Die() twice on HMThumperTargetedMineProjectile'; rx = 'Projectile::Die\(\) twice on HMThumperTargetedMineProjectile'; name = 'thumperVolley' }
     @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
@@ -1893,6 +1897,17 @@ function Add-PantheonLiveLines {
                         "$f's " + (($Matches.s -replace 'Ability$', '') -creplace '([a-z])([A-Z])', '$1 $2')
                     } else { ($path -split '/')[-1] -creplace '([a-z])([A-Z])', '$1 $2' })
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$what script is failing over and over: the game may stutter"
+                }
+            }
+            'thumperVolley' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $tv = $(if ($a.Contains('thumperVolley')) { $a['thumperVolley'] } else { $null })
+                    if (-not $tv -or ($at - $tv.first) -gt 2000) { $tv = @{ first = [long]$at; n = 0; told = $(if ($tv) { $tv.told } else { [long]-1 }) }; $a['thumperVolley'] = $tv }
+                    $tv.n++
+                    if ($tv.n -eq 5 -and ($tv.told -lt 0 -or ($at - $tv.told) -gt 8000)) {
+                        $tv.told = [long]$at
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper scattered its mines: knock them back into it'
+                    }
                 }
             }
             'thumperMine' {
