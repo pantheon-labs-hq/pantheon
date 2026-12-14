@@ -3896,6 +3896,16 @@ info={
         ($syEv -contains 'A crewmate joined you') -and ($syEv -contains 'Your crewmate is nearly down') -and
         (Get-PantheonLiveLineRule -Line '70.001 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis') -notlike 'miss:*'
     }
+    # (2026-12-13, the owner at a relay) A relay is headed to, not a mission; the Simulacrum (no location) is a place, not a mission.
+    $sim = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sim -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Strata Relay (Earth)',
+        '15.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location EarthHUB',
+        '40.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location ')
+    $simEv = @($sim.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-13): a relay is headed to; the Simulacrum is a place, not a mission' {
+        ($simEv -contains 'Heading to Strata Relay (Earth)') -and -not ($simEv -like 'Mission chosen*') -and ($simEv -contains 'In the Simulacrum') -and
+        $sim.activity.kind -eq 'hub' -and $sim.activity.name -eq 'Simulacrum' -and -not ($simEv -like 'Mission started*') }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

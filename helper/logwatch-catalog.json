@@ -1970,6 +1970,66 @@
       "match": "Starting new background region",
       "status": "noise",
       "note": "loading"
+    },
+    {
+      "match": "OpenLevel - /Lotus/Levels/",
+      "status": "noise",
+      "note": "a level opened"
+    },
+    {
+      "match": "Loading /Lotus/Levels/",
+      "status": "noise",
+      "note": "a level loading"
+    },
+    {
+      "match": "HostRegion: added layer",
+      "status": "noise",
+      "note": "a level loading"
+    },
+    {
+      "match": "Level: /Lotus/Levels/\\S*, id:",
+      "status": "noise",
+      "note": "a level loading"
+    },
+    {
+      "match": "Client finished loading /Lotus/Levels/",
+      "status": "noise",
+      "note": "a level loaded"
+    },
+    {
+      "match": "finished loading resources, connect mode",
+      "status": "noise",
+      "note": "a level loaded"
+    },
+    {
+      "match": "Loading game rules:",
+      "status": "noise",
+      "note": "a level loading"
+    },
+    {
+      "match": "Game successfully connected to:",
+      "status": "noise",
+      "note": "a level joined"
+    },
+    {
+      "match": "Sending profile to server",
+      "status": "noise",
+      "note": "the Simulacrum setting up"
+    },
+    {
+      "match": "Unable to start syndicate target script",
+      "status": "noise",
+      "note": "the Simulacrum setting up"
+    },
+    {
+      "match": "ProceduralLevel\\.lua: Got Mission:",
+      "status": "noise",
+      "note": "an alert's mission named"
+    },
+    {
+      "match": "InputDialog::_SetCaption",
+      "status": "noise",
+      "note": "a text box in a menu (what is typed is never read)"
     }
   ]
 }

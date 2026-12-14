@@ -430,7 +430,7 @@ $script:LiveRules = @(
     @{ key = 'TauBetting.lua: Message: Out: SETTINGS'; rx = 'Message: Out: SETTINGS'; name = 'portau' }
     @{ key = 'TauPoker.lua: '; rx = '(?<f>\w*?)TauPoker\.lua: (?<t>.+?)\s*$'; name = 'portau' }
     @{ key = 'Mission name:'; rx = 'ThemedSquadOverlay\.lua: Mission name: (?<name>.+?)\s*$'; name = 'missionName' }
-    @{ key = 'SyncAutoPopulatedConsumables'; rx = 'SyncAutoPopulatedConsumables for mission (?<mt>MT_\w+) with location (?<loc>\S+)'; name = 'sync' }
+    @{ key = 'SyncAutoPopulatedConsumables'; rx = 'SyncAutoPopulatedConsumables for mission (?<mt>MT_\w+) with location ?(?<loc>\S*)'; name = 'sync' }
     # (2026-12-12, the owner's squad survival on Ooid) At each reward stop every player's choice is written by number
     # ('player 0' the host, then each as they joined), then the host's own ('Host wants to continue!' when the host goes on
     # though others leave), then the squad's ('Everyone wants to continue playing!' or 'Everyone wants to cancel!').
@@ -1304,11 +1304,21 @@ function Add-PantheonLiveLines {
                 $act.fissure = $name -match 'Fissure'
                 foreach ($r in $Live.pendingRelics) { [void]$act.relics.Add($r); $act.fissure = $true }
                 $Live.pendingRelics.Clear()
-                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Mission chosen: $name"
+                # (2026-12-13) A relay is a hub the star chart sends you to, not a mission.
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text $(if ($name -match '\bRelay \(') { "Heading to $name" } else { "Mission chosen: $name" })
             }
             'sync' {
                 $mt = $m.Groups['mt'].Value; $loc = $m.Groups['loc'].Value
-                if ($mt -eq 'MT_PVP') {
+                if (-not $loc) {
+                    # (2026-12-13, the owner at Simaris's) The Simulacrum: an Assassination with no location, entered from a
+                    # relay's Sanctuary without a "Mission name" line. A place to try builds, not a mission.
+                    if (-not $a -or $a.kind -ne 'hub' -or $a.name -ne 'Simulacrum') {
+                        $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name 'Simulacrum' -At $at
+                        $act.node = 'Simulacrum'; $act.state = 'playing'
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text 'In the Simulacrum'
+                    }
+                }
+                elseif ($mt -eq 'MT_PVP') {
                     # Every hub writes "for mission MT_PVP" when the game sets it up (parser 17): a hub stay.
                     # (2026-12-13, the owner's bounties) A loadout changed during a mission's countdown re-syncs the hub the
                     # mission was chosen in ("LoadOutRedux.lua: OnSaveLoadOutCompleteCommon", then this line): the mission
