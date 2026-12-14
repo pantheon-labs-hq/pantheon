@@ -337,7 +337,9 @@ function Get-PantheonLogWatchFlags {
     # (2026-12-13) An endless mission's reward round (a clock, or a Defense's waves) sets the outcome so far and goes on.
     $ob = $a['objective']
     $endless = $ob -and ($ob['clockAt'] -or ($ob['mode'] -eq 'defense' -and $ob['wave']) -or ($ob['mode'] -eq 'legacyte' -and $ob['detail'] -and $ob['detail']['caught']))
-    if ($a.Contains('outcome') -and $a['outcome'] -and $a['state'] -eq 'playing' -and -not $endless) {
+    # (2026-12-15) A mission succeeds when its objective is done and goes on to extraction (a Fornax Spy bounty for 4½
+    # minutes, a boss spawning meanwhile): only a failed mission still shown as played is a contradiction.
+    if ($a.Contains('outcome') -and $a['outcome'] -and $a['outcome'] -ne 'succeeded' -and $a['state'] -eq 'playing' -and -not $endless) {
         $out += @{ key = "outcomePlaying|$mk"; text = "The mission is $($a['outcome']) but still shown as being played"; after = 90000 }
     }
     # (2026-12-13) A bounty challenge that looks timed with no time limit in Heimdall's table: its countdown cannot show.

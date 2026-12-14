@@ -4409,6 +4409,22 @@ info={
     Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
     Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
     Test-Check 'Log watcher (2026-12-12): a companion-like creature the page would show as an enemy is flagged once; ones the page drops (GenericDisarmed) and real enemies are not' { @($lwFeed | Where-Object { $_ -match 'flag\s+FooNewKubrowThing' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'GenericDisarmed looks|FooLancer looks' }
+    # (2026-12-15) A mission that succeeded goes on to extraction: no flag; a failed one still played is flagged.
+    $lwOk = @{ activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; outcome = 'succeeded'; faction = 'Grineer'; enemyLevels = '1-5'; objective = @{} } }
+    $lwBad = @{ activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; outcome = 'failed'; faction = 'Grineer'; enemyLevels = '1-5'; objective = @{} } }
+    Test-Check 'Log watcher (2026-12-15): a succeeded mission on its way to extraction is not flagged; a failed one still shown as played is' {
+        @(Get-PantheonLogWatchFlags -Live $lwOk -NowMs 999999 | Where-Object { $_.key -like 'outcomePlaying*' }).Count -eq 0 -and
+            @(Get-PantheonLogWatchFlags -Live $lwBad -NowMs 999999 | Where-Object { $_.key -like 'outcomePlaying*' }).Count -eq 1
+    }
+    $lwCat = Get-PantheonLogWatchCatalog -Path (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    Test-Check 'Log watcher (2026-12-15): the standing and Survival reward lines are kept to watch; the end-of-match script, navigation and loading lines are noise' {
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: EndOfMatch.lua: Initialize') -eq 'noise' -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]: SyndicateXP post multiplier: #') -eq 'watch' -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]: Initialized # NavZones in #ms') -eq 'noise' -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]:     Loaded: # B (# pages) at # MB/s (#s)') -eq 'noise' -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: SurvivalMission.lua: Survival: Host reward #') -eq 'watch' -and
+            $null -eq (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]: a line nothing knows')
+    }
     Remove-Item -LiteralPath $lwRoot -Recurse -Force -ErrorAction SilentlyContinue
     # The helper loads the watcher in its own scope, where the live module's functions are not seen unless it imports them.
     $lwAlone = @(powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1')'; `$w = New-PantheonLogWatchState -Root '$lwRoot-alone' -CatalogPath ''; Add-PantheonLogWatchLines -Watch `$w -Lines @('1.0 AI [Info]: OnAgentCreated /Npc/FooAgent1 Live') -NowMs 1 -Names @(); `$w.counts.read" 2>&1 | ForEach-Object { "$_" }) -join ' '

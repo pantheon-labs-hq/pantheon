@@ -2165,6 +2165,106 @@
       "match": "^Game \\[Info\\]: \\w+PetAvatar#: hiding",
       "status": "noise",
       "note": "a companion hidden (a hub or a menu)"
+    },
+    {
+      "match": "^Script \\[Info\\]: EndOfMatch\\.lua: ",
+      "status": "noise",
+      "note": "the end-of-mission script: set-up, rewards handed out, its own complaints (Heimdall reads the result from other lines)"
+    },
+    {
+      "prefix": "Sys [Info]: SyndicateXP post ",
+      "status": "watch",
+      "note": "standing earned, with its multiplier and checkpoint amounts (boosters)"
+    },
+    {
+      "match": "^Script \\[Info\\]: SurvivalMission\\.lua: Survival: Host(?: -)? (?:first )?reward",
+      "status": "watch",
+      "note": "a Survival reward round"
+    },
+    {
+      "match": "^Script \\[Info\\]: SurvivalMission\\.lua: ",
+      "status": "noise",
+      "note": "Survival's script setting up and its reward screen opening and closing"
+    },
+    {
+      "match": "^Script \\[Info\\]: \\w+\\.lua: ModeState = # \\(ModeState\\)$",
+      "status": "noise",
+      "note": "a mode script's state number, for modes Heimdall does not follow by it"
+    },
+    {
+      "prefix": "Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGridEnd",
+      "status": "noise",
+      "note": "the relic screen's list drawn (its start is the refine rule's line)"
+    },
+    {
+      "match": "^Script \\[Info\\]: LisetAirSupport\\.lua: Liset air support .+ found no rare pickups",
+      "status": "noise",
+      "note": "Air Support found nothing"
+    },
+    {
+      "prefix": "Script [Info]: TauRacketDepositAvatar.lua: Racket Debug - ",
+      "status": "noise",
+      "note": "the Racket's deposit points set up"
+    },
+    {
+      "prefix": "Script [Info]: Transmission.lua: Updated pulled nextQueued: ",
+      "status": "noise",
+      "note": "the dialogue queue"
+    },
+    {
+      "prefix": "AI [Info]: AssignMissionAISpec ",
+      "status": "noise",
+      "note": "the mission's enemy set assigned (the faction is read from MissionInfo)"
+    },
+    {
+      "prefix": "AI [Info]: EncMgr::ClearEncounter",
+      "status": "noise",
+      "note": "an encounter cleared"
+    },
+    {
+      "prefix": "Script [Info]: Notifications.lua: Notifications: Found unknown booster type: ",
+      "status": "noise",
+      "note": "the game's own notice script not knowing a booster"
+    },
+    {
+      "prefix": "Sys [Info]: CipherAction::DoPostAction for ",
+      "status": "noise",
+      "note": "a hacking console's modifiers"
+    },
+    {
+      "match": "^(?:Sys|Game|AI) \\[Info\\]: (?:CreateRoadNetworkGraph|Nav init complete|====== Completed Initializing Nav|Creating road network graph|SetHighLevelGraph |\\s+RoadNodes |Creating high level graph|Initialized # NavZones|Initialization took #us|Cleaning up bridges)",
+      "status": "noise",
+      "note": "the level's navigation set up"
+    },
+    {
+      "match": "^(?:Sys|Game) \\[Info\\]: (?:\\s+Loaded|\\s+Decomp: |CacheMgr: |Initial update of physics complete|Wall time: |Budget utilization: |Budget min: |Total time: |Total frames: |Total budget: |Level loader: OnCreateLevelObjectsComplete|Region server created |Texture Streaming Reset|LevelLoader, InitBatch)",
+      "status": "noise",
+      "note": "level loading and its statistics"
+    },
+    {
+      "prefix": "Sys [Info]: Clearing *all* inventory checkpoint info",
+      "status": "noise",
+      "note": "the inventory checkpoint cleared"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:CheckQuestCompletion|CheckItemMastery)\\.lua: ",
+      "status": "noise",
+      "note": "quest and mastery checks the game runs on loading"
+    },
+    {
+      "prefix": "Script [Info]: ConsumablesOverlay.lua: ScopeDebug: ",
+      "status": "noise",
+      "note": "the gear wheel shown and hidden"
+    },
+    {
+      "prefix": "Script [Info]: HighwayNpcSpawn.lua: SetRandomMesh: ",
+      "status": "noise",
+      "note": "the Ringway's traffic set up"
+    },
+    {
+      "prefix": "Script [Info]: GenericMenu.lua: InitializeSettings(",
+      "status": "noise",
+      "note": "a menu opened"
     }
   ]
 }
