@@ -1573,7 +1573,7 @@ function Add-PantheonLiveLines {
                         $sp.total = [int]$Matches[1]; $sp.cracked = [int]$Matches[2]; $sp.failed = [int]$Matches[3]
                         $v = $(if ($sp.vault) { ' ' + [string][char](64 + $sp.vault) } else { '' })
                         $tail = " ($($sp.cracked) of $($sp.total)" + $(if ($sp.failed) { ", $($sp.failed) failed" } else { '' }) + ')'
-                        if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($sp.vault -and $sp['alarm'][$sp.vault]) { ' after the alarm' } else { ' undetected' }) + $(if ($null -ne $sp.tier) { ", reward tier $($sp.tier)" } else { '' }) + $tail) -Notify }
+                        if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($sp.vault -and $sp['alarm'][$sp.vault]) { ' after the alarm' } else { ' undetected' }) + $tail) -Notify }   # (2026-12-14, the owner's Casino run) The game's "reward tier" is only the vault's place (0, 1, 2): not told.
                         elseif ($sp.failed -gt $wasF) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault$v failed$tail" -Notify }
                         $sp.vault = $null
                     }
