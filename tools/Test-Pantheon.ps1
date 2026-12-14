@@ -3924,7 +3924,7 @@ info={
     Test-Check 'Live (2026-12-13): Spy vaults (one after an alarm), a Jester weapon and buff, Air Support, a crewmate, Skoth named and warned, his core broken' {
         ($syEv -contains 'Jester weapon: 60 shots') -and ($syEv -contains 'Jester buff: Ability Efficiency') -and
         (@($syEv | Where-Object { $_ -like 'Air Support called*' }).Count -eq 1) -and ($syEv -contains 'Air Support called (1 this mission)') -and
-        ($syEv -contains 'Vault A cracked undetected (1 of 3)') -and ($syEv -contains 'Vault C alarm! Get the data before the timer runs out') -and ($syEv -contains 'Vault C: data taken with 15 s left') -and ($syEv -contains 'Vault C cracked after the alarm, reward tier 1 (2 of 3)') -and ($syEv -contains 'All vaults done: extract') -and
+        ($syEv -contains 'Vault A cracked undetected (1 of 3)') -and ($syEv -contains 'Vault C alarm! Get the data before the timer runs out') -and ($syEv -contains 'Vault C: data taken with 15 s left') -and ($syEv -contains 'Vault C cracked after the alarm (2 of 3)') -and ($syEv -contains 'All vaults done: extract') -and
         (@($syEv | Where-Object { $_ -like 'Hokra Skoth spawned*beware*blue core*' }).Count -eq 1) -and ($syEv -contains "Hokra Skoth's sword spin broken: core shattered") -and
         ($syEv -contains 'A crewmate joined you') -and ($syEv -contains 'Your crewmate is nearly down') -and
         (Get-PantheonLiveLineRule -Line '70.001 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis') -notlike 'miss:*'
