@@ -453,9 +453,20 @@ function renderHuginnSettings(d) {
     return el('label', { class: 'field-small' }, i, ' ' + unit);
   };
   const alerts = el('input', { type: 'checkbox', disabled: 'disabled' }); alerts.checked = !!o.alerts;
+  // (2026-12-14) The forum's feeds answer programs with Cloudflare's bot check since 2026-12-02: opt-in, they are
+  // read through the player's own browser instead. The check, when it asks, shows in the Cephalon panel.
+  const viaBrowser = el('input', { type: 'checkbox' }); viaBrowser.checked = !!o.browser;
+  viaBrowser.addEventListener('change', () => {
+    const v = viaBrowser.checked ? 'on' : 'off';
+    if (typeof userSettings !== 'undefined' && userSettings) userSettings = Object.assign({}, userSettings, { newsBrowser: v });   // the panel's watch
+    save('newsBrowser', v);
+  });
   sec.append(
     el('p', {}, el('label', {}, on, ' Read Warframe news')),
     el('p', { class: 'dim' }, el('label', {}, alerts, ' Alerts for new updates and hotfixes'), ' (coming later)'),
+    el('p', {}, el('label', {}, viaBrowser, ' Read the forum through your browser')),
+    el('p', { class: 'dim' }, 'The Warframe forum now answers programs with a bot check, so its update notes, Workshops and announcements can\'t be read the usual way. With this on, Pantheon opens your own browser (Chrome, Edge or another Chromium browser) out of sight a few times a day, reads the three forum feeds and closes it again. If the forum asks you to confirm you\'re human, Pantheon shows it in its side panel and waits for your click. It never clicks by itself.'),
+    o.browser && d.status.browserFound === false ? el('p', { role: 'status' }, 'No supported browser was found on this PC (Chrome, Edge, Chromium, Brave, Vivaldi or Opera).') : null,
     plainDetails('huginn.advanced', 'Advanced settings',
       el('p', {}, 'Check every ', num('newsRegularHours', o.regularHours, 1, 48, 'hours')),
       el('p', {}, 'Around an announced update, check every ', num('newsAnticipationMinutes', o.anticipationMinutes, 10, 60, 'minutes')),

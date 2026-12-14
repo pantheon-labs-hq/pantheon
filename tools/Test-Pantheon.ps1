@@ -551,6 +551,71 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $lines = @(Get-Content (Join-Path $newsSettings.DataRoot 'logs\requests.jsonl'))
         $lines.Count -ge 15 -and @($lines | Where-Object { $_ -notmatch '"url":"file:' }).Count -eq 0
     }
+    # (2026-12-14) The forum's feeds through the player's own browser (opt-in, Pantheon.NewsBrowser.psm1). The test
+    # stand-in only (PANTHEON_NEWS_BROWSER_FAKE): no browser starts and nothing leaves the PC.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.NewsBrowser.psm1') -Force
+    $nbFake = Join-Path $scratch 'news-browser-fake'
+    New-Item -ItemType Directory -Path $nbFake -Force | Out-Null
+    foreach ($nbName in 'forums.warframe.com_forum_3-pc-update-notes.xml_', 'forums.warframe.com_forum_123-developer-workshop-update-notes.xml_', 'forums.warframe.com_forum_170-announcements-events.xml_') {
+        Copy-Item -LiteralPath (Join-Path $repoRoot ('tests\fixtures\news\' + $nbName)) -Destination $nbFake -Force
+    }
+    $nbUser = @{ newsBackfillMonths = 0; newsBrowser = 'on' }
+    $nbRun = {
+        param([string]$Mode, [string]$Folder, $Check = $null, [switch]$Stuck)
+        [IO.File]::WriteAllText((Join-Path $nbFake 'mode.txt'), $Mode)
+        $set = [pscustomobject]@{ DataRoot = (Join-Path $scratch $Folder) }
+        New-Item -ItemType Directory -Path $set.DataRoot -Force | Out-Null
+        if ($Stuck) {
+            # The forum's feeds as they stood before: 30 refusals and a long back-off.
+            $st = Get-PantheonNewsState -Settings $set
+            foreach ($k in 'pc-notes', 'workshop', 'announcements') { $st.feeds[$k].failures = 30; $st.feeds[$k].backoffUntil = $nNow + 6 * $nH; $st.feeds[$k].problem = 'The forum answered with a bot check' }
+            New-Item -ItemType Directory -Path (Join-Path $set.DataRoot 'news') -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $set.DataRoot 'news\state.json'), ($st | ConvertTo-Json -Depth 10))
+        }
+        $box = [hashtable]::Synchronized(@{ step = ''; check = $(if ($Check) { $Check } else { New-PantheonNewsCheck }) })
+        $r = Invoke-PantheonNewsStep -Settings $set -User $nbUser -NowMs $nNow -Progress $box
+        return [pscustomobject]@{ result = $r; state = (Get-PantheonNewsState -Settings $set); check = $box.check; log = @(Get-Content (Join-Path $set.DataRoot 'logs\requests.jsonl')) }
+    }
+    $env:PANTHEON_NEWS_BROWSER_FAKE = $nbFake
+    $env:PANTHEON_NEWS_CHECK_WAIT_MS = '400'
+    $nbOpen = & $nbRun 'open' 'news-browser-open' -Stuck
+    $nbClick = New-PantheonNewsCheck
+    $nbRefused = Add-PantheonNewsCheckClick -Check $nbClick -Fx 0.5 -Fy 0.5
+    $nbClick.state = 'needed'
+    $nbOutside = Add-PantheonNewsCheckClick -Check $nbClick -Fx 1.5 -Fy 0.5
+    $nbQueued = Add-PantheonNewsCheckClick -Check $nbClick -Fx 0.31 -Fy 0.42
+    $nbAsked = & $nbRun 'check' 'news-browser-asked' -Check $nbClick
+    $nbClosed = & $nbRun 'closed' 'news-browser-closed'
+    $nbCancel = New-PantheonNewsCheck
+    $nbCancelOut = Wait-PantheonNewsCheck -Check $nbCancel -WaitMs 5000 -Look { $nbCancel.cancel = $true; '' } -Click { param($x, $y) } -Passed { $false } -Show { }
+    $env:PANTHEON_NEWS_BROWSER_FAKE = $null
+    $env:PANTHEON_NEWS_CHECK_WAIT_MS = $null
+    Test-Check 'news through the browser: one start reads the three forum feeds, logged as via browser; the old refusals are forgotten once' {
+        $b = $nbOpen.result['browser']
+        $pc = @($nbOpen.result.feeds | Where-Object { $_.key -eq 'pc-notes' })[0]
+        $via = @($nbOpen.log | Where-Object { $_ -match '"via":"browser"' })
+        $b.ok -and -not $b.asked -and $pc.new -eq 2 -and $via.Count -eq 3 -and $nbOpen.state['browserReset'] -eq $true -and
+            $nbOpen.state.feeds['workshop'].failures -eq 0 -and $nbOpen.state.feeds['announcements'].okAt -eq $nNow -and $nbOpen.check.state -eq 'passed'
+    }
+    Test-Check 'news through the browser: the forum asks, the player''s own click lets it in; a click is taken only while it asks and inside the picture' {
+        $b = $nbAsked.result['browser']
+        -not $nbRefused -and -not $nbOutside -and $nbQueued -and $b.asked -and $b.outcome -eq 'passed' -and $nbClick.clicked -eq 1 -and
+            $nbClick.state -eq 'passed' -and $nbClick.frame -eq '' -and @($nbAsked.result.feeds | Where-Object { $_.problem }).Count -eq 0
+    }
+    Test-Check 'news through the browser: nobody clicks, so it gives up without a click of its own and the feeds back off; Not now ends the wait' {
+        $b = $nbClosed.result['browser']
+        $b.outcome -eq 'gaveup' -and $nbClosed.check.clicked -eq 0 -and $nbClosed.check.state -eq 'gaveup' -and
+            $nbClosed.state.feeds['pc-notes'].failures -eq 1 -and $nbClosed.state.feeds['pc-notes'].problem -match 'nobody did in time' -and
+            $nbCancelOut -eq 'cancelled'
+    }
+    $nh0 = Invoke-TestRequest -Path '/api/news/human' -Headers $auth
+    $nh1 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":0.5,"fy":0.5}'
+    $nh2 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":"x"}'
+    $nh3 = Invoke-TestRequest -Path '/api/news/human/show' -Method 'POST' -Headers $auth
+    $nh4 = Invoke-TestRequest -Path '/api/news/human' -Headers @{}
+    Test-Check 'news check routes: no check asked now; a click, a bad click and Show are refused; the token is needed' {
+        (($nh0.Body | ConvertFrom-Json).state -eq 'none') -and $nh1.Status -eq 409 -and $nh2.Status -eq 400 -and $nh3.Status -eq 409 -and $nh4.Status -eq 401
+    }
     # The helper's routes (its own data folder; automatic runs are off in tests, so "Check now" starts the run).
     $nl0 = Invoke-TestRequest -Path '/api/news' -Headers $auth
     $nc = Invoke-TestRequest -Path '/api/news/check' -Method 'POST' -Headers $auth

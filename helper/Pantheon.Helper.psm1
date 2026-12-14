@@ -26,6 +26,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Builds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Kairos.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
@@ -434,7 +435,7 @@ function Get-PantheonUserSettings {
     # Defaults merged with %APPDATA%\Pantheon\settings.json (or PANTHEON_CONFIG). Unknown or bad values fall back to defaults.
     param($Settings)
     $result = [ordered]@{ theme = 'vitruvian'; motion = 'auto'; gameLook = 'game'; fxRate = 'full'; fxPause = 'off'; stageScale = 'zoom'; account = $null; alecaframe = 'on'; eelog = 'off'   # EE.log is opt-in (planning Q10)
-        news = 'on'; newsBackfillMonths = 12; newsRegularHours = 6; newsAnticipationMinutes = 10; newsAlerts = 'off'
+        news = 'on'; newsBackfillMonths = 12; newsRegularHours = 6; newsAnticipationMinutes = 10; newsAlerts = 'off'; newsBrowser = 'off'
         icon = 'tile'; shortcutsAt = $null   # Session 6: icon style; when the shortcuts were made (once, then by the Settings button)
         boosters = @()
         invigorationLookup = 'off'; invigorationName = ''   # s47: asking browse.wf for the next invigorations is opt-in
@@ -478,7 +479,7 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
-            foreach ($k in @('news', 'newsAlerts')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            foreach ($k in @('news', 'newsAlerts', 'newsBrowser')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
             if ($saved.PSObject.Properties.Name -contains 'icon' -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
             if ($saved.PSObject.Properties.Name -contains 'shortcutsAt' -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
@@ -1128,7 +1129,8 @@ function Start-PantheonNewsJob {
     param($State, [switch]$Force)
     if ($State.NewsJob -and -not $State.NewsJob.Handle.IsCompleted) { return $false }
     if ($State.NewsJob) { try { $State.NewsJob.Shell.Dispose() } catch { } }
-    $box = [hashtable]::Synchronized(@{ state = 'running'; step = 'Starting'; startedAt = (Get-PantheonNowMs); result = $null; problem = '' })
+    # check: the forum's "confirm you're human" state, shared with /api/news/human while the browser reads the feeds.
+    $box = [hashtable]::Synchronized(@{ state = 'running'; step = 'Starting'; startedAt = (Get-PantheonNowMs); result = $null; problem = ''; check = (New-PantheonNewsCheck) })
     $shell = [powershell]::Create()
     $job = {
         param($ModulePath, $Settings, $User, $Box, $Force)
@@ -1665,7 +1667,7 @@ function Invoke-PantheonApi {
                     'alecaframe' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.alecaframe = [string]$p.Value }
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }
                     'icon' { if ((Get-PantheonIconStyles) -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown icon' }; return }; $changes.icon = [string]$p.Value }
-                    { $_ -eq 'news' -or $_ -eq 'newsAlerts' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
+                    { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     { $_ -eq 'newsBackfillMonths' -or $_ -eq 'newsRegularHours' -or $_ -eq 'newsAnticipationMinutes' } {
                         $limits = @{ newsBackfillMonths = @(0, 60); newsRegularHours = @(1, 48); newsAnticipationMinutes = @(10, 60) }[$p.Name]
                         if ([string]$p.Value -notmatch '^\d{1,3}$' -or [int]$p.Value -lt $limits[0] -or [int]$p.Value -gt $limits[1]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = "Use a whole number from $($limits[0]) to $($limits[1])" }; return }
@@ -2358,6 +2360,37 @@ function Invoke-PantheonApi {
             $started = Start-PantheonNewsJob -State $State -Force
             $State.NewsWatch.handled = -not $started
             Send-PantheonJson -Response $response -Status 202 -Data @{ started = $started }
+        }
+        '/api/news/human' {
+            # The forum's "confirm you're human" check while Huginn reads it through the player's browser: its state,
+            # and with ?frame=1 the latest picture of the browser's tab (kept in memory only).
+            $check = $(if ($State.NewsJob -and $State.NewsJob.Box.ContainsKey('check')) { $State.NewsJob.Box.check } else { $null })
+            if (-not $check) { Send-PantheonJson -Response $response -Status 200 -Data @{ state = 'none' }; return }
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $data = [ordered]@{ state = $check.state; since = $check.since; until = $check.until; shown = $check.shown; clicked = $check.clicked; now = (Get-PantheonNowMs) }
+            if ([string]$query['frame'] -eq '1' -and $check.state -eq 'needed') { $data.frame = $check.frame; $data.frameAt = $check.frameAt }
+            Send-PantheonJson -Response $response -Status 200 -Data $data
+        }
+        '/api/news/human/click' {
+            # The player's own click on the picture, as fractions of it; passed on once to the browser's tab. Pantheon
+            # sends no click of its own.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $check = $(if ($State.NewsJob -and $State.NewsJob.Box.ContainsKey('check')) { $State.NewsJob.Box.check } else { $null })
+            $fx = 0.0; $fy = 0.0
+            $names = @($body.PSObject.Properties.Name)
+            $fxs = $(if ($names -contains 'fx') { [string]$body.fx } else { '' }); $fys = $(if ($names -contains 'fy') { [string]$body.fy } else { '' })
+            if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
+            if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The forum is not asking now' }; return }
+            Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
+        }
+        { $_ -eq '/api/news/human/show' -or $_ -eq '/api/news/human/cancel' } {
+            # Show: the browser's window comes on screen (the fallback when the picture does not work). Cancel: Not now.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $check = $(if ($State.NewsJob -and $State.NewsJob.Box.ContainsKey('check')) { $State.NewsJob.Box.check } else { $null })
+            if (-not $check -or $check.state -ne 'needed') { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The forum is not asking now' }; return }
+            if ($Path -eq '/api/news/human/show') { $check.show = $true } else { $check.cancel = $true }
+            Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
         }
         '/api/news/relevance' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }

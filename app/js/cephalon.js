@@ -516,12 +516,94 @@ function cephalonTrailSection() {
   if (T.file) kids.push(el('p', { class: 'dim' }, 'The trail is this file on your PC: ', el('code', {}, T.file)));
   return el('div', { class: 'no-names' }, ...kids.filter(Boolean));
 }
+// Huginn's forum check. It is not AI and never goes through the AI (AGENTS.md C7): the panel is only the place it is
+// shown, so it opens even with the local AI off. While Huginn reads the forum through the player's own browser
+// (Settings > Huginn, opt-in) and the forum asks to confirm a human, the panel shows a live picture of that browser's
+// tab, which sits off the screen. The player's click on the picture is passed on once to the same spot in the tab.
+// Pantheon never clicks by itself. "Show the forum window" brings the window itself on screen instead.
+const cephalonCheck = { state: 'none', frame: '', note: '', until: 0, fadeUntil: 0, fast: null, busy: false };
+function cephalonCheckActive() { return cephalonCheck.state === 'needed' || cephalonCheck.fadeUntil > Date.now(); }
+function cephalonCheckFast(on) {
+  if (on && !cephalonCheck.fast) cephalonCheck.fast = setInterval(cephalonCheckPoll, 500);
+  if (!on && cephalonCheck.fast) { clearInterval(cephalonCheck.fast); cephalonCheck.fast = null; }
+}
+async function cephalonCheckPoll() {
+  const K = cephalonCheck;
+  if (K.busy) return;
+  const wanted = typeof userSettings !== 'undefined' && userSettings && userSettings.newsBrowser === 'on';
+  if (!wanted && K.state !== 'needed') return;
+  K.busy = true;
+  let r = null;
+  try { r = await api('/api/news/human' + (K.state === 'needed' ? '?frame=1' : '')); } catch (e) { r = null; }
+  K.busy = false;
+  if (!r) return;
+  const was = K.state;
+  K.state = r.state || 'none';
+  if (r.until) K.until = r.until;
+  if (r.frame) {
+    K.frame = r.frame;
+    const pic = document.getElementById('cephCheckPic');
+    if (pic) { pic.src = 'data:image/jpeg;base64,' + r.frame; pic.hidden = false; }
+  }
+  if (K.state === 'needed' && was !== 'needed') { K.note = ''; cephalonPanel.open = true; cephalonCheckFast(true); cephalonMount(); }
+  else if (was === 'needed' && K.state !== 'needed') {
+    cephalonCheckFast(false); K.frame = '';
+    K.note = K.state === 'passed' ? 'Thanks, the forum is open again. Huginn is reading it now.'
+      : K.state === 'gaveup' ? 'The forum\'s check ran out of time. Huginn will ask again at its next check.' : '';
+    K.fadeUntil = K.note ? Date.now() + 8000 : 0;
+    cephalonMount();
+    if (K.fadeUntil) setTimeout(cephalonMount, 8100);
+  }
+}
+setInterval(cephalonCheckPoll, 5000);
+function cephalonCheckCard() {
+  const K = cephalonCheck;
+  if (K.state !== 'needed') return el('div', { class: 'ceph-check', role: 'status' }, el('p', {}, K.note));
+  const pic = el('img', { id: 'cephCheckPic', class: 'ceph-check-pic', alt: 'A live picture of the forum\'s check in Pantheon\'s browser window. Click the box in it.', src: K.frame ? 'data:image/jpeg;base64,' + K.frame : null });
+  pic.hidden = !K.frame;
+  const note = el('p', { id: 'cephCheckNote', class: 'dim', role: 'status' }, K.note || (K.frame ? '' : 'Waiting for the picture…'));
+  const say = text => { K.note = text; note.textContent = text; };
+  pic.addEventListener('click', async e => {
+    const b = pic.getBoundingClientRect();
+    if (!b.width || !b.height) return;
+    const fx = Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), fy = Math.min(1, Math.max(0, (e.clientY - b.top) / b.height));
+    try { await postJson('/api/news/human/click', { fx, fy }); say('Your click was passed on. Waiting for the forum…'); }
+    catch (err) { say('The click could not be passed on. Try "Show the forum window".'); }
+  });
+  const minutes = K.until ? Math.max(0, Math.ceil((K.until - Date.now()) / 60000)) : 0;
+  return el('div', { class: 'ceph-check' },
+    el('p', {}, el('strong', {}, 'The Warframe forum wants you to confirm you\'re human. Click the box below.')),
+    pic, note,
+    el('p', { class: 'ceph-check-buttons' },
+      el('button', { class: 'btn btn-secondary', type: 'button', title: 'Bring Pantheon\'s browser window on screen, to click the box there', onclick: async () => {
+        try { await postJson('/api/news/human/show', {}); say('The forum\'s window is on your screen now. Click the box there.'); } catch (err) { say('The window could not be shown.'); }
+      } }, 'Show the forum window'),
+      el('button', { class: 'btn btn-quiet', type: 'button', title: 'Skip it this time: Huginn tries again later', onclick: async () => {
+        try { await postJson('/api/news/human/cancel', {}); } catch (err) { /* it times out by itself */ }
+      } }, 'Not now')),
+    el('p', { class: 'dim' }, 'Huginn reads the forum\'s update notes through your browser, out of sight. Pantheon passes on only your own click and never clicks by itself.' + (minutes ? ' It waits ' + (minutes === 1 ? 'about a minute' : 'up to ' + minutes + ' minutes') + '.' : '')));
+}
+function cephalonCheckPanel(root, P) {
+  // The panel with the check alone, when the local AI is off.
+  const redraw = () => cephalonMount();
+  if (!P.open) {
+    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Huginn\'s message: the Warframe forum asks you to confirm you are human', title: 'Huginn needs you', onclick: () => { P.open = true; redraw(); } }, '◈'));
+    return;
+  }
+  root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Huginn: the Warframe forum asks you to confirm you are human' },
+    el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Huginn'),
+      el('span', { class: 'ceph-head-buttons' },
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold away', title: 'Fold away', onclick: () => { P.open = false; redraw(); } }, '✕'))),
+    cephalonCheckCard()));
+}
 function cephalonMount() {
   let root = document.getElementById('cephalonRoot');
-  if (!cephalonOn()) { if (root) root.replaceChildren(); return; }
+  const checkOn = cephalonCheckActive();
+  if (!cephalonOn() && !checkOn) { if (root) root.replaceChildren(); return; }
   if (!root) { root = el('div', { id: 'cephalonRoot' }); document.body.append(root); }
   const P = cephalonPanel, C = cephalonChat;
   root.className = 'ceph-root ceph-' + P.side;
+  if (!cephalonOn()) { cephalonCheckPanel(root, P); return; }
   const redraw = () => cephalonMount();
   if (!P.open) {
     root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', title: 'Ask Cephalon Metis (your local AI)', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
@@ -547,6 +629,7 @@ function cephalonMount() {
       el('span', { class: 'ceph-head-buttons' },
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move Cephalon Metis to the ' + (P.side === 'right' ? 'left' : 'right') + ' side', title: 'Move to the other side', onclick: () => { P.side = P.side === 'right' ? 'left' : 'right'; try { localStorage.setItem('pantheon.cephalon.side', P.side); } catch (e) { /* not kept */ } redraw(); } }, '⇄'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold Cephalon Metis away', title: 'Fold away (Esc)', onclick: () => { P.open = false; redraw(); } }, '✕'))),
+    checkOn ? cephalonCheckCard() : null,
     log,
     P.note ? el('p', { class: 'dim ceph-note', role: 'status' }, P.note) : null,
     el('div', { class: 'ceph-ask' }, input, ask),

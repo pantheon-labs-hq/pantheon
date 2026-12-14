@@ -15,20 +15,25 @@
 # Tests:  PANTHEON_NEWS_SOURCE = a folder: each URL is read from a file named after it (Get-PantheonNewsFixtureName);
 #         <name>.status holds an HTTP status, <name>.etag an ETag that makes a matching request answer 304.
 #         PANTHEON_NEWS_GAP_MS = the gap between Wayback requests (default 2000).
+# The forum's three feeds (fetch = 'browser'): with "Read the forum through your browser" on (newsBrowser, opt-in),
+#         they are read through the player's own browser in one start (Pantheon.NewsBrowser.psm1), because the forum
+#         answers plain requests with Cloudflare's check since 2026-12-02. Logged with via = browser. Tests:
+#         PANTHEON_NEWS_BROWSER_FAKE (see that module).
 #
 # The forums' robots.txt content signal (2026-11-23): search=yes, ai-train=no, use=reference. Pantheon reads for the
 # player's own reference, links every post to its original and trains nothing.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 
 $script:NewsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:NewsAgent = 'Pantheon (personal Warframe companion; reads DE feeds for its user)'
 $script:NewsFeeds = @(
-    [pscustomobject]@{ key = 'pc-notes'; name = 'PC Update Notes'; kind = 'notes'
+    [pscustomobject]@{ key = 'pc-notes'; name = 'PC Update Notes'; kind = 'notes'; fetch = 'browser'
         url = 'https://forums.warframe.com/forum/3-pc-update-notes.xml/'; board = 'https://forums.warframe.com/forum/3-pc-update-notes/' },
-    [pscustomobject]@{ key = 'workshop'; name = 'Developer Workshops'; kind = 'workshop'
+    [pscustomobject]@{ key = 'workshop'; name = 'Developer Workshops'; kind = 'workshop'; fetch = 'browser'
         url = 'https://forums.warframe.com/forum/123-developer-workshop-update-notes.xml/'; board = 'https://forums.warframe.com/forum/123-developer-workshop-update-notes/' },
-    [pscustomobject]@{ key = 'announcements'; name = 'Announcements'; kind = 'announcement'
+    [pscustomobject]@{ key = 'announcements'; name = 'Announcements'; kind = 'announcement'; fetch = 'browser'
         url = 'https://forums.warframe.com/forum/170-announcements-events.xml/'; board = 'https://forums.warframe.com/forum/170-announcements-events/' },
     # (s59) DE's own copy of the PC update notes and hotfixes on warframe.com, the same text as the forum posts
     # (each page links its forum topic, so a page is kept under that topic's id). The forum's feeds have answered
@@ -84,10 +89,12 @@ function Save-PantheonNewsJson {
 }
 
 function Write-PantheonNewsLog {
-    param($Settings, [string]$Url, [bool]$Ok, [long]$Bytes, [string]$Problem)
+    param($Settings, [string]$Url, [bool]$Ok, [long]$Bytes, [string]$Problem, [string]$Via = '')
     $dir = Join-Path $Settings.DataRoot 'logs'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $line = ([ordered]@{ at = (Get-PantheonNewsNow); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem } | ConvertTo-Json -Compress) + "`n"
+    $entry = [ordered]@{ at = (Get-PantheonNewsNow); url = $Url; ok = $Ok; bytes = $Bytes; problem = $Problem }
+    if ($Via) { $entry.via = $Via }
+    $line = ($entry | ConvertTo-Json -Compress) + "`n"
     [IO.File]::AppendAllText((Join-Path $dir 'requests.jsonl'), $line, $script:NewsUtf8)
 }
 
@@ -784,7 +791,7 @@ function Save-PantheonNewsState {
 function Get-PantheonNewsOptions {
     # The player's news settings with defaults and limits (the helper passes its user settings).
     param($User)
-    $o = [ordered]@{ enabled = $true; backfillMonths = 12; regularHours = 6; anticipationMinutes = 10; alerts = $false }
+    $o = [ordered]@{ enabled = $true; backfillMonths = 12; regularHours = 6; anticipationMinutes = 10; alerts = $false; browser = $false }
     if ($User) {
         $get = { param($n) if ($User -is [System.Collections.IDictionary]) { if ($User.Contains($n)) { $User[$n] } else { $null } } elseif ($User.PSObject.Properties.Name -contains $n) { $User.$n } else { $null } }
         $v = & $get 'news'; if ($v -eq 'off') { $o.enabled = $false }
@@ -792,6 +799,7 @@ function Get-PantheonNewsOptions {
         $v = & $get 'newsRegularHours'; if ($null -ne $v -and [string]$v -match '^\d+$' -and [int]$v -ge 1 -and [int]$v -le 48) { $o.regularHours = [int]$v }
         $v = & $get 'newsAnticipationMinutes'; if ($null -ne $v -and [string]$v -match '^\d+$' -and [int]$v -ge 10 -and [int]$v -le 60) { $o.anticipationMinutes = [int]$v }
         $v = & $get 'newsAlerts'; if ($v -eq 'on') { $o.alerts = $true }
+        $v = & $get 'newsBrowser'; if ($v -eq 'on') { $o.browser = $true }
     }
     return $o
 }
@@ -871,12 +879,15 @@ function Get-PantheonNewsDue {
     return [pscustomobject]@{ feeds = $due; backfill = $backfill; active = $active; nextAt = $(if ($next -eq [long]::MaxValue) { $null } else { $next }) }
 }
 
+function Test-PantheonNewsBrowserFeed { param($Feed) return ($Feed.PSObject.Properties.Name -contains 'fetch' -and $Feed.fetch -eq 'browser') }
+
 function Update-PantheonNewsFeed {
-    # Reads one feed (conditional GET) and keeps its posts. Returns @{ key; status; new; edited; problem }.
-    param($Settings, $State, $Feed, [long]$NowMs)
+    # Reads one feed (conditional GET) and keeps its posts. Returns @{ key; status; new; edited; problem }. Answer: the
+    # feed already read another way (the browser), in Invoke-PantheonNewsGet's shape.
+    param($Settings, $State, $Feed, [long]$NowMs, $Answer = $null)
     if ($Feed.PSObject.Properties.Name -contains 'type' -and $Feed.type -eq 'site') { return (Update-PantheonSiteNotes -Settings $Settings -State $State -Feed $Feed -NowMs $NowMs) }
     $f = $State.feeds[$Feed.key]
-    $answer = Invoke-PantheonNewsGet -Settings $Settings -Url $Feed.url -Etag ([string]$f.etag) -LastModified ([string]$f.lastModified)
+    $answer = $(if ($Answer) { $Answer } else { Invoke-PantheonNewsGet -Settings $Settings -Url $Feed.url -Etag ([string]$f.etag) -LastModified ([string]$f.lastModified) })
     $f.checkedAt = $NowMs
     $f.status = $answer.status
     $result = [ordered]@{ key = $Feed.key; status = $answer.status; new = 0; edited = 0; problem = '' }
@@ -1067,14 +1078,38 @@ function Invoke-PantheonNewsStep {
     # (s59) Forum pages the player saved into news\inbox.
     $result['inbox'] = Import-PantheonNewsInbox -Settings $Settings -NowMs $NowMs
     [void](Update-PantheonNewsIndex -Settings $Settings)
+    # The forum's feeds through the player's browser, when that is on and a browser is there (or the test stand-in).
+    $useBrowser = $options.browser -and ([bool]$env:PANTHEON_NEWS_BROWSER_FAKE -or (-not $env:PANTHEON_NEWS_SOURCE -and (Test-PantheonNewsBrowserAvailable)))
+    if ($useBrowser -and -not $state['browserReset']) {
+        # Once, the first time: the failures stored while the forum refused plain requests are forgotten, so the
+        # feeds are read at once instead of after their long back-off.
+        foreach ($feed in $script:NewsFeeds) { if (Test-PantheonNewsBrowserFeed -Feed $feed) { $f = $state.feeds[$feed.key]; $f.failures = 0; $f.backoffUntil = 0; $f.problem = '' } }
+        $state['browserReset'] = $true
+    }
     $windows = @(Get-PantheonNewsWindows -Index @(Get-PantheonNewsIndex -Settings $Settings) -State $state -NowMs $NowMs)
     $due = Get-PantheonNewsDue -State $state -Options $options -Windows $windows -NowMs $NowMs
+    $browserFeeds = @()
     foreach ($feed in $script:NewsFeeds) {
         $f = $state.feeds[$feed.key]
         $allowed = $Force -and ([long]$f.backoffUntil -le $NowMs) -and ($NowMs - [long]$f.checkedAt -ge $script:MinFeedGapMs)
         if (-not ($due.feeds -contains $feed.key) -and -not $allowed) { continue }
+        if ($useBrowser -and (Test-PantheonNewsBrowserFeed -Feed $feed)) { $browserFeeds += $feed; continue }
         if ($Progress) { $Progress.step = $feed.name }
         $result.feeds += Update-PantheonNewsFeed -Settings $Settings -State $state -Feed $feed -NowMs $NowMs
+        Save-PantheonNewsState -Settings $Settings -State $state
+    }
+    if ($browserFeeds.Count) {
+        # One browser start for every due forum feed. The check state is shared with the helper's pages (the job's box).
+        if ($Progress) { $Progress.step = 'The forum (through your browser)' }
+        $check = $(if ($Progress -is [System.Collections.IDictionary] -and $Progress.Contains('check') -and $Progress['check']) { $Progress['check'] } else { New-PantheonNewsCheck })
+        $read = Invoke-PantheonNewsBrowserRead -Settings $Settings -Check $check -Feeds @($browserFeeds | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } })
+        $result['browser'] = [ordered]@{ ok = $read.ok; asked = $read.asked; outcome = $read.outcome; problem = $read.problem; browser = $read.browser }
+        foreach ($feed in $browserFeeds) {
+            $a = $(if ($read.answers.ContainsKey($feed.url)) { $read.answers[$feed.url] } else { $null })
+            if (-not $a) { $a = [pscustomobject]@{ status = 0; text = ''; etag = ''; lastModified = ''; problem = $(if ($read.problem) { $read.problem } else { 'Not read' }) } }
+            Write-PantheonNewsLog -Settings $Settings -Url $feed.url -Ok ($a.status -ge 200 -and $a.status -lt 400) -Bytes $a.text.Length -Problem $a.problem -Via 'browser'
+            $result.feeds += Update-PantheonNewsFeed -Settings $Settings -State $state -Feed $feed -NowMs $NowMs -Answer $a
+        }
         Save-PantheonNewsState -Settings $Settings -State $state
     }
     if ($due.backfill) {
@@ -1107,6 +1142,7 @@ function Get-PantheonNewsStatus {
         lastRunAt = $state.lastRunAt; lastBuild = $state.lastBuild; habit = @(Get-PantheonNewsHabit -Index $index | Where-Object { $null -ne $_ })
         backfill = $(if ($bf) { [ordered]@{ months = $bf.months; phase = $bf.phase; queued = @($bf.queue).Count; kept = $bf.kept; older = $bf.older; missing = @($bf.missing); pausedUntil = $bf.pausedUntil; requests = $bf.requests; finishedAt = $bf.finishedAt } } else { $null })
         backfillDue = [bool]$due.backfill
+        browserFound = $(if ($options.browser) { [bool](Test-PantheonNewsBrowserAvailable) } else { $null })
         posts = @($index).Count
     }
 }

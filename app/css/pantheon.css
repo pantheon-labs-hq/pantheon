@@ -1213,6 +1213,10 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ceph-panel { width: 400px; max-width: calc(100vw - 32px); max-height: min(72vh, 640px); display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--accent-hot); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .7); padding: 8px 12px 6px; }
 .ceph-head { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .ceph-head-buttons { margin-left: auto; white-space: nowrap; }
+/* Huginn's forum check in the panel: a live picture of the browser's tab, clicked through. */
+.ceph-check { padding: 6px 0; border-bottom: 1px solid var(--line); } .ceph-check p { margin: 4px 0; }
+.ceph-check-pic { display: block; width: 100%; height: auto; border: 1px solid var(--accent-hot); cursor: pointer; }
+.ceph-check-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .ceph-log { flex: 1 1 auto; min-height: 120px; overflow-y: auto; padding: 6px 0; }
 .ceph-entry { margin-bottom: 10px; } .ceph-entry p { margin: 3px 0; }
 .ceph-q { color: var(--text-dim); } .ceph-a { white-space: pre-wrap; }
