@@ -656,7 +656,13 @@ function Update-PantheonSiteNotes {
                 if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $o) -and ($f.pages.$o.PSObject.Properties.Name -contains 'publishedAt') -and [long]$f.pages.$o.publishedAt -gt 0) { $published = [long]$f.pages.$o.publishedAt - 60000; break }
             }
         }
-        if ($published -le 0) { $pageProblems++; continue }
+        if ($published -le 0) {
+            # (2026-12-14) No date anywhere (the 39.1 pages): remembered as skipped, so it is not read again every run
+            # and not told as a page that could not be read.
+            $skip = [pscustomobject]@{ id = $id; at = $NowMs; hash = ''; publishedAt = 0; skipped = 'no date' }
+            if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $s)) { $f.pages.$s = $skip } else { $f.pages | Add-Member -NotePropertyName $s -NotePropertyValue $skip }
+            continue
+        }
         $link = $(if ($note.topicUrl) { $note.topicUrl } else { $url })
         $post = New-PantheonNewsPost -Id $id -Source $Feed.key -SourceName $Feed.name -FeedKind $Feed.kind -Title $note.title -Link $link `
             -PublishedAt $published -Blocks (ConvertFrom-PantheonNewsHtml -Html $note.html) -Via 'site' -NowMs $NowMs -Extra ([ordered]@{ siteUrl = $url })
@@ -670,7 +676,7 @@ function Update-PantheonSiteNotes {
     $f.failures = 0; $f.backoffUntil = 0; $f.okAt = $NowMs
     $f.problem = $(if ($pageProblems) { "$pageProblems note page(s) could not be read" } else { '' })
     $result.problem = $f.problem
-    $f.posts = @($f.pages.PSObject.Properties).Count
+    $f.posts = @($f.pages.PSObject.Properties | Where-Object { -not ($_.Value.PSObject.Properties.Name -contains 'skipped') }).Count
     return $result
 }
 

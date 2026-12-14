@@ -9,13 +9,18 @@
 
   // Posts matching the filter { source, kind, q, leftOut }: source/kind 'all' or a key; q = words that must all be
   // in the title (any case); leftOut = also show posts that are not about the game. Newest first.
+  // Patch notes come from the forum's feed (pc-notes) or from DE's own copy on warframe.com (site-notes, s59: read
+  // while the forum turned programs away). Both count as patch notes everywhere (2026-12-14: Hotfix 45.0.2 was kept
+  // only as the site's copy and so was missing from Releases).
+  function isPatchNotes(p) { return !!p && (p.source === 'pc-notes' || p.source === 'site-notes'); }
+
   function filterPosts(posts, f) {
     const opt = f || {};
     const words = String(opt.q || '').toLowerCase().split(/\s+/).filter(Boolean);
     return (posts || []).filter(p => {
       if (!p) return false;
       if (!opt.leftOut && p.relevant === false) return false;
-      if (opt.source && opt.source !== 'all' && p.source !== opt.source) return false;
+      if (opt.source && opt.source !== 'all' && p.source !== opt.source && !(opt.source === 'pc-notes' && isPatchNotes(p))) return false;
       if (opt.kind && opt.kind !== 'all' && p.kind !== opt.kind) return false;
       const t = String(p.title || '').toLowerCase();
       return words.every(w => t.includes(w));
@@ -109,7 +114,7 @@
   // The release a patch-notes post belongs to: its first version cut to major.minor ("44.1.4" -> "44.1",
   // "Update 44" -> "44.0", "43.5" -> "43.5"). Posts that are not patch notes, or carry no version, belong to none.
   function releaseKey(p) {
-    if (!p || p.source !== 'pc-notes' || !Array.isArray(p.versions) || !p.versions.length) return null;
+    if (!isPatchNotes(p) || !Array.isArray(p.versions) || !p.versions.length) return null;
     const parts = String(p.versions[0]).split('.');
     if (!/^\d+$/.test(parts[0])) return null;
     return parts[0] + '.' + (parts[1] && /^\d+$/.test(parts[1]) ? String(Number(parts[1])) : '0');
@@ -132,6 +137,17 @@
       if (!key) continue;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(p);
+    }
+    // One post a note: the same hotfix kept twice (the forum's copy, and a site page that links no topic) shows once,
+    // the forum's copy first, then a site page kept under the forum topic's id.
+    const rank = p => (p.source === 'pc-notes' ? 0 : 2) + (String(p.id).startsWith('forum-') ? 0 : 1);
+    for (const [key, list] of groups) {
+      const best = new Map();
+      for (const p of list) {
+        const v = p.kind + ' ' + p.versions.join('+');
+        if (!best.has(v) || rank(p) < rank(best.get(v))) best.set(v, p);
+      }
+      groups.set(key, [...best.values()]);
     }
     const out = [];
     for (const [key, list] of groups) {
@@ -586,7 +602,7 @@
     return /damage|impact|puncture|slash|heat|cold|electric|toxin|blast|radiation|gas\b|magnetic|viral|corrosive|radial|explosion/i.test(s) && !/crit|status|multiplier|falloff/i.test(s);
   }
 
-  const api = { filterPosts, groupBlocks, relative, windowText, label, KINDS, SOURCES, upcomingNews, accountIndex, forAccount, itemHistory, staleWiki, damageStat,
+  const api = { isPatchNotes, filterPosts, groupBlocks, relative, windowText, label, KINDS, SOURCES, upcomingNews, accountIndex, forAccount, itemHistory, staleWiki, damageStat,
     sectionKind, sections, compareVersions, releaseKey, releases, tokens, nameIndex, plainWords, findNames, readRelease, SECTION_KINDS, NAME_KINDS,
     numberChanges, releaseChanges, checkChanges, changeText, numberText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -58,6 +58,13 @@
     return rels.length === 2 && rels[0].key === '44.1' && rels[0].name === 'Made-Up: The Thing' && rels[0].posts.map(p => p.id).join() === 'a,b,c' && rels[0].from === 10 && rels[0].to === 40 &&
       rels[1].key === '43.0' && rels[1].update === null && rels[1].name === 'Made-Up Older';
   });
+  T('news: DE\'s site copy of a note counts as patch notes (Releases, the PC notes filter); a note kept twice shows once, the forum\'s copy', () => {
+    const P = (id, source, kind, v, at) => ({ id, source, title: 'Made-Up: Hotfix ' + v[0], kind, versions: v, publishedAt: at, relevant: true });
+    const list = [P('forum-11', 'pc-notes', 'hotfix', ['46.0.1'], 10), P('site-46x0x1', 'site-notes', 'hotfix', ['46.0.1'], 9), P('forum-12', 'site-notes', 'hotfix', ['46.0.2'], 20)];
+    const rels = N.releases(list);
+    return rels.length === 1 && rels[0].posts.map(p => p.id).join() === 'forum-11,forum-12' && N.filterPosts(list, { source: 'pc-notes' }).length === 3 &&
+      N.isPatchNotes({ source: 'site-notes' }) && !N.isPatchNotes({ source: 'world' });
+  });
   T('news: words drop a trailing possessive and keep inner hyphens', () => {
     return N.tokens("Mirage's Hall, Zymos' trait, AX-52 and Lyon’s blessing.").map(t => t.w).join('|') === 'Mirage|Hall|Zymos|trait|AX-52|and|Lyon|blessing';
   });

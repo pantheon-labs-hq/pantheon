@@ -53,7 +53,7 @@
       out.set(key, { name: n, versions: (p.versions || []).slice(), kind: p.kind, at: Number(p.publishedAt) || 0, postId: p.id, title: p.title, text: String(text).slice(0, 160) });
     };
     for (const p of posts || []) {
-      if (!p || p.source !== 'pc-notes' || (p.kind !== 'update' && p.kind !== 'hotfix')) continue;
+      if (!p || (p.source !== 'pc-notes' && p.source !== 'site-notes') || (p.kind !== 'update' && p.kind !== 'hotfix')) continue;   // the forum's or DE's site copy
       for (const b of p.blocks || []) {
         const x = b && typeof b.x === 'string' ? b.x : '';
         const m = /^\s*new warframe\s*:\s*(.+?)\s*$/i.exec(x);

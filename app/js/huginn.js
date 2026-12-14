@@ -20,7 +20,7 @@ const huginnPostCache = new Map();  // full posts by id (patch notes do not chan
 async function huginnEvidence() {
   try {
     const d = huginnData && huginnData.posts ? huginnData : await api('/api/news');
-    const heads = (d.posts || []).filter(p => p.source === 'pc-notes' && (p.kind === 'update' || p.kind === 'hotfix'));
+    const heads = (d.posts || []).filter(p => PantheonNews.isPatchNotes(p) && (p.kind === 'update' || p.kind === 'hotfix'));
     const stamp = heads.map(p => p.id + ':' + (p.editedAt || '')).join(',');
     if (huginnEvidenceCache && huginnEvidenceCache.stamp === stamp) return huginnEvidenceCache.ev;
     const posts = [];
