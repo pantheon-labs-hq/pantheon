@@ -4013,6 +4013,25 @@ info={
         '42.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
     Test-Check 'Live (2026-12-14): the bark "HokraGef" is Hokra Zef (his bar and portrait), told with his warning' {
         @($gef.events | Where-Object { $_.text -like 'Hokra Zef spawned*beware*' }).Count -eq 1 -and @($gef.events | Where-Object { $_.text -like '*Gef*' }).Count -eq 0 }
+    # (2026-12-14, the owner's ask) The Endless Fissure Bonus from the relic round count (wiki): one booster per round, a relic
+    # every fifth; Affinity at 1, 6, 11, 16; all four at the 2x cap after round 19; told in endless missions only.
+    $fb5 = Get-PantheonLiveFissureBonus -Rounds 5; $fb6 = Get-PantheonLiveFissureBonus -Rounds 6; $fb19 = Get-PantheonLiveFissureBonus -Rounds 19
+    $fb15 = Get-PantheonLiveFissureBonus -Rounds 15; $fb21 = Get-PantheonLiveFissureBonus -Rounds 21
+    $fbl = New-PantheonLiveState -Path 'none'
+    $fbLines = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999')
+    foreach ($r in 1..6) { $fbLines += "$(100 * $r).000 Script [Info]: ProjectionRewardChoice.lua: Got rewards" }
+    Add-PantheonLiveLines -Live $fbl -Lines $fbLines
+    $fbEv = @($fbl.events | ForEach-Object { $_.text } | Where-Object { $_ -like 'Fissure bonus*' })
+    $fbc = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $fbc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CAPTURE with location TauNode999', '90.000 Script [Info]: ProjectionRewardChoice.lua: Got rewards')
+    Test-Check 'Live (2026-12-14): the Endless Fissure Bonus: one booster a round (1.25x, then 1.5x...), a relic every fifth, 2x cap; endless missions only' {
+        $fb5.boosters['Resource Drop Chance'] -eq 1.25 -and $fb5.last -eq 'a random Exceptional relic' -and $fb6.boosters['Affinity'] -eq 1.5 -and $fb6.boosters['Credit'] -eq 1.25 -and
+        $fb15.last -eq 'a random Radiant relic' -and @($fb19.boosters.Values | Where-Object { $_ -ne 2.0 }).Count -eq 0 -and $fb21.last -eq '' -and
+        $fbEv[0] -eq 'Fissure bonus: Affinity Booster 1.25x (now Affinity 1.25x)' -and $fbEv[4] -like 'Fissure bonus: a random Exceptional relic (now *Resource Drop Chance 1.25x)' -and
+        $fbEv[5] -like 'Fissure bonus: Affinity Booster 1.5x (now Affinity 1.5x, Credit 1.25x*' -and $fbEv.Count -eq 6 -and
+        @($fbc.events | Where-Object { $_.text -like 'Fissure bonus*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
         (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {

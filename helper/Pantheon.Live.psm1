@@ -780,6 +780,27 @@ $script:LiveBossWarnings = @{
 }
 # (2026-12-13) A brother whose bark names him otherwise than his body does ("BbSpawnHokraSkrot", "Hokra-Skoth").
 # (2026-12-14, the owner's Survival) "BbSpawnHokraGef": the game's bar and his portrait (HokraZefPortrait) say ZEF.
+# (2026-12-14, the owner's ask; wiki.warframe.com Void Fissure and Affinity Booster) The Endless Fissure Bonus: each relic
+# round of an endless fissure raises one of four boosters for the rest of the mission, in groups of five rounds: the first
+# four raise Affinity, Credit, Resource and Resource Drop Chance in turn (1.25x in the first group, 1.5x, 1.75x, then 2x, the
+# cap: Affinity at rounds 1, 6, 11, 16), the fifth gives a random relic (Exceptional, Flawless, then Radiant). Nothing in the
+# log says so: told from the round count, in endless mission types only.
+$script:LiveFissureBonusOrder = @('Affinity', 'Credit', 'Resource', 'Resource Drop Chance')
+$script:LiveEndlessTypes = @('MT_SURVIVAL', 'MT_DEFENSE', 'MT_EXCAVATE', 'MT_INTERCEPTION', 'MT_ARTIFACT', 'MT_VOID_CASCADE', 'MT_ALCHEMY', 'MT_DISRUPTION', 'MT_ENDLESS_CAPTURE', 'MT_CORRUPTION')
+function Get-PantheonLiveFissureBonus {
+    # The bonus after Rounds relic rounds: each booster's multiplier (1 when not raised yet), and what the last round gave.
+    param([int]$Rounds)
+    $b = [ordered]@{}; foreach ($c in $script:LiveFissureBonusOrder) { $b[$c] = 1.0 }
+    $last = ''
+    for ($r = 1; $r -le $Rounds; $r++) {
+        $grp = [math]::Floor(($r - 1) / 5); $pos = ($r - 1) % 5
+        if ($pos -lt 4) {
+            $c = $script:LiveFissureBonusOrder[$pos]; $x = [math]::Min(2.0, 1.25 + 0.25 * $grp)
+            $last = $(if ($x -gt $b[$c]) { "$c Booster $($x)x" } else { '' }); $b[$c] = $x
+        } else { $last = 'a random ' + @('Exceptional', 'Flawless', 'Radiant')[[math]::Min(2, $grp)] + ' relic' }
+    }
+    return [ordered]@{ boosters = $b; last = $last }
+}
 $script:LiveHokraBarkNames = @{ Skrot = 'Skoth'; Gef = 'Zef' }
 $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
@@ -1793,7 +1814,14 @@ function Add-PantheonLiveLines {
                 $Live.relicEvent = $Live.events[$Live.events.Count - 1]
             }
             'relicRound' {
-                if ($a) { $a.fissure = $true; $a.relicRounds++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text "Relic round $($a.relicRounds): rewards shown" }
+                if ($a) {
+                    $a.fissure = $true; $a.relicRounds++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text "Relic round $($a.relicRounds): rewards shown"
+                    if ([string]$a.missionType -in $script:LiveEndlessTypes) {
+                        $fb = Get-PantheonLiveFissureBonus -Rounds $a.relicRounds
+                        $up = @($fb.boosters.Keys | Where-Object { $fb.boosters[$_] -gt 1 } | ForEach-Object { "$_ $($fb.boosters[$_])x" })
+                        if ($fb.last) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text ("Fissure bonus: $($fb.last)" + $(if ($up.Count) { ' (now ' + ($up -join ', ') + ')' } else { '' })) }
+                    }
+                }
             }
             'relicRoll' {
                 $item = ConvertTo-PantheonLiveItemName -Key $m.Groups['item'].Value
@@ -2513,6 +2541,7 @@ function Get-PantheonLiveView {
             larvlings = $(if ($a.Contains('larvlings')) { $a.larvlings } else { 0 })
             deathSquads = $(if ($a.Contains('deathSquads')) { $a.deathSquads } else { 0 })
             syndicate = $(if ($a.Contains('syndicate') -and $a.syndicate) { [ordered]@{ name = $a.syndicate.name; bonus = $a.syndicate.bonus; rank = $a.syndicate.rank } } else { $null })
+            fissureBonus = $(if ($a.relicRounds -and [string]$a.missionType -in $script:LiveEndlessTypes) { (Get-PantheonLiveFissureBonus -Rounds $a.relicRounds).boosters } else { $null })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
@@ -2545,4 +2574,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
