@@ -422,6 +422,19 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             @($nPost.blocks | Where-Object { $_.t -eq 'img' -and $_.x -eq 'https://content.invalid/made-up/banner.png' }).Count -eq 1 -and $nPostRaw -notmatch 'alert\(' -and $nPostRaw -notmatch '<p>' -and
             @($nIndex | Where-Object { $_.title -eq 'A post with no topic link' }).Count -eq 0
     }
+    # (2026-12-13, the owner) DE's Steam announcements: read from Steam's news list (BBCode as headings, lists and pictures;
+    # video and script dropped), linked to the post on Steam; one the forum also posted shows once, as the forum's.
+    $sp = Get-PantheonNewsPost -Settings $newsSettings -Id 'steam-9000000000000002'
+    $spRaw = [IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $newsSettings -Id 'steam-9000000000000002'))
+    Test-Check 'news (2026-12-13): Steam announcements are read (BBCode to headings, lists, pictures; no script or video), and one the forum also gave shows once' {
+        $byKey = @{}; foreach ($f in $n1.feeds) { $byKey[$f.key] = $f }
+        $byKey['steam'].new -eq 2 -and $byKey['steam'].problem -eq '' -and $sp.link -eq 'https://store.steampowered.com/news/app/230410/view/9000000000000002' -and $sp.via -eq 'steam' -and
+            @($sp.blocks | Where-Object { $_.t -eq 'h' -and $_.x -eq "WHAT'S INSIDE" }).Count -eq 1 -and @($sp.blocks | Where-Object { $_.t -eq 'li' }).Count -eq 2 -and
+            @($sp.blocks | Where-Object { $_.t -eq 'li' -and $_.x -eq 'A made-up weapon' }).Count -eq 1 -and
+            @($sp.blocks | Where-Object { $_.t -eq 'img' -and $_.x -eq 'https://clan.akamai.steamstatic.com/images/1/made-up.png' }).Count -eq 1 -and
+            $spRaw -notmatch 'previewyoutube|<script|\[b\]' -and @($nIndex | Where-Object { $_.id -eq 'steam-9000000000000002' }).Count -eq 1 -and
+            @($nIndex | Where-Object { $_.id -eq 'steam-9000000000000001' }).Count -eq 0 -and @($nIndex | Where-Object { $_.id -eq 'forum-1021' }).Count -eq 1
+    }
     Test-Check 'news (s59): DE''s own patch notes on warframe.com are read like a feed: each note page kept under the forum topic it links, with its date (an undated hotfix placed after the note before it), only the note''s text, and the page list read again later' {
         $byKey = @{}; foreach ($f in $n1.feeds) { $byKey[$f.key] = $f }
         $u = @($nIndex | Where-Object { $_.id -eq 'forum-2001' })[0]; $h = @($nIndex | Where-Object { $_.id -eq 'forum-2002' })[0]
@@ -477,8 +490,8 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $at5 = & $win ($nNow + 7 * $nH + 5 * 60000); $at10 = & $win ($nNow + 7 * $nH + 10 * 60000)
         $quick = & $win ($nNow + 7 * $nH + 10 * 60000)
         $fast = Get-PantheonNewsOptions -User @{ newsAnticipationMinutes = 5; newsRegularHours = 0 }
-        $in1h.feeds.Count -eq 0 -and $in1h.nextAt -eq ($nNow + 6 * $nH) -and $in6h.feeds.Count -eq 4 -and $at5.feeds.Count -eq 0 -and $at5.active.Count -eq 1 -and
-            $at10.feeds.Count -eq 4 -and $quick.active[0].reason -eq 'announced' -and $fast.anticipationMinutes -eq 10 -and $fast.regularHours -eq 6
+        $in1h.feeds.Count -eq 0 -and $in1h.nextAt -eq ($nNow + 6 * $nH) -and $in6h.feeds.Count -eq 5 -and $at5.feeds.Count -eq 0 -and $at5.active.Count -eq 1 -and
+            $at10.feeds.Count -eq 5 -and $quick.active[0].reason -eq 'announced' -and $fast.anticipationMinutes -eq 10 -and $fast.regularHours -eq 6
     }
     Test-Check 'news: a window that opens before the next regular check brings that check forward' {
         $state3 = Get-PantheonNewsState -Settings $newsSettings
@@ -551,7 +564,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $relBad = Invoke-TestRequest -Path '/api/news/relevance' -Method 'POST' -Headers $auth -Body '{"id":"forum-1020","relevant":"yes"}'
         $relNone = Invoke-TestRequest -Path '/api/news/relevance' -Method 'POST' -Headers $auth -Body '{"id":"forum-9999","relevant":true}'
         $noToken = Invoke-TestRequest -Path '/api/news'
-        $nl0.Status -eq 200 -and @($l0.status.feeds).Count -eq 4 -and $nc.Status -eq 202 -and $nlj.job.state -eq 'done' -and @($nlj.posts).Count -ge 5 -and
+        $nl0.Status -eq 200 -and @($l0.status.feeds).Count -eq 5 -and $nc.Status -eq 202 -and $nlj.job.state -eq 'done' -and @($nlj.posts).Count -ge 5 -and
             $post.Status -eq 200 -and ($post.Body | ConvertFrom-Json).title -eq 'Update 45: Made-Up Update' -and $badId.Status -eq 404 -and $rel.Status -eq 200 -and $relBad.Status -eq 400 -and
             $relNone.Status -eq 404 -and $noToken.Status -eq 401
     }

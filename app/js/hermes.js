@@ -133,6 +133,8 @@ function renderHermes() {
   feedRow('pc-notes', 'Forum: PC Update Notes (Digital Extremes)', 'Every update and hotfix, the whole post (Huginn).');
   feedRow('workshop', 'Forum: Developer Workshops (Digital Extremes)', 'Reworks and system changes explained before they ship (Huginn).');
   feedRow('announcements', 'Forum: Announcements (Digital Extremes)', 'Events, operations, maintenance and upcoming changes, with their dates (Huginn; posts not about the game are left out).');
+  feedRow('site-notes', 'warframe.com: Patch Notes (Digital Extremes)', 'DE\'s own copy of every PC update and hotfix note (Huginn).');
+  feedRow('steam', 'Steam: Warframe announcements (Digital Extremes, through Steam\'s public news list)', 'Events, Prime Access, devstreams and update announcements (Huginn; a post the forum also gave shows once).');
   row(t1, 'In-game news (live game info)', 'The news list the game shows, with links and dates (Huginn). Read from the live game info above; no request of its own.', 'see Huginn', 'with the live game info');
   row(t1, 'Wayback Machine (Internet Archive)', 'Saved copies of older forum posts, read once (Huginn). A third party; each such post is marked as a saved copy.',
     news && news.backfill ? 'older posts: ' + news.backfill.kept + ' saved' + (news.backfill.phase === 'done' ? '' : ' so far') : 'see Huginn', news && news.backfill && news.backfill.finishedAt ? hermesAge(news.backfill.finishedAt) : 'once');

@@ -1,6 +1,7 @@
 # Pantheon news (Huginn, plan docs/planning/19-official-news.md, step N-A): DE's official posts, kept on this PC.
 #
-# Reads:  three forum feeds (RSS): PC Update Notes, Developer Workshops, Announcements; the in-game news list from
+# Reads:  three forum feeds (RSS): PC Update Notes, Developer Workshops, Announcements; DE's Steam announcements
+#         (Steam's public news API, no key); the in-game news list from
 #         the world state the helper already caches (no extra request); and, once, older posts within the back-fill
 #         window from the Internet Archive's Wayback Machine (the forum's own pages sit behind a bot check that
 #         Pantheon does not get past).
@@ -33,8 +34,16 @@ $script:NewsFeeds = @(
     # (each page links its forum topic, so a page is kept under that topic's id). The forum's feeds have answered
     # with a bot check since 2026-12-02; this site does not, and its robots.txt allows these pages.
     [pscustomobject]@{ key = 'site-notes'; name = 'Patch Notes (warframe.com)'; kind = 'notes'; type = 'site'
-        url = 'https://www.warframe.com/en/patch-notes'; board = 'https://www.warframe.com/en/patch-notes' }
+        url = 'https://www.warframe.com/en/patch-notes'; board = 'https://www.warframe.com/en/patch-notes' },
+    # (2026-12-13, the owner) DE's announcements on Warframe's Steam page, from Steam's public news API (no key, no
+    # account): events, Prime Access, devstreams and update announcements, the same posts as the forum's
+    # Announcements board. A post the forum also gave (same title within 3 days) shows once, as the forum's.
+    [pscustomobject]@{ key = 'steam'; name = 'Steam announcements'; kind = 'announcement'; type = 'steam'
+        url = 'https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=230410&count=20&maxlength=0&feeds=steam_community_announcements'
+        board = 'https://store.steampowered.com/news/app/230410' }
 )
+$script:SteamPostBase = 'https://store.steampowered.com/news/app/230410/view/'
+$script:SteamImageBase = 'https://clan.akamai.steamstatic.com/images'
 $script:SitePageBase = 'https://www.warframe.com/en/patch-notes/pc/'
 $script:SiteNewPerRun = 6       # pages not kept yet, read per run (newest first)
 $script:SiteRecheck = 2         # the newest pages, read again each run: DE adds later hotfixes to the same page
@@ -389,6 +398,14 @@ function Update-PantheonNewsIndex {
             startsAt = $(if ($p.PSObject.Properties.Name -contains 'startsAt') { $p.startsAt } else { $null }); endsAt = $(if ($p.PSObject.Properties.Name -contains 'endsAt') { $p.endsAt } else { $null })
         })
     }
+    # (2026-12-13) A Steam announcement the forum also posted (the same title within 3 days) shows once, as the forum's.
+    $norm = { param($t) ([regex]::Replace(([string]$t).ToLowerInvariant(), '[^a-z0-9]+', '')) }
+    $others = @($rows | Where-Object { $_.via -ne 'steam' } | ForEach-Object { [pscustomobject]@{ t = (& $norm $_.title); at = [long]$_.publishedAt } })
+    $rows = @($rows | Where-Object {
+        if ($_.via -ne 'steam') { return $true }
+        $t = & $norm $_.title; $at = [long]$_.publishedAt
+        return -not @($others | Where-Object { $_.t -eq $t -and [Math]::Abs($_.at - $at) -le 3 * 86400000 }).Count
+    })
     $sorted = @($rows | Sort-Object -Property @{ Expression = { [long]$_.publishedAt }; Descending = $true })
     Save-PantheonNewsJson -Path (Join-Path $root 'index.json') -Data ([ordered]@{ builtAt = (Get-PantheonNewsNow); posts = $sorted })
     return $sorted.Count
@@ -449,6 +466,44 @@ function ConvertFrom-PantheonNewsFeed {
         $blocks = ConvertFrom-PantheonNewsHtml -Html $desc
         [void]$posts.Add((New-PantheonNewsPost -Id ('forum-' + $topic) -Source $Feed.key -SourceName $Feed.name -FeedKind $Feed.kind -Title $title -Link $link `
             -PublishedAt $published -Blocks $blocks -Via 'feed' -NowMs $NowMs))
+    }
+    return , @($posts)
+}
+
+function ConvertFrom-PantheonSteamBbcode {
+    # (2026-12-13) A Steam post's BBCode as the HTML ConvertFrom-PantheonNewsHtml reads: headings, bold, lists,
+    # paragraphs and pictures; links keep their words; videos and rules are dropped. Text is escaped first, so
+    # nothing in a post becomes markup of its own.
+    param([string]$Text)
+    if (-not $Text) { return '' }
+    $h = [System.Net.WebUtility]::HtmlEncode($Text)
+    $h = $h.Replace('{STEAM_CLAN_IMAGE}', $script:SteamImageBase)
+    $h = [regex]::Replace($h, '(?is)\[previewyoutube=[^\]]*\].*?\[/previewyoutube\]|\[hr\]\s*\[/hr\]|\[hr\]', ' ')
+    $h = [regex]::Replace($h, '(?is)\[img\]\s*(https?://[^\[\s"]+)\s*\[/img\]', '<img src="$1">')
+    $h = [regex]::Replace($h, '(?i)\[(/?)(h[1-6]|b|i|u|p)\]', '<$1$2>')
+    # A list's end also ends its last item, so the words after it are a paragraph again.
+    $h = [regex]::Replace($h, '(?i)\[/(list|olist)\]', '</li></ul>')
+    $h = [regex]::Replace($h, '(?i)\[(list|olist)\]', '<ul>')
+    $h = [regex]::Replace($h, '(?i)\[\*\]', '<li>')
+    $h = [regex]::Replace($h, '(?i)\[/?(url|dynamiclink|quote|spoiler|strike|table|tr|td|th|noparse|code)\b[^\]]*\]', ' ')
+    $h = [regex]::Replace($h, '\r?\n', '<br>')
+    return $h
+}
+
+function ConvertFrom-PantheonSteamNews {
+    # (2026-12-13) Steam's GetNewsForApp answer as posts (id steam-<gid>, linked to the post on Steam). Returns $null
+    # when the text is not that answer.
+    param([string]$Json, $Feed, [long]$NowMs)
+    try { $j = $Json | ConvertFrom-Json } catch { return $null }
+    if (-not $j -or -not ($j.PSObject.Properties.Name -contains 'appnews') -or -not ($j.appnews.PSObject.Properties.Name -contains 'newsitems')) { return $null }
+    $posts = New-Object System.Collections.ArrayList
+    foreach ($n in @($j.appnews.newsitems)) {
+        if ($null -eq $n) { continue }
+        $gid = [string]$n.gid
+        if ($gid -notmatch '^\d{1,25}$' -or [long]$n.date -le 0 -or -not [string]$n.title) { continue }
+        $html = ConvertFrom-PantheonSteamBbcode -Text ([string]$n.contents)
+        [void]$posts.Add((New-PantheonNewsPost -Id ('steam-' + $gid) -Source $Feed.key -SourceName $Feed.name -FeedKind $Feed.kind -Title ([string]$n.title) -Link ($script:SteamPostBase + $gid) `
+            -PublishedAt ([long]$n.date * 1000) -Blocks (ConvertFrom-PantheonNewsHtml -Html $html) -Via 'steam' -NowMs $NowMs))
     }
     return , @($posts)
 }
@@ -830,6 +885,10 @@ function Update-PantheonNewsFeed {
     if ($answer.status -eq 304) { $bad = '' }
     elseif ($answer.status -ne 200) { $bad = $(if ($answer.problem) { $answer.problem } else { 'HTTP ' + $answer.status }) }
     elseif (Test-PantheonNewsBotPage -Text $answer.text) { $bad = 'The forum answered with a bot check' }
+    elseif ($Feed.PSObject.Properties.Name -contains 'type' -and $Feed.type -eq 'steam') {
+        $posts = ConvertFrom-PantheonSteamNews -Json $answer.text -Feed $Feed -NowMs $NowMs
+        if ($null -eq $posts) { $bad = 'The answer was not Steam''s news list' }
+    }
     else {
         $posts = ConvertFrom-PantheonNewsFeed -Xml $answer.text -Feed $Feed -NowMs $NowMs
         if ($null -eq $posts) { $bad = 'The answer was not an RSS feed' }
@@ -1057,4 +1116,4 @@ Export-ModuleMember -Function Get-PantheonNewsFixtureName, ConvertFrom-PantheonN
     Save-PantheonNewsPost, Update-PantheonNewsIndex, Get-PantheonNewsIndex, Get-PantheonNewsPost, Get-PantheonNewsPostFile, Set-PantheonNewsRelevance, Get-PantheonNewsState,
     Get-PantheonNewsOptions, Get-PantheonNewsWindows, Get-PantheonNewsDue, Get-PantheonNewsHabit, Update-PantheonNewsFeed, Update-PantheonWorldNews,
     Invoke-PantheonNewsBackfill, Invoke-PantheonNewsStep, Get-PantheonNewsStatus, New-PantheonNewsPost,
-    Get-PantheonSiteNoteSlugs, ConvertFrom-PantheonSiteNote, Update-PantheonSiteNotes, Import-PantheonNewsInbox
+    Get-PantheonSiteNoteSlugs, ConvertFrom-PantheonSiteNote, Update-PantheonSiteNotes, Import-PantheonNewsInbox, ConvertFrom-PantheonSteamBbcode, ConvertFrom-PantheonSteamNews
