@@ -2287,9 +2287,9 @@
       "note": "an item pop-up's text asking for a color the game does not have"
     },
     {
-      "match": "^Game \\[Error\\]: Script instance '\\w+\\.lua' failed to start for TennoShipAvatar#!$",
+      "match": "^Game \\[Error\\]: Script instance '\\w+\\.lua' failed to start for (?:TennoShipAvatar|TennoAvatarHubTown)#!$",
       "status": "noise",
-      "note": "a Warframe's ability scripts on the ship's avatar, as a menu shows it (the Steel Path Circuit's choices); the script names are no guide to the abilities' names"
+      "note": "a Warframe's ability scripts on the avatar a menu shows (the Arsenal, the ship or a hub; the owner 2026-12-15: in the Arsenal); the script names are no guide to the abilities' names"
     },
     {
       "prefix": "Script [Info]: LaunchAction.lua: ",
@@ -2330,6 +2330,46 @@
       "match": "^Script \\[Info\\]: (?:GlaiveHub|SurvivalMissionBonusObjectiveObjects|DuviriEndlessSetup)\\.lua: ",
       "status": "noise",
       "note": "a glaive's rank, a bonus objective's markers (Convoy uses Survival's), the Steel Path Circuit menu"
+    },
+    {
+      "prefix": "Script [Info]: Progress.lua: ",
+      "status": "noise",
+      "note": "the loading screen counting squad members in"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:DropshipReinforcement|DropshipActions)\\.lua: ",
+      "status": "noise",
+      "note": "Tau reinforcement dropships set up, coming and going (could become a \"dropship incoming\" line)"
+    },
+    {
+      "match": "^Script \\[Info\\]: SurvivalMission(?:TornadoManager|SandstormManager|BonusObjective)\\.lua: ",
+      "status": "noise",
+      "note": "Perita Sandstorm Survival's managers (the tornado count, the bonus objective's state, the commander and medallions are read by rules)"
+    },
+    {
+      "prefix": "Sys [Info]: StartRevive on ConvoyAvatar",
+      "status": "noise",
+      "note": "the convoy brought back (its fuel is read from its state)"
+    },
+    {
+      "prefix": "Sys [Info]: Revive completed on ConvoyAvatar",
+      "status": "noise",
+      "note": "the convoy brought back"
+    },
+    {
+      "prefix": "Game [Info]: HAD TO CONSUME A DID ATTACK STATE ATTACK",
+      "status": "noise",
+      "note": "an attack state check"
+    },
+    {
+      "prefix": "Sys [Warning]: Budget overran registering ",
+      "status": "noise",
+      "note": "level loading took longer than planned"
+    },
+    {
+      "prefix": "Script [Info]: GenericMenu.lua: Confirm sector ",
+      "status": "watch",
+      "note": "a hub picked from the star chart (a _HUB sector: read by the sector rule)"
     }
   ]
 }

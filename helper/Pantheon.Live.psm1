@@ -607,6 +607,11 @@ $script:LiveRules = @(
     # (2026-12-15) Convoy (Tau, MT_CONVOY_DEFENSE): an elite squad (the game's banner "Elite Enemy Squad Spawned"), the
     # vehicle at its end (a delivery: a relic round follows in a Fissure), and the Egg Mines on the road (hacked, shot, gone off).
     @{ key = 'ConvoyDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
+    # (2026-12-15, the owner's second Convoy) Out of fuel: its state goes to 100 or 110 (Catulast's "outta fuel" call with it);
+    # 30 again: moving.
+    @{ key = 'ConvoyDefense.lua: ModeState = '; rx = 'ConvoyDefense\.lua: ModeState = (?<n>\d+)'; name = 'convoyState' }
+    # (2026-12-15) A hub picked from the star chart ("Confirm sector PeritaHub_HUB"), just before its name comes as a mission's.
+    @{ key = 'GenericMenu.lua: Confirm sector '; rx = 'GenericMenu\.lua: Confirm sector (?<s>\w+)'; name = 'sector' }
     @{ key = 'ConvoyDefense.lua: Vehicle reached Terminus'; rx = 'ConvoyDefense\.lua: Vehicle reached Terminus'; name = 'convoyDelivered' }
     @{ key = 'EggMine.lua: '; rx = 'EggMine\.lua: (?:userdata: \S+: )?(?<how>Disarmed successfully|Destroyed via damage|Detonated)\s*$'; name = 'convoyMine' }
     # The player's own relic's reward each round (the others' come only as account ids), the relic's refinement as it
@@ -744,7 +749,11 @@ $script:LiveRules = @(
     @{ key = 'Host signalling reward'; rx = 'EntratiLabAlchemy\.lua: Alchemy: Host signalling reward (?<n>\d+)'; name = 'mode'; what = 'alCrucible' }
     @{ key = 'EntratiAlchemy/D'; rx = 'Received Transmission: /Lotus/Sounds/Dialog/EntratiAlchemy/D(?<v>[A-Za-z]+?)\d{4}'; name = 'mode'; what = 'alVoice' }
     # Netracell (ModeState 1 keyglyphs, 2 find the cell, 3 eliminations, 4 drones, 5 vault open, 6 looted)
-    @{ key = 'ModeState = '; rx = '(?<f>EntratiLabAlchemy|EntratiVoidVaults|MeltdownMode)\.lua: ModeState = (?<n>\d+)'; name = 'mode'; what = 'state' }
+    # (2026-12-15) One key per script: a shared 'ModeState = ' made every other mode's state line (Convoy's, Survival's
+    # bonus objective's) a miss of this rule.
+    @{ key = 'EntratiLabAlchemy.lua: ModeState = '; rx = '(?<f>EntratiLabAlchemy)\.lua: ModeState = (?<n>\d+)'; name = 'mode'; what = 'state' }
+    @{ key = 'EntratiVoidVaults.lua: ModeState = '; rx = '(?<f>EntratiVoidVaults)\.lua: ModeState = (?<n>\d+)'; name = 'mode'; what = 'state' }
+    @{ key = 'MeltdownMode.lua: ModeState = '; rx = '(?<f>MeltdownMode)\.lua: ModeState = (?<n>\d+)'; name = 'mode'; what = 'state' }
     @{ key = 'Power Required is'; rx = 'EntratiVoidVaults\.lua: Power Required is (?<n>\d+)'; name = 'mode'; what = 'ncPowerMax' }
     @{ key = 'Power: '; rx = 'EntratiVoidVaults\.lua: Power: (?<n>\d+) / (?<max>\d+)'; name = 'mode'; what = 'ncPower' }
     @{ key = 'Activating key'; rx = 'EntratiBurdenAuras\.lua: Activating key'; name = 'mode'; what = 'ncKey' }
@@ -1450,7 +1459,9 @@ function Add-PantheonLiveLines {
                 foreach ($r in $Live.pendingRelics) { [void]$act.relics.Add($r); $act.fissure = $true }
                 $Live.pendingRelics.Clear()
                 # (2026-12-13) A relay is a hub the star chart sends you to, not a mission.
-                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text $(if ($name -match '\bRelay \(') { "Heading to $name" } else { "Mission chosen: $name" })
+                $sec = $(if ($Live.Contains('sector')) { $Live['sector'] } else { $null })
+                $toHub = $sec -and $sec.name -match '_HUB$' -and ($at - $sec.at) -lt 60000
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text $(if ($name -match '\bRelay \(' -or $toHub) { "Heading to $name" } else { "Mission chosen: $name" })
             }
             'sync' {
                 $mt = $m.Groups['mt'].Value; $loc = $m.Groups['loc'].Value
@@ -1844,6 +1855,14 @@ function Add-PantheonLiveLines {
                     } else { $le.text += ", $who" }
                 }
             }
+            'convoyState' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $n = [int]$m.Groups['n'].Value
+                    if ($n -in @(100, 110) -and -not $a['convoyOut']) { $a['convoyOut'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text 'The convoy is out of fuel: refuel it' -Notify }
+                    elseif ($n -eq 30 -and $a['convoyOut']) { $a['convoyOut'] = $false; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'The convoy moves again' }
+                }
+            }
+            'sector' { $Live['sector'] = @{ name = $m.Groups['s'].Value; at = [long]$at } }
             'convoyDelivered' {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.Contains('convoys')) { $a['convoys'] = 0 }
@@ -1911,7 +1930,7 @@ function Add-PantheonLiveLines {
             }
             'relicBonus' {
                 $e = $Live.openEvent
-                $gear = @{ Primary = 'you got a primary weapon buff'; Secondary = 'you got a secondary weapon buff'; Melee = 'you got a melee weapon buff'; Warframe = 'ability range and strength doubled' }[$m.Groups['kind'].Value]   # the Warframe one in the game's words
+                $gear = @{ Primary = 'you got a primary weapon buff'; Secondary = 'secondary weapon: more damage and unlimited ammo'; Melee = 'you got a melee weapon buff'; Warframe = 'ability range and strength doubled' }[$m.Groups['kind'].Value]   # the Warframe one in the game's words
                 if ($e -and $gear -and ($at - $e.at) -lt 5000) { $e.text = $e.text -replace 'you got a buff$', $gear }
             }
             'self' { $Live.self = $m.Groups['who'].Value }

@@ -4119,6 +4119,22 @@ info={
     $cvPodL = New-PantheonLiveState -Path 'none'
     & (Get-Module Pantheon.Live) { param($l, $a) Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 10000 -At 1000; Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 4000 -At 2000 } $cvPodL $cvPod
     Test-Check 'Live (2026-12-15): in Convoy the cryopod''s health panel is the convoy''s' { @($cvPodL.events | Where-Object { $_.text -like 'The convoy *' }).Count -ge 1 -and @($cvPodL.events | Where-Object { $_.text -like '*cryopod*' }).Count -eq 0 }
+    # (2026-12-15) Convoy out of fuel (state 100/110) and moving again (30); a hub picked from the star chart is a trip, not a
+    # mission; another mode's ModeState line is no miss of the three modes' rule.
+    $cvF = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cvF -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999',
+        '40.000 Script [Info]: ConvoyDefense.lua: ModeState = 110 (ModeState)', '41.000 Script [Info]: ConvoyDefense.lua: ModeState = 100 (ModeState)',
+        '60.000 Script [Info]: ConvoyDefense.lua: ModeState = 60 (ModeState)', '65.000 Script [Info]: ConvoyDefense.lua: ModeState = 30 (ModeState)')
+    $hubT = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hubT -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '20.000 Script [Info]: GenericMenu.lua: Confirm sector PeritaHub_HUB', '22.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Test Oasis (Perita)')
+    Test-Check 'Live (2026-12-15): Convoy out of fuel told once and moving again; a hub from the star chart is a trip; other modes'' ModeState lines are no miss' {
+        @($cvF.events | Where-Object { $_.text -eq 'The convoy is out of fuel: refuel it' }).Count -eq 1 -and @($cvF.events | Where-Object { $_.text -eq 'The convoy moves again' }).Count -eq 1 -and
+            @($hubT.events | Where-Object { $_.text -like 'Heading to Test Oasis*' }).Count -eq 1 -and @($hubT.events | Where-Object { $_.text -like 'Mission chosen*' }).Count -eq 0 -and
+            (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: SurvivalMissionBonusObjective.lua: ModeState = 2 (SurvivalBonusObjectiveState)') -notlike 'miss:*' -and
+            (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: EntratiVoidVaults.lua: ModeState = 3 (ModeState)') -eq 'mode:state'
+    }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
