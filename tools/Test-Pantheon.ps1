@@ -3695,7 +3695,7 @@ info={
     Add-PantheonLiveLines -Live $hw -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub',
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TauNode107', '30.000 Script [Info]: TauHighwayMission.lua: entered group id 1', '31.000 Script [Info]: TauHighwayMission.lua: spawning groups from 4 through 5', '40.000 Script [Info]: TauHighwayMission.lua: entered group id 2')
-    Test-Check 'Live (2026-12-13): a highway leg driven on from a hub is named from the hub; the stretch reached is kept' { $hw.activity.name -eq 'Highway from Lastbloom Lounge' -and $hw.activity.node -eq 'TauNode107' -and $hw.activity.objective.mode -eq 'highway' -and $hw.activity.objective.detail.stretch -eq 2 }
+    Test-Check 'Live (2026-12-13): a highway leg driven on from a hub is named from the hub, told as a drive; the stretch reached is kept' { $hw.activity.name -eq 'Highway from Lastbloom Lounge' -and (@($hw.events | ForEach-Object { $_.text }) -contains 'On the Ringway from Lastbloom Lounge') -and $hw.activity.node -eq 'TauNode107' -and $hw.activity.objective.mode -eq 'highway' -and $hw.activity.objective.detail.stretch -eq 2 }
     # (2026-12-13, the owner's Arbitration) A Defense's reward round mid-waves is not the end.
     $df = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $df -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

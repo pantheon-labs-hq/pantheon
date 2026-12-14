@@ -1333,7 +1333,9 @@ function Add-PantheonLiveLines {
                     }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at
                     $a.objective.mode = Get-PantheonLiveObjectiveMode -MissionType $mt
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Mission started: $($a.name)"
+                    # (2026-12-13, the owner) A highway leg between hubs is a drive, not a mission: told as the Ringway.
+                    $started = $(if ($mt -eq 'MT_HIGHWAY' -and ([string]$a.name).StartsWith('Highway from ')) { 'On the Ringway from ' + ([string]$a.name).Substring(13) } else { "Mission started: $($a.name)" })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text $started
                 }
             }
             'player' {

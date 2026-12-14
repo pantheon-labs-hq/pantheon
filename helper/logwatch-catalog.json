@@ -1940,6 +1940,21 @@
       "match": "RestoreInventoryItem ",
       "status": "noise",
       "note": "the arsenal restored on the ship"
+    },
+    {
+      "match": "Failed to build \\w+ giving temp weapon",
+      "status": "noise",
+      "note": "an exalted weapon built while loading"
+    },
+    {
+      "match": "WeaponSpin Error",
+      "status": "noise",
+      "note": "a weapon on display"
+    },
+    {
+      "match": "SentinelAvatar#: hiding",
+      "status": "noise",
+      "note": "the companion hidden in a menu or loading"
     }
   ]
 }
