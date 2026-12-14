@@ -2035,6 +2035,11 @@
       "match": "MapRedux\\.lua: StarChartProgress:",
       "status": "noise",
       "note": "the star chart's completion counts (missions, Steel Path, nodes missing) when the map opens"
+    },
+    {
+      "match": "HighwayNpcSpawn\\.lua: Error - HighwayNpcSpawn not setup",
+      "status": "noise",
+      "note": "the Ringway's own spawner not set up (a game script's complaint, nothing to tell)"
     }
   ]
 }
