@@ -327,7 +327,9 @@ namespace Pantheon {
             $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next minute' }); $t3 = [string]$d['note']
             $lh = $g.MeasureString('Ag', $gaugeBox.small).Height - 2 * $k
             # (2026-12-13) A boss's warning ("Beware: ...") is longer than a kill time: wrapped at about 34 characters, in orange.
-            $t3l = @(); if ($t3) { $cur = ''; foreach ($w in ($t3 -split ' ')) { if ($cur -and ($cur.Length + 1 + $w.Length) -gt 34) { $t3l += $cur; $cur = $w } else { $cur = $(if ($cur) { "$cur $w" } else { $w }) } }; if ($cur) { $t3l += $cur } }
+            # (2026-12-14, Hokra Sten's warning cut off in the game) The note's lines are wrapped where the box is sized, by
+            # their measured width, and the box made wide and tall enough for them.
+            $t3l = @($gaugeBox['noteLines'] | Where-Object { $_ })
             $ty = [single]($cy - $lh * (1 + $t3l.Count / 2))
             $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
             $g.DrawString($t2, $gaugeBox.small, $grey, $tx, [single]($ty + $lh))
@@ -403,14 +405,15 @@ namespace Pantheon {
                 # A notification slides out from its ring: the ring stays (full: it has come) while it shows.
                 $popHere = ($popBox.phase -ne 'idle' -and $popBox.anchor -eq $gbx.name) -or @($popQ | Where-Object { $_.anchor -eq $gbx.name }).Count
                 if (-not $gFresh -and $popHere) { $gd = @{ pct = 100 }; $gFresh = $true }
-                if (-not $gFresh) { if ($gf.Visible) { $gf.Hide() }; $gbx.key = ''; continue }
+                if (-not $gFresh) { if ($gf.Visible) { $gf.Hide() }; $gbx.key = ''; $gbx['h'] = 0; continue }
                 $ga = $Box.Area
                 if (-not $ga -or $ga.Width -le 0) { $ga = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                 # (2026-12-13, the owner: "on racket missions, the black rain overlay blocks the game UI") Box.GaugeX: the
                 # rings' left edge in 1080-high rows when the game draws something of its own at the left (a Racket's chip
                 # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                 $gx0 = $Box['GaugeX']
-                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0
+                # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' })
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
@@ -422,7 +425,29 @@ namespace Pantheon {
                     }
                     $gk = $gpx / 14.0
                     $gleft = $(if ($gx0) { $ga.X + [double]$gx0 * $ga.Height / 1080.0 } else { $ga.X + $ga.Width * 0.012 })
-                    $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$gleft), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk)), ([int](236 * $gk)), ([int](66 * $gk))
+                    # (2026-12-14) The note wrapped by its measured width (the ring and its gap take 76 of the box's width); more
+                    # than two lines at the usual width: the box made wider (400), then as tall as its lines need.
+                    $gw = [int](236 * $gk); $gh = [int](66 * $gk); $nl = @(); $nt = [string]$gd['note']
+                    if ($nt) {
+                        $mg = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+                        $wrapAt = { param([double]$maxW)
+                            $ls = New-Object System.Collections.ArrayList; $cur = ''
+                            foreach ($wd in ($nt -split ' ')) {
+                                $try = $(if ($cur) { "$cur $wd" } else { $wd })
+                                if ($cur -and $mg.MeasureString($try, $gbx.small).Width -gt $maxW) { [void]$ls.Add($cur); $cur = $wd } else { $cur = $try }
+                            }
+                            if ($cur) { [void]$ls.Add($cur) }
+                            $ls.ToArray()
+                        }
+                        $nl = @(& $wrapAt ($gw - 76 * $gk))
+                        if ($nl.Count -gt 2) { $gw = [int](400 * $gk); $nl = @(& $wrapAt ($gw - 76 * $gk)) }
+                        $glh = $mg.MeasureString('Ag', $gbx.small).Height - 2 * $gk
+                        $gh = [int][Math]::Max($gh, (2 + $nl.Count) * $glh + 12 * $gk)
+                        $mg.Dispose()
+                    }
+                    $gbx['noteLines'] = $nl; $gbx['h'] = $gh
+                    $gbelow = $(if ($gbx.slot -and $gaugeBox['h']) { [Math]::Max(0, $gaugeBox['h'] - 66 * $gk) } else { 0 })
+                    $gf.Bounds = New-Object System.Drawing.Rectangle ([int]$gleft), ([int]($ga.Y + $ga.Height * 0.40 + $gbx.slot * 74 * $gk + $gbelow)), $gw, $gh
                     if (-not $gf.Visible) { $gf.Show() }
                     $gf.Invalidate()
                 }
