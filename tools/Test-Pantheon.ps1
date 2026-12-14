@@ -3959,6 +3959,14 @@ info={
     $pvMid = @($pv.events | Where-Object { $_.kind -eq 'result' }).Count -eq 0 -and -not $pv.activity.outcome
     Add-PantheonLiveLines -Live $pv -Lines @('200.000 Script [Info]: EndOfMatch.lua: Initialize', '200.001 Script [Info]: EndOfMatch.lua: Mission Succeeded', '200.010 Game [Info]: CommitInventoryChangesToDB')
     Test-Check 'Live (2026-12-13): the mission''s progress screen (P) is not the end; the end commits the inventory' { $pvMid -and @($pv.events | Where-Object { $_.text -eq 'Mission succeeded' }).Count -eq 1 -and $pv.activity.outcome -eq 'succeeded' }
+    # (2026-12-14, the owner's pickup) A hub's numbered quest item is told; the bare hub flag is not.
+    $qi = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $qi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode123',
+        '20.000 Sys [Info]: Dialogue: Boolean Manifold', '30.000 Sys [Info]: Dialogue: Boolean Manifold8', '30.149 Script [Info]: TauMafiaTitleCard.lua: DBG: HudVis 1')
+    $qiEv = @($qi.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-14): a hub quest item is told by hub and number; the bare hub flag is not' {
+        ($qiEv -contains 'Quest item found: Manifold 90-BF #8') -and @($qiEv | Where-Object { $_ -like 'Quest item*' }).Count -eq 1 }
     # (2026-12-13, the owner's Steel Path bounty) Its name never says THE STEEL PATH; its MissionInfo's level aura does.
     $spb = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $spb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

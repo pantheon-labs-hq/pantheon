@@ -492,6 +492,9 @@ $script:LiveRules = @(
     # Gear: Air Support (Ordis: "support incoming"), an On Call crewmate, and the crewmate's calls.
     @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/'; rx = 'AirSupport/\w+/D(?<k>[A-Za-z]+)'; name = 'gear'; what = 'airSupport' }
     # (2026-12-13, the owner's Fornax Spy) Liset Air Support's find: "Liset air support Golden Instinct found 3 rare pickups in range(150)".
+    # (2026-12-14, the owner's quest item pickup on a Fornax bounty) A hub's numbered pickup sets a dialogue flag (Manifold8)
+    # while TauMafiaTitleCard shows; the bare hub name (no number) is a visit, nothing to tell.
+    @{ key = 'Dialogue: Boolean '; rx = 'Dialogue: Boolean (?<hub>Lastbloom|Manifold|Rustgarden)(?<n>\d*)\s*$'; name = 'gear'; what = 'questItem' }
     @{ key = 'LisetAirSupport.lua: Liset air support '; rx = 'Liset air support (?<k>.+?) found (?<n>\d+) rare pickups'; name = 'gear'; what = 'airFind' }
     @{ key = 'CrewMember.lua: Setup crew member'; name = 'gear'; what = 'crewmate' }
     @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/'; rx = 'RailjackCrew/\w+/DRJCrew(?<k>[A-Za-z]+?)RJ'; name = 'gear'; what = 'crewCall' }
@@ -1523,6 +1526,7 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     switch ($rule.what) {
                         'airSupport' { if ($m.Groups['k'].Value -like 'SupportIncoming*') { $a['airSupport'] = 1 + [int]$a['airSupport']; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support called ($($a['airSupport']) this mission)" } }
+                        'questItem' { if ($m.Groups['n'].Value) { $hn = @{ Lastbloom = 'Lastbloom Lounge'; Manifold = 'Manifold 90-BF'; Rustgarden = 'Elder Rustgarden' }[$m.Groups['hub'].Value]; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Quest item found: $hn #$($m.Groups['n'].Value)" -Notify } }
                         'airFind' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support: $($m.Groups['k'].Value) found $($m.Groups['n'].Value) rare pickup$(if ($m.Groups['n'].Value -ne '1') { 's' })" }
                         'crewmate' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text 'A crewmate joined you' }
                         'crewCall' { if ($m.Groups['k'].Value -eq 'NearDeath') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'down' -Text 'Your crewmate is nearly down' -Notify } }
