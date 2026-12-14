@@ -2370,6 +2370,46 @@
       "prefix": "Script [Info]: GenericMenu.lua: Confirm sector ",
       "status": "watch",
       "note": "a hub picked from the star chart (a _HUB sector: read by the sector rule)"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:SandmanPassive|Prism|VoidClone)\\.lua: ",
+      "status": "noise",
+      "note": "Warframe ability scripts: Inaros's passive sand clone, Mirage's Prism, a void clone that failed to spawn"
+    },
+    {
+      "prefix": "Game [Error]: BioWeapon : BioGrenadeProjectile still exists",
+      "status": "noise",
+      "note": "a grenade projectile cleaned up"
+    },
+    {
+      "prefix": "Sys [Info]: Applying boosted maxShield of ",
+      "status": "noise",
+      "note": "a shield boost applied to a player"
+    },
+    {
+      "prefix": "Game [Info]: Needs to transition to air context!",
+      "status": "noise",
+      "note": "movement state"
+    },
+    {
+      "prefix": "Game [Error]: Trying to create agent before Npc Manager is ready",
+      "status": "noise",
+      "note": "a companion spawned too early during a level change or host handover"
+    },
+    {
+      "match": "^Game \\[Info\\]: (?:Host doesn't want to continue\\.$|PrepareForHostMigration|LotusBaseGameRules::PrepareForHostMigration)",
+      "status": "noise",
+      "note": "the host leaving and handing over (the one that says someone else stays on is read by the hostLeaves rule)"
+    },
+    {
+      "prefix": "AI [Info]: ENCMGR: Enable EMS_STOPPED_FOR_HOST_MIGRATION",
+      "status": "noise",
+      "note": "enemy spawning paused for a host handover"
+    },
+    {
+      "prefix": "Game [Info]: Out of time! Defaulting undecided players to default choice.",
+      "status": "watch",
+      "note": "the go-on-or-leave vote timed out; players who didn't vote get the default (could be told)"
     }
   ]
 }

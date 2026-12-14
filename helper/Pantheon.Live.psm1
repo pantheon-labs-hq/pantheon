@@ -640,6 +640,8 @@ $script:LiveRules = @(
     @{ key = 'NotifyDied'; rx = 'Sentinel with ID (?<id>\d+) owned by (?<who>[^/]+)/'; name = 'companionDied' }
     @{ key = 'change=UNREGISTERED'; rx = 'PlayersChanged\. Player=(?<who>[^,]+), change=UNREGISTERED'; name = 'playerLeft' }
     @{ key = 'FinalizeHostMigration - complete'; rx = 'FinalizeHostMigration - complete'; name = 'migration' }
+    # (2026-12-14) Written only on the host's machine: the host extracts while someone else stays on.
+    @{ key = "Host doesn't want to continue, but someone else wants"; rx = "Game \[Info\]: Host doesn't want to continue, but someone else wants"; name = 'hostLeaves' }
     @{ key = 'RngSentSlotMachine instances'; rx = 'Spawned (?<n>\d+) RngSentSlotMachine instances'; name = 'jesters' }
     # (2026-12-12, the owner's Kuva Fortress survival) A Security Bypass picked up, by whom (the action line after it is
     # the same pick-up); the alarm panel hacked at the start of a Kuva survival.
@@ -2043,6 +2045,9 @@ function Add-PantheonLiveLines {
                     [void]$a.left.Add($who)
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text "$who left the squad" -Notify
                 }
+            }
+            'hostLeaves' {
+                if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text 'You leave as host; the squad goes on, and hosting passes to one of them' }
             }
             'migration' {
                 # The game writes this a few seconds after every level load too: only one well into a mission counts.

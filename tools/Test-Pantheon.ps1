@@ -4141,6 +4141,13 @@ info={
         '40.000 Game [Info]: Smeeta Kavat was killed by 390 / 1,104 damage from a level 180 Blitz using a HMTauDaxKatana')
     Test-Check 'Live (2026-12-15): a companion named by its kind is told as a squad companion (the line never says whose)' {
         @($smt.events | Where-Object { $_.text -like 'A squad companion (Smeeta Kavat) died by level 180 Blitz*' }).Count -eq 1 }
+    $hl = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hl -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999',
+        '90.000 Game [Info]: Host doesn''t want to continue.',
+        '90.001 Game [Info]: Host doesn''t want to continue, but someone else wants!.')
+    Test-Check 'Live (2026-12-14): the host leaving while the squad goes on is told once' {
+        @($hl.events | Where-Object { $_.text -like 'You leave as host; the squad goes on*' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
