@@ -607,7 +607,7 @@ $script:LiveRules = @(
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
     @{ key = 'DVRCOpened'; rx = 'Received Transmission: \S*/DVRCOpened'; name = 'relicOpened' }
     @{ key = 'PickUps/VoidTearSealerBuff'; rx = 'Spot-building /Lotus/Types/PickUps/VoidTearSealerBuff(?<kind>[A-Za-z]+)'; name = 'relicBonus' }
-    @{ key = 'Revive completed on '; rx = 'Revive completed on (?<avatar>\w+?)\d*$'; name = 'revive' }
+    @{ key = 'Revive completed on '; rx = 'Revive completed on (?<full>(?<avatar>\w+?)\d*)$'; name = 'revive' }
     @{ key = 'Logged in '; rx = 'Sys \[Info\]: Logged in (?<who>\S+)'; name = 'self' }
     # "<who> was downed by 315 / 314 damage from a level 155 Entropic using a DarkKuvaEximusGuidedProj" (the "from"
     # and "level" parts are not always there); "was killed by" is the same shape.
@@ -616,7 +616,7 @@ $script:LiveRules = @(
     @{ key = ' - set damage controller: '; name = 'mode'; what = 'none' }
     @{ key = ' damage'; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from a (?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using a (?<with>\S+))?\s*$'; name = 'down' }
     @{ key = 'using Second Chance'; rx = 'Player revived using Second Chance'; name = 'secondChance' }
-    @{ key = 'NotifyDied'; rx = 'Sentinel with ID \d+ owned by (?<who>[^/]+)/'; name = 'companionDied' }
+    @{ key = 'NotifyDied'; rx = 'Sentinel with ID (?<id>\d+) owned by (?<who>[^/]+)/'; name = 'companionDied' }
     @{ key = 'change=UNREGISTERED'; rx = 'PlayersChanged\. Player=(?<who>[^,]+), change=UNREGISTERED'; name = 'playerLeft' }
     @{ key = 'FinalizeHostMigration - complete'; rx = 'FinalizeHostMigration - complete'; name = 'migration' }
     @{ key = 'RngSentSlotMachine instances'; rx = 'Spawned (?<n>\d+) RngSentSlotMachine instances'; name = 'jesters' }
@@ -779,7 +779,8 @@ $script:LiveBossWarnings = @{
     'Hokra Sten' = 'a heavy rapid-fire artillery barrage from the big ring on his head: get behind cover'
 }
 # (2026-12-13) A brother whose bark names him otherwise than his body does ("BbSpawnHokraSkrot", "Hokra-Skoth").
-$script:LiveHokraBarkNames = @{ Skrot = 'Skoth' }
+# (2026-12-14, the owner's Survival) "BbSpawnHokraGef": the game's bar and his portrait (HokraZefPortrait) say ZEF.
+$script:LiveHokraBarkNames = @{ Skrot = 'Skoth'; Gef = 'Zef' }
 $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
@@ -1882,26 +1883,41 @@ function Add-PantheonLiveLines {
                 # Only a revive that ends a down is told: the game also writes one when a body is set up again.
                 if ($a -and $a.kind -eq 'mission') {
                     $tenno = $m.Groups['avatar'].Value -eq 'TennoAvatar'
+                    # (2026-12-14, the owner hosting) Whose body it is, from the avatar list: that player's down is the one closed.
+                    $rwho = $(if ($tenno -and $a.avatars.Contains($m.Groups['full'].Value)) { ([string]$a.avatars[$m.Groups['full'].Value] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() } else { '' })
+                    $Live['lastRevive'] = @{ at = $at; who = $rwho; event = $null }
                     $d = $null
                     for ($i = $a.downs.Count - 1; $i -ge 0; $i--) {
                         $x = $a.downs[$i]
-                        if ($x.how -eq 'downed' -and -not $x.revivedAt -and (($x.what -eq 'player') -eq $tenno)) { $d = $x; break }
+                        if ($x.how -eq 'downed' -and -not $x.revivedAt -and (($x.what -eq 'player') -eq $tenno) -and (-not $rwho -or $x.who -eq $rwho)) { $d = $x; break }
                     }
                     if ($d) {
                         $d.revivedAt = $at
                         $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } else { $d.who })
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text ("$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived')
+                        $Live.lastRevive.event = $Live.events[$Live.events.Count - 1]
                     }
                 }
             }
             'secondChance' {
                 if ($a) {
-                    $a.secondChances++
-                    for ($i = $a.downs.Count - 1; $i -ge 0; $i--) { $x = $a.downs[$i]; if ($x.what -eq 'player' -and $Live.self -and $x.who -eq $Live.self -and -not $x.revivedAt) { $x.revivedAt = $at; break } }
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text 'You came back with Second Chance'
+                    # (2026-12-14, the owner hosting) The host's log has every player's Second Chance: right after a revive of
+                    # another player's body (the same moment), it is theirs: that revive's line says so, and no "You" line.
+                    $lr = $(if ($Live.Contains('lastRevive')) { $Live['lastRevive'] } else { $null })
+                    if ($lr -and $lr.who -and -not ($Live.self -and $lr.who -eq $Live.self) -and ($at - $lr.at) -le 200) {
+                        if ($lr.event) { $lr.event.text = "$($lr.who) came back with Second Chance" } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text "$($lr.who) came back with Second Chance" }
+                    } else {
+                        $a.secondChances++
+                        for ($i = $a.downs.Count - 1; $i -ge 0; $i--) { $x = $a.downs[$i]; if ($x.what -eq 'player' -and $Live.self -and $x.who -eq $Live.self -and -not $x.revivedAt) { $x.revivedAt = $at; break } }
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text 'You came back with Second Chance'
+                    }
                 }
             }
             'companionDied' {
+                # (2026-12-14) The game can write one death twice (the same ID, 11 ms apart): told once.
+                $pd = $(if ($Live.Contains('lastPetDeath')) { $Live['lastPetDeath'] } else { $null })
+                if ($pd -and $pd.id -eq $m.Groups['id'].Value -and ($at - $pd.at) -le 2000) { break }
+                $Live['lastPetDeath'] = @{ id = $m.Groups['id'].Value; at = $at }
                 if ($a -and $a.kind -eq 'mission') {
                     $a.companionDeaths++
                     $owner = ($m.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()

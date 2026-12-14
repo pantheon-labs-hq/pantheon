@@ -3965,6 +3965,33 @@ info={
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_TAU_RACKET with location TauNode123',
         '20.000 Game [Info]: Panzer Vulpaphyla was downed by 624 / 623 damage from a level 208 Hokra-Sten using a TscEsoptrolystSuitB',
         '30.000 Game [Info]: Drowner Soldato was downed by 100 / 99 damage from a level 200 Grineer')
+    # (2026-12-14, the owner hosting) A teammate's Second Chance (in the host's log right after their body's revive) is
+    # theirs, told on the revive's line; your own (no revive of another body before it) is still yours.
+    $sc = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '16.000 Sys [Info]: Logged in TestTenno (made-up)',
+        '30.000 Game [Info]: CreatePlayerForClient. id=0, user name=TestTenno', '30.100 Game [Info]: CreatePlayerForClient. id=1, user name=MateOne',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999',
+        '32.000 Sys [Info]: TennoAvatar20 with ID 20 [0x2] has new player: MateOne',
+        '50.000 Game [Info]: MateOne was downed by 100 / 99 damage from a level 287 Corrupted using a MadeUpGun',
+        '60.000 Game [Info]: TestTenno was downed by 100 / 99 damage using a MadeUpSuit',
+        '70.000 Sys [Info]: Revive completed on TennoAvatar20',
+        '70.006 Script [Info]: FocusSecondChanceMeter.lua: Player revived using Second Chance!',
+        '80.000 Script [Info]: FocusSecondChanceMeter.lua: Player revived using Second Chance!')
+    $scEv = @($sc.events | ForEach-Object { $_.text })
+    $scD = @($sc.activity.downs)
+    $pt2 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $pt2 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999',
+        '40.000 Sys [Info]: LotusSentinelAvatar::NotifyDied: Notifying GameRules that Sentinel with ID 2608 owned by MateOne/TennoAvatar2607 has died',
+        '40.011 Sys [Info]: LotusSentinelAvatar::NotifyDied: Notifying GameRules that Sentinel with ID 2608 owned by MateOne/TennoAvatar2607 has died',
+        '90.000 Sys [Info]: LotusSentinelAvatar::NotifyDied: Notifying GameRules that Sentinel with ID 2608 owned by MateOne/TennoAvatar2607 has died')
+    Test-Check 'Live (2026-12-14): a companion death the game writes twice at once is told once; a later one again' {
+        @($pt2.events | Where-Object { $_.text -eq "MateOne's companion died" }).Count -eq 2 -and $pt2.activity.companionDeaths -eq 2 }
+    Test-Check "Live (2026-12-14): a teammate's Second Chance in the host's log is theirs; yours is still yours" {
+        ($scEv -contains 'MateOne came back with Second Chance') -and -not ($scEv -contains 'MateOne was revived') -and
+        @($scEv | Where-Object { $_ -eq 'You came back with Second Chance' }).Count -eq 1 -and $sc.activity.secondChances -eq 1 -and
+        $scD[0].revivedAt -gt 0 -and ($scD[1].revivedAt - $scD[0].revivedAt) -eq 10000 }
     # (2026-12-14, the owner's Void Traces) A relic refined is told with the session's count; a yes/no left (no list refill) is not.
     $rf = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $rf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -3978,6 +4005,14 @@ info={
     Test-Check 'Live (2026-12-14): a relic refined with Void Traces is told, with the count and traces this session' {
         ($rfEv -contains 'Relic refined: Axi K14 to Radiant, 100 Void Traces (1 this session, 100 traces)') -and
         ($rfEv -contains 'Relic refined: Lith A14 to Flawless, 50 Void Traces (2 this session, 150 traces)') -and @($rfEv | Where-Object { $_ -like '*Meso S16*' }).Count -eq 0 }
+    $gef = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $gef -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999',
+        '35.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 287, ActiveJob: true',
+        '40.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Barks/Battle/TauCitySentients/TscEsoptrolyst/BbSpawnHokraGef0190',
+        '42.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
+    Test-Check 'Live (2026-12-14): the bark "HokraGef" is Hokra Zef (his bar and portrait), told with his warning' {
+        @($gef.events | Where-Object { $_.text -like 'Hokra Zef spawned*beware*' }).Count -eq 1 -and @($gef.events | Where-Object { $_.text -like '*Gef*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
         (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {
