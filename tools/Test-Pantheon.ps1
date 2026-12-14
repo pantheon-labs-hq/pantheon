@@ -3965,6 +3965,19 @@ info={
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_TAU_RACKET with location TauNode123',
         '20.000 Game [Info]: Panzer Vulpaphyla was downed by 624 / 623 damage from a level 208 Hokra-Sten using a TscEsoptrolystSuitB',
         '30.000 Game [Info]: Drowner Soldato was downed by 100 / 99 damage from a level 200 Grineer')
+    # (2026-12-14, the owner's Void Traces) A relic refined is told with the session's count; a yes/no left (no list refill) is not.
+    $rf = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Refine Axi K14 Relic to RADIANT? It will cost 100., title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)',
+        '11.700 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid', '11.770 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGridEnd',
+        '20.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Refine Lith A14 Relic to FLAWLESS? It will cost 50., title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)',
+        '21.600 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid',
+        '30.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Refine Meso S16 Relic to RADIANT? It will cost 100., title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)',
+        '90.000 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid')
+    $rfEv = @($rf.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-14): a relic refined with Void Traces is told, with the count and traces this session' {
+        ($rfEv -contains 'Relic refined: Axi K14 to Radiant, 100 Void Traces (1 this session, 100 traces)') -and
+        ($rfEv -contains 'Relic refined: Lith A14 to Flawless, 50 Void Traces (2 this session, 150 traces)') -and @($rfEv | Where-Object { $_ -like '*Meso S16*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
         (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {
