@@ -5614,6 +5614,40 @@ info={
         (& $kPost '/api/kairos/hide' '{"id":"clem","hidden":1}').Status -eq 400 -and (Invoke-TestRequest -Path '/api/kairos').Status -eq 401 -and (Invoke-TestRequest -Path '/api/kairos/tick' -Headers $auth).Status -eq 405 -and
         @(((Invoke-TestRequest -Path '/api/kairos' -Headers $auth).Body | ConvertFrom-Json).state.custom).Count -eq 0
     }
+    # The engine tests (tests\js, about 1,300, golden values worked by hand) in the installed browser, headless, from
+    # the files (2026-12-15): the page writes "PASS n" or "FAIL n of m" into its title. A throwaway profile under
+    # the scratch folder; only the browser this starts is stopped. With no Chromium browser on the PC they are told
+    # as not run, and PANTHEON_TEST_ENGINE=off leaves them out.
+    $engPage = Join-Path $repoRoot 'tests\js\engine-tests.html'
+    $engHtml = [IO.File]::ReadAllText($engPage)
+    $engMissing = @([regex]::Matches($engHtml, '<script src="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } |
+        Where-Object { -not (Test-Path -LiteralPath (Join-Path (Split-Path $engPage) ($_ -replace '/', '\'))) })
+    $engBrowser = $(if ($env:PANTHEON_TEST_ENGINE -eq 'off') { $null } else { Find-PantheonBrowser })
+    $engTitle = ''; $engFails = @()
+    if ($engBrowser) { try {
+        $engProfile = Join-Path $scratch 'engine-browser'
+        $engOut = Join-Path $scratch 'engine-tests-dom.html'
+        $engUrl = 'file:///' + ($engPage -replace '\\', '/')
+        $engArgs = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
+            "--user-data-dir=`"$engProfile`"", '--dump-dom', "`"$engUrl`"")
+        $engProc = Start-Process -FilePath $engBrowser.exe -ArgumentList $engArgs -RedirectStandardOutput $engOut -RedirectStandardError (Join-Path $scratch 'engine-tests-err.txt') -PassThru -NoNewWindow
+        if (-not $engProc.WaitForExit(120000)) { try { $engProc.Kill() } catch { } }
+        # The browser's own helper processes keep the output file open a moment after it ends: read it shared.
+        $engDom = ''
+        for ($i = 0; $i -lt 40 -and -not $engDom; $i++) {
+            try {
+                $fs = [IO.File]::Open($engOut, 'Open', 'Read', 'ReadWrite')
+                try { $engDom = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+                if ($engDom -notmatch '</html>') { $engDom = ''; Start-Sleep -Milliseconds 250 }
+            } catch { Start-Sleep -Milliseconds 250 }
+        }
+        $engTitle = [regex]::Match($engDom, '<title>([^<]*)</title>').Groups[1].Value
+        $engFails = @($engDom -split "`n" | ForEach-Object { $_ -replace '^.*<pre[^>]*>', '' } | Where-Object { $_ -match '^FAIL ' })
+        foreach ($l in ($engFails | Select-Object -First 20)) { Write-Host ('      engine test ' + [System.Net.WebUtility]::HtmlDecode($l)) }
+    } catch { Write-Host ('      engine tests could not be run: ' + $_.Exception.Message) } } else { Write-Host '      engine tests not run: no Chromium browser on this PC, or PANTHEON_TEST_ENGINE=off' }
+    Test-Check 'engine tests: every test file the page names is there, and in the browser every test passes (no file failed to load)' {
+        $engMissing.Count -eq 0 -and (-not $engBrowser -or ($engTitle -match '^PASS \d+$' -and [int]($engTitle -replace '\D', '') -ge 1000))
+    }
     # R143: the background watch runs the page's own engine files in Windows' JavaScript engine (chakra.dll).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Watch.psm1') -Force
     $appRoot = Join-Path $repoRoot 'app'

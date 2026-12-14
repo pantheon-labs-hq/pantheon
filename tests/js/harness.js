@@ -6,3 +6,6 @@ window.PantheonTest = function (name, fn) {
   try { ok = fn() === true; } catch (e) { error = String(e && e.message || e); }
   window.PantheonTestResults.push({ name, ok, error });
 };
+// A test file that fails while it loads (a syntax error, a missing engine) would run none of its tests without a
+// word: it is counted as a failure of its own.
+window.addEventListener('error', e => { window.PantheonTestResults.push({ name: 'load error in ' + String(e.filename || '').replace(/^.*\/tests\/js\//, ''), ok: false, error: String(e.message || '') }); });
