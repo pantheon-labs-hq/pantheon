@@ -2090,6 +2090,66 @@
       "match": "^Game \\[Info\\]: DT_[A-Z_]+ - dmg pct: ",
       "status": "noise",
       "note": "a death's damage note: the damage type"
+    },
+    {
+      "match": "^Sys \\[Info\\]: AbilityActivationBlocked because not enabled",
+      "status": "noise",
+      "note": "an ability press the game turned down"
+    },
+    {
+      "match": "^/Lotus/Scripts/TauFornax/~, (DetachAvatar|PlayDropZoneAction):# set",
+      "status": "noise",
+      "note": "a Fornax script step"
+    },
+    {
+      "match": "^/Lotus/Types/Behaviors/~, \\w+::\\w+:# set",
+      "status": "noise",
+      "note": "an enemy behaviour step"
+    },
+    {
+      "match": "^Script \\[Info\\]: CritOnHit\\.lua: ",
+      "status": "noise",
+      "note": "a crit buff script note"
+    },
+    {
+      "match": "^Sys \\[Info\\]: VoidProjections: (Still waiting on response from|Host sending reward info for) ",
+      "status": "noise",
+      "note": "the host gathering the squad's relic rewards"
+    },
+    {
+      "match": "^Script \\[Info\\]: DropItemOnCondition\\.lua: Dropping ",
+      "status": "noise",
+      "note": "a pickup dropped by a script"
+    },
+    {
+      "match": "^Sys \\[Info\\]: Killing avatar because in ragdoll for too long time ",
+      "status": "noise",
+      "note": "an enemy removed after lying knocked down too long"
+    },
+    {
+      "match": "^Game \\[Info\\]: TennoAvatar# - changing climb controller to ",
+      "status": "noise",
+      "note": "a player's climb or grapple animation"
+    },
+    {
+      "match": "^No action!$",
+      "status": "noise",
+      "note": "a bare script note"
+    },
+    {
+      "match": "^Game \\[Error\\]: Suicide called on Garbage Avatar ",
+      "status": "noise",
+      "note": "a body cleared away (a companion's void clone at a death)"
+    },
+    {
+      "match": "^Script \\[Info\\]: SetupNemesis\\.lua: ",
+      "status": "noise",
+      "note": "a converted Lich or Sister set up as it comes in (told from its own line)"
+    },
+    {
+      "match": "^Queueing RMI for #, flags: #, size: #, target: ",
+      "status": "noise",
+      "note": "a network call to an object"
     }
   ]
 }
