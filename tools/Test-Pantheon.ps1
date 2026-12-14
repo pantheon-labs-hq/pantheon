@@ -4097,6 +4097,32 @@ info={
         $fbEv[0] -eq 'Fissure bonus: Affinity Booster 1.25x (now Affinity 1.25x)' -and $fbEv[4] -like 'Fissure bonus: a random Exceptional relic (now *Resource Drop Chance 1.25x)' -and
         $fbEv[5] -like 'Fissure bonus: Affinity Booster 1.5x (now Affinity 1.5x, Credit 1.25x*' -and $fbEv.Count -eq 6 -and
         @($fbc.events | Where-Object { $_.text -like 'Fissure bonus*' }).Count -eq 0 }
+    # (2026-12-15, the owner's Convoy) Convoy is endless; an elite squad, a delivery and the road's mines are read; a reward
+    # screen whose rewards never come is told after 30 s (once), one whose rewards come is not.
+    $cvT0 = [DateTimeOffset]::Parse('2026-12-10T18:00:00Z').ToUnixTimeMilliseconds()
+    $cv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999',
+        '40.000 Script [Info]: ConvoyDefense.lua: SpawnEliteEnemy Leader: /Npc/HMTauDaxMountedKnockbackCommanderAgent12 Spawned!',
+        '41.000 Script [Info]: ConvoyDefense.lua: SpawnEliteEnemy Squad Memember: /Npc/HMTauDaxMountedBomberAgent13 Spawned!',
+        '50.000 Script [Info]: EggMine.lua: userdata: 0x00000AB12: Disarmed successfully', '51.000 Script [Info]: EggMine.lua: userdata: 0x00000AB13: Destroyed via damage',
+        '60.000 Script [Info]: ConvoyDefense.lua: Vehicle reached Terminus', '66.000 Sys [Info]: VoidProjections: OpenVoidProjectionRewardScreen - PostMigration: 0')
+    $cv.activity.state = 'playing'
+    Update-PantheonLiveForecast -Live $cv -NowMs ($cvT0 + 80000); $cvEarly = @($cv.events | Where-Object { $_.text -like 'The relic reward screen*' }).Count
+    Update-PantheonLiveForecast -Live $cv -NowMs ($cvT0 + 97000); Update-PantheonLiveForecast -Live $cv -NowMs ($cvT0 + 120000)
+    $cvOk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cvOk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999',
+        '66.000 Sys [Info]: VoidProjections: OpenVoidProjectionRewardScreen - PostMigration: 0', '72.000 Script [Info]: ProjectionRewardChoice.lua: Got rewards')
+    $cvOk.activity.state = 'playing'; Update-PantheonLiveForecast -Live $cvOk -NowMs ($cvT0 + 120000)
+    Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
+        @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
+            @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
+            (Get-PantheonLiveLineRule -Line '51.000 Script [Info]: EggMine.lua: userdata: 0x1: Destroyed via damage') -eq 'convoyMine' -and
+            @($cvOk.events | Where-Object { $_.text -like 'Fissure bonus*' }).Count -eq 1 -and $cvEarly -eq 0 -and
+            @($cv.events | Where-Object { $_.text -like 'The relic reward screen opened but its rewards never came*' }).Count -eq 1 -and
+            @($cvOk.events | Where-Object { $_.text -like 'The relic reward screen*' }).Count -eq 0
+    }
     $nwr = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $nwr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '50.000 Script [Info]: EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":"RadioLegionIntermission16Syndicate","Level":46,"LevelIncrease":2,"InventoryChanges":{"MiscItems":[{"ItemType":"/Lotus/Types/Items/MiscItems/NoraIntermissionSixteenCreds","ItemCount":30}]},"NewEpisodeReward":true})')

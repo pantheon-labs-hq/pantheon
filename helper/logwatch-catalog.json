@@ -2265,6 +2265,71 @@
       "prefix": "Script [Info]: GenericMenu.lua: InitializeSettings(",
       "status": "noise",
       "note": "a menu opened"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:MapRedux|RadialSolarMapLite)\\.lua: (?:Duviri: rolled mood |RollDuviriOffers - )",
+      "status": "watch",
+      "note": "the Duviri mood and the Cave's seed, on opening a star chart (the seed is a formula of the 2-hour Spiral number; \"Generating new\" when the Cave is rolled)"
+    },
+    {
+      "match": "^Script \\[Info\\]: MapRedux\\.lua: .+ generated as an? (?:un)?owned Cave selection for category: #$",
+      "status": "watch",
+      "note": "one of Teshin's Cave picks (5 Warframes, 8 weapons) with owned or not; category 3 Warframe, 1 primary, 0 secondary, 5 melee"
+    },
+    {
+      "match": "^Script \\[Info\\]: MapRedux\\.lua: (?:#> #> |Generated weapons:|Generating Cave Selections took|Found # overrides|this far\\?)",
+      "status": "noise",
+      "note": "the Cave's weapons listed again, its timing, a developer's check"
+    },
+    {
+      "match": "^Script \\[Info\\]: ItemInfoPopup\\.lua: Attempted to use broken color",
+      "status": "noise",
+      "note": "an item pop-up's text asking for a color the game does not have"
+    },
+    {
+      "match": "^Game \\[Error\\]: Script instance '\\w+\\.lua' failed to start for TennoShipAvatar#!$",
+      "status": "noise",
+      "note": "a Warframe's ability scripts on the ship's avatar, as a menu shows it (the Steel Path Circuit's choices); the script names are no guide to the abilities' names"
+    },
+    {
+      "prefix": "Script [Info]: LaunchAction.lua: ",
+      "status": "noise",
+      "note": "the Parazon grapple"
+    },
+    {
+      "prefix": "Script [Info]: DuviriMountedDaxRepositionAbility.lua: Failsafe teleport engaged",
+      "status": "noise",
+      "note": "a mounted Dax put back where it can move"
+    },
+    {
+      "match": "^(?:Game \\[Info\\]: Found info for <player>|Game \\[Info\\]: Restored session persistent inventory|Sys \\[Info\\]: Clearing \\*remote player\\* inventory checkpoint info|Sys \\[Info\\]: Applying Disconnected LoadOut for)",
+      "status": "noise",
+      "note": "a squad member who left or dropped being cleared away"
+    },
+    {
+      "prefix": "Game [Info]: HandleSquadMessage from # VOTE",
+      "status": "noise",
+      "note": "a squad vote message"
+    },
+    {
+      "prefix": "Sys [Info]: Loaded TOC for ",
+      "status": "noise",
+      "note": "shader files loading"
+    },
+    {
+      "match": "^Script \\[Info\\]: ConvoyDefense\\.lua: ",
+      "status": "noise",
+      "note": "Convoy's script: set-up, spawns, the Stalker check between rounds (the elite squads and the deliveries are read by rules)"
+    },
+    {
+      "match": "^Script \\[Info\\]: EggMine\\.lua: ",
+      "status": "noise",
+      "note": "the Egg Mines on Convoy's road: set up, hacked (disarmed, shot and gone off are counted by a rule)"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:GlaiveHub|SurvivalMissionBonusObjectiveObjects|DuviriEndlessSetup)\\.lua: ",
+      "status": "noise",
+      "note": "a glaive's rank, a bonus objective's markers (Convoy uses Survival's), the Steel Path Circuit menu"
     }
   ]
 }

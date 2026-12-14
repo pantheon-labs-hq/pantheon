@@ -288,6 +288,11 @@ function Update-PantheonLiveForecast {
     if (-not $Live.caughtUpAt) { $Live.caughtUpAt = $NowMs }
     $a = $Live.activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return }
+    # (2026-12-15) A relic reward screen whose rewards have not come 30 s after it opened (they come within about 6 s).
+    if ($a.Contains('relicScreenAt') -and $a['relicScreenAt'] -and -not $a['relicScreenWarned'] -and [long]$a['relicScreenAt'] -ge [long]$Live.caughtUpAt - 30000 -and ($NowMs - [long]$a['relicScreenAt']) -ge 30000) {
+        $a['relicScreenWarned'] = $true
+        Add-PantheonLiveEvent -Live $Live -At $NowMs -Kind 'fissure' -Text 'The relic reward screen opened but its rewards never came (a game bug; the squad may be stuck)' -Notify
+    }
     $f = Get-PantheonLiveForecast -Activity $a
     # (2026-12-12) A window already open when this helper caught up was warned of by the helper before it (Pantheon
     # restarted, or updated, mid-mission): it is not warned of again. Like the toasts, nothing from before is shown.
@@ -596,6 +601,14 @@ $script:LiveRules = @(
     @{ key = "during it's enrage"; rx = "was destroyed during it's enrage"; name = 'rainSign' }
     @{ key = 'Relic for this mission'; rx = 'want to equip (?<relic>.+? Relic) for this mission'; name = 'relic' }
     @{ key = 'ProjectionRewardChoice.lua: Got rewards'; rx = 'ProjectionRewardChoice\.lua: Got rewards'; name = 'relicRound' }
+    # (2026-12-15, the owner's Convoy: the reward screen opened, its rewards never came and the whole squad was stuck) The
+    # screen opening; its rewards come within about 6 s ("Got rewards"); none 30 s later is told.
+    @{ key = 'VoidProjections: OpenVoidProjectionRewardScreen'; rx = 'VoidProjections: OpenVoidProjectionRewardScreen'; name = 'relicScreen' }
+    # (2026-12-15) Convoy (Tau, MT_CONVOY_DEFENSE): an elite squad (the game's banner "Elite Enemy Squad Spawned"), the
+    # vehicle at its end (a delivery: a relic round follows in a Fissure), and the Egg Mines on the road (hacked, shot, gone off).
+    @{ key = 'ConvoyDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
+    @{ key = 'ConvoyDefense.lua: Vehicle reached Terminus'; rx = 'ConvoyDefense\.lua: Vehicle reached Terminus'; name = 'convoyDelivered' }
+    @{ key = 'EggMine.lua: '; rx = 'EggMine\.lua: (?:userdata: \S+: )?(?<how>Disarmed successfully|Destroyed via damage|Detonated)\s*$'; name = 'convoyMine' }
     # The player's own relic's reward each round (the others' come only as account ids), the relic's refinement as it
     # loads after it is chosen, each relic closed (all 10 reactant in: the Gambler's line), and the buff it gives. The buff is named
     # only the first time its kind loads in a game session, and only by the gear it is for, never by its effect.
@@ -789,7 +802,9 @@ $script:LiveBossWarnings = @{
 # cap: Affinity at rounds 1, 6, 11, 16), the fifth gives a random relic (Exceptional, Flawless, then Radiant). Nothing in the
 # log says so: told from the round count, in endless mission types only.
 $script:LiveFissureBonusOrder = @('Affinity', 'Credit', 'Resource', 'Resource Drop Chance')
-$script:LiveEndlessTypes = @('MT_SURVIVAL', 'MT_DEFENSE', 'MT_EXCAVATE', 'MT_INTERCEPTION', 'MT_ARTIFACT', 'MT_VOID_CASCADE', 'MT_ALCHEMY', 'MT_DISRUPTION', 'MT_ENDLESS_CAPTURE', 'MT_CORRUPTION')
+# (2026-12-15) Interception's code is MT_TERRITORY (Pantheon's own table, from DE's data; MT_INTERCEPTION was a guess and
+# is kept only in case). Convoy (MT_CONVOY_DEFENSE, Tau) goes on after each delivery with a relic round: seen 12-15.
+$script:LiveEndlessTypes = @('MT_SURVIVAL', 'MT_DEFENSE', 'MT_EXCAVATE', 'MT_TERRITORY', 'MT_INTERCEPTION', 'MT_CONVOY_DEFENSE', 'MT_ARTIFACT', 'MT_VOID_CASCADE', 'MT_ALCHEMY', 'MT_DISRUPTION', 'MT_ENDLESS_CAPTURE', 'MT_CORRUPTION')
 function Get-PantheonLiveFissureBonus {
     # The bonus after Rounds relic rounds: each booster's multiplier (1 when not raised yet), and what the last round gave.
     param([int]$Rounds)
@@ -1816,8 +1831,36 @@ function Add-PantheonLiveLines {
                 Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text "Relic chosen: $relic"
                 $Live.relicEvent = $Live.events[$Live.events.Count - 1]
             }
+            'relicScreen' { if ($a -and $a.kind -eq 'mission') { $a['relicScreenAt'] = [long]$at; $a['relicScreenWarned'] = $false } }
+            'convoyElite' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $who = (($m.Groups['agent'].Value -replace '^Tau', '') -creplace '(?<=[a-z])(?=[A-Z])', ' ')
+                    $le = $(if ($a.Contains('eliteEvent')) { $a['eliteEvent'] } else { $null })
+                    if ($m.Groups['role'].Value -eq 'Leader' -or -not $le -or ($at - $le.at) -gt 20000) {
+                        if (-not $a.Contains('elites')) { $a['elites'] = 0 }
+                        $a['elites']++
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "Elite squad $($a['elites']) spawned: $who" -Notify
+                        $a['eliteEvent'] = $Live.events[$Live.events.Count - 1]
+                    } else { $le.text += ", $who" }
+                }
+            }
+            'convoyDelivered' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not $a.Contains('convoys')) { $a['convoys'] = 0 }
+                    $a['convoys']++
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Convoy $($a['convoys']) delivered"
+                }
+            }
+            'convoyMine' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not $a.Contains('mines')) { $a['mines'] = @{ disarmed = 0; shot = 0; detonated = 0 } }
+                    $k = @{ 'Disarmed successfully' = 'disarmed'; 'Destroyed via damage' = 'shot'; 'Detonated' = 'detonated' }[$m.Groups['how'].Value]
+                    $a['mines'][$k]++
+                }
+            }
             'relicRound' {
                 if ($a) {
+                    $a['relicScreenAt'] = $null
                     $a.fissure = $true; $a.relicRounds++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text "Relic round $($a.relicRounds): rewards shown"
                     if ([string]$a.missionType -in $script:LiveEndlessTypes) {
                         $fb = Get-PantheonLiveFissureBonus -Rounds $a.relicRounds
