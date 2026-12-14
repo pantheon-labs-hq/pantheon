@@ -618,6 +618,8 @@ $script:LiveRules = @(
     # (2026-12-14, the owner: "that script error caused a noticeable drop in frames") A burst of one game script's errors
     # (Follie's Ink Clone threw 32 in about a second): told once a minute at most, as the likely cause of a stutter.
     @{ key = 'Script [Error]: Script Error: '; rx = 'Script \[Error\]: Script Error: (?<path>/Lotus/\S+?)\.lua'; name = 'scriptError' }
+    # (2026-12-14, the owner's Garnet Assassination) Kigah's Thumper (Perita's boss): its laser (5 in the fight).
+    @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
     @{ key = 'EngineerDefense.lua: Attach marker to HMSyndicateMedallion'; rx = 'Attach marker to HMSyndicateMedallion(?<l>\w)Pickup'; name = 'engineerMedallion' }
@@ -1889,6 +1891,13 @@ function Add-PantheonLiveLines {
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$what script is failing over and over: the game may stutter"
                 }
             }
+            'thumperLaser' {
+                if ($a -and $a.kind -eq 'mission') {
+                    $tl = $(if ($a.Contains('thumperLaserAt')) { [long]$a['thumperLaserAt'] } else { [long]-1 })
+                    if ($tl -lt 0 -or ($at - $tl) -gt 10000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "Kigah's Thumper fires its laser: get out of its line" -Notify }
+                    $a['thumperLaserAt'] = [long]$at
+                }
+            }
             'engineerState' {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.Contains('engPoints')) { $a['engPoints'] = 0 }
@@ -1992,6 +2001,8 @@ function Add-PantheonLiveLines {
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
+                    # (2026-12-14, Garnet's Assassination) The boss is named with its objective: "Confront Kigah's Thumper".
+                    $by = $by -creplace '^Confront ', ''
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
                     if ($with -match 'Powersuit\s*$') { $with = '' }
                     # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.

@@ -4181,6 +4181,16 @@ info={
     Test-Check 'Live (2026-12-14): a burst of one script''s errors is told once, by the Warframe''s name (Follie''s Ink Clone); a lone error is not' {
         @($sx.events | Where-Object { $_.text -eq "Follie's Ink Clone script is failing over and over: the game may stutter" }).Count -eq 1 -and
         @($sx.events | Where-Object { $_.text -like '*MadeUp*' }).Count -eq 0 }
+    $th = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $th -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
+        '40.000 Script [Info]: ThumperBossLaserAbility.lua: ACTIVATING LASER!',
+        '45.000 Script [Info]: ThumperBossLaserAbility.lua: ACTIVATING LASER!',
+        '60.000 Script [Info]: ThumperBossLaserAbility.lua: ACTIVATING LASER!',
+        '70.000 Game [Info]: ZanukaPetAvatar441 was downed by 7,924 / 7,923 damage from a level 175 Confront Kigah''s Thumper using a HMPrimeThumperPowerSuit')
+    Test-Check 'Live (2026-12-14): Kigah''s Thumper: its laser told (not twice in 10 s); its name without the objective''s "Confront"' {
+        @($th.events | Where-Object { $_.text -like "Kigah's Thumper fires its laser*" }).Count -eq 2 -and
+        @($th.events | Where-Object { $_.text -like "A companion was downed by level 175 Kigah's Thumper*" }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

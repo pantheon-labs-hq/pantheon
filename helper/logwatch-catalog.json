@@ -2430,6 +2430,31 @@
       "match": "^(?:Script \\[Error\\]|Error \\[Info\\]): Script Error: /Lotus/Powersuits/",
       "status": "noise",
       "note": "a Warframe ability script's error (seen: Inkblot's ink clone)"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:ThumperBossArena|ThumperBossTargetedMineProjectile|ChargingStationManager|ArenaDropshipManager|SomaticBearer)\\.lua: ",
+      "status": "noise",
+      "note": "Kigah's Thumper's arena: its stage, its mines hitting, the charging stations stepped on and off, the arena's dropships, a Somatic Bearer spawner (its laser is read by a rule)"
+    },
+    {
+      "match": "^AI \\[Info\\]: (?:Stopping all calls to ResetIntensity|Attempt to call ResetIntensity failed|Zone changed and found previous ResetIntensity)",
+      "status": "noise",
+      "note": "the spawn director's intensity reset held until the next zone"
+    },
+    {
+      "match": "^Game \\[Info\\]: \\w+ removing invis request from ",
+      "status": "noise",
+      "note": "a cloaked unit showing itself"
+    },
+    {
+      "prefix": "Game [Info]: ShipInventoryController ScriptSetSpaceMode(",
+      "status": "noise",
+      "note": "the ship's inventory screen"
+    },
+    {
+      "prefix": "Script [Info]: InlineLoadout.lua: ",
+      "status": "noise",
+      "note": "a loadout saved from the mission screen"
     }
   ]
 }
