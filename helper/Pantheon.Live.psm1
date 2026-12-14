@@ -1961,7 +1961,9 @@ function Add-PantheonLiveLines {
                     }
                     $d = @{ who = $who; what = $what; how = $m.Groups['how'].Value; at = $at; by = $by; level = $(if ($m.Groups['lvl'].Success) { [int]$m.Groups['lvl'].Value } else { $null }); with = $with; revivedAt = [long]0 }
                     [void]$a.downs.Add($d)
-                    $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } else { $who })
+                    $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } else { "A squad companion ($who)" })
+                    # (2026-12-15, the owner: "I don't have a Smeeta equipped") The line names a companion by its kind only, never whose:
+                    # told as the squad's, not as the player's.
                     $verb = $(if ($d.how -eq 'killed') { $(if ($what -eq 'player') { $(if ($name -eq 'You') { 'were killed' } else { 'was killed' }) } else { 'died' }) } else { $(if ($name -eq 'You') { 'were downed' } else { 'was downed' }) })
                     $src = New-Object System.Collections.ArrayList   # (a list built step by step: PS 5.1 drops an @() of empty $(if) parts)
                     if ($d.level) { [void]$src.Add("level $($d.level)") }; if ($by) { [void]$src.Add($by) }
@@ -1994,7 +1996,7 @@ function Add-PantheonLiveLines {
                     }
                     if ($d) {
                         $d.revivedAt = $at
-                        $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } else { $d.who })
+                        $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } else { "A squad companion ($($d.who))" })
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text ("$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived')
                         $Live.lastRevive.event = $Live.events[$Live.events.Count - 1]
                     }
