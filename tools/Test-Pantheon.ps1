@@ -3965,6 +3965,8 @@ info={
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_TAU_RACKET with location TauNode123',
         '20.000 Game [Info]: Panzer Vulpaphyla was downed by 624 / 623 damage from a level 208 Hokra-Sten using a TscEsoptrolystSuitB',
         '30.000 Game [Info]: Drowner Soldato was downed by 100 / 99 damage from a level 200 Grineer')
+    Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
+        (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {
         @($cpk.activity.downs | Where-Object { $_.who -eq 'Panzer Vulpaphyla' -and $_.what -eq 'companion' -and $_.by -eq 'Hokra-Sten' }).Count -eq 1 -and
         @($cpk.activity.downs | Where-Object { $_.who -eq 'Drowner Soldato' }).Count -eq 0 }

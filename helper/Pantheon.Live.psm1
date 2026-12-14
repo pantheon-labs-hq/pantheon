@@ -771,6 +771,8 @@ $script:LiveBossWarnings = @{
     'Violence'   = 'Silence within 10 m for 10 s: keep away, or Silence him first'
     'Hokra Zef'  = 'he dashes into you: keep moving sideways'
     'Hokra Skoth' = 'he dashes into you; in his sword spin, shoot the blue core on his back to break it'
+    # (2026-12-14, the owner, who fought him) Sten's body is the Esoptrolyst's (TscEsoptrolystSuitB), fire damage.
+    'Hokra Sten' = 'a heavy rapid-fire artillery barrage from the big ring on his head: get behind cover'
 }
 # (2026-12-13) A brother whose bark names him otherwise than his body does ("BbSpawnHokraSkrot", "Hokra-Skoth").
 $script:LiveHokraBarkNames = @{ Skrot = 'Skoth' }
