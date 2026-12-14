@@ -4148,6 +4148,39 @@ info={
         '90.001 Game [Info]: Host doesn''t want to continue, but someone else wants!.')
     Test-Check 'Live (2026-12-14): the host leaving while the squad goes on is told once' {
         @($hl.events | Where-Object { $_.text -like 'You leave as host; the squad goes on*' }).Count -eq 1 }
+    $ed = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ed -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TauNode999',
+        '40.000 Script [Info]: EngineerDefense.lua: Mode State Changed: STARTED',
+        '41.000 Script [Info]: EngineerDefense.lua: Mode State Changed: GO_TO_NEXT',
+        '50.000 Script [Info]: EngineerDefense.lua: Attach marker to HMSyndicateMedallionEPickup',
+        '60.000 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND',
+        '70.000 Script [Info]: EngineerDefense.lua: SpawnEliteEnemy Leader: /Npc/HMAbductorAgent12 Spawned!',
+        '80.000 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND_COMPLETED',
+        '85.000 Script [Info]: EngineerDefense.lua: EngineerDefense.lua engineer teleported. Stuck count - 1',
+        '90.000 Script [Info]: EngineerDefense.lua: Mode State Changed: COMPLETED')
+    $edEv = @($ed.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-14): Engineer Defense: the engineer moving, stopping and each point defended, an elite squad, a medallion marked, a stuck engineer' {
+        ($edEv -contains 'The engineer moves on: follow it') -and ($edEv -contains 'The engineer stopped: defend it (point 1)') -and ($edEv -contains 'Point 1 defended') -and
+        ($edEv -contains 'Engineer Defense complete (1 point)') -and ($edEv -contains 'Elite squad 1 spawned: Abductor') -and
+        ($edEv -contains 'Syndicate medallion marked on the map (1 so far): pick it up') -and ($edEv -contains 'The engineer got stuck: the game moved it on') }
+    $sx = New-PantheonLiveState -Path 'none'
+    & (Get-Module Pantheon.Live) { $script:LiveFrameNames = @{ Inkblot = 'Follie' } }
+    Add-PantheonLiveLines -Live $sx -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999',
+        '40.000 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.100 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.200 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.300 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.400 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.500 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '40.600 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '41.000 Script [Error]: Script Error: /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua:713: attempt to index nil with boolean: In /Lotus/Powersuits/Inkblot/Abilities/InkClone.lua::TriggerExited(713) with owner InkCloneTrigger',
+        '50.000 Script [Error]: Script Error: /Lotus/Scripts/MadeUp.lua:1: one error alone')
+    & (Get-Module Pantheon.Live) { $script:LiveFrameNames = @{} }
+    Test-Check 'Live (2026-12-14): a burst of one script''s errors is told once, by the Warframe''s name (Follie''s Ink Clone); a lone error is not' {
+        @($sx.events | Where-Object { $_.text -eq "Follie's Ink Clone script is failing over and over: the game may stutter" }).Count -eq 1 -and
+        @($sx.events | Where-Object { $_.text -like '*MadeUp*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

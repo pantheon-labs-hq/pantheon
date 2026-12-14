@@ -612,6 +612,16 @@ $script:LiveRules = @(
     @{ key = 'ConvoyDefense.lua: ModeState = '; rx = 'ConvoyDefense\.lua: ModeState = (?<n>\d+)'; name = 'convoyState' }
     # (2026-12-15) A hub picked from the star chart ("Confirm sector PeritaHub_HUB"), just before its name comes as a mission's.
     @{ key = 'GenericMenu.lua: Confirm sector '; rx = 'GenericMenu\.lua: Confirm sector (?<s>\w+)'; name = 'sector' }
+    # (2026-12-14, the owner's Silica, a Steel Path Incursion) Engineer Defense (Tau, MT_MOBILE_DEFENSE, EngineerDefense.lua): the
+    # engineer walks to a point (GO_TO_NEXT), stops to be defended (DEFEND), the point is done (DEFEND_COMPLETED); three points,
+    # then COMPLETED. Its elite squads come as Convoy's do; Syndicate medallions are marked on the map; a stuck engineer is moved.
+    # (2026-12-14, the owner: "that script error caused a noticeable drop in frames") A burst of one game script's errors
+    # (Follie's Ink Clone threw 32 in about a second): told once a minute at most, as the likely cause of a stutter.
+    @{ key = 'Script [Error]: Script Error: '; rx = 'Script \[Error\]: Script Error: (?<path>/Lotus/\S+?)\.lua'; name = 'scriptError' }
+    @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
+    @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
+    @{ key = 'EngineerDefense.lua: Attach marker to HMSyndicateMedallion'; rx = 'Attach marker to HMSyndicateMedallion(?<l>\w)Pickup'; name = 'engineerMedallion' }
+    @{ key = 'EngineerDefense.lua: EngineerDefense.lua engineer teleported'; rx = 'engineer teleported'; name = 'engineerStuck' }
     @{ key = 'ConvoyDefense.lua: Vehicle reached Terminus'; rx = 'ConvoyDefense\.lua: Vehicle reached Terminus'; name = 'convoyDelivered' }
     @{ key = 'EggMine.lua: '; rx = 'EggMine\.lua: (?:userdata: \S+: )?(?<how>Disarmed successfully|Destroyed via damage|Detonated)\s*$'; name = 'convoyMine' }
     # The player's own relic's reward each round (the others' come only as account ids), the relic's refinement as it
@@ -1865,6 +1875,42 @@ function Add-PantheonLiveLines {
                 }
             }
             'sector' { $Live['sector'] = @{ name = $m.Groups['s'].Value; at = [long]$at } }
+            'scriptError' {
+                $se = $(if ($Live.Contains('scriptErrors')) { $Live['scriptErrors'] } else { $null })
+                if (-not $se -or ($at - $se.first) -gt 3000) { $se = @{ first = [long]$at; n = 0; told = $(if ($se) { $se.told } else { [long]-1 }) }; $Live['scriptErrors'] = $se }
+                $se.n++
+                if ($se.n -eq 5 -and ($se.told -lt 0 -or ($at - $se.told) -gt 60000)) {
+                    $se.told = [long]$at
+                    $path = $m.Groups['path'].Value
+                    $what = $(if ($path -match '^/Lotus/Powersuits/(?<f>[^/]+)/(?:.*/)?(?<s>[^/]+)$') {
+                        $f = $(if ($script:LiveFrameNames.ContainsKey($Matches.f)) { $script:LiveFrameNames[$Matches.f] } else { $Matches.f -creplace '([a-z])([A-Z])', '$1 $2' })
+                        "$f's " + (($Matches.s -replace 'Ability$', '') -creplace '([a-z])([A-Z])', '$1 $2')
+                    } else { ($path -split '/')[-1] -creplace '([a-z])([A-Z])', '$1 $2' })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$what script is failing over and over: the game may stutter"
+                }
+            }
+            'engineerState' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not $a.Contains('engPoints')) { $a['engPoints'] = 0 }
+                    switch ($m.Groups['s'].Value) {
+                        'STARTED' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Engineer Defense: escort the engineer to each point and defend it there' }
+                        'GO_TO_NEXT' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'The engineer moves on: follow it' }
+                        'DEFEND' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "The engineer stopped: defend it (point $($a['engPoints'] + 1))" }
+                        'DEFEND_COMPLETED' { $a['engPoints']++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Point $($a['engPoints']) defended" }
+                        'COMPLETED' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Engineer Defense complete ($($a['engPoints']) point$(if ($a['engPoints'] -ne 1) { 's' }))" }
+                    }
+                }
+            }
+            'engineerMedallion' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not $a.Contains('medalsMarked')) { $a['medalsMarked'] = 0 }
+                    $a['medalsMarked']++
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Syndicate medallion marked on the map ($($a['medalsMarked']) so far): pick it up"
+                }
+            }
+            'engineerStuck' {
+                if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'The engineer got stuck: the game moved it on' }
+            }
             'convoyDelivered' {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.Contains('convoys')) { $a['convoys'] = 0 }

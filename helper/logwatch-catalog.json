@@ -2410,6 +2410,26 @@
       "prefix": "Game [Info]: Out of time! Defaulting undecided players to default choice.",
       "status": "watch",
       "note": "the go-on-or-leave vote timed out; players who didn't vote get the default (could be told)"
+    },
+    {
+      "match": "^Script \\[Info\\]: EngineerDefense\\.lua: ",
+      "status": "noise",
+      "note": "Engineer Defense's script: set-up, its states, spawns, waypoints, the engineer stuck (its states, elite squads, medallion markers and teleports are read by rules)"
+    },
+    {
+      "match": "^Script \\[Info\\]: HorseLogic\\.lua: ",
+      "status": "noise",
+      "note": "a mounted Dax's script (an Abductor's death)"
+    },
+    {
+      "prefix": "Game [Error]: Shots originating from avatar origin for ",
+      "status": "noise",
+      "note": "a drone's shots start from its body"
+    },
+    {
+      "match": "^(?:Script \\[Error\\]|Error \\[Info\\]): Script Error: /Lotus/Powersuits/",
+      "status": "noise",
+      "note": "a Warframe ability script's error (seen: Inkblot's ink clone)"
     }
   ]
 }

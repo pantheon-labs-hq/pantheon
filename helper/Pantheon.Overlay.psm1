@@ -156,7 +156,7 @@ namespace Pantheon {
                 $ppx = [int][Math]::Max(13, 15 * $k)
                 if ($ppx -ne $pb.px) { if ($pb.font) { $pb.font.Dispose() }; $pb.px = $ppx; $pb.font = New-Object System.Drawing.Font('Segoe UI', [single]$ppx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
                 $mg = $pop.CreateGraphics(); $tw = $mg.MeasureString($pb.text, $pb.font).Width; $mg.Dispose()
-                $pb.full = [int][Math]::Min(520 * $k, $tw + 30); $pb.h = $gb.Height; $pb.x = $gb.Right + [int](6 * $k); $pb.y = $gb.Y
+                $pb.full = [int][Math]::Min(400 * $k, $tw + 30); $pb.h = $gb.Height; $pb.x = $gb.Right + [int](6 * $k); $pb.y = $gb.Y
                 # (2026-12-12, the owner's ask: the defense target's health alerts slide out like the boss ones) From the
                 # cryopod's ring: level with it, right of its blue ring (the ring's middle is the form's, 32 rows across).
                 if ($pb.anchor -eq 'cryo') {
@@ -523,7 +523,9 @@ namespace Pantheon {
             $changed = $false
             while ($Box.Queue.Count -gt 0) {
                 $q = $Box.Queue[0]; $Box.Queue.RemoveAt(0)
-                if ([string]$q.kind -in 'boss', 'rain') { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = [string]$q.text; anchor = [string]$q.kind }) }; continue }
+                # (2026-12-14, the owner: the Hokra Sten warning slid out 'way too big') The slide-out says only the headline: a
+                # boss's tip (after ': beware') is already in the ring's own box, so it is not repeated two lines high beside it.
+                if ([string]$q.kind -in 'boss', 'rain') { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = ([string]$q.text -split ': beware', 2)[0]; anchor = [string]$q.kind }) }; continue }
                 # (2026-12-12, the owner's ask) The cryopod's health alerts slide out of its ring while it shows; a toast otherwise.
                 if ([string]$q.kind -eq 'alert' -and ([string]$q.text).StartsWith('The cryopod') -and $rings.Visible -and @($ringBox.data | Where-Object { $_['cryo'] }).Count) { if ($popQ.Count -lt 4) { [void]$popQ.Add(@{ text = [string]$q.text; anchor = 'cryo' }) }; continue }
                 $secs = $(if ($q.kind -in 'alert', 'boss', 'rain') { 7 } else { 5 })
