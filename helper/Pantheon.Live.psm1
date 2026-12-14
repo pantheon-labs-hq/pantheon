@@ -1305,6 +1305,9 @@ function Add-PantheonLiveLines {
                 $ag.lastBark = @{ name = $script:LiveAcolyteNames[$am.Groups['t'].Value]; at = $pat }
             }
         }
+        # (2026-12-13, the owner: no boss ring on a Steel Path bounty) A bounty's name never says THE STEEL PATH; its
+        # MissionInfo carries the Steel Path's level aura.
+        if ($line.Contains('DirectorMods/HardModeLevelAura') -and $Live.activity -and $Live.activity.kind -eq 'mission') { $Live.activity.steelPath = $true }
         if ($line.Contains(' from a level ')) {
             $ag = $Live.activity
             $am = [regex]::Match($line, ' from a level (?<lv>\d+) (?<who>Angst|Malice|Mania|Misery|Torment|Violence) using ')

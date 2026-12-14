@@ -3959,6 +3959,19 @@ info={
     $pvMid = @($pv.events | Where-Object { $_.kind -eq 'result' }).Count -eq 0 -and -not $pv.activity.outcome
     Add-PantheonLiveLines -Live $pv -Lines @('200.000 Script [Info]: EndOfMatch.lua: Initialize', '200.001 Script [Info]: EndOfMatch.lua: Mission Succeeded', '200.010 Game [Info]: CommitInventoryChangesToDB')
     Test-Check 'Live (2026-12-13): the mission''s progress screen (P) is not the end; the end commits the inventory' { $pvMid -and @($pv.events | Where-Object { $_.text -eq 'Mission succeeded' }).Count -eq 1 -and $pv.activity.outcome -eq 'succeeded' }
+    # (2026-12-13, the owner's Steel Path bounty) Its name never says THE STEEL PATH; its MissionInfo's level aura does.
+    $spb = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $spb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauKillWithSlotMachineWeaponChallenge_Name',
+        '20.000 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo: ', 'info={', '    missionType=MT_INTEL', '    difficulty=1', '    levelAuras={',
+        '        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura,', '        /Lotus/Upgrades/Mods/DirectorMods/HardModeEnemyLevelAura', '    }', '}',
+        '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode123')
+    $npb = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $npb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauKillWithSlotMachineWeaponChallenge_Name',
+        '20.000 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo: ', 'info={', '    missionType=MT_INTEL', '    difficulty=0', '}',
+        '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode123')
+    Test-Check 'Live (2026-12-13): a Steel Path bounty is Steel Path by its level aura; one without it is not' { $spb.activity.steelPath -and -not $npb.activity.steelPath }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
