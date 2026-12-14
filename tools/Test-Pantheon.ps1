@@ -801,6 +801,20 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'large map found at the arrow''s fixed spot (no icons needed): up and right' { (& $near $atSpot['map-up'] 0) -and (& $near $atSpot['map-right'] 90) }
     $noMap = & $drawFrame 1305; $nm = [Pantheon.Vision]::ReadLargeMap($noMap); $mini = [Pantheon.Vision]::ReadMinimapArrow($noMap); $noMap.Dispose()
     Test-Check 'no large map or minimap arrow on a frame without them' { -not $nm.Found -and -not $mini.Found }
+    # (2026-12-13) A vault Joker's code row (drawn): three cyan frames round a pink, a blue and a white symbol on a dark
+    # reel; found as one row holding all three, near (big) and far (small); one frame alone, or nothing, is no Joker.
+    $jkDraw = { param([int]$pw, [int]$n)
+        $jb = New-Object System.Drawing.Bitmap(1920, 1080, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $g = [System.Drawing.Graphics]::FromImage($jb); $g.Clear([System.Drawing.Color]::FromArgb(18, 40, 62))
+        $ph = [int]($pw * 1.25); $x0 = 960 - [int]($pw * 2.1); $y0 = 540 - [int]($ph / 2); $lw = [math]::Max(3, [int]($pw / 16))
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(130, 210, 215), $lw)
+        $fills = @([System.Drawing.Color]::FromArgb(230, 120, 200), [System.Drawing.Color]::FromArgb(70, 120, 235), [System.Drawing.Color]::FromArgb(235, 235, 240))
+        for ($i = 0; $i -lt $n; $i++) { $x = $x0 + [int]($i * $pw * 1.55)
+            $g.DrawRectangle($pen, $x, $y0, $pw, $ph); $g.FillEllipse((New-Object System.Drawing.SolidBrush($fills[$i])), $x + [int]($pw * 0.25), $y0 + [int]($ph * 0.25), [int]($pw * 0.5), [int]($ph * 0.5)) }
+        $g.Dispose(); $jb }
+    $jkRes = foreach ($c in @(@(140, 3), @(60, 3), @(140, 1), @(140, 0))) { $jb = & $jkDraw $c[0] $c[1]; $js = 0.0; $jr = [Pantheon.Joker]::Find($jb, [ref]$js); $jb.Dispose(); @{ ok = ($js -ge [Pantheon.Joker]::MinScore -and $jr.Width -gt 0); r = $jr; pw = $c[0] } }
+    $jkRow = { param($t) $t.ok -and $t.r.X -le 960 - 2.1 * $t.pw -and $t.r.Right -ge 960 + 2.6 * $t.pw -and $t.r.Y -le 540 - 0.62 * $t.pw -and $t.r.Bottom -ge 540 + 0.62 * $t.pw }
+    Test-Check 'Joker (2026-12-13): the code row of three framed symbols is found whole, near and far; one frame or none is no Joker' { (& $jkRow $jkRes[0]) -and (& $jkRow $jkRes[1]) -and -not $jkRes[2].ok -and -not $jkRes[3].ok }
     # Damage numbers (drawn): found by colour and shape, read in one OCR call - a normal hit, a full-display number with
     # a thousands comma, a crit, a hit on shields.
     $nb = New-Object System.Drawing.Bitmap(1920, 1080, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
@@ -3052,15 +3066,15 @@ info={
     )
     $chv = Get-PantheonLiveView -Live $ch -NowMs 1797013000000; $cha = $chv.activity; $cht = @($chv.events).text
     Test-Check 'Live challenges (s59): each step the game showed (its two lines one step), each finished one, and a bounty''s own challenge, named in words (a Fornax Ante rank by its hub, rank and task, with the screen''s target)' {
-        @($cha.challenges).Count -eq 2 -and $cha.challenges[0].name -eq 'Lastbloom Lounge Ante 2' -and $null -eq $cha.challenges[0].target -and $cha.challenges[0].steps -eq 2 -and $cha.challenges[0].doneAt -gt 0 -and
-        $cha.challenges[1].name -eq 'Manifold 90-BF Ante 3: Complete bounties' -and $cha.challenges[1].target -eq 20 -and $cha.challenges[1].steps -eq 1 -and $cha.challenges[1].doneAt -eq 0 -and
+        @($cha.challenges).Count -eq 2 -and $cha.challenges[0].name -eq 'Lastbloom Lounge Fornax Ante 2' -and $null -eq $cha.challenges[0].target -and $cha.challenges[0].steps -eq 2 -and $cha.challenges[0].doneAt -gt 0 -and
+        $cha.challenges[1].name -eq 'Manifold 90-BF Fornax Ante 3: Complete bounties' -and $cha.challenges[1].target -eq 20 -and $cha.challenges[1].steps -eq 1 -and $cha.challenges[1].doneAt -eq 0 -and
         $cha.job.name -eq 'Kill Eximus (easy)' -and $cha.job.doneAt -gt 0 -and
-        ($cht -contains 'Challenge step: Nightwave elite weekly: High Ground') -and ($cht -contains 'Challenge step: Lastbloom Lounge Ante 2 (2 this mission)') -and
-        ($cht -contains 'Challenge complete: Lastbloom Lounge Ante 2') -and ($cht -contains 'Bounty challenge: Kill Eximus (easy)') -and ($cht -contains 'Bounty challenge done: Kill Eximus (easy)') -and
+        ($cht -contains 'Challenge step: Nightwave elite weekly: High Ground') -and ($cht -contains 'Challenge step: Lastbloom Lounge Fornax Ante 2 (2 this mission)') -and
+        ($cht -contains 'Challenge complete: Lastbloom Lounge Fornax Ante 2') -and ($cht -contains 'Bounty challenge: Kill Eximus (easy)') -and ($cht -contains 'Bounty challenge done: Kill Eximus (easy)') -and
         @($chv.events | Where-Object { $_.kind -eq 'challenge' -and $_.notify }).Count -eq 0 -and
         (ConvertTo-PantheonLiveChallengeName -Key 'TauKillBlackRainEnemiesVeryHardChallenge') -eq 'Kill Black Rain Enemies (very hard)' -and
-        (ConvertTo-PantheonLiveChallengeName -Key 'JunkyardNodeEChallenge') -eq 'Elder Rustgarden Ante 5: Kill Vomvalysts' -and (Get-PantheonLiveChallengeTarget -Key 'JunkyardNodeEChallenge') -eq 100 -and
-        (ConvertTo-PantheonLiveChallengeName -Key 'DocksNodeAChallenge') -eq 'Manifold 90-BF Ante 1: Collect chips on the Fornax Ringway' -and (ConvertTo-PantheonLiveChallengeName -Key 'HarborNodeCChallenge') -eq 'Harbor Ante 3' }
+        (ConvertTo-PantheonLiveChallengeName -Key 'JunkyardNodeEChallenge') -eq 'Elder Rustgarden Fornax Ante 5: Kill Vomvalysts' -and (Get-PantheonLiveChallengeTarget -Key 'JunkyardNodeEChallenge') -eq 100 -and
+        (ConvertTo-PantheonLiveChallengeName -Key 'DocksNodeAChallenge') -eq 'Manifold 90-BF Fornax Ante 1: Collect chips on the Fornax Ringway' -and (ConvertTo-PantheonLiveChallengeName -Key 'HarborNodeCChallenge') -eq 'Harbor Fornax Ante 3' }
     Test-Check 'Live C2: a companion down and revive are kept; converted enemies and Railjack crew are not; the owner "killed" beside a Sentinel death is the Sentinel' {
         $wd[2].what -eq 'companion' -and $wd[2].revivedAt -gt 0 -and ($wt -contains 'A companion was revived') -and -not ($wt -match 'Drowner|RJCrew|You were killed') -and
         $wa.companionDeaths -eq 1 -and ($wt -contains 'Your companion died') }
@@ -3605,7 +3619,7 @@ info={
     # The boss ring's words (2026-12-12): up with its time, the last kill's time, none outside a boss mission.
     $br = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $br -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode')
-    $br.activity.state = 'playing'; $b0 = [long]$br.activity.startedAt
+    $br.activity.state = 'playing'; $br.activity.steelPath = $true; $b0 = [long]$br.activity.startedAt
     [void]$br.activity.bosses.Add(@{ name = 'Misery'; level = 100; spawnedAt = $b0 + 60000; killedAt = $b0 + 102000 })
     [void]$br.activity.bosses.Add(@{ name = 'Doppelganger'; level = $null; spawnedAt = $b0 + 400000; killedAt = [long]0 })
     $brUp = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 425000)
@@ -3613,9 +3627,11 @@ info={
     $brAfter = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 440000) -Chance @{ now = 0.12 }
     $bn = New-PantheonLiveState -Path 'none'
     $brNone = Get-PantheonLiveBossRing -Activity $bn.activity -NowMs $b0
+    # (2026-12-13, the owner: no boss meter outside the Steel Path) The same mission, not Steel Path: no ring at all.
+    $br.activity.steelPath = $false; $brNoSp = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 440000) -Chance @{ now = 0.12 }; $br.activity.steelPath = $true
     Test-Check 'Live (2026-12-12): the boss ring all mission: a boss up and for how long, the chance after, the last kill time' {
         $brUp.pct -eq 100 -and $brUp.title -eq 'Doppelganger' -and $brUp.sub -eq 'up for 0:25' -and $brUp.note -eq 'Last killed in 0:42' -and
-        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next minute' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone }
+        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next minute' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone -and $null -eq $brNoSp }
     # Black Rain's ring: falling and for how long, then how long it lasted (first sign to last).
     $rr = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $rr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode', '200.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent12', '230.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent13', '290.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent14')
@@ -3793,6 +3809,7 @@ info={
         '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 170, ActiveJob: true, Recalculated Level: 170',
         '52.000 AI [Info]: OnAgentCreated /Npc/HeavyAcolyteAgent169 Live 19 Spawned 117 Ignored Ticking 17 Paused 2', '52.200 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
     Test-Check 'Live (2026-12-13): an Acolyte is named from its body (HeavyAcolyteAgent: Malice)' { @($an.activity.bosses)[-1].name -eq 'Malice' -and @($an.events | Where-Object { $_.text -eq 'Malice spawned (level 170): beware, his Magnetize bubble turns your own damage back on you: stop shooting, roll out' }).Count -eq 1 }
+    $an.activity.steelPath = $true
     Test-Check 'Live (2026-12-13): the ring warns about the boss that is up' { (Get-PantheonLiveBossRing -Activity $an.activity -NowMs ([long]$an.activity.bosses[-1].spawnedAt + 5000)).note -eq 'Beware: his Magnetize bubble turns your own damage back on you: stop shooting, roll out' }
     # (2026-12-13, the owner's Legacyte Harvest) Kalymos, the hunt, the fight and each capture; the rewards keep it going.
     $lh = New-PantheonLiveState -Path 'none'
@@ -3896,15 +3913,18 @@ info={
         '125.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/ArbitersHexisMale/DRJCrewNearDeathRJAHMale',
         '126.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/ArbitersHexisMale/DRJCrewEnemyDefeatRJAHMale',
         '130.000 Sys [Info]: Spot-building /Lotus/Types/TauFornax/SlotMachine/SlotMachineAbilityEfficiencyBuff',
-        '140.000 Script [Info]: Intel.lua: Spy: Vault 3 data console hacked.',
-        '140.001 Script [Info]: Intel.lua: Spy: Popup reward tier 2',
+        '131.000 Script [Info]: Intel.lua: Spy: Vault 3 alarm triggered.',
+        '131.001 Script [Info]: Intel.lua: Spy: Vault 3 countdown starting.',
+        '140.000 Script [Info]: Intel.lua: Spy: Vault 3 data console hacked at 15',
+        '140.000 Script [Info]: Intel.lua: Spy: Vault 3 alarm timer interrupted at 15',
+        '140.001 Script [Info]: Intel.lua: Spy: Popup reward tier 1',
         '140.002 Script [Info]: Intel.lua: Spy: Vault Status: 3 total, 2 cracked, 0 failed.',
         '140.003 Script [Info]: Intel.lua: Spy: Mission complete, extraction marked.')
     $syEv = @($sy.events | ForEach-Object { $_.text })
-    Test-Check 'Live (2026-12-13): Spy vaults, a Jester weapon and buff, Air Support, a crewmate, Skoth named and warned, his core broken' {
+    Test-Check 'Live (2026-12-13): Spy vaults (one after an alarm), a Jester weapon and buff, Air Support, a crewmate, Skoth named and warned, his core broken' {
         ($syEv -contains 'Jester weapon: 60 shots') -and ($syEv -contains 'Jester buff: Ability Efficiency') -and
         (@($syEv | Where-Object { $_ -like 'Air Support called*' }).Count -eq 1) -and ($syEv -contains 'Air Support called (1 this mission)') -and
-        ($syEv -contains 'Vault A cracked, reward tier 0 (1 of 3)') -and ($syEv -contains 'Vault C cracked, reward tier 2 (2 of 3)') -and ($syEv -contains 'All vaults done: extract') -and
+        ($syEv -contains 'Vault A cracked undetected, reward tier 0 (1 of 3)') -and ($syEv -contains 'Vault C alarm! Get the data before the timer runs out') -and ($syEv -contains 'Vault C: data taken with 15 s left') -and ($syEv -contains 'Vault C cracked after the alarm, reward tier 1 (2 of 3)') -and ($syEv -contains 'All vaults done: extract') -and
         (@($syEv | Where-Object { $_ -like 'Hokra Skoth spawned*beware*blue core*' }).Count -eq 1) -and ($syEv -contains "Hokra Skoth's sword spin broken: core shattered") -and
         ($syEv -contains 'A crewmate joined you') -and ($syEv -contains 'Your crewmate is nearly down') -and
         (Get-PantheonLiveLineRule -Line '70.001 Sys [Info]: GiveItem Queuing resource load for Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/Generic/DSupportIncoming00150Ordis') -notlike 'miss:*'
@@ -3919,6 +3939,17 @@ info={
     Test-Check 'Live (2026-12-13): a relay is headed to; the Simulacrum is a place, not a mission' {
         ($simEv -contains 'Heading to Strata Relay (Earth)') -and -not ($simEv -like 'Mission chosen*') -and ($simEv -contains 'In the Simulacrum') -and
         $sim.activity.kind -eq 'hub' -and $sim.activity.name -eq 'Simulacrum' -and -not ($simEv -like 'Mission started*') }
+    # (2026-12-13, the owner's banners) Nightwave acts by the game's own names and targets; one the table lacks; Air
+    # Support's find.
+    Test-Check 'Live (2026-12-13): Nightwave acts named as the banner names them (Energizing, Eximus Eliminator XIX, Rifle Offense), with targets' {
+        (ConvertTo-PantheonLiveChallengeName -Key 'SeasonDailyPickUpEnergy') -eq 'Nightwave daily: Energizing' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonDailyPickUpEnergy') -eq 20 -and
+        (ConvertTo-PantheonLiveChallengeName -Key 'SeasonWeeklyPermanentKillEximus19') -eq 'Nightwave weekly: Eximus Eliminator XIX' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonWeeklyPermanentKillEximus19') -eq 30 -and
+        (ConvertTo-PantheonLiveChallengeName -Key 'SeasonWeeklyRifleOffense') -eq 'Nightwave weekly: Rifle Offense' -and (Get-PantheonLiveChallengeTarget -Key 'SeasonWeeklyRifleOffense') -eq 150 -and
+        (ConvertTo-PantheonLiveChallengeName -Key 'SeasonDailyMadeUpAct') -eq 'Nightwave daily: Made Up Act' }
+    $gi = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $gi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
+        '30.000 Script [Info]: LisetAirSupport.lua: Liset air support Golden Instinct found 3 rare pickups in range(150)')
+    Test-Check 'Live (2026-12-13): Air Support''s Golden Instinct find is told' { @($gi.events | Where-Object { $_.text -eq 'Air Support: Golden Instinct found 3 rare pickups' }).Count -eq 1 }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'

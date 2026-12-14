@@ -2573,55 +2573,81 @@ namespace Pantheon
         }
     }
 
-    // (2026-12-13) A vault Joker's face: three reels, each a cyan frame round a pink, blue or white symbol, on a dark
-    // body. Looked for only once its chime is heard. In the owner's screenshots it was found near and far (a face 30 to
-    // 100 px high on a 1080-high game, score 3.8-4.5); a scene without one scored 2.7 at most.
+    // (2026-12-13, the owner: "It needs to be sure to just snap a proper picture of the code interface.") A vault
+    // Joker's code: three reels side by side, the code symbol on each in a light-cyan frame (pink, blue or white inside)
+    // on the reel's dark housing. Looked for only once its chime is heard. Found: a framed panel with a symbol, and a
+    // framed panel with a symbol 1.3-1.8 widths to either side at the same height; the row of three, a margin round it,
+    // wholly on screen. Anything less is no Joker (Rectangle.Empty). On a grid of about 400 cells across, so near and far
+    // faces cost the same. In the owner's captures every code row scored 8.5 or more, the closest look-alike 7.8.
     public static class Joker
     {
-        const int K = 8;
-        public static double MinScore = 3.3;
+        public static double MinScore = 8.0;
         public static Rectangle Find(Bitmap b, out double score)
         {
-            int W = b.Width / K, H = b.Height / K; var cell = new byte[W * H];
+            score = 0;
+            int K = Math.Max(2, b.Width / 400);
+            int W = b.Width / K, H = b.Height / K;
             var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb); int st = d.Stride; var px = new byte[st * b.Height]; Marshal.Copy(d.Scan0, px, 0, px.Length); b.UnlockBits(d);
-            for (int y = 0; y < H * K; y += 2) for (int x = 0; x < W * K; x += 2)
-                {
-                    int p = y * st + x * 3; int bl = px[p], g = px[p + 1], r = px[p + 2]; byte c = 0;
-                    if (bl > 130 && g > 110 && r < 120 && bl > r + 60 && g > r + 40) c = 1;
-                    else if (r > 150 && bl > 120 && g < r - 35 && g < bl - 15) c = 2;
-                    else if (bl > 150 && r < 90 && g < 130 && bl > g + 60) c = 4;
-                    else if (r + g + bl > 450 && bl >= r - 10) c = 8;
-                    cell[(y / K) * W + x / K] |= c;
-                }
-            // Not the HUD's edges (the map, the vault list, the health and ability icons).
-            int x0 = (int)(W * 0.10), x1 = (int)(W * 0.88), y0 = (int)(H * 0.15), y1 = (int)(H * 0.88);
-            double best = 0; Rectangle bb = Rectangle.Empty;
-            for (int w = 6; w <= 40; w++)
-            {
-                int h = Math.Max(3, (int)Math.Round(w * 0.5));
-                for (int y = y0; y + h <= y1; y++) for (int x = x0; x + w <= x1; x++)
-                    {
-                        int pc = 0, cc = 0, bc = 0, wc = 0; int[] sym = new int[3];
-                        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { byte v = cell[(y + j) * W + x + i]; if ((v & 1) != 0) cc++; if ((v & 2) != 0) { pc++; sym[i * 3 / w]++; } if ((v & 4) != 0) { bc++; sym[i * 3 / w]++; } if ((v & 8) != 0) wc++; }
-                        if (pc < 2 || cc + bc < 2) continue;
-                        int cols = (sym[0] > 0 ? 1 : 0) + (sym[1] > 0 ? 1 : 0) + (sym[2] > 0 ? 1 : 0); if (cols < 2) continue;
-                        int ring = 0, rn = 0;
-                        for (int i = -1; i <= w; i++) foreach (int j in new[] { -1, h }) { int xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; rn++; if (cell[yy * W + xx] != 0) ring++; }
-                        for (int j = 0; j < h; j++) foreach (int i in new[] { -1, w }) { int xx = x + i; if (xx < 0 || xx >= W) continue; rn++; if (cell[(y + j) * W + xx] != 0) ring++; }
-                        double fill = (pc * 2 + bc * 1.5 + cc + wc * 0.5) / (double)(w * h);
-                        double s = fill * cols * (1 - (rn > 0 ? (double)ring / rn : 0));
-                        if (s > best) { best = s; bb = new Rectangle(x, y, w, h); }
+            var F = new int[(W + 1) * (H + 1)]; var S = new int[(W + 1) * (H + 1)];
+            var fc = new byte[W * H]; var sc = new byte[W * H];
+            for (int y = 0; y < H * K; y++) for (int x = 0; x < W * K; x++) {
+                int p = y * st + x * 3; int bl = px[p], g = px[p + 1], r = px[p + 2];
+                int ci = (y / K) * W + x / K;
+                if (g > 165 && bl > 165 && r > 60 && r < g - 35 && Math.Abs(g - bl) < 45) fc[ci] = 1;
+                else if ((r > 150 && bl > 120 && g < r - 35 && g < bl - 15) || (bl > 170 && r < 130 && bl > g + 35) || (r + g + bl > 540 && r > 150)) sc[ci] = 1;
+            }
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int i = (y + 1) * (W + 1) + x + 1; F[i] = fc[y * W + x] + F[i - 1] + F[i - W - 1] - F[i - W - 2]; S[i] = sc[y * W + x] + S[i - 1] + S[i - W - 1] - S[i - W - 2]; }
+            Func<int[], int, int, int, int, int> sum = (A, x, y, w, h) => { if (w <= 0 || h <= 0) return 0; x = Math.Max(0, x); y = Math.Max(0, y); int x2 = Math.Min(W, x + w), y2 = Math.Min(H, y + h); if (x2 <= x || y2 <= y) return 0; return A[y2 * (W + 1) + x2] - A[y * (W + 1) + x2] - A[y2 * (W + 1) + x] + A[y * (W + 1) + x]; };
+            // An edge line of a frame: the fraction of cells on it (or one cell either side) that are frame line.
+            Func<int, int, int, bool, double> edge = (x, y, len, horiz) => {
+                int bestc = 0; for (int o = -1; o <= 1; o++) { int c = horiz ? sum(F, x, y + o, len, 1) : sum(F, x + o, y, 1, len); if (c > bestc) bestc = c; }
+                return bestc / (double)len; };
+            Func<int, int, int, int, double> frameScore = (x, y, w, h) => {
+                double t = edge(x + 1, y, w - 2, true), bo = edge(x + 1, y + h - 1, w - 2, true), l = edge(x, y + 1, h - 2, false), r = edge(x + w - 1, y + 1, h - 2, false);
+                var es = new[] { t, bo, l, r }; Array.Sort(es); if (es[0] < 0.15 || es[1] < 0.3 || (t + bo + l + r) / 4 < 0.35) return 0;
+                int iw = w - 4, ih = h - 4; if (iw < 1 || ih < 1) return 0;
+                double inF = sum(F, x + 2, y + 2, iw, ih) / (double)(iw * ih), inS = sum(S, x + 2, y + 2, iw, ih) / (double)(iw * ih);
+                if (inS < 0.10 || inF > 0.45) return 0;
+                // Just outside the frame: the reel's dark housing, not more of the same light.
+                int ox = x - 3, oy = y - 3, ow = w + 6, oh = h + 6; int ring = (sum(F, ox, oy, ow, oh) + sum(S, ox, oy, ow, oh)) - (sum(F, x - 1, y - 1, w + 2, h + 2) + sum(S, x - 1, y - 1, w + 2, h + 2)); double rd = ring / (double)(ow * oh - (w + 2) * (h + 2)); if (rd > 0.35) return 0;
+                return (t + bo + l + r) / 4 * (0.5 + Math.Min(inS, 0.5)); };
+            int xa = (int)(W * 0.08), xb = (int)(W * 0.92), ya = (int)(H * 0.10), yb = (int)(H * 0.90);
+            double best = 0; Rectangle bm = Rectangle.Empty; int bpw = 0;
+            for (int pw = 4; pw <= W / 12; pw++) {
+                for (int hk = 0; hk < 3; hk++) {
+                    int ph = (int)Math.Round(pw * (1.15 + 0.15 * hk));
+                    for (int y = ya; y + ph <= yb; y++) for (int x = xa; x + pw <= xb; x++) {
+                        double m = frameScore(x, y, pw, ph); if (m <= 0) continue;
+                        // The panels either side: a framed panel with a symbol, at the same height, 1.25-2 widths away.
+                        double side = 0;
+                        foreach (int dir in new[] { -1, 1 }) {
+                            double sb = 0;
+                            for (int pitchQ = 0; pitchQ <= 5; pitchQ++) {
+                                int pitch = (int)Math.Round(pw * (1.3 + 0.1 * pitchQ));
+                                int sx = dir < 0 ? x - pitch : x + pitch;
+                                for (int hq = 0; hq <= 3; hq++) {
+                                    int sh = (int)Math.Round(ph * (0.85 + 0.2 * hq)); int sy = y + ph / 2 - sh / 2;
+                                    int a2 = pw * sh; double fd = sum(F, sx, sy, pw, sh) / (double)a2, sd = sum(S, sx + pw / 6, sy + sh / 6, pw - pw / 3, sh - sh / 3) / (double)Math.Max(1, (pw - pw / 3) * (sh - sh / 3));
+                                    // Its two upright frame lines.
+                                    double le = 0, re = 0; for (int o = -1; o <= 2; o++) { le = Math.Max(le, sum(F, sx + o, sy + sh / 6, 1, sh - sh / 3) / (double)(sh - sh / 3)); re = Math.Max(re, sum(F, sx + pw - 1 - o, sy + sh / 6, 1, sh - sh / 3) / (double)(sh - sh / 3)); }
+                                    if (fd >= 0.08 && fd <= 0.6 && sd >= 0.10 && Math.Max(le, re) >= 0.3) { double v = (le + re) / 2 + Math.Min(sd, 0.5); if (v > sb) sb = v; }
+                                }
+                            }
+                            if (sb <= 0) { side = -1; break; }
+                            side += sb;
+                        }
+                        if (side < 0) continue;
+                        double s = (m + side) * Math.Sqrt(pw);
+                        if (s > best) { best = s; bm = new Rectangle(x, y, pw, ph); bpw = pw; }
                     }
+                }
             }
             score = best;
-            if (best <= 0) return Rectangle.Empty;
-            // Out to the reels on either side (a seed often holds two of the three), gaps of up to 3 cells.
-            int gx = bb.X, gw = bb.Width, gy = bb.Y, gh = bb.Height, maxW = gw * 3;
-            Func<int, bool> colHas = cx => { if (cx < 0 || cx >= W) return false; for (int j = 0; j < gh; j++) if (cell[(gy + j) * W + cx] != 0) return true; return false; };
-            while (gw < maxW && (colHas(gx - 1) || colHas(gx - 2) || colHas(gx - 3))) { gx--; gw++; }
-            while (gw < maxW && (colHas(gx + gw) || colHas(gx + gw + 1) || colHas(gx + gw + 2))) gw++;
-            var r0 = new Rectangle(gx * K, gy * K, gw * K, gh * K);
-            return Rectangle.Intersect(new Rectangle(0, 0, b.Width, b.Height), new Rectangle(r0.X - r0.Width / 8, r0.Y - r0.Height * 3 / 5, r0.Width * 5 / 4, r0.Height * 11 / 5));
+            if (best <= 0) { return Rectangle.Empty; }
+            // The row: the middle panel and two widths either side, a little above and below.
+            int cx0 = bm.X - bpw * 3, cx1 = bm.Right + bpw * 3, cy0 = bm.Y - bm.Height / 6, cy1 = bm.Bottom + bm.Height / 6;
+            if (cx0 < 0 || cy0 < 0 || cx1 > W || cy1 > H) { score = 0; return Rectangle.Empty; }
+            return new Rectangle(cx0 * K, cy0 * K, (cx1 - cx0) * K, (cy1 - cy0) * K);
         }
 
         // The face cut out and enlarged to a given height, for the overlay.

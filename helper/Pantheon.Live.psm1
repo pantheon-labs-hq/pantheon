@@ -175,6 +175,8 @@ function Get-PantheonLiveBossRing {
     param($Activity, [long]$NowMs, $Chance)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return $null }
+    # (2026-12-13, the owner: "non-steel path missions should have the boss meter removed") Steel Path only.
+    if (-not $a.steelPath) { return $null }
     $mmss = { param([double]$s) $s = [math]::Max(0, [math]::Round($s)); '{0}:{1:00}' -f [int][math]::Floor($s / 60), [int]($s % 60) }
     $up = $null; $done = $null
     for ($i = $a.bosses.Count - 1; $i -ge 0; $i--) { $b = $a.bosses[$i]; if (-not $b.killedAt) { if (-not $up) { $up = $b } } elseif (-not $done) { $done = $b } }
@@ -334,9 +336,29 @@ $script:LiveAnteTasks = @{
     JunkyardNodeEChallenge = @('Kill Vomvalysts', 100)
 }
 # A challenge's target as the Ante screen gives it; $null when not known.
+# (2026-12-13, the owner: name them as the game's banner does) A Nightwave act's name and task by its log key
+# ("SeasonWeeklyPermanentKillEximus19" -> Eximus Eliminator XIX, "Kill 30 Eximus"), from the wiki's act table the app
+# ships; acts the table lacks, as the owner's screen named them.
+$script:LiveNightwaveActs = $null
+$script:LiveNightwaveExtra = @{ seasonweeklyrifleoffense = @{ name = 'Rifle Offense'; task = 'Kill 150 enemies with a Primary Rifle' } }
+function Get-PantheonLiveNightwaveAct {
+    param([string]$Key)
+    if ($null -eq $script:LiveNightwaveActs) {
+        $script:LiveNightwaveActs = @{}
+        try {
+            $j = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\app\data\wiki\nightwave-acts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in $j.byPath.PSObject.Properties) { $script:LiveNightwaveActs[$p.Name] = @{ name = [string]$p.Value.name; task = [string]$p.Value.task } }
+        } catch { }
+    }
+    $k = $Key.ToLowerInvariant()
+    if ($script:LiveNightwaveActs.ContainsKey($k)) { return $script:LiveNightwaveActs[$k] }
+    if ($script:LiveNightwaveExtra.ContainsKey($k)) { return $script:LiveNightwaveExtra[$k] }
+    return $null
+}
 function Get-PantheonLiveChallengeTarget {
     param([string]$Key)
     if ($script:LiveAnteTasks.ContainsKey($Key)) { return [long]$script:LiveAnteTasks[$Key][1] }
+    if ($Key -cmatch '^Season') { $act = Get-PantheonLiveNightwaveAct -Key $Key; if ($act -and $act.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
     return $null
 }
 function ConvertTo-PantheonLiveItemName {
@@ -397,13 +419,15 @@ function ConvertTo-PantheonLiveChallengeName {
     $words = { param($s) ($s -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim() }
     if ($Key -cmatch '^(?<hub>[A-Z]\w*?)Node(?<n>[A-E])Challenge$') {
         $hub = $(if ($script:LiveAnteHubs.ContainsKey($Matches.hub)) { $script:LiveAnteHubs[$Matches.hub] } else { & $words $Matches.hub })
-        $name = "$hub Ante $([int][char]$Matches.n - 64)"
+        # (2026-12-13) The game's banner calls each one a "Fornax Ante Challenge".
+        $name = "$hub Fornax Ante $([int][char]$Matches.n - 64)"
         return $(if ($script:LiveAnteTasks.ContainsKey($Key)) { "${name}: $($script:LiveAnteTasks[$Key][0])" } else { $name })
     }
     if ($Key -cmatch '^(?<hub>[A-Z]\w*?)Node(?<n>[A-Z0-9])Challenge$') { return "$(& $words $Matches.hub) node $($Matches.n)" }
     if ($Key -cmatch '^Season(?<when>Daily|WeeklyHard|Weekly)(?<rest>\w+)$') {
         $when = @{ Daily = 'daily'; WeeklyHard = 'elite weekly'; Weekly = 'weekly' }[$Matches.when]
-        return "Nightwave ${when}: $(& $words $Matches.rest)"
+        $act = Get-PantheonLiveNightwaveAct -Key $Key
+        return "Nightwave ${when}: $(if ($act) { $act.name } else { & $words $Matches.rest })"
     }
     $k = $Key -creplace '^Tau(?=[A-Z])', '' -creplace 'Challenge$', ''
     if ($k -cmatch '^(?<rest>\w+?)(?<level>VeryHard|Hard|Medium|Easy)$') { return "$(& $words $Matches.rest) ($((& $words $Matches.level).ToLower()))" }
@@ -467,6 +491,8 @@ $script:LiveRules = @(
     @{ key = 'SlotMachine/SlotMachine'; rx = 'SlotMachine/SlotMachine(?<k>\w+)'; name = 'jester'; what = 'buff' }
     # Gear: Air Support (Ordis: "support incoming"), an On Call crewmate, and the crewmate's calls.
     @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/PlayerShip/AirSupport/'; rx = 'AirSupport/\w+/D(?<k>[A-Za-z]+)'; name = 'gear'; what = 'airSupport' }
+    # (2026-12-13, the owner's Fornax Spy) Liset Air Support's find: "Liset air support Golden Instinct found 3 rare pickups in range(150)".
+    @{ key = 'LisetAirSupport.lua: Liset air support '; rx = 'Liset air support (?<k>.+?) found (?<n>\d+) rare pickups'; name = 'gear'; what = 'airFind' }
     @{ key = 'CrewMember.lua: Setup crew member'; name = 'gear'; what = 'crewmate' }
     @{ key = 'Received Transmission: /Lotus/Sounds/Dialog/RailjackCrew/'; rx = 'RailjackCrew/\w+/DRJCrew(?<k>[A-Za-z]+?)RJ'; name = 'gear'; what = 'crewCall' }
     # (2026-12-13, the owner) A Hokra brother's sword spin: shooting the blue core on his back breaks it.
@@ -1438,14 +1464,22 @@ function Add-PantheonLiveLines {
                     $t = $m.Groups['t'].Value
                     if (-not $a.Contains('spy')) { $a['spy'] = @{ vault = $null; tier = $null; total = 0; cracked = 0; failed = 0 } }
                     $sp = $a['spy']
-                    if ($t -match '^Vault (\d+) data console hacked') { $sp.vault = [int]$Matches[1]; $sp.tier = $null }
+                    if (-not $sp.Contains('alarm')) { $sp['alarm'] = @{} }
+                    # (2026-12-13, the owner's wrong code) An alarm: the data must be taken before its timer runs out. The
+                    # countdown and the timer stopping by the hack say nothing more.
+                    if ($t -match '^Vault (\d+) alarm triggered') { $sp['alarm'][[int]$Matches[1]] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Vault ' + [string][char](64 + [int]$Matches[1]) + ' alarm! Get the data before the timer runs out') -Notify }
+                    elseif ($t -match '^Vault (\d+) (countdown starting|alarm timer interrupted)') { }
+                    elseif ($t -match '^Vault (\d+) data console hacked(?: at (\d+))?') {
+                        $sp.vault = [int]$Matches[1]; $sp.tier = $null
+                        if ($Matches[2] -and $sp['alarm'][$sp.vault]) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Vault ' + [string][char](64 + $sp.vault) + ': data taken with ' + $Matches[2] + ' s left') }
+                    }
                     elseif ($t -match '^Popup reward tier (\d+)') { $sp.tier = [int]$Matches[1] }
                     elseif ($t -match '^Vault Status: (\d+) total, (\d+) cracked, (\d+) failed') {
                         $was = $sp.cracked; $wasF = $sp.failed
                         $sp.total = [int]$Matches[1]; $sp.cracked = [int]$Matches[2]; $sp.failed = [int]$Matches[3]
                         $v = $(if ($sp.vault) { ' ' + [string][char](64 + $sp.vault) } else { '' })
                         $tail = " ($($sp.cracked) of $($sp.total)" + $(if ($sp.failed) { ", $($sp.failed) failed" } else { '' }) + ')'
-                        if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($null -ne $sp.tier) { ", reward tier $($sp.tier)" } else { '' }) + $tail) -Notify }
+                        if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($sp.vault -and $sp['alarm'][$sp.vault]) { ' after the alarm' } else { ' undetected' }) + $(if ($null -ne $sp.tier) { ", reward tier $($sp.tier)" } else { '' }) + $tail) -Notify }
                         elseif ($sp.failed -gt $wasF) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault$v failed$tail" -Notify }
                         $sp.vault = $null
                     }
@@ -1462,6 +1496,7 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     switch ($rule.what) {
                         'airSupport' { if ($m.Groups['k'].Value -like 'SupportIncoming*') { $a['airSupport'] = 1 + [int]$a['airSupport']; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support called ($($a['airSupport']) this mission)" } }
+                        'airFind' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Air Support: $($m.Groups['k'].Value) found $($m.Groups['n'].Value) rare pickup$(if ($m.Groups['n'].Value -ne '1') { 's' })" }
                         'crewmate' { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text 'A crewmate joined you' }
                         'crewCall' { if ($m.Groups['k'].Value -eq 'NearDeath') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'down' -Text 'Your crewmate is nearly down' -Notify } }
                     }

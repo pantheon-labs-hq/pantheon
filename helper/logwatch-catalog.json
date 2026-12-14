@@ -2030,6 +2030,11 @@
       "match": "InputDialog::_SetCaption",
       "status": "noise",
       "note": "a text box in a menu (what is typed is never read)"
+    },
+    {
+      "match": "MapRedux\\.lua: StarChartProgress:",
+      "status": "noise",
+      "note": "the star chart's completion counts (missions, Steel Path, nodes missing) when the map opens"
     }
   ]
 }
