@@ -599,15 +599,18 @@ function Start-PantheonEeJob {
 }
 
 function Sync-PantheonLiveClues {
-    # (2026-12-14) The Fornax clues found are kept per account (<data>\accounts\<account>\fornax-clues.json), found by
-    # the logged-in name in the account list: read once, with what this log has added, and written when one is new.
+    # (2026-12-14) The Fornax clues found are kept per account (<data>\accounts\<account>\fornax-clues.json), the
+    # account found from the account list: read once, with what this log has added, and written when one is new.
     param($State)
     $lv = $State.Live
     if (-not $lv -or -not $lv.self) { return }
     try {
         if (-not $lv.Contains('clueFile')) {
             $lv['clueFile'] = $null
-            $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.name -eq [string]$lv.self }) | Select-Object -First 1
+            # The list's name is a label ("Name (MR 30)"), not always the in-game name: one account is that account; with
+            # more, the one whose label (without its MR) the logged-in name starts with.
+            $accs = @(Get-PantheonAccounts -Settings $State.Settings)
+            $acc = $(if ($accs.Count -eq 1) { $accs[0] } else { @($accs | Where-Object { $nm = ([string]$_.name -replace '\s*\(MR \d+\)\s*$', ''); $nm -and ([string]$lv.self).StartsWith($nm, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1 })
             if ($acc -and ([string]$acc.key -match '^[0-9a-f]{64}$')) {
                 $dir = Join-Path (Get-PantheonAccountsRoot -Settings $State.Settings) ([string]$acc.key)
                 if (Test-Path -LiteralPath $dir -PathType Container) { $lv['clueFile'] = Join-Path $dir 'fornax-clues.json' }
