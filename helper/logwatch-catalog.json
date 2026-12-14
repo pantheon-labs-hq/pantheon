@@ -1955,6 +1955,11 @@
       "match": "SentinelAvatar#: hiding",
       "status": "noise",
       "note": "the companion hidden in a menu or loading"
+    },
+    {
+      "match": "TauBetting\\.lua: ",
+      "status": "noise",
+      "note": "the Lounge betting screen opened and closed (no bet or result is written)"
     }
   ]
 }
