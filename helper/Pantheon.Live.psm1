@@ -13,6 +13,39 @@ $script:LiveMaxEvents = 200
 $script:LiveTradeTextMax = 400000   # the trade and shop lines kept for this game session, at most this many characters
 $script:LiveChunkBytes = 1048576   # at most 1 MB per look, so a long log read the first time does not hold the helper up
 
+# (2026-12-14, the owner's Fornax Informer notebook, The Fornax Informer at the Fonties) Each Fornax hub's clues are one
+# mystery; the notebook ticks how many are found. A clue's log number ("Dialogue: Boolean Rustgarden9") names which one.
+$script:LiveFornaxMysteries = [ordered]@{
+    Lastbloom = @{ name = 'Scandal at the Lastbloom'; hub = 'Lastbloom Lounge'; size = 10 }
+    Manifold = @{ name = "The Haulers' Debt"; hub = 'Manifold 90-BF'; size = 10 }
+    Rustgarden = @{ name = 'The First Block'; hub = 'Elder Rustgarden'; size = 9 }
+}
+
+function Get-PantheonLiveClues {
+    # The clues found, per mystery, as plain values (for the view and the saved file).
+    param($Live)
+    $out = @()
+    foreach ($k in $script:LiveFornaxMysteries.Keys) {
+        $my = $script:LiveFornaxMysteries[$k]
+        $nums = @(); if ($Live.clues -and $Live.clues.ContainsKey($k)) { $nums = @($Live.clues[$k] | Sort-Object { [int]$_ }) }
+        $out += [ordered]@{ key = $k; name = $my.name; hub = $my.hub; size = $my.size; found = $nums.Count; numbers = @($nums | ForEach-Object { [int]$_ }) }
+    }
+    return ,$out
+}
+
+function Merge-PantheonLiveClues {
+    # Adds clues (a hashtable key -> numbers) to what is known; true when anything was new.
+    param($Live, $Found)
+    if (-not $Live.clues) { $Live.clues = @{} }
+    $new = $false
+    foreach ($k in @($Found.Keys)) {
+        if (-not $script:LiveFornaxMysteries.Contains([string]$k)) { continue }
+        if (-not $Live.clues.ContainsKey($k)) { $Live.clues[$k] = New-Object System.Collections.ArrayList }
+        foreach ($n in @($Found[$k])) { if (-not ($Live.clues[$k] -contains [int]$n)) { [void]$Live.clues[$k].Add([int]$n); $new = $true } }
+    }
+    return $new
+}
+
 function New-PantheonLiveState {
     param([string]$Path)
     $live = @{
@@ -25,6 +58,7 @@ function New-PantheonLiveState {
         # the last screen that can change the inventory, @{ name; at } (warframe-eelog-menus: checked in the game).
         escMenuAt = [long]0; inputSet = $null; inventoryScreen = $null
         caughtUpAt = [long]0   # (2026-12-12) when this helper first had the log read up to now
+        clues = @{}; cluesDirty = $false; cluesLoaded = $false   # (2026-12-14) Fornax clues found, saved per account by the helper
         # (s59) Trades with players and purchases from vendors this game session: the lines that tell them are kept
         # (in memory only) and read with the saved sessions' readers after each batch of lines.
         tradeText = New-Object System.Text.StringBuilder; tradeOpen = $false; tradeDirty = $false
@@ -1523,7 +1557,12 @@ function Add-PantheonLiveLines {
                 }
             }
             # In a hub or a mission alike (2026-12-14: the owner's second one was in Elder Rustgarden).
-            'questItem' { if ($m.Groups['n'].Value) { $hn = @{ Lastbloom = 'Lastbloom Lounge'; Manifold = 'Manifold 90-BF'; Rustgarden = 'Elder Rustgarden' }[$m.Groups['hub'].Value]; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Quest item found: $hn #$($m.Groups['n'].Value)" -Notify } }
+            'questItem' { if ($m.Groups['n'].Value) {
+                $ck = $m.Groups['hub'].Value; $my = $script:LiveFornaxMysteries[$ck]
+                if (Merge-PantheonLiveClues -Live $Live -Found @{ $ck = @([int]$m.Groups['n'].Value) }) { $Live.cluesDirty = $true }
+                $got = @($Live.clues[$ck]).Count
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'gear' -Text "Clue found: $($my.name) ($($my.hub)), $got of $($my.size)$(if ($got -ge $my.size) { ': all found' })" -Notify
+            } }
             'gear' {
                 if ($a -and $a.kind -eq 'mission') {
                     switch ($rule.what) {
@@ -2458,6 +2497,7 @@ function Get-PantheonLiveView {
         found = [bool]($Live.fileLength -gt 0); self = $Live.self; writing = [bool]$writing; build = $Live.build; logStartMs = $Live.logStartMs
         lastLineMs = $Live.lastLineMs; caughtUp = [bool]($Live.offset -ge $Live.fileLength); escMenu = [bool]$Live.escMenuAt; inputSet = $Live.inputSet; inventoryScreen = $(if ($Live.inventoryScreen) { [ordered]@{ name = $Live.inventoryScreen.name; at = $Live.inventoryScreen.at } } else { $null })
         activity = (& $shape $Live.activity); previous = (& $shape $Live.previous)
+        clues = (Get-PantheonLiveClues -Live $Live)
         screen = $(if ($Live.screen) { [ordered]@{ name = $Live.screen.name; at = $Live.screen.at } } else { $null })
         # (s59) This game session's trades with players (who with, 2026-12-12) and purchases from vendors.
         trades = @($Live.trades | ForEach-Object { [ordered]@{ at = $_.at; doneAt = $_.doneAt; outcome = $_.outcome; with = $_['with']; gave = @($_.gave); got = @($_.got); platinumGave = $_.platinumGave; platinumGot = $_.platinumGot; creditsGave = $_.creditsGave; creditsGot = $_.creditsGot } })
@@ -2470,4 +2510,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing

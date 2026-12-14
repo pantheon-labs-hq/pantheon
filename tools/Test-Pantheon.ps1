@@ -3963,13 +3963,20 @@ info={
     $qi = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $qi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode123',
-        '20.000 Sys [Info]: Dialogue: Boolean Manifold', '30.000 Sys [Info]: Dialogue: Boolean Manifold8', '30.149 Script [Info]: TauMafiaTitleCard.lua: DBG: HudVis 1')
+        '20.000 Sys [Info]: Dialogue: Boolean Manifold', '30.000 Sys [Info]: Dialogue: Boolean Manifold8', '30.149 Script [Info]: TauMafiaTitleCard.lua: DBG: HudVis 1',
+        '40.000 Sys [Info]: Dialogue: Boolean Manifold8')
     $qh = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $qh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Elder Rustgarden', '20.000 Sys [Info]: Dialogue: Boolean Rustgarden6')
+    [void](Merge-PantheonLiveClues -Live $qh -Found @{ Rustgarden = @(1, 2, 3, 4, 5, 7, 8) })
+    Add-PantheonLiveLines -Live $qh -Lines @('30.000 Sys [Info]: Dialogue: Boolean Rustgarden9')
+    $qhC = @(Get-PantheonLiveView -Live $qh).clues | Where-Object { $_.key -eq 'Rustgarden' }
     $qiEv = @($qi.events | ForEach-Object { $_.text })
-    Test-Check 'Live (2026-12-14): a hub quest item is told by hub and number, in a mission or a hub; the bare hub flag is not' {
-        ($qiEv -contains 'Quest item found: Manifold 90-BF #8') -and (@($qh.events | ForEach-Object { $_.text }) -contains 'Quest item found: Elder Rustgarden #6') -and @($qiEv | Where-Object { $_ -like 'Quest item*' }).Count -eq 1 }
+    Test-Check 'Live (2026-12-14): a Fornax clue is told with its mystery and how many are found (a second pickup of one is not counted twice), in a mission or a hub; the bare hub flag is not' {
+        ($qiEv -contains "Clue found: The Haulers' Debt (Manifold 90-BF), 1 of 10") -and @($qiEv | Where-Object { $_ -like 'Clue found*' }).Count -eq 2 -and
+        (@($qh.events | ForEach-Object { $_.text }) -contains 'Clue found: The First Block (Elder Rustgarden), 1 of 9') -and
+        (@($qh.events | ForEach-Object { $_.text }) -contains 'Clue found: The First Block (Elder Rustgarden), 9 of 9: all found') -and
+        $qhC.found -eq 9 -and $qhC.size -eq 9 -and $qhC.name -eq 'The First Block' -and $qh.cluesDirty }
     # (2026-12-13, the owner's Steel Path bounty) Its name never says THE STEEL PATH; its MissionInfo's level aura does.
     $spb = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $spb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

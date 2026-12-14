@@ -598,6 +598,41 @@ function Start-PantheonEeJob {
     return $true
 }
 
+function Sync-PantheonLiveClues {
+    # (2026-12-14) The Fornax clues found are kept per account (<data>\accounts\<account>\fornax-clues.json), found by
+    # the logged-in name in the account list: read once, with what this log has added, and written when one is new.
+    param($State)
+    $lv = $State.Live
+    if (-not $lv -or -not $lv.self) { return }
+    try {
+        if (-not $lv.Contains('clueFile')) {
+            $lv['clueFile'] = $null
+            $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.name -eq [string]$lv.self }) | Select-Object -First 1
+            if ($acc -and ([string]$acc.key -match '^[0-9a-f]{64}$')) {
+                $dir = Join-Path (Get-PantheonAccountsRoot -Settings $State.Settings) ([string]$acc.key)
+                if (Test-Path -LiteralPath $dir -PathType Container) { $lv['clueFile'] = Join-Path $dir 'fornax-clues.json' }
+            }
+        }
+        if (-not $lv.clueFile) { return }
+        if (-not $lv.cluesLoaded) {
+            $lv.cluesLoaded = $true
+            $j = Read-PantheonJsonFile -Path $lv.clueFile
+            if ($j -and $j.PSObject.Properties.Name -contains 'found') {
+                $f = @{}; foreach ($p in $j.found.PSObject.Properties) { $f[$p.Name] = @($p.Value) }
+                $had = @($lv.clues.Keys | ForEach-Object { @($lv.clues[$_]) }).Count
+                [void](Merge-PantheonLiveClues -Live $lv -Found $f)
+                $now = @($lv.clues.Keys | ForEach-Object { @($lv.clues[$_]) }).Count
+                $lv.cluesDirty = $now -gt (@($f.Keys | ForEach-Object { @($f[$_]) }).Count)
+            } else { $lv.cluesDirty = $lv.clues.Count -gt 0 }
+        }
+        if ($lv.cluesDirty) {
+            $lv.cluesDirty = $false
+            $o = [ordered]@{}; foreach ($k in ($lv.clues.Keys | Sort-Object)) { $o[$k] = @($lv.clues[$k] | Sort-Object { [int]$_ } | ForEach-Object { [int]$_ }) }
+            Write-PantheonJsonFile -Path $lv.clueFile -Json (([ordered]@{ found = $o; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }) | ConvertTo-Json -Depth 4)
+        }
+    } catch { Write-Host "Fornax clues: $($_.Exception.Message)" }
+}
+
 function Update-PantheonLiveWatch {
     # Plan 46 C1: follows EE.log every half second while EE.log reading is on (Pantheon.Live.psm1).
     param($State)
@@ -632,6 +667,7 @@ function Update-PantheonLiveWatch {
     }
     $State.Live.checkedAt = $now
     [void](Update-PantheonLiveFile -Live $State.Live)
+    Sync-PantheonLiveClues -State $State
     if ($State.LogWatch) {
         # (2026-12-13) Each game launch's EE.log is mirrored before Warframe's next start writes over it.
         try { Update-PantheonLogWatchArchive -Watch $State.LogWatch -LogPath $State.Live.path -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { Write-Host "Log mirror: $($_.Exception.Message)" }
