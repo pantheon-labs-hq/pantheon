@@ -619,6 +619,10 @@ $script:LiveRules = @(
     # (Follie's Ink Clone threw 32 in about a second): told once a minute at most, as the likely cause of a stutter.
     @{ key = 'Script [Error]: Script Error: '; rx = 'Script \[Error\]: Script Error: (?<path>/Lotus/\S+?)\.lua'; name = 'scriptError' }
     # (2026-12-14, the owner's Garnet Assassination) Kigah's Thumper (Perita's boss): its laser (5 in the fight).
+    # (2026-12-14, the owner: "the mines are a key function of the boss fight") A Warframe hits one of the Thumper's mines
+    # and it flies into the boss, breaking one of the 9 plates its armoured phase shows (the owner's second fight: 9 into it, 9 plates;
+    # the first logged 8); one knocked at a spot ("target pos = ") is not counted ("... Minehit by TennoAvatar440, target = HMPrimeThumperBossAvatar480"): counted, by player.
+    @{ key = 'ThumperBossTargetedMineProjectile.lua: '; rx = 'Minehit by (?<av>TennoAvatar\d+), target = \w*ThumperBoss'; name = 'thumperMine' }
     @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
@@ -1891,10 +1895,19 @@ function Add-PantheonLiveLines {
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'alert' -Text "$what script is failing over and over: the game may stutter"
                 }
             }
+            'thumperMine' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not $a.Contains('thumperMines')) { $a['thumperMines'] = 0 }
+                    $a['thumperMines']++
+                    $mw = $(if ($a.Contains('avatars') -and $a.avatars.Contains($m.Groups['av'].Value)) { ([string]$a.avatars[$m.Groups['av'].Value] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() } else { '' })
+                    $mw = $(if (-not $mw) { 'A Warframe' } elseif ($Live.self -and $mw -eq $Live.self) { 'You' } else { $mw })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)"
+                }
+            }
             'thumperLaser' {
                 if ($a -and $a.kind -eq 'mission') {
                     $tl = $(if ($a.Contains('thumperLaserAt')) { [long]$a['thumperLaserAt'] } else { [long]-1 })
-                    if ($tl -lt 0 -or ($at - $tl) -gt 10000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "Kigah's Thumper fires its laser: get out of its line" -Notify }
+                    if ($tl -lt 0 -or ($at - $tl) -gt 10000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "The Thumper fires its laser: get out of its line" -Notify }
                     $a['thumperLaserAt'] = [long]$at
                 }
             }
@@ -2001,8 +2014,6 @@ function Add-PantheonLiveLines {
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
-                    # (2026-12-14, Garnet's Assassination) The boss is named with its objective: "Confront Kigah's Thumper".
-                    $by = $by -creplace '^Confront ', ''
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
                     if ($with -match 'Powersuit\s*$') { $with = '' }
                     # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.
