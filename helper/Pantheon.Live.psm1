@@ -336,6 +336,8 @@ function Start-PantheonLiveActivity {
 
 # A companion's body as the log names it (Brysko's hound is an ability, Railjack crew are not companions).
 $script:LiveCompanionBody = '^(?!Brysko)\w*(Sentinel|Pet|Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla)Avatar\d+$'
+# (2026-12-14, the owner's Racket) A companion can also be written by its kind's name in two words ("Panzer Vulpaphyla").
+$script:LiveCompanionKind = '^[A-Z][a-z]+ (Vulpaphyla|Predasite|Kubrow|Kavat|Hound|Moa)$'
 
 # (s59) Words for the game's internal names, which have no text in the game data.
 # A mission named by a language key, as the Fornax bounties are ("/Lotus/Language/TauMafiaBounties/
@@ -1819,7 +1821,7 @@ function Add-PantheonLiveLines {
                     $isPlayer = ($a.players -contains $who) -or ($Live.self -and $who -eq $Live.self)
                     # Enemies turned to the player's side (a Drowner Soldato, Railjack crew) are written the same way: only
                     # players and companions are kept. A companion is any other name: an "...Avatar12" or its given name.
-                    if (-not $isPlayer -and ($who -match ' ' -or ($who -match 'Avatar\d+$' -and $who -notmatch $script:LiveCompanionBody))) { break }
+                    if (-not $isPlayer -and (($who -match ' ' -and $who -cnotmatch $script:LiveCompanionKind) -or ($who -match 'Avatar\d+$' -and $who -notmatch $script:LiveCompanionBody))) { break }
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value

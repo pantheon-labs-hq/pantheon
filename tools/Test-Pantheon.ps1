@@ -3959,6 +3959,15 @@ info={
     $pvMid = @($pv.events | Where-Object { $_.kind -eq 'result' }).Count -eq 0 -and -not $pv.activity.outcome
     Add-PantheonLiveLines -Live $pv -Lines @('200.000 Script [Info]: EndOfMatch.lua: Initialize', '200.001 Script [Info]: EndOfMatch.lua: Mission Succeeded', '200.010 Game [Info]: CommitInventoryChangesToDB')
     Test-Check 'Live (2026-12-13): the mission''s progress screen (P) is not the end; the end commits the inventory' { $pvMid -and @($pv.events | Where-Object { $_.text -eq 'Mission succeeded' }).Count -eq 1 -and $pv.activity.outcome -eq 'succeeded' }
+    # (2026-12-14, the owner's Racket) A companion written by its kind in two words is a companion, not a turned enemy.
+    $cpk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cpk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_TAU_RACKET with location TauNode123',
+        '20.000 Game [Info]: Panzer Vulpaphyla was downed by 624 / 623 damage from a level 208 Hokra-Sten using a TscEsoptrolystSuitB',
+        '30.000 Game [Info]: Drowner Soldato was downed by 100 / 99 damage from a level 200 Grineer')
+    Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {
+        @($cpk.activity.downs | Where-Object { $_.who -eq 'Panzer Vulpaphyla' -and $_.what -eq 'companion' -and $_.by -eq 'Hokra-Sten' }).Count -eq 1 -and
+        @($cpk.activity.downs | Where-Object { $_.who -eq 'Drowner Soldato' }).Count -eq 0 }
     # (2026-12-14, the owner's pickup) A hub's numbered quest item is told; the bare hub flag is not.
     $qi = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $qi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

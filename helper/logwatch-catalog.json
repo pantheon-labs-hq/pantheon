@@ -2050,6 +2050,46 @@
       "match": "^Do you want to proceed\\?, title=",
       "status": "noise",
       "note": "the end of a yes/no dialog's text"
+    },
+    {
+      "match": "TauRacketMission\\.lua: Racket ?Debug",
+      "status": "noise",
+      "note": "the Racket script's own debug notes"
+    },
+    {
+      "match": "TauRacketMission\\.lua: Returning because in dropship loop",
+      "status": "noise",
+      "note": "the Racket script waiting on its dropship (many a minute)"
+    },
+    {
+      "match": "TauRacketMission\\.lua: Racket Spawning Debug",
+      "status": "noise",
+      "note": "the Racket script's spawn notes"
+    },
+    {
+      "match": "^Game \\[Info\\]: Damaging dead avatar: ",
+      "status": "noise",
+      "note": "damage on a body already dead (the game's note at a death)"
+    },
+    {
+      "match": "^Game \\[Info\\]: Has ragdoll: ",
+      "status": "noise",
+      "note": "a death's damage note"
+    },
+    {
+      "match": "^Game \\[Info\\]: dd\\.healthDamage=",
+      "status": "noise",
+      "note": "a death's damage note"
+    },
+    {
+      "match": "^Game \\[Info\\]: Source( obj type)?: ",
+      "status": "noise",
+      "note": "a death's damage note: what dealt it (the down line names it in words)"
+    },
+    {
+      "match": "^Game \\[Info\\]: DT_[A-Z_]+ - dmg pct: ",
+      "status": "noise",
+      "note": "a death's damage note: the damage type"
     }
   ]
 }
