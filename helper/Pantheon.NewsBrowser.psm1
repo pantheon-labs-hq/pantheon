@@ -4,8 +4,8 @@
 #
 # What it does: starts the browser "Connect account" would use (Find-PantheonBrowser), with its own lasting profile
 # at <DataRoot>\news-browser. The window sits off the screen: a normal window with a taskbar button, not a hidden
-# process, and not headless. The browser opens the first feed and waits until the forum lets it in. It reads that
-# feed from the page and the others with in-page fetches, so the browser's own cookie and fingerprint are used.
+# process, and not headless. The browser opens the first feed and waits until the forum lets it in. It then reads
+# every feed with an in-page fetch from that tab, so the browser's own cookie and fingerprint are used.
 # Then it closes only the process it started. The profile is kept, and with it Cloudflare's cf_clearance cookie
 # (DE set it to last a year).
 #
@@ -17,7 +17,7 @@
 # window"). If nobody clicks, it gives up and the feeds back off as before.
 #
 # Reads:  the DevTools protocol of the browser it started, on 127.0.0.1:<port>.
-# Sends:  one page load of the first feed and one in-page fetch per other feed, at least 2 s apart (plus
+# Sends:  one page load of the first feed, then one in-page fetch per feed, at least 2 s apart (plus
 #         Cloudflare's own check traffic). Nothing about the player.
 # Writes: only the browser's profile folder.
 # Tests:  PANTHEON_NEWS_BROWSER_FAKE = a folder; no browser starts. mode.txt holds open (the default: let in at
@@ -274,22 +274,18 @@ function Invoke-PantheonNewsBrowserRead {
         }
         $Check.state = 'passed'
 
-        # The first feed is the page itself; the others are fetched from the same tab.
+        # Every feed is fetched from the tab, the first one too: the page itself is Chrome's XML viewer, whose
+        # document is not the feed as served (2026-12-14, first live run: 'not an RSS feed').
         $first = $true
         foreach ($f in $feedList) {
             $url = [string]$f.url
             $a = [pscustomobject]@{ status = 0; text = ''; etag = ''; lastModified = ''; problem = '' }
             try {
-                $text = ''
-                if ($first) { $text = Get-PantheonNewsPageValue -PageWs $pageWs -Expression 'new XMLSerializer().serializeToString(document)' -TimeoutSec 20 }
-                if ($text -match '<rss[\s>]') { $a.status = 200; $a.text = $text }
-                else {
-                    if (-not $first) { Start-Sleep -Milliseconds $script:NbFeedGapMs }
-                    $js = "fetch(" + (ConvertTo-Json $url -Compress) + ", {credentials: 'include'}).then(async r => JSON.stringify({s: r.status, t: await r.text()}))"
-                    $got = $serializer.DeserializeObject((Get-PantheonNewsPageValue -PageWs $pageWs -Expression $js -Await -TimeoutSec 45))
-                    $a.status = [int]$got['s']; $a.text = [string]$got['t']
-                    if ($a.status -ne 200) { $a.problem = 'HTTP ' + $a.status }
-                }
+                if (-not $first) { Start-Sleep -Milliseconds $script:NbFeedGapMs }
+                $js = "fetch(" + (ConvertTo-Json $url -Compress) + ", {credentials: 'include'}).then(async r => JSON.stringify({s: r.status, t: await r.text()}))"
+                $got = $serializer.DeserializeObject((Get-PantheonNewsPageValue -PageWs $pageWs -Expression $js -Await -TimeoutSec 45))
+                $a.status = [int]$got['s']; $a.text = [string]$got['t']
+                if ($a.status -ne 200) { $a.problem = 'HTTP ' + $a.status }
             } catch { $a.problem = [string]$_.Exception.Message }
             $out.answers[$url] = $a
             $first = $false
