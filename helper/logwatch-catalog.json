@@ -2040,6 +2040,16 @@
       "match": "HighwayNpcSpawn\\.lua: Error - HighwayNpcSpawn not setup",
       "status": "noise",
       "note": "the Ringway's own spawner not set up (a game script's complaint, nothing to tell)"
+    },
+    {
+      "match": "^# [A-Z][A-Z' ]+$",
+      "status": "noise",
+      "note": "a yes/no dialog's standing line (\"21,500 FORNAX ALLIANCE\"), the dialog's text going on"
+    },
+    {
+      "match": "^Do you want to proceed\\?, title=",
+      "status": "noise",
+      "note": "the end of a yes/no dialog's text"
     }
   ]
 }
