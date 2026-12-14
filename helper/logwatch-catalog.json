@@ -1960,6 +1960,16 @@
       "match": "TauBetting\\.lua: ",
       "status": "noise",
       "note": "the Lounge betting screen opened and closed (no bet or result is written)"
+    },
+    {
+      "match": "DBG: HudVis",
+      "status": "noise",
+      "note": "a screen showing or hiding the HUD (inbox, betting, menus)"
+    },
+    {
+      "match": "Starting new background region",
+      "status": "noise",
+      "note": "loading"
     }
   ]
 }
