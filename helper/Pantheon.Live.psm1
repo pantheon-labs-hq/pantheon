@@ -1211,6 +1211,26 @@ function Get-PantheonLiveLineRule {
     return $null
 }
 
+function Complete-PantheonLiveResult {
+    # The end of match told (or, in an endless mission, a reward round): see the 'result' rule, which holds it first.
+    param($Live, $a, [long]$at, [string]$Res)
+    # (2026-12-13, the owner's solo Hell-Scrub) After a reward round has set the outcome, the success at extraction
+    # is still told as the end.
+    if ($a -and $a.kind -eq 'mission' -and (-not $a.outcome -or ($a['extracting'] -and $a['rewardRound'] -and -not $a['endTold']))) {
+        # Endless missions write this at each rotation too: it is the outcome so far; the mission ends at MISSION_SCORE.
+        $a.outcome = $(if ($Res -eq 'Succeeded') { 'succeeded' } else { 'failed' })
+        # An endless mission's clock has started: this is a reward round, not the end (it read 'Mission succeeded'
+        # in the middle of the owner's cascade, 2026-12-11).
+        # (2026-12-13, the owner's Arbitration) A Defense with waves under way is a reward round too.
+        $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave) -or ($a.objective.mode -eq 'legacyte' -and $a.objective.detail.caught)
+        # A success after the squad voted to leave is the end, not a reward round.
+        if ($a.Contains('vote') -and $a.vote -and $a.vote['result'] -eq 'leave') { $endless = $false }
+        if ($a['extracting']) { $endless = $false }
+        if ($endless -and $a.outcome -eq 'succeeded') { $a['rewardRound'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
+        else { $a['endTold'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
+    }
+}
+
 function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
     param($Live, [string[]]$Lines)
@@ -1297,6 +1317,17 @@ function Add-PantheonLiveLines {
             $ag = $Live.activity
             $nm = [regex]::Match($line, 'Next spawn \([^)]*\): L(?<lv>\d+) (?<nm>.+?)(?<ex> EXIMUS)?\s*$')
             if ($ag -and $ag.kind -eq 'mission' -and $nm.Success) { $ag.nextSpawn = @{ name = $nm.Groups['nm'].Value; level = [int]$nm.Groups['lv'].Value; eximus = $nm.Groups['ex'].Success } }
+        }
+        $pa = $Live.activity
+        if ($pa -and $pa['pendingResult']) {
+            $pr = $pa['pendingResult']
+            # A real end: the inventory committed, or the level going away (a level loaded, the town's rules, the game ended, an abort).
+            if ($line.Contains('CommitInventoryChangesToDB') -or $line.Contains('EOM missionLocationUnlocked') -or $line.Contains('finished loading resources') -or $line.Contains('Init town game rules') -or $line.Contains('to SS_ENDED') -or $line.Contains('TopMenu.lua: Abort') -or $line.Contains('FrameworkCmd::OpenLevel') -or $line.Contains('ExtractionTimer.lua')) { $pa['pendingResult'] = $null; Complete-PantheonLiveResult -Live $Live -a $pa -at $pr.at -Res $pr.res }
+            elseif ($line.Contains('EndOfMatch.lua: DBG: HudVis 0')) { $pa['pendingResult'] = $null }
+            else {
+                $ps = [regex]::Match($line, '^\s*(\d+\.\d+)\s')
+                if ($ps.Success -and (ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($ps.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))) -ge $pr.at + 8000) { $pa['pendingResult'] = $null; Complete-PantheonLiveResult -Live $Live -a $pa -at $pr.at -Res $pr.res }
+            }
         }
         try {
         $rule = $null
@@ -1442,20 +1473,13 @@ function Add-PantheonLiveLines {
                 }
             }
             'result' {
-                # (2026-12-13, the owner's solo Hell-Scrub) After a reward round has set the outcome, the success at extraction
-                # is still told as the end.
-                if ($a -and $a.kind -eq 'mission' -and (-not $a.outcome -or ($a['extracting'] -and $a['rewardRound'] -and -not $a['endTold']))) {
-                    # Endless missions write this at each rotation too: it is the outcome so far; the mission ends at MISSION_SCORE.
-                    $a.outcome = $(if ($m.Groups['res'].Value -eq 'Succeeded') { 'succeeded' } else { 'failed' })
-                    # An endless mission's clock has started: this is a reward round, not the end (it read 'Mission succeeded'
-                    # in the middle of the owner's cascade, 2026-12-11).
-                    # (2026-12-13, the owner's Arbitration) A Defense with waves under way is a reward round too.
-                    $endless = $a.objective.clockAt -or ($a.objective.mode -eq 'defense' -and $a.objective.wave) -or ($a.objective.mode -eq 'legacyte' -and $a.objective.detail.caught)
-                    # A success after the squad voted to leave is the end, not a reward round.
-                    if ($a.Contains('vote') -and $a.vote -and $a.vote['result'] -eq 'leave') { $endless = $false }
-                    if ($a['extracting']) { $endless = $false }
-                    if ($endless -and $a.outcome -eq 'succeeded') { $a['rewardRound'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rewards given: the mission goes on' }
-                    else { $a['endTold'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'result' -Text "Mission $($a.outcome)" }
+                # (2026-12-13, the owner: pressing P shows the mission's progress) The game opens its end-of-match screen as a
+                # preview too, with the same 'Mission Succeeded' and 'GiveMissionRewards. success=true'. So it is held: a real end
+                # commits the inventory at once ('CommitInventoryChangesToDB', 'EOM missionLocationUnlocked'); a preview just
+                # closes ('EndOfMatch.lua: DBG: HudVis 0') and play goes on. Neither within 8 s: told anyway (Add-PantheonLiveLines).
+                if ($a -and $a.kind -eq 'mission') {
+                    if ($a['pendingResult']) { $pr0 = $a['pendingResult']; $a['pendingResult'] = $null; Complete-PantheonLiveResult -Live $Live -a $a -at $pr0.at -Res $pr0.res }
+                    $a['pendingResult'] = @{ res = $m.Groups['res'].Value; at = [long]$at }
                 }
             }
             'extracting' { if ($a -and $a.kind -eq 'mission') { $a['extracting'] = $true } }

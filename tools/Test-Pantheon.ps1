@@ -3731,12 +3731,12 @@ info={
         '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Taranis (Void) - Arbitration',
         '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode1',
         '30.000 Script [Info]: WaveDefend.lua: Starting wave 8, spawning a total of 66 tier-0 enemies (29 simultaneous, 0% chance of eximus)',
-        '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+        '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded', '100.000 Sys [Info]: Created /Lotus/Interface/HUD.swf')
     $dfEv = @($df.events | ForEach-Object { $_.text })
     # ... and after the squad voted to leave, the success is the end.
-    Add-PantheonLiveLines -Live $df -Lines @('300.000 Game [Info]: Received continue response from player 0 wants to continue? 0.', '300.200 Game [Info]: Everyone wants to cancel!', '301.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    Add-PantheonLiveLines -Live $df -Lines @('300.000 Game [Info]: Received continue response from player 0 wants to continue? 0.', '300.200 Game [Info]: Everyone wants to cancel!', '301.000 Script [Info]: EndOfMatch.lua: Mission Succeeded', '311.000 Sys [Info]: Created /Lotus/Interface/HUD.swf')
     $df.activity.outcome = $null
-    Add-PantheonLiveLines -Live $df -Lines @('302.000 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+    Add-PantheonLiveLines -Live $df -Lines @('302.000 Script [Info]: EndOfMatch.lua: Mission Succeeded', '312.000 Sys [Info]: Created /Lotus/Interface/HUD.swf')
     $dfEnd = @($df.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a Defense''s reward round mid-waves is told as rewards, not as the mission succeeded' { ($dfEv -contains 'Rewards given: the mission goes on') -and -not ($dfEv -contains 'Mission succeeded') -and ($dfEnd -contains 'Mission succeeded') }
     # (2026-12-13, the owner's Hell-Scrub) A Lancer at the paratrooper console: told, stopped, or the paratroopers came.
@@ -3838,7 +3838,7 @@ info={
         '60.000 Script [Info]: InfestedCapture.lua: CompleteCapture',
         '90.000 Script [Info]: EndOfMatch.lua: Mission Succeeded',
         '96.000 Script [Info]: ExtractionTimer.lua: EOM: All players extracting',
-        '96.010 Script [Info]: EndOfMatch.lua: Mission Succeeded')
+        '96.010 Script [Info]: EndOfMatch.lua: Mission Succeeded', '106.000 Sys [Info]: Created /Lotus/Interface/HUD.swf')
     $exEv = @($ex.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a solo endless run: the reward round goes on, the success at extraction is the end' {
         ($exEv -contains 'Rewards given: the mission goes on') -and @($exEv | Where-Object { $_ -eq 'Mission succeeded' }).Count -eq 1 -and
@@ -3950,6 +3950,15 @@ info={
     Add-PantheonLiveLines -Live $gi -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
         '30.000 Script [Info]: LisetAirSupport.lua: Liset air support Golden Instinct found 3 rare pickups in range(150)')
     Test-Check 'Live (2026-12-13): Air Support''s Golden Instinct find is told' { @($gi.events | Where-Object { $_.text -eq 'Air Support: Golden Instinct found 3 rare pickups' }).Count -eq 1 }
+    # (2026-12-13, the owner pressed P) The mission's progress screen is the end-of-match screen as a preview: no end
+    # until the inventory is committed; the preview closes and play goes on.
+    $pv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $pv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
+        '100.000 Script [Info]: EndOfMatch.lua: Initialize', '100.001 Script [Info]: EndOfMatch.lua: Mission Succeeded', '100.002 Script [Info]: EndOfMatch.lua: EndOfMatch.lua: GiveMissionRewards. success=true',
+        '105.600 Script [Info]: EndOfMatch.lua: DBG: HudVis 0', '130.000 Sys [Info]: Display Progress: SeasonWeeklyPermanentKillEximus19')
+    $pvMid = @($pv.events | Where-Object { $_.kind -eq 'result' }).Count -eq 0 -and -not $pv.activity.outcome
+    Add-PantheonLiveLines -Live $pv -Lines @('200.000 Script [Info]: EndOfMatch.lua: Initialize', '200.001 Script [Info]: EndOfMatch.lua: Mission Succeeded', '200.010 Game [Info]: CommitInventoryChangesToDB')
+    Test-Check 'Live (2026-12-13): the mission''s progress screen (P) is not the end; the end commits the inventory' { $pvMid -and @($pv.events | Where-Object { $_.text -eq 'Mission succeeded' }).Count -eq 1 -and $pv.activity.outcome -eq 'succeeded' }
     # (2026-12-13, the owner's Fornax Racket) A timed bounty: "Fast Complete (very hard)" is 6 minutes from the mission's
     # start; warned at 1 minute and 30 seconds left (once each, not long after the moment); its failure line stops it.
     $bt = New-PantheonLiveState -Path 'none'
@@ -4046,7 +4055,8 @@ info={
         '30.000 Script [Info]: ZarimanSurvivalMission.lua: Zariman Survival (Void Cascade): Pillars corrupted increased to: 2'
         '40.000 Script [Info]: ZarimanSurvivalMission.lua: Zariman Survival (Void Cascade): Pillars used increased to: 4'
         '41.000 Script [Info]: EndOfMatch.lua: Mission Succeeded'
-        '42.000 Script [Info]: ZarimanSurvivalMission.lua: Zariman Survival (Void Cascade): Difficulty increasing to: 2')
+        '42.000 Script [Info]: ZarimanSurvivalMission.lua: Zariman Survival (Void Cascade): Difficulty increasing to: 2'
+        '52.000 Sys [Info]: Created /Lotus/Interface/HUD.swf')
     Test-Check 'Live modes (s59): Void Cascade on Fornax (MT_VOID_CASCADE) is Void Cascade from the start, with the pillars the Thrax corrupted' {
         $vc.a.objective.mode -eq 'voidcascade' -and $vc.d.corrupted -eq 2 }
     $mn = New-PantheonLiveState -Path 'none'

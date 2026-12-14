@@ -112,7 +112,7 @@ namespace Pantheon {
         $joker.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $joker.TransparencyKey = $joker.BackColor
         $joker.Size = New-Object System.Drawing.Size 10, 10
-        $jokerBox = @{ key = ''; img = $null; px = 0; font = $null }
+        $jokerBox = @{ key = ''; img = $null; px = 0; font = $null; small = $null; mode = $null; left = 1.0 }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -187,7 +187,7 @@ namespace Pantheon {
         $popTimer.Start()
         $joker.add_Paint({
             param($s, $e)
-            if (-not $jokerBox.img -or -not $jokerBox.font) { return }
+            if ((-not $jokerBox.img -and -not $jokerBox.mode) -or -not $jokerBox.font) { return }
             $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
             $w = $joker.Width - 1; $h = $joker.Height - 1; $rad = 8
             $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -195,8 +195,35 @@ namespace Pantheon {
             $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
             $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
             $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
-            $g.DrawString('Vault code', $jokerBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]12, [single]6)
-            $g.DrawImage($jokerBox.img, 10, [int]($jokerBox.px + 14))
+            $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
+            if ($jokerBox.img) {
+                $g.DrawString('Vault code', $jokerBox.font, $white, [single]12, [single]6)
+                $g.DrawImage($jokerBox.img, 10, [int]($jokerBox.px + 14))
+            }
+            else {
+                # (2026-12-13, the owner's ask) The chime heard and the Joker looked for; while the pictures are taken, a
+                # ring counting three seconds down, the seconds left inside it.
+                $px = $jokerBox.px; $d = [int]($h - 16); $rx = 12; $ry = 8
+                $gold = [System.Drawing.Color]::FromArgb(255, 214, 170, 72)
+                $tx = [single]($rx + $d + 12)
+                if ($jokerBox.mode -eq 'shooting') {
+                    $pw = [single][Math]::Max(3, $px / 4.0)
+                    $box = @([single]($rx + $pw / 2), [single]($ry + $pw / 2), [single]($d - $pw), [single]($d - $pw))
+                    $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 60, 62, 70)), $pw), $box[0], $box[1], $box[2], $box[3])
+                    if ($jokerBox.left -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen $gold, $pw), $box[0], $box[1], $box[2], $box[3], [single]-90, [single](360 * $jokerBox.left)) }
+                    $num = [string][int][Math]::Max(1, [Math]::Ceiling(3 * $jokerBox.left))
+                    $sf = New-Object System.Drawing.StringFormat; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+                    $g.DrawString($num, $jokerBox.font, $white, (New-Object System.Drawing.RectangleF ([single]$rx, [single]$ry, [single]$d, [single]$d)), $sf)
+                    $g.DrawString('Joker found', $jokerBox.font, $white, $tx, [single]($ry + $d / 2 - $px - 4))
+                    $g.DrawString('Taking pictures', $jokerBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, [single]($ry + $d / 2 + 2))
+                }
+                else {
+                    $lw = [single][Math]::Max(2, $px / 6.0); $g.DrawEllipse((New-Object System.Drawing.Pen $gold, $lw), [single]($rx + 4), [single]($ry + 4), [single]($d - 8), [single]($d - 8))
+                    $g.FillEllipse((New-Object System.Drawing.SolidBrush $gold), [single]($rx + $d / 2 - $px / 4), [single]($ry + $d / 2 - $px / 4), [single]($px / 2), [single]($px / 2))
+                    $g.DrawString('Joker chime heard', $jokerBox.font, $white, $tx, [single]($ry + $d / 2 - $px - 4))
+                    $g.DrawString('Looking for the Joker', $jokerBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, [single]($ry + $d / 2 + 2))
+                }
+            }
             $path.Dispose()
         })
         $life.add_Paint({
@@ -446,18 +473,19 @@ namespace Pantheon {
             }
             # The Joker's code: shown while the helper keeps it fresh (within 3 s), at the right, a third of the way down.
             $jd = $Box.Joker
-            $jFresh = $jd -and $jd.img -and $Box.JokerAt -and ([DateTime]::UtcNow - [DateTime]$Box.JokerAt).TotalSeconds -lt 3
+            $jFresh = $jd -and ($jd.img -or $jd['mode']) -and $Box.JokerAt -and ([DateTime]::UtcNow - [DateTime]$Box.JokerAt).TotalSeconds -lt 3
             if (-not $jFresh) { if ($joker.Visible) { $joker.Hide() }; $jokerBox.key = ''; $Box.JokerRect = $null }
             else {
                 $ja = $Box.Area
                 if (-not $ja -or $ja.Width -le 0) { $ja = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                 $jkey = "$($jd.key)|$($ja.X),$($ja.Y),$($ja.Width),$($ja.Height)"
                 if ($jkey -ne $jokerBox.key) {
-                    $jokerBox.key = $jkey; $jokerBox.img = $jd.img
+                    $jokerBox.key = $jkey; $jokerBox.img = $jd.img; $jokerBox.mode = $jd['mode']; $jokerBox.left = $(if ($null -ne $jd['left']) { [double]$jd['left'] } else { 1.0 })
                     $k = $ja.Height / 1080.0
                     $jpx = [int][Math]::Max(12, 15 * $k)
                     if ($jpx -ne $jokerBox.px) { if ($jokerBox.font) { $jokerBox.font.Dispose() }; $jokerBox.px = $jpx; $jokerBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$jpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
-                    $jw = $jd.img.Width + 20; $jh = $jd.img.Height + $jpx + 24
+                    if (-not $jokerBox.small -or $jokerBox.small.Size -ne [single][Math]::Max(10, $jpx * 0.8)) { if ($jokerBox.small) { $jokerBox.small.Dispose() }; $jokerBox.small = New-Object System.Drawing.Font('Segoe UI', [single][Math]::Max(10, $jpx * 0.8), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel) }
+                    if ($jd.img) { $jw = $jd.img.Width + 20; $jh = $jd.img.Height + $jpx + 24 } else { $jh = [int]($jpx * 4 + 16); $jw = [int]($jh + $jpx * 12) }
                     $jx = [int]($ja.Width - $jw - 24 * $k); $jy = [int]($ja.Height * 0.36)
                     # Its place in the game's picture, for the helper to blank out before it looks for a Joker.
                     $Box.JokerRect = @($jx, $jy, $jw, $jh)

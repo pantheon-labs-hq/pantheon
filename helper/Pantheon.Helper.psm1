@@ -883,13 +883,18 @@ function Update-PantheonJoker {
     if (-not (Import-PantheonLiveVision)) { return }
     [Pantheon.Chime]::Start()
     $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
-    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; area = 0; key = 0; img = $null } }
+    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null } }
     $j = $State.Joker
     if ($State.Live.escMenuAt) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
     if ($win -eq [IntPtr]::Zero) { return }
     $now = [Environment]::TickCount
-    if ([Pantheon.Chime]::HitsWithin(5000) -ge 2 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
+    # (2026-12-13, the owner: "it should take 3 good shots and pick the best amongst them") While the chime rings, a look
+    # about once a second; from the first look that finds the code row, three seconds of shots (three at most), and the
+    # best of them (by score) is shown. If the chime stops before any, nothing.
+    $ringing = [Pantheon.Chime]::HitsWithin(5000) -ge 2
+    $shooting = $null -ne $j.shotsFrom -and -not $j.img
+    if (($ringing -or $shooting) -and -not $j.img -and $j.shots.Count -lt 3 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
         $j.lookedAt = $now
         $bmp = [Pantheon.Vision]::CaptureWindow($win)
         if ($bmp) {
@@ -900,20 +905,26 @@ function Update-PantheonJoker {
                 $score = 0.0
                 $r = [Pantheon.Joker]::Find($bmp, [ref]$score)
                 if ($score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0) {
-                    $ar = $r.Width * $r.Height
-                    if (-not $j.img -or $ar -ge $j.area * 0.8) {
-                        $j.area = $ar; $j.key++
-                        $j.img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(90, 120 * $bmp.Height / 1080.0))
-                    }
+                    [void]$j.shots.Add(@{ score = $score; img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(90, 120 * $bmp.Height / 1080.0)) })
+                    if ($null -eq $j.shotsFrom) { $j.shotsFrom = $now }
                 }
             } finally { $bmp.Dispose() }
         }
     }
-    if (-not $j.img) { return }
+    $elapsed = $(if ($null -ne $j.shotsFrom) { [math]::Abs($now - $j.shotsFrom) } else { 0 })
+    if (-not $j.img -and $j.shots.Count -and ($j.shots.Count -ge 3 -or $elapsed -ge 3000)) {
+        $best = @($j.shots | Sort-Object { -[double]$_.score })[0]
+        foreach ($sh in $j.shots) { if (-not [object]::ReferenceEquals($sh, $best)) { $sh.img.Dispose() } }
+        $j.img = $best.img; $j.key++; $j.shots.Clear(); $j.shots.Add($best) | Out-Null
+    }
+    # (2026-12-13, the owner's ask) Before the code is shown, the box says the chime is heard and the Joker looked for;
+    # while the shots are taken, a ring counts the three seconds down.
+    $status = $(if ($j.img) { $null } elseif ($null -ne $j.shotsFrom) { @{ mode = 'shooting'; left = [math]::Max(0.0, 1.0 - $elapsed / 3000.0) } } elseif ($ringing) { @{ mode = 'listening'; left = 1.0 } } else { $null })
+    if (-not $j.img -and -not $status) { return }
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
-    $State.Overlay.Box.Joker = @{ img = $j.img; key = $j.key }
+    $State.Overlay.Box.Joker = $(if ($j.img) { @{ img = $j.img; key = $j.key } } else { @{ img = $null; key = "$($status.mode)|$([int]($status.left * 30))"; mode = $status.mode; left = $status.left } })
     $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
 }
 
