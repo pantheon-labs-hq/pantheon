@@ -1231,14 +1231,36 @@ function Import-PantheonLiveVision {
     } catch { $script:LiveVisionFailed = $true; Write-Host "Live companion: the screen reader did not load: $($_.Exception.Message)"; return $false }
 }
 
+function Get-PantheonEeLogReadEvery {
+    # How long (ms) before EE.log is read again for the session records: 30 s; while a mission is played, 10 minutes.
+    # (2026-12-15, the owner: "more resilient to freezing") Each reading parses the whole log again in a runspace of
+    # its own (13 MB by the end of an evening), and while a mission is played the log changes all the time, so it was
+    # read about once a minute. What a reading leaves behind in memory made the helper's own tidying up long: 0.4 to
+    # 0.5 s each time, a halt of everything the helper does, the overlay's news with it (measured with /api/perf:
+    # 900 MB held, a full collection every ten seconds). Nothing shown during a mission comes from these records
+    # (Heimdall reads the log itself), so during one they wait; once the mission has an outcome, or in a hub, the
+    # 30 s hold again, so the log is read at once when a mission is over. -Override: the checks' own interval
+    # (PANTHEON_EELOG_EVERY_MS), which wins.
+    param($Live, [string]$Override = $env:PANTHEON_EELOG_EVERY_MS)
+    if ($Override -match '^\d+$') { return [long]$Override }
+    $a = $(if ($Live) { $Live.activity } else { $null })
+    if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { return [long]600000 }
+    return [long]30000
+}
+
 function Update-PantheonEeLogWatch {
-    # When EE.log reading is on and the log changed, re-read it at most every 30 s (PANTHEON_EELOG_EVERY_MS).
+    # When EE.log reading is on and the log changed, re-read it at most every 30 s, during a mission every 10 minutes
+    # (Get-PantheonEeLogReadEvery).
     param($State)
     $now = Get-PantheonNowMs
     $w = $State.EeWatch
     if (($now - $w.checkedAt) -lt 2000) { return }
     $w.checkedAt = $now
-    if ($State.EeJob -and $State.EeJob.Handle.IsCompleted -and -not $w.handled) { $w.handled = $true; $w.lastResult = $State.EeJob.Box.result }
+    if ($State.EeJob -and $State.EeJob.Handle.IsCompleted -and -not $w.handled) {
+        $w.handled = $true; $w.lastResult = $State.EeJob.Box.result
+        # (2026-12-15) The reading's shell and runspace are let go now, not when the next reading starts.
+        try { $State.EeJob.Shell.Dispose() } catch { }
+    }
     if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { return }
     $path = Get-PantheonEeLogPath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $w.found = $false; return }
@@ -1246,7 +1268,7 @@ function Update-PantheonEeLogWatch {
     $info = Get-Item -LiteralPath $path
     $stamp = '{0}|{1}' -f $info.LastWriteTimeUtc.Ticks, $info.Length
     if ($stamp -eq $w.readStamp) { return }
-    $every = $(if ($env:PANTHEON_EELOG_EVERY_MS -match '^\d+$') { [long]$env:PANTHEON_EELOG_EVERY_MS } else { [long]30000 })
+    $every = Get-PantheonEeLogReadEvery -Live $State.Live
     if ($w.readAt -gt 0 -and ($now - $w.readAt) -lt $every) { return }
     if (Start-PantheonEeJob -State $State) { $w.readStamp = $stamp; $w.readAt = $now; $w.handled = $false }
 }
@@ -2899,4 +2921,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
