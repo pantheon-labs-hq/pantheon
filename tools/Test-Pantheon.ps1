@@ -4477,8 +4477,79 @@ info={
     Test-Check 'Overlay (2026-12-14): the boss ring''s "up for" and the rain ring''s "falling for" carry their start, for the overlay to keep counting' {
         $ckB.sub -eq 'up for 0:30' -and @($ckB.clocks)[0].from -eq 1000000 -and @($ckB.clocks)[0].text -eq 'up for {t}' -and
         @($ckR.clocks | Where-Object { $_.field -eq 'sub' -and $_.from -eq 1000000 }).Count -eq 1 }
-    $okLines = @(Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') | Where-Object { $_ -match '\$keepFor|\$ck\[.to.\]' }).Count
-    Test-Check 'Overlay (2026-12-14): the overlay keeps a ring while the helper is busy and counts its clocks itself' { $okLines -ge 4 }
+    # (2026-12-15) The overlay counts its pieces' clocks itself: the function is inside the overlay's own script (it runs
+    # on its thread), and is taken from there to be run here.
+    Test-Check 'Overlay (2026-12-15): a piece''s clocks are counted by the overlay itself: up from a start, down to an end (then its "after" text), rounded up where asked, or as the share of a span left' {
+        $ovText = Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Raw
+        Invoke-Expression ([regex]::Match($ovText, '(?s)    function Resolve-PantheonOverlayClocks \{.*?\n    \}\r?\n').Value)
+        $ck1 = Resolve-PantheonOverlayClocks -NowMs 1075000 -Data @{ sub = 'x'; note = 'y'; left = 1.0; clocks = @(
+            @{ field = 'sub'; text = 'up for {t}'; from = [long]1000000 }, @{ field = 'note'; text = 'Next in about {t}'; to = [long]1100000; after = 'Next any moment' },
+            @{ field = 'left'; to = [long]1076500; span = 3000 }, @{ field = 'text'; text = 'Bounty: {t}'; to = [long]1075200; up = $true }) }
+        $ck2 = Resolve-PantheonOverlayClocks -NowMs 1100500 -Data @{ note = 'y'; clocks = @(@{ field = 'note'; text = 'Next in about {t}'; to = [long]1100000; after = 'Next any moment' }) }
+        $ck3 = @{ sub = 'plain' }
+        $ck1.sub -eq 'up for 1:15' -and $ck1.note -eq 'Next in about 0:25' -and [math]::Abs($ck1.left - 0.5) -lt 0.001 -and $ck1.text -eq 'Bounty: 0:01' -and
+        $ck2.note -eq 'Next any moment' -and [object]::ReferenceEquals((Resolve-PantheonOverlayClocks -Data $ck3 -NowMs 5), $ck3) }
+    # (2026-12-15) The whole overlay run off the screen with every piece fed, the helper then "busy" (no beat, nothing
+    # sent). The overlay's script is inside one try, so an error in a piece ended that tick there and showed nowhere:
+    # the pieces after it stood still (the rings drew nothing for 44 minutes on 2026-12-14). Each piece now runs in its
+    # own try and tells its fault. Here: none told, each piece up, and each drawn (its picture is taken: off the screen
+    # nothing is painted otherwise); then one piece made faulty.
+    $ovE = $null; $ovErrs = @('not run'); $ovShown = @{}; $ovPics = @(); $ovFault = @('not run'); $ovAgain = @('not run'); $ovKept = @{}; $ovPics2 = @('not run')
+    $ovDir = Join-Path $scratch 'overlay-pictures'; $ovDir2 = Join-Path $scratch 'overlay-pictures-2'
+    New-Item -ItemType Directory -Path $ovDir, $ovDir2 -Force | Out-Null
+    $ovPicNames = { param($dir) @(Get-ChildItem -LiteralPath $dir -Filter *.png | Where-Object { $_.Length -gt 300 } | ForEach-Object { $_.BaseName } | Sort-Object) }
+    try {
+        Add-Type -AssemblyName System.Drawing
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
+        $ovE = Start-PantheonOverlay
+        $ovB = $ovE.Box; $ovNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $ovB.Area = New-Object System.Drawing.Rectangle -20000, -20000, 1920, 1080
+        $ovB.Beat = [DateTime]::UtcNow
+        $ovB.Gauge = @{ pct = 100; title = 'Hokra Zef'; sub = 'up for 0:00'; note = 'Beware: he dashes into you: keep moving sideways'; colour = $null; inner = $null; label = $null; state = $null; at = 0; clocks = @(@{ field = 'sub'; text = 'up for {t}'; from = [long]($ovNow - 5000) }) }; $ovB.GaugeAt = [DateTime]::UtcNow
+        $ovB.Rain = @{ pct = 12; title = 'Black Rain'; sub = 'in the next minute'; note = 'Next in about 0:01'; colour = $null; segments = $null; label = $null; clocks = @(@{ field = 'note'; text = 'Next in about {t}'; to = [long]($ovNow + 700); after = 'Next any moment' }) }; $ovB.RainAt = [DateTime]::UtcNow
+        $ovB.Siphons = @(@{ pct = 64; y = 300 }); $ovB.SiphonsAt = [DateTime]::UtcNow
+        $ovB.LifeLeft = @{ text = 'Time Left: 1:23'; x = 100; y = 280; clocks = @(@{ field = 'text'; text = 'Time Left: {t}'; to = [long]($ovNow + 83000) }) }; $ovB.LifeLeftAt = [DateTime]::UtcNow
+        $ovB.Joker = @{ img = $null; key = 'shooting|30'; mode = 'shooting'; left = 1.0; clocks = @(@{ field = 'left'; to = [long]($ovNow + 3000); span = 3000 }) }; $ovB.JokerAt = [DateTime]::UtcNow
+        $ovB.Panel = @('Portau  1 - 0', 'Play the 7'); $ovB.PanelAt = [DateTime]::UtcNow
+        [void]$ovB.Queue.Add(@{ text = 'Hokra Zef spawned (level 392): beware, he dashes into you'; kind = 'boss' }); [void]$ovB.Queue.Add(@{ text = 'A test toast'; kind = 'squad' })
+        $ovFed = [DateTime]::UtcNow
+        Start-Sleep -Milliseconds 1000
+        $ovB.Snap = $ovDir
+        $ovUntil = [DateTime]::UtcNow.AddSeconds(4); while (-not $ovB['Snapped'] -and [DateTime]::UtcNow -lt $ovUntil) { Start-Sleep -Milliseconds 100 }
+        $ovPics = @(& $ovPicNames $ovDir)
+        # Four and a half seconds on with nothing more sent: past the 3 s a piece is kept by a helper that is running.
+        while (([DateTime]::UtcNow - $ovFed).TotalSeconds -lt 4.5) { Start-Sleep -Milliseconds 100 }
+        $ovShown = @{ rings = $ovB['RingsShown']; life = $ovB['LifeShown']; joker = $ovB.JokerRect }
+        $ovErrs = @(Read-PantheonOverlayErrors -Overlay $ovE)
+        # Then the boss ring made faulty (its clock starts at no number), the rest sent again.
+        $ovB.Gauge = @{ pct = 100; title = 'Hokra Zef'; sub = 'x'; clocks = @(@{ field = 'sub'; text = 'up for {t}'; from = 'not a number' }) }; $ovB.GaugeAt = [DateTime]::UtcNow
+        $ovB.RainAt = [DateTime]::UtcNow; $ovB.SiphonsAt = [DateTime]::UtcNow; $ovB.LifeLeftAt = [DateTime]::UtcNow; $ovB.Beat = [DateTime]::UtcNow
+        Start-Sleep -Milliseconds 1200
+        $ovFault = @(Read-PantheonOverlayErrors -Overlay $ovE)
+        $ovKept = @{ rings = $ovB['RingsShown']; life = $ovB['LifeShown'] }
+        $ovB['Snapped'] = $null; $ovB.Snap = $ovDir2
+        $ovUntil = [DateTime]::UtcNow.AddSeconds(4); while (-not $ovB['Snapped'] -and [DateTime]::UtcNow -lt $ovUntil) { Start-Sleep -Milliseconds 100 }
+        $ovPics2 = @(& $ovPicNames $ovDir2)
+        $ovAgain = @(Read-PantheonOverlayErrors -Overlay $ovE)
+    } catch { $ovErrs = @("could not run: $($_.Exception.Message)") }
+    finally { if ($ovE) { Stop-PantheonOverlay -Overlay $ovE } }
+    Test-Check 'Overlay (2026-12-15): run off the screen with every piece fed and the helper then busy, no piece tells a fault, each stays up and each is drawn' {
+        if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
+        $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
+        @('boss', 'joker', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+    Test-Check 'Overlay (2026-12-15): a piece that cannot be worked out is told once by its name and taken away, and the other pieces go on' {
+        $ovFault.Count -eq 1 -and $ovFault[0] -like 'the boss ring: *not a number*' -and $ovAgain.Count -eq 0 -and $ovKept.rings -and $ovKept.life -and
+        $ovPics2 -notcontains 'boss' -and @('life', 'rain', 'rings' | Where-Object { $ovPics2 -notcontains $_ }).Count -eq 0 }
+    # (2026-12-15) The time left carries when it runs out, for the overlay to count down by itself.
+    $lsA = @{ kind = 'mission'; objective = @{ mode = 'survival'; panel = @{ lifeSupport = @{ at = [long]1040000; x = 115; y = 145 } }; lsSteps = @(@{ value = 90; at = [long]1000000 }, @{ value = 85; at = [long]1010000 }, @{ value = 80; at = [long]1020000 }, @{ value = 75; at = [long]1030000 }, @{ value = 70; at = [long]1040000 }) } }
+    $lsL = Get-PantheonLiveLifeSupportLeft -Activity $lsA -NowMs 1045000
+    $bcA = @{ kind = 'mission'; state = 'playing'; job = @{ limit = 360; clockFrom = [long]1000000; key = 'k' } }
+    $bcL = Get-PantheonLiveBountyClock -Activity $bcA -NowMs 1300500
+    Test-Check 'Live (2026-12-15): life support''s time left and a timed bounty''s carry when they run out (for the overlay to count down itself)' {
+        $lsL.seconds -eq 135 -and $lsL.until -eq 1180000 -and $bcL.seconds -eq 60 -and $bcL.until -eq 1360000 }
+    $perfRoute = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json
+    Test-Check 'Helper (2026-12-15): /api/perf tells how long the helper''s own steps take, and needs the token' {
+        @($perfRoute.steps | Where-Object { $_.step -eq 'AlecaFrame watch' -and $_.n -ge 1 }).Count -eq 1 -and $perfRoute.since -gt 0 -and (Invoke-TestRequest -Path '/api/perf').Status -eq 401 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

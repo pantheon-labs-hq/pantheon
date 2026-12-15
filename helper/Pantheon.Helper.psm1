@@ -637,6 +637,27 @@ function Sync-PantheonLiveClues {
     } catch { Write-Host "Fornax clues: $($_.Exception.Message)" }
 }
 
+function Add-PantheonPerf {
+    # (2026-12-15, the owner: "more resilient to freezing") How long the helper's own steps take, to see what holds the
+    # live companion up (they run one after the other on one thread: a slow step stops the overlay's news). State.Perf:
+    # per step its count, total and longest (ms) and how often it took SlowMs or more, and the last 60 such; shown by
+    # /api/perf. Watch: a running stopwatch, read and started again (so the next step is timed from here); or Ms.
+    param($State, [string]$Name, $Watch = $null, [int]$Ms = -1, [int]$SlowMs = 400)
+    if (-not $State -or -not $State.PSObject.Properties['Perf']) { return }
+    if ($Watch) { $Ms = [int]$Watch.ElapsedMilliseconds; $Watch.Restart() }
+    if ($Ms -lt 0) { return }
+    $p = $State.Perf
+    if (-not $p) { $p = @{ since = (Get-PantheonNowMs); steps = @{}; slow = (New-Object System.Collections.ArrayList) }; $State.Perf = $p }
+    if (-not $p.steps.ContainsKey($Name)) {
+        if ($p.steps.Count -ge 200) { $Name = 'other' }
+        if (-not $p.steps.ContainsKey($Name)) { $p.steps[$Name] = @{ n = 0; total = [long]0; max = 0; maxAt = [long]0; slow = 0 } }
+    }
+    $s = $p.steps[$Name]
+    $s.n++; $s.total += $Ms
+    if ($Ms -gt $s.max) { $s.max = $Ms; $s.maxAt = (Get-PantheonNowMs) }
+    if ($Ms -ge $SlowMs) { $s.slow++; [void]$p.slow.Add(@{ at = (Get-PantheonNowMs); step = $Name; ms = $Ms }); while ($p.slow.Count -gt 60) { $p.slow.RemoveAt(0) } }
+}
+
 function Update-PantheonLiveWatch {
     # Plan 46 C1: follows EE.log every half second while EE.log reading is on (Pantheon.Live.psm1).
     param($State)
@@ -645,7 +666,20 @@ function Update-PantheonLiveWatch {
     if ($State.Live -and [math]::Abs($now - $State.Live.checkedAt) -lt 450) { return }
     # (2026-12-14, the owner: "more resilient to freezing") The overlay's sign that the helper is alive: a ring not
     # refreshed while this is fresh was dropped on purpose; while this is old the helper is busy and the ring stays.
-    if ($State.Overlay) { $State.Overlay.Box.Beat = [DateTime]::UtcNow }
+    if ($State.Overlay) {
+        $State.Overlay.Box.Beat = [DateTime]::UtcNow
+        # (2026-12-15) What the overlay's own thread could not do is told here (each different error once), and kept
+        # for /api/perf.
+        foreach ($oe in (Read-PantheonOverlayErrors -Overlay $State.Overlay)) {
+            Write-Host "Overlay: $oe"
+            if ($State.PSObject.Properties['OverlayFaults']) {
+                if (-not $State.OverlayFaults) { $State.OverlayFaults = New-Object System.Collections.ArrayList }
+                if ($State.OverlayFaults.Count -lt 50) { [void]$State.OverlayFaults.Add(@{ at = (Get-PantheonNowMs); text = [string]$oe }) }
+            }
+        }
+    }
+    # (2026-12-15) How long since the last look (about half a second when nothing holds the helper up): /api/perf.
+    if ($State.Live -and $State.Live.checkedAt) { Add-PantheonPerf -State $State -Name 'live: gap since the last look' -Ms ([int][math]::Min(600000, [math]::Abs($now - $State.Live.checkedAt))) -SlowMs 1500 }
     if (-not $State.Live) {
         $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
         # (2026-12-13) The squad's Warframes are named from the game data: each Warframe's folder ("/Lotus/Powersuits/
@@ -673,7 +707,9 @@ function Update-PantheonLiveWatch {
         }
     }
     $State.Live.checkedAt = $now
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     [void](Update-PantheonLiveFile -Live $State.Live)
+    Add-PantheonPerf -State $State -Name 'live: reading the log' -Watch $sw
     Sync-PantheonLiveClues -State $State
     if ($State.LogWatch) {
         # (2026-12-13) Each game launch's EE.log is mirrored before Warframe's next start writes over it.
@@ -681,12 +717,15 @@ function Update-PantheonLiveWatch {
         try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
         catch { Write-Host "Log watcher: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
     }
+    Add-PantheonPerf -State $State -Name 'live: clues and the log watcher' -Watch $sw
     # The next boss and Black Rain: a warning once their window opens (only once the log is read up to now).
     Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Update-PantheonOverlay -State $State
     Update-PantheonBossGauge -State $State
     Update-PantheonSiphonRings -State $State
+    Add-PantheonPerf -State $State -Name 'live: forecast and overlay' -Watch $sw
     Update-PantheonJoker -State $State
+    Add-PantheonPerf -State $State -Name 'live: the Joker look' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -706,7 +745,9 @@ function Update-PantheonLiveWatch {
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
     if ($win -eq [IntPtr]::Zero) { return }   # not in front: no look, and not counted as "no bar"
+    $sw.Restart()
     $bmp = [Pantheon.Vision]::CaptureWindow($win)
+    Add-PantheonPerf -State $State -Name 'live: taking a picture of the game' -Watch $sw
     if (-not $bmp) { return }
     try {
         if ($boss) {
@@ -743,7 +784,7 @@ function Update-PantheonLiveWatch {
             $ring = $(if ($State.Live.activity.objective.mode -eq 'interception') { [Pantheon.Vision]::ReactantRing($bmp, 70.5, 166) } else { -1 })
             if ($null -ne $rows) { Add-PantheonLiveSquadSample -Live $State.Live -At $nowMs -Rows $rows -Own $ring }
         }
-    } finally { $bmp.Dispose() }
+    } finally { $bmp.Dispose(); Add-PantheonPerf -State $State -Name 'live: reading the picture' -Watch $sw }
 }
 
 function Read-PantheonPortau {
@@ -938,7 +979,7 @@ function Update-PantheonJoker {
     if (-not (Import-PantheonLiveVision)) { return }
     [Pantheon.Chime]::Start()
     $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
-    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null } }
+    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; shotsUntil = $null } }
     $j = $State.Joker
     if ($State.Live.escMenuAt) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
@@ -961,7 +1002,7 @@ function Update-PantheonJoker {
                 $r = [Pantheon.Joker]::Find($bmp, [ref]$score)
                 if ($score -ge [Pantheon.Joker]::MinScore -and $r.Width -gt 0) {
                     [void]$j.shots.Add(@{ score = $score; img = [Pantheon.Joker]::Crop($bmp, $r, [int][math]::Max(120, 170 * $bmp.Height / 1080.0)) })
-                    if ($null -eq $j.shotsFrom) { $j.shotsFrom = $now }
+                    if ($null -eq $j.shotsFrom) { $j.shotsFrom = $now; $j.shotsUntil = (Get-PantheonNowMs) + 3000 }
                 }
             } finally { $bmp.Dispose() }
         }
@@ -979,7 +1020,10 @@ function Update-PantheonJoker {
     if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
-    $State.Overlay.Box.Joker = $(if ($j.img) { @{ img = $j.img; key = $j.key } } else { @{ img = $null; key = "$($status.mode)|$([int]($status.left * 30))"; mode = $status.mode; left = $status.left } })
+    $State.Overlay.Box.Joker = $(if ($j.img) { @{ img = $j.img; key = $j.key } } else { @{ img = $null; key = "$($status.mode)|$([int]($status.left * 30))"; mode = $status.mode; left = $status.left
+            # (2026-12-15) The three seconds are counted down by the overlay itself (the share of the span left), so the ring
+            # keeps turning while a picture is being looked at.
+            clocks = $(if ($status.mode -eq 'shooting' -and $j['shotsUntil']) { @(@{ field = 'left'; to = [long]$j['shotsUntil']; span = 3000 }) } else { $null }) } })
     $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
 }
 
@@ -1007,7 +1051,7 @@ function Update-PantheonSiphonRings {
     # ("Complete the mission in 6 minutes": its middle about 318 rows down, ending about 400 rows in). Life support's
     # time left takes the box when both run.
     $bcl = $(if (-not $lsl) { Get-PantheonLiveBountyClock -Activity $a -NowMs $nowMs } else { $null })
-    if ($bcl) { $lsl = @{ seconds = $bcl.seconds; x = 360; y = 311; label = 'Bounty' } }
+    if ($bcl) { $lsl = @{ seconds = $bcl.seconds; x = 360; y = 311; label = 'Bounty'; until = $bcl['until']; up = $true } }
     if (-not $rings.Count -and -not $lsl) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
@@ -1017,7 +1061,11 @@ function Update-PantheonSiphonRings {
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($rings.Count) { $State.Overlay.Box.Siphons = $rings; $State.Overlay.Box.SiphonsAt = [DateTime]::UtcNow }
     if ($lsl) {
-        $State.Overlay.Box.LifeLeft = @{ text = ($(if ($lsl['label']) { $lsl['label'] + ': ' } else { 'Time Left: ' }) + '{0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y }
+        # (2026-12-15, the owner: "more resilient to freezing") clocks: the overlay counts the time down itself to when it
+        # runs out, so it keeps going while the helper is busy (a bounty's seconds rounded up, as its text here is).
+        $lsLabel = $(if ($lsl['label']) { $lsl['label'] + ': ' } else { 'Time Left: ' })
+        $State.Overlay.Box.LifeLeft = @{ text = ($lsLabel + '{0}:{1:00}' -f [int][Math]::Floor($lsl.seconds / 60), ($lsl.seconds % 60)); x = [int]$lsl.x; y = [int]$lsl.y
+            clocks = $(if ($lsl['until']) { @(@{ field = 'text'; text = $lsLabel + '{t}'; to = [long]$lsl['until']; up = [bool]$lsl['up'] }) } else { $null }) }
         $State.Overlay.Box.LifeLeftAt = [DateTime]::UtcNow
     }
 }
@@ -1840,6 +1888,16 @@ function Invoke-PantheonApi {
                 trades     = @($trades)
             })
         }
+        '/api/perf' {
+            # (2026-12-15) How long the helper's own steps take (Add-PantheonPerf): what holds the live companion up; and
+            # what the overlay could not draw (overlayFaults).
+            # ?reset=1 starts the count again after answering.
+            $p = $State.Perf
+            $steps = @()
+            if ($p) { foreach ($k in @($p.steps.Keys | Sort-Object)) { $s = $p.steps[$k]; $steps += [ordered]@{ step = $k; n = $s.n; avgMs = [math]::Round($s.total / [math]::Max(1, $s.n), 1); maxMs = $s.max; maxAt = $s.maxAt; slow = $s.slow } } }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $(if ($p) { @($p.slow) } else { @() }); overlayFaults = $(if ($State.OverlayFaults) { @($State.OverlayFaults) } else { @() }) })
+            if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
+        }
         '/api/live' {
             # Plan 46 C1: the live companion's state (what the game is doing now, from EE.log as it is written).
             $on = (Get-PantheonUserSettings -Settings $State.Settings).eelog -eq 'on'
@@ -2600,7 +2658,7 @@ function Start-PantheonHelper {
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
-        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
+        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; Perf = $null; OverlayFaults = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null
@@ -2683,16 +2741,27 @@ function Start-PantheonHelper {
             $pending = $listener.BeginGetContext($null, $null)
             while (-not $pending.AsyncWaitHandle.WaitOne(500)) {
                 if (-not $state.Running) { break }
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-15) each step timed: /api/perf
                 try { Update-PantheonAlecaWatch -State $state } catch { Write-Host "AlecaFrame watch: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'AlecaFrame watch' -Watch $sw
                 try { Update-PantheonEeLogWatch -State $state } catch { Write-Host "EE.log watch: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'EE.log watch' -Watch $sw
                 try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
+                Add-PantheonPerf -State $state -Name 'live (the whole look)' -Watch $sw -SlowMs 100000
                 try { Update-PantheonNewsWatch -State $state } catch { Write-Host "News watch: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'news watch' -Watch $sw
                 try { Update-PantheonDeDropsWatch -State $state } catch { Write-Host "Drop tables watch: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'drop tables watch' -Watch $sw
                 try { Update-PantheonBackgroundWatch -State $state } catch { Write-Host "Background watch: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'background watch' -Watch $sw
                 try { Update-PantheonUpdaterWatch -State $state } catch { Write-Host "Game updater: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'game updater' -Watch $sw
                 try { Update-PantheonAppUpdateWatch -State $state } catch { Write-Host "Pantheon updates: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'Pantheon updates' -Watch $sw
                 if ($state.Tray) { try { Update-PantheonTrayState -State $state } catch { Write-Host "Tray: $($_.Exception.Message)" } }
+                Add-PantheonPerf -State $state -Name 'tray' -Watch $sw
                 try { Update-PantheonWindowState -State $state } catch { Write-Host "Window: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'window' -Watch $sw
             }
             if (-not $pending.IsCompleted) { break }
             # Busy periods must not starve the watches (each limits itself to one check per 2 s).
@@ -2700,12 +2769,19 @@ function Start-PantheonHelper {
             try { Update-PantheonEeLogWatch -State $state } catch { Write-Host "EE.log watch: $($_.Exception.Message)" }
             try { Update-PantheonWindowState -State $state } catch { Write-Host "Window: $($_.Exception.Message)" }   # a closed window or an "open" ask must not wait for a quiet moment
             $context = $listener.EndGetContext($pending)
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
             try {
                 Invoke-PantheonRequest -Context $context -State $state
             } catch {
                 try { Send-PantheonJson -Response $context.Response -Status 500 -Data @{ error = 'Internal error' } } catch { }
                 Write-Host "Request failed: $($_.Exception.Message)"
             }
+            $askedPath = ([string]$context.Request.RawUrl -split '\?', 2)[0]
+            Add-PantheonPerf -State $state -Name $(if ($askedPath.StartsWith('/api/')) { "request $askedPath" } else { 'request (a file)' }) -Watch $sw
+            # (2026-12-15, the owner: "more resilient to freezing") The live companion too (it limits itself to one look
+            # per 450 ms): a page asking once a second (Heimdall's own does) left it one look a second instead of two.
+            try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)" }
+            Add-PantheonPerf -State $state -Name 'live (the whole look)' -Watch $sw -SlowMs 100000
         }
         return 0
     } finally {

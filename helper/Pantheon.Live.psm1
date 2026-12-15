@@ -553,7 +553,7 @@ function Get-PantheonLiveBountyClock {
     $j = $a.job
     if (-not $j['limit'] -or $j['doneAt'] -or $j['failedAt'] -or -not $j['clockFrom']) { return $null }
     $left = [double]$j.limit - ($NowMs - [long]$j.clockFrom) / 1000.0
-    return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key }
+    return @{ seconds = [int][math]::Max(0, [math]::Ceiling($left)); limit = [int]$j.limit; key = $j.key; until = [long]$j.clockFrom + [long](1000 * [double]$j.limit) }
 }
 
 # (2026-12-13) Warframe names by the game's folder name ("DemonFrame" -> "Uriel"), set by the helper from the game data.
@@ -2696,7 +2696,7 @@ function Get-PantheonLiveLifeSupportLeft {
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -ge $st[$i - 1].value + 3) { $j = $i; break } }
     $last = $st[$n - 1]
     # Too short a stretch since the last capsule: the rate from the last stretch that had one (kept on the objective).
-    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Max(0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0)); pct = $last.value; x = $ls.x; y = $ls.y } }; return $null }
+    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Max(0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0)); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $o.lsRate) } }; return $null }
     # A line fitted through every step since the top, over 15 s at least: on a bright background the panel is read on
     # few looks, a step is taken late, and two steps alone gave 1:44 for several minutes (the owner's fissure Kuva
     # survival, 2026-12-12: 93% held 20 s, then 85, 81, 80 within 7 s, the screen going 88 down steadily).
@@ -2713,7 +2713,8 @@ function Get-PantheonLiveLifeSupportLeft {
     $o['lsRate'] = $rate
     $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
     if ($left -gt 900) { return $null }
-    return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y }
+    # (2026-12-15) until: when it runs out (Unix ms), for the overlay to count down by itself between the helper's looks.
+    return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $rate) }
 }
 
 function Add-PantheonLiveSiphonSample {
