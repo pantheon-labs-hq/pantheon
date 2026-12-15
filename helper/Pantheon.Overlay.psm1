@@ -332,6 +332,13 @@ namespace Pantheon {
             }
             # (2026-12-14, the owner: "the two rings should share the same display, health outside, segments inside")
             $inn = $d['inner']
+            if ($inn -and [int]$inn['segments'] -le 1) {
+                # (2026-12-14) A second phase's health: one arc, its share bright on a faint track.
+                $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ic = @($inn['colour'])
+                $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 70, 74, 84)), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir))
+                $sw = [single](3.6 * [Math]::Max(0, [Math]::Min(100, [int]$inn['pct'])))
+                if ($sw -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, $ic[0], $ic[1], $ic[2])), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single]-90, $sw) }
+            }
             if ($inn -and [int]$inn['segments'] -gt 1) {
                 $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ns = [int]$inn['segments']
                 $span = 360.0 / $ns; $gap = [Math]::Min(10.0, $span * 0.3); $full = [int][Math]::Round([int]$inn['pct'] * $ns / 100.0); $ic = @($inn['colour'])

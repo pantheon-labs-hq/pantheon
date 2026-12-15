@@ -710,7 +710,7 @@ function Update-PantheonLiveWatch {
             $bar = [Pantheon.Vision]::ReadBossBar($bmp)
             Add-PantheonLiveBarSample -Live $State.Live -At $nowMs -Seen ([bool]$bar.Found) -Fill $bar.Fill -Grey ([bool]$bar.Invulnerable) -Shield $bar.Shield
             # (2026-12-14) The bar's last reading and colour, for an Assassination boss's health ring.
-            if ($bar.Found -and $bar.Colour -and $bar.Fill -ge 0 -and $sa -and $sa.kind -eq 'mission') { $sa['bossBar'] = @{ fill = [double]$bar.Fill; colour = [string]$bar.Colour; at = $nowMs } }
+            if ($bar.Found -and $bar.Colour -and $bar.Fill -ge 0 -and $sa -and $sa.kind -eq 'mission') { [void](Update-PantheonLiveBossBar -Activity $sa -Fill ([double]$bar.Fill) -Colour ([string]$bar.Colour) -NowMs $nowMs) }
             # (2026-12-14, the owner: the plates ring "isn't counting right": not every mine in the log breaks one) A boss with
             # plates: the intact ones read off its bar.
             if ($sa -and $sa.Contains('assassinBoss') -and $sa['assassinBoss']['plates']) {

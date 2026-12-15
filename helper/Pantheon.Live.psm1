@@ -201,6 +201,29 @@ function Get-PantheonLiveForecast {
     return $out
 }
 
+function Update-PantheonLiveBossBar {
+    # (2026-12-14, the owner: "assassination health bars should never go back up. Each display update should be verified
+    # by multiple screen comparisons.") One read of the boss bar off the screen. Activity.bossBar moves only when the last
+    # 3 reads agree (one colour, within 4%), and then only down; it starts over when the boss's phase changes (the twins'
+    # bar fills again outside). Returns whether it moved.
+    param($Activity, [double]$Fill, [string]$Colour, [long]$NowMs)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
+    $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
+    if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
+    $l = $a['bossBarReads'].list
+    [void]$l.Add(@{ fill = $Fill; colour = $Colour })
+    while ($l.Count -gt 3) { $l.RemoveAt(0) }
+    if ($l.Count -lt 3) { return $false }
+    $fs = @($l | ForEach-Object { [double]$_.fill })
+    if (@($l | Where-Object { $_.colour -ne $Colour }).Count -or (($fs | Measure-Object -Maximum).Maximum - ($fs | Measure-Object -Minimum).Minimum) -gt 0.04) { return $false }
+    $v = ($fs | Measure-Object -Maximum).Maximum
+    $cur = $(if ($a.Contains('bossBar') -and [int]$a['bossBar'].stage -eq $stage) { $a['bossBar'] } else { $null })
+    if ($cur -and $v -ge [double]$cur.fill -and $Colour -eq $cur.colour) { return $false }
+    $a['bossBar'] = @{ fill = $(if ($cur) { [math]::Min($v, [double]$cur.fill) } else { $v }); colour = $Colour; at = $NowMs; stage = $stage }
+    return $true
+}
+
 function Get-PantheonLiveAssassinRings {
     # (2026-12-14, the owner's ask) An Assassination's boss once it has come in, for the rest of the mission: one ring.
     # Outside, its health (the boss bar the screen shows, Activity.bossBar @{ fill; colour; at }, in the bar's own colour:
@@ -225,7 +248,17 @@ function Get-PantheonLiveAssassinRings {
     $p1done = [bool]$n -and ($mines -gt 0 -or $seen -or ($bar -and $bar.colour -eq 'grey'))
     $hp = $(if ($p1done) { 0 } elseif ($bar) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$bar.fill))) } else { 100 })
     $hc = $(if ($p1done) { $grey } elseif ($bar -and $cols.ContainsKey([string]$bar.colour)) { $cols[[string]$bar.colour] } else { $cols.armour })
-    if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = 'its health'; colour = $hc; label = "$hp%"; inner = $null } }
+    # (2026-12-14, the owner: "This last boss should also have double rings since it has two phases") A boss with two
+    # health phases (the twins): phase 1 outside, phase 2 inside, each its own bar.
+    if (-not $n -and [int]$bo['phases'] -eq 2) {
+        $st = [int]$bo['stage']; $ph = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' })
+        $cur = $(if ($bar -and [int]$bar.stage -eq [math]::Max(1, $st)) { $bar } else { $null })
+        $v = $(if ($cur) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$cur.fill))) } else { 100 })
+        $vc = $(if ($cur -and $cols.ContainsKey([string]$cur.colour)) { $cols[[string]$cur.colour] } else { $cols.health })
+        if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc } } }
+        return @{ pct = $v; title = [string]$bo.name; sub = "phase 1: $ph"; colour = $vc; label = "$v%"; inner = @{ pct = 100; segments = 0; colour = $vc } }
+    }
+    if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' }); colour = $hc; label = "$hp%"; inner = $null } }
     $left = $(if ($seen) { [math]::Min($n, [int]$seen.left) } else { [math]::Max(0, $n - $mines) })
     $inner = @{ pct = [int][math]::Round(100.0 * $left / $n); segments = $n; colour = $silver }
     if ($p1done) { return @{ pct = 0; title = [string]$bo.name; sub = "plates: $left of $n left, hit its mines back"; colour = $hc; label = "$left/$n"; inner = $inner } }
@@ -1174,6 +1207,14 @@ function Add-PantheonLiveModeLine {
                 $first = -not $d.twinPhase
                 if ($d.twinPhase -ne $phase) {
                     $d.twinPhase = $phase; $d.twinPhaseAt = $At
+                    # (2026-12-14, the owner's ask) The twins are an Assassination's boss: their ring from the fight's start, its
+                    # stage as the ring's line, "defeated" once beaten.
+                    $ta = $Live.activity
+                    if ($ta -and $ta.kind -eq 'mission') {
+                        if (-not $ta.Contains('assassinBoss')) { $ta['assassinBoss'] = @{ name = 'Jeldrin & Zoff'; at = $At; plates = 0; phases = 2; stage = 1 } }
+                        if ($phase -match '^(Halfway|Outside|Execute)') { $ta['assassinBoss']['stage'] = 2 }
+                        if ($phase -eq 'Defeated') { $ta['assassinBoss']['done'] = $true } else { $ta['assassinBoss']['phase'] = ($phase -replace ':.*$', '').ToLower() }
+                    }
                     # A bounty timed from reaching the twins starts its clock now.
                     $jb = $Live.activity.job
                     if ($first -and $jb -and $jb['limit'] -and -not $jb['clockFrom'] -and $script:LiveJobClockFrom[[string]$jb.key] -eq 'twins') {
@@ -2118,7 +2159,7 @@ function Add-PantheonLiveLines {
                     }
                     $d = @{ who = $who; what = $what; how = $m.Groups['how'].Value; at = $at; by = $by; level = $(if ($m.Groups['lvl'].Success) { [int]$m.Groups['lvl'].Value } else { $null }); with = $with; revivedAt = [long]0 }
                     [void]$a.downs.Add($d)
-                    $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } else { "A squad companion ($who)" })
+                    $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } elseif ($a.squad -gt 1) { "A squad companion ($who)" } else { "A companion ($who)" })
                     # (2026-12-15, the owner: "I don't have a Smeeta equipped") The line names a companion by its kind only, never whose:
                     # told as the squad's, not as the player's.
                     $verb = $(if ($d.how -eq 'killed') { $(if ($what -eq 'player') { $(if ($name -eq 'You') { 'were killed' } else { 'was killed' }) } else { 'died' }) } else { $(if ($name -eq 'You') { 'were downed' } else { 'was downed' }) })
@@ -2153,7 +2194,7 @@ function Add-PantheonLiveLines {
                     }
                     if ($d) {
                         $d.revivedAt = $at
-                        $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } else { "A squad companion ($($d.who))" })
+                        $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } elseif ($a.squad -gt 1) { "A squad companion ($($d.who))" } else { "A companion ($($d.who))" })
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text ("$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived')
                         $Live.lastRevive.event = $Live.events[$Live.events.Count - 1]
                     }
@@ -2812,4 +2853,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
