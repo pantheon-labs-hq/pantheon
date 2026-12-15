@@ -8,6 +8,38 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $scratch = Join-Path $repoRoot ('tests\out\run-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 
+# (2026-12-15) A run's folder was never removed: 920 of them had gathered by then (250,000 files, 650 MB). At the
+# start of a run the earlier ones go, all but the newest three, which stay for looking into a run that failed. Only
+# folders named as this script names them (run-<digits>), and only directly in tests\out. A link inside one is
+# removed as a link, never what it points at; a folder that cannot be removed (a file in use) is left for a later run.
+function Remove-TestFolderTree {
+    param([string]$Path)
+    $dir = New-Object System.IO.DirectoryInfo($Path)
+    if (-not $dir.Exists) { return }
+    if (-not ($dir.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        foreach ($entry in $dir.GetFileSystemInfos()) {
+            if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $entry.Delete() }
+            elseif ($entry -is [System.IO.DirectoryInfo]) { Remove-TestFolderTree -Path $entry.FullName }
+            else { if ($entry.Attributes -band [System.IO.FileAttributes]::ReadOnly) { $entry.Attributes = [System.IO.FileAttributes]::Normal }; $entry.Delete() }
+        }
+        if ($dir.Attributes -band [System.IO.FileAttributes]::ReadOnly) { $dir.Attributes = [System.IO.FileAttributes]::Directory }
+    }
+    $dir.Delete()
+}
+function Remove-TestOldRun {
+    # Removes the run folders in $OutRoot older than the newest $Keep (the run named $Current not counted, and never
+    # removed). Returns the names of the folders removed.
+    param([string]$OutRoot, [string]$Current, [int]$Keep = 3)
+    $gone = @()
+    if (-not (Test-Path -LiteralPath $OutRoot)) { return $gone }
+    $earlier = @(Get-ChildItem -LiteralPath $OutRoot -Directory -Force | Where-Object { $_.Name -match '^run-\d{10,17}$' -and $_.Name -ne $Current } | Sort-Object { [decimal]$_.Name.Substring(4) } -Descending)
+    foreach ($old in @($earlier | Select-Object -Skip $Keep)) {
+        try { Remove-TestFolderTree -Path $old.FullName; $gone += $old.Name } catch { }
+    }
+    return $gone
+}
+try { [void](Remove-TestOldRun -OutRoot (Join-Path $repoRoot 'tests\out') -Current (Split-Path -Leaf $scratch)) } catch { }
+
 # (2026-12-15) EE.log is read both ways all through this run. Since that day a reader tries a pattern only on the lines
 # that can match it; with this table in place (Pantheon.EeLog: Compare-PantheonEeBothWays) every text a reader is given,
 # by a check or by the helper below, is also read the old way, every rule on every line, and the matches are compared.
@@ -5647,6 +5679,38 @@ info={
         $lfSaid -match 'could not be written' -and $lfAfter[0] -ceq $lfBefore -and $lfAfter[1] -eq 0 -and $lfR4.same -and $lfR4.text -match '"creditsReward":9003' -and $lfR4.count -eq 6 -and (& $lfOlderIds $lfR4.text) -eq 2 -and $lfR5.same }
     Test-Check 'Ledger file: after all the writing in these checks no ".part" file is left in either made-up data folder' {
         @(Get-ChildItem -LiteralPath $lkA.DataRoot, $lkB.DataRoot -Recurse -File -Filter '*.part').Count -eq 0 }
+    # (2026-12-15) The suite clears its own earlier runs: tried on a made-up tests\out inside this run's folder.
+    $prRoot = Join-Path $scratch 'prune-check'; $prOut = Join-Path $prRoot 'tests\out'; $prElse = Join-Path $prRoot 'elsewhere'
+    try {
+        [void](New-Item -ItemType Directory -Path $prOut -Force); [void](New-Item -ItemType Directory -Path $prElse -Force)
+        [IO.File]::WriteAllText((Join-Path $prElse 'kept.txt'), 'stays')
+        foreach ($prTurn in 1..6) {
+            $prDir = Join-Path $prOut ('run-' + (1700000000000 + $prTurn))
+            [void](New-Item -ItemType Directory -Path (Join-Path $prDir 'data\deep') -Force)
+            [IO.File]::WriteAllText((Join-Path $prDir 'data\deep\file.txt'), 'x')
+        }
+        $prOldest = Join-Path $prOut 'run-1700000000001'
+        $prLocked = Join-Path $prOldest 'data\read-only.txt'; [IO.File]::WriteAllText($prLocked, 'x'); [IO.File]::SetAttributes($prLocked, [IO.FileAttributes]::ReadOnly)
+        [void](New-Item -ItemType Junction -Path (Join-Path $prOldest 'data\link') -Target $prElse)
+        [void](New-Item -ItemType Directory -Path (Join-Path $prOut 'run-notes') -Force); [void](New-Item -ItemType Directory -Path (Join-Path $prOut 'run-1700000000002-kept') -Force)
+        [IO.File]::WriteAllText((Join-Path $prOut 'progress.json'), '{}')
+        $prGone = @(Remove-TestOldRun -OutRoot $prOut -Current 'run-1700000000006')
+        $prLeft = @(Get-ChildItem -LiteralPath $prOut -Force | ForEach-Object { $_.Name } | Sort-Object) -join ' '
+        $prTarget = (Test-Path -LiteralPath (Join-Path $prElse 'kept.txt')) -and [IO.File]::ReadAllText((Join-Path $prElse 'kept.txt')) -eq 'stays'
+        $prAgain = @(Remove-TestOldRun -OutRoot $prOut -Current 'run-1700000000006')
+        $prNoFolder = @(Remove-TestOldRun -OutRoot (Join-Path $prRoot 'not-there') -Current 'run-1')
+        # A file in use: the folder is left (with whatever could not go) and nothing is thrown.
+        $prBusyDir = Join-Path $prOut 'run-1700000000000'; [void](New-Item -ItemType Directory -Path $prBusyDir -Force)
+        $prBusy = [IO.File]::Open((Join-Path $prBusyDir 'held.txt'), 'Create', 'ReadWrite', 'None')
+        try { $prHeld = @(Remove-TestOldRun -OutRoot $prOut -Current 'run-1700000000006') } finally { $prBusy.Dispose() }
+        $prHeldLeft = Test-Path -LiteralPath $prBusyDir
+        $prLater = @(Remove-TestOldRun -OutRoot $prOut -Current 'run-1700000000006')
+    } finally { try { Remove-TestFolderTree -Path $prRoot } catch { } }
+    Test-Check 'The suite clears its own earlier runs (2026-12-15): of the run folders in tests\out the newest three before this run stay and the older ones go, read-only files with them; folders not named like a run stay; a link in an old run is removed as a link (what it points at stays); a folder with a file in use is left for a later run' {
+        ($prGone -join ' ') -eq 'run-1700000000002 run-1700000000001' -and
+        $prLeft -eq 'progress.json run-1700000000002-kept run-1700000000003 run-1700000000004 run-1700000000005 run-1700000000006 run-notes' -and
+        $prTarget -and $prAgain.Count -eq 0 -and $prNoFolder.Count -eq 0 -and $prHeld.Count -eq 0 -and $prHeldLeft -and ($prLater -join ' ') -eq 'run-1700000000000' -and -not (Test-Path -LiteralPath $prRoot)
+    }
     # --- (2026-12-15) Code rule: a try has two catch clauses at most, each for one type at most ---
     # Windows PowerShell 5.1 compiles a function in the background when it has run 32 times. From then on a failure
     # that belongs to the third or a later catch clause of a try is given to the clause BEFORE it: with
