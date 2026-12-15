@@ -202,30 +202,34 @@ function Get-PantheonLiveForecast {
 }
 
 function Get-PantheonLiveAssassinRings {
-    # (2026-12-14, the owner's ask) An Assassination's boss once it has come in, until it is beaten: its health ring (the
-    # boss bar the screen shows, Activity.bossBar @{ fill; colour; at }, in the bar's own colour: gold armour, red health)
-    # and, for Kigah's Thumper, a second ring of its 9 armour plates (the mines sent into it, from the log). @{ health;
-    # plates } (each @{ pct; title; sub; colour; segments; label } or $null), or $null when no such boss is up.
+    # (2026-12-14, the owner's ask) An Assassination's boss once it has come in, for the rest of the mission: one ring.
+    # Outside, its health (the boss bar the screen shows, Activity.bossBar @{ fill; colour; at }, in the bar's own colour:
+    # gold armour, red health); for Kigah's Thumper, inside it, its 9 armour plates in segments (as the screen shows them,
+    # Activity.bossPlates @{ left; at }, else from the mines in the log). Once beaten it stays, "defeated" (the owner).
+    # @{ pct; title; sub; colour; label; inner } (inner: @{ pct; segments; colour } or $null), or $null when no such boss.
     param($Activity)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.Contains('assassinBoss')) { return $null }
     $bo = $a['assassinBoss']
     $mines = $(if ($a.Contains('thumperMines')) { [int]$a['thumperMines'] } else { 0 })
-    if ($bo['plates'] -and $mines -ge [int]$bo['plates']) { $bo['done'] = $true }
-    if ($bo['done']) { return $null }
-    $bar = $(if ($a.Contains('bossBar')) { $a['bossBar'] } else { $null })
-    $cols = @{ armour = @(217, 163, 54); health = @(214, 48, 48); shield = @(0, 200, 240); overshield = @(170, 90, 220); grey = @(150, 152, 150) }
-    # Phase 1 is over once the plates are being broken (a mine in), or the bar has gone grey (it cannot be hurt there).
-    $p1done = [bool]$bo['plates'] -and ($mines -gt 0 -or ($bar -and $bar.colour -eq 'grey'))
-    $hp = $(if ($p1done) { 0 } elseif ($bar) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$bar.fill))) } else { 100 })
-    $hc = $(if ($bar -and $cols.ContainsKey([string]$bar.colour) -and -not $p1done) { $cols[[string]$bar.colour] } elseif ($p1done) { $cols.grey } else { $cols.armour })
-    $health = @{ pct = $hp; title = [string]$bo.name; sub = $(if ($p1done) { 'phase 1 done' } elseif ($bo['plates']) { 'phase 1: its health bar' } else { 'its health bar' }); colour = $hc }
-    $plates = $null
-    if ($bo['plates']) {
-        $n = [int]$bo['plates']; $left = [math]::Max(0, $n - $mines)
-        $plates = @{ pct = [int][math]::Round(100 * $left / $n); title = 'Armour plates'; sub = 'hit its mines back at it'; colour = @(205, 210, 220); segments = $n; label = "$left/$n" }
+    if ($a.Contains('thumperWon')) { $bo['done'] = $true }
+    $n = [int]$bo['plates']
+    $grey = @(150, 152, 150); $silver = @(205, 210, 220)
+    if ($bo['done']) {
+        return @{ pct = 0; title = [string]$bo.name; sub = 'defeated'; colour = $grey; label = 'Dead'; inner = $(if ($n) { @{ pct = 0; segments = $n; colour = $silver } } else { $null }) }
     }
-    return @{ health = $health; plates = $plates }
+    $bar = $(if ($a.Contains('bossBar')) { $a['bossBar'] } else { $null })
+    $seen = $(if ($a.Contains('bossPlates')) { $a['bossPlates'] } else { $null })
+    $cols = @{ armour = @(217, 163, 54); health = @(214, 48, 48); shield = @(0, 200, 240); overshield = @(170, 90, 220); grey = $grey }
+    # Phase 1 is over once the plates are being broken (shown, or a mine in), or the bar has gone grey.
+    $p1done = [bool]$n -and ($mines -gt 0 -or $seen -or ($bar -and $bar.colour -eq 'grey'))
+    $hp = $(if ($p1done) { 0 } elseif ($bar) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$bar.fill))) } else { 100 })
+    $hc = $(if ($p1done) { $grey } elseif ($bar -and $cols.ContainsKey([string]$bar.colour)) { $cols[[string]$bar.colour] } else { $cols.armour })
+    if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = 'its health'; colour = $hc; label = "$hp%"; inner = $null } }
+    $left = $(if ($seen) { [math]::Min($n, [int]$seen.left) } else { [math]::Max(0, $n - $mines) })
+    $inner = @{ pct = [int][math]::Round(100.0 * $left / $n); segments = $n; colour = $silver }
+    if ($p1done) { return @{ pct = 0; title = [string]$bo.name; sub = "plates: $left of $n left, hit its mines back"; colour = $hc; label = "$left/$n"; inner = $inner } }
+    return @{ pct = $hp; title = [string]$bo.name; sub = "phase 1: its health"; colour = $hc; label = "$hp%"; inner = $inner }
 }
 
 function Get-PantheonLiveBossRing {
@@ -1941,7 +1945,7 @@ function Add-PantheonLiveLines {
                     if (-not $tv -or ($at - $tv.first) -gt 2000) { $tv = @{ first = [long]$at; n = 0; told = $(if ($tv) { $tv.told } else { [long]-1 }) }; $a['thumperVolley'] = $tv }
                     $tv.n++
                     # Not once the ninth mine is in: the boss's death throws its last mines out.
-                    if ($tv.n -eq 5 -and ($tv.told -lt 0 -or ($at - $tv.told) -gt 8000) -and -not ($a.Contains('thumperMines') -and $a['thumperMines'] -ge 9)) {
+                    if ($tv.n -eq 5 -and ($tv.told -lt 0 -or ($at - $tv.told) -gt 8000) -and -not $a.Contains('thumperWon')) {
                         $tv.told = [long]$at
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper scattered its mines: knock them back into it'
                     }
@@ -1953,7 +1957,7 @@ function Add-PantheonLiveLines {
                 }
             }
             'thumperNova' {
-                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('thumperMines') -and $a['thumperMines'] -ge 9)) {
+                if ($a -and $a.kind -eq 'mission' -and -not $a.Contains('thumperWon')) {
                     $tn = $(if ($a.Contains('thumperNovaAt')) { [long]$a['thumperNovaAt'] } else { [long]-1 })
                     if ($tn -lt 0 -or ($at - $tn) -gt 8000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper charges its Supernova: get clear of it (about 10 s)' -Notify }
                     $a['thumperNovaAt'] = [long]$at
@@ -1976,8 +1980,13 @@ function Add-PantheonLiveLines {
                     $avn = $m.Groups['av'].Value
                     $mw = $(if ($mw) { $(if ($Live.self -and $mw -eq $Live.self) { 'You' } else { $mw }) } elseif ($avn -match '^TennoAvatar') { 'A Warframe' } elseif ($avn -match 'Clone') { 'A clone' } elseif ($avn -match 'Pet|Sentinel|Kubrow|Kavat|Moa|Predasite|Vulpaphyla|Hound') { 'A companion' } else { 'An ally' })
                     # (2026-12-14, the owner: "assume the ninth mine is the one that ends the bossfight")
-                    if ($a['thumperMines'] -eq 9) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent the ninth mine into the Thumper: its last plate breaks and the fight is won" }
-                    elseif ($a['thumperMines'] -lt 9) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)" }
+                    # (2026-12-14, the owner: the plates "isn't counting right") Not every mine in the log breaks a plate: while the
+                    # screen still shows more than one plate, the ninth is only counted, and the win is told at the mine after.
+                    $seen = $(if ($a.Contains('bossPlates')) { $a['bossPlates'] } else { $null })
+                    $won = $a['thumperMines'] -ge 9 -and -not ($seen -and [int]$seen.left -gt 1)
+                    if ($a.Contains('thumperWon')) { }
+                    elseif ($won) { $a['thumperWon'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw broke the Thumper's last plate: the fight is won" }
+                    else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)" }
                 }
             }
             'thumperLaser' {

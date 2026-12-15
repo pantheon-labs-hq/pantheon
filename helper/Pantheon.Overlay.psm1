@@ -330,6 +330,16 @@ namespace Pantheon {
                     $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * $len + $(if ($p + $len -ge $pct) { 0 } else { 0.6 })))
                 }
             }
+            # (2026-12-14, the owner: "the two rings should share the same display, health outside, segments inside")
+            $inn = $d['inner']
+            if ($inn -and [int]$inn['segments'] -gt 1) {
+                $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ns = [int]$inn['segments']
+                $span = 360.0 / $ns; $gap = [Math]::Min(10.0, $span * 0.3); $full = [int][Math]::Round([int]$inn['pct'] * $ns / 100.0); $ic = @($inn['colour'])
+                for ($q = 0; $q -lt $ns; $q++) {
+                    $c = $(if ($q -lt $full) { [System.Drawing.Color]::FromArgb(255, $ic[0], $ic[1], $ic[2]) } else { [System.Drawing.Color]::FromArgb(255, 70, 74, 84) })
+                    $g.DrawArc((New-Object System.Drawing.Pen $c, $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
+                }
+            }
             $t = $(if ($d['label']) { [string]$d['label'] } else { "$pct%" }); $sz = $g.MeasureString($t, $gaugeBox.small)
             $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
             $tx = [single]($cx + $r + 10 * $k)
@@ -424,7 +434,7 @@ namespace Pantheon {
                 # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                 $gx0 = $Box['GaugeX']
                 # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ',')
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ','), $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)

@@ -402,6 +402,35 @@ namespace Pantheon
             return r;
         }
 
+        // (2026-12-14, the owner: "the segment health bar isn't counting right") A boss bar cut into plates (Kigah's Thumper:
+        // 9), each intact one carrying a white diamond in its middle, a broken one only the thin empty line. The diamonds'
+        // middles sit evenly across the bar (608 of 1080-high rows wide, centred, row 92): intact ones show 13-37 near-white
+        // pixels in a 19x15 box, broken ones none (the owner's frames). Returns the intact plates, or -1 while the bar is
+        // a coloured fill (gold or red: phase 1) or no diamond shows at all.
+        public static int ReadBossPlates(Bitmap bmp, int count)
+        {
+            if (bmp == null || count < 1) return -1;
+            int w = bmp.Width, h = bmp.Height; double s = h / 1080.0;
+            int half = (int)Math.Round(304 * s), left = w / 2 - half, len = 2 * half, y0 = (int)Math.Round(92 * s);
+            int rx = (int)Math.Round(9 * s), ry = (int)Math.Round(7 * s), need = Math.Max(4, (int)Math.Round(6 * s * s));
+            if (left - rx < 0 || left + len + rx >= w || y0 + ry >= h || h < 300) return -1;
+            int intact = 0, coloured = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int cx = (int)(left + (i + 0.5) * len / count), white = 0;
+                for (int dx = -rx; dx <= rx; dx++) for (int dy = -ry; dy <= ry; dy++)
+                {
+                    Color p = bmp.GetPixel(cx + dx, y0 + dy);
+                    int mn = Math.Min(p.R, Math.Min(p.G, p.B)), mx = Math.Max(p.R, Math.Max(p.G, p.B));
+                    if (mn > 185 && mx - mn < 30) white++;
+                    else if (BarColour(p.R, p.G, p.B) == "armour" || BarColour(p.R, p.G, p.B) == "health") coloured++;
+                }
+                if (white >= need) intact++;
+            }
+            if (coloured > count * 40 * s * s || intact == 0) return -1;
+            return intact;
+        }
+
         // The boss bar's colours (owner's gauntlet frames): red CE2828, gold D9A336, cyan 00D6FF, green (status
         // damage), purple overshield, and the neutral grey of a boss that can't be hurt (5A5C59; the empty part is
         // blue-grey, e.g. 4C6162, and shows the scene).

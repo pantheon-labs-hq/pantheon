@@ -4248,8 +4248,8 @@ info={
         '66.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
         '68.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
     Test-Check 'Live (2026-12-14): the ninth mine into the Thumper told as the one that wins the fight; none counted past it' {
-        $x = @($t9.events | Where-Object { $_.text -like '*mine into the Thumper*' } | ForEach-Object { $_.text })
-        $x.Count -eq 9 -and $x[8] -eq 'A companion sent the ninth mine into the Thumper: its last plate breaks and the fight is won' -and $x[7] -like '*(8 so far*' }
+        $x = @($t9.events | Where-Object { $_.text -like '*mine into the Thumper*' -or $_.text -like '*last plate*' } | ForEach-Object { $_.text })
+        $x.Count -eq 9 -and $x[8] -eq "A companion broke the Thumper's last plate: the fight is won" -and $x[7] -like '*(8 so far*' }
     $tn = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $tn -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
@@ -4296,6 +4296,7 @@ info={
         '52.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
         '54.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
     $r2 = Get-PantheonLiveAssassinRings -Activity $tr.activity
+    $tr.activity['bossPlates'] = @{ left = 7; at = 0 }; $r2s = Get-PantheonLiveAssassinRings -Activity $tr.activity; $tr.activity.Remove('bossPlates')
     Add-PantheonLiveLines -Live $tr -Lines @(        '56.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
         '58.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
         '60.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
@@ -4304,9 +4305,9 @@ info={
         '66.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
     $r3 = Get-PantheonLiveAssassinRings -Activity $tr.activity
     Test-Check 'Live (2026-12-14): an Assassination boss''s rings: none before it comes in; the Thumper''s health in the bar''s colour, then its 9 plates as mines go in; none once beaten' {
-        $null -eq $r0 -and $r1.health.pct -eq 42 -and $r1.health.title -eq "Kigah's Thumper" -and (@($r1.health.colour) -join ',') -eq '214,48,48' -and
-        $r1.plates.label -eq '9/9' -and $r1.plates.segments -eq 9 -and
-        $r2.health.pct -eq 0 -and $r2.health.sub -eq 'phase 1 done' -and $r2.plates.label -eq '6/9' -and $r2.plates.pct -eq 67 -and $null -eq $r3 -and
+        $null -eq $r0 -and $r1.pct -eq 42 -and $r1.label -eq '42%' -and $r1.title -eq "Kigah's Thumper" -and (@($r1.colour) -join ',') -eq '214,48,48' -and
+        $r1.inner.pct -eq 100 -and $r1.inner.segments -eq 9 -and
+        $r2.pct -eq 0 -and $r2.label -eq '6/9' -and $r2s.label -eq '7/9' -and $r2.inner.pct -eq 67 -and $r3.sub -eq 'defeated' -and $r3.inner.pct -eq 0 -and
         (Test-PantheonLiveBossWindow -Live $tr -NowMs 0) -eq $false }
     $tg = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $tg -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -4315,7 +4316,34 @@ info={
     $tg.activity['bossBar'] = @{ fill = 0.9; colour = 'armour'; at = 0 }
     $rg = Get-PantheonLiveAssassinRings -Activity $tg.activity
     Test-Check 'Live (2026-12-14): any Assassination boss gets its health ring at its intro (no plates ring)' {
-        $rg.health.pct -eq 90 -and (@($rg.health.colour) -join ',') -eq '217,163,54' -and $null -eq $rg.plates -and (Test-PantheonLiveBossWindow -Live $tg -NowMs 0) }
+        $rg.pct -eq 90 -and (@($rg.colour) -join ',') -eq '217,163,54' -and $null -eq $rg.inner -and (Test-PantheonLiveBossWindow -Live $tg -NowMs 0) }
+    $pb = New-Object System.Drawing.Bitmap 1920, 1080
+    $pg = [System.Drawing.Graphics]::FromImage($pb); $pg.Clear([System.Drawing.Color]::FromArgb(40, 60, 50))
+    for ($pi = 0; $pi -lt 6; $pi++) { $pcx = [int](960 - 304 + ($pi + 0.5) * 608 / 9); $pg.FillRectangle([System.Drawing.Brushes]::White, $pcx - 4, 88, 9, 9) }
+    $plates6 = [Pantheon.Vision]::ReadBossPlates($pb, 9)
+    $pg.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(217, 163, 54))), 656, 87, 608, 8); $platesGold = [Pantheon.Vision]::ReadBossPlates($pb, 9)
+    $pg.Dispose(); $pb.Dispose()
+    Test-Check 'Vision (2026-12-14): a boss bar''s plates read by their diamonds (6 of 9 intact); a gold fill is not plates' { $plates6 -eq 6 -and $platesGold -eq -1 }
+    $tx = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $tx -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
+        '40.000 Sys [Info]: Cinematic /Layer4/Layer10/LotusCinematic0 Start, 1 scene(s), first: /Lotus/Animations/Cinematics/TauHighMoon/Thumper/ThumperBossIntro01_cin.fbx',
+        '50.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '52.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '54.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '56.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '58.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '60.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '62.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '64.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
+    $tx.activity['bossPlates'] = @{ left = 2; at = 0 }
+    Add-PantheonLiveLines -Live $tx -Lines @(        '66.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
+    $rx9 = Get-PantheonLiveAssassinRings -Activity $tx.activity
+    $tx.activity['bossPlates'] = @{ left = 1; at = 0 }
+    Add-PantheonLiveLines -Live $tx -Lines @(        '68.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8')
+    Test-Check 'Live (2026-12-14): a mine that broke no plate: the ninth counted while the screen shows two plates, the win told at the next' {
+        $x = @($tx.events | Where-Object { $_.text -like '*Thumper*' -and $_.text -like '*mine*' -or $_.text -like '*last plate*' } | ForEach-Object { $_.text })
+        $rx9.label -eq '2/9' -and @($x | Where-Object { $_ -like '*(9 so far*' }).Count -eq 1 -and $x[-1] -eq "A companion broke the Thumper's last plate: the fight is won" -and (Get-PantheonLiveAssassinRings -Activity $tx.activity).sub -eq 'defeated' }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
