@@ -237,14 +237,17 @@ function Update-PantheonLiveBossBar {
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
     $l = $a['bossBarReads'].list
     [void]$l.Add(@{ fill = $Fill; colour = $Colour })
-    while ($l.Count -gt 6) { $l.RemoveAt(0) }
+    while ($l.Count -gt 8) { $l.RemoveAt(0) }
     $cur = $(if ($a.Contains('bossBar') -and [int]$a['bossBar'].stage -eq $stage) { $a['bossBar'] } else { $null })
     $need = $(if (-not $cur -or ($Fill -lt [double]$cur.fill - 0.15)) { 6 } else { 3 })
+    # (2026-12-14, the twins' adds break: a steady grey 60% stayed "checking" for a minute) Enough of the recent reads
+    # agreeing, not every one in a row: $need of the last $need + 2 within 4% of this read, in its colour (a flash
+    # over the bar now and then no longer starts the count again).
     if ($l.Count -lt $need) { return $false }
-    $last = @($l | Select-Object -Last $need)
-    $fs = @($last | ForEach-Object { [double]$_.fill })
-    if (@($last | Where-Object { $_.colour -ne $Colour }).Count -or (($fs | Measure-Object -Maximum).Maximum - ($fs | Measure-Object -Minimum).Minimum) -gt 0.04) { return $false }
-    $v = ($fs | Measure-Object -Maximum).Maximum
+    $win = @($l | Select-Object -Last ($need + 2))
+    $ok = @($win | Where-Object { $_.colour -eq $Colour -and [math]::Abs([double]$_.fill - $Fill) -le 0.04 })
+    if ($ok.Count -lt $need) { return $false }
+    $v = (@($ok | ForEach-Object { [double]$_.fill }) | Measure-Object -Maximum).Maximum
     if ($cur -and $v -ge [double]$cur.fill -and $Colour -eq $cur.colour) { return $false }
     $a['bossBar'] = @{ fill = $(if ($cur) { [math]::Min($v, [double]$cur.fill) } else { $v }); colour = $Colour; at = $NowMs; stage = $stage }
     return $true

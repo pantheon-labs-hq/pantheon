@@ -4416,6 +4416,15 @@ info={
         '11.100 Sys [Info]: Created /Lotus/Interface/SyndicateTitleEarned.swf')
     Test-Check 'Live (2026-12-14): a syndicate rank-up told once the title is earned: the syndicate, the title and its standing' {
         @($rku.events | Where-Object { $_.text -eq 'Ranked up with Fornax Alliance: Celebrity (100,000 standing)' }).Count -eq 1 }
+    $ag = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ag -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode995',
+        '40.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 1: INTERIOR PHASE')
+    foreach ($q in 1..6) { [void](Update-PantheonLiveBossBar -Activity $ag.activity -Fill 0.79 -Colour 'health' -NowMs $q) }
+    foreach ($q in @(@(0.6, 'grey'), @(0.6, 'grey'), @(0.79, 'health'), @(0.6, 'grey'), @(0.6, 'grey'), @(0.6, 'grey'), @(0.6, 'grey'))) { [void](Update-PantheonLiveBossBar -Activity $ag.activity -Fill $q[0] -Colour $q[1] -NowMs 9) }
+    $agR = Get-PantheonLiveAssassinRings -Activity $ag.activity -NowMs 10
+    Test-Check 'Live (2026-12-14): a big drop confirmed by 6 agreeing reads of the last 8, a stray read among them not starting the count again' {
+        $agR.pct -eq 60 -and $agR.state -eq 'confirmed' }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
