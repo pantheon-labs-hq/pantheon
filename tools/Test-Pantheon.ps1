@@ -4371,7 +4371,7 @@ info={
     $tw2 = Get-PantheonLiveAssassinRings -Activity $tw.activity
     Test-Check 'Live (2026-12-14): the twins'' double ring (phase 1 outside, 2 inside), the bar moving only on 3 agreeing reads and never up within a phase; defeated once beaten; a solo companion copy is not a squad''s' {
         $null -eq $tw0 -and $tw1.title -eq 'Jeldrin & Zoff' -and $tw1.pct -eq 50 -and $tw1.sub -eq 'phase 1: inside' -and $tw1.inner.pct -eq 100 -and $twUp -eq 0.5 -and -not ($twOdd -contains $true) -and
-        $tw15.pct -eq 0 -and $tw15.label -eq '80%' -and $tw15.inner.pct -eq 80 -and $tw15.sub -eq 'phase 2: halfway' -and ($twGrey -contains $true) -and $twGreyFill -eq 0 -and -not ($twCine -contains $true) -and $twEx.label -eq '0%' -and $twEx.inner.pct -eq 0 -and $tw2.sub -eq 'defeated' -and
+        $tw15.pct -eq 0 -and $tw15.label -eq '80%' -and $tw15.inner.pct -eq 80 -and $tw15.sub -eq 'phase 2: halfway' -and ($twGrey -contains $true) -and $twGreyFill -eq 0.6 -and -not ($twCine -contains $true) -and $twEx.label -eq '0%' -and $twEx.inner.pct -eq 0 -and $tw2.sub -eq 'defeated' -and
         @($tw.events | Where-Object { $_.text -like 'A companion (LaikaTest) died*' }).Count -eq 1 }
     $fo = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $fo -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

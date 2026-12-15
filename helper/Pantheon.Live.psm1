@@ -225,14 +225,14 @@ function Update-PantheonLiveBossBar {
     # reads agree (one colour, within 4%): 3 of them for a small step down, 6 for a stage's first value or a drop of more
     # than 15%; and only down. It starts over when the boss's phase changes (the twins' bar fills again outside).
     # (2026-12-14, "still broken": a red cutscene read as a 60% red bar and stayed) No read counts during a cutscene or
-    # the 5 after one. A grey bar is the empty track (it can be read as any length): an empty bar, 0.
+    # the 5 after one. (2026-12-14, the twins' adds break) A grey bar is the boss unhurtable for now, its health still
+    # in the bar (the lighter grey part): a read like any other, in grey.
     param($Activity, [double]$Fill, [string]$Colour, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
     if ($a.Contains('cinemaOn') -and $a['cinemaOn']) { if ($a.Contains('bossBarReads')) { $a['bossBarReads'].list.Clear() }; $a['bossBarSkip'] = 5; return $false }
     if ($a.Contains('bossBarSkip') -and [int]$a['bossBarSkip'] -gt 0) { $a['bossBarSkip'] = [int]$a['bossBarSkip'] - 1; return $false }
     $a['bossBarReadAt'] = $NowMs
-    if ($Colour -eq 'grey') { $Fill = 0.0 }
     $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
     $l = $a['bossBarReads'].list
@@ -270,7 +270,7 @@ function Get-PantheonLiveAssassinRings {
         $r['state'] = 'pending'; $r['note'] = 'reading its bar'
     } elseif ($reads -and $reads.Count) {
         $x = $reads[$reads.Count - 1]
-        $xf = $(if ($x.colour -eq 'grey') { 0.0 } else { [double]$x.fill })
+        $xf = [double]$x.fill
         if ([math]::Abs($xf - [double]$bar.fill) -gt 0.04 -or ($x.colour -ne $bar.colour -and $xf -lt [double]$bar.fill)) { $r['state'] = 'pending'; $r['note'] = 'checking the bar' }
     }
     return $r
