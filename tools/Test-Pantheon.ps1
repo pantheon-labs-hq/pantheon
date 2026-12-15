@@ -4250,6 +4250,33 @@ info={
     Test-Check 'Live (2026-12-14): the ninth mine into the Thumper told as the one that wins the fight; none counted past it' {
         $x = @($t9.events | Where-Object { $_.text -like '*mine into the Thumper*' } | ForEach-Object { $_.text })
         $x.Count -eq 9 -and $x[8] -eq 'A companion sent the ninth mine into the Thumper: its last plate breaks and the fight is won' -and $x[7] -like '*(8 so far*' }
+    $tn = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $tn -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
+        '40.000 Sys [Info]: Cinematic /Layer4/Layer10/LotusCinematic0 Start, 1 scene(s), first: /Lotus/Animations/Cinematics/TauHighMoon/Thumper/ThumperBossIntro01_cin.fbx',
+        '45.000 AI [Info]:  Agent /Npc/HMPrimeThumperBossAgent209 UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior !',
+        '47.000 AI [Info]:  Agent /Npc/HMPrimeThumperBossAgent209 UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior !',
+        '60.000 AI [Info]:  Agent /Npc/HMPrimeThumperBossAgent209 UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior !',
+        '70.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '72.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '74.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '76.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '78.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '80.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '82.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '84.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '86.000 Script [Info]: ThumperBossTargetedMineProjectile.lua: HMThumperTargetedProximityMinehit by MoaPetAvatar745, target = HMPrimeThumperBossAvatar968 , -13.5, -68.8',
+        '90.000 AI [Info]:  Agent /Npc/HMPrimeThumperBossAgent209 UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior !',
+        '91.000 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '91.100 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '91.200 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '91.300 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '91.400 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!',
+        '91.500 Game [Info]: Projectile::Die() twice on HMThumperTargetedMineProjectile !!!')
+    Test-Check 'Live (2026-12-14): the Thumper''s Supernova told at its wind-up (not twice in 8 s), the relays done at its intro; neither it nor a volley after the ninth mine' {
+        @($tn.events | Where-Object { $_.text -eq 'The Thumper charges its Supernova: get clear of it (about 10 s)' }).Count -eq 2 -and
+        @($tn.events | Where-Object { $_.text -eq "All three control relays charged: Kigah's Thumper arrives" }).Count -eq 1 -and
+        @($tn.events | Where-Object { $_.text -like 'The Thumper scattered*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

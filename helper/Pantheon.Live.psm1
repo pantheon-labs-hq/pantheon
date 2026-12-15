@@ -627,6 +627,11 @@ $script:LiveRules = @(
     # landing do: a burst of "Projectile::Die() twice on HMThumperTargetedMineProjectile" (11, 3 and 9 within a second in the
     # owner's fight, his hits on the boss a few seconds after). Five within 2 s is told, once in 8 s.
     @{ key = 'Projectile::Die() twice on HMThumperTargetedMineProjectile'; rx = 'Projectile::Die\(\) twice on HMThumperTargetedMineProjectile'; name = 'thumperVolley' }
+    # (2026-12-14, the owner, going through a numbered frame of each attack) The Thumper's wind-up (an animation behaviour
+    # started, about 10 s, then the Supernova explosion) is its Supernova every time; its intro cutscene starts once the
+    # three control relays are charged (the game writes no line for a relay done).
+    @{ key = 'HMPrimeThumperBossAgent'; rx = 'HMPrimeThumperBossAgent\d+ UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior'; name = 'thumperNova' }
+    @{ key = 'Thumper/ThumperBossIntro'; rx = 'Cinematic \S+ Start, .*Thumper/ThumperBossIntro\w*_cin'; name = 'thumperIntro' }
     @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
@@ -1904,10 +1909,24 @@ function Add-PantheonLiveLines {
                     $tv = $(if ($a.Contains('thumperVolley')) { $a['thumperVolley'] } else { $null })
                     if (-not $tv -or ($at - $tv.first) -gt 2000) { $tv = @{ first = [long]$at; n = 0; told = $(if ($tv) { $tv.told } else { [long]-1 }) }; $a['thumperVolley'] = $tv }
                     $tv.n++
-                    if ($tv.n -eq 5 -and ($tv.told -lt 0 -or ($at - $tv.told) -gt 8000)) {
+                    # Not once the ninth mine is in: the boss's death throws its last mines out.
+                    if ($tv.n -eq 5 -and ($tv.told -lt 0 -or ($at - $tv.told) -gt 8000) -and -not ($a.Contains('thumperMines') -and $a['thumperMines'] -ge 9)) {
                         $tv.told = [long]$at
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper scattered its mines: knock them back into it'
                     }
+                }
+            }
+            'thumperNova' {
+                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('thumperMines') -and $a['thumperMines'] -ge 9)) {
+                    $tn = $(if ($a.Contains('thumperNovaAt')) { [long]$a['thumperNovaAt'] } else { [long]-1 })
+                    if ($tn -lt 0 -or ($at - $tn) -gt 8000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper charges its Supernova: get clear of it (about 10 s)' -Notify }
+                    $a['thumperNovaAt'] = [long]$at
+                }
+            }
+            'thumperIntro' {
+                if ($a -and $a.kind -eq 'mission' -and -not $a.Contains('thumperIntro')) {
+                    $a['thumperIntro'] = $true
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "All three control relays charged: Kigah's Thumper arrives" -Notify
                 }
             }
             'thumperMine' {
