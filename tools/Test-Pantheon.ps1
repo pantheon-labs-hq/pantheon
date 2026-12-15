@@ -7011,6 +7011,29 @@ info={
         $wjViewJob.Length -gt 200 -and $wjViewJob -ceq $wjViewFile -and $wjViewJob -ceq $wjViewPlain -and $wjViewKeptD -ceq $wjViewFile -and
         $wjD.Watch.lastFound -eq 1 -and $wjD.Watch.problem -eq '' -and @([System.IO.File]::ReadAllLines($wjD.Settings.PhoneTarget)).Count -eq 1
     }
+    $wjF = & $wjNew 'f' $true
+    Test-Check 'Foundry alerts: a build whose time has come is told to the phone once and one still being built is not, and nothing goes out while the Foundry''s alerts are off (the alert''s key held an at sign, which no alert key may hold, so none ever went out; and its name is split at the capital letters, not between every two letters)' {
+        $wjAccount = 'ab' * 32
+        [System.IO.File]::WriteAllText((Join-Path $wjF.Settings.ConfigRoot 'settings.json'), ('{"account":"' + $wjAccount + '"}'), $u8)
+        $wjFolder = Join-Path (Join-Path $wjF.Settings.DataRoot 'accounts') $wjAccount
+        [void](New-Item -ItemType Directory -Path $wjFolder -Force)
+        $wjT = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $wjBuild = { param([string]$wjItem, [long]$wjDoneAt) '{"ItemType":"/Lotus/Types/Recipes/Weapons/' + $wjItem + '","CompletionDate":{"$date":{"$numberLong":"' + $wjDoneAt + '"}}}' }
+        [System.IO.File]::WriteAllText((Join-Path $wjFolder 'inventory.json'), ('{"PendingRecipes":[' + (& $wjBuild 'MadeUpSwordBlueprint' ($wjT - 60000)) + ',' + (& $wjBuild 'MadeUpBowBlueprint' ($wjT + 3600000)) + ']}'), $u8)
+        $wjTell = { param([long]$wjAt) & $wjMod { param($s, $n) Invoke-PantheonFoundryAlerts -State $s -NowMs $n } $wjF $wjAt }
+        $wjWhileOff = & $wjTell $wjT
+        $wjOffLength = (Get-Item -LiteralPath $wjF.Settings.PhoneTarget).Length
+        $wjSwitched = & $wjMod { param($s) Set-PantheonKairosPhone -Settings $s -On $true -Topic 'made-up-topic-0002' -Foundry $true } $wjF.Settings
+        $wjFirstTold = & $wjTell $wjT
+        $wjSoon = & $wjTell ($wjT + 30000)        # within the minute: not looked at
+        $wjAgain = & $wjTell ($wjT + 90000)       # looked at: told already
+        $wjLater = & $wjTell ($wjT + 3700000)     # the second build's time has come
+        $wjTold = @([System.IO.File]::ReadAllLines($wjF.Settings.PhoneTarget))
+        $wjMarks = @((& $wjMod { param($s) Get-PantheonKairos -Settings $s } $wjF.Settings).sent.Keys)
+        $wjSwitched.ok -and $wjWhileOff -eq 0 -and $wjOffLength -eq 0 -and $wjFirstTold -eq 1 -and $wjSoon -eq 0 -and $wjAgain -eq 0 -and $wjLater -eq 1 -and $wjTold.Count -eq 2 -and
+        $wjTold[0] -ceq "made-up-topic-0002`tFoundry: Made Up Sword is ready to claim." -and $wjTold[1] -ceq "made-up-topic-0002`tFoundry: Made Up Bow is ready to claim." -and
+        $wjMarks.Count -eq 2 -and @($wjMarks | Where-Object { $_ -notmatch '^foundry:MadeUp(Sword|Bow)Blueprint:[0-9]{13}$' -or -not (& $wjMod { param($k) Test-PantheonKairosAlertKey $k } $_) }).Count -eq 0
+    }
     Test-Check 'Rotating shops (s57, opt-in): the watch list marks what the account has; the round says what Baro has on sale only when asked; the phone setting keeps the choice' {
         $shopsJson = '{"table":{"shops":{"BaroKiTeer":{"name":"Baro Ki''Teer","wares":[{"name":"Testframe","rotation":"baro","types":["/Lotus/Test/Frame"]},{"name":"Always Here","cost":1,"currency":"credits"}]}}},"config":{}}'
         $out2 = Join-Path $scratch 'watch-shops.json'

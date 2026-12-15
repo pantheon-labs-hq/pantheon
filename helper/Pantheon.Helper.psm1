@@ -1524,9 +1524,12 @@ function Invoke-PantheonFoundryAlerts {
         if ($d -and $d.PSObject.Properties['$date']) { $x = $d.'$date'; if ($x -and $x.PSObject.Properties['$numberLong']) { [void][long]::TryParse([string]$x.'$numberLong', [ref]$ms) } else { [void][long]::TryParse([string]$x, [ref]$ms) } }
         if ($ms -le 0 -or $ms -gt $NowMs) { continue }
         $tail = ([string]$p.ItemType -split '/')[-1] -replace '[^A-Za-z0-9]', ''
-        $key = "foundry:$tail@$ms"
+        # (2026-12-15) The key had an at sign between the two, which no alert key may hold (Test-PantheonKairosAlertKey):
+        # every build was passed over here and no Foundry alert ever went out. A colon now.
+        $key = "foundry:${tail}:$ms"
         if (-not (Test-PantheonKairosAlertKey $key) -or (Test-PantheonKairosSent -Settings $State.Settings -Key $key -NowMs $NowMs)) { continue }
-        $name = ($tail -replace 'Blueprint$', '' -replace '([a-z])([A-Z])', '$1 $2').Trim()
+        # (2026-12-15) -creplace: the split at a capital letter ignored case and put a space between every two letters.
+        $name = ($tail -replace 'Blueprint$', '' -creplace '([a-z])([A-Z])', '$1 $2').Trim()
         $why = Send-PantheonPhoneAlert -Settings $State.Settings -Topic $kairos.phone.topic -Text "Foundry: $name is ready to claim."
         if ($why) { break }   # not marked sent: the next round tries again
         Add-PantheonKairosSent -Settings $State.Settings -Key $key -NowMs $NowMs
