@@ -622,7 +622,7 @@ $script:LiveRules = @(
     # (2026-12-14, the owner: "the mines are a key function of the boss fight") A Warframe hits one of the Thumper's mines
     # and it flies into the boss, breaking one of the 9 plates its armoured phase shows (the owner's second fight: 9 into it, 9 plates;
     # the first logged 8); one knocked at a spot ("target pos = ") is not counted ("... Minehit by TennoAvatar440, target = HMPrimeThumperBossAvatar480"): counted, by player.
-    @{ key = 'ThumperBossTargetedMineProjectile.lua: '; rx = 'Minehit by (?<av>TennoAvatar\d+), target = \w*ThumperBoss'; name = 'thumperMine' }
+    @{ key = 'ThumperBossTargetedMineProjectile.lua: '; rx = 'Minehit by (?<av>\w+?Avatar\d+), target = \w*ThumperBoss'; name = 'thumperMine' }
     # (2026-12-14, the owner: "the attacks that send out the mines onto the field") No line names the attack; its mines
     # landing do: a burst of "Projectile::Die() twice on HMThumperTargetedMineProjectile" (11, 3 and 9 within a second in the
     # owner's fight, his hits on the boss a few seconds after). Five within 2 s is told, once in 8 s.
@@ -1915,7 +1915,10 @@ function Add-PantheonLiveLines {
                     if (-not $a.Contains('thumperMines')) { $a['thumperMines'] = 0 }
                     $a['thumperMines']++
                     $mw = $(if ($a.Contains('avatars') -and $a.avatars.Contains($m.Groups['av'].Value)) { ([string]$a.avatars[$m.Groups['av'].Value] -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim() } else { '' })
-                    $mw = $(if (-not $mw) { 'A Warframe' } elseif ($Live.self -and $mw -eq $Live.self) { 'You' } else { $mw })
+                    # (2026-12-14) A companion, or a clone of one (VoidCloneMoaPetAvatar, a Warframe's ink clone of the MOA), knocks
+                    # mines in too: one of the owner's 9 plates fell to his MOA's clone.
+                    $avn = $m.Groups['av'].Value
+                    $mw = $(if ($mw) { $(if ($Live.self -and $mw -eq $Live.self) { 'You' } else { $mw }) } elseif ($avn -match '^TennoAvatar') { 'A Warframe' } elseif ($avn -match 'Clone') { 'A clone' } elseif ($avn -match 'Pet|Sentinel|Kubrow|Kavat|Moa|Predasite|Vulpaphyla|Hound') { 'A companion' } else { 'An ally' })
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)"
                 }
             }
