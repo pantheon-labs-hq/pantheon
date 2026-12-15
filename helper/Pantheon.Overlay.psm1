@@ -295,7 +295,10 @@ namespace Pantheon {
             # (2026-12-13, the owner) The bar's colour slides with the chance: the boss from green (no spawn) through yellow
             # (a low chance) to orange and red (imminent); Black Rain from blue (no rain) to the Black Rain purple (imminent).
             # The empty track carries the same colours, faint, so where the bar is heading shows.
-            $stops = $(if ($gaugeBox.name -eq 'rain') { @(@(0, 80, 140, 240), @(100, 150, 60, 200)) }
+            # (2026-12-14, the owner's ask) An Assassination boss's rings: one colour of their own (the boss bar's), and the
+            # plates ring cut into its segments.
+            $stops = $(if ($d['colour']) { $cc = @($d['colour']); @(@(0, $cc[0], $cc[1], $cc[2]), @(100, $cc[0], $cc[1], $cc[2])) }
+                elseif ($gaugeBox.name -eq 'rain') { @(@(0, 80, 140, 240), @(100, 150, 60, 200)) }
                 else { @(@(0, 90, 200, 110), @(30, 230, 200, 70), @(65, 240, 140, 50), @(100, 230, 60, 60)) })
             $colAt = { param([double]$p, [int]$alpha)
                 for ($q = 1; $q -lt $stops.Count; $q++) { if ($p -le $stops[$q][0] -or $q -eq $stops.Count - 1) { break } }
@@ -305,10 +308,18 @@ namespace Pantheon {
                 if ($alpha -lt 255) { $m = $alpha / 255.0; $c3 = @([int](56 + ($c3[0] - 56) * $m), [int](60 + ($c3[1] - 60) * $m), [int](70 + ($c3[2] - 70) * $m)) }
                 [System.Drawing.Color]::FromArgb(255, $c3[0], $c3[1], $c3[2]) }
             $box = @([single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
-            for ($p = 0; $p -lt 100; $p += 2) {
+            $nseg = [int]$d['segments']
+            if ($nseg -gt 1) {
+                $span = 360.0 / $nseg; $gap = [Math]::Min(8.0, $span * 0.3); $full = [int][Math]::Round($pct * $nseg / 100.0)
+                for ($q = 0; $q -lt $nseg; $q++) {
+                    $pen = New-Object System.Drawing.Pen (& $colAt 50 $(if ($q -lt $full) { 255 } else { 60 })), $pw
+                    $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
+                }
+            }
+            for ($p = 0; $nseg -le 1 -and $p -lt 100; $p += 2) {
                 $g.DrawArc((New-Object System.Drawing.Pen (& $colAt ($p + 1) 60), $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * 2.3))
             }
-            if ($pct -gt 0) {
+            if ($pct -gt 0 -and $nseg -le 1) {
                 # The bar in short pieces, each its own colour (overlapping a little, so no seams show); round at both ends.
                 $cap = New-Object System.Drawing.Pen (& $colAt 0 255), $pw; $cap.StartCap = 'Round'
                 $g.DrawArc($cap, $box[0], $box[1], $box[2], $box[3], -90, [single][Math]::Min(1.0, 3.6 * $pct))
@@ -319,7 +330,7 @@ namespace Pantheon {
                     $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * $len + $(if ($p + $len -ge $pct) { 0 } else { 0.6 })))
                 }
             }
-            $t = "$pct%"; $sz = $g.MeasureString($t, $gaugeBox.small)
+            $t = $(if ($d['label']) { [string]$d['label'] } else { "$pct%" }); $sz = $g.MeasureString($t, $gaugeBox.small)
             $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
             $tx = [single]($cx + $r + 10 * $k)
             $grey = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))
@@ -413,7 +424,7 @@ namespace Pantheon {
                 # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                 $gx0 = $Box['GaugeX']
                 # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' })
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ',')
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)

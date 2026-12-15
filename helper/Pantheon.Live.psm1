@@ -201,6 +201,33 @@ function Get-PantheonLiveForecast {
     return $out
 }
 
+function Get-PantheonLiveAssassinRings {
+    # (2026-12-14, the owner's ask) An Assassination's boss once it has come in, until it is beaten: its health ring (the
+    # boss bar the screen shows, Activity.bossBar @{ fill; colour; at }, in the bar's own colour: gold armour, red health)
+    # and, for Kigah's Thumper, a second ring of its 9 armour plates (the mines sent into it, from the log). @{ health;
+    # plates } (each @{ pct; title; sub; colour; segments; label } or $null), or $null when no such boss is up.
+    param($Activity)
+    $a = $Activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing' -or -not $a.Contains('assassinBoss')) { return $null }
+    $bo = $a['assassinBoss']
+    $mines = $(if ($a.Contains('thumperMines')) { [int]$a['thumperMines'] } else { 0 })
+    if ($bo['plates'] -and $mines -ge [int]$bo['plates']) { $bo['done'] = $true }
+    if ($bo['done']) { return $null }
+    $bar = $(if ($a.Contains('bossBar')) { $a['bossBar'] } else { $null })
+    $cols = @{ armour = @(217, 163, 54); health = @(214, 48, 48); shield = @(0, 200, 240); overshield = @(170, 90, 220); grey = @(150, 152, 150) }
+    # Phase 1 is over once the plates are being broken (a mine in), or the bar has gone grey (it cannot be hurt there).
+    $p1done = [bool]$bo['plates'] -and ($mines -gt 0 -or ($bar -and $bar.colour -eq 'grey'))
+    $hp = $(if ($p1done) { 0 } elseif ($bar) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$bar.fill))) } else { 100 })
+    $hc = $(if ($bar -and $cols.ContainsKey([string]$bar.colour) -and -not $p1done) { $cols[[string]$bar.colour] } elseif ($p1done) { $cols.grey } else { $cols.armour })
+    $health = @{ pct = $hp; title = [string]$bo.name; sub = $(if ($p1done) { 'phase 1 done' } elseif ($bo['plates']) { 'phase 1: its health bar' } else { 'its health bar' }); colour = $hc }
+    $plates = $null
+    if ($bo['plates']) {
+        $n = [int]$bo['plates']; $left = [math]::Max(0, $n - $mines)
+        $plates = @{ pct = [int][math]::Round(100 * $left / $n); title = 'Armour plates'; sub = 'hit its mines back at it'; colour = @(205, 210, 220); segments = $n; label = "$left/$n" }
+    }
+    return @{ health = $health; plates = $plates }
+}
+
 function Get-PantheonLiveBossRing {
     # (2026-12-12, the owner's ask: "stay on screen during eligible missions, and say how quickly the boss was killed")
     # What the boss ring over the game shows, for the whole of a mission bosses come in: @{ pct; title; sub; note } or
@@ -633,6 +660,9 @@ $script:LiveRules = @(
     # three control relays are charged (the game writes no line for a relay done).
     @{ key = 'HMPrimeThumperBossAgent'; rx = 'HMPrimeThumperBossAgent\d+ UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior'; name = 'thumperNova' }
     @{ key = 'Thumper/ThumperBossIntro'; rx = 'Cinematic \S+ Start, .*Thumper/ThumperBossIntro\w*_cin'; name = 'thumperIntro' }
+    # (2026-12-14, the owner: "make the boss ring show for assassination missions when the boss is activated") An
+    # Assassination's boss comes in with its intro cutscene (a "...Boss...Intro..._cin" scene).
+    @{ key = '_cin.fbx'; rx = 'Cinematic \S+ Start, .*first: \S*Boss\S*Intro\S*_cin\.fbx'; name = 'assassinIntro' }
     @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
@@ -1917,6 +1947,11 @@ function Add-PantheonLiveLines {
                     }
                 }
             }
+            'assassinIntro' {
+                if ($a -and $a.kind -eq 'mission' -and [string]$a.missionType -eq 'MT_ASSASSINATION' -and -not $a.Contains('assassinBoss')) {
+                    $a['assassinBoss'] = @{ name = 'Boss'; at = [long]$at; plates = 0 }
+                }
+            }
             'thumperNova' {
                 if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('thumperMines') -and $a['thumperMines'] -ge 9)) {
                     $tn = $(if ($a.Contains('thumperNovaAt')) { [long]$a['thumperNovaAt'] } else { [long]-1 })
@@ -1927,6 +1962,7 @@ function Add-PantheonLiveLines {
             'thumperIntro' {
                 if ($a -and $a.kind -eq 'mission' -and -not $a.Contains('thumperIntro')) {
                     $a['thumperIntro'] = $true
+                    $a['assassinBoss'] = @{ name = "Kigah's Thumper"; at = [long]$at; plates = 9 }
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "All three control relays charged: Kigah's Thumper arrives" -Notify
                 }
             }
@@ -2629,6 +2665,7 @@ function Test-PantheonLiveBossWindow {
     $a = $Live.activity
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return $false }
     if ($a.pendingBossLevel) { return $true }
+    if ($a.Contains('assassinBoss') -and -not $a['assassinBoss']['done']) { return $true }
     foreach ($b in $a.bosses) { if (-not $b.killedAt -or ($NowMs - $b.killedAt) -lt 15000) { return $true } }
     $last = $(if ($a.barSpans.Count) { $a.barSpans[$a.barSpans.Count - 1] } else { $null })
     return [bool]($last -and -not $last.goneAt)
@@ -2766,4 +2803,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing
+Export-ModuleMember -Function New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

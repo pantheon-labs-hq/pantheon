@@ -709,6 +709,8 @@ function Update-PantheonLiveWatch {
         if ($boss) {
             $bar = [Pantheon.Vision]::ReadBossBar($bmp)
             Add-PantheonLiveBarSample -Live $State.Live -At $nowMs -Seen ([bool]$bar.Found) -Fill $bar.Fill -Grey ([bool]$bar.Invulnerable) -Shield $bar.Shield
+            # (2026-12-14) The bar's last reading and colour, for an Assassination boss's health ring.
+            if ($bar.Found -and $bar.Colour -and $bar.Fill -ge 0 -and $sa -and $sa.kind -eq 'mission') { $sa['bossBar'] = @{ fill = [double]$bar.Fill; colour = [string]$bar.Colour; at = $nowMs } }
         }
         if ($panel) {
             $State.Live.panelLookAt = $nowMs
@@ -881,6 +883,10 @@ function Update-PantheonBossGauge {
         if ($c) { $State.GaugeCurve = @{ base = $f.boss.base; curve = $c.curve } }
     }
     $ring = Get-PantheonLiveBossRing -Activity $State.Live.activity -NowMs $nowMs -Chance $c
+    # (2026-12-14, the owner's ask) An Assassination's boss up: its health ring in the boss ring's place, and for the
+    # Thumper its 9 plates in the ring below (Black Rain's place: none comes in an Assassination fight).
+    $ass = Get-PantheonLiveAssassinRings -Activity $State.Live.activity
+    if ($ass) { $ring = $ass.health }
     # (2026-12-12) Black Rain the same, its ring under the boss one.
     $rc = $null
     if ($f.rain -and $f.rain['gaps']) {
@@ -889,6 +895,7 @@ function Update-PantheonBossGauge {
         if ($rc) { $State.RainCurve = @{ base = $f.rain.base; curve = $rc.curve } }
     }
     $rring = Get-PantheonLiveRainRing -Activity $State.Live.activity -NowMs $nowMs -Chance $rc
+    if ($ass) { $rring = $ass.plates }
     if (-not $ring -and -not $rring) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
@@ -897,13 +904,13 @@ function Update-PantheonBossGauge {
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($ring) {
-        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring.note; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
+        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; segments = $ring['segments']; label = $ring['label']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
         $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
     }
     # (2026-12-13) In a Racket the game's chip counter is at the left, where the rings go: they move right of it.
     $ga0 = $State.Live.activity
     if ($State.Overlay) { $State.Overlay.Box.GaugeX = $(if ($ga0 -and $ga0.kind -eq 'mission' -and $ga0.objective -and $ga0.objective.mode -eq 'racket') { 300 } else { $null }) }
-    if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring.note }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
+    if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring['note']; colour = $rring['colour']; segments = $rring['segments']; label = $rring['label'] }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
 }
 
 function Update-PantheonJoker {
