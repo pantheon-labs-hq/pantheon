@@ -8,6 +8,13 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $scratch = Join-Path $repoRoot ('tests\out\run-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 
+# (2026-12-15) EE.log is read both ways all through this run. Since that day a reader tries a pattern only on the lines
+# that can match it; with this table in place (Pantheon.EeLog: Compare-PantheonEeBothWays) every text a reader is given,
+# by a check or by the helper below, is also read the old way, every rule on every line, and the matches are compared.
+# So each rule is tried both ways on the made-up lines of its own checks. The last check of the run wants no difference.
+$eeBothWays = [hashtable]::Synchronized(@{ compared = 0; different = (New-Object System.Collections.ArrayList) })
+[AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.BothWays', $eeBothWays)
+
 $testPort = 47899
 $env:PANTHEON_HOME = Join-Path $scratch 'data'
 $env:PANTHEON_CONFIG = Join-Path $scratch 'config'
@@ -1979,6 +1986,42 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1') -Force
     $eeText = [IO.File]::ReadAllText($env:PANTHEON_EELOG)
     $eeS = ConvertFrom-PantheonEeLog -Text $eeText
+    # --- EE.log read fast (2026-12-15): a pattern is tried only on the lines that hold a word of one of its rules
+    # (Get-PantheonEeMatches); -EveryLine is the old way, every rule on every line. Both must give the same. Made-up lines. ---
+    $elJson = { param($x) if ($null -eq $x) { 'null' } else { $x | ConvertTo-Json -Depth 40 -Compress } }
+    # the matches of a pattern (the readers' main one when none is given) in a text, found both ways; each match told as
+    # "where it starts+how long it is" and the groups that took part
+    $elWays = { param([string]$t, [string]$p) & (Get-Module Pantheon.EeLog) { param($t, $p)
+            if (-not $p) { $p = $script:EeLineRx }
+            $names = @(([regex]$p).GetGroupNames() | Where-Object { $_ -ne '0' })
+            $tell = { param($ms) @(foreach ($m in $ms) { "$($m.Index)+$($m.Length)" + (($names | Where-Object { $m.Groups[$_].Success } | ForEach-Object { " $_=$($m.Groups[$_].Value)" }) -join '') }) -join ' | ' }
+            [pscustomobject]@{ fast = (& $tell (Get-PantheonEeMatches -Text $t -Pattern $p)); slow = (& $tell (Get-PantheonEeMatches -Text $t -Pattern $p -EveryLine)) } } $t $p }
+    # a pattern taken apart into its rules, and forgotten again (so that the count of patterns tried on every line stays the readers' own)
+    $elRules = { param([string]$p) & (Get-Module Pantheon.EeLog) { param($p) $r = Get-PantheonEeRules -Pattern $p; $listed = $script:EeEveryLinePatterns.Contains($p); $why = [string]$script:EeEveryLineWhy[$p]; [void]$script:EeRules.Remove($p); $script:EeEveryLineWhy.Remove($p); while ($script:EeEveryLinePatterns.Contains($p)) { $script:EeEveryLinePatterns.Remove($p) }; [pscustomobject]@{ rules = $r; listed = $listed; why = $why } } $p }
+    Test-Check 'EE.log read fast: the fixture gives the same session and the same extract as with every rule tried on every line (-EveryLine)' { $x = Get-PantheonEeEvidence -Text $eeText; $x.Length -gt 500 -and $x -ceq (Get-PantheonEeEvidence -Text $eeText -EveryLine) -and (& $elJson (ConvertFrom-PantheonEeLog -Text $eeText)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $eeText -EveryLine)) -and @((ConvertFrom-PantheonEeLog -Text $eeText -EveryLine).activities).Count -eq 7 }
+    Test-Check 'EE.log read fast: the extract read back, and the same log with CR LF line ends, give the same session both ways' { $x = Get-PantheonEeEvidence -Text $eeText; $crlf = ($eeText -replace "`r`n", "`n") -replace "`n", "`r`n"; (& $elJson (ConvertFrom-PantheonEeLog -Text $x)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $x -EveryLine)) -and (& $elJson (ConvertFrom-PantheonEeLog -Text $crlf)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $crlf -EveryLine)) -and (Get-PantheonEeEvidence -Text $crlf) -ceq (Get-PantheonEeEvidence -Text $crlf -EveryLine) -and @((ConvertFrom-PantheonEeLog -Text $crlf).activities).Count -eq 7 }
+    Test-Check 'EE.log read fast: the trades and the purchases read on their own (as the live companion does) are the same both ways' { $t1 = @(ConvertFrom-PantheonEeTrades -Text $eeText -StartMs 0); $t2 = @(ConvertFrom-PantheonEeTrades -Text $eeText -StartMs 0 -EveryLine); $t1.Count -eq 2 -and (& $elJson $t1) -ceq (& $elJson $t2) -and (& $elJson @(ConvertFrom-PantheonEePurchases -Text $eeText -StartMs 0)) -ceq (& $elJson @(ConvertFrom-PantheonEePurchases -Text $eeText -StartMs 0 -EveryLine)) }
+    Test-Check 'EE.log read fast: every pattern the readers use could be taken apart into rules with a word each (none had to be tried on every line)' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ seen = @($script:EeRules.Keys).Count; unread = @($script:EeRules.Keys | Where-Object { $null -eq $script:EeRules[$_] }).Count; slow = $script:EeEveryLinePatterns.Count; why = @($script:EeEveryLineWhy.Keys | ForEach-Object { $script:EeEveryLineWhy[$_] + ' in ' + $_.Substring(0, [Math]::Min(60, $_.Length)) }); main = (Get-PantheonEeRules -Pattern $script:EeLineRx) } }; if ($r.slow -or $r.unread) { throw ('tried on every line: ' + ($r.why -join '; ')) }; $r.seen -ge 7 -and $r.main.alts.Count -gt 40 -and $r.main.altWords.Count -eq $r.main.alts.Count -and @($r.main.altWords | Where-Object { @($_).Count -lt 1 }).Count -eq 0 -and @($r.main.words) -ccontains 'OnAgentCreated /Npc/' -and @($r.main.words | Where-Object { $_.Length -lt 3 }).Count -eq 0 -and $r.main.gap -eq 'one' }
+    $elEdge = "`n   `n`n  20.000 Sys [Info]: squadCount=3`n" +                       # empty lines and white space before the time
+        "30.000 Script [Info]: squadCount=2 EndOfMatch.lua: Mission Failed`n" +      # two rules' words on one line: the pattern's earlier rule wins
+        "35.000 Sys [Info]: Mission name: squadCount=7 here`n" +                    # an earlier rule's word without that rule, a later rule matches
+        "40.000 Sys [Info]: squadCount=none`n" +                                    # the word, but not the rule
+        "x 50.000 Sys [Info]: squadCount=4`n" +                                     # the time is not the first thing on the line
+        "60.000 Sys [Info]: squadCount=5"                                           # the last line, cut off
+    Test-Check 'EE.log read fast: empty lines before a time (the match starts at the first of them), two rules'' words on one line (the earlier rule wins; an earlier rule''s word alone does not hide a later rule), a word without its rule, a time not first on its line, a cut-off last line: the same matches both ways' { $w = & $elWays $elEdge; $w.fast -ceq $w.slow -and @($w.slow -split ' \| ').Count -eq 4 -and $w.slow -match '^0\+\d+ 1=20\.000 squad=3 \| \d+\+\d+ 1=30\.000 outcome=Failed \| \d+\+\d+ 1=35\.000 squad=7 \| \d+\+\d+ 1=60\.000 squad=5$' }
+    $elGap = "7.5`nScript [Info]: EndOfMatch.lua: Mission Succeeded`n"
+    Test-Check 'EE.log read fast: a time on a line of its own with the rule''s text on the next line (line feed only) is a match both ways; with CR LF it is none, both ways; a line inside a match is not tried again, and a match does not start before the last one ended' { $d = & $elWays "10.000 Script [Info]: MissionIntro.lua: MissionName: Made Up Place`n`n`n20.000 Sys [Info]: squadCount=2`n"; $a = & $elWays $elGap; $b = & $elWays ($elGap -replace "`n", "`r`n"); $c = & $elWays "12.500`n13.000 Script [Info]: EndOfMatch.lua: Mission Succeeded`n14.000 Sys [Info]: squadCount=2`n"; $a.fast -ceq $a.slow -and $a.slow -match '^0\+\d+ 1=7\.5 outcome=Succeeded$' -and $b.fast -ceq $b.slow -and $b.slow -eq '' -and $c.fast -ceq $c.slow -and $c.slow -match '^0\+\d+ 1=12\.500 outcome=Succeeded \| \d+\+\d+ 1=14\.000 squad=2$' -and $d.fast -ceq $d.slow -and $d.slow -match '^0\+\d+ 1=10\.000 intro=Made Up Place \| \d+\+\d+ 1=20\.000 squad=2$' }
+    Test-Check 'EE.log read fast: white space after the time that runs over line ends (the conquest line) is followed both ways' { $p = & (Get-Module Pantheon.EeLog) { @($script:EeRules.Keys | Where-Object { $_ -match 'ConquestSetup' })[0] }; $w = & $elWays "100.000`r`n `r`n   Script [Info]: ConquestSetup.lua: Selected weapon buffs for player MadeUpTenno (seed: 7): BuffOne BuffTwo`r`n200.000 `n`nScript [Info]: ConquestSetup.lua: Selected weapon buffs for player MadeUpTenno (seed: 8): BuffThree`n" $p; [bool]$p -and $w.fast -ceq $w.slow -and $w.slow -match '^0\+\d+ 1=100\.000 2=BuffOne BuffTwo \| \d+\+\d+ 1=200\.000 2=BuffThree$' }
+    Test-Check 'EE.log read fast: a rule''s word is fixed text every match of it must hold: not text that may be left out, the shortest of several ways counts, nothing after a step that can take in a line end' {
+        $r = (& $elRules '(?m)^\s*(\d+\.\d+)\s(?:.*?(?:Maybe )?Needed: (?<a>\d+)|.*?Either(?: this| that) way|.*?(?:One thing|Other thing) x|.*?Near\s+Far away text|.*?Dotted\.name: +(?<b>\w+))').rules
+        $r.alts.Count -eq 5 -and (@($r.words) -join '|') -ceq 'Needed: |Either|One thing|Other thing|Near|Dotted.name:' -and (@($r.altWords | ForEach-Object { @($_) -join '+' }) -join ' ') -eq '0 1 2+3 4 5' -and $r.gap -eq 'one' -and ($r.head + ($r.alts -join '|') + $r.tail) -ceq '(?m)^\s*(\d+\.\d+)\s(?:.*?(?:Maybe )?Needed: (?<a>\d+)|.*?Either(?: this| that) way|.*?(?:One thing|Other thing) x|.*?Near\s+Far away text|.*?Dotted\.name: +(?<b>\w+))' }
+    Test-Check 'EE.log read fast: a pattern that has a rule without a word, or is written in a way the rule reader does not know (a word boundary, a group told by its number among several rules), is tried on every line, with the same matches, and is listed' {
+        $line = "20.000 Sys [Info]: squadCount=3`n"
+        $all = foreach ($p in '(?m)^\s*(\d+\.\d+)\s(?:[^"]+squadCount=(?<squad>\d+)|.*?never (?<x>there))', '(?m)^\s*(\d+\.\d+)\s(?:.*?\bsquadCount=(?<squad>\d+)|.*?never (?<x>there))', '(?m)^\s*(\d+\.\d+)\s(?:.*?squadCount=(\d+)|.*?never (?<x>there))', '(?im)^\s*(\d+\.\d+)\s(?:.*?squadcount=(?<squad>\d+)|.*?never (?<x>there))') {
+            $w = & $elWays $line $p; $r = & $elRules $p
+            ($w.fast -ceq $w.slow -and $w.slow -match '^0\+\d+ 1=20\.000 (squad|2)=3$' -and $null -eq $r.rules -and $r.listed -and $r.why.Length -gt 5)
+        }
+        @($all | Where-Object { $_ }).Count -eq 4 }
     $eeStart = [DateTimeOffset]::new(2026, 11, 23, 5, 34, 41, [TimeSpan]::Zero).ToUnixTimeMilliseconds()
     Test-Check 'EE.log: the session start comes from the log''s UTC clock, the login name and build are read' { $eeS.startedAt -eq $eeStart -and $eeS.displayName -eq 'MadeUpTenno' -and $eeS.build -eq '2026.10.28.09.54' -and ($eeS.endedAt - $eeS.startedAt) -eq 1260000 }
     Test-Check 'EE.log: one activity per place gone to; a diorama load stays in the orbiter' { (($eeS.activities | ForEach-Object { $_.kind }) -join ',') -eq 'orbiter,mission,orbiter,hub,orbiter,mission,orbiter' -and @($eeS.activities[0].levels).Count -eq 2 }
@@ -7213,6 +7256,15 @@ info={
     Test-Check 'Pantheon updates: versions read and compare ("v0.0.7" > "0.0.6"; "next" is not one)' {
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.AppUpdate.psm1') -Force
         (ConvertTo-PantheonVersion 'v0.0.7') -gt (ConvertTo-PantheonVersion '0.0.6') -and $null -eq (ConvertTo-PantheonVersion 'next') -and (Test-PantheonDeveloperCopy -RepoRoot $repoRoot) }
+
+    # (2026-12-15) See the top of this file: every text a reader was given in this run was read both ways.
+    Test-Check 'EE.log read fast: every text the checks and the helper gave the readers in this run was also read the old way, every rule on every line, and each time the matches were the same' {
+        [System.Threading.Monitor]::Enter($eeBothWays)
+        try { $made = [int]$eeBothWays['compared']; $diff = @($eeBothWays['different'].ToArray()) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+        # how many comparisons the run made is kept in the run's folder
+        [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
+        if ($diff.Count -or $made -lt 300) { throw ("$made comparisons (300 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
+        $true }
 
     $stop = Invoke-TestRequest -Path '/api/stop' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token }
     Test-Check 'stop with token answers 200' { $stop.Status -eq 200 }

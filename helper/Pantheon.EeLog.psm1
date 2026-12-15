@@ -169,6 +169,324 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         '|.*?QualifiedForBountyBonus = (?<jobbonus>true|false)' +
         ')'
 
+# ---------------------------------------------------------------------------------------------------------------
+# Trying a pattern only on the lines that can match it.
+# (2026-12-15, the owner: "more resilient to freezing"; then asked whether the log is read in a smart way) One whole
+# reading took 55 s of processor time at 13.7 MB (124,000 lines), and in a hub one reading ran after the other. It
+# was measured: nearly all of it went into trying every rule on every line. The pattern above searches a line once
+# for each of its rules (62 of them) and was gone through twice (the session, the evidence), six more patterns
+# further down went through the whole log again, and only about one line in ten holds anything. Now:
+#  - every rule has a word: fixed text that any line it matches must hold ("OnAgentCreated /Npc/", "Mission name: ").
+#    Get-PantheonEeRules reads the words out of the pattern itself, so a new rule needs nothing written here;
+#  - the log is searched for each word with a plain text search (about 6 ms a word at 15 MB), which gives the lines
+#    that hold one; on such a line only the rules whose word is there are tried, in the pattern's own order.
+# What comes out is what [regex]::Matches gives, match for match (Get-PantheonEeMatches says why). Measured on ten
+# logs of 1 to 22 MB: 505 s before, 13 s now, the same records to the letter. A pattern written in a way
+# Get-PantheonEeRules does not know is tried on every line as before, and so is every pattern when -EveryLine is
+# given: the old way is kept so that the test suite can read a log both ways and compare.
+
+# One step of a pattern: an escape, a set, the start of a group, a repeat, a stretch of plain text, or one sign.
+$script:EeRuleStepRx = [regex]'\\[\s\S]|\[\^?(?:\\[\s\S]|[^\]\\\[])+\]|\(\?<[A-Za-z][A-Za-z0-9_]*>|\(\?[:=!]|[*+?]\??|\{\d+(?:,\d*)?\}\??|[^\\\[\]().|^$*+?{}\x00-\x1F]+|[\s\S]'
+$script:EeRules = New-Object System.Collections.Hashtable       # pattern -> its rules ($null: tried on every line)
+$script:EeEveryLinePatterns = New-Object System.Collections.ArrayList   # the patterns that had to be tried on every line (the test suite wants none)
+$script:EeEveryLineWhy = New-Object System.Collections.Hashtable         # such a pattern -> what in it could not be read
+$script:EeScanFor = $null                                       # the text the lines below were found in (held weakly: not kept in memory by this)
+$script:EeScanLines = New-Object System.Collections.Hashtable   # word -> where each line that holds it starts
+
+function Get-PantheonEeRules {
+    # A line pattern taken apart: @{ head; alts; tail; altWords; words; gap; rx }, or $null when it cannot be (it is
+    # then tried on every line). The pattern must begin "(?m)^\s*(\d+\.\d+)" (or "(?ms)") and go on with either one rule,
+    # or steps that end in "(?:rule|rule|...)". head + the rules joined by "|" + tail is the pattern again, letter for
+    # letter.
+    #   words     the fixed texts searched for; altWords[n] says which of them rule n needs (one of them, at least)
+    #   gap       'one' / 'many' when white space right after the time ("\s", "\s+") may take the rule to a later line
+    #   rx        the pattern with only some of its rules, made when first needed (Get-PantheonEeMatches)
+    # A rule's word is a stretch of fixed text every match of the rule must hold, with nothing before it in the rule
+    # that could take in a line feed: so it is on the line the rule is tried on. Fixed text is plain characters and
+    # escaped signs, also inside a group that has one way only and no repeat; a group with several ways gives one word
+    # a way. Everything that could not be told for sure (an escape, a kind of group or a set written in a way not
+    # listed below) makes the whole pattern unreadable here: slow, never wrong.
+    param([string]$Pattern)
+    if ($script:EeRules.ContainsKey($Pattern)) { return $script:EeRules[$Pattern] }
+    $rules = $null
+    try {
+        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*\(\\d\+\\\.\\d\+\)')
+        if (-not $start.Success) { throw 'not a line pattern' }
+        $dotAll = $start.Groups[1].Value.Contains('s')   # "." then stands for a line feed too
+        $rest = $Pattern.Substring($start.Length)
+        # A repeat belongs to the step before it; of plain text, to its last character, which is fixed text no more.
+        $repeat = {
+            param($list)
+            if ($list.Count -eq 0) { throw 'a repeat of nothing, or a group of a kind not read' }
+            $n = $list.Count - 1; $was = $list[$n]
+            if ($was -isnot [string]) { $was.q = $true; return }
+            if ($was.Length -gt 1) { $list[$n] = $was.Substring(0, $was.Length - 1); [void]$list.Add(@{ k = 'set'; nl = $false; q = $true; ws = $false }) }
+            else { $list[$n] = @{ k = 'set'; nl = $false; q = $true; ws = $false } }
+        }
+        # The steps, read into lists: plain text stays a string; every other step is a table { k: kind; nl: can take in
+        # a line feed; q: has a repeat; ws: is "\s" }, a group also { cap; seqs: its ways; bars; open; close }.
+        $root = @{ k = 'root'; seqs = (New-Object System.Collections.ArrayList) }; [void]$root.seqs.Add((New-Object System.Collections.ArrayList))
+        $stack = New-Object System.Collections.Stack; $cur = $root; $numbered = $false
+        foreach ($t in $script:EeRuleStepRx.Matches($rest)) {
+            $v = $t.Value; $seq = $cur.seqs[$cur.seqs.Count - 1]; $sign = $v.Substring(0, 1)
+            if (-not '()|.^$[]{}*+?\'.Contains($sign)) {
+                if ([int][char]$sign -lt 32) { throw 'a control character' }
+                [void]$seq.Add($v)   # plain text
+            }
+            elseif ($sign -ceq '\') {
+                if ($v.Length -ne 2) { throw 'a backslash at the end' }
+                $e = $v.Substring(1)
+                if ($e -cmatch '^[dwS]$') { [void]$seq.Add(@{ k = 'set'; nl = $false; q = $false; ws = $false }) }
+                elseif ($e -ceq 's') { [void]$seq.Add(@{ k = 'set'; nl = $true; q = $false; ws = $true }) }
+                elseif ($e -cmatch '^[DW]$') { [void]$seq.Add(@{ k = 'set'; nl = $true; q = $false; ws = $false }) }
+                elseif ([char]::IsLetterOrDigit($e, 0) -or [int][char]$e -lt 32) { throw "the escape $v is not read" }
+                else { [void]$seq.Add($e) }   # an escaped sign: plain text
+            }
+            elseif ($sign -ceq '[') {
+                # A set of characters. Can it take in a line feed? "\s", "\D", "\W" and "\n" hold it; a set that
+                # starts with "^" holds what its list does not.
+                if ($v.Length -lt 3 -or $v -ceq '[^]') { throw 'a set not read' }
+                $body = $v.Substring(1, $v.Length - 2); $not = $false
+                if ($body.StartsWith('^', [StringComparison]::Ordinal)) { $not = $true; $body = $body.Substring(1) }
+                $items = @([regex]::Matches($body, '\\[\s\S]|[\s\S]') | ForEach-Object { $_.Value }); $holds = $false
+                for ($n = 0; $n -lt $items.Count; $n++) {
+                    $it = $items[$n]
+                    if ($it.Length -eq 2) {
+                        $e = $it.Substring(1)
+                        if ($e -cmatch '^[sDWn]$') { $holds = $true }
+                        elseif ($e -cmatch '^[dwSrt]$') { }
+                        elseif ([char]::IsLetterOrDigit($e, 0) -or [int][char]$e -lt 32) { throw "the escape $it in a set is not read" }
+                    }
+                    elseif ([int][char]$it -lt 32) { throw 'a control character in a set' }
+                    # a range from or to an escape ("\t-\r") could span the line feed: not read
+                    elseif ($it -ceq '-' -and $n -gt 0 -and $n -lt $items.Count - 1 -and ($items[$n - 1].Length -eq 2 -or $items[$n + 1].Length -eq 2)) { throw 'a range with an escape in a set' }
+                }
+                [void]$seq.Add(@{ k = 'set'; nl = $(if ($not) { -not $holds } else { $holds }); q = $false; ws = $false })
+            }
+            elseif ($sign -ceq '(') {
+                # "(" (a group known by its number), "(?<name>", "(?:", and the look-aheads "(?=" and "(?!"
+                $g = @{ k = $(if ($v -ceq '(?=' -or $v -ceq '(?!') { 'look' } else { 'group' }); nl = $false; q = $false; ws = $false; cap = $(if ($v -ceq '(?:') { ':' } else { $v })
+                    seqs = (New-Object System.Collections.ArrayList); bars = (New-Object System.Collections.ArrayList); open = ($t.Index + $t.Length); close = 0 }
+                if ($v.Length -eq 1) { $numbered = $true }
+                [void]$g.seqs.Add((New-Object System.Collections.ArrayList)); $stack.Push($cur); $cur = $g
+            }
+            elseif ($sign -ceq ')') {
+                if ($stack.Count -eq 0) { throw 'a group ends that never began' }
+                $g = $cur; $g.close = $t.Index; $cur = $stack.Pop()
+                # a look-ahead takes nothing in; any other group can take in a line feed when a step inside it can
+                if ($g.k -ceq 'group') { foreach ($way in $g.seqs) { foreach ($a in $way) { if ($a -isnot [string] -and $a.nl) { $g.nl = $true } } } }
+                [void]$cur.seqs[$cur.seqs.Count - 1].Add($g)
+            }
+            elseif ($sign -ceq '|') { if ($cur.k -ceq 'root') { throw 'several ways outside a group' }; [void]$cur.bars.Add($t.Index); [void]$cur.seqs.Add((New-Object System.Collections.ArrayList)) }
+            elseif ($sign -ceq '.') { [void]$seq.Add(@{ k = 'set'; nl = $dotAll; q = $false; ws = $false }) }
+            elseif ($sign -ceq '^' -or $sign -ceq '$') { [void]$seq.Add(@{ k = 'zero'; nl = $false; q = $false; ws = $false }) }
+            elseif ($sign -ceq '*' -or $sign -ceq '+' -or $sign -ceq '?' -or $v.Length -gt 1) { & $repeat $seq }   # also "*?", "{2,5}"
+            else { throw "'$v' on its own is not read" }   # "]", "{", "}"
+        }
+        if ($stack.Count -ne 0) { throw 'a group that does not end' }
+        $top = $root.seqs[0]
+        if ($top.Count -eq 0) { throw 'nothing after the time' }
+        # The rules: the ways of the group the pattern ends in, or the one rule the whole pattern is.
+        $alts = New-Object System.Collections.ArrayList; $ruleSteps = New-Object System.Collections.ArrayList
+        $last = $top[$top.Count - 1]
+        if ($last -isnot [string] -and $last.k -ceq 'group' -and $last.cap -ceq ':' -and -not $last.q -and $last.seqs.Count -gt 1) {
+            if ($numbered) { throw 'a group without a name among several rules (its number would change)' }
+            $before = New-Object System.Collections.ArrayList
+            for ($n = 0; $n -lt $top.Count - 1; $n++) { [void]$before.Add($top[$n]) }
+            for ($n = 0; $n -lt $last.seqs.Count; $n++) {
+                $from = $(if ($n -eq 0) { $last.open } else { $last.bars[$n - 1] + 1 }); $to = $(if ($n -eq $last.seqs.Count - 1) { $last.close } else { $last.bars[$n] })
+                [void]$alts.Add($rest.Substring($from, $to - $from)); [void]$ruleSteps.Add(@(@($before) + @($last.seqs[$n])))
+            }
+            $headText = $Pattern.Substring(0, $start.Length + $last.open); $tailText = $rest.Substring($last.close)
+        } else { [void]$alts.Add($rest); [void]$ruleSteps.Add(@($top)); $headText = $Pattern.Substring(0, $start.Length); $tailText = '' }
+        if (($headText + ($alts -join '|') + $tailText) -cne $Pattern) { throw 'the pieces do not make the pattern again' }
+        $walk = $null; $best = $null
+        $walk = {
+            # Along a rule's steps: each stretch of fixed text is noted, until a step that can take in a line feed.
+            param($steps, $st)
+            foreach ($a in $steps) {
+                if (-not $st.ok) { return }
+                if ($a -is [string]) { $st.run += $a; continue }
+                if ($a.k -ceq 'group' -and -not $a.q -and $a.seqs.Count -eq 1) { & $walk $a.seqs[0] $st; continue }   # one way, no repeat: the text goes on through it
+                if ($st.run) { [void]$st.sets.Add(@($st.run)); $st.run = '' }
+                if ($a.k -ceq 'group' -and -not $a.q) {
+                    # several ways: a match goes one of them, so each way must give a word
+                    $ways = New-Object System.Collections.ArrayList
+                    foreach ($way in $a.seqs) { $w = & $best $way 0; if (-not $w) { $ways = $null; break }; $ways.AddRange(@($w)) }
+                    if ($ways) { [void]$st.sets.Add(@($ways)) }
+                }
+                if ($a.nl) { $st.ok = $false }
+            }
+        }
+        $best = {
+            # The words of a run of steps: of the stretches noted, the one whose shortest word is longest (3 letters at
+            # least, not white space only). $null when there is none.
+            param($steps, [int]$skip)
+            $st = @{ run = ''; ok = $true; sets = (New-Object System.Collections.ArrayList) }
+            $part = New-Object System.Collections.ArrayList
+            for ($n = $skip; $n -lt $steps.Count; $n++) { [void]$part.Add($steps[$n]) }
+            & $walk $part $st
+            if ($st.run) { [void]$st.sets.Add(@($st.run)) }
+            $pick = $null; $score = 0
+            foreach ($set in $st.sets) {
+                $low = [int]::MaxValue
+                foreach ($w in $set) { if ($w -cnotmatch '\S') { $low = 0 } elseif ($w.Length -lt $low) { $low = $w.Length } }
+                if ($low -ge 3 -and $low -gt $score) { $pick = $set; $score = $low }
+            }
+            return , $pick
+        }
+        $words = New-Object System.Collections.ArrayList; $wordAt = New-Object 'System.Collections.Generic.Dictionary[string,int]'
+        $altWords = New-Object System.Collections.ArrayList; $gap = ''
+        foreach ($steps in $ruleSteps) {
+            # White space right after the time ("\s", "\s+") is the one step that may cross to a later line before the word.
+            $skip = 0
+            if ($steps.Count -gt 0 -and $steps[0] -isnot [string] -and $steps[0].ws) { $skip = 1; if ($steps[0].q) { $gap = 'many' } elseif (-not $gap) { $gap = 'one' } }
+            $set = & $best $steps $skip
+            if (-not $set) { throw 'a rule without a word' }
+            $ids = @()
+            foreach ($w in $set) { if (-not $wordAt.ContainsKey($w)) { $wordAt[$w] = $words.Count; [void]$words.Add($w) }; $ids += $wordAt[$w] }
+            [void]$altWords.Add($ids)
+        }
+        $rules = @{ head = $headText; tail = $tailText; alts = @($alts); altWords = @($altWords); words = @($words); gap = $gap; rx = (New-Object System.Collections.Hashtable) }
+    } catch { $rules = $null; $script:EeEveryLineWhy[$Pattern] = $_.Exception.Message }
+    if (-not $rules) { [void]$script:EeEveryLinePatterns.Add($Pattern) }
+    $script:EeRules[$Pattern] = $rules
+    return $rules
+}
+
+function Get-PantheonEeWordLines {
+    # Where each line of -Text that holds -Word starts (character offsets, rising; a line counted once). Lines end at a
+    # line feed. Kept for the text last asked about: the two readers of one log (the session, the evidence) and their
+    # patterns share the searches.
+    param([string]$Text, [string]$Word)
+    $kept = $(if ($script:EeScanFor) { $script:EeScanFor.Target } else { $null })
+    if ($null -eq $kept -or -not [string]::Equals($kept, $Text)) { $script:EeScanFor = [System.WeakReference]::new($Text); $script:EeScanLines = New-Object System.Collections.Hashtable }
+    if ($script:EeScanLines.ContainsKey($Word)) { return , $script:EeScanLines[$Word] }
+    $lf = [char]"`n"; $exact = [StringComparison]::Ordinal
+    $at = New-Object 'System.Collections.Generic.List[int]'
+    $p = 0
+    while (($p = $Text.IndexOf($Word, $p, $exact)) -ge 0) {
+        $at.Add($Text.LastIndexOf($lf, $p) + 1)
+        $p = $Text.IndexOf($lf, $p)   # on to the next line
+        if ($p -lt 0) { break }
+    }
+    $lines = $at.ToArray()
+    $script:EeScanLines[$Word] = $lines
+    return , $lines
+}
+
+function Get-PantheonEeMatches {
+    # The matches of a line pattern in a text: what [regex]::Matches($Text, $Pattern) gives, in the same order, each
+    # from the same place to the same place with the same groups (by name; a group by number where the pattern is one
+    # rule), found without trying every line.
+    # -EveryLine: the old way, [regex]::Matches itself.
+    # Why it is the same:
+    #  - A match starts at the start of a line, and its time is the first thing on a line that is not empty (lines of
+    #    white space before that line only make the match start earlier). So it is enough to try the pattern for each
+    #    line that could hold the time of a match, going down the text, from the first line of white space before it,
+    #    and to skip a line that starts before the last match ended: that is what going through the whole text does.
+    #  - "Tried at one place" is the same pattern behind "\G" (here and nowhere else), on the whole text.
+    #  - The rule that matches needs its word on the line the rule is tried on: the time's own line, or, when white
+    #    space after the time ran on over line ends ('gap'), the line that white space ended on. So the lines to try are
+    #    those that hold a word, and with a gap also the line of a number that only white space parts from such a line.
+    #  - On a line, a rule whose word is not there cannot match, so leaving it out changes nothing: the first of the
+    #    other rules that matches is the one that matched before, with the same text in the same groups.
+    param([string]$Text, [string]$Pattern, [switch]$EveryLine)
+    $rules = $(if ($EveryLine) { $null } else { Get-PantheonEeRules -Pattern $Pattern })
+    if ($rules) {
+        try {
+            $lf = [char]"`n"
+            # which words each line holds: the line's start -> the words' numbers, rising ("3,41")
+            $keyOf = New-Object 'System.Collections.Generic.Dictionary[int,string]'
+            for ($i = 0; $i -lt $rules.words.Count; $i++) {
+                foreach ($ls in (Get-PantheonEeWordLines -Text $Text -Word $rules.words[$i])) {
+                    $k = $null
+                    if ($keyOf.TryGetValue($ls, [ref]$k)) { $keyOf[$ls] = $k + ',' + $i } else { $keyOf[$ls] = [string]$i }
+                }
+            }
+            if ($rules.gap) {
+                # The time may stand on an earlier line: a number, then only white space up to this line.
+                foreach ($ls in @($keyOf.Keys)) {
+                    $q = $ls - 2   # (the character before a line's start is the line feed)
+                    if ($rules.gap -eq 'many') { while ($q -ge 0 -and [char]::IsWhiteSpace($Text[$q])) { $q-- } }
+                    if ($q -lt 0 -or -not [char]::IsDigit($Text[$q])) { continue }
+                    $numberLine = $Text.LastIndexOf($lf, $q) + 1
+                    $k = $null
+                    if ($keyOf.TryGetValue($numberLine, [ref]$k)) { $keyOf[$numberLine] = (@(@($k -split ',') + @($keyOf[$ls] -split ',') | ForEach-Object { [int]$_ } | Sort-Object -Unique) -join ',') }
+                    else { $keyOf[$numberLine] = $keyOf[$ls] }
+                }
+            }
+            $starts = New-Object int[] $keyOf.Count
+            $keyOf.Keys.CopyTo($starts, 0)
+            [array]::Sort($starts)
+            $found = New-Object System.Collections.ArrayList
+            $pos = 0
+            foreach ($ls in $starts) {
+                if ($ls -lt $pos) { continue }   # inside the last match
+                $key = $keyOf[$ls]
+                $rx = $rules.rx[$key]
+                if (-not $rx) {
+                    # the pattern with only the rules that have a word on this line, in their order
+                    $has = @{}; foreach ($w in ($key -split ',')) { $has[[int]$w] = $true }
+                    $some = New-Object System.Collections.ArrayList
+                    for ($n = 0; $n -lt $rules.alts.Count; $n++) { foreach ($w in $rules.altWords[$n]) { if ($has.ContainsKey($w)) { [void]$some.Add($rules.alts[$n]); break } } }
+                    $rx = New-Object regex ('\G(?:' + $rules.head + ($some -join '|') + $rules.tail + ')')
+                    $rules.rx[$key] = $rx
+                }
+                # Lines of white space before this one belong to the match: it starts at the first of them that starts
+                # at or after the last match's end, as it does when every line is tried.
+                $from = $ls; $q = $ls - 1
+                while ($q -ge $pos -and [char]::IsWhiteSpace($Text[$q])) { $q-- }
+                if ($q + 1 -lt $ls) { $from = $(if ($q -lt 0 -or $Text[$q] -eq $lf) { $q + 1 } else { $Text.IndexOf($lf, $q + 1) + 1 }) }
+                $m = $rx.Match($Text, $from)
+                if ($m.Success) { [void]$found.Add($m); $pos = $m.Index + $m.Length }
+            }
+            $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')   # only the test suite puts a table there
+            if ($both) { Compare-PantheonEeBothWays -Store $both -Text $Text -Pattern $Pattern -Found $found }
+            return , $found
+        } catch {
+            # (not expected) the old way then, and the test suite is told
+            [void]$script:EeEveryLinePatterns.Add($Pattern); $script:EeEveryLineWhy[$Pattern] = $_.Exception.Message
+            $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
+            if ($both) { Compare-PantheonEeBothWays -Store $both -Text $Text -Pattern $Pattern -Found $null -Failed $_.Exception.Message }
+        }
+    }
+    return , [regex]::Matches($Text, $Pattern)
+}
+
+function Compare-PantheonEeBothWays {
+    # (2026-12-15) For the test suite. When the process holds a table under the name 'Pantheon.EeLog.BothWays'
+    # (tools\Test-Pantheon.ps1 puts one there before its first check; the app never does), the matches just found the
+    # fast way are found the old way too and compared: how many there are, where each starts and ends, which groups
+    # took part and where. So every made-up log of every check is read both ways, also those of rules no real log at
+    # hand has a line for. A difference is noted in the table, never thrown: -Store is @{ compared = how many times;
+    # different = a list of what was different } (no text of the log is put in it, only places and names).
+    # -Failed: the fast way did not get through (its error); that is noted as a difference too.
+    param($Store, [string]$Text, [string]$Pattern, $Found, [string]$Failed = '')
+    $what = $null
+    if ($Failed) { $what = 'the fast way failed: ' + $Failed }
+    else { try {
+        $slow = [regex]::Matches($Text, $Pattern)
+        if ($slow.Count -ne $Found.Count) { $what = "$($Found.Count) matches the fast way, $($slow.Count) the old way" }
+        else {
+            $names = @(([regex]$Pattern).GetGroupNames())
+            for ($i = 0; $i -lt $slow.Count -and -not $what; $i++) {
+                $a = $Found[$i]; $b = $slow[$i]
+                if ($a.Index -ne $b.Index -or $a.Length -ne $b.Length) { $what = "match $i is at $($a.Index)+$($a.Length) the fast way, at $($b.Index)+$($b.Length) the old way"; break }
+                foreach ($n in $names) {
+                    $ga = $a.Groups[$n]; $gb = $b.Groups[$n]
+                    if ($ga.Success -ne $gb.Success -or ($gb.Success -and ($ga.Index -ne $gb.Index -or $ga.Length -ne $gb.Length))) { $what = "match $i at $($b.Index): its group '$n' is not the same"; break }
+                }
+            }
+        }
+    } catch { $what = 'the comparison itself failed: ' + $_.Exception.Message } }
+    [System.Threading.Monitor]::Enter($Store)
+    try {
+        $Store['compared'] = [int]$Store['compared'] + 1
+        if ($what) { [void]$Store['different'].Add($what + ' (pattern "' + $Pattern.Substring(0, [Math]::Min(48, $Pattern.Length)) + '...")') }
+    } finally { [System.Threading.Monitor]::Exit($Store) }
+}
+
 function ConvertFrom-PantheonEeValue {
     param([string]$Value)
     $v = $Value.Trim().TrimEnd(',').Trim()
@@ -222,13 +540,13 @@ function ConvertFrom-PantheonEeConquests {
     # else: not in the world state, not in the inventory. Returns one record a block, oldest first:
     # @{ at; kind CT_LAB | CT_HEX; buffs = @(4 codes, in the game's order); suits / pistols / longGuns / melee = @(ids,
     # /StoreItems/ taken out); missions = @(@{ type; faction; deviation }); variables = @(codes) }. Never the name or seed.
-    param([string]$Text, [long]$StartMs)
+    param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $out = New-Object System.Collections.ArrayList
     if (-not $Text) { return @() }
     $rx = [regex]'(?m)^\s*(\d+\.\d+)\s+Script \[Info\]: ConquestSetup\.lua: Selected weapon buffs for player [^\r\n]*?\(seed:[^)\r\n]*\):\s*([A-Za-z ]*?)\s*$'
     $chainRx = [regex]'(?m)^\s*\d+\.\d+\s+Script \[Info\]: ConquestSetup\.lua: Mission Chain:\s*\r?\n((?:\t[^\r\n]*\r?\n?)+)'
     $ids = { param([string]$s) @(($s -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^/Lotus/[A-Za-z0-9_/]+$' } | ForEach-Object { $_ -replace '^/Lotus/StoreItems/', '/Lotus/' }) }
-    foreach ($m in $rx.Matches($Text)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx.ToString() -EveryLine:$EveryLine)) {
         $c = $chainRx.Match($Text, $m.Index + $m.Length)
         # The chain follows within a few lines (Temporal writes its faction swaps first).
         if (-not $c.Success -or ($c.Index - ($m.Index + $m.Length)) -gt 2000) { continue }
@@ -318,12 +636,12 @@ function ConvertFrom-PantheonEeTradeItems {
 # 2026-12-12: "what did it contain and who was it with?"). The name stays in the session file on this PC: the
 # evidence extract keeps no trade lines, and nothing with a name is ever shipped.
 function ConvertFrom-PantheonEeTrades {
-    param([string]$Text, [long]$StartMs)
+    param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $at = { param([string]$secs) return ($StartMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
     $trades = New-Object System.Collections.ArrayList
     $tradeRx = '(?ms)^\s*(\d+\.\d+)[^\r\n]*?Dialog::CreateOkCancel\(description=Are you sure you want to accept this trade\?\s*You are offering:?(.*?)and will receive from (?<who>[^\r\n]*?) the following:?(.*?),\s*(?:title=[^\r\n,]*?\s*)?leftItem='
     $outRx = [regex]'(?m)^\s*(\d+\.\d+)[^\r\n]*?(The trade was successful|The trade failed|The trade was cancell?ed|accept this trade\?)'
-    foreach ($m in [regex]::Matches($Text, $tradeRx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $tradeRx -EveryLine:$EveryLine)) {
         $gave = ConvertFrom-PantheonEeTradeItems -Block $m.Groups[2].Value
         $got = ConvertFrom-PantheonEeTradeItems -Block $m.Groups[3].Value
         $outcome = 'open'; $doneAt = $null
@@ -340,7 +658,7 @@ function ConvertFrom-PantheonEeTrades {
 
 # (s59) Purchases from vendors in a stretch of the log (see below).
 function ConvertFrom-PantheonEePurchases {
-    param([string]$Text, [long]$StartMs)
+    param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $at = { param([string]$secs) return ($StartMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
     # (s59) Purchases from vendors. Two purchase windows are seen (2026-12-09):
     #  - the shop window names the store item ("ThemedDetailedPurchaseDialog.lua: PopulateInfo-><store item>"); the
@@ -358,7 +676,7 @@ function ConvertFrom-PantheonEePurchases {
     $pRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/(?:Types/)?StoreItems/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?<pcur>[^\r\n?]{1,40}?) x (?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting)'
     $conv = $null; $screen = $null; $open = $null; $cards = $null
     $close = { param($o, [string]$How) $o.outcome = $How; [void]$purchases.Add($o) }
-    foreach ($m in [regex]::Matches($Text, $pRx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $pRx -EveryLine:$EveryLine)) {
         $pt = & $at $m.Groups[1].Value
         # (s59, parser 15) Another vendor talked to (a conversation option): a purchase window left without confirming was closed without buying (it
         # must not take the next vendor's confirmation, seen 2026-12-09 at the Tau vendors).
@@ -388,7 +706,9 @@ function ConvertFrom-PantheonEePurchases {
 
 function ConvertFrom-PantheonEeLog {
     # Parses a whole EE.log into one session record. Returns $null when the log has no start time yet.
-    param([string]$Text)
+    # -EveryLine: every pattern is tried on every line, as before 2026-12-15 (see Get-PantheonEeMatches). The record
+    # is the same; it only takes far longer. For the test suite's comparison of the two ways.
+    param([string]$Text, [switch]$EveryLine)
     if (-not $Text) { return $null }
     $start = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')
     if (-not $start.Success) { return $null }
@@ -487,7 +807,7 @@ function ConvertFrom-PantheonEeLog {
         # them is a normal run. Places that are not missions get no answer.
         if (@($c.steelPathEvidence).Count -gt 0) { $c.steelPath = $true } elseif ($c.node) { $c.steelPath = $false }
     }
-    foreach ($m in [regex]::Matches($Text, $rx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine)) {
         $t = & $at $m.Groups[1].Value
         $lastT = $t
         if ($m.Groups['level'].Success) {
@@ -852,12 +1172,12 @@ function ConvertFrom-PantheonEeLog {
     # Missions: activities away from the orbiter and hubs (star chart, Railjack, open worlds, Duviri, quests).
     $missions = @($activities | Where-Object { $script:EeMissionKinds -contains $_.kind })
 
-    $trades = @(ConvertFrom-PantheonEeTrades -Text $Text -StartMs $startMs)
+    $trades = @(ConvertFrom-PantheonEeTrades -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
 
     # (s59, plan 43) The Descendia's checkpoints: when, the floor, and whether the run it belongs to (the last
     # MT_DESCENT mission started before it) was on the Steel Path. The line's other two numbers are kept as written [?].
     $checkpoints = New-Object System.Collections.ArrayList
-    foreach ($m in [regex]::Matches($Text, '(?m)^\s*(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpointToDB\((\d+), *(\d+), *(\d+)\)')) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern '(?m)^\s*(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpointToDB\((\d+), *(\d+), *(\d+)\)' -EveryLine:$EveryLine)) {
         $cpAt = & $at $m.Groups[1].Value
         $run = $null
         foreach ($a in $activities) { if ($a['missionType'] -eq 'MT_DESCENT' -and $null -ne $a['startedAt'] -and [long]$a['startedAt'] -le $cpAt) { $run = $a } }
@@ -874,7 +1194,7 @@ function ConvertFrom-PantheonEeLog {
     $recallRuns = New-Object System.Collections.ArrayList
     $run = $null; $obj = $null; $round = $null
     $tauRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:TauBattleMission\.lua: (?<tauinit>MasterInit)!|TauBattleMission\.lua: ModeState = (?<taustate>[A-Z_]+) \(TauMission\)|TauBattleMission\.lua: Objective started: (?<tauobj>/[A-Za-z0-9_/]+)|TauBattleMission\.lua: (?<taudone>Objective Complete)|TauBattleMission\.lua: NetVar FocusUpgradesRewarded set to (?<taufocus>\d+)|TauBattleMission\.lua: Added focus upgrade (?<tauupg>/Lotus/Upgrades/Tau/[A-Za-z0-9_]+) to |TauBattleMissionFinale, selected boss battle tag: (?<taufin>[A-Za-z0-9_]+)|(?<tauarenas>[A-Za-z]+)ArenaScript\.lua: New Arena State: +(?<tauarena>[A-Z0-9][A-Z0-9 ]*[A-Z0-9])|OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+)'
-    foreach ($m in [regex]::Matches($Text, $tauRx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $tauRx -EveryLine:$EveryLine)) {
         $tt = & $at $m.Groups[1].Value
         if ($m.Groups['tauinit'].Success) {
             $run = [ordered]@{ at = $tt; timerStartAt = $null; timerEndAt = $null; objectives = (New-Object System.Collections.ArrayList); primeFights = (New-Object System.Collections.ArrayList)
@@ -934,7 +1254,7 @@ function ConvertFrom-PantheonEeLog {
     # standing lines must not change it (0.1.34 let an Archon Hunt played after a bounty overwrite its total).
     $job = $null; $stage = $null; $chosen = $null; $ending = $false; $ended = $false
     $jobRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Active jobId set to (?<jobid>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+)|EidolonMissions\.lua - Starting job (?<jobname>[^\r\n]+?)\s*$|EidolonMissions\.lua -- (?<jobstage>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+) Job primed|ENCMGR: Encounter (?<jobenc>/Lotus/Types/Gameplay/[A-Za-z0-9_/]*Dynamic[A-Za-z0-9_]*) started at [^\r\n]*parent hint|ENCMGR: PrimedMission status change on hint \S+ to status (?<jobst>ES_[A-Z_]+)|QualifiedForBountyBonus = (?<jobbonus>true|false)|SyndicateXP base for mission: (?<synd>\d+)|EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted))'
-    foreach ($m in [regex]::Matches($Text, $jobRx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $jobRx -EveryLine:$EveryLine)) {
         $jt = & $at $m.Groups[1].Value
         if ($m.Groups['jobid'].Success) {
             $id = [string]$m.Groups['jobid'].Value
@@ -984,11 +1304,11 @@ function ConvertFrom-PantheonEeLog {
     }
     foreach ($a in $activities) { if ($a.Contains('jobs') -and $a['jobs']) { $a['jobs'] = @($a['jobs']) } }
 
-    $purchases = @(ConvertFrom-PantheonEePurchases -Text $Text -StartMs $startMs)
+    $purchases = @(ConvertFrom-PantheonEePurchases -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
 
     return [pscustomobject]@{ startedAt = $startMs; endedAt = $lastT; build = $build; displayName = $who; inventoryRefreshes = @($refreshes); activities = @($activities); missions = @($missions); trades = @($trades)
         parserVersion = $script:EeParserVersion; checks = $checkSummary; arbitration = $arbitration
-        conquests = @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $startMs)
+        conquests = @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
         checkpoints = @($checkpoints); purchases = @($purchases); recalls = @($recallRuns); bounties = @($bounties) }
 }
 
@@ -1144,14 +1464,15 @@ function Get-PantheonEeEvidence {
     # screens, inventory refreshes, squad size), plus the session's start time and build. Never the login name,
     # chat, trades or anyone else's name: those lines are not among them, and each kept line is rebuilt from the
     # parts the parser takes, not copied. Returns '' for a log with no session start.
-    param([string]$Text)
+    # -EveryLine: as in ConvertFrom-PantheonEeLog (the same text, found the slow way).
+    param([string]$Text, [switch]$EveryLine)
     if (-not $Text) { return '' }
     $start = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: [A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}\]')
     if (-not $start.Success) { return '' }
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.Append('0.000 Sys [Diag]: ').Append($start.Value).Append("`n")
     $b = [regex]::Match($Text, 'Build Label: (\S+)'); if ($b.Success) { [void]$sb.Append('0.001 Sys [Info]: Build Label: ').Append($b.Groups[1].Value).Append("`n") }
-    foreach ($m in [regex]::Matches($Text, $script:EeLineRx)) {
+    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $script:EeLineRx -EveryLine:$EveryLine)) {
         $s = $m.Groups[1].Value; $g = $m.Groups
         $line = $null
         if ($g['level'].Success) { $line = "$s Sys [Info]: $($g['level'].Value)(0) finished loading resources" }
@@ -1234,7 +1555,7 @@ function Get-PantheonEeEvidence {
     $t0 = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')
     $utc0 = [DateTime]::ParseExact(($t0.Groups[1].Value -replace '\s+', ' '), 'ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
     $ms0 = ([DateTimeOffset]$utc0).ToUnixTimeMilliseconds()
-    foreach ($q in @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $ms0)) {
+    foreach ($q in @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $ms0 -EveryLine:$EveryLine)) {
         $sec = (([double]($q.at - $ms0)) / 1000).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture)
         $pre = $(if ($q.kind -eq 'CT_LAB') { 'LabConquest_' } else { 'HexConquest_' })
         [void]$sb.Append("$sec Script [Info]: ConquestSetup.lua: Selected weapon buffs for player - (seed: 0): $(@($q.buffs) -join ' ')`n")
