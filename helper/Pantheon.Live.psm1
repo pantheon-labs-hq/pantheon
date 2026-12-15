@@ -769,6 +769,10 @@ $script:LiveRules = @(
     @{ key = '/Lotus/Types/Game/Projections/T'; rx = 'ResourceLoader \S+ \(/Lotus/Types/Game/Projections/T(?<tier>\d)\w*?(?<ref>Bronze|Silver|Gold|Platinum)\)'; name = 'relicRefine' }
     # (2026-12-14, the owner's Void Traces) A relic refined at the Void Relics screen: the game's yes/no ("Refine Axi K14 Relic
     # to RADIANT? It will cost 100."), then the relic list filled again when it is done.
+    # (2026-12-14, the owner's ask) A syndicate rank-up: the game's confirm (its last line "and 100,000 to earn the title of
+    # Celebrity with Fornax Alliance?") and the title screen that follows a yes.
+    @{ key = ' to earn the title of '; rx = '(?<cost>[\d,]+) to earn the title of (?<title>.+?) with (?<syn>.+?)\?, title='; name = 'rankAsk' }
+    @{ key = 'SyndicateTitleEarned.swf'; rx = 'Created \S*SyndicateTitleEarned\.swf'; name = 'rankDone' }
     @{ key = 'Dialog::CreateOkCancel(description=Refine '; rx = 'description=Refine (?<relic>\w+ \w+) Relic to (?<tier>[A-Z]+)\? It will cost (?<cost>[\d,]+)'; name = 'relicUpgradeAsk' }
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
     # (2026-12-14, the owner claimed Nightwave standing) EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":
@@ -2155,6 +2159,12 @@ function Add-PantheonLiveLines {
                 if ($e -and ($at - $e.at) -lt 15000 -and $e.text -notmatch '\)$' -and $era -and $e.text -like "Relic chosen: $era *") {
                     $e.text += ' (' + @{ Bronze = 'Intact'; Silver = 'Exceptional'; Gold = 'Flawless'; Platinum = 'Radiant' }[$m.Groups['ref'].Value] + ')'
                 }
+            }
+            'rankAsk' { $Live['rankAsk'] = @{ title = $m.Groups['title'].Value.Trim(); syn = $m.Groups['syn'].Value.Trim(); cost = $m.Groups['cost'].Value; at = $at } }
+            'rankDone' {
+                $rk = $(if ($Live.Contains('rankAsk')) { $Live['rankAsk'] } else { $null })
+                if ($rk -and ($at - [long]$rk.at) -le 60000) { $Live['rankAsk'] = $null; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Ranked up with $($rk.syn): $($rk.title) ($($rk.cost) standing)" }
+                else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Ranked up with a syndicate: a new title' }
             }
             'relicUpgradeAsk' { $Live['refineAsk'] = @{ relic = $m.Groups['relic'].Value; tier = $m.Groups['tier'].Value; cost = [int]($m.Groups['cost'].Value -replace ',', ''); at = $at } }
             'relicUpgradeDone' {

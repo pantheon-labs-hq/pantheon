@@ -4407,6 +4407,15 @@ info={
     $ga = @{ Height = 66 }; $gx0 = 10; $gbx = @{ slot = $null }; $gaugeBox = @{ h = 0 }
     $gkOk = try { Invoke-Expression $gkLine.Trim(); ($gkey -split '\|').Count -eq 10 } catch { $false }
     Test-Check 'Overlay (2026-12-14): the ring''s repaint key is made without error from every field (state and inner ring included)' { $gkOk }
+    $rku = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rku -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to sacrifice',
+        '4 x Some Alliance Card',
+        'and 100,000 to earn the title of Celebrity with Fornax Alliance?, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)',
+        '11.000 Script [Info]: Dialog.lua: Dialog::SendResult(4)',
+        '11.100 Sys [Info]: Created /Lotus/Interface/SyndicateTitleEarned.swf')
+    Test-Check 'Live (2026-12-14): a syndicate rank-up told once the title is earned: the syndicate, the title and its standing' {
+        @($rku.events | Where-Object { $_.text -eq 'Ranked up with Fornax Alliance: Celebrity (100,000 standing)' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
