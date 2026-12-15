@@ -5180,6 +5180,310 @@ info={
     }
     $pC = & $p2Run 'p2-none' @(, @($s2, 160, 12200, 8812, 2500, 'bbbbbbbbbbbbbbbbbbbb0001'))
     Test-Check 'P2: a mission with no snapshot before it gets no gains, only what EE.log knows' { @($pC.missions | Where-Object { $_.confidence -eq 'no-snapshot' -and @($_.changes.PSObject.Properties).Count -eq 0 }).Count -eq 2 }
+    # --- (2026-12-15) The mission ledger's kept answer (Update-PantheonMissionLedger in Pantheon.EeLog) ---
+    # An account whose ledger a call worked out without writing is not worked out again while everything that
+    # working-out went by is the same. These checks use two folders with the same made-up data: the session of the
+    # checks above moved to two hours ago, so that its missions are judged again at every working-out, as a player's
+    # last three days are. After each change, made to both folders, the ledger is written the new way in one and the
+    # old way (-Whole) in the other: the two ledger files must be the same to the letter, and the new way must have
+    # worked the account out again whenever something it goes by was changed. In this run a kept answer is otherwise
+    # only compared with the whole way (the table at the top of this file); `ledgerSkip` has it used here.
+    $lkNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $lkDelta = [long][Math]::Floor(($lkNow - 7200000 - $eeStart) / 1000) * 1000
+    $lkStart = [long]$eeStart + $lkDelta
+    $lkUtf8 = New-Object System.Text.UTF8Encoding($false)
+    $lkSettingsOf = { param([string]$Folder) [pscustomobject]@{ DataRoot = (Join-Path $scratch ($Folder + '\data')); ConfigRoot = (Join-Path $scratch ($Folder + '\config')) } }
+    $lkBase = & $lkSettingsOf 'lk-base'
+    New-Item -ItemType Directory -Path $lkBase.ConfigRoot -Force | Out-Null
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force
+    foreach ($lkSnap in @(@(($s0 + $lkDelta), 100, 1000, 0, 0, 'bbbbbbbbbbbbbbbbbbbb0001'), @(($s1 + $lkDelta), 150, 10000, 5000, 2500, 'bbbbbbbbbbbbbbbbbbbb0001'), @(($s2 + $lkDelta), 160, 12200, 8812, 2500, 'bbbbbbbbbbbbbbbbbbbb0002'))) {
+        [void](Import-PantheonInventory -Settings $lkBase -Text (& $p2Inv @lkSnap) -Source 'aleca'); Start-Sleep -Milliseconds 5
+    }
+    $lkKey = @(Get-ChildItem (Join-Path $lkBase.DataRoot 'accounts') -Directory)[0].Name
+    # the session as the checks above stored it, every time in it moved by the same amount
+    $lkMove = { param([string]$Text, [long]$Near, [long]$By) [regex]::Replace($Text, '(?<![0-9])[0-9]{13}(?![0-9])', { param($m) $v = [long]$m.Value; if ([Math]::Abs($v - $Near) -lt 86400000) { [string]($v + $By) } else { $m.Value } }) }
+    $lkSessionText = & $lkMove ([IO.File]::ReadAllText((Join-Path $pA.set.DataRoot ('eelog\sessions\' + [string]$eeStart + '.json')), $lkUtf8)) $eeStart $lkDelta
+    $lkSessionDir = { param($set) Join-Path $set.DataRoot 'eelog\sessions' }
+    $lkSessionOf = { param($set) Join-Path (& $lkSessionDir $set) ([string]$lkStart + '.json') }
+    $lkAccountDir = { param($set, [string]$Key = $lkKey) Join-Path $set.DataRoot ('accounts\' + $Key) }
+    $lkLedgerOf = { param($set, [string]$Key = $lkKey) Join-Path (& $lkAccountDir $set $Key) 'missions.jsonl' }
+    New-Item -ItemType Directory -Path (& $lkSessionDir $lkBase) -Force | Out-Null
+    [IO.File]::WriteAllText((& $lkSessionOf $lkBase), $lkSessionText, $lkUtf8)
+    # a booster log that began a day before the session, so what boosted its missions is known (nothing so far)
+    $lkBoosters = { param($set, [string]$Spans) [IO.File]::WriteAllText((Join-Path (& $lkAccountDir $set) 'boosters.json'), ('{"startedAt":' + [string]($lkStart - 86400000) + ',"spans":[' + $Spans + ']}'), $lkUtf8) }
+    & $lkBoosters $lkBase ''
+
+    # Reading a file for a record: the same data as the plain reading gives, with the mark of the very bytes.
+    $lkFiles = Join-Path $scratch 'lk-files'; New-Item -ItemType Directory -Path $lkFiles -Force | Out-Null
+    $lkAccent = [string]('"caf\u00e9"' | ConvertFrom-Json)
+    $lkCases = [ordered]@{
+        'plain.json' = [byte[]]$lkUtf8.GetBytes('{"a":1,"b":["x","y"],"c":{"d":null}}')
+        'marked.json' = [byte[]](@(0xEF, 0xBB, 0xBF) + $lkUtf8.GetBytes('{"a":2,"n":"' + $lkAccent + '"}'))
+        'accent.json' = [byte[]]$lkUtf8.GetBytes('{"n":"' + $lkAccent + '"}')
+        'empty.json' = [byte[]]@()
+        'broken.json' = [byte[]]$lkUtf8.GetBytes('{ "a": ')
+        'word.json' = [byte[]]$lkUtf8.GetBytes('null')
+    }
+    $lkToldBad = New-Object System.Collections.ArrayList
+    $lkSha = [System.Security.Cryptography.SHA256]::Create()
+    $lkShow = { param($o) if ($null -eq $o) { '(nothing)' } else { $o | ConvertTo-Json -Depth 5 -Compress } }
+    foreach ($lkName in @($lkCases.Keys)) {
+        $lkPath = Join-Path $lkFiles $lkName; [IO.File]::WriteAllBytes($lkPath, [byte[]]$lkCases[$lkName])
+        $lkPlain = & $lkShow (Read-PantheonJsonFile -Path $lkPath)
+        $lkList = New-Object System.Collections.ArrayList; $lkTold = & $lkShow (Read-PantheonJsonFile -Path $lkPath -Told $lkList)
+        $lkList2 = New-Object System.Collections.ArrayList; $lkOnly = Read-PantheonJsonFile -Path $lkPath -Told $lkList2 -TellOnly
+        $lkWant = [Convert]::ToBase64String($lkSha.ComputeHash([byte[]]$lkCases[$lkName]))
+        if ($lkTold -cne $lkPlain -or $lkList.Count -ne 1 -or $lkList[0]['mark'] -cne $lkWant -or $lkList[0]['path'] -cne $lkPath -or $null -ne $lkOnly -or $lkList2[0]['mark'] -cne $lkWant -or
+            (& $lkShow (ConvertFrom-PantheonJsonBytes -Bytes ([byte[]]$lkList2[0]['bytes']))) -cne $lkPlain -or [Convert]::ToBase64String($lkSha.ComputeHash([byte[]]$lkList2[0]['bytes'])) -cne $lkWant) { [void]$lkToldBad.Add($lkName) }
+    }
+    $lkSha.Dispose()
+    $lkList = New-Object System.Collections.ArrayList; $lkTold = Read-PantheonJsonFile -Path (Join-Path $lkFiles 'not-there.json') -Told $lkList
+    Test-Check 'Ledger kept: a file read for a record gives the same data as the plain reading (plain, with a byte order mark, accented, empty, broken) and is marked by its very bytes; a file that is not there is marked so' {
+        $lkToldBad.Count -eq 0 -and $null -eq $lkTold -and $lkList.Count -eq 1 -and $lkList[0]['mark'] -ceq 'none' -and (& $lkShow (Read-PantheonJsonFile -Path (Join-Path $lkFiles 'accent.json'))) -ceq ('{"n":"' + $lkAccent + '"}') }
+
+    foreach ($lkFolder in 'lk-a', 'lk-b') { Copy-Item -LiteralPath (Join-Path $scratch 'lk-base') -Destination (Join-Path $scratch $lkFolder) -Recurse }
+    $lkA = & $lkSettingsOf 'lk-a'; $lkB = & $lkSettingsOf 'lk-b'
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1') -Force
+    $lkModule = { (Get-Command Update-PantheonMissionLedger).Module }
+    $lkLast = { & (& $lkModule) { $script:EeLedgerLast } }
+    # every ledger of a folder as one text, the accounts in the order of their folders' names
+    $lkLedgers = { param($set) (@(Get-ChildItem -LiteralPath (Join-Path $set.DataRoot 'accounts') -Directory | Sort-Object Name | ForEach-Object { $p = Join-Path $_.FullName 'missions.jsonl'; $_.Name.Substring(0, 4) + ': ' + $(if (Test-Path -LiteralPath $p) { [IO.File]::ReadAllText($p, $lkUtf8) } else { '(no ledger)' }) }) -join '|') }
+    # in a file: the text $From, where it first stands after $After, replaced by $To
+    $lkEdit = {
+        param([string]$Path, [string]$From, [string]$To, [string]$After = '')
+        $t = [IO.File]::ReadAllText($Path, $lkUtf8)
+        $at = $(if ($After) { $t.IndexOf($After, [StringComparison]::Ordinal) } else { 0 })
+        if ($at -lt 0) { throw "the made-up file has no $After" }
+        $i = $t.IndexOf($From, $at, [StringComparison]::Ordinal)
+        if ($i -lt 0) { throw "the made-up file has no $From" }
+        [IO.File]::WriteAllText($Path, ($t.Substring(0, $i) + $To + $t.Substring($i + $From.Length)), $lkUtf8)
+    }
+    # One round: a change (if any) made to both folders, then the new way in A and the old way in B. -Fresh: the
+    # module is loaded anew first, as each reading in the helper is a new runspace (nothing in the module is left of
+    # the last call, only what the process keeps).
+    $lkRound = {
+        param([scriptblock]$Change = $null, [switch]$Fresh)
+        if ($Change) { foreach ($set in $lkA, $lkB) { & $Change $set } }
+        if ($Fresh) { Import-Module (Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1') -Force }
+        $countA = Update-PantheonMissionLedger -Settings $lkA
+        $last = & $lkLast
+        $countB = Update-PantheonMissionLedger -Settings $lkB -Whole
+        $textA = & $lkLedgers $lkA; $textB = & $lkLedgers $lkB
+        [pscustomobject]@{ same = ($textA -ceq $textB -and $countA -eq $countB); count = $countA; did = $(if ($last) { @($last['did']) -join ',' } else { 'nothing told' }); why = $(if ($last) { [string]$last['why'] } else { '' }); text = $textA; other = $textB }
+    }
+    # Rounds until the new way answers from its records: three at most (after a writing: one that writes nothing, one kept).
+    $lkSettle = {
+        $all = $true; $r = $null
+        foreach ($i in 1..3) { $r = & $lkRound; if (-not $r.same) { $all = $false }; if ($r.did -notmatch 'whole|nothing') { break } }
+        [pscustomobject]@{ same = $all; did = $r.did; count = $r.count; text = $r.text }
+    }
+    $lkStore = { [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept') }
+    $lkRecordOf = { param($set, [string]$Key = $lkKey) $st = & $lkStore; if ($st) { $st['ledgers'][(& $lkLedgerOf $set $Key)] } else { $null } }
+    # A's record put back changed (as a new table in the old one's place, the way the module does it).
+    $lkForge = {
+        param([scriptblock]$Change)
+        $st = & $lkStore; $p = & $lkLedgerOf $lkA
+        if (-not $st -or -not $st['ledgers'][$p]) { return }   # no record to change: the check that follows says so
+        $rec = $st['ledgers'][$p].Clone(); & $Change $rec
+        $led = $st['ledgers'].Clone(); $led[$p] = $rec
+        $new = $st.Clone(); $new['ledgers'] = $led
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $new)
+    }
+    $eeBothWays['ledgerSkip'] = $true
+    try {
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
+        $lkR1 = & $lkRound -Fresh; $lkR2 = & $lkRound -Fresh; $lkR3 = & $lkRound -Fresh
+        Test-Check 'Ledger kept: the new way and the old way write the same ledger file; a call that wrote nothing leaves a record, and the next call is answered from it (the same count, nothing worked out)' {
+            $lkR1.same -and $lkR1.did -eq 'whole' -and $lkR1.why -eq 'no record' -and $lkR1.count -eq 2 -and $lkR1.text -match '"confidence":"full"' -and $lkR1.text -notmatch 'no-snapshot|shared-window' -and
+            $lkR2.same -and $lkR2.did -eq 'whole' -and $lkR2.why -eq 'no record' -and $lkR2.text -ceq $lkR1.text -and $lkR3.same -and $lkR3.did -eq 'kept' -and $lkR3.why -eq '' -and $lkR3.count -eq 2 -and $lkR3.text -ceq $lkR1.text }
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
+        $lkR4 = & $lkRound -Fresh; $lkR5 = & $lkRound -Fresh
+        Test-Check 'Ledger kept: with nothing to write, the second call in a process is already answered from the first call''s record' { $lkR4.same -and $lkR4.did -eq 'whole' -and $lkR4.why -eq 'no record' -and $lkR5.same -and $lkR5.did -eq 'kept' -and $lkR5.count -eq 2 }
+        $lkRec = & $lkRecordOf $lkA
+        Test-Check 'Ledger kept: a record holds marks, numbers and times only, and is good until the first mission leaves the ones judged again (three days after its start); the old way leaves none' {
+            $hydStart = [long]$hyd.startedAt + $lkDelta
+            $lkRec['judged'] -eq 2 -and $lkRec['count'] -eq 2 -and $lkRec['none'] -eq $false -and $lkRec['since'] -eq $hydStart -and $lkRec['until'] -eq ($hydStart + 3 * 86400000) -and $lkRec['now'] -ge $lkNow -and $lkRec['now'] -le [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -and
+            @($lkRec.Keys | Where-Object { @('accounts', 'profile', 'sessions', 'none', 'ledger', 'count', 'waiting', 'now', 'until', 'judged', 'since', 'timeline', 'boosters') -notcontains $_ }).Count -eq 0 -and
+            @($lkRec.Values | Where-Object { $_ -is [string] }).Count -eq 6 -and @($lkRec.Values | Where-Object { $_ -is [string] -and $_ -notmatch '^[A-Za-z0-9+/]{43}=$' }).Count -eq 0 -and @($lkRec['waiting']).Count -eq 0 -and $null -eq (& $lkRecordOf $lkB) }
+
+        # What the ledger takes from a session file, and what it does not.
+        $lkMark = { param($s) & (& $lkModule) { param($one) Get-PantheonEeSessionMark -Session $one } $s }
+        $lkM0 = & $lkMark ($lkSessionText | ConvertFrom-Json)
+        $lkTurned = $lkSessionText | ConvertFrom-Json; $lkTurned.missions = @($lkTurned.missions[1], $lkTurned.missions[0])
+        Test-Check 'Ledger kept: a session''s mark is of what the ledger takes from it (the name, the start, each mission and their order), not of the rest (when the log was read, what is outside its missions)' {
+            $inMissions = $lkSessionText.IndexOf('"missions":['); $first = $lkSessionText.IndexOf('"creditsReward":9000'); $second = $lkSessionText.IndexOf('"creditsReward":9000', $inMissions)
+            $first -gt 0 -and $first -lt $inMissions -and $second -gt $inMissions -and $lkM0 -match '^[A-Za-z0-9+/]{43}=$' -and
+            (& $lkMark ($lkSessionText.Replace('"readAt":', '"readAt":1') | ConvertFrom-Json)) -ceq $lkM0 -and
+            (& $lkMark (($lkSessionText.Substring(0, $first) + '"creditsReward":9001' + $lkSessionText.Substring($first + 20)) | ConvertFrom-Json)) -ceq $lkM0 -and
+            (& $lkMark (($lkSessionText.Substring(0, $second) + '"creditsReward":9001' + $lkSessionText.Substring($second + 20)) | ConvertFrom-Json)) -cne $lkM0 -and
+            (& $lkMark ($lkSessionText.Replace('"displayName":"MadeUpTenno"', '"displayName":"MadeUpTennp"') | ConvertFrom-Json)) -cne $lkM0 -and
+            (& $lkMark ($lkSessionText.Replace(('"startedAt":' + [string]$lkStart), ('"startedAt":' + [string]($lkStart + 1))) | ConvertFrom-Json)) -cne $lkM0 -and
+            (& $lkMark $lkTurned) -cne $lkM0 -and (& $lkMark $null) -ceq 'none' }
+
+        $lkR6 = & $lkRound { param($set) & $lkEdit (& $lkSessionOf $set) '"readAt":' '"readAt":1' } -Fresh
+        $lkR7 = & $lkRound { param($set) & $lkEdit (& $lkSessionOf $set) '"creditsReward":9000' '"creditsReward":9001' } -Fresh
+        Test-Check 'Ledger kept: the running session''s file written again with the same missions (another reading time, a change outside its missions) is still answered from the record' {
+            $lkR6.same -and $lkR6.did -eq 'kept' -and $lkR7.same -and $lkR7.did -eq 'kept' -and $lkR7.count -eq 2 -and $lkR7.text -ceq $lkR1.text }
+        $lkR8 = & $lkRound { param($set) & $lkEdit (& $lkSessionOf $set) '"creditsReward":9000' '"creditsReward":9001' '"missions":[' } -Fresh
+        $lkR9 = & $lkSettle
+        Test-Check 'Ledger kept guard, the sessions: a mission that changed is worked out again and written, the same as the old way writes it; two calls later the answer is kept again' {
+            $lkR8.same -and $lkR8.did -eq 'whole' -and $lkR8.why -eq 'the sessions' -and $lkR8.text -match '"creditsReward":9001' -and $lkR8.text -cne $lkR1.text -and $lkR9.same -and $lkR9.did -eq 'kept' -and $lkR9.text -ceq $lkR8.text }
+        $lkStamp = Get-PantheonFileStamp -Path (& $lkSessionOf $lkA)
+        $lkR10 = & $lkRound { param($set) $p = & $lkSessionOf $set; $at = (Get-Item -LiteralPath $p).LastWriteTimeUtc; & $lkEdit $p '"creditsReward":9001' '"creditsReward":9002' '"missions":['; (Get-Item -LiteralPath $p).LastWriteTimeUtc = $at } -Fresh
+        Test-Check 'Ledger kept guard, the sessions by their bytes: a session file changed in place, with the same size and the same time of writing, is worked out again' {
+            $lkStamp -ceq (Get-PantheonFileStamp -Path (& $lkSessionOf $lkA)) -and $lkR10.same -and $lkR10.did -eq 'whole' -and $lkR10.why -eq 'the sessions' -and $lkR10.text -match '"creditsReward":9002' }
+        [void](& $lkSettle)
+        $lkR11 = & $lkRound { param($set) & $lkEdit (& $lkLedgerOf $set) '"windowMissions":1' '"windowMissions":7' }
+        Test-Check 'Ledger kept guard, the ledger''s lines: a stored line that was changed is worked out again (the old way puts it right, and so does the new)' {
+            $lkR11.same -and $lkR11.did -eq 'whole' -and $lkR11.why -eq 'the ledger''s lines' -and $lkR11.text -notmatch '"windowMissions":7' }
+        [void](& $lkSettle)
+        $lkHistory = { param($set) @(Get-ChildItem -LiteralPath (Join-Path (& $lkAccountDir $set) 'history') -Filter '*.json' | Sort-Object { [long]$_.BaseName }) }
+        $lkBefore = & $lkLedgers $lkA
+        $lkR12 = & $lkRound { param($set) $f = @(& $lkHistory $set)[-1]; Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $f.DirectoryName ([string]([long]$f.BaseName + 1) + '.json')) }
+        $lkR13 = & $lkSettle
+        $lkR14 = & $lkRound { param($set) foreach ($f in @(@(& $lkHistory $set) | Select-Object -Last 2)) { Remove-Item -LiteralPath $f.FullName -Force } }
+        $lkR15 = & $lkSettle
+        Test-Check 'Ledger kept guard, the snapshots: one inventory snapshot more (nothing to write) and the newest ones gone (a mission loses its gains) are both worked out again' {
+            $lkR12.same -and $lkR12.did -eq 'whole' -and $lkR12.why -eq 'the snapshots' -and $lkR12.text -ceq $lkBefore -and $lkR13.same -and $lkR13.did -eq 'kept' -and
+            $lkR14.same -and $lkR14.did -eq 'whole' -and $lkR14.why -eq 'the snapshots' -and $lkR14.text -match '"confidence":"no-snapshot"' -and $lkR15.same -and $lkR15.did -eq 'kept' }
+        $lkSpan = { param([string]$Kind) '{"source":"own","type":"' + $Kind + '","value":2,"since":' + [string]($lkStart - 3600000) + ',"to":' + [string]($lkNow + 86400000) + '}' }
+        $lkR16 = & $lkRound { param($set) & $lkBoosters $set (& $lkSpan 'credit') }
+        Test-Check 'Ledger kept guard, the booster log: a booster that covers the missions, put into the log, is worked out again and written' {
+            $lkR16.same -and $lkR16.did -eq 'whole' -and $lkR16.why -eq 'the booster log' -and $lkR16.text -match '"type":"credit"' }
+        [void](& $lkSettle)
+        $lkR17 = & $lkRound { param($set) [IO.File]::WriteAllText((Join-Path $set.ConfigRoot 'settings.json'), ('{"boosters":[{"kind":"affinity","from":' + [string]($lkStart - 3600000) + ',"to":' + [string]($lkNow + 86400000) + '}]}'), $lkUtf8) }
+        Test-Check 'Ledger kept: the booster step is run before a record is believed: a booster entered by hand in the settings reaches the log and the missions in the same call' {
+            $lkR17.same -and $lkR17.did -eq 'whole' -and $lkR17.why -eq 'the booster log' -and $lkR17.text -match '"type":"affinity"' -and [IO.File]::ReadAllText((Join-Path (& $lkAccountDir $lkA) 'boosters.json'), $lkUtf8) -ceq [IO.File]::ReadAllText((Join-Path (& $lkAccountDir $lkB) 'boosters.json'), $lkUtf8) }
+        [void](& $lkSettle)
+        $lkBefore = & $lkLedgers $lkA
+        $lkR18 = & $lkRound { param($set) $p = Join-Path $set.DataRoot 'accounts\accounts.json'; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($p, $lkUtf8) + ' '), $lkUtf8) }
+        Test-Check 'Ledger kept guard, the list of accounts: accounts.json written again with other bytes is worked out again (nothing to write)' {
+            $lkR18.same -and $lkR18.did -eq 'whole' -and $lkR18.why -eq 'the list of accounts' -and $lkR18.text -ceq $lkBefore }
+        [void](& $lkSettle)
+        $lkProfile = { param($set, [string]$Name, [string]$Key = $lkKey) [IO.File]::WriteAllText((Join-Path (& $lkAccountDir $set $Key) 'source-de-profile.json'), ('{"displayName":"' + $Name + '"}'), $lkUtf8) }
+        $lkR19 = & $lkRound { param($set) & $lkProfile $set 'MadeUpTenno' }
+        $lkR20 = & $lkSettle
+        $lkR21 = & $lkRound { param($set) & $lkProfile $set 'AnotherTenno' }
+        $lkR22 = & $lkRound
+        $lkR23 = & $lkRound { param($set) & $lkProfile $set 'MadeUpTenno' }
+        Test-Check 'Ledger kept guard, the file the name comes from: a profile that appears is worked out again; with another name the account has no session (nothing counted, the ledger left alone), and that answer is kept too' {
+            $lkR19.same -and $lkR19.did -eq 'whole' -and $lkR19.why -eq 'the file the name comes from' -and $lkR19.count -eq 2 -and $lkR20.same -and $lkR20.did -eq 'kept' -and
+            $lkR21.same -and $lkR21.did -eq 'whole' -and $lkR21.why -eq 'the file the name comes from' -and $lkR21.count -eq 0 -and $lkR21.text -ceq $lkR20.text -and
+            $lkR22.same -and $lkR22.did -eq 'kept' -and $lkR22.count -eq 0 -and $lkR23.same -and $lkR23.did -eq 'whole' -and $lkR23.why -eq 'the file the name comes from' -and $lkR23.count -eq 2 }
+        [void](& $lkSettle)
+        & $lkForge { param($rec) $rec['until'] = [long]$rec['now'] - 1 }
+        $lkR24 = & $lkRound; $lkR25 = & $lkSettle
+        & $lkForge { param($rec) $rec['now'] = [long]$lkNow + 86400000 }
+        $lkR26 = & $lkRound; $lkR27 = & $lkSettle
+        Test-Check 'Ledger kept guard, the clock: a record whose time is up (a mission has left the ones judged again), and one from a clock that was since moved back, are not believed' {
+            $lkR24.same -and $lkR24.did -eq 'whole' -and $lkR24.why -eq 'the clock' -and $lkR25.same -and $lkR25.did -eq 'kept' -and $lkR26.same -and $lkR26.did -eq 'whole' -and $lkR26.why -eq 'the clock' -and $lkR27.same -and $lkR27.did -eq 'kept' }
+        # The reckoning of that moment against the filter itself, on made-up missions: two old ones (out), one two days
+        # old, one ten days old that waits for its snapshot, one that was never judged.
+        $lkJudge = {
+            param([long]$At, [switch]$OldOnly)
+            $day = [long]86400000
+            $one = { param([long]$Began, $Conf) $o = [pscustomobject]@{ id = ('made-up-' + $Began); startedAt = $Began; endedAt = $Began + 600000; outcomeAt = $Began + 590000; used = @() }; if ($Conf) { $o | Add-Member -NotePropertyName confidence -NotePropertyValue $Conf }; $o }
+            $ms = @((& $one ($lkNow - 5 * $day) 'full'), (& $one ($lkNow - 40 * $day) 'no-snapshot'))
+            if (-not $OldOnly) { $ms += @((& $one ($lkNow - 2 * $day) 'full'), (& $one ($lkNow - 10 * $day) 'no-snapshot'), (& $one ($lkNow - 100 * $day) $null)) }
+            $told = @{ timeline = (New-Object System.Collections.ArrayList); boosters = (New-Object System.Collections.ArrayList) }
+            Set-PantheonMissionAttribution -Settings $lkA -Key $lkKey -Missions $ms -NowMs $At -Kept $told
+            $told
+        }
+        Test-Check 'Ledger kept: the moment a record is good until is the last one with the same missions judged again (3 days after a start, 30 for a mission that waits for its snapshot): one millisecond later one mission fewer is judged' {
+            $j0 = & $lkJudge $lkNow
+            if ($j0['until'] -ne ($lkNow + 86400000)) { throw 'the moment told is not a day from now, when the two days old mission turns three' }
+            $j1 = & $lkJudge ([long]$j0['until']); $j2 = & $lkJudge ([long]$j0['until'] + 1); $j3 = & $lkJudge $lkNow -OldOnly
+            $j0['judged'] -eq 3 -and $j0['now'] -eq $lkNow -and $j1['judged'] -eq 3 -and $j1['until'] -eq $j0['until'] -and
+            $j2['judged'] -eq 2 -and $j2['until'] -eq ($lkNow + 20 * 86400000) -and $j3['judged'] -eq 0 -and $j3['until'] -eq [long]::MaxValue }
+
+        $lkInvasion = '5f00000000000000000000aa'
+        $lkWorld = {
+            param($set, [string]$Id)
+            $dir = Join-Path $set.DataRoot 'cache'; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $dir 'worldstate.json'), ('{"Invasions":[{"_id":{"$oid":"' + $Id + '"},"Node":"SolNode1","AttackerReward":{"countedItems":[{"ItemType":"/Lotus/Types/Items/MiscItems/MadeUpThing","ItemCount":3}]},"DefenderReward":{"countedItems":[]}}]}'), $lkUtf8)
+        }
+        $lkR28 = & $lkRound { param($set) & $lkEdit (& $lkSessionOf $set) '"invasion":null' ('"invasion":{"id":"' + $lkInvasion + '","side":"attacker","reward":null}') '"missions":[' }
+        $lkR29 = & $lkSettle
+        $lkWaitingOf = { $r = & $lkRecordOf $lkA; if ($r) { @($r['waiting']).Count } else { -1 } }
+        $lkWaiting = & $lkWaitingOf
+        $lkR30 = & $lkRound { param($set) & $lkWorld $set '5f00000000000000000000bb' }
+        $lkR31 = & $lkRound { param($set) & $lkWorld $set $lkInvasion }
+        # the two ledgers now differ in the moment the reward was read, which is the clock's: B gets A's file
+        $lkMask = { param([string]$t) $t -replace '"readAt":\d+', '"readAt":0' }
+        $lkR31Same = ((& $lkMask $lkR31.text) -ceq (& $lkMask $lkR31.other))
+        [IO.File]::Copy((& $lkLedgerOf $lkA), (& $lkLedgerOf $lkB), $true)
+        $lkR32 = & $lkSettle
+        Test-Check 'Ledger kept guard, an invasion''s reward: a mission that waits for its reward keeps the record while the world state holds none for it, and is worked out again the moment it does' {
+            $lkR28.same -and $lkR28.did -eq 'whole' -and $lkR28.why -eq 'the sessions' -and $lkR28.text -match '"side":"attacker","reward":null' -and $lkR29.same -and $lkR29.did -eq 'kept' -and $lkWaiting -eq 1 -and
+            $lkR30.same -and $lkR30.did -eq 'kept' -and $lkR31.did -eq 'whole' -and $lkR31.why -eq 'an invasion''s reward' -and $lkR31.text -match '"itemType":"/Lotus/Types/Items/MiscItems/MadeUpThing","count":3' -and $lkR31Same -and
+            $lkR32.same -and $lkR32.did -eq 'kept' -and (& $lkWaitingOf) -eq 0 }
+
+        $lkBroken = { param($set) Join-Path (& $lkSessionDir $set) ([string]($lkStart + 1000) + '.json') }
+        $lkR33 = & $lkRound { param($set) [IO.File]::WriteAllText((& $lkBroken $set), '{ "displayName": ', $lkUtf8) }
+        $lkR34 = & $lkRound; $lkR35 = & $lkRound
+        $lkR36 = & $lkRound { param($set) Remove-Item -LiteralPath (& $lkBroken $set) -Force }
+        $lkR37 = & $lkSettle
+        Test-Check 'Ledger kept guard, an error on the way: while a session file cannot be taken apart no record is made (every call works the account out); one is made again when the file is gone' {
+            $lkR33.same -and $lkR33.did -eq 'whole' -and $lkR33.why -eq 'the sessions' -and $lkR34.same -and $lkR34.did -eq 'whole' -and $lkR34.why -eq 'no record' -and $lkR35.same -and $lkR35.did -eq 'whole' -and $lkR35.why -eq 'no record' -and
+            $lkR36.same -and $lkR36.did -eq 'whole' -and $lkR37.same -and $lkR37.did -eq 'kept' }
+
+        # A second account (made by hand: its line in the list, its name, a session of its own an hour earlier).
+        $lkKey2 = '0123456789abcdef' * 4
+        $lkSecond = {
+            param($set)
+            $p = Join-Path $set.DataRoot 'accounts\accounts.json'
+            $doc = [IO.File]::ReadAllText($p, $lkUtf8) | ConvertFrom-Json
+            $doc.accounts = @($doc.accounts) + [pscustomobject]@{ key = $lkKey2 }
+            [IO.File]::WriteAllText($p, ($doc | ConvertTo-Json -Depth 4), $lkUtf8)
+            New-Item -ItemType Directory -Path (& $lkAccountDir $set $lkKey2) -Force | Out-Null
+            & $lkProfile $set 'SecondTenno' $lkKey2
+            [IO.File]::WriteAllText((Join-Path (& $lkSessionDir $set) ([string]($lkStart - 3600000) + '.json')), (& $lkMove ($lkSessionText.Replace('MadeUpTenno', 'SecondTenno')) $lkStart (-3600000)), $lkUtf8)
+        }
+        $lkR38 = & $lkRound $lkSecond
+        $lkR39 = & $lkSettle
+        $lkR40 = & $lkRound { param($set) & $lkEdit (& $lkLedgerOf $set $lkKey2) '"squadMax":2' '"squadMax":3' }
+        Test-Check 'Ledger kept, several accounts: each has its own record; a change to one account''s ledger has only that account worked out again, and the count is of both' {
+            $lkR38.same -and $lkR38.did -eq 'whole,whole' -and $lkR38.count -eq 4 -and $lkR39.same -and $lkR39.did -eq 'kept,kept' -and $lkR39.count -eq 4 -and
+            $lkR40.same -and $lkR40.did -eq 'kept,whole' -and $lkR40.why -eq 'the ledger''s lines' -and $lkR40.count -eq 4 -and $lkR40.text -notmatch '"squadMax":3' }
+        [void](& $lkSettle)
+
+        $lkWorldText = & (& $lkModule) { $c = New-PantheonLedgerCall; if ($c) { [string]$c['world'] } else { '' } }
+        $lkSha = [System.Security.Cryptography.SHA256]::Create()
+        $lkWorldWant = (@('Pantheon.EeLog.psm1', 'Pantheon.Account.psm1') | ForEach-Object { [Convert]::ToBase64String($lkSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $repoRoot ('helper\' + $_))))) }) -join '|'
+        $lkSha.Dispose()
+        $lkOther = & $lkStore
+        if ($lkOther) { $lkOther = $lkOther.Clone(); $lkOther['world'] = 'another code'; [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $lkOther) }
+        $lkR41 = & $lkRound; $lkR42 = & $lkSettle
+        Test-Check 'Ledger kept guard, the code: records are of the bytes of the two module files, the culture and how errors are met; records made by another code are not believed' {
+            $lkWorldText.StartsWith($lkWorldWant + '|' + [Globalization.CultureInfo]::CurrentCulture.Name + '|') -and $lkWorldText.Split('|').Count -eq 4 -and
+            $lkR41.same -and $lkR41.did -eq 'whole,whole' -and $lkR41.why -eq 'no record' -and $lkR42.same -and $lkR42.did -eq 'kept,kept' }
+
+        $lkRecBefore = & $lkRecordOf $lkA
+        $lkWholeCount = Update-PantheonMissionLedger -Settings $lkA -Whole
+        $lkWholeLast = & $lkLast
+        $lkWholeKept = [object]::ReferenceEquals($lkRecBefore, (& $lkRecordOf $lkA))
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
+        [void](Update-PantheonMissionLedger -Settings $lkA -Whole); [void](Update-PantheonMissionLedger -Settings $lkA -Whole)
+        Test-Check 'Ledger kept: -Whole is the old way: it uses no record, tells nothing of one and leaves none' { $lkWholeCount -eq 4 -and $null -eq $lkWholeLast -and $null -ne $lkRecBefore -and $lkWholeKept -and $null -eq (& $lkRecordOf $lkA) }
+        [void](& $lkSettle)
+    } finally { $eeBothWays.Remove('ledgerSkip') }
+    # As everywhere else in this run: a kept answer is not used but compared with what the whole way then finds.
+    $lkCounts = {
+        [System.Threading.Monitor]::Enter($eeBothWays)
+        try { @([int]$eeBothWays['ledgerCompared'], @($eeBothWays['different'] | Where-Object { [string]$_ -like 'the mission ledger:*' }).Count) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+    }
+    $lkC0 = & $lkCounts
+    $lkR43 = & $lkRound
+    $lkC1 = & $lkCounts
+    & $lkForge { param($rec) $rec['count'] = [int]$rec['count'] + 1 }
+    $lkR44 = & $lkRound
+    $lkC2 = & $lkCounts
+    # the difference made on purpose is taken out again: the last checks of the run want none
+    [System.Threading.Monitor]::Enter($eeBothWays)
+    try { $eeBothWays['different'].Remove('the mission ledger: the kept answer said 3 missions, the whole way 2') } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+    $lkC3 = & $lkCounts
+    Test-Check 'Ledger kept, as in the rest of this run: a kept answer is not used but compared with what the whole way finds (the same); a record made wrong on purpose is caught' {
+        $lkR43.same -and $lkR43.did -eq 'whole,whole' -and $lkC1[0] -ge ($lkC0[0] + 2) -and $lkC1[1] -eq $lkC0[1] -and $lkR44.same -and $lkC2[0] -ge ($lkC1[0] + 2) -and $lkC2[1] -eq ($lkC0[1] + 1) -and $lkC3[1] -eq $lkC0[1] }
     # R146 option 3: the player's calls on where a gain came from, per account (reward-calls.json).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Views.psm1') -Force
     $rcItem = 'Recipes|/Lotus/Types/Recipes/Test/MadeUpBlueprint'
@@ -7264,6 +7568,15 @@ info={
         # how many comparisons the run made is kept in the run's folder
         [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
         if ($diff.Count -or $made -lt 300) { throw ("$made comparisons (300 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
+        $true }
+
+    # (2026-12-15) The same for the mission ledger: wherever in this run a kept answer was met with the table in place,
+    # the account was worked out all the same and the two were compared (Set-PantheonLedgerKept in Pantheon.EeLog).
+    Test-Check 'Ledger kept: all through this run every kept answer that was met was compared with what the whole way then found, and none differed' {
+        [System.Threading.Monitor]::Enter($eeBothWays)
+        try { $ledMade = [int]$eeBothWays['ledgerCompared']; $ledDiff = @($eeBothWays['different'] | Where-Object { [string]$_ -like 'the mission ledger:*' }) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+        [System.IO.File]::AppendAllText((Join-Path $scratch 'ee-both-ways.txt'), ([Environment]::NewLine + "$ledMade kept answers of the mission ledger compared, $($ledDiff.Count) different"))
+        if ($ledDiff.Count -or $ledMade -lt 4) { throw "$ledMade kept answers compared (4 at least), $($ledDiff.Count) different" }
         $true }
 
     $stop = Invoke-TestRequest -Path '/api/stop' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token }

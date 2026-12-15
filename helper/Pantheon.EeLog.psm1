@@ -1683,12 +1683,23 @@ function Update-PantheonEeReread {
 $script:EeSessionFiles = @{}
 
 function Get-PantheonEeSessions {
-    param($Settings, [int]$Limit = 50)
+    # (2026-12-15) -Told: a list that is told what was read (see Read-PantheonJsonFile), for the mission ledger's kept
+    # answer. Every file is then read afresh: what is kept by a file's size and time of writing is not used, because a
+    # file written again with the same size in the same instant must count as changed there. Each entry also gets the
+    # session read from its file (`data`). With -TellOnly the files are read and told but not taken apart.
+    param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly)
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     $out = New-Object System.Collections.ArrayList
     $seen = @{}
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
+        if ($null -ne $Told) {
+            $data = Read-PantheonJsonFile -Path $f.FullName -Told $Told -TellOnly:$TellOnly
+            $Told[$Told.Count - 1].data = $data
+            $seen[$f.FullName] = $true
+            if ($data) { [void]$out.Add($data) }
+            continue
+        }
         $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
         $kept = $script:EeSessionFiles[$f.FullName]
         $data = $(if ($kept -and $kept.stamp -ceq $stamp) { $kept.data } else { $null })
@@ -1747,17 +1758,20 @@ function Get-PantheonAccountDisplayName {
     # The display name Pantheon knows for an account (from its DE profile), or $null.
     # (2026-12-15) Kept by the profile file's size and time of writing: the file is 90 KB, and reading it for the one
     # name took a tenth of a second in every answer about the account's sessions.
-    param($Settings, [string]$Key)
+    # (2026-12-15) -Told, -TellOnly: a list that is told what was read, and reading without taking apart (see
+    # Read-PantheonJsonFile), for the mission ledger's kept answer: the file is then read afresh, and what is kept by
+    # its size and time of writing is neither used nor replaced.
+    param($Settings, [string]$Key, $Told = $null, [switch]$TellOnly)
     if ($Key -notmatch '^[0-9a-f]{64}$') { return $null }
     $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'source-de-profile.json'
     $stamp = Get-PantheonFileStamp -Path $path
     $kept = $script:EeDisplayNames[$path]
-    if ($kept -and $kept.stamp -ceq $stamp) { return $kept.name }
-    $p = Read-PantheonJsonFile -Path $path
+    if ($null -eq $Told -and $kept -and $kept.stamp -ceq $stamp) { return $kept.name }
+    $p = Read-PantheonJsonFile -Path $path -Told $Told -TellOnly:$TellOnly
     $name = $null
     if ($p -and ($p.PSObject.Properties.Name -contains 'displayName') -and $p.displayName) { $name = [string]$p.displayName }
     # Kept when the file was read, or is not there; a file that could not be read just now is tried again.
-    if ($p -or $stamp -eq 'none') {
+    if ($null -eq $Told -and ($p -or $stamp -eq 'none')) {
         if ($script:EeDisplayNames.Count -gt 50) { $script:EeDisplayNames.Clear() }
         $script:EeDisplayNames[$path] = @{ stamp = $stamp; name = $name }
     }
@@ -1767,15 +1781,19 @@ function Get-PantheonAccountDisplayName {
 function Get-PantheonEeSessionsForAccount {
     # Sessions whose login name is this account's display name. With a single account and no display name
     # known, every session belongs to it.
-    param($Settings, [string]$Key, [int]$Limit = 50)
-    $all = @(Get-PantheonEeSessions -Settings $Settings -Limit $Limit)
-    $name = Get-PantheonAccountDisplayName -Settings $Settings -Key $Key
+    # (2026-12-15) -Told: @{ sessions; profile; accounts }, three lists that are told what was read (see
+    # Read-PantheonJsonFile), for the mission ledger's kept answer.
+    param($Settings, [string]$Key, [int]$Limit = 50, $Told = $null)
+    $toldSessions = $null; $toldProfile = $null; $toldAccounts = $null
+    if ($null -ne $Told) { $toldSessions = $Told['sessions']; $toldProfile = $Told['profile']; $toldAccounts = $Told['accounts'] }
+    $all = @(Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $toldSessions)
+    $name = Get-PantheonAccountDisplayName -Settings $Settings -Key $Key -Told $toldProfile
     # (s59) DE's profile writes the name with the platform's symbol after it (a private-use character), EE.log without
     # it: both are compared without such symbols and spaces (before, such players' sessions never matched).
     $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
     $plain = { param([string]$n) return (($n -replace $pua, '').ToLowerInvariant()) }
     if ($name) { $want = & $plain $name; return @($all | Where-Object { $_.displayName -and (& $plain ([string]$_.displayName)) -eq $want }) }
-    if (@(Get-PantheonAccounts -Settings $Settings).Count -eq 1) { return $all }
+    if (@(Get-PantheonAccounts -Settings $Settings -Told $toldAccounts).Count -eq 1) { return $all }
     return @()
 }
 
@@ -1961,7 +1979,10 @@ $script:AfterSlackMs = 10000
 function Get-PantheonSnapshotTimeline {
     # History records as { t, first, changes, loadout }, oldest first: those imported since -SinceMs, plus the
     # newest one before it (the "before" of the oldest mission).
-    param($Settings, [string]$Key, [long]$SinceMs)
+    # (2026-12-15) -Told, -TellOnly: a list that is told what was read, and reading without taking apart (see
+    # Read-PantheonJsonFile): with both, which files a reading would go through and what they hold is told, and no
+    # record is given back.
+    param($Settings, [string]$Key, [long]$SinceMs, $Told = $null, [switch]$TellOnly)
     $dir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName })
@@ -1969,7 +1990,7 @@ function Get-PantheonSnapshotTimeline {
     for ($i = 0; $i -lt $files.Count; $i++) { if ([long]$files[$i].BaseName -lt $SinceMs) { $from = $i } else { break } }
     $out = New-Object System.Collections.ArrayList
     for ($i = $from; $i -lt $files.Count; $i++) {
-        $r = Read-PantheonJsonFile -Path $files[$i].FullName
+        $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly
         if (-not $r) { continue }
         $t = $(if ($r.PSObject.Properties['sourceTime'] -and [long]$r.sourceTime -gt 0) { [long]$r.sourceTime } else { [long]$r.at })
         [void]$out.Add([pscustomobject]@{ t = $t; first = [bool]($r.PSObject.Properties['first'] -and $r.first); changes = $r.changes; loadout = $(if ($r.PSObject.Properties['loadout']) { $r.loadout } else { $null }) })
@@ -1981,16 +2002,42 @@ function Set-PantheonMissionAttribution {
     # Adds snapshots, confidence, windowMissions, changes ({ key: [before, after] } as in history, gear XP left
     # out), xpGained ({ itemId: xp }) and loadout (the active preset at the mission's end, and whether its
     # Warframe is the one EE.log says was used) to recent missions, in place.
-    param($Settings, [string]$Key, $Missions, [long]$NowMs = 0)
+    # (2026-12-15) -Kept: a table for the mission ledger's kept answer (Update-PantheonMissionLedger). It is told what
+    # this working-out went by: `now` (the clock as taken here), `judged` (how many missions were worked out again),
+    # `until` (see below), `since`, and what was read (its lists `timeline` and `boosters` are handed to the readers,
+    # see Read-PantheonJsonFile). Nothing else is different with it.
+    param($Settings, [string]$Key, $Missions, [long]$NowMs = 0, $Kept = $null)
     if (-not $NowMs) { $NowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     $all = @($Missions | Sort-Object { [long]$_.startedAt })
     # Worked out (again): new missions, recent ones, and ones still waiting for a snapshot (up to 30 days).
     $todo = @($all | Where-Object { -not $_.PSObject.Properties['confidence'] -or [long]$_.startedAt -ge ($NowMs - $script:AttributeRecentMs) -or
         ($_.confidence -eq 'no-snapshot' -and [long]$_.startedAt -ge ($NowMs - 30 * 86400000)) })
+    $toldTimeline = $null; $toldBoosters = $null
+    if ($null -ne $Kept) {
+        # (2026-12-15) Which missions the filter above lets in is a matter of the clock alone: a mission that has a
+        # `confidence` is in while the clock is not past its start + 3 days (+ 30 days while it waits for a
+        # snapshot), one that has none is always in. So the same missions are in from now until the first such
+        # moment that is still to come: `until`. The count says whether this reckoning and the filter agree; when
+        # they do not, or a start cannot be read, no moment is told and the ledger keeps nothing. A change to the
+        # filter must be made here too.
+        $toldTimeline = $Kept['timeline']; $toldBoosters = $Kept['boosters']
+        $Kept['now'] = $NowMs; $Kept['judged'] = $todo.Count; $Kept['until'] = $null
+        try {
+            $until = [long]::MaxValue; $inNow = 0
+            foreach ($x in $all) {
+                if (-not $x.PSObject.Properties['confidence']) { $inNow++; continue }
+                $lastIn = [long]$x.startedAt + [long]$script:AttributeRecentMs
+                if ($x.confidence -eq 'no-snapshot' -and ([long]$x.startedAt + [long](30 * 86400000)) -gt $lastIn) { $lastIn = [long]$x.startedAt + [long](30 * 86400000) }
+                if ($lastIn -ge $NowMs) { $inNow++; if ($lastIn -lt $until) { $until = $lastIn } }
+            }
+            if ($inNow -eq $todo.Count) { $Kept['until'] = $until }
+        } catch { $Kept['until'] = $null }
+    }
     if ($todo.Count -eq 0) { return }
     $since = [long](($todo | ForEach-Object { [long]$_.startedAt } | Measure-Object -Minimum).Minimum)
-    $snaps = @(Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs $since)
-    $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key } catch { @{ startedAt = 0L; spans = @() } })   # (s57)
+    if ($null -ne $Kept) { $Kept['since'] = $since }
+    $snaps = @(Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs $since -Told $toldTimeline)
+    $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $toldBoosters } catch { @{ startedAt = 0L; spans = @() } })   # (s57)
     $endOf ={ param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
     foreach ($m in $todo) {
         $start = [long]$m.startedAt; $end = & $endOf $m
@@ -2117,21 +2164,319 @@ function Get-PantheonMissionBoosts {
     return [ordered]@{ known = ([long]$Log.startedAt -gt 0 -and [long]$Log.startedAt -le $Start); list = @($list) }
 }
 
+# (2026-12-15, the owner: "more resilient to freezing") The ledger's kept answer. Working an account's ledger out
+# took about four seconds of every reading of EE.log (fifty sessions and the whole ledger read, every mission turned
+# to JSON and back, the missions of the last three days judged again), and nearly every time it ended with nothing
+# to write. Now a working-out that wrote nothing leaves a record of everything it went by, and while all of that is
+# the same the account is not worked out again:
+# - the list of accounts and the file the account's name comes from, by their bytes;
+# - the session files, by what the ledger takes from each (the login name, the session's start, each mission's id
+#   and record as JSON: Get-PantheonEeSessionMark), so the running session's file, written again at every reading,
+#   counts as the same while its missions are; what a file gave is kept by the mark of its bytes;
+# - the ledger's lines;
+# - the history files the snapshot timeline is read from and the booster log, by their bytes;
+# - the clock: only until the moment a mission would leave the ones judged again (Set-PantheonMissionAttribution
+#   tells it), because a mission that leaves them has its line written anew;
+# - the invasion missions still waiting for their reward: the world state as it is now must still hold none for them
+#   (asked of Set-PantheonMissionInvasionReward itself);
+# - the code (both module files' bytes), the culture texts are compared by and how errors are met.
+# A working-out during which any error was met, caught or not, leaves no record, and an asking that meets one is not
+# believed: a file that cannot be read or a line that cannot be taken apart means the whole way each time.
+# The booster step is not part of the record: it reads the world state and the settings and may write the log, so
+# it is run each time as it stands in the whole way (once in a call), and the log is looked at after it.
+# Every reading that feeds a record marks the very bytes it takes apart; a file with the same size and time of
+# writing but other bytes is another file here. The records live in this process only (never in a file), are never
+# changed once they are put there (a new table takes the old one's place), and hold marks, numbers and times, no
+# name and no line. Anything unexpected on the way means the whole way.
+$script:EeLedgerLast = $null   # what the last call in this runspace did, for the checks: @{ did = 'kept' or 'whole' for each account; why }
+$script:EeCodeMark = $null     # the bytes of the code a record was made by
+try {
+    $script:EeCodeMark = (Get-PantheonBytesMark -Bytes ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')))) + '|' +
+        (Get-PantheonBytesMark -Bytes ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'Pantheon.Account.psm1'))))
+} catch { $script:EeCodeMark = $null }
+
+function Get-PantheonEeErrorMark {
+    # Where the runspace's list of errors stands now (caught ones are listed too).
+    $list = $global:Error
+    return @{ count = $list.Count; top = $(if ($list.Count) { $list[0] } else { $null }) }
+}
+
+function Test-PantheonEeErrorMark {
+    # Whether no error was met since the mark was taken.
+    param($Mark)
+    $list = $global:Error
+    if ($null -eq $Mark -or $list.Count -ne $Mark.count) { return $false }
+    return ($list.Count -eq 0 -or [object]::ReferenceEquals($list[0], $Mark.top))
+}
+
+function Get-PantheonEeTextMark {
+    # A mark of a text: the same mark, the same text, letter for letter (the SHA-256 of its UTF-16 code units, so no
+    # character is replaced on the way).
+    param([string]$Text)
+    $chars = $Text.ToCharArray()
+    $bytes = New-Object byte[] ($chars.Length * 2)
+    [System.Buffer]::BlockCopy($chars, 0, $bytes, 0, $bytes.Length)
+    return (Get-PantheonBytesMark -Bytes $bytes)
+}
+
+function Get-PantheonEeToldMark {
+    # One mark for a list of what was read (Read-PantheonJsonFile -Told): which files, in which order, with which bytes.
+    param($Told)
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($one in @($Told)) { [void]$sb.Append([string]$one.path).Append('|').Append([string]$one.mark).Append("`n") }
+    return (Get-PantheonEeTextMark -Text $sb.ToString())
+}
+
+function Get-PantheonEeLinesMark {
+    # One mark for the ledger's lines as read ($null: there is no ledger file).
+    param($Lines)
+    if ($null -eq $Lines) { return 'none' }
+    $list = [string[]]@($Lines)
+    return (Get-PantheonEeTextMark -Text ([string]$list.Length + "`n" + [string]::Join("`n", $list)))
+}
+
+function Get-PantheonEeSessionMark {
+    # A mark of everything the mission ledger takes from one session (as read from its file): the login name the
+    # account is found by, the session's start, and of each mission its id and its record as JSON, made with the
+    # ledger's own statements. Two files with the same mark are the same session to the ledger, whatever else
+    # differs in them (when the log was read, its other activities). 'none' for a file that gave no session.
+    param($Session)
+    if (-not $Session) { return 'none' }
+    $sb = New-Object System.Text.StringBuilder
+    $parts = New-Object System.Collections.ArrayList
+    # the name as Get-PantheonEeSessionsForAccount asks for it: whether it counts as one, and its text
+    $nameIs = 'no name'; $nameText = ''
+    try { $nameIs = 'name ' + [string][bool]$Session.displayName; $nameText = [string]$Session.displayName } catch { $nameIs = 'no name'; $nameText = '' }
+    [void]$parts.Add($nameIs); [void]$parts.Add($nameText)
+    [void]$parts.Add([string]$Session.startedAt)
+    foreach ($a in @($Session.missions)) {
+        $rec = ConvertTo-PantheonMissionRecord -Session $Session -Activity $a
+        [void]$parts.Add([string]$rec.id)
+        [void]$parts.Add([string]($rec | ConvertTo-Json -Depth 8 -Compress))
+    }
+    foreach ($id in @(@($Session.missions) | ForEach-Object { [string]$Session.startedAt + '-' + [string]$_.startedAt })) { [void]$parts.Add([string]$id) }
+    foreach ($p in $parts) { [void]$sb.Append($p.Length).Append(':').Append($p) }   # each part with its length before it: no two lists of parts make the same text
+    return (Get-PantheonEeTextMark -Text $sb.ToString())
+}
+
+function Get-PantheonEeSessionsMark {
+    # One mark for the session files a working-out of the ledger goes through, in their order: each file's
+    # Get-PantheonEeSessionMark. -Told: the list Get-PantheonEeSessions filled (entries with the session read, or
+    # with the file's bytes). A file whose bytes were met before is not taken apart again.
+    param($Call, $Told)
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($one in @($Told)) {
+        $fileMark = [string]$one.mark; $m = $null
+        $known = ($fileMark -cne 'none' -and -not $fileMark.StartsWith('unread:'))
+        if ($known) {
+            $m = $Call.seen[$fileMark]
+            if (-not $m -and $Call.store) { $m = $Call.store['sessions'][$fileMark] }
+        }
+        # a file that was there but could not be read: a mark no other reading has, so nothing is taken as the same
+        if ($fileMark.StartsWith('unread:')) { $m = $fileMark }
+        if (-not $m) {
+            if ($null -ne $one.bytes) { $data = ConvertFrom-PantheonJsonBytes -Bytes $one.bytes } else { $data = $one.data }
+            $m = [string](Get-PantheonEeSessionMark -Session $data)
+            if ($known) { $Call.fresh[$fileMark] = $m }
+        }
+        if ($known) { $Call.seen[$fileMark] = $m }
+        [void]$sb.Append($m).Append("`n")
+    }
+    return (Get-PantheonEeTextMark -Text $sb.ToString())
+}
+
+function New-PantheonLedgerCall {
+    # What one call of Update-PantheonMissionLedger goes by for its kept answers; $null when nothing can be kept.
+    try {
+        if (-not $script:EeCodeMark) { return $null }
+        $world = $script:EeCodeMark + '|' + [Globalization.CultureInfo]::CurrentCulture.Name + '|' + [string]$ErrorActionPreference
+        $store = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
+        if (-not ($store -is [System.Collections.Hashtable]) -or [string]$store['world'] -cne $world) { $store = $null }
+        # The test suite (see Compare-PantheonEeBothWays): with its table in place a kept answer is not used but
+        # compared with what the whole way then finds; a check that wants the kept answer used sets `ledgerSkip`.
+        $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
+        if ($both -and $both['ledgerSkip']) { $both = $null }
+        return @{ world = $world; store = $store; compare = $both; expect = $null; why = ''; errors = $null; invasions = $null
+            accounts = (New-Object System.Collections.ArrayList); accountsMark = $null; sessionsMark = $null
+            seen = (New-Object System.Collections.Hashtable); fresh = (New-Object System.Collections.Hashtable)
+            records = (New-Object System.Collections.Hashtable); boosted = (New-Object System.Collections.Hashtable); did = (New-Object System.Collections.ArrayList) }
+    } catch { return $null }
+}
+
+function Get-PantheonLedgerKept {
+    # How many missions the account's ledger holds, when working it out now would write nothing: a working-out in
+    # this process wrote nothing and everything it went by is the same (see "The ledger's kept answer"). $null
+    # otherwise ($Call.why says what was not the same). Runs the booster step when it gets that far ($Call.boosted).
+    param($Settings, [string]$Key, $Call)
+    try {
+        $Call.why = 'no record'
+        $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
+        if (-not $Call.store) { return $null }
+        $rec = $Call.store['ledgers'][$path]
+        if (-not $rec) { return $null }
+        $errorsAt = Get-PantheonEeErrorMark
+        $Call.why = 'the list of accounts'
+        if ($null -eq $Call.accountsMark) { $Call.accountsMark = Get-PantheonEeToldMark -Told $Call.accounts }
+        if ([string]$rec['accounts'] -cne $Call.accountsMark) { return $null }
+        $Call.why = 'the file the name comes from'
+        $list = New-Object System.Collections.ArrayList
+        [void](Get-PantheonAccountDisplayName -Settings $Settings -Key $Key -Told $list -TellOnly)
+        if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['profile']) { return $null }
+        $Call.why = 'the sessions'
+        if ($null -eq $Call.sessionsMark) {
+            $list = New-Object System.Collections.ArrayList
+            [void](Get-PantheonEeSessions -Settings $Settings -Limit 50 -Told $list -TellOnly)
+            $Call.sessionsMark = Get-PantheonEeSessionsMark -Call $Call -Told $list
+        }
+        if ($Call.sessionsMark -cne [string]$rec['sessions']) { return $null }
+        if ($rec['none']) {
+            # the account has no session: the whole way does nothing for it
+            if (-not (Test-PantheonEeErrorMark -Mark $errorsAt)) { $Call.why = 'an error on the way'; return $null }
+            $Call.why = ''; return 0
+        }
+        $Call.why = 'the ledger''s lines'
+        $lines = $null
+        if (Test-Path -LiteralPath $path) { $lines = [IO.File]::ReadAllLines($path, $script:EeUtf8) }
+        if ((Get-PantheonEeLinesMark -Lines $lines) -cne [string]$rec['ledger']) { return $null }
+        if ($rec['judged'] -gt 0) {
+            $Call.why = 'the snapshots'
+            $list = New-Object System.Collections.ArrayList
+            [void](Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs ([long]$rec['since']) -Told $list -TellOnly)
+            if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['timeline']) { return $null }
+        }
+        if (@($rec['waiting']).Count -gt 0) {
+            # Invasion missions that had no reward yet: the whole way would ask the world state again for each. It is
+            # asked here the same way, of the same function, on a stand-in with the mission's invasion and side.
+            $Call.why = 'an invasion''s reward'
+            if ($null -eq $Call.invasions) { $Call.invasions = Get-PantheonEeInvasionRewards -Path (Join-Path (Join-Path $Settings.DataRoot 'cache') 'worldstate.json') }
+            foreach ($w in @($rec['waiting'])) {
+                $standIn = [pscustomobject]@{ invasion = [pscustomobject]@{ id = [string]$w[0]; side = [string]$w[1]; reward = $null } }
+                Set-PantheonMissionInvasionReward -Mission $standIn -Invasions $Call.invasions -NowMs 1
+                if ($null -ne $standIn.invasion.reward) { return $null }
+            }
+        }
+        # The booster step as the whole way has it at this place; whatever comes after, it is not run again in this call.
+        try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $Key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { }
+        $Call.boosted[$Key] = $true
+        $Call.why = 'the clock'
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($now -lt [long]$rec['now'] -or $now -gt [long]$rec['until']) { return $null }
+        if ($rec['judged'] -gt 0) {
+            $Call.why = 'the booster log'
+            $list = New-Object System.Collections.ArrayList
+            [void](Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $list -TellOnly)
+            if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['boosters']) { return $null }
+        }
+        if (-not (Test-PantheonEeErrorMark -Mark $errorsAt)) { $Call.why = 'an error on the way'; return $null }
+        $Call.why = ''
+        return [int]$rec['count']
+    } catch { $Call.why = 'not expected: ' + $_.Exception.Message; return $null }
+}
+
+function Set-PantheonLedgerKept {
+    # After an account's ledger was worked out the whole way: when nothing was written, a record of what that went
+    # by is made for the call's end to keep; otherwise the account's record is forgotten. -None: the account had no
+    # session. Never throws: without a record the next call works the account out again.
+    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None)
+    $path = $null
+    try {
+        $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
+        $Call.records[$path] = $null
+        [void]$Call.did.Add('whole')
+        if ($Call.compare -and $null -ne $Call.expect) {
+            # the test suite: the kept answer said "nothing to write, this many missions"; the whole way has just been gone
+            $what = $null
+            if ($None) { if ([int]$Call.expect -ne 0) { $what = 'the kept answer told of missions, the whole way found no session' } }
+            elseif ($Changed) { $what = 'the kept answer said nothing to write, the whole way wrote' }
+            elseif ([int]$Call.expect -ne $Count) { $what = "the kept answer said $([int]$Call.expect) missions, the whole way $Count" }
+            [System.Threading.Monitor]::Enter($Call.compare)
+            try {
+                $Call.compare['ledgerCompared'] = [int]$Call.compare['ledgerCompared'] + 1
+                if ($what) { [void]$Call.compare['different'].Add('the mission ledger: ' + $what) }
+            } finally { [System.Threading.Monitor]::Exit($Call.compare) }
+        }
+        if ($Changed) { return }
+        if (-not (Test-PantheonEeErrorMark -Mark $Call.errors)) { return }   # an error on the way, caught or not: no record
+        if ($null -eq $Call.accountsMark) { $Call.accountsMark = Get-PantheonEeToldMark -Told $Call.accounts }
+        if ($Told['accounts'].Count -gt 0 -and (Get-PantheonEeToldMark -Told $Told['accounts']) -cne $Call.accountsMark) { return }
+        $rec = New-Object System.Collections.Hashtable
+        $rec['accounts'] = [string]$Call.accountsMark
+        $rec['profile'] = [string](Get-PantheonEeToldMark -Told $Told['profile'])
+        $rec['sessions'] = [string](Get-PantheonEeSessionsMark -Call $Call -Told $Told['sessions'])
+        $rec['none'] = [bool]$None
+        if (-not $None) {
+            if ($null -eq $Judging['until'] -or $null -eq $Judging['now']) { return }
+            $rec['ledger'] = [string](Get-PantheonEeLinesMark -Lines $Lines)
+            $rec['count'] = [int]$Count
+            $rec['waiting'] = @($Waiting | ForEach-Object { , ([string[]]@([string]$_[0], [string]$_[1])) })
+            $rec['now'] = [long]$Judging['now']; $rec['until'] = [long]$Judging['until']; $rec['judged'] = [int]$Judging['judged']
+            if ($rec['judged'] -gt 0) {
+                $rec['since'] = [long]$Judging['since']
+                $rec['timeline'] = [string](Get-PantheonEeToldMark -Told $Judging['timeline'])
+                $rec['boosters'] = [string](Get-PantheonEeToldMark -Told $Judging['boosters'])
+            }
+        }
+        $Call.records[$path] = $rec
+    } catch { if ($path) { $Call.records[$path] = $null } }
+}
+
+function Save-PantheonLedgerCall {
+    # At a call's end: what it found worth keeping goes into the process's table, as a new table in the old one's
+    # place (another reading may be going by the old one). At most a few ledgers and the session files of late.
+    param($Call)
+    try {
+        $script:EeLedgerLast = @{ did = @($Call.did.ToArray()); why = [string]$Call.why }
+        if ($Call.records.Count -eq 0 -and $Call.fresh.Count -eq 0) { return }
+        $old = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
+        if (-not ($old -is [System.Collections.Hashtable]) -or [string]$old['world'] -cne $Call.world) { $old = $null }
+        $sessions = New-Object System.Collections.Hashtable; $ledgers = New-Object System.Collections.Hashtable
+        if ($old) {
+            if ($old['sessions'].Count -le 150) { foreach ($k in @($old['sessions'].Keys)) { $sessions[$k] = $old['sessions'][$k] } }
+            if ($old['ledgers'].Count -le 8) { foreach ($k in @($old['ledgers'].Keys)) { $ledgers[$k] = $old['ledgers'][$k] } }
+        }
+        foreach ($k in @($Call.seen.Keys)) { $sessions[$k] = [string]$Call.seen[$k] }
+        foreach ($k in @($Call.records.Keys)) { if ($Call.records[$k]) { $ledgers[$k] = $Call.records[$k] } else { $ledgers.Remove($k) } }
+        $new = New-Object System.Collections.Hashtable
+        $new['world'] = [string]$Call.world; $new['sessions'] = $sessions; $new['ledgers'] = $ledgers
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $new)
+    } catch { }
+}
+
 function Update-PantheonMissionLedger {
     # Writes every account's missions from its EE.log sessions into its ledger (adding new ones, replacing ones
     # that changed). Returns how many missions the ledgers hold in all.
-    param($Settings)
+    # (2026-12-15) An account that a call in this process worked out without writing is not worked out again while
+    # everything that went by is the same (see "The ledger's kept answer" above). -Whole: the old way, every account
+    # worked out, nothing kept and nothing kept used. The lines marked "kept answer" below only tell or ask; the
+    # working-out itself is the same statements either way.
+    param($Settings, [switch]$Whole)
     $total = 0
     $invasions = $null   # the world state's invasions, read once when an invasion mission needs its reward
-    foreach ($acc in @(Get-PantheonAccounts -Settings $Settings)) {
+    $script:EeLedgerLast = $null
+    $call = $null; $toldAccounts = $null   # kept answer
+    if (-not $Whole) { $call = New-PantheonLedgerCall; if ($call) { $toldAccounts = $call.accounts } }
+    foreach ($acc in @(Get-PantheonAccounts -Settings $Settings -Told $toldAccounts)) {
         $key = [string]$acc.key
         if ($key -notmatch '^[0-9a-f]{64}$') { continue }
-        $sessions = @(Get-PantheonEeSessionsForAccount -Settings $Settings -Key $key -Limit 50)
-        if ($sessions.Count -eq 0) { continue }
+        $told = $null; $judging = $null; $waiting = $null
+        if ($call) {
+            # kept answer: nothing to write for this account, or lists that are told what the working-out goes by
+            $same = Get-PantheonLedgerKept -Settings $Settings -Key $key -Call $call
+            if ($null -ne $same -and -not $call.compare) { $total += $same; [void]$call.did.Add('kept'); continue }
+            $call.expect = $same
+            $told = @{ sessions = (New-Object System.Collections.ArrayList); profile = (New-Object System.Collections.ArrayList); accounts = (New-Object System.Collections.ArrayList) }
+            $judging = @{ timeline = (New-Object System.Collections.ArrayList); boosters = (New-Object System.Collections.ArrayList) }
+            $waiting = New-Object System.Collections.ArrayList
+            $call.errors = Get-PantheonEeErrorMark
+        }
+        $sessions = @(Get-PantheonEeSessionsForAccount -Settings $Settings -Key $key -Limit 50 -Told $told)
+        if ($sessions.Count -eq 0) { if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -None }; continue }
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $key
         $byId = [ordered]@{}
+        $ledgerRead = $null   # kept answer: the lines as read
         if (Test-Path -LiteralPath $path) {
-            foreach ($line in [IO.File]::ReadAllLines($path, $script:EeUtf8)) { if ($line.Trim()) { try { $o = $line | ConvertFrom-Json; $byId[[string]$o.id] = $line } catch { } } }
+            $ledgerRead = [IO.File]::ReadAllLines($path, $script:EeUtf8)
+            foreach ($line in $ledgerRead) { if ($line.Trim()) { try { $o = $line | ConvertFrom-Json; $byId[[string]$o.id] = $line } catch { } } }
         }
         $changed = $false
         # Every mission as an object: what was stored, with this read's EE.log fields laid over it (a mission's
@@ -2152,6 +2497,8 @@ function Update-PantheonMissionLedger {
                 if ($fresh.invasion -and -not $fresh.invasion.reward) {
                     if ($null -eq $invasions) { $invasions = Get-PantheonEeInvasionRewards -Path (Join-Path (Join-Path $Settings.DataRoot 'cache') 'worldstate.json') }
                     Set-PantheonMissionInvasionReward -Mission $fresh -Invasions $invasions -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+                    # kept answer: which invasion and side the world state was asked for
+                    if ($null -ne $waiting) { [void]$waiting.Add(@([string](Get-PantheonEeField $fresh.invasion 'id'), [string](Get-PantheonEeField $fresh.invasion 'side'))) }
                 }
                 $objs[$rec.id] = $fresh
             }
@@ -2166,13 +2513,16 @@ function Update-PantheonMissionLedger {
             else { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' }
         }
         # (s57) Event boosters and the ones entered by hand into the booster log, before the missions are judged.
-        try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { }
-        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions @($objs.Values)
+        # (2026-12-15) Not a second time in one call: the kept answer's asking has run it when it got that far.
+        if (-not ($call -and $call.boosted.ContainsKey($key))) { try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { } }
+        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions @($objs.Values) -Kept $judging
         Test-PantheonMissionCredits -Missions @($objs.Values)
         foreach ($id in @($objs.Keys)) {
             $json = $objs[$id] | ConvertTo-Json -Depth 8 -Compress
             if (-not $byId.Contains($id) -or $byId[$id] -ne $json) { $byId[$id] = $json; $changed = $true }
         }
+        # kept answer: a record of what this working-out went by, when it wrote nothing
+        if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines $ledgerRead -Changed $changed -Count $byId.Count -Waiting $waiting }
         if ($changed) {
             $lines = @($byId.Values | Sort-Object { [long](($_ | ConvertFrom-Json).startedAt) })
             $dir = Split-Path $path
@@ -2184,6 +2534,7 @@ function Update-PantheonMissionLedger {
         }
         $total += $byId.Count
     }
+    if ($call) { Save-PantheonLedgerCall -Call $call }   # kept answer
     return $total
 }
 

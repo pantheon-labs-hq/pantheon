@@ -314,8 +314,45 @@ function Get-PantheonInventorySummary {
 
 function Get-PantheonAccountsRoot { param($Settings) return (Join-Path $Settings.DataRoot 'accounts') }
 
+function Get-PantheonBytesMark {
+    # (2026-12-15) A mark of some bytes: the same mark, the same bytes (their SHA-256).
+    param([byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [Convert]::ToBase64String($sha.ComputeHash($Bytes)) } finally { $sha.Dispose() }
+}
+
+function Get-PantheonBytesText {
+    # (2026-12-15) The text [IO.File]::ReadAllText gives for a file that holds these bytes (a byte order mark is
+    # honoured and left out, as there).
+    param([byte[]]$Bytes)
+    $reader = New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $Bytes)), $script:AccUtf8, $true)
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+
+function ConvertFrom-PantheonJsonBytes {
+    # (2026-12-15) What Read-PantheonJsonFile gives for a file that holds these bytes.
+    param([byte[]]$Bytes)
+    try { return ((Get-PantheonBytesText -Bytes $Bytes) | ConvertFrom-Json) } catch { return $null }
+}
+
 function Read-PantheonJsonFile {
-    param([string]$Path)
+    # (2026-12-15) -Told: a list that is told what was read, for the mission ledger's kept answer (Pantheon.EeLog): it
+    # gets one entry for the file, @{ path; mark; bytes; data }, the mark being that of the file's bytes ('none' when
+    # the file is not there, a mark no other reading has when it could not be read). What is given back is made from
+    # those very bytes, so whoever keeps the mark knows what it stands for. With -TellOnly the file is read and told
+    # but not taken apart: nothing is given back, the bytes stay in the entry (ConvertFrom-PantheonJsonBytes takes
+    # them apart later). Without -Told nothing is different.
+    param([string]$Path, $Told = $null, [switch]$TellOnly)
+    if ($null -ne $Told) {
+        $one = @{ path = $Path; mark = 'none'; bytes = $null; data = $null }
+        [void]$Told.Add($one)
+        if (-not (Test-Path -LiteralPath $Path)) { return $null }
+        $one.mark = 'unread:' + [guid]::NewGuid().ToString('N')
+        try { $bytes = [System.IO.File]::ReadAllBytes($Path) } catch { return $null }
+        try { $one.mark = Get-PantheonBytesMark -Bytes $bytes } catch { }
+        if ($TellOnly) { $one.bytes = $bytes; return $null }
+        try { return ((Get-PantheonBytesText -Bytes $bytes) | ConvertFrom-Json) } catch { return $null }
+    }
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
     try { return ([System.IO.File]::ReadAllText($Path, $script:AccUtf8) | ConvertFrom-Json) } catch { return $null }
 }
@@ -330,8 +367,9 @@ function Write-PantheonJsonFile {
 }
 
 function Get-PantheonAccounts {
-    param($Settings)
-    $list = Read-PantheonJsonFile -Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json')
+    # (2026-12-15) -Told: a list that is told what was read (see Read-PantheonJsonFile).
+    param($Settings, $Told = $null)
+    $list = Read-PantheonJsonFile -Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json') -Told $Told
     if ($list -and $list.PSObject.Properties.Name -contains 'accounts') { return @($list.accounts) }
     return @()
 }
@@ -404,10 +442,12 @@ function Get-PantheonBoosterLogPath { param($Settings, [string]$Key) return (Joi
 
 function Get-PantheonBoosterLog {
     # @{ startedAt; spans } (spans as objects); startedAt 0 and no spans when there is no log yet.
-    param($Settings, [string]$Key)
+    # (2026-12-15) -Told, -TellOnly: a list that is told what was read, and reading without taking apart (see
+    # Read-PantheonJsonFile).
+    param($Settings, [string]$Key, $Told = $null, [switch]$TellOnly)
     $out = @{ startedAt = 0L; spans = @() }
     if ($Key -notmatch '^[0-9a-f]{64}$') { return $out }
-    $doc = Read-PantheonJsonFile -Path (Get-PantheonBoosterLogPath -Settings $Settings -Key $Key)
+    $doc = Read-PantheonJsonFile -Path (Get-PantheonBoosterLogPath -Settings $Settings -Key $Key) -Told $Told -TellOnly:$TellOnly
     if (-not $doc) { return $out }
     if ($doc.PSObject.Properties['startedAt']) { $out.startedAt = [long]$doc.startedAt }
     if ($doc.PSObject.Properties['spans']) { $out.spans = @(@($doc.spans) | Where-Object { $_ -and $_.PSObject.Properties['type'] -and $_.PSObject.Properties['to'] }) }
@@ -667,4 +707,4 @@ function Set-PantheonAccountName {
 
 # Shared helpers reused by other sources (e.g. Pantheon.Profile.psm1) so every source derives the same
 # account key and writes files the same safe way.
-Export-ModuleMember -Function Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid
+Export-ModuleMember -Function Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid
