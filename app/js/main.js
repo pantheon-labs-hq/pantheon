@@ -1601,9 +1601,12 @@ function missionPlace(m) { return placeLabel(m) || missionTypeLabel(m.missionTyp
 const MODE_VARIANTS = { alert: 'Alert', nightmare: 'Nightmare' };
 // A Steel Path mode in the name ("- STEEL PATH INCURSION", owner's Mot run 2026-11-23) is shown as written, once.
 const titleCase = s => String(s).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+// (2026-12-15) A mission whose start was not read has no Steel Path answer (steelPath null: a job or a drive begun
+// in a hub, kept before the hub's settings were read; a place with no node). It reads "Not known", where it read
+// "Normal". The counts by type and the Normal filter still take such a mission with the normal ones.
 function spTag(m) {
   if (m.steelPath && /steel path/i.test(m.variant || '')) return titleCase(m.variant) + (m.alert ? ' · Alert' : '');
-  return m.steelPath ? 'Steel Path' + (m.alert ? ' · Alert' : '') : (MODE_VARIANTS[m.variant] || (m.alert ? 'Alert' : 'Normal'));
+  return m.steelPath ? 'Steel Path' + (m.alert ? ' · Alert' : '') : (MODE_VARIANTS[m.variant] || (m.alert ? 'Alert' : (m.steelPath == null ? 'Not known' : 'Normal')));
 }
 function ruleSetTag(m) { return m.variant && m.variant !== 'normal' && !MODE_VARIANTS[m.variant] && !/steel path/i.test(m.variant) ? ' · ' + m.variant : ''; }
 // An item's name from its type path (catalogue row id = unique name), else the path's last part.

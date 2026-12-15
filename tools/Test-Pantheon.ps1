@@ -2252,6 +2252,392 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         }
         $ok
     }
+    # (2026-12-15, parser 21) Missions that begin in a hub, as the game writes them on Fornax (shapes from the owner's
+    # logs of 2026-12-13 to 15; the nodes are made up). A job: the pick in the hub, the door, the level, then "Host
+    # entering plains with MissionInfo:" and the settings, standing at each reward stop and again after the end. A
+    # drive on the Ringway: no pick, the road's level, its settings, the next hub, "SyndicateXP base for mission: 0".
+    # The second drive comes after a mission was picked at the board and not entered; the third starts three seconds
+    # after the second ends.
+    $hubLog = @'
+0.400 Sys [Diag]: Current time: Tue Nov 24 08:00:00 2026 [UTC: Tue Nov 24 15:00:00 2026]
+5.000 Sys [Info]: Logged in MadeUpTenno
+10.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeAy.lp(4294967295) finished loading resources, connect mode=0
+20.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF (FORNAX) (FornaxDocksHub1)
+20.100 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF (FORNAX)
+20.200 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(4294967295) finished loading resources, connect mode=0
+23.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+23.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+23.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+24.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+50.000 Script [Info]: ThemedSquadOverlay.lua: Pending mission: TestNode22_Hard
+50.001 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=SPY (FORNAX) - Made Up Job (TestNode22)
+90.000 Script [Info]: EidolonMP.lua: Hub missionTestNode22_Hard
+97.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoSpy/MadeUp.lp(255) finished loading resources (client)
+97.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoSpy/MadeUp.lp(255) finished loading resources, connect mode=1
+99.000 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_INTEL
+    faction=FC_TAU_SENTIENT
+    gameRules=/Lotus/Types/GameRules/LotusTauMafiaGameRules
+    difficulty=1
+    location=TestNode22
+    minEnemyLevel=200
+    maxEnemyLevel=205
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura,
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeEnemyLevelAura
+    }
+    tier=1
+}
+
+99.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode22
+99.300 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+150.000 Sys [Info]: SyndicateXP base for mission: 100
+300.000 Sys [Info]: SyndicateXP base for mission: 2500
+400.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources (client)
+400.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources, connect mode=0
+400.500 Script [Info]: EndOfMatch.lua: Mission Succeeded
+400.510 Sys [Info]: SyndicateXP base for mission: 9832
+400.600 Sys [Info]: SyndicateXP base for mission: 9832
+401.000 Script [Info]: EndOfMatch.lua: NotifyTagMultiple(MISSION_REWARD_CREDITS): 7900
+402.000 Game [Info]: Init town game rules - hub level name: FornaxCasinoHub_HUB
+402.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub
+402.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+403.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXCASINOHUB_AS_EN_1, hubIndex=1, localId=300, location=FornaxCasinoHub
+500.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToJunkyardRingway/MadeUp.lp(255) finished loading resources (client)
+500.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToJunkyardRingway/MadeUp.lp(255) finished loading resources, connect mode=1
+500.500 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    gameRules=/Lotus/Types/GameRules/LotusTauMafiaGameRules
+    difficulty=1
+    location=TestNode7
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    hubLevelTag=TauHighwayMission
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura,
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeEnemyLevelAura
+    }
+    tier=1
+}
+
+500.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode7
+500.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+520.000 AI [Info]: OnAgentCreated /Npc/MadeUpVehiculystAgent12 Live 3 Spawned 4 Ticking 3 Paused 0
+521.000 AI [Info]: OnAgentCreated /Npc/MadeUpVehiculystAgent13 Live 4 Spawned 5 Ticking 4 Paused 0
+570.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardHub/MadeUp.lp(255) finished loading resources (client)
+570.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardHub/MadeUp.lp(255) finished loading resources, connect mode=0
+570.200 Sys [Info]: SyndicateXP base for mission: 0
+578.000 Game [Info]: Init town game rules - hub level name: FornaxJunkyardHub2_HUB
+578.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxJunkyardHub2
+578.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+579.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXJUNKYARDHUB2_AS_EN_2, hubIndex=2, localId=378, location=FornaxJunkyardHub2
+600.000 Script [Info]: ThemedSquadOverlay.lua: Pending mission: TestNode16_Hard
+600.001 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=A Walk Not Taken (FORNAX) - THE STEEL PATH (TestNode16)
+605.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: A Walk Not Taken (FORNAX) - THE STEEL PATH
+620.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardToDocksRingway/MadeUp.lp(255) finished loading resources (client)
+620.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardToDocksRingway/MadeUp.lp(255) finished loading resources, connect mode=1
+620.500 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode11
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    hubLevelTag=TauHighwayMission
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura
+    }
+    tier=1
+}
+
+620.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode11
+620.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+700.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources (client)
+700.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources, connect mode=0
+700.200 Sys [Info]: SyndicateXP base for mission: 0
+708.000 Script [Info]: EndOfMatch.lua: Mission Succeeded
+708.001 Script [Info]: EndOfMatch.lua: EndOfMatch.lua: GiveMissionRewards. success=true
+709.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+709.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+709.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+710.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+712.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRingway/MadeUp.lp(255) finished loading resources (client)
+712.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRingway/MadeUp.lp(255) finished loading resources, connect mode=1
+712.500 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode8
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    hubLevelTag=TauHighwayMission
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura
+    }
+    tier=1
+}
+
+712.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode8
+712.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+790.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources (client)
+790.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources, connect mode=0
+790.200 Sys [Info]: SyndicateXP base for mission: 0
+798.000 Game [Info]: Init town game rules - hub level name: FornaxCasinoHub_HUB
+798.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub
+798.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+799.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXCASINOHUB_AS_EN_1, hubIndex=1, localId=300, location=FornaxCasinoHub
+850.000 Script [Info]: ThemedSquadOverlay.lua: Pending mission: TestNode23
+850.001 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Racket (FORNAX) - Another Job (TestNode23)
+880.000 Script [Info]: EidolonMP.lua: Hub missionTestNode23
+887.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToDocksRacket/MadeUp.lp(255) finished loading resources (client)
+887.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToDocksRacket/MadeUp.lp(255) finished loading resources, connect mode=1
+889.000 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_RACKET
+    faction=FC_TAU_SENTIENT
+    location=TestNode23
+    minEnemyLevel=70
+    maxEnemyLevel=75
+    tier=1
+}
+
+889.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_RACKET with location TestNode23
+889.300 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+950.000 Sys [Info]: SyndicateXP base for mission: 40
+1000.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources (client)
+1000.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources, connect mode=0
+1000.500 Script [Info]: EndOfMatch.lua: Mission Succeeded
+1000.510 Sys [Info]: SyndicateXP base for mission: 52
+1002.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+1002.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+1002.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+1003.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+1100.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeAy.lp(4294967295) finished loading resources, connect mode=0
+'@
+    $hubSets = @((ConvertFrom-PantheonEeLog -Text $hubLog), (ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $hubLog)))
+    # the same log as an extract kept from before parser 21 had it: no settings of hub starts
+    $hubOldLog = [regex]::Replace($hubLog, '(?m)^[^\r\n]*Host entering plains with MissionInfo:[ \t]*\r?\ninfo=\{[\s\S]*?\n\}\r?\n', '')
+    $hubOld = ConvertFrom-PantheonEeLog -Text $hubOldLog
+    $hubSec = { param($x) [int][math]::Round(([long]$x - [long]$hubSets[0].startedAt) / 1000) }
+    Test-Check 'EE.log (2026-12-15, parser 21): a mission started from a hub takes the settings the game writes once its level has loaded ("Host entering plains"): Steel Path by its level auras, faction and enemy levels; a job without the auras is a normal run; a drive takes its own; the extract keeps them' {
+        $ok = $true
+        foreach ($set in $hubSets) {
+            $j = @($set.missions | Where-Object { $_.missionType -ne 'MT_HIGHWAY' }); $d = @($set.missions | Where-Object { $_.missionType -eq 'MT_HIGHWAY' })
+            $ok = $ok -and $j.Count -eq 2 -and $j[0].node -eq 'TestNode22' -and $j[0].name -eq 'SPY' -and $j[0].mode -eq 'Made Up Job' -and $j[0].missionType -eq 'MT_INTEL' -and
+                $j[0].steelPath -eq $true -and (@($j[0].steelPathEvidence) -join '+') -eq 'level auras' -and $j[0].faction -eq 'FC_TAU_SENTIENT' -and $j[0].minEnemyLevel -eq 200 -and $j[0].maxEnemyLevel -eq 205 -and $j[0].tier -eq 1 -and
+                $j[1].node -eq 'TestNode23' -and $j[1].steelPath -eq $false -and @($j[1].steelPathEvidence).Count -eq 0 -and $j[1].minEnemyLevel -eq 70 -and $j[1].faction -eq 'FC_TAU_SENTIENT' -and
+                $d.Count -eq 3 -and -not ($d | Where-Object { $_.steelPath -ne $true -or $_.minEnemyLevel -ne 170 -or $_.faction -ne 'FC_TAU_SENTIENT' })
+        }
+        $ok -and ([regex]::Matches((Get-PantheonEeEvidence -Text $hubLog), 'Host entering plains with MissionInfo:\ninfo=\{')).Count -eq 5
+    }
+    Test-Check 'EE.log (2026-12-15, parser 21): a mission''s standing is the last figure the game wrote for it, the one after its end too (parser 20 kept the first: 100 where the mission made 9,832)' {
+        $ok = $true
+        foreach ($set in $hubSets) {
+            $j = @($set.missions | Where-Object { $_.missionType -ne 'MT_HIGHWAY' })
+            $ok = $ok -and $j[0].standingXp -eq 9832 -and $j[0].creditsReward -eq 7900 -and $j[0].outcome -eq 'succeeded' -and $j[1].standingXp -eq 52 -and
+                -not ($set.activities | Where-Object { $_.kind -eq 'hub' -and $null -ne $_.standingXp })
+        }
+        $ok
+    }
+    Test-Check 'EE.log (2026-12-15, parser 21): a drive on the Ringway is a mission of its own, from its road''s load to the next hub, named after its two hubs; the hubs around it stay hubs; a mission picked and not entered gives it neither its name nor its node; the extract does the same' {
+        $ok = $true
+        foreach ($set in $hubSets) {
+            $d = @($set.missions | Where-Object { $_.missionType -eq 'MT_HIGHWAY' }); $h = @($set.activities | Where-Object { $_.family -eq 'hub' })
+            $ok = $ok -and @($set.missions).Count -eq 5 -and @($set.activities).Count -eq 13 -and $d.Count -eq 3 -and
+                -not ($d | Where-Object { $_.kind -ne 'mission' -or $_.mode -or $_.planet -ne 'FORNAX' -or $_.level -notmatch 'Ringway' -or $_.standingXp -ne 0 -or @($_.levels).Count -ne 1 }) -and
+                $d[0].name -eq 'Lastbloom Lounge to Elder Rustgarden' -and $d[0].node -eq 'TestNode7' -and (& $hubSec $d[0].startedAt) -eq 500 -and (& $hubSec $d[0].endedAt) -eq 578 -and $d[0].outcome -eq $null -and
+                ($d[0].enemies.Values | Measure-Object -Sum).Sum -eq 2 -and
+                $d[1].name -eq 'Elder Rustgarden to Manifold 90-BF' -and $d[1].node -eq 'TestNode11' -and (& $hubSec $d[1].startedAt) -eq 620 -and (& $hubSec $d[1].endedAt) -eq 709 -and $d[1].outcome -eq 'succeeded' -and
+                (@($d[1].steelPathEvidence) -join '+') -eq 'level auras' -and
+                $d[2].name -eq 'Manifold 90-BF to Lastbloom Lounge' -and $d[2].node -eq 'TestNode8' -and (& $hubSec $d[2].startedAt) -eq 712 -and (& $hubSec $d[2].endedAt) -eq 798 -and
+                $h.Count -eq 6 -and -not ($h | Where-Object { $_.kind -ne 'hub' -or $_.missionType -or $_.steelPath -ne $null }) -and
+                ($h | ForEach-Object { $_.name }) -join '|' -eq 'Manifold 90-BF|Lastbloom Lounge|Elder Rustgarden|Manifold 90-BF|Lastbloom Lounge|Manifold 90-BF' -and
+                (& $hubSec $h[1].endedAt) -eq 500 -and (& $hubSec $h[2].startedAt) -eq 578 -and $h[2].viaRingway -eq $true -and $h[2].level -match 'JunkyardHub' -and (& $hubSec $h[3].startedAt) -eq 709 -and (& $hubSec $h[3].endedAt) -eq 712 -and
+                $h[3].viaRingway -eq $true -and $h[4].viaRingway -eq $true -and -not $h[1].viaRingway -and -not $h[5].viaRingway
+        }
+        $ok
+    }
+    Test-Check 'EE.log (2026-12-15, parser 21): an extract kept from before (no settings of hub starts) reads to the same places with the same names, standing and outcomes; a mission whose start was not read has no Steel Path answer, where parser 20 said a normal run' {
+        $a = @($hubSets[0].activities); $b = @($hubOld.activities); $same = ($a.Count -eq $b.Count)
+        for ($i = 0; $same -and $i -lt $a.Count; $i++) {
+            foreach ($f in 'kind', 'family', 'startedAt', 'endedAt', 'name', 'planet', 'node', 'missionType', 'mode', 'outcome', 'standingXp', 'creditsReward', 'level') { if ([string]$a[$i][$f] -ne [string]$b[$i][$f]) { $same = $false } }
+        }
+        $m = @($hubOld.missions)
+        $hubOldLog -notmatch 'entering plains' -and $same -and $m.Count -eq 5 -and -not ($m | Where-Object { $null -ne $_.steelPath -or $_.faction -or $null -ne $_.minEnemyLevel -or $_.info })
+    }
+    # The same kind of log for what has NOT been seen and is only kept from doing harm: a drive that comes out in
+    # the hub it left, a road whose level is not named after its hubs, and a squad member's line ("Client entering
+    # plains" [?]), which may give settings to a mission that is there and never begins one.
+    $hubLog2 = @'
+0.400 Sys [Diag]: Current time: Tue Nov 24 08:00:00 2026 [UTC: Tue Nov 24 15:00:00 2026]
+5.000 Sys [Info]: Logged in MadeUpTenno
+10.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeAy.lp(4294967295) finished loading resources, connect mode=0
+20.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF (FORNAX) (FornaxDocksHub1)
+20.100 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF (FORNAX)
+20.200 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(4294967295) finished loading resources, connect mode=0
+23.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+23.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+23.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+24.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+100.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRingway/MadeUp.lp(255) finished loading resources (client)
+100.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRingway/MadeUp.lp(255) finished loading resources, connect mode=1
+100.500 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode8
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura
+    }
+}
+
+100.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode8
+100.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+130.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources (client)
+130.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources, connect mode=0
+130.200 Sys [Info]: SyndicateXP base for mission: 0
+138.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+138.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+138.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+139.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+200.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/MadeUpRoad/MadeUp.lp(255) finished loading resources (client)
+200.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/MadeUpRoad/MadeUp.lp(255) finished loading resources, connect mode=1
+200.500 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode9
+    minEnemyLevel=70
+    maxEnemyLevel=75
+}
+
+200.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode9
+200.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+270.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardHub/MadeUp.lp(255) finished loading resources (client)
+270.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardHub/MadeUp.lp(255) finished loading resources, connect mode=0
+270.200 Sys [Info]: SyndicateXP base for mission: 0
+278.000 Game [Info]: Init town game rules - hub level name: FornaxJunkyardHub2_HUB
+278.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxJunkyardHub2
+278.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+279.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXJUNKYARDHUB2_AS_EN_2, hubIndex=2, localId=378, location=FornaxJunkyardHub2
+300.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardToCasinoRingway/MadeUp.lp(255) finished loading resources (client)
+300.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/JunkyardToCasinoRingway/MadeUp.lp(255) finished loading resources, connect mode=1
+300.500 Script [Info]: EidolonMP.lua: Client entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode10
+    minEnemyLevel=170
+    maxEnemyLevel=175
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura
+    }
+}
+
+300.510 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_HIGHWAY with location TestNode10
+300.800 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+370.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources (client)
+370.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources, connect mode=0
+370.200 Sys [Info]: SyndicateXP base for mission: 0
+378.000 Game [Info]: Init town game rules - hub level name: FornaxCasinoHub_HUB
+378.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub
+378.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+379.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXCASINOHUB_AS_EN_1, hubIndex=1, localId=300, location=FornaxCasinoHub
+450.001 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=SPY (FORNAX) - Made Up Job (TestNode22)
+497.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToDocksSpy/MadeUp.lp(255) finished loading resources (client)
+497.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoToDocksSpy/MadeUp.lp(255) finished loading resources, connect mode=1
+499.000 Script [Info]: EidolonMP.lua: Client entering plains with MissionInfo:
+info={
+    missionType=MT_INTEL
+    faction=FC_TAU_SENTIENT
+    location=TestNode22
+    minEnemyLevel=200
+    maxEnemyLevel=205
+    levelAuras={
+        /Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura
+    }
+}
+
+499.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode22
+499.300 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+600.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources (client)
+600.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(255) finished loading resources, connect mode=0
+600.500 Script [Info]: EndOfMatch.lua: Mission Succeeded
+600.510 Sys [Info]: SyndicateXP base for mission: 700
+602.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+602.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+602.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+603.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+620.000 Script [Info]: EidolonMP.lua: Client entering plains with MissionInfo:
+info={
+    missionType=MT_HIGHWAY
+    faction=FC_TAU_SENTIENT
+    location=TestNode11
+    minEnemyLevel=70
+    maxEnemyLevel=75
+}
+
+650.001 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Racket (FORNAX) - Another Job (TestNode23)
+687.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRacket/MadeUp.lp(255) finished loading resources (client)
+687.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoRacket/MadeUp.lp(255) finished loading resources, connect mode=1
+689.000 Script [Info]: EidolonMP.lua: Client entering plains with MissionInfo:
+info={
+    missionType=MT_RACKET
+    faction=FC_TAU_SENTIENT
+    location=TestNode99
+    minEnemyLevel=70
+    maxEnemyLevel=75
+}
+
+689.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_RACKET with location TestNode23
+689.300 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+800.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources (client)
+800.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources, connect mode=0
+800.500 Script [Info]: EndOfMatch.lua: Mission Succeeded
+802.000 Game [Info]: Init town game rules - hub level name: FornaxCasinoHub_HUB
+802.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub
+802.200 Net [Info]: GameRulesImpl - changing state from SS_WAITING_FOR_PLAYERS to SS_STARTED
+803.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXCASINOHUB_AS_EN_1, hubIndex=1, localId=300, location=FornaxCasinoHub
+850.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ANY with location MadeUpHideaway
+900.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeAy.lp(4294967295) finished loading resources, connect mode=0
+'@
+    $hubSets2 = @((ConvertFrom-PantheonEeLog -Text $hubLog2), (ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $hubLog2)))
+    Test-Check 'EE.log (2026-12-15, parser 21): a drive is named after its road, even when it comes out in the hub it left; after the stay before it and the stay after it when the road''s level names no hubs' {
+        $ok = $true
+        foreach ($set in $hubSets2) {
+            $m = @($set.missions | Where-Object { $_.missionType -ne 'MT_ANY' }); $t0 = [long]$set.startedAt
+            $ok = $ok -and $m.Count -eq 5 -and
+                $m[0].name -eq 'Manifold 90-BF to Lastbloom Lounge' -and $m[0].node -eq 'TestNode8' -and $m[0].planet -eq 'FORNAX' -and [int](($m[0].endedAt - $t0) / 1000) -eq 138 -and
+                $m[1].name -eq 'Manifold 90-BF to Elder Rustgarden' -and $m[1].node -eq 'TestNode9' -and $m[1].planet -eq 'FORNAX' -and [int](($m[1].startedAt - $t0) / 1000) -eq 200
+        }
+        $ok
+    }
+    Test-Check 'EE.log (2026-12-15, parser 21): a squad member''s line ("Client entering plains" [?] not seen) begins no place, not even in a hub with a drive''s settings: they wait for the drive''s own line and are dropped when none comes, go to a job that is there, and are left out when they are for another place; the extract keeps who wrote the line' {
+        $ok = $true
+        foreach ($set in $hubSets2) {
+            $m = @($set.missions | Where-Object { $_.missionType -ne 'MT_ANY' }); $t0 = [long]$set.startedAt
+            $ok = $ok -and $m.Count -eq 5 -and $m[0].steelPath -eq $true -and $m[1].steelPath -eq $false -and $m[1].minEnemyLevel -eq 70 -and
+                $m[2].name -eq 'Elder Rustgarden to Lastbloom Lounge' -and $m[2].node -eq 'TestNode10' -and [int](($m[2].startedAt - $t0) / 1000) -eq 300 -and $m[2].steelPath -eq $true -and $m[2].minEnemyLevel -eq 170 -and $m[2].standingXp -eq 0 -and
+                $m[3].node -eq 'TestNode22' -and $m[3].mode -eq 'Made Up Job' -and $m[3].steelPath -eq $true -and $m[3].minEnemyLevel -eq 200 -and $m[3].standingXp -eq 700 -and
+                $m[4].node -eq 'TestNode23' -and $m[4].missionType -eq 'MT_RACKET' -and $null -eq $m[4].steelPath -and -not $m[4].faction -and -not $m[4].info -and $m[4].outcome -eq 'succeeded'
+        }
+        $ev2 = Get-PantheonEeEvidence -Text $hubLog2
+        $ok -and ([regex]::Matches($ev2, 'Client entering plains with MissionInfo:\ninfo=\{')).Count -eq 4 -and ([regex]::Matches($ev2, 'Host entering plains with MissionInfo:\ninfo=\{')).Count -eq 2
+    }
+    Test-Check 'EE.log (2026-12-15, parser 21): only a drive begins in a hub''s stay: a quest''s "for mission MT_ANY", written into the stay, does not cut the stay in two (tried for every type, a quest played in a hub was cut so)' {
+        $ok = $true
+        foreach ($set in $hubSets2) {
+            $t0 = [long]$set.startedAt; $stays = @($set.activities | Where-Object { $_.family -eq 'hub' })
+            $ok = $ok -and @($set.activities).Count -eq 13 -and $stays.Count -eq 6 -and -not ($stays | Select-Object -First 5 | Where-Object { $_.kind -ne 'hub' -or $_.missionType }) -and
+                $stays[5].missionType -eq 'MT_ANY' -and [int](($stays[5].startedAt - $t0) / 1000) -eq 802 -and [int](($stays[5].endedAt - $t0) / 1000) -eq 900
+        }
+        $ok
+    }
     # (2026-12-12, parser 18) Every creature a mission makes, by type, kept on the mission and its record; the extract keeps them.
     $spLog = "0.436 Sys [Diag]: Current time: Sun Nov 22 22:34:41 2026 [UTC: Mon Nov 23 05:34:41 2026]`n" +
         "10.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Racket (FORNAX) - Easy Come, Easy Go (TauNode121)`n" +

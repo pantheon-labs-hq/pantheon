@@ -69,4 +69,10 @@
     return k[0].key === kuva && k[0].missions === 2 && k.length === 2 && c.period === 'all' && c.groupBy === '' && c.sortBy === 'count' && c.desc === true && c.filters.length === 1 && c.rewardKey === kuva &&
       X.BUILT_IN.every(b => JSON.stringify(X.cleanSpec(b.spec)) === JSON.stringify(Object.assign({}, b.spec, { filters: b.spec.filters })));
   });
+  T('explore: a mission with no Steel Path answer (its start was not read) is "Not known", not "Normal"; an alert stays an alert (2026-12-15)', () => {
+    const some = [rec({ id: 'n1', startedAt: now - H, steelPath: null }), rec({ id: 'n2', startedAt: now - H }), rec({ id: 'n3', startedAt: now - H, steelPath: null, variant: 'alert' }),
+      rec({ id: 'n4', startedAt: now - H, steelPath: undefined }), rec({ id: 'n5', startedAt: now - H, steelPath: true })];
+    const got = X.valuesOf(some, 'mode', ctx);
+    return got.map(x => x.value).sort().join(',') === 'Alert,Normal,Not known,Steel Path' && got.find(x => x.value === 'Not known').count === 2;
+  });
 })(window.PantheonTest);

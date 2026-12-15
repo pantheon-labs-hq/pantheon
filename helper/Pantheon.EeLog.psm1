@@ -19,6 +19,13 @@
 #   the end of a mission: the outcome ("Mission Succeeded"), the credits reward ("MISSION_REWARD_CREDITS: N"),
 #   standing ("SyndicateXP base for mission: N") and, for every loadout slot, the item's inventory id and the XP
 #   it gained ("Weapon in slot SUIT_SLOT with ID <24 hex> has gained N XP") — i.e. the loadout actually used.
+# - A mission started from a hub (Fornax, seen 2026-12-13 to 15: a job's door, a drive on the Ringway) is not
+#   loaded by a "Host loading" line. Its level loads, then "EidolonMP.lua: Host entering plains with MissionInfo:"
+#   brings the same settings block. A job has its pick written before, in the hub ("Cached mission name=SPY (FORNAX)
+#   - <the job's name> (TauNode122)"). A drive has nothing before it: its settings (missionType=MT_HIGHWAY,
+#   hubLevelTag=TauHighwayMission) and "for mission MT_HIGHWAY with location <the road's id>" say what it is, and
+#   it ends in the next hub with "SyndicateXP base for mission: 0" and, as a rule, no outcome line (one drive
+#   wrote "Mission Succeeded").
 # - Trades are written as the accept dialog ("Are you sure you want to accept this trade? You are offering
 #   ... and will receive from <name> the following: ...") then "The trade was successful!" (the two lines
 #   AlecaFrame's trade popup keys on). The item list format inside the dialog is the commonly documented one
@@ -63,6 +70,7 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         '.*?(?<level>/Lotus/Levels/[^\s(]+)\(\d+\) finished loading resources' +
         '|.*?Mission name: (?<mname>.+?) \((?<planet>[^)\r\n]+)\)(?: - (?<msuffix>[^\r\n]+?))?\s*$' +
         '|.*?(?:Host loading|(?<client>Client loaded)) \{[^}\r\n]*"name":"(?<host>[^"]+)"(?:[^}\r\n]*"quest":"(?<quest>[^"\r\n]*)")?' +
+        '|.*?EidolonMP\.lua: (?:Host|(?<plainsclient>Client)) (?<plains>entering plains) with MissionInfo' +
         '|.*?Cached mission name=(?<cname>.+?) \((?<cplanet>[^)\r\n]+)\)(?: - (?<csuffix>[^\r\n(]+?))? \((?<cnode>[A-Za-z][A-Za-z0-9_]*)\)\s*$' +
         '|.*?Client joining mission in-progress: \{[^}\r\n]*"name":"(?<joinnode>[^"]+)"' +
         '|.*?for mission (?<mtype>MT_\w+) with location (?<loc>\S+)' +
@@ -727,12 +735,17 @@ function ConvertFrom-PantheonEeLog {
     $refreshes = New-Object System.Collections.ArrayList
     $activities = New-Object System.Collections.ArrayList
     $cur = $null
-    $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false }
+    $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
     $lastT = $startMs
     $squadNow = 1
     $nextSpawn = $null; $lastAgent = $null   # (parser 20) the wave script's last queued name; the creature made last
     $lastBoost = $null; $arbitration = $null   # (s58, plan 40 phase 4) the Arbitration's bonus gear, the latest written
     $awaiting = $null; $awaitingUntil = [long]0   # the mission whose end-of-mission results may still come
+    # (parser 21) For a drive, which begins in a hub: the mission level the stay loaded last (the drive's road), a
+    # squad member's settings that wait for the drive's own line, the drive the player is on, and every drive of the log.
+    $road = $null; $held = $null; $drive = $null
+    $drives = New-Object System.Collections.ArrayList
+    $noPick = @{ side = $null; alertNode = $false; hosted = $false }
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
     # Rustgarden (FORNAX) (FornaxJunkyardHub2)"), for a hub reached by a Ringway ride, which names nothing.
     $placeNames = @{}
@@ -806,7 +819,48 @@ function ConvertFrom-PantheonEeLog {
         # the mission name ends " - THE STEEL PATH", the node carries "_Hard", and the settings carry the
         # HardMode level auras (enemies +100, difficulty 1, tier 1). Any one is enough; a mission with none of
         # them is a normal run. Places that are not missions get no answer.
-        if (@($c.steelPathEvidence).Count -gt 0) { $c.steelPath = $true } elseif ($c.node) { $c.steelPath = $false }
+        # (parser 21) "None of them" needs the mission's start to have been read: its loading line (whose node would
+        # carry "_Hard") or its settings. A mission picked in a hub has neither until its settings come, and a kept
+        # extract from before parser 21 never has them: such a mission gets no answer, not "a normal run".
+        if (@($c.steelPathEvidence).Count -gt 0) { $c.steelPath = $true } elseif ($c.node -and ($info -or $pend.hosted)) { $c.steelPath = $false }
+    }
+    # (parser 21) A hub the game has set up (its own "for mission MT_PVP" line, or the hub join). A place whose level
+    # only looks like a hub's (a mission tile named like one) is not meant.
+    $hubSetUp = { param($c) ($c.family -eq 'hub') -and ($c.missionType -eq 'MT_PVP' -or $c.hub) }
+    # (parser 21) A drive on the Ringway begins in such a hub with no pick for a level load to take (every drive on
+    # the owner's logs of 2026-12-13 to 15). The stay ends where the road's level loaded (at most 30 s before; else
+    # now) and the drive is a place of its own, which is given back. Before parser 21 the stay itself took the
+    # drive's type: a whole hub stay was kept as one mission.
+    # Only a drive (MT_HIGHWAY) is begun so. A quest played in a hub writes "for mission MT_ANY" into its stay (a
+    # quest on Fornax, 2026-12-09): tried for every type, that quest was cut in two. No other type was written into
+    # a hub's stay in the kept sessions looked at.
+    $startFromHub = {
+        param($stay, [long]$now, [string]$typeOf, [string]$locOf)
+        $from = $now; $roadLvl = ''
+        if ($road -and [object]::ReferenceEquals($road.stay, $stay) -and ($now - [long]$road.at) -le 30000) {
+            $from = [long]$road.at; $roadLvl = [string]$road.level
+            $stay.levels = @($stay.levels | Where-Object { $_ -ne $roadLvl })
+        }
+        & $close $stay $from
+        return [ordered]@{ kind = $null; family = 'mission'; ended = $false; resultLines = 0; startedAt = $from; endedAt = $null; durationMs = $null; level = $roadLvl; levels = @($(if ($roadLvl) { $roadLvl }))
+            node = $(if ($locOf) { $locOf } else { $null }); name = $null; planet = $null; missionType = $typeOf; hub = $null
+            faction = $null; gameRules = $null; rewardDeck = $null; tier = $null; minEnemyLevel = $null; maxEnemyLevel = $null
+            steelPath = $null; steelPathEvidence = @(); info = $null
+            alert = $null; fixedReward = $null; maxWaves = $null; mode = $null; invasion = $null; quest = $null
+            outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
+            inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
+    }
+    # (parser 21) A place a level load made from a pick, which its own lines show to be a drive: the pick was for
+    # another mission. (Seen 2026-12-13: a mission picked at the board and not entered, then several legs of the
+    # Ringway in a row. They were kept as one mission under the picked mission's name.) The place is at
+    # most 30 s old, has no settings yet, and the drive's lines name another place than the pick's.
+    $notThePick = { param($c, [long]$now, [string]$locOf) ($c.family -eq 'mission') -and -not $c.ended -and -not $c.info -and $c.node -and $locOf -and
+        (([string]$c.node -replace '_[A-Za-z][A-Za-z0-9_]*$', '') -ne $locOf) -and (($now - [long]$c.startedAt) -le 30000) -and (-not $c.missionType -or $c.missionType -eq 'MT_HIGHWAY') }
+    $dropPick = {
+        param($c, [string]$locOf)
+        $c.node = $locOf; $c.name = $null; $c.planet = $null; $c.mode = $null; $c.quest = $null
+        $c.steelPath = $null; $c.steelPathEvidence = @(); $c.alert = $null; $c.invasion = $null
+        if ($c.Contains('joinedInProgress')) { $c.Remove('joinedInProgress') }
     }
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine)) {
         $t = & $at $m.Groups[1].Value
@@ -823,7 +877,14 @@ function ConvertFrom-PantheonEeLog {
             $fam = Get-PantheonEePlaceFamily -Level $lvl
             $moves = $cur -and @('hub', 'drydock', 'openworld') -contains $fam -and $fam -ne $cur.family -and ($cur.family -ne 'mission' -or $cur.ended)
             $goes = (-not $cur) -or $pending.name -or $pending.node -or ($fam -eq 'ship') -or ($fam -eq 'dojo') -or $moves
-            if (-not $goes) { if ($cur.levels -notcontains $lvl) { $cur.levels += $lvl }; continue }
+            if (-not $goes) {
+                if ($cur.levels -notcontains $lvl) { $cur.levels += $lvl }
+                # (parser 21) The mission level a hub stay loads: where a drive begins (see $startFromHub). The game
+                # writes the load twice within a millisecond: the first one counts.
+                if ($cur.family -eq 'hub' -and $fam -eq 'mission' -and (-not $road -or -not [object]::ReferenceEquals($road.stay, $cur) -or $road.level -ne $lvl -or ($t - [long]$road.at) -gt 5000)) { $road = @{ stay = $cur; level = $lvl; at = $t } }
+                continue
+            }
+            $leftPlace = $cur
             & $close $cur $t
             # The mission just left may still have its results to come (they are written on the end screen, which
             # can show after the next place has loaded): they go to it for a while yet.
@@ -839,9 +900,11 @@ function ConvertFrom-PantheonEeLog {
             & $applyInfo $cur $info $pending
             if ($pending.joined) { $cur.joinedInProgress = $true }
             [void]$activities.Add($cur)
+            # (parser 21) A drive that had its outcome before the hub's level loaded has arrived with this load.
+            if ($drive -and [object]::ReferenceEquals($leftPlace, $drive.ride)) { if ($fam -eq 'hub') { $drive.to = $cur }; $drive = $null }
             # Only a place that can end with results waits for them (a hub's settings say MT_PVP: it does not).
             if (@('mission', 'openworld') -contains $fam -or (Test-PantheonEeMissionEvidenceOwn $cur)) { $awaiting = $cur; $awaitingUntil = [long]::MaxValue }
-            $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false }
+            $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
             continue
         }
         if ($m.Groups['town'].Success) {
@@ -850,19 +913,32 @@ function ConvertFrom-PantheonEeLog {
             # 2026-11-24: straight back to the Chrysalith, only this line and the hub join), so after a finished
             # mission this line is the arrival in the hub. In a hub already, or in a mission still running, it
             # changes nothing.
-            if ($cur -and $cur.ended -and @('mission', 'openworld', 'drydock') -contains $cur.family) {
+            # (parser 21) A drive ends here too: its road leads into the hub, and the game writes no state or outcome
+            # line for it. Its stay is made the way a ride's always was (below): the hub's level, loaded just before,
+            # goes to the stay, the node is the hub's without "_HUB", and the stay is marked.
+            $arrived = [bool]($cur -and $drive -and [object]::ReferenceEquals($cur, $drive.ride))
+            if ($cur -and ($cur.ended -or $arrived) -and @('mission', 'openworld', 'drydock') -contains $cur.family) {
+                $hubLevel = $null
+                if ($arrived -and @($cur.levels).Count -gt 1 -and (Get-PantheonEePlaceFamily -Level $cur.levels[-1]) -eq 'hub') { $hubLevel = $cur.levels[-1]; $cur.levels = @($cur.levels | Select-Object -First (@($cur.levels).Count - 1)) }
                 & $close $cur $t
                 if ($awaiting -and [object]::ReferenceEquals($cur, $awaiting)) { $awaitingUntil = $t + $script:EeResultsGraceMs }
                 $back = $placeNames[($m.Groups['town'].Value -replace '_HUB$', '')]   # (s59) the hub's name: this log's, or the Tau table's
-                $cur = [ordered]@{ kind = $null; family = 'hub'; ended = $false; resultLines = 0; startedAt = $t; endedAt = $null; durationMs = $null; level = ''; levels = @()
-                    node = $m.Groups['town'].Value; name = $(if ($back) { $back[0] } else { $null }); planet = $(if ($back) { $back[1] } else { $null }); missionType = $null; hub = $null
+                $cur = [ordered]@{ kind = $null; family = 'hub'; ended = $false; resultLines = 0; startedAt = $t; endedAt = $null; durationMs = $null; level = $(if ($hubLevel) { $hubLevel } else { '' }); levels = @($(if ($hubLevel) { $hubLevel }))
+                    node = $(if ($arrived) { $m.Groups['town'].Value -replace '_HUB$', '' } else { $m.Groups['town'].Value }); name = $(if ($back) { $back[0] } else { $null }); planet = $(if ($back) { $back[1] } else { $null }); missionType = $null; hub = $null
                     faction = $null; gameRules = $null; rewardDeck = $null; tier = $null; minEnemyLevel = $null; maxEnemyLevel = $null
                     steelPath = $null; steelPathEvidence = @(); info = $null
                     alert = $null; fixedReward = $null; maxWaves = $null; mode = $null; invasion = $null; quest = $null
                     outcome = $null; outcomeAt = $null; creditsReward = $null; standingXp = $null; used = @(); squadMax = $squadNow
                     inMissionMs = [long]0; missionStartedAt = $null; screens = @{}; objective = $null; rewardsGiven = $null; extractAt = $null; endless = $null; fissure = $null }
                 [void]$activities.Add($cur)
+                if ($arrived) {
+                    $ix = 0; foreach ($key in @($cur.Keys)) { $ix++; if ($key -eq 'info') { break } }
+                    $cur.Insert($ix, 'viaRingway', $true)
+                    $drive.to = $cur; $drive = $null
+                }
             }
+            # (parser 21: a drive is a mission of its own now, begun by its settings or its "for mission" line. What
+            # follows is left for a ride that wrote neither.)
             # (s59) A Ringway ride between Tau's Fornax hubs (Manifold 90-BF, Elder Rustgarden, Lastbloom Lounge) loads
             # the ride ("/Lotus/Levels/Proc/TauFornax/DocksToJunkyardRingway/...") and the next hub with no
             # destination written, then sets the hub up: "Init town game rules - hub level name: FornaxJunkyardHub2_HUB".
@@ -920,6 +996,7 @@ function ConvertFrom-PantheonEeLog {
             if ($m.Groups['quest'].Success -and $m.Groups['quest'].Value.Trim()) { $pending.quest = $m.Groups['quest'].Value.Trim() }
             # The mission's settings block written right after this line: "info={ ... }" (nested blocks inside).
             $pending.info = Get-PantheonEeInfoBlock -Text $Text -From $m.Groups['host'].Index
+            $pending.hosted = $true   # (parser 21) the mission's start was read: with no Steel Path sign it is a normal run
             # s58: a squad member (not the host) gets "Client loaded {...} with MissionInfo:" instead of "Host
             # loading" (WFHelper's tests from real logs; never on the owner's log, who hosted every run so far
             # [?]). When it comes after the mission's level has already loaded (a mission joined in progress), the
@@ -933,7 +1010,47 @@ function ConvertFrom-PantheonEeLog {
                 $cur.info = $pending.info
                 if ($pending.joined) { $cur.joinedInProgress = $true }
                 & $applyInfo $cur $pending.info $pending
-                $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false }
+                $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
+            }
+            continue
+        }
+        if ($m.Groups['plains'].Success) {
+            # (parser 21) A mission started from a hub: "EidolonMP.lua: Host entering plains with MissionInfo:" and the
+            # settings block, a second or two after the mission's level has loaded (on the owner's logs of 2026-12-13
+            # to 15: after every job and every drive, the owner the host in all of them). No "Host loading" line
+            # comes for these, so before parser 21 they had no settings at all: no faction, no enemy levels, and
+            # Steel Path jobs were kept as normal runs.
+            # [?] What a squad member's log has in its place is not known. A line that says "Client" for "Host" is
+            # read and kept in the extract, but it never begins a place or drops a pick: its settings only go to a
+            # mission that is already there, or wait for the "for mission" line.
+            $plainsHost = -not $m.Groups['plainsclient'].Success
+            $plainsInfo = Get-PantheonEeInfoBlock -Text $Text -From $m.Groups['plains'].Index
+            if (-not $plainsInfo -or -not $cur) { continue }
+            $plainsType = $(if ($plainsInfo.Contains('missionType')) { [string]$plainsInfo['missionType'] } else { '' })
+            $plainsLoc = $(if ($plainsInfo.Contains('location') -and [string]$plainsInfo['location'] -match '^[A-Za-z0-9]+$') { [string]$plainsInfo['location'] } else { '' })
+            if ($plainsType -eq 'MT_PVP') { continue }
+            if (& $hubSetUp $cur) {
+                # In a hub the game has set up, a drive begins (see $startFromHub). Other settings here are left
+                # unread, as they were before parser 21. A squad member's [?] wait for the drive's own "for mission"
+                # line.
+                if ($plainsType -ne 'MT_HIGHWAY') { continue }
+                if (-not $plainsHost) { $held = @{ stay = $cur; info = $plainsInfo; at = $t }; continue }
+                $stayLeft = $cur
+                $cur = & $startFromHub $stayLeft $t $plainsType $plainsLoc
+                [void]$activities.Add($cur); $awaiting = $cur; $awaitingUntil = [long]::MaxValue
+                $drive = @{ ride = $cur; from = $stayLeft; to = $null }; [void]$drives.Add($drive)
+            }
+            elseif ($plainsHost -and $plainsType -eq 'MT_HIGHWAY' -and (& $notThePick $cur $t $plainsLoc)) {
+                & $dropPick $cur $plainsLoc
+                $placeBefore = $(if ($activities.Count -gt 1) { $activities[$activities.Count - 2] } else { $null })
+                $drive = @{ ride = $cur; from = $(if ($placeBefore -and $placeBefore.family -eq 'hub') { $placeBefore } else { $null }); to = $null }; [void]$drives.Add($drive)
+            }
+            # The settings go to the mission that has just loaded (as a squad member's "Client loaded" settings do),
+            # when they are for its place (in all 15 jobs seen the settings' location is the picked node).
+            if (@('mission', 'openworld') -contains $cur.family -and -not $cur.ended -and -not $cur.info -and ($t - $cur.startedAt) -le 120000 -and
+                (-not $plainsLoc -or -not $cur.node -or (([string]$cur.node -replace '_[A-Za-z][A-Za-z0-9_]*$', '') -eq $plainsLoc))) {
+                $cur.info = $plainsInfo
+                & $applyInfo $cur $plainsInfo $noPick
             }
             continue
         }
@@ -1054,7 +1171,10 @@ function ConvertFrom-PantheonEeLog {
         # "ExtractionTimer.lua: EOM: All players extracting": the squad reached extraction (before the end screen).
         if ($m.Groups['extract'].Success) { if ($null -eq $res.extractAt) { $res.extractAt = $t }; continue }
         if ($m.Groups['credits'].Success) { $res.creditsReward = [long]$m.Groups['credits'].Value; $res.resultLines++; continue }
-        if ($m.Groups['synd'].Success) { if ($null -eq $res.standingXp) { $res.standingXp = [long]$m.Groups['synd'].Value }; $res.resultLines++; continue }
+        # (parser 21) The last figure. The game writes the standing so far at each reward stop and again at the end
+        # (3 to 9 lines a mission on the owner's logs of 2026-12-13 to 15, rising, the last one often after the
+        # mission's end). Parser 20 kept the first: far too low in an endless mission.
+        if ($m.Groups['synd'].Success) { $res.standingXp = [long]$m.Groups['synd'].Value; $res.resultLines++; continue }
         if ($m.Groups['slot'].Success) {
             # What was used: each loadout slot's item (by its inventory id) and the XP it earned this mission.
             # A slot written twice (the end screen shown again) is kept once, with the last figure.
@@ -1063,7 +1183,27 @@ function ConvertFrom-PantheonEeLog {
             $res.resultLines++
             continue
         }
-        if ($m.Groups['mtype'].Success) { $cur.missionType = $m.Groups['mtype'].Value; if (-not $cur.node) { $cur.node = $m.Groups['loc'].Value }; continue }
+        if ($m.Groups['mtype'].Success) {
+            $typeNow = $m.Groups['mtype'].Value; $locNow = $m.Groups['loc'].Value
+            # (parser 21) In a hub the game has set up, the type of a drive begins the drive (see $startFromHub): it
+            # is all that a kept extract from before parser 21 has of one, and what a squad member's settings [?]
+            # wait for. Any other type goes to the stay as it always did. A place made from a pick that this line
+            # shows to be a drive: see $notThePick.
+            if ($typeNow -eq 'MT_HIGHWAY' -and (& $hubSetUp $cur)) {
+                $stayLeft = $cur
+                $cur = & $startFromHub $stayLeft $t $typeNow $locNow
+                [void]$activities.Add($cur); $awaiting = $cur; $awaitingUntil = [long]::MaxValue
+                $drive = @{ ride = $cur; from = $stayLeft; to = $null }; [void]$drives.Add($drive)
+                if ($held -and [object]::ReferenceEquals($held.stay, $stayLeft) -and ($t - [long]$held.at) -le 10000) { $cur.info = $held.info; & $applyInfo $cur $held.info $noPick }
+                $held = $null
+            }
+            elseif ($typeNow -eq 'MT_HIGHWAY' -and (& $notThePick $cur $t $locNow)) {
+                & $dropPick $cur $locNow
+                $placeBefore = $(if ($activities.Count -gt 1) { $activities[$activities.Count - 2] } else { $null })
+                $drive = @{ ride = $cur; from = $(if ($placeBefore -and $placeBefore.family -eq 'hub') { $placeBefore } else { $null }); to = $null }; [void]$drives.Add($drive)
+            }
+            $cur.missionType = $typeNow; if (-not $cur.node) { $cur.node = $locNow }; continue
+        }
         if ($m.Groups['hub'].Success) { $cur.hub = $m.Groups['hub'].Value; continue }
         # (s58, plan 40) "OnStateStarted, mission type=MT_X" (every mission on the owner's log, just after "for
         # mission MT_X with location N"): only fills a type nothing else gave.
@@ -1170,6 +1310,28 @@ function ConvertFrom-PantheonEeLog {
     foreach ($a in $activities) { $a.Remove('ended'); $a.Remove('resultLines'); if ($a.kind -eq 'hub' -and $a.missionType -eq 'MT_PVP') { $a.missionType = $null }
         # (s59) A hub stay the game did not name (after a mission, a Ringway ride, a return from the star chart): this log's name, or the Tau table's.
         if ($a.kind -eq 'hub' -and -not $a.name -and $a.node) { $nm = $placeNames[([string]$a.node -replace '_HUB$', '')]; if ($nm) { $a.name = $nm[0]; $a.planet = $nm[1] } } }
+    # (parser 21) A drive is named after the two hubs its road joins ("Manifold 90-BF to Lastbloom Lounge"). It has no
+    # node on the star chart (the owner, 2026-12-15: "They are 'missions', but they traverse players between hubs on
+    # Fornax"; DE's region list has none either) and the game writes no name for it; `node` holds the road's own id
+    # from its settings. The road's level says which hubs they are (".../TauFornax/DocksToCasinoRingway/..." for
+    # FornaxDocksHub1 and FornaxCasinoHub; on the owner's logs of 2026-12-13 to 15 every drive left the first and
+    # came out in the second). A road not named so is named after the stay before it and the stay after it. A drive
+    # with an end that neither tells keeps no name.
+    foreach ($drv in $drives) {
+        $ride = $drv.ride
+        if ($ride.name) { continue }
+        $hubA = $null; $hubB = $null
+        $roadWords = [regex]::Match([string]$ride.level, '/([A-Za-z]+?)To([A-Z][A-Za-z]*?)Ringway/')
+        if ($roadWords.Success) {
+            foreach ($hubKey in @($placeNames.Keys)) {
+                if ($hubKey -cmatch ('^[A-Za-z]*' + $roadWords.Groups[1].Value + 'Hub\d*$')) { $hubA = $placeNames[$hubKey] }
+                if ($hubKey -cmatch ('^[A-Za-z]*' + $roadWords.Groups[2].Value + 'Hub\d*$')) { $hubB = $placeNames[$hubKey] }
+            }
+        }
+        if (-not $hubA -and $drv.from -and $drv.from.name) { $hubA = @($drv.from.name, $drv.from.planet) }
+        if (-not $hubB -and $drv.to -and $drv.to.name) { $hubB = @($drv.to.name, $drv.to.planet) }
+        if ($hubA -and $hubB) { $ride.name = [string]$hubA[0] + ' to ' + [string]$hubB[0]; $ride.planet = $(if ($hubA[1]) { $hubA[1] } else { $hubB[1] }) }
+    }
     # Missions: activities away from the orbiter and hubs (star chart, Railjack, open worlds, Duviri, quests).
     $missions = @($activities | Where-Object { $script:EeMissionKinds -contains $_.kind })
 
@@ -1318,7 +1480,7 @@ function ConvertFrom-PantheonEeLog {
 # and DE's ExportRegions has no Tau hubs, so a stay reached after a mission or a Ringway ride is named from here when
 # the log itself does not name it.
 $script:EeHubNames = @{ FornaxDocksHub1 = @('Manifold 90-BF', 'FORNAX'); FornaxJunkyardHub2 = @('Elder Rustgarden', 'FORNAX'); FornaxCasinoHub = @('Lastbloom Lounge', 'FORNAX'); PeritaHub = @('World-Seeder Oasis', 'Perita') }
-$script:EeParserVersion = 20         # 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeParserVersion = 21         # 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest')
 $script:EeHubLevelRx = '/Hub/|HUB|Hub\.level|LabHub|(?i)/[A-Za-z]*Hub/'
@@ -1483,6 +1645,12 @@ function Get-PantheonEeEvidence {
             $word = $(if ($g['client'].Success) { 'Client loaded' } else { 'Host loading' })
             $line = "$s Script [Info]: $word {""name"":""$($g['host'].Value)""$q} with MissionInfo:"
             $block = Get-PantheonEeInfoBlockText -Text $Text -From $g['host'].Index
+            if ($block) { $line += "`n" + $block }
+        }
+        elseif ($g['plains'].Success) {
+            # (parser 21) a mission started from a hub: its settings, kept as after a host line
+            $line = "$s Script [Info]: EidolonMP.lua: $(if ($g['plainsclient'].Success) { 'Client' } else { 'Host' }) entering plains with MissionInfo:"
+            $block = Get-PantheonEeInfoBlockText -Text $Text -From $g['plains'].Index
             if ($block) { $line += "`n" + $block }
         }
         elseif ($g['mtype'].Success) { $line = "$s Sys [Info]: for mission $($g['mtype'].Value) with location $($g['loc'].Value)" }

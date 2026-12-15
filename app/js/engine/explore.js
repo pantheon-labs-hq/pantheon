@@ -19,7 +19,8 @@
     if (m.steelPath) return 'Steel Path';
     if (m.alert || m.variant === 'alert') return 'Alert';
     if (m.variant === 'nightmare') return 'Nightmare';
-    return 'Normal';
+    // (2026-12-15) no answer (the mission's start was not read): its own group, not with the normal runs
+    return m.steelPath == null ? 'Not known' : 'Normal';
   }
   const MINUTE_BUCKETS = [[5, '0–5 min'], [10, '5–10 min'], [20, '10–20 min'], [40, '20–40 min'], [Infinity, '40+ min']];
   const usedGear = m => (m.used || []).filter(e => e && e.itemId && !/^SPECIAL_/.test(e.slot));
