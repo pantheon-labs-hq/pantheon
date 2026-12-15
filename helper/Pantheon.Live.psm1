@@ -480,7 +480,8 @@ function ConvertTo-PantheonLiveWeaponText {
     param([string]$With)
     if (-not $With -or $With -cmatch 'Suit[A-Z]?$') { return '' }
     # (2026-12-13) "LasBatonWeapon" is the Las Baton: the trailing "Weapon" dropped.
-    return ($With -creplace '(?<=[a-z0-9])Weapon$', '' -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()
+    # (2026-12-14) A Perita enemy's gun keeps its code's prefix ("HMTauDaxHeavyArchgun"): dropped, "Heavy Archgun".
+    return ($With -creplace '^HMTauDax(?=[A-Z])', '' -creplace '^HM(?=[A-Z][a-z])', '' -creplace '(?<=[a-z0-9])Weapon$', '' -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()
 }
 
 # The lines the companion reads, tried in order on each line that holds the quick key (a plain substring, cheap).
@@ -2063,6 +2064,8 @@ function Add-PantheonLiveLines {
                     }
                     # (2026-12-13, the twins of Fornax) An attack named by its code ("SentientTwinSavageLeapBeamTrig", the
                     # same as its "using"): in words, and the "with" dropped.
+                    # (2026-12-14) "HMThumperProximityMineProjectile", the Thumper's mine: its "HM" prefix dropped first.
+                    if ($by -cmatch '^HM(?=[A-Z][a-z])') { if ($with -eq $by) { $with = '' }; $by = $by.Substring(2) }
                     if ($by -cmatch '^[A-Z][a-z]+(?:[A-Z][a-z0-9]*){2,}$') {
                         if ($with -eq $by) { $with = '' }
                         $by = ($by -creplace '(Trig|Trigger|Proj|Projectile)$', '' -creplace '^SentientTwins?', 'Twins ' -creplace '^Tsc(?=[A-Z])', '' -creplace '([a-z0-9])([A-Z])', '$1 $2').Trim()

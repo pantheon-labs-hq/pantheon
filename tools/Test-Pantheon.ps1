@@ -4277,6 +4277,14 @@ info={
         @($tn.events | Where-Object { $_.text -eq 'The Thumper charges its Supernova: get clear of it (about 10 s)' }).Count -eq 2 -and
         @($tn.events | Where-Object { $_.text -eq "All three control relays charged: Kigah's Thumper arrives" }).Count -eq 1 -and
         @($tn.events | Where-Object { $_.text -like 'The Thumper scattered*' }).Count -eq 0 }
+    $tw = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $tw -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode999',
+        '40.000 Game [Info]: ZanukaPetAvatar1269 was downed by 5 / 4 damage from a HMThumperProximityMineProjectile using a HMThumperProximityMineProjectile')
+    Test-Check 'Live (2026-12-14): a Perita enemy''s gun and the Thumper''s mine named in words' {
+        (& (Get-Module Pantheon.Live) { ConvertTo-PantheonLiveWeaponText -With 'HMTauDaxHeavyArchgun' }) -eq 'Heavy Archgun' -and
+        (& (Get-Module Pantheon.Live) { ConvertTo-PantheonLiveWeaponText -With 'HMTauDaxKatana' }) -eq 'Katana' -and
+        @($tw.events | Where-Object { $_.text -eq 'A companion was downed by a Thumper Proximity Mine' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
