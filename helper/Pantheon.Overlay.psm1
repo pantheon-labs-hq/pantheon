@@ -300,7 +300,13 @@ namespace Pantheon {
             $stops = $(if ($d['colour']) { $cc = @($d['colour']); @(@(0, $cc[0], $cc[1], $cc[2]), @(100, $cc[0], $cc[1], $cc[2])) }
                 elseif ($gaugeBox.name -eq 'rain') { @(@(0, 80, 140, 240), @(100, 150, 60, 200)) }
                 else { @(@(0, 90, 200, 110), @(30, 230, 200, 70), @(65, 240, 140, 50), @(100, 230, 60, 60)) })
+            # (2026-12-14, the owner's ask: confidence states) A number not yet agreed by the screen reads ('pending') is drawn
+            # dimmed, one not read for a while ('stale') dimmer still; a confirmed one solid.
+            $dimA = $(switch ([string]$d['state']) { 'pending' { 150 } 'stale' { 95 } default { 255 } })
+            $dimC = { param($c) if ($dimA -ge 255) { return [System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2]) }; $m = $dimA / 255.0
+                [System.Drawing.Color]::FromArgb(255, [int](56 + ($c[0] - 56) * $m), [int](60 + ($c[1] - 60) * $m), [int](70 + ($c[2] - 70) * $m)) }
             $colAt = { param([double]$p, [int]$alpha)
+                $alpha = [Math]::Min($alpha, $dimA)
                 for ($q = 1; $q -lt $stops.Count; $q++) { if ($p -le $stops[$q][0] -or $q -eq $stops.Count - 1) { break } }
                 $s0 = $stops[$q - 1]; $s1 = $stops[$q]; $u = [Math]::Max(0.0, [Math]::Min(1.0, ($p - $s0[0]) / [double]($s1[0] - $s0[0])))
                 $c3 = @([int]($s0[1] + ($s1[1] - $s0[1]) * $u), [int]($s0[2] + ($s1[2] - $s0[2]) * $u), [int]($s0[3] + ($s1[3] - $s0[3]) * $u))
@@ -337,13 +343,13 @@ namespace Pantheon {
                 $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ic = @($inn['colour'])
                 $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 70, 74, 84)), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir))
                 $sw = [single](3.6 * [Math]::Max(0, [Math]::Min(100, [int]$inn['pct'])))
-                if ($sw -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, $ic[0], $ic[1], $ic[2])), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single]-90, $sw) }
+                if ($sw -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen (& $dimC $ic), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single]-90, $sw) }
             }
             if ($inn -and [int]$inn['segments'] -gt 1) {
                 $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ns = [int]$inn['segments']
                 $span = 360.0 / $ns; $gap = [Math]::Min(10.0, $span * 0.3); $full = [int][Math]::Round([int]$inn['pct'] * $ns / 100.0); $ic = @($inn['colour'])
                 for ($q = 0; $q -lt $ns; $q++) {
-                    $c = $(if ($q -lt $full) { [System.Drawing.Color]::FromArgb(255, $ic[0], $ic[1], $ic[2]) } else { [System.Drawing.Color]::FromArgb(255, 70, 74, 84) })
+                    $c = $(if ($q -lt $full) { & $dimC $ic } else { [System.Drawing.Color]::FromArgb(255, 70, 74, 84) })
                     $g.DrawArc((New-Object System.Drawing.Pen $c, $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
                 }
             }
@@ -361,7 +367,7 @@ namespace Pantheon {
             $ty = [single]($cy - $lh * (1 + $t3l.Count / 2))
             $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
             $g.DrawString($t2, $gaugeBox.small, $grey, $tx, [single]($ty + $lh))
-            $t3c = $(if ($t3 -like 'Beware*') { [System.Drawing.Color]::FromArgb(255, 240, 150, 70) } else { [System.Drawing.Color]::FromArgb(255, 150, 200, 150) })
+            $t3c = $(if ($t3 -like 'last seen*' -or $t3 -like 'checking*' -or $t3 -like 'reading*') { [System.Drawing.Color]::FromArgb(255, 160, 164, 176) } elseif ($t3 -like 'Beware*') { [System.Drawing.Color]::FromArgb(255, 240, 150, 70) } else { [System.Drawing.Color]::FromArgb(255, 150, 200, 150) })
             for ($li = 0; $li -lt $t3l.Count; $li++) { $g.DrawString($t3l[$li], $gaugeBox.small, (New-Object System.Drawing.SolidBrush $t3c), $tx, [single]($ty + (2 + $li) * $lh)) }
             $path.Dispose()
         }
@@ -441,7 +447,7 @@ namespace Pantheon {
                 # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                 $gx0 = $Box['GaugeX']
                 # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ','), $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ',') + [string]$gd['state'], $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)

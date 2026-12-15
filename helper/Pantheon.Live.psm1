@@ -81,8 +81,26 @@ function ConvertTo-PantheonLiveMs {
 }
 
 function Add-PantheonLiveEvent {
-    param($Live, [long]$At, [string]$Kind, [string]$Text, [switch]$Notify)
+    # (2026-12-14, the owner's ask: fold repeats) -Fold: the event's subject and what happened ("A companion (Laika)
+    # died"), the start of its text. One with the same Fold in the last 2 minutes (among the last 20 events) is taken out
+    # and this one counts it: "A companion (Laika) died (x5), the last by ...", newest at the end.
+    # -FoldKey: what makes two events the same (one companion, not any; defaults to Fold).
+    param($Live, [long]$At, [string]$Kind, [string]$Text, [switch]$Notify, [string]$Fold, [string]$FoldKey)
+    if ($Fold -and -not $FoldKey) { $FoldKey = $Fold }
+    $count = 1
+    if ($Fold -and $Text.StartsWith($Fold)) {
+        $lo = [math]::Max(0, $Live.events.Count - 20)
+        for ($i = $Live.events.Count - 1; $i -ge $lo; $i--) {
+            $o = $Live.events[$i]
+            if ($o.Contains('foldKey') -and $o.foldKey -eq $FoldKey -and ($At - [long]$o.foldLast) -le 120000) { $count = [int]$o.count + 1; $Live.events.RemoveAt($i); break }
+        }
+        if ($count -gt 1) {
+            $rest = $Text.Substring($Fold.Length)
+            $Text = "$Fold (" + [char]0xD7 + "$count)" + $(if ($rest -match '^ by ') { ', the last' + $rest } else { $rest })
+        }
+    }
     $e = [ordered]@{ id = $Live.nextEventId; at = $At; kind = $Kind; text = $Text; notify = [bool]$Notify }
+    if ($Fold) { $e['foldKey'] = $FoldKey; $e['foldLast'] = $At; $e['count'] = $count }
     $Live.nextEventId++
     [void]$Live.events.Add($e)
     while ($Live.events.Count -gt $script:LiveMaxEvents) { $Live.events.RemoveAt(0) }
@@ -213,6 +231,7 @@ function Update-PantheonLiveBossBar {
     if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
     if ($a.Contains('cinemaOn') -and $a['cinemaOn']) { if ($a.Contains('bossBarReads')) { $a['bossBarReads'].list.Clear() }; $a['bossBarSkip'] = 5; return $false }
     if ($a.Contains('bossBarSkip') -and [int]$a['bossBarSkip'] -gt 0) { $a['bossBarSkip'] = [int]$a['bossBarSkip'] - 1; return $false }
+    $a['bossBarReadAt'] = $NowMs
     if ($Colour -eq 'grey') { $Fill = 0.0 }
     $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
@@ -232,6 +251,32 @@ function Update-PantheonLiveBossBar {
 }
 
 function Get-PantheonLiveAssassinRings {
+    # The ring of an Assassination's boss (Get-PantheonLiveAssassinRingCore), and how sure its number is.
+    # (2026-12-14, the owner's ask: confidence states) When the number comes off the boss bar: 'confirmed' (the last
+    # reads agree with it), 'pending' (the newest reads say something else, not yet agreed: note "checking the bar") or
+    # 'stale' (no read counted for 8 s: a cutscene, a menu, the HUD gone: note "last seen N s ago"). NowMs 0: no stale.
+    param($Activity, [long]$NowMs = 0)
+    $r = Get-PantheonLiveAssassinRingCore -Activity $Activity
+    if (-not $r) { return $null }
+    $r['state'] = 'confirmed'
+    if (-not $r['fromBar']) { return $r }
+    $a = $Activity
+    $bar = $(if ($a.Contains('bossBar')) { $a['bossBar'] } else { $null })
+    $readAt = $(if ($a.Contains('bossBarReadAt')) { [long]$a['bossBarReadAt'] } else { [long]0 })
+    $reads = $(if ($a.Contains('bossBarReads')) { $a['bossBarReads'].list } else { $null })
+    if ($NowMs -gt 0 -and $readAt -gt 0 -and ($NowMs - $readAt) -gt 8000) {
+        $r['state'] = 'stale'; $r['note'] = 'last seen ' + [int][math]::Floor(($NowMs - $readAt) / 1000) + ' s ago'
+    } elseif (-not $bar) {
+        $r['state'] = 'pending'; $r['note'] = 'reading its bar'
+    } elseif ($reads -and $reads.Count) {
+        $x = $reads[$reads.Count - 1]
+        $xf = $(if ($x.colour -eq 'grey') { 0.0 } else { [double]$x.fill })
+        if ([math]::Abs($xf - [double]$bar.fill) -gt 0.04 -or ($x.colour -ne $bar.colour -and $xf -lt [double]$bar.fill)) { $r['state'] = 'pending'; $r['note'] = 'checking the bar' }
+    }
+    return $r
+}
+
+function Get-PantheonLiveAssassinRingCore {
     # (2026-12-14, the owner's ask) An Assassination's boss once it has come in, for the rest of the mission: one ring.
     # Outside, its health (the boss bar the screen shows, Activity.bossBar @{ fill; colour; at }, in the bar's own colour:
     # gold armour, red health); for Kigah's Thumper, inside it, its 9 armour plates in segments (as the screen shows them,
@@ -262,14 +307,14 @@ function Get-PantheonLiveAssassinRings {
         $cur = $(if ($bar -and [int]$bar.stage -eq [math]::Max(1, $st)) { $bar } else { $null })
         $v = $(if ($ph -eq 'execute') { 0 } elseif ($cur) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$cur.fill))) } else { 100 })
         $vc = $(if ($cur -and $cols.ContainsKey([string]$cur.colour)) { $cols[[string]$cur.colour] } else { $cols.health })
-        if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc } } }
-        return @{ pct = $v; title = [string]$bo.name; sub = "phase 1: $ph"; colour = $vc; label = "$v%"; inner = @{ pct = 100; segments = 0; colour = $vc } }
+        if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc }; fromBar = ($ph -ne 'execute') } }
+        return @{ pct = $v; title = [string]$bo.name; sub = "phase 1: $ph"; colour = $vc; label = "$v%"; inner = @{ pct = 100; segments = 0; colour = $vc }; fromBar = $true }
     }
-    if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' }); colour = $hc; label = "$hp%"; inner = $null } }
+    if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' }); colour = $hc; label = "$hp%"; inner = $null; fromBar = $true } }
     $left = $(if ($seen) { [math]::Min($n, [int]$seen.left) } else { [math]::Max(0, $n - $mines) })
     $inner = @{ pct = [int][math]::Round(100.0 * $left / $n); segments = $n; colour = $silver }
     if ($p1done) { return @{ pct = 0; title = [string]$bo.name; sub = "plates: $left of $n left, hit its mines back"; colour = $hc; label = "$left/$n"; inner = $inner } }
-    return @{ pct = $hp; title = [string]$bo.name; sub = "phase 1: its health"; colour = $hc; label = "$hp%"; inner = $inner }
+    return @{ pct = $hp; title = [string]$bo.name; sub = "phase 1: its health"; colour = $hc; label = "$hp%"; inner = $inner; fromBar = $true }
 }
 
 function Get-PantheonLiveBossRing {
@@ -2189,8 +2234,10 @@ function Add-PantheonLiveLines {
                         $quiet = $a['copyDeathAt'].ContainsKey($who) -and ($at - [long]$a['copyDeathAt'][$who]) -lt 60000
                         if (-not $quiet) { $a['copyDeathAt'][$who] = $at }
                     }
-                    if ($quiet) { }
-                    elseif ($notify) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Notify } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text }
+                    # (2026-12-14, the owner's ask) Repeats folded into one line with a count (the once-a-minute rule above
+                    # no longer drops a copy's deaths: each is counted).
+                    $quiet = $false
+                    if ($notify) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Notify -Fold "$name $verb" -FoldKey "$who|$verb" } else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $text -Fold "$name $verb" -FoldKey "$who|$verb" }
                 }
             }
             'revive' {
@@ -2208,7 +2255,8 @@ function Add-PantheonLiveLines {
                     if ($d) {
                         $d.revivedAt = $at
                         $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } elseif ($a.squad -gt 1) { "A squad companion ($($d.who))" } else { "A companion ($($d.who))" })
-                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text ("$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived')
+                        $rv = "$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived'
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $rv -Fold $rv -FoldKey "$($d.who)|revived"
                         $Live.lastRevive.event = $Live.events[$Live.events.Count - 1]
                     }
                 }

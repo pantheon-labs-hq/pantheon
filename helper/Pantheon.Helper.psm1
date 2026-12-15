@@ -891,7 +891,7 @@ function Update-PantheonBossGauge {
     $ring = Get-PantheonLiveBossRing -Activity $State.Live.activity -NowMs $nowMs -Chance $c
     # (2026-12-14, the owner's ask) An Assassination's boss up: its ring in the boss ring's place (health outside, the
     # Thumper's plates inside), "defeated" once beaten.
-    $ass = Get-PantheonLiveAssassinRings -Activity $State.Live.activity
+    $ass = Get-PantheonLiveAssassinRings -Activity $State.Live.activity -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     if ($ass) { $ring = $ass }
     # (2026-12-12) Black Rain the same, its ring under the boss one.
     $rc = $null
@@ -909,7 +909,7 @@ function Update-PantheonBossGauge {
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($ring) {
-        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; inner = $ring['inner']; label = $ring['label']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
+        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; inner = $ring['inner']; label = $ring['label']; state = $ring['state']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
         $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
     }
     # (2026-12-13) In a Racket the game's chip counter is at the left, where the rings go: they move right of it.

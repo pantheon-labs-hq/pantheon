@@ -3512,7 +3512,7 @@ info={
         '120.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXECUTE')
     Test-Check 'Live (2026-12-13): the twins'' fight phase is read, berserk and execute are told, their attacks are named in words' {
         $tw.d.twinPhase -eq 'Execute: finish them' -and ($tw.ev -contains 'The twins: the fight begins') -and ($tw.notify -contains 'The twins: outside: the twins berserk') -and
-        ($tw.notify -contains 'The twins: execute: finish them') -and ($tw.ev -contains "A companion was downed by the twins' savage leap beam") -and ($tw.ev -contains 'A companion was downed by level 166 Techrot Obsolyte') -and ($tw.ev -contains 'A companion was downed by level 166 Shock from an Infested Babau') }
+        ($tw.notify -contains 'The twins: execute: finish them') -and ($tw.ev -contains "A companion was downed by the twins' savage leap beam") -and ($tw.ev -contains ('A companion was downed (' + [char]0xD7 + '2), the last by level 166 Shock from an Infested Babau')) }
     $ss = & $mode 'MT_SURVIVAL' @(
         "21.500 Sys [Info]: Logged in SomeTenno`$sg"
         '22.000 Script [Info]: SurvivalMissionSandstormManager.lua: SandstormManager Init'
@@ -3835,10 +3835,10 @@ info={
         '90.000 Game [Info]: Laika was killed by 1 / 4 damage from a level 170 H-09 Efervon Tank using a LasrianTankPowersuit',
         '150.000 Game [Info]: Laika was killed by 1 / 4 damage from a level 170 H-09 Efervon Tank using a LasrianTankPowersuit')
     $tkEv = @($tk.events | ForEach-Object { $_.text }); $tkD = $tk.activity.objective.detail
-    Test-Check 'Live (2026-12-13): the H-09 tank hunt: the game''s step and hint (each once), barricade health and its end, weakpoints; "Weapon" dropped from a weapon''s name; a companion copy''s deaths told once a minute' {
+    Test-Check 'Live (2026-12-13): the H-09 tank hunt: the game''s step and hint (each once), barricade health and its end, weakpoints; "Weapon" dropped from a weapon''s name; a companion copy''s deaths folded into one line with a count' {
         $tk.activity.objective.mode -eq 'tank' -and $tkD.tankStep -eq 'Find the tank' -and $tkD.barricades -eq 1 -and $null -eq $tkD.barricadeHealth -and $tkD.weakpoints -eq 1 -and
         @($tkEv | Where-Object { $_ -eq 'Get a rocket launcher: kill a paratrooper' }).Count -eq 1 -and ($tkEv -contains 'Tank: destroy the barricade') -and
-        ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1 of 16)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'A companion (Laika) died*' }).Count -eq 2 -and @($tk.activity.downs).Count -eq 4 }
+        ($tkEv -contains 'Barricade destroyed (1)') -and ($tkEv -contains 'Tank weakpoint destroyed (1 of 16)') -and ($tkEv -contains 'A companion was downed by level 168 Scaldra Jaeger (with Las Baton)') -and @($tkEv | Where-Object { $_ -like 'A companion (Laika) died*' }).Count -eq 1 -and @($tkEv | Where-Object { $_ -like ('A companion (Laika) died (' + [char]0xD7 + '3), the last by level 170*') }).Count -eq 1 -and @($tk.activity.downs).Count -eq 4 }
     # (2026-12-13, the owner's H-09 tank hunt) Straight to the ship with no MISSION_SCORE: the mission is over.
     $sh = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $sh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -4373,6 +4373,33 @@ info={
         $null -eq $tw0 -and $tw1.title -eq 'Jeldrin & Zoff' -and $tw1.pct -eq 50 -and $tw1.sub -eq 'phase 1: inside' -and $tw1.inner.pct -eq 100 -and $twUp -eq 0.5 -and -not ($twOdd -contains $true) -and
         $tw15.pct -eq 0 -and $tw15.label -eq '80%' -and $tw15.inner.pct -eq 80 -and $tw15.sub -eq 'phase 2: halfway' -and ($twGrey -contains $true) -and $twGreyFill -eq 0 -and -not ($twCine -contains $true) -and $twEx.label -eq '0%' -and $twEx.inner.pct -eq 0 -and $tw2.sub -eq 'defeated' -and
         @($tw.events | Where-Object { $_.text -like 'A companion (LaikaTest) died*' }).Count -eq 1 }
+    $fo = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $fo -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode997',
+        '40.000 Game [Info]: ZanukaPetAvatar77 was downed by 300 / 299 damage from a level 175 Sump Breachgunner',
+        '50.000 Sys [Info]: Revive completed on ZanukaPetAvatar77',
+        '60.000 Game [Info]: ZanukaPetAvatar77 was downed by 300 / 299 damage from a level 175 Drowner Aerospira',
+        '70.000 Sys [Info]: Revive completed on ZanukaPetAvatar77',
+        '80.000 Game [Info]: ZanukaPetAvatar77 was downed by 300 / 299 damage from a level 175 Sump Breachgunner',
+        '400.000 Sys [Info]: Revive completed on ZanukaPetAvatar77')
+    $foT = @($fo.events | Where-Object { $_.text -like 'A companion*' } | ForEach-Object { $_.text })
+    $x = [char]0xD7
+    Test-Check 'Live (2026-12-14): repeats folded: a companion downed 3 times and revived, one line each with a count, the newest cause; a revive past 2 minutes starts a new line' {
+        $foT.Count -eq 3 -and $foT[1] -eq "A companion was downed ($($x)3), the last by level 175 Sump Breachgunner" -and $foT[0] -eq "A companion was revived ($($x)2)" -and $foT[2] -eq 'A companion was revived' }
+    # Confidence states of the boss ring.
+    $cf = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cf -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location TauNode996',
+        '40.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 1: INTERIOR PHASE')
+    $cA = Get-PantheonLiveAssassinRings -Activity $cf.activity -NowMs 1000
+    foreach ($q in 1..6) { [void](Update-PantheonLiveBossBar -Activity $cf.activity -Fill 0.8 -Colour 'armour' -NowMs (1000 + $q)) }
+    $cB = Get-PantheonLiveAssassinRings -Activity $cf.activity -NowMs 1010
+    [void](Update-PantheonLiveBossBar -Activity $cf.activity -Fill 0.5 -Colour 'armour' -NowMs 1020)
+    $cC = Get-PantheonLiveAssassinRings -Activity $cf.activity -NowMs 1030
+    $cD = Get-PantheonLiveAssassinRings -Activity $cf.activity -NowMs 13020
+    Test-Check 'Live (2026-12-14): the boss ring''s confidence: pending before its bar is read, confirmed once reads agree, pending when a new read disagrees, stale after 8 s unread' {
+        $cA.state -eq 'pending' -and $cA.note -eq 'reading its bar' -and $cB.state -eq 'confirmed' -and $cB.pct -eq 80 -and $cC.state -eq 'pending' -and $cC.pct -eq 80 -and $cC.note -eq 'checking the bar' -and
+        $cD.state -eq 'stale' -and $cD.note -eq 'last seen 12 s ago' }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
