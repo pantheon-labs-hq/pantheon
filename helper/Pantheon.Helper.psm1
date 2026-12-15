@@ -125,11 +125,29 @@ function Get-PantheonWorldStateMeta {
     return $null
 }
 
+# (2026-12-15) The last fetch of the world state that took long to fail: @{ source; at; waitMs; problem }.
+$script:WorldStateFailure = $null
+
+function Get-PantheonWorldStateWait {
+    # How long (ms) a source is left alone after a fetch of it failed, by how long the failed try took (-TookMs):
+    # twenty times as long, at most ten minutes; not at all when it failed within three seconds (no network: tried
+    # again as before).
+    param([long]$TookMs)
+    if ($TookMs -lt 3000) { return [long]0 }
+    return [long][math]::Min(600000, 20 * $TookMs)
+}
+
 function Update-PantheonWorldState {
     # Fetches the world state when the cached copy is missing or older than 20 minutes.
     # A failed or unrecognised answer never replaces a good cached copy.
     # MaxAgeMs: a shorter age for the background watch while phone alerts are on (R143).
-    param($Settings, [switch]$Force, [long]$MaxAgeMs = 0)
+    # (2026-12-15, the owner: "more resilient to freezing") A fetch that took long to fail is not tried again at once.
+    # The helper does one thing at a time, the fetch waits up to its time limit (15 s) for the game's server, and with
+    # the old copy still old the background watch asked again every 30 s (and the page whenever it asked): while the
+    # server did not answer the helper stood still half the time, and the overlay's news with it. After such a failure
+    # the same source is left alone for a while (Get-PantheonWorldStateWait: 5 minutes after 15 s), and the answer is
+    # the one a failed try gives. -Force tries all the same. -TimeoutSec: the time limit (the checks use a short one).
+    param($Settings, [switch]$Force, [long]$MaxAgeMs = 0, [int]$TimeoutSec = 15)
     $maxAge = $(if ($MaxAgeMs -gt 0) { $MaxAgeMs } else { $script:WorldStateMaxAgeMs })
     $cacheDir = Join-Path $Settings.DataRoot 'cache'
     if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir | Out-Null }
@@ -138,11 +156,17 @@ function Update-PantheonWorldState {
     if (-not $Force -and $meta -and $meta.ok -and (($nowMs - [long]$meta.fetchedAt) -lt $maxAge)) { return $meta }
 
     $source = $Settings.WorldSource
+    $failed = $script:WorldStateFailure
+    if (-not $Force -and $failed -and $failed.source -ceq [string]$source -and $nowMs -ge $failed.at -and ($nowMs - $failed.at) -lt $failed.waitMs) {
+        if ($meta -and $meta.ok) { $meta | Add-Member -NotePropertyName lastProblem -NotePropertyValue $failed.problem -Force; return $meta }
+        return [pscustomobject]@{ ok = $false; fetchedAt = $failed.at; buildLabel = $null; source = $source; bytes = 0; problem = $failed.problem }
+    }
     $text = $null
     $problem = ''
+    $took = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if ($source -match '^https?://') {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 15
+            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $TimeoutSec
             $text = $answer.Content
         } else {
             $text = [System.IO.File]::ReadAllText($source, $script:Utf8NoBom)
@@ -158,6 +182,11 @@ function Update-PantheonWorldState {
         if ($match.Success) { $label = $match.Groups[1].Value } elseif (-not $problem) { $problem = 'No BuildLabel in the answer' }
     }
     $ok = [bool]$label
+    $script:WorldStateFailure = $null
+    if (-not $ok -and $source -match '^https?://') {
+        $wait = Get-PantheonWorldStateWait -TookMs $took.ElapsedMilliseconds
+        if ($wait -gt 0) { $script:WorldStateFailure = @{ source = [string]$source; at = (Get-PantheonNowMs); waitMs = $wait; problem = $problem } }
+    }
     Write-PantheonRequestLog -Settings $Settings -Url $source -Ok $ok -Bytes $bytes -Problem $problem
 
     if ($ok) {
@@ -2870,4 +2899,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

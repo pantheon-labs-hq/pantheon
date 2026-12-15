@@ -4594,6 +4594,26 @@ info={
         (Invoke-TestRequest -Path '/api/account/baseline?key=nope' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path "/api/account/baseline?key=$('0' * 64)" -Headers $auth).Status -eq 404 }
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
         $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
+    # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
+    # takes the call and says nothing) is waited for once, up to the time limit, and then left alone for a while: the
+    # helper does one thing at a time, and it asked again every 30 s.
+    $wwL = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
+    $wwL.Start()
+    $wwSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'world-wait'); WorldSource = "http://127.0.0.1:$($wwL.LocalEndpoint.Port)/" }
+    New-Item -ItemType Directory -Path $wwSet.DataRoot -Force | Out-Null
+    $wwSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $ww1 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
+    $wwT1 = $wwSw.ElapsedMilliseconds; $wwSw.Restart()
+    $ww2 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
+    $wwT2 = $wwSw.ElapsedMilliseconds
+    $wwL.Stop()
+    $wwAsked = @(Get-Content -LiteralPath (Join-Path $wwSet.DataRoot 'logs\requests.jsonl')).Count
+    $wwSet.WorldSource = Join-Path $wwSet.DataRoot 'not-there.json'
+    $ww3 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
+    $wwAsked3 = @(Get-Content -LiteralPath (Join-Path $wwSet.DataRoot 'logs\requests.jsonl')).Count
+    Test-Check 'Helper (2026-12-15): a world state source that does not answer is waited for once and then left alone for a while (another source is still tried); the wait is 20 times the failed try, none under 3 s, at most 10 min' {
+        -not $ww1.ok -and $wwT1 -ge 2500 -and -not $ww2.ok -and $wwT2 -lt 1500 -and $ww2.problem -and $ww2.problem -eq $ww1.problem -and $wwAsked -eq 1 -and -not $ww3.ok -and $wwAsked3 -eq 2 -and
+        (Get-PantheonWorldStateWait -TookMs 2999) -eq 0 -and (Get-PantheonWorldStateWait -TookMs 3000) -eq 60000 -and (Get-PantheonWorldStateWait -TookMs 15000) -eq 300000 -and (Get-PantheonWorldStateWait -TookMs 100000) -eq 600000 }
     $hubOf = { param($loc) $h = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $h -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', "10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location $loc"); [string]$h.activity.name }
     Test-Check 'Live (2026-12-15): the open worlds'' towns are told by their names (Necralisk, Cetus, Fortuna)' {
         (& $hubOf 'DeimosHub') -eq 'Necralisk' -and (& $hubOf 'CetusHub4') -eq 'Cetus' -and (& $hubOf 'SolarisUnitedHub1') -eq 'Fortuna' -and (& $hubOf 'FornaxCasinoHub') -eq 'Lastbloom Lounge' }

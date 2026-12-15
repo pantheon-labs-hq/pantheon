@@ -133,7 +133,13 @@ function Get-PantheonAccountBaseline {
         $gameAt = [long]0
         foreach ($s in $eeSessions) { foreach ($r in @($s.inventoryRefreshes)) { if ([long]$r -gt $gameAt) { $gameAt = [long]$r } } }
         if ($hasInventory -and $gameAt -gt 0) { $freshness = [ordered]@{ inventoryAt = $inventoryAt; gameRefreshedAt = $gameAt; stale = ($gameAt -gt ($inventoryAt + 120000)) } }
-        foreach ($s in $eeSessions) { foreach ($t in @($s.trades)) { if ($t.outcome -eq 'done' -and $null -ne $t.doneAt -and [long]$t.doneAt -gt $inventoryAt) { $tradesSince += $t } } }
+        # (2026-12-15, the owner: "more resilient to freezing") Only a session read after the copy was taken can hold
+        # anything later than the copy: a session's file is written when its log is read, so nothing in it is later than
+        # its readAt (on 50 real sessions the last thing was 9 s before it at the nearest). With a day's margin for a
+        # clock set wrong. The others, most of the fifty kept, are not gone through: going through all of them took
+        # the helper a third of a second after each reading of the log, and it does one thing at a time.
+        $eeLater = @($eeSessions | Where-Object { ([long]$_.readAt + 86400000) -gt $inventoryAt })
+        foreach ($s in $eeLater) { foreach ($t in @($s.trades)) { if ($t.outcome -eq 'done' -and $null -ne $t.doneAt -and [long]$t.doneAt -gt $inventoryAt) { $tradesSince += $t } } }
         if ($null -ne $invPlat -and $tradesSince.Count -gt 0) {
             $delta = [long]0; $lastAt = [long]0
             foreach ($t in $tradesSince) { $delta += [long]$t.platinumGot - [long]$t.platinumGave; if ([long]$t.doneAt -gt $lastAt) { $lastAt = [long]$t.doneAt } }
@@ -146,7 +152,7 @@ function Get-PantheonAccountBaseline {
         if ($hasInventory -and $inventoryAt -gt 0) {
             $seen = @{}; $xp = @{}; $sorties = @{}; $periodic = New-Object System.Collections.ArrayList; $won = 0; $last = [long]0
             $F = { param($o, $n) Get-PantheonEeField $o $n }   # sessions saved before a field existed do not have it
-            foreach ($s in $eeSessions) {
+            foreach ($s in $eeLater) {
                 foreach ($a in @(& $F $s 'activities' | Where-Object { $_ })) {
                     $end = & $F $a 'endedAt'
                     if ($null -eq $end -or [long]$end -le $inventoryAt) { continue }
@@ -171,7 +177,7 @@ function Get-PantheonAccountBaseline {
                 }
             }
             $floors = @{}
-            foreach ($s in $eeSessions) {
+            foreach ($s in $eeLater) {
                 foreach ($c in @(& $F $s 'checkpoints' | Where-Object { $_ })) {
                     $cpAt = & $F $c 'at'; $sp = & $F $c 'steelPath'; $fl = & $F $c 'floor'
                     if ($null -eq $cpAt -or [long]$cpAt -le $inventoryAt -or $null -eq $sp -or $null -eq $fl) { continue }
@@ -182,7 +188,7 @@ function Get-PantheonAccountBaseline {
             }
             # (s59) purchases from vendors after the copy, each once (the same item at the same time in two sessions).
             $bought = [ordered]@{}
-            foreach ($s in $eeSessions) {
+            foreach ($s in $eeLater) {
                 foreach ($p in @(& $F $s 'purchases' | Where-Object { $_ })) {
                     $pAt = & $F $p 'at'; $pItem = [string](& $F $p 'item'); $pName = [string](& $F $p 'name')
                     if ($null -eq $pAt -or [long]$pAt -le $inventoryAt) { continue }
