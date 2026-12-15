@@ -48,6 +48,7 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Read/Write-PantheonJsonFile, accounts
+Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Save-PantheonMissionLedgerText)
 
 $script:EeUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:EeKeepSessions = 50
@@ -1953,13 +1954,79 @@ function Get-PantheonMissionLedgerPath {
     return (Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'missions.jsonl')
 }
 
+# (2026-12-15) The ledger's file is replaced in one step, and is never taken for missing while it is there. Before,
+# the new text was written beside the ledger, the ledger removed, and the new file moved into its place: for a
+# moment there was no ledger. Whoever looked just then (the other of the two jobs that write it, or the next start
+# after a kill at that moment) took the account for one without a ledger and wrote it again from the 50 kept
+# sessions alone: every older mission gone for good, and nothing said. Two savers at once also left their ".part"
+# files behind (the second one's move found the place taken). Tried on a made-up file, a reader looking as fast as
+# it could while the file was saved 400 times: not there in 2,158 of its 5,267 looks the old way, in none of 20,727
+# this way.
+# Now the new text is written beside the ledger and through to the disk, then put in the ledger's place by Windows'
+# own replacing move (MoveFileEx, which the framework's FileSystem.MoveFile calls when told to overwrite): at every
+# moment a reader finds the old ledger or the new one, whole. Windows refuses that move while anyone has the
+# ledger open, and refuses a reader in the moment of the move, so both try again for a while (EeLedgerTries times,
+# EeLedgerWaitMs apart: two seconds). If it still cannot be done the step THROWS: the ledger stays as it was, with
+# nothing beside it, and the next reading works the account out again. A ledger that is there and cannot be read
+# is never the same as no ledger.
+$script:EeLedgerTries = 40
+$script:EeLedgerWaitMs = 50
+
+function Read-PantheonMissionLedgerLines {
+    # The ledger's lines as they stand; $null when there is no ledger file. Throws when the file is there and could
+    # not be read in -Tries tries (0: the module's own count).
+    # ONE catch, and the kind of failure looked at inside it. Written first with a catch for each kind (no such
+    # file, no such folder, the rest) it read a ledger in use as "no ledger" once it had run for a while: Windows
+    # PowerShell 5.1 compiles a function in the background when it has run 32 times, and from then on a failure
+    # that belongs to the third or a later catch clause of a try is given to the clause before it (tried on twelve
+    # shapes of try and five kinds of failure, 2026-12-15; one or two clauses were right every time). The suite
+    # holds every script of the project to two clauses.
+    param([string]$Path, [int]$Tries = 0)
+    if ($Tries -le 0) { $Tries = [int]$script:EeLedgerTries }
+    $why = ''
+    for ($try = 1; $try -le $Tries; $try++) {
+        if (-not [IO.File]::Exists($Path)) { return $null }
+        try { $read = [IO.File]::ReadAllLines($Path, $script:EeUtf8); return ,$read }
+        catch {
+            $met = $_.Exception.GetBaseException()
+            if ($met -is [System.IO.FileNotFoundException] -or $met -is [System.IO.DirectoryNotFoundException]) { return $null }
+            $why = $met.GetType().Name
+            if ($try -lt $Tries) { Start-Sleep -Milliseconds ([int]$script:EeLedgerWaitMs) }
+        }
+    }
+    throw "The mission ledger is there and could not be read ($why). It was left as it is."
+}
+
+function Save-PantheonMissionLedgerText {
+    # Puts -Text in the ledger's place, whole or not at all (see above). Throws when it could not: the ledger is
+    # then as it was, and nothing is left beside it.
+    param([string]$Path, [string]$Text)
+    $dir = Split-Path $Path
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $part = $Path + '.' + [guid]::NewGuid().ToString('N') + '.part'   # the EE.log and AlecaFrame jobs both write it
+    $moved = $false; $why = ''
+    try {
+        $bytes = $script:EeUtf8.GetBytes($Text)
+        $stream = New-Object System.IO.FileStream($part, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        for ($try = 1; $try -le [int]$script:EeLedgerTries -and -not $moved; $try++) {
+            try { [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($part, $Path, $true); $moved = $true }
+            catch { $why = $_.Exception.GetBaseException().GetType().Name; if ($try -lt [int]$script:EeLedgerTries) { Start-Sleep -Milliseconds ([int]$script:EeLedgerWaitMs) } }
+        }
+    } catch { $why = $_.Exception.GetBaseException().GetType().Name }
+    finally { if (-not $moved) { try { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } } catch { } } }
+    if (-not $moved) { throw "The mission ledger could not be written ($why). It was left as it was." }
+}
+
 function Get-PantheonMissions {
     # The account's ledger, newest first. -Limit 0 = all.
     param($Settings, [string]$Key, [int]$Limit = 0)
     if ($Key -notmatch '^[0-9a-f]{64}$') { return @() }
     $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
-    if (-not (Test-Path -LiteralPath $path)) { return @() }
-    $rows = @([IO.File]::ReadAllLines($path, $script:EeUtf8) | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
+    # (2026-12-15) A few short tries only: a page asks for this on the helper's own thread.
+    $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 4
+    if ($null -eq $ledgerLines) { return @() }
+    $rows = @($ledgerLines | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
     $rows = @($rows | Sort-Object { [long]$_.startedAt } -Descending)
     if ($Limit -gt 0) { $rows = @($rows | Select-Object -First $Limit) }
     return $rows
@@ -2336,7 +2403,7 @@ function Get-PantheonLedgerKept {
         }
         $Call.why = 'the ledger''s lines'
         $lines = $null
-        if (Test-Path -LiteralPath $path) { $lines = [IO.File]::ReadAllLines($path, $script:EeUtf8) }
+        $lines = Read-PantheonMissionLedgerLines -Path $path
         if ((Get-PantheonEeLinesMark -Lines $lines) -cne [string]$rec['ledger']) { return $null }
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the snapshots'
@@ -2474,8 +2541,8 @@ function Update-PantheonMissionLedger {
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $key
         $byId = [ordered]@{}
         $ledgerRead = $null   # kept answer: the lines as read
-        if (Test-Path -LiteralPath $path) {
-            $ledgerRead = [IO.File]::ReadAllLines($path, $script:EeUtf8)
+        $ledgerRead = Read-PantheonMissionLedgerLines -Path $path   # (2026-12-15) $null: no ledger yet; throws when it is there and cannot be read
+        if ($null -ne $ledgerRead) {
             foreach ($line in $ledgerRead) { if ($line.Trim()) { try { $o = $line | ConvertFrom-Json; $byId[[string]$o.id] = $line } catch { } } }
         }
         $changed = $false
@@ -2525,12 +2592,8 @@ function Update-PantheonMissionLedger {
         if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines $ledgerRead -Changed $changed -Count $byId.Count -Waiting $waiting }
         if ($changed) {
             $lines = @($byId.Values | Sort-Object { [long](($_ | ConvertFrom-Json).startedAt) })
-            $dir = Split-Path $path
-            if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-            $part = $path + '.' + [guid]::NewGuid().ToString('N') + '.part'   # the EE.log and AlecaFrame jobs both write it
-            [IO.File]::WriteAllText($part, (($lines -join "`n") + "`n"), $script:EeUtf8)
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-            Move-Item -LiteralPath $part -Destination $path
+            # (2026-12-15) in one step; throws, the ledger as it was, when that cannot be done
+            Save-PantheonMissionLedgerText -Path $path -Text (($lines -join "`n") + "`n")
         }
         $total += $byId.Count
     }

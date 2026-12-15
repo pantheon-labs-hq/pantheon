@@ -5407,6 +5407,16 @@ info={
         $lkWaitingOf = { $r = & $lkRecordOf $lkA; if ($r) { @($r['waiting']).Count } else { -1 } }
         $lkWaiting = & $lkWaitingOf
         $lkR30 = & $lkRound { param($set) & $lkWorld $set '5f00000000000000000000bb' }
+        # An error met in the asking: with a world state that cannot be taken apart nothing says whether the reward is
+        # there. The record is not believed, and the whole way, which meets the same error, makes none.
+        $lkAsk1 = & $lkRound { param($set) [IO.File]::WriteAllText((Join-Path $set.DataRoot 'cache\worldstate.json'), '{ "Invasions": [', $lkUtf8) }
+        $lkAsk2 = & $lkRound
+        $lkAsk3 = & $lkRound { param($set) & $lkWorld $set '5f00000000000000000000bb' }
+        $lkAsk4 = & $lkSettle
+        $lkWaitingAgain = & $lkWaitingOf
+        Test-Check 'Ledger kept guard, an error in the asking: with a world state that cannot be taken apart a record that waits for an invasion''s reward is not believed and none is made (every call works the account out); one is made again when the world state can be read' {
+            $lkAsk1.same -and $lkAsk1.did -eq 'whole' -and $lkAsk1.why -eq 'an error on the way' -and $lkAsk2.same -and $lkAsk2.did -eq 'whole' -and $lkAsk2.why -eq 'no record' -and
+            $lkAsk3.same -and $lkAsk3.did -eq 'whole' -and $lkAsk3.why -eq 'no record' -and $lkAsk4.same -and $lkAsk4.did -eq 'kept' -and $lkWaitingAgain -eq 1 -and $lkAsk4.text -ceq $lkR30.text }
         $lkR31 = & $lkRound { param($set) & $lkWorld $set $lkInvasion }
         # the two ledgers now differ in the moment the reward was read, which is the clock's: B gets A's file
         $lkMask = { param([string]$t) $t -replace '"readAt":\d+', '"readAt":0' }
@@ -5484,6 +5494,114 @@ info={
     $lkC3 = & $lkCounts
     Test-Check 'Ledger kept, as in the rest of this run: a kept answer is not used but compared with what the whole way finds (the same); a record made wrong on purpose is caught' {
         $lkR43.same -and $lkR43.did -eq 'whole,whole' -and $lkC1[0] -ge ($lkC0[0] + 2) -and $lkC1[1] -eq $lkC0[1] -and $lkR44.same -and $lkC2[0] -ge ($lkC1[0] + 2) -and $lkC2[1] -eq ($lkC0[1] + 1) -and $lkC3[1] -eq $lkC0[1] }
+    # --- (2026-12-15) The ledger's file: replaced in one step, never taken for missing while it is there ---
+    # (Read-PantheonMissionLedgerLines and Save-PantheonMissionLedgerText in Pantheon.EeLog.) That a reader finds the
+    # old ledger or the new one at every moment of a save cannot be shown by one look and is not tried here; it was
+    # tried apart, a reader looking as fast as it could through 400 saves. These checks are of the rest: the bytes
+    # written, nothing left beside the ledger, and what happens while something holds it. The tries are made short
+    # where a hold is meant to outlast them.
+    $lfTries = { param([int]$Count, [int]$WaitMs) & (& $lkModule) { param($c, $w) $script:EeLedgerTries = $c; $script:EeLedgerWaitMs = $w } $Count $WaitMs }
+    $lfSave = { param([string]$Path, [string]$Text) & (& $lkModule) { param($p, $t) Save-PantheonMissionLedgerText -Path $p -Text $t } $Path $Text }
+    $lfRead = { param([string]$Path) & (& $lkModule) { param($p) Read-PantheonMissionLedgerLines -Path $p } $Path }
+    $lfBytes = { param([string]$Path) [Convert]::ToBase64String([IO.File]::ReadAllBytes($Path)) }
+    $lfBeside = { param([string]$Path) @(Get-ChildItem -LiteralPath (Split-Path $Path) -File | Where-Object { $_.Name -ne (Split-Path $Path -Leaf) }).Count }
+    $lfParts = { param([string]$Path) @(Get-ChildItem -LiteralPath (Split-Path $Path) -File -Filter '*.part').Count }
+    $lfHoldAs = { param([string]$Path, [string]$Share) New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]$Share)) }
+    $lfPath = Join-Path $scratch 'lf-files\deeper\missions.jsonl'
+    $lfAccent = [string]('"caf\u00e9"' | ConvertFrom-Json)
+    $lfText1 = '{"id":"made-up-1","n":"' + $lfAccent + '"}' + "`n"; $lfText2 = $lfText1 + '{"id":"made-up-2"}' + "`n"
+    $lfNone = & $lfRead $lfPath
+    & $lfSave $lfPath $lfText1; $lfFirst = & $lfBytes $lfPath
+    & $lfSave $lfPath $lfText2; $lfSecond = & $lfBytes $lfPath
+    $lfLines = & $lfRead $lfPath
+    Test-Check 'Ledger file: a save makes the ledger where there was none (its folder too) and takes the place of one that is there: the very bytes of the text (UTF-8, no mark before it), nothing left beside it; it is read back as its lines; where no file is, that is "no ledger" and no error' {
+        $null -eq $lfNone -and $lfFirst -ceq [Convert]::ToBase64String($lkUtf8.GetBytes($lfText1)) -and $lfSecond -ceq [Convert]::ToBase64String($lkUtf8.GetBytes($lfText2)) -and (& $lfBeside $lfPath) -eq 0 -and
+        @($lfLines).Count -eq 2 -and $lfLines[0] -ceq $lfText1.TrimEnd("`n") -and $lfLines[1] -ceq '{"id":"made-up-2"}' }
+    # Windows PowerShell 5.1 compiles a function in the background once it has run 32 times, and a compiled try
+    # gives a failure that belongs to its third catch clause to the second (the code rule after these checks).
+    # The reader is used often here, so that the checks with a held ledger below ask the compiled reader whatever
+    # ran before them: written with three catch clauses it took a held ledger for "no ledger" only then.
+    foreach ($lfTurn in 1..40) { [void](& $lfRead $lfPath) }
+    # held as a reader holds it: others may read it, nobody may put another file in its place
+    & $lfTries 3 20
+    $lfSaid = ''; $lfHold = & $lfHoldAs $lfPath 'Read'
+    try { try { & $lfSave $lfPath $lfText1 } catch { $lfSaid = [string]$_.Exception.Message } } finally { $lfHold.Dispose() }
+    $lfHeld = @((& $lfBytes $lfPath), (& $lfBeside $lfPath))
+    & $lfSave $lfPath $lfText1
+    Test-Check 'Ledger file: while a reader holds the ledger a save cannot take its place: it says so, the ledger is as it was to the byte and nothing is left beside it; when the reader has let go the same save goes through' {
+        $lfSaid -match 'could not be written' -and $lfHeld[0] -ceq $lfSecond -and $lfHeld[1] -eq 0 -and (& $lfBytes $lfPath) -ceq $lfFirst -and (& $lfBeside $lfPath) -eq 0 }
+    # the reader lets go after three tenths of a second (from another thread); the save has ten seconds of tries
+    & $lfTries 200 50
+    $lfHold = & $lfHoldAs $lfPath 'Read'
+    $lfShell = [powershell]::Create(); [void]$lfShell.AddScript('param($held) Start-Sleep -Milliseconds 300; $held.Dispose()').AddArgument($lfHold)
+    $lfSaid = ''; $lfSw = [System.Diagnostics.Stopwatch]::StartNew(); $lfGo = $lfShell.BeginInvoke()
+    try { & $lfSave $lfPath $lfText2 } catch { $lfSaid = [string]$_.Exception.Message }
+    $lfSw.Stop(); try { [void]$lfShell.EndInvoke($lfGo) } catch { }; $lfShell.Dispose(); try { $lfHold.Dispose() } catch { }
+    Test-Check 'Ledger file: a save that finds the ledger held by a reader waits for the reader to let go (three tenths of a second here) and then goes through' {
+        $lfSaid -eq '' -and $lfSw.ElapsedMilliseconds -ge 200 -and (& $lfBytes $lfPath) -ceq $lfSecond -and (& $lfBeside $lfPath) -eq 0 }
+
+    # As a player's ledger does, the made-up one now gets missions that no kept session tells of: a second session of
+    # the same account two hours earlier is written into the ledger, and its file then taken away.
+    & $lfTries 40 50
+    $lfOlderStart = [long]$lkStart - 7200000
+    $lfOlderOf = { param($set) Join-Path (& $lkSessionDir $set) ([string]$lfOlderStart + '.json') }
+    $lfOlderIds = { param([string]$Text) ([regex]::Matches($Text, ('"id":"' + [string]$lfOlderStart + '-'))).Count }
+    $lfR1 = & $lkRound { param($set) [IO.File]::WriteAllText((& $lfOlderOf $set), (& $lkMove $lkSessionText $lkStart (-7200000)), $lkUtf8) }
+    $lfR2 = & $lkRound { param($set) Remove-Item -LiteralPath (& $lfOlderOf $set) -Force }
+    [void](& $lkSettle)
+    Test-Check 'Ledger file: missions whose session is no longer kept stay in the ledger (a second session written into it, its file then taken away): they are what there is to lose' {
+        $lfR1.same -and $lfR1.count -eq 6 -and (& $lfOlderIds $lfR1.text) -eq 2 -and $lfR2.same -and $lfR2.count -eq 6 -and (& $lfOlderIds $lfR2.text) -eq 2 }
+    # held so that nobody else can read it
+    & $lfTries 3 20
+    $lfLedger = & $lkLedgerOf $lkA
+    $lfBefore = & $lfBytes $lfLedger
+    $lfSaid = ''; $lfSaidPage = ''; $lfHold = & $lfHoldAs $lfLedger 'None'
+    try {
+        try { [void](Update-PantheonMissionLedger -Settings $lkA) } catch { $lfSaid = [string]$_.Exception.Message }
+        try { [void](Get-PantheonMissions -Settings $lkA -Key $lkKey) } catch { $lfSaidPage = [string]$_.Exception.Message }
+    } finally { $lfHold.Dispose() }
+    $lfAfter = @((& $lfBytes $lfLedger), (& $lfParts $lfLedger))
+    $lfR3 = & $lkRound
+    Test-Check 'Ledger file: a ledger that is there and cannot be read is not "no ledger": the step stops and says so, the ledger keeps every byte and nothing is written beside it; the page''s reading says so too; afterwards both go on as before, the missions without a session still there' {
+        $lfSaid -match 'could not be read' -and $lfSaidPage -match 'could not be read' -and $lfAfter[0] -ceq $lfBefore -and $lfAfter[1] -eq 0 -and
+        $lfR3.same -and $lfR3.count -eq 6 -and (& $lfOlderIds $lfR3.text) -eq 2 -and @(Get-PantheonMissions -Settings $lkA -Key $lkKey).Count -eq 4 }
+    # a changed mission to write, and a reader holding the ledger
+    $lfBefore = & $lfBytes $lfLedger
+    foreach ($set in $lkA, $lkB) { & $lkEdit (& $lkSessionOf $set) '"creditsReward":9002' '"creditsReward":9003' '"missions":[' }
+    $lfSaid = ''; $lfHold = & $lfHoldAs $lfLedger 'Read'
+    try { try { [void](Update-PantheonMissionLedger -Settings $lkA) } catch { $lfSaid = [string]$_.Exception.Message } } finally { $lfHold.Dispose() }
+    $lfAfter = @((& $lfBytes $lfLedger), (& $lfParts $lfLedger))
+    & $lfTries 40 50
+    $lfR4 = & $lkRound; $lfR5 = & $lkSettle
+    Test-Check 'Ledger file: a changed mission that cannot be written because a reader holds the ledger: the step says so, the ledger is as it was and nothing is beside it; the next call writes it, the same as the old way writes it' {
+        $lfSaid -match 'could not be written' -and $lfAfter[0] -ceq $lfBefore -and $lfAfter[1] -eq 0 -and $lfR4.same -and $lfR4.text -match '"creditsReward":9003' -and $lfR4.count -eq 6 -and (& $lfOlderIds $lfR4.text) -eq 2 -and $lfR5.same }
+    Test-Check 'Ledger file: after all the writing in these checks no ".part" file is left in either made-up data folder' {
+        @(Get-ChildItem -LiteralPath $lkA.DataRoot, $lkB.DataRoot -Recurse -File -Filter '*.part').Count -eq 0 }
+    # --- (2026-12-15) Code rule: a try has two catch clauses at most, each for one type at most ---
+    # Windows PowerShell 5.1 compiles a function in the background when it has run 32 times. From then on a failure
+    # that belongs to the third or a later catch clause of a try is given to the clause BEFORE it: with
+    # "catch [A] { } catch [B] { } catch { }" a failure that is neither A nor B went to the catch for B, never to
+    # the last one. Until the function is compiled every clause is right, so a few tries by hand show nothing.
+    # Tried on twelve shapes of try and five kinds of failure: one or two clauses were right every time, three or
+    # more never for the later ones. A clause for several types takes several places, so it is ruled out too.
+    # Where more kinds must be told apart: one catch, and "-is" inside it (Read-PantheonMissionLedgerLines).
+    $crFiles = @('helper', 'tools', 'trainer' | ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ } |
+        ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File } | Where-Object { $_.Extension -eq '.ps1' -or $_.Extension -eq '.psm1' })
+    $crFound = New-Object System.Collections.ArrayList
+    $crTries = 0
+    foreach ($crFile in $crFiles) {
+        $crTokens = $null; $crErrors = $null
+        $crAst = [System.Management.Automation.Language.Parser]::ParseFile($crFile.FullName, [ref]$crTokens, [ref]$crErrors)
+        foreach ($crTry in $crAst.FindAll({ param($crNode) $crNode -is [System.Management.Automation.Language.TryStatementAst] }, $true)) {
+            $crTries++
+            if ($crTry.CatchClauses.Count -gt 2 -or @($crTry.CatchClauses | Where-Object { $_.CatchTypes.Count -gt 1 }).Count -gt 0) {
+                [void]$crFound.Add($crFile.Name + ' line ' + $crTry.Extent.StartLineNumber) }
+        }
+    }
+    if ($crFound.Count -gt 0) { Write-Host ('      a try with more than two catch clauses, or a catch for several types: ' + ($crFound -join ', ')) }
+    Test-Check 'Code rule: no try in the project''s scripts has more than two catch clauses or a catch clause for several types (once it has compiled a function, Windows PowerShell 5.1 gives a failure of the third clause to the second)' {
+        $crFiles.Count -ge 40 -and $crTries -ge 300 -and $crFound.Count -eq 0 }
+
     # R146 option 3: the player's calls on where a gain came from, per account (reward-calls.json).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Views.psm1') -Force
     $rcItem = 'Recipes|/Lotus/Types/Recipes/Test/MadeUpBlueprint'
