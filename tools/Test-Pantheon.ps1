@@ -4453,6 +4453,14 @@ info={
         '50.000 Game [Info]: ZanukaPetAvatar12 was downed by 25 / 24 damage from a level 221 Hokra-Sten using a TscEsoptrolystSuitB')
     Test-Check 'Live (2026-12-14): a Hokra named "Hokra-Sten" by the game is told as "Hokra Sten"' {
         @($hks.events | Where-Object { $_.text -like '*Hokra Sten*' -and $_.text -notlike '*Hokra-*' }).Count -eq 1 }
+    $bng = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $bng -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode991',
+        '100.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 247, ActiveJob: true, Recalculated Level: 247',
+        '112.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
+        '!133.000 Script [Info]: LotusGameRules.lua: persistent enemy was killed!')
+    Test-Check 'Live (2026-12-14): a line starting with a stray mark ("!133.000 ...") keeps its time: the boss killed after 21 s, not a negative time' {
+        @($bng.events | Where-Object { $_.text -like '* killed after 21 s' }).Count -eq 1 -and @($bng.events | Where-Object { $_.text -like '*after -*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

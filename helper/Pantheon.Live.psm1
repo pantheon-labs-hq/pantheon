@@ -1549,7 +1549,7 @@ function Add-PantheonLiveLines {
                 $who = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
                 if ($who -and -not ($ga.players -contains $who)) {
                     [void]$ga.players.Add($who); $ga.squad = $ga.players.Count
-                    $pat = [long]0; $sm = [regex]::Match($line, '^\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                    $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
                     if ($ga.players.Count -gt 1 -and $pat -and $ga.startedAt -and ($pat - [long]$ga.startedAt) -gt 20000) { Add-PantheonLiveEvent -Live $Live -At $pat -Kind 'squad' -Text "$who joined" }
                 }
             }
@@ -1566,7 +1566,7 @@ function Add-PantheonLiveLines {
             $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<t>Striker|Heavy|Rogue|AreaCaster|Control|Duellist)AcolyteAgent')
             if ($ag -and $am.Success) {
                 # The body comes a moment before 'spawned persistent enemy': named as the Hokra brothers' bark is.
-                $pat = [long]0; $sm = [regex]::Match($line, '^\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
                 $ag.lastBark = @{ name = $script:LiveAcolyteNames[$am.Groups['t'].Value]; at = $pat }
             }
         }
@@ -1593,7 +1593,7 @@ function Add-PantheonLiveLines {
             if ($line.Contains('CommitInventoryChangesToDB') -or $line.Contains('EOM missionLocationUnlocked') -or $line.Contains('finished loading resources') -or $line.Contains('Init town game rules') -or $line.Contains('to SS_ENDED') -or $line.Contains('TopMenu.lua: Abort') -or $line.Contains('FrameworkCmd::OpenLevel') -or $line.Contains('ExtractionTimer.lua')) { $pa['pendingResult'] = $null; Complete-PantheonLiveResult -Live $Live -a $pa -at $pr.at -Res $pr.res }
             elseif ($line.Contains('EndOfMatch.lua: DBG: HudVis 0')) { $pa['pendingResult'] = $null }
             else {
-                $ps = [regex]::Match($line, '^\s*(\d+\.\d+)\s')
+                $ps = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s')
                 if ($ps.Success -and (ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($ps.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture))) -ge $pr.at + 8000) { $pa['pendingResult'] = $null; Complete-PantheonLiveResult -Live $Live -a $pa -at $pr.at -Res $pr.res }
             }
         }
@@ -1603,7 +1603,9 @@ function Add-PantheonLiveLines {
         if (-not $rule) { continue }
         $m = [regex]::Match($line, $rule.rx)
         if (-not $m.Success) { continue }
-        $sec = 0.0; $sm = [regex]::Match($line, '^\s*(\d+\.\d+)\s'); if ($sm.Success) { $sec = [double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) }
+        # (2026-12-14) A line the game wrote over another can start with a stray mark ("!5034.623 Script [Info]: ..."): up to
+        # three are skipped. A line with no time at all takes the last line's time, not the log's start (a kill "after -5014 s").
+        $sec = $(if ($Live.Contains('lastSec')) { [double]$Live['lastSec'] } else { 0.0 }); $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $sec = [double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture); $Live['lastSec'] = $sec }
         $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds $sec
         if ($at) { $Live.lastLineMs = $at }
         $a = $Live.activity
