@@ -118,6 +118,42 @@ function Get-PantheonWatchLines {
     return @{ found = [int]$r.found; lines = @($r.lines) }
 }
 
+function Get-PantheonWatchFound {
+    # (2026-12-15) One round's working-out, with nothing sent: the world view matched against the stored watch list.
+    # Returns @{ found; lines; problem }. It is what Invoke-PantheonWatchRound (Pantheon.Helper) did before it sent
+    # anything, put here so that the round worked out in a background runspace and the one worked out on the
+    # helper's own thread run the same statements. -View: what Get-PantheonWorldView gave ($null: no world state).
+    param([string]$AppRoot, $View, [string]$ListPath, [bool]$Shops, [string]$AcrithisPath, [long]$NowMs)
+    if (-not (Test-Path -LiteralPath $ListPath -PathType Leaf)) { return @{ found = 0; lines = @(); problem = 'Your goals'' needs are not worked out yet' } }
+    if (-not $View) { return @{ found = 0; lines = @(); problem = 'The world state could not be read' } }
+    # (s57) the rotating shops' lines too when that alert is on, with the wiki's kept report of Acrithis's picks
+    $acrithisJson = ''
+    if ($Shops -and $AcrithisPath -and (Test-Path -LiteralPath $AcrithisPath -PathType Leaf)) { try { $acrithisJson = [System.IO.File]::ReadAllText($AcrithisPath, $script:Utf8NoBom) } catch { $acrithisJson = '' } }
+    $r = Get-PantheonWatchLines -AppRoot $AppRoot -WorldJson (ConvertTo-Json -InputObject $View -Depth 10 -Compress) -ListJson ([System.IO.File]::ReadAllText($ListPath, $script:Utf8NoBom)) -NowMs $NowMs -Shops:$Shops -AcrithisJson $acrithisJson
+    return @{ found = $r.found; lines = @($r.lines); problem = '' }
+}
+
+function Read-PantheonWorldSource {
+    # (2026-12-15) The world state as its source gives it now (an address, or a file for the checks):
+    # @{ text; problem; tookMs }. Nothing is kept or logged here: the helper does that with the answer on its own
+    # thread (Save-PantheonWorldStateAnswer in Pantheon.Helper), wherever this ran.
+    param([string]$Source, [int]$TimeoutSec = 15)
+    $text = $null
+    $problem = ''
+    $took = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        if ($Source -match '^https?://') {
+            $answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec
+            $text = $answer.Content
+        } else {
+            $text = [System.IO.File]::ReadAllText($Source, $script:Utf8NoBom)
+        }
+    } catch {
+        $problem = $_.Exception.Message
+    }
+    return @{ text = $text; problem = $problem; tookMs = [long]$took.ElapsedMilliseconds }
+}
+
 function Test-PantheonEngineFiles {
     # Loads every engine file the watch uses in chakra.dll and returns '' or the first problem (helper checks).
     param([string]$AppRoot)
@@ -130,4 +166,4 @@ function Test-PantheonEngineFiles {
     } catch { return $_.Exception.Message }
 }
 
-Export-ModuleMember -Function Initialize-PantheonJs, Invoke-PantheonEngine, Get-PantheonWatchPath, Get-PantheonWatchList, Update-PantheonWatchList, Get-PantheonWatchLines, Test-PantheonEngineFiles
+Export-ModuleMember -Function Initialize-PantheonJs, Invoke-PantheonEngine, Get-PantheonWatchPath, Get-PantheonWatchList, Update-PantheonWatchList, Get-PantheonWatchLines, Test-PantheonEngineFiles, Get-PantheonWatchFound, Read-PantheonWorldSource

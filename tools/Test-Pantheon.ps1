@@ -6806,6 +6806,211 @@ info={
         $lines[-1] -eq "made-up-topic-0001`tAn invasion at Test Node (Earth) rewards 3 Test Fieldron (3 of the 5 you still need)." -and $roundState.Watch.lastSentAt -eq $nowR -and
         $watch.listAt -eq 1700000000000 -and $watch.listWanted -eq 3 -and $watch.tray -eq $false -and (Invoke-TestRequest -Path '/api/kairos/watch').Status -eq 401
     }
+    # ---------- The world job (2026-12-15): the world state's fetch and the round's working-out, in the background ----------
+    # Each state below has a made-up data folder of its own, so the suite's own world state, alerts and marks are left
+    # alone. The watch itself stays switched off (PANTHEON_WATCH, which the suite's own helper reads too): the checks
+    # run its pass (Invoke-PantheonWatchPass) and the taking-in (Complete-PantheonWorldJob) themselves.
+    $wjMod = Get-Module Pantheon.Helper
+    $wjNew = {
+        # A data folder with a watch list for one made-up goal and a state as the helper keeps it.
+        param([string]$wjName, [bool]$wjPhone)
+        $wjRoot = Join-Path $scratch ('world-job-' + $wjName)
+        $wjSet = Get-PantheonSettings
+        $wjSet.DataRoot = Join-Path $wjRoot 'data'; $wjSet.ConfigRoot = Join-Path $wjRoot 'config'
+        $wjSet.WorldSource = Join-Path $wjRoot 'source.json'; $wjSet.PhoneTarget = Join-Path $wjRoot 'alerts.txt'
+        [void](New-Item -ItemType Directory -Path (Join-Path $wjSet.DataRoot 'gamedata'), $wjSet.ConfigRoot -Force)
+        [System.IO.File]::WriteAllText((Join-Path $wjSet.DataRoot 'gamedata\current.json'), '{"build":"madeupbuild","buildLabel":"made-up"}', $u8)
+        [System.IO.File]::WriteAllText($wjSet.WorldSource, $kWorld, $u8)
+        [System.IO.File]::WriteAllText($wjSet.PhoneTarget, '', $u8)
+        $wjState = [pscustomobject]@{ Settings = $wjSet; WatchJob = $null; DataJob = $null; WorldJob = $null; WorldView = $null; WorldJobsLeft = (New-Object System.Collections.ArrayList)
+            Watch = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' } }
+        $wjSig = & $wjMod { param($st) (Get-PantheonWatchSignature -State $st).text } $wjState
+        $wjMade = Update-PantheonWatchList -AppRoot $appRoot -RawDir $watchRaw -InventoryPath '' -GoalsJson '[{"id":"goalwatch0000001","item":"/Lotus/Test/Frame","count":1}]' -OutPath (Get-PantheonWatchPath -Settings $wjSet) -Signature $wjSig -NowMs 1700000000000
+        if (-not $wjMade.ok) { throw 'the watch list was not made' }
+        if ($wjPhone) { $wjSaid = & $wjMod { param($s) Set-PantheonKairosPhone -Settings $s -On $true -Topic 'made-up-topic-0002' } $wjSet; if (-not $wjSaid.ok) { throw 'the phone setting was not kept' } }
+        $wjState
+    }
+    $wjPass = { param($st, [long]$at = 0) & $wjMod { param($s, $n) if ($n -le 0) { $n = Get-PantheonNowMs }; Invoke-PantheonWatchPass -State $s -NowMs $n } $st $at 6>$null }
+    $wjEnd = {
+        # Waits for the state's world job to end (a minute at most); it is not taken in.
+        param($st)
+        $wjUntil = [DateTime]::UtcNow.AddSeconds(60)
+        while ($st.WorldJob -and -not $st.WorldJob.Handle.IsCompleted -and [DateTime]::UtcNow -lt $wjUntil) { Start-Sleep -Milliseconds 50 }
+    }
+    $wjTake = { param($st) & $wjMod { param($s) Complete-PantheonWorldJob -State $s } $st 6>$null }
+    $wjBusy = { & $wjMod { [bool]$script:WorldFetchBusy } }
+    $wjLog = { param($st) $wjLogPath = Join-Path $st.Settings.DataRoot 'logs\requests.jsonl'; if (Test-Path -LiteralPath $wjLogPath) { @([System.IO.File]::ReadAllLines($wjLogPath) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) } }
+    $wjKept = { param($st, [string]$wjRel) [System.IO.File]::ReadAllText((Join-Path $st.Settings.DataRoot ('cache\' + $wjRel))) }
+    $wjAge = {
+        # Makes the kept world state, and what the watch remembers of it and of its last round, that much older.
+        param($st, [long]$wjMs)
+        $wjMetaPath = Join-Path $st.Settings.DataRoot 'cache\worldstate.meta.json'
+        $wjMeta = [System.IO.File]::ReadAllText($wjMetaPath) | ConvertFrom-Json
+        $wjMeta.fetchedAt = [long]$wjMeta.fetchedAt - $wjMs
+        [System.IO.File]::WriteAllText($wjMetaPath, ($wjMeta | ConvertTo-Json -Compress), $u8)
+        $st.Watch.worldAt = [long]$st.Watch.worldAt - $wjMs
+        if ($st.Watch.lastRound -gt 0) { $st.Watch.lastRound = [long]$st.Watch.lastRound - $wjMs }
+    }
+    $wjA = & $wjNew 'a' $true
+    $wjB = & $wjNew 'b' $true
+    $wjB.Settings.WorldSource = $wjA.Settings.WorldSource   # one source for both, so that what is kept of it can be compared to the letter
+    Test-Check 'World job: the background watch has the world state fetched and the round worked out in a background runspace, and the next pass keeps the answer, logs the fetch and sends the alert as the fetch and the round on the helper''s own thread do' {
+        # a: as it was, one thing after the other on the caller's thread
+        $wjNowA = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        [void](Update-PantheonWorldState -Settings $wjA.Settings -MaxAgeMs 300000)
+        $wjRoundA = Invoke-PantheonWatchRound -State $wjA -NowMs $wjNowA
+        # b: the watch's pass starts the job; nothing is kept, logged or sent until it is taken in
+        $wjNowB = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        & $wjPass $wjB $wjNowB
+        $wjStarted = [bool]$wjB.WorldJob -and (& $wjBusy)
+        & $wjEnd $wjB
+        $wjEarly = (Test-Path -LiteralPath (Join-Path $wjB.Settings.DataRoot 'cache\worldstate.json')) -or @(& $wjLog $wjB).Count -gt 0 -or (Get-Item -LiteralPath $wjB.Settings.PhoneTarget).Length -gt 0
+        $wjTaken = & $wjTake $wjB
+        $wjMa = (& $wjKept $wjA 'worldstate.meta.json') | ConvertFrom-Json; $wjMb = (& $wjKept $wjB 'worldstate.meta.json') | ConvertFrom-Json
+        $wjLa = @(& $wjLog $wjA); $wjLb = @(& $wjLog $wjB)
+        $wjSentA = @([System.IO.File]::ReadAllLines($wjA.Settings.PhoneTarget)); $wjSentB = @([System.IO.File]::ReadAllLines($wjB.Settings.PhoneTarget))
+        $wjKeysA = @((& $wjMod { param($s) Get-PantheonKairos -Settings $s } $wjA.Settings).sent.Keys); $wjKeysB = @((& $wjMod { param($s) Get-PantheonKairos -Settings $s } $wjB.Settings).sent.Keys)
+        $wjPart = { param($o, [string[]]$wjNames) ConvertTo-Json -InputObject ($o | Select-Object -Property $wjNames) -Compress }
+        $wjStarted -and -not $wjEarly -and $wjTaken -and -not $wjB.WorldJob -and -not (& $wjBusy) -and
+        (& $wjKept $wjA 'worldstate.json') -ceq $kWorld -and (& $wjKept $wjB 'worldstate.json') -ceq $kWorld -and
+        $wjMb.ok -eq $true -and $wjMb.buildLabel -eq 'test' -and $wjMb.bytes -eq $u8.GetByteCount($kWorld) -and [long]$wjMb.fetchedAt -ge $wjNowB -and
+        (& $wjPart $wjMa 'ok', 'buildLabel', 'source', 'bytes', 'problem') -ceq (& $wjPart $wjMb 'ok', 'buildLabel', 'source', 'bytes', 'problem') -and
+        # two lines in the request log each: the fetch, then the alert sent (its topic is not written there)
+        $wjLa.Count -eq 2 -and $wjLb.Count -eq 2 -and $wjLb[0].ok -eq $true -and (& $wjPart $wjLa[0] 'url', 'ok', 'bytes', 'problem') -ceq (& $wjPart $wjLb[0] 'url', 'ok', 'bytes', 'problem') -and
+        $wjLb[1].ok -eq $true -and (& $wjPart $wjLa[1] 'ok', 'bytes', 'problem') -ceq (& $wjPart $wjLb[1] 'ok', 'bytes', 'problem') -and (ConvertTo-Json -InputObject $wjLb -Compress) -notmatch 'made-up-topic' -and
+        $wjSentA.Count -eq 1 -and $wjSentB.Count -eq 1 -and $wjSentA[0] -ceq $wjSentB[0] -and $wjSentB[0] -ceq "made-up-topic-0002`tAn invasion at Test Node (Earth) rewards 3 Test Fieldron (3 of the 5 you still need)." -and
+        $wjKeysA.Count -eq 1 -and $wjKeysB.Count -eq 1 -and $wjKeysA[0] -ceq $wjKeysB[0] -and $wjRoundA.found -eq 1 -and $wjRoundA.sent -eq 1 -and
+        $wjB.Watch.on -eq $true -and $wjB.Watch.lastFound -eq 1 -and $wjB.Watch.lastSentAt -eq $wjNowB -and $wjB.Watch.lastRound -eq $wjNowB -and $wjB.Watch.roundListAt -eq 1700000000000 -and
+        $wjB.Watch.problem -eq '' -and $wjB.Watch.worldAt -eq [long]$wjMb.fetchedAt
+    }
+    Test-Check 'World job: a pass with nothing due starts nothing; a kept world state five minutes old is fetched again in the background, and whoever else asks meanwhile is given the kept copy and makes no request of their own' {
+        & $wjPass $wjB
+        $wjIdle = -not $wjB.WorldJob -and @(& $wjLog $wjB).Count -eq 2
+        & $wjAge $wjB 301000
+        $wjOldAt = [long]((& $wjKept $wjB 'worldstate.meta.json') | ConvertFrom-Json).fetchedAt
+        & $wjPass $wjB
+        $wjStarted = [bool]$wjB.WorldJob -and (& $wjBusy)
+        $wjMean = Update-PantheonWorldState -Settings $wjB.Settings -MaxAgeMs 1000   # an asker who wants it a second old at most
+        & $wjEnd $wjB
+        $wjMeanwhile = [long]$wjMean.fetchedAt -eq $wjOldAt -and @(& $wjLog $wjB).Count -eq 2
+        [void](& $wjTake $wjB)
+        $wjNewAt = [long]((& $wjKept $wjB 'worldstate.meta.json') | ConvertFrom-Json).fetchedAt
+        $wjIdle -and $wjStarted -and $wjMeanwhile -and @(& $wjLog $wjB).Count -eq 3 -and $wjNewAt -gt $wjOldAt -and $wjB.Watch.worldAt -eq $wjNewAt -and -not (& $wjBusy) -and
+        @([System.IO.File]::ReadAllLines($wjB.Settings.PhoneTarget)).Count -eq 1 -and $wjB.Watch.lastFound -eq 1 -and $wjB.Watch.problem -eq ''
+    }
+    Test-Check 'World job: a fetch that fails in the background leaves the kept world state as it is and is logged with its reason, and the round is worked out on the kept copy; an answer that a forced fetch has overtaken is dropped, not written over the later one' {
+        $wjMetaWas = & $wjKept $wjB 'worldstate.meta.json'
+        $wjSource = $wjB.Settings.WorldSource
+        $wjB.Settings.WorldSource = Join-Path $scratch 'world-job-b\no-such-source.json'
+        & $wjAge $wjB 301000
+        $wjMetaAged = & $wjKept $wjB 'worldstate.meta.json'
+        & $wjPass $wjB; & $wjEnd $wjB; [void](& $wjTake $wjB)
+        $wjLines = @(& $wjLog $wjB)
+        $wjFailed = $wjLines.Count -eq 4 -and $wjLines[3].ok -eq $false -and $wjLines[3].bytes -eq 0 -and ([string]$wjLines[3].problem).Length -gt 0 -and $wjMetaWas -cne $wjMetaAged -and
+            (& $wjKept $wjB 'worldstate.json') -ceq $kWorld -and (& $wjKept $wjB 'worldstate.meta.json') -ceq $wjMetaAged -and $wjB.Watch.lastFound -eq 1 -and $wjB.Watch.problem -eq '' -and -not (& $wjBusy)
+        # the source is back; the job's fetch ends, and before it is taken in somebody forces a fetch of their own
+        $wjB.Settings.WorldSource = $wjSource
+        & $wjPass $wjB
+        $wjStarted = [bool]$wjB.WorldJob
+        & $wjEnd $wjB
+        $wjForced = Update-PantheonWorldState -Settings $wjB.Settings -Force
+        $wjTaken = & $wjTake $wjB
+        $wjFailed -and $wjStarted -and $wjTaken -and -not $wjB.WorldJob -and -not (& $wjBusy) -and @(& $wjLog $wjB).Count -eq 5 -and $wjForced.ok -eq $true -and
+        [long]((& $wjKept $wjB 'worldstate.meta.json') | ConvertFrom-Json).fetchedAt -eq [long]$wjForced.fetchedAt
+    }
+    Test-Check 'World job: one that does not end is left alone for two minutes and then given up on: it is told to stop, its fetch is logged as one without an answer, the kept world state stays, later fetches go on, and no fifth job is started while four hang' {
+        $wjShell = [powershell]::Create(); [void]$wjShell.AddScript('Start-Sleep -Seconds 300')
+        $wjAsked = & $wjMod { param($s) Get-PantheonWorldStateDue -Settings $s -Force } $wjB.Settings
+        $wjNowS = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $wjBox = [hashtable]::Synchronized(@{ state = 'running'; startedAt = ($wjNowS - 1000); asked = $wjAsked; got = $null; round = $null; view = $null; viewOfFetch = $false; listAt = 0L; problem = '' })
+        $wjB.WorldJob = [pscustomobject]@{ Shell = $wjShell; Handle = $wjShell.BeginInvoke(); Box = $wjBox }
+        & $wjMod { $script:WorldFetchBusy = $true }
+        $wjLeftAlone = -not (& $wjTake $wjB) -and [bool]$wjB.WorldJob
+        $wjBox.startedAt = $wjNowS - 121000
+        $wjLinesWere = @(& $wjLog $wjB).Count
+        $wjGiven = & $wjTake $wjB
+        $wjLast = @(& $wjLog $wjB)[-1]
+        $wjGaveUp = $wjGiven -and -not $wjB.WorldJob -and $wjB.WorldJobsLeft.Count -eq 1 -and -not (& $wjBusy) -and @(& $wjLog $wjB).Count -eq $wjLinesWere + 1 -and $wjLast.ok -eq $false -and
+            $wjLast.problem -like 'No answer in 12[1-9] s' -and $wjB.Watch.problem -like 'The check failed: it did not end in 12[1-9] s' -and (& $wjKept $wjB 'worldstate.json') -ceq $kWorld
+        # told to stop, it ends: the next pass lets go of it
+        $wjUntil = [DateTime]::UtcNow.AddSeconds(60)
+        while (-not $wjShell.InvocationStateInfo.State.ToString().Contains('Stopped') -and [DateTime]::UtcNow -lt $wjUntil) { Start-Sleep -Milliseconds 50 }
+        $wjStopped = $wjShell.InvocationStateInfo.State.ToString()
+        [void](& $wjTake $wjB)
+        $wjLetGo = $wjStopped -eq 'Stopped' -and $wjB.WorldJobsLeft.Count -eq 0
+        # later fetches go on
+        & $wjAge $wjB 301000
+        & $wjPass $wjB
+        $wjGoesOn = [bool]$wjB.WorldJob
+        & $wjEnd $wjB; [void](& $wjTake $wjB)
+        $wjGoesOn = $wjGoesOn -and @(& $wjLog $wjB)[-1].ok -eq $true -and $wjB.Watch.problem -eq ''
+        # four that hang: no fifth
+        foreach ($wjTurn in 1..4) { [void]$wjB.WorldJobsLeft.Add([pscustomobject]@{ Shell = $null; Handle = [pscustomobject]@{ IsCompleted = $false } }) }
+        $wjFifth = & $wjMod { param($s) Start-PantheonWorldJob -State $s -Asked $null -Round 'always' -ListAt 0 -NowMs 1 } $wjB
+        $wjB.WorldJobsLeft.Clear()
+        $wjLeftAlone -and $wjGaveUp -and $wjLetGo -and $wjGoesOn -and -not $wjFifth -and -not $wjB.WorldJob
+    }
+    Test-Check 'World job: the view of the kept world state is worked out once for each kept copy (the page''s "/api/world" worked it out at every ask); the one the background job made is the one a fresh working-out gives; another copy on disk gets a view of its own' {
+        $wjCache = Join-Path $wjB.Settings.DataRoot 'cache\worldstate.json'
+        $wjFresh = { ConvertTo-Json -InputObject (& $wjMod { param($p) Get-PantheonWorldView -Path $p } $wjCache) -Depth 10 -Compress }
+        $wjHad = $wjB.WorldView   # what the last job with a fetch left
+        $wjOne = & $wjMod { param($s) Get-PantheonWorldViewKept -State $s } $wjB
+        $wjTwo = & $wjMod { param($s) Get-PantheonWorldViewKept -State $s } $wjB
+        $wjOnce = $null -ne $wjHad -and [object]::ReferenceEquals($wjHad.view, $wjOne) -and [object]::ReferenceEquals($wjOne, $wjTwo)
+        $wjAsFresh = (ConvertTo-Json -InputObject $wjOne -Depth 10 -Compress) -ceq (& $wjFresh) -and $wjOne.sortie.boss -eq 'SORTIE_BOSS_ALAD'
+        [System.IO.File]::WriteAllText($wjCache, $kWorld.Replace('SORTIE_BOSS_ALAD', 'SORTIE_BOSS_VOR'), $u8)   # as a fetch by somebody else leaves it
+        $wjThree = & $wjMod { param($s) Get-PantheonWorldViewKept -State $s } $wjB
+        $wjOther = -not [object]::ReferenceEquals($wjOne, $wjThree) -and $wjThree.sortie.boss -eq 'SORTIE_BOSS_VOR' -and (ConvertTo-Json -InputObject $wjThree -Depth 10 -Compress) -ceq (& $wjFresh)
+        Remove-Item -LiteralPath $wjCache -Force
+        $wjNone = $null -eq (& $wjMod { param($s) Get-PantheonWorldViewKept -State $s } $wjB) -and $null -eq $wjB.WorldView
+        $wjOnce -and $wjAsFresh -and $wjOther -and $wjNone
+    }
+    $wjC = & $wjNew 'c' $false
+    Test-Check 'World job: with phone alerts off the world state is still fetched in the background, a minute before anyone on the helper''s thread would fetch it (19 minutes old), and no round is worked out' {
+        & $wjPass $wjC
+        $wjFirst = [bool]$wjC.WorldJob
+        & $wjEnd $wjC; [void](& $wjTake $wjC)
+        & $wjAge $wjC (18 * 60000 + 30000)
+        & $wjPass $wjC
+        $wjNotYet = -not $wjC.WorldJob
+        & $wjAge $wjC 60000
+        $wjOnThread = Update-PantheonWorldState -Settings $wjC.Settings   # the page's ask: its 20 minutes are not over
+        $wjNoRequest = $wjOnThread.ok -eq $true -and @(& $wjLog $wjC).Count -eq 1
+        & $wjPass $wjC
+        $wjDue = [bool]$wjC.WorldJob
+        & $wjEnd $wjC; [void](& $wjTake $wjC)
+        $wjFirst -and $wjNotYet -and $wjNoRequest -and $wjDue -and @(& $wjLog $wjC).Count -eq 2 -and (Get-Item -LiteralPath $wjC.Settings.PhoneTarget).Length -eq 0 -and
+        $wjC.Watch.on -eq $false -and $wjC.Watch.lastRound -eq 0 -and $wjC.Watch.lastFound -eq 0 -and (& $wjKept $wjC 'worldstate.json') -ceq $kWorld
+    }
+    Test-Check 'World job: the helper''s loop takes a finished job in at its next pass, before the 30 seconds between two rounds are over' {
+        & $wjAge $wjC (20 * 60000)
+        & $wjPass $wjC
+        $wjStarted = [bool]$wjC.WorldJob
+        & $wjEnd $wjC
+        $wjC.Watch.checkedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # a round was made this moment: the 30 seconds have just begun
+        Update-PantheonBackgroundWatch -State $wjC 6>$null
+        $wjStarted -and -not $wjC.WorldJob -and @(& $wjLog $wjC).Count -eq 3 -and -not (& $wjBusy)
+    }
+    $wjD = & $wjNew 'd' $true
+    Test-Check 'World job: a fetched world state with a byte order mark at its head (no JSON as it is, JSON once it is kept and read back) gets in the background the view its kept file gives, and the round finds what it finds without the mark' {
+        # two marks in the source file: reading a file takes the first off, as it does for any file; the second is the text's own
+        $wjMark = [byte[]]@(0xEF, 0xBB, 0xBF)
+        [System.IO.File]::WriteAllBytes($wjD.Settings.WorldSource, [byte[]]($wjMark + $wjMark + $u8.GetBytes($kWorld)))
+        $wjFetched = [System.IO.File]::ReadAllText($wjD.Settings.WorldSource, $u8)
+        $wjAsItIs = 'json'; try { $null = $wjFetched | ConvertFrom-Json } catch { $wjAsItIs = 'no json' }
+        & $wjPass $wjD; & $wjEnd $wjD
+        $wjViewJob = ConvertTo-Json -InputObject $wjD.WorldJob.Box.view -Depth 10 -Compress
+        [void](& $wjTake $wjD)
+        $wjCacheD = Join-Path $wjD.Settings.DataRoot 'cache\worldstate.json'
+        $wjBytesD = [System.IO.File]::ReadAllBytes($wjCacheD)
+        $wjViewFile = ConvertTo-Json -InputObject (& $wjMod { param($p) Get-PantheonWorldView -Path $p } $wjCacheD) -Depth 10 -Compress
+        $wjViewPlain = ConvertTo-Json -InputObject (& $wjMod { param($t) Get-PantheonWorldView -Text $t } $kWorld) -Depth 10 -Compress
+        $wjViewKeptD = ConvertTo-Json -InputObject (& $wjMod { param($s) Get-PantheonWorldViewKept -State $s } $wjD) -Depth 10 -Compress
+        $wjAsItIs -eq 'no json' -and $wjFetched.Length -eq ($kWorld.Length + 1) -and $wjFetched.Substring(1) -ceq $kWorld -and
+        $wjBytesD.Length -eq ($u8.GetByteCount($kWorld) + 3) -and $wjBytesD[0] -eq 0xEF -and $wjBytesD[1] -eq 0xBB -and $wjBytesD[2] -eq 0xBF -and
+        $wjViewJob.Length -gt 200 -and $wjViewJob -ceq $wjViewFile -and $wjViewJob -ceq $wjViewPlain -and $wjViewKeptD -ceq $wjViewFile -and
+        $wjD.Watch.lastFound -eq 1 -and $wjD.Watch.problem -eq '' -and @([System.IO.File]::ReadAllLines($wjD.Settings.PhoneTarget)).Count -eq 1
+    }
     Test-Check 'Rotating shops (s57, opt-in): the watch list marks what the account has; the round says what Baro has on sale only when asked; the phone setting keeps the choice' {
         $shopsJson = '{"table":{"shops":{"BaroKiTeer":{"name":"Baro Ki''Teer","wares":[{"name":"Testframe","rotation":"baro","types":["/Lotus/Test/Frame"]},{"name":"Always Here","cost":1,"currency":"credits"}]}}},"config":{}}'
         $out2 = Join-Path $scratch 'watch-shops.json'

@@ -75,9 +75,22 @@ function Get-PantheonKairosRewards {
 
 function Get-PantheonWorldView {
     # Reads the cached world state at $Path and returns the view, or $null when there is no readable file.
-    param([string]$Path)
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
-    try { $ws = [System.IO.File]::ReadAllText($Path, $script:Utf8NoBom) | ConvertFrom-Json } catch { return $null }
+    # -Text (2026-12-15): the world state's own text in place of a file. The background round works a fetched
+    # world state out before the helper has kept it (Start-PantheonWorldJob in Pantheon.Helper). The text is read
+    # as the kept file will be: the helper keeps it as UTF-8 and File.ReadAllText reads it back through a reader
+    # that takes a byte order mark off and mends half a surrogate pair. A text with such a mark at its head cannot
+    # be taken apart as it is and can once it was kept, so the text goes through the same bytes and the same kind
+    # of reader here: the view of a fetched text is the view of the file kept from it, whatever the text is.
+    param([string]$Path, [string]$Text)
+    if ($Text) {
+        try {
+            $reader = New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $script:Utf8NoBom.GetBytes($Text))), $script:Utf8NoBom, $true)
+            try { $ws = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        } catch { return $null }
+    } else {
+        if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+        try { $ws = [System.IO.File]::ReadAllText($Path, $script:Utf8NoBom) | ConvertFrom-Json } catch { return $null }
+    }
     if ($null -eq $ws) { return $null }
     $view = [ordered]@{}
     $time = 0L; [void][long]::TryParse([string](Get-PantheonKairosProp $ws 'Time'), [ref]$time)

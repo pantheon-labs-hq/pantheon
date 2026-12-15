@@ -137,43 +137,44 @@ function Get-PantheonWorldStateWait {
     return [long][math]::Min(600000, 20 * $TookMs)
 }
 
-function Update-PantheonWorldState {
-    # Fetches the world state when the cached copy is missing or older than 20 minutes.
-    # A failed or unrecognised answer never replaces a good cached copy.
-    # MaxAgeMs: a shorter age for the background watch while phone alerts are on (R143).
-    # (2026-12-15, the owner: "more resilient to freezing") A fetch that took long to fail is not tried again at once.
-    # The helper does one thing at a time, the fetch waits up to its time limit (15 s) for the game's server, and with
-    # the old copy still old the background watch asked again every 30 s (and the page whenever it asked): while the
-    # server did not answer the helper stood still half the time, and the overlay's news with it. After such a failure
-    # the same source is left alone for a while (Get-PantheonWorldStateWait: 5 minutes after 15 s), and the answer is
-    # the one a failed try gives. -Force tries all the same. -TimeoutSec: the time limit (the checks use a short one).
-    param($Settings, [switch]$Force, [long]$MaxAgeMs = 0, [int]$TimeoutSec = 15)
+# (2026-12-15) A fetch of the world state that is on its way off the helper's own thread (Start-PantheonWorldJob).
+# Until its answer is taken in nobody else fetches: they are given the kept copy, so that one answer is never
+# written over a later one. -Force fetches all the same.
+$script:WorldFetchBusy = $false
+
+function Get-PantheonWorldStateDue {
+    # Whether the world state is to be fetched now: @{ due; meta; source; nowMs }. When it is not, `meta` is what
+    # Update-PantheonWorldState answers without fetching: the kept copy while it is young enough, or what a try
+    # that failed a moment ago gave. (The first half of Update-PantheonWorldState as it was, to the statement.)
+    param($Settings, [switch]$Force, [long]$MaxAgeMs = 0)
     $maxAge = $(if ($MaxAgeMs -gt 0) { $MaxAgeMs } else { $script:WorldStateMaxAgeMs })
     $cacheDir = Join-Path $Settings.DataRoot 'cache'
     if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir | Out-Null }
     $meta = Get-PantheonWorldStateMeta -Settings $Settings
     $nowMs = Get-PantheonNowMs
-    if (-not $Force -and $meta -and $meta.ok -and (($nowMs - [long]$meta.fetchedAt) -lt $maxAge)) { return $meta }
-
     $source = $Settings.WorldSource
+    if (-not $Force -and $meta -and $meta.ok -and (($nowMs - [long]$meta.fetchedAt) -lt $maxAge)) { return @{ due = $false; meta = $meta; source = $source; nowMs = $nowMs } }
     $failed = $script:WorldStateFailure
     if (-not $Force -and $failed -and $failed.source -ceq [string]$source -and $nowMs -ge $failed.at -and ($nowMs - $failed.at) -lt $failed.waitMs) {
-        if ($meta -and $meta.ok) { $meta | Add-Member -NotePropertyName lastProblem -NotePropertyValue $failed.problem -Force; return $meta }
-        return [pscustomobject]@{ ok = $false; fetchedAt = $failed.at; buildLabel = $null; source = $source; bytes = 0; problem = $failed.problem }
+        if ($meta -and $meta.ok) { $meta | Add-Member -NotePropertyName lastProblem -NotePropertyValue $failed.problem -Force; return @{ due = $false; meta = $meta; source = $source; nowMs = $nowMs } }
+        return @{ due = $false; meta = ([pscustomobject]@{ ok = $false; fetchedAt = $failed.at; buildLabel = $null; source = $source; bytes = 0; problem = $failed.problem }); source = $source; nowMs = $nowMs }
     }
-    $text = $null
-    $problem = ''
-    $took = [System.Diagnostics.Stopwatch]::StartNew()
-    try {
-        if ($source -match '^https?://') {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $TimeoutSec
-            $text = $answer.Content
-        } else {
-            $text = [System.IO.File]::ReadAllText($source, $script:Utf8NoBom)
-        }
-    } catch {
-        $problem = $_.Exception.Message
-    }
+    if (-not $Force -and $script:WorldFetchBusy -and $meta -and $meta.ok) { return @{ due = $false; meta = $meta; source = $source; nowMs = $nowMs } }
+    return @{ due = $true; meta = $meta; source = $source; nowMs = $nowMs }
+}
+
+function Save-PantheonWorldStateAnswer {
+    # What is done with a fetch's answer (the second half of Update-PantheonWorldState as it was, to the statement):
+    # the build label looked for, a failure that took long remembered, the request logged, a good answer kept in
+    # the old copy's place. -Asked: what Get-PantheonWorldStateDue gave before the fetch; -Got: what
+    # Read-PantheonWorldSource (Pantheon.Watch) gave. Always on the helper's own thread.
+    param($Settings, $Asked, $Got)
+    $meta = $Asked.meta
+    $nowMs = [long]$Asked.nowMs
+    $source = $Asked.source
+    $text = $Got.text
+    $problem = [string]$Got.problem
+    $cacheDir = Join-Path $Settings.DataRoot 'cache'
     $bytes = 0
     if ($text) { $bytes = $script:Utf8NoBom.GetByteCount($text) }
     $label = $null
@@ -184,7 +185,7 @@ function Update-PantheonWorldState {
     $ok = [bool]$label
     $script:WorldStateFailure = $null
     if (-not $ok -and $source -match '^https?://') {
-        $wait = Get-PantheonWorldStateWait -TookMs $took.ElapsedMilliseconds
+        $wait = Get-PantheonWorldStateWait -TookMs ([long]$Got.tookMs)
         if ($wait -gt 0) { $script:WorldStateFailure = @{ source = [string]$source; at = (Get-PantheonNowMs); waitMs = $wait; problem = $problem } }
     }
     Write-PantheonRequestLog -Settings $Settings -Url $source -Ok $ok -Bytes $bytes -Problem $problem
@@ -201,6 +202,26 @@ function Update-PantheonWorldState {
         return $meta
     }
     return [pscustomobject]@{ ok = $false; fetchedAt = $nowMs; buildLabel = $null; source = $source; bytes = $bytes; problem = $problem }
+}
+
+function Update-PantheonWorldState {
+    # Fetches the world state when the cached copy is missing or older than 20 minutes.
+    # A failed or unrecognised answer never replaces a good cached copy.
+    # MaxAgeMs: a shorter age for the background watch while phone alerts are on (R143).
+    # (2026-12-15, the owner: "more resilient to freezing") A fetch that took long to fail is not tried again at once.
+    # The helper does one thing at a time, the fetch waits up to its time limit (15 s) for the game's server, and with
+    # the old copy still old the background watch asked again every 30 s (and the page whenever it asked): while the
+    # server did not answer the helper stood still half the time, and the overlay's news with it. After such a failure
+    # the same source is left alone for a while (Get-PantheonWorldStateWait: 5 minutes after 15 s), and the answer is
+    # the one a failed try gives. -Force tries all the same. -TimeoutSec: the time limit (the checks use a short one).
+    # (2026-12-15) In two halves with the fetch between them (Get-PantheonWorldStateDue, Read-PantheonWorldSource in
+    # Pantheon.Watch, Save-PantheonWorldStateAnswer), so that the background watch can have the fetch made off the
+    # helper's thread: the same statements in the same order as before.
+    param($Settings, [switch]$Force, [long]$MaxAgeMs = 0, [int]$TimeoutSec = 15)
+    $asked = Get-PantheonWorldStateDue -Settings $Settings -Force:$Force -MaxAgeMs $MaxAgeMs
+    if (-not $asked.due) { return $asked.meta }
+    $got = Read-PantheonWorldSource -Source ([string]$asked.source) -TimeoutSec $TimeoutSec
+    return (Save-PantheonWorldStateAnswer -Settings $Settings -Asked $asked -Got $got)
 }
 
 function Send-PantheonResponse {
@@ -1514,33 +1535,39 @@ function Invoke-PantheonFoundryAlerts {
     return $sent
 }
 
-function Invoke-PantheonWatchRound {
-    # Matches the world view against the stored watch list and sends each new line to the phone once.
-    # Returns @{ found; sent; problem }.
-    param($State, [long]$NowMs)
+function Send-PantheonWatchLines {
+    # (2026-12-15) The lines a round found, each sent to the phone once (the second half of Invoke-PantheonWatchRound
+    # as it was). Returns @{ sent; problem }. -Kairos: the phone's setting as read for this round.
+    param($State, $Kairos, $Lines, [long]$NowMs)
     $w = $State.Watch
-    $listPath = Get-PantheonWatchPath -Settings $State.Settings
-    if (-not (Test-Path -LiteralPath $listPath -PathType Leaf)) { return @{ found = 0; sent = 0; problem = 'Your goals'' needs are not worked out yet' } }
-    $kairos = Get-PantheonKairos -Settings $State.Settings
-    $view = Get-PantheonWorldView -Path (Join-Path $State.Settings.DataRoot 'cache\worldstate.json')
-    if (-not $view) { return @{ found = 0; sent = 0; problem = 'The world state could not be read' } }
-    # (s57) the rotating shops' lines too when that alert is on, with the wiki's kept report of Acrithis's picks
-    $acrithisJson = ''
-    $acrithisPath = Join-Path (Join-Path $State.Settings.DataRoot 'wiki') 'acrithis.json'
-    if ($kairos.phone.shops -and (Test-Path -LiteralPath $acrithisPath -PathType Leaf)) { try { $acrithisJson = [System.IO.File]::ReadAllText($acrithisPath, $script:Utf8NoBom) } catch { $acrithisJson = '' } }
-    $r = Get-PantheonWatchLines -AppRoot $State.Settings.AppRoot -WorldJson (ConvertTo-Json -InputObject $view -Depth 10 -Compress) -ListJson ([System.IO.File]::ReadAllText($listPath, $script:Utf8NoBom)) -NowMs $NowMs -Shops:([bool]$kairos.phone.shops) -AcrithisJson $acrithisJson
     $sent = 0; $problem = ''
-    foreach ($line in $r.lines) {
+    foreach ($line in $Lines) {
         $key = [string]$line.key; $text = ([string]$line.text -replace '[\x00-\x1f]', ' ').Trim()
         if (-not (Test-PantheonKairosAlertKey $key) -or $text.Length -lt 1) { continue }
         if (Test-PantheonKairosSent -Settings $State.Settings -Key $key -NowMs $NowMs) { continue }
-        if (-not $kairos.phone.on -or -not $kairos.phone.topic) { break }
-        $why = Send-PantheonPhoneAlert -Settings $State.Settings -Topic $kairos.phone.topic -Text $text
+        if (-not $Kairos.phone.on -or -not $Kairos.phone.topic) { break }
+        $why = Send-PantheonPhoneAlert -Settings $State.Settings -Topic $Kairos.phone.topic -Text $text
         if ($why) { $problem = "An alert was not sent ($why)"; break }   # not marked sent: the next round tries again
         Add-PantheonKairosSent -Settings $State.Settings -Key $key -NowMs $NowMs
         $sent++; $w.lastSentAt = $NowMs
     }
-    return @{ found = $r.found; sent = $sent; problem = $problem }
+    return @{ sent = $sent; problem = $problem }
+}
+
+function Invoke-PantheonWatchRound {
+    # Matches the world view against the stored watch list and sends each new line to the phone once.
+    # Returns @{ found; sent; problem }. All of it on the caller's thread. The helper's own loop has the
+    # working-out done in the background (Start-PantheonWorldJob) and only sends; both go through
+    # Get-PantheonWatchFound (Pantheon.Watch) and Send-PantheonWatchLines.
+    param($State, [long]$NowMs)
+    $listPath = Get-PantheonWatchPath -Settings $State.Settings
+    if (-not (Test-Path -LiteralPath $listPath -PathType Leaf)) { return @{ found = 0; sent = 0; problem = 'Your goals'' needs are not worked out yet' } }
+    $kairos = Get-PantheonKairos -Settings $State.Settings
+    $view = Get-PantheonWorldView -Path (Join-Path $State.Settings.DataRoot 'cache\worldstate.json')
+    $r = Get-PantheonWatchFound -AppRoot $State.Settings.AppRoot -View $view -ListPath $listPath -Shops ([bool]$kairos.phone.shops) -AcrithisPath (Join-Path (Join-Path $State.Settings.DataRoot 'wiki') 'acrithis.json') -NowMs $NowMs
+    if ($r.problem) { return @{ found = 0; sent = 0; problem = $r.problem } }
+    $s = Send-PantheonWatchLines -State $State -Kairos $kairos -Lines $r.lines -NowMs $NowMs
+    return @{ found = $r.found; sent = $s.sent; problem = $s.problem }
 }
 
 function Update-PantheonUpdaterWatch {
@@ -1614,9 +1641,178 @@ function Update-PantheonUpdaterWatch {
     if ($rec -and [long]$rec.awakeFor) { try { [void](Update-PantheonWorldState -Settings $State.Settings -MaxAgeMs 300000) } catch { } }
 }
 
-function Update-PantheonBackgroundWatch {
-    # Every 30 s from the helper's loop. Cheap unless something is due.
+# (2026-12-15) The world state's fetch and the round's working-out, off the helper's own thread.
+# The helper does one thing at a time. Every five minutes (phone alerts on) the background watch fetched the world
+# state (0.3 to 0.4 s of waiting for the game's server), made the view of it (0.2 s) and matched that against the
+# watch list in the JavaScript engine (0.07 s): 0.5 to 0.7 s in which the overlay over the game stood still
+# (measured in the running helper, seven times in 33 minutes). Now a background runspace does those three things
+# (Start-PantheonWorldJob) and the helper's thread takes the result in at the next pass of its loop, about a
+# second later (Complete-PantheonWorldJob): it keeps and logs the fetch's answer exactly as Update-PantheonWorldState
+# does, and sends the lines. Keeping, logging and sending stay on the helper's thread, so nothing is written from
+# two places. The view made for a fetched world state is kept for the page (Get-PantheonWorldViewKept): its
+# "/api/world" made the same view again at every ask, 0.2 s each.
+# A world job that has not ended after this long is given up on (Complete-PantheonWorldJob). The fetch gives up
+# after 15 s and the rest takes a second: two minutes are far more than a job that ends ever takes.
+$script:WorldJobMaxMs = 120000
+
+function Start-PantheonWatchDataJob {
+    # A new game build (or data that failed before, once an hour): its game data comes down in the background.
+    # (Step 2 of the background watch as it was; called when the kept world state is another one than before.)
+    param($State, $Meta, [long]$NowMs)
+    $w = $State.Watch
+    if ($Meta -and $Meta.ok -and $env:PANTHEON_NO_AUTODATA -ne '1' -and ($NowMs - $w.dataTriedAt) -ge $script:WatchDataRetryMs) {
+        if (-not ($State.DataJob -and -not $State.DataJob.Handle.IsCompleted)) {
+            $status = Get-PantheonDataStatus -State $State
+            if ($status.needsUpdate) {
+                $w.dataTriedAt = $NowMs
+                Write-Host 'Game data is older than the game: downloading in the background.'
+                [void](Start-PantheonDataJob -State $State -BuildLabel $Meta.buildLabel)
+            }
+        }
+    }
+}
+
+function Get-PantheonWorldFileStamp {
+    # What tells one kept copy of the world state from another: its size and the moment it was written. '' when
+    # there is none.
+    param($Settings)
+    try {
+        $item = Get-Item -LiteralPath (Join-Path $Settings.DataRoot 'cache\worldstate.json') -ErrorAction Stop
+        return ([string]$item.Length + '|' + [string]$item.LastWriteTimeUtc.Ticks)
+    } catch { return '' }
+}
+
+function Get-PantheonWorldViewKept {
+    # The view of the kept world state, worked out once for each copy of it.
     param($State)
+    $stamp = Get-PantheonWorldFileStamp -Settings $State.Settings
+    $kept = $State.WorldView
+    if ($stamp -and $kept -and [string]$kept.stamp -ceq $stamp) { return $kept.view }
+    $view = Get-PantheonWorldView -Path (Join-Path $State.Settings.DataRoot 'cache\worldstate.json')
+    $State.WorldView = $(if ($stamp) { @{ stamp = $stamp; view = $view } } else { $null })
+    return $view
+}
+
+function Start-PantheonWorldJob {
+    # Starts the background runspace. One at a time; a finished one is taken in first (Complete-PantheonWorldJob).
+    # -Asked: what Get-PantheonWorldStateDue gave when a fetch is due, else $null (no fetch).
+    # -Round: 'always' (a round is due whatever the fetch brings), 'fetched' (a round only if the fetch changes what
+    # is kept: a good answer, or any answer when no good copy is kept, as the loop's "the world state is another one
+    # than before" was) or 'no'. -ListAt: the stored watch list's time, noted when the round is taken in.
+    param($State, $Asked, [string]$Round = 'no', [long]$ListAt = 0, [long]$NowMs, [int]$TimeoutSec = 15)
+    # Not while four jobs that were given up on still hang: whatever holds them would hold a fifth.
+    if ($State.WorldJob -or $State.WorldJobsLeft.Count -ge 4) { return $false }
+    $kairos = Get-PantheonKairos -Settings $State.Settings
+    $source = ''; $keptOk = $false
+    if ($Asked) { $source = [string]$Asked.source; $keptOk = [bool]($Asked.meta -and $Asked.meta.ok) }
+    $box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = $NowMs; asked = $Asked; got = $null; round = $null; view = $null; viewOfFetch = $false; listAt = $ListAt; problem = '' })
+    $shell = [powershell]::Create()
+    $job = {
+        param($KairosModule, $WatchModule, $Source, $TimeoutSec, $Round, $KeptOk, $AppRoot, $WorldPath, $ListPath, $Shops, $AcrithisPath, $NowMs, $Box)
+        try {
+            Import-Module $KairosModule -Force
+            Import-Module $WatchModule -Force
+            $text = ''
+            if ($Source) {
+                $got = Read-PantheonWorldSource -Source $Source -TimeoutSec $TimeoutSec
+                $Box.got = $got
+                # the helper keeps only an answer with a build label (Save-PantheonWorldStateAnswer): the same test
+                if ($got.text -and [regex]::IsMatch([string]$got.text, '"BuildLabel"\s*:\s*"([^"]{1,200})"')) { $text = [string]$got.text }
+            }
+            $view = $null
+            if ($text) { $view = Get-PantheonWorldView -Text $text; $Box.view = $view; $Box.viewOfFetch = $true }
+            if ($Round -eq 'always' -or ($Round -eq 'fetched' -and $Source -and ($text -or -not $KeptOk))) {
+                if (-not $text) { $view = Get-PantheonWorldView -Path $WorldPath }
+                $Box.round = Get-PantheonWatchFound -AppRoot $AppRoot -View $view -ListPath $ListPath -Shops ([bool]$Shops) -AcrithisPath $AcrithisPath -NowMs $NowMs
+            }
+            $Box.state = 'done'
+        } catch { $Box.state = 'failed'; $Box.problem = $_.Exception.Message }
+        $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Kairos.psm1')).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')).AddArgument($source).AddArgument($TimeoutSec).AddArgument($Round).AddArgument($keptOk).AddArgument($State.Settings.AppRoot).AddArgument((Join-Path $State.Settings.DataRoot 'cache\worldstate.json')).AddArgument((Get-PantheonWatchPath -Settings $State.Settings)).AddArgument([bool]$kairos.phone.shops).AddArgument((Join-Path (Join-Path $State.Settings.DataRoot 'wiki') 'acrithis.json')).AddArgument($NowMs).AddArgument($box)
+    if ($source) { $script:WorldFetchBusy = $true }
+    $State.WorldJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+    return $true
+}
+
+function Complete-PantheonWorldJob {
+    # Takes a finished world job in, on the helper's own thread. $false while there is none or it still runs.
+    # The fetch's answer is kept and logged as Update-PantheonWorldState does it; when the kept world state is
+    # another one than before, a new build's game data is asked for and the view the job made is kept for the page;
+    # the round's lines are sent and the round noted as the loop noted it.
+    # A job that has not ended after two minutes is given up on. (A server that begins its answer and never
+    # finishes it: the fetch's time limit is for the answer's beginning only. On the helper's own thread such a
+    # fetch held everything up for minutes.) It is told to stop and let go of when it has; what it got until then
+    # is taken in, and a fetch without an answer is logged as a failed one, so that its source is left alone for a
+    # while like after any fetch that took long to fail.
+    param($State)
+    if ($State.WorldJobsLeft.Count) {
+        foreach ($left in @($State.WorldJobsLeft)) { if ($left.Handle.IsCompleted) { try { $left.Shell.Dispose() } catch { }; [void]$State.WorldJobsLeft.Remove($left) } }
+    }
+    $job = $State.WorldJob
+    if (-not $job) { return $false }
+    $box = $job.Box
+    $w = $State.Watch
+    $ended = [bool]$job.Handle.IsCompleted
+    $ranMs = (Get-PantheonNowMs) - [long]$box.startedAt
+    if (-not $ended -and $ranMs -lt $script:WorldJobMaxMs) { return $false }
+    $State.WorldJob = $null
+    $got = $box.got
+    try {
+        if ($ended) { try { $job.Shell.Dispose() } catch { } }
+        else {
+            try { [void]$job.Shell.BeginStop($null, $null) } catch { }
+            [void]$State.WorldJobsLeft.Add($job)
+            if ($box.asked -and -not $got) { $got = @{ text = $null; problem = ('No answer in ' + [int]($ranMs / 1000) + ' s'); tookMs = $ranMs } }
+        }
+        if ($got) {
+            # A fetch someone forced in the meantime is the later one: this answer is dropped, and its round with it.
+            $keptNow = Get-PantheonWorldStateMeta -Settings $State.Settings
+            if ($keptNow -and $keptNow.ok -and [long]$keptNow.fetchedAt -gt [long]$box.asked.nowMs) { return $true }
+            $meta = Save-PantheonWorldStateAnswer -Settings $State.Settings -Asked $box.asked -Got $got
+            $fetchedAt = 0L; if ($meta -and $meta.PSObject.Properties['fetchedAt']) { $fetchedAt = [long]$meta.fetchedAt }
+            if ($fetchedAt -ne $w.worldAt) {
+                $w.worldAt = $fetchedAt
+                Start-PantheonWatchDataJob -State $State -Meta $meta -NowMs (Get-PantheonNowMs)
+                if ($meta.ok -and $box.viewOfFetch) {
+                    $stamp = Get-PantheonWorldFileStamp -Settings $State.Settings
+                    $State.WorldView = $(if ($stamp) { @{ stamp = $stamp; view = $box.view } } else { $null })
+                }
+            }
+        }
+        if (-not $ended -or $box.state -ne 'done') {
+            $w.lastRound = [long]$box.startedAt
+            $w.problem = 'The check failed: ' + $(if ($ended) { [string]$box.problem } else { 'it did not end in ' + [int]($ranMs / 1000) + ' s' })
+            Write-Host "Background watch: $($w.problem)"
+            return $true
+        }
+        if ($box.round) {
+            $found = $box.round
+            $sent = 0; $problem = [string]$found.problem
+            if (-not $problem) {
+                $s = Send-PantheonWatchLines -State $State -Kairos (Get-PantheonKairos -Settings $State.Settings) -Lines $found.lines -NowMs ([long]$box.startedAt)
+                $sent = $s.sent; $problem = [string]$s.problem
+            }
+            $w.lastRound = [long]$box.startedAt; $w.lastFound = [int]$found.found; $w.roundListAt = [long]$box.listAt
+            if ($sent) { Write-Host "Background watch: $sent phone alert(s) sent." }
+            if ($problem) { $w.problem = $problem } elseif ($w.problem -notlike 'Working out*') { $w.problem = '' }
+        }
+        return $true
+    } catch {
+        $w.lastRound = [long]$box.startedAt
+        $w.problem = 'The check failed: ' + $_.Exception.Message
+        Write-Host "Background watch: $($w.problem)"
+        return $true
+    } finally {
+        if ($box.asked) { $script:WorldFetchBusy = $false }
+    }
+}
+
+function Update-PantheonBackgroundWatch {
+    # Every 30 s from the helper's loop. Cheap unless something is due. A finished world job is taken in at every
+    # pass of the loop (so its alerts go out as soon as it has ended, not at the next round).
+    param($State)
+    [void](Complete-PantheonWorldJob -State $State)
     $now = Get-PantheonNowMs
     $w = $State.Watch
     if (($now - $w.checkedAt) -lt $script:WatchEveryMs) { return }
@@ -1630,44 +1826,51 @@ function Update-PantheonBackgroundWatch {
         $State.WatchJob = $null
     }
     if ($env:PANTHEON_WATCH -eq 'off') { return }
+    Invoke-PantheonWatchPass -State $State -NowMs $now
+}
+
+function Invoke-PantheonWatchPass {
+    # What the background watch does when its 30 s have passed (-NowMs: the moment of the pass). Apart from the
+    # gate above so that the checks can run a pass: they keep the watch itself switched off (PANTHEON_WATCH).
+    param($State, [long]$NowMs)
+    $now = $NowMs
+    $w = $State.Watch
     $kairos = Get-PantheonKairos -Settings $State.Settings
     $on = [bool]($kairos.phone.on -and $kairos.phone.topic)
     $w.on = $on
-    # 1. The world state: every 5 minutes while phone alerts are on, else the usual 20.
-    $meta = Update-PantheonWorldState -Settings $State.Settings -MaxAgeMs $(if ($on) { $script:WatchWorldOnMs } else { 0 })
+    # 1. The world state: every 5 minutes while phone alerts are on, else a minute before the usual 20 (so that the
+    #    fetch is made in the background here and not by whoever asks at 20 minutes, on the helper's thread). Only
+    #    asked about here; the fetch is started at the end of this round (Start-PantheonWorldJob).
+    $asked = Get-PantheonWorldStateDue -Settings $State.Settings -MaxAgeMs $(if ($on) { $script:WatchWorldOnMs } else { $script:WorldStateMaxAgeMs - 60000 })
+    $meta = $asked.meta
     $fetchedAt = 0L; if ($meta -and $meta.PSObject.Properties['fetchedAt']) { $fetchedAt = [long]$meta.fetchedAt }
-    $worldChanged = ($fetchedAt -ne $w.worldAt)
+    $worldChanged = ($fetchedAt -ne $w.worldAt)   # someone else fetched it (the page, a button), or a try just failed
     $w.worldAt = $fetchedAt
     # 2. A new game build (or data that failed before, once an hour): its game data comes down in the background.
-    if ($meta -and $meta.ok -and $worldChanged -and $env:PANTHEON_NO_AUTODATA -ne '1' -and ($now - $w.dataTriedAt) -ge $script:WatchDataRetryMs) {
-        if (-not ($State.DataJob -and -not $State.DataJob.Handle.IsCompleted)) {
-            $status = Get-PantheonDataStatus -State $State
-            if ($status.needsUpdate) {
-                $w.dataTriedAt = $now
-                Write-Host 'Game data is older than the game: downloading in the background.'
-                [void](Start-PantheonDataJob -State $State -BuildLabel $meta.buildLabel)
-            }
+    if ($worldChanged) { Start-PantheonWatchDataJob -State $State -Meta $meta -NowMs $now }
+    $round = 'no'; $listAt = 0L
+    try {
+        if (-not $on) { return }
+        # (s57) Foundry items ready to claim (their own switch; needs no game data or goals)
+        try { $f = Invoke-PantheonFoundryAlerts -State $State -NowMs $now; if ($f) { Write-Host "Foundry: $f phone alert(s) sent." } } catch { }
+        # 3. The watch list, worked out again when the game data, the account or the goals changed.
+        $sig = Get-PantheonWatchSignature -State $State
+        if (-not $sig) { $w.problem = 'No game data yet'; return }
+        $stored = Get-PantheonWatchList -Settings $State.Settings
+        $storedSig = ''; $storedAt = 0L
+        if ($stored -and $stored.PSObject.Properties['signature']) { $storedSig = [string]$stored.signature; $storedAt = [long]$stored.at }
+        if ($storedSig -ne $sig.text -and $w.failedSignature -ne $sig.text) { [void](Start-PantheonWatchListJob -State $State -Signature $sig) }
+        if (-not $stored) { return }
+        # 4. The round: on a new world state or watch list, else every 5 minutes.
+        $listAt = $storedAt
+        $round = 'fetched'
+        if ($worldChanged -or $storedAt -ne $w.roundListAt -or ($now - $w.lastRound) -ge $script:WatchRoundMs) { $round = 'always' }
+    } finally {
+        if (($asked.due -or $round -eq 'always') -and -not $State.WorldJob) {
+            try { [void](Start-PantheonWorldJob -State $State -Asked $(if ($asked.due) { $asked } else { $null }) -Round $round -ListAt $listAt -NowMs $now) }
+            catch { $script:WorldFetchBusy = $false; $w.problem = 'The check failed: ' + $_.Exception.Message; Write-Host "Background watch: $($w.problem)" }
         }
     }
-    if (-not $on) { return }
-    # (s57) Foundry items ready to claim (their own switch; needs no game data or goals)
-    try { $f = Invoke-PantheonFoundryAlerts -State $State -NowMs $now; if ($f) { Write-Host "Foundry: $f phone alert(s) sent." } } catch { }
-    # 3. The watch list, worked out again when the game data, the account or the goals changed.
-    $sig = Get-PantheonWatchSignature -State $State
-    if (-not $sig) { $w.problem = 'No game data yet'; return }
-    $stored = Get-PantheonWatchList -Settings $State.Settings
-    $storedSig = ''; $storedAt = 0L
-    if ($stored -and $stored.PSObject.Properties['signature']) { $storedSig = [string]$stored.signature; $storedAt = [long]$stored.at }
-    if ($storedSig -ne $sig.text -and $w.failedSignature -ne $sig.text) { [void](Start-PantheonWatchListJob -State $State -Signature $sig) }
-    if (-not $stored) { return }
-    # 4. The round: on a new world state or watch list, else every 5 minutes.
-    if (-not $worldChanged -and $storedAt -eq $w.roundListAt -and ($now - $w.lastRound) -lt $script:WatchRoundMs) { return }
-    try {
-        $r = Invoke-PantheonWatchRound -State $State -NowMs $now
-        $w.lastRound = $now; $w.lastFound = $r.found; $w.roundListAt = $storedAt
-        if ($r.sent) { Write-Host "Background watch: $($r.sent) phone alert(s) sent." }
-        if ($r.problem) { $w.problem = $r.problem } elseif ($w.problem -notlike 'Working out*') { $w.problem = '' }
-    } catch { $w.lastRound = $now; $w.problem = 'The check failed: ' + $_.Exception.Message; Write-Host "Background watch: $($w.problem)" }
 }
 
 function Update-PantheonTrayState {
@@ -2284,7 +2487,7 @@ function Invoke-PantheonApi {
         '/api/world' {
             # Kairos: a checked view of the world state (refreshed when the cached copy is older than 20 minutes).
             $meta = Update-PantheonWorldState -Settings $State.Settings
-            $view = Get-PantheonWorldView -Path (Join-Path $State.Settings.DataRoot 'cache\worldstate.json')
+            $view = Get-PantheonWorldViewKept -State $State   # (2026-12-15) worked out once for each kept copy, not at every ask
             $fetchedAt = 0L; if ($meta -and $meta.PSObject.Properties['fetchedAt']) { $fetchedAt = [long]$meta.fetchedAt }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ world = $view; fetchedAt = $fetchedAt; now = (Get-PantheonNowMs) })
         }
@@ -2846,6 +3049,9 @@ function Start-PantheonHelper {
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null
+        WorldJob   = $null   # (2026-12-15) the world state's fetch and the round's working-out, in the background
+        WorldView  = $null   # (2026-12-15) the view of the kept world state, worked out once for each copy
+        WorldJobsLeft = (New-Object System.Collections.ArrayList)   # (2026-12-15) world jobs given up on, until they end
         Tray       = $null
         ShopJob    = $null   # plan 24 step 5: a build of the shop table on this PC, in the background
         CephalonTest = $null # plan 26: the local AI's test question, in the background
@@ -2976,6 +3182,7 @@ function Start-PantheonHelper {
         if ($state.EeJob) { try { if (-not $state.EeJob.Handle.IsCompleted) { $state.EeJob.Shell.Stop() }; $state.EeJob.Shell.Dispose() } catch { } }
         if ($state.NewsJob) { try { if (-not $state.NewsJob.Handle.IsCompleted) { $state.NewsJob.Shell.Stop() }; $state.NewsJob.Shell.Dispose() } catch { } }
         if ($state.WatchJob) { try { if (-not $state.WatchJob.Handle.IsCompleted) { $state.WatchJob.Shell.Stop() }; $state.WatchJob.Shell.Dispose() } catch { } }
+        if ($state.WorldJob) { try { if (-not $state.WorldJob.Handle.IsCompleted) { $state.WorldJob.Shell.Stop() }; $state.WorldJob.Shell.Dispose() } catch { } }
         if ($state.ShopJob) { try { if (-not $state.ShopJob.Handle.IsCompleted) { $state.ShopJob.Shell.Stop() }; $state.ShopJob.Shell.Dispose() } catch { } }
         if ($state.CephalonTurn) { try { if (-not $state.CephalonTurn.Handle.IsCompleted) { $state.CephalonTurn.Shell.Stop() }; $state.CephalonTurn.Shell.Dispose() } catch { } }
         if ($state.CephalonTest) { try { if (-not $state.CephalonTest.Handle.IsCompleted) { $state.CephalonTest.Shell.Stop() }; $state.CephalonTest.Shell.Dispose() } catch { } }
