@@ -23,7 +23,12 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -DisableNameCheckin
 
 $script:LogWatchMaxTypes = 20000          # types kept; more are counted as 'overflow'
 $script:LogWatchExampleChars = 300
-$script:LogWatchSaveMs = 60000            # the types file is written at most once a minute
+# (2026-12-15) Ten minutes, was one. The two files hold every type and word ever seen (10 MB by now), so the helper
+# wrote 10 MB a minute for as long as the game ran, and the making of them left 20 to 30 MB for the memory's sweep each
+# time: a short halt of the helper, a minute apart. Nothing is lost by the wait: what is news goes to the feed at
+# once, a helper that starts reads the whole log again, and a helper that is stopped writes the files as it goes
+# (Save-PantheonLogWatchAtStop).
+$script:LogWatchSaveMs = 600000           # types.json and lexicon.json are written at most every 10 minutes
 $script:LogWatchCoverageMs = 600000       # a coverage line in the feed every 10 minutes while lines come
 $script:LogWatchLinesPerLook = 4000   # lines sorted a look (twice a second), so catching up never holds the helper long
 $script:LogWatchFeedMaxBytes = 5MB        # then the feed is moved to feed.1.jsonl and a new one started
@@ -367,7 +372,7 @@ function Get-PantheonLogWatchSnapshot {
 
 function Update-PantheonLogWatch {
     # After each look at the log: sorts the new lines, copies Heimdall's new events, notes changes of state and new flags,
-    # writes a coverage line every 10 minutes and the types file once a minute.
+    # writes a coverage line and the two files (types.json, lexicon.json) every 10 minutes.
     param($Watch, $Live, [long]$NowMs)
     $Watch.live = $Live
     $names = @()
@@ -517,6 +522,17 @@ function Save-PantheonLogWatchTypes {
     $Watch['saveJob'] = @{ Shell = $ps; Handle = $ps.BeginInvoke(); Arg = $arg }
 }
 
+function Save-PantheonLogWatchAtStop {
+    # (2026-12-15) The helper is being stopped: what the watcher has seen since its last save is written now, since
+    # the files are written only every 10 minutes otherwise. A save still under way on its own thread is waited for
+    # first. $true when the files were written, $false when nothing was new (or there is no watcher).
+    param($Watch, [long]$NowMs)
+    if (-not $Watch) { return $false }
+    if (-not ($Watch.dirty -or $Watch.lexiconDirty)) { [void](Wait-PantheonLogWatchSave -Watch $Watch -Ms 30000); return $false }
+    Save-PantheonLogWatchTypes -Watch $Watch -NowMs $NowMs
+    return $true
+}
+
 function Update-PantheonLogWatchArchive {
     # (2026-12-13, the owner: "make it so this situation doesn't happen again if warframe restarts") Warframe writes
     # EE.log anew each time it starts, and a game's whole log was lost before it could be looked at again. Each launch's
@@ -524,6 +540,9 @@ function Update-PantheonLogWatchArchive {
     # head. A mirror is appended from its own length, so a helper restarted mid-game neither loses nor repeats a byte.
     # When a new launch starts, the older mirrors are packed (.log.gz); the newest -Keep packed ones stay. Local only:
     # a log holds names and ids.
+    # (2026-12-15) Looked at again when the watcher's writing was cut down, and left as it is: the mirror takes about
+    # 1 ms every 2 seconds and writes only what the log itself grew by (a tenth of a megabyte a minute; the 10 MB a
+    # minute were types.json and lexicon.json), and nothing else keeps a launch's log once the game starts again.
     param($Watch, [string]$LogPath, [long]$NowMs, [int]$Keep = 12, [long]$MaxBytesPerCall = 16MB)
     if (-not $LogPath -or -not (Test-Path -LiteralPath $LogPath)) { return }
     if ($Watch['archiveAt'] -and ($NowMs - [long]$Watch['archiveAt']) -lt 2000) { return }
@@ -572,4 +591,4 @@ function Update-PantheonLogWatchArchive {
     } finally { $fs.Dispose() }
 }
 
-Export-ModuleMember -Function Wait-PantheonLogWatchSave, Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes
+Export-ModuleMember -Function Wait-PantheonLogWatchSave, Save-PantheonLogWatchAtStop, Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes

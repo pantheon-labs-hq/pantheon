@@ -3179,6 +3179,8 @@ function Start-PantheonHelper {
         return 0
     } finally {
         $listener.Close()
+        # (2026-12-15) The dev watcher's files are written every 10 minutes: what it has seen since is written now.
+        if ($state.LogWatch) { try { [void](Save-PantheonLogWatchAtStop -Watch $state.LogWatch -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())) } catch { Write-Host "Log watcher: its files were not written at the stop: $($_.Exception.Message)" } }
         if ($state.DataJob) { try { if (-not $state.DataJob.Handle.IsCompleted) { $state.DataJob.Shell.Stop() }; $state.DataJob.Shell.Dispose() } catch { } }
         if ($state.AccountJob) { try { if (-not $state.AccountJob.Handle.IsCompleted) { $state.AccountJob.Shell.Stop() }; $state.AccountJob.Shell.Dispose() } catch { } }
         if ($state.Connect) { try { Stop-PantheonConnect -Settings $state.Settings -State $state } catch { } }  # close an open login, wipe its throwaway profile

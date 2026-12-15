@@ -5084,6 +5084,39 @@ info={
     $lwRead = { param($n) $p = Join-Path $lwRoot $n; if (Test-Path -LiteralPath $p) { [IO.File]::ReadAllText($p) } else { '' } }
     Test-Check 'Log watcher (2026-12-15): its files written on a thread of their own are the same as written at once, and no fault is kept' {
         $lwStarted -and $lwWaited -and $lwAtOnce.Length -gt 100 -and (& $lwRead 'types.json') -ceq $lwAtOnce -and (& $lwRead 'lexicon.json') -ceq $lwWords -and -not $lw['saveError'] -and $null -eq $lw['saveJob'] }
+    # (2026-12-15) The watcher's two files are written every 10 minutes, not every minute, and once more when the
+    # helper is stopped.
+    $lsRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-logwatch-save-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $lsLive = New-PantheonLiveState -Path 'none'; $lsLive.watchBuffer = New-Object System.Collections.Generic.List[string]
+        $lsLive.watchBuffer.AddRange([string[]]@('1.0 Sys [Info]: a made-up line of the first kind 5', '2.0 Sys [Info]: another made-up line 6'))
+        $lsLive.offset = 10; $lsLive.fileLength = 10
+        $lsWatch = New-PantheonLogWatchState -Root $lsRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+        $lsKinds = { $lsFile = Join-Path $lsRoot 'types.json'; if (Test-Path -LiteralPath $lsFile) { @(([IO.File]::ReadAllText($lsFile) | ConvertFrom-Json).types).Count } else { -1 } }
+        $lsStart = [long]1000000
+        Update-PantheonLogWatch -Watch $lsWatch -Live $lsLive -NowMs $lsStart          # the log read up to now: the first save
+        $lsFirstJob = $null -ne $lsWatch['saveJob']; $lsFirstDone = Wait-PantheonLogWatchSave -Watch $lsWatch -Ms 60000; $lsFirst = & $lsKinds
+        $lsLive.watchBuffer.Add('3.0 Sys [Info]: a made-up line of a third kind 7')
+        Update-PantheonLogWatch -Watch $lsWatch -Live $lsLive -NowMs ($lsStart + 60000)    # a minute on: a save, before
+        $lsMinute = @(($null -eq $lsWatch['saveJob']), [bool]$lsWatch.dirty, (& $lsKinds))
+        Update-PantheonLogWatch -Watch $lsWatch -Live $lsLive -NowMs ($lsStart + 599000)
+        $lsNearly = @(($null -eq $lsWatch['saveJob']), (& $lsKinds))
+        Update-PantheonLogWatch -Watch $lsWatch -Live $lsLive -NowMs ($lsStart + 600000)   # ten minutes on
+        $lsTenJob = $null -ne $lsWatch['saveJob']; $lsTenDone = Wait-PantheonLogWatchSave -Watch $lsWatch -Ms 60000; $lsTen = & $lsKinds
+        $lsLive.watchBuffer.Add('4.0 Sys [Info]: a made-up line of a fourth kind 8')
+        Update-PantheonLogWatch -Watch $lsWatch -Live $lsLive -NowMs ($lsStart + 601000)
+        $lsBeforeStop = & $lsKinds
+        $lsStopped = Save-PantheonLogWatchAtStop -Watch $lsWatch -NowMs ($lsStart + 602000)
+        $lsAfterStop = & $lsKinds
+        $lsStoppedAgain = Save-PantheonLogWatchAtStop -Watch $lsWatch -NowMs ($lsStart + 603000)
+        $lsNone = Save-PantheonLogWatchAtStop -Watch $null -NowMs 1
+    } finally { Remove-Item -LiteralPath $lsRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    Test-Check 'Log watcher (2026-12-15): its files are written when the log is read up to now and then every 10 minutes (a minute on: nothing written, the news waits); a helper that is stopped writes what is new first, and nothing when nothing is' {
+        $lsFirstJob -and $lsFirstDone -and $lsFirst -eq 2 -and
+        $lsMinute[0] -and $lsMinute[1] -and $lsMinute[2] -eq 2 -and $lsNearly[0] -and $lsNearly[1] -eq 2 -and
+        $lsTenJob -and $lsTenDone -and $lsTen -eq 3 -and
+        $lsBeforeStop -eq 3 -and $lsStopped -eq $true -and $lsAfterStop -eq 4 -and $lsStoppedAgain -eq $false -and $lsNone -eq $false -and -not $lsWatch['saveError']
+    }
     Test-Check 'Log watcher (2026-12-12): catalog noise, lines nothing reads and the caught-up summary are counted' { $lw.counts.noise -eq 1 -and $lw.counts.unknown -ge 2 -and ($lwFeed -join ' ') -match 'caughtUp' }
     Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
     Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
