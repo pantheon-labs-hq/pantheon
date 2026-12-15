@@ -204,24 +204,28 @@ function Get-PantheonLiveForecast {
 function Update-PantheonLiveBossBar {
     # (2026-12-14, the owner: "assassination health bars should never go back up. Each display update should be verified
     # by multiple screen comparisons.") One read of the boss bar off the screen. Activity.bossBar moves only when the last
-    # 3 reads agree (one colour, within 4%), and then only down; it starts over when the boss's phase changes (the twins'
-    # bar fills again outside). Returns whether it moved.
+    # reads agree (one colour, within 4%): 3 of them for a small step down, 6 for a stage's first value or a drop of more
+    # than 15%; and only down. It starts over when the boss's phase changes (the twins' bar fills again outside).
+    # (2026-12-14, "still broken": a red cutscene read as a 60% red bar and stayed) No read counts during a cutscene or
+    # the 5 after one. A grey bar is the empty track (it can be read as any length): an empty bar, 0.
     param($Activity, [double]$Fill, [string]$Colour, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
-    # (2026-12-14, the twins at their execute stage) A grey read is the bar's empty track, not health (it read as 60% on
-    # an empty bar): it never moves the ring.
-    if ($Colour -eq 'grey') { return $false }
+    if ($a.Contains('cinemaOn') -and $a['cinemaOn']) { if ($a.Contains('bossBarReads')) { $a['bossBarReads'].list.Clear() }; $a['bossBarSkip'] = 5; return $false }
+    if ($a.Contains('bossBarSkip') -and [int]$a['bossBarSkip'] -gt 0) { $a['bossBarSkip'] = [int]$a['bossBarSkip'] - 1; return $false }
+    if ($Colour -eq 'grey') { $Fill = 0.0 }
     $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
     $l = $a['bossBarReads'].list
     [void]$l.Add(@{ fill = $Fill; colour = $Colour })
-    while ($l.Count -gt 3) { $l.RemoveAt(0) }
-    if ($l.Count -lt 3) { return $false }
-    $fs = @($l | ForEach-Object { [double]$_.fill })
-    if (@($l | Where-Object { $_.colour -ne $Colour }).Count -or (($fs | Measure-Object -Maximum).Maximum - ($fs | Measure-Object -Minimum).Minimum) -gt 0.04) { return $false }
-    $v = ($fs | Measure-Object -Maximum).Maximum
+    while ($l.Count -gt 6) { $l.RemoveAt(0) }
     $cur = $(if ($a.Contains('bossBar') -and [int]$a['bossBar'].stage -eq $stage) { $a['bossBar'] } else { $null })
+    $need = $(if (-not $cur -or ($Fill -lt [double]$cur.fill - 0.15)) { 6 } else { 3 })
+    if ($l.Count -lt $need) { return $false }
+    $last = @($l | Select-Object -Last $need)
+    $fs = @($last | ForEach-Object { [double]$_.fill })
+    if (@($last | Where-Object { $_.colour -ne $Colour }).Count -or (($fs | Measure-Object -Maximum).Maximum - ($fs | Measure-Object -Minimum).Minimum) -gt 0.04) { return $false }
+    $v = ($fs | Measure-Object -Maximum).Maximum
     if ($cur -and $v -ge [double]$cur.fill -and $Colour -eq $cur.colour) { return $false }
     $a['bossBar'] = @{ fill = $(if ($cur) { [math]::Min($v, [double]$cur.fill) } else { $v }); colour = $Colour; at = $NowMs; stage = $stage }
     return $true
@@ -703,6 +707,9 @@ $script:LiveRules = @(
     # (2026-12-14, the owner: "make the boss ring show for assassination missions when the boss is activated") An
     # Assassination's boss comes in with its intro cutscene (a "...Boss...Intro..._cin" scene).
     @{ key = '_cin.fbx'; rx = 'Cinematic \S+ Start, .*first: \S*Boss\S*Intro\S*_cin\.fbx'; name = 'assassinIntro' }
+    # (2026-12-14) A cutscene playing and ending: the boss bar is not read while one plays.
+    @{ key = 'Sys [Info]: Cinematic /'; rx = 'Cinematic \S+ (?<ev>Play|Stop)\('; name = 'cinema' }
+    @{ key = 'Clear Cinematic this:'; rx = '(?<ev>Clear) Cinematic this:'; name = 'cinema' }
     @{ key = 'ThumperBossLaserAbility.lua: ACTIVATING LASER'; rx = 'ThumperBossLaserAbility\.lua: ACTIVATING LASER'; name = 'thumperLaser' }
     @{ key = 'EngineerDefense.lua: SpawnEliteEnemy '; rx = 'SpawnEliteEnemy (?<role>Leader|Squad \w+): /Npc/(?:HM)?(?<agent>\w+?)Agent\d*\s+Spawned'; name = 'convoyElite' }
     @{ key = 'EngineerDefense.lua: Mode State Changed: '; rx = 'EngineerDefense\.lua: Mode State Changed: (?<s>\w+)'; name = 'engineerState' }
@@ -1994,6 +2001,9 @@ function Add-PantheonLiveLines {
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper scattered its mines: knock them back into it'
                     }
                 }
+            }
+            'cinema' {
+                if ($a -and $a.kind -eq 'mission') { $a['cinemaOn'] = ($m.Groups['ev'].Value -eq 'Play') }
             }
             'assassinIntro' {
                 if ($a -and $a.kind -eq 'mission' -and [string]$a.missionType -eq 'MT_ASSASSINATION' -and -not $a.Contains('assassinBoss')) {
