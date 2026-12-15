@@ -4432,6 +4432,13 @@ info={
         '10.200 Script [Info]: Dialog.lua: Dialog::CreateOk(description=<font face="Some Font" size="26" color="#BEA966">WRONG CULPRIT</font><br><br>Incorrect accusation, please wait until daily reset before making another accusation for this Mystery., title= leftItem=/Menu/Confirm_Item_Ok)')
     Test-Check 'Live (2026-12-14): a wrong accusation names its mystery and the wait to the daily reset (00:00 UTC) from the line''s own time' {
         @($wcu.events | Where-Object { $_.text -eq "Wrong culprit for The Haulers' Debt: you can accuse again after the daily reset (in 5 h 59 min)" }).Count -eq 1 -and @($wcu.events | Where-Object { $_.text -like 'Clue found*' }).Count -eq 0 }
+    $nwk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $nwk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '30.000 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"Some Hub to Other Hub (FORNAX) - THE STEEL PATH"} with MissionInfo:',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TauNode990',
+        '40.000 Script [Info]: Dialog.lua: Dialog::CreateOk(description=You are on a Nightwalk. Experience Fornax like a local. There will be no combat., title= leftItem=/Menu/Confirm_Item_Ok)')
+    $nwF = Get-PantheonLiveForecast -Activity $nwk.activity
+    Test-Check 'Live (2026-12-14): a Nightwalk (no combat) is given no boss window' { $nwk.activity['nightwalk'] -and -not $nwF.boss }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

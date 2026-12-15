@@ -192,6 +192,8 @@ function Get-PantheonLiveForecast {
     $alive = @($a.bosses | Where-Object { -not $_.killedAt }).Count -gt 0
     # (2026-12-13, the owner: field bosses, the Acolytes and the Hakra, do not spawn on assassination missions.)
     $noBoss = [string]$a['missionType'] -in @('MT_ASSASSINATION', 'MT_ASCENSION')   # (2026-12-13, the owner: no Acolytes in Ascension)
+    # (2026-12-14) A Nightwalk (a Ringway leg on foot with Laika: "There will be no combat") has no bosses either.
+    if ($a.Contains('nightwalk') -and $a['nightwalk']) { $noBoss = $true }
     if (-not $alive -and $null -eq $a.pendingBossLevel -and -not $noBoss) {
         $last = $(if ($a.bosses.Count) { $a.bosses[$a.bosses.Count - 1] } else { $null })
         if ($last) { $out.boss = & $win ([long]$last.killedAt) $script:LiveForecast.bossAfterKill 'kill'; $out.boss.base = [long]$last.killedAt; $out.boss.gaps = $script:LiveForecast.bossGapsAfterKill }
@@ -777,6 +779,7 @@ $script:LiveRules = @(
     @{ key = ' to earn the title of '; rx = '(?<cost>[\d,]+) to earn the title of (?<title>.+?) with (?<syn>.+?)\?, title='; name = 'rankAsk' }
     @{ key = 'SyndicateTitleEarned.swf'; rx = 'Created \S*SyndicateTitleEarned\.swf'; name = 'rankDone' }
     # (2026-12-14, the owner's ask) A mystery's wrong accusation: the game's "WRONG CULPRIT ... please wait until daily reset".
+    @{ key = 'Dialog::CreateOk(description=You are on a Nightwalk'; rx = 'You are on a Nightwalk'; name = 'nightwalk' }
     @{ key = '>WRONG CULPRIT<'; rx = 'WRONG CULPRIT'; name = 'wrongCulprit' }
     @{ key = 'Dialog::CreateOkCancel(description=Refine '; rx = 'description=Refine (?<relic>\w+ \w+) Relic to (?<tier>[A-Z]+)\? It will cost (?<cost>[\d,]+)'; name = 'relicUpgradeAsk' }
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
@@ -2173,6 +2176,7 @@ function Add-PantheonLiveLines {
                 if ($rk -and ($at - [long]$rk.at) -le 60000) { $Live['rankAsk'] = $null; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Ranked up with $($rk.syn): $($rk.title) ($($rk.cost) standing)" }
                 else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Ranked up with a syndicate: a new title' }
             }
+            'nightwalk' { if ($a -and $a.kind -eq 'mission') { $a['nightwalk'] = $true } }
             'wrongCulprit' {
                 # Which mystery: the name logged just before, else the hub the player stands in. The next try opens at the
                 # daily reset, 00:00 UTC, worked out from the line's own time.
