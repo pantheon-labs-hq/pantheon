@@ -776,6 +776,8 @@ $script:LiveRules = @(
     # Celebrity with Fornax Alliance?") and the title screen that follows a yes.
     @{ key = ' to earn the title of '; rx = '(?<cost>[\d,]+) to earn the title of (?<title>.+?) with (?<syn>.+?)\?, title='; name = 'rankAsk' }
     @{ key = 'SyndicateTitleEarned.swf'; rx = 'Created \S*SyndicateTitleEarned\.swf'; name = 'rankDone' }
+    # (2026-12-14, the owner's ask) A mystery's wrong accusation: the game's "WRONG CULPRIT ... please wait until daily reset".
+    @{ key = '>WRONG CULPRIT<'; rx = 'WRONG CULPRIT'; name = 'wrongCulprit' }
     @{ key = 'Dialog::CreateOkCancel(description=Refine '; rx = 'description=Refine (?<relic>\w+ \w+) Relic to (?<tier>[A-Z]+)\? It will cost (?<cost>[\d,]+)'; name = 'relicUpgradeAsk' }
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
     # (2026-12-14, the owner claimed Nightwave standing) EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":
@@ -1781,7 +1783,9 @@ function Add-PantheonLiveLines {
                 }
             }
             # In a hub or a mission alike (2026-12-14: the owner's second one was in Elder Rustgarden).
-            'questItem' { if ($m.Groups['n'].Value) {
+            # A bare mystery name (no clue number: "Dialogue: Boolean Manifold", logged as an accusation is made) says which
+            # mystery the next WRONG CULPRIT is for.
+            'questItem' { if (-not $m.Groups['n'].Value) { $Live['mysteryAt'] = @{ key = $m.Groups['hub'].Value; at = $at } } else {
                 $ck = $m.Groups['hub'].Value; $my = $script:LiveFornaxMysteries[$ck]
                 if (Merge-PantheonLiveClues -Live $Live -Found @{ $ck = @([int]$m.Groups['n'].Value) }) { $Live.cluesDirty = $true }
                 $got = @($Live.clues[$ck]).Count
@@ -2168,6 +2172,21 @@ function Add-PantheonLiveLines {
                 $rk = $(if ($Live.Contains('rankAsk')) { $Live['rankAsk'] } else { $null })
                 if ($rk -and ($at - [long]$rk.at) -le 60000) { $Live['rankAsk'] = $null; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Ranked up with $($rk.syn): $($rk.title) ($($rk.cost) standing)" }
                 else { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Ranked up with a syndicate: a new title' }
+            }
+            'wrongCulprit' {
+                # Which mystery: the name logged just before, else the hub the player stands in. The next try opens at the
+                # daily reset, 00:00 UTC, worked out from the line's own time.
+                $mk = $(if ($Live.Contains('mysteryAt') -and $Live['mysteryAt'] -and ($at - [long]$Live['mysteryAt'].at) -le 15000) { $Live['mysteryAt'].key } else { $null })
+                if (-not $mk -and $a) { foreach ($k in $script:LiveFornaxMysteries.Keys) { if ($script:LiveFornaxMysteries[$k].hub -eq $a.name) { $mk = $k } } }
+                $mn = $(if ($mk) { " for $($script:LiveFornaxMysteries[$mk].name)" } else { '' })
+                $wait = ''
+                if ($at -gt 0) {
+                    $now = [DateTimeOffset]::FromUnixTimeMilliseconds($at).UtcDateTime
+                    $left = $now.Date.AddDays(1) - $now
+                    $wait = ' (in {0} h {1} min)' -f [int][math]::Floor($left.TotalHours), $left.Minutes
+                    if ($mk) { if (-not $Live.Contains('accuseLock')) { $Live['accuseLock'] = @{} }; $Live['accuseLock'][$mk] = [long]($at + $left.TotalMilliseconds) }
+                }
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wrong culprit$($mn): you can accuse again after the daily reset$wait" -Notify
             }
             'relicUpgradeAsk' { $Live['refineAsk'] = @{ relic = $m.Groups['relic'].Value; tier = $m.Groups['tier'].Value; cost = [int]($m.Groups['cost'].Value -replace ',', ''); at = $at } }
             'relicUpgradeDone' {
