@@ -781,6 +781,7 @@ $script:LiveRules = @(
     # (2026-12-14, the owner's ask) A mystery's wrong accusation: the game's "WRONG CULPRIT ... please wait until daily reset".
     @{ key = 'Dialog::CreateOk(description=You are on a Nightwalk'; rx = 'You are on a Nightwalk'; name = 'nightwalk' }
     @{ key = '>WRONG CULPRIT<'; rx = 'WRONG CULPRIT'; name = 'wrongCulprit' }
+    @{ key = '>CULPRIT IDENTIFIED!<'; rx = 'CULPRIT IDENTIFIED'; name = 'wrongCulprit'; right = $true }
     @{ key = 'Dialog::CreateOkCancel(description=Refine '; rx = 'description=Refine (?<relic>\w+ \w+) Relic to (?<tier>[A-Z]+)\? It will cost (?<cost>[\d,]+)'; name = 'relicUpgradeAsk' }
     @{ key = 'ThemedProjectionManager.lua: PopulateInventoryGrid'; rx = 'PopulateInventoryGrid\s*$'; name = 'relicUpgradeDone' }
     # (2026-12-14, the owner claimed Nightwave standing) EpisodeChallenges.lua: OnSyndicateLevelUp(true, {"AffiliationTag":
@@ -2183,6 +2184,11 @@ function Add-PantheonLiveLines {
                 $mk = $(if ($Live.Contains('mysteryAt') -and $Live['mysteryAt'] -and ($at - [long]$Live['mysteryAt'].at) -le 15000) { $Live['mysteryAt'].key } else { $null })
                 if (-not $mk -and $a) { foreach ($k in $script:LiveFornaxMysteries.Keys) { if ($script:LiveFornaxMysteries[$k].hub -eq $a.name) { $mk = $k } } }
                 $mn = $(if ($mk) { " for $($script:LiveFornaxMysteries[$mk].name)" } else { '' })
+                if ($rule.right) {
+                    if ($mk -and $Live.Contains('accuseLock') -and $Live['accuseLock'].Contains($mk)) { $Live['accuseLock'].Remove($mk) }
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Culprit identified$($mn): you can now confront the guilty party" -Notify
+                }
+                else {
                 $wait = ''
                 if ($at -gt 0) {
                     $now = [DateTimeOffset]::FromUnixTimeMilliseconds($at).UtcDateTime
@@ -2191,6 +2197,7 @@ function Add-PantheonLiveLines {
                     if ($mk) { if (-not $Live.Contains('accuseLock')) { $Live['accuseLock'] = @{} }; $Live['accuseLock'][$mk] = [long]($at + $left.TotalMilliseconds) }
                 }
                 Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wrong culprit$($mn): you can accuse again after the daily reset$wait" -Notify
+                }
             }
             'relicUpgradeAsk' { $Live['refineAsk'] = @{ relic = $m.Groups['relic'].Value; tier = $m.Groups['tier'].Value; cost = [int]($m.Groups['cost'].Value -replace ',', ''); at = $at } }
             'relicUpgradeDone' {

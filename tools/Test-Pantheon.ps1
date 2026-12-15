@@ -4439,6 +4439,14 @@ info={
         '40.000 Script [Info]: Dialog.lua: Dialog::CreateOk(description=You are on a Nightwalk. Experience Fornax like a local. There will be no combat., title= leftItem=/Menu/Confirm_Item_Ok)')
     $nwF = Get-PantheonLiveForecast -Activity $nwk.activity
     Test-Check 'Live (2026-12-14): a Nightwalk (no combat) is given no boss window' { $nwk.activity['nightwalk'] -and -not $nwF.boss }
+    $rcu = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rcu -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: Dialogue: Boolean Accuse',
+        '10.001 Sys [Info]: Dialogue: Boolean Rustgarden',
+        '10.200 Script [Info]: Dialog.lua: Dialog::CreateOk(description=<font face="Some Font" size="26" color="#BEA966">CULPRIT IDENTIFIED!</font><br><br>That was correct! You can now confront the guilty party., title= leftItem=/Menu/Confirm_Item_Ok)',
+        '11.000 Sys [Info]: Dialogue: Boolean Accuse')
+    Test-Check 'Live (2026-12-14): a right accusation names its mystery and says the culprit can be confronted' {
+        @($rcu.events | Where-Object { $_.text -eq 'Culprit identified for The First Block: you can now confront the guilty party' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
