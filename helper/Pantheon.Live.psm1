@@ -376,6 +376,28 @@ function Get-PantheonLiveRainRing {
     return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next minute'; note = $note; clocks = @($clocks) }
 }
 
+# (2026-12-15) A chance curve goes by its gaps and their smoothing alone, not by the moment its window began: each is
+# worked out once and kept for as long as the helper runs (five sets of gaps in all). Before, a curve was worked out
+# again for every boss, 0.7 s each. Nobody changes a curve once made.
+$script:LiveChanceCurves = @{}
+
+function Get-PantheonLiveLeftShare {
+    # (2026-12-15) The share of the gaps still to come $T seconds after the window's base, each gap smoothed by $Bw
+    # seconds (the share of a normal curve above a point; Abramowitz and Stegun 7.1.26). The arithmetic of
+    # Get-PantheonLiveBossChance's three script blocks, to the operation, in one loop: calling each other they took
+    # 6 ms at every look, twice a second, and 0.7 s for a curve.
+    param([double]$T, $Gaps, [double]$Bw)
+    $s = 0.0
+    $root = [Math]::Sqrt(2)
+    foreach ($x in $Gaps) {
+        [double]$z = ($T - $x) / $Bw
+        $u = 1 / (1 + 0.3275911 * [Math]::Abs($z) / $root)
+        $y = 1 - (((((1.061405429 * $u - 1.453152027) * $u) + 1.421413741) * $u - 0.284496736) * $u + 0.254829592) * $u * [Math]::Exp(-$z * $z / 2)
+        if ($z -ge 0) { $s += 1 - ((1 + $y) / 2) } else { $s += 1 - ((1 - $y) / 2) }
+    }
+    return $s / $Gaps.Count
+}
+
 function Get-PantheonLiveBossChance {
     # (2026-12-13, the owner: the ring should near full as a spawn becomes imminent; over 10 s it stayed near 20%.)
     # The chance a boss comes in the next minute (as heimdall.js's heimdallBossChance): from the gaps seen (seconds
@@ -385,13 +407,16 @@ function Get-PantheonLiveBossChance {
     param($Window, [long]$NowMs, $Curve)
     if (-not $Window -or -not $Window['gaps'] -or -not $Window['base']) { return $null }
     $gaps = @($Window.gaps); $bw = 25.0
-    $phi = { param([double]$z) $t = 1 / (1 + 0.3275911 * [Math]::Abs($z) / [Math]::Sqrt(2)); $y = 1 - (((((1.061405429 * $t - 1.453152027) * $t) + 1.421413741) * $t - 0.284496736) * $t + 0.254829592) * $t * [Math]::Exp(-$z * $z / 2); if ($z -ge 0) { (1 + $y) / 2 } else { (1 - $y) / 2 } }
-    $left = { param([double]$t) $s = 0.0; foreach ($x in $gaps) { $s += 1 - (& $phi (($t - $x) / $bw)) }; $s / $gaps.Count }
     # (Max(0.0, ...): with an int 0, PowerShell picks the whole-number Max and every chance came out 0.)
-    $p = { param([double]$t) $l = & $left $t; if ($l -lt 1e-4) { 0.99 } else { [Math]::Min(0.99, [Math]::Max(0.0, ($l - (& $left ($t + 60))) / $l)) } }
+    $p = { param([double]$t) $l = Get-PantheonLiveLeftShare -T $t -Gaps $gaps -Bw $bw; if ($l -lt 1e-4) { 0.99 } else { [Math]::Min(0.99, [Math]::Max(0.0, ($l - (Get-PantheonLiveLeftShare -T ($t + 60) -Gaps $gaps -Bw $bw)) / $l)) } }
     $end = ($gaps | Measure-Object -Maximum).Maximum + 60
     if (-not $Curve) {
-        $top = 0.0; $Curve = @(for ($t = 0; $t -le $end; $t += 5) { $top = [Math]::Max($top, (& $p $t)); $top })
+        $curveKey = "$bw|" + ($gaps -join ',')
+        if ($script:LiveChanceCurves.ContainsKey($curveKey)) { $Curve = $script:LiveChanceCurves[$curveKey] }
+        else {
+            $top = 0.0; $Curve = @(for ($t = 0; $t -le $end; $t += 5) { $top = [Math]::Max($top, (& $p $t)); $top })
+            $script:LiveChanceCurves[$curveKey] = $Curve
+        }
     }
     $at = [Math]::Max(0, ($NowMs - [long]$Window.base) / 1000.0)
     $i = [int][Math]::Min($Curve.Count - 1, [Math]::Floor($at / 5))

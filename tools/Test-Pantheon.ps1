@@ -1788,6 +1788,31 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     if (-not (Get-Process -Name 'Warframe*' -ErrorAction SilentlyContinue)) {
         Test-Check 'with Warframe not running, the trainer finds no window to capture' { [Pantheon.Vision]::WarframeInFront() -eq [IntPtr]::Zero -and $null -eq [Pantheon.Vision]::CaptureWindow([IntPtr]::Zero) }
     } else { Write-Output '-- skipped: no-window check (Warframe is running)' }
+    Test-Check 'The window in front (2026-12-15): whether a window is the game''s is looked up once and kept for that window (the same handle, process and window class), so 50 asks look a process''s name up once where every ask did; another handle, another class or another process is looked up at once; a lookup that failed is not kept; nothing is kept past its time, or at all with FrontKeepMs 0' {
+        # (Counts are "at least" where another thread of this process may ask about the real window meanwhile.)
+        $fwKeep = [Pantheon.Vision]::FrontKeepMs
+        $fwSeen = { [Pantheon.Vision]::FrontLookups }
+        $fwHandle = [IntPtr]987654; $fwOther = [IntPtr]987655
+        try {
+            [Pantheon.Vision]::FrontKeepMs = 30000
+            $fwAt = & $fwSeen
+            $fwAnswers = @(foreach ($fwTurn in 1..50) { [Pantheon.Vision]::FrontIsGame($fwHandle, [uint32]$PID, 'MadeUpClass') })
+            $fwOnce = (& $fwSeen) - $fwAt
+            $fwAt = & $fwSeen; [void][Pantheon.Vision]::FrontIsGame($fwOther, [uint32]$PID, 'MadeUpClass'); $fwOtherHandle = (& $fwSeen) - $fwAt
+            $fwAt = & $fwSeen; [void][Pantheon.Vision]::FrontIsGame($fwOther, [uint32]$PID, 'AnotherClass'); $fwOtherClass = (& $fwSeen) - $fwAt
+            $fwAt = & $fwSeen; [void][Pantheon.Vision]::FrontIsGame($fwOther, [uint32]4, 'AnotherClass'); $fwOtherProcess = (& $fwSeen) - $fwAt
+            # No process has this id (ids are multiples of four): the lookup fails, and is made again at the next ask.
+            $fwAt = & $fwSeen; $fwGone = @(foreach ($fwTurn in 1..3) { [Pantheon.Vision]::FrontIsGame($fwHandle, [uint32]2147483645, 'MadeUpClass') }); $fwFailed = (& $fwSeen) - $fwAt
+            [Pantheon.Vision]::FrontKeepMs = 0
+            $fwAt = & $fwSeen; foreach ($fwTurn in 1..4) { [void][Pantheon.Vision]::FrontIsGame($fwHandle, [uint32]$PID, 'MadeUpClass') }; $fwNoKeep = (& $fwSeen) - $fwAt
+            [Pantheon.Vision]::FrontKeepMs = 60
+            [void][Pantheon.Vision]::FrontIsGame($fwHandle, [uint32]$PID, 'MadeUpClass')
+            Start-Sleep -Milliseconds 200
+            $fwAt = & $fwSeen; [void][Pantheon.Vision]::FrontIsGame($fwHandle, [uint32]$PID, 'MadeUpClass'); $fwOld = (& $fwSeen) - $fwAt
+        } finally { [Pantheon.Vision]::FrontKeepMs = $fwKeep }
+        $fwAnswers.Count -eq 50 -and @($fwAnswers | Where-Object { $_ }).Count -eq 0 -and $fwOnce -ge 1 -and $fwOnce -le 2 -and $fwOtherHandle -ge 1 -and $fwOtherClass -ge 1 -and $fwOtherProcess -ge 1 -and
+        @($fwGone | Where-Object { $_ }).Count -eq 0 -and $fwFailed -ge 3 -and $fwNoKeep -ge 4 -and $fwOld -ge 1 -and [Pantheon.Vision]::FrontKeepMs -eq 30000
+    }
 
     # LZMA decoder: made-up index decodes exactly; corrupt input fails cleanly.
     Initialize-PantheonLzma
@@ -3093,6 +3118,18 @@ info={
         $rising = $true; for ($i = 1; $i -lt $c1.curve.Count; $i++) { if ($c1.curve[$i] -lt $c1.curve[$i - 1]) { $rising = $false } }
         $c1.now -lt 0.01 -and $c2.now -gt 0.45 -and $c2.now -lt 0.6 -and $c3.now -gt 0.95 -and $rising -and $c1.end -eq 588 -and
         $null -eq (Get-PantheonLiveBossChance -Window @{ base = [long]1; gaps = $null } -NowMs 5)
+    }
+    Test-Check 'Boss chance (2026-12-15): written out in one loop, the arithmetic gives the numbers its three script blocks gave (five moments and the curve''s sum, worked out with the old code); a curve is worked out once for each set of gaps, so an ask without one gets the curve already made' {
+        $gk = @{ base = [long]1000000; gaps = @(230, 231, 242, 248, 268, 271, 281, 298, 301, 301, 302, 307, 307, 309, 314, 329, 342, 347, 356, 390, 393, 402, 413, 476, 528) }
+        $gkFirst = Get-PantheonLiveBossChance -Window $gk -NowMs (1000000 + 60000)
+        $gkNear = { param([double]$gkGot, [double]$gkWant) [Math]::Abs($gkGot - $gkWant) -lt 1e-9 }
+        $gkAt = { param([double]$gkSeconds) (Get-PantheonLiveBossChance -Window $gk -NowMs ([long](1000000 + 1000 * $gkSeconds)) -Curve $gkFirst.curve).now }
+        $gkSum = 0.0; foreach ($gkPoint in $gkFirst.curve) { $gkSum += $gkPoint }
+        $gkAgain = Get-PantheonLiveBossChance -Window @{ base = [long]5000000; gaps = @($gk.gaps) } -NowMs (5000000 + 60000)   # another window, the same gaps
+        $gkOther = Get-PantheonLiveBossChance -Window @{ base = [long]1000000; gaps = @(100, 200) } -NowMs (1000000 + 60000)
+        (& $gkNear $gkFirst.now 4.2421606294434288E-07) -and (& $gkNear (& $gkAt 250) 0.39035590390301855) -and (& $gkNear (& $gkAt 310.4) 0.53389520246412736) -and
+        (& $gkNear (& $gkAt 400) 0.60010219890982275) -and (& $gkNear (& $gkAt 580) 0.99) -and $gkFirst.curve.Count -eq 118 -and (& $gkNear $gkSum 50.296603216411263) -and
+        [object]::ReferenceEquals($gkFirst.curve, $gkAgain.curve) -and -not [object]::ReferenceEquals($gkFirst.curve, $gkOther.curve) -and $gkOther.curve.Count -ne 118
     }
     Test-Check 'Forecast: the next boss and Black Rain windows from the survival clock, a kill and a rain start; a warning once per window' {
         $fc = New-PantheonLiveState -Path 'none'

@@ -262,6 +262,43 @@ namespace Pantheon
         public static bool KeyDown(int virtualKey) { return (GetAsyncKeyState(virtualKey) & 0x8000) != 0; }
         [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 
+        // (2026-12-15) Whether the window in front is the game's is asked at every look, by five steps of the live
+        // look, and a process's name costs about 45 ms to find each time (.NET lists every process and thread of
+        // the PC for it): most of what the boss ring's step took. The answer is kept for the window it was found
+        // for (the same handle, the same process id and the same window class) for FrontKeepMs at most; any other
+        // window in front is looked up at once, so nothing but the game's window is ever taken for it. A lookup
+        // that failed is not kept. No handle to the game's process is opened, now as before.
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder name, int max);
+        static readonly object frontLock = new object();
+        static bool frontKept;
+        static IntPtr frontWindow = IntPtr.Zero;
+        static uint frontPid;
+        static string frontClass = "";
+        static bool frontIsGame;
+        static long frontAt;
+        public static int FrontKeepMs = 30000;   // how long an answer is kept for the same window; 0: not at all
+        public static int FrontLookups;          // how often a process's name was looked up (for the checks)
+
+        // Whether the window w of process pid, of window class cls, is the game's: by the process's name, which is
+        // looked up when nothing is kept for exactly this window.
+        public static bool FrontIsGame(IntPtr w, uint pid, string cls)
+        {
+            lock (frontLock)
+            {
+                if (frontKept && FrontKeepMs > 0 && w == frontWindow && pid == frontPid && cls == frontClass && (Stopwatch.GetTimestamp() - frontAt) * 1000 / Stopwatch.Frequency < FrontKeepMs)
+                    return frontIsGame;
+            }
+            bool game;
+            try
+            {
+                System.Threading.Interlocked.Increment(ref FrontLookups);
+                using (Process p = Process.GetProcessById((int)pid)) game = p.ProcessName.StartsWith("Warframe", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+            lock (frontLock) { frontKept = true; frontWindow = w; frontPid = pid; frontClass = cls; frontIsGame = game; frontAt = Stopwatch.GetTimestamp(); }
+            return game;
+        }
+
         // The Warframe window if it is the window in front, else IntPtr.Zero (so nothing else is ever captured).
         public static IntPtr WarframeInFront()
         {
@@ -269,12 +306,9 @@ namespace Pantheon
             if (w == IntPtr.Zero) return IntPtr.Zero;
             uint pid;
             GetWindowThreadProcessId(w, out pid);
-            try
-            {
-                string name = Process.GetProcessById((int)pid).ProcessName;
-                return name.StartsWith("Warframe", StringComparison.OrdinalIgnoreCase) ? w : IntPtr.Zero;
-            }
-            catch { return IntPtr.Zero; }
+            var name = new System.Text.StringBuilder(256);
+            GetClassName(w, name, name.Capacity);
+            return FrontIsGame(w, pid, name.ToString()) ? w : IntPtr.Zero;
         }
 
         // (s59) The window's picture area on the screen (for the overlay's toasts); empty when it cannot be had.
