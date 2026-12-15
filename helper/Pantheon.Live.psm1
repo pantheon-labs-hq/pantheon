@@ -339,7 +339,9 @@ function Get-PantheonLiveBossRing {
     if ($done) { $note = $(if ($done.escaped) { "Last got away after $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } elseif ($done.spawnedAt) { "Last killed in $(& $mmss (($done.killedAt - $done.spawnedAt) / 1000))" } else { $null }) }
     if ($up) {
         if ($script:LiveBossWarnings.ContainsKey([string]$up.name)) { $note = 'Beware: ' + $script:LiveBossWarnings[[string]$up.name] }
-        return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note }
+        # (2026-12-14, the owner: "more resilient to freezing") clocks: the overlay counts the time itself from these, so it
+        # keeps going while the helper is busy.
+        return @{ pct = 100; title = [string]$up.name; sub = "up for $(& $mmss (($NowMs - [long]$up.spawnedAt) / 1000))"; note = $note; clocks = @(@{ field = 'sub'; text = 'up for {t}'; from = [long]$up.spawnedAt }) }
     }
     if ($null -ne $a.pendingBossLevel) { return @{ pct = 100; title = 'Boss'; sub = 'on its way'; note = $note } }
     $f = Get-PantheonLiveForecast -Activity $a
@@ -366,9 +368,12 @@ function Get-PantheonLiveRainRing {
     if ($f.rain) {
         $note = $(if ($NowMs -lt $f.rain.likely) { "Next in about $(& $mmss (($f.rain.likely - $NowMs) / 1000))" } elseif ($NowMs -lt $f.rain.to) { 'Next any moment' } else { 'Next overdue' })
     }
-    if ($falling) { return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note } }
+    # (2026-12-14, the owner: "more resilient to freezing") clocks: the overlay counts these itself (see the boss ring).
+    $clocks = New-Object System.Collections.ArrayList
+    if ($f.rain -and $NowMs -lt $f.rain.likely) { [void]$clocks.Add(@{ field = 'note'; text = 'Next in about {t}'; to = [long]$f.rain.likely; after = 'Next any moment' }) }
+    if ($falling) { [void]$clocks.Add(@{ field = 'sub'; text = 'falling for {t}'; from = [long]$r.lastStart }); return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note; clocks = @($clocks) } }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
-    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next minute'; note = $note }
+    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next minute'; note = $note; clocks = @($clocks) }
 }
 
 function Get-PantheonLiveBossChance {
@@ -2245,6 +2250,9 @@ function Add-PantheonLiveLines {
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
                     # (2026-12-14) The game writes a Hokra as "Hokra-Sten" here; everywhere else Heimdall says "Hokra Sten".
                     $by = $by -creplace '^Hokra-(?=[A-Z])', 'Hokra '
+                    # (2026-12-14) A hazard of the level, named by its place in it ("/Layer2/Layer38/Prefab13/DamageTrigger1", with
+                    # "Damage Trigger"): told as a hazard, its path and weapon dropped.
+                    if ($by -match '^/\S*DamageTrigger\d*$') { $by = 'a hazard in the level'; $with = '' }
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
                     if ($with -match 'Powersuit\s*$') { $with = '' }
                     # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.
@@ -2271,6 +2279,8 @@ function Add-PantheonLiveLines {
                     $src = New-Object System.Collections.ArrayList   # (a list built step by step: PS 5.1 drops an @() of empty $(if) parts)
                     if ($d.level) { [void]$src.Add("level $($d.level)") }; if ($by) { [void]$src.Add($by) }
                     $withText = ConvertTo-PantheonLiveWeaponText -With $with
+                    # (2026-12-14) An enemy's own copy of a gun ("Tau Sniper Rifle AI"): told without the "AI".
+                    if ($withText) { $withText = $withText -creplace '\s+AI$', '' }
                     $text = "$name $verb" + $(if ($src.Count) { ' by ' + ($src -join ' ') } else { '' }) + $(if ($withText) { " (with $withText)" } else { '' })
                     $notify = ($what -eq 'player' -and $name -ne 'You')
                     # (2026-12-13, the owner's tank hunt) A named copy of a companion (a clone, "Laika", "Hound") dies outright

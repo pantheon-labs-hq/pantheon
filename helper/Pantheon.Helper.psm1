@@ -643,6 +643,9 @@ function Update-PantheonLiveWatch {
     if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { $State.Live = $null; return }
     $now = [Environment]::TickCount
     if ($State.Live -and [math]::Abs($now - $State.Live.checkedAt) -lt 450) { return }
+    # (2026-12-14, the owner: "more resilient to freezing") The overlay's sign that the helper is alive: a ring not
+    # refreshed while this is fresh was dropped on purpose; while this is old the helper is busy and the ring stays.
+    if ($State.Overlay) { $State.Overlay.Box.Beat = [DateTime]::UtcNow }
     if (-not $State.Live) {
         $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
         # (2026-12-13) The squad's Warframes are named from the game data: each Warframe's folder ("/Lotus/Powersuits/
@@ -909,13 +912,13 @@ function Update-PantheonBossGauge {
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     if ($ring) {
-        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; inner = $ring['inner']; label = $ring['label']; state = $ring['state']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
+        $State.Overlay.Box.Gauge = @{ pct = $ring.pct; title = $ring.title; sub = $ring.sub; note = $ring['note']; colour = $ring['colour']; inner = $ring['inner']; label = $ring['label']; state = $ring['state']; clocks = $ring['clocks']; at = $(if ($c) { $c.at / $c.end } else { 0 }); curve = $(if ($c) { $c.curve } else { @() }) }
         $State.Overlay.Box.GaugeAt = [DateTime]::UtcNow
     }
     # (2026-12-13) In a Racket the game's chip counter is at the left, where the rings go: they move right of it.
     $ga0 = $State.Live.activity
     if ($State.Overlay) { $State.Overlay.Box.GaugeX = $(if ($ga0 -and $ga0.kind -eq 'mission' -and $ga0.objective -and $ga0.objective.mode -eq 'racket') { 300 } else { $null }) }
-    if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring['note']; colour = $rring['colour']; segments = $rring['segments']; label = $rring['label'] }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
+    if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring['note']; colour = $rring['colour']; segments = $rring['segments']; label = $rring['label']; clocks = $rring['clocks'] }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
 }
 
 function Update-PantheonJoker {

@@ -4461,6 +4461,24 @@ info={
         '!133.000 Script [Info]: LotusGameRules.lua: persistent enemy was killed!')
     Test-Check 'Live (2026-12-14): a line starting with a stray mark ("!133.000 ...") keeps its time: the boss killed after 21 s, not a negative time' {
         @($bng.events | Where-Object { $_.text -like '* killed after 21 s' }).Count -eq 1 -and @($bng.events | Where-Object { $_.text -like '*after -*' }).Count -eq 0 }
+    $hzd = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hzd -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode991',
+        '40.000 Game [Info]: ZanukaPetAvatar12 was downed by 25 / 24 damage from /Layer2/Layer38/Prefab13/DamageTrigger1 using a DamageTrigger',
+        '300.000 Game [Info]: ZanukaPetAvatar12 was downed by 25 / 24 damage from a level 192 Sump Bloodeye using a TauSniperRifleAI')
+    $hzT = @($hzd.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-14): a level hazard is told as one (no path); an enemy''s gun without its "AI"' {
+        @($hzT | Where-Object { $_ -like '*by a hazard in the level' }).Count -eq 1 -and @($hzT | Where-Object { $_ -like '*Layer*' -or $_ -like '* AI)*' }).Count -eq 0 }
+    # (2026-12-14, the owner: "more resilient to freezing") The rings carry their clocks for the overlay to count itself.
+    $ckA = @{ kind = 'mission'; state = 'playing'; steelPath = $true; bosses = (New-Object System.Collections.ArrayList); blackRain = @{ possible = $true; lastStart = [long]1000000; lastSign = [long]1010000 } }
+    [void]$ckA.bosses.Add(@{ name = 'Hokra Zef'; spawnedAt = [long]1000000 })
+    $ckB = Get-PantheonLiveBossRing -Activity $ckA -NowMs 1030000 -Chance $null
+    $ckR = Get-PantheonLiveRainRing -Activity $ckA -NowMs 1012000 -Chance $null
+    Test-Check 'Overlay (2026-12-14): the boss ring''s "up for" and the rain ring''s "falling for" carry their start, for the overlay to keep counting' {
+        $ckB.sub -eq 'up for 0:30' -and @($ckB.clocks)[0].from -eq 1000000 -and @($ckB.clocks)[0].text -eq 'up for {t}' -and
+        @($ckR.clocks | Where-Object { $_.field -eq 'sub' -and $_.from -eq 1000000 }).Count -eq 1 }
+    $okLines = @(Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') | Where-Object { $_ -match '\$keepFor|\$ck\[.to.\]' }).Count
+    Test-Check 'Overlay (2026-12-14): the overlay keeps a ring while the helper is busy and counts its clocks itself' { $okLines -ge 4 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

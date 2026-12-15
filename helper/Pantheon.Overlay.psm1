@@ -411,7 +411,11 @@ namespace Pantheon {
             foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $pop)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } }
             # (s59) The Portau panel: shown while the helper keeps it fresh (within 3 s).
             $lines = @($Box.Panel)
-            $fresh = $lines.Count -gt 0 -and $Box.PanelAt -and ([DateTime]::UtcNow - [DateTime]$Box.PanelAt).TotalSeconds -lt 3
+            # (2026-12-14, the owner: "more resilient to freezing") A busy helper (its Beat over 2 s old) does not take a
+            # panel or ring away: kept up to 2 minutes; a helper that is running and stopped sending did drop it (3 s).
+            $beatOld = $Box['Beat'] -and ([DateTime]::UtcNow - [DateTime]$Box['Beat']).TotalSeconds -gt 2
+            $keepFor = $(if ($beatOld) { 120 } else { 3 })
+            $fresh = $lines.Count -gt 0 -and $Box.PanelAt -and ([DateTime]::UtcNow - [DateTime]$Box.PanelAt).TotalSeconds -lt $keepFor
             if (-not $fresh) { if ($panel.Visible) { $panel.Hide() } }
             else {
                 $text = $lines -join [char]10
@@ -435,7 +439,20 @@ namespace Pantheon {
             foreach ($gp in @(@($gauge, $gaugeBox, 'Gauge'), @($rainG, $rainBox, 'Rain'))) {
                 $gf = $gp[0]; $gbx = $gp[1]
                 $gd = $Box[$gp[2]]; $gdAt = $Box[$gp[2] + 'At']
-                $gFresh = $gd -and $gdAt -and ([DateTime]::UtcNow - [DateTime]$gdAt).TotalSeconds -lt 3
+                $gFresh = $gd -and $gdAt -and ([DateTime]::UtcNow - [DateTime]$gdAt).TotalSeconds -lt $keepFor
+                # Its clocks counted here, from their start or end, whether the helper has sent anything since or not.
+                if ($gFresh -and $gd['clocks']) {
+                    $g2 = @{}; foreach ($gk0 in @($gd.Keys)) { $g2[$gk0] = $gd[$gk0] }
+                    $nowU = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+                    foreach ($ck in @($gd['clocks'])) {
+                        if (-not $ck) { continue }
+                        $cs = $(if ($ck['to']) { ([long]$ck['to'] - $nowU) / 1000.0 } else { ($nowU - [long]$ck['from']) / 1000.0 })
+                        if ($ck['to'] -and $cs -le 0 -and $ck['after']) { $g2[$ck['field']] = [string]$ck['after']; continue }
+                        $cs = [Math]::Max(0, [Math]::Round($cs))
+                        $g2[$ck['field']] = ([string]$ck['text']).Replace('{t}', ('{0}:{1:00}' -f [int][Math]::Floor($cs / 60), [int]($cs % 60)))
+                    }
+                    $gd = $g2
+                }
                 # A notification slides out from its ring: the ring stays (full: it has come) while it shows.
                 $popHere = ($popBox.phase -ne 'idle' -and $popBox.anchor -eq $gbx.name) -or @($popQ | Where-Object { $_.anchor -eq $gbx.name }).Count
                 if (-not $gFresh -and $popHere) { $gd = @{ pct = 100 }; $gFresh = $true }
