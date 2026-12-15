@@ -655,6 +655,7 @@ function Start-PantheonEeJob {
             $Box.result = Update-PantheonEeLogRead -Settings $Settings
             $Box.state = $(if ($Box.result.ok) { 'done' } else { 'refused' })
         } catch { $Box.state = 'failed'; $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
+        $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # (2026-12-15) what the reading took sets how long the next one waits
     }
     [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')).AddArgument($State.Settings).AddArgument($box)
     $State.EeJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
@@ -1232,25 +1233,83 @@ function Import-PantheonLiveVision {
 }
 
 function Get-PantheonEeLogReadEvery {
-    # How long (ms) before EE.log is read again for the session records: 30 s; while a mission is played, 10 minutes.
+    # How long (ms) after one reading of EE.log for the session records the next may start: while a mission is
+    # played, 10 minutes; otherwise 19 times as long as the last reading took, no less than 30 s, no more than 10
+    # minutes.
     # (2026-12-15, the owner: "more resilient to freezing") Each reading parses the whole log again in a runspace of
-    # its own (13 MB by the end of an evening), and while a mission is played the log changes all the time, so it was
-    # read about once a minute. What a reading leaves behind in memory made the helper's own tidying up long: 0.4 to
-    # 0.5 s each time, a halt of everything the helper does, the overlay's news with it (measured with /api/perf:
-    # 900 MB held, a full collection every ten seconds). Nothing shown during a mission comes from these records
-    # (Heimdall reads the log itself), so during one they wait; once the mission has an outcome, or in a hub, the
-    # 30 s hold again, so the log is read at once when a mission is over. -Override: the checks' own interval
-    # (PANTHEON_EELOG_EVERY_MS), which wins.
-    param($Live, [string]$Override = $env:PANTHEON_EELOG_EVERY_MS)
+    # its own, and what it leaves behind in memory made the helper's own tidying up long: 0.4 to 0.5 s each time, a
+    # halt of everything the helper does, the overlay's news with it (measured with /api/perf: 900 MB held, a full
+    # collection every ten seconds). Nothing shown during a mission comes from these records (Heimdall reads the log
+    # itself), so during one they wait.
+    # (2026-12-15, the owner: "could we be doing this smarter, or more efficiently") Outside a mission the wait was
+    # 30 s counted from a reading's start, and reading a long evening's log took longer than that (55 s of CPU at
+    # 13.7 MB): one reading followed the other, and the helper used a whole processor core for as long as the game
+    # ran. Now the wait counts from a reading's end (Test-PantheonEeLogReadNow) and grows with what the reading cost,
+    # so reading takes a twentieth of the time at most however long the log is. What must not wait is read at once
+    # all the same (Get-PantheonEeLogReadMoment). -Override: the checks' own interval (PANTHEON_EELOG_EVERY_MS),
+    # which wins.
+    param($Live, [long]$LastTookMs = 0, [string]$Override = $env:PANTHEON_EELOG_EVERY_MS)
     if ($Override -match '^\d+$') { return [long]$Override }
     $a = $(if ($Live) { $Live.activity } else { $null })
     if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { return [long]600000 }
-    return [long]30000
+    return [long][Math]::Min([long]600000, [Math]::Max([long]30000, [long](19 * $LastTookMs)))
+}
+
+function Get-PantheonEeLogReadMoment {
+    # (2026-12-15) The moments the session records are wanted at once, whatever the wait: a mission that has its
+    # outcome, and the first place after a mission that is not one (the ship, a town), when what the mission gave is
+    # in the log. Returns a name for the moment that stays the same for as long as it lasts ("outcome|<the mission's
+    # start>", "after|<the last mission's start>"), so each is read for once; $null while a mission is played and
+    # before any mission. -LastMission: the start of the last mission seen (the caller keeps it).
+    param($Activity, [long]$LastMission = 0)
+    if ($Activity -and $Activity.kind -eq 'mission') {
+        if ($Activity.outcome) { return ('outcome|{0}' -f [long]$Activity.startedAt) }
+        return $null
+    }
+    if ($LastMission -gt 0) { return ('after|{0}' -f $LastMission) }
+    return $null
+}
+
+function Test-PantheonEeLogReadNow {
+    # (2026-12-15) Whether a reading for the session records starts now: when one is owed (-Due), when none was made
+    # yet, or when the wait since the last one is over. The wait counts from the reading's end (-EndedAt), and from
+    # its start (-ReadAt) while its end is not known.
+    param([long]$NowMs, [long]$ReadAt = 0, [long]$EndedAt = 0, [long]$EveryMs = 0, [bool]$Due = $false)
+    if ($Due) { return $true }
+    $last = [Math]::Max($ReadAt, $EndedAt)
+    return ($last -le 0 -or ($NowMs - $last) -ge $EveryMs)
+}
+
+function Get-PantheonEeLogReadPlan {
+    # (2026-12-15) What the watch of EE.log does at this look, the log's stamp (its time and length) being -Stamp:
+    # start = whether a reading for the session records starts now, moment = the moment it is read for (or $null).
+    # It keeps the watch's own notes of the game (lastMission, momentSeen, momentDone).
+    # A moment counts once the live reader has read the log up to now: while it catches up after a start it goes
+    # through the evening's missions again, and none of those is news. Nor is the moment the helper finds the game
+    # in (the reading made at the start has it). -Override: see Get-PantheonEeLogReadEvery.
+    param($Watch, $Live, [string]$Stamp, [long]$NowMs, [string]$Override = $env:PANTHEON_EELOG_EVERY_MS)
+    $w = $Watch
+    $caught = [bool]($Live -and ([long]$Live.offset -ge [long]$Live.fileLength))
+    if ($Live -and $Live.activity -and $Live.activity.kind -eq 'mission') { $w.lastMission = [long]$Live.activity.startedAt }
+    $moment = $(if ($caught) { Get-PantheonEeLogReadMoment -Activity $Live.activity -LastMission $w.lastMission } else { $null })
+    if ($caught -and -not $w.momentSeen) { $w.momentSeen = $true; $w.momentDone = $moment }
+    # The log is as it was when the last reading began: nothing new to read, and the moment has been read for.
+    if ($Stamp -eq $w.readStamp) { if ($moment) { $w.momentDone = $moment }; return @{ start = $false; moment = $moment } }
+    $due = [bool]($w.owed -or ($moment -and $moment -ne $w.momentDone))
+    $every = Get-PantheonEeLogReadEvery -Live $Live -LastTookMs $w.tookMs -Override $Override
+    return @{ start = [bool](Test-PantheonEeLogReadNow -NowMs $NowMs -ReadAt $w.readAt -EndedAt $w.endedAt -EveryMs $every -Due $due); moment = $moment }
+}
+
+function Set-PantheonEeLogReadStarted {
+    # (2026-12-15) Notes on the watch that a reading has begun: the log as it was, when, and the moment it is read for.
+    param($Watch, [string]$Stamp, [long]$NowMs, $Moment = $null)
+    $Watch.readStamp = $Stamp; $Watch.readAt = $NowMs; $Watch.handled = $false; $Watch.owed = $false
+    if ($Moment) { $Watch.momentDone = $Moment }
 }
 
 function Update-PantheonEeLogWatch {
-    # When EE.log reading is on and the log changed, re-read it at most every 30 s, during a mission every 10 minutes
-    # (Get-PantheonEeLogReadEvery).
+    # When EE.log reading is on and the log changed, reads it again for the session records: at once at the moments
+    # that must not wait (Get-PantheonEeLogReadMoment), otherwise once the wait is over (Get-PantheonEeLogReadEvery).
     param($State)
     $now = Get-PantheonNowMs
     $w = $State.EeWatch
@@ -1258,6 +1317,10 @@ function Update-PantheonEeLogWatch {
     $w.checkedAt = $now
     if ($State.EeJob -and $State.EeJob.Handle.IsCompleted -and -not $w.handled) {
         $w.handled = $true; $w.lastResult = $State.EeJob.Box.result
+        # (2026-12-15) When the reading ended and how long it took: the next one waits by that.
+        $box = $State.EeJob.Box
+        $w.endedAt = $now
+        $w.tookMs = [Math]::Max([long]0, $(if ($box['finishedAt']) { [long]$box['finishedAt'] } else { $now }) - [long]$box['startedAt'])
         # (2026-12-15) The reading's shell and runspace are let go now, not when the next reading starts.
         try { $State.EeJob.Shell.Dispose() } catch { }
     }
@@ -1267,10 +1330,8 @@ function Update-PantheonEeLogWatch {
     $w.found = $true
     $info = Get-Item -LiteralPath $path
     $stamp = '{0}|{1}' -f $info.LastWriteTimeUtc.Ticks, $info.Length
-    if ($stamp -eq $w.readStamp) { return }
-    $every = Get-PantheonEeLogReadEvery -Live $State.Live
-    if ($w.readAt -gt 0 -and ($now - $w.readAt) -lt $every) { return }
-    if (Start-PantheonEeJob -State $State) { $w.readStamp = $stamp; $w.readAt = $now; $w.handled = $false }
+    $plan = Get-PantheonEeLogReadPlan -Watch $w -Live $State.Live -Stamp $stamp -NowMs $now
+    if ($plan.start -and (Start-PantheonEeJob -State $State)) { Set-PantheonEeLogReadStarted -Watch $w -Stamp $stamp -NowMs $now -Moment $plan.moment }
 }
 
 function Start-PantheonNewsJob {
@@ -2008,7 +2069,10 @@ function Invoke-PantheonApi {
             $me = [System.Diagnostics.Process]::GetCurrentProcess()
             $memory = [ordered]@{ workingSetMb = [int]($me.WorkingSet64 / 1MB); managedMb = [int]([GC]::GetTotalMemory($false) / 1MB); fullCollections = [GC]::CollectionCount(2) }
             $me.Dispose()
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory })
+            # (2026-12-15) The reading of EE.log for the session records runs beside the helper's own steps: how long the
+            # last one took, how long the next one waits by that, and whether one runs now.
+            $records = [ordered]@{ tookMs = [long]$State.EeWatch.tookMs; everyMs = [long](Get-PantheonEeLogReadEvery -Live $State.Live -LastTookMs ([long]$State.EeWatch.tookMs)); reading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
         '/api/live' {
@@ -2034,7 +2098,8 @@ function Invoke-PantheonApi {
             if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Turn EE.log reading on first' }; return }
             $State.EeWatch.readStamp = $null; $State.EeWatch.readAt = 0; $State.EeWatch.checkedAt = 0
             $started = Start-PantheonEeJob -State $State
-            if ($started) { $State.EeWatch.handled = $false }
+            # (2026-12-15) Asked for by hand while a reading runs: one more is owed when it ends, whatever the wait.
+            if ($started) { $State.EeWatch.handled = $false } else { $State.EeWatch.owed = $true }
             Send-PantheonJson -Response $response -Status 202 -Data @{ started = $started }
         }
         '/api/connect/start' {
@@ -2768,7 +2833,8 @@ function Start-PantheonHelper {
         EeJob      = $null
         Live       = $null
         LogWatch   = $null   # (2026-12-12) the EE.log watcher, dev builds only (Pantheon.LogWatch.psm1)
-        EeWatch    = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null }
+        EeWatch    = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null
+            endedAt = [long]0; tookMs = [long]0; lastMission = [long]0; momentDone = $null; momentSeen = $false; owed = $false }   # (2026-12-15) Update-PantheonEeLogWatch
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
@@ -2921,4 +2987,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

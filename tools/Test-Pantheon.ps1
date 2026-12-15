@@ -4594,6 +4594,8 @@ info={
         (Invoke-TestRequest -Path '/api/account/baseline?key=nope' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path "/api/account/baseline?key=$('0' * 64)" -Headers $auth).Status -eq 404 }
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
         $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
+    Test-Check 'Helper (2026-12-15): /api/perf tells how long the last reading of the log for the records took, how long the next one waits and whether one runs' {
+        $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false)\}' }
     # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
     # takes the call and says nothing) is waited for once, up to the time limit, and then left alone for a while: the
     # helper does one thing at a time, and it asked again every 30 s.
@@ -4619,6 +4621,53 @@ info={
         (Get-PantheonEeLogReadEvery -Live (& $rdLive 'hub' $null) -Override '') -eq 30000 -and (Get-PantheonEeLogReadEvery -Live (& $rdLive 'mission' $null) -Override '') -eq 600000 -and
         (Get-PantheonEeLogReadEvery -Live (& $rdLive 'mission' 'succeeded') -Override '') -eq 30000 -and (Get-PantheonEeLogReadEvery -Live $null -Override '') -eq 30000 -and
         (Get-PantheonEeLogReadEvery -Live @{ activity = $null } -Override '') -eq 30000 -and (Get-PantheonEeLogReadEvery -Live (& $rdLive 'mission' $null) -Override '0') -eq 0 }
+    # (2026-12-15, the owner: "could we be doing this smarter, or more efficiently") Outside a mission one reading
+    # followed the other when reading took longer than the 30 s wait: a whole processor core for as long as the game ran.
+    Test-Check 'Helper (2026-12-15): outside a mission the log is read again for the records after 19 times as long as the last reading took (a twentieth of the time at most), no sooner than 30 s, no later than 10 minutes' {
+        (Get-PantheonEeLogReadEvery -Live (& $rdLive 'hub' $null) -LastTookMs 55000 -Override '') -eq 600000 -and (Get-PantheonEeLogReadEvery -Live (& $rdLive 'hub' $null) -LastTookMs 3000 -Override '') -eq 57000 -and
+        (Get-PantheonEeLogReadEvery -Live (& $rdLive 'hub' $null) -LastTookMs 1000 -Override '') -eq 30000 -and (Get-PantheonEeLogReadEvery -Live (& $rdLive 'mission' 'succeeded') -LastTookMs 10000 -Override '') -eq 190000 -and
+        (Get-PantheonEeLogReadEvery -Live (& $rdLive 'mission' $null) -LastTookMs 1000 -Override '') -eq 600000 -and (Get-PantheonEeLogReadEvery -Live (& $rdLive 'hub' $null) -LastTookMs 55000 -Override '0') -eq 0 }
+    Test-Check 'Helper (2026-12-15): the wait for the next reading counts from the last one''s end, not its start; a reading that is owed, and the first one, do not wait' {
+        (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 0 -EndedAt 0 -EveryMs 600000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and
+        (Test-PantheonEeLogReadNow -NowMs 125000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 90000 -EndedAt 0 -EveryMs 30000) -and
+        (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 600000 -Due $true) }
+    Test-Check 'Helper (2026-12-15): the records are wanted at once when a mission has its outcome, and again at the first place after it; not while one is played, nor with no mission yet' {
+        $null -eq (Get-PantheonEeLogReadMoment -Activity @{ kind = 'mission'; startedAt = 5000; outcome = $null }) -and
+        (Get-PantheonEeLogReadMoment -Activity @{ kind = 'mission'; startedAt = 5000; outcome = 'succeeded' } -LastMission 5000) -eq 'outcome|5000' -and
+        (Get-PantheonEeLogReadMoment -Activity @{ kind = 'hub'; startedAt = 9000; outcome = $null } -LastMission 5000) -eq 'after|5000' -and
+        (Get-PantheonEeLogReadMoment -Activity $null -LastMission 5000) -eq 'after|5000' -and $null -eq (Get-PantheonEeLogReadMoment -Activity @{ kind = 'hub'; startedAt = 9000; outcome = $null }) -and
+        (Get-PantheonEeLogReadMoment -Activity @{ kind = 'mission'; startedAt = 7000; outcome = 'failed' } -LastMission 5000) -eq 'outcome|7000' }
+    # (2026-12-15) The watch walked through an evening: a start in the middle of one, a mission, its end, the ship.
+    $rpW = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null; endedAt = [long]0; tookMs = [long]0; lastMission = [long]0; momentDone = $null; momentSeen = $false; owed = $false }
+    $rpLive = @{ offset = 10; fileLength = 500; activity = @{ kind = 'mission'; startedAt = 5000; outcome = 'succeeded' } }
+    $rp1 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's1' -NowMs 100000 -Override ''   # the first reading, the log not read up to now
+    Set-PantheonEeLogReadStarted -Watch $rpW -Stamp 's1' -NowMs 100000 -Moment $rp1.moment; $rpW.endedAt = 150000; $rpW.tookMs = 50000
+    $rpLive.offset = 900; $rpLive.fileLength = 900; $rpLive.activity = @{ kind = 'hub'; startedAt = 9000; outcome = $null }
+    $rp2 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's2' -NowMs 160000 -Override ''   # read up to now, on the ship: where the helper finds the game is not news
+    $rp2Done = $rpW.momentDone
+    $rpLive.activity = @{ kind = 'mission'; startedAt = 200000; outcome = $null }
+    $rp3 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's3' -NowMs 260000 -Override ''   # a mission is played
+    $rpLive.activity.outcome = 'succeeded'
+    $rp4 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's4' -NowMs 300000 -Override ''   # it has its outcome
+    Set-PantheonEeLogReadStarted -Watch $rpW -Stamp 's4' -NowMs 300000 -Moment $rp4.moment; $rpW.endedAt = 350000
+    $rp5 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's5' -NowMs 352000 -Override ''   # the same moment, the log longer
+    $rpLive.activity = @{ kind = 'hub'; startedAt = 360000; outcome = $null }
+    $rp6 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's6' -NowMs 362000 -Override ''   # back on the ship
+    Set-PantheonEeLogReadStarted -Watch $rpW -Stamp 's6' -NowMs 362000 -Moment $rp6.moment; $rpW.endedAt = 412000
+    $rp7 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's7' -NowMs 700000 -Override ''   # on the ship, the log longer, the wait (10 minutes after a reading of 50 s) not over
+    $rp8 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's7' -NowMs 1012000 -Override ''  # the wait over
+    Set-PantheonEeLogReadStarted -Watch $rpW -Stamp 's7' -NowMs 1012000 -Moment $rp8.moment
+    $rp9 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's7' -NowMs 2000000 -Override ''  # the log as it was when the last reading began
+    $rpW.owed = $true
+    $rp10 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's9' -NowMs 2002000 -Override '' # asked for by hand while one ran
+    Set-PantheonEeLogReadStarted -Watch $rpW -Stamp 's9' -NowMs 2002000 -Moment $rp10.moment; $rpW.endedAt = 2003000; $rpW.tookMs = 1000
+    $rp11 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's10' -NowMs 2028000 -Override '' # a quick reading (1 s): the next after 30 s
+    $rp12 = Get-PantheonEeLogReadPlan -Watch $rpW -Live $rpLive -Stamp 's10' -NowMs 2034000 -Override ''
+    Test-Check 'Helper (2026-12-15): the watch through an evening: the first reading at once; where the helper finds the game is not news; none while a mission is played; at once at its outcome and once more back on the ship, each a single time; then only when the wait is over' {
+        $rp1.start -and $null -eq $rp1.moment -and -not $rp2.start -and $rp2.moment -eq 'after|5000' -and $rp2Done -eq 'after|5000' -and -not $rp3.start -and
+        $rp4.start -and $rp4.moment -eq 'outcome|200000' -and -not $rp5.start -and $rp6.start -and $rp6.moment -eq 'after|200000' -and -not $rp7.start -and $rp8.start }
+    Test-Check 'Helper (2026-12-15): the watch: nothing is read while the log is as it was when the last reading began; a reading asked for by hand while one ran is made when it ends, whatever the wait; after a quick reading the next comes 30 s on' {
+        -not $rp9.start -and $rp10.start -and -not $rpW.owed -and -not $rp11.start -and $rp12.start }
     $hubOf = { param($loc) $h = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $h -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', "10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location $loc"); [string]$h.activity.name }
     Test-Check 'Live (2026-12-15): the open worlds'' towns are told by their names (Necralisk, Cetus, Fortuna)' {
         (& $hubOf 'DeimosHub') -eq 'Necralisk' -and (& $hubOf 'CetusHub4') -eq 'Cetus' -and (& $hubOf 'SolarisUnitedHub1') -eq 'Fortuna' -and (& $hubOf 'FornaxCasinoHub') -eq 'Lastbloom Lounge' }
