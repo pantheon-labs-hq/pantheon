@@ -4400,6 +4400,13 @@ info={
     Test-Check 'Live (2026-12-14): the boss ring''s confidence: pending before its bar is read, confirmed once reads agree, pending when a new read disagrees, stale after 8 s unread' {
         $cA.state -eq 'pending' -and $cA.note -eq 'reading its bar' -and $cB.state -eq 'confirmed' -and $cB.pct -eq 80 -and $cC.state -eq 'pending' -and $cC.pct -eq 80 -and $cC.note -eq 'checking the bar' -and
         $cD.state -eq 'stale' -and $cD.note -eq 'last seen 12 s ago' }
+    # (2026-12-14, the overlay drew nothing: its repaint key's format threw, -f taking its values before a + did) The
+    # overlay's own key line, run on a ring with every field.
+    $gkLine = @(Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') | Where-Object { $_ -match '^\s*\$gkey = ' })[0]
+    $gd = @{ pct = 40; title = 'T'; sub = 'S'; note = 'N'; label = '4/9'; colour = @(1, 2, 3); state = 'pending'; inner = @{ pct = 7 } }
+    $ga = @{ Height = 66 }; $gx0 = 10; $gbx = @{ slot = $null }; $gaugeBox = @{ h = 0 }
+    $gkOk = try { Invoke-Expression $gkLine.Trim(); ($gkey -split '\|').Count -eq 10 } catch { $false }
+    Test-Check 'Overlay (2026-12-14): the ring''s repaint key is made without error from every field (state and inner ring included)' { $gkOk }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and

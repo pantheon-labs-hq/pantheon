@@ -447,7 +447,7 @@ namespace Pantheon {
                 # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                 $gx0 = $Box['GaugeX']
                 # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], (@($gd['colour']) -join ',') + [string]$gd['state'], $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
+                $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], ((@($gd['colour']) -join ',') + [string]$gd['state']), $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
                 if ($gkey -ne $gbx.key) {
                     $gbx.key = $gkey; $gbx.data = $gd
                     $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
