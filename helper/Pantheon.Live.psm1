@@ -170,11 +170,11 @@ function New-PantheonLiveActivity {
 # one start to the next 324-494 s, median about 390, and once 286 s (2026-12-11, 50 minutes into a survival); the first
 # 102-124 s on the survival clock.
 $script:LiveForecast = @{
-    bossAfterKill = @(230, 312, 530); bossFirstClock = @(145, 185, 235); bossFirstStart = @(190, 340, 400)
+    bossAfterKill = @(220, 312, 530); bossFirstClock = @(145, 185, 235); bossFirstStart = @(190, 340, 400)
     rainAfterStart = @(280, 390, 500); rainFirstClock = @(100, 115, 130)
     # Every gap seen, in seconds, for the page's chance of a boss in the next 10 s: from a kill to the next announced
     # (25), and from the survival clock to the first (4).
-    bossGapsAfterKill = @(230, 231, 242, 248, 268, 271, 281, 298, 301, 301, 302, 307, 307, 309, 314, 329, 342, 347, 356, 390, 393, 402, 413, 476, 528)
+    bossGapsAfterKill = @(224, 230, 231, 232, 241, 242, 248, 255, 268, 271, 274, 281, 298, 301, 301, 302, 307, 307, 308, 309, 314, 329, 342, 347, 356, 390, 393, 402, 413, 431, 476, 528)
     bossGapsFirstClock = @(150, 166, 173, 219, 231)   # 150: the owner's Tau cascade, 2026-12-11
 }
 
@@ -2241,6 +2241,8 @@ function Add-PantheonLiveLines {
                     $what = $(if ($isPlayer) { 'player' } else { 'companion' })
                     $by = $m.Groups['src'].Value -replace '\|ENEMY\|', '' -replace '\s+', ' '
                     $by = $by.Trim(); $with = $m.Groups['with'].Value
+                    # (2026-12-14) The game writes a Hokra as "Hokra-Sten" here; everywhere else Heimdall says "Hokra Sten".
+                    $by = $by -creplace '^Hokra-(?=[A-Z])', 'Hokra '
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
                     if ($with -match 'Powersuit\s*$') { $with = '' }
                     # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.

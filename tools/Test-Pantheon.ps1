@@ -2956,7 +2956,7 @@ info={
         )
         $lv2 = Get-PantheonLiveView -Live $lb -NowMs 1797013000000; $lt = @($lv2.events).text
         $lv2.activity.name -eq 'Bounty: Kill Black Rain Enemies' -and ($lt -contains 'Mission chosen: Bounty: Kill Black Rain Enemies') -and ($lt -contains 'Mission started: Bounty: Kill Black Rain Enemies') -and
-        ($lt -contains 'You were downed (with Soldato Quad Pistols)') -and ($lt -contains 'A companion was downed by level 192 Hokra-Skoth') -and
+        ($lt -contains 'You were downed (with Soldato Quad Pistols)') -and ($lt -contains 'A companion was downed by level 192 Hokra Skoth') -and
         @($lv2.activity.downs)[0].with -eq 'TscSoldatoQuadPistols' -and
         (ConvertTo-PantheonLiveMissionName -Name 'SURVIVAL (FORNAX)') -eq 'SURVIVAL (FORNAX)' -and
         (ConvertTo-PantheonLiveMissionName -Name '/Lotus/Language/TauMafiaBounties/Challenge_TauKillWithSlotMachineWeaponChallenge_Name') -eq 'Bounty: Kill With Slot Machine Weapon' -and
@@ -3071,9 +3071,9 @@ info={
             '212.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!'
             '240.000 Script [Info]: LotusGameRules.lua: persistent enemy was killed!')
         $f2 = Get-PantheonLiveForecast -Activity $fc.activity
-        $after = $f2.boss.after -eq 'kill' -and $f2.boss.from -eq (& $ms 470) -and $f2.boss.likely -eq (& $ms 552) -and $f2.boss.likelyFrom -eq (& $ms 522) -and $f2.boss.likelyTo -eq (& $ms 582) -and $f2.boss.base -eq (& $ms 240) -and @($f2.boss.gaps).Count -eq 25 -and @($f1.boss.gaps).Count -eq 5 -and $f2.rain.after -eq 'start' -and $f2.rain.from -eq (& $ms 420)
+        $after = $f2.boss.after -eq 'kill' -and $f2.boss.from -eq (& $ms 460) -and $f2.boss.likely -eq (& $ms 552) -and $f2.boss.likelyFrom -eq (& $ms 522) -and $f2.boss.likelyTo -eq (& $ms 582) -and $f2.boss.base -eq (& $ms 240) -and @($f2.boss.gaps).Count -eq 32 -and @($f1.boss.gaps).Count -eq 5 -and $f2.rain.after -eq 'start' -and $f2.rain.from -eq (& $ms 420)
         $lines = @($fc.events | Where-Object { $_.kind -eq 'forecast' }).text; $h = [char]0x00BD   # ½ (this file is read as ANSI)
-        $told = ($lines -contains ('Next boss most likely in 4{0} min to 5{0} min (it can be 4 min to 9 min)' -f $h)) -and ($lines -contains ('Next Black Rain usually in about 6{0} min (4{0} min to 8{0} min)' -f $h))
+        $told = ($lines -contains ('Next boss most likely in 4{0} min to 5{0} min (it can be 3{0} min to 9 min)' -f $h)) -and ($lines -contains ('Next Black Rain usually in about 6{0} min (4{0} min to 8{0} min)' -f $h))
         Update-PantheonLiveForecast -Live $fc -NowMs (& $ms 400)
         $early = @($fc.events | Where-Object { $_.notify -and $_.kind -eq 'forecast' }).Count -eq 0
         $fc.fileLength = [long]$fc.offset + 1000   # the log not read up to now: no warning yet
@@ -4447,6 +4447,12 @@ info={
         '11.000 Sys [Info]: Dialogue: Boolean Accuse')
     Test-Check 'Live (2026-12-14): a right accusation names its mystery and says the culprit can be confronted' {
         @($rcu.events | Where-Object { $_.text -eq 'Culprit identified for The First Block: you can now confront the guilty party' }).Count -eq 1 }
+    $hks = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hks -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode991',
+        '50.000 Game [Info]: ZanukaPetAvatar12 was downed by 25 / 24 damage from a level 221 Hokra-Sten using a TscEsoptrolystSuitB')
+    Test-Check 'Live (2026-12-14): a Hokra named "Hokra-Sten" by the game is told as "Hokra Sten"' {
+        @($hks.events | Where-Object { $_.text -like '*Hokra Sten*' -and $_.text -notlike '*Hokra-*' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
@@ -4463,7 +4469,7 @@ info={
     Test-Check 'Live (2026-12-14): Hokra Sten has his warning (the artillery barrage from his head ring), from the owner' {
         (Get-Module Pantheon.Live).Invoke({ $script:LiveBossWarnings['Hokra Sten'] }) -like '*artillery barrage*' }
     Test-Check 'Live (2026-12-14): a companion named by its kind (Panzer Vulpaphyla) is kept with who downed it; a turned enemy is not' {
-        @($cpk.activity.downs | Where-Object { $_.who -eq 'Panzer Vulpaphyla' -and $_.what -eq 'companion' -and $_.by -eq 'Hokra-Sten' }).Count -eq 1 -and
+        @($cpk.activity.downs | Where-Object { $_.who -eq 'Panzer Vulpaphyla' -and $_.what -eq 'companion' -and $_.by -eq 'Hokra Sten' }).Count -eq 1 -and
         @($cpk.activity.downs | Where-Object { $_.who -eq 'Drowner Soldato' }).Count -eq 0 }
     # (2026-12-14, the owner's pickup) A hub's numbered quest item is told; the bare hub flag is not.
     $qi = New-PantheonLiveState -Path 'none'
