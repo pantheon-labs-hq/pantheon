@@ -1919,7 +1919,9 @@ function Add-PantheonLiveLines {
                     # mines in too: one of the owner's 9 plates fell to his MOA's clone.
                     $avn = $m.Groups['av'].Value
                     $mw = $(if ($mw) { $(if ($Live.self -and $mw -eq $Live.self) { 'You' } else { $mw }) } elseif ($avn -match '^TennoAvatar') { 'A Warframe' } elseif ($avn -match 'Clone') { 'A clone' } elseif ($avn -match 'Pet|Sentinel|Kubrow|Kavat|Moa|Predasite|Vulpaphyla|Hound') { 'A companion' } else { 'An ally' })
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)"
+                    # (2026-12-14, the owner: "assume the ninth mine is the one that ends the bossfight")
+                    if ($a['thumperMines'] -eq 9) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent the ninth mine into the Thumper: its last plate breaks and the fight is won" }
+                    elseif ($a['thumperMines'] -lt 9) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$mw sent a mine into the Thumper ($($a['thumperMines']) so far: its armour has 9 plates)" }
                 }
             }
             'thumperLaser' {
