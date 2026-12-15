@@ -480,7 +480,7 @@ function ConvertTo-PantheonLiveItemName {
 # challenge's own line). A timed challenge not here is flagged by the log watcher.
 # (2026-12-13, the owner) The Assassination one runs 6 minutes from reaching the twins, not from the mission's start:
 # its clock starts at the twins' first arena line ('twins').
-$script:LiveJobLimits = @{ TauFastCompleteVeryHardChallenge = 360; TauAssassinationFastCompleteVeryHardChallenge = 360 }
+$script:LiveJobLimits = @{ TauFastCompleteVeryHardChallenge = 360; TauFastCompleteHardChallenge = 360; TauAssassinationFastCompleteVeryHardChallenge = 360 }
 $script:LiveJobClockFrom = @{ TauAssassinationFastCompleteVeryHardChallenge = 'twins' }
 
 function Get-PantheonLiveBountyClock {
