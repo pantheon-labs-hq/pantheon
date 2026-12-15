@@ -4360,11 +4360,14 @@ info={
     Add-PantheonLiveLines -Live $tw -Lines @('80.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  TRANSITION CINEMATIC')
     foreach ($q in 1..3) { [void](Update-PantheonLiveBossBar -Activity $tw.activity -Fill 0.8 -Colour 'health' -NowMs $q) }
     $tw15 = Get-PantheonLiveAssassinRings -Activity $tw.activity
+    $twGrey = @(foreach ($q in 1..3) { Update-PantheonLiveBossBar -Activity $tw.activity -Fill 0.6 -Colour 'grey' -NowMs 9 })
+    Add-PantheonLiveLines -Live $tw -Lines @('85.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS PHASE 2: EXECUTE')
+    $twEx = Get-PantheonLiveAssassinRings -Activity $tw.activity
     Add-PantheonLiveLines -Live $tw -Lines @(        '90.000 Script [Info]: SentientTwinArenaScript.lua: New Arena State:  BOSS DEFEATED')
     $tw2 = Get-PantheonLiveAssassinRings -Activity $tw.activity
     Test-Check 'Live (2026-12-14): the twins'' double ring (phase 1 outside, 2 inside), the bar moving only on 3 agreeing reads and never up within a phase; defeated once beaten; a solo companion copy is not a squad''s' {
         $null -eq $tw0 -and $tw1.title -eq 'Jeldrin & Zoff' -and $tw1.pct -eq 50 -and $tw1.sub -eq 'phase 1: inside' -and $tw1.inner.pct -eq 100 -and $twUp -eq 0.5 -and -not ($twOdd -contains $true) -and
-        $tw15.pct -eq 0 -and $tw15.label -eq '80%' -and $tw15.inner.pct -eq 80 -and $tw15.sub -eq 'phase 2: halfway' -and $tw2.sub -eq 'defeated' -and
+        $tw15.pct -eq 0 -and $tw15.label -eq '80%' -and $tw15.inner.pct -eq 80 -and $tw15.sub -eq 'phase 2: halfway' -and -not ($twGrey -contains $true) -and $twEx.label -eq '0%' -and $twEx.inner.pct -eq 0 -and $tw2.sub -eq 'defeated' -and
         @($tw.events | Where-Object { $_.text -like 'A companion (LaikaTest) died*' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and

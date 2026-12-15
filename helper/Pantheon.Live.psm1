@@ -209,6 +209,9 @@ function Update-PantheonLiveBossBar {
     param($Activity, [double]$Fill, [string]$Colour, [long]$NowMs)
     $a = $Activity
     if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
+    # (2026-12-14, the twins at their execute stage) A grey read is the bar's empty track, not health (it read as 60% on
+    # an empty bar): it never moves the ring.
+    if ($Colour -eq 'grey') { return $false }
     $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
     $l = $a['bossBarReads'].list
@@ -253,7 +256,7 @@ function Get-PantheonLiveAssassinRings {
     if (-not $n -and [int]$bo['phases'] -eq 2) {
         $st = [int]$bo['stage']; $ph = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' })
         $cur = $(if ($bar -and [int]$bar.stage -eq [math]::Max(1, $st)) { $bar } else { $null })
-        $v = $(if ($cur) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$cur.fill))) } else { 100 })
+        $v = $(if ($ph -eq 'execute') { 0 } elseif ($cur) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$cur.fill))) } else { 100 })
         $vc = $(if ($cur -and $cols.ContainsKey([string]$cur.colour)) { $cols[[string]$cur.colour] } else { $cols.health })
         if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc } } }
         return @{ pct = $v; title = [string]$bo.name; sub = "phase 1: $ph"; colour = $vc; label = "$v%"; inner = @{ pct = 100; segments = 0; colour = $vc } }
