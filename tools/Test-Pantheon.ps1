@@ -5103,7 +5103,7 @@ info={
     $lw = New-PantheonLogWatchState -Root $lwRoot -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
     Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 1000
     $lwLive.watchBuffer.Add('4.0 Sys [Info]: a brand new kind of line 7')
-    $lwLive.activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; enemies = @{ GenericDisarmed = 3; FooLancer = 2; FooNewKubrowThing = 1 } }
+    $lwLive.activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; enemies = @{ GenericDisarmed = 3; FooLancer = 2; FooNewKubrowPetThing = 1; CombatKubrow = 28; FortressCombatKubrow = 4; CorruptedCombatKubrow = 2; Kubrow = 3 } }
     Update-PantheonLogWatch -Watch $lw -Live $lwLive -NowMs 2000
     Save-PantheonLogWatchTypes -Watch $lw -NowMs 2000
     $lwFeed = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" })
@@ -5155,7 +5155,10 @@ info={
     Test-Check 'Log watcher (2026-12-12): catalog noise, lines nothing reads and the caught-up summary are counted' { $lw.counts.noise -eq 1 -and $lw.counts.unknown -ge 2 -and ($lwFeed -join ' ') -match 'caughtUp' }
     Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
     Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
-    Test-Check 'Log watcher (2026-12-12): a companion-like creature the page would show as an enemy is flagged once; ones the page drops (GenericDisarmed) and real enemies are not' { @($lwFeed | Where-Object { $_ -match 'flag\s+FooNewKubrowThing' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'GenericDisarmed looks|FooLancer looks' }
+    Test-Check 'Log watcher (2026-12-12): a companion-like creature the page would show as an enemy is flagged once; ones the page drops (GenericDisarmed) and real enemies are not' { @($lwFeed | Where-Object { $_ -match 'flag\s+FooNewKubrowPetThing' }).Count -eq 1 -and ($lwFeed -join ' ') -notmatch 'GenericDisarmed looks|FooLancer looks' }
+    # (2026-12-15) The Grineer's Drahks and a plain Kubrow are enemies, and the page shows them as such: no flag.
+    Test-Check 'Log watcher (2026-12-15): a Drahk, a Kuva Drahk, a Corrupted Drahk and a plain Kubrow are enemies, not companions: none is flagged (a Kubrow is a companion only as a pet)' {
+        ($lwFeed -join ' ') -notmatch '(?<![A-Za-z])(CombatKubrow|FortressCombatKubrow|CorruptedCombatKubrow|Kubrow) looks' -and @($lwFeed | Where-Object { $_ -match 'looks like a companion' }).Count -eq 1 }
     # (2026-12-15) A mission that succeeded goes on to extraction: no flag; a failed one still played is flagged.
     $lwOk = @{ activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; outcome = 'succeeded'; faction = 'Grineer'; enemyLevels = '1-5'; objective = @{} } }
     $lwBad = @{ activity = @{ kind = 'mission'; startedAt = 500; state = 'playing'; outcome = 'failed'; faction = 'Grineer'; enemyLevels = '1-5'; objective = @{} } }

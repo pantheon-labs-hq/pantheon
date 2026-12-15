@@ -49,7 +49,11 @@ $script:LogWatchTermRules = @(
 )
 # Creatures the game makes that are not enemies (the owner's Carpo Incursion, 2026-12-12): the player's companion and its
 # Void Bond clones, the hound's parts, the pickup guide, and enemies made again when disarmed.
-$script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPickupGuide|GenericDisarmed|\w*Sentinel\w*|\w*Kubrow\w*|\w*Kavat\w*|\w*Predasite\w*|\w*Vulpaphyla\w*|\w*MoaPet\w*|\w*Helminth\w*)$'
+# (2026-12-15) A Kubrow only as a pet (KubrowPet). The Grineer's Drahks are Kubrows by their kind: CombatKubrow (a
+# Drahk), FortressCombatKubrow (a Kuva Drahk) and CorruptedCombatKubrow (a Corrupted Drahk) in the page's enemy table,
+# and the game makes a plain Kubrow too. With any kind that held the word taken for a companion, each of them was
+# flagged as a companion the page shows as an enemy, and the page was right.
+$script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPickupGuide|GenericDisarmed|\w*Sentinel\w*|\w*KubrowPet\w*|\w*Kavat\w*|\w*Predasite\w*|\w*Vulpaphyla\w*|\w*MoaPet\w*|\w*Helminth\w*)$'
 
 # The page's own rule for creatures that are not enemies (app\js\engine\enemies.js).
 $script:LogWatchPageNotEnemy = $null
