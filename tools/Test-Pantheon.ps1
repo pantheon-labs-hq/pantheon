@@ -4550,6 +4550,60 @@ info={
     $perfRoute = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the helper''s own steps take, and needs the token' {
         @($perfRoute.steps | Where-Object { $_.step -eq 'AlecaFrame watch' -and $_.n -ge 1 }).Count -eq 1 -and $perfRoute.since -gt 0 -and (Invoke-TestRequest -Path '/api/perf').Status -eq 401 }
+    # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
+    # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
+    # again when one changes. /api/perf counts both.
+    $kaAns = { param($n) $r = @(((Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json).answers | Where-Object { $_.answer -eq $n }); if ($r.Count) { $r[0] } else { [pscustomobject]@{ made = 0; kept = 0 } } }
+    $kaSessions = { @(((Invoke-TestRequest -Path '/api/eelog' -Headers $auth).Body | ConvertFrom-Json).sessions).Count }
+    $kaE0 = & $kaAns 'eelog'
+    $kaS0 = & $kaSessions; [void](& $kaSessions); [void](& $kaSessions)
+    $kaE1 = & $kaAns 'eelog'
+    $kaDir = Join-Path $env:PANTHEON_HOME 'eelog\sessions'
+    New-Item -ItemType Directory -Path $kaDir -Force | Out-Null
+    $kaOld = @(Get-ChildItem -LiteralPath $kaDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending)
+    $kaNew = Join-Path $kaDir ($(if ($kaOld.Count) { [string]([long]$kaOld[0].BaseName + 1) } else { '1795000000000' }) + '.json')
+    if ($kaOld.Count) { Copy-Item -LiteralPath $kaOld[0].FullName -Destination $kaNew } else { [IO.File]::WriteAllText($kaNew, '{"startedAt":1795000000000,"readAt":1795000001000,"displayName":"KeptTenno","activities":[],"trades":[],"inventoryRefreshes":[]}') }
+    $kaS1 = & $kaSessions
+    Remove-Item -LiteralPath $kaNew -Force
+    $kaS2 = & $kaSessions
+    $kaKey = $profBody.key
+    $kaMissions = { @(((Invoke-TestRequest -Path "/api/missions?key=$kaKey" -Headers $auth).Body | ConvertFrom-Json).missions).Count }
+    $kaM0 = & $kaMissions; [void](& $kaMissions)
+    $kaMA = & $kaAns 'missions'
+    $kaLedger = Join-Path (Join-Path (Join-Path $env:PANTHEON_HOME 'accounts') $kaKey) 'missions.jsonl'
+    $kaHad = Test-Path -LiteralPath $kaLedger
+    $kaBytes = $null; if ($kaHad) { $kaBytes = [IO.File]::ReadAllBytes($kaLedger) }
+    [IO.File]::AppendAllText($kaLedger, "`n" + '{"id":"1-2","startedAt":1,"endedAt":2,"node":"SolNodeKept","name":"Kept (Test)"}' + "`n")
+    $kaM1 = & $kaMissions
+    if ($kaHad) { [IO.File]::WriteAllBytes($kaLedger, $kaBytes) } else { Remove-Item -LiteralPath $kaLedger -Force }
+    $kaM2 = & $kaMissions
+    $kaBase = { (Invoke-TestRequest -Path "/api/account/baseline?key=$key1" -Headers $auth).Body }
+    $kaB1 = & $kaBase; $kaB2 = & $kaBase
+    $kaBA = & $kaAns 'baseline'
+    $kaMeta = Get-Item -LiteralPath (Join-Path (Join-Path (Join-Path $env:PANTHEON_HOME 'accounts') $key1) 'meta.json')
+    $kaMeta.LastWriteTimeUtc = $kaMeta.LastWriteTimeUtc.AddSeconds(2)
+    $kaB3 = & $kaBase
+    $kaBB = & $kaAns 'baseline'
+    $kaRaw = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body
+    Test-Check 'Helper (2026-12-15): the kept sessions'' answer is sent again as kept while its files are the same; a new session file, and its going, change it' {
+        $kaE1.kept -gt $kaE0.kept -and $kaS0 -lt 20 -and $kaS1 -eq $kaS0 + 1 -and $kaS2 -eq $kaS0 }
+    Test-Check 'Helper (2026-12-15): the missions'' answer is kept while the ledger is the same; a row added, and taken away again, change it' {
+        $kaMA.kept -ge 1 -and $kaM1 -eq $kaM0 + 1 -and $kaM2 -eq $kaM0 }
+    Test-Check 'Helper (2026-12-15): the baseline is kept while the account''s files are the same and made again when one is written; a bad key is still refused' {
+        $kaB1 -and $kaB1 -ceq $kaB2 -and $kaBA.kept -ge 1 -and $kaB3 -ceq $kaB1 -and $kaBB.made -eq $kaBA.made + 1 -and
+        (Invoke-TestRequest -Path '/api/account/baseline?key=nope' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path "/api/account/baseline?key=$('0' * 64)" -Headers $auth).Status -eq 404 }
+    Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
+        $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
+    $hubOf = { param($loc) $h = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $h -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', "10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location $loc"); [string]$h.activity.name }
+    Test-Check 'Live (2026-12-15): the open worlds'' towns are told by their names (Necralisk, Cetus, Fortuna)' {
+        (& $hubOf 'DeimosHub') -eq 'Necralisk' -and (& $hubOf 'CetusHub4') -eq 'Cetus' -and (& $hubOf 'SolarisUnitedHub1') -eq 'Fortuna' -and (& $hubOf 'FornaxCasinoHub') -eq 'Lastbloom Lounge' }
+    $aig = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $aig -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode991',
+        '300.000 Game [Info]: ZanukaPetAvatar12 was downed by 193 / 192 damage from a level 156 Rogue Voidrig using a NechroTechAILongGun')
+    $aigT = @($aig.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-15): an enemy''s gun with "AI" inside its name is told without it (Nechro Tech Long Gun)' {
+        @($aigT | Where-Object { $_ -like '*Nechro Tech Long Gun*' }).Count -eq 1 -and @($aigT | Where-Object { $_ -clike '*AI*' }).Count -eq 0 }
     Test-Check 'Live (2026-12-15): Convoy: an elite squad named, a delivery counted, mines counted (not a down), endless (a Fissure bonus); a reward screen with no rewards told once after 30 s' {
         @($cv.events | Where-Object { $_.text -eq 'Elite squad 1 spawned: Dax Mounted Knockback Commander, Dax Mounted Bomber' }).Count -eq 1 -and
             @($cv.events | Where-Object { $_.text -eq 'Convoy 1 delivered' }).Count -eq 1 -and $cv.activity['mines'].disarmed -eq 1 -and $cv.activity['mines'].shot -eq 1 -and
@@ -4866,6 +4920,16 @@ info={
     $lwFeed = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" })
     $lwAgain = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Reader test 2>&1 | ForEach-Object { "$_" }) -join ' '
     $lwNode = @(powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\Read-PantheonLogWatch.ps1') -Root $lwRoot -Lexicon node 2>&1 | ForEach-Object { "$_" }) -join ' '
+    # (2026-12-15, the owner: "more resilient to freezing") The helper's loop has the files written on a thread of their
+    # own (they took it up to two seconds, once a minute): the same files as written at once.
+    $lwAtOnce = [IO.File]::ReadAllText((Join-Path $lwRoot 'types.json')); $lwWords = [IO.File]::ReadAllText((Join-Path $lwRoot 'lexicon.json'))
+    Remove-Item -LiteralPath (Join-Path $lwRoot 'types.json'), (Join-Path $lwRoot 'lexicon.json') -Force
+    Save-PantheonLogWatchTypes -Watch $lw -NowMs 2000 -Background
+    $lwStarted = $null -ne $lw['saveJob']
+    $lwWaited = Wait-PantheonLogWatchSave -Watch $lw -Ms 60000
+    $lwRead = { param($n) $p = Join-Path $lwRoot $n; if (Test-Path -LiteralPath $p) { [IO.File]::ReadAllText($p) } else { '' } }
+    Test-Check 'Log watcher (2026-12-15): its files written on a thread of their own are the same as written at once, and no fault is kept' {
+        $lwStarted -and $lwWaited -and $lwAtOnce.Length -gt 100 -and (& $lwRead 'types.json') -ceq $lwAtOnce -and (& $lwRead 'lexicon.json') -ceq $lwWords -and -not $lw['saveError'] -and $null -eq $lw['saveJob'] }
     Test-Check 'Log watcher (2026-12-12): catalog noise, lines nothing reads and the caught-up summary are counted' { $lw.counts.noise -eq 1 -and $lw.counts.unknown -ge 2 -and ($lwFeed -join ' ') -match 'caughtUp' }
     Test-Check 'Log watcher (2026-12-12): a new kind of line after catching up is fed with its type; the reader''s mark then shows nothing new' { ($lwFeed -join ' ') -match 'Sys \[Info\]: a brand new kind of line #' -and $lwAgain -match 'Nothing new' }
     Test-Check 'Log watcher (2026-12-12): a node''s name is taken from the star chart''s hover line' { $lwNode -match 'SolNode999\s+Test Moon' }
@@ -6339,6 +6403,21 @@ info={
     $updDir = Join-Path $scratch 'warframe-logs'
     New-Item -ItemType Directory -Path $updDir -Force | Out-Null
     $updWrite = { param($name, $lines) [System.IO.File]::WriteAllText((Join-Path $updDir $name), (@($lines) -join "`r`n"), (New-Object System.Text.UTF8Encoding($false))) }
+    # (2026-12-15, the owner: "more resilient to freezing") Which Warframe.x64.exe is the game: Windows is asked for a
+    # process's command line once (it takes a third of a second), not every time. Made-up processes, no real question.
+    $wpAsked = New-Object System.Collections.ArrayList
+    $wpAsk = { param($id) [void]$wpAsked.Add($id); if ($id -eq 101) { 'Warframe.x64.exe -cluster:public' } else { 'Warframe.x64.exe -silent -applet:/EE/Types/Framework/ContentUpdate' } }
+    $wpBoth = { @(@{ Id = 101; Start = '5000'; Window = $true }, @{ Id = 102; Start = '6000'; Window = $false }) }
+    $wp1 = Get-PantheonWarframeProcesses -List $wpBoth -Ask $wpAsk
+    $wp2 = Get-PantheonWarframeProcesses -List $wpBoth -Ask $wpAsk
+    $wpAfterTwo = $wpAsked.Count
+    $wp3 = Get-PantheonWarframeProcesses -List { @(@{ Id = 102; Start = '6000'; Window = $false }) } -Ask $wpAsk
+    $wp4 = Get-PantheonWarframeProcesses -List { @(@{ Id = 102; Start = '7000'; Window = $false }) } -Ask { param($id) [void]$wpAsked.Add($id); 'Warframe.x64.exe' }
+    $wp5 = Get-PantheonWarframeProcesses -List { @(@{ Id = 103; Start = '8000'; Window = $true }) } -Ask { param($id) [void]$wpAsked.Add($id); throw 'no answer' }
+    $wp6 = Get-PantheonWarframeProcesses -List { @(@{ Id = 103; Start = '8000'; Window = $false }) } -Ask { param($id) [void]$wpAsked.Add($id); throw 'no answer' }
+    $wp7 = Get-PantheonWarframeProcesses -List { @() } -Ask $wpAsk
+    Test-Check 'Updater (2026-12-15): which process is the game is asked of Windows once per process; the update tool is not the game; a process id given anew is asked anew; with no answer a window means the game' {
+        $wp1.game -and $wp2.game -and $wpAfterTwo -eq 2 -and -not $wp3.game -and $wp4.game -and $wp5.game -and -not $wp6.game -and -not $wp7.game -and $wpAsked.Count -eq 5 }
     Test-Check 'Plan 32: the installed build is the newest "Build Label" of the game''s two logs; a build label loses what follows its date; with no log there is none' {
         $none = Get-PantheonInstalledBuild -LogDir $updDir
         & $updWrite 'EE.log' @('0.071 Sys [Diag]: Process Command-line: ', '0.071 Sys [Diag]: Build Label: 2026.10.28.09.54 Retail Windows x64 [Stripped]')

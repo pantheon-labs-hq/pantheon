@@ -311,13 +311,53 @@ function Initialize-PantheonUpdaterNative {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 }
 
+# (2026-12-15) "<process id>|<its start time>" -> 'game' or 'tool': asked of Windows once per process.
+$script:UpdProcessKinds = @{}
+
 function Get-PantheonWarframeProcesses {
     # { game: the game itself is running (not its update or optimize tool, which are the same exe started with
     #   -applet), launcher: the launcher's processes }.
+    # (2026-12-15, the owner: "more resilient to freezing") Which Warframe.x64.exe is the game is in its command line,
+    # which only Windows' WMI tells, in a third of a second: every 15 seconds the helper's loop, and with it the
+    # overlay's news, stood still that long. The processes are now listed by name (about 10 ms) and WMI is asked once
+    # per process, its answer kept by the process's id and start time.
+    # -List and -Ask: for the checks (the processes as @{ Id; Start; Window }; a process id's command line, $null when
+    # it has gone).
+    param([scriptblock]$List = $null, [scriptblock]$Ask = $null)
     $game = $false
-    try {
-        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name = 'Warframe.x64.exe'" -ErrorAction Stop)) { if ([string]$p.CommandLine -notmatch '-applet:') { $game = $true } }
-    } catch { $game = [bool](Get-Process -Name 'Warframe.x64' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }) }
+    $found = @()
+    if ($List) { $found = @(& $List) }
+    else {
+        foreach ($p in @([System.Diagnostics.Process]::GetProcessesByName('Warframe.x64'))) {
+            try { $found += @{ Id = [int]$p.Id; Start = $(try { [string]$p.StartTime.Ticks } catch { '' }); Window = ($p.MainWindowHandle -ne [IntPtr]::Zero) } } catch { } finally { $p.Dispose() }
+        }
+    }
+    $here = @{}
+    foreach ($f in $found) {
+        $key = "$($f.Id)|$($f.Start)"
+        $here[$key] = $true
+        $kind = [string]$script:UpdProcessKinds[$key]
+        if (-not $kind) {
+            $asked = $false; $gone = $false; $cmd = ''
+            try {
+                if ($Ask) { $c = & $Ask $f.Id; if ($null -eq $c) { $gone = $true } else { $cmd = [string]$c }; $asked = $true }
+                else {
+                    $w = @(Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$f.Id) AND Name = 'Warframe.x64.exe'" -ErrorAction Stop)
+                    if ($w.Count) { $cmd = [string]$w[0].CommandLine } else { $gone = $true }
+                    $asked = $true
+                }
+            } catch { $asked = $false }
+            if ($gone) { continue }
+            if ($asked) {
+                $kind = $(if ($cmd -match '-applet:') { 'tool' } else { 'game' })
+                # Kept only with a start time: an id alone is given to another process later.
+                if ($f.Start) { $script:UpdProcessKinds[$key] = $kind }
+            }
+            elseif ($f.Window) { $kind = 'game' }   # WMI gave no answer: a window of its own means the game (asked again next time)
+        }
+        if ($kind -eq 'game') { $game = $true }
+    }
+    foreach ($k in @($script:UpdProcessKinds.Keys)) { if (-not $here.ContainsKey($k)) { $script:UpdProcessKinds.Remove($k) } }
     $launcher = @(Get-Process -Name 'Launcher' -ErrorAction SilentlyContinue | Where-Object { try { Test-PantheonLauncherPath $_.Path } catch { $false } })
     return [pscustomobject]@{ game = $game; launcher = $launcher }
 }

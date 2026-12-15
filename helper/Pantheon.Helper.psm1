@@ -195,6 +195,39 @@ function Send-PantheonJson {
     Send-PantheonResponse -Response $Response -Status $Status -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($json))
 }
 
+function Send-PantheonKeptAnswer {
+    # (2026-12-15, the owner: "more resilient to freezing") Some answers take the helper half a second to make (the
+    # kept sessions, the mission ledger, the account's baseline), and the page asks for them over and over: one every
+    # ten seconds, all of them after each reading of the log. The helper does one thing at a time, so the overlay's
+    # news stood still each time (a tenth of the time, measured with /api/perf). An answer is kept as it was sent,
+    # under -Name, with -Stamp: what it was made from (its files' sizes and times of writing, the settings it goes
+    # by). Sent again from here while the stamp is the same ($true); else $false, and the caller makes it and sends it
+    # with Send-PantheonJsonKept.
+    param($State, $Response, [string]$Name, [string]$Stamp)
+    if (-not $State.PSObject.Properties['Answers'] -or -not $State.Answers) { return $false }
+    $a = $State.Answers[$Name]
+    if (-not $a -or $a.stamp -cne $Stamp) { return $false }
+    $a.kept++
+    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $a.body
+    return $true
+}
+
+function Send-PantheonJsonKept {
+    # Sends -Data as Send-PantheonJson does, and keeps what was sent under -Name with -Stamp (at most 24 answers and
+    # 12 MB of them: past that all are let go, and made again when next asked for).
+    param($State, $Response, [string]$Name, [string]$Stamp, $Data)
+    $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10))
+    if ($State.PSObject.Properties['Answers']) {
+        if (-not $State.Answers) { $State.Answers = @{} }
+        $made = 1; $kept = 0
+        if ($State.Answers.ContainsKey($Name)) { $made += [int]$State.Answers[$Name].made; $kept = [int]$State.Answers[$Name].kept }
+        $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name) { $held += $State.Answers[$n].body.Length } }
+        if ($State.Answers.Count -ge 24 -or $held + $body.Length -gt 12MB) { $State.Answers.Clear() }
+        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept }
+    }
+    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $body
+}
+
 function Get-PantheonContentType {
     param([string]$Extension)
     switch ($Extension.ToLowerInvariant()) {
@@ -720,10 +753,13 @@ function Update-PantheonLiveWatch {
     Add-PantheonPerf -State $State -Name 'live: clues and the log watcher' -Watch $sw
     # The next boss and Black Rain: a warning once their window opens (only once the log is read up to now).
     Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    Add-PantheonPerf -State $State -Name 'live: the forecast' -Watch $sw
     Update-PantheonOverlay -State $State
+    Add-PantheonPerf -State $State -Name 'live: the toasts' -Watch $sw
     Update-PantheonBossGauge -State $State
+    Add-PantheonPerf -State $State -Name 'live: the boss and Black Rain rings' -Watch $sw
     Update-PantheonSiphonRings -State $State
-    Add-PantheonPerf -State $State -Name 'live: forecast and overlay' -Watch $sw
+    Add-PantheonPerf -State $State -Name 'live: the siphon rings and the time left' -Watch $sw
     Update-PantheonJoker -State $State
     Add-PantheonPerf -State $State -Name 'live: the Joker look' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
@@ -1826,9 +1862,14 @@ function Invoke-PantheonApi {
             # breaks ties), with its source, time and any conflicts. Lets a profile-only account show, and
             # labels where each value came from.
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
-            $base = Get-PantheonAccountBaseline -Settings $State.Settings -Key ([string]$query['key'])
-            if (-not $base) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such account' }; return }
-            Send-PantheonJson -Response $response -Status 200 -Data $base
+            # (2026-12-15) Kept while the files it is made from are the same (Send-PantheonKeptAnswer).
+            $bKey = [string]$query['key']
+            $bStamp = Get-PantheonAccountBaselineStamp -Settings $State.Settings -Key $bKey
+            if (-not ($bStamp -and (Send-PantheonKeptAnswer -State $State -Response $response -Name "baseline|$bKey" -Stamp $bStamp))) {
+                $base = Get-PantheonAccountBaseline -Settings $State.Settings -Key $bKey
+                if (-not $base) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such account' }; return }
+                Send-PantheonJsonKept -State $State -Response $response -Name "baseline|$bKey" -Stamp $bStamp -Data $base
+            }
         }
         '/api/account/refresh' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
@@ -1868,25 +1909,31 @@ function Invoke-PantheonApi {
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
             $user = Get-PantheonUserSettings -Settings $State.Settings
             $k = [string]$query['key']
-            # s58: the Archimedea setups (the game writes them once a week, when its screen is first opened) come from
-            # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
-            $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
-            $sessions = @($kept | Select-Object -First 20)
-            $conquests = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'conquests') { @($_.conquests) } } | Where-Object { $_ })
-            # (s59) purchases from vendors, from every kept session (the page prices them from the shop table).
-            $purchases = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'purchases') { @($_.purchases) } } | Where-Object { $_ })
-            # (2026-12-12) trades with players, from every kept session, for Seshat
-            $trades = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'trades') { @($_.trades) } } | Where-Object { $_ })
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{
-                setting    = $user.eelog
-                found      = [bool]$State.EeWatch.found
-                reading    = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted)
-                lastResult = $State.EeWatch.lastResult
-                sessions   = @($sessions)
-                conquests  = @($conquests)
-                purchases  = @($purchases)
-                trades     = @($trades)
-            })
+            # (2026-12-15) Kept while the kept sessions, the account's name and the reading's own state are the same
+            # (Send-PantheonKeptAnswer): the page asks every ten seconds.
+            $eeReading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted)
+            $eeStamp = (Get-PantheonEeSessionsStamp -Settings $State.Settings -Key $k) + "|$($user.eelog)|$([bool]$State.EeWatch.found)|$eeReading|" + [string]($State.EeWatch.lastResult | ConvertTo-Json -Compress -Depth 4)
+            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp)) {
+                # s58: the Archimedea setups (the game writes them once a week, when its screen is first opened) come from
+                # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
+                $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
+                $sessions = @($kept | Select-Object -First 20)
+                $conquests = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'conquests') { @($_.conquests) } } | Where-Object { $_ })
+                # (s59) purchases from vendors, from every kept session (the page prices them from the shop table).
+                $purchases = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'purchases') { @($_.purchases) } } | Where-Object { $_ })
+                # (2026-12-12) trades with players, from every kept session, for Seshat
+                $trades = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'trades') { @($_.trades) } } | Where-Object { $_ })
+                Send-PantheonJsonKept -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp -Data ([ordered]@{
+                    setting    = $user.eelog
+                    found      = [bool]$State.EeWatch.found
+                    reading    = $eeReading
+                    lastResult = $State.EeWatch.lastResult
+                    sessions   = @($sessions)
+                    conquests  = @($conquests)
+                    purchases  = @($purchases)
+                    trades     = @($trades)
+                })
+            }
         }
         '/api/perf' {
             # (2026-12-15) How long the helper's own steps take (Add-PantheonPerf): what holds the live companion up; and
@@ -1895,7 +1942,22 @@ function Invoke-PantheonApi {
             $p = $State.Perf
             $steps = @()
             if ($p) { foreach ($k in @($p.steps.Keys | Sort-Object)) { $s = $p.steps[$k]; $steps += [ordered]@{ step = $k; n = $s.n; avgMs = [math]::Round($s.total / [math]::Max(1, $s.n), 1); maxMs = $s.max; maxAt = $s.maxAt; slow = $s.slow } } }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $(if ($p) { @($p.slow) } else { @() }); overlayFaults = $(if ($State.OverlayFaults) { @($State.OverlayFaults) } else { @() }) })
+            # (Lists built outside $( ): one entry, or none, came out of it as an object instead of a list.)
+            $slow = @(); if ($p) { $slow = @($p.slow) }
+            $faults = @(); if ($State.OverlayFaults) { $faults = @($State.OverlayFaults) }
+            # answers: how often each kind of kept answer was made anew, and how often it was sent as kept.
+            $answers = @()
+            if ($State.PSObject.Properties['Answers'] -and $State.Answers) {
+                foreach ($g in @($State.Answers.Keys | Group-Object { ([string]$_ -split '\|', 2)[0] } | Sort-Object Name)) {
+                    $made = 0; $keptN = 0; foreach ($n in $g.Group) { $made += [int]$State.Answers[$n].made; $keptN += [int]$State.Answers[$n].kept }
+                    $answers += [ordered]@{ answer = $g.Name; made = $made; kept = $keptN }
+                }
+            }
+            # memory: what the helper holds (a helper grown large is halted longer by its own tidying up of memory).
+            $me = [System.Diagnostics.Process]::GetCurrentProcess()
+            $memory = [ordered]@{ workingSetMb = [int]($me.WorkingSet64 / 1MB); managedMb = [int]([GC]::GetTotalMemory($false) / 1MB); fullCollections = [GC]::CollectionCount(2) }
+            $me.Dispose()
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
         '/api/live' {
@@ -1908,8 +1970,13 @@ function Invoke-PantheonApi {
             # P1: the account's mission ledger (kept forever), newest first. ?limit= caps it (0 = all).
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
             $lim = 0; [void][int]::TryParse([string]$query['limit'], [ref]$lim)
-            $rows = @(Get-PantheonMissions -Settings $State.Settings -Key ([string]$query['key']) -Limit $lim)
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ missions = @($rows) })
+            # (2026-12-15) Kept while the ledger's file is the same (Send-PantheonKeptAnswer).
+            $mKey = [string]$query['key']
+            $mStamp = (Get-PantheonMissionsStamp -Settings $State.Settings -Key $mKey) + "|$lim"
+            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Name "missions|$mKey|$lim" -Stamp $mStamp)) {
+                $rows = @(Get-PantheonMissions -Settings $State.Settings -Key $mKey -Limit $lim)
+                Send-PantheonJsonKept -State $State -Response $response -Name "missions|$mKey|$lim" -Stamp $mStamp -Data ([ordered]@{ missions = @($rows) })
+            }
         }
         '/api/eelog/read' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
@@ -2658,7 +2725,7 @@ function Start-PantheonHelper {
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
-        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; Perf = $null; OverlayFaults = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
+        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; Perf = $null; OverlayFaults = $null; Answers = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null

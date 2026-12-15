@@ -230,4 +230,15 @@ function Get-PantheonAccountBaseline {
     }
 }
 
-Export-ModuleMember -Function Get-PantheonAccountBaseline, Resolve-PantheonMergeField, Get-PantheonSourceChain
+function Get-PantheonAccountBaselineStamp {
+    # (2026-12-15) What Get-PantheonAccountBaseline is made from, without reading it: the size and time of writing of
+    # the account's files it takes its values from, and the kept sessions. The same text: the same baseline ('' for a
+    # key that is none).
+    param($Settings, [string]$Key)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return '' }
+    $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key
+    $parts = @(foreach ($n in 'meta.json', 'summary.json', 'source-de-profile.json', 'inventory.json') { Get-PantheonFileStamp -Path (Join-Path $dir $n) })
+    return ($parts -join '|') + '|' + (Get-PantheonEeSessionsStamp -Settings $Settings -Key $Key)
+}
+
+Export-ModuleMember -Function Get-PantheonAccountBaseline, Get-PantheonAccountBaselineStamp, Resolve-PantheonMergeField, Get-PantheonSourceChain

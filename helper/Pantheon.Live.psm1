@@ -1369,7 +1369,8 @@ function Get-PantheonLiveHubName {
     param([string]$Location)
     $base = $Location -replace '_HUB$', ''
     $names = @{ FornaxDocksHub1 = 'Manifold 90-BF'; FornaxJunkyardHub2 = 'Elder Rustgarden'; FornaxCasinoHub = 'Lastbloom Lounge'; PeritaHub = 'World-Seeder Oasis'
-        ZarimanHub = 'Chrysalith'; EntratiLabHub = 'Sanctum Anatomica'; HexHub = 'Hollvania Central Mall' }
+        ZarimanHub = 'Chrysalith'; EntratiLabHub = 'Sanctum Anatomica'; HexHub = 'Hollvania Central Mall'
+        DeimosHub = 'Necralisk'; CetusHub4 = 'Cetus'; CetusHub = 'Cetus'; SolarisUnitedHub1 = 'Fortuna'; SolarisUnitedHub = 'Fortuna' }   # (2026-12-15) the open worlds' towns
     if ($names.ContainsKey($base)) { return $names[$base] }
     return $base
 }
@@ -2280,7 +2281,8 @@ function Add-PantheonLiveLines {
                     if ($d.level) { [void]$src.Add("level $($d.level)") }; if ($by) { [void]$src.Add($by) }
                     $withText = ConvertTo-PantheonLiveWeaponText -With $with
                     # (2026-12-14) An enemy's own copy of a gun ("Tau Sniper Rifle AI"): told without the "AI".
-                    if ($withText) { $withText = $withText -creplace '\s+AI$', '' }
+                    # (2026-12-15) Also inside the name: a Rogue Voidrig's "NechroTechAILongGun" is the Nechro Tech Long Gun.
+                    if ($withText) { $withText = $withText -creplace '\s+AI$', '' -creplace '\bAI(?=[A-Z][a-z])', '' }
                     $text = "$name $verb" + $(if ($src.Count) { ' by ' + ($src -join ' ') } else { '' }) + $(if ($withText) { " (with $withText)" } else { '' })
                     $notify = ($what -eq 'player' -and $name -ne 'You')
                     # (2026-12-13, the owner's tank hunt) A named copy of a companion (a clone, "Laika", "Hound") dies outright

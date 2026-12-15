@@ -1355,21 +1355,92 @@ function Update-PantheonEeReread {
     return $n
 }
 
+# (2026-12-15, the owner: "more resilient to freezing") A kept session as read from its file, by the file's path, with
+# the file's size and time of writing. Reading all fifty (1.4 MB of JSON) took a third of a second each time the page
+# asked, and the helper does one thing at a time: the overlay's news waited. A file is now read again only when it has
+# changed. What is given out is shared between calls: its readers only read it.
+$script:EeSessionFiles = @{}
+
 function Get-PantheonEeSessions {
     param($Settings, [int]$Limit = 50)
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
-    return @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit |
-        ForEach-Object { Read-PantheonJsonFile -Path $_.FullName } | Where-Object { $_ })
+    $out = New-Object System.Collections.ArrayList
+    $seen = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
+        $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
+        $kept = $script:EeSessionFiles[$f.FullName]
+        $data = $(if ($kept -and $kept.stamp -ceq $stamp) { $kept.data } else { $null })
+        if (-not $data) {
+            $data = Read-PantheonJsonFile -Path $f.FullName
+            # A file that could not be read just now is not kept as such: it is tried again next time.
+            if ($data) { $script:EeSessionFiles[$f.FullName] = @{ stamp = $stamp; data = $data } }
+        }
+        $seen[$f.FullName] = $true
+        if ($data) { [void]$out.Add($data) }
+    }
+    # Files that have gone (or another folder's, in the checks) are dropped once there are more than the fifty kept
+    # and a few (a parsed session takes about a third of a megabyte).
+    if ($script:EeSessionFiles.Count -gt 60) { foreach ($k in @($script:EeSessionFiles.Keys)) { if (-not $seen.ContainsKey($k)) { $script:EeSessionFiles.Remove($k) } } }
+    return @($out)
 }
+
+function Get-PantheonFileStamp {
+    # A file's size and time of writing ("none" when it is not there): the same text, the same file.
+    param([string]$Path)
+    $fi = New-Object IO.FileInfo $Path
+    if (-not $fi.Exists) { return 'none' }
+    return "$($fi.Length):$($fi.LastWriteTimeUtc.Ticks)"
+}
+
+function Get-PantheonEeSessionsStamp {
+    # (2026-12-15) What the kept sessions are right now, without reading them: the name, size and time of writing of
+    # each file Get-PantheonEeSessions would read. With -Key also the list of accounts and the account's own name
+    # file, which Get-PantheonEeSessionsForAccount goes by. The same text: the same sessions.
+    param($Settings, [string]$Key = '', [int]$Limit = 50)
+    $sb = New-Object System.Text.StringBuilder
+    $dir = Get-PantheonEeSessionsDir -Settings $Settings
+    if (Test-Path -LiteralPath $dir) {
+        foreach ($f in @((New-Object IO.DirectoryInfo $dir).GetFiles('*.json') | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
+            [void]$sb.Append("$($f.Name):$($f.Length):$($f.LastWriteTimeUtc.Ticks)|")
+        }
+    }
+    if ($Key) {
+        $root = Get-PantheonAccountsRoot -Settings $Settings
+        [void]$sb.Append('accounts:' + (Get-PantheonFileStamp -Path (Join-Path $root 'accounts.json')) + '|')
+        if ($Key -match '^[0-9a-f]{64}$') { [void]$sb.Append('name:' + (Get-PantheonFileStamp -Path (Join-Path (Join-Path $root $Key) 'source-de-profile.json')) + '|') }
+    }
+    return $sb.ToString()
+}
+
+function Get-PantheonMissionsStamp {
+    # (2026-12-15) The account's mission ledger as a file: the same text, the same missions.
+    param($Settings, [string]$Key)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return 'none' }
+    return (Get-PantheonFileStamp -Path (Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key))
+}
+
+$script:EeDisplayNames = @{}   # (2026-12-15) the profile file's path -> @{ stamp; name }
 
 function Get-PantheonAccountDisplayName {
     # The display name Pantheon knows for an account (from its DE profile), or $null.
+    # (2026-12-15) Kept by the profile file's size and time of writing: the file is 90 KB, and reading it for the one
+    # name took a tenth of a second in every answer about the account's sessions.
     param($Settings, [string]$Key)
     if ($Key -notmatch '^[0-9a-f]{64}$') { return $null }
-    $p = Read-PantheonJsonFile -Path (Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'source-de-profile.json')
-    if ($p -and ($p.PSObject.Properties.Name -contains 'displayName') -and $p.displayName) { return [string]$p.displayName }
-    return $null
+    $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'source-de-profile.json'
+    $stamp = Get-PantheonFileStamp -Path $path
+    $kept = $script:EeDisplayNames[$path]
+    if ($kept -and $kept.stamp -ceq $stamp) { return $kept.name }
+    $p = Read-PantheonJsonFile -Path $path
+    $name = $null
+    if ($p -and ($p.PSObject.Properties.Name -contains 'displayName') -and $p.displayName) { $name = [string]$p.displayName }
+    # Kept when the file was read, or is not there; a file that could not be read just now is tried again.
+    if ($p -or $stamp -eq 'none') {
+        if ($script:EeDisplayNames.Count -gt 50) { $script:EeDisplayNames.Clear() }
+        $script:EeDisplayNames[$path] = @{ stamp = $stamp; name = $name }
+    }
+    return $name
 }
 
 function Get-PantheonEeSessionsForAccount {
@@ -1795,4 +1866,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

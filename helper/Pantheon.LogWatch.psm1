@@ -114,6 +114,7 @@ function New-PantheonLogWatchState {
         windowAt = [long]0; newInWindow = New-Object System.Collections.ArrayList
         caughtUp = $false; lastEventId = [long]0; flagged = @{}; snapshot = $null; outcomeSeenAt = [long]0
         lexicon = @{}; lexiconDirty = $false
+        saveJob = $null; saveSpace = $null; saveError = ''   # (2026-12-15) the files being written on a thread of their own
         recent = New-Object System.Collections.Generic.Queue[string]; pending = New-Object System.Collections.ArrayList
         context = @{ mission = $null; node = $null; missionType = $null; faction = $null; tileset = $null; enemySpec = $null; levels = $null }
         startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -428,24 +429,92 @@ function Update-PantheonLogWatch {
     $a = $Live.activity
     if ($a -and $a.Contains('enemyInfo') -and $a.enemyInfo) { foreach ($k in @($a.enemyInfo.Keys)) { $n = $a.enemyInfo[$k]['name']; if ($n) { Set-PantheonLogWatchMeaning -Watch $Watch -Category 'creature' -Term $k -Meaning $n -From 'Defense Next spawn line' } } }
     Complete-PantheonLogWatchSituations -Watch $Watch -NowMs $NowMs
-    if (($Watch.dirty -or $Watch.lexiconDirty) -and $NowMs - $Watch.savedAt -ge $script:LogWatchSaveMs) { Save-PantheonLogWatchTypes -Watch $Watch -NowMs $NowMs }
+    if (($Watch.dirty -or $Watch.lexiconDirty) -and $NowMs - $Watch.savedAt -ge $script:LogWatchSaveMs) { Save-PantheonLogWatchTypes -Watch $Watch -NowMs $NowMs -Background }
+}
+
+# Makes and writes types.json and lexicon.json from what Save-PantheonLogWatchTypes hands it. It runs either where it
+# is called or in a runspace of its own (its text is given to it), so it uses nothing of this module.
+$script:LogWatchSaveScript = {
+    param($a)
+    try {
+        $enc = New-Object Text.UTF8Encoding $false
+        $t = $a.types
+        $list = @($a.typeKeys | Sort-Object { -$t[$_].count } | ForEach-Object {
+            $e = $t[$_]; if (-not $e) { return }
+            [ordered]@{ type = $_; status = $e.status; rule = $e.rule; count = $e.count; first = $e.first; last = $e.last; example = $e.example } })
+        $doc = [ordered]@{ savedAt = $a.now; overflow = $a.overflow; counts = $a.counts; types = $list }
+        $tmp = Join-Path $a.root 'types.json.tmp'
+        [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5), $enc)
+        Move-Item -LiteralPath $tmp -Destination (Join-Path $a.root 'types.json') -Force
+        $terms = @($a.terms | Sort-Object { $_.category }, { -$_.count } | ForEach-Object {
+            # A term's scripts may be added to while this runs: their names are copied out in one step (again, when
+            # one was added just then).
+            $term = $_; $sc = @()
+            for ($try = 0; $try -lt 3; $try++) { try { $sk = [object[]]::new($term.scripts.Count); $term.scripts.Keys.CopyTo($sk, 0); $sc = @($sk | Where-Object { $_ } | Sort-Object); break } catch { } }
+            [ordered]@{ term = $_.term; category = $_.category; meaning = $_.meaning; meaningFrom = $_.meaningFrom; count = $_.count; first = $_.first; last = $_.last; scripts = $sc } })
+        $cats = [ordered]@{}; foreach ($g in ($terms | Group-Object { $_.category } | Sort-Object Name)) { $cats[$g.Name] = [ordered]@{ terms = $g.Count; withMeaning = @($g.Group | Where-Object { $_.meaning }).Count } }
+        $ltmp = Join-Path $a.root 'lexicon.json.tmp'
+        [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $a.now; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5), $enc)
+        Move-Item -LiteralPath $ltmp -Destination (Join-Path $a.root 'lexicon.json') -Force
+    } catch { $a.error = [string]$_.Exception.Message }
+    $a.done = $true
+}
+
+function Complete-PantheonLogWatchSave {
+    # Ends a save that ran on its own thread: its shell is let go and what went wrong, if anything, is kept (saveError).
+    param($Watch)
+    $job = $Watch['saveJob']
+    if (-not $job) { return }
+    try { if ($job.Handle.IsCompleted) { [void]$job.Shell.EndInvoke($job.Handle) } else { $job.Shell.Stop() } } catch { }
+    try { $job.Shell.Dispose() } catch { }
+    $Watch['saveError'] = [string]$job.Arg.error
+    if (-not $job.Arg.done -and -not $Watch['saveError']) { $Watch['saveError'] = 'the save did not end' }
+    $Watch['saveJob'] = $null
+}
+
+function Wait-PantheonLogWatchSave {
+    # Waits (up to -Ms) for a save started with -Background; $true once none is under way.
+    param($Watch, [int]$Ms = 30000)
+    $job = $Watch['saveJob']
+    if (-not $job) { return $true }
+    if (-not $job.Handle.IsCompleted) { [void]$job.Handle.AsyncWaitHandle.WaitOne($Ms) }
+    if (-not $job.Handle.IsCompleted) { return $false }
+    Complete-PantheonLogWatchSave -Watch $Watch
+    return $true
 }
 
 function Save-PantheonLogWatchTypes {
     # types.json: every type with its sorting, count, first and last time and an example (local only: examples hold names).
-    param($Watch, [long]$NowMs)
-    $list = @($Watch.types.Keys | Sort-Object { -$Watch.types[$_].count } | ForEach-Object {
-        $e = $Watch.types[$_]; [ordered]@{ type = $_; status = $e.status; rule = $e.rule; count = $e.count; first = $e.first; last = $e.last; example = $e.example } })
-    $doc = [ordered]@{ savedAt = $NowMs; overflow = $Watch.overflow; counts = $Watch.counts; types = $list }
-    $tmp = Join-Path $Watch.root 'types.json.tmp'
-    [IO.File]::WriteAllText($tmp, ($doc | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
-    Move-Item -LiteralPath $tmp -Destination (Join-Path $Watch.root 'types.json') -Force
-    $terms = @($Watch.lexicon.Values | Sort-Object { $_.category }, { -$_.count } | ForEach-Object { [ordered]@{ term = $_.term; category = $_.category; meaning = $_.meaning; meaningFrom = $_.meaningFrom; count = $_.count; first = $_.first; last = $_.last; scripts = @($_.scripts.Keys | Sort-Object) } })
-    $cats = [ordered]@{}; foreach ($g in ($terms | Group-Object { $_.category } | Sort-Object Name)) { $cats[$g.Name] = [ordered]@{ terms = $g.Count; withMeaning = @($g.Group | Where-Object { $_.meaning }).Count } }
-    $ltmp = Join-Path $Watch.root 'lexicon.json.tmp'
-    [IO.File]::WriteAllText($ltmp, ([ordered]@{ savedAt = $NowMs; categories = $cats; terms = $terms } | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
-    Move-Item -LiteralPath $ltmp -Destination (Join-Path $Watch.root 'lexicon.json') -Force
+    # lexicon.json: the log's own words.
+    # (2026-12-15, the owner: "more resilient to freezing") The two files hold every type and word seen (ten megabytes
+    # by now), and making them took the helper a second and a half to two seconds, once a minute, on the thread the
+    # overlay's news comes from: the longest halt there was (measured with /api/perf). -Background (the helper's loop):
+    # they are made and written on a thread of their own. The tables are handed over as they are (a table can be read
+    # by one thread while another writes to it), with the lists of their keys and entries copied first; while one save
+    # is still under way the next waits for a later look.
+    param($Watch, [long]$NowMs, [switch]$Background)
+    if ($Watch['saveJob']) {
+        if (-not $Watch['saveJob'].Handle.IsCompleted) { if ($Background) { return }; [void]$Watch['saveJob'].Handle.AsyncWaitHandle.WaitOne(60000) }
+        Complete-PantheonLogWatchSave -Watch $Watch
+        # What went wrong with the last save is told in the feed, each different text once.
+        if ($Watch['saveError'] -and $Watch['saveErrorTold'] -ne $Watch['saveError']) {
+            $Watch['saveErrorTold'] = $Watch['saveError']
+            Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'flag' -Text ("The watcher's own files were not written: " + $Watch['saveError']) -Data ([ordered]@{ key = 'save' })
+        }
+    }
+    $typeKeys = [object[]]::new($Watch.types.Count); $Watch.types.Keys.CopyTo($typeKeys, 0)
+    $terms = [object[]]::new($Watch.lexicon.Count); $Watch.lexicon.Values.CopyTo($terms, 0)
+    $arg = @{ root = $Watch.root; now = $NowMs; overflow = $Watch.overflow; counts = $Watch.counts.Clone(); types = $Watch.types; typeKeys = $typeKeys; terms = $terms; error = ''; done = $false }
     $Watch.savedAt = $NowMs; $Watch.dirty = $false; $Watch.lexiconDirty = $false
+    if (-not $Background) {
+        & $script:LogWatchSaveScript $arg
+        if ($arg.error) { throw $arg.error }
+        return
+    }
+    if (-not $Watch['saveSpace']) { $rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $Watch['saveSpace'] = $rs }
+    $ps = [powershell]::Create(); $ps.Runspace = $Watch['saveSpace']
+    [void]$ps.AddScript($script:LogWatchSaveScript.ToString()).AddArgument($arg)
+    $Watch['saveJob'] = @{ Shell = $ps; Handle = $ps.BeginInvoke(); Arg = $arg }
 }
 
 function Update-PantheonLogWatchArchive {
@@ -503,4 +572,4 @@ function Update-PantheonLogWatchArchive {
     } finally { $fs.Dispose() }
 }
 
-Export-ModuleMember -Function Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes
+Export-ModuleMember -Function Wait-PantheonLogWatchSave, Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes

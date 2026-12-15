@@ -2455,6 +2455,41 @@
       "prefix": "Script [Info]: InlineLoadout.lua: ",
       "status": "noise",
       "note": "a loadout saved from the mission screen"
+    },
+    {
+      "match": "^Script \\[Info\\]: (?:NecramechControl|EntratiDoppelgangerSpawner|GruzlingAdvancedSpawnScript|EntratiLabChallengeMgr|SandSpawner|WorldSeederDescent|InfestedMicroplanetQuestTown)\\.lua: ",
+      "status": "noise",
+      "note": "level scripts of Deimos and the Sanctum setting up their spawns (a Gruzzling's coming is read from its own line)"
+    },
+    {
+      "match": "^  Avatar: Necramech\\w+# ",
+      "status": "noise",
+      "note": "the second line of a Necramech spawner's report"
+    },
+    {
+      "match": "^AI \\[Warning\\]: Agent \\w+#? can't melee because it has no weapon\\.$",
+      "status": "noise",
+      "note": "an enemy with no melee weapon asked to melee"
+    },
+    {
+      "match": "^Game \\[Error\\]: Child script  ?'\\w+' failed to start for \\w+#!$",
+      "status": "noise",
+      "note": "a script of a unit that could not start"
+    },
+    {
+      "prefix": "Script [Error]: Failed to created child context for function OnUpdateSessionSettings, script: /Lotus/Interface/InlineLoadout.lua",
+      "status": "noise",
+      "note": "the loadout screen's script after a session change"
+    },
+    {
+      "prefix": "Sys [Info]: Found bayonet weapon!",
+      "status": "noise",
+      "note": "a weapon with a bayonet equipped"
+    },
+    {
+      "prefix": "Script [Info]: Hub.lua: Needs mission seed",
+      "status": "noise",
+      "note": "a hub being set up"
     }
   ]
 }
