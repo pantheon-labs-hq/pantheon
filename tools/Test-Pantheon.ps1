@@ -4513,11 +4513,15 @@ info={
         $cA.state -eq 'pending' -and $cA.note -eq 'reading its bar' -and $cB.state -eq 'confirmed' -and $cB.pct -eq 80 -and $cC.state -eq 'pending' -and $cC.pct -eq 80 -and $cC.note -eq 'checking the bar' -and
         $cD.state -eq 'stale' -and $cD.note -eq 'last seen 12 s ago' }
     # (2026-12-14, the overlay drew nothing: its repaint key's format threw, -f taking its values before a + did) The
-    # overlay's own key line, run on a ring with every field.
-    $gkLine = @(Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') | Where-Object { $_ -match '^\s*\$gkey = ' })[0]
+    # overlay's own key function (Get-PantheonOverlayGaugeKey), called on a ring with every field, and on one with
+    # hardly any under a box 54 rows high.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $gd = @{ pct = 40; title = 'T'; sub = 'S'; note = 'N'; label = '4/9'; colour = @(1, 2, 3); state = 'pending'; inner = @{ pct = 7 } }
-    $ga = @{ Height = 66 }; $gx0 = 10; $gbx = @{ slot = $null }; $gaugeBox = @{ h = 0 }
-    $gkOk = try { Invoke-Expression $gkLine.Trim(); ($gkey -split '\|').Count -eq 10 } catch { $false }
+    $gkOk = try {
+        $gkey = Get-PantheonOverlayGaugeKey -Data $gd -AreaHeight 66 -X0 10 -BoxHeight ''
+        $gkey2 = Get-PantheonOverlayGaugeKey -Data @{ pct = 5; title = 'T' } -AreaHeight 1080 -X0 $null -BoxHeight 54
+        ($gkey -split '\|').Count -eq 10 -and $gkey -ceq '40|T|S|N|66|10|4/9|1,2,3pending|7|' -and $gkey2 -ceq '5|T|||1080|||||54'
+    } catch { $false }
     Test-Check 'Overlay (2026-12-14): the ring''s repaint key is made without error from every field (state and inner ring included)' { $gkOk }
     $rku = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $rku -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -4589,11 +4593,10 @@ info={
     Test-Check 'Overlay (2026-12-14): the boss ring''s "up for" and the rain ring''s "falling for" carry their start, for the overlay to keep counting' {
         $ckB.sub -eq 'up for 0:30' -and @($ckB.clocks)[0].from -eq 1000000 -and @($ckB.clocks)[0].text -eq 'up for {t}' -and
         @($ckR.clocks | Where-Object { $_.field -eq 'sub' -and $_.from -eq 1000000 }).Count -eq 1 }
-    # (2026-12-15) The overlay counts its pieces' clocks itself: the function is inside the overlay's own script (it runs
-    # on its thread), and is taken from there to be run here.
+    # (2026-12-15) The overlay counts its pieces' clocks itself. The function is one of the overlay's parts: the module
+    # makes it known here just as on the overlay's own thread, and it is called here as it is.
     Test-Check 'Overlay (2026-12-15): a piece''s clocks are counted by the overlay itself: up from a start, down to an end (then its "after" text), rounded up where asked, or as the share of a span left' {
-        $ovText = Get-Content -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Raw
-        Invoke-Expression ([regex]::Match($ovText, '(?s)    function Resolve-PantheonOverlayClocks \{.*?\n    \}\r?\n').Value)
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
         $ck1 = Resolve-PantheonOverlayClocks -NowMs 1075000 -Data @{ sub = 'x'; note = 'y'; left = 1.0; clocks = @(
             @{ field = 'sub'; text = 'up for {t}'; from = [long]1000000 }, @{ field = 'note'; text = 'Next in about {t}'; to = [long]1100000; after = 'Next any moment' },
             @{ field = 'left'; to = [long]1076500; span = 3000 }, @{ field = 'text'; text = 'Bounty: {t}'; to = [long]1075200; up = $true }) }
@@ -5723,6 +5726,8 @@ info={
         ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File } | Where-Object { $_.Extension -eq '.ps1' -or $_.Extension -eq '.psm1' })
     $crFound = New-Object System.Collections.ArrayList
     $crTries = 0
+    $crText = New-Object System.Collections.ArrayList
+    $crCmds = 0; $crCalls = 0
     foreach ($crFile in $crFiles) {
         $crTokens = $null; $crErrors = $null
         $crAst = [System.Management.Automation.Language.Parser]::ParseFile($crFile.FullName, [ref]$crTokens, [ref]$crErrors)
@@ -5731,10 +5736,35 @@ info={
             if ($crTry.CatchClauses.Count -gt 2 -or @($crTry.CatchClauses | Where-Object { $_.CatchTypes.Count -gt 1 }).Count -gt 0) {
                 [void]$crFound.Add($crFile.Name + ' line ' + $crTry.Extent.StartLineNumber) }
         }
+        # (2026-12-15) Text run as code, for the second rule below: the command Invoke-Expression (or its short name), a
+        # script block made from text ([scriptblock]::Create, NewScriptBlock, GetScriptBlock) and text handed to the
+        # engine to run or to fill in (InvokeScript, ExpandString). Looked for in the parsed script, so the words in a
+        # comment or inside a text, as here, do not count.
+        foreach ($crPiece in $crAst.FindAll({ param($crNode) $crNode -is [System.Management.Automation.Language.CommandAst] -or $crNode -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+            if ($crPiece -is [System.Management.Automation.Language.CommandAst]) {
+                $crCmds++
+                $crName = $crPiece.GetCommandName()
+                if ($crName -and @('Invoke-Expression', 'iex') -contains $crName) { [void]$crText.Add($crFile.Name + ' line ' + $crPiece.Extent.StartLineNumber + ': ' + $crName) }
+                continue
+            }
+            $crCalls++
+            $crMember = [string]$crPiece.Member.Extent.Text
+            if (($crMember -eq 'Create' -and $crPiece.Static -and $crPiece.Expression.Extent.Text -match '^\[(System\.Management\.Automation\.)?scriptblock\]$') -or
+                @('NewScriptBlock', 'GetScriptBlock', 'InvokeScript', 'ExpandString') -contains $crMember) {
+                [void]$crText.Add($crFile.Name + ' line ' + $crPiece.Extent.StartLineNumber + ': ' + $crPiece.Expression.Extent.Text + ' ' + $crMember) }
+        }
     }
     if ($crFound.Count -gt 0) { Write-Host ('      a try with more than two catch clauses, or a catch for several types: ' + ($crFound -join ', ')) }
     Test-Check 'Code rule: no try in the project''s scripts has more than two catch clauses or a catch clause for several types (once it has compiled a function, Windows PowerShell 5.1 gives a failure of the third clause to the second)' {
         $crFiles.Count -ge 40 -and $crTries -ge 300 -and $crFound.Count -eq 0 }
+    # (2026-12-15) Security software takes a script that runs text as code for a loader, and it is right to: nothing
+    # tells it what the text will be. Two checks of this suite did so, to reach code inside the overlay's script; that
+    # code is two functions the module gives out now (Pantheon.Overlay.psm1, $script:OverlayParts). Where a check
+    # needs a piece of code, the piece becomes a function and is called. A thread started with a script block that
+    # is written in the file itself (AddScript) is not meant: that is how the project does its background work.
+    if ($crText.Count -gt 0) { Write-Host ('      text run as code: ' + ($crText -join ', ')) }
+    Test-Check 'Code rule (2026-12-15): no script of the project runs text as code: no Invoke-Expression, no script block made from text and no text handed to the engine to run (security software takes such a script for a loader; a piece of code a check needs is made a function and called)' {
+        $crCmds -ge 10000 -and $crCalls -ge 3000 -and $crText.Count -eq 0 }
 
     # R146 option 3: the player's calls on where a gain came from, per account (reward-calls.json).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Views.psm1') -Force

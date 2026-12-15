@@ -27,11 +27,12 @@
 
 Set-StrictMode -Version 2.0
 
-$script:OverlayScript = {
-    param($Box)
-    # The time-left box's place in 1080-high rows (x, y, width, height) from the percentage's place.
-    function Get-PantheonOverlayLifeRect { param([int]$X, [int]$Y) return @(($X + 46), ($Y - 3), 118, 21) }
-    # (2026-12-15, the owner: "more resilient to freezing") A piece's clocks, counted here on the overlay's own thread so
+# The overlay's parts that need no window: plain functions. This one block makes them known twice: on the overlay's
+# own thread before its script starts (Start-PantheonOverlay), and here in the module, where the suite's checks call
+# them as they are. (2026-12-15: two checks used to take such code out of this file's text and run the text. No
+# script of the project runs text as code: security software takes that for a loader. The suite has a rule for it.)
+$script:OverlayParts = {
+    # (2026-12-15, the owner: "more resilient to freezing") A piece's clocks, counted on the overlay's own thread so
     # its times keep going while the helper is busy. Data.clocks: @(@{ field; text ('up for {t}'); from or to (Unix ms);
     # after (the text once "to" has passed); up ($true: the seconds rounded up); span (ms: the field is then the share of
     # the span still to go, 0 to 1, not a text) }). Returns the data with those fields filled (a copy), or the data as
@@ -50,6 +51,21 @@ $script:OverlayScript = {
         }
         return $out
     }
+    # A ring's repaint key: the ring is drawn anew only when this changes, so everything that changes the picture is
+    # in it. BoxHeight: for the ring under the boss's, the height of the box above it (it moves down under a long
+    # warning); '' for the boss's own. (2026-12-14: with the + outside its brackets, -f took its values before the
+    # +, the key threw at every tick and the rings drew nothing.)
+    function Get-PantheonOverlayGaugeKey {
+        param($Data, $AreaHeight, $X0, $BoxHeight)
+        return ('{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $Data['pct'], $Data['title'], $Data['sub'], $Data['note'], $AreaHeight, $X0, $BoxHeight, $Data['label'], ((@($Data['colour']) -join ',') + [string]$Data['state']), $(if ($Data['inner']) { $Data['inner']['pct'] } else { '' }))
+    }
+}
+. $script:OverlayParts
+
+$script:OverlayScript = {
+    param($Box)
+    # The time-left box's place in 1080-high rows (x, y, width, height) from the percentage's place.
+    function Get-PantheonOverlayLifeRect { param([int]$X, [int]$Y) return @(($X + 46), ($Y - 3), 118, 21) }
     # (2026-12-15) A piece that cannot be drawn must not take the others with it, nor fail unseen: an error in a tick or
     # in a window's drawing ends it there and shows nowhere (the rings drew nothing for 44 minutes on 2026-12-14). Each
     # piece runs in its own try; what went wrong is left in Box.Faults, each different error once, for the helper to
@@ -531,7 +547,7 @@ namespace Pantheon {
                     # counter, about 50 to 280 rows across); $null: the usual place, 1.2% of the width in.
                     $gx0 = $Box['GaugeX']
                     # The ring below the boss's moves down when the boss's box is taller (a long warning): its height is in the key.
-                    $gkey = '{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $gd['pct'], $gd['title'], $gd['sub'], $gd['note'], $ga.Height, $gx0, $(if ($gbx.slot) { $gaugeBox['h'] } else { '' }), $gd['label'], ((@($gd['colour']) -join ',') + [string]$gd['state']), $(if ($gd['inner']) { $gd['inner']['pct'] } else { '' })
+                    $gkey = Get-PantheonOverlayGaugeKey -Data $gd -AreaHeight $ga.Height -X0 $gx0 -BoxHeight $(if ($gbx.slot) { $gaugeBox['h'] } else { '' })
                     if ($gkey -ne $gbx.key) {
                         $gbx.key = $gkey; $gbx.data = $gd
                         $gpx = [int][Math]::Max(13, 14 * $ga.Height / 1080.0)
@@ -728,6 +744,12 @@ function Start-PantheonOverlay {
     $runspace.Open()
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
+    # The parts first, in a call of their own that has ended before the overlay's script starts: they stay known on
+    # the thread, and the script calls them. (As two statements of one call, AddStatement, the script never came up:
+    # tried on 2026-12-15, 15 seconds without a word and no error.)
+    try { [void]$shell.AddScript($script:OverlayParts.ToString()).Invoke() }
+    catch { $why = $_.Exception.Message; try { $shell.Dispose(); $runspace.Dispose() } catch { }; throw "The overlay could not start: $why" }
+    $shell.Commands.Clear()
     [void]$shell.AddScript($script:OverlayScript.ToString()).AddArgument($box)
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -797,4 +819,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors
+Export-ModuleMember -Function Start-PantheonOverlay, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey
