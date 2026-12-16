@@ -825,6 +825,8 @@ function Update-PantheonLiveWatch {
     Add-PantheonPerf -State $State -Name 'live: the siphon rings and the time left' -Watch $sw
     Update-PantheonJoker -State $State
     Add-PantheonPerf -State $State -Name 'live: the Joker look' -Watch $sw
+    Update-PantheonBoosterColumn -State $State
+    Add-PantheonPerf -State $State -Name 'live: the booster column' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -1136,6 +1138,39 @@ function Update-PantheonJoker {
             # keeps turning while a picture is being looked at.
             clocks = $(if ($status.mode -eq 'shooting' -and $j['shotsUntil']) { @(@{ field = 'left'; to = [long]$j['shotsUntil']; span = 3000 }) } else { $null }) } })
     $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
+}
+
+function Update-PantheonBoosterColumn {
+    # (2026-12-15, asked) In a mission, the running boosters in a column of circles at the right edge, each
+    # with its time left under it (Pantheon.Overlay.psm1 draws them, Box.Boosts; Get-PantheonLiveBoosterColumn says
+    # which). The booster log is read again every 30 s, for the account last imported. They go when the helper stops
+    # refreshing them (the mission over, the Esc menu, Warframe not in front).
+    param($State)
+    if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
+    $a = $State.Live.activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return }
+    if ($State.Live.escMenuAt) { return }
+    if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if (-not $State.BoostLog -or ($nowMs - [long]$State.BoostLog.at) -gt 30000) {
+        $spans = @()
+        try {
+            $acc = @(Get-PantheonAccounts -Settings $State.Settings | Where-Object { [string]$_.key -match '^[0-9a-f]{64}$' } | Sort-Object { [string]$_.importedAt } | Select-Object -Last 1)
+            if ($acc.Count) { $spans = @((Get-PantheonBoosterLog -Settings $State.Settings -Key ([string]$acc[0].key)).spans) }
+        } catch { $spans = @() }
+        $State.BoostLog = @{ at = $nowMs; spans = $spans }
+    }
+    $items = @(Get-PantheonLiveBoosterColumn -Spans $State.BoostLog.spans -NowMs $nowMs -Activity $a)
+    if (-not $items.Count) { return }
+    if (-not (Import-PantheonLiveVision)) { return }
+    $win = [Pantheon.Vision]::WarframeInFront()
+    if ($win -eq [IntPtr]::Zero) { return }
+    if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
+    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
+    $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
+    $core = Join-Path (Join-Path $State.Settings.AppRoot 'img') 'core'
+    $State.Overlay.Box.Boosts = @($items | ForEach-Object { @{ icon = (Join-Path $core ([string]$_.icon)); short = $_.short; mult = $_.mult; to = [long]$_.to; ring = $_.ring } })
+    $State.Overlay.Box.BoostsAt = [DateTime]::UtcNow
 }
 
 function Update-PantheonSiphonRings {
@@ -3072,7 +3107,7 @@ function Start-PantheonHelper {
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
-        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; Perf = $null; OverlayFaults = $null; Answers = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
+        Overlay = $null; OverlaySeen = @{ id = $null }; GaugeCurve = $null; RainCurve = $null; Joker = $null; BoostLog = $null; Perf = $null; OverlayFaults = $null; Answers = $null   # s59, plan 46 C6: toasts over the game; the boss and Black Rain chance curves (2026-12-11, 2026-12-12)
         UpdaterPanel = $null                           # plan 32: the window on top while an update is seen through
         Watch      = [pscustomobject]@{ checkedAt = 0L; trayAt = 0L; on = $false; worldAt = 0L; dataTriedAt = 0L; lastRound = 0L; lastFound = 0; lastSentAt = 0L; roundListAt = 0L; foundryAt = 0L; jobHandled = $true; failedSignature = ''; problem = '' }
         WatchJob   = $null

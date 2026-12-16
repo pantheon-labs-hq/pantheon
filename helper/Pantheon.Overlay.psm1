@@ -59,6 +59,18 @@ $script:OverlayParts = {
         param($Data, $AreaHeight, $X0, $BoxHeight)
         return ('{0}|{1}|{2}|{3}|{4}|{5}|{7}|{8}|{9}|{6}' -f $Data['pct'], $Data['title'], $Data['sub'], $Data['note'], $AreaHeight, $X0, $BoxHeight, $Data['label'], ((@($Data['colour']) -join ',') + [string]$Data['state']), $(if ($Data['inner']) { $Data['inner']['pct'] } else { '' }))
     }
+    # (2026-12-15, asked) A booster's time left under its circle, counted on the overlay's thread: "2d 5h", "5h 07m",
+    # "12:34"; "mission" for one that lasts the rest of the mission (To 0), "ended" once it has run out.
+    function Format-PantheonOverlayBoostTime {
+        param([long]$To, [long]$NowMs)
+        if ($To -le 0) { return 'mission' }
+        $secs = [long][Math]::Ceiling(($To - $NowMs) / 1000.0)
+        if ($secs -le 0) { return 'ended' }
+        $d = [long][Math]::Floor($secs / 86400); $h = [long][Math]::Floor(($secs % 86400) / 3600); $m = [long][Math]::Floor(($secs % 3600) / 60); $sx = $secs % 60
+        if ($d -gt 0) { return ('{0}d {1}h' -f $d, $h) }
+        if ($h -gt 0) { return ('{0}h {1:00}m' -f $h, $m) }
+        return ('{0}:{1:00}' -f $m, $sx)
+    }
 }
 . $script:OverlayParts
 
@@ -167,6 +179,19 @@ namespace Pantheon {
         $joker.TransparencyKey = $joker.BackColor
         $joker.Size = New-Object System.Drawing.Size 10, 10
         $jokerBox = @{ key = ''; img = $null; px = 0; font = $null; small = $null; mode = $null; left = 1.0 }
+        # (2026-12-15, asked) The running boosters: a column of circles at the right edge, each with the game's
+        # icon, its multiplier and its time left under it (Box.Boosts: @(@{ icon (a file); short; mult; to; ring });
+        # Box.BoostsAt). The times are counted here.
+        $boostF = New-Object Pantheon.ToastForm
+        $boostF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $boostF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $boostF.ShowInTaskbar = $false
+        $boostF.TopMost = $true
+        $boostF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $boostF.TransparencyKey = $boostF.BackColor
+        $boostF.Size = New-Object System.Drawing.Size 10, 10
+        # k: pixels per 1080-high row; texts: each circle's time left as last drawn; imgs: the icons, read once.
+        $boostBox = @{ key = ''; data = @(); texts = @(); k = 1.0; px = 0; font = $null; small = $null; imgs = @{} }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -300,6 +325,40 @@ namespace Pantheon {
                 $g.DrawString($lifeBox.text, $lifeBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
                 $path.Dispose()
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the time left (drawing)' -Err $_ }
+        })
+        $boostF.add_Paint({
+            param($s, $e)
+            try {
+                if (-not $boostBox.font) { return }
+                $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.InterpolationMode = 'HighQualityBicubic'
+                $k = $boostBox.k; $cx = [single]($boostF.Width / 2.0); $r = [single](26 * $k); $step = 76 * $k
+                $kindCol = @{ Af = @(90, 170, 230); Cr = @(214, 170, 72); Re = @(110, 200, 120); Rd = @(64, 200, 220); Md = @(170, 120, 230) }
+                $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
+                $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 22, 24, 30))
+                $i = 0
+                foreach ($d in @($boostBox.data)) {
+                    $cy = [single]($r + 4 * $k + $i * $step)
+                    $c = $(if ($d.ring -eq 'relic') { @(230, 200, 110) } elseif ($d.ring -eq 'event') { @(232, 140, 64) } elseif ($d.ring -eq 'blessing') { @(236, 236, 240) } elseif ($kindCol.ContainsKey([string]$d.short)) { $kindCol[[string]$d.short] } else { @(200, 200, 200) })
+                    $col = [System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2])
+                    $g.FillEllipse($dark, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+                    $pen = New-Object System.Drawing.Pen $col, ([single][Math]::Max(2, 3 * $k))
+                    # An endless fissure's relic booster: a dashed ring (it lasts the mission, not a time).
+                    if ($d.ring -eq 'relic') { $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash }
+                    $g.DrawEllipse($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r)); $pen.Dispose()
+                    $img = $(if ($d.icon -and $boostBox.imgs.ContainsKey([string]$d.icon)) { $boostBox.imgs[[string]$d.icon] } else { $null })
+                    $is = [single](28 * $k)
+                    if ($img) { $g.DrawImage($img, [single]($cx - $is / 2), [single]($cy - $is / 2 - 6 * $k), $is, $is) }
+                    else { $sz = $g.MeasureString([string]$d.short, $boostBox.font); $g.DrawString([string]$d.short, $boostBox.font, $white, [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2 - 6 * $k)) }
+                    $mt = [string]$d.mult; $sz = $g.MeasureString($mt, $boostBox.small)
+                    $g.DrawString($mt, $boostBox.small, (New-Object System.Drawing.SolidBrush $col), [single]($cx - $sz.Width / 2), [single]($cy + 9 * $k))
+                    $tt = $(if ($i -lt $boostBox.texts.Count) { [string]$boostBox.texts[$i] } else { '' }); $sz = $g.MeasureString($tt, $boostBox.font)
+                    $tx = [single]($cx - $sz.Width / 2); $ty = [single]($cy + $r + 1 * $k)
+                    $g.FillRectangle($dark, [single]($tx - 3 * $k), $ty, [single]($sz.Width + 6 * $k), [single]$sz.Height)
+                    $g.DrawString($tt, $boostBox.font, $white, $tx, $ty)
+                    $i++
+                }
+                $white.Dispose(); $dark.Dispose()
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the booster column (drawing)' -Err $_ }
         })
         $colours = @{ alert = @(232, 96, 64); boss = @(214, 170, 72); rain = @(150, 110, 220); squad = @(90, 170, 230); hint = @(64, 200, 220); objective = @(200, 200, 200); extra = @(140, 210, 120) }
         $fontBox = @{ px = 16; font = (New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)) }
@@ -475,10 +534,10 @@ namespace Pantheon {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
-            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
+            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
             catch { Add-PantheonOverlayFault -Box $Box -Piece 'putting a minimized window back' -Err $_ }
             # (2026-12-15) Box.Snap (a folder): a picture of each window that shows is saved there once, drawn by its own
             # paint (for the checks, which run the overlay off the screen where nothing is painted, and to look at a
@@ -486,7 +545,7 @@ namespace Pantheon {
             if ($Box['Snap']) {
                 try {
                     $snapTo = [string]$Box['Snap']; $Box['Snap'] = $null
-                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop))) {
+                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF))) {
                         $sf = $sp[1]; if (-not $sf.Visible -or $sf.Width -lt 2 -or $sf.Height -lt 2) { continue }
                         $sb = New-Object System.Drawing.Bitmap $sf.Width, $sf.Height
                         try { $sf.DrawToBitmap($sb, (New-Object System.Drawing.Rectangle 0, 0, $sf.Width, $sf.Height)); $sb.Save((Join-Path $snapTo ($sp[0] + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $sb.Dispose() }
@@ -614,6 +673,42 @@ namespace Pantheon {
             # (2026-12-15) Told to the helper while they show (kept while it was busy): it blanks them out of its next look.
             $Box.RingsShown = [bool]$rings.Visible
             try {
+                # (2026-12-15, asked) The booster column: shown while the helper keeps it fresh; its times counted here.
+                $bd = @($Box.Boosts | Where-Object { $_ })
+                $bFresh = $bd.Count -gt 0 -and $Box.BoostsAt -and ([DateTime]::UtcNow - [DateTime]$Box.BoostsAt).TotalSeconds -lt $keepRead
+                if (-not $bFresh) { if ($boostF.Visible) { $boostF.Hide() }; $boostBox.key = '' }
+                else {
+                    $ba = $Box.Area
+                    if (-not $ba -or $ba.Width -le 0) { $ba = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                    $texts = @($bd | ForEach-Object { Format-PantheonOverlayBoostTime -To ([long]$_.to) -NowMs $nowU })
+                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)"
+                    if ($bkey -ne $boostBox.key) {
+                        $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
+                        $k = $ba.Height / 1080.0; $boostBox.k = $k
+                        $bpx = [int][Math]::Max(11, 14 * $k)
+                        if ($bpx -ne $boostBox.px) {
+                            if ($boostBox.font) { $boostBox.font.Dispose() }; if ($boostBox.small) { $boostBox.small.Dispose() }
+                            $boostBox.px = $bpx
+                            $boostBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$bpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                            $boostBox.small = New-Object System.Drawing.Font('Segoe UI', [single][Math]::Max(9, 11 * $k), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                        }
+                        foreach ($d in $bd) {
+                            $ip = [string]$d.icon
+                            if ($ip -and -not $boostBox.imgs.ContainsKey($ip)) {
+                                # Read once into memory (the file is not held open); none when it cannot be read: the two letters instead.
+                                $boostBox.imgs[$ip] = $null
+                                try { if ([System.IO.File]::Exists($ip)) { $ms = New-Object System.IO.MemoryStream (, [System.IO.File]::ReadAllBytes($ip)); $boostBox.imgs[$ip] = New-Object System.Drawing.Bitmap $ms } } catch { }
+                            }
+                        }
+                        # At the right edge, below the minimap (about 270 rows down), one circle and its time every 76 rows.
+                        $bw = [int](84 * $k); $bh = [int]((76 * $bd.Count + 8) * $k)
+                        $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $k)), ([int]($ba.Y + 270 * $k)), $bw, $bh
+                        if (-not $boostF.Visible) { $boostF.Show() }
+                        $boostF.Invalidate()
+                    }
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the booster column' -Err $_ -Hide $boostF; $boostBox.key = '' }
+            try {
                 # Life support's time left: shown while the helper keeps it fresh (within 3 s); its clock is counted here.
                 $ld = Resolve-PantheonOverlayClocks -Data $Box.LifeLeft -NowMs $nowU
                 $lFresh = $ld -and $Box.LifeLeftAt -and ([DateTime]::UtcNow - [DateTime]$Box.LifeLeftAt).TotalSeconds -lt $keepLeft
@@ -735,7 +830,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()
@@ -819,4 +914,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey
+Export-ModuleMember -Function Start-PantheonOverlay, Format-PantheonOverlayBoostTime, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey

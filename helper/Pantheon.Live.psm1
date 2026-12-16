@@ -1084,6 +1084,81 @@ $script:LiveFissureBonusOrder = @('Affinity', 'Credit', 'Resource', 'Resource Dr
 # (2026-12-15) Interception's code is MT_TERRITORY (Pantheon's own table, from DE's data; MT_INTERCEPTION was a guess and
 # is kept only in case). Convoy (MT_CONVOY_DEFENSE, Tau) goes on after each delivery with a relic round: seen 12-15.
 $script:LiveEndlessTypes = @('MT_SURVIVAL', 'MT_DEFENSE', 'MT_EXCAVATE', 'MT_TERRITORY', 'MT_INTERCEPTION', 'MT_CONVOY_DEFENSE', 'MT_ARTIFACT', 'MT_VOID_CASCADE', 'MT_ALCHEMY', 'MT_DISRUPTION', 'MT_ENDLESS_CAPTURE', 'MT_CORRUPTION')
+# (2026-12-15, asked: "the active boosters (mod, resource, resource drop chance, affinity, etc) displayed on the
+# right side of the screen's overlay in a vertical orientation, each in their own circles with their timers under them.
+# This is for when I'm in a mission. This should include the relic boosters when doing an endless fissure mission")
+# What the column shows: the booster log's spans running now (Pantheon.Account.psm1: the account's boosters and
+# blessings, the world's event boosters, those entered by hand), one per source and type (the one that ends last), and
+# an endless fissure's relic boosters for the rest of the mission. Each: @{ kind; icon (a picture of app/img/core);
+# short; mult (its words: "2x", "+25%"); to (unix ms; 0: the rest of the mission); ring ('booster', 'blessing',
+# 'event', 'relic') }, in the order of the kinds.
+$script:LiveBoostKinds = @(
+    @{ id = 'affinity'; short = 'Af'; account = 'AffinityBooster'; blessing = 'AffinityBlessing'; codes = @('GAMEPLAY_KILL_XP_AMOUNT'); relic = 'Affinity' }
+    @{ id = 'credit'; short = 'Cr'; account = 'CreditBooster'; blessing = 'CreditBlessing'; codes = @('GAMEPLAY_MONEY_REWARD_AMOUNT', 'GAMEPLAY_MONEY_PICKUP_AMOUNT'); relic = 'Credit' }
+    @{ id = 'resource'; short = 'Re'; account = 'ResourceAmountBooster'; blessing = $null; codes = @('GAMEPLAY_PICKUP_AMOUNT'); relic = 'Resource' }
+    @{ id = 'resourcechance'; short = 'Rd'; account = 'ResourceDropChanceBooster'; blessing = 'ResourceDropChanceBlessing'; codes = @('GAMEPLAY_PICKUP_RATE'); relic = 'Resource Drop Chance' }
+    @{ id = 'modchance'; short = 'Md'; account = 'ModDropChanceBooster'; blessing = $null; codes = @(); relic = $null }
+    @{ id = 'damage'; short = 'Dm'; account = $null; blessing = 'DamageBlessing'; codes = @(); relic = $null }
+    @{ id = 'health'; short = 'He'; account = $null; blessing = 'HealthBlessing'; codes = @(); relic = $null }
+    @{ id = 'shield'; short = 'Sh'; account = $null; blessing = 'ShieldBlessing'; codes = @(); relic = $null }
+    @{ id = 'narin'; short = 'Nr'; account = $null; blessing = 'NarinBlessing'; codes = @(); relic = $null }
+)
+# The words a hand-entered booster's kind has in the settings (app/js/engine/boosters.js) to the kinds here.
+$script:LiveBoostOwnKinds = @{ affinity = 'affinity'; credit = 'credit'; resource = 'resource'; resourceChance = 'resourcechance'; modChance = 'modchance' }
+function Get-PantheonLiveBoosterColumn {
+    param($Spans, [long]$NowMs, $Activity)
+    $best = @{}
+    foreach ($s in @($Spans | Where-Object { $_ })) {
+        $since = [long]$s.since; $to = [long]$s.to
+        if ($since -gt $NowMs -or $to -le $NowMs) { continue }
+        $k = [string]$s.source + '|' + [string]$s.type
+        if (-not $best.ContainsKey($k) -or $to -gt [long]$best[$k].to) { $best[$k] = $s }
+    }
+    $items = New-Object System.Collections.ArrayList
+    $accountKinds = @{}
+    foreach ($kd in $script:LiveBoostKinds) {
+        foreach ($s in @($best.Values)) {
+            $src = [string]$s.source; $type = [string]$s.type; $leaf = ($type -split '/')[-1]
+            if ($src -eq 'account' -and $kd.account -and $leaf -eq $kd.account) {
+                [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = '2x'; to = [long]$s.to; ring = 'booster'; order = 0 }); $accountKinds[$kd.id] = $true
+            }
+        }
+    }
+    foreach ($kd in $script:LiveBoostKinds) {
+        foreach ($s in @($best.Values)) {
+            $src = [string]$s.source; $type = [string]$s.type
+            if ($src -eq 'own' -and $script:LiveBoostOwnKinds[$type] -eq $kd.id -and -not $accountKinds.ContainsKey($kd.id)) {
+                [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = '2x'; to = [long]$s.to; ring = 'booster'; order = 0 })
+            }
+        }
+    }
+    foreach ($kd in $script:LiveBoostKinds) {
+        foreach ($s in @($best.Values)) {
+            $src = [string]$s.source; $leaf = ([string]$s.type -split '/')[-1]
+            if ($src -eq 'account' -and $kd.blessing -and $leaf -eq $kd.blessing) {
+                [void]$items.Add(@{ kind = $kd.id; icon = "blessing-$($kd.id).png"; short = $kd.short; mult = '+25%'; to = [long]$s.to; ring = 'blessing'; order = 1 })
+            }
+        }
+    }
+    foreach ($kd in $script:LiveBoostKinds) {
+        foreach ($s in @($best.Values)) {
+            if ([string]$s.source -ne 'event' -or [string]$s.type -notin $kd.codes) { continue }
+            $v = $(if ($s.PSObject.Properties['value']) { [double]$s.value } elseif ($s -is [System.Collections.IDictionary] -and $s.Contains('value')) { [double]$s['value'] } else { 0 })
+            $m = $(if ($v -gt 1 -and $v -le 10) { ('{0:0.##}x' -f $v) } elseif ($v -gt 10) { ('+{0:0}%' -f $v) } else { 'event' })
+            [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = $m; to = [long]$s.to; ring = 'event'; order = 2 })
+        }
+    }
+    $a = $Activity
+    if ($a -and $a.kind -eq 'mission' -and [int]$a.relicRounds -gt 0 -and [string]$a.missionType -in $script:LiveEndlessTypes) {
+        $fb = Get-PantheonLiveFissureBonus -Rounds ([int]$a.relicRounds)
+        foreach ($kd in $script:LiveBoostKinds) {
+            if (-not $kd.relic -or [double]$fb.boosters[$kd.relic] -le 1) { continue }
+            [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = ('{0:0.##}x' -f [double]$fb.boosters[$kd.relic]); to = [long]0; ring = 'relic'; order = 3 })
+        }
+    }
+    return $items.ToArray()
+}
+
 function Get-PantheonLiveFissureBonus {
     # The bonus after Rounds relic rounds: each booster's multiplier (1 when not raised yet), and what the last round gave.
     param([int]$Rounds)
@@ -3202,4 +3277,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveBoosterColumn, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

@@ -5012,6 +5012,7 @@ info={
         $ovB.LifeLeft = @{ text = 'Time Left: 1:23'; x = 100; y = 280; clocks = @(@{ field = 'text'; text = 'Time Left: {t}'; to = [long]($ovNow + 83000) }) }; $ovB.LifeLeftAt = [DateTime]::UtcNow
         $ovB.Joker = @{ img = $null; key = 'shooting|30'; mode = 'shooting'; left = 1.0; clocks = @(@{ field = 'left'; to = [long]($ovNow + 3000); span = 3000 }) }; $ovB.JokerAt = [DateTime]::UtcNow
         $ovB.Panel = @('Portau  1 - 0', 'Play the 7'); $ovB.PanelAt = [DateTime]::UtcNow
+        $ovB.Boosts = @(@{ icon = (Join-Path $repoRoot 'app\img\core\booster-affinity.png'); short = 'Af'; mult = '2x'; to = [long]($ovNow + 90000000); ring = 'booster' }, @{ icon = 'no-such-icon.png'; short = 'Cr'; mult = '1.5x'; to = 0; ring = 'relic' }); $ovB.BoostsAt = [DateTime]::UtcNow
         [void]$ovB.Queue.Add(@{ text = 'Hokra Zef spawned (level 392): beware, he dashes into you'; kind = 'boss' }); [void]$ovB.Queue.Add(@{ text = 'A test toast'; kind = 'squad' })
         $ovFed = [DateTime]::UtcNow
         Start-Sleep -Milliseconds 1000
@@ -5037,7 +5038,29 @@ info={
     Test-Check 'Overlay (2026-12-15): run off the screen with every piece fed and the helper then busy, no piece tells a fault, each stays up and each is drawn' {
         if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
         $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
-        @('boss', 'joker', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+        @('boosts', 'boss', 'joker', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+    # (2026-12-15, asked) The booster column: which circles, in what order, and their times.
+    $bcNow = [long]1800000000000
+    $bcSpans = @(
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/AffinityBooster'; value = 0; since = $bcNow - 1000; to = $bcNow + 3600000 }
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/AffinityBooster'; value = 0; since = $bcNow - 1000; to = $bcNow + 7200000 }
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/ModDropChanceBooster'; value = 0; since = $bcNow - 1000; to = $bcNow + 600000 }
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/CreditBooster'; value = 0; since = $bcNow - 9000; to = $bcNow - 1 }
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/AffinityBlessing'; value = 0; since = $bcNow - 1000; to = $bcNow + 10800000 }
+        [pscustomobject]@{ source = 'own'; type = 'affinity'; value = 2; since = $bcNow - 1000; to = $bcNow + 5000 }
+        [pscustomobject]@{ source = 'own'; type = 'resource'; value = 2; since = $bcNow - 1000; to = $bcNow + 86400000 }
+        [pscustomobject]@{ source = 'event'; type = 'GAMEPLAY_KILL_XP_AMOUNT'; value = 2; since = $bcNow - 1000; to = $bcNow + 172800000 }
+        [pscustomobject]@{ source = 'account'; type = '/Lotus/Types/Boosters/ResourceDropChanceBooster'; value = 0; since = $bcNow + 1000; to = $bcNow + 9000000 })
+    $bcCol = @(Get-PantheonLiveBoosterColumn -Spans $bcSpans -NowMs $bcNow -Activity @{ kind = 'mission'; relicRounds = 6; missionType = 'MT_SURVIVAL' })
+    $bcHub = @(Get-PantheonLiveBoosterColumn -Spans $bcSpans -NowMs $bcNow -Activity @{ kind = 'mission'; relicRounds = 6; missionType = 'MT_CAPTURE' })
+    $bcWords = @($bcCol | ForEach-Object { "$($_.ring):$($_.kind):$($_.mult)" }) -join ' '
+    Test-Check 'Overlay (2026-12-15): the booster column holds the boosters running now (one per type, the one that ends last; a hand-entered one only when the account has none of its kind; blessings, events), then an endless fissure''s relic boosters, and times them' {
+        if ($bcWords -ne 'booster:affinity:2x booster:modchance:2x booster:resource:2x blessing:affinity:+25% event:affinity:2x relic:affinity:1.5x relic:credit:1.25x relic:resource:1.25x relic:resourcechance:1.25x') { Write-Host "    column: $bcWords" }
+        $bcWords -eq 'booster:affinity:2x booster:modchance:2x booster:resource:2x blessing:affinity:+25% event:affinity:2x relic:affinity:1.5x relic:credit:1.25x relic:resource:1.25x relic:resourcechance:1.25x' -and
+        $bcCol[0].to -eq ($bcNow + 7200000) -and $bcCol[5].to -eq 0 -and $bcCol[0].icon -eq 'booster-affinity.png' -and $bcCol[3].icon -eq 'blessing-affinity.png' -and
+        @($bcHub | Where-Object { $_.ring -eq 'relic' }).Count -eq 0 -and
+        (Format-PantheonOverlayBoostTime -To ($bcNow + 172800000 + 3600000) -NowMs $bcNow) -eq '2d 1h' -and (Format-PantheonOverlayBoostTime -To ($bcNow + 18420000) -NowMs $bcNow) -eq '5h 07m' -and
+        (Format-PantheonOverlayBoostTime -To ($bcNow + 754000) -NowMs $bcNow) -eq '12:34' -and (Format-PantheonOverlayBoostTime -To 0 -NowMs $bcNow) -eq 'mission' -and (Format-PantheonOverlayBoostTime -To ($bcNow - 5) -NowMs $bcNow) -eq 'ended' }
     Test-Check 'Overlay (2026-12-15): a piece that cannot be worked out is told once by its name and taken away, and the other pieces go on' {
         $ovFault.Count -eq 1 -and $ovFault[0] -like 'the boss ring: *not a number*' -and $ovAgain.Count -eq 0 -and $ovKept.rings -and $ovKept.life -and
         $ovPics2 -notcontains 'boss' -and @('life', 'rain', 'rings' | Where-Object { $ovPics2 -notcontains $_ }).Count -eq 0 }
