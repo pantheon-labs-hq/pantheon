@@ -331,13 +331,15 @@ namespace Pantheon {
             try {
                 if (-not $boostBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.InterpolationMode = 'HighQualityBicubic'
-                $k = $boostBox.k; $cx = [single]($boostF.Width / 2.0); $r = [single](26 * $k); $step = 76 * $k
+                $k = $boostBox.k; $r = [single](26 * $k); $step = 76 * $k
                 $kindCol = @{ Af = @(90, 170, 230); Cr = @(214, 170, 72); Re = @(110, 200, 120); Rd = @(64, 200, 220); Md = @(170, 120, 230) }
                 $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
                 $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 22, 24, 30))
                 $i = 0
                 foreach ($d in @($boostBox.data)) {
-                    $cy = [single]($r + 4 * $k + $i * $step)
+                    # (2026-12-16) Its row and column (col 0 the right one, 1 the blessings left of it).
+                    $cx = [single]($boostF.Width - 42 * $k - [int]$d['col'] * 84 * $k)
+                    $cy = [single]($r + 4 * $k + [int]$d['row'] * $step)
                     $c = $(if ($d.ring -eq 'relic') { @(230, 200, 110) } elseif ($d.ring -eq 'event') { @(232, 140, 64) } elseif ($d.ring -eq 'blessing') { @(236, 236, 240) } elseif ($kindCol.ContainsKey([string]$d.short)) { $kindCol[[string]$d.short] } else { @(200, 200, 200) })
                     $col = [System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2])
                     $g.FillEllipse($dark, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
@@ -681,7 +683,7 @@ namespace Pantheon {
                     $ba = $Box.Area
                     if (-not $ba -or $ba.Width -le 0) { $ba = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                     $texts = @($bd | ForEach-Object { Format-PantheonOverlayBoostTime -To ([long]$_.to) -NowMs $nowU })
-                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)"
+                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)"
                     if ($bkey -ne $boostBox.key) {
                         $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
                         $k = $ba.Height / 1080.0; $boostBox.k = $k
@@ -701,7 +703,9 @@ namespace Pantheon {
                             }
                         }
                         # At the right edge, below the minimap (about 270 rows down), one circle and its time every 76 rows.
-                        $bw = [int](84 * $k); $bh = [int]((76 * $bd.Count + 8) * $k)
+                        $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
+                        $bCols = 1 + [int](@($bd | ForEach-Object { [int]$_['col'] }) | Measure-Object -Maximum).Maximum
+                        $bw = [int](84 * $bCols * $k); $bh = [int]((76 * $bRows + 8) * $k)
                         $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $k)), ([int]($ba.Y + 270 * $k)), $bw, $bh
                         if (-not $boostF.Visible) { $boostF.Show() }
                         $boostF.Invalidate()

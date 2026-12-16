@@ -613,6 +613,9 @@ function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrame
 # its mission type ("SPY") is that type in words.
 $script:LiveNodeNames = @{}
 function Set-PantheonLiveNodeNames { param([hashtable]$Names) $script:LiveNodeNames = $Names }
+# (2026-12-16) Places the game data's nodes do not have, by their level's code: Icebind, from the Yuvan Peak relay
+# ("SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location KuvaPathMission"; no "Mission name" line).
+$script:LivePlaceNames = @{ KuvaPathMission = 'Icebind' }
 function ConvertTo-PantheonLiveNodeName {
     # One node of the game data (ExportRegions) as a mission's name: "Coral (Perita)", "Spy (Fornax)"; $null if none.
     param([string]$Name, [string]$System)
@@ -1153,7 +1156,7 @@ function Get-PantheonLiveBoosterColumn {
         foreach ($s in @($best.Values)) {
             $src = [string]$s.source; $leaf = ([string]$s.type -split '/')[-1]
             if ($src -eq 'account' -and $kd.blessing -and $leaf -eq $kd.blessing) {
-                [void]$items.Add(@{ kind = $kd.id; icon = "blessing-$($kd.id).png"; short = $kd.short; mult = '+25%'; to = [long]$s.to; ring = 'blessing'; order = 1 })
+                [void]$items.Add(@{ kind = $kd.id; icon = "blessing-$($kd.id).png"; short = $kd.short; mult = $(if ($kd.id -eq 'narin') { 'cold' } else { '+25%' }); to = [long]$s.to; ring = 'blessing'; order = 1 })
             }
         }
     }
@@ -1172,6 +1175,19 @@ function Get-PantheonLiveBoosterColumn {
             if (-not $kd.relic -or [double]$fb.boosters[$kd.relic] -le 1) { continue }
             [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = ('{0:0.##}x' -f [double]$fb.boosters[$kd.relic]); to = [long]0; ring = 'relic'; order = 3 })
         }
+    }
+    # (2026-12-16, asked: "the blessings to be in their own column directly to the left of the boosters, with matching
+    # blessings parallel to the corresponding booster") Each circle's place: col 0 (the right column) for boosters,
+    # events and relic boosters, a row each in turn; col 1 (left of it) for blessings, on the row of the first circle of
+    # their kind in the right column, else on rows below all of those, in turn.
+    $row = 0
+    foreach ($it in $items) { if ($it.ring -ne 'blessing') { $it.col = 0; $it.row = $row; $row++ } }
+    $extra = $row
+    foreach ($it in $items) {
+        if ($it.ring -ne 'blessing') { continue }
+        $it.col = 1
+        $mate = @($items | Where-Object { $_.ring -ne 'blessing' -and $_.kind -eq $it.kind } | Select-Object -First 1)
+        if ($mate.Count) { $it.row = $mate[0].row } else { $it.row = $extra; $extra++ }
     }
     return $items.ToArray()
 }
@@ -1952,7 +1968,7 @@ function Add-PantheonLiveLines {
                     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'loading') {
                         # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub has no "Mission name"
                         # line: it is named from the hub it leaves.
-                        $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } elseif ($script:LiveNodeNames.ContainsKey($loc)) { $script:LiveNodeNames[$loc] } else { $loc })
+                        $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } elseif ($script:LivePlaceNames.ContainsKey($loc)) { $script:LivePlaceNames[$loc] } elseif ($script:LiveNodeNames.ContainsKey($loc)) { $script:LiveNodeNames[$loc] } else { $loc })
                         $a = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $nm -At $at
                     }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at

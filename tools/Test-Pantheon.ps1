@@ -5074,6 +5074,12 @@ info={
         @($bcHub | Where-Object { $_.ring -eq 'relic' }).Count -eq 0 -and
         (Format-PantheonOverlayBoostTime -To ($bcNow + 172800000 + 3600000) -NowMs $bcNow) -eq '2d 1h' -and (Format-PantheonOverlayBoostTime -To ($bcNow + 18420000) -NowMs $bcNow) -eq '5h 07m' -and
         (Format-PantheonOverlayBoostTime -To ($bcNow + 754000) -NowMs $bcNow) -eq '12:34' -and (Format-PantheonOverlayBoostTime -To 0 -NowMs $bcNow) -eq 'mission' -and (Format-PantheonOverlayBoostTime -To ($bcNow - 5) -NowMs $bcNow) -eq 'ended' }
+    $bcRows = @(Get-PantheonLiveBoosterColumn -Spans $bcSpans -NowMs $bcNow -Activity @{ kind = 'mission'; relicRounds = 6; missionType = 'MT_SURVIVAL' })
+    $bcPlace = @($bcRows | ForEach-Object { "$($_.ring):$($_.kind)@$($_.row),$($_.col)" }) -join ' '
+    Test-Check 'Live (2026-12-16): blessings in their own column left of the boosters, each on its booster''s row; one with no booster of its kind below them all' {
+        if ($bcPlace -notlike '*blessing:affinity@0,1*') { Write-Host "    places: $bcPlace" }
+        $bcPlace -like 'booster:affinity@0,0 booster:modchance@1,0 booster:resource@2,0 blessing:affinity@0,1 event:affinity@3,0 relic:affinity@4,0 *' -and
+        (@($blCol | ForEach-Object { "$($_.kind)@$($_.row),$($_.col):$($_.mult)" }) -join ' ') -eq 'affinity@0,1:+25% narin@1,1:cold' }
     Test-Check 'Overlay (2026-12-15): a piece that cannot be worked out is told once by its name and taken away, and the other pieces go on' {
         $ovFault.Count -eq 1 -and $ovFault[0] -like 'the boss ring: *not a number*' -and $ovAgain.Count -eq 0 -and $ovKept.rings -and $ovKept.life -and
         $ovPics2 -notcontains 'boss' -and @('life', 'rain', 'rings' | Where-Object { $ovPics2 -notcontains $_ }).Count -eq 0 }
@@ -5533,7 +5539,10 @@ info={
     Add-PantheonLiveLines -Live $cn2 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location TestNode2')
     $cn3 = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $cn3 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location TestNode3')
+    $cn4 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cn4 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location KuvaPathMission')
     Set-PantheonLiveNodeNames -Names @{}
+    Test-Check 'Live (2026-12-16): Icebind, from the Yuvan Peak relay, is named so by its level''s code (not in the nodes)' { $cn4.activity.name -eq 'Icebind' }
     Test-Check 'Live (2026-12-15): a joined bounty gets the client''s faction and levels though its name line started it 40 s before; a mission with no name line is named from the game data''s nodes (a type in words, one space), an unknown node by its code' {
         $cb.activity.faction -eq 'Tau Sentient' -and $cb.activity.enemyLevels.min -eq 190 -and $cb.activity.enemyLevels.max -eq 195 -and $cb.activity.name -eq 'Bounty: Spy Avoid Hacking Wrong Vault' -and
         $cn.activity.name -eq 'Spy (Fornax)' -and $cn2.activity.name -eq 'Coral (Perita)' -and $cn3.activity.name -eq 'TestNode3' }

@@ -1170,7 +1170,7 @@ function Update-PantheonBoosterColumn {
     if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
     $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
     $core = Join-Path (Join-Path $State.Settings.AppRoot 'img') 'core'
-    $State.Overlay.Box.Boosts = @($items | ForEach-Object { @{ icon = (Join-Path $core ([string]$_.icon)); short = $_.short; mult = $_.mult; to = [long]$_.to; ring = $_.ring } })
+    $State.Overlay.Box.Boosts = @($items | ForEach-Object { @{ icon = (Join-Path $core ([string]$_.icon)); short = $_.short; mult = $_.mult; to = [long]$_.to; ring = $_.ring; row = [int]$_['row']; col = [int]$_['col'] } })
     $State.Overlay.Box.BoostsAt = [DateTime]::UtcNow
 }
 
