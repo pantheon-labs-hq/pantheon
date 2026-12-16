@@ -224,6 +224,50 @@ function kairosWatchLine(now) {
   return bits.length ? el('p', { class: 'dim', title: w.listAt ? 'Your goals\' needs were worked out ' + kairosWhen(w.listAt) : '' }, bits.join(' · ') + '.') : '';
 }
 
+// Duviri's Cave (2026-12-16): the Warframes and weapons Teshin's Cave offers this Spiral and in the next four, worked
+// out from each Spiral's seed and the account's own gear (PantheonDuviriCave). As asked: "flesh out the predictor and
+// build it in to pantheon". The runs done this Spiral are the account copy's, or as set here (a run finished since
+// AlecaFrame last read the account rolls the offers anew).
+let kairosCaveRuns = null;   // { spiral, runs } set here; null: the account copy's
+let kairosCaveMemo = null;   // { key, list }
+function kairosDuviriCave(now) {
+  if (typeof PantheonDuviriCave === 'undefined' || typeof accountInventory === 'undefined' || !accountInventory || !catalogueById) return null;
+  const C = PantheonDuviriCave, inv = accountInventory, meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  const here = C.spiralAt(now), info = inv.DuviriInfo && typeof inv.DuviriInfo === 'object' ? inv.DuviriInfo : null;
+  const copiedAt = meta ? Number(meta.sourceTime) || Number(meta.importedAt) || 0 : 0;
+  const copyRuns = info && copiedAt >= C.spiralStart(here) ? Math.max(0, Number(info.NumCompletions) || 0) : 0;
+  const runs = kairosCaveRuns && kairosCaveRuns.spiral === here ? kairosCaveRuns.runs : copyRuns;
+  const key = here + '|' + runs + '|' + (typeof accountLoadedFor !== 'undefined' ? accountLoadedFor : '');
+  if (!kairosCaveMemo || kairosCaveMemo.key !== key) {
+    const nameOf = id => { const row = catalogueById.get(id); return row && row.name ? String(row.name) : ''; };
+    kairosCaveMemo = { key, list: C.forecast({ inventory: inv, nameOf, now, runs, runsAt: now, count: 5 }) };
+  }
+  const name = p => String(kairosItemName(p) || p.split('/').pop()).replace(/^<[^>]+>\s*/, '');
+  // A weapon of a family the account owns more than one of is marked: the Cave may show another of them.
+  const word = it => name(it.path) + (it.owned === false ? ' (not owned)' : it.category != null && it.versions > 1 ? '*' : '');
+  const SLOT = { 1: 'Primary', 0: 'Secondary', 5: 'Melee' };
+  const byCat = s => [1, 0, 5].map(c => [c, s.weapons.filter(w => w.category === c)]).filter(x => x[1].length);
+  const nowCard = s => el('div', { class: 'figure' },
+    el('div', { class: 'figure-name' }, 'Now: ' + s.mood + (s.runs ? ' \u00b7 after ' + s.runs + ' run' + (s.runs === 1 ? '' : 's') : '')),
+    el('div', { class: 'figure-note' }, 'Changes ' + kairosIn(s.to, now)),
+    el('p', {}, el('strong', {}, 'Warframes: '), s.warframes.map(word).join(', ')),
+    ...byCat(s).map(([c, ws]) => el('p', {}, el('strong', {}, SLOT[c] + ': '), ws.map(word).join(', '))));
+  const later = rows => el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Spiral'), el('th', {}, 'Your time'), el('th', {}, 'Warframes'), el('th', {}, 'Weapons')),
+    ...rows.map(s => el('tr', {}, el('td', {}, s.mood), el('td', {}, kairosWhen(s.from) + ' (' + kairosIn(s.from, now) + ')'), el('td', {}, s.warframes.map(word).join(', ')),
+      el('td', {}, byCat(s).map(([c, ws]) => SLOT[c] + ': ' + ws.map(word).join(', ')).join('; ')))));
+  const pick = el('select', { class: 'field field-small', 'aria-label': 'Successful Duviri runs this Spiral' },
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(n => el('option', Object.assign({ value: String(n) }, n === runs ? { selected: '' } : {}), String(n) + (n === copyRuns ? ' (the account copy)' : ''))));
+  pick.onchange = () => { kairosCaveRuns = { spiral: here, runs: Number(pick.value) || 0 }; kairosRedraw(); };
+  const list = kairosCaveMemo.list;
+  const section = el('section', { class: 'section' }, el('h2', {}, 'Duviri\'s Cave'),
+    el('p', { class: 'dim' }, 'The Warframes and weapons Teshin\'s Cave offers, worked out ahead from each Spiral\'s seed and your gear. Each successful Duviri run rolls this Spiral\'s offers again; an abort does not.'),
+    el('label', { class: 'dim' }, 'Successful Duviri runs this Spiral: ', pick),
+    nowCard(list[0]), el('h3', {}, 'The next Spirals'), later(list.slice(1)),
+    el('p', { class: 'dim' }, '* You own more than one of that weapon\'s family: the Cave sometimes shows another of them.'));
+  const how = el('p', { class: 'dim' }, 'Duviri\'s Cave: each Spiral\'s seed is fixed by its time, and each successful run moves it on by 24 draws. The picks follow the order your gear was got, as AlecaFrame\'s copy lists it, one of each family. Checked on 28 offers the game wrote in its log, and once ahead of time, all 13 picks as worked out. Gear got since the copy, an account owning few items, Mastery Rank 5 or less, and fewer than 5 Warframes or 8 weapons offered (the Drifter\'s Opportunity below rank 8) may come out otherwise.');
+  return { section, how };
+}
+
 function renderKairos() {
   const K = PantheonKairos, now = Date.now();
   const parts = [el('h1', {}, 'Kairos'), el('p', { class: 'lead' }, 'What resets when, what\'s live in the game this week, and what\'s worth doing now.')];
@@ -422,6 +466,10 @@ function renderKairos() {
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Clocks'), clocks,
     el('p', { class: 'dim' }, (world && world.cetusTo ? '' : 'The Plains of Eidolon, the Cambion Drift and the Zariman need live game info. ') + '(about) means predicted: it can be off by a minute or two.')));
   how.push(el('p', { class: 'dim' }, 'Clocks: the Plains of Eidolon, the Cambion Drift and the Zariman follow live game info. The others, marked (about), are worked out from a fixed starting point and a fixed length, the way the community\'s world-state tools do it, so they can be off by a little.'));
+
+  // (2026-12-16) Duviri's Cave: this Spiral's offers and the next ones'
+  const cave = kairosDuviriCave(now);
+  if (cave) { parts.push(cave.section); how.push(cave.how); }
 
   // ---------- This week in the world ----------
   if (world) {
