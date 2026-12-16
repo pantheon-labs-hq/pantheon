@@ -1623,6 +1623,7 @@ function Get-PantheonLiveHubName {
     $base = $Location -replace '_HUB$', ''
     $names = @{ FornaxDocksHub1 = 'Manifold 90-BF'; FornaxJunkyardHub2 = 'Elder Rustgarden'; FornaxCasinoHub = 'Lastbloom Lounge'; PeritaHub = 'World-Seeder Oasis'
         ZarimanHub = 'Chrysalith'; EntratiLabHub = 'Sanctum Anatomica'; HexHub = 'Hollvania Central Mall'
+        IceBladeHUB = 'Yuvan Peak'   # (2026-12-16) the Yuvan Peak relay: after a login its log names it only so
         DeimosHub = 'Necralisk'; CetusHub4 = 'Cetus'; CetusHub = 'Cetus'; SolarisUnitedHub1 = 'Fortuna'; SolarisUnitedHub = 'Fortuna' }   # (2026-12-15) the open worlds' towns
     if ($names.ContainsKey($base)) { return $names[$base] }
     return $base

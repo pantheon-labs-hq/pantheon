@@ -5193,8 +5193,8 @@ info={
     Test-Check 'Helper (2026-12-15): the watch: nothing is read while the log is as it was when the last reading began; a reading asked for by hand while one ran is made when it ends, whatever the wait; after a quick reading the next comes 30 s on' {
         -not $rp9.start -and $rp10.start -and -not $rpW.owed -and -not $rp11.start -and $rp12.start }
     $hubOf = { param($loc) $h = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $h -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', "10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location $loc"); [string]$h.activity.name }
-    Test-Check 'Live (2026-12-15): the open worlds'' towns are told by their names (Necralisk, Cetus, Fortuna)' {
-        (& $hubOf 'DeimosHub') -eq 'Necralisk' -and (& $hubOf 'CetusHub4') -eq 'Cetus' -and (& $hubOf 'SolarisUnitedHub1') -eq 'Fortuna' -and (& $hubOf 'FornaxCasinoHub') -eq 'Lastbloom Lounge' }
+    Test-Check 'Live (2026-12-15): the open worlds'' towns and the Yuvan Peak relay are told by their names (Necralisk, Cetus, Fortuna, Yuvan Peak)' {
+        (& $hubOf 'DeimosHub') -eq 'Necralisk' -and (& $hubOf 'CetusHub4') -eq 'Cetus' -and (& $hubOf 'SolarisUnitedHub1') -eq 'Fortuna' -and (& $hubOf 'FornaxCasinoHub') -eq 'Lastbloom Lounge' -and (& $hubOf 'IceBladeHUB') -eq 'Yuvan Peak' }
     $aig = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $aig -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode991',
