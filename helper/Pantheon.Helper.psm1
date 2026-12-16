@@ -1069,16 +1069,24 @@ function Update-PantheonJoker {
     param($State)
     $a = $(if ($State.Live) { $State.Live.activity } else { $null })
     $spy = $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and [string]$a['missionType'] -eq 'MT_INTEL' -and ([string]$a.node -match '^Tau' -or [string]$a.name -match 'FORNAX')
+    # (2026-12-15: "when all three vaults are done the overlay should turn off for sure") No more codes: nothing listens.
+    if ($spy -and $a.Contains('spy') -and $a['spy']['allDone']) { $spy = $false }
     $user = Get-PantheonUserSettings -Settings $State.Settings
     if (-not $spy -or $user.liveScreen -eq 'off' -or $user.liveOverlay -eq 'off' -or $env:PANTHEON_NO_SCREEN -or $env:PANTHEON_OVERLAY -eq 'off') {
         if ('Pantheon.Chime' -as [type]) { [Pantheon.Chime]::Stop() }
+        # (2026-12-15) The code box goes at once (the overlay would keep it for 2 minutes after its last update).
+        if ($State.Joker -and $State.Overlay -and $State.Overlay.Box.Joker) { $State.Overlay.Box.Joker = $null }
         $State.Joker = $null
         return
     }
     if (-not (Import-PantheonLiveVision)) { return }
     [Pantheon.Chime]::Start()
+    # A vault cracked (the host's "Vault Status") ends its code. (2026-12-15, a Stropha's Spy joined as a client: a client
+    # has no such line, and its reward popup does not say which vault, so a teammate's vault would end one's own code:
+    # "Replace on next code") A code shown is replaced by the next vault's: when the chime is heard again 20 s or more
+    # after it was shown, three more shots are taken, the old code staying until the best of them is shown.
     $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
-    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; shotsUntil = $null } }
+    if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; shotsUntil = $null; renew = $false; imgAt = 0 } }
     $j = $State.Joker
     if ($State.Live.escMenuAt) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
@@ -1088,8 +1096,10 @@ function Update-PantheonJoker {
     # about once a second; from the first look that finds the code row, three seconds of shots (three at most), and the
     # best of them (by score) is shown. If the chime stops before any, nothing.
     $ringing = [Pantheon.Chime]::HitsWithin(5000) -ge 2
-    $shooting = $null -ne $j.shotsFrom -and -not $j.img
-    if (($ringing -or $shooting) -and -not $j.img -and $j.shots.Count -lt 3 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
+    if ($j.img -and -not $j.renew -and $ringing -and [math]::Abs($now - [int]$j.imgAt) -ge 20000) { $j.renew = $true; $j.shots.Clear(); $j.shotsFrom = $null; $j.shotsUntil = $null }
+    $want = -not $j.img -or $j.renew
+    $shooting = $null -ne $j.shotsFrom -and $want
+    if (($ringing -or $shooting) -and $want -and $j.shots.Count -lt 3 -and [math]::Abs($now - $j.lookedAt) -ge 1000) {
         $j.lookedAt = $now
         $bmp = [Pantheon.Vision]::CaptureWindow($win)
         if ($bmp) {
@@ -1107,10 +1117,12 @@ function Update-PantheonJoker {
         }
     }
     $elapsed = $(if ($null -ne $j.shotsFrom) { [math]::Abs($now - $j.shotsFrom) } else { 0 })
-    if (-not $j.img -and $j.shots.Count -and ($j.shots.Count -ge 3 -or $elapsed -ge 3000)) {
+    if ($want -and $j.shots.Count -and ($j.shots.Count -ge 3 -or $elapsed -ge 3000)) {
         $best = @($j.shots | Sort-Object { -[double]$_.score })[0]
         foreach ($sh in $j.shots) { if (-not [object]::ReferenceEquals($sh, $best)) { $sh.img.Dispose() } }
+        # The code it replaces is let go, not disposed: the overlay may be drawing it (as when a vault cracked ends one).
         $j.img = $best.img; $j.key++; $j.shots.Clear(); $j.shots.Add($best) | Out-Null
+        $j.renew = $false; $j.imgAt = $now; $j.shotsFrom = $null; $j.shotsUntil = $null
     }
     # (2026-12-13, the owner's ask) Before the code is shown, the box says the chime is heard and the Joker looked for;
     # while the shots are taken, a ring counts the three seconds down.

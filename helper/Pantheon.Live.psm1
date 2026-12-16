@@ -509,6 +509,7 @@ function Use-PantheonLiveClientInfo {
     param($Live, $A, [long]$At)
     if (-not $A -or -not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($At - [long]$Live.clientInfo.at) -gt 120000) { return }
     $ci = $Live.clientInfo; $Live['clientInfo'] = $null
+    $A['client'] = $true   # only a client's log has its MissionInfo in JSON
     if ($ci.faction) { $A.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
     if ($null -ne $ci.min) { $A.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
 }
@@ -1970,17 +1971,27 @@ function Add-PantheonLiveLines {
                         $sp.vault = [int]$Matches[1]; $sp.tier = $null
                         if ($Matches[2] -and $sp['alarm'][$sp.vault]) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ('Vault ' + [string][char](64 + $sp.vault) + ': data taken with ' + $Matches[2] + ' s left') }
                     }
-                    elseif ($t -match '^Popup reward tier (\d+)') { $sp.tier = [int]$Matches[1] }
+                    elseif ($t -match '^Popup reward tier (\d+)') {
+                        # (2026-12-15, a Stropha's Spy joined as a client: "The screen capture doesn't go away when I finish a
+                        # vault as a client") A client's log has no "Vault Status" line; the reward popup comes after each
+                        # vault (tiers 0, 1, 2) for host and client alike, not saying which: counted, and told for a
+                        # client only (a host's "Vault Status" follows it and is told).
+                        $sp.tier = [int]$Matches[1]; $sp['popups'] = [int]$sp['popups'] + 1
+                        # ("when all three vaults are done the overlay should turn off for sure") A Fornax Spy has three.
+                        if ([int]$sp['popups'] -ge 3) { $sp['allDone'] = $true }
+                        if ($a.Contains('client') -and $a['client'] -and -not $sp['statusSeen']) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault done (reward tier $($sp.tier))" -Notify }
+                    }
                     elseif ($t -match '^Vault Status: (\d+) total, (\d+) cracked, (\d+) failed') {
-                        $was = $sp.cracked; $wasF = $sp.failed
+                        $was = $sp.cracked; $wasF = $sp.failed; $sp['statusSeen'] = $true
                         $sp.total = [int]$Matches[1]; $sp.cracked = [int]$Matches[2]; $sp.failed = [int]$Matches[3]
+                        if ($sp.total -gt 0 -and ($sp.cracked + $sp.failed) -ge $sp.total) { $sp['allDone'] = $true }
                         $v = $(if ($sp.vault) { ' ' + [string][char](64 + $sp.vault) } else { '' })
                         $tail = " ($($sp.cracked) of $($sp.total)" + $(if ($sp.failed) { ", $($sp.failed) failed" } else { '' }) + ')'
                         if ($sp.cracked -gt $was) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ("Vault$v cracked" + $(if ($sp.vault -and $sp['alarm'][$sp.vault]) { ' after the alarm' } else { ' undetected' }) + $tail) -Notify }   # (2026-12-14, the owner's Casino run) The game's "reward tier" is only the vault's place (0, 1, 2): not told.
                         elseif ($sp.failed -gt $wasF) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Vault$v failed$tail" -Notify }
                         $sp.vault = $null
                     }
-                    elseif ($t -match '^Mission complete, extraction marked') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'All vaults done: extract' -Notify }
+                    elseif ($t -match '^Mission complete, extraction marked') { $sp['allDone'] = $true; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'All vaults done: extract' -Notify }
                 }
             }
             'jester' {

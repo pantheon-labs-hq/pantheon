@@ -5501,6 +5501,25 @@ info={
     Test-Check 'Live (2026-12-15): a joined bounty gets the client''s faction and levels though its name line started it 40 s before; a mission with no name line is named from the game data''s nodes (a type in words, one space), an unknown node by its code' {
         $cb.activity.faction -eq 'Tau Sentient' -and $cb.activity.enemyLevels.min -eq 190 -and $cb.activity.enemyLevels.max -eq 195 -and $cb.activity.name -eq 'Bounty: Spy Avoid Hacking Wrong Vault' -and
         $cn.activity.name -eq 'Spy (Fornax)' -and $cn2.activity.name -eq 'Coral (Perita)' -and $cn3.activity.name -eq 'TestNode3' }
+    # (2026-12-15) A Spy joined as a client: no "Vault Status" line, the reward popup after each vault.
+    $sv = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $sv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.000 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TauNode999_Hard"} with MissionInfo:', '    "faction" : "FC_TAU_SENTIENT",', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode999',
+        '30.000 Script [Info]: Intel.lua: Spy: Hud Started', '100.000 Script [Info]: Intel.lua: Spy: Popup reward tier 0', '180.000 Script [Info]: Intel.lua: Spy: Popup reward tier 1')
+    $svHost = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $svHost -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode999',
+        '90.000 Script [Info]: Intel.lua: Spy: Vault 2 data console hacked.', '90.500 Script [Info]: Intel.lua: Spy: Popup reward tier 0', '91.000 Script [Info]: Intel.lua: Spy: Vault Status: 3 total, 1 cracked, 0 failed.',
+        '150.500 Script [Info]: Intel.lua: Spy: Popup reward tier 1')
+    $svAll2 = [bool]$sv.activity['spy']['allDone']
+    Add-PantheonLiveLines -Live $sv -Lines @('260.000 Script [Info]: Intel.lua: Spy: Popup reward tier 2')
+    $svAll3 = [bool]$sv.activity['spy']['allDone']
+    $svH2 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $svH2 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode999',
+        '91.000 Script [Info]: Intel.lua: Spy: Vault Status: 3 total, 2 cracked, 1 failed.')
+    $svHostAll = [bool]$svH2.activity['spy']['allDone']
+    Test-Check 'Live (2026-12-15): a client''s Spy counts each vault''s reward popup and tells it (no "Vault Status" line), all done at the third; a host''s counts it too and tells only the cracked vault, all done when cracked and failed make the total' {
+        [int]$sv.activity['spy']['popups'] -eq 3 -and @($sv.events | Where-Object { $_.text -like 'Vault done (reward tier *' }).Count -eq 3 -and
+        [int]$svHost.activity['spy']['popups'] -eq 2 -and @($svHost.events | Where-Object { $_.text -like 'Vault done*' }).Count -eq 0 -and @($svHost.events | Where-Object { $_.text -like 'Vault B cracked*' }).Count -eq 1 -and
+        -not $svAll2 -and $svAll3 -and -not $svHost.activity['spy']['allDone'] -and $svHostAll }
     $ptHost = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $ptHost -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '22.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TestHub1',
         '78.000 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!')
