@@ -75,4 +75,17 @@
     const got = X.valuesOf(some, 'mode', ctx);
     return got.map(x => x.value).sort().join(',') === 'Alert,Normal,Not known,Steel Path' && got.find(x => x.value === 'Not known').count === 2;
   });
+  T('explore: a planet the game once wrote all in capitals is one group with its missions of today ("FORNAX" and "Fornax"), by its own name and by the star chart, and a view saved with the old spelling still finds them; other names are left as they are (2026-12-15)', () => {
+    const some = [rec({ id: 'p1', startedAt: now - H, node: 'MadeUpRoad1', name: 'A to B', planet: 'FORNAX' }), rec({ id: 'p2', startedAt: now - H, node: 'MadeUpRoad2', name: 'B to A', planet: 'Fornax' }),
+      rec({ id: 'p3', startedAt: now - H, node: 'SolNode1' }), rec({ id: 'p4', startedAt: now - H, node: 'MadeUpRoad3', name: 'C', planet: 'Lua' }), rec({ id: 'p5', startedAt: now - H })];
+    const loose = { nodeOf: m => (m.node === 'SolNode1' ? { name: 'Galatea', planet: 'NEPTUNE' } : (m.name && m.planet ? { name: m.name, planet: m.planet } : null)) };
+    const got = X.valuesOf(some, 'planet', loose);
+    const byNode = X.explore(some, { groupBy: 'node' }, loose, now).rows;
+    return got.map(x => x.value + ' ' + x.count).sort().join(',') === 'Fornax 2,Lua 1,Neptune 1,unknown 1' &&
+      byNode.find(r => r.key === 'MadeUpRoad1').label === 'A to B (Fornax)' && byNode.find(r => r.key === 'SolNode1').label === 'Galatea (Neptune)' &&
+      ['FORNAX', 'Fornax'].every(old => X.applyFilters(some, { filters: [{ field: 'planet', op: 'is', value: old }] }, loose, now).map(m => m.id).join(',') === 'p1,p2' &&
+        X.applyFilters(some, { filters: [{ field: 'planet', op: 'isnot', value: old }] }, loose, now).map(m => m.id).join(',') === 'p3,p4,p5') &&
+      X.planetName('KUVA FORTRESS') === 'Kuva Fortress' && X.planetName('DARK REFRACTORY, DEIMOS') === 'Dark Refractory, Deimos' && X.planetName('H\u00D6LLVANIA') === 'H\u00F6llvania' &&
+      X.planetName('Kuva Fortress') === 'Kuva Fortress' && X.planetName('Io') === 'Io' && X.planetName('') === '' && X.planetName(undefined) === undefined && X.planetName(null) === null;
+  });
 })(window.PantheonTest);

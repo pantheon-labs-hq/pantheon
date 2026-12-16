@@ -1472,11 +1472,11 @@ function missionTypeLabel(t) {
   return PantheonKairos.missionType(t);
 }
 function placeLabel(a) {
-  if (a.name) return a.name + (a.planet ? ' (' + a.planet + ')' : '');
+  if (a.name) return a.name + (a.planet ? ' (' + PantheonExplore.planetName(a.planet) + ')' : '');
   const node = a.node ? String(a.node).replace(/_HUB$/, '') : '';
   if (node && catalogue) {
     const row = catalogue.find(r => r.id === node && r.category === 'Star chart node');
-    if (row) return row.name + (row.entry && row.entry.systemName ? ' (' + row.entry.systemName + ')' : '');
+    if (row) return row.name + (row.entry && row.entry.systemName ? ' (' + PantheonExplore.planetName(row.entry.systemName) + ')' : '');
   }
   return node || a.hub || '';
 }
@@ -1715,8 +1715,8 @@ function auditNameOf(key) {
 }
 function auditNodeOf(m) {
   const row = catalogueById && m.node ? catalogueById.get(m.node) : null;
-  if (row && row.category === 'Star chart node') return { name: row.name, planet: row.entry && row.entry.systemName };
-  return m.name && m.planet ? { name: m.name, planet: m.planet } : null;
+  if (row && row.category === 'Star chart node') return { name: row.name, planet: PantheonExplore.planetName(row.entry && row.entry.systemName) };
+  return m.name && m.planet ? { name: m.name, planet: PantheonExplore.planetName(m.planet) } : null;
 }
 const VERDICT_LABEL = { mission: 'mission table', enemy: 'enemy drop', fixed: 'fixed reward', pickup: 'pickup', activity: 'fissure, sortie, bounty or activity reward', kind: "the mission kind's own reward", owed: 'invasion reward by inbox', elsewhere: 'drops elsewhere', unknown: 'on no drop table', unnamed: 'name not known' };
 // R146: the ledger with gains that DE's tables place elsewhere moved out of the missions' rewards (cached per

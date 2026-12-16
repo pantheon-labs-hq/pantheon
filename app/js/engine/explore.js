@@ -14,6 +14,11 @@
     return y + '-W' + pad(1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7));
   }
   const titleCase = s => String(s).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  // (2026-12-15) A planet's name as names are written. The game wrote one region's name all in capitals until its
+  // update of that day ("FORNAX", then "Fornax"), and the missions recorded before keep what the log said: left as
+  // they were, the one planet was two groups. Only a name written all in capitals is touched.
+  const planetName = p => (typeof p === 'string' && /[A-Z]{3}/.test(p) && p === p.toUpperCase())
+    ? p.toLowerCase().replace(/(^|[\s-])(\S)/g, (all, gap, ch) => gap + ch.toUpperCase()) : p;
   function modeOf(m) {
     if (m.steelPath && /steel path/i.test(m.variant || '')) return titleCase(m.variant);
     if (m.steelPath) return 'Steel Path';
@@ -28,8 +33,8 @@
   // Each field: get(m, ctx) -> a value or a list of values (the mission counts in each group); label(v, ctx).
   const FIELDS = {
     type: { label: 'Mission type', get: m => m.missionType || 'unknown', name: (v, c) => (c.typeLabel ? c.typeLabel(v) : '') || v },
-    node: { label: 'Node', get: m => m.node || 'unknown', name: (v, c, m) => { const n = c.nodeOf && c.nodeOf({ node: v, name: m && m.name, planet: m && m.planet }); return n ? n.name + ' (' + n.planet + ')' : v; } },
-    planet: { label: 'Planet', get: (m, c) => { const n = c.nodeOf && c.nodeOf(m); return (n && n.planet) || m.planet || 'unknown'; } },
+    node: { label: 'Node', get: m => m.node || 'unknown', name: (v, c, m) => { const n = c.nodeOf && c.nodeOf({ node: v, name: m && m.name, planet: m && m.planet }); return n ? n.name + ' (' + planetName(n.planet) + ')' : v; } },
+    planet: { label: 'Planet', get: (m, c) => { const n = c.nodeOf && c.nodeOf(m); return planetName((n && n.planet) || m.planet || 'unknown'); } },
     faction: { label: 'Faction', get: m => m.faction ? ((typeof window !== 'undefined' && window.PantheonKairos ? window.PantheonKairos.factionName(m.faction) : '') || titleCase(String(m.faction).replace(/^FC_/, '').replace(/_/g, ' '))) : 'unknown' },
     mode: { label: 'Mode', get: modeOf },
     squad: { label: 'Squad', get: m => (m.squadMax || 1) <= 1 ? 'Solo' : 'Squad of ' + m.squadMax },
@@ -65,7 +70,8 @@
     const def = FIELDS[f.field];
     if (!def) return true;
     const vals = listOf(def.get(m, ctx)).map(String);
-    const hit = vals.includes(String(f.value));
+    // a view saved with a planet's old spelling still finds its missions
+    const hit = vals.includes(String(f.field === 'planet' ? planetName(f.value) : f.value));
     return f.op === 'isnot' ? !hit : hit;
   }
 
@@ -179,7 +185,7 @@
     };
   }
 
-  const api = { explore, applyFilters, valuesOf, rewardKeys, cleanSpec, FIELDS, NUMBERS, MEASURES, PERIODS, BUILT_IN, weekOf, dayOf, modeOf };
+  const api = { explore, applyFilters, valuesOf, rewardKeys, cleanSpec, FIELDS, NUMBERS, MEASURES, PERIODS, BUILT_IN, weekOf, dayOf, modeOf, planetName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonExplore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
