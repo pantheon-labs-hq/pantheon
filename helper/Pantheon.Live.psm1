@@ -482,6 +482,14 @@ function Close-PantheonLiveActivity {
     $Live.activity = $null
 }
 
+function ConvertTo-PantheonLiveFactionName {
+    # A faction as the game codes it (FC_ taken off), in words.
+    param([string]$Code)
+    $names = @{ GRINEER = 'Grineer'; CORPUS = 'Corpus'; INFESTATION = 'Infested'; OROKIN = 'Corrupted'; SENTIENT = 'Sentient'; NARMER = 'Narmer'; MITW = 'The Murmur'; SCALDRA = 'Scaldra'; TECHROT = 'Techrot' }
+    if ($names.ContainsKey($Code)) { return $names[$Code] }
+    return (Get-Culture).TextInfo.ToTitleCase(($Code -replace '_', ' ').ToLower())
+}
+
 function Start-PantheonLiveActivity {
     param($Live, [string]$Kind, [string]$Name, [long]$At)
     if ($Live.activity) { Close-PantheonLiveActivity -Live $Live -At $At }
@@ -489,6 +497,12 @@ function Start-PantheonLiveActivity {
     # left at 0-2 before a mission: the table was looked for and the panel shown through the whole mission).
     if ($Live.portau -and $Live.portau.on -and $At -gt [long]$Live.portau.startedAt) { $Live.portau.on = $false; $Live.portau.endedAt = $At; $Live.portau.outcome = 'left' }
     $Live.activity = New-PantheonLiveActivity -Kind $Kind -Name $Name -At $At
+    # (2026-12-15) A client's MissionInfo, read just before (its faction and enemy levels).
+    if ($Kind -eq 'mission' -and $Live.Contains('clientInfo') -and $Live.clientInfo -and ($At - [long]$Live.clientInfo.at) -le 30000) {
+        $ci = $Live.clientInfo; $Live['clientInfo'] = $null
+        if ($ci.faction) { $Live.activity.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
+        if ($null -ne $ci.min) { $Live.activity.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
+    }
     return $Live.activity
 }
 
@@ -670,6 +684,14 @@ $script:LiveRules = @(
     @{ key = 'nemySpec='; rx = '^\s+(?:extraE|e)nemySpec=\S*?(?<f>(?i:Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch))'; name = 'enemySpec' }
     @{ key = '    minEnemyLevel='; rx = '^\s+minEnemyLevel=(?<n>\d+)'; name = 'minEnemyLevel' }
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
+    # (2026-12-15) A client's MissionInfo is written as JSON ("faction" : "FC_TAU_SENTIENT", "minEnemyLevel" : 170).
+    # It comes before the line that starts the mission: kept, and given to the mission when it starts.
+    @{ key = '    "faction" : "FC_'; rx = '^\s+"faction" : "FC_(?<f>\w+)"'; name = 'clientInfo'; what = 'faction' }
+    @{ key = '    "minEnemyLevel" : '; rx = '^\s+"minEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'min' }
+    @{ key = '    "maxEnemyLevel" : '; rx = '^\s+"maxEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'max' }
+    # (2026-12-15, a Stropha joined a Profit-Taker bounty as a client) A client's log has no MissionInfo level lines; the
+    # bounty's "Client loaded {...}" line gives its enemy levels and its stages (the Profit-Taker's: CamperHeistOrbFight).
+    @{ key = 'Sys [Info]: Client loaded {'; rx = 'Client loaded \{.*"jobMinEnemyLevel":(?<lo>\d+),"jobMaxEnemyLevel":(?<hi>\d+)(?<rest>.*)$'; name = 'clientJob' }
     @{ key = 'CreatePlayerForClient'; rx = 'CreatePlayerForClient\. id=(?<id>\d+), user name=(?<who>.+?)\s*$'; name = 'player' }
     @{ key = 'EndOfMatch.lua: Mission '; rx = 'EndOfMatch\.lua: Mission (?<res>Succeeded|Failed)'; name = 'result' }
     # (2026-12-13) The squad at extraction: the success that follows is the end (a solo endless run has no leave vote).
@@ -830,7 +852,9 @@ $script:LiveRules = @(
     # (2026-12-13) A Loop Defense's 'Scheduling simulated damage' is not a down: caught first and left alone.
     @{ key = 'Scheduling simulated damage'; name = 'mode'; what = 'none' }
     @{ key = ' - set damage controller: '; name = 'mode'; what = 'none' }
-    @{ key = ' damage'; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using an? (?<with>\S+))?\s*$'; name = 'down' }
+    # (2026-12-15) Two keys, so a line that only says "damaged" ("Camper can now be damaged!") is not taken for one.
+    @{ key = ' was downed by '; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using an? (?<with>\S+))?\s*$'; name = 'down' }
+    @{ key = ' was killed by '; rx = 'Game \[Info\]: (?<who>.+?) was (?<how>downed|killed) by [\d,]+ / [\d,]+ damage(?: from (?:an? )?(?:level (?<lvl>\d+) )?(?<src>.+?))?(?: using an? (?<with>\S+))?\s*$'; name = 'down' }
     @{ key = 'using Second Chance'; rx = 'Player revived using Second Chance'; name = 'secondChance' }
     @{ key = 'NotifyDied'; rx = 'Sentinel with ID (?<id>\d+) owned by (?<who>[^/]+)/'; name = 'companionDied' }
     @{ key = 'change=UNREGISTERED'; rx = 'PlayersChanged\. Player=(?<who>[^,]+), change=UNREGISTERED'; name = 'playerLeft' }
@@ -946,6 +970,10 @@ $script:LiveRules = @(
     @{ key = 'NarmerSortieArchonMission.lua: Enabling Extraction'; rx = 'NarmerSortieArchonMission\.lua: Enabling Extraction'; name = 'mode'; what = 'arDone' }
     # The Archon's finisher (some 5 s before extraction): the kill.
     @{ key = 'FinisherAction::Execute for explicit finisher /Lotus/Types/Enemies/NewWar/Archons/'; rx = 'FinisherAction::Execute for explicit finisher /Lotus/Types/Enemies/NewWar/Archons/Archon\w*Finisher'; name = 'mode'; what = 'arDone' }
+    # (2026-12-15) The Profit-Taker (the game's "Camper"): its shields down, the pylons a client is told of, its death.
+    @{ key = 'Camper->StartVulnerable()'; rx = 'Camper->StartVulnerable\(\)'; name = 'mode'; what = 'ptVuln' }
+    @{ key = 'SetNetPersistentVar called on the client: PylonsDestroyed='; rx = 'SetNetPersistentVar called on the client: PylonsDestroyed=(?<n>\d+)\s*$'; name = 'mode'; what = 'ptPylons' }
+    @{ key = 'ArachnoidCamperScript.lua: CamperPreDeath'; rx = 'ArachnoidCamperScript\.lua: CamperPreDeath'; name = 'mode'; what = 'ptDead' }
     @{ key = 'NarmerSortieArchonMission.lua: Spawning a Deacon'; rx = 'NarmerSortieArchonMission\.lua: Spawning a Deacon$'; name = 'mode'; what = 'arDeaconUp' }
     @{ key = 'ParalyzingScreamPNW.lua: make '; rx = 'ParalyzingScreamPNW\.lua: make \w+ (?<s>invulnerable|weak)$'; name = 'mode'; what = 'arGuard' }
     @{ key = 'after Round'; rx = 'DynamicAssassinateEndless\.lua: Gave reward tier (?<tier>\d+) after Round (?<r>\d+)'; name = 'mode'; what = 'vaRound' }
@@ -962,7 +990,7 @@ $script:LiveRules = @(
     @{ key = 'Loop Defense wave:'; rx = 'LoopDefend\.lua: Loop Defense wave: (?<n>\d+)'; name = 'mode'; what = 'mdWave' }
     @{ key = 'move to next finished'; rx = 'LoopDefend\.lua: move to next finished'; name = 'mode'; what = 'mdMoved' }
     @{ key = 'Waiting for stalkers'; rx = 'LoopDefend\.lua: Mission continue\. Waiting for stalkers'; name = 'mode'; what = 'mdRewards' }
-    @{ key = 'there are '; rx = 'LoopDefend\.lua: SetupDefenseTargetsInformation - Done, there are (?<n>\d+) targets'; name = 'mode'; what = 'mdTargets' }
+    @{ key = 'SetupDefenseTargetsInformation - Done, there are '; rx = 'LoopDefend\.lua: SetupDefenseTargetsInformation - Done, there are (?<n>\d+) targets'; name = 'mode'; what = 'mdTargets' }
     # Interception
     @{ key = 'is now under Enemy control'; rx = 'TerritoryMission\.lua: (?<p>\w+) has is now under Enemy control'; name = 'mode'; what = 'icLost' }
     @{ key = 'Players won - rewarding'; rx = 'TerritoryMission\.lua: Players won - rewarding items'; name = 'mode'; what = 'icRound' }
@@ -1206,6 +1234,25 @@ function Add-PantheonLiveModeLine {
             $d.deacons = [int]$d.deacons + 1; $of = $(if ($d.deaconsOf) { [int]$d.deaconsOf } else { 2 })
             if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacons $($d.deacons) of $of" }
             & $ev 'objective' ("Deacon killed: $($d.deacons) of $of")
+        }
+        'ptVuln' {
+            Add-PantheonLiveProfitTaker -Live $Live -A $A -At $At
+            if ($A['assassinBoss']['lastVulnAt'] -ne $At) {
+                $A['assassinBoss']['lastVulnAt'] = $At; $A['assassinBoss']['phase'] = 'shields down'
+                & $ev 'boss' 'Profit-Taker: shields down'
+            }
+        }
+        'ptPylons' {
+            Add-PantheonLiveProfitTaker -Live $Live -A $A -At $At
+            if ($n -gt [int]$d.pylons) { $d.pylons = $n; $A['assassinBoss']['phase'] = "pylons destroyed: $n" }
+        }
+        'ptDead' {
+            Add-PantheonLiveProfitTaker -Live $Live -A $A -At $At
+            if (-not $A['assassinBoss']['done']) {
+                $A['assassinBoss']['done'] = $true
+                foreach ($b in $A.bosses) { if ($b.name -eq 'Profit-Taker' -and -not $b.killedAt) { $b.killedAt = $At } }
+                & $ev 'boss' 'Profit-Taker destroyed' -Notify
+            }
         }
         'arDeaconUp' {
             $of = $(if ($d.deaconsOf) { [int]$d.deaconsOf } else { 2 })
@@ -1850,13 +1897,22 @@ function Add-PantheonLiveLines {
             'syndicateXP' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.bonus = [int]$m.Groups['n'].Value } }
             'faction' {
                 if ($a -and $a.kind -eq 'mission') {
-                    $f = $m.Groups['f'].Value
-                    $names = @{ GRINEER = 'Grineer'; CORPUS = 'Corpus'; INFESTATION = 'Infested'; OROKIN = 'Corrupted'; SENTIENT = 'Sentient'; NARMER = 'Narmer'; MITW = 'The Murmur'; SCALDRA = 'Scaldra'; TECHROT = 'Techrot' }
-                    $a.faction = $(if ($names.ContainsKey($f)) { $names[$f] } else { (Get-Culture).TextInfo.ToTitleCase(($f -replace '_', ' ').ToLower()) })
+                    $a.faction = ConvertTo-PantheonLiveFactionName -Code $m.Groups['f'].Value
                 }
+            }
+            'clientInfo' {
+                if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 30000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null } }
+                $ci = $Live.clientInfo
+                switch ($rule.what) { 'faction' { $ci.faction = $m.Groups['f'].Value } 'min' { $ci.min = [int]$m.Groups['n'].Value } 'max' { $ci.max = [int]$m.Groups['n'].Value } }
             }
             'enemySpec' {
                 if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('faction') -and $a.faction)) { $a.faction = (Get-Culture).TextInfo.ToTitleCase($m.Groups['f'].Value.ToLowerInvariant()) }
+            }
+            'clientJob' {
+                if ($a -and $a.kind -eq 'mission') {
+                    if (-not ($a.Contains('enemyLevels') -and $a.enemyLevels)) { $a.enemyLevels = @{ min = [int]$m.Groups['lo'].Value; max = [int]$m.Groups['hi'].Value } }
+                    if ($m.Groups['rest'].Value -match 'CamperHeistOrbFight') { Add-PantheonLiveProfitTaker -Live $Live -A $a -At $at }
+                }
             }
             'minEnemyLevel' { if ($a -and $a.kind -eq 'mission') { $a.enemyLevels = @{ min = [int]$m.Groups['n'].Value; max = [int]$m.Groups['n'].Value } } }
             'maxEnemyLevel' { if ($a -and $a.kind -eq 'mission' -and $a.Contains('enemyLevels') -and $a.enemyLevels) { $a.enemyLevels.max = [int]$m.Groups['n'].Value } }
@@ -2957,6 +3013,16 @@ function Add-PantheonLiveSquadSample {
             Add-PantheonLiveEvent -Live $Live -At $At -Kind 'hint' -Text "$name is where the reactant is: +$mg in the last minute, you +$og" -Notify
         }
     }
+}
+
+function Add-PantheonLiveProfitTaker {
+    # (2026-12-15) The Profit-Taker as the mission's boss, once: its ring (health from the boss bar on screen) and a boss
+    # entry, from the bounty's stage line or its first line of its own.
+    param($Live, $A, [long]$At)
+    if ($A.Contains('assassinBoss')) { return }
+    $A['assassinBoss'] = @{ name = 'Profit-Taker'; at = $At; plates = 0; phase = 'its shields' }
+    [void]$A.bosses.Add(@{ name = 'Profit-Taker'; level = $null; spawnedAt = $At; killedAt = [long]0 })
+    Add-PantheonLiveEvent -Live $Live -At $At -Kind 'boss' -Text 'Profit-Taker: the fight begins' -Notify
 }
 
 function Test-PantheonLiveBossWindow {

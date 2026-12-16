@@ -2650,6 +2650,186 @@
       "prefix": "Script [Info]: ProceduralSpawnSetup.lua: Spawn zones:",
       "status": "noise",
       "note": "(2026-12-15) where a level's enemies spawn"
+    },
+    {
+      "prefix": "Sys [Info]: LotusProfileData::GameInviteReceived",
+      "status": "noise",
+      "note": "(2026-12-15) a game invite (a player named: never kept)"
+    },
+    {
+      "prefix": "Sent game invite response",
+      "status": "noise",
+      "note": "(2026-12-15) the answer to a game invite"
+    },
+    {
+      "prefix": "Sys [Info]: ClearAllInvites",
+      "status": "noise",
+      "note": "(2026-12-15) invites cleared"
+    },
+    {
+      "prefix": "Sys [Info]: VOIP: ",
+      "status": "noise",
+      "note": "(2026-12-15) voice chat set up with a squad member"
+    },
+    {
+      "prefix": "Sys [Info]: RegisterRemotePlayer",
+      "status": "noise",
+      "note": "(2026-12-15) a squad member registered"
+    },
+    {
+      "prefix": "Sys [Info]: UpdateChannels ",
+      "status": "noise",
+      "note": "(2026-12-15) chat channels"
+    },
+    {
+      "prefix": "MatchingServiceWeb::ProcessSquadMessage",
+      "status": "noise",
+      "note": "(2026-12-15) squad messages (a player named: never kept)"
+    },
+    {
+      "prefix": "Script [Info]: HeistsDialog.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the Fortuna heist vote and talk"
+    },
+    {
+      "prefix": "Script [Info]: NokkoVendor.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) a Fortuna vendor"
+    },
+    {
+      "prefix": "Script [Info]: NokkoLib.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) a Fortuna vendor"
+    },
+    {
+      "prefix": "Script [Info]: PrepareDemoCinematics.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) a hub cinematic (the host named: never kept)"
+    },
+    {
+      "prefix": "Script [Info]: FortunaHubNpcs.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) Fortuna NPCs"
+    },
+    {
+      "prefix": "Script [Info]: Map.lua: Time to next",
+      "status": "noise",
+      "note": "(2026-12-15) the map's timer"
+    },
+    {
+      "prefix": " - SetSpaceModePrivate(",
+      "status": "noise",
+      "note": "(2026-12-15) Archwing mode on and off"
+    },
+    {
+      "prefix": "Sys [Warning]: NotifyPlayerEnteringSpace",
+      "status": "noise",
+      "note": "(2026-12-15) Archwing mode"
+    },
+    {
+      "prefix": "LotusInventoryController::SetSpaceModePrivate",
+      "status": "noise",
+      "note": "(2026-12-15) Archwing mode"
+    },
+    {
+      "prefix": " - changing motion controller to ",
+      "status": "noise",
+      "note": "(2026-12-15) Archwing mode"
+    },
+    {
+      "prefix": "Script instance 'SpawnEntratiTech.lua' failed to start",
+      "status": "noise",
+      "note": "(2026-12-15) a game script error"
+    },
+    {
+      "prefix": "Script [Info]: InWorldTransmissionController.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an NPC voice line"
+    },
+    {
+      "prefix": "Game [Error]: Error in ScriptRunScript: not a valid script!",
+      "status": "noise",
+      "note": "(2026-12-15) a game script error"
+    },
+    {
+      "prefix": "Script [Info]: Conversation.lua: PPF:",
+      "status": "noise",
+      "note": "(2026-12-15) a fade after talk"
+    },
+    {
+      "prefix": "Sys [Info]: Loading ZongingGrid:",
+      "status": "noise",
+      "note": "(2026-12-15) level loading"
+    },
+    {
+      "prefix": "Game [Info]: Found connector tile:",
+      "status": "noise",
+      "note": "(2026-12-15) level building"
+    },
+    {
+      "prefix": "Game [Info]: CLIENT (shared context): Found connector layer:",
+      "status": "noise",
+      "note": "(2026-12-15) level building"
+    },
+    {
+      "prefix": "Game [Info]: CombatOperatorAvatar",
+      "status": "noise",
+      "note": "(2026-12-15) the Operator in and out"
+    },
+    {
+      "prefix": "Sys [Info]: CommitInventoryCheckpoint",
+      "status": "noise",
+      "note": "(2026-12-15) a mid-mission save"
+    },
+    {
+      "prefix": "Sys [Info]: Attempting to do checkpoint upload",
+      "status": "noise",
+      "note": "(2026-12-15) a mid-mission save"
+    },
+    {
+      "prefix": "Client has unresolved instances",
+      "status": "noise",
+      "note": "(2026-12-15) a client's script set-up"
+    },
+    {
+      "prefix": "Sys [Warning]: First script: ",
+      "status": "noise",
+      "note": "(2026-12-15) a client's script set-up"
+    },
+    {
+      "prefix": "Script [Info]: Mining.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) mining"
+    },
+    {
+      "prefix": "Game [Info]: SpawnWeatherEffect:",
+      "status": "noise",
+      "note": "(2026-12-15) weather"
+    },
+    {
+      "prefix": "Script [Info]: ArachnoidBroodPreSpawn.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) Orb Mother set-up"
+    },
+    {
+      "prefix": "Script [Info]: ArcWingHud.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the Archwing HUD"
+    },
+    {
+      "prefix": "Script [Info]: Dropship.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an enemy dropship"
+    },
+    {
+      "prefix": "Script [Info]: HudRedux.lua: ScopeDebug",
+      "status": "noise",
+      "note": "(2026-12-15) the HUD shown"
+    },
+    {
+      "prefix": "Sys [Info]: Local player ",
+      "status": "noise",
+      "note": "(2026-12-15) a squad loadout request (players named: never kept)"
     }
   ]
 }

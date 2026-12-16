@@ -5465,6 +5465,33 @@ info={
         $arScream.sub -eq 'phase 2: invulnerable for now' -and $arR2.inner.pct -eq 30 -and $arR2.sub -eq 'phase 2: its health' -and
         $arEnd.sub -eq 'defeated' -and @($arView.activity.bosses).Count -eq 1 -and $arView.activity.bosses[0].name -eq 'Archon Boreal' -and $arView.activity.bosses[0].killedAt -and
         @($arView.events | Where-Object { $_.text -eq 'Archon Boreal defeated' }).Count -eq 1 -and @($arView.events | Where-Object { $_.text -eq 'Helmet placed: 1 of 2' }).Count -eq 1 }
+    # (2026-12-15) The Profit-Taker joined as a client: its bounty's levels and stage, its shields, the pylons, its death.
+    $pt = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $pt -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Fortuna (Venus) - PROFIT-TAKER - PHASE 4',
+        '21.000 Sys [Info]: Client loaded {"jobCategory":-6,"jobMinEnemyLevel":50,"jobMaxEnemyLevel":60,"requiredItems":[],"jobStages":["\/Lotus\/Types\/Gameplay\/Venus\/Encounters\/Heists\/CamperHeistOrbFight"]} with MissionInfo:',
+        '22.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TestHub1')
+    $ptR0 = Get-PantheonLiveAssassinRings -Activity $pt.activity
+    Add-PantheonLiveLines -Live $pt -Lines @('78.000 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!', '78.000 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!',
+        '96.100 Game [Warning]: SetNetPersistentVar called on the client: PylonsDestroyed=1', '101.000 Game [Warning]: SetNetPersistentVar called on the client: PylonsDestroyed=3', '104.000 Game [Warning]: SetNetPersistentVar called on the client: PylonsDestroyed=3')
+    $ptR1 = Get-PantheonLiveAssassinRings -Activity $pt.activity
+    Add-PantheonLiveLines -Live $pt -Lines @('213.000 Script [Info]: ArachnoidCamperScript.lua: CamperPreDeath - ArachnoidCamperAvatar1446 @ Vector(1, 2, 3)', '213.500 Script [Info]: ArachnoidCamperScript.lua: CamperPreDeath - ArachnoidCamperAvatar1446 @ Vector(1, 2, 3)')
+    $ptR2 = Get-PantheonLiveAssassinRings -Activity $pt.activity
+    $ptView = Get-PantheonLiveView -Live $pt
+    $cj = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cj -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.000 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TestNode1_Hard"} with MissionInfo:',
+        '    "missionType" : "MT_INTEL",', '    "faction" : "FC_TAU_SENTIENT",', '    "minEnemyLevel" : 170,', '    "maxEnemyLevel" : 175,', '    "minSpaceEnemyLevel" : 101,', '    "maxSpaceEnemyLevel" : 101,',
+        '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode1')
+    Test-Check 'Live (2026-12-15): a client''s MissionInfo in JSON gives the faction and the enemy levels (not the space ones)' {
+        $cj.activity.faction -eq 'Tau Sentient' -and $cj.activity.enemyLevels.min -eq 170 -and $cj.activity.enemyLevels.max -eq 175 }
+    $ptHost = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ptHost -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '22.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TestHub1',
+        '78.000 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!')
+    Test-Check 'Live (2026-12-15): the Profit-Taker joined as a client is the boss from its bounty''s stage line (levels 50-60 from it), shields down told once for a doubled line, the pylons on its ring''s line, killed once at CamperPreDeath; as host, from its first line' {
+        $ptR0.title -eq 'Profit-Taker' -and $ptR0.sub -eq 'its shields' -and $pt.activity.enemyLevels.min -eq 50 -and $pt.activity.enemyLevels.max -eq 60 -and
+        $ptR1.sub -eq 'pylons destroyed: 3' -and $ptR2.sub -eq 'defeated' -and
+        @($ptView.activity.bosses).Count -eq 1 -and ($ptView.activity.bosses[0].killedAt - $ptView.activity.bosses[0].spawnedAt) -eq 192000 -and
+        @($ptView.events | Where-Object { $_.text -eq 'Profit-Taker: shields down' }).Count -eq 1 -and @($ptView.events | Where-Object { $_.text -eq 'Profit-Taker destroyed' }).Count -eq 1 -and
+        @($ptHost.activity.bosses | Where-Object { $_.name -eq 'Profit-Taker' }).Count -eq 1 }
     $al = & $mode 'MT_ALCHEMY' @(
         '30.000 Script [Info]: EntratiLabAlchemy.lua: ModeState = 3 (EntratiLabsAlchemy)'
         '31.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/EntratiAlchemy/DRadiation0100Fib'
@@ -5551,7 +5578,8 @@ info={
     }
     Test-Check 'Log watcher (2026-12-12): the sorter names the rule that reads a line, a rule that misses it, or nothing' {
         (Get-PantheonLiveLineRule -Line '1.0 AI [Info]: OnAgentCreated /Npc/FooAgent12 Live 3 Spawned 1') -eq 'agent' -and
-        (Get-PantheonLiveLineRule -Line '1.0 Game [Info]: something took damage today') -eq 'miss:down' -and
+        (Get-PantheonLiveLineRule -Line '1.0 Game [Info]: something was downed by nothing today') -eq 'miss:down' -and
+        (Get-PantheonLiveLineRule -Line '1.0 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!') -eq 'mode:ptVuln' -and
         $null -eq (Get-PantheonLiveLineRule -Line '1.0 Sys [Info]: nothing reads this')
     }
     $lwRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-logwatch-' + [guid]::NewGuid().ToString('N'))
