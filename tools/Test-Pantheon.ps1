@@ -5564,16 +5564,16 @@ info={
     # twice is one wave; a line with a stray mark is read).
     $krStart = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
         '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_EXTERMINATION",', '    "location" : "SolNode177",',
-        '20.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_EXTERMINATION with location SolNode177',
+        '20.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_EXTERMINATION with location SolNode177', '20.200 Script [Info]: TriggerAlarm.lua: Exterminate: 108 enemies over 1225m (difficulty: 1)',
         '21.000 AI [Info]: OnAgentCreated /Npc/MadeUpPetAgent0 Live 0 Spawned 0 Ignored Ticking 0 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 0 AllyActive 0 NeutralActive 0')
     $krSpawns = @(0..59 | ForEach-Object { $al = [Math]::Min($_, 5); '{0}.000 AI [Info]: OnAgentCreated /Npc/MadeUpLancer{1} Live {2} Spawned {3} Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 1 AllyActive 1 NeutralActive 0' -f (30 + $_), ($_ + 2), ($al + 1), $_ })
     $kr = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $kr -Lines ($krStart + $krSpawns)
     $krNow = [long]$kr.logStartMs + 91000
     $krRate = Get-PantheonLiveKillRate -Activity $kr.activity -NowMs $krNow
-    Test-Check 'Live (2026-12-16): the kills (enemies gone: spawned less alive, the companion left out) and their rate, the average and the last minute' {
-        if (-not $krRate -or $krRate.text -ne 'Kills ~54 | 54/min | last min 54') { Write-Host "    rate: $(if ($krRate) { $krRate.text } else { 'none' }) | $($kr.activity.pop.gone) $($kr.activity.pop.alive)" }
-        $krRate -and $krRate.text -eq 'Kills ~54 | 54/min | last min 54' -and $krRate.exact -eq $false -and $kr.activity.pop.alive -eq 5 }
+    Test-Check 'Live (2026-12-16): the kills (enemies gone: spawned less alive, the companion left out) against Exterminate''s target, and their rate, the average and the last minute' {
+        if (-not $krRate -or $krRate.text -ne 'Kills ~54 of 108 | 54/min | last min 54') { Write-Host "    rate: $(if ($krRate) { $krRate.text } else { 'none' }) | $($kr.activity.pop.gone) $($kr.activity.pop.alive)" }
+        $krRate -and $krRate.text -eq 'Kills ~54 of 108 | 54/min | last min 54' -and @($kr.events | Where-Object { $_.text -eq 'Exterminate: 108 enemies to kill, a level about 1,225 m long' }).Count -eq 1 -and $krRate.exact -eq $false -and $kr.activity.pop.alive -eq 5 }
     $kd = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $kd -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
         '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_DEFENSE",', '    "location" : "SolNode177",',
@@ -5582,11 +5582,14 @@ info={
         '!110.000 Script [Info]: WaveDefend.lua: WaveDefend: num enemies left 30',
         '140.000 Script [Info]: WaveDefend.lua: Starting wave 2, spawning a total of 52 tier-0 enemies (29 simultaneous, 2% chance of eximus)',
         '140.500 Script [Info]: WaveDefend.lua: Starting wave 2, spawning a total of 52 tier-0 enemies (29 simultaneous, 2% chance of eximus)',
+        '140.600 Script [Info]: WaveDefend.lua: Eximus Rush parameters: last 25% of the wave = 13 enemies, with a chance of 20% to spawn as eximus',
+        '150.000 Script [Info]: WaveDefend.lua: Next spawn (enemy #40, attempt #1, spawnTable[3]): L131 Elite Lancer EXIMUS',
+        '150.001 Script [Info]: WaveDefend.lua: Spawned a /Npc/EliteRifleLancer9 @ Vector(1, 2, 3), spawn point: /Layer1/Layer5/NpcSpawnPoint16 @ Vector(1, 2, 3), total spawned in current wave: 40',
         '160.000 Script [Info]: WaveDefend.lua: WaveDefend: num enemies left 40')
     $kdRate = Get-PantheonLiveKillRate -Activity $kd.activity -NowMs ([long]$kd.logStartMs + 160000)
-    Test-Check 'Live (2026-12-16): Defense''s exact kills for the squad from its waves (the waves done and the one under way less what it has left)' {
-        if (-not $kdRate -or $kdRate.text -ne 'Squad kills 56 | 56/min | last min 56') { Write-Host "    defense: $(if ($kdRate) { $kdRate.text } else { 'none' }) | done $($kd.activity.objective['killsDone']) left $($kd.activity.objective['waveLeft'])" }
-        $kdRate -and $kdRate.text -eq 'Squad kills 56 | 56/min | last min 56' -and $kdRate.exact -eq $true -and $kd.activity.objective['waveCap'] -eq 29 }
+    Test-Check 'Live (2026-12-16): Defense''s exact kills for the squad from its waves (the waves done and the one under way less what it has left), and each wave''s tier, cap, eximus chance and rush' {
+        if (-not $kdRate -or $kdRate.text -ne 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus') { Write-Host "    defense: $(if ($kdRate) { $kdRate.text } else { 'none' }) | done $($kd.activity.objective['killsDone']) left $($kd.activity.objective['waveLeft'])" }
+        $kdRate -and $kdRate.text -eq 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus' -and $kd.activity.objective['waveEximusQueued'] -eq 1 -and @($kd.events | Where-Object { $_.text -like 'Wave 2:*' }).Count -eq 1 -and @($kd.events | Where-Object { $_.text -eq 'Wave 2: 52 enemies (tier 0), 29 at once, 2% eximus' }).Count -eq 1 -and $kdRate.exact -eq $true -and $kd.activity.objective['waveCap'] -eq 29 }
     # (2026-12-16) An Icebind run joined as a client: named by objective, faction and tileset; its events,
     # complications and each player's personal modifiers kept and told; no levels of 999; an event's hazard in words.
     $ibMeta = '    "metadata" : "{\"ItemType\":\"/Lotus/Types/Items/KuvaKeys/KuvaKeyOne\",\"KuvaPath\":true,\"Seed\":\"1\",\"Events\":[\"LockedCrate\",\"AntiVoidSurge\"],\"Complications\":[\"JadeSpring\",\"EmpoweredEnemies\"],\"PersonalModifiers\":{\"Starvation\":[\"TestSelf\"],\"Withering\":[\"TestMateA\",\"TestMateB\"],\"DullBlades\":[\"TestMateA\"]},\"Themes\":[\"x\"]}",'

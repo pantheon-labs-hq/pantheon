@@ -731,10 +731,22 @@ function Get-PantheonLiveKillRate {
         $span = ([long]$NowMs - [long]$back[0].at) / 60000.0
         if ($span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back[0].kills) / $span) }
     }
-    $head = $(if ($c.exact) { "Squad kills $($c.kills)" } else { "Kills ~$($c.kills)" })
+    $o = $Activity.objective
+    # (2026-12-16, asked: "exterminate's target") Exterminate: the kills against the target.
+    $head = $(if ($c.exact) { "Squad kills $($c.kills)" } elseif ($o -and $o.Contains('exTarget') -and $o['exTarget']) { "Kills ~$($c.kills) of $($o['exTarget'])" } else { "Kills ~$($c.kills)" })
     $parts = @($head)
     if ($null -ne $avg) { $parts += "$avg/min" }
     if ($null -ne $recent) { $parts += "last min $recent" }
+    # (2026-12-16, asked: "Defense wave details") Defense: what the game's own screen does not show of the wave: how many
+    # can be up at once and the eximus chance, the higher chance of its last part once that is being made.
+    if ($c.exact -and $o) {
+        $wv = @()
+        if ($o.Contains('waveCap') -and $null -ne $o['waveCap']) { $wv += "$($o['waveCap']) at once" }
+        if ($o.Contains('waveEximus') -and $null -ne $o['waveEximus']) { $wv += "$($o['waveEximus'])% eximus" }
+        $rush = $(if ($o.Contains('waveRush')) { $o['waveRush'] } else { $null })
+        if ($rush -and $o.Contains('waveSpawned') -and [int]$o['waveSpawned'] -ge ([int]$o.waveTotal - [int]$rush.n)) { $wv += "rush $($rush.chance)% eximus" }
+        if ($wv.Count) { $parts += "wave $($o.wave): $($wv -join ', ')" }
+    }
     return @{ text = ($parts -join ' | '); kills = $c.kills; exact = $c.exact; perMin = $avg; lastMin = $recent }
 }
 function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
@@ -930,7 +942,15 @@ $script:LiveRules = @(
     @{ key = 'Enemy Squad Commander Killed'; rx = 'SurvivalMissionBonusObjective\.lua: Enemy Squad Commander Killed'; name = 'mode'; what = 'ssCommander' }
     @{ key = 'Syndicate Medallion Spawned'; rx = 'SurvivalMissionBonusObjective\.lua: Syndicate Medallion Spawned'; name = 'mode'; what = 'ssMedallion' }
     @{ key = 'Spawned incoming life support capsule'; rx = 'SurvivalMission\.lua: Survival: Spawned incoming life support capsule'; name = 'mode'; what = 'ssCapsule' }
-    @{ key = 'Starting wave'; rx = 'WaveDefend\.lua: Starting wave (?<wave>\d+(?:\.\d+)?), spawning a total of (?<total>\d+)(?:[^(]*\((?<cap>\d+) simultaneous)?'; name = 'wave' }
+    @{ key = 'Starting wave'; rx = 'WaveDefend\.lua: Starting wave (?<wave>\d+(?:\.\d+)?), spawning a total of (?<total>\d+)(?: tier-(?<tier>\d+) enemies)?(?:[^(]*\((?<cap>\d+) simultaneous(?:, (?<ex>[\d.]+)% chance of eximus)?)?'; name = 'wave' }
+    # (2026-12-16, asked: "Defense wave details") The wave's last part, where eximus come more often ("Eximus Rush
+    # parameters: last 25% of the wave = 11 enemies, with a chance of 20% to spawn as eximus"), and each enemy made
+    # ("Spawned a /Npc/RifleLancer4 @ ..., total spawned in current wave: 12").
+    @{ key = 'Eximus Rush parameters'; rx = 'WaveDefend\.lua: Eximus Rush parameters: last (?<pct>\d+)% of the wave = (?<n>\d+) enemies, with a chance of (?<ch>[\d.]+)%'; name = 'waveRush' }
+    @{ key = 'total spawned in current wave:'; rx = 'WaveDefend\.lua: Spawned a .*total spawned in current wave: (?<n>\d+)'; name = 'waveSpawned' }
+    # (2026-12-16, asked: "exterminate's target and length") "TriggerAlarm.lua: Exterminate: 108 enemies over 1225m
+    # (difficulty: 1)", written as the mission sets up.
+    @{ key = 'Exterminate: '; rx = 'TriggerAlarm\.lua: Exterminate: (?<n>\d+) enemies over (?<m>\d+)m(?: \(difficulty: (?<d>[\d.]+)\))?'; name = 'exterminate' }
     # (2026-12-16) Defense's count of a wave's enemies still to kill, every 10 s or so ("WaveDefend: num enemies left 23").
     @{ key = 'num enemies left'; rx = 'WaveDefend\.lua: WaveDefend: num enemies left (?<n>\d+)'; name = 'waveLeft' }
     @{ key = 'Spawning Stalker'; rx = 'LotusGameRules\.lua: Spawning Stalker, Max Enemy Level: (?<lvl>\d+)'; name = 'bossComing' }
@@ -2037,7 +2057,12 @@ function Add-PantheonLiveLines {
         elseif ($line.Contains('WaveDefend.lua: Next spawn')) {
             $ag = $Live.activity
             $nm = [regex]::Match($line, 'Next spawn \([^)]*\): L(?<lv>\d+) (?<nm>.+?)(?<ex> EXIMUS)?\s*$')
-            if ($ag -and $ag.kind -eq 'mission' -and $nm.Success) { $ag.nextSpawn = @{ name = $nm.Groups['nm'].Value; level = [int]$nm.Groups['lv'].Value; eximus = $nm.Groups['ex'].Success } }
+            if ($ag -and $ag.kind -eq 'mission' -and $nm.Success) {
+                $ag.nextSpawn = @{ name = $nm.Groups['nm'].Value; level = [int]$nm.Groups['lv'].Value; eximus = $nm.Groups['ex'].Success }
+                # (2026-12-16) The eximus the wave has queued (a queued enemy that could not be placed is tried again, so
+                # it can be counted more than once).
+                if ($nm.Groups['ex'].Success -and $ag.objective.Contains('waveEximusQueued')) { $ag.objective['waveEximusQueued'] = [int]$ag.objective['waveEximusQueued'] + 1 }
+            }
         }
         $pa = $Live.activity
         if ($pa -and $pa['pendingResult']) {
@@ -2442,14 +2467,41 @@ function Add-PantheonLiveLines {
                     # one before this one is all killed.
                     # Not the pollen Defense of Perita (HMFloraWaveDefend.lua), whose "waves" are difficulties.
                     # A wave's start written twice is one wave.
-                    if (-not $line.Contains('HMFloraWaveDefend') -and -not ($a.objective.mode -eq 'defense' -and [string]$a.objective.wave -eq $m.Groups['wave'].Value)) {
+                    $waveRepeat = $a.objective.mode -eq 'defense' -and [string]$a.objective.wave -eq $m.Groups['wave'].Value
+                    $waveFlora = $line.Contains('HMFloraWaveDefend')
+                    if (-not $waveFlora -and -not $waveRepeat) {
                         if ($a.objective.mode -eq 'defense' -and $null -ne $a.objective.waveTotal -and $a.objective.Contains('waveLeft')) { $a.objective['killsDone'] = [int]$a.objective['killsDone'] + [int]$a.objective.waveTotal }
                         $a.objective['waveLeft'] = [int]$m.Groups['total'].Value
                         $a.objective['waveCap'] = $(if ($m.Groups['cap'].Success) { [int]$m.Groups['cap'].Value } else { $null })
+                        # (2026-12-16, asked: "Defense wave details") Its enemies' tier, its eximus chance, and (from the
+                        # lines after) its eximus rush, the enemies made so far and the eximus queued.
+                        $a.objective['waveTier'] = $(if ($m.Groups['tier'].Success) { [int]$m.Groups['tier'].Value } else { $null })
+                        $a.objective['waveEximus'] = $(if ($m.Groups['ex'].Success) { [double]::Parse($m.Groups['ex'].Value, [Globalization.CultureInfo]::InvariantCulture) } else { $null })
+                        $a.objective['waveRush'] = $null; $a.objective['waveSpawned'] = 0; $a.objective['waveEximusQueued'] = 0
                     }
                     $a.objective.mode = 'defense'; $a.objective.wave = $m.Groups['wave'].Value; $a.objective.waveTotal = [int]$m.Groups['total'].Value
                     Add-PantheonLiveKillSample -Activity $a -At $at
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wave $($a.objective.wave): $($a.objective.waveTotal) enemies"
+                    if (-not $waveRepeat) {
+                        $wd = @("$($a.objective.waveTotal) enemies" + $(if (-not $waveFlora -and $null -ne $a.objective['waveTier']) { " (tier $($a.objective['waveTier']))" } else { '' }))
+                        if (-not $waveFlora -and $null -ne $a.objective['waveCap']) { $wd += "$($a.objective['waveCap']) at once" }
+                        if (-not $waveFlora -and $null -ne $a.objective['waveEximus']) { $wd += "$($a.objective['waveEximus'])% eximus" }
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wave $($a.objective.wave): $($wd -join ', ')"
+                    }
+                }
+            }
+            'waveRush' {
+                if ($a -and $a.objective.mode -eq 'defense' -and -not $line.Contains('HMFloraWaveDefend')) {
+                    $a.objective['waveRush'] = @{ pct = [int]$m.Groups['pct'].Value; n = [int]$m.Groups['n'].Value; chance = [double]::Parse($m.Groups['ch'].Value, [Globalization.CultureInfo]::InvariantCulture) }
+                }
+            }
+            'waveSpawned' {
+                if ($a -and $a.objective.mode -eq 'defense' -and -not $line.Contains('HMFloraWaveDefend')) { $a.objective['waveSpawned'] = [int]$m.Groups['n'].Value }
+            }
+            'exterminate' {
+                if ($a) {
+                    $a.objective['exTarget'] = [int]$m.Groups['n'].Value; $a.objective['exLength'] = [int]$m.Groups['m'].Value
+                    $a.objective['exDifficulty'] = $(if ($m.Groups['d'].Success) { $m.Groups['d'].Value } else { $null })
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ([string]::Format([Globalization.CultureInfo]::InvariantCulture, "Exterminate: {0} enemies to kill, a level about {1:n0} m long", $a.objective['exTarget'], $a.objective['exLength']))
                 }
             }
             'waveLeft' {
