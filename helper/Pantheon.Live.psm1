@@ -707,6 +707,11 @@ $script:LiveRules = @(
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     # (2026-12-15) A client's MissionInfo is written as JSON ("faction" : "FC_TAU_SENTIENT", "minEnemyLevel" : 170).
     # It comes before the line that starts the mission: kept, and given to the mission when it starts.
+    # (2026-12-16) A relay blessing given ("LotusProfileData::SendHubBlessing .../AffinityBlessingStoreItem", the giver
+    # has it too) or received ("AddPendingHubBlessing .../NarinBlessingStoreItem", Yuvan Peak's sword): kept for the
+    # booster column, as the account copy has it only once AlecaFrame reads the account again.
+    @{ key = 'LotusProfileData::SendHubBlessing /Lotus/Types/StoreItems/Boosters/'; rx = 'SendHubBlessing /Lotus/Types/StoreItems/Boosters/(?<t>\w+Blessing)StoreItem'; name = 'blessing' }
+    @{ key = 'LotusProfileData::AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/'; rx = 'AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/(?<t>\w+Blessing)StoreItem'; name = 'blessing' }
     @{ key = '    "faction" : "FC_'; rx = '^\s+"faction" : "FC_(?<f>\w+)"'; name = 'clientInfo'; what = 'faction' }
     @{ key = '    "minEnemyLevel" : '; rx = '^\s+"minEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'min' }
     @{ key = '    "maxEnemyLevel" : '; rx = '^\s+"maxEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'max' }
@@ -1105,6 +1110,18 @@ $script:LiveBoostKinds = @(
 )
 # The words a hand-entered booster's kind has in the settings (app/js/engine/boosters.js) to the kinds here.
 $script:LiveBoostOwnKinds = @{ affinity = 'affinity'; credit = 'credit'; resource = 'resource'; resourceChance = 'resourcechance'; modChance = 'modchance' }
+# (2026-12-16) The blessings the log has seen given or received, as the booster log's spans: a relay blessing lasts
+# 3 hours (the True Master's Font; Yuvan Peak's Narin taken as the same).
+function Get-PantheonLiveBlessingSpans {
+    param($Live)
+    $out = @()
+    if (-not $Live -or -not $Live.Contains('blessings') -or -not $Live.blessings) { return ,$out }
+    foreach ($t in @($Live.blessings.Keys)) {
+        $since = [long]$Live.blessings[$t]
+        $out += [pscustomobject]@{ source = 'account'; type = "/Lotus/Types/Boosters/$t"; value = 0; since = $since; to = $since + 10800000 }
+    }
+    return $out
+}
 function Get-PantheonLiveBoosterColumn {
     param($Spans, [long]$NowMs, $Activity)
     $best = @{}
@@ -1997,6 +2014,10 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     $a.faction = ConvertTo-PantheonLiveFactionName -Code $m.Groups['f'].Value
                 }
+            }
+            'blessing' {
+                if (-not $Live.Contains('blessings') -or -not $Live.blessings) { $Live['blessings'] = @{} }
+                $Live.blessings[$m.Groups['t'].Value] = $at
             }
             'clientInfo' {
                 if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 120000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null } }
@@ -3278,4 +3299,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveBoosterColumn, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

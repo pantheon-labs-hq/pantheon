@@ -1160,7 +1160,8 @@ function Update-PantheonBoosterColumn {
         } catch { $spans = @() }
         $State.BoostLog = @{ at = $nowMs; spans = $spans }
     }
-    $items = @(Get-PantheonLiveBoosterColumn -Spans $State.BoostLog.spans -NowMs $nowMs -Activity $a)
+    # (2026-12-16) With the blessings the game's log has seen given or received since (the account copy lags).
+    $items = @(Get-PantheonLiveBoosterColumn -Spans (@($State.BoostLog.spans) + @(Get-PantheonLiveBlessingSpans -Live $State.Live)) -NowMs $nowMs -Activity $a)
     if (-not $items.Count) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()

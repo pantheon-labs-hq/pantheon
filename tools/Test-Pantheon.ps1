@@ -5039,6 +5039,19 @@ info={
         if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
         $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
         @('boosts', 'boss', 'joker', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+    # (2026-12-16) Blessings given or received, from the log, join the column for 3 hours (the account copy lags).
+    $blL = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $blL -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '175.224 Sys [Info]: LotusProfileData::SendHubBlessing /Lotus/Types/StoreItems/Boosters/AffinityBlessingStoreItem',
+        '232.003 Sys [Info]: LotusProfileData::AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/NarinBlessingStoreItem')
+    $blS = @(Get-PantheonLiveBlessingSpans -Live $blL)
+    $blAff = @($blS | Where-Object { $_.type -eq '/Lotus/Types/Boosters/AffinityBlessing' })
+    $blNow = $(if ($blAff.Count) { [long]$blAff[0].since + 60000 } else { 0 })
+    $blCol = @(Get-PantheonLiveBoosterColumn -Spans $blS -NowMs $blNow -Activity @{ kind = 'mission' })
+    $blLater = @(Get-PantheonLiveBoosterColumn -Spans $blS -NowMs ($blNow + 10800000) -Activity @{ kind = 'mission' })
+    Test-Check 'Live (2026-12-16): a relay blessing given or received in the log is in the booster column for 3 hours' {
+        $blS.Count -eq 2 -and ([long]$blAff[0].to - [long]$blAff[0].since) -eq 10800000 -and
+        (@($blCol | ForEach-Object { "$($_.ring):$($_.kind)" }) -join ' ') -eq 'blessing:affinity blessing:narin' -and $blCol[1].icon -eq 'blessing-narin.png' -and $blLater.Count -eq 0 }
     # (2026-12-15, asked) The booster column: which circles, in what order, and their times.
     $bcNow = [long]1800000000000
     $bcSpans = @(
