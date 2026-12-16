@@ -314,7 +314,7 @@ function Get-PantheonLiveAssassinRingCore {
         $cur = $(if ($bar -and [int]$bar.stage -eq [math]::Max(1, $st)) { $bar } else { $null })
         $v = $(if ($ph -eq 'execute') { 0 } elseif ($cur) { [int][math]::Round(100.0 * [math]::Max(0.0, [math]::Min(1.0, [double]$cur.fill))) } else { 100 })
         $vc = $(if ($cur -and $cols.ContainsKey([string]$cur.colour)) { $cols[[string]$cur.colour] } else { $cols.health })
-        if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc }; fromBar = ($ph -ne 'execute') } }
+        if ($st -ge 2) { return @{ pct = 0; title = [string]$bo.name; sub = "phase 2: $ph"; colour = $grey; label = "$v%"; inner = @{ pct = $v; segments = 0; colour = $vc }; fromBar = ($ph -ne 'execute' -and -not $bo['away']) } }
         return @{ pct = $v; title = [string]$bo.name; sub = "phase 1: $ph"; colour = $vc; label = "$v%"; inner = @{ pct = 100; segments = 0; colour = $vc }; fromBar = $true }
     }
     if (-not $n) { return @{ pct = $hp; title = [string]$bo.name; sub = $(if ($bo['phase']) { [string]$bo['phase'] } else { 'its health' }); colour = $hc; label = "$hp%"; inner = $null; fromBar = $true } }
@@ -944,6 +944,9 @@ $script:LiveRules = @(
     @{ key = 'NarmerSortieArchonMission.lua: Helmet Placed'; rx = 'NarmerSortieArchonMission\.lua: Helmet Placed - total: (?<n>\d+)'; name = 'mode'; what = 'arHelmet' }
     @{ key = 'NarmerSortieArchonMission.lua: Beginning Boss Chase'; rx = 'NarmerSortieArchonMission\.lua: Beginning Boss Chase'; name = 'mode'; what = 'arChase' }
     @{ key = 'NarmerSortieArchonMission.lua: Enabling Extraction'; rx = 'NarmerSortieArchonMission\.lua: Enabling Extraction'; name = 'mode'; what = 'arDone' }
+    # The Archon's finisher (some 5 s before extraction): the kill.
+    @{ key = 'FinisherAction::Execute for explicit finisher /Lotus/Types/Enemies/NewWar/Archons/'; rx = 'FinisherAction::Execute for explicit finisher /Lotus/Types/Enemies/NewWar/Archons/Archon\w*Finisher'; name = 'mode'; what = 'arDone' }
+    @{ key = 'NarmerSortieArchonMission.lua: Spawning a Deacon'; rx = 'NarmerSortieArchonMission\.lua: Spawning a Deacon$'; name = 'mode'; what = 'arDeaconUp' }
     @{ key = 'ParalyzingScreamPNW.lua: make '; rx = 'ParalyzingScreamPNW\.lua: make \w+ (?<s>invulnerable|weak)$'; name = 'mode'; what = 'arGuard' }
     @{ key = 'after Round'; rx = 'DynamicAssassinateEndless\.lua: Gave reward tier (?<tier>\d+) after Round (?<r>\d+)'; name = 'mode'; what = 'vaRound' }
     # (2026-12-15) The pollen Defense of Perita (HMFloraWaveDefend.lua, HMFloraDefenseArea.lua): rounds of waves until
@@ -1192,9 +1195,10 @@ function Add-PantheonLiveModeLine {
             & $ev 'boss' ("The Archon arrives: fight $n of 2") -Notify
         }
         'arFled' {
-            # Away until its second fight: its first fight's bar stays as it was left, and no bar on screen is read for it
-            # (the Deacons may show one).
-            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['away'] = $true; $A['assassinBoss']['phase'] = 'fled' }
+            # (2026-12-15: "The first bar should be at 0%, because that's the end of the first phase. Second bar is for the
+            # second encounter") Its flight ends the first fight: the outer ring empty, the inner one full until the second
+            # fight's bar is read. Away until then: no bar on screen is read for it (the Deacons may show one).
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['stage'] = 2; $A['assassinBoss']['away'] = $true; $A['assassinBoss']['phase'] = 'fled' }
             & $ev 'boss' 'The Archon fled: kill the Deacons and place their helmets to reach it' -Notify
         }
         'arDeacons' { $d.deacons = 0; $d.deaconsOf = $n; if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacons 0 of $n" } }
@@ -1202,6 +1206,10 @@ function Add-PantheonLiveModeLine {
             $d.deacons = [int]$d.deacons + 1; $of = $(if ($d.deaconsOf) { [int]$d.deaconsOf } else { 2 })
             if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacons $($d.deacons) of $of" }
             & $ev 'objective' ("Deacon killed: $($d.deacons) of $of")
+        }
+        'arDeaconUp' {
+            $of = $(if ($d.deaconsOf) { [int]$d.deaconsOf } else { 2 })
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacon $([int]$d.deacons + 1) of $of up" }
         }
         'arHelmet' {
             $d.helmets = $n
@@ -1216,9 +1224,10 @@ function Add-PantheonLiveModeLine {
         }
         'arDone' {
             $nm = $(if ($A.Contains('archonName')) { [string]$A['archonName'] } else { 'The Archon' })
+            if ($A.Contains('assassinBoss') -and $A['assassinBoss']['done']) { break }
             if ($A.Contains('assassinBoss')) { $A['assassinBoss']['done'] = $true }
             foreach ($b in $A.bosses) { if (-not $b.killedAt -and $b.name -in $nm, 'The Archon') { $b.killedAt = $At } }
-            & $ev 'boss' "$nm defeated: extract" -Notify
+            & $ev 'boss' "$nm defeated" -Notify
         }
         # --- (2026-12-15) The pollen Defense of Perita: deposits, rounds done, the count of waves
         'floraDeposit' { & $set 'defense'; $d.pollen = $n; $d.pollenOf = [int]$M.Groups['of'].Value; & $ev 'objective' ("Pollen deposited: $n of $($d.pollenOf)") }

@@ -2645,6 +2645,11 @@
       "prefix": "Script [Info]: NarmerFactionSetup.lua:",
       "status": "noise",
       "note": "(2026-12-15) level building for the Narmer"
+    },
+    {
+      "prefix": "Script [Info]: ProceduralSpawnSetup.lua: Spawn zones:",
+      "status": "noise",
+      "note": "(2026-12-15) where a level's enemies spawn"
     }
   ]
 }
