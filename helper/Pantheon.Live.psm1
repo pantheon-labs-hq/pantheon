@@ -541,15 +541,16 @@ function ConvertTo-PantheonLiveWords {
 # you) and told on the timeline. Players' names are kept only here, as the downs' are.
 function Set-PantheonLiveIcebind {
     param($Live, $A, $Md, [string]$Tiles, [string]$Type, [long]$At)
-    $type = (Get-Culture).TextInfo.ToTitleCase(($Type -replace '^MT_', '' -replace '_', ' ').ToLower())
+    # (2026-12-16, review) Its own name ($Type and $type are one variable), in words the same in every culture.
+    $objName = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase(($Type -replace '^MT_', '' -replace '_', ' ').ToLowerInvariant())
     $tile = ''
     if ($Tiles) {
         $tw = @((ConvertTo-PantheonLiveWords -Code $Tiles) -split ' ')
         $last = [string]$tw[-1]
-        if ($tw.Count -gt 1 -and $last.Length -ge 4 -and ($type -replace ' ', '').ToLower().Contains($last.Substring(0, [Math]::Min(5, $last.Length)).ToLower())) { $tw = @($tw[0..($tw.Count - 2)]) }
+        if ($tw.Count -gt 1 -and $last.Length -ge 4 -and ($objName -replace ' ', '').ToLowerInvariant().Contains($last.Substring(0, [Math]::Min(5, $last.Length)).ToLowerInvariant())) { $tw = @($tw[0..($tw.Count - 2)]) }
         $tile = $tw -join ' '
     }
-    $parts = @(@($type, [string]$A['faction']) | Where-Object { $_ })
+    $parts = @(@($objName, [string]$A['faction']) | Where-Object { $_ })
     $A.name = 'Icebind' + $(if ($parts.Count) { ': ' + ($parts -join ', ') } else { '' }) + $(if ($tile) { " ($tile)" } else { '' })
     $ev = @(@($Md.PSObject.Properties['Events'] | ForEach-Object { $_.Value }) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { ConvertTo-PantheonLiveWords -Code ([string]$_) })
     $cx = @(@($Md.PSObject.Properties['Complications'] | ForEach-Object { $_.Value }) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { ConvertTo-PantheonLiveWords -Code ([string]$_) })
@@ -562,7 +563,7 @@ function Set-PantheonLiveIcebind {
     $me = $(if ($Live.self) { ([string]$Live.self -replace '\p{Co}', '').Trim() } else { '' })
     $squad = @(foreach ($k in $who.Keys) { @{ name = $k; modifiers = @($who[$k]); you = [bool]($me -and $k -eq $me) } })
     $mine = @($squad | Where-Object { $_.you } | ForEach-Object { $_.modifiers } | ForEach-Object { $_ })
-    $A['icebind'] = @{ type = $type; tileset = $tile; events = $ev; complications = $cx; squad = $squad; you = $mine }
+    $A['icebind'] = @{ type = $objName; tileset = $tile; events = $ev; complications = $cx; squad = $squad; you = $mine }
     if ($ev.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Icebind events: ' + ($ev -join ', ')) }
     if ($cx.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Complications: ' + ($cx -join ', ')) }
     if ($mine.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Your modifier: ' + ($mine -join ', ')) }
@@ -674,8 +675,13 @@ function Add-PantheonLivePopulation {
     param($Activity, [long]$At, [int]$LiveCount, [int]$Spawned, [int]$Allies)
     $p = $Activity.pop
     $alive = [Math]::Max(0, $LiveCount - $Allies)
-    $p.alive = $alive; if ($Spawned -gt $p.spawned) { $p.spawned = $Spawned }
-    $gone = [Math]::Max(0, $Spawned - $alive)
+    # (2026-12-16, review) The host's count can start again mid-mission (a host migration, a mission that loads a new
+    # level): the kills before it are kept and the new count added to them.
+    if ($p.Contains('raw') -and $Spawned -lt [int]$p['raw']) { $p['base'] = [int]$p.gone }
+    $p['raw'] = $Spawned
+    $base = $(if ($p.Contains('base')) { [int]$p['base'] } else { 0 })
+    $p.alive = $alive; if ($base + $Spawned -gt $p.spawned) { $p.spawned = $base + $Spawned }
+    $gone = $base + [Math]::Max(0, $Spawned - $alive)
     if ($gone -gt $p.gone) { $p.gone = $gone }
     if ($Spawned -gt 0 -and -not $p.firstAt -and $At) { $p.firstAt = $At }
     if ($At) { Add-PantheonLiveKillSample -Activity $Activity -At $At }
@@ -702,7 +708,8 @@ function Add-PantheonLiveKillSample {
     $s = $Activity.pop.samples
     if ($s.Count -and ($At - [long]$s[$s.Count - 1].at) -lt 1000) { $s[$s.Count - 1] = @{ at = [long]$s[$s.Count - 1].at; kills = $c.kills; exact = $c.exact } }
     else { [void]$s.Add(@{ at = $At; kills = $c.kills; exact = $c.exact }) }
-    if (-not $Activity.pop.Contains('killsFrom') -or -not $Activity.pop['killsFrom'] -or $Activity.pop['killsExact'] -ne $c.exact) { $Activity.pop['killsFrom'] = $At; $Activity.pop['killsExact'] = $c.exact }
+    # The count's first sample is kept apart (the samples go after 5 minutes), for the mission's average.
+    if (-not $Activity.pop.Contains('killsFrom') -or -not $Activity.pop['killsFrom'] -or $Activity.pop['killsExact'] -ne $c.exact) { $Activity.pop['killsFrom'] = $At; $Activity.pop['killsExact'] = $c.exact; $Activity.pop['killsBase'] = $c.kills }
     while ($s.Count -gt 2 -and ($At - [long]$s[0].at) -gt 300000) { $s.RemoveAt(0) }
 }
 
@@ -720,10 +727,11 @@ function Get-PantheonLiveKillRate {
     $last = $(if ($s.Count) { $s[-1] } else { $null })
     $avg = $null; $recent = $null
     if ($last) {
-        $base = @($s | Where-Object { [long]$_.at -ge $from } | Select-Object -First 1)
-        if ($base.Count) {
-            $mins = ([long]$NowMs - [long]$base[0].at) / 60000.0
-            if ($mins -ge 0.5) { $avg = [int][Math]::Round(($c.kills - [int]$base[0].kills) / $mins) }
+        # (2026-12-16, review) The mission's average from the count's first sample, kept apart: the samples themselves
+        # go after 5 minutes, and an average from them was the last 5 minutes'.
+        if ($from -and $Activity.pop.Contains('killsBase')) {
+            $mins = ([long]$NowMs - $from) / 60000.0
+            if ($mins -ge 0.5) { $avg = [int][Math]::Round(($c.kills - [int]$Activity.pop['killsBase']) / $mins) }
         }
         # The last minute: from the latest sample a minute or more back (or the first) to now.
         $back = @($s | Where-Object { [long]$_.at -le ($NowMs - 60000) } | Select-Object -Last 1)
@@ -733,7 +741,10 @@ function Get-PantheonLiveKillRate {
     }
     $o = $Activity.objective
     # (2026-12-16, asked: "exterminate's target") Exterminate: the kills against the target.
-    $head = $(if ($c.exact) { "Squad kills $($c.kills)" } elseif ($o -and $o.Contains('exTarget') -and $o['exTarget']) { "Kills ~$($c.kills) of $($o['exTarget'])" } else { "Kills ~$($c.kills)" })
+    # (2026-12-16) Replayed on the 7 Exterminates kept, the host's count ends 15 to 25% over the target (enemies that
+    # are not the target's: disarmed ones made anew, the Kuva Larvling, drones and the like): past the target it reads
+    # "108+ of 108", not a count the mission cannot have.
+    $head = $(if ($c.exact) { "Squad kills $($c.kills)" } elseif ($o -and $o.Contains('exTarget') -and $o['exTarget']) { $(if ($c.kills -ge [int]$o['exTarget']) { "Kills $($o['exTarget'])+ of $($o['exTarget'])" } else { "Kills ~$($c.kills) of $($o['exTarget'])" }) } else { "Kills ~$($c.kills)" })
     $parts = @($head)
     if ($null -ne $avg) { $parts += "$avg/min" }
     if ($null -ne $recent) { $parts += "last min $recent" }
@@ -2233,8 +2244,8 @@ function Add-PantheonLiveLines {
                 $key = "$($arb.node)|$($arb.frame)|$($arb.weapons -join ',')|$(if ($arch) { "$($arch.frame)|$($arch.weapons -join ',')" })"
                 if ($Live.Contains('elite') -and $Live.elite -and $Live.elite.key -eq $key) { break }
                 $Live['elite'] = @{ key = $key; at = $at; arbitration = $arb; archon = $arch }
-                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ("Arbitration bonus gear, $($arb.node): " + (@($arb.frame) + @($arb.weapons) -join ', '))
-                if ($arch) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ('Archon Hunt bonus gear: ' + (@($arch.frame) + @($arch.weapons) -join ', ')) }
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ("Arbitration bonus gear, $($arb.node): " + (@(@($arb.frame) + @($arb.weapons) | Where-Object { $_ }) -join ', '))
+                if ($arch) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ('Archon Hunt bonus gear: ' + (@(@($arch.frame) + @($arch.weapons) | Where-Object { $_ }) -join ', ')) }
             }
             'icebindStep' {
                 if (-not $a -or $a.kind -ne 'mission') { break }
@@ -2256,6 +2267,10 @@ function Add-PantheonLiveLines {
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Entered the treasure room' -Notify
                     }
                     'reward' {
+                        # (2026-12-16, review) The reward screen is a screen in every mission: kept as the screen rule keeps
+                        # it (this rule takes the line first).
+                        $Live.screen = @{ name = 'SurvivalReward'; at = $at }
+                        if ($a.screens.ContainsKey('SurvivalReward')) { $a.screens['SurvivalReward']++ } else { $a.screens['SurvivalReward'] = 1 }
                         if (-not ($a.Contains('icebind') -and $a.icebind)) { break }
                         $a['rewardScreens'] = 1 + $(if ($a.Contains('rewardScreens')) { [int]$a.rewardScreens } else { 0 })
                         # Every 30 s to a minute in a run: one line, counted (folded while they come within 2 minutes).

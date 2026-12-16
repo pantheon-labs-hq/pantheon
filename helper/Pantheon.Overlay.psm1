@@ -343,15 +343,19 @@ namespace Pantheon {
                 if (-not $killBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $w = $killF.Width - 1; $h = $killF.Height - 1; $rad = [Math]::Min(6, [int]($h / 2))
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-                $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
-                $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-                # Defense's exact count in gold, the host's estimate in white.
-                $kc = $(if ($killBox.exact) { [System.Drawing.Color]::FromArgb(255, 240, 200, 90) } else { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) })
-                $sz = $g.MeasureString($killBox.text, $killBox.font)
-                $g.DrawString($killBox.text, $killBox.font, (New-Object System.Drawing.SolidBrush $kc), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
-                $path.Dispose()
+                # (2026-12-16, review) The shape and brushes are let go after each drawing, also when it fails.
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; $kBack = $null; $kFore = $null
+                try {
+                    $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+                    $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+                    $kBack = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))
+                    $g.FillPath($kBack, $path)
+                    # Defense's exact count in gold, the host's estimate in white.
+                    $kc = $(if ($killBox.exact) { [System.Drawing.Color]::FromArgb(255, 240, 200, 90) } else { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) })
+                    $kFore = New-Object System.Drawing.SolidBrush $kc
+                    $sz = $g.MeasureString($killBox.text, $killBox.font)
+                    $g.DrawString($killBox.text, $killBox.font, $kFore, [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
+                } finally { $path.Dispose(); if ($kBack) { $kBack.Dispose() }; if ($kFore) { $kFore.Dispose() } }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate (drawing)' -Err $_ }
         })
         $boostF.add_Paint({
@@ -385,7 +389,8 @@ namespace Pantheon {
                     else { $sz = $g.MeasureString([string]$d.short, $boostBox.font); $g.DrawString([string]$d.short, $boostBox.font, $white, [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2 + $iy)) }
                     if ($showMult) {
                         $mt = [string]$d.mult; $sz = $g.MeasureString($mt, $boostBox.small)
-                        $g.DrawString($mt, $boostBox.small, (New-Object System.Drawing.SolidBrush $col), [single]($cx - $sz.Width / 2), [single]($cy + 7 * $k))
+                        $mBrush = New-Object System.Drawing.SolidBrush $col
+                        try { $g.DrawString($mt, $boostBox.small, $mBrush, [single]($cx - $sz.Width / 2), [single]($cy + 7 * $k)) } finally { $mBrush.Dispose() }
                     }
                     $tt = $(if ($i -lt $boostBox.texts.Count) { [string]$boostBox.texts[$i] } else { '' }); $sz = $g.MeasureString($tt, $boostBox.font)
                     $tx = [single]($cx - $sz.Width / 2); $ty = [single]($cy + $r + 1 * $k)

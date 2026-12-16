@@ -5590,6 +5590,24 @@ info={
     Test-Check 'Live (2026-12-16): Defense''s exact kills for the squad from its waves (the waves done and the one under way less what it has left), and each wave''s tier, cap, eximus chance and rush' {
         if (-not $kdRate -or $kdRate.text -ne 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus') { Write-Host "    defense: $(if ($kdRate) { $kdRate.text } else { 'none' }) | done $($kd.activity.objective['killsDone']) left $($kd.activity.objective['waveLeft'])" }
         $kdRate -and $kdRate.text -eq 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus' -and $kd.activity.objective['waveEximusQueued'] -eq 1 -and @($kd.events | Where-Object { $_.text -like 'Wave 2:*' }).Count -eq 1 -and @($kd.events | Where-Object { $_.text -eq 'Wave 2: 52 enemies (tier 0), 29 at once, 2% eximus' }).Count -eq 1 -and $kdRate.exact -eq $true -and $kd.activity.objective['waveCap'] -eq 29 }
+    # (2026-12-16, review) Over 10 minutes the average is the mission's, not the last 5 minutes'; past Exterminate's
+    # target the count reads "108+ of 108"; the host's count starting again keeps the kills before it; a reward screen
+    # in a mission that is not an Icebind run is still kept as a screen.
+    $kaLines = New-Object System.Collections.Generic.List[string]
+    $kaSp = 0
+    foreach ($kaT in 30..329) { foreach ($kaH in @('000', '500')) { $kaLines.Add(('{0}.{1} AI [Info]: OnAgentCreated /Npc/MadeUpLancer{2} Live 6 Spawned {3} Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 1 AllyActive 1 NeutralActive 0' -f $kaT, $kaH, ($kaSp % 9), $kaSp)); $kaSp++ } }
+    foreach ($kaT in 330..629) { if ($kaT % 2 -eq 0) { $kaLines.Add(('{0}.000 AI [Info]: OnAgentCreated /Npc/MadeUpLancer{1} Live 6 Spawned {2} Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 1 AllyActive 1 NeutralActive 0' -f $kaT, ($kaSp % 9), $kaSp)); $kaSp++ } }
+    $ka = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ka -Lines ($krStart + $kaLines.ToArray())
+    $kaRate = Get-PantheonLiveKillRate -Activity $ka.activity -NowMs ([long]$ka.logStartMs + 630000)
+    $kaGone = [int]$ka.activity.pop.gone
+    Add-PantheonLiveLines -Live $ka -Lines @(0..9 | ForEach-Object { '{0}.000 AI [Info]: OnAgentCreated /Npc/MadeUpLancer1 Live 6 Spawned {1} Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 1 AllyActive 1 NeutralActive 0' -f (631 + $_), $_ })
+    Add-PantheonLiveLines -Live $ka -Lines @('700.000 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf')
+    Test-Check 'Live (2026-12-16): the kill average is the mission''s over 10 minutes, past Exterminate''s target it reads 108+, a count started again keeps the kills, and a reward screen is kept in any mission' {
+        $kaOk = $kaRate -and $kaRate.text -match '^Kills 108\+ of 108 \| (7[0-9]|80)/min \| last min (2[5-9]|3[0-5])$'
+        if (-not $kaOk) { Write-Host "    average: $(if ($kaRate) { $kaRate.text } else { 'none' }) | gone $kaGone" }
+        $kaOk -and $kaGone -gt 700 -and [int]$ka.activity.pop.gone -eq ($kaGone + 4) -and [int]$ka.activity.pop['base'] -eq $kaGone -and
+            $ka.activity.screens['SurvivalReward'] -eq 1 -and $ka.screen.name -eq 'SurvivalReward' }
     # (2026-12-16) An Icebind run joined as a client: named by objective, faction and tileset; its events,
     # complications and each player's personal modifiers kept and told; no levels of 999; an event's hazard in words.
     $ibMeta = '    "metadata" : "{\"ItemType\":\"/Lotus/Types/Items/KuvaKeys/KuvaKeyOne\",\"KuvaPath\":true,\"Seed\":\"1\",\"Events\":[\"LockedCrate\",\"AntiVoidSurge\"],\"Complications\":[\"JadeSpring\",\"EmpoweredEnemies\"],\"PersonalModifiers\":{\"Starvation\":[\"TestSelf\"],\"Withering\":[\"TestMateA\",\"TestMateB\"],\"DullBlades\":[\"TestMateA\"]},\"Themes\":[\"x\"]}",'

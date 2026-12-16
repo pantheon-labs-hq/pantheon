@@ -2860,6 +2860,181 @@
       "prefix": "Event.lua: ReplicaInit!",
       "status": "noise",
       "note": "(2026-12-15) An Icebind event's script starting on a client; its ModeState lines are told."
+    },
+    {
+      "prefix": "Script [Info]: TauChallengeMgr.lua: Failing Mission because twins enraged",
+      "status": "noise",
+      "note": "a Tau challenge's check, written every frame (240,000 times in the kept logs)"
+    },
+    {
+      "prefix": "Script [Info]: TauChallengeMgr.lua: Twins killed success",
+      "status": "noise",
+      "note": "a Tau challenge's check, written every frame"
+    },
+    {
+      "prefix": "Game [Info]: LotusVehicleAvatar::",
+      "status": "noise",
+      "note": "getting off a vehicle, its steps"
+    },
+    {
+      "prefix": "Game [Info]: Vehicle at ",
+      "status": "noise",
+      "note": "getting off a vehicle: its position"
+    },
+    {
+      "prefix": "Game [Info]: Rider avatar at ",
+      "status": "noise",
+      "note": "getting off a vehicle: the rider's position"
+    },
+    {
+      "prefix": "<hex>, <hex>",
+      "status": "noise",
+      "note": "a dump of bytes, the line after another"
+    },
+    {
+      "prefix": "Game [Info]: /Lotus/Interface/Icons/",
+      "status": "noise",
+      "note": "an icon loaded"
+    },
+    {
+      "prefix": "Sys [Info]: GiveInventory()",
+      "status": "noise",
+      "note": "loading a level: timing"
+    },
+    {
+      "prefix": "Sys [Info]: Give inventory - no migration data",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Trying to spawn avatar ",
+      "status": "noise",
+      "note": "loading a level: the player's body"
+    },
+    {
+      "prefix": "Sys [Warning]: /Layer#/Layer#/SwayDecoration#",
+      "status": "noise",
+      "note": "a decoration's physics"
+    },
+    {
+      "prefix": "Sys [Info]: CreateChallengeManager",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Done scheduling.",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Generated # deps and # exclusions",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Setting gGameRules",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Generated level objects in ",
+      "status": "noise",
+      "note": "loading a level: timing"
+    },
+    {
+      "prefix": "Sys [Info]: Generated layout in ",
+      "status": "noise",
+      "note": "loading a level: timing"
+    },
+    {
+      "prefix": "Game [Info]: ActionFigureLoaderInventoryController ",
+      "status": "noise",
+      "note": "the ship's figures"
+    },
+    {
+      "prefix": "Sys [Info]: Removing # requested supply drops",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Game [Info]: LevelLoader, added batch ",
+      "status": "noise",
+      "note": "loading a level"
+    },
+    {
+      "prefix": "Sys [Info]: Saved package: /Configs/EE.cfg",
+      "status": "noise",
+      "note": "the game's settings saved"
+    },
+    {
+      "prefix": "Sys [Info]: Redirecting package save to:",
+      "status": "noise",
+      "note": "the game's settings saved (a path on the PC)"
+    },
+    {
+      "prefix": "Sys [Info]: Skipping SavePackage for ",
+      "status": "noise",
+      "note": "the game's settings unchanged"
+    },
+    {
+      "prefix": "Game [Info]: Saving profile took ",
+      "status": "noise",
+      "note": "the game's settings saved: timing"
+    },
+    {
+      "prefix": "Game [Info]: StartClientReplication(",
+      "status": "noise",
+      "note": "the network"
+    },
+    {
+      "prefix": "Sys [Info]: Server::OnData(",
+      "status": "noise",
+      "note": "the network"
+    },
+    {
+      "prefix": "Game [Info]: ClientImpl::PlayersChanged.",
+      "status": "noise",
+      "note": "the network"
+    },
+    {
+      "prefix": "Sys [Info]: Mute: ",
+      "status": "noise",
+      "note": "a player muted or not, by account id: never kept"
+    },
+    {
+      "prefix": "Game [Info]: HandleSquadMessage from ",
+      "status": "noise",
+      "note": "a squad message, with a player's address: never kept"
+    },
+    {
+      "prefix": "Script [Info]: InkClone.lua: Attempted to call EnterAura on a null avatar",
+      "status": "noise",
+      "note": "an ability's script warning"
+    },
+    {
+      "prefix": "Game [Info]: GetMissionLoadOut took ",
+      "status": "noise",
+      "note": "loading a level: timing"
+    },
+    {
+      "prefix": "Sys [Info]: Create: #ms, serialize: ",
+      "status": "noise",
+      "note": "loading a level: timing"
+    },
+    {
+      "prefix": "Game [Info]: # - # autonomous, # server-only, ready: ",
+      "status": "noise",
+      "note": "loading a level: counts"
+    },
+    {
+      "prefix": "Script [Info]: ZarimanSurvivalMission.lua: ",
+      "status": "watch",
+      "note": "Void Cascade's spawner (its script is named Survival): the cap and spawn radius it picks"
+    },
+    {
+      "prefix": "Script [Info]: ZarimanSurvivalCorruptionBehavior.lua: ",
+      "status": "watch",
+      "note": "Void Cascade: a wraith out of a pillar"
     }
   ]
 }
