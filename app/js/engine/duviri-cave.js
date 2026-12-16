@@ -10,22 +10,35 @@
 // - The generator is a 64-bit LCG (state = 0x5851f42d4c957f2d * state + 0x14057b7ef767814f): a whole number from lo to
 //   hi takes the state's bits 32-61 modulo the count, a fraction its bits 38-61 over 2^24 (the same draws as the
 //   open-source SpaceNinjaServer's SRng, which the game's own seed values fit).
-// - Each category's list is the account's own items of it in the inventory's order (the order they were got), one
-//   entry each; modular weapons (Kitguns, Zaws), the Drifter's own melee and Arch-guns are not in it. A pick takes
-//   one at random, and every item of its family (a Warframe and its Prime, a weapon and its Prime, Wraith, Vandal,
-//   Kuva, Tenet, Prisma ... versions) leaves the list.
-// - Warframes: a draw of 0..2, three picks, a draw of 0..1 (r), a pick, then the fifth pick with one fraction drawn
-//   before it (r = 1) or after it (r = 0).
+// - Each category's list is the account's own items of it in the inventory's order, one entry each; modular weapons
+//   (Kitguns, Zaws), the Drifter's own melee and Arch-guns are not in it. A pick takes one at random, and every item
+//   of its family (a Warframe and its Prime, a weapon and its Prime, Wraith, Vandal, Kuva, Tenet, Prisma ...
+//   versions) leaves the list.
+// - Warframes: a draw of 0..2 (which first-round pick has an unowned chance), three picks, a draw of 0..1 (r), a pick,
+//   then the fifth pick with one fraction drawn before it (r = 1) or after it (r = 0) (perhaps the Stalker's chance,
+//   which the Drifter's Opportunity at rank 10 adds; drawn at rank 9 too).
 // - Weapons: a draw of 0..2 (which category leads the second round), a draw of 0..2 (which first-round pick has an
 //   unowned chance), then primary, secondary, melee; the second round (the led category, then the other two in that
 //   order); melee; and a gun (the one that did not lead round 2, drawn between the two when both could be).
-//   A primary or melee pick after the first round, and the chosen first-round pick, first draws a fraction: under
-//   0.05 it is an item the account does not own (seen: the Sentient Vondar and Dabormu).
-// Which version of a family is shown: a weapon with an Incarnon adapter, else the last got of its variants proper
-// (Prime, Vandal, Wraith, Kuva, Tenet...), else the last got: all 155 picks of families owned more than once; a pick
-// left to the order got among two or more (sure: false) is marked, as the rule rests on few such cases; how an account owning few items fares (the unowned chance may draw from more items); the offers
-// below Mastery Rank 6 (a fixed list of 12 Warframes, the wiki says) and with fewer than 5 and 8 offers (the Drifter's
-// Opportunity intrinsic below rank 8 and 7), which may draw otherwise.
+//   A pick with an unowned chance (the chosen first-round pick, a Warframe after the first round, a weapon after it
+//   unless a secondary) first draws a fraction when the account lacks any family of that category: under 0.05 it is
+//   the base version of a family it owns nothing of (so the Sentient Vondar and Dabormu, the only two for an account
+//   owning nearly all; drawn among them by a whole number).
+// Which version of a family is shown (as asked: "Item priority is not by order of acquisition, but by variant tier,
+// excluding incarnon adapters"): a weapon with an Incarnon adapter first, then by tier: Prime; Kuva, Tenet, Coda;
+// Vandal, Wraith, Carmine; the syndicates' versions, Ceti, Mara; Prisma, Dex; the base; MK1-. So in all 155 picks the
+// game wrote of families owned more than once (a pick between two of one tier is marked as unsure). A Warframe's: its
+// Prime or Umbra over the base.
+// Accounts unlike the one this was found on (as asked: "you need to account for different account types with fewer
+// items and lower opportunity ranks"); these follow the wiki and the draws above, and are not yet checked on an offer
+// the game wrote (unchecked lists them):
+// - fewer offers below Opportunity rank 8 (Warframes: 3, 4 from rank 4, 5 from rank 8) and 7 (weapons: 4, the first
+//   round and the second round's lead; 6 from rank 2, the second round whole; 8 from rank 7): taken as the same draws
+//   stopped early;
+// - Mastery Rank 5 or below: the Warframes come from the wiki's fixed 12 (Excalibur, Frost, Mag, Mirage, Nezha, Oberon,
+//   Protea, Rhino, Saryn, Styanax, Wukong, Volt);
+// - many unowned families: the chance stays 0.05 (the wiki's "high chance" for them is not seen in it);
+// - Opportunity rank 10: the Stalker may take a Warframe's place, which is not worked out.
 'use strict';
 
 (function (global) {
@@ -41,7 +54,6 @@
   const UNOWNED = { 1: ['/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer'], 0: [], 5: ['/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon'] };
   const VERSION_WORDS = /^(Prisma|Kuva|Tenet|Coda|Dex|Mara|Rakta|Sancti|Secura|Synoid|Telos|Vaykor|Carmine|Ceti)\s+/;
   const SAME_FAMILY = { 'Pangolin Sword': 'Pangolin' };
-  const VARIANT = /\s(Prime|Vandal|Wraith)$|^(Kuva|Tenet|Coda|Sancti|Synoid|Telos|Vaykor|Secura|Rakta|Carmine|Mara|Ceti)\s/;
 
   function spiralAt(ms) { return Math.floor((ms - SPIRAL_FROM) / SPIRAL_MS); }
   function spiralStart(spiral) { return spiral * SPIRAL_MS + SPIRAL_FROM; }
@@ -72,90 +84,146 @@
     return SAME_FAMILY[f] || f;
   }
 
-  // Each category's list from an inventory: { 3: [path...], 1: [...], 0: [...], 5: [...], incarnon: [path...] }:
-  // incarnon, the weapons with an Incarnon Genesis adapter installed (an entry's Features bit 512).
+  // Each category's list from an inventory: { 3: [path...], 1: [...], 0: [...], 5: [...], incarnon: [path...],
+  // unowned: { 3, 1, 0, 5 }, counts: { warframes, weapons }, mastery, opportunity, unchecked: [words] }.
+  // incarnon: the weapons with an Incarnon Genesis adapter installed (an entry's Features bit 512).
+  // gameItems (optional: [{ path, name, category }], the game's Warframes and weapons, category 3/1/0/5): the unowned
+  // lists from it (else the two Sentient weapons, where not owned) and the fixed Warframes below Mastery Rank 6.
   const INCARNON = 512;
-  function pools(inv) {
+  const LOW_MASTERY = ['Excalibur', 'Frost', 'Mag', 'Mirage', 'Nezha', 'Oberon', 'Protea', 'Rhino', 'Saryn', 'Styanax', 'Wukong', 'Volt'];
+  const isBase = (path, name, category) => String(category) === '3' ? /\/(\w+)\/\1$/.test(path) : !TIER_WORD.test(name || '') && !/^MK1-/.test(name || '');
+  function pools(inv, nameOf, gameItems) {
     const out = {}, incarnon = new Set();
     for (const c of Object.keys(LISTS)) {
       const seen = new Set(), list = [];
       for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) {
         const t = x && x.ItemType;
-        if (typeof t !== 'string' || seen.has(t) || LEFT_OUT.test(t)) continue;
-        seen.add(t); list.push(t);
+        if (typeof t !== 'string' || LEFT_OUT.test(t)) continue;
+        if (Number(x.Features) & INCARNON) incarnon.add(t);
+        if (!seen.has(t)) { seen.add(t); list.push(t); }
       }
-      for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) if (x && typeof x.ItemType === 'string' && (Number(x.Features) & INCARNON)) incarnon.add(x.ItemType);
       out[c] = list;
     }
     out.incarnon = Array.from(incarnon);
+    const mastery = Number(inv && inv.PlayerLevel) || 0;
+    const skills = inv && inv.PlayerSkills && typeof inv.PlayerSkills === 'object' ? inv.PlayerSkills : {};
+    const opportunity = Math.max(0, Math.min(10, Number(skills.LPS_DRIFT_OPPORTUNITY) || 0));
+    out.mastery = mastery; out.opportunity = opportunity;
+    out.counts = { warframes: opportunity >= 8 ? 5 : opportunity >= 4 ? 4 : 3, weapons: opportunity >= 7 ? 8 : opportunity >= 2 ? 6 : 4 };
+    const items = Array.isArray(gameItems) ? gameItems.filter(g => g && typeof g.path === 'string' && LISTS[g.category] && !LEFT_OUT.test(g.path)) : null;
+    out.unowned = {};
+    for (const c of Object.keys(LISTS)) {
+      if (!items) { out.unowned[c] = (UNOWNED[c] || []).filter(p => !out[c].includes(p)); continue; }
+      const owned = new Set(out[c].map(p => family(p, nameOf))), list = [], took = new Set();
+      for (const g of items) {
+        if (String(g.category) !== c) continue;
+        const f = family(g.path, nameOf);
+        if (owned.has(f) || took.has(f) || !isBase(g.path, g.name, c)) continue;
+        took.add(f); list.push(g.path);
+      }
+      out.unowned[c] = list;
+    }
+    out.unchecked = [];
+    if (mastery > 0 && mastery <= 5) {
+      out.unchecked.push('Mastery Rank 5 or below');
+      if (items) {
+        const fixed = items.filter(g => String(g.category) === '3' && isBase(g.path, g.name, 3) && LOW_MASTERY.includes(String(g.name || '').replace(/^<[^>]+>\s*/, '')));
+        const owned = new Set(out[3].map(p => family(p, nameOf)));
+        out[3] = fixed.map(g => g.path);
+        out.unowned[3] = [];
+        out.ownedFixed = fixed.filter(g => owned.has(family(g.path, nameOf))).map(g => g.path);
+      }
+    }
+    if (out.counts.warframes < 5 || out.counts.weapons < 8) out.unchecked.push('Opportunity rank ' + opportunity);
+    if (opportunity >= 10) out.unchecked.push('the Stalker at Opportunity rank 10');
+    if (out.unowned[3].length || [1, 0, 5].some(c => out.unowned[c].length > 1)) out.unchecked.push('gear not yet owned');
     return out;
   }
 
-  // The offers from a seed and the lists. nameOf(path) gives an item's name (for the weapons' families).
-  // Returns { warframes: [{ path, family, versions }], weapons: [{ category, path, family, owned, versions }], draws }:
-  // versions is how many of the family the account owns (more than 1: another version may be the one shown).
+  // The tier of a weapon's version (higher is shown): Prime; Kuva, Tenet, Coda; Vandal, Wraith, Carmine; the syndicates'
+  // versions, Ceti, Mara; Prisma, Dex; the base; MK1-.
+  const TIER_WORD = /\s(Prime|Vandal|Wraith)$|^(Kuva|Tenet|Coda|Sancti|Synoid|Telos|Vaykor|Secura|Rakta|Carmine|Mara|Ceti|Prisma|Dex)\s/;
+  function tier(name) {
+    const n = String(name || '');
+    if (/\sPrime$/.test(n)) return 6;
+    if (/^(Kuva|Tenet|Coda)\s/.test(n)) return 5;
+    if (/\s(Vandal|Wraith)$/.test(n) || /^Carmine\s/.test(n)) return 4;
+    if (/^(Sancti|Synoid|Telos|Vaykor|Secura|Rakta|Ceti|Mara)\s/.test(n)) return 3;
+    if (/^(Prisma|Dex)\s/.test(n)) return 2;
+    if (/^MK1-/.test(n)) return 0;
+    return 1;
+  }
+
+  // The offers from a seed and the lists (pools()). nameOf(path) gives an item's name (for the weapons' families).
+  // Returns { warframes: [{ path, family, owned, versions, sure }], weapons: [{ category, ... }], draws }: versions is
+  // how many of the family the account owns; sure is false where two of one tier could be the one shown.
   function roll(start, lists, nameOf) {
-    const r = rng(start), left = {}, fam = new Map(), incarnon = new Set(lists && lists.incarnon || []);
+    const L = lists || {}, r = rng(start), left = {}, fam = new Map(), incarnon = new Set(L.incarnon || []);
     const famOf = p => { if (!fam.has(p)) fam.set(p, family(p, nameOf)); return fam.get(p); };
-    for (const c of Object.keys(LISTS)) left[c] = (lists && lists[c] || []).slice();
-    const unowned = {}, offered = new Set();
-    for (const c of Object.keys(UNOWNED)) unowned[c] = UNOWNED[c].filter(p => !(lists && lists[c] || []).includes(p));
+    for (const c of Object.keys(LISTS)) left[c] = (L[c] || []).slice();
+    const unowned = {}, offered = new Set(), fixedOwned = L.ownedFixed ? new Set(L.ownedFixed) : null;
+    for (const c of Object.keys(LISTS)) unowned[c] = L.unowned ? (L.unowned[c] || []).slice() : (UNOWNED[c] || []).filter(p => !(L[c] || []).includes(p));
+    const counts = L.counts || { warframes: 5, weapons: 8 };
     const pick = (c, chance) => {
-      if (chance && unowned[c] && unowned[c].length && r.fraction() < UNOWNED_CHANCE) {
+      if (chance && unowned[c].length && r.fraction() < UNOWNED_CHANCE) {
         // An unowned item offered already in this roll is not offered again: the pick falls to the account's own list
         // (the chance is still drawn, as the offers the game wrote need; no roll seen had one twice).
         const p = unowned[c][r.int(0, unowned[c].length - 1)];
-        if (!offered.has(p)) { offered.add(p); return { path: p, family: famOf(p), owned: false, versions: 0 }; }
+        if (!offered.has(p)) { offered.add(p); return { path: p, family: famOf(p), owned: false, versions: 0, sure: true }; }
       }
       const list = left[c];
       if (!list.length) return null;
       const f = famOf(list[r.int(0, list.length - 1)]);
       const members = list.filter(p => famOf(p) === f);
-      // A Warframe's shown version is its Prime or Umbra (any but the base, whose file is named as its folder); a
-      // weapon's, one with an Incarnon adapter if any (as asked: "If there's a variant of a weapon in my inventory that
-      // has the incarnon adapter, that one will take precedence"; so in all 37 such picks the game wrote), else the
-      // last got of its variants proper (Prime, Vandal, Wraith; Kuva, Tenet, Coda and the syndicates' versions), else
-      // the last got (the base, MK1-, Dex and Prisma count alike): so in all 155 picks the game wrote of families
-      // owned more than once (a Prime over a base got later, a Wraith over a Prisma, a Prisma over a base got before it).
-      const withAdapter = members.filter(p => incarnon.has(p)), proper = members.filter(p => VARIANT.test(nameOf ? nameOf(p) : ''));
-      const pickFrom = withAdapter.length ? withAdapter : proper.length ? proper : members;
-      let shown = pickFrom[pickFrom.length - 1];
-      if (String(c) === '3') { const notBase = members.filter(p => !/\/(\w+)\/\1$/.test(p)); if (notBase.length) shown = notBase[notBase.length - 1]; }
       left[c] = list.filter(p => famOf(p) !== f);
-      return { path: shown, family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0, sure: pickFrom.length === 1 || members.length === 1 };
+      if (fixedOwned) return { path: members[0], family: f, owned: fixedOwned.has(members[0]), versions: 1, sure: true };
+      if (String(c) === '3') {
+        const notBase = members.filter(p => !/\/(\w+)\/\1$/.test(p)), from = notBase.length ? notBase : members;
+        return { path: from[from.length - 1], family: f, owned: true, versions: members.length, sure: from.length === 1 };
+      }
+      // A weapon's: one with an Incarnon adapter (as asked: "If there's a variant of a weapon in my inventory that has
+      // the incarnon adapter, that one will take precedence"; so in all 37 such picks), else the highest tier.
+      const withAdapter = members.filter(p => incarnon.has(p));
+      let from = withAdapter;
+      if (!from.length) { const top = Math.max(...members.map(p => tier(nameOf ? nameOf(p) : ''))); from = members.filter(p => tier(nameOf ? nameOf(p) : '') === top); }
+      return { path: from[from.length - 1], family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0, sure: from.length === 1 };
     };
-    const warframes = [];
-    r.int(0, 2);
-    for (let i = 0; i < 3; i++) warframes.push(pick(3, false));
-    const late = r.int(0, 1);
-    warframes.push(pick(3, false));
-    if (late === 1) { r.fraction(); warframes.push(pick(3, false)); } else { warframes.push(pick(3, false)); r.fraction(); }
+    const warframes = [], frameChanceAt = r.int(0, 2);
+    for (let i = 0; i < 3; i++) warframes.push(pick(3, i === frameChanceAt));
+    if (counts.warframes >= 4) {
+      const late = r.int(0, 1);
+      warframes.push(pick(3, true));
+      if (counts.warframes >= 5) { if (late === 1) { r.fraction(); warframes.push(pick(3, true)); } else { warframes.push(pick(3, true)); r.fraction(); } }
+      else r.fraction();
+    }
     const cats = [1, 0, 5], lead = r.int(0, 2), chanceAt = r.int(0, 2), weapons = [];
     const add = (c, chance) => { const w = pick(c, chance); if (w) weapons.push(Object.assign({ category: c }, w)); };
     for (let i = 0; i < 3; i++) add(cats[i], i === chanceAt);
     const round2 = [cats[lead]].concat(cats.filter((_, i) => i !== lead));
-    for (const c of round2) add(c, c !== 0);
-    add(5, true);
-    const guns = [1, 0].filter(g => g !== round2[0]), gun = guns[r.int(0, guns.length - 1)];
-    add(gun, gun !== 0);
+    for (let i = 0; i < round2.length && 3 + i < counts.weapons; i++) add(round2[i], round2[i] !== 0);
+    if (counts.weapons >= 8) {
+      add(5, true);
+      const guns = [1, 0].filter(g => g !== round2[0]), gun = guns[r.int(0, guns.length - 1)];
+      add(gun, gun !== 0);
+    }
     return { warframes: warframes.filter(Boolean), weapons, draws: r.draws };
   }
 
-  // This Spiral's offers and the next ones'. opts: { inventory, nameOf, now, runs, runsAt, count }:
+  // This Spiral's offers and the next ones'. opts: { inventory, nameOf, gameItems, now, runs, runsAt, count }:
   // runs is the account's DuviriInfo.NumCompletions as copied at runsAt (ms); it counts for this Spiral only when the
-  // copy was made in it. Returns [{ spiral, mood, from, to, runs, seed (string), warframes, weapons }].
+  // copy was made in it. Returns [{ spiral, mood, from, to, runs, seed (string), warframes, weapons, unchecked }].
   function forecast(opts) {
-    const o = opts || {}, now = Number(o.now) || Date.now(), lists = pools(o.inventory), count = Math.max(1, Math.min(12, Number(o.count) || 5));
+    const o = opts || {}, now = Number(o.now) || Date.now(), lists = pools(o.inventory, o.nameOf, o.gameItems), count = Math.max(1, Math.min(12, Number(o.count) || 5));
     const here = spiralAt(now), out = [];
     const runsHere = Number(o.runsAt) >= spiralStart(here) ? Math.max(0, Number(o.runs) || 0) : 0;
     for (let i = 0; i < count; i++) {
       const sp = here + i, runs = i === 0 ? runsHere : 0, s = seed(sp, runs), offers = roll(s, lists, o.nameOf);
-      out.push({ spiral: sp, mood: mood(sp), from: spiralStart(sp), to: spiralStart(sp + 1), runs, seed: s.toString(), warframes: offers.warframes, weapons: offers.weapons });
+      out.push({ spiral: sp, mood: mood(sp), from: spiralStart(sp), to: spiralStart(sp + 1), runs, seed: s.toString(), warframes: offers.warframes, weapons: offers.weapons, unchecked: lists.unchecked.slice() });
     }
     return out;
   }
 
-  const api = { spiralAt, spiralStart, mood, seed, rng, family, pools, roll, forecast, MOODS, STEPS_PER_RUN };
+  const api = { spiralAt, spiralStart, mood, seed, rng, family, tier, pools, roll, forecast, MOODS, STEPS_PER_RUN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDuviriCave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

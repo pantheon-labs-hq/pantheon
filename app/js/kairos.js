@@ -240,7 +240,15 @@ function kairosDuviriCave(now) {
   const key = here + '|' + runs + '|' + (typeof accountLoadedFor !== 'undefined' ? accountLoadedFor : '');
   if (!kairosCaveMemo || kairosCaveMemo.key !== key) {
     const nameOf = id => { const row = catalogueById.get(id); return row && row.name ? String(row.name) : ''; };
-    kairosCaveMemo = { key, list: C.forecast({ inventory: inv, nameOf, now, runs, runsAt: now, count: 5 }) };
+    // The game's Warframes and weapons (a weapon by its slot: the parts of Kitguns, Zaws and amps have none), for the
+    // families the account owns nothing of and the fixed Warframes below Mastery Rank 6.
+    const PRODUCT = { Suits: 3, LongGuns: 1, Pistols: 0, Melee: 5 }, gameItems = [];
+    for (const row of catalogueById.values()) {
+      const e = row && row.entry, c = e ? PRODUCT[e.productCategory] : undefined;
+      if (c === undefined || (c !== 3 && e.slot !== c)) continue;
+      gameItems.push({ path: row.id, name: row.name, category: c });
+    }
+    kairosCaveMemo = { key, list: C.forecast({ inventory: inv, nameOf, gameItems, now, runs, runsAt: now, count: 5 }) };
   }
   const name = p => String(kairosItemName(p) || p.split('/').pop()).replace(/^<[^>]+>\s*/, '');
   // A weapon of a family the account owns more than one of is marked: the Cave may show another of them.
@@ -262,9 +270,10 @@ function kairosDuviriCave(now) {
   const section = el('section', { class: 'section' }, el('h2', {}, 'Duviri\'s Cave'),
     el('p', { class: 'dim' }, 'The Warframes and weapons Teshin\'s Cave offers, worked out ahead from each Spiral\'s seed and your gear. Each successful Duviri run rolls this Spiral\'s offers again; an abort does not.'),
     el('label', { class: 'dim' }, 'Successful Duviri runs this Spiral: ', pick),
+    list[0].unchecked.length ? el('p', { class: 'note' }, 'Not yet checked for your account (' + list[0].unchecked.join(', ') + '): these follow the wiki and the same draws, but no offer the game wrote has confirmed them yet.') : null,
     nowCard(list[0]), el('h3', {}, 'The next Spirals'), later(list.slice(1)),
-    el('p', { class: 'dim' }, '* You own more than one version of that weapon with nothing to choose between them but the order you got them: the Cave may show another.'));
-  const how = el('p', { class: 'dim' }, 'Duviri\'s Cave: each Spiral\'s seed is fixed by its time, and each successful run moves it on by 24 draws. The picks follow the order your gear was got, as AlecaFrame\'s copy lists it, one of each family. Checked on 28 offers the game wrote in its log, and once ahead of time, all 13 picks as worked out. Gear got since the copy, an account owning few items, Mastery Rank 5 or less, and fewer than 5 Warframes or 8 weapons offered (the Drifter\'s Opportunity below rank 8) may come out otherwise.');
+    el('p', { class: 'dim' }, '* You own two versions of one tier (two Primes, a Prisma and a Dex): the Cave may show the other. A weapon with an Incarnon adapter is shown first, then by tier: Prime; Kuva, Tenet, Coda; Vandal, Wraith; syndicate versions; Prisma, Dex; the base; MK1.'));
+  const how = el('p', { class: 'dim' }, 'Duviri\'s Cave: each Spiral\'s seed is fixed by its time, and each successful run moves it on by 24 draws. The picks follow the order your gear was got, as AlecaFrame\'s copy lists it, one of each family; a family you own nothing of can come up as an unowned offer; the version shown is the one with an Incarnon adapter, else the highest tier. Checked on 28 offers the game wrote in its log (24 with every item right; the others are older than the account copy) and ahead of time. Fewer offers below Opportunity rank 8, Mastery Rank 5 or below and accounts missing many families are worked out the same way but not yet checked; gear got since the copy changes the picks.');
   return { section, how };
 }
 
