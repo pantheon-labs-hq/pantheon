@@ -5483,6 +5483,24 @@ info={
         '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode1')
     Test-Check 'Live (2026-12-15): a client''s MissionInfo in JSON gives the faction and the enemy levels (not the space ones)' {
         $cj.activity.faction -eq 'Tau Sentient' -and $cj.activity.enemyLevels.min -eq 170 -and $cj.activity.enemyLevels.max -eq 175 }
+    # (2026-12-15) A joined bounty: its name line starts the mission before the client's MissionInfo is read.
+    $cb = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauSpyAvoidHackingWrongVaultChallenge_Name',
+        '50.000 Sys [Info]: Client loaded {"jobLevelGenerationSeed":"1_2_TestNode1","minEnemyLevel":90} with MissionInfo:', '    "faction" : "FC_TAU_SENTIENT",', '    "minEnemyLevel" : 190,', '    "maxEnemyLevel" : 195,',
+        '50.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode1')
+    # A mission with no name line is named from the game data's nodes ("Spy (Fornax)": the data names it by its type).
+    Set-PantheonLiveNodeNames -Names @{ TestNode1 = (ConvertTo-PantheonLiveNodeName -Name 'SPY' -System 'Fornax'); TestNode2 = (ConvertTo-PantheonLiveNodeName -Name 'Coral ' -System 'Perita') }
+    $cn = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cn -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.000 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TestNode1_Hard"} with MissionInfo:', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode1')
+    $cn2 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cn2 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location TestNode2')
+    $cn3 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cn3 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location TestNode3')
+    Set-PantheonLiveNodeNames -Names @{}
+    Test-Check 'Live (2026-12-15): a joined bounty gets the client''s faction and levels though its name line started it 40 s before; a mission with no name line is named from the game data''s nodes (a type in words, one space), an unknown node by its code' {
+        $cb.activity.faction -eq 'Tau Sentient' -and $cb.activity.enemyLevels.min -eq 190 -and $cb.activity.enemyLevels.max -eq 195 -and $cb.activity.name -eq 'Bounty: Spy Avoid Hacking Wrong Vault' -and
+        $cn.activity.name -eq 'Spy (Fornax)' -and $cn2.activity.name -eq 'Coral (Perita)' -and $cn3.activity.name -eq 'TestNode3' }
     $ptHost = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $ptHost -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '22.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_LANDSCAPE with location TestHub1',
         '78.000 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!')

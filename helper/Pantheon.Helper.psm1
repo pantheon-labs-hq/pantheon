@@ -782,6 +782,18 @@ function Update-PantheonLiveWatch {
                 Set-PantheonLiveFrameNames -Names $names
             }
         } catch { Write-Host "Warframe names: $($_.Exception.Message)" }
+        # (2026-12-15) Node names from the game data, for a mission joined as a client (no "Mission name" line).
+        try {
+            $rg = $(if ($cur) { Join-Path (Join-Path (Join-Path (Join-Path $State.Settings.DataRoot 'gamedata') $cur.build) 'raw') 'ExportRegions.json' } else { $null })
+            if ($rg -and (Test-Path -LiteralPath $rg)) {
+                $nodes = @{}
+                foreach ($r in @((Get-Content -LiteralPath $rg -Raw -Encoding UTF8 | ConvertFrom-Json).ExportRegions)) {
+                    $nn = ConvertTo-PantheonLiveNodeName -Name ([string]$r.name) -System ([string]$r.systemName)
+                    if ($r.uniqueName -and $nn) { $nodes[[string]$r.uniqueName] = $nn }
+                }
+                Set-PantheonLiveNodeNames -Names $nodes
+            }
+        } catch { Write-Host "Node names: $($_.Exception.Message)" }
         # (2026-12-12, the owner's ask) The EE.log watcher, in dev builds only: it takes every line the live reader reads.
         $State.LogWatch = $null
         if (Test-PantheonDevBuild -Settings $State.Settings) {

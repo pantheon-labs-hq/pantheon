@@ -498,12 +498,19 @@ function Start-PantheonLiveActivity {
     if ($Live.portau -and $Live.portau.on -and $At -gt [long]$Live.portau.startedAt) { $Live.portau.on = $false; $Live.portau.endedAt = $At; $Live.portau.outcome = 'left' }
     $Live.activity = New-PantheonLiveActivity -Kind $Kind -Name $Name -At $At
     # (2026-12-15) A client's MissionInfo, read just before (its faction and enemy levels).
-    if ($Kind -eq 'mission' -and $Live.Contains('clientInfo') -and $Live.clientInfo -and ($At - [long]$Live.clientInfo.at) -le 30000) {
-        $ci = $Live.clientInfo; $Live['clientInfo'] = $null
-        if ($ci.faction) { $Live.activity.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
-        if ($null -ne $ci.min) { $Live.activity.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
-    }
+    if ($Kind -eq 'mission') { Use-PantheonLiveClientInfo -Live $Live -A $Live.activity -At $At }
     return $Live.activity
+}
+
+function Use-PantheonLiveClientInfo {
+    # (2026-12-15) A client's MissionInfo (its faction and enemy levels), read within the last 2 min, given to the
+    # mission: when it starts, or when it begins play (a bounty's "Mission name" line starts it before that is read).
+    # Its lines have no time of their own, so they carry an earlier line's: a bounty's came 40 s after its name.
+    param($Live, $A, [long]$At)
+    if (-not $A -or -not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($At - [long]$Live.clientInfo.at) -gt 120000) { return }
+    $ci = $Live.clientInfo; $Live['clientInfo'] = $null
+    if ($ci.faction) { $A.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
+    if ($null -ne $ci.min) { $A.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
 }
 
 # A companion's body as the log names it (Brysko's hound is an ability, Railjack crew are not companions).
@@ -600,6 +607,19 @@ function Get-PantheonLiveBountyClock {
 # (2026-12-13) Warframe names by the game's folder name ("DemonFrame" -> "Uriel"), set by the helper from the game data.
 $script:LiveFrameNames = @{}
 function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
+# (2026-12-15, a Stropha joined a Spy as a client: shown as "TauNode122") Nodes by their code, "Coral (Perita)", set by
+# the helper from the game data: for a mission with no "Mission name" line (a client's). A node the data names only by
+# its mission type ("SPY") is that type in words.
+$script:LiveNodeNames = @{}
+function Set-PantheonLiveNodeNames { param([hashtable]$Names) $script:LiveNodeNames = $Names }
+function ConvertTo-PantheonLiveNodeName {
+    # One node of the game data (ExportRegions) as a mission's name: "Coral (Perita)", "Spy (Fornax)"; $null if none.
+    param([string]$Name, [string]$System)
+    $n = ($Name -replace '\s+', ' ').Trim()
+    if (-not $n) { return $null }
+    if ($n -cmatch '^[A-Z ]+$') { $n = (Get-Culture).TextInfo.ToTitleCase($n.ToLower()) }
+    return $(if ($System) { "$n ($($System.Trim()))" } else { $n })
+}
 
 function Get-PantheonLiveSquadFrames {
     # Each player's Warframe (by name), from the avatars the mission made for them: @{ player = name }.
@@ -1838,10 +1858,11 @@ function Add-PantheonLiveLines {
                     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'loading') {
                         # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub has no "Mission name"
                         # line: it is named from the hub it leaves.
-                        $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } else { $loc })
+                        $nm = $(if ($mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'hub' -and $a.name) { "Highway from $($a.name)" } elseif ($script:LiveNodeNames.ContainsKey($loc)) { $script:LiveNodeNames[$loc] } else { $loc })
                         $a = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $nm -At $at
                     }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at
+                    Use-PantheonLiveClientInfo -Live $Live -A $a -At $at
                     $a.objective.mode = Get-PantheonLiveObjectiveMode -MissionType $mt
                     # (2026-12-13, the owner) A highway leg between hubs is a drive, not a mission: told as the Ringway.
                     $started = $(if ($mt -eq 'MT_HIGHWAY' -and ([string]$a.name).StartsWith('Highway from ')) { 'On the Ringway from ' + ([string]$a.name).Substring(13) } else { "Mission started: $($a.name)" })
@@ -1901,7 +1922,7 @@ function Add-PantheonLiveLines {
                 }
             }
             'clientInfo' {
-                if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 30000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null } }
+                if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 120000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null } }
                 $ci = $Live.clientInfo
                 switch ($rule.what) { 'faction' { $ci.faction = $m.Groups['f'].Value } 'min' { $ci.min = [int]$m.Groups['n'].Value } 'max' { $ci.max = [int]$m.Groups['n'].Value } }
             }
@@ -3170,4 +3191,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
