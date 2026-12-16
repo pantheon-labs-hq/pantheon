@@ -657,6 +657,10 @@ function Get-PantheonLiveBountyClock {
 
 # (2026-12-13) Warframe names by the game's folder name ("DemonFrame" -> "Uriel"), set by the helper from the game data.
 $script:LiveFrameNames = @{}
+# (2026-12-16) Weapons by their path, "Opticor" for /Lotus/Weapons/Corpus/LongGuns/CrpBFG/CrpBFG, set by the helper from
+# the game data (ExportWeapons): the Arbitration's and the Archon Hunt's bonus gear.
+$script:LiveWeaponNames = @{}
+function Set-PantheonLiveWeaponNames { param([hashtable]$Names) $script:LiveWeaponNames = $Names }
 function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
 # (2026-12-15, a Stropha joined a Spy as a client: shown as "TauNode122") Nodes by their code, "Coral (Perita)", set by
 # the helper from the game data: for a mission with no "Mission name" line (a client's). A node the data names only by
@@ -767,6 +771,13 @@ $script:LiveRules = @(
     @{ key = 'LotusProfileData::AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/'; rx = 'AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/(?<t>\w+Blessing)StoreItem'; name = 'blessing' }
     # (2026-12-16) An Icebind run's level (its tileset) and its metadata (events, complications, personal modifiers).
     @{ key = '    "missionType" : "MT_'; rx = '^\s+"missionType" : "(?<mt>MT_\w+)"'; name = 'clientInfo'; what = 'mt' }
+    # (2026-12-16, asked: "the eliteAlert is the arbitration mission and the gear that gets buffed ... The other buffed
+    # gear is gyre, vesper 77, cinta, and cycron. this is for the archon hunt.") On the ship the game writes each set of
+    # bonus gear ("EliteAlert: generated boosts for <player>: suitType=/Lotus/Powersuits/Trapper/Trapper wepTypes=...,
+    # ..."), the Arbitration's last, at once followed by its node ("EliteAlertMission at SolNode72 (Pluto - Outer
+    # Terminus)"); the one before it is the Archon Hunt's.
+    @{ key = 'EliteAlert: generated boosts for '; rx = 'EliteAlert: generated boosts for \S+: suitType=(?<s>\S+) wepTypes=(?<w>.*?)[,\s]*$'; name = 'eliteGear'; what = 'boost' }
+    @{ key = 'EliteAlertMission at '; rx = 'EliteAlertMission at (?<node>\w+) \((?<p>[^-)]+?) - (?<n>[^)]+)\)'; name = 'eliteGear'; what = 'node' }
     # (2026-12-16, asked) An Icebind run's events as they go ("AntiVoidSurgeEvent.lua: ModeState = START (AntiVoidSurge)":
     # WAITING, START, RUNNING, HACKED, KEYS_DROPPED, UNLOCKED, COMPLETED, CLEARED), its treasure room at the end
     # ("Valid ExtractionTrigger for KuvaPath with tag TreasureRoomExtractionTrigger") and its reward screens
@@ -2097,6 +2108,26 @@ function Add-PantheonLiveLines {
                     $a.faction = ConvertTo-PantheonLiveFactionName -Code $m.Groups['f'].Value
                 }
             }
+            'eliteGear' {
+                if ($rule.what -eq 'boost') {
+                    if (-not $Live.Contains('eliteDraft') -or -not $Live.eliteDraft -or ($at - [long]$Live.eliteDraft.at) -gt 5000) { $Live['eliteDraft'] = @{ at = $at; sets = New-Object System.Collections.ArrayList } }
+                    $Live.eliteDraft.at = $at
+                    $fk = [regex]::Match($m.Groups['s'].Value, '^/Lotus/Powersuits/(?<k>\w+)/').Groups['k'].Value
+                    $frame = $(if ($fk -and $script:LiveFrameNames.ContainsKey($fk)) { $script:LiveFrameNames[$fk] } else { ConvertTo-PantheonLiveWords -Code $fk })
+                    $weps = @(@($m.Groups['w'].Value -split ',\s*') | Where-Object { $_ } | ForEach-Object { $p = $_.Trim(); $(if ($script:LiveWeaponNames.ContainsKey($p)) { $script:LiveWeaponNames[$p] } else { ConvertTo-PantheonLiveWords -Code (($p -split '/')[-1] -creplace 'Weapon$', '') }) })
+                    [void]$Live.eliteDraft.sets.Add(@{ frame = $frame; weapons = $weps })
+                    break
+                }
+                if (-not $Live.Contains('eliteDraft') -or -not $Live.eliteDraft -or ($at - [long]$Live.eliteDraft.at) -gt 5000 -or -not $Live.eliteDraft.sets.Count) { break }
+                $sets = @($Live.eliteDraft.sets); $Live['eliteDraft'] = $null
+                $arb = $sets[-1]; $arb['node'] = "$($m.Groups['n'].Value.Trim()) ($($m.Groups['p'].Value.Trim()))"
+                $arch = $(if ($sets.Count -gt 1) { $sets[-2] } else { $null })
+                $key = "$($arb.node)|$($arb.frame)|$($arb.weapons -join ',')|$(if ($arch) { "$($arch.frame)|$($arch.weapons -join ',')" })"
+                if ($Live.Contains('elite') -and $Live.elite -and $Live.elite.key -eq $key) { break }
+                $Live['elite'] = @{ key = $key; at = $at; arbitration = $arb; archon = $arch }
+                Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ("Arbitration bonus gear, $($arb.node): " + (@($arb.frame) + @($arb.weapons) -join ', '))
+                if ($arch) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'extra' -Text ('Archon Hunt bonus gear: ' + (@($arch.frame) + @($arch.weapons) -join ', ')) }
+            }
             'icebindStep' {
                 if (-not $a -or $a.kind -ne 'mission') { break }
                 switch ($rule.what) {
@@ -3410,4 +3441,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

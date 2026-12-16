@@ -5544,6 +5544,20 @@ info={
     Add-PantheonLiveLines -Live $cn4 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location KuvaPathMission')
     Set-PantheonLiveNodeNames -Names @{}
     Test-Check 'Live (2026-12-16): Icebind, from the Yuvan Peak relay, is named so by its level''s code (not in the nodes)' { $cn4.activity.name -eq 'Icebind' }
+    # (2026-12-16) The Arbitration's and the Archon Hunt's bonus gear, as the ship writes them: the set followed by
+    # "EliteAlertMission at" is the Arbitration's; told once until it changes; names from the game data, else in words.
+    Set-PantheonLiveFrameNames -Names @{ Trapper = 'Vauban'; Gyre = 'Gyre' }
+    Set-PantheonLiveWeaponNames -Names @{ '/Lotus/Weapons/Corpus/LongGuns/CrpBFG/CrpBFG' = 'Opticor'; '/Lotus/Weapons/Tenno/Melee/LongSword/LongSword' = 'Skana' }
+    $eaLines = @('10.000 Script [Info]: Background.lua: EliteAlert: generated boosts for TestSelf: suitType=/Lotus/Powersuits/Gyre/Gyre wepTypes=/Lotus/Weapons/Corpus/Pistols/CrpChargeGun/CrpChargeGun, ',
+        '10.010 Script [Info]: Background.lua: EliteAlert: generated boosts for TestSelf: suitType=/Lotus/Powersuits/Trapper/Trapper wepTypes=/Lotus/Weapons/Corpus/LongGuns/CrpBFG/CrpBFG, /Lotus/Weapons/Tenno/Melee/LongSword/LongSword, ',
+        '10.010 Script [Info]: Background.lua: EliteAlertMission at SolNode72 (Pluto - Outer Terminus)')
+    $ea = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ea -Lines (@('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]') + $eaLines + @($eaLines | ForEach-Object { $_ -replace '^10\.0', '90.0' }))
+    Set-PantheonLiveFrameNames -Names @{}; Set-PantheonLiveWeaponNames -Names @{}
+    $eaTexts = @($ea.events | Where-Object { $_.text -match 'bonus gear' } | ForEach-Object { [string]$_.text })
+    Test-Check 'Live (2026-12-16): the Arbitration''s bonus gear (the set followed by its node) and the Archon Hunt''s (the one before), named, told once until they change' {
+        if (($eaTexts -join ' | ') -ne 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun') { Write-Host "    gear: $($eaTexts -join ' | ')" }
+        ($eaTexts -join ' | ') -eq 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun' }
     # (2026-12-16) An Icebind run joined as a client: named by objective, faction and tileset; its events,
     # complications and each player's personal modifiers kept and told; no levels of 999; an event's hazard in words.
     $ibMeta = '    "metadata" : "{\"ItemType\":\"/Lotus/Types/Items/KuvaKeys/KuvaKeyOne\",\"KuvaPath\":true,\"Seed\":\"1\",\"Events\":[\"LockedCrate\",\"AntiVoidSurge\"],\"Complications\":[\"JadeSpring\",\"EmpoweredEnemies\"],\"PersonalModifiers\":{\"Starvation\":[\"TestSelf\"],\"Withering\":[\"TestMateA\",\"TestMateB\"],\"DullBlades\":[\"TestMateA\"]},\"Themes\":[\"x\"]}",'

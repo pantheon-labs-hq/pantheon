@@ -782,6 +782,15 @@ function Update-PantheonLiveWatch {
                 Set-PantheonLiveFrameNames -Names $names
             }
         } catch { Write-Host "Warframe names: $($_.Exception.Message)" }
+        # (2026-12-16) Weapon names from the game data, for the Arbitration's and the Archon Hunt's bonus gear.
+        try {
+            $wp = $(if ($cur) { Join-Path (Join-Path (Join-Path (Join-Path $State.Settings.DataRoot 'gamedata') $cur.build) 'raw') 'ExportWeapons.json' } else { $null })
+            if ($wp -and (Test-Path -LiteralPath $wp)) {
+                $wnames = @{}
+                foreach ($w in @((Get-Content -LiteralPath $wp -Raw -Encoding UTF8 | ConvertFrom-Json).ExportWeapons)) { if ($w.uniqueName -and $w.name) { $wnames[[string]$w.uniqueName] = ([string]$w.name).Trim() } }
+                Set-PantheonLiveWeaponNames -Names $wnames
+            }
+        } catch { Write-Host "Weapon names: $($_.Exception.Message)" }
         # (2026-12-15) Node names from the game data, for a mission joined as a client (no "Mission name" line).
         try {
             $rg = $(if ($cur) { Join-Path (Join-Path (Join-Path (Join-Path $State.Settings.DataRoot 'gamedata') $cur.build) 'raw') 'ExportRegions.json' } else { $null })

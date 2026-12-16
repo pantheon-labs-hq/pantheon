@@ -1577,11 +1577,6 @@
       "note": "an ability turning invisibility on or off"
     },
     {
-      "match": "EliteAlert: generated boosts for ",
-      "status": "noise",
-      "note": "Arbitration bonus picks (random, not the players' own gear)"
-    },
-    {
       "match": "ExplodeOnKill\\.lua: ",
       "status": "noise",
       "note": "an on-kill explosion"
