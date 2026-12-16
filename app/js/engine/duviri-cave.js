@@ -93,12 +93,14 @@
     const r = rng(start), left = {}, fam = new Map();
     const famOf = p => { if (!fam.has(p)) fam.set(p, family(p, nameOf)); return fam.get(p); };
     for (const c of Object.keys(LISTS)) left[c] = (lists && lists[c] || []).slice();
-    const unowned = {};
+    const unowned = {}, offered = new Set();
     for (const c of Object.keys(UNOWNED)) unowned[c] = UNOWNED[c].filter(p => !(lists && lists[c] || []).includes(p));
     const pick = (c, chance) => {
       if (chance && unowned[c] && unowned[c].length && r.fraction() < UNOWNED_CHANCE) {
+        // An unowned item offered already in this roll is not offered again: the pick falls to the account's own list
+        // (the chance is still drawn, as the offers the game wrote need; no roll seen had one twice).
         const p = unowned[c][r.int(0, unowned[c].length - 1)];
-        return { path: p, family: famOf(p), owned: false, versions: 0 };
+        if (!offered.has(p)) { offered.add(p); return { path: p, family: famOf(p), owned: false, versions: 0 }; }
       }
       const list = left[c];
       if (!list.length) return null;

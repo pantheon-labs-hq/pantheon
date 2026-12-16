@@ -50,4 +50,9 @@
     return fresh.length === 3 && fresh[0].spiral === 249644 && fresh[0].runs === 1 && fresh[0].seed === '15167424615982107621' && fresh[1].mood === 'Sorrow' && fresh[1].runs === 0 &&
       fresh[0].to === fresh[1].from && stale.length === 5 && stale[0].runs === 0 && stale[0].seed === '6652669777709667597' && fresh[0].warframes.length === 5 && fresh[0].weapons.length === 8;
   });
+  T('duviri cave: an unowned item is offered once a roll at most (Fear 249646 after 3 runs drew the melee one twice before)', () => {
+    let ok = true;
+    for (let sp = 249600; sp < 249700 && ok; sp++) for (let r = 0; r < 4 && ok; r++) { const o = C.roll(C.seed(sp, r), lists, nameOf); const un = o.weapons.filter(w => !w.owned).map(w => w.path); ok = new Set(un).size === un.length; }
+    return ok;
+  });
 })(window.PantheonTest);
