@@ -3429,6 +3429,15 @@ info={
         ($wt -contains 'OtherTenno was downed by level 153 Kuva Lancer (with Fortress Grn Spark Rifle)') -and ($wt -contains 'OtherTenno was revived') -and
         @($w.events | Where-Object { $_.text -like 'OtherTenno was downed*' -and $_.notify }).Count -eq 1 -and ($wt -contains 'You were downed') -and
         ($wt -contains 'You came back with Second Chance') -and $wd[1].revivedAt -gt 0 -and $wa.secondChances -eq 1 }
+    # (2026-12-16) A Disruption Demolyst's weapon without its mission's word: "Nox Rifle", not "Disruption Nox Rifle".
+    $nx = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $nx -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '16.000 Sys [Info]: Logged in TestTenno (made-up)',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ARTIFACT with location SolNode999',
+        '70.000 Game [Info]: ZanukaPetAvatar12 was downed by 315 / 314 damage from a Demolisher Nox using a DisruptionNoxRifle')
+    Test-Check 'Live (2026-12-16): a Disruption Demolyst''s weapon is named without its mission''s word (Nox Rifle)' {
+        $nxd = @($nx.activity.downs)
+        if (-not ($nxd.Count -eq 1 -and $nxd[0].with -eq 'NoxRifle')) { Write-Host "    nox: $(@($nx.events).text -join ' / ')" }
+        $nxd.Count -eq 1 -and $nxd[0].with -eq 'NoxRifle' -and @(@($nx.events).text | Where-Object { $_ -like '*(with Nox Rifle)*' }).Count -eq 1 }
     # (s59) The owner's Fornax bounty of 2026-12-11 showed the game's internal names on Heimdall.
     Test-Check 'Live labels (s59): a mission named by a language key is told in words; a weapon''s internal name is told in words and an enemy''s body is left out' {
         $lb = New-PantheonLiveState -Path 'none'

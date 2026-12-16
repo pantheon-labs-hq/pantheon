@@ -2877,6 +2877,9 @@ function Add-PantheonLiveLines {
                     # "Damage Trigger"): told as a hazard, its path and weapon dropped.
                     if ($by -match '^/\S*DamageTrigger\d*$') { $by = 'a hazard in the level'; $with = '' }
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
+                    # (2026-12-16, asked: "Disruption Nox Rifle" should read "Nox Rifle") A Disruption Demolyst's weapon is
+                    # named by its mission ("DisruptionNoxRifle"): the mission's word taken off.
+                    if ($with -cmatch '^Disruption(?=[A-Z])') { $with = $with.Substring(10) }
                     if ($with -match 'Powersuit\s*$') { $with = '' }
                     # An enemy's own avatar ("InfestedBabau1999AvatarLeader"): the attack is that enemy's, named in words.
                     elseif ($with -cmatch '^[A-Z]\w*?Avatar(Leader)?\d*\s*$') {
