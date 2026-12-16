@@ -21,9 +21,9 @@
 //   order); melee; and a gun (the one that did not lead round 2, drawn between the two when both could be).
 //   A primary or melee pick after the first round, and the chosen first-round pick, first draws a fraction: under
 //   0.05 it is an item the account does not own (seen: the Sentient Vondar and Dabormu).
-// What is not known: which version of a family is shown when the account owns several (the last got, in most cases;
-// the wiki speaks of the most Forma and of versions taking turns), so a weapon of such a family is said with "or
-// another version"; how an account owning few items fares (the unowned chance may draw from more items); the offers
+// Which version of a family is shown: a weapon with an Incarnon adapter, else the last got (so in 149 of 155 picks of
+// families owned more than once); the other 6 are not known (the wiki speaks of versions taking turns), so a weapon of
+// such a family without an adapter is marked; how an account owning few items fares (the unowned chance may draw from more items); the offers
 // below Mastery Rank 6 (a fixed list of 12 Warframes, the wiki says) and with fewer than 5 and 8 offers (the Drifter's
 // Opportunity intrinsic below rank 8 and 7), which may draw otherwise.
 'use strict';
@@ -71,9 +71,11 @@
     return SAME_FAMILY[f] || f;
   }
 
-  // Each category's list from an inventory: { 3: [path...], 1: [...], 0: [...], 5: [...] }.
+  // Each category's list from an inventory: { 3: [path...], 1: [...], 0: [...], 5: [...], incarnon: [path...] }:
+  // incarnon, the weapons with an Incarnon Genesis adapter installed (an entry's Features bit 512).
+  const INCARNON = 512;
   function pools(inv) {
-    const out = {};
+    const out = {}, incarnon = new Set();
     for (const c of Object.keys(LISTS)) {
       const seen = new Set(), list = [];
       for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) {
@@ -81,8 +83,10 @@
         if (typeof t !== 'string' || seen.has(t) || LEFT_OUT.test(t)) continue;
         seen.add(t); list.push(t);
       }
+      for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) if (x && typeof x.ItemType === 'string' && (Number(x.Features) & INCARNON)) incarnon.add(x.ItemType);
       out[c] = list;
     }
+    out.incarnon = Array.from(incarnon);
     return out;
   }
 
@@ -90,7 +94,7 @@
   // Returns { warframes: [{ path, family, versions }], weapons: [{ category, path, family, owned, versions }], draws }:
   // versions is how many of the family the account owns (more than 1: another version may be the one shown).
   function roll(start, lists, nameOf) {
-    const r = rng(start), left = {}, fam = new Map();
+    const r = rng(start), left = {}, fam = new Map(), incarnon = new Set(lists && lists.incarnon || []);
     const famOf = p => { if (!fam.has(p)) fam.set(p, family(p, nameOf)); return fam.get(p); };
     for (const c of Object.keys(LISTS)) left[c] = (lists && lists[c] || []).slice();
     const unowned = {}, offered = new Set();
@@ -107,11 +111,14 @@
       const f = famOf(list[r.int(0, list.length - 1)]);
       const members = list.filter(p => famOf(p) === f);
       // A Warframe's shown version is its Prime or Umbra (any but the base, whose file is named as its folder); a
-      // weapon's, the last got.
-      let shown = members[members.length - 1];
+      // weapon's, one with an Incarnon adapter if any (as asked: "If there's a variant of a weapon in my inventory that
+      // has the incarnon adapter, that one will take precedence"; so in all 37 such picks the game wrote), else the
+      // last got.
+      const withAdapter = members.filter(p => incarnon.has(p));
+      let shown = withAdapter.length ? withAdapter[withAdapter.length - 1] : members[members.length - 1];
       if (String(c) === '3') { const notBase = members.filter(p => !/\/(\w+)\/\1$/.test(p)); if (notBase.length) shown = notBase[notBase.length - 1]; }
       left[c] = list.filter(p => famOf(p) !== f);
-      return { path: shown, family: f, owned: true, versions: members.length };
+      return { path: shown, family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0 };
     };
     const warframes = [];
     r.int(0, 2);

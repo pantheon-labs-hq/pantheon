@@ -50,6 +50,12 @@
     return fresh.length === 3 && fresh[0].spiral === 249644 && fresh[0].runs === 1 && fresh[0].seed === '15167424615982107621' && fresh[1].mood === 'Sorrow' && fresh[1].runs === 0 &&
       fresh[0].to === fresh[1].from && stale.length === 5 && stale[0].runs === 0 && stale[0].seed === '6652669777709667597' && fresh[0].warframes.length === 5 && fresh[0].weapons.length === 8;
   });
+  T('duviri cave: a weapon with an Incarnon adapter is the version shown, even when another was got later', () => {
+    const inv = { LongGuns: [{ ItemType: Wp('Bow'), Features: 512 }, { ItemType: Wp('BowPrime'), Features: 1 }] }, p = C.pools(inv);
+    const solo = { 3: lists[3], 1: p[1], 0: [], 5: [], incarnon: p.incarnon }, w = C.roll(C.seed(249644, 0), solo, nameOf).weapons.find(x => x.category === 1);
+    const plain = C.roll(C.seed(249644, 0), { 3: lists[3], 1: p[1], 0: [], 5: [] }, nameOf).weapons.find(x => x.category === 1);
+    return p.incarnon.join() === Wp('Bow') && last(w.path) === 'Bow' && w.adapter === true && w.versions === 2 && last(plain.path) === 'BowPrime' && plain.adapter === false;
+  });
   T('duviri cave: an unowned item is offered once a roll at most (Fear 249646 after 3 runs drew the melee one twice before)', () => {
     let ok = true;
     for (let sp = 249600; sp < 249700 && ok; sp++) for (let r = 0; r < 4 && ok; r++) { const o = C.roll(C.seed(sp, r), lists, nameOf); const un = o.weapons.filter(w => !w.owned).map(w => w.path); ok = new Set(un).size === un.length; }
