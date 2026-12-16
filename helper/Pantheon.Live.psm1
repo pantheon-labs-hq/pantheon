@@ -764,6 +764,8 @@ $script:LiveRules = @(
     @{ key = 'ConvoyDefense.lua: ModeState = '; rx = 'ConvoyDefense\.lua: ModeState = (?<n>\d+)'; name = 'convoyState' }
     # (2026-12-15) A hub picked from the star chart ("Confirm sector PeritaHub_HUB"), just before its name comes as a mission's.
     @{ key = 'GenericMenu.lua: Confirm sector '; rx = 'GenericMenu\.lua: Confirm sector (?<s>\w+)'; name = 'sector' }
+    # (2026-12-15) The level a "Mission name" loads, in the same moment: a hub's ends in "_HUB".
+    @{ key = 'ThemedSquadOverlay.lua: Host loading {'; rx = 'ThemedSquadOverlay\.lua: Host loading \{.*"name":"(?<s>[^"]+)"'; name = 'hostLoading' }
     # (2026-12-14, the owner's Silica, a Steel Path Incursion) Engineer Defense (Tau, MT_MOBILE_DEFENSE, EngineerDefense.lua): the
     # engineer walks to a point (GO_TO_NEXT), stops to be defended (DEFEND), the point is done (DEFEND_COMPLETED); three points,
     # then COMPLETED. Its elite squads come as Convoy's do; Syndicate medallions are marked on the map; a stuck engineer is moved.
@@ -1699,6 +1701,12 @@ function Add-PantheonLiveLines {
                     # mission was chosen in ("LoadOutRedux.lua: OnSaveLoadOutCompleteCommon", then this line): the mission
                     # still loads, it is not a return to the hub.
                     if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and $a['fromNode'] -eq $loc) { break }
+                    # (2026-12-15) The hub its loading line already made a hub stay ('hostLoading'): it has arrived.
+                    if ($a -and $a.kind -eq 'hub' -and $a.state -eq 'loading' -and [string]$a.node -eq $loc) {
+                        $a.state = 'playing'
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $($a.name)"
+                        break
+                    }
                     $hub = Get-PantheonLiveHubName -Location $loc
                     # (2026-12-12, the EE.log watcher) A hub without a name of ours keeps the name its "Mission name" line
                     # gave ("Dojo"); a clan dojo's location is the clan's id.
@@ -2084,6 +2092,18 @@ function Add-PantheonLiveLines {
                 }
             }
             'sector' { $Live['sector'] = @{ name = $m.Groups['s'].Value; at = [long]$at } }
+            'hostLoading' {
+                # (2026-12-15) A hub picked from the star chart comes with a "Mission name" line and then this one, its
+                # level ending in "_HUB": the place is a hub stay from here, not a mission for the seconds its level
+                # loads. Changed in place, so no mission is left behind; its sync line then finds it (see 'sync').
+                $lvl = $m.Groups['s'].Value
+                if ($lvl -match '^(?<loc>\w+)_HUB$' -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and ($at - [long]$a.startedAt) -lt 60000) {
+                    $loc = $Matches['loc']
+                    $hub = Get-PantheonLiveHubName -Location $loc
+                    if ($hub -eq $loc -and $a.name) { $hub = ($a.name -replace '\s*\([^()]*\)\s*$', '') }
+                    $a.kind = 'hub'; $a.name = $hub; $a.node = $loc
+                }
+            }
             'scriptError' {
                 $se = $(if ($Live.Contains('scriptErrors')) { $Live['scriptErrors'] } else { $null })
                 if (-not $se -or ($at - $se.first) -gt 3000) { $se = @{ first = [long]$at; n = 0; told = $(if ($se) { $se.told } else { [long]-1 }) }; $Live['scriptErrors'] = $se }

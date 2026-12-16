@@ -5422,6 +5422,19 @@ info={
         $lgAt -and $lgAt.kind -eq 'hub' -and $lgAt.name -eq 'Your ship' -and
         $lgName.name -eq 'Coral (Perita) - THE STEEL PATH' -and $lgName.steelPath -and
         $lgView.activity.kind -eq 'hub' -and $lgView.activity.name -eq 'Your ship' -and @($lgView.events | Where-Object { $_.text -eq 'On your ship' }).Count -eq 2 }
+    # (2026-12-15) A hub picked from the star chart is a hub from its loading line, not a mission while it loads.
+    $hb = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '16.000 Game [Info]: ServerFramework:OpenLevel - /Lotus/Levels/Proc/PlayerShip/MadeUpShip',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF (Fornax)', '20.000 Script [Info]: ThemedSquadOverlay.lua: Host loading {"difficulty":0.5,"name":"FornaxDocksHub1_HUB"} with MissionInfo: ')
+    $hbLoading = (Get-PantheonLiveView -Live $hb).activity
+    Add-PantheonLiveLines -Live $hb -Lines @('28.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1')
+    $hbIn = Get-PantheonLiveView -Live $hb
+    Add-PantheonLiveLines -Live $hb -Lines @('40.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Coral (Perita) - THE STEEL PATH', '40.000 Script [Info]: ThemedSquadOverlay.lua: Host loading {"difficulty":0.5,"name":"TauNode155_Hard"} with MissionInfo: ')
+    $hbMission = (Get-PantheonLiveView -Live $hb).activity
+    Test-Check 'Live (2026-12-15): a hub picked from the star chart is a hub stay from its loading line (not a mission while it loads), arrives once at its sync line; a mission''s loading line leaves it a mission' {
+        $hbLoading.kind -eq 'hub' -and $hbLoading.name -eq 'Manifold 90-BF' -and $hbLoading.state -eq 'loading' -and
+        $hbIn.activity.kind -eq 'hub' -and $hbIn.activity.state -eq 'playing' -and @($hbIn.events | Where-Object { $_.text -eq 'In Manifold 90-BF' }).Count -eq 1 -and
+        $hbMission.kind -eq 'mission' -and $hbMission.name -eq 'Coral (Perita) - THE STEEL PATH' }
     $al = & $mode 'MT_ALCHEMY' @(
         '30.000 Script [Info]: EntratiLabAlchemy.lua: ModeState = 3 (EntratiLabsAlchemy)'
         '31.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/EntratiAlchemy/DRadiation0100Fib'
