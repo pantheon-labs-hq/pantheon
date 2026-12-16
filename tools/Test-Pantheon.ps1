@@ -6253,6 +6253,45 @@ info={
         if ($loErr4) { throw $loErr4 }
         $loR3.same -and $loR3.did -eq 'kept' -and $loR4.same -and $loR4.did -eq 'whole' -and $loR4.why -eq 'the snapshots' -and $loR5.same -and $loR5.did -eq 'kept'
     }
+    # --- (2026-12-15) A mission no longer judged again that has no loadout is looked at once, for its loadout alone ---
+    # Made-up history: a loadout recorded ten days back ('01. OLD'), another two days back ('02. NEW'). Missions five
+    # days old (no longer judged again, `confidence` set) with no loadout get the one in force at their end; one
+    # older than any record gets none and is marked; one that has a loadout and one judged again are not touched by it.
+    $rsDay = [long]86400000
+    $rsA = & $loFolder 'rs-back'
+    & $loRecord $rsA ($loNow - 10 * $rsDay) 1 2 '01. OLD'; & $loRecord $rsA ($loNow - 2 * $rsDay) 2 3 '02. NEW'
+    $rsOld = { param([string]$Id, [long]$Began, $Lo = $null)
+        $m = [pscustomobject]@{ id = $Id; startedAt = $Began; endedAt = $Began + 600000; outcomeAt = $Began + 590000; used = @([pscustomobject]@{ slot = 'SUIT_SLOT'; itemId = 'aaaaaaaaaaaaaaaaaaaa1001' })
+            snapshots = [ordered]@{ before = $null; after = $null }; boosted = $null; confidence = 'full'; windowMissions = 1; changes = [ordered]@{ 'cur:RegularCredits' = @(5, 6) }; xpGained = [ordered]@{}; loadout = $Lo }
+        $m }
+    $rsM1 = & $rsOld 'made-up-rs-1' ($loNow - 5 * $rsDay)
+    $rsM2 = & $rsOld 'made-up-rs-2' ($loNow - 20 * $rsDay)
+    $rsM3 = & $rsOld 'made-up-rs-3' ($loNow - 5 * $rsDay) ([pscustomobject]@{ preset = [pscustomobject]@{ id = 'bbbbbbbbbbbbbbbbbbbb0009'; name = 'KEPT' }; snapshotAt = 1; matchesUsed = $true })
+    $rsM4 = & $loMission 'made-up-rs-4'
+    $rsWas = @($rsM1, $rsM2, $rsM3 | ForEach-Object { ($_ | Select-Object -Property * -ExcludeProperty loadout | ConvertTo-Json -Depth 8 -Compress) })
+    $rsKeys1 = @($rsM1.PSObject.Properties.Name) -join ','
+    $rsErr1 = ''
+    try { Set-PantheonMissionAttribution -Settings $rsA -Key $loKey -Missions @($rsM1, $rsM2, $rsM3, $rsM4) -NowMs $loNow } catch { $rsErr1 = $_.Exception.Message }
+    Test-Check 'Ledger loadout restored (2026-12-15): a mission no longer judged again that has no loadout gets the one in force at its end from the whole history, in place; one older than any loadout record gets none and is marked; one that has a loadout keeps it; nothing else of them changes' {
+        if ($rsErr1) { throw $rsErr1 }
+        $now3 = @($rsM1, $rsM2, $rsM3 | ForEach-Object { ($_ | Select-Object -Property * -ExcludeProperty loadout, loadoutLookedBack | ConvertTo-Json -Depth 8 -Compress) })
+        $rsM1.loadout -and $rsM1.loadout.preset.name -eq '01. OLD' -and $rsM1.loadout.snapshotAt -eq ($loNow - 10 * $rsDay - 1000) -and $rsM1.loadout.matchesUsed -eq $true -and
+        (@($rsM1.PSObject.Properties.Name) -join ',') -eq $rsKeys1 -and $null -eq $rsM1.PSObject.Properties['loadoutLookedBack'] -and
+        $null -eq $rsM2.loadout -and $rsM2.loadoutLookedBack -eq $true -and
+        $rsM3.loadout.preset.name -eq 'KEPT' -and $null -eq $rsM3.PSObject.Properties['loadoutLookedBack'] -and
+        $now3[0] -ceq $rsWas[0] -and $now3[1] -ceq $rsWas[1] -and $now3[2] -ceq $rsWas[2] -and
+        $rsM4.loadout.preset.name -eq '02. NEW' -and $rsM4.confidence -eq 'no-snapshot'
+    }
+    # A mission once marked is not looked at again, even when a record would now give it one.
+    & $loRecord $rsA ($loNow - 30 * $rsDay) 0 1 '00. LATER FOUND'
+    $rsM5 = & $rsOld 'made-up-rs-5' ($loNow - 20 * $rsDay); $rsM5 | Add-Member -NotePropertyName loadoutLookedBack -NotePropertyValue $true
+    $rsM6 = & $rsOld 'made-up-rs-6' ($loNow - 20 * $rsDay)
+    $rsErr2 = ''
+    try { Set-PantheonMissionAttribution -Settings $rsA -Key $loKey -Missions @($rsM5, $rsM6) -NowMs $loNow } catch { $rsErr2 = $_.Exception.Message }
+    Test-Check 'Ledger loadout restored (2026-12-15): a mission marked as looked back is not looked at again; an unmarked one in its place now finds the record' {
+        if ($rsErr2) { throw $rsErr2 }
+        $null -eq $rsM5.loadout -and $rsM5.loadoutLookedBack -eq $true -and $rsM6.loadout.preset.name -eq '00. LATER FOUND' -and $null -eq $rsM6.PSObject.Properties['loadoutLookedBack']
+    }
     # (2026-12-15) The suite clears its own earlier runs: tried on a made-up tests\out inside this run's folder.
     $prRoot = Join-Path $scratch 'prune-check'; $prOut = Join-Path $prRoot 'tests\out'; $prElse = Join-Path $prRoot 'elsewhere'
     try {

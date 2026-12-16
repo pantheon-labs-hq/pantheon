@@ -2305,6 +2305,57 @@ function Set-PantheonMissionAttribution {
             if ($inNow -eq $todo.Count) { $Kept['until'] = $until }
         } catch { $Kept['until'] = $null }
     }
+    $endOf ={ param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
+    # The loadout as a mission keeps it, from a history record that holds one ({ t, loadout }); matched against the
+    # Warframe EE.log says was used.
+    $loadoutOf = {
+        param($m, $rec)
+        $normal = $rec.loadout.normal
+        $frameUsed = @(@($m.used) | Where-Object { $_.slot -eq 'SUIT_SLOT' } | ForEach-Object { [string]$_.itemId }) | Select-Object -First 1
+        $presetFrame = $(if ($normal.PSObject.Properties['items'] -and $normal.items.PSObject.Properties['frame']) { [string]$normal.items.frame } else { $null })
+        [ordered]@{
+            preset    = [ordered]@{ id = $normal.id; name = $normal.name }
+            items     = $(if ($normal.PSObject.Properties['items']) { $normal.items } else { $null })
+            configs   = $(if ($normal.PSObject.Properties['configs']) { $normal.configs } else { $null })
+            companion = $(if ($rec.loadout.PSObject.Properties['companion']) { $rec.loadout.companion.name } else { $null })
+            archwing  = $(if ($rec.loadout.PSObject.Properties['archwing']) { $rec.loadout.archwing.name } else { $null })
+            snapshotAt = $rec.t
+            matchesUsed = $(if ($frameUsed -and $presetFrame) { $frameUsed -eq $presetFrame } else { $null })
+        }
+    }
+    # (2026-12-15) A mission no longer judged again that has no loadout is looked at once more, for its loadout
+    # alone, with the whole history in view: the rule below, as it would have gone with every record read. Until
+    # that day the attribution read too few records back, so a mission could lose its loadout or never get one (the
+    # owner: "Yes restore them"). One that finds none is marked `loadoutLookedBack` and not looked at again, so the
+    # history is read only while such a mission is there. Nothing else of the mission changes.
+    $back = @($all | Where-Object { $todo -notcontains $_ -and -not (Get-PantheonEeField $_ 'loadout') -and -not (Get-PantheonEeField $_ 'loadoutLookedBack') })
+    if ($back.Count) {
+        $withLo = New-Object System.Collections.ArrayList
+        $histDir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
+        if (Test-Path -LiteralPath $histDir) {
+            foreach ($hf in @(Get-ChildItem -LiteralPath $histDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })) {
+                $one = New-Object System.Collections.ArrayList
+                [void](Read-PantheonJsonFile -Path $hf.FullName -Told $one -TellOnly)
+                if ($one.Count -ne 1 -or -not $one[0].bytes) { continue }
+                if ([System.Text.Encoding]::UTF8.GetString($one[0].bytes).IndexOf('"loadout"', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $hr = ConvertFrom-PantheonJsonBytes -Bytes $one[0].bytes
+                if (-not ($hr -and $hr.PSObject.Properties['loadout'] -and $hr.loadout -and $hr.loadout.PSObject.Properties['normal'])) { continue }
+                $ht = $(if ($hr.PSObject.Properties['sourceTime'] -and [long]$hr.sourceTime -gt 0) { [long]$hr.sourceTime } else { [long]$hr.at })
+                [void]$withLo.Add([pscustomobject]@{ t = $ht; loadout = $hr.loadout })
+            }
+        }
+        $withLo = @($withLo | Sort-Object t)
+        foreach ($m in $back) {
+            $afterT = Get-PantheonEeField (Get-PantheonEeField $m 'snapshots') 'after'
+            $limit = $(if ($null -ne $afterT) { [long]$afterT } else { (& $endOf $m) + $script:AfterSlackMs })
+            $lo = @($withLo | Where-Object { $_.t -le $limit } | Select-Object -Last 1)
+            # in place where the field is there (Add-Member -Force would move it to the end, and the ledger would be
+            # written a second time with the fields in their usual order)
+            if ($lo.Count -and $m.PSObject.Properties['loadout']) { $m.loadout = (& $loadoutOf $m $lo[0]) }
+            elseif ($lo.Count) { $m | Add-Member -NotePropertyName 'loadout' -NotePropertyValue (& $loadoutOf $m $lo[0]) }
+            else { $m | Add-Member -NotePropertyName 'loadoutLookedBack' -NotePropertyValue $true -Force }
+        }
+    }
     if ($todo.Count -eq 0) { return }
     $since = [long](($todo | ForEach-Object { [long]$_.startedAt } | Measure-Object -Minimum).Minimum)
     if ($null -ne $Kept) { $Kept['since'] = $since }
@@ -2314,7 +2365,6 @@ function Set-PantheonMissionAttribution {
     # A record given for its loadout alone marks no window: "before", "after" and the gains go by the others.
     $marks = @($snaps | Where-Object { -not $_.loadoutOnly })
     $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $toldBoosters } catch { @{ startedAt = 0L; spans = @() } })   # (s57)
-    $endOf ={ param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
     foreach ($m in $todo) {
         $start = [long]$m.startedAt; $end = & $endOf $m
         $before = @($marks | Where-Object { $_.t -le $start } | Select-Object -Last 1)
@@ -2358,18 +2408,7 @@ function Set-PantheonMissionAttribution {
         $limit = $(if ($after.Count) { $after[0].t } else { $end + $script:AfterSlackMs })
         $lo = @($snaps | Where-Object { $_.loadout -and $_.t -le $limit } | Select-Object -Last 1)
         if ($lo.Count -and $lo[0].loadout.PSObject.Properties['normal']) {
-            $normal = $lo[0].loadout.normal
-            $frameUsed = @(@($m.used) | Where-Object { $_.slot -eq 'SUIT_SLOT' } | ForEach-Object { [string]$_.itemId }) | Select-Object -First 1
-            $presetFrame = $(if ($normal.PSObject.Properties['items'] -and $normal.items.PSObject.Properties['frame']) { [string]$normal.items.frame } else { $null })
-            & $set 'loadout' ([ordered]@{
-                preset    = [ordered]@{ id = $normal.id; name = $normal.name }
-                items     = $(if ($normal.PSObject.Properties['items']) { $normal.items } else { $null })
-                configs   = $(if ($normal.PSObject.Properties['configs']) { $normal.configs } else { $null })
-                companion = $(if ($lo[0].loadout.PSObject.Properties['companion']) { $lo[0].loadout.companion.name } else { $null })
-                archwing  = $(if ($lo[0].loadout.PSObject.Properties['archwing']) { $lo[0].loadout.archwing.name } else { $null })
-                snapshotAt = $lo[0].t
-                matchesUsed = $(if ($frameUsed -and $presetFrame) { $frameUsed -eq $presetFrame } else { $null })
-            })
+            & $set 'loadout' (& $loadoutOf $m $lo[0])
         } else {
             # (2026-12-15) A mission already judged keeps the loadout it had when history now shows less (as with
             # its boosters): what it was played with is not made unknown by a record that can no longer be read.
@@ -2770,7 +2809,7 @@ function Update-PantheonMissionLedger {
                 $rec = ConvertTo-PantheonMissionRecord -Session $s -Activity $a
                 $fresh = ($rec | ConvertTo-Json -Depth 8 -Compress) | ConvertFrom-Json
                 if ($objs.Contains($rec.id)) {
-                    foreach ($f in 'snapshots', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout', 'boosted') {
+                    foreach ($f in 'snapshots', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout', 'boosted', 'loadoutLookedBack') {
                         if ($objs[$rec.id].PSObject.Properties[$f]) { $fresh | Add-Member -NotePropertyName $f -NotePropertyValue $objs[$rec.id].$f -Force }
                     }
                     $oldReward = Get-PantheonEeField (Get-PantheonEeField $objs[$rec.id] 'invasion') 'reward'
