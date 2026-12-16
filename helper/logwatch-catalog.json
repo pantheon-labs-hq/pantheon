@@ -2490,6 +2490,136 @@
       "prefix": "Script [Info]: Hub.lua: Needs mission seed",
       "status": "noise",
       "note": "a hub being set up"
+    },
+    {
+      "prefix": "Script [Info]: HMFloraWaveDefend.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the pollen Defense of Perita: spawns, transmissions, its own bookkeeping (its deposits, waves and rounds are read by rules)"
+    },
+    {
+      "prefix": "Script [Info]: HMFloraDefenseArea.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the pollen Defense of Perita: pickups and markers (the deposits are read by a rule)"
+    },
+    {
+      "prefix": "Script [Info]: Regeneration.lua: Attempted to call EnterAura on a null avatar",
+      "status": "noise",
+      "note": "(2026-12-15) an aura on no one"
+    },
+    {
+      "prefix": "Game [Info]: TennoAvatar# - changing motion controller",
+      "status": "noise",
+      "note": "(2026-12-15) a Warframe's movement mode"
+    },
+    {
+      "prefix": "Script [Info]: ResourceConversion.lua: |OPEN_COLOR|",
+      "status": "noise",
+      "note": "(2026-12-15) a stat line of a screen being drawn"
+    },
+    {
+      "prefix": "Script [Info]: Dialog.lua: Dialog::CreateOk(",
+      "status": "noise",
+      "note": "(2026-12-15) a game dialog box's text"
+    },
+    {
+      "prefix": "Script [Info]: MobileDefense.lua: DefenseStage - progressing",
+      "status": "noise",
+      "note": "(2026-12-15) Mobile Defense, a terminal's progress tick"
+    },
+    {
+      "prefix": "Script [Info]: MobileDefense.lua: Mobile Defense: Set tier to",
+      "status": "noise",
+      "note": "(2026-12-15) Mobile Defense, its difficulty tier"
+    },
+    {
+      "prefix": "Script [Info]: CipIceBreath.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an enemy's ability"
+    },
+    {
+      "prefix": "Script [Info]: PanicButton.lua: Alarm System",
+      "status": "noise",
+      "note": "(2026-12-15) the alarm panels' faction"
+    },
+    {
+      "prefix": "Script [Info]: ProceduralLevel.lua: Skipping waypoint",
+      "status": "noise",
+      "note": "(2026-12-15) level building"
+    },
+    {
+      "prefix": "Script [Info]: GrineerGameplay.lua: Created # arc traps.",
+      "status": "noise",
+      "note": "(2026-12-15) level building"
+    },
+    {
+      "prefix": "Script [Info]: AbductorImmobilizeAbility.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an enemy's ability"
+    },
+    {
+      "prefix": "Script [Info]: AntiWarframeGrenade.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an enemy's ability"
+    },
+    {
+      "prefix": "Game [Error]: GrnChemstrikeNoxProjectile",
+      "status": "noise",
+      "note": "(2026-12-15) an engine error about an enemy's projectile"
+    },
+    {
+      "prefix": "Game [Info]: Attacker: ",
+      "status": "noise",
+      "note": "(2026-12-15) a finisher's two sides"
+    },
+    {
+      "prefix": "Game [Info]: Combatants invalid for finisher",
+      "status": "noise",
+      "note": "(2026-12-15) a finisher that could not be done"
+    },
+    {
+      "prefix": "Game [Info]: FinisherAction::",
+      "status": "noise",
+      "note": "(2026-12-15) a finisher"
+    },
+    {
+      "prefix": "Script [Info]: DuviriAvatarReviveForm.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) Duviri, a struggle to get up"
+    },
+    {
+      "prefix": "Game [Info]: LotusVehicleAvatar::QuickGetOffVehicle",
+      "status": "noise",
+      "note": "(2026-12-15) getting off a mount"
+    },
+    {
+      "prefix": "Script [Info]: SentientTrooperSpawnScript.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) Sentient troopers arriving"
+    },
+    {
+      "prefix": "Script [Info]: FocusManager.lua: viewportRatio",
+      "status": "noise",
+      "note": "(2026-12-15) screen layout"
+    },
+    {
+      "prefix": "Script [Info]: FocusManager.lua: movieRatio",
+      "status": "noise",
+      "note": "(2026-12-15) screen layout"
+    },
+    {
+      "prefix": "Script [Info]: Hub.lua: Hub session ready",
+      "status": "noise",
+      "note": "(2026-12-15) a hub's session"
+    },
+    {
+      "prefix": "Script [Info]: Hub.lua: hosting squad session",
+      "status": "noise",
+      "note": "(2026-12-15) a hub's session"
+    },
+    {
+      "prefix": "Script [Info]: RewardFocus.lua:",
+      "status": "watch",
+      "note": "(2026-12-15) Focus XP for a kill by the Operator (not read yet)"
     }
   ]
 }

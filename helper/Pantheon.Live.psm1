@@ -930,6 +930,15 @@ $script:LiveRules = @(
     @{ key = 'ANGL Opt-In Void Angel Killed'; rx = 'ZarimanHandleVoidAngelSpawns\.lua: ANGL Opt-In Void Angel Killed'; name = 'mode'; what = 'zaAngelKilled' }
     @{ key = 'Killed all the angels'; rx = 'DynamicAssassinateEndless\.lua: Killed all the angels'; name = 'mode'; what = 'vaAngelKilled' }
     @{ key = 'after Round'; rx = 'DynamicAssassinateEndless\.lua: Gave reward tier (?<tier>\d+) after Round (?<r>\d+)'; name = 'mode'; what = 'vaRound' }
+    # (2026-12-15) The pollen Defense of Perita (HMFloraWaveDefend.lua, HMFloraDefenseArea.lua): rounds of waves until
+    # the squad has deposited the pollen ("Deposit -> 2/3"); "Starting wave" there gives a difficulty (1, 2, 2.5, 3...),
+    # "Defense wave: N" the count of waves.
+    @{ key = 'FLORA: Deposit -> '; rx = 'HMFloraDefenseArea\.lua: FLORA: Deposit -> (?<n>\d+)/(?<of>\d+)'; name = 'mode'; what = 'floraDeposit' }
+    @{ key = 'FloraDefense_PollinateAccomplished'; rx = 'HMFloraWaveDefend\.lua: FLORA: Transmission \(Global\):FloraDefense_PollinateAccomplished'; name = 'mode'; what = 'floraDone' }
+    @{ key = 'HMFloraWaveDefend.lua: Defense wave:'; rx = 'HMFloraWaveDefend\.lua: Defense wave: (?<n>\d+)'; name = 'mode'; what = 'floraWave' }
+    # (2026-12-15) At login the ship is loaded with this line alone (no FrameworkCmd line), so Heimdall had no place
+    # until the first level change; after a mission it follows the FrameworkCmd line, and the ship rule does nothing then.
+    @{ key = 'ServerFramework:OpenLevel - /Lotus/Levels/Proc/PlayerShip'; rx = 'ServerFramework:OpenLevel - /Lotus/Levels/Proc/PlayerShip'; name = 'ship' }
     # Mirror Defense
     @{ key = 'Loop Defense wave:'; rx = 'LoopDefend\.lua: Loop Defense wave: (?<n>\d+)'; name = 'mode'; what = 'mdWave' }
     @{ key = 'move to next finished'; rx = 'LoopDefend\.lua: move to next finished'; name = 'mode'; what = 'mdMoved' }
@@ -1148,6 +1157,10 @@ function Add-PantheonLiveModeLine {
             & $ev 'boss' 'Void Angel killed'
         }
         'vaRound' { & $set 'armageddon'; $d.round = [int]$M.Groups['r'].Value; & $ev 'objective' ("Round $($d.round) done: reward $($M.Groups['tier'].Value)") }
+        # --- (2026-12-15) The pollen Defense of Perita: deposits, rounds done, the count of waves
+        'floraDeposit' { & $set 'defense'; $d.pollen = $n; $d.pollenOf = [int]$M.Groups['of'].Value; & $ev 'objective' ("Pollen deposited: $n of $($d.pollenOf)") }
+        'floraDone' { & $set 'defense'; $d.rounds = [int]$d.rounds + 1; $d.pollen = 0; & $ev 'objective' ("Pollination done: round $($d.rounds)") -Notify }
+        'floraWave' { & $set 'defense'; $d.floraWave = $n }
         # --- Mirror Defense: waves, the targets moving, rewards
         'mdTargets' { & $set 'mirrordefense'; $d.targets = $n }
         'mdWave' { & $set 'mirrordefense'; if ([int]$d.wave -ne $n) { $d.wave = $n; $d.waveAt = $At; & $ev 'objective' ("Wave $n") } }
@@ -1654,7 +1667,9 @@ function Add-PantheonLiveLines {
             }
             'build' { $Live.build = $m.Groups['build'].Value }
             'missionName' {
-                $name = ConvertTo-PantheonLiveMissionName -Name $m.Groups['name'].Value
+                # (2026-12-15) one space between words: a node named with a space at its end in the game's data
+                # ("Coral ") comes out as "Coral  (Perita)"
+                $name = (ConvertTo-PantheonLiveMissionName -Name $m.Groups['name'].Value) -replace '\s{2,}', ' '
                 $fromNode = $(if ($a -and $a.kind -eq 'hub') { [string]$a.node } else { $null })
                 $act = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $name -At $at
                 $act.fromNode = $fromNode

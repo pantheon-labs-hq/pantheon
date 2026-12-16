@@ -5393,6 +5393,35 @@ info={
     Test-Check 'Live modes (s59): Mirror Defense: waves once each, the targets moving, rewards; Interception: the points the enemy took, rounds won' {
         $mi.a.objective.mode -eq 'mirrordefense' -and $mi.d.wave -eq 2 -and $mi.d.targets -eq 2 -and $mi.d.moves -eq 1 -and $mi.d.rewards -eq 1 -and @($mi.ev | Where-Object { $_ -like 'Wave *' }).Count -eq 2 -and
         $ic.a.objective.mode -eq 'interception' -and (@($ic.d.points) -join ',') -eq 'Charlie,Alpha' -and $ic.d.enemyTook -eq 3 -and $ic.d.rounds -eq 1 }
+    # (2026-12-15) The pollen Defense of Perita, in the lines of such a run (made-up times).
+    $fl = & $mode 'MT_DEFENSE' @(
+        '30.000 Script [Info]: HMFloraWaveDefend.lua: Defense wave: 1'
+        '30.010 Script [Info]: HMFloraWaveDefend.lua: Starting wave 1, spawning a total of 84 tier-0 enemies (40 simultaneous, 0% chance of eximus)'
+        '60.000 Script [Info]: HMFloraWaveDefend.lua: Defense wave: 2'
+        '60.010 Script [Info]: HMFloraWaveDefend.lua: Starting wave 2, spawning a total of 44 tier-0 enemies (40 simultaneous, 2% chance of eximus)'
+        '70.000 Script [Info]: HMFloraDefenseArea.lua: FLORA: Deposit -> 1/3'
+        '75.000 Script [Info]: HMFloraDefenseArea.lua: FLORA: Deposit -> 2/3'
+        '80.000 Script [Info]: HMFloraWaveDefend.lua: Defense wave: 3'
+        '80.010 Script [Info]: HMFloraWaveDefend.lua: Starting wave 2.5, spawning a total of 45 tier-0 enemies (40 simultaneous, 2% chance of eximus)'
+        '90.000 Script [Info]: HMFloraDefenseArea.lua: FLORA: Deposit -> 3/3'
+        '120.000 Script [Info]: HMFloraWaveDefend.lua: FLORA: Transmission (Global):FloraDefense_PollinateAccomplished'
+        '150.000 Script [Info]: HMFloraWaveDefend.lua: Defense wave: 5'
+        '150.010 Script [Info]: HMFloraWaveDefend.lua: Starting wave 3.5, spawning a total of 47 tier-1 enemies (40 simultaneous, 3% chance of eximus)'
+        '160.000 Script [Info]: HMFloraDefenseArea.lua: FLORA: Deposit -> 1/3')
+    Test-Check 'Live modes (2026-12-15): the pollen Defense of Perita: deposits of the round, rounds done (told), the count of waves apart from the difficulty the game calls a wave' {
+        $fl.a.objective.mode -eq 'defense' -and $fl.d.pollen -eq 1 -and $fl.d.pollenOf -eq 3 -and $fl.d.rounds -eq 1 -and $fl.d.floraWave -eq 5 -and
+        [string]$fl.a.objective.wave -eq '3.5' -and ($fl.ev -contains 'Pollen deposited: 3 of 3') -and ($fl.notify -contains 'Pollination done: round 1') }
+    $lg = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lg -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '16.000 Game [Info]: ServerFramework:OpenLevel - /Lotus/Levels/Proc/PlayerShip/MadeUpShip')
+    $lgAt = (Get-PantheonLiveView -Live $lg).activity
+    Add-PantheonLiveLines -Live $lg -Lines @('20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Coral  (Perita) - THE STEEL PATH')
+    $lgName = (Get-PantheonLiveView -Live $lg).activity
+    Add-PantheonLiveLines -Live $lg -Lines @('60.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip', '60.200 Game [Info]: ServerFramework:OpenLevel - /Lotus/Levels/Proc/PlayerShip/MadeUpShip')
+    $lgView = Get-PantheonLiveView -Live $lg
+    Test-Check 'Live (2026-12-15): at login the ship is a place from its ServerFramework line; a mission''s name has one space between words; the ship after a mission is one stay, told once' {
+        $lgAt -and $lgAt.kind -eq 'hub' -and $lgAt.name -eq 'Your ship' -and
+        $lgName.name -eq 'Coral (Perita) - THE STEEL PATH' -and $lgName.steelPath -and
+        $lgView.activity.kind -eq 'hub' -and $lgView.activity.name -eq 'Your ship' -and @($lgView.events | Where-Object { $_.text -eq 'On your ship' }).Count -eq 2 }
     $al = & $mode 'MT_ALCHEMY' @(
         '30.000 Script [Info]: EntratiLabAlchemy.lua: ModeState = 3 (EntratiLabsAlchemy)'
         '31.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/EntratiAlchemy/DRadiation0100Fib'

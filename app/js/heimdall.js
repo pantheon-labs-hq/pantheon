@@ -265,7 +265,15 @@ function heimdallActivityCards(a, now, live) {
           extra].filter(Boolean).join(' · ');
       }
     }
-    else if (o.mode === 'defense') { value = o.wave ? 'Wave ' + o.wave : 'Defending'; note = o.waveTotal ? o.waveTotal + ' enemies this wave' : null; }
+    else if (o.mode === 'defense') {
+      // (2026-12-15) The pollen Defense of Perita: the deposits of this round, the count of waves (its "Starting wave"
+      // is a difficulty: 2.5, 3.5...) and the rounds done.
+      const fd = o.detail || {};
+      value = fd.pollenOf ? 'Pollen ' + (fd.pollen || 0) + ' of ' + fd.pollenOf : fd.floraWave ? 'Wave ' + fd.floraWave : o.wave ? 'Wave ' + o.wave : 'Defending';
+      note = [fd.pollenOf && fd.floraWave ? 'wave ' + fd.floraWave : null,
+        fd.rounds ? fd.rounds + (fd.rounds === 1 ? ' round' : ' rounds') + ' done' : null,
+        o.waveTotal ? o.waveTotal + ' enemies this wave' : null].filter(Boolean).join(' \u00b7 ') || null;
+    }
     else if (o.mode === 'mobiledefense') {
       // Each terminal is a stage the game writes with its length and the target's health when it began.
       const running = o.stageAt && !ended ? Math.max(0, o.stageSeconds * 1000 - (now - o.stageAt)) : 0;
