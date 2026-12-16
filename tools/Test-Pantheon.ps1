@@ -6568,6 +6568,22 @@ info={
     }
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"eelog":"off"}')
 
+    # (2026-12-15) A mission's boosters come in a fixed order (source, then type), whatever the order of their ends.
+    $boLog1 = [pscustomobject]@{ startedAt = 1000; spans = @(
+        [pscustomobject]@{ source = 'world'; type = 'credit'; value = 2; since = 1000; to = 9000 }
+        [pscustomobject]@{ source = 'account'; type = 'affinity'; since = 1000; to = 8000 }
+        [pscustomobject]@{ source = 'account'; type = 'credit'; since = 1000; to = 7000 }) }
+    $boLog2 = [pscustomobject]@{ startedAt = 1000; spans = @(
+        [pscustomobject]@{ source = 'world'; type = 'credit'; value = 2; since = 1000; to = 7000 }
+        [pscustomobject]@{ source = 'account'; type = 'affinity'; since = 1000; to = 9500 }
+        [pscustomobject]@{ source = 'account'; type = 'credit'; since = 1000; to = 8000 }) }
+    $boA = Get-PantheonMissionBoosts -Log $boLog1 -Start 2000 -End 5000 -AfterSnapshot $null
+    $boB = Get-PantheonMissionBoosts -Log $boLog2 -Start 2000 -End 5000 -AfterSnapshot $null
+    Test-Check 'Ledger boosters (2026-12-15): a mission''s list of boosters is in the same order (source, then type) whatever the order of their ends' {
+        $ka = @($boA.list | ForEach-Object { $_.source + '|' + $_.type }) -join ','
+        $kb = @($boB.list | ForEach-Object { $_.source + '|' + $_.type }) -join ','
+        $ka -eq 'account|affinity,account|credit,world|credit' -and $kb -eq $ka -and $boA.known -and @($boA.list | Where-Object { $_.type -eq 'credit' -and $_.source -eq 'world' })[0].value -eq 2 }
+
     # Freshness and trade platinum in the merge, with a clocked snapshot (separate data folder).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Merge.psm1') -Force
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1') -Force   # Merge re-imports it nested; bring it back here

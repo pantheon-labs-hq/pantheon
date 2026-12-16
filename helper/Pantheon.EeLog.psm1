@@ -2481,6 +2481,9 @@ function Get-PantheonMissionBoosts {
         $whole = $atEnd -and ($src -eq 'account' -or $since -le $Start)
         $list += [ordered]@{ source = $src; type = [string]$s.type; value = $(if ($s.PSObject.Properties['value']) { [double]$s.value } else { 0 }); whole = [bool]$whole }
     }
+    # (2026-12-15) The list in a fixed order, by source and type: the spans are gone through by their ends, and a
+    # booster made longer moved its entry, so every recent mission's line was written again with the same entries.
+    $list = @($list | Sort-Object -Property @{ Expression = { [string]$_['source'] } }, @{ Expression = { [string]$_['type'] } })
     return [ordered]@{ known = ([long]$Log.startedAt -gt 0 -and [long]$Log.startedAt -le $Start); list = @($list) }
 }
 
