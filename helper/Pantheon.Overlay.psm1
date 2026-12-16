@@ -192,6 +192,17 @@ namespace Pantheon {
         $boostF.Size = New-Object System.Drawing.Size 10, 10
         # k: pixels per 1080-high row; texts: each circle's time left as last drawn; imgs: the icons, read once.
         $boostBox = @{ key = ''; data = @(); texts = @(); k = 1.0; px = 0; font = $null; small = $null; imgs = @{} }
+        # (2026-12-16, asked) The kills so far and their rate, at the right edge above the booster column (Box.Kills:
+        # @{ text; exact }, Box.KillsAt).
+        $killF = New-Object Pantheon.ToastForm
+        $killF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $killF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $killF.ShowInTaskbar = $false
+        $killF.TopMost = $true
+        $killF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $killF.TransparencyKey = $killF.BackColor
+        $killF.Size = New-Object System.Drawing.Size 10, 10
+        $killBox = @{ key = ''; text = ''; exact = $false; px = 0; font = $null }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -325,6 +336,23 @@ namespace Pantheon {
                 $g.DrawString($lifeBox.text, $lifeBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
                 $path.Dispose()
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the time left (drawing)' -Err $_ }
+        })
+        $killF.add_Paint({
+            param($s, $e)
+            try {
+                if (-not $killBox.font) { return }
+                $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+                $w = $killF.Width - 1; $h = $killF.Height - 1; $rad = [Math]::Min(6, [int]($h / 2))
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+                $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                # Defense's exact count in gold, the host's estimate in white.
+                $kc = $(if ($killBox.exact) { [System.Drawing.Color]::FromArgb(255, 240, 200, 90) } else { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) })
+                $sz = $g.MeasureString($killBox.text, $killBox.font)
+                $g.DrawString($killBox.text, $killBox.font, (New-Object System.Drawing.SolidBrush $kc), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
+                $path.Dispose()
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate (drawing)' -Err $_ }
         })
         $boostF.add_Paint({
             param($s, $e)
@@ -542,10 +570,10 @@ namespace Pantheon {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
-            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
+            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
             catch { Add-PantheonOverlayFault -Box $Box -Piece 'putting a minimized window back' -Err $_ }
             # (2026-12-15) Box.Snap (a folder): a picture of each window that shows is saved there once, drawn by its own
             # paint (for the checks, which run the overlay off the screen where nothing is painted, and to look at a
@@ -553,7 +581,7 @@ namespace Pantheon {
             if ($Box['Snap']) {
                 try {
                     $snapTo = [string]$Box['Snap']; $Box['Snap'] = $null
-                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF))) {
+                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF))) {
                         $sf = $sp[1]; if (-not $sf.Visible -or $sf.Width -lt 2 -or $sf.Height -lt 2) { continue }
                         $sb = New-Object System.Drawing.Bitmap $sf.Width, $sf.Height
                         try { $sf.DrawToBitmap($sb, (New-Object System.Drawing.Rectangle 0, 0, $sf.Width, $sf.Height)); $sb.Save((Join-Path $snapTo ($sp[0] + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $sb.Dispose() }
@@ -681,6 +709,30 @@ namespace Pantheon {
             # (2026-12-15) Told to the helper while they show (kept while it was busy): it blanks them out of its next look.
             $Box.RingsShown = [bool]$rings.Visible
             try {
+                # (2026-12-16, asked) The kill rate: shown while the helper keeps it fresh, right-aligned at row 440, the
+                # booster column then below it.
+                try {
+                    $kd = $Box['Kills']
+                    $kFresh = $kd -and $Box['KillsAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['KillsAt']).TotalSeconds -lt $keepRead
+                    if (-not $kFresh) { if ($killF.Visible) { $killF.Hide() }; $killBox.key = '' }
+                    else {
+                        $ka = $Box.Area
+                        if (-not $ka -or $ka.Width -le 0) { $ka = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                        $kkey = "$($kd.text)|$($kd.exact)|$($ka.X),$($ka.Y),$($ka.Width),$($ka.Height)"
+                        if ($kkey -ne $killBox.key) {
+                            $killBox.key = $kkey; $killBox.text = [string]$kd.text; $killBox.exact = [bool]$kd.exact
+                            $kk = $ka.Height / 1080.0
+                            $kpx = [int][Math]::Max(11, 14 * $kk)
+                            if ($kpx -ne $killBox.px) { if ($killBox.font) { $killBox.font.Dispose() }; $killBox.px = $kpx; $killBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$kpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
+                            $ksz = [System.Windows.Forms.TextRenderer]::MeasureText($killBox.text, $killBox.font)
+                            $kw = [int]($ksz.Width + 16 * $kk); $kh = [int](24 * $kk)
+                            $killF.Bounds = New-Object System.Drawing.Rectangle ([int]($ka.X + $ka.Width - $kw - 12 * $kk)), ([int]($ka.Y + 440 * $kk)), $kw, $kh
+                            if (-not $killF.Visible) { $killF.Show() }
+                            $killF.Invalidate()
+                        }
+                    }
+                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate' -Err $_ -Hide $killF; $killBox.key = '' }
+                $Box.KillsShown = [bool]$killF.Visible
                 # (2026-12-15, asked) The booster column: shown while the helper keeps it fresh; its times counted here.
                 $bd = @($Box.Boosts | Where-Object { $_ })
                 $bFresh = $bd.Count -gt 0 -and $Box.BoostsAt -and ([DateTime]::UtcNow - [DateTime]$Box.BoostsAt).TotalSeconds -lt $keepRead
@@ -689,7 +741,7 @@ namespace Pantheon {
                     $ba = $Box.Area
                     if (-not $ba -or $ba.Width -le 0) { $ba = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                     $texts = @($bd | ForEach-Object { Format-PantheonOverlayBoostTime -To ([long]$_.to) -NowMs $nowU })
-                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)"
+                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)|$($killF.Visible)"
                     if ($bkey -ne $boostBox.key) {
                         $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
                         # (2026-12-16) The columns keep to a band, rows 440 to 790 of 1080 (below the names and health bars of
@@ -698,7 +750,9 @@ namespace Pantheon {
                         # circle, text and gap is made smaller together (to no less than 0.5). $k: pixels per 1080-high row,
                         # times that.
                         $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
-                        $bFit = [Math]::Max(0.5, [Math]::Min(0.82, (790 - 440) / (76.0 * $bRows + 8)))
+                        # (2026-12-16) Below the kill rate when it shows (row 470).
+                        $bTop = $(if ($killF.Visible) { 470 } else { 440 })
+                        $bFit = [Math]::Max(0.5, [Math]::Min(0.82, (790 - $bTop) / (76.0 * $bRows + 8)))
                         $k = $ba.Height / 1080.0 * $bFit; $boostBox.k = $k
                         $bpx = [int][Math]::Max(11, 14 * $k)
                         if ($bpx -ne $boostBox.px) {
@@ -718,7 +772,7 @@ namespace Pantheon {
                         # At the right edge from row 440, one circle and its time every 76 (fitted) rows.
                         $bCols = 1 + [int](@($bd | ForEach-Object { [int]$_['col'] }) | Measure-Object -Maximum).Maximum
                         $bw = [int](84 * $bCols * $k); $bh = [int]((76 * $bRows + 8) * $k)
-                        $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $ba.Height / 1080.0)), ([int]($ba.Y + 440 * $ba.Height / 1080.0)), $bw, $bh
+                        $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $ba.Height / 1080.0)), ([int]($ba.Y + $bTop * $ba.Height / 1080.0)), $bw, $bh
                         if (-not $boostF.Visible) { $boostF.Show() }
                         $boostF.Invalidate()
                     }
@@ -846,7 +900,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()

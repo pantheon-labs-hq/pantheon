@@ -836,6 +836,8 @@ function Update-PantheonLiveWatch {
     Add-PantheonPerf -State $State -Name 'live: the Joker look' -Watch $sw
     Update-PantheonBoosterColumn -State $State
     Add-PantheonPerf -State $State -Name 'live: the booster column' -Watch $sw
+    Update-PantheonKillRate -State $State
+    Add-PantheonPerf -State $State -Name 'live: the kill rate' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -1147,6 +1149,29 @@ function Update-PantheonJoker {
             # keeps turning while a picture is being looked at.
             clocks = $(if ($status.mode -eq 'shooting' -and $j['shotsUntil']) { @(@{ field = 'left'; to = [long]$j['shotsUntil']; span = 3000 }) } else { $null }) } })
     $State.Overlay.Box.JokerAt = [DateTime]::UtcNow
+}
+
+function Update-PantheonKillRate {
+    # (2026-12-16, asked: "can you calculate kill rate ... this is especially useful against endless or longer types of
+    # missions") In a mission, the kills so far and their rate at the right edge above the booster column
+    # (Pantheon.Overlay.psm1 draws it, Box.Kills; Get-PantheonLiveKillRate says what). It goes when the helper stops
+    # refreshing it (the mission over, the Esc menu, Warframe not in front).
+    param($State)
+    if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
+    $a = $State.Live.activity
+    if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return }
+    if ($State.Live.escMenuAt) { return }
+    if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
+    $kr = Get-PantheonLiveKillRate -Activity $a -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    if (-not $kr) { return }
+    if (-not (Import-PantheonLiveVision)) { return }
+    $win = [Pantheon.Vision]::WarframeInFront()
+    if ($win -eq [IntPtr]::Zero) { return }
+    if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
+    if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)"; return } }
+    $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win)
+    $State.Overlay.Box.Kills = @{ text = [string]$kr.text; exact = [bool]$kr.exact }
+    $State.Overlay.Box.KillsAt = [DateTime]::UtcNow
 }
 
 function Update-PantheonBoosterColumn {

@@ -5013,6 +5013,7 @@ info={
         $ovB.Joker = @{ img = $null; key = 'shooting|30'; mode = 'shooting'; left = 1.0; clocks = @(@{ field = 'left'; to = [long]($ovNow + 3000); span = 3000 }) }; $ovB.JokerAt = [DateTime]::UtcNow
         $ovB.Panel = @('Portau  1 - 0', 'Play the 7'); $ovB.PanelAt = [DateTime]::UtcNow
         $ovB.Boosts = @(@{ icon = (Join-Path $repoRoot 'app\img\core\booster-affinity.png'); short = 'Af'; mult = '2x'; to = [long]($ovNow + 90000000); ring = 'booster' }, @{ icon = 'no-such-icon.png'; short = 'Cr'; mult = '1.5x'; to = 0; ring = 'relic' }); $ovB.BoostsAt = [DateTime]::UtcNow
+        $ovB.Kills = @{ text = 'Squad kills 56 | 56/min | last min 56'; exact = $true }; $ovB.KillsAt = [DateTime]::UtcNow
         [void]$ovB.Queue.Add(@{ text = 'Hokra Zef spawned (level 392): beware, he dashes into you'; kind = 'boss' }); [void]$ovB.Queue.Add(@{ text = 'A test toast'; kind = 'squad' })
         $ovFed = [DateTime]::UtcNow
         Start-Sleep -Milliseconds 1000
@@ -5038,7 +5039,7 @@ info={
     Test-Check 'Overlay (2026-12-15): run off the screen with every piece fed and the helper then busy, no piece tells a fault, each stays up and each is drawn' {
         if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
         $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
-        @('boosts', 'boss', 'joker', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+        @('boosts', 'boss', 'joker', 'kills', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
     # (2026-12-16) Blessings given or received, from the log, join the column for 3 hours (the account copy lags).
     $blL = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $blL -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -5558,6 +5559,34 @@ info={
     Test-Check 'Live (2026-12-16): the Arbitration''s bonus gear (the set followed by its node) and the Archon Hunt''s (the one before), named, told once until they change' {
         if (($eaTexts -join ' | ') -ne 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun') { Write-Host "    gear: $($eaTexts -join ' | ')" }
         ($eaTexts -join ' | ') -eq 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun' }
+    # (2026-12-16) The kills and their rate: the host's enemies gone (spawned less alive, the companion left out) with
+    # the average and the last minute's; Defense's exact count for the squad from its waves (a wave's start written
+    # twice is one wave; a line with a stray mark is read).
+    $krStart = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
+        '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_EXTERMINATION",', '    "location" : "SolNode177",',
+        '20.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_EXTERMINATION with location SolNode177',
+        '21.000 AI [Info]: OnAgentCreated /Npc/MadeUpPetAgent0 Live 0 Spawned 0 Ignored Ticking 0 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 0 AllyActive 0 NeutralActive 0')
+    $krSpawns = @(0..59 | ForEach-Object { $al = [Math]::Min($_, 5); '{0}.000 AI [Info]: OnAgentCreated /Npc/MadeUpLancer{1} Live {2} Spawned {3} Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 1 AllyActive 1 NeutralActive 0' -f (30 + $_), ($_ + 2), ($al + 1), $_ })
+    $kr = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $kr -Lines ($krStart + $krSpawns)
+    $krNow = [long]$kr.logStartMs + 91000
+    $krRate = Get-PantheonLiveKillRate -Activity $kr.activity -NowMs $krNow
+    Test-Check 'Live (2026-12-16): the kills (enemies gone: spawned less alive, the companion left out) and their rate, the average and the last minute' {
+        if (-not $krRate -or $krRate.text -ne 'Kills ~54 | 54/min | last min 54') { Write-Host "    rate: $(if ($krRate) { $krRate.text } else { 'none' }) | $($kr.activity.pop.gone) $($kr.activity.pop.alive)" }
+        $krRate -and $krRate.text -eq 'Kills ~54 | 54/min | last min 54' -and $krRate.exact -eq $false -and $kr.activity.pop.alive -eq 5 }
+    $kd = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $kd -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
+        '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_DEFENSE",', '    "location" : "SolNode177",',
+        '20.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_DEFENSE with location SolNode177',
+        '100.000 Script [Info]: WaveDefend.lua: Starting wave 1, spawning a total of 44 tier-0 enemies (26 simultaneous, 0% chance of eximus)',
+        '!110.000 Script [Info]: WaveDefend.lua: WaveDefend: num enemies left 30',
+        '140.000 Script [Info]: WaveDefend.lua: Starting wave 2, spawning a total of 52 tier-0 enemies (29 simultaneous, 2% chance of eximus)',
+        '140.500 Script [Info]: WaveDefend.lua: Starting wave 2, spawning a total of 52 tier-0 enemies (29 simultaneous, 2% chance of eximus)',
+        '160.000 Script [Info]: WaveDefend.lua: WaveDefend: num enemies left 40')
+    $kdRate = Get-PantheonLiveKillRate -Activity $kd.activity -NowMs ([long]$kd.logStartMs + 160000)
+    Test-Check 'Live (2026-12-16): Defense''s exact kills for the squad from its waves (the waves done and the one under way less what it has left)' {
+        if (-not $kdRate -or $kdRate.text -ne 'Squad kills 56 | 56/min | last min 56') { Write-Host "    defense: $(if ($kdRate) { $kdRate.text } else { 'none' }) | done $($kd.activity.objective['killsDone']) left $($kd.activity.objective['waveLeft'])" }
+        $kdRate -and $kdRate.text -eq 'Squad kills 56 | 56/min | last min 56' -and $kdRate.exact -eq $true -and $kd.activity.objective['waveCap'] -eq 29 }
     # (2026-12-16) An Icebind run joined as a client: named by objective, faction and tileset; its events,
     # complications and each player's personal modifiers kept and told; no levels of 999; an event's hazard in words.
     $ibMeta = '    "metadata" : "{\"ItemType\":\"/Lotus/Types/Items/KuvaKeys/KuvaKeyOne\",\"KuvaPath\":true,\"Seed\":\"1\",\"Events\":[\"LockedCrate\",\"AntiVoidSurge\"],\"Complications\":[\"JadeSpring\",\"EmpoweredEnemies\"],\"PersonalModifiers\":{\"Starvation\":[\"TestSelf\"],\"Withering\":[\"TestMateA\",\"TestMateB\"],\"DullBlades\":[\"TestMateA\"]},\"Themes\":[\"x\"]}",'

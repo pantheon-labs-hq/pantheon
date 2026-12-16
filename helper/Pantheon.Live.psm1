@@ -129,6 +129,12 @@ function New-PantheonLiveActivity {
         # (2026-12-12) Every creature the mission makes, by kind ("OnAgentCreated /Npc/HMTauDaxArcherAgent45": the host's
         # log, so all of them when you host): kind -> how many. Companions and mounts are in it too; the page sorts them out.
         enemies = @{}
+        # (2026-12-16, asked: "can you calculate kill rate based on how fast enemies are spawned in") The host's count of
+        # creatures, from each "OnAgentCreated ... Live 7 Spawned 135 ... AllyLive 2" (before the new one is counted):
+        # enemies alive (Live less AllyLive) and enemies gone (Spawned less those alive: killed, or now and then taken
+        # away), and the gone count over time (samples, the last 5 minutes). Defense's waves give the exact count instead
+        # (Get-PantheonLiveKillRate).
+        pop = @{ spawned = 0; alive = 0; gone = 0; firstAt = [long]0; samples = New-Object System.Collections.ArrayList }
         # (2026-12-12) What a Defense mission's wave script wrote as it queued each creature ("WaveDefend.lua: Next spawn
         # (...): L131 Elite Lancer EXIMUS"; the creature is made right after): kind -> @{ name; eximus; levelMin; levelMax }.
         # lastKind: the creature made last (a converted Lich's "ally encounter" follows its own). Kuva siphons in a Kuva
@@ -661,6 +667,76 @@ $script:LiveFrameNames = @{}
 # the game data (ExportWeapons): the Arbitration's and the Archon Hunt's bonus gear.
 $script:LiveWeaponNames = @{}
 function Set-PantheonLiveWeaponNames { param([hashtable]$Names) $script:LiveWeaponNames = $Names }
+
+function Add-PantheonLivePopulation {
+    # (2026-12-16) One "OnAgentCreated" count: enemies alive and gone (never less than before), and a sample of the
+    # gone count (one a second at most, the last 5 minutes kept).
+    param($Activity, [long]$At, [int]$LiveCount, [int]$Spawned, [int]$Allies)
+    $p = $Activity.pop
+    $alive = [Math]::Max(0, $LiveCount - $Allies)
+    $p.alive = $alive; if ($Spawned -gt $p.spawned) { $p.spawned = $Spawned }
+    $gone = [Math]::Max(0, $Spawned - $alive)
+    if ($gone -gt $p.gone) { $p.gone = $gone }
+    if ($Spawned -gt 0 -and -not $p.firstAt -and $At) { $p.firstAt = $At }
+    if ($At) { Add-PantheonLiveKillSample -Activity $Activity -At $At }
+}
+
+function Get-PantheonLiveKillCount {
+    # (2026-12-16) The kills so far: Defense's exact count for the squad (the waves done, all killed, and the wave under
+    # way less what it has left), else the host's count of enemies gone. @{ kills; exact } or $null.
+    param($Activity)
+    $o = $Activity.objective
+    if ($o -and $o.mode -eq 'defense' -and $null -ne $o.waveTotal -and $o.Contains('waveLeft')) {
+        return @{ kills = [int]$o['killsDone'] + [Math]::Max(0, [int]$o.waveTotal - [int]$o['waveLeft']); exact = $true }
+    }
+    if ($Activity.Contains('pop') -and $Activity.pop.spawned -gt 0) { return @{ kills = [int]$Activity.pop.gone; exact = $false } }
+    return $null
+}
+
+function Add-PantheonLiveKillSample {
+    # A sample of the kill count, for the rate: one a second at most (the latest in that second kept), 5 minutes kept.
+    param($Activity, [long]$At)
+    if (-not $At -or -not $Activity.Contains('pop')) { return }
+    $c = Get-PantheonLiveKillCount -Activity $Activity
+    if (-not $c) { return }
+    $s = $Activity.pop.samples
+    if ($s.Count -and ($At - [long]$s[$s.Count - 1].at) -lt 1000) { $s[$s.Count - 1] = @{ at = [long]$s[$s.Count - 1].at; kills = $c.kills; exact = $c.exact } }
+    else { [void]$s.Add(@{ at = $At; kills = $c.kills; exact = $c.exact }) }
+    if (-not $Activity.pop.Contains('killsFrom') -or -not $Activity.pop['killsFrom'] -or $Activity.pop['killsExact'] -ne $c.exact) { $Activity.pop['killsFrom'] = $At; $Activity.pop['killsExact'] = $c.exact }
+    while ($s.Count -gt 2 -and ($At - [long]$s[0].at) -gt 300000) { $s.RemoveAt(0) }
+}
+
+function Get-PantheonLiveKillRate {
+    # (2026-12-16, asked: "can you calculate kill rate ... this is especially useful against endless or longer types of
+    # missions") The kills so far and their rate: the mission's average since the first kill could be counted, and the
+    # last minute's. Defense: the squad's exact kills ("Squad kills 312"); elsewhere the host's enemies gone ("Kills
+    # ~130"), which counts the few the game takes away too. $null before there is a count (a client's log has none).
+    param($Activity, [long]$NowMs)
+    if (-not $Activity -or -not $Activity.Contains('pop')) { return $null }
+    $c = Get-PantheonLiveKillCount -Activity $Activity
+    if (-not $c -or $c.kills -lt 1) { return $null }
+    $s = @($Activity.pop.samples | Where-Object { [bool]$_.exact -eq $c.exact })
+    $from = $(if ($Activity.pop['killsFrom']) { [long]$Activity.pop['killsFrom'] } else { [long]0 })
+    $last = $(if ($s.Count) { $s[-1] } else { $null })
+    $avg = $null; $recent = $null
+    if ($last) {
+        $base = @($s | Where-Object { [long]$_.at -ge $from } | Select-Object -First 1)
+        if ($base.Count) {
+            $mins = ([long]$NowMs - [long]$base[0].at) / 60000.0
+            if ($mins -ge 0.5) { $avg = [int][Math]::Round(($c.kills - [int]$base[0].kills) / $mins) }
+        }
+        # The last minute: from the latest sample a minute or more back (or the first) to now.
+        $back = @($s | Where-Object { [long]$_.at -le ($NowMs - 60000) } | Select-Object -Last 1)
+        if (-not $back.Count) { $back = @($s | Select-Object -First 1) }
+        $span = ([long]$NowMs - [long]$back[0].at) / 60000.0
+        if ($span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back[0].kills) / $span) }
+    }
+    $head = $(if ($c.exact) { "Squad kills $($c.kills)" } else { "Kills ~$($c.kills)" })
+    $parts = @($head)
+    if ($null -ne $avg) { $parts += "$avg/min" }
+    if ($null -ne $recent) { $parts += "last min $recent" }
+    return @{ text = ($parts -join ' | '); kills = $c.kills; exact = $c.exact; perMin = $avg; lastMin = $recent }
+}
 function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
 # (2026-12-15, a Stropha joined a Spy as a client: shown as "TauNode122") Nodes by their code, "Coral (Perita)", set by
 # the helper from the game data: for a mission with no "Mission name" line (a client's). A node the data names only by
@@ -854,7 +930,9 @@ $script:LiveRules = @(
     @{ key = 'Enemy Squad Commander Killed'; rx = 'SurvivalMissionBonusObjective\.lua: Enemy Squad Commander Killed'; name = 'mode'; what = 'ssCommander' }
     @{ key = 'Syndicate Medallion Spawned'; rx = 'SurvivalMissionBonusObjective\.lua: Syndicate Medallion Spawned'; name = 'mode'; what = 'ssMedallion' }
     @{ key = 'Spawned incoming life support capsule'; rx = 'SurvivalMission\.lua: Survival: Spawned incoming life support capsule'; name = 'mode'; what = 'ssCapsule' }
-    @{ key = 'Starting wave'; rx = 'WaveDefend\.lua: Starting wave (?<wave>\d+(?:\.\d+)?), spawning a total of (?<total>\d+)'; name = 'wave' }
+    @{ key = 'Starting wave'; rx = 'WaveDefend\.lua: Starting wave (?<wave>\d+(?:\.\d+)?), spawning a total of (?<total>\d+)(?:[^(]*\((?<cap>\d+) simultaneous)?'; name = 'wave' }
+    # (2026-12-16) Defense's count of a wave's enemies still to kill, every 10 s or so ("WaveDefend: num enemies left 23").
+    @{ key = 'num enemies left'; rx = 'WaveDefend\.lua: WaveDefend: num enemies left (?<n>\d+)'; name = 'waveLeft' }
     @{ key = 'Spawning Stalker'; rx = 'LotusGameRules\.lua: Spawning Stalker, Max Enemy Level: (?<lvl>\d+)'; name = 'bossComing' }
     @{ key = 'spawned persistent enemy'; rx = 'LotusGameRules\.lua: spawned persistent enemy'; name = 'bossSpawned' }
     @{ key = 'persistent enemy was killed'; rx = 'LotusGameRules\.lua: persistent enemy was killed'; name = 'bossKilled' }
@@ -1885,6 +1963,11 @@ function Add-PantheonLiveLines {
                 $am = [regex]::Match($line, 'OnAgentCreated /Npc/(?<k>[A-Za-z_]+?)(?:Agent(?<v>[A-Z])?)?\d*\s')
                 if ($am.Success) {
                     $kk = $am.Groups['k'].Value + $am.Groups['v'].Value; $ag.enemies[$kk] = [int]$ag.enemies[$kk] + 1; $ag.lastKind = $kk
+                    $popM = [regex]::Match($line, ' Live (?<l>\d+) Spawned (?<s>\d+) .*?AllyLive (?<al>\d+)')
+                    $popTm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(?<t>\d+\.\d+)\s')
+                    if ($popM.Success -and $popTm.Success -and $ag.Contains('pop')) {
+                        Add-PantheonLivePopulation -Activity $ag -At (ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]$popTm.Groups['t'].Value)) -LiveCount ([int]$popM.Groups['l'].Value) -Spawned ([int]$popM.Groups['s'].Value) -Allies ([int]$popM.Groups['al'].Value)
+                    }
                     if ($ag.nextSpawn) {
                         $ns = $ag.nextSpawn; $ag.nextSpawn = $null
                         if (-not $ag.enemyInfo.ContainsKey($kk)) { $ag.enemyInfo[$kk] = @{ name = $ns.name; eximus = 0; levelMin = $ns.level; levelMax = $ns.level } }
@@ -2354,8 +2437,25 @@ function Add-PantheonLiveLines {
             }
             'wave' {
                 if ($a) {
+                    # (2026-12-16, asked: "for defense you should be able to give an exact kill count total for the squad
+                    # since you can see exactly how many spawn in a wave") A wave ends when its every enemy is dead: the
+                    # one before this one is all killed.
+                    # Not the pollen Defense of Perita (HMFloraWaveDefend.lua), whose "waves" are difficulties.
+                    # A wave's start written twice is one wave.
+                    if (-not $line.Contains('HMFloraWaveDefend') -and -not ($a.objective.mode -eq 'defense' -and [string]$a.objective.wave -eq $m.Groups['wave'].Value)) {
+                        if ($a.objective.mode -eq 'defense' -and $null -ne $a.objective.waveTotal -and $a.objective.Contains('waveLeft')) { $a.objective['killsDone'] = [int]$a.objective['killsDone'] + [int]$a.objective.waveTotal }
+                        $a.objective['waveLeft'] = [int]$m.Groups['total'].Value
+                        $a.objective['waveCap'] = $(if ($m.Groups['cap'].Success) { [int]$m.Groups['cap'].Value } else { $null })
+                    }
                     $a.objective.mode = 'defense'; $a.objective.wave = $m.Groups['wave'].Value; $a.objective.waveTotal = [int]$m.Groups['total'].Value
+                    Add-PantheonLiveKillSample -Activity $a -At $at
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Wave $($a.objective.wave): $($a.objective.waveTotal) enemies"
+                }
+            }
+            'waveLeft' {
+                if ($a -and $a.objective.mode -eq 'defense' -and $null -ne $a.objective.waveTotal -and $a.objective.Contains('waveLeft') -and -not $line.Contains('HMFloraWaveDefend')) {
+                    $a.objective['waveLeft'] = [Math]::Min([int]$m.Groups['n'].Value, [int]$a.objective.waveTotal)
+                    Add-PantheonLiveKillSample -Activity $a -At $at
                 }
             }
             'bossComing' { if ($a) { $a.pendingBossLevel = [int]$m.Groups['lvl'].Value } }
@@ -3401,6 +3501,8 @@ function Get-PantheonLiveView {
             vote = $(if ($a.vote) { [ordered]@{ at = $a.vote.at; result = $a.vote.result; hostOn = [bool]$a.vote.hostOn; choices = @($a.vote.choices.Keys | ForEach-Object { [ordered]@{ who = $_; stay = [bool]$a.vote.choices[$_] } }) } } else { $null }); votes = $a.votes
             standing = $a.standing; standingAt = $a.standingAt
             enemies = @($a.enemies.Keys | Sort-Object { -$a.enemies[$_] }, { $_ } | ForEach-Object { [ordered]@{ kind = $_; count = $a.enemies[$_] } })
+            # (2026-12-16) The kills and their rate (Get-PantheonLiveKillRate).
+            kills = $(if ($a.Contains('pop')) { $kr = Get-PantheonLiveKillRate -Activity $a -NowMs $(if ($a.Contains('endedAt') -and $a['endedAt']) { [long]$a['endedAt'] } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }); if ($kr) { [ordered]@{ kills = $kr.kills; exact = $kr.exact; perMin = $kr.perMin; lastMin = $kr.lastMin; text = $kr.text } } else { $null } } else { $null })
             enemyInfo = $(if ($a.enemyInfo -and $a.enemyInfo.Count) { $ei = [ordered]@{}; foreach ($k in ($a.enemyInfo.Keys | Sort-Object)) { $x = $a.enemyInfo[$k]; $ei[$k] = [ordered]@{ name = $x.name; eximus = $x.eximus; levelMin = $x.levelMin; levelMax = $x.levelMax } }; $ei } else { $null })
             siphons = $(if ($a.siphons -and $a.siphons.started) { [ordered]@{ started = $a.siphons.started; done = $a.siphons.done; lost = $a.siphons.lost } } else { $null })
             # The running siphons' health, oldest first (pct $null until read); larvlings: Kuva Larvlings seen.
@@ -3441,4 +3543,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
