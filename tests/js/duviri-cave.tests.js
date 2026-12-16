@@ -56,6 +56,12 @@
     const plain = C.roll(C.seed(249644, 0), { 3: lists[3], 1: p[1], 0: [], 5: [] }, nameOf).weapons.find(x => x.category === 1);
     return p.incarnon.join() === Wp('Bow') && last(w.path) === 'Bow' && w.adapter === true && w.versions === 2 && last(plain.path) === 'BowPrime' && plain.adapter === false;
   });
+  T('duviri cave: without an adapter a variant proper (Prime, Vandal, Wraith, Kuva...) is shown over a base or Prisma got later; between bases the last got, marked unsure', () => {
+    const names = { Gun: 'Made Gun', GunPrime: 'Made Gun Prime', GunPrisma: 'Prisma Made Gun', Axe: 'Made Axe', AxeDex: 'Dex Made Axe' }, nm = p => names[p.split('/').pop()] || '';
+    const one = list => C.roll(C.seed(249644, 0), { 3: lists[3], 1: list.map(Wp), 0: [], 5: [] }, nm).weapons.find(x => x.category === 1);
+    const a = one(['GunPrime', 'Gun']), b = one(['Gun', 'GunPrisma']), c = one(['AxeDex', 'Axe']), d = one(['Gun']);
+    return last(a.path) === 'GunPrime' && a.sure === true && last(b.path) === 'GunPrisma' && b.sure === false && last(c.path) === 'Axe' && c.sure === false && d.sure === true;
+  });
   T('duviri cave: an unowned item is offered once a roll at most (Fear 249646 after 3 runs drew the melee one twice before)', () => {
     let ok = true;
     for (let sp = 249600; sp < 249700 && ok; sp++) for (let r = 0; r < 4 && ok; r++) { const o = C.roll(C.seed(sp, r), lists, nameOf); const un = o.weapons.filter(w => !w.owned).map(w => w.path); ok = new Set(un).size === un.length; }

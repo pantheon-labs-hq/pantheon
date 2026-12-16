@@ -21,9 +21,9 @@
 //   order); melee; and a gun (the one that did not lead round 2, drawn between the two when both could be).
 //   A primary or melee pick after the first round, and the chosen first-round pick, first draws a fraction: under
 //   0.05 it is an item the account does not own (seen: the Sentient Vondar and Dabormu).
-// Which version of a family is shown: a weapon with an Incarnon adapter, else the last got (so in 149 of 155 picks of
-// families owned more than once); the other 6 are not known (the wiki speaks of versions taking turns), so a weapon of
-// such a family without an adapter is marked; how an account owning few items fares (the unowned chance may draw from more items); the offers
+// Which version of a family is shown: a weapon with an Incarnon adapter, else the last got of its variants proper
+// (Prime, Vandal, Wraith, Kuva, Tenet...), else the last got: all 155 picks of families owned more than once; a pick
+// left to the order got among two or more (sure: false) is marked, as the rule rests on few such cases; how an account owning few items fares (the unowned chance may draw from more items); the offers
 // below Mastery Rank 6 (a fixed list of 12 Warframes, the wiki says) and with fewer than 5 and 8 offers (the Drifter's
 // Opportunity intrinsic below rank 8 and 7), which may draw otherwise.
 'use strict';
@@ -41,6 +41,7 @@
   const UNOWNED = { 1: ['/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer'], 0: [], 5: ['/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon'] };
   const VERSION_WORDS = /^(Prisma|Kuva|Tenet|Coda|Dex|Mara|Rakta|Sancti|Secura|Synoid|Telos|Vaykor|Carmine|Ceti)\s+/;
   const SAME_FAMILY = { 'Pangolin Sword': 'Pangolin' };
+  const VARIANT = /\s(Prime|Vandal|Wraith)$|^(Kuva|Tenet|Coda|Sancti|Synoid|Telos|Vaykor|Secura|Rakta|Carmine|Mara|Ceti)\s/;
 
   function spiralAt(ms) { return Math.floor((ms - SPIRAL_FROM) / SPIRAL_MS); }
   function spiralStart(spiral) { return spiral * SPIRAL_MS + SPIRAL_FROM; }
@@ -113,12 +114,15 @@
       // A Warframe's shown version is its Prime or Umbra (any but the base, whose file is named as its folder); a
       // weapon's, one with an Incarnon adapter if any (as asked: "If there's a variant of a weapon in my inventory that
       // has the incarnon adapter, that one will take precedence"; so in all 37 such picks the game wrote), else the
-      // last got.
-      const withAdapter = members.filter(p => incarnon.has(p));
-      let shown = withAdapter.length ? withAdapter[withAdapter.length - 1] : members[members.length - 1];
+      // last got of its variants proper (Prime, Vandal, Wraith; Kuva, Tenet, Coda and the syndicates' versions), else
+      // the last got (the base, MK1-, Dex and Prisma count alike): so in all 155 picks the game wrote of families
+      // owned more than once (a Prime over a base got later, a Wraith over a Prisma, a Prisma over a base got before it).
+      const withAdapter = members.filter(p => incarnon.has(p)), proper = members.filter(p => VARIANT.test(nameOf ? nameOf(p) : ''));
+      const pickFrom = withAdapter.length ? withAdapter : proper.length ? proper : members;
+      let shown = pickFrom[pickFrom.length - 1];
       if (String(c) === '3') { const notBase = members.filter(p => !/\/(\w+)\/\1$/.test(p)); if (notBase.length) shown = notBase[notBase.length - 1]; }
       left[c] = list.filter(p => famOf(p) !== f);
-      return { path: shown, family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0 };
+      return { path: shown, family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0, sure: pickFrom.length === 1 || members.length === 1 };
     };
     const warframes = [];
     r.int(0, 2);

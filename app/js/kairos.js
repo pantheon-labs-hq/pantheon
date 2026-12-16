@@ -244,7 +244,7 @@ function kairosDuviriCave(now) {
   }
   const name = p => String(kairosItemName(p) || p.split('/').pop()).replace(/^<[^>]+>\s*/, '');
   // A weapon of a family the account owns more than one of is marked: the Cave may show another of them.
-  const word = it => name(it.path) + (it.owned === false ? ' (not owned)' : it.category != null && it.versions > 1 && !it.adapter ? '*' : '');
+  const word = it => name(it.path) + (it.owned === false ? ' (not owned)' : it.category != null && it.sure === false ? '*' : '');
   const SLOT = { 1: 'Primary', 0: 'Secondary', 5: 'Melee' };
   const byCat = s => [1, 0, 5].map(c => [c, s.weapons.filter(w => w.category === c)]).filter(x => x[1].length);
   const nowCard = s => el('div', { class: 'figure' },
@@ -263,7 +263,7 @@ function kairosDuviriCave(now) {
     el('p', { class: 'dim' }, 'The Warframes and weapons Teshin\'s Cave offers, worked out ahead from each Spiral\'s seed and your gear. Each successful Duviri run rolls this Spiral\'s offers again; an abort does not.'),
     el('label', { class: 'dim' }, 'Successful Duviri runs this Spiral: ', pick),
     nowCard(list[0]), el('h3', {}, 'The next Spirals'), later(list.slice(1)),
-    el('p', { class: 'dim' }, '* You own more than one of that weapon\'s family: the Cave sometimes shows another of them.'));
+    el('p', { class: 'dim' }, '* You own more than one version of that weapon with nothing to choose between them but the order you got them: the Cave may show another.'));
   const how = el('p', { class: 'dim' }, 'Duviri\'s Cave: each Spiral\'s seed is fixed by its time, and each successful run moves it on by 24 draws. The picks follow the order your gear was got, as AlecaFrame\'s copy lists it, one of each family. Checked on 28 offers the game wrote in its log, and once ahead of time, all 13 picks as worked out. Gear got since the copy, an account owning few items, Mastery Rank 5 or less, and fewer than 5 Warframes or 8 weapons offered (the Drifter\'s Opportunity below rank 8) may come out otherwise.');
   return { section, how };
 }
