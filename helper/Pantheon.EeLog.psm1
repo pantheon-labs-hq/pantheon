@@ -2212,23 +2212,60 @@ $script:AttributeRecentMs = 3 * 86400000   # missions newer than this are worked
 $script:AfterSlackMs = 10000
 
 function Get-PantheonSnapshotTimeline {
-    # History records as { t, first, changes, loadout }, oldest first: those imported since -SinceMs, plus the
-    # newest one before it (the "before" of the oldest mission).
+    # History records as { t, first, changes, loadout, loadoutOnly }, oldest first: those imported since -SinceMs,
+    # plus the newest one before it (the "before" of the oldest mission).
     # (2026-12-15) -Told, -TellOnly: a list that is told what was read, and reading without taking apart (see
     # Read-PantheonJsonFile): with both, which files a reading would go through and what they hold is told, and no
     # record is given back.
-    param($Settings, [string]$Key, [long]$SinceMs, $Told = $null, [switch]$TellOnly)
+    # (2026-12-15) A loadout is written into history only when it changed, so the one a mission was played with can
+    # be any number of records back. When the newest record before -SinceMs recorded none, the newest before it that
+    # did is given as well, for its loadout alone (loadoutOnly: it is no mission's "before" and gives no gains).
+    # Without it a mission whose loadout record lay further back than the records read got no loadout, and one that
+    # had it lost it at the next working-out (found on a player's ledger: missions three days old lost theirs as the
+    # ones before them left the missions judged again). The records on the way back are looked at as text first (one
+    # without the word has no loadout) and are not told; the record taken is. -Found: a table that is told that
+    # record's file ('loadoutFrom', its name without the ending; '' when none was taken). -LoadoutFrom, with
+    # -TellOnly: that name from an earlier reading; the file is read again and told, and nothing else before
+    # -SinceMs is looked at. History records are written once and named by their time, so none appears or changes
+    # between that record and the ones read.
+    param($Settings, [string]$Key, [long]$SinceMs, $Told = $null, [switch]$TellOnly, [string]$LoadoutFrom = '', $Found = $null)
+    if ($null -ne $Found) { $Found['loadoutFrom'] = '' }
     $dir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName })
     $from = 0
     for ($i = 0; $i -lt $files.Count; $i++) { if ([long]$files[$i].BaseName -lt $SinceMs) { $from = $i } else { break } }
     $out = New-Object System.Collections.ArrayList
+    $fromHas = $false
     for ($i = $from; $i -lt $files.Count; $i++) {
         $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly
         if (-not $r) { continue }
         $t = $(if ($r.PSObject.Properties['sourceTime'] -and [long]$r.sourceTime -gt 0) { [long]$r.sourceTime } else { [long]$r.at })
-        [void]$out.Add([pscustomobject]@{ t = $t; first = [bool]($r.PSObject.Properties['first'] -and $r.first); changes = $r.changes; loadout = $(if ($r.PSObject.Properties['loadout']) { $r.loadout } else { $null }) })
+        $own = $(if ($r.PSObject.Properties['loadout']) { $r.loadout } else { $null })
+        if ($i -eq $from -and $own) { $fromHas = $true }
+        [void]$out.Add([pscustomobject]@{ t = $t; first = [bool]($r.PSObject.Properties['first'] -and $r.first); changes = $r.changes; loadout = $own; loadoutOnly = $false })
+    }
+    if ($TellOnly) {
+        if ($LoadoutFrom -match '^\d+$') {
+            $hit = @($files | Where-Object { [string]$_.BaseName -eq $LoadoutFrom })
+            [void](Read-PantheonJsonFile -Path $(if ($hit.Count) { $hit[0].FullName } else { Join-Path $dir ($LoadoutFrom + '.json') }) -Told $Told -TellOnly)
+        }
+    }
+    elseif ($from -gt 0 -and -not $fromHas) {
+        for ($j = $from - 1; $j -ge 0; $j--) {
+            $one = New-Object System.Collections.ArrayList
+            [void](Read-PantheonJsonFile -Path $files[$j].FullName -Told $one -TellOnly)
+            if ($one.Count -ne 1 -or -not $one[0].bytes) { continue }
+            if ([System.Text.Encoding]::UTF8.GetString($one[0].bytes).IndexOf('"loadout"', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+            $older = ConvertFrom-PantheonJsonBytes -Bytes $one[0].bytes
+            if (-not ($older -and $older.PSObject.Properties['loadout'] -and $older.loadout)) { continue }
+            $one[0].bytes = $null
+            if ($null -ne $Told) { [void]$Told.Add($one[0]) }
+            $t = $(if ($older.PSObject.Properties['sourceTime'] -and [long]$older.sourceTime -gt 0) { [long]$older.sourceTime } else { [long]$older.at })
+            [void]$out.Add([pscustomobject]@{ t = $t; first = $false; changes = $null; loadout = $older.loadout; loadoutOnly = $true })
+            if ($null -ne $Found) { $Found['loadoutFrom'] = [string]$files[$j].BaseName }
+            break
+        }
     }
     return @($out | Sort-Object t)
 }
@@ -2271,15 +2308,19 @@ function Set-PantheonMissionAttribution {
     if ($todo.Count -eq 0) { return }
     $since = [long](($todo | ForEach-Object { [long]$_.startedAt } | Measure-Object -Minimum).Minimum)
     if ($null -ne $Kept) { $Kept['since'] = $since }
-    $snaps = @(Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs $since -Told $toldTimeline)
+    $brought = @{}
+    $snaps = @(Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs $since -Told $toldTimeline -Found $brought)
+    if ($null -ne $Kept) { $Kept['loadoutFrom'] = [string]$brought['loadoutFrom'] }
+    # A record given for its loadout alone marks no window: "before", "after" and the gains go by the others.
+    $marks = @($snaps | Where-Object { -not $_.loadoutOnly })
     $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $toldBoosters } catch { @{ startedAt = 0L; spans = @() } })   # (s57)
     $endOf ={ param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
     foreach ($m in $todo) {
         $start = [long]$m.startedAt; $end = & $endOf $m
-        $before = @($snaps | Where-Object { $_.t -le $start } | Select-Object -Last 1)
+        $before = @($marks | Where-Object { $_.t -le $start } | Select-Object -Last 1)
         # No cut at the next mission's start: when AlecaFrame missed the gap, both missions share the window
         # and are marked so (owner's two Mantle runs and the Kuva alert, 00:15 -> 04:55, 2026-11-23).
-        $after = @($snaps | Where-Object { $_.t -ge [Math]::Max($start, $end - $script:AfterSlackMs) } | Select-Object -First 1)
+        $after = @($marks | Where-Object { $_.t -ge [Math]::Max($start, $end - $script:AfterSlackMs) } | Select-Object -First 1)
         $set = { param($n, $v) $m | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
         & $set 'snapshots' ([ordered]@{ before = $(if ($before.Count) { $before[0].t } else { $null }); after = $(if ($after.Count) { $after[0].t } else { $null }) })
         # (s57) The boosters and blessings that covered it; a mission already judged keeps what it had when the log
@@ -2295,7 +2336,7 @@ function Set-PantheonMissionAttribution {
             & $set 'confidence' $(if ($inWindow -gt 1) { 'shared-window' } else { 'full' })
             & $set 'windowMissions' $inWindow
             $first = @{}; $last = @{}
-            foreach ($s in @($snaps | Where-Object { $_.t -gt $b -and $_.t -le $e -and -not $_.first })) {
+            foreach ($s in @($marks | Where-Object { $_.t -gt $b -and $_.t -le $e -and -not $_.first })) {
                 if (-not $s.changes) { continue }
                 foreach ($p in $s.changes.PSObject.Properties) {
                     $pair = @($p.Value)
@@ -2329,7 +2370,12 @@ function Set-PantheonMissionAttribution {
                 snapshotAt = $lo[0].t
                 matchesUsed = $(if ($frameUsed -and $presetFrame) { $frameUsed -eq $presetFrame } else { $null })
             })
-        } else { & $set 'loadout' $null }
+        } else {
+            # (2026-12-15) A mission already judged keeps the loadout it had when history now shows less (as with
+            # its boosters): what it was played with is not made unknown by a record that can no longer be read.
+            $hadLo = Get-PantheonEeField $m 'loadout'
+            & $set 'loadout' $(if ($hadLo) { $hadLo } else { $null })
+        }
     }
 }
 
@@ -2576,7 +2622,7 @@ function Get-PantheonLedgerKept {
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the snapshots'
             $list = New-Object System.Collections.ArrayList
-            [void](Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs ([long]$rec['since']) -Told $list -TellOnly)
+            [void](Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs ([long]$rec['since']) -Told $list -TellOnly -LoadoutFrom $(if ([long]$rec['loadoutFrom'] -gt 0) { [string][long]$rec['loadoutFrom'] } else { '' }))
             if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['timeline']) { return $null }
         }
         if (@($rec['waiting']).Count -gt 0) {
@@ -2646,7 +2692,8 @@ function Set-PantheonLedgerKept {
             $rec['waiting'] = @($Waiting | ForEach-Object { , ([string[]]@([string]$_[0], [string]$_[1])) })
             $rec['now'] = [long]$Judging['now']; $rec['until'] = [long]$Judging['until']; $rec['judged'] = [int]$Judging['judged']
             if ($rec['judged'] -gt 0) {
-                $rec['since'] = [long]$Judging['since']
+                # the record a loadout was brought in from, by the time in its name (0: none was)
+                $rec['since'] = [long]$Judging['since']; $rec['loadoutFrom'] = $(if ([string]$Judging['loadoutFrom'] -match '^\d+$') { [long]$Judging['loadoutFrom'] } else { [long]0 })
                 $rec['timeline'] = [string](Get-PantheonEeToldMark -Told $Judging['timeline'])
                 $rec['boosters'] = [string](Get-PantheonEeToldMark -Told $Judging['boosters'])
             }

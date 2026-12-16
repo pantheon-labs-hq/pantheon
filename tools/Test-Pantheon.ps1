@@ -5797,7 +5797,7 @@ info={
         Test-Check 'Ledger kept: a record holds marks, numbers and times only, and is good until the first mission leaves the ones judged again (three days after its start); the old way leaves none' {
             $hydStart = [long]$hyd.startedAt + $lkDelta
             $lkRec['judged'] -eq 2 -and $lkRec['count'] -eq 2 -and $lkRec['none'] -eq $false -and $lkRec['since'] -eq $hydStart -and $lkRec['until'] -eq ($hydStart + 3 * 86400000) -and $lkRec['now'] -ge $lkNow -and $lkRec['now'] -le [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -and
-            @($lkRec.Keys | Where-Object { @('accounts', 'profile', 'sessions', 'none', 'ledger', 'count', 'waiting', 'now', 'until', 'judged', 'since', 'timeline', 'boosters') -notcontains $_ }).Count -eq 0 -and
+            @($lkRec.Keys | Where-Object { @('accounts', 'profile', 'sessions', 'none', 'ledger', 'count', 'waiting', 'now', 'until', 'judged', 'since', 'loadoutFrom', 'timeline', 'boosters') -notcontains $_ }).Count -eq 0 -and $lkRec['loadoutFrom'] -is [long] -and $lkRec['loadoutFrom'] -eq 0 -and
             @($lkRec.Values | Where-Object { $_ -is [string] }).Count -eq 6 -and @($lkRec.Values | Where-Object { $_ -is [string] -and $_ -notmatch '^[A-Za-z0-9+/]{43}=$' }).Count -eq 0 -and @($lkRec['waiting']).Count -eq 0 -and $null -eq (& $lkRecordOf $lkB) }
 
         # What the ledger takes from a session file, and what it does not.
@@ -6133,6 +6133,126 @@ info={
         (& $hsFlagged $hs2 $hsStay) -and [string]$hs2.rows[$hsStay].missionType -eq 'MT_SURVIVAL' -and
         (& $hsFlagged $hs4 $hsShip) -and (& $hsFlagged $hs4 $hsInside) -and (& $hsPlain $hs4 $hsLost) -and [string]$hs4.rows[$hsLost].missionType -eq 'MT_HIGHWAY' -and
         $hsOwn.Count -eq 2 -and @($hsOwn | Where-Object { -not (& $hsPlain $hs4 $_) }).Count -eq 0 }
+    # --- (2026-12-15) A mission's loadout when its record lies further back than the snapshots read ---
+    # A loadout is written into history only when it changed, and a working-out reads the snapshots since its oldest
+    # mission plus the one before it. A mission whose loadout record lay further back got no loadout, and one that
+    # had it lost it once the missions before it were no longer judged again. The history records here are written
+    # by hand, so that their file names (the import's time) lie in the past: three before a mission that is two days
+    # old, of which only the oldest recorded a loadout, and one after it.
+    $loNow = [long]$lkNow; $loHour = [long]3600000
+    $loBegan = $loNow - 48 * $loHour
+    $loKey = 'c' * 64
+    $loFolder = { param([string]$Name) $set = [pscustomobject]@{ DataRoot = (Join-Path $scratch ($Name + '\data')); ConfigRoot = (Join-Path $scratch ($Name + '\config')) }; [void](New-Item -ItemType Directory -Path (Join-Path $set.DataRoot ('accounts\' + $loKey + '\history')) -Force); $set }
+    $loFileOf = { param($Set, [long]$At) Join-Path $Set.DataRoot ('accounts\' + $loKey + '\history\' + [string]$At + '.json') }
+    $loRecord = {
+        param($Set, [long]$At, [long]$Had, [long]$Has, [string]$Preset = '')
+        $r = [ordered]@{ at = $At; sourceTime = $At - 1000; source = 'aleca'; first = $false; changes = [ordered]@{ 'cur:RegularCredits' = @($Had, $Has) } }
+        if ($Preset) { $r.loadout = [ordered]@{ normal = [ordered]@{ id = 'bbbbbbbbbbbbbbbbbbbb0001'; name = $Preset; items = [ordered]@{ frame = 'aaaaaaaaaaaaaaaaaaaa1001' }; configs = [ordered]@{ frame = 0 } }; companion = [ordered]@{ name = $Preset } } }
+        [IO.File]::WriteAllText((& $loFileOf $Set $At), ($r | ConvertTo-Json -Depth 8 -Compress), $lkUtf8)
+    }
+    $loMission = { param([string]$Id) [pscustomobject]@{ id = $Id; startedAt = $loBegan; endedAt = $loBegan + 600000; outcomeAt = $loBegan + 590000; used = @([pscustomobject]@{ slot = 'SUIT_SLOT'; itemId = 'aaaaaaaaaaaaaaaaaaaa1001' }) } }
+    $loToldMark = { param($List) & (Get-Module Pantheon.EeLog) { param($x) Get-PantheonEeToldMark -Told $x } $List }
+    $loH1 = $loBegan - 5 * $loHour; $loH2 = $loBegan - 3 * $loHour; $loH3 = $loBegan - $loHour; $loH4 = $loBegan + 660000
+    $loA = & $loFolder 'lo-reach'
+    & $loRecord $loA $loH1 1 2 '01. MADE UP'; & $loRecord $loA $loH2 2 3; & $loRecord $loA $loH3 3 4; & $loRecord $loA $loH4 4 9
+    $loTold = @{ timeline = (New-Object System.Collections.ArrayList); boosters = (New-Object System.Collections.ArrayList) }
+    $loM1 = & $loMission 'made-up-lo-1'; $loErr1 = ''
+    try { Set-PantheonMissionAttribution -Settings $loA -Key $loKey -Missions @($loM1) -NowMs $loNow -Kept $loTold } catch { $loErr1 = $_.Exception.Message }
+    Test-Check 'Ledger loadout (2026-12-15): a mission whose loadout was recorded further back than the snapshots read gets that loadout; the record is brought in for its loadout alone (the window and the gains are those of the snapshots around the mission), and only when the snapshot before the mission recorded none' {
+        if ($loErr1) { throw $loErr1 }
+        $loTl = @(Get-PantheonSnapshotTimeline -Settings $loA -Key $loKey -SinceMs $loBegan)
+        $loNear = @{ loadoutFrom = 'not told' }; $loTl2 = @(Get-PantheonSnapshotTimeline -Settings $loA -Key $loKey -SinceMs ($loH1 + 1) -Found $loNear)
+        $loM1.loadout -and $loM1.loadout.preset.name -eq '01. MADE UP' -and $loM1.loadout.snapshotAt -eq ($loH1 - 1000) -and $loM1.loadout.matchesUsed -eq $true -and $loM1.loadout.companion -eq '01. MADE UP' -and
+        $loM1.snapshots.before -eq ($loH3 - 1000) -and $loM1.snapshots.after -eq ($loH4 - 1000) -and $loM1.confidence -eq 'full' -and $loM1.windowMissions -eq 1 -and
+        @($loM1.changes.Keys).Count -eq 1 -and $loM1.changes['cur:RegularCredits'][0] -eq 4 -and $loM1.changes['cur:RegularCredits'][1] -eq 9 -and
+        $loTl.Count -eq 3 -and $loTl[0].loadoutOnly -eq $true -and $loTl[0].t -eq ($loH1 - 1000) -and $null -eq $loTl[0].changes -and @($loTl | Where-Object { $_.loadoutOnly }).Count -eq 1 -and
+        $loTl2.Count -eq 4 -and @($loTl2 | Where-Object { $_.loadoutOnly }).Count -eq 0 -and $loNear['loadoutFrom'] -eq '' -and
+        [string]$loTold['loadoutFrom'] -eq [string]$loH1 -and $loTold['timeline'].Count -eq 3 -and [string]$loTold['timeline'][2].path -eq (& $loFileOf $loA $loH1) -and
+        @($loTold['timeline'] | Where-Object { [string]$_.path -eq (& $loFileOf $loA $loH2) }).Count -eq 0
+    }
+    Test-Check 'Ledger loadout (2026-12-15): the kept answer reads that one record again and nothing else from before the snapshots: the same files give the same mark, a change to that record or leaving it out gives another' {
+        if ($loErr1) { throw $loErr1 }
+        $loAgain = { param([string]$From) $l = New-Object System.Collections.ArrayList; [void](Get-PantheonSnapshotTimeline -Settings $loA -Key $loKey -SinceMs ([long]$loTold['since']) -Told $l -TellOnly -LoadoutFrom $From); & $loToldMark $l }
+        $loWas = & $loToldMark $loTold['timeline']
+        $loSame = & $loAgain ([string]$loTold['loadoutFrom']); $loWithout = & $loAgain ''; $loWrong = & $loAgain ([string]$loH2)
+        $loP1 = & $loFileOf $loA $loH1; $loText = [IO.File]::ReadAllText($loP1, $lkUtf8)
+        [IO.File]::WriteAllText($loP1, ($loText + ' '), $lkUtf8); $loOther = & $loAgain ([string]$loTold['loadoutFrom'])
+        [IO.File]::WriteAllText($loP1, $loText, $lkUtf8); $loBack = & $loAgain ([string]$loTold['loadoutFrom'])
+        [long]$loTold['since'] -eq $loBegan -and $loSame -ceq $loWas -and $loWithout -cne $loWas -and $loWrong -cne $loWas -and $loOther -cne $loWas -and $loBack -ceq $loWas
+    }
+    $loB = & $loFolder 'lo-nobefore'
+    & $loRecord $loB $loH1 1 2 '01. MADE UP'; & $loRecord $loB $loH2 2 3; & $loRecord $loB $loH4 4 9
+    [IO.File]::WriteAllText((& $loFileOf $loB $loH3), '{', $lkUtf8)
+    $loM2 = & $loMission 'made-up-lo-2'; $loErr2 = ''
+    try { Set-PantheonMissionAttribution -Settings $loB -Key $loKey -Missions @($loM2) -NowMs $loNow } catch { $loErr2 = $_.Exception.Message }
+    Test-Check 'Ledger loadout (2026-12-15): a record brought in for its loadout is no mission''s "before": with the snapshot before the mission unreadable the mission has no window and no gains, as before, and still its loadout' {
+        if ($loErr2) { throw $loErr2 }
+        $loM2.confidence -eq 'no-snapshot' -and $null -eq $loM2.snapshots.before -and $loM2.snapshots.after -eq ($loH4 - 1000) -and $loM2.windowMissions -eq 0 -and @($loM2.changes.Keys).Count -eq 0 -and
+        $loM2.loadout -and $loM2.loadout.preset.name -eq '01. MADE UP' -and $loM2.loadout.snapshotAt -eq ($loH1 - 1000)
+    }
+    $loC = & $loFolder 'lo-less'
+    & $loRecord $loC $loH3 3 4; & $loRecord $loC $loH4 4 9
+    $loM3 = & $loMission 'made-up-lo-3'; $loM3 | Add-Member -NotePropertyName confidence -NotePropertyValue 'full'
+    $loM3 | Add-Member -NotePropertyName loadout -NotePropertyValue ([pscustomobject]@{ preset = [pscustomobject]@{ id = 'bbbbbbbbbbbbbbbbbbbb0009'; name = 'KEPT' }; snapshotAt = ($loH1 - 1000); matchesUsed = $true })
+    $loM4 = & $loMission 'made-up-lo-4'; $loErr3 = ''
+    try { Set-PantheonMissionAttribution -Settings $loC -Key $loKey -Missions @($loM3, $loM4) -NowMs $loNow } catch { $loErr3 = $_.Exception.Message }
+    Test-Check 'Ledger loadout (2026-12-15): a mission that had a loadout keeps it when history no longer shows one; a mission that never had one and finds none has none' {
+        if ($loErr3) { throw $loErr3 }
+        $loM3.loadout -and $loM3.loadout.preset.name -eq 'KEPT' -and $loM3.loadout.snapshotAt -eq ($loH1 - 1000) -and $loM3.windowMissions -eq 2 -and
+        $null -ne $loM4.PSObject.Properties['loadout'] -and $null -eq $loM4.loadout -and $loM4.confidence -eq 'shared-window'
+    }
+    # The same through the ledger, in two folders with the made-up data of the kept-answer checks: the history
+    # records get the names of their own times (in the past) and two records without a loadout are put between the
+    # first one, which recorded the loadout, and the first mission. Each round is written the new way in the one
+    # folder and the old way in the other.
+    foreach ($loName in 'lo-a', 'lo-b') { Copy-Item -LiteralPath (Join-Path $scratch 'lk-base') -Destination (Join-Path $scratch $loName) -Recurse }
+    $loLa = & $lkSettingsOf 'lo-a'; $loLb = & $lkSettingsOf 'lo-b'
+    $loPast = {
+        param($set)
+        $dir = Join-Path (& $lkAccountDir $set) 'history'; $began = $null
+        foreach ($f in @(& $lkHistory $set)) {
+            $text = [IO.File]::ReadAllText($f.FullName, $lkUtf8); $when = [long](($text | ConvertFrom-Json).sourceTime)
+            if ($null -eq $began) { $began = $when }
+            [IO.File]::WriteAllText((Join-Path $dir ([string]($when + 1000) + '.json')), $text, $lkUtf8); Remove-Item -LiteralPath $f.FullName -Force
+        }
+        foreach ($gap in 20000, 40000) { [IO.File]::WriteAllText((Join-Path $dir ([string]($began + $gap + 1000) + '.json')), ('{"at":' + [string]($began + $gap + 1000) + ',"sourceTime":' + [string]($began + $gap) + ',"source":"aleca","first":false,"changes":{}}'), $lkUtf8) }
+    }
+    $loTouch = { param($set, [int]$Which) $p = @(& $lkHistory $set)[$Which].FullName; [IO.File]::WriteAllText($p, ([IO.File]::ReadAllText($p, $lkUtf8) + ' '), $lkUtf8) }
+    $loRound = {
+        param([scriptblock]$Change = $null)
+        if ($Change) { foreach ($set in $loLa, $loLb) { & $Change $set } }
+        $countA = Update-PantheonMissionLedger -Settings $loLa
+        $last = & $lkLast
+        $countB = Update-PantheonMissionLedger -Settings $loLb -Whole
+        $textA = & $lkLedgers $loLa; $textB = & $lkLedgers $loLb
+        $byName = @{}; foreach ($line in @(& $hsLinesOf $loLa)) { $row = $line | ConvertFrom-Json; $byName[[string]$row.name] = $row }
+        [pscustomobject]@{ same = ($textA -ceq $textB -and $countA -eq $countB); did = $(if ($last) { @($last['did']) -join ',' } else { 'nothing told' }); why = $(if ($last) { [string]$last['why'] } else { '' }); rows = $byName }
+    }
+    $loSettle = {
+        $all = $true; $r = $null
+        foreach ($i in 1..4) { $r = & $loRound; if (-not $r.same) { $all = $false }; if ($r.did -notmatch 'whole|nothing') { break } }
+        [pscustomobject]@{ same = $all; did = $r.did }
+    }
+    $loR1 = $null; $loR2 = $null; $loR3 = $null; $loR4 = $null; $loR5 = $null; $loT1 = [long]0; $loErr4 = ''
+    try {
+        $eeBothWays['ledgerSkip'] = $true
+        $loR1 = & $loRound $loPast
+        $loT1 = [long]@(& $lkHistory $loLa)[0].BaseName - 1000
+        $loR2 = & $loSettle
+        $loR3 = & $loRound { param($set) & $loTouch $set 1 }
+        $loR4 = & $loRound { param($set) & $loTouch $set 0 }
+        $loR5 = & $loSettle
+    } catch { $loErr4 = $_.Exception.Message } finally { $eeBothWays.Remove('ledgerSkip') }
+    Test-Check 'Ledger loadout (2026-12-15), through the ledger: with the loadout''s record three records before the first mission, that mission has the loadout and the snapshot just before it as its "before"; the new way and the old way write the same ledger, and the next call is answered from the kept record' {
+        if ($loErr4) { throw $loErr4 }
+        $loHy = $loR1.rows['Hydron']; $loMa = $loR1.rows['Mantle']
+        $loR1.same -and $loR1.did -eq 'whole' -and $loHy.loadout.preset.name -eq '01. MADE UP' -and $loHy.loadout.snapshotAt -eq $loT1 -and $loHy.snapshots.before -eq ($loT1 + 40000) -and
+        $loMa.loadout.preset.name -eq '02. OTHER' -and $loR2.same -and $loR2.did -eq 'kept'
+    }
+    Test-Check 'Ledger loadout (2026-12-15), through the ledger: a change to the loadout''s record is noticed and the account worked out again; a change to a record on the way back to it is not looked for (history records are written once); both ways write the same ledger throughout' {
+        if ($loErr4) { throw $loErr4 }
+        $loR3.same -and $loR3.did -eq 'kept' -and $loR4.same -and $loR4.did -eq 'whole' -and $loR4.why -eq 'the snapshots' -and $loR5.same -and $loR5.did -eq 'kept'
+    }
     # (2026-12-15) The suite clears its own earlier runs: tried on a made-up tests\out inside this run's folder.
     $prRoot = Join-Path $scratch 'prune-check'; $prOut = Join-Path $prRoot 'tests\out'; $prElse = Join-Path $prRoot 'elsewhere'
     try {
