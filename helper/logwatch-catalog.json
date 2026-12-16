@@ -2830,6 +2830,41 @@
       "prefix": "Sys [Info]: Local player ",
       "status": "noise",
       "note": "(2026-12-15) a squad loadout request (players named: never kept)"
+    },
+    {
+      "prefix": "Replaced ability at ",
+      "status": "noise",
+      "note": "(2026-12-15) A companion swapping in its own ability (a hound's StealEximusDummySuitAbility): nothing for the timeline."
+    },
+    {
+      "prefix": "Regeneration.lua: Attempted to call EnterAura on a null avatar",
+      "status": "noise",
+      "note": "(2026-12-15) An aura script's error, thousands of times in an Icebind run."
+    },
+    {
+      "prefix": "SignalBridgeEvent.lua: Linking ",
+      "status": "noise",
+      "note": "(2026-12-15) Icebind's Signal Bridge linking players and its consoles; names players: never kept."
+    },
+    {
+      "prefix": "SignalBridgeEvent.lua: Unlinking ",
+      "status": "noise",
+      "note": "(2026-12-15) Icebind's Signal Bridge unlinking; names players: never kept."
+    },
+    {
+      "prefix": "NemesisMission.lua: no nemesis in loadout",
+      "status": "noise",
+      "note": "(2026-12-15) No Kuva Lich or Sister along: nothing to tell."
+    },
+    {
+      "prefix": "FocusBoost.lua: ",
+      "status": "noise",
+      "note": "(2026-12-15) A Focus orb's boost; the orb itself is told from its own line."
+    },
+    {
+      "prefix": "Event.lua: ReplicaInit!",
+      "status": "noise",
+      "note": "(2026-12-15) An Icebind event's script starting on a client; its ModeState lines are told."
     }
   ]
 }

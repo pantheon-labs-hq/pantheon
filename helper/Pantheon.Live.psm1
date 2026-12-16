@@ -511,7 +511,57 @@ function Use-PantheonLiveClientInfo {
     $ci = $Live.clientInfo; $Live['clientInfo'] = $null
     $A['client'] = $true   # only a client's log has its MissionInfo in JSON
     if ($ci.faction) { $A.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
-    if ($null -ne $ci.min) { $A.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
+    # (2026-12-16) Levels of 999 are no levels (Icebind's MissionInfo says 999 for every enemy).
+    if ($null -ne $ci.min -and [int]$ci.min -lt 999) { $A.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
+    # (2026-12-16) Icebind: its MissionInfo's metadata (JSON in a string) says KuvaPath and what the run holds.
+    if ($ci.Contains('meta') -and $ci.meta) {
+        $md = $null
+        try { $md = ([string]$ci.meta -replace '\\"', '"') | ConvertFrom-Json } catch { $md = $null }
+        if ($md -and $md.PSObject.Properties['KuvaPath'] -and $md.KuvaPath) { Set-PantheonLiveIcebind -Live $Live -A $A -Md $md -Tiles ([string]$ci['kp']) -Type $(if ($A.missionType) { [string]$A.missionType } else { [string]$ci['mt'] }) -At $At }
+    }
+}
+
+# (2026-12-16) A code's words: "VoidEnergyOverload" "Void Energy Overload", "OrokinTowerDerelict" "Orokin Tower Derelict".
+function ConvertTo-PantheonLiveWords {
+    param([string]$Code)
+    return ($Code -creplace '([a-z0-9])([A-Z])', '$1 $2' -creplace '([A-Z]+)([A-Z][a-z])', '$1 $2').Trim()
+}
+
+# (2026-12-16, asked: "The icebind can be any changing set of mission faction and objective types on any tileset";
+# "Keep the whole squad's personal complications too") An Icebind run from the Yuvan Peak relay, as a client's
+# MissionInfo gives it: named by its objective, faction and tileset ("Icebind: Survival, Corpus (Orokin Moon)", the
+# tileset from its level, /Lotus/Levels/Proc/KuvaPath/KPOrokinMoonSurvival, the objective's word taken off), and its
+# metadata kept on the mission (icebind: events, complications, each player's personal modifiers, the player's own as
+# you) and told on the timeline. Players' names are kept only here, as the downs' are.
+function Set-PantheonLiveIcebind {
+    param($Live, $A, $Md, [string]$Tiles, [string]$Type, [long]$At)
+    $type = (Get-Culture).TextInfo.ToTitleCase(($Type -replace '^MT_', '' -replace '_', ' ').ToLower())
+    $tile = ''
+    if ($Tiles) {
+        $tw = @((ConvertTo-PantheonLiveWords -Code $Tiles) -split ' ')
+        $last = [string]$tw[-1]
+        if ($tw.Count -gt 1 -and $last.Length -ge 4 -and ($type -replace ' ', '').ToLower().Contains($last.Substring(0, [Math]::Min(5, $last.Length)).ToLower())) { $tw = @($tw[0..($tw.Count - 2)]) }
+        $tile = $tw -join ' '
+    }
+    $parts = @(@($type, [string]$A['faction']) | Where-Object { $_ })
+    $A.name = 'Icebind' + $(if ($parts.Count) { ': ' + ($parts -join ', ') } else { '' }) + $(if ($tile) { " ($tile)" } else { '' })
+    $ev = @(@($Md.PSObject.Properties['Events'] | ForEach-Object { $_.Value }) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { ConvertTo-PantheonLiveWords -Code ([string]$_) })
+    $cx = @(@($Md.PSObject.Properties['Complications'] | ForEach-Object { $_.Value }) | ForEach-Object { $_ } | Where-Object { $_ } | ForEach-Object { ConvertTo-PantheonLiveWords -Code ([string]$_) })
+    $who = [ordered]@{}
+    if ($Md.PSObject.Properties['PersonalModifiers'] -and $Md.PersonalModifiers) {
+        foreach ($p in $Md.PersonalModifiers.PSObject.Properties) {
+            foreach ($n in @($p.Value)) { $nm = ([string]$n -replace '\p{Co}', '').Trim(); if (-not $nm) { continue }; if (-not $who.Contains($nm)) { $who[$nm] = New-Object System.Collections.ArrayList }; [void]$who[$nm].Add((ConvertTo-PantheonLiveWords -Code $p.Name)) }
+        }
+    }
+    $me = $(if ($Live.self) { ([string]$Live.self -replace '\p{Co}', '').Trim() } else { '' })
+    $squad = @(foreach ($k in $who.Keys) { @{ name = $k; modifiers = @($who[$k]); you = [bool]($me -and $k -eq $me) } })
+    $mine = @($squad | Where-Object { $_.you } | ForEach-Object { $_.modifiers } | ForEach-Object { $_ })
+    $A['icebind'] = @{ type = $type; tileset = $tile; events = $ev; complications = $cx; squad = $squad; you = $mine }
+    if ($ev.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Icebind events: ' + ($ev -join ', ')) }
+    if ($cx.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Complications: ' + ($cx -join ', ')) }
+    if ($mine.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'objective' -Text ('Your modifier: ' + ($mine -join ', ')) }
+    $others = @($squad | Where-Object { -not $_.you } | ForEach-Object { "$($_.name): $($_.modifiers -join ', ')" })
+    if ($others.Count) { Add-PantheonLiveEvent -Live $Live -At $At -Kind 'squad' -Text ('Squad modifiers: ' + ($others -join '; ')) }
 }
 
 # A companion's body as the log names it (Brysko's hound is an ability, Railjack crew are not companions).
@@ -715,6 +765,17 @@ $script:LiveRules = @(
     # booster column, as the account copy has it only once AlecaFrame reads the account again.
     @{ key = 'LotusProfileData::SendHubBlessing /Lotus/Types/StoreItems/Boosters/'; rx = 'SendHubBlessing /Lotus/Types/StoreItems/Boosters/(?<t>\w+Blessing)StoreItem'; name = 'blessing' }
     @{ key = 'LotusProfileData::AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/'; rx = 'AddPendingHubBlessing /Lotus/Types/StoreItems/Boosters/(?<t>\w+Blessing)StoreItem'; name = 'blessing' }
+    # (2026-12-16) An Icebind run's level (its tileset) and its metadata (events, complications, personal modifiers).
+    @{ key = '    "missionType" : "MT_'; rx = '^\s+"missionType" : "(?<mt>MT_\w+)"'; name = 'clientInfo'; what = 'mt' }
+    # (2026-12-16, asked) An Icebind run's events as they go ("AntiVoidSurgeEvent.lua: ModeState = START (AntiVoidSurge)":
+    # WAITING, START, RUNNING, HACKED, KEYS_DROPPED, UNLOCKED, COMPLETED, CLEARED), its treasure room at the end
+    # ("Valid ExtractionTrigger for KuvaPath with tag TreasureRoomExtractionTrigger") and its reward screens
+    # ("Created /Lotus/Interface/SurvivalReward.swf"), told on the timeline.
+    @{ key = 'Event.lua: ModeState = '; rx = 'Script \[Info\]: \w+Event\.lua: ModeState = (?<s>[A-Z_]+) \((?<k>\w+)\)'; name = 'icebindStep'; what = 'event' }
+    @{ key = 'ExtractionTrigger for KuvaPath with tag TreasureRoom'; rx = 'ExtractionTrigger for KuvaPath with tag TreasureRoom'; name = 'icebindStep'; what = 'treasure' }
+    @{ key = 'Created /Lotus/Interface/SurvivalReward.swf'; rx = 'Created /Lotus/Interface/SurvivalReward\.swf'; name = 'icebindStep'; what = 'reward' }
+    @{ key = '    "levelOverride" : "/Lotus/Levels/Proc/KuvaPath/KP'; rx = '^\s+"levelOverride" : "/Lotus/Levels/Proc/KuvaPath/KP(?<t>\w+)"'; name = 'clientInfo'; what = 'kp' }
+    @{ key = '    "metadata" : "{'; rx = '^\s+"metadata" : "(?<j>\{.*\})",?\s*$'; name = 'clientInfo'; what = 'meta' }
     @{ key = '    "faction" : "FC_'; rx = '^\s+"faction" : "FC_(?<f>\w+)"'; name = 'clientInfo'; what = 'faction' }
     @{ key = '    "minEnemyLevel" : '; rx = '^\s+"minEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'min' }
     @{ key = '    "maxEnemyLevel" : '; rx = '^\s+"maxEnemyLevel" : (?<n>\d+)'; name = 'clientInfo'; what = 'max' }
@@ -1177,19 +1238,24 @@ function Get-PantheonLiveBoosterColumn {
         }
     }
     # (2026-12-16, asked: "the blessings to be in their own column directly to the left of the boosters, with matching
-    # blessings parallel to the corresponding booster") Each circle's place: col 0 (the right column) for boosters,
-    # events and relic boosters, a row each in turn; col 1 (left of it) for blessings, on the row of the first circle of
-    # their kind in the right column, else on rows below all of those, in turn.
-    $row = 0
-    foreach ($it in $items) { if ($it.ring -ne 'blessing') { $it.col = 0; $it.row = $row; $row++ } }
-    $extra = $row
+    # blessings parallel to the corresponding booster") Each circle's place: a row per kind (Affinity, Credit, ...: the
+    # kinds' order), a column per ring, right to left: boosters, blessings, event boosters, relic boosters (only those
+    # there are). So a kind's booster, blessing, event and relic boost sit side by side, and a fissure's relic boosters add
+    # no rows (eleven rows made every circle too small). A blessing with no other circle of its kind (Damage, Narin) takes
+    # a row below the rest. One circle a cell: an event's second code of a kind (credits picked up and from missions) is
+    # left out.
+    $cols = @(@('booster', 'blessing', 'event', 'relic') | Where-Object { $r = $_; @($items | Where-Object { $_.ring -eq $r }).Count })
+    $rowOf = @{}; $row = 0
+    foreach ($kd in $script:LiveBoostKinds) { if (@($items | Where-Object { $_.kind -eq $kd.id -and $_.ring -ne 'blessing' }).Count) { $rowOf[$kd.id] = $row; $row++ } }
+    foreach ($kd in $script:LiveBoostKinds) { if (-not $rowOf.ContainsKey($kd.id) -and @($items | Where-Object { $_.kind -eq $kd.id }).Count) { $rowOf[$kd.id] = $row; $row++ } }
+    $taken = @{}; $out = New-Object System.Collections.ArrayList
     foreach ($it in $items) {
-        if ($it.ring -ne 'blessing') { continue }
-        $it.col = 1
-        $mate = @($items | Where-Object { $_.ring -ne 'blessing' -and $_.kind -eq $it.kind } | Select-Object -First 1)
-        if ($mate.Count) { $it.row = $mate[0].row } else { $it.row = $extra; $extra++ }
+        $it.row = $rowOf[$it.kind]; $it.col = [Array]::IndexOf($cols, $it.ring)
+        $cell = "$($it.row),$($it.col)"
+        if ($taken.ContainsKey($cell)) { continue }
+        $taken[$cell] = $true; [void]$out.Add($it)
     }
-    return $items.ToArray()
+    return $out.ToArray()
 }
 
 function Get-PantheonLiveFissureBonus {
@@ -2031,14 +2097,41 @@ function Add-PantheonLiveLines {
                     $a.faction = ConvertTo-PantheonLiveFactionName -Code $m.Groups['f'].Value
                 }
             }
+            'icebindStep' {
+                if (-not $a -or $a.kind -ne 'mission') { break }
+                switch ($rule.what) {
+                    'event' {
+                        $st = $m.Groups['s'].Value
+                        if ($st -eq 'WAITING') { break }
+                        $key = $m.Groups['k'].Value + '|' + $st
+                        if (-not $a.Contains('icebindSeen') -or -not $a.icebindSeen) { $a['icebindSeen'] = @{} }
+                        if ($a.icebindSeen.ContainsKey($key)) { break }
+                        $a.icebindSeen[$key] = $at
+                        $words = @{ START = 'started'; RUNNING = 'running'; HACKED = 'hacked'; KEYS_DROPPED = 'keys dropped'; UNLOCKED = 'unlocked'; COMPLETED = 'completed'; CLEARED = 'cleared'; FAILED = 'failed' }
+                        $sw = $(if ($words.ContainsKey($st)) { $words[$st] } else { ($st -replace '_', ' ').ToLower() })
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text ((ConvertTo-PantheonLiveWords -Code $m.Groups['k'].Value) + ': ' + $sw)
+                    }
+                    'treasure' {
+                        if ($a.Contains('treasureAt') -and $a.treasureAt) { break }
+                        $a['treasureAt'] = $at
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Entered the treasure room' -Notify
+                    }
+                    'reward' {
+                        if (-not ($a.Contains('icebind') -and $a.icebind)) { break }
+                        $a['rewardScreens'] = 1 + $(if ($a.Contains('rewardScreens')) { [int]$a.rewardScreens } else { 0 })
+                        # Every 30 s to a minute in a run: one line, counted (folded while they come within 2 minutes).
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Reward screen' -Fold 'Reward screen'
+                    }
+                }
+            }
             'blessing' {
                 if (-not $Live.Contains('blessings') -or -not $Live.blessings) { $Live['blessings'] = @{} }
                 $Live.blessings[$m.Groups['t'].Value] = $at
             }
             'clientInfo' {
-                if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 120000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null } }
+                if (-not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($at - [long]$Live.clientInfo.at) -gt 120000) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null; kp = $null; meta = $null; mt = $null } }
                 $ci = $Live.clientInfo
-                switch ($rule.what) { 'faction' { $ci.faction = $m.Groups['f'].Value } 'min' { $ci.min = [int]$m.Groups['n'].Value } 'max' { $ci.max = [int]$m.Groups['n'].Value } }
+                switch ($rule.what) { 'mt' { $ci['mt'] = $m.Groups['mt'].Value } 'kp' { $ci['kp'] = $m.Groups['t'].Value } 'meta' { $ci['meta'] = $m.Groups['j'].Value } 'faction' { $ci.faction = $m.Groups['f'].Value } 'min' { $ci.min = [int]$m.Groups['n'].Value } 'max' { $ci.max = [int]$m.Groups['n'].Value } }
             }
             'enemySpec' {
                 if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('faction') -and $a.faction)) { $a.faction = (Get-Culture).TextInfo.ToTitleCase($m.Groups['f'].Value.ToLowerInvariant()) }
@@ -2614,6 +2707,8 @@ function Add-PantheonLiveLines {
                     # (2026-12-14) An enemy's own copy of a gun ("Tau Sniper Rifle AI"): told without the "AI".
                     # (2026-12-15) Also inside the name: a Rogue Voidrig's "NechroTechAILongGun" is the Nechro Tech Long Gun.
                     if ($withText) { $withText = $withText -creplace '\s+AI$', '' -creplace '\bAI(?=[A-Z][a-z])', '' }
+                    # (2026-12-16) An Icebind event's hazard ("Anti Void Surge Event Script Trigger"): "the Anti Void Surge event".
+                    if ($withText -cmatch '^(?<e>.+?) Event Script Trigger$') { $withText = 'the ' + $Matches['e'] + ' event' }
                     $text = "$name $verb" + $(if ($src.Count) { ' by ' + ($src -join ' ') } else { '' }) + $(if ($withText) { " (with $withText)" } else { '' })
                     $notify = ($what -eq 'player' -and $name -ne 'You')
                     # (2026-12-13, the owner's tank hunt) A named copy of a companion (a clone, "Laika", "Hound") dies outright
@@ -3315,4 +3410,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

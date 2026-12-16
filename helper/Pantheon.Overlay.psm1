@@ -337,7 +337,7 @@ namespace Pantheon {
                 $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 22, 24, 30))
                 $i = 0
                 foreach ($d in @($boostBox.data)) {
-                    # (2026-12-16) Its row and column (col 0 the right one, 1 the blessings left of it).
+                    # (2026-12-16) Its row (its kind) and column (0 the right one: boosters, then blessings, events, relic boosters).
                     $cx = [single]($boostF.Width - 42 * $k - [int]$d['col'] * 84 * $k)
                     $cy = [single]($r + 4 * $k + [int]$d['row'] * $step)
                     $c = $(if ($d.ring -eq 'relic') { @(230, 200, 110) } elseif ($d.ring -eq 'event') { @(232, 140, 64) } elseif ($d.ring -eq 'blessing') { @(236, 236, 240) } elseif ($kindCol.ContainsKey([string]$d.short)) { $kindCol[[string]$d.short] } else { @(200, 200, 200) })
@@ -686,7 +686,12 @@ namespace Pantheon {
                     $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)"
                     if ($bkey -ne $boostBox.key) {
                         $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
-                        $k = $ba.Height / 1080.0; $boostBox.k = $k
+                        # (2026-12-16) The columns keep to a band, rows 300 to 785 of 1080 (below a squad's health bars at
+                        # the top right, above the companion's bar): with more rows than fit, every circle, text and gap is
+                        # made smaller together (to no less than 0.55 of its size). $k: pixels per 1080-high row, times that.
+                        $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
+                        $bFit = [Math]::Max(0.55, [Math]::Min(1.0, (785 - 300) / (76.0 * $bRows + 8)))
+                        $k = $ba.Height / 1080.0 * $bFit; $boostBox.k = $k
                         $bpx = [int][Math]::Max(11, 14 * $k)
                         if ($bpx -ne $boostBox.px) {
                             if ($boostBox.font) { $boostBox.font.Dispose() }; if ($boostBox.small) { $boostBox.small.Dispose() }
@@ -702,11 +707,10 @@ namespace Pantheon {
                                 try { if ([System.IO.File]::Exists($ip)) { $ms = New-Object System.IO.MemoryStream (, [System.IO.File]::ReadAllBytes($ip)); $boostBox.imgs[$ip] = New-Object System.Drawing.Bitmap $ms } } catch { }
                             }
                         }
-                        # At the right edge, below the minimap (about 270 rows down), one circle and its time every 76 rows.
-                        $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
+                        # At the right edge from row 300, one circle and its time every 76 (fitted) rows.
                         $bCols = 1 + [int](@($bd | ForEach-Object { [int]$_['col'] }) | Measure-Object -Maximum).Maximum
                         $bw = [int](84 * $bCols * $k); $bh = [int]((76 * $bRows + 8) * $k)
-                        $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $k)), ([int]($ba.Y + 270 * $k)), $bw, $bh
+                        $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $ba.Height / 1080.0)), ([int]($ba.Y + 300 * $ba.Height / 1080.0)), $bw, $bh
                         if (-not $boostF.Visible) { $boostF.Show() }
                         $boostF.Invalidate()
                     }

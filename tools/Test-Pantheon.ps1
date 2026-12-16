@@ -5076,10 +5076,11 @@ info={
         (Format-PantheonOverlayBoostTime -To ($bcNow + 754000) -NowMs $bcNow) -eq '12:34' -and (Format-PantheonOverlayBoostTime -To 0 -NowMs $bcNow) -eq 'mission' -and (Format-PantheonOverlayBoostTime -To ($bcNow - 5) -NowMs $bcNow) -eq 'ended' }
     $bcRows = @(Get-PantheonLiveBoosterColumn -Spans $bcSpans -NowMs $bcNow -Activity @{ kind = 'mission'; relicRounds = 6; missionType = 'MT_SURVIVAL' })
     $bcPlace = @($bcRows | ForEach-Object { "$($_.ring):$($_.kind)@$($_.row),$($_.col)" }) -join ' '
-    Test-Check 'Live (2026-12-16): blessings in their own column left of the boosters, each on its booster''s row; one with no booster of its kind below them all' {
-        if ($bcPlace -notlike '*blessing:affinity@0,1*') { Write-Host "    places: $bcPlace" }
-        $bcPlace -like 'booster:affinity@0,0 booster:modchance@1,0 booster:resource@2,0 blessing:affinity@0,1 event:affinity@3,0 relic:affinity@4,0 *' -and
-        (@($blCol | ForEach-Object { "$($_.kind)@$($_.row),$($_.col):$($_.mult)" }) -join ' ') -eq 'affinity@0,1:+25% narin@1,1:cold' }
+    Test-Check 'Live (2026-12-16): a row per kind, a column per ring (boosters, blessings left of them, events, relic boosters): a kind''s circles side by side; a blessing with no other circle of its kind below them all' {
+        $bcWant = 'booster:affinity@0,0 booster:modchance@4,0 booster:resource@2,0 blessing:affinity@0,1 event:affinity@0,2 relic:affinity@0,3 relic:credit@1,3 relic:resource@2,3 relic:resourcechance@3,3'
+        if ($bcPlace -ne $bcWant) { Write-Host "    places: $bcPlace" }
+        $bcPlace -eq $bcWant -and
+        (@($blCol | ForEach-Object { "$($_.kind)@$($_.row),$($_.col):$($_.mult)" }) -join ' ') -eq 'affinity@0,0:+25% narin@1,0:cold' }
     Test-Check 'Overlay (2026-12-15): a piece that cannot be worked out is told once by its name and taken away, and the other pieces go on' {
         $ovFault.Count -eq 1 -and $ovFault[0] -like 'the boss ring: *not a number*' -and $ovAgain.Count -eq 0 -and $ovKept.rings -and $ovKept.life -and
         $ovPics2 -notcontains 'boss' -and @('life', 'rain', 'rings' | Where-Object { $ovPics2 -notcontains $_ }).Count -eq 0 }
@@ -5543,6 +5544,32 @@ info={
     Add-PantheonLiveLines -Live $cn4 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location KuvaPathMission')
     Set-PantheonLiveNodeNames -Names @{}
     Test-Check 'Live (2026-12-16): Icebind, from the Yuvan Peak relay, is named so by its level''s code (not in the nodes)' { $cn4.activity.name -eq 'Icebind' }
+    # (2026-12-16) An Icebind run joined as a client: named by objective, faction and tileset; its events,
+    # complications and each player's personal modifiers kept and told; no levels of 999; an event's hazard in words.
+    $ibMeta = '    "metadata" : "{\"ItemType\":\"/Lotus/Types/Items/KuvaKeys/KuvaKeyOne\",\"KuvaPath\":true,\"Seed\":\"1\",\"Events\":[\"LockedCrate\",\"AntiVoidSurge\"],\"Complications\":[\"JadeSpring\",\"EmpoweredEnemies\"],\"PersonalModifiers\":{\"Starvation\":[\"TestSelf\"],\"Withering\":[\"TestMateA\",\"TestMateB\"],\"DullBlades\":[\"TestMateA\"]},\"Themes\":[\"x\"]}",'
+    $ib = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ib -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
+        '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_SURVIVAL",', '    "faction" : "FC_CORPUS",', '    "location" : "KuvaPathMission",',
+        '    "levelOverride" : "/Lotus/Levels/Proc/KuvaPath/KPOrokinMoonSurvival",', '    "minEnemyLevel" : 999,', '    "maxEnemyLevel" : 999,', $ibMeta,
+        '20.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location KuvaPathMission',
+        '30.000 Script [Info]: AntiVoidSurgeEvent.lua: ModeState = WAITING (AntiVoidSurge)', '31.000 Script [Info]: AntiVoidSurgeEvent.lua: ModeState = START (AntiVoidSurge)',
+        '31.500 Script [Info]: AntiVoidSurgeEvent.lua: ModeState = START (AntiVoidSurge)', '60.000 Script [Info]: AntiVoidSurgeEvent.lua: ModeState = CLEARED (AntiVoidSurge)',
+        '70.000 Script [Info]: SignalBridgeEvent.lua: ModeState = HACKED (SignalBridge)', '80.000 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf', '160.000 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf',
+        '600.000 Script [Info]: ExtractionTimer.lua: Valid ExtractionTrigger for KuvaPath with tag TreasureRoomExtractionTrigger', '601.000 Script [Info]: ExtractionTimer.lua: Valid ExtractionTrigger for KuvaPath with tag TreasureRoomExtractionTrigger')
+    $ibA = $ib.activity
+    $ibTexts = @($ib.events | ForEach-Object { [string]$_.text })
+    Test-Check 'Live (2026-12-16): an Icebind run is named by its objective, faction and tileset, keeps its events, complications and each player''s modifiers (the player''s own told apart), and has no levels of 999' {
+        if ($ibA.name -ne 'Icebind: Survival, Corpus (Orokin Moon)') { Write-Host "    name: $($ibA.name)" }
+        $ibA.name -eq 'Icebind: Survival, Corpus (Orokin Moon)' -and -not ($ibA.Contains('enemyLevels') -and $ibA.enemyLevels) -and
+        ($ibA.icebind.events -join ',') -eq 'Locked Crate,Anti Void Surge' -and ($ibA.icebind.complications -join ',') -eq 'Jade Spring,Empowered Enemies' -and
+        ($ibA.icebind.you -join ',') -eq 'Starvation' -and $ibA.icebind.squad.Count -eq 3 -and
+        $ibTexts -contains 'Icebind events: Locked Crate, Anti Void Surge' -and $ibTexts -contains 'Your modifier: Starvation' -and
+        $ibTexts -contains 'Squad modifiers: TestMateA: Withering, Dull Blades; TestMateB: Withering' -and
+        (ConvertTo-PantheonLiveWords -Code 'VoidEnergyOverload') -eq 'Void Energy Overload' }
+    Test-Check 'Live (2026-12-16): an Icebind run''s events told as they go (each step once, not the waiting), its treasure room once and its reward screens counted' {
+        $ibSteps = @($ibTexts | Where-Object { $_ -match '^(Anti Void Surge|Signal Bridge): |^Reward screen|treasure room' }) -join ' | '
+        if ($ibSteps -notlike 'Anti Void Surge: started | Anti Void Surge: cleared | Signal Bridge: hacked | Reward screen (?2) | Entered the treasure room') { Write-Host "    steps: $ibSteps" }
+        $ibSteps -like 'Anti Void Surge: started | Anti Void Surge: cleared | Signal Bridge: hacked | Reward screen (?2) | Entered the treasure room' -and $ibA.rewardScreens -eq 2 }
     Test-Check 'Live (2026-12-15): a joined bounty gets the client''s faction and levels though its name line started it 40 s before; a mission with no name line is named from the game data''s nodes (a type in words, one space), an unknown node by its code' {
         $cb.activity.faction -eq 'Tau Sentient' -and $cb.activity.enemyLevels.min -eq 190 -and $cb.activity.enemyLevels.max -eq 195 -and $cb.activity.name -eq 'Bounty: Spy Avoid Hacking Wrong Vault' -and
         $cn.activity.name -eq 'Spy (Fornax)' -and $cn2.activity.name -eq 'Coral (Perita)' -and $cn3.activity.name -eq 'TestNode3' }
