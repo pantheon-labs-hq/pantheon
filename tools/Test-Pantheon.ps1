@@ -5435,6 +5435,30 @@ info={
         $hbLoading.kind -eq 'hub' -and $hbLoading.name -eq 'Manifold 90-BF' -and $hbLoading.state -eq 'loading' -and
         $hbIn.activity.kind -eq 'hub' -and $hbIn.activity.state -eq 'playing' -and @($hbIn.events | Where-Object { $_.text -eq 'In Manifold 90-BF' }).Count -eq 1 -and
         $hbMission.kind -eq 'mission' -and $hbMission.name -eq 'Coral (Perita) - THE STEEL PATH' }
+    # (2026-12-15) The Archon Hunt's last mission: the Archon's two fights as the ring, the squad's work between them.
+    $ar = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ar -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Oro (Earth) - Archon Hunt', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode24',
+        '300.000 Script [Info]: NarmerSortieArchonMission.lua: Beginning Boss Fight Phase 1', '300.001 AI [Info]: OnAgentCreated /Npc/ArchonBorealAgentPNW116 Live 35 Spawned 98')
+    foreach ($i in 1..6) { [void](Update-PantheonLiveBossBar -Activity $ar.activity -Fill 0.62 -Colour 'health' -NowMs (1000 + $i)) }
+    $arR1 = Get-PantheonLiveAssassinRings -Activity $ar.activity
+    Add-PantheonLiveLines -Live $ar -Lines @('304.000 Script [Info]: NarmerSortieArchonMission.lua: Playing Archon Struggle Cinematic', '360.000 Script [Info]: NarmerSortieArchonMission.lua: Starting Sub Objective: Kill 2 Deacons', '450.000 Script [Info]: NarmerSortieArchonMission.lua: Deacon Defeated')
+    foreach ($i in 1..6) { [void](Update-PantheonLiveBossBar -Activity $ar.activity -Fill 0.10 -Colour 'health' -NowMs (2000 + $i)) }
+    $arAway = Get-PantheonLiveAssassinRings -Activity $ar.activity
+    Add-PantheonLiveLines -Live $ar -Lines @('530.000 Script [Info]: NarmerSortieArchonMission.lua: Helmet Placed - total: 1', '690.000 Script [Info]: NarmerSortieArchonMission.lua: Beginning Boss Chase',
+        '740.000 Script [Info]: NarmerSortieArchonMission.lua: Beginning Boss Fight Phase 2', '740.001 AI [Info]: OnAgentCreated /Npc/ArchonBorealAgentPNW415 Live 39', '742.500 Script [Info]: BorealParalyzingScreamPNW.lua: make boreal invulnerable')
+    $arScream = Get-PantheonLiveAssassinRings -Activity $ar.activity
+    Add-PantheonLiveLines -Live $ar -Lines @('744.600 Script [Info]: BorealParalyzingScreamPNW.lua: make boreal weak', '745.600 Script [Info]: BorealParalyzingScreamPNW.lua: make boreal weak (DeactivateAbility)')
+    foreach ($i in 1..6) { [void](Update-PantheonLiveBossBar -Activity $ar.activity -Fill 0.30 -Colour 'health' -NowMs (3000 + $i)) }
+    $arR2 = Get-PantheonLiveAssassinRings -Activity $ar.activity
+    Add-PantheonLiveLines -Live $ar -Lines @('756.000 Script [Info]: NarmerSortieArchonMission.lua: Enabling Extraction')
+    $arEnd = Get-PantheonLiveAssassinRings -Activity $ar.activity
+    $arView = Get-PantheonLiveView -Live $ar
+    Test-Check 'Live (2026-12-15): the Archon Hunt''s Archon is an Assassination''s boss in two fights: named from its agent, its first fight''s bar kept and not read while it is away (Deacons, helmets, the chase as the ring''s line), its second fight inside, its scream, defeated at extraction, one boss killed' {
+        $arR1.title -eq 'Archon Boreal' -and $arR1.pct -eq 62 -and $arR1.sub -eq 'phase 1: its health' -and
+        $arAway.pct -eq 62 -and $arAway.sub -eq 'phase 1: fled, Deacons 1 of 2' -and
+        $arScream.sub -eq 'phase 2: invulnerable for now' -and $arR2.inner.pct -eq 30 -and $arR2.sub -eq 'phase 2: its health' -and
+        $arEnd.sub -eq 'defeated' -and @($arView.activity.bosses).Count -eq 1 -and $arView.activity.bosses[0].name -eq 'Archon Boreal' -and $arView.activity.bosses[0].killedAt -and
+        @($arView.events | Where-Object { $_.text -eq 'Archon Boreal defeated: extract' }).Count -eq 1 -and @($arView.events | Where-Object { $_.text -eq 'Helmet placed: 1 of 2' }).Count -eq 1 }
     $al = & $mode 'MT_ALCHEMY' @(
         '30.000 Script [Info]: EntratiLabAlchemy.lua: ModeState = 3 (EntratiLabsAlchemy)'
         '31.000 Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/EntratiAlchemy/DRadiation0100Fib'

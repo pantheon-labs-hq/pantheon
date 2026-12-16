@@ -234,6 +234,8 @@ function Update-PantheonLiveBossBar {
     if (-not $a -or $a.kind -ne 'mission' -or $Fill -lt 0 -or -not $Colour) { return $false }
     if ($a.Contains('cinemaOn') -and $a['cinemaOn']) { if ($a.Contains('bossBarReads')) { $a['bossBarReads'].list.Clear() }; $a['bossBarSkip'] = 5; return $false }
     if ($a.Contains('bossBarSkip') -and [int]$a['bossBarSkip'] -gt 0) { $a['bossBarSkip'] = [int]$a['bossBarSkip'] - 1; return $false }
+    # (2026-12-15) The boss has left the fight for now (the Archon between its two fights): a bar on screen is not its.
+    if ($a.Contains('assassinBoss') -and $a['assassinBoss']['away']) { return $false }
     $a['bossBarReadAt'] = $NowMs
     $stage = $(if ($a.Contains('assassinBoss') -and $a['assassinBoss']['stage']) { [int]$a['assassinBoss']['stage'] } else { 1 })
     if (-not $a.Contains('bossBarReads') -or [int]$a['bossBarReads'].stage -ne $stage) { $a['bossBarReads'] = @{ stage = $stage; list = (New-Object System.Collections.ArrayList) } }
@@ -931,6 +933,18 @@ $script:LiveRules = @(
     @{ key = 'ANGL Enabling Angel Avatar'; rx = 'ZarimanHandleVoidAngelSpawns\.lua: ANGL Enabling Angel Avatar'; name = 'mode'; what = 'zaAngel' }
     @{ key = 'ANGL Opt-In Void Angel Killed'; rx = 'ZarimanHandleVoidAngelSpawns\.lua: ANGL Opt-In Void Angel Killed'; name = 'mode'; what = 'zaAngelKilled' }
     @{ key = 'Killed all the angels'; rx = 'DynamicAssassinateEndless\.lua: Killed all the angels'; name = 'mode'; what = 'vaAngelKilled' }
+    # (2026-12-15) The Archon Hunt's last mission (NarmerSortieArchonMission.lua): the Archon in two
+    # fights; after the first it flees, two Deacons are killed and their helmets placed to open its door, it is chased,
+    # and the second fight ends in a finisher, then extraction. Its intro cinematic is not a "Boss...Intro" one.
+    @{ key = 'NarmerSortieArchonMission.lua: Beginning Boss Fight Phase'; rx = 'NarmerSortieArchonMission\.lua: Beginning Boss Fight Phase (?<n>\d+)'; name = 'mode'; what = 'arPhase' }
+    @{ key = 'OnAgentCreated /Npc/Archon'; rx = 'OnAgentCreated /Npc/Archon(?<w>[A-Z][a-z]+)Agent'; name = 'mode'; what = 'arName' }
+    @{ key = 'NarmerSortieArchonMission.lua: Playing Archon Struggle'; rx = 'NarmerSortieArchonMission\.lua: Playing Archon Struggle Cinematic'; name = 'mode'; what = 'arFled' }
+    @{ key = 'NarmerSortieArchonMission.lua: Starting Sub Objective: Kill'; rx = 'NarmerSortieArchonMission\.lua: Starting Sub Objective: Kill (?<n>\d+) Deacons'; name = 'mode'; what = 'arDeacons' }
+    @{ key = 'NarmerSortieArchonMission.lua: Deacon Defeated'; rx = 'NarmerSortieArchonMission\.lua: Deacon Defeated'; name = 'mode'; what = 'arDeacon' }
+    @{ key = 'NarmerSortieArchonMission.lua: Helmet Placed'; rx = 'NarmerSortieArchonMission\.lua: Helmet Placed - total: (?<n>\d+)'; name = 'mode'; what = 'arHelmet' }
+    @{ key = 'NarmerSortieArchonMission.lua: Beginning Boss Chase'; rx = 'NarmerSortieArchonMission\.lua: Beginning Boss Chase'; name = 'mode'; what = 'arChase' }
+    @{ key = 'NarmerSortieArchonMission.lua: Enabling Extraction'; rx = 'NarmerSortieArchonMission\.lua: Enabling Extraction'; name = 'mode'; what = 'arDone' }
+    @{ key = 'ParalyzingScreamPNW.lua: make '; rx = 'ParalyzingScreamPNW\.lua: make \w+ (?<s>invulnerable|weak)$'; name = 'mode'; what = 'arGuard' }
     @{ key = 'after Round'; rx = 'DynamicAssassinateEndless\.lua: Gave reward tier (?<tier>\d+) after Round (?<r>\d+)'; name = 'mode'; what = 'vaRound' }
     # (2026-12-15) The pollen Defense of Perita (HMFloraWaveDefend.lua, HMFloraDefenseArea.lua): rounds of waves until
     # the squad has deposited the pollen ("Deposit -> 2/3"); "Starting wave" there gives a difficulty (1, 2, 2.5, 3...),
@@ -1159,6 +1173,53 @@ function Add-PantheonLiveModeLine {
             & $ev 'boss' 'Void Angel killed'
         }
         'vaRound' { & $set 'armageddon'; $d.round = [int]$M.Groups['r'].Value; & $ev 'objective' ("Round $($d.round) done: reward $($M.Groups['tier'].Value)") }
+        # --- (2026-12-15) The Archon Hunt's last mission: the Archon as an Assassination's boss with two fights (its ring:
+        # the first fight outside, the second inside), what the squad must do between them as the ring's line
+        'arName' {
+            $nm = 'Archon ' + $M.Groups['w'].Value
+            $A['archonName'] = $nm
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['name'] = $nm }
+            foreach ($b in $A.bosses) { if ($b.name -eq 'The Archon') { $b.name = $nm } }
+        }
+        'arPhase' {
+            & $set 'assassination'
+            $nm = $(if ($A.Contains('archonName')) { [string]$A['archonName'] } else { 'The Archon' })
+            if (-not $A.Contains('assassinBoss')) { $A['assassinBoss'] = @{ name = $nm; at = $At; plates = 0; phases = 2; stage = 1 } }
+            $A['assassinBoss']['stage'] = [math]::Max(1, [math]::Min(2, $n)); $A['assassinBoss']['phase'] = 'its health'; $A['assassinBoss']['away'] = $false
+            if (-not @($A.bosses | Where-Object { -not $_.killedAt -and $_.name -in $nm, 'The Archon' }).Count) {
+                [void]$A.bosses.Add(@{ name = $nm; level = $A.pendingBossLevel; spawnedAt = $At; killedAt = [long]0 })
+            }
+            & $ev 'boss' ("The Archon arrives: fight $n of 2") -Notify
+        }
+        'arFled' {
+            # Away until its second fight: its first fight's bar stays as it was left, and no bar on screen is read for it
+            # (the Deacons may show one).
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['away'] = $true; $A['assassinBoss']['phase'] = 'fled' }
+            & $ev 'boss' 'The Archon fled: kill the Deacons and place their helmets to reach it' -Notify
+        }
+        'arDeacons' { $d.deacons = 0; $d.deaconsOf = $n; if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacons 0 of $n" } }
+        'arDeacon' {
+            $d.deacons = [int]$d.deacons + 1; $of = $(if ($d.deaconsOf) { [int]$d.deaconsOf } else { 2 })
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, Deacons $($d.deacons) of $of" }
+            & $ev 'objective' ("Deacon killed: $($d.deacons) of $of")
+        }
+        'arHelmet' {
+            $d.helmets = $n
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = "fled, helmets $n of 2" }
+            & $ev 'objective' ("Helmet placed: $n of 2")
+        }
+        'arChase' { if ($A.Contains('assassinBoss')) { $A['assassinBoss']['phase'] = 'fled, give chase' }; & $ev 'boss' 'The door is open: chase the Archon' }
+        'arGuard' {
+            if ($A.Contains('assassinBoss') -and [int]$A['assassinBoss']['stage'] -ge 2) {
+                $A['assassinBoss']['phase'] = $(if ($M.Groups['s'].Value -eq 'invulnerable') { 'invulnerable for now' } else { 'its health' })
+            }
+        }
+        'arDone' {
+            $nm = $(if ($A.Contains('archonName')) { [string]$A['archonName'] } else { 'The Archon' })
+            if ($A.Contains('assassinBoss')) { $A['assassinBoss']['done'] = $true }
+            foreach ($b in $A.bosses) { if (-not $b.killedAt -and $b.name -in $nm, 'The Archon') { $b.killedAt = $At } }
+            & $ev 'boss' "$nm defeated: extract" -Notify
+        }
         # --- (2026-12-15) The pollen Defense of Perita: deposits, rounds done, the count of waves
         'floraDeposit' { & $set 'defense'; $d.pollen = $n; $d.pollenOf = [int]$M.Groups['of'].Value; & $ev 'objective' ("Pollen deposited: $n of $($d.pollenOf)") }
         'floraDone' { & $set 'defense'; $d.rounds = [int]$d.rounds + 1; $d.pollen = 0; & $ev 'objective' ("Pollination done: round $($d.rounds)") -Notify }

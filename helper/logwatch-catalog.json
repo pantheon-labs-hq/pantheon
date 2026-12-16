@@ -2620,6 +2620,31 @@
       "prefix": "Script [Info]: RewardFocus.lua:",
       "status": "watch",
       "note": "(2026-12-15) Focus XP for a kill by the Operator (not read yet)"
+    },
+    {
+      "prefix": "Script [Info]: NarmerSortieArchonMission.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the Archon Hunt's last mission: kills, doors, teleports, its states (the fights, Deacons, helmets and chase are read by rules)"
+    },
+    {
+      "prefix": "Script [Info]: ArchonAvatarScript.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) an Archon's finisher: the HUD hidden and shown"
+    },
+    {
+      "prefix": "Script [Info]: NarmerSortieFinishers.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) the Archon's struggle cinematic"
+    },
+    {
+      "prefix": "Game [Info]: Dismounting ",
+      "status": "noise",
+      "note": "(2026-12-15) an enemy getting off a mount"
+    },
+    {
+      "prefix": "Script [Info]: NarmerFactionSetup.lua:",
+      "status": "noise",
+      "note": "(2026-12-15) level building for the Narmer"
     }
   ]
 }
