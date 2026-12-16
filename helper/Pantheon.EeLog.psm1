@@ -2740,11 +2740,26 @@ function Update-PantheonMissionLedger {
         }
         # Layer 4: a stored mission its own (kept) session no longer lists is kept, and flagged until a read
         # finds it again (a parser fix, read again from the extract, brings it back and clears the flag).
-        $inSession = @{}
-        foreach ($s in $sessions) { $inSession[[string]$s.startedAt] = @(@($s.missions) | ForEach-Object { [string]$s.startedAt + '-' + [string]$_.startedAt }) }
+        # (2026-12-15) One kind of row is let go instead, the only one the ledger ever drops (the owner: "Yes,
+        # remove them"): a drive on the Ringway (MT_HIGHWAY) that its session, read again, no longer lists and that
+        # begins exactly where a stay in a hub begins in that session. Up to parser 20 a hub's stay took a drive's
+        # type and was kept as a mission; such a row was never a mission, and the stay is still in its session as
+        # what it is. A drive's row that begins anywhere else, a row of any other type and a row whose session is
+        # no longer kept are treated as before.
+        $inSession = @{}; $hubStarts = @{}
+        foreach ($s in $sessions) {
+            $inSession[[string]$s.startedAt] = @(@($s.missions) | ForEach-Object { [string]$s.startedAt + '-' + [string]$_.startedAt })
+            $hubStarts[[string]$s.startedAt] = @(@(Get-PantheonEeField $s 'activities') | Where-Object { $_ -and [string](Get-PantheonEeField $_ 'kind') -eq 'hub' } | ForEach-Object { [string](Get-PantheonEeField $_ 'startedAt') })
+        }
         foreach ($id in @($objs.Keys)) {
             $o = $objs[$id]; $sk = [string](Get-PantheonEeField $o 'sessionStartedAt')
-            if ($sk -and $inSession.ContainsKey($sk) -and $inSession[$sk] -notcontains $id) { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' -Action 'doubt' -Text 'Its play session, read again, no longer shows this mission; kept as it was first read.' }
+            if ($sk -and $inSession.ContainsKey($sk) -and $inSession[$sk] -notcontains $id) {
+                if ([string](Get-PantheonEeField $o 'missionType') -eq 'MT_HIGHWAY' -and $hubStarts[$sk] -contains [string](Get-PantheonEeField $o 'startedAt')) {
+                    $objs.Remove($id); if ($byId.Contains($id)) { $byId.Remove($id); $changed = $true }
+                    continue
+                }
+                Set-PantheonMissionCheck -Mission $o -Rule 'orphan' -Action 'doubt' -Text 'Its play session, read again, no longer shows this mission; kept as it was first read.'
+            }
             else { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' }
         }
         # (s57) Event boosters and the ones entered by hand into the booster log, before the missions are judged.

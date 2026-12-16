@@ -6071,6 +6071,68 @@ info={
         $lfSaid -match 'could not be written' -and $lfAfter[0] -ceq $lfBefore -and $lfAfter[1] -eq 0 -and $lfR4.same -and $lfR4.text -match '"creditsReward":9003' -and $lfR4.count -eq 6 -and (& $lfOlderIds $lfR4.text) -eq 2 -and $lfR5.same }
     Test-Check 'Ledger file: after all the writing in these checks no ".part" file is left in either made-up data folder' {
         @(Get-ChildItem -LiteralPath $lkA.DataRoot, $lkB.DataRoot -Recurse -File -Filter '*.part').Count -eq 0 }
+
+    # --- (2026-12-15) The ledger lets one kind of row go: a hub's stay that was kept as a drive on the Ringway ---
+    # Up to parser 20 a stay in a hub took a drive's type and was kept as a mission. Read again, its session no
+    # longer lists it, and it begins exactly where the session's stay in that hub begins: such a row is dropped.
+    # Every other row a session no longer lists stays, flagged, as before. Two folders with the made-up data of
+    # the checks above (one account; one session with a stay in a hub between two missions). Rows are added to both
+    # ledgers by hand, then the new way writes the one and the old way (-Whole) the other.
+    foreach ($hsFolder in 'hs-a', 'hs-b') { Copy-Item -LiteralPath (Join-Path $scratch 'lk-base') -Destination (Join-Path $scratch $hsFolder) -Recurse }
+    $hsA = & $lkSettingsOf 'hs-a'; $hsB = & $lkSettingsOf 'hs-b'
+    $hsLinesOf = { param($set) @([IO.File]::ReadAllText((& $lkLedgerOf $set), $lkUtf8) -split "`n" | Where-Object { $_.Trim() }) }
+    $hsRound = {
+        param([scriptblock]$Change = $null)
+        if ($Change) { foreach ($set in $hsA, $hsB) { & $Change $set } }
+        $countA = Update-PantheonMissionLedger -Settings $hsA
+        $countB = Update-PantheonMissionLedger -Settings $hsB -Whole
+        $textA = & $lkLedgers $hsA; $textB = & $lkLedgers $hsB
+        $hsById = @{}; foreach ($hsLine in @(& $hsLinesOf $hsA)) { $hsRow = $hsLine | ConvertFrom-Json; $hsById[[string]$hsRow.id] = $hsRow }
+        [pscustomobject]@{ same = ($textA -ceq $textB -and $countA -eq $countB); count = $countA; text = $textA; rows = $hsById }
+    }
+    $hs0 = & $hsRound
+    $hsTemplate = [string]@(& $hsLinesOf $hsA)[0]
+    $hsSession = [IO.File]::ReadAllText((& $lkSessionOf $hsA), $lkUtf8) | ConvertFrom-Json
+    $hsHubAt = [long]@($hsSession.activities | Where-Object { $_.kind -eq 'hub' })[0].startedAt
+    $hsShipAt = [long]@($hsSession.activities | Where-Object { $_.kind -eq 'orbiter' -and [long]$_.startedAt -gt ([long]$lkStart + 100000) })[0].startedAt
+    $hsGone = [long]$lkStart - 7200000   # the start of a session that is not kept
+    # a row as the ledger holds one, made from a real row of this ledger: its session, its start and its type set
+    $hsMade = {
+        param([long]$hsOf, [long]$hsAt, [string]$hsType)
+        $hsNew = $hsTemplate | ConvertFrom-Json
+        $hsNew.id = [string]$hsOf + '-' + [string]$hsAt; $hsNew.sessionStartedAt = $hsOf; $hsNew.startedAt = $hsAt; $hsNew.endedAt = $hsAt + 60000; $hsNew.durationMs = 60000
+        $hsNew.missionType = $hsType; $hsNew.name = 'Made Up Road'; $hsNew.node = 'TestNode99'; $hsNew.outcome = $null; $hsNew.creditsReward = $null
+        $hsNew | ConvertTo-Json -Depth 8 -Compress
+    }
+    $hsAdd = { param($set, [string[]]$hsNewLines) [IO.File]::AppendAllText((& $lkLedgerOf $set), (($hsNewLines -join "`n") + "`n"), $lkUtf8) }
+    $hsStay = [string]$lkStart + '-' + [string]$hsHubAt              # the hub's stay, kept as a drive
+    $hsShip = [string]$lkStart + '-' + [string]$hsShipAt             # a drive's row that begins where a stay on the ship begins
+    $hsInside = [string]$lkStart + '-' + [string]($hsHubAt + 1000)   # one that begins a second into the hub's stay
+    $hsLost = [string]$hsGone + '-' + [string]($hsGone + 810000)     # one whose session is no longer kept
+    # 1: four Ringway rows no session lists. 2: a row of another type where the hub's stay begins. 3: that row as
+    # round 2 left it, flagged, with the Ringway's type: a line added for its id (the later line of an id is the one
+    # read); were the row not there, a made one, so that no fault stops the suite here. 4: nothing is changed.
+    $hs1 = & $hsRound { param($set) & $hsAdd $set @((& $hsMade $lkStart $hsHubAt 'MT_HIGHWAY'), (& $hsMade $lkStart $hsShipAt 'MT_HIGHWAY'), (& $hsMade $lkStart ($hsHubAt + 1000) 'MT_HIGHWAY'), (& $hsMade $hsGone ($hsGone + 810000) 'MT_HIGHWAY')) }
+    $hs2 = & $hsRound { param($set) & $hsAdd $set @((& $hsMade $lkStart $hsHubAt 'MT_SURVIVAL')) }
+    $hsAgain = & $hsMade $lkStart $hsHubAt 'MT_HIGHWAY'
+    if ($hs2.rows.ContainsKey($hsStay)) { $hsCopy = ($hs2.rows[$hsStay] | ConvertTo-Json -Depth 8 -Compress) | ConvertFrom-Json; $hsCopy.missionType = 'MT_HIGHWAY'; $hsAgain = $hsCopy | ConvertTo-Json -Depth 8 -Compress }
+    $hs3 = & $hsRound { param($set) & $hsAdd $set @($hsAgain) }
+    $hs4 = & $hsRound
+    $hsFlagged = { param($hsGot, [string]$hsId) $hsRow = $hsGot.rows[$hsId]; [bool]($hsRow -and @(@($hsRow.checks) | Where-Object { $_ -and $_.rule -eq 'orphan' -and $_.action -eq 'doubt' }).Count -eq 1) }
+    $hsPlain = { param($hsGot, [string]$hsId) $hsRow = $hsGot.rows[$hsId]; [bool]($hsRow -and @(@($hsRow.checks) | Where-Object { $_ -and $_.rule -eq 'orphan' }).Count -eq 0) }
+    $hsOwn = @($hs0.rows.Keys)   # the session's own two missions
+    Test-Check 'Ledger (2026-12-15): a Ringway row that its session, read again, no longer lists and that begins exactly where a stay in a hub begins is let go, flagged before or not (up to parser 20 a hub''s stay was kept as a drive); the new way and the old way write the same ledger, and a further call changes nothing' {
+        $hs0.same -and $hs0.count -eq 2 -and $hsHubAt -gt $lkStart -and $hsShipAt -gt $lkStart -and $hsShipAt -ne $hsHubAt -and
+        $hs1.same -and $hs1.count -eq 5 -and -not $hs1.rows.ContainsKey($hsStay) -and
+        $hs2.same -and $hs2.count -eq 6 -and (& $hsFlagged $hs2 $hsStay) -and
+        $hsAgain.Contains('"rule":"orphan"') -and $hsAgain.Contains('"missionType":"MT_HIGHWAY"') -and
+        $hs3.same -and $hs3.count -eq 5 -and -not $hs3.rows.ContainsKey($hsStay) -and
+        $hs4.same -and $hs4.count -eq 5 -and $hs4.text -ceq $hs3.text }
+    Test-Check 'Ledger (2026-12-15): every other row a session no longer lists stays, flagged: a Ringway row that begins where a stay on the ship begins, one that begins a second into the hub''s stay, a row of another type where the hub''s stay begins; a Ringway row whose session is no longer kept is left as it is, and the session''s own missions are not touched' {
+        (& $hsFlagged $hs1 $hsShip) -and (& $hsFlagged $hs1 $hsInside) -and (& $hsPlain $hs1 $hsLost) -and
+        (& $hsFlagged $hs2 $hsStay) -and [string]$hs2.rows[$hsStay].missionType -eq 'MT_SURVIVAL' -and
+        (& $hsFlagged $hs4 $hsShip) -and (& $hsFlagged $hs4 $hsInside) -and (& $hsPlain $hs4 $hsLost) -and [string]$hs4.rows[$hsLost].missionType -eq 'MT_HIGHWAY' -and
+        $hsOwn.Count -eq 2 -and @($hsOwn | Where-Object { -not (& $hsPlain $hs4 $_) }).Count -eq 0 }
     # (2026-12-15) The suite clears its own earlier runs: tried on a made-up tests\out inside this run's folder.
     $prRoot = Join-Path $scratch 'prune-check'; $prOut = Join-Path $prRoot 'tests\out'; $prElse = Join-Path $prRoot 'elsewhere'
     try {
