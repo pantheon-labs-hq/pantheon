@@ -5616,6 +5616,17 @@ info={
     Test-Check 'Duviri (2026-12-16, plan 47): the Cave offers the game showed are read (picks, then the seed; a cached roll its seed alone), kept once each and read back' {
         $cvFound.Count -eq 2 -and $cvFound[0].seed -eq '1234567890123' -and @($cvFound[0].picks).Count -eq 2 -and $cvFound[0].picks[0].category -eq 3 -and $cvFound[0].picks[1].owned -eq $false -and
             @($cvFound[1].picks).Count -eq 0 -and $cvFound[0].at -eq 1796925609500 -and $cvKept.Count -eq 2 -and $cvKept[0].seed -eq '1234567890123' -and @($cvKept[0].picks)[1].path -eq ($cvP + 'Gun') }
+    Test-Check 'Duviri (2026-12-17, plan 47): each mood with a Dominus Thrax on the Spiral screen has its head and both hands in app\img\duviri, each as its sources.json says, and no picture there goes unused' {
+        $txDir = Join-Path $repoRoot 'app\img\duviri'
+        $txSrc = Get-Content (Join-Path $txDir 'sources.json') -Raw | ConvertFrom-Json
+        $txJs = Get-Content (Join-Path $repoRoot 'app\js\spiral-forecast.js') -Raw
+        $txMoods = @([regex]::Matches($txJs, '(?m)^\s+(\w+): \{ colour:[^\r\n]*(?:\r?\n[^\r\n]*)?thrax: \{') | ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() })
+        $txWant = @($txMoods | ForEach-Object { $md = $_; 'head', 'hand-left', 'hand-right' | ForEach-Object { 'thrax-' + $md + '-' + $_ + '.png' } })
+        $txListed = @($txSrc.files.PSObject.Properties.Name)
+        $txBad = @($txSrc.files.PSObject.Properties | Where-Object { $f = Join-Path $txDir $_.Name; -not (Test-Path $f) -or (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne $_.Value.sha256 })
+        $txOnDisk = @(Get-ChildItem $txDir -Filter '*.png' | ForEach-Object { $_.Name })
+        $txMoods.Count -ge 1 -and $txBad.Count -eq 0 -and @($txWant | Where-Object { $txListed -notcontains $_ }).Count -eq 0 -and @($txOnDisk | Where-Object { $txWant -notcontains $_ }).Count -eq 0 -and
+            $txSrc._licence -match 'Digital Extremes' }
     # (2026-12-16) The kills and their rate: the host's enemies gone (spawned less alive, the companion left out) with
     # the average and the last minute's; Defense's exact count for the squad from its waves (a wave's start written
     # twice is one wave; a line with a stray mark is read).

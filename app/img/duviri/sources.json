@@ -1,0 +1,30 @@
+{
+    "_licence": "Game art (c) Digital Extremes. Captured from the game's own Duviri screen (the star chart's Duviri node) on 2026-12-17 and cut out for Pantheon's Spiral Forecast; Pantheon is free and non-commercial.",
+    "source": "Warframe, the Duviri screen in each Spiral mood (Sorrow, Envy): Dominus Thrax's head and his two hands, each mood's own pose, cut from full-resolution captures of the running game with soft edges (the game's mist around and inside them kept); the arches in front of his hands left out",
+    "files": {
+        "thrax-envy-hand-left.png": {
+            "bytes": 286187,
+            "sha256": "30ff60ad11935dd6cbfc41c64bc3ede03985cec875fd9c6cedfbcf42a90759a3"
+        },
+        "thrax-envy-hand-right.png": {
+            "bytes": 286182,
+            "sha256": "5eb7b26b52c81d93982cbef151816c42c48a0a93662f32353271792b2ea75d0f"
+        },
+        "thrax-envy-head.png": {
+            "bytes": 512091,
+            "sha256": "e0b21da5c417edd06da3f01143b60d45e125f2a860b88dfceb238d53f7874ac8"
+        },
+        "thrax-sorrow-hand-left.png": {
+            "bytes": 218826,
+            "sha256": "d53853dd2a24e8d9f9f06e4c955a12a6ee65218943471cf938cf9a4877b83e06"
+        },
+        "thrax-sorrow-hand-right.png": {
+            "bytes": 248132,
+            "sha256": "f58ed7bf35a7f0f47502040c71ba0fbbbb7928709be1cd8a69df10ea7c0cb9d6"
+        },
+        "thrax-sorrow-head.png": {
+            "bytes": 530083,
+            "sha256": "4f0fb23cd0e18b3f66f8bd38523e7513ba1ade7097cbfe8439297c68af812862"
+        }
+    }
+}

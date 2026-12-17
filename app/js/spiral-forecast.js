@@ -11,14 +11,19 @@
 // catalogue (names, classes), Kairos's world view (this week's Circuit). Uses dom.js's el(), calendar.js's window parts.
 'use strict';
 
-// Each mood, one entry: its colour (ticks, circle, banner) and its mist (the Spiral screen's background). A picture or
-// the mood's music can be added here later (the music is pinned: never shipped, only linked or the player's own).
+// Each mood, one entry: its colour (ticks, circle, banner), its mist (the Spiral screen's background, as the game's) and
+// Dominus Thrax as the game shows him in that mood (each mood has its own pose): his head and his two hands, cut from
+// captures of the running game (app/img/duviri, its sources.json), placed on the 1389 x 867 scene as [left, top, width].
+// A mood not yet captured shows no Thrax. The mood's music can be added later (pinned: never shipped, only linked or the
+// player's own).
 const SF_MOODS = {
-  Sorrow: { colour: '#7f8ea3', mist: ['#c9d1dc', '#8d98a8', '#4d5868'], accent: '#ff7a3d' },
+  Sorrow: { colour: '#7f8ea3', mist: ['#a3adbd', '#6b7485', '#3b404b'], accent: '#ff7a3d',
+    thrax: { head: [505, -8, 380], left: [12, 236, 266], right: [1090, 236, 288] } },
   Fear: { colour: '#5b4a8a', mist: ['#8c7bb8', '#4a3b6e', '#1f1833'], accent: '#c9a6ff' },
   Joy: { colour: '#d4a93a', mist: ['#f6e3a6', '#d3a945', '#7a5a1c'], accent: '#ff7a3d' },
   Anger: { colour: '#b8432f', mist: ['#e7a08a', '#a63a26', '#4a130b'], accent: '#ffcf5a' },
-  Envy: { colour: '#5c9a45', mist: ['#b9e0a0', '#5c9a45', '#1f3d16'], accent: '#ffcf5a' }
+  Envy: { colour: '#5c9a45', mist: ['#c9e53b', '#8fa826', '#4c5a10'], accent: '#ffcf5a',
+    thrax: { head: [505, -8, 380], left: [12, 228, 266], right: [1106, 228, 271] } }
 };
 const SF_MOOD_ORDER = ['Sorrow', 'Fear', 'Joy', 'Anger', 'Envy'];
 const SF_KINDS = ['Bow', 'Sniper Rifle', 'Shotgun', 'Launcher', 'Rifle', 'Pistol', 'Heavy Blade', 'Glaive', 'Scythe', 'Polearm', 'Nikana', 'Whip', 'Warframe'];
@@ -317,7 +322,7 @@ function sfSpiral(m, prefs, now, redraw) {
   };
   const strip = prefs.layout === 'strip';
   const fTop = strip ? 200 : 262, wTop = strip ? 400 : 560, fw = strip ? 92 : 118, fh = strip ? 120 : 160, ww = strip ? 70 : 84, wh = strip ? 92 : 112;
-  scene.append(el('div', { class: 'sf-mist', 'aria-hidden': 'true' }), el('div', { class: 'sf-ring', 'aria-hidden': 'true' }), sfOrnament(),
+  scene.append(el('div', { class: 'sf-mist', 'aria-hidden': 'true' }), el('div', { class: 'sf-ring', 'aria-hidden': 'true' }), sfThrax(md),
     el('button', { class: 'sf-dvs-back', type: 'button', onclick: () => { sfState.layer = 'day'; sfState.day = [date.getFullYear(), date.getMonth(), date.getDate()]; redraw(); } },
       '\u25c4 ' + date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()),
     el('div', { class: 'sf-banner' }, el('span', { class: 'sf-banner-mood' }, md.toUpperCase()), el('span', { class: 'sf-banner-sp' }, 'SPIRAL')),
@@ -353,16 +358,14 @@ function sfSpiral(m, prefs, now, redraw) {
   scene.append(tip);
   return [scene];
 }
-// Duviri's hanging ornament over the arches (drawn, not cut from the game).
-function sfOrnament() {
-  return sfSvg('svg', { class: 'sf-ornament', width: 260, height: 230, viewBox: '0 0 260 230', 'aria-hidden': 'true' },
-    sfSvg('defs', {}, sfSvg('linearGradient', { id: 'sf-gold', x1: '0', y1: '0', x2: '0', y2: '1' }, sfSvg('stop', { offset: '0', 'stop-color': '#fbe7a1' }), sfSvg('stop', { offset: '.55', 'stop-color': '#d9a63c' }), sfSvg('stop', { offset: '1', 'stop-color': '#7a5418' }))),
-    sfSvg('path', { d: 'M20 70 C 60 10, 110 40, 130 18 C 150 40, 200 10, 240 70', fill: 'none', stroke: 'url(#sf-gold)', 'stroke-width': 7, 'stroke-linecap': 'round' }),
-    sfSvg('ellipse', { cx: 130, cy: 92, rx: 46, ry: 62, fill: 'url(#sf-gold)', stroke: '#6b4a14', 'stroke-width': 2 }),
-    sfSvg('ellipse', { cx: 130, cy: 100, rx: 30, ry: 42, fill: '#2e6f6a', opacity: '.85' }),
-    sfSvg('path', { d: 'M112 96 q 8 -6 16 0 M132 96 q 8 -6 16 0', stroke: '#fbe7a1', 'stroke-width': 3, fill: 'none' }),
-    sfSvg('path', { d: 'M130 154 L130 200', stroke: 'url(#sf-gold)', 'stroke-width': 5 }),
-    sfSvg('rect', { x: 122, y: 196, width: 16, height: 16, transform: 'rotate(45 130 204)', fill: '#f6d77d' }));
+// Dominus Thrax over the arches, in the mood's own pose (pictures cut from the game; none for a mood not yet captured).
+const SF_THRAX_IMG = '/img/duviri/';
+function sfThrax(md) {
+  const th = SF_MOODS[md] && SF_MOODS[md].thrax;
+  if (!th) return null;
+  const part = (key, file) => el('img', { class: 'sf-thrax sf-thrax-' + key, src: SF_THRAX_IMG + 'thrax-' + md.toLowerCase() + '-' + file + '.png', alt: '', decoding: 'async',
+    style: 'left:' + th[key][0] + 'px;top:' + th[key][1] + 'px;width:' + th[key][2] + 'px' });
+  return el('div', { class: 'sf-thrax-all', 'aria-hidden': 'true' }, part('left', 'hand-left'), part('right', 'hand-right'), part('head', 'head'));
 }
 
 // ---------- the window ----------
