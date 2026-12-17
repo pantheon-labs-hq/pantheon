@@ -314,7 +314,8 @@ function ConvertTo-PantheonNewsMarkup {
             if ($href) { $out += ' href="' + [System.Net.WebUtility]::HtmlEncode($href) + '" target="_blank" rel="noopener noreferrer"' }
         }
         if ($name -eq 'video' -or $name -eq 'audio') {
-            $out += ' controls preload="none"'
+            # (2026-12-17) A little of the video (its size, length and first frame) is fetched when the post is shown.
+            $out += ' controls preload="metadata"'
             foreach ($k in 'src', 'poster') { if ($attrs.ContainsKey($k)) { $u = ConvertTo-PantheonNewsMarkupUrl -Url $attrs[$k] -Base $Base; if ($u) { $out += ' ' + $k + '="' + [System.Net.WebUtility]::HtmlEncode($u) + '"' } } }
         }
         if ($name -eq 'source') {
@@ -422,7 +423,7 @@ function New-PantheonNewsView {
         '.pantheonVideo iframe{display:block;width:100%;aspect-ratio:16/9;height:auto;border:0}video{max-width:100%;height:auto}'
     return ("<!DOCTYPE html>`n<html lang=`"en`" dir=`"ltr`"><head><meta charset=`"utf-8`"><title>" + [System.Net.WebUtility]::HtmlEncode([string]$post.title) + "</title>`n" +
         $links + "`n<style>" + $own + "</style></head>`n<body class=`"ipsApp ipsApp_front`"><div data-role=`"commentContent`" class=`"ipsType_normal ipsType_richText ipsContained`">`n" +
-        [string]$post.markup + "`n</div></body></html>")
+        ([string]$post.markup).Replace(' controls preload="none"', ' controls preload="metadata"') + "`n</div></body></html>")   # markup kept before that showed no frame
 }
 
 function Get-PantheonNewsVersions {

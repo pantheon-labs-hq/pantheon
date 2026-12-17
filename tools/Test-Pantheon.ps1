@@ -615,7 +615,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $m.Contains('<a href="https://forums.warframe.com/topic/1-made-up/" target="_blank" rel="noopener noreferrer">rel</a>') -and
             $m.Contains('<img class="ipsImage" src="https://example.invalid/pic.png" alt="A made-up picture" loading="lazy" referrerpolicy="no-referrer">') -and
             $m.Contains('<span style="color:#27ae60;font-size:20px">big</span><div class="ipsEmbeddedVideo"><span class="pantheonVideo"><iframe src="https://www.youtube-nocookie.com/embed/AbCdEf12345" title="A made-up &quot;video&quot;" loading="lazy" ') -and
-            $m.Contains('<video controls preload="none"><source src="https://example.invalid/clip.mp4" type="video/mp4"></video>') -and
+            $m.Contains('<video controls preload="metadata"><source src="https://example.invalid/clip.mp4" type="video/mp4"></video>') -and
             $m.Contains('<span style="color:#27ae60;font-size:20px">big</span>') -and $m.EndsWith('<ul><li>open item</li></ul>') -and
             (ConvertTo-PantheonNewsMarkup -Html 'a < b & c > d') -eq 'a &lt; b & c &gt; d' -and
             $s1 -eq 'new' -and $s2 -eq 'same' -and $s3 -eq 'same' -and $p.hasMarkup -and $p.markup -eq $m -and $null -eq $p.editedAt -and $p.firstSeenAt -eq $nNow -and
