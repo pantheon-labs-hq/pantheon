@@ -1150,6 +1150,14 @@ $script:LiveRules = @(
     # (an assault squad boards every 31 s or so), the Sister, extraction.
     @{ key = 'AscensionMission.lua: Changing state to: '; rx = 'Changing state to: (?<k>CAVE PHASE|POD INTO ELEVATOR PHASE|ELEVATOR PHASE|SISTER_FIGHT|EXTRACTION PHASE)'; name = 'mode'; what = 'asState' }
     @{ key = 'AscensionMission.lua: Starting Assault Elevator'; name = 'mode'; what = 'asAssault' }
+    # (2026-12-16, asked: "I'm also talking about log data that calls out what's happening in the mission") Duviri's
+    # Lone Story: its plan is written at the start (each stage's encounter), then each encounter's start and end, the
+    # reward of each stage (a portal stage writes no end, only its reward), the revives used, the Orowyrm.
+    @{ key = 'DuviriMissionSetup.lua: Stage '; rx = 'DuviriMissionSetup\.lua: Stage (?<n>\d+)\s*$'; name = 'mode'; what = 'dvStage' }
+    @{ key = 'DuviriMissionSetup.lua: Selected encounter: '; rx = 'Selected encounter: (?<e>\S+)'; name = 'mode'; what = 'dvPlan' }
+    @{ key = 'ENCMGR: Encounter '; rx = 'ENCMGR: Encounter \[?(?<p>/Lotus/Types/Gameplay/Duviri/Encounters/[^\]\s]+)\]? (?<k>started|has completed)'; name = 'mode'; what = 'dvEnc' }
+    @{ key = 'Giving Duviri rewards - tier:bonus '; rx = 'Giving Duviri rewards - tier:bonus (?<n>\d+)'; name = 'mode'; what = 'dvReward' }
+    @{ key = 'DuviriStoryQuestLib::Revive -- Avatar '; rx = 'num revives: (?<t>\d+), revives used: (?<n>\d+)'; name = 'mode'; what = 'dvRevive' }
     # (2026-12-13, the owner: "the three beacons are used to summon a sister of parvos at the top ... optional") The log
     # has no line per beacon: Ordis's 'DSisBeacon' line is his warning when the first is picked up (the owner, 2026-12-13): all
     # three summon the Sister at the top.
@@ -1426,6 +1434,19 @@ $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
 $script:LiveConditionNames = @{ Chaos = 'Chaotic Vitoplast'; RiotMoas = 'Riot Moas'; Damaging = 'Hazardous Vitoplast' }
 $script:LiveElements = @('Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Viral', 'Void')
 
+function Get-PantheonLiveDuviriEncounterName {
+    # (2026-12-16) A Duviri story encounter's name as the game shows it, from its type.
+    param([string]$Type)
+    $known = @{ DuviriHiddenChestEncounterStory = 'Hidden chest'; ShrineAssembleEncounterStory = 'Shrine'; DynamicPortalEncounterAlchemy = 'Alchemy portal'
+        DuviriHorseTimeTrialEncounterStory = 'Kaithe race'; DuviriTrappedChestEncounterStory = 'Trapped chest'; DynamicPortalEncounterVoidFlood = 'Void flood portal'
+        DuviriPowerGridEncounterStory = 'Power grid'; DynamicPortalEncounterExcavation = 'Excavation portal'; CombatPatrolChestEncounterStory = 'Patrol chest'
+        DuviriDefendPrisonerCPEncounterStory = 'Defend the prisoner'; MazePowerLockPuzzleEncounterStory = 'Power lock maze'; DuviriPortalEncounterStory = 'Mirror portal'
+        DynamicPortalEncounterAssassinationJackal = 'Jackal portal'; DuviriDragonSummonEncounterStory = 'Summon the Orowyrm'; DuviriKullervoBossEncounterStory = 'Kullervo' }
+    if ($known.ContainsKey($Type)) { return $known[$Type] }
+    $t = $Type -replace '^Duviri', '' -replace 'EncounterStory$', '' -replace 'Encounter$', '' -replace '^DynamicPortalEncounter', 'Portal: '
+    return (($t -creplace '([a-z])([A-Z])', '$1 $2') -replace '\s+', ' ').Trim()
+}
+
 function Add-PantheonLiveModeLine {
     # (s59, plan 46 section 8) One line of a mode's progress: updates objective.detail (plain values) and the timeline.
     param($Live, $A, $M, [string]$What, [long]$At)
@@ -1453,6 +1474,49 @@ function Add-PantheonLiveModeLine {
             & $ev 'objective' ('The elevator is at the top' + $(if ($sec) { ' after {0}:{1:00}' -f [int][math]::Floor($sec / 60), ($sec % 60) } else { '' }))
         }
         'asBeacon' { & $set 'ascension'; if (-not $d.beacons) { $d.beacons = $At; & $ev 'objective' 'A Sister beacon picked up: all three summon your Sister of Parvos at the top' } }
+        # --- (2026-12-16) Duviri's Lone Story: the plan, each stage begun and done (with its reward), revives, the Orowyrm
+        'dvStage' { & $set 'duviri'; $d.dvPlanAt = $n }
+        'dvPlan' { if (-not $d.dvPlan) { $d.dvPlan = @{} }; if ($d.dvPlanAt) { $d.dvPlan[[int]$d.dvPlanAt] = $M.Groups['e'].Value } }
+        'dvEnc' {
+            & $set 'duviri'
+            $leaf = ($M.Groups['p'].Value -split '/')[-1]; $done = ($M.Groups['k'].Value -ne 'started')
+            if ($leaf -eq 'VoidDragonEncounter') { if ($done) { & $ev 'objective' 'The Orowyrm is defeated' -Notify } else { & $ev 'objective' 'The Orowyrm fight began' -Notify }; return }
+            if (-not $d.dvPlan) { return }
+            $keys = @($d.dvPlan.Keys | ForEach-Object { [int]$_ } | Sort-Object)
+            $total = $keys.Count - 1
+            $k = 0
+            if ($done -and $d.dvNow -and $d.dvPlan[[int]$d.dvNow] -eq $leaf) { $k = [int]$d.dvNow }
+            else { foreach ($key in $keys) { if ($d.dvPlan[$key] -eq $leaf -and $key -gt [int]$d.dvDone) { $k = $key; break } } }
+            if (-not $k) { return }
+            if ($k -eq $keys[0]) {
+                if (-not $done -and -not $d.dvPlanTold) {
+                    $d.dvPlanTold = $true
+                    $list = @($keys | Select-Object -Skip 1 | ForEach-Object { "$($_ - 1) $(Get-PantheonLiveDuviriEncounterName $d.dvPlan[$_])" })
+                    & $ev 'objective' ('Lone Story plan: ' + ($list -join ', '))
+                }
+                return
+            }
+            $name = Get-PantheonLiveDuviriEncounterName $leaf
+            if ($done) {
+                if ($k -le [int]$d.dvDone) { return }
+                $d.dvDone = $k; $d.dvDoneAt = $At; $d.dvDoneText = ('Stage {0}/{1} done: {2}' -f ($k - 1), $total, $name)
+                & $ev 'objective' $d.dvDoneText
+            } else { $d.dvNow = $k; & $ev 'objective' ('Stage {0}/{1}: {2}' -f ($k - 1), $total, $name) }
+        }
+        'dvReward' {
+            & $set 'duviri'
+            if ($d.dvPlan -and $d.dvNow -and [int]$d.dvNow -gt [int]$d.dvDone) {
+                $k = [int]$d.dvNow; $d.dvDone = $k
+                & $ev 'objective' ('Stage {0}/{1} done: {2} (reward tier {3})' -f ($k - 1), ($d.dvPlan.Count - 1), (Get-PantheonLiveDuviriEncounterName $d.dvPlan[$k]), $n)
+            } elseif ($d.dvDoneText -and $d.dvDoneAt -and ($At - [long]$d.dvDoneAt) -le 3000) {
+                # The stage's end written before its reward (a chest): the reward joins the stage's line.
+                for ($i = $Live.events.Count - 1; $i -ge [math]::Max(0, $Live.events.Count - 10); $i--) { if ($Live.events[$i].text -eq $d.dvDoneText) { $Live.events[$i].text = "$($d.dvDoneText) (reward tier $n)"; break } }
+                $d.dvDoneText = $null
+            } else { & $ev 'objective' "Reward chest: tier $n" }
+        }
+        'dvRevive' {
+            if ($n -gt [int]$d.dvRevives) { $d.dvRevives = $n; & $ev 'objective' ('Revive used: {0} of {1}' -f $n, $M.Groups['t'].Value) -Notify }
+        }
         'asAssault' { & $set 'ascension'; $d.assaults = [int]$d.assaults + 1; if ($d.assaults -eq 1) { & $ev 'objective' 'An assault squad is boarding the elevator' } }
         'asSister' {
             & $set 'ascension'; $d.sisterDone = $At

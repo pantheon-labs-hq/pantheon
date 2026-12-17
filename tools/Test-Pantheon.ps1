@@ -5568,6 +5568,32 @@ info={
     Test-Check 'Live (2026-12-16): the Arbitration''s bonus gear (the set followed by its node) and the Archon Hunt''s (the one before), named, told once until they change' {
         if (($eaTexts -join ' | ') -ne 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun') { Write-Host "    gear: $($eaTexts -join ' | ')" }
         ($eaTexts -join ' | ') -eq 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun' }
+    # (2026-12-16, asked: "I'm also talking about log data that calls out what's happening in the mission") Duviri's Lone
+    # Story in the timeline: the plan written at the start, each stage begun and done with its reward (a portal stage has
+    # no end line, a chest's end comes before its reward), a revive, the Orowyrm, the last chest.
+    $dv = New-PantheonLiveState -Path 'none'
+    $dvE = '/Lotus/Types/Gameplay/Duviri/Encounters/Stories/'
+    Add-PantheonLiveLines -Live $dv -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: The Lone Story (Duviri)', '21.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_LANDSCAPE",',
+        '30.000 Script [Info]: DuviriMissionSetup.lua: Stage 1', '30.000 Script [Info]: DuviriMissionSetup.lua: Selected encounter: StorySetupEncounterAngry',
+        '30.000 Script [Info]: DuviriMissionSetup.lua: Stage 2', '30.000 Script [Info]: DuviriMissionSetup.lua: Selected encounter: DuviriHiddenChestEncounterStory',
+        '30.000 Script [Info]: DuviriMissionSetup.lua: Stage 3', '30.000 Script [Info]: DuviriMissionSetup.lua: Selected encounter: DynamicPortalEncounterAlchemy',
+        "31.000 AI [Info]: ENCMGR: Encounter $($dvE)StorySetupEncounterAngry started at / at pos [(1, 2, 3, 0)]",
+        "40.000 AI [Info]: ENCMGR: Encounter $($dvE)DuviriHiddenChestEncounterStory started at /Layer1/Layer2/HiddenChestEncounterHint1 at pos [(1, 2, 3, 0)]",
+        "50.000 AI [Info]: ENCMGR: Encounter [$($dvE)DuviriHiddenChestEncounterStory] has completed on hint [/DynamicRandomEncounterHint5] at pos [(1, 2, 3, 0)]",
+        '50.500 Script [Info]: DuviriChest.lua: Giving Duviri rewards - tier:bonus 1:nil',
+        "60.000 AI [Info]: ENCMGR: Encounter $($dvE)DynamicPortalEncounterAlchemy started at /Layer1/Layer2/DynamicPortalEncounterHint1 at pos [(1, 2, 3, 0)]",
+        '90.000 Script [Info]: DuviriMissions.lua: Giving Duviri rewards - tier:bonus 5:nil',
+        '100.000 AI [Info]: ENCMGR: Encounter /Lotus/Types/Gameplay/Duviri/Encounters/VoidDragonEncounter started at / at pos [(1, 2, 3, 0)]',
+        '110.000 Script [Info]: DragonChest.lua: DuviriStoryQuestLib::Revive -- Avatar TennoAvatar1 is killed: false, num revives: 8, revives used: 1',
+        '120.000 AI [Info]: ENCMGR: Encounter [/Lotus/Types/Gameplay/Duviri/Encounters/VoidDragonEncounter] has completed on an unknown hint at pos [(1, 2, 3, 0)]',
+        '130.000 Script [Info]: DuviriChest.lua: Giving Duviri rewards - tier:bonus 10:nil')
+    $dvText = @($dv.events | Where-Object { $_.kind -eq 'objective' } | ForEach-Object { $_.text })
+    $dvWant = @('Lone Story plan: 1 Hidden chest, 2 Alchemy portal', 'Stage 1/2: Hidden chest', 'Stage 1/2 done: Hidden chest (reward tier 1)', 'Stage 2/2: Alchemy portal',
+        'Stage 2/2 done: Alchemy portal (reward tier 5)', 'The Orowyrm fight began', 'Revive used: 1 of 8', 'The Orowyrm is defeated', 'Reward chest: tier 10')
+    Test-Check 'Live (2026-12-16): Duviri''s Lone Story in the timeline: its plan, each stage begun and done with its reward, revives and the Orowyrm' {
+        if (($dvText -join '|') -ne ($dvWant -join '|')) { Write-Host "    lone story: $($dvText -join ' | ')" }
+        ($dvText -join '|') -eq ($dvWant -join '|') -and $dv.activity.objective.mode -eq 'duviri' }
     # (2026-12-16) The kills and their rate: the host's enemies gone (spawned less alive, the companion left out) with
     # the average and the last minute's; Defense's exact count for the squad from its waves (a wave's start written
     # twice is one wave; a line with a stray mark is read).
