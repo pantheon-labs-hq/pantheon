@@ -650,6 +650,25 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $nbQueued = Add-PantheonNewsCheckClick -Check $nbClick -Fx 0.31 -Fy 0.42
     $nbAsked = & $nbRun 'check' 'news-browser-asked' -Check $nbClick
     $nbClosed = & $nbRun 'closed' 'news-browser-closed'
+    # (2026-12-17) The in-game news links two forum topics Huginn does not keep: the stand-in has one page (on the
+    # PSAs board, with a reaction bar under the post) and not the other.
+    $ntSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'news-browser-topics') }
+    New-Item -ItemType Directory -Path (Join-Path $ntSet.DataRoot 'cache') -Force | Out-Null
+    $ntEvent = { param($oid, $msg, $link, $ms) [ordered]@{ _id = @{ '$oid' = $oid }; Messages = @(@{ LanguageCode = 'en'; Message = $msg }); Prop = $link; Date = @{ '$date' = @{ '$numberLong' = [string]$ms } } } }
+    $ntWorld = [ordered]@{ BuildLabel = 'made-up-build'; Events = @(
+        (& $ntEvent '0000000000000000000a7001' 'PSA: A made-up fix is coming' 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/?utm_medium=in-game' ($nNow - 2 * $nH)),
+        (& $ntEvent '0000000000000000000a7002' 'A made-up stream' 'https://forums.warframe.com/topic/7002-a-made-up-stream/' ($nNow - 3 * $nH))) }
+    [IO.File]::WriteAllText((Join-Path $ntSet.DataRoot 'cache\worldstate.json'), ($ntWorld | ConvertTo-Json -Depth 8))
+    $ntPage = '<html><head><title>PSA: A made-up fix is coming - PSAs - Warframe Forums</title></head><body><a href="https://forums.warframe.com/forum/1891-psas/">PSAs</a>' +
+        "<article id='elComment_1'><p><time datetime='2026-11-20T10:00:00Z'>then</time></p><div class='ipsType_normal ipsType_richText'><p>Tenno! A made-up fix is coming in the next hotfix, with words enough to count as a post.</p></div>" +
+        "<div class='ipsItemControls'><ul class='ipsReact_reactions'><li><span>36</span></li></ul></div></article></body></html>"
+    [IO.File]::WriteAllText((Join-Path $nbFake (Get-PantheonNewsFixtureName -Url 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/')), $ntPage)
+    [IO.File]::WriteAllText((Join-Path $nbFake 'mode.txt'), 'open')
+    $ntRun = { param([long]$At) Invoke-PantheonNewsStep -Settings $ntSet -User $nbUser -NowMs $At -Progress ([hashtable]::Synchronized(@{ step = ''; check = (New-PantheonNewsCheck) })) }
+    $nt1 = & $ntRun $nNow
+    $nt2 = & $ntRun ($nNow + 7 * $nH)
+    $nt3 = & $ntRun ($nNow + 32 * $nH)
+    $ntState = Get-PantheonNewsState -Settings $ntSet
     $nbCancel = New-PantheonNewsCheck
     $nbCancelOut = Wait-PantheonNewsCheck -Check $nbCancel -WaitMs 5000 -Look { $nbCancel.cancel = $true; '' } -Click { param($x, $y) } -Passed { $false } -Show { }
     $env:PANTHEON_NEWS_BROWSER_FAKE = $null
@@ -671,6 +690,15 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $b.outcome -eq 'gaveup' -and $nbClosed.check.clicked -eq 0 -and $nbClosed.check.state -eq 'gaveup' -and
             $nbClosed.state.feeds['pc-notes'].failures -eq 1 -and $nbClosed.state.feeds['pc-notes'].problem -match 'nobody did in time' -and
             $nbCancelOut -eq 'cancelled'
+    }
+    Test-Check 'news through the browser (2026-12-17): forum topics the in-game news links are read after the feeds and kept (the post only, on its board); one that cannot be read is tried again a day later' {
+        $p = Get-PantheonNewsPost -Settings $ntSet -Id 'forum-7001'
+        $t1 = @($nt1['topics'] | Where-Object { $_ }); $t2 = @($nt2['topics'] | Where-Object { $_ }); $t3 = @($nt3['topics'] | Where-Object { $_ })
+        $tries = $ntState['topics'].'7002'
+        $t1.Count -eq 2 -and @($t1 | Where-Object { $_.id -eq '7001' })[0].result -eq 'new' -and @($t1 | Where-Object { $_.id -eq '7002' })[0].result -match '404|not found' -and
+            $p.via -eq 'topic' -and $p.source -eq 'announcements' -and $p.title -eq 'PSA: A made-up fix is coming' -and $p.link -eq 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/' -and
+            $p.publishedAt -eq [DateTimeOffset]::Parse('2026-11-20T10:00:00Z').ToUnixTimeMilliseconds() -and ((@($p.blocks) | ForEach-Object { $_.x }) -join '|') -notmatch '36' -and
+            $nt2.Contains('browser') -and $nt2['browser'].ok -and $t2.Count -eq 0 -and $t3.Count -eq 1 -and $t3[0].id -eq '7002' -and $tries.tries -eq 2 -and -not (Get-PantheonNewsPost -Settings $ntSet -Id 'forum-7002')
     }
     $nh0 = Invoke-TestRequest -Path '/api/news/human' -Headers $auth
     $nh1 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":0.5,"fy":0.5}'

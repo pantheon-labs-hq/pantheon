@@ -712,6 +712,81 @@ function Update-PantheonSiteNotes {
     return $result
 }
 
+function Get-PantheonNewsTopicFeed {
+    # The board a forum page belongs to (its links or title): one of the feeds; any other board (PSAs, News) is kept
+    # as an announcement.
+    param([string]$Text)
+    foreach ($fd in $script:NewsFeeds) {
+        if ($fd.board -notmatch 'forums\.warframe\.com/forum/(\d+)-') { continue }
+        $num = $Matches[1]
+        if ($Text -match ('forums\.warframe\.com/forum/' + $num + '-') -or $Text -match ('(?i)<title>[^<]*-\s*' + [regex]::Escape($fd.name) + '[^<]*</title>')) { return $fd }
+    }
+    if ($Text -match '(?i)<title>[^<]*Developer Workshop') { return ($script:NewsFeeds | Where-Object { $_.key -eq 'workshop' } | Select-Object -First 1) }
+    return ($script:NewsFeeds | Where-Object { $_.key -eq 'announcements' } | Select-Object -First 1)
+}
+
+function Get-PantheonNewsWantedTopics {
+    # (2026-12-17) Forum topics an in-game news item links that Huginn does not keep: read through the player's
+    # browser with the feeds (the forum turns programs away). Newest first, at most Max. A topic that could not be
+    # read is tried again a day later, three times in all. Returns @( @{ id; url } ).
+    param($Settings, $State, [long]$NowMs, [int]$Max = 5)
+    $root = Get-PantheonNewsRoot -Settings $Settings
+    $tried = Get-PantheonNewsTopicTries -State $State
+    $out = New-Object System.Collections.ArrayList
+    $seen = @{}
+    foreach ($h in @(Get-PantheonNewsIndex -Settings $Settings | Where-Object { $_ -and $_.source -eq 'world' } | Sort-Object -Property @{ Expression = { [long]$_.publishedAt }; Descending = $true })) {
+        if ($out.Count -ge $Max) { break }
+        $m = [regex]::Match([string]$h.link, 'forums\.warframe\.com/topic/(\d{1,10})-([a-z0-9-]{0,200})')
+        if (-not $m.Success) { continue }
+        $id = $m.Groups[1].Value
+        if ($seen.ContainsKey($id)) { continue }
+        $seen[$id] = $true
+        if (Test-Path -LiteralPath (Join-Path $root ('posts\forum-' + $id + '.head.json'))) { continue }
+        if ($tried.Contains($id)) {
+            $t = $tried[$id]
+            if ([int]$t.tries -ge 3 -or $NowMs - [long]$t.at -lt 86400000) { continue }
+        }
+        [void]$out.Add([pscustomobject]@{ id = $id; url = ('https://forums.warframe.com/topic/' + $id + '-' + $m.Groups[2].Value.TrimEnd('-') + '/') })
+    }
+    return @($out)
+}
+
+function Get-PantheonNewsTopicTries {
+    # The state's topics (id -> { at; tries; problem }) as a dictionary, whether read back from the file or new.
+    param($State)
+    $t = $(if ($State.Contains('topics')) { $State['topics'] } else { $null })
+    if ($t -is [System.Collections.IDictionary]) { return $t }
+    $d = [ordered]@{}
+    if ($t) { foreach ($p in $t.PSObject.Properties) { $d[$p.Name] = $p.Value } }
+    $State['topics'] = $d
+    return $d
+}
+
+function Save-PantheonNewsTopicAnswer {
+    # One linked topic's page as read through the browser: its first post kept like a feed's (via 'topic'), on its
+    # board. Returns the save's word ('new', 'kept', ...) or the problem; a failure is remembered for the retry rule.
+    param($Settings, $State, $Topic, $Answer, [long]$NowMs)
+    $tried = Get-PantheonNewsTopicTries -State $State
+    $problem = ''
+    $parsed = $null
+    if (-not $Answer -or [int]$Answer.status -ne 200) { $problem = $(if ($Answer -and $Answer.problem) { [string]$Answer.problem } else { 'Not read' }) }
+    elseif (Test-PantheonNewsBotPage -Text $Answer.text) { $problem = 'The forum answered with a bot check' }
+    else {
+        $parsed = ConvertFrom-PantheonForumTopic -Html $Answer.text
+        if (-not $parsed) { $problem = 'The page held no post the reader knows' }
+    }
+    if ($problem) {
+        $old = $(if ($tried.Contains($Topic.id)) { [int]$tried[$Topic.id].tries } else { 0 })
+        $tried[$Topic.id] = [pscustomobject]@{ at = $NowMs; tries = $old + 1; problem = $problem }
+        return $problem
+    }
+    $feed = Get-PantheonNewsTopicFeed -Text $Answer.text
+    $post = New-PantheonNewsPost -Id ('forum-' + $Topic.id) -Source $feed.key -SourceName $feed.name -FeedKind $feed.kind -Title $parsed.title -Link $Topic.url `
+        -PublishedAt $parsed.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $parsed.html) -Via 'topic' -NowMs $NowMs
+    if ($tried.Contains($Topic.id)) { [void]$tried.Remove($Topic.id) }
+    return (Save-PantheonNewsPost -Settings $Settings -Post $post -NowMs $NowMs)
+}
+
 function Import-PantheonNewsInbox {
     # (s59) Forum pages the player saved from their own browser into <data>\news\inbox: the forum shows a bot check
     # to programs (since 2026-12-02), not to a person, so the player opens a Developer Workshop (or any forum post),
@@ -730,14 +805,7 @@ function Import-PantheonNewsInbox {
         $posts = @()
         $text = ''
         try { if ($file.Length -le $script:MaxAnswerBytes) { $text = [IO.File]::ReadAllText($file.FullName, $script:NewsUtf8) } } catch { $text = '' }
-        $feed = $null
-        foreach ($fd in $script:NewsFeeds) {
-            if ($fd.board -notmatch 'forums\.warframe\.com/forum/(\d+)-') { continue }
-            $num = $Matches[1]
-            if ($text -match ('forums\.warframe\.com/forum/' + $num + '-') -or $text -match ('(?i)<title>[^<]*-\s*' + [regex]::Escape($fd.name) + '[^<]*</title>')) { $feed = $fd; break }
-        }
-        if (-not $feed -and $text -match '(?i)<title>[^<]*Developer Workshop') { $feed = $script:NewsFeeds | Where-Object { $_.key -eq 'workshop' } | Select-Object -First 1 }
-        if (-not $feed) { $feed = $script:NewsFeeds | Where-Object { $_.key -eq 'announcements' } | Select-Object -First 1 }
+        $feed = Get-PantheonNewsTopicFeed -Text $text
         if ($text -match '^\s*(<\?xml[^>]*>\s*)?<rss\b') {
             $posts = @(ConvertFrom-PantheonNewsFeed -Xml $text -Feed $feed -NowMs $NowMs)
         } elseif ($text) {
@@ -796,6 +864,9 @@ function ConvertFrom-PantheonForumTopic {
     if ($rich -lt 0) { return $null }
     $open = $post.IndexOf('>', $rich)
     $body = $post.Substring($open + 1)
+    # (2026-12-17) The post's own text only: the reactions and controls under it ("36" likes) are cut off.
+    $controls = [regex]::Match($body, '<div[^>]*\bclass=[''"][^''"]*\bipsItemControls\b')
+    if ($controls.Success) { $body = $body.Substring(0, $controls.Index) }
     if (-not $title -or $body.Length -lt 50) { return $null }
     return [pscustomobject]@{ title = $title; publishedAt = $at; html = $body }
 }
@@ -1140,8 +1211,21 @@ function Invoke-PantheonNewsStep {
         # One browser start for every due forum feed. The check state is shared with the helper's pages (the job's box).
         if ($Progress) { $Progress.step = 'The forum (through your browser)' }
         $check = $(if ($Progress -is [System.Collections.IDictionary] -and $Progress.Contains('check') -and $Progress['check']) { $Progress['check'] } else { New-PantheonNewsCheck })
-        $read = Invoke-PantheonNewsBrowserRead -Settings $Settings -Check $check -Feeds @($browserFeeds | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } })
+        # (2026-12-17) After the feeds, the same tab reads the forum topics the in-game news links that are not kept.
+        $topics = @(Get-PantheonNewsWantedTopics -Settings $Settings -State $state -NowMs $NowMs)
+        $pages = @($browserFeeds | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } }) +
+            @($topics | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } })
+        $read = Invoke-PantheonNewsBrowserRead -Settings $Settings -Check $check -Feeds $pages
         $result['browser'] = [ordered]@{ ok = $read.ok; asked = $read.asked; outcome = $read.outcome; problem = $read.problem; browser = $read.browser }
+        if ($read.ok) {
+            $topicResults = @()
+            foreach ($tp in $topics) {
+                $a = $(if ($read.answers.ContainsKey($tp.url)) { $read.answers[$tp.url] } else { $null })
+                if ($a) { Write-PantheonNewsLog -Settings $Settings -Url $tp.url -Ok ([int]$a.status -eq 200) -Bytes $a.text.Length -Problem $a.problem -Via 'browser' }
+                $topicResults += [ordered]@{ id = $tp.id; result = (Save-PantheonNewsTopicAnswer -Settings $Settings -State $state -Topic $tp -Answer $a -NowMs $NowMs) }
+            }
+            $result['topics'] = $topicResults
+        }
         foreach ($feed in $browserFeeds) {
             $a = $(if ($read.answers.ContainsKey($feed.url)) { $read.answers[$feed.url] } else { $null })
             if (-not $a) { $a = [pscustomobject]@{ status = 0; text = ''; etag = ''; lastModified = ''; problem = $(if ($read.problem) { $read.problem } else { 'Not read' }) } }

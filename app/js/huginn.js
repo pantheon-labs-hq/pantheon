@@ -396,7 +396,7 @@ function huginnCopy(c) {
   else if (c.link) out.push(el('p', {}, huginnLink(c.link, c.source === 'world' ? 'Open the link' : 'Open the post on the forum')));
   if (c.source === 'world') {
     out.push(el('div', { class: 'card' }, el('p', {}, c.title), el('p', { class: 'dim' }, c.linkedMissing && c.linkedMissing.topic
-      ? 'Huginn hasn\'t kept the forum post this links to (the forum\'s feeds list only the newest posts of three boards). Open it on the forum.'
+      ? 'Huginn hasn\'t kept the forum post this links to yet. With "Read the forum through your browser" on (Settings, below the list), it is read with the forum\'s feeds at the next check; until then, open it on the forum.'
       : 'The in-game news gives only this line.')));
   } else out.push(huginnBlocks(c.blocks));
   return out;
