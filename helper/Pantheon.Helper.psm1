@@ -239,6 +239,44 @@ function Send-PantheonResponse {
     $Response.Close()
 }
 
+# (2026-12-16, plan 47, asked: "Yes, build seen days") The Duviri Cave offers the game showed (the live reader's
+# cave.found), kept one a line in <data>\duviri-seen.jsonl, each once (by its seed and offers: the reader reads the
+# whole log again when the helper starts), for the Spiral Forecast's seen days (/api/duviri/seen). The player's own
+# offers on this PC only; never sent anywhere.
+function Get-PantheonDuviriSeenPath { param($Settings) return (Join-Path $Settings.DataRoot 'duviri-seen.jsonl') }
+function Get-PantheonDuviriSeenKey { param($Roll) return ([string]$Roll.seed + '|' + (@($Roll.picks | ForEach-Object { [string]$_.path }) -join ',')) }
+function Save-PantheonDuviriSeen {
+    param($State)
+    $live = $State.Live
+    if (-not $live -or -not $live.ContainsKey('cave') -or -not $live['cave'].found.Count) { return }
+    $fp = Get-PantheonDuviriSeenPath -Settings $State.Settings
+    if (-not $State.PSObject.Properties['DuviriSeenKeys'] -or $null -eq $State.DuviriSeenKeys) {
+        $keys = @{}
+        if (Test-Path -LiteralPath $fp) { foreach ($ln in [IO.File]::ReadAllLines($fp)) { if ($ln.Trim()) { try { $keys[(Get-PantheonDuviriSeenKey -Roll ($ln | ConvertFrom-Json))] = $true } catch { } } } }
+        $State | Add-Member -NotePropertyName DuviriSeenKeys -NotePropertyValue $keys -Force
+    }
+    $add = New-Object System.Collections.Generic.List[string]
+    foreach ($r in @($live['cave'].found)) {
+        $k = Get-PantheonDuviriSeenKey -Roll $r
+        if ($State.DuviriSeenKeys.ContainsKey($k)) { continue }
+        $State.DuviriSeenKeys[$k] = $true
+        $add.Add(([ordered]@{ at = [long]$r.at; seed = [string]$r.seed; picks = @($r.picks) } | ConvertTo-Json -Compress -Depth 5))
+    }
+    $live['cave'].found.Clear()
+    if ($add.Count) { [IO.File]::AppendAllLines($fp, [string[]]$add.ToArray(), $script:Utf8NoBom) }
+}
+function Get-PantheonDuviriSeen {
+    # The kept offers, the newest 3,000, as { at, seed, picks }.
+    param($Settings)
+    $fp = Get-PantheonDuviriSeenPath -Settings $Settings
+    if (-not (Test-Path -LiteralPath $fp)) { return @() }
+    $lines = @([IO.File]::ReadAllLines($fp) | Where-Object { $_.Trim() })
+    if ($lines.Count -gt 3000) { $lines = $lines[($lines.Count - 3000)..($lines.Count - 1)] }
+    $out = New-Object System.Collections.ArrayList
+    foreach ($ln in $lines) { try { [void]$out.Add(($ln | ConvertFrom-Json)) } catch { } }
+    return @($out)
+}
+
 function Send-PantheonJson {
     param($Response, [int]$Status, $Data)
     $json = $Data | ConvertTo-Json -Compress -Depth 10
@@ -814,6 +852,7 @@ function Update-PantheonLiveWatch {
     $State.Live.checkedAt = $now
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     [void](Update-PantheonLiveFile -Live $State.Live)
+    try { Save-PantheonDuviriSeen -State $State } catch { Write-Host "Duviri seen: $($_.Exception.Message)" }
     Add-PantheonPerf -State $State -Name 'live: reading the log' -Watch $sw
     Sync-PantheonLiveClues -State $State
     if ($State.LogWatch) {
@@ -2832,6 +2871,10 @@ function Invoke-PantheonApi {
             Add-PantheonKairosSent -Settings $State.Settings -Key $key -NowMs $nowMs
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; sent = $true })
         }
+        '/api/duviri/seen' {
+            # (plan 47) The Duviri Cave offers the game showed, for the Spiral Forecast's seen days.
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ rolls = @(Get-PantheonDuviriSeen -Settings $State.Settings) })
+        }
         '/api/kairos/watch' {
             # R143: how the background watch's last round went (it sends the phone alerts, page open or closed).
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ watch = (Get-PantheonWatchStatus -State $State) })
@@ -3294,4 +3337,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Save-PantheonDuviriSeen, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

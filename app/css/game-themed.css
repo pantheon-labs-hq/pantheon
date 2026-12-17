@@ -370,6 +370,7 @@ html[data-game-look="theme"] .cal-cell.sf-worked::before { background: repeating
 html[data-game-look="theme"] .sf-ticks i { border: 1px solid color-mix(in srgb, var(--line) 35%, transparent); }
 html[data-game-look="theme"] .sf-badge { background: var(--accent); color: var(--text); border: 2px solid var(--accent); }
 html[data-game-look="theme"] .sf-stamp { color: var(--text); }
+html[data-game-look="theme"] .cal-cell.sf-seen { background: var(--panel-2); color: var(--text); }
 html[data-game-look="theme"] .sf-week { background: var(--panel-solid); }
 html[data-game-look="theme"] .sf-week-head { color: var(--text); }
 html[data-game-look="theme"] .sf-item { background: var(--accent-hot); border-color: var(--accent) var(--accent) var(--accent) var(--accent); }

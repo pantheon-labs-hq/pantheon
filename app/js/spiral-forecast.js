@@ -92,6 +92,35 @@ function sfSpiralMatch(m, spiral, prefs) {
   return out;
 }
 
+// Seen days (asked: "Yes, build seen days"): the Cave offers the game showed, kept by the helper as it reads the game's
+// log (/api/duviri/seen), each placed on its Spiral and run count by its seed. A Spiral seen shows the game's offers;
+// where they differ from the forecast, it says so.
+let sfSeen = null;   // null: not asked yet; false: being read; [rolls]
+let sfSeenIndex = null;   // { key, bySpiral: Map(spiral -> Map(runs -> { picks, same, missing, extra })) }
+function sfLoadSeen(redraw) {
+  if (sfSeen !== null || typeof api !== 'function') return;
+  sfSeen = false;
+  api('/api/duviri/seen').then(d => { sfSeen = d && Array.isArray(d.rolls) ? d.rolls : []; sfSeenIndex = null; redraw(); }).catch(() => { sfSeen = []; });
+}
+function sfSeenOf(m) {
+  if (!Array.isArray(sfSeen) || !sfSeen.length) return null;
+  const key = m.key + '|' + sfSeen.length;
+  if (sfSeenIndex && sfSeenIndex.key === key) return sfSeenIndex.bySpiral;
+  const bySpiral = new Map();
+  for (const r of sfSeen) {
+    const at = m.C.placeSeen(r);
+    if (!at) continue;
+    const picks = Array.isArray(r.picks) ? r.picks : [];
+    const had = bySpiral.get(at.spiral) || new Map(), old = had.get(at.runs);
+    if (old && old.picks.length >= picks.length) continue;   // a roll read again, or its cached copy (its seed alone)
+    const cmp = m.C.compareSeen(picks, m.C.rollAt(at.spiral, at.runs, m.lists, m.nameOf));
+    had.set(at.runs, Object.assign({ picks, at: Number(r.at) }, cmp));
+    bySpiral.set(at.spiral, had);
+  }
+  sfSeenIndex = { key, bySpiral };
+  return bySpiral;
+}
+
 const sfDayStart = (y, mo, d) => new Date(y, mo, d).getTime();
 const sfClock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
 function sfDayKey(ms) { const d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
@@ -150,21 +179,24 @@ function sfMonth(m, prefs, now, world, redraw) {
   const legend = el('div', { class: 'pom-sunken sf-legend' },
     el('div', {}, el('span', { class: 'sf-key' }, el('span', { class: 'sf-badge sf-badge-key' }, '3'), 'Spirals with a match'),
       el('span', { class: 'sf-key' }, el('span', { class: 'sf-new sf-new-key' }, '+1'), 'offer something not owned')),
-    el('div', {}, el('span', { class: 'sf-key' }, el('span', { class: 'sf-swatch sf-swatch-worked' }), 'past, worked out'),
+    el('div', {}, el('span', { class: 'sf-key' }, el('span', { class: 'sf-swatch sf-swatch-worked' }), 'worked out'), el('span', { class: 'sf-key' }, el('span', { class: 'sf-stamp-key' }, '\u2713'), 'seen'),
       ...SF_MOOD_ORDER.map(md => el('span', { class: 'sf-key' }, el('span', { class: 'sf-swatch', style: 'background:' + SF_MOODS[md].colour }), md))));
-  const grid = el('div', { class: 'cal-grid', role: 'grid', 'aria-label': SF_MONTHS[mo] + ' ' + y });
+  const grid = el('div', { class: 'cal-grid', role: 'grid', 'aria-label': SF_MONTHS[mo] + ' ' + y }), seen = sfSeenOf(m);
   for (let i = 0; i < 42; i++) {
     const d = i - startDow + 1;
     if (d < 1 || d > days) { grid.append(el('div', { class: 'cal-cell cal-blank', 'aria-hidden': 'true' })); continue; }
     const sps = sfSpiralsOfDay(m, y, mo, d), from = sfDayStart(y, mo, d), isToday = sfDayKey(now) === sfDayKey(from), past = sfDayStart(y, mo, d + 1) <= now;
     const res = sps.map(s => sfSpiralMatch(m, s, prefs)), hits = res.filter(r => r.runs >= 0).length, notOwned = res.filter(r => r.notOwned.length).length;
-    const label = d + ' ' + SF_MONTHS[mo] + (hits ? ', ' + hits + ' Spirals with a match' : '') + (notOwned ? ', ' + notOwned + ' offer something not owned' : '');
-    grid.append(el('button', { class: 'cal-cell ' + (isToday ? 'cal-today' : past ? 'sf-past sf-worked' : 'cal-open'), type: 'button', role: 'gridcell', 'aria-label': label,
+    const seenHere = seen ? sps.filter(s => seen.has(s)) : [], differs = seenHere.filter(s => [...seen.get(s).values()].some(x => !x.same)).length;
+    const label = d + ' ' + SF_MONTHS[mo] + (hits ? ', ' + hits + ' Spirals with a match' : '') + (notOwned ? ', ' + notOwned + ' offer something not owned' : '') +
+      (seenHere.length ? ', ' + seenHere.length + ' seen in the game' + (differs ? ', ' + differs + ' unlike the forecast' : '') : past ? ', worked out' : '');
+    grid.append(el('button', { class: 'cal-cell ' + (isToday ? 'cal-today' : past ? 'sf-past' + (seenHere.length ? ' sf-seen' : ' sf-worked') : 'cal-open'), type: 'button', role: 'gridcell', 'aria-label': label,
       onclick: () => { sfState.layer = 'day'; sfState.day = [y, mo, d]; redraw(); } },
       el('span', { class: 'cal-date' }, String(d)),
       hits ? el('span', { class: 'sf-badge', title: hits + ' Spirals with a match' }, String(hits)) : null,
       notOwned ? el('span', { class: 'sf-new', title: notOwned + ' Spirals offer something you do not own' }, '+' + notOwned) : null,
-      past ? el('span', { class: 'sf-stamp' }, '\u2248 worked out') : null,
+      seenHere.length ? el('span', { class: 'sf-stamp sf-stamp-seen' + (differs ? ' differs' : ''), title: seenHere.length + ' Spirals seen in the game' + (differs ? ', ' + differs + ' unlike the forecast' : '') },
+        '\u2713 ' + seenHere.length + ' seen' + (differs ? ' \u00b7 ' + differs + ' \u2260' : '')) : past ? el('span', { class: 'sf-stamp' }, '\u2248 worked out') : null,
       el('span', { class: 'sf-ticks', 'aria-hidden': 'true' }, ...sps.map((s, k) => el('i', { class: res[k].runs >= 0 ? 'hit' : null, style: 'background:' + SF_MOODS[m.C.mood(s)].colour })))));
   }
   const gridbox = el('div', { class: 'pom-sunken cal-gridbox' },
@@ -230,13 +262,16 @@ function sfDay(m, prefs, now, redraw) {
   if (now >= from && now < to) { const [x, yy] = pt(ang(now), R + 18); svg.append(sfSvg('line', { x1: cx, y1: cy, x2: x, y2: yy, class: 'sf-hand' }), sfSvg('circle', { cx, cy, r: 8, class: 'sf-hand-dot' })); }
   svg.append(sfSvg('text', { x: cx, y: cy - 14, class: 'sf-day-big' }, SF_DAYS[date.getDay()].slice(0, 3).toUpperCase() + ' ' + d),
     sfSvg('text', { x: cx, y: cy + 18, class: 'sf-day-small' }, now >= from && now < to ? 'now ' + sfClock(now) : SF_MONTHS[mo] + ' ' + y));
+  const seen = sfSeenOf(m);
   const list = el('div', { class: 'pom-sunken sf-list' }, ...all.map(s => {
-    const st = m.C.spiralStart(s), md = m.C.mood(s), r = sfRoll(m, s, 0), res = sfSpiralMatch(m, s, prefs), hit = new Set(res.runs === 0 ? res.hits.map(i => i.name) : []);
+    const sn = seen && seen.get(s), s0 = sn && sn.get(0), r = s0 && s0.picks.length ? m.C.describeRoll(m.C.seenRoll(s0.picks), m.ctx) : sfRoll(m, s, 0);
+    const st = m.C.spiralStart(s), md = m.C.mood(s), res = sfSpiralMatch(m, s, prefs), hit = new Set(res.runs === 0 ? res.hits.map(i => i.name) : []);
     const name = i => [hit.has(i.name) ? el('b', {}, i.name) : i.name, i.owned ? null : el('span', { class: 'sf-tag-new', title: 'Not owned' }, 'UNOWNED')];
     const join = arr => arr.flatMap((i, k) => (k ? [', '] : []).concat(name(i)));
     return el('button', { class: 'sf-row' + (st <= now && now < st + 7200000 ? ' now' : ''), type: 'button', onclick: () => open(s) },
       el('div', {}, el('div', { class: 'sf-row-time' }, sfClock(st)), el('span', { class: 'sf-row-mood', style: 'background:' + SF_MOODS[md].colour }, md),
-        res.runs > 0 ? el('div', { class: 'sf-row-runs' }, 'match after ' + res.runs) : null),
+        res.runs > 0 ? el('div', { class: 'sf-row-runs' }, 'match after ' + res.runs) : null,
+        sn ? el('div', { class: 'sf-row-seen' + ([...sn.values()].some(x => !x.same) ? ' differs' : '') }, '\u2713 seen' + ([...sn.values()].some(x => !x.same) ? ', unlike the forecast' : '')) : null),
       el('div', { class: 'sf-row-roll' }, el('div', { class: 'sf-row-frames' }, ...join(r.warframes)), el('div', { class: 'sf-row-weapons' }, ...join(r.weapons))));
   }));
   return [el('button', { class: 'pom-raised sf-back', type: 'button', onclick: () => { sfState.layer = 'month'; sfState.month = y + '-' + mo; redraw(); } }, '\u25c4 ' + SF_MONTHS[mo]),
@@ -247,7 +282,10 @@ function sfDay(m, prefs, now, redraw) {
 // ---------- layer 3: the Spiral (Duviri's screen) ----------
 function sfSpiral(m, prefs, now, redraw) {
   const s = sfState.spiral, md = m.C.mood(s), look = SF_MOODS[md], st = m.C.spiralStart(s), en = st + 7200000, date = new Date(st);
-  const runs = Math.max(0, Math.min(8, sfState.runs)), roll = sfRoll(m, s, runs), filtering = m.C.filtering(prefs.filters);
+  const seenRuns = (sfSeenOf(m) || new Map()).get(s) || new Map();
+  const runs = Math.max(0, Math.min(8, sfState.runs)), seenNow = seenRuns.get(runs), filtering = m.C.filtering(prefs.filters);
+  const roll = seenNow && seenNow.picks.length ? m.C.describeRoll(m.C.seenRoll(seenNow.picks), m.ctx) : sfRoll(m, s, runs);
+  const plain = p => String(m.nameOf(p) || p.split('/').pop()).replace(/^<[^>]+>\s*/, '');
   const hits = new Set(filtering ? m.C.rollMatches(roll, prefs.filters).map(i => i.name) : []);
   const scene = el('div', { class: 'sf-dvs' + (prefs.layout === 'strip' ? ' strip' : ''), style: '--sf-m1:' + look.mist[0] + ';--sf-m2:' + look.mist[1] + ';--sf-m3:' + look.mist[2] + ';--sf-accent:' + look.accent });
   const tip = el('div', { class: 'sf-tip', role: 'tooltip' });
@@ -284,6 +322,8 @@ function sfSpiral(m, prefs, now, redraw) {
       '\u25c4 ' + date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()),
     el('div', { class: 'sf-banner' }, el('span', { class: 'sf-banner-mood' }, md.toUpperCase()), el('span', { class: 'sf-banner-sp' }, 'SPIRAL')),
     el('div', { class: 'sf-banner-when' }, st <= now && now < en ? next + ' ' + kairosIn(en, now) : sfClock(st) + ' \u2013 ' + sfClock(en)),
+    seenNow ? el('div', { class: 'sf-seen-note' + (seenNow.same ? '' : ' differs') }, seenNow.same ? '\u2713 Seen in the game' + (seenNow.picks.length ? ': as worked out' : '')
+      : '\u2260 Seen in the game: not as worked out (' + [seenNow.missing.length ? 'not shown: ' + seenNow.missing.map(plain).join(', ') : '', seenNow.extra.length ? 'shown instead: ' + seenNow.extra.map(plain).join(', ') : ''].filter(Boolean).join('; ') + ')') : null,
     el('div', { class: 'sf-toggle', role: 'radiogroup', 'aria-label': 'Runs shown as' }, el('span', { class: 'sf-toggle-label' }, 'RUNS'),
       ...[['medallions', 'MEDALLIONS'], ['strip', 'STRIP']].map(([v, t]) => el('button', { class: 'sf-tog' + (prefs.layout === v ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(prefs.layout === v),
         onclick: () => { prefs.layout = v; sfSavePrefs(prefs); redraw(); } }, t))),
@@ -299,14 +339,14 @@ function sfSpiral(m, prefs, now, redraw) {
   const runHits = k => (filtering ? m.C.rollMatches(sfRoll(m, s, k), prefs.filters) : []);
   if (!strip) {
     scene.append(el('div', { class: 'sf-runs', role: 'radiogroup', 'aria-label': 'After how many runs' }, el('span', { class: 'sf-toggle-label' }, 'AFTER RUNS'),
-      ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => { const h = runHits(k); return el('button', { class: 'sf-med' + (k === runs ? ' on' : '') + (h.length ? ' hit' : ''), type: 'button', role: 'radio', 'aria-checked': String(k === runs),
-        title: h.length ? h.map(i => i.name).join(', ') : (k ? 'After ' + k + ' successful runs' : 'The first roll'), onclick: () => pick(k) }, String(k)); })));
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => { const h = runHits(k); return el('button', { class: 'sf-med' + (k === runs ? ' on' : '') + (h.length ? ' hit' : '') + (seenRuns.has(k) ? ' seen' : ''), type: 'button', role: 'radio', 'aria-checked': String(k === runs),
+        title: (h.length ? h.map(i => i.name).join(', ') : (k ? 'After ' + k + ' successful runs' : 'The first roll')) + (seenRuns.has(k) ? ' (seen in the game)' : ''), onclick: () => pick(k) }, String(k)); })));
   } else {
     scene.append(el('div', { class: 'sf-strip' }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => {
-      const r = sfRoll(m, s, k), hs = new Set(runHits(k).map(i => i.name));
+      const sk = seenRuns.get(k), r = sk && sk.picks.length ? m.C.describeRoll(m.C.seenRoll(sk.picks), m.ctx) : sfRoll(m, s, k), hs = new Set(runHits(k).map(i => i.name));
       const line = i => el('div', { class: 'sf-strip-n' + (hs.has(i.name) ? ' hit' : '') }, i.name, i.owned ? null : el('span', { class: 'sf-tag-new', title: 'Not owned' }, 'UNOWNED'));
       return el('button', { class: 'sf-col' + (k === runs ? ' on' : ''), type: 'button', onclick: () => pick(k), 'aria-pressed': String(k === runs) },
-        el('div', { class: 'sf-col-head' }, k === 0 ? 'FIRST ROLL' : 'AFTER ' + k + ' RUN' + (k > 1 ? 'S' : '')),
+        el('div', { class: 'sf-col-head' }, (k === 0 ? 'FIRST ROLL' : 'AFTER ' + k + ' RUN' + (k > 1 ? 'S' : '')) + (seenRuns.has(k) ? ' \u2713' : '')),
         el('div', { class: 'sf-col-group' }, 'WARFRAMES'), ...r.warframes.map(line), el('div', { class: 'sf-col-group' }, 'WEAPONS'), ...r.weapons.map(line));
     })));
   }
@@ -331,6 +371,7 @@ function spiralForecastWindow(world, now) {
   if (!m || typeof calendarImg !== 'function') return null;
   const prefs = sfPrefs();
   const redraw = () => { if (typeof kairosRedraw === 'function') kairosRedraw(); };
+  sfLoadSeen(redraw);
   let body;
   if (sfState.layer === 'spiral' && sfState.spiral != null) body = sfSpiral(m, prefs, now, redraw);
   else if (sfState.layer === 'day' && sfState.day) body = sfDay(m, prefs, now, redraw);
@@ -353,7 +394,7 @@ function spiralForecastWindow(world, now) {
   const copied = typeof currentAccountMeta === 'function' && currentAccountMeta() ? Number(currentAccountMeta().sourceTime) || Number(currentAccountMeta().importedAt) || 0 : 0;
   return el('section', { class: 'section sf' }, el('h2', {}, 'Spiral Forecast'),
     el('p', { class: 'dim' }, 'The Warframes and weapons Teshin\u2019s Cave offers in each Spiral, worked out from your gear' + (copied ? ' as of ' + kairosWhen(copied) : '') +
-      '. Getting or selling a Warframe or weapon changes later rolls. Each successful run rolls the Spiral\u2019s offers anew; the Lone Story\u2019s stages are not forecast.'),
+      '. Getting or selling a Warframe or weapon changes later rolls. A Spiral marked seen shows the offers the game showed (kept as Pantheon reads the game\u2019s log); \u2260 marks one unlike what your gear today works out, which a Warframe or weapon got or sold since can explain. Each successful run rolls the Spiral\u2019s offers anew; the Lone Story\u2019s stages are not forecast.'),
     m.lists.unchecked.length ? el('p', { class: 'note' }, 'Not yet checked for your account (' + m.lists.unchecked.join(', ') + '): these follow the wiki and the same draws.') : null,
     sfFilterBar(m, prefs, redraw), fit);
 }

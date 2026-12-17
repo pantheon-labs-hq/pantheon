@@ -2065,11 +2065,35 @@ function Complete-PantheonLiveResult {
     }
 }
 
+function Add-PantheonLiveCaveLine {
+    # (2026-12-16, plan 47, asked: "Yes, build seen days") The Duviri Cave's offers as the game writes them when the star
+    # chart or Duviri rolls them: "<path> generated as an owned|unowned Cave selection for category: <c>" for each of
+    # the 13, then the roll's "Duviri Seed: <n>" (a cached roll writes its seed alone). Each seed seen is put in
+    # cave.found as { at, seed, picks: [{ path, category, owned }] } for the helper to keep (Save-PantheonDuviriSeen):
+    # the Spiral Forecast marks the days whose offers the game showed, and where they differed from the forecast.
+    param($Live, [string]$Line)
+    if (-not $Live.ContainsKey('cave')) { $Live['cave'] = @{ picks = New-Object System.Collections.ArrayList; found = New-Object System.Collections.ArrayList } }
+    $cv = $Live['cave']
+    if ($Line.Contains('RollDuviriOffers - Generating') -or $Line.Contains('RollDuviriOffers - Using')) { $cv.picks.Clear(); return }
+    $pm = [regex]::Match($Line, ': (?<p>/Lotus/\S+) generated as an (?<o>owned|unowned) Cave selection for category: (?<c>\d+)')
+    if ($pm.Success) {
+        if ($cv.picks.Count -lt 20) { [void]$cv.picks.Add([ordered]@{ path = $pm.Groups['p'].Value; category = [int]$pm.Groups['c'].Value; owned = ($pm.Groups['o'].Value -eq 'owned') }) }
+        return
+    }
+    $sm = [regex]::Match($Line, '^\D{0,3}\s*(?<t>\d+\.\d+)\s.*Duviri Seed: (?<s>\d+)')
+    if (-not $sm.Success) { return }
+    $at = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]$sm.Groups['t'].Value)
+    if ($at) { [void]$cv.found.Add([ordered]@{ at = $at; seed = $sm.Groups['s'].Value; picks = @($cv.picks) }) }
+    $cv.picks = New-Object System.Collections.ArrayList
+    while ($cv.found.Count -gt 100) { $cv.found.RemoveAt(0) }
+}
+
 function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
     param($Live, [string[]]$Lines)
     foreach ($line in $Lines) {
         if (-not $line) { continue }
+        if ($line.Contains('Cave selection') -or $line.Contains('Duviri Seed: ') -or $line.Contains('RollDuviriOffers - ')) { Add-PantheonLiveCaveLine -Live $Live -Line $line }
         # (s59) Trade and shop lines are kept for Update-PantheonLiveTrades. A trade's question runs over several
         # lines (what is given, then what is got) up to "leftItem=" (", title= leftItem=" on the owner's log, 2026-12-12).
         if ($Live.tradeOpen -or $line.Contains(' trade') -or $line.Contains('Purchase') -or $line.Contains('Conversation option') -or $line.Contains('Vendor.swf') -or $line.Contains('DialogWithCards') -or $line.Contains('Manifest) starting')) {
@@ -3703,4 +3727,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

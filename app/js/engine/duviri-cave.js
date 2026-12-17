@@ -309,7 +309,39 @@
     return hits;
   }
 
-  const api = { spiralAt, spiralStart, mood, seed, rng, family, tier, pools, roll, forecast, rollAt, spiralsBetween, ownedFacts, version, describe, describeRoll, filtering, matches, rollMatches, MOODS, STEPS_PER_RUN, SPIRAL_MS };
+  // A roll the game showed (the helper's /api/duviri/seen: { at, seed, picks: [{ path, category, owned }] }) placed by
+  // its seed: { spiral, runs }, the Spiral near its time (the clock can be off near a turn) and the runs whose seed it
+  // is (up to maxRuns, 30), or null when no seed fits (the formula would be wrong for it).
+  function placeSeen(seen, maxRuns) {
+    const want = String(seen && seen.seed || ''), at = Number(seen && seen.at);
+    if (!want || !at) return null;
+    const top = Math.max(0, Math.min(60, maxRuns == null ? 30 : maxRuns)), here = spiralAt(at);
+    for (const sp of [here, here - 1, here + 1]) {
+      let s = seed(sp, 0);
+      for (let k = 0; k <= top; k++) {
+        if (s.toString() === want) return { spiral: sp, runs: k };
+        for (let i = 0; i < STEPS_PER_RUN; i++) s = step(s);
+      }
+    }
+    return null;
+  }
+  // The game's offers against the forecast's roll (roll()): { same, missing: [paths forecast, not shown], extra:
+  // [paths shown, not forecast] }. A roll written with no offers (a cached one: its seed alone) is the same.
+  function compareSeen(picks, forecastRoll) {
+    const shown = new Set((picks || []).map(x => x.path)), had = (forecastRoll.warframes || []).concat(forecastRoll.weapons || []).map(x => x.path);
+    if (!shown.size) return { same: true, missing: [], extra: [] };
+    const want = new Set(had);
+    const missing = had.filter(x => !shown.has(x)), extra = [...shown].filter(x => !want.has(x));
+    return { same: !missing.length && !extra.length, missing, extra };
+  }
+  // The game's offers as a roll (for describeRoll): Warframes (category 3), then the weapons, in the order written.
+  function seenRoll(picks) {
+    const ps = picks || [];
+    return { warframes: ps.filter(x => Number(x.category) === 3).map(x => ({ path: x.path, owned: x.owned !== false })),
+      weapons: ps.filter(x => Number(x.category) !== 3).map(x => ({ path: x.path, category: Number(x.category), owned: x.owned !== false })) };
+  }
+
+  const api = { spiralAt, spiralStart, mood, seed, rng, family, tier, pools, roll, forecast, rollAt, placeSeen, compareSeen, seenRoll, spiralsBetween, ownedFacts, version, describe, describeRoll, filtering, matches, rollMatches, MOODS, STEPS_PER_RUN, SPIRAL_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDuviriCave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

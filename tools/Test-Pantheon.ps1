@@ -5594,6 +5594,28 @@ info={
     Test-Check 'Live (2026-12-16): Duviri''s Lone Story in the timeline: its plan, each stage begun and done with its reward, revives and the Orowyrm' {
         if (($dvText -join '|') -ne ($dvWant -join '|')) { Write-Host "    lone story: $($dvText -join ' | ')" }
         ($dvText -join '|') -eq ($dvWant -join '|') -and $dv.activity.objective.mode -eq 'duviri' }
+    # (2026-12-16, plan 47, asked: "Yes, build seen days") The Cave offers the game showed, for the Spiral Forecast's seen
+    # days: a roll's 13 picks and its seed (made-up items), a cached roll's seed alone; kept once each, read back.
+    $cvLive = New-PantheonLiveState -Path 'none'
+    $cvP = '/Lotus/Weapons/MadeUp/'
+    $cvLines = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '10.000 Script [Info]: MapRedux.lua: Duviri: rolled mood Fear mood',
+        '10.000 Script [Info]: MapRedux.lua: RollDuviriOffers - Generating new Duviri offers',
+        '10.000 Script [Info]: MapRedux.lua: /Lotus/Powersuits/MadeUp/MadeUp generated as an owned Cave selection for category: 3',
+        ('10.000 Script [Info]: MapRedux.lua: ' + $cvP + 'Gun generated as an unowned Cave selection for category: 1'), '10.000 Script [Info]: MapRedux.lua: Found 0 overrides.',
+        '10.000 Script [Info]: MapRedux.lua: RollDuviriOffers - Duviri Seed: 1234567890123', '10.000 Script [Info]: MapRedux.lua: Generated weapons:',
+        ('10.000 Script [Info]: MapRedux.lua: 1> 1> ' + $cvP + 'Gun'), '60.000 Script [Info]: MapRedux.lua: RollDuviriOffers - Using cached duviri offers',
+        '60.000 Script [Info]: MapRedux.lua: RollDuviriOffers - Duviri Seed: 1234567890123')
+    Add-PantheonLiveLines -Live $cvLive -Lines $cvLines
+    $cvFound = @($cvLive['cave'].found)
+    $cvState = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'duviri-seen') }; Live = $cvLive }
+    [void](New-Item -ItemType Directory -Force -Path $cvState.Settings.DataRoot)
+    Save-PantheonDuviriSeen -State $cvState
+    Add-PantheonLiveLines -Live $cvLive -Lines $cvLines   # the log read again (a helper restarted): nothing new kept
+    Save-PantheonDuviriSeen -State $cvState
+    $cvKept = @(Get-PantheonDuviriSeen -Settings $cvState.Settings)
+    Test-Check 'Duviri (2026-12-16, plan 47): the Cave offers the game showed are read (picks, then the seed; a cached roll its seed alone), kept once each and read back' {
+        $cvFound.Count -eq 2 -and $cvFound[0].seed -eq '1234567890123' -and @($cvFound[0].picks).Count -eq 2 -and $cvFound[0].picks[0].category -eq 3 -and $cvFound[0].picks[1].owned -eq $false -and
+            @($cvFound[1].picks).Count -eq 0 -and $cvFound[0].at -eq 1796925609500 -and $cvKept.Count -eq 2 -and $cvKept[0].seed -eq '1234567890123' -and @($cvKept[0].picks)[1].path -eq ($cvP + 'Gun') }
     # (2026-12-16) The kills and their rate: the host's enemies gone (spawned less alive, the companion left out) with
     # the average and the last minute's; Defense's exact count for the squad from its waves (a wave's start written
     # twice is one wave; a line with a stray mark is read).

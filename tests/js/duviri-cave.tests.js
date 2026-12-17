@@ -126,4 +126,13 @@
       names({ incarnon: 'takes' }) === 'Made Bow Prime' && names({ incarnon: 'installed' }) === '' && names({ notOwned: true }) === 'Made Rifle' && names({ notMastered: true }) === 'Made Rifle' &&
       names({ names: ['Made Sword', 'Made Rifle'] }) === 'Made Rifle,Made Sword' && names({ names: ['Made Sword', 'Made Whip'], all: true }) === '' && names({ names: ['Made Sword', 'Made Rifle'], all: true }) === 'Made Rifle,Made Sword';
   });
+  T('duviri cave (forecast): a roll the game showed is placed by its seed (Spiral and runs, a Spiral off by the clock), and compared with the forecast', () => {
+    const at = C.spiralStart(249644) + 5000, seen = { at, seed: C.seed(249644, 3).toString(), picks: [] };
+    const early = { at: C.spiralStart(249645) - 20000, seed: C.seed(249645, 0).toString() }, wrong = { at, seed: '12345' };
+    const r = C.roll(C.seed(249644, 0), lists, nameOf), paths = r.warframes.concat(r.weapons).map(x => ({ path: x.path, category: x.category == null ? 3 : x.category, owned: true }));
+    const same = C.compareSeen(paths, r), off = C.compareSeen(paths.slice(1).concat([{ path: Wp('Made Other'), category: 1 }]), r), cached = C.compareSeen([], r);
+    const back = C.seenRoll(paths);
+    return JSON.stringify(C.placeSeen(seen)) === '{"spiral":249644,"runs":3}' && JSON.stringify(C.placeSeen(early)) === '{"spiral":249645,"runs":0}' && C.placeSeen(wrong) === null &&
+      same.same && !off.same && off.missing.length === 1 && off.extra.length === 1 && cached.same && back.warframes.length === r.warframes.length && back.weapons.length === r.weapons.length;
+  });
 })(window.PantheonTest);
