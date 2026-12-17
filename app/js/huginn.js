@@ -431,7 +431,8 @@ function huginnFrame(c) {
     try {
       const doc = frame.contentDocument;
       if (!doc || !doc.documentElement) return;
-      const h = Math.ceil(doc.documentElement.scrollHeight);
+      // The page's height plus the frame's own border, or a scroll bar shows for those 2 pixels.
+      const h = Math.ceil(doc.documentElement.scrollHeight) + (frame.offsetHeight - frame.clientHeight);
       if (h > 0) { frame.style.height = h + 'px'; huginnFrameHeights.set(src, h); }
     } catch (e) { /* not readable: the frame keeps its own scroll bar */ }
   };
