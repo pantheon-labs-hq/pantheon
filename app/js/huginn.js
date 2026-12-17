@@ -354,7 +354,7 @@ async function huginnOpen(id, tab) {
     const copies = huginnPost.copies || (entry && entry.copies) || [];
     huginnPost.copies = copies;
     if (huginnPost.via === 'site' && copies.includes('forum')) {
-      try { huginnPost.forumCopy = await api('/api/news/post?id=' + encodeURIComponent(openId) + '&copy=forum'); } catch (e) { huginnPost.forumCopy = false; }
+      try { huginnPost.forumCopy = await api('/api/news/post?id=' + encodeURIComponent(openId) + '&copy=forum'); huginnPost.forumCopy.isForumCopy = true; } catch (e) { huginnPost.forumCopy = false; }
     }
     // An in-game news item whose post Huginn does not keep: say so (the item is only its one line).
     if (huginnPost.source === 'world') huginnPost.linkedMissing = N.linkedPost(huginnPost, heads);
@@ -398,8 +398,53 @@ function huginnCopy(c) {
     out.push(el('div', { class: 'card' }, el('p', {}, c.title), el('p', { class: 'dim' }, c.linkedMissing && c.linkedMissing.topic
       ? 'Huginn hasn\'t kept the forum post this links to yet. With "Read the forum through your browser" on (Settings, below the list), it is read with the forum\'s feeds at the next check; until then, open it on the forum.'
       : 'The in-game news gives only this line.')));
-  } else out.push(huginnBlocks(c.blocks));
+  } else if (c.hasMarkup && huginnForumLook()) {
+    out.push(huginnLookSwitch(true), huginnFrame(c));
+  } else {
+    if (c.hasMarkup) out.push(huginnLookSwitch(false));
+    out.push(huginnBlocks(c.blocks));
+  }
   return out;
+}
+// (2026-12-17) A forum post as the forum shows it: its own markup (cleaned by the helper) in a frame of its own,
+// styled by the forum's theme stylesheets Huginn keeps. Its pictures and videos load from where DE posted them only
+// while it is shown. The frame's page runs no script: the helper's content policy for it has no script source
+// (allow-scripts is there only for the YouTube players inside it); allow-same-origin lets this page read its
+// height. The plain text, with no pictures loaded, stays one click away.
+function huginnForumLook() {
+  try { return localStorage.getItem('pantheon.huginn.look') !== 'text'; } catch (e) { return true; }
+}
+function huginnLookSwitch(forum) {
+  return el('p', { class: 'dim' }, forum ? 'Shown as on the forum. ' : 'Shown as plain text. ',
+    el('button', { class: 'btn btn-quiet', onclick: () => {
+      try { localStorage.setItem('pantheon.huginn.look', forum ? 'text' : 'forum'); } catch (e) { /* not kept */ }
+      huginnRedraw();
+    } }, forum ? 'Show as plain text' : 'Show as on the forum'));
+}
+const huginnFrameHeights = new Map();
+function huginnFrame(c) {
+  const src = '/newsview?id=' + encodeURIComponent(c.id) + (c.isForumCopy ? '&copy=forum' : '');
+  const frame = el('iframe', { class: 'huginn-forum-frame', src, title: 'The post as the forum shows it',
+    sandbox: 'allow-same-origin allow-scripts allow-presentation allow-popups allow-popups-to-escape-sandbox', referrerpolicy: 'no-referrer' });
+  if (huginnFrameHeights.has(src)) frame.style.height = huginnFrameHeights.get(src) + 'px';
+  const fit = () => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || !doc.documentElement) return;
+      const h = Math.ceil(doc.documentElement.scrollHeight);
+      if (h > 0) { frame.style.height = h + 'px'; huginnFrameHeights.set(src, h); }
+    } catch (e) { /* not readable: the frame keeps its own scroll bar */ }
+  };
+  // Pictures load after the frame does: its height follows its page's.
+  frame.addEventListener('load', () => {
+    fit();
+    try { if (typeof ResizeObserver !== 'undefined' && frame.contentDocument && frame.contentDocument.body) new ResizeObserver(fit).observe(frame.contentDocument.body); } catch (e) { /* height stays as fitted */ }
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    let lastWidth = 0;
+    new ResizeObserver(entries => { const w = Math.round(entries[0].contentRect.width); if (w !== lastWidth) { lastWidth = w; fit(); } }).observe(frame);
+  }
+  return frame;
 }
 
 function renderHuginnPost(p) {
@@ -421,7 +466,7 @@ function renderHuginnPost(p) {
     };
     parts.push(subTabs('huginn-post', tabs.map(t => ({ id: t.id, label: t.label, draw: draw[t.id] })), { open: huginnPostTab }));
   } else parts.push(...huginnCopy(p));
-  parts.push(el('p', { class: 'dim', title: 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, 'Text as Digital Extremes posted it. Pictures are links.'));
+  parts.push(el('p', { class: 'dim', title: 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, p.hasMarkup && huginnForumLook() ? 'As Digital Extremes posted it. Pictures and videos load from where DE posted them, only while you look at the post.' : 'Text as Digital Extremes posted it. Pictures are links.'));
   return parts;
 }
 

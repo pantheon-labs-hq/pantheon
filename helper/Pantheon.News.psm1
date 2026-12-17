@@ -224,6 +224,207 @@ function ConvertFrom-PantheonNewsHtml {
     return @($blocks)
 }
 
+# (2026-12-17) A forum post's own markup, cleaned, so Huginn can show it as the forum does (the forum is Invision
+# Community 4: the post sits in div.ipsType_richText and its theme's stylesheets style it). Rebuilt from a short list
+# of tags and attributes: no scripts, forms or event handlers; links only to http(s); a style attribute keeps only
+# colours, sizes, weight and alignment, never url(). Pictures, DE's own videos and YouTube players (the only frames
+# kept, as youtube-nocookie.com) keep their addresses: they are loaded from there only while Huginn shows the post
+# (2026-12-17), never fetched or kept by Pantheon.
+# Unclosed tags are closed and stray closing tags dropped, so the markup is whole on its own.
+$script:MarkupTags = @{}
+foreach ($t in 'p br hr strong b em i u s strike del ins sub sup small span div ul ol li h1 h2 h3 h4 h5 h6 blockquote pre code a table thead tbody tfoot tr th td caption img video audio source' -split ' ') { $script:MarkupTags[$t] = $true }
+$script:MarkupVoid = @{ br = $true; hr = $true; img = $true; source = $true }
+$script:MarkupDrop = 'script|style|iframe|object|embed|noscript|template|svg|math|form|select|textarea|button|canvas|head|title'
+$script:MarkupStyles = @{}
+foreach ($t in 'color background-color font-size font-weight font-style text-align text-decoration margin-left padding-left' -split ' ') { $script:MarkupStyles[$t] = $true }
+$script:MaxMarkupChars = 4000000
+
+function ConvertTo-PantheonNewsMarkupUrl {
+    param([string]$Url, [string]$Base)
+    $u = [System.Net.WebUtility]::HtmlDecode($Url).Trim()
+    if ($u.StartsWith('//')) { $u = 'https:' + $u }
+    elseif ($u.StartsWith('/')) { $u = $Base + $u }
+    if ($u -notmatch '^https?://[^\s"''<>]+$') { return '' }
+    return $u
+}
+
+function ConvertTo-PantheonNewsMarkup {
+    param([string]$Html, [string]$Base = 'https://forums.warframe.com')
+    if (-not $Html) { return '' }
+    $h = [regex]::Replace($Html, '(?s)<!--.*?(-->|$)', '')
+    # YouTube players (the forum embeds them as youtube-nocookie.com frames) are set aside before frames are dropped.
+    $videos = New-Object System.Collections.ArrayList
+    $h = [regex]::Replace($h, '(?is)<iframe\b((?:[^>"'']|"[^"]*"|''[^'']*'')*)>(?:.*?</iframe\s*>)?', [System.Text.RegularExpressions.MatchEvaluator]{
+        param($fm)
+        $yt = [regex]::Match($fm.Groups[1].Value, '(?i)\b(?:data-embed-src|src)\s*=\s*["'']https?://(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{6,20})')
+        if (-not $yt.Success) { return '' }
+        $tm = [regex]::Match($fm.Groups[1].Value, '(?i)\btitle\s*=\s*(?:"([^"]*)"|''([^'']*)'')')
+        $title = $(if ($tm.Success) { [System.Net.WebUtility]::HtmlDecode($tm.Groups[1].Value + $tm.Groups[2].Value) } else { 'Video' })
+        [void]$videos.Add(@($yt.Groups[1].Value, $title))
+        return ('[[pantheon-video:' + ($videos.Count - 1) + ']]')
+    })
+    $h = [regex]::Replace($h, "(?is)<($($script:MarkupDrop))\b[^>]*>.*?</\1\s*>", '')
+    $h = [regex]::Replace($h, "(?is)</?($($script:MarkupDrop))\b[^>]*>", '')
+    $enc = { param($s) [System.Net.WebUtility]::HtmlEncode([System.Net.WebUtility]::HtmlDecode($s)) }
+    $sb = New-Object System.Text.StringBuilder
+    $stack = New-Object System.Collections.Generic.List[string]
+    $pos = 0
+    foreach ($m in [regex]::Matches($h, '<(/?)([A-Za-z][A-Za-z0-9]*)\b((?:[^>"'']|"[^"]*"|''[^'']*'')*)>')) {
+        if ($m.Index -gt $pos) { [void]$sb.Append($h.Substring($pos, $m.Index - $pos).Replace('<', '&lt;').Replace('>', '&gt;')) }
+        $pos = $m.Index + $m.Length
+        $name = $m.Groups[2].Value.ToLowerInvariant()
+        if (-not $script:MarkupTags.ContainsKey($name)) { continue }
+        if ($m.Groups[1].Value) {
+            $at = $stack.LastIndexOf($name)
+            if ($at -lt 0) { continue }
+            for ($k = $stack.Count - 1; $k -ge $at; $k--) { [void]$sb.Append('</' + $stack[$k] + '>'); $stack.RemoveAt($k) }
+            continue
+        }
+        $attrs = @{}
+        foreach ($a in [regex]::Matches($m.Groups[3].Value, '([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|''([^'']*)''|([^\s"''=<>`]+)))?')) {
+            $v = $(if ($a.Groups[2].Success) { $a.Groups[2].Value } elseif ($a.Groups[3].Success) { $a.Groups[3].Value } else { $a.Groups[4].Value })
+            $attrs[$a.Groups[1].Value.ToLowerInvariant()] = $v
+        }
+        if ($name -eq 'img') {
+            $src = ''
+            foreach ($k in 'data-src', 'src') { if (-not $src -and $attrs.ContainsKey($k)) { $src = ConvertTo-PantheonNewsMarkupUrl -Url $attrs[$k] -Base $Base } }
+            if (-not $src) { continue }
+            $alt = $(if ($attrs.ContainsKey('alt')) { [System.Net.WebUtility]::HtmlDecode($attrs['alt']).Trim() } else { '' })
+            if ($alt.Length -gt 200) { $alt = $alt.Substring(0, 200) }
+            [void]$sb.Append('<img class="ipsImage" src="' + [System.Net.WebUtility]::HtmlEncode($src) + '" alt="' + [System.Net.WebUtility]::HtmlEncode($alt) + '" loading="lazy" referrerpolicy="no-referrer">')
+            continue
+        }
+        $out = '<' + $name
+        if ($attrs.ContainsKey('class')) {
+            $cls = @(($attrs['class'] -split '\s+') | Where-Object { $_ -match '^[A-Za-z][A-Za-z0-9_-]{0,60}$' })
+            if ($cls.Count) { $out += ' class="' + ($cls -join ' ') + '"' }
+        }
+        if ($attrs.ContainsKey('style')) {
+            $keep = @()
+            foreach ($decl in ([System.Net.WebUtility]::HtmlDecode($attrs['style']) -split ';')) {
+                $kv = $decl -split ':', 2
+                if ($kv.Count -ne 2) { continue }
+                $prop = $kv[0].Trim().ToLowerInvariant(); $val = $kv[1].Trim()
+                if ($script:MarkupStyles.ContainsKey($prop) -and $val -match '^[#A-Za-z0-9 .,%()+-]{1,80}$' -and $val -notmatch '(?i)url|expression|image|var\(') { $keep += $prop + ':' + $val }
+            }
+            if ($keep.Count) { $out += ' style="' + [System.Net.WebUtility]::HtmlEncode($keep -join ';') + '"' }
+        }
+        if ($name -eq 'a') {
+            $href = $(if ($attrs.ContainsKey('href')) { ConvertTo-PantheonNewsMarkupUrl -Url $attrs['href'] -Base $Base } else { '' })
+            if ($href) { $out += ' href="' + [System.Net.WebUtility]::HtmlEncode($href) + '" target="_blank" rel="noopener noreferrer"' }
+        }
+        if ($name -eq 'video' -or $name -eq 'audio') {
+            $out += ' controls preload="none"'
+            foreach ($k in 'src', 'poster') { if ($attrs.ContainsKey($k)) { $u = ConvertTo-PantheonNewsMarkupUrl -Url $attrs[$k] -Base $Base; if ($u) { $out += ' ' + $k + '="' + [System.Net.WebUtility]::HtmlEncode($u) + '"' } } }
+        }
+        if ($name -eq 'source') {
+            $u = $(if ($attrs.ContainsKey('src')) { ConvertTo-PantheonNewsMarkupUrl -Url $attrs['src'] -Base $Base } else { '' })
+            if (-not $u) { continue }
+            $out += ' src="' + [System.Net.WebUtility]::HtmlEncode($u) + '"'
+            if ($attrs.ContainsKey('type') -and $attrs['type'] -match '^(video|audio)/[a-z0-9.+-]{1,30}$') { $out += ' type="' + $attrs['type'] + '"' }
+        }
+        foreach ($k in 'colspan', 'rowspan', 'start') { if ($attrs.ContainsKey($k) -and $attrs[$k] -match '^\d{1,3}$') { $out += ' ' + $k + '="' + $attrs[$k] + '"' } }
+        [void]$sb.Append($out + '>')
+        if (-not $script:MarkupVoid.ContainsKey($name)) { $stack.Add($name) }
+    }
+    if ($pos -lt $h.Length) { [void]$sb.Append($h.Substring($pos).Replace('<', '&lt;').Replace('>', '&gt;')) }
+    for ($k = $stack.Count - 1; $k -ge 0; $k--) { [void]$sb.Append('</' + $stack[$k] + '>') }
+    $s = $sb.ToString().Trim()
+    $s = [regex]::Replace($s, '\[\[pantheon-video:(\d{1,4})\]\]', [System.Text.RegularExpressions.MatchEvaluator]{
+        param($vm)
+        $i = [int]$vm.Groups[1].Value
+        if ($i -ge $videos.Count) { return '' }
+        return ('<span class="pantheonVideo"><iframe src="https://www.youtube-nocookie.com/embed/' + $videos[$i][0] + '" title="' + [System.Net.WebUtility]::HtmlEncode($videos[$i][1]) +
+            '" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></span>')
+    })
+    if ($s.Length -gt $script:MaxMarkupChars) { return '' }
+    return $s
+}
+
+# (2026-12-17) The forum's theme stylesheets (media.invisioncic.com/<community>/css_built_<n>/<hash>_<name>.css, as
+# every forum page links them), kept in news\forum-style so a post's markup looks as on the forum. Each file's name
+# carries its content's hash, so the same links mean the same files: they are fetched again only when DE's theme
+# changes. Plain requests: the stylesheets are not behind the forum's check.
+$script:MaxStyleFiles = 12
+$script:MaxStyleBytes = 2MB
+
+function Get-PantheonForumStyleLinks {
+    param([string]$Html)
+    $out = New-Object System.Collections.ArrayList
+    $seen = @{}
+    if (-not $Html) { return @() }
+    foreach ($m in [regex]::Matches($Html, '(?i)<link\s+rel=[''"]stylesheet[''"]\s+href=[''"](//media\.invisioncic\.com/[A-Za-z0-9_]{1,40}/css_built_\d{1,4}/[0-9a-f]{32}_([a-z_]{1,40})\.css)(?:\?v=[0-9a-f]{1,40})?[''"]')) {
+        $name = $m.Groups[2].Value + '.css'
+        if ($seen.ContainsKey($name)) { continue }
+        $seen[$name] = $true
+        [void]$out.Add([pscustomobject]@{ url = 'https:' + $m.Groups[1].Value; name = $name })
+        if ($out.Count -ge $script:MaxStyleFiles) { break }
+    }
+    return @($out)
+}
+
+function Get-PantheonForumStyle {
+    param($Settings)
+    $s = Read-PantheonNewsJson -Path (Join-Path (Get-PantheonNewsRoot -Settings $Settings) 'forum-style\style.json')
+    if (-not $s -or -not ($s.PSObject.Properties.Name -contains 'files')) { return $null }
+    return $s
+}
+
+function Get-PantheonForumStyleFile {
+    param($Settings, [string]$Name)
+    if ($Name -notmatch '^[a-z_]{1,40}\.css$') { return $null }
+    $s = Get-PantheonForumStyle -Settings $Settings
+    if (-not $s -or @($s.files) -notcontains $Name) { return $null }
+    $path = Join-Path (Get-PantheonNewsRoot -Settings $Settings) ('forum-style\' + $Name)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    return $path
+}
+
+function Update-PantheonForumStyle {
+    # From a forum page just read: keeps its theme's stylesheets when they are new. Returns 'none' (the page links
+    # none), 'same', 'kept' or the problem (the old files are kept then).
+    param($Settings, [string]$Html, [long]$NowMs)
+    $links = @(Get-PantheonForumStyleLinks -Html $Html)
+    if (-not $links.Count) { return 'none' }
+    $root = Get-PantheonNewsRoot -Settings $Settings
+    $dir = Join-Path $root 'forum-style'
+    $kept = Get-PantheonForumStyle -Settings $Settings
+    $key = ($links | ForEach-Object { $_.url }) -join '|'
+    if ($kept -and (((@($kept.links) | ForEach-Object { $_.url }) -join '|') -eq $key) -and -not @($links | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dir $_.name)) }).Count) { return 'same' }
+    $got = @{}
+    foreach ($l in $links) {
+        $a = Invoke-PantheonNewsGet -Settings $Settings -Url $l.url
+        if ([int]$a.status -ne 200 -or -not $a.text -or $a.text.Length -gt $script:MaxStyleBytes -or $a.text -match '(?i)<!doctype|<html') {
+            return ('The forum''s stylesheet ' + $l.name + ' could not be read' + $(if ($a.problem) { ': ' + $a.problem } else { '' }))
+        }
+        $got[$l.name] = $a.text
+    }
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    foreach ($n in $got.Keys) { [IO.File]::WriteAllText((Join-Path $dir $n), $got[$n], $script:NewsUtf8) }
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.css')) { if (-not $got.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force } }
+    Save-PantheonNewsJson -Path (Join-Path $dir 'style.json') -Data ([ordered]@{ at = $NowMs; links = @($links); files = @($links | ForEach-Object { $_.name }) })
+    return 'kept'
+}
+
+function New-PantheonNewsView {
+    # The page Huginn shows a forum post's markup in (a frame of its own, under its own content policy): the
+    # forum's kept stylesheets, then the post in the forum's own box. $null when the post has no markup.
+    param($Settings, [string]$Id, [string]$Copy = '')
+    $path = Get-PantheonNewsPostFile -Settings $Settings -Id $Id -Copy $Copy
+    if (-not $path) { return $null }
+    $post = Read-PantheonNewsJson -Path $path
+    if (-not $post -or -not ($post.PSObject.Properties.Name -contains 'markup') -or -not $post.markup) { return $null }
+    $style = Get-PantheonForumStyle -Settings $Settings
+    $links = $(if ($style) { (@($style.files) | ForEach-Object { '<link rel="stylesheet" href="/forumstyle?file=' + $_ + '">' }) -join "`n" } else { '' })
+    $own = 'html,body{background:#fff !important;background-image:none !important;margin:0;min-height:0 !important}' +
+        'body{padding:16px 20px;font-family:"Open Sans",Helvetica,Arial,sans-serif;color:#353c41;font-size:14px;line-height:1.6}' +
+        'img{max-width:100%;height:auto}.pantheonVideo{display:block;max-width:640px;margin:8px 0}' +
+        '.pantheonVideo iframe{display:block;width:100%;aspect-ratio:16/9;height:auto;border:0}video{max-width:100%;height:auto}'
+    return ("<!DOCTYPE html>`n<html lang=`"en`" dir=`"ltr`"><head><meta charset=`"utf-8`"><title>" + [System.Net.WebUtility]::HtmlEncode([string]$post.title) + "</title>`n" +
+        $links + "`n<style>" + $own + "</style></head>`n<body class=`"ipsApp ipsApp_front`"><div data-role=`"commentContent`" class=`"ipsType_normal ipsType_richText ipsContained`">`n" +
+        [string]$post.markup + "`n</div></body></html>")
+}
+
 function Get-PantheonNewsVersions {
     # "Iceblade of Narin: The Icebind: Hotfix 44.1.4 + 44.1.4.1" -> 44.1.4, 44.1.4.1; "Update 44: ..." -> 44.
     param([string]$Title)
@@ -317,7 +518,7 @@ function Get-PantheonNewsTopicId {
 function New-PantheonNewsPost {
     # One post record. Source: a feed key, 'world' or 'wayback'. Blocks are cleaned text; textHash shows edits.
     param([string]$Id, [string]$Source, [string]$SourceName, [string]$FeedKind, [string]$Title, [string]$Link, [long]$PublishedAt,
-        $Blocks, [string]$Via, [long]$NowMs, [long]$ArchivedAt = 0, $Extra = $null)
+        $Blocks, [string]$Via, [long]$NowMs, [long]$ArchivedAt = 0, $Extra = $null, [string]$Html = '')
     $Title = ([regex]::Replace([System.Net.WebUtility]::HtmlDecode($Title), '\s+', ' ')).Trim()
     if ($Title.Length -gt 300) { $Title = $Title.Substring(0, 300) }
     $kind = Get-PantheonNewsKind -FeedKind $FeedKind -Title $Title
@@ -333,8 +534,23 @@ function New-PantheonNewsPost {
         announced = @(Get-PantheonNewsAnnounced -Text ($Title + "`n" + $text) -PostedMs $PublishedAt)
         chars = $text.Length; textHash = $hash; blocks = @($Blocks)
     }
+    # (2026-12-17) A forum post's own markup, cleaned (ConvertTo-PantheonNewsMarkup), for the forum's look.
+    if ($Html) { $markup = ConvertTo-PantheonNewsMarkup -Html $Html; if ($markup) { $post['hasMarkup'] = $true; $post['markup'] = $markup } }
     if ($Extra) { foreach ($k in $Extra.Keys) { $post[$k] = $Extra[$k] } }
     return $post
+}
+
+function Add-PantheonNewsMarkup {
+    # (2026-12-17) A post kept before its markup was: the same text read again brings its markup, added without
+    # counting as an edit. True when the file changed.
+    param([string]$Path, $Post)
+    if (-not ($Post -is [System.Collections.IDictionary]) -or -not $Post.Contains('markup')) { return $false }
+    $was = Read-PantheonNewsJson -Path $Path
+    if (-not $was -or ($was.PSObject.Properties.Name -contains 'markup' -and $was.markup -eq $Post.markup)) { return $false }
+    $was | Add-Member -NotePropertyName hasMarkup -NotePropertyValue $true -Force
+    $was | Add-Member -NotePropertyName markup -NotePropertyValue $Post.markup -Force
+    Save-PantheonNewsJson -Path $Path -Data $was
+    return $true
 }
 
 function Save-PantheonNewsPost {
@@ -355,7 +571,10 @@ function Save-PantheonNewsPost {
         if ($Post.via -ne 'site' -and $old.via -eq 'site') {
             if ($Post.via -eq 'wayback' -and (Test-Path -LiteralPath $forumPath)) { return 'kept' }
             $side = Read-PantheonNewsJson -Path $forumPath
-            if ($side -and $side.textHash -eq $Post.textHash) { return 'same' }
+            if ($side -and $side.textHash -eq $Post.textHash) {
+                Add-PantheonNewsMarkup -Path $forumPath -Post $Post
+                return 'same'
+            }
             Save-PantheonNewsJson -Path $forumPath -Data $Post
             $old | Add-Member -NotePropertyName copies -NotePropertyValue @('site', 'forum') -Force
             Save-PantheonNewsJson -Path $headPath -Data $old
@@ -371,11 +590,14 @@ function Save-PantheonNewsPost {
             $Post['copies'] = @('site', 'forum')
             Save-PantheonNewsJson -Path $path -Data $Post
             $head = [ordered]@{}
-            foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks') { $head[$k] = $Post[$k] } }
+            foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks' -and $k -ne 'markup') { $head[$k] = $Post[$k] } }
             Save-PantheonNewsJson -Path $headPath -Data $head
             return 'copy'
         } else {
-            if ($old.textHash -eq $Post.textHash) { return 'same' }
+            if ($old.textHash -eq $Post.textHash) {
+                if (Add-PantheonNewsMarkup -Path $path -Post $Post) { $old | Add-Member -NotePropertyName hasMarkup -NotePropertyValue $true -Force; Save-PantheonNewsJson -Path $headPath -Data $old }
+                return 'same'
+            }
             if ($Post.via -eq 'wayback' -and $old.via -ne 'wayback') { return 'kept' }
         }
         $Post['firstSeenAt'] = $old.firstSeenAt
@@ -386,7 +608,7 @@ function Save-PantheonNewsPost {
     # The post, then its head line (everything but the text), which the index is built from.
     Save-PantheonNewsJson -Path $path -Data $Post
     $head = [ordered]@{}
-    foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks') { $head[$k] = $Post[$k] } }
+    foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks' -and $k -ne 'markup') { $head[$k] = $Post[$k] } }
     Save-PantheonNewsJson -Path $headPath -Data $head
     return $status
 }
@@ -504,7 +726,7 @@ function ConvertFrom-PantheonNewsFeed {
         if (-not $topic -or $published -le 0 -or $link -notmatch '^https://forums\.warframe\.com/') { continue }
         $blocks = ConvertFrom-PantheonNewsHtml -Html $desc
         [void]$posts.Add((New-PantheonNewsPost -Id ('forum-' + $topic) -Source $Feed.key -SourceName $Feed.name -FeedKind $Feed.kind -Title $title -Link $link `
-            -PublishedAt $published -Blocks $blocks -Via 'feed' -NowMs $NowMs))
+            -PublishedAt $published -Blocks $blocks -Via 'feed' -NowMs $NowMs -Html $desc))
     }
     return , @($posts)
 }
@@ -782,7 +1004,7 @@ function Save-PantheonNewsTopicAnswer {
     }
     $feed = Get-PantheonNewsTopicFeed -Text $Answer.text
     $post = New-PantheonNewsPost -Id ('forum-' + $Topic.id) -Source $feed.key -SourceName $feed.name -FeedKind $feed.kind -Title $parsed.title -Link $Topic.url `
-        -PublishedAt $parsed.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $parsed.html) -Via 'topic' -NowMs $NowMs
+        -PublishedAt $parsed.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $parsed.html) -Via 'topic' -NowMs $NowMs -Html $parsed.html
     if ($tried.Contains($Topic.id)) { [void]$tried.Remove($Topic.id) }
     return (Save-PantheonNewsPost -Settings $Settings -Post $post -NowMs $NowMs)
 }
@@ -810,6 +1032,7 @@ function Import-PantheonNewsInbox {
             $posts = @(ConvertFrom-PantheonNewsFeed -Xml $text -Feed $feed -NowMs $NowMs)
         } elseif ($text) {
             $topic = ConvertFrom-PantheonForumTopic -Html $text
+            if ($topic) { [void](Update-PantheonForumStyle -Settings $Settings -Html $text -NowMs $NowMs) }
             $url = ''
             foreach ($rx in '<link rel="canonical" href="(https://forums\.warframe\.com/topic/\d{1,10}-[^"]*)"', 'property="og:url" content="(https://forums\.warframe\.com/topic/\d{1,10}-[^"]*)"', 'saved from url=\(\d+\)(https://forums\.warframe\.com/topic/\d{1,10}-\S*?)\s*-->') {
                 $m = [regex]::Match($text, $rx)
@@ -818,7 +1041,7 @@ function Import-PantheonNewsInbox {
             $id = Get-PantheonNewsTopicId -Url $url
             if ($topic -and $id) {
                 $posts = @(New-PantheonNewsPost -Id ('forum-' + $id) -Source $feed.key -SourceName $feed.name -FeedKind $feed.kind -Title $topic.title -Link $url `
-                    -PublishedAt $topic.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $topic.html) -Via 'saved' -NowMs $NowMs)
+                    -PublishedAt $topic.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $topic.html) -Via 'saved' -NowMs $NowMs -Html $topic.html)
             }
         }
         $posts = @($posts | Where-Object { $null -ne $_ })
@@ -1164,7 +1387,7 @@ function Invoke-PantheonNewsBackfill {
             $feed = $script:NewsFeeds | Where-Object { $_.key -eq $t.feed }
             $snapAt = ([DateTimeOffset][DateTime]::ParseExact($ts.Groups[1].Value, 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal,AdjustToUniversal')).ToUnixTimeMilliseconds()
             $post = New-PantheonNewsPost -Id ('forum-' + $t.id) -Source $feed.key -SourceName $feed.name -FeedKind $feed.kind -Title $topic.title -Link $t.url `
-                -PublishedAt $topic.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $topic.html) -Via 'wayback' -NowMs $NowMs -ArchivedAt $snapAt
+                -PublishedAt $topic.publishedAt -Blocks (ConvertFrom-PantheonNewsHtml -Html $topic.html) -Via 'wayback' -NowMs $NowMs -ArchivedAt $snapAt -Html $topic.html
             if ((Save-PantheonNewsPost -Settings $Settings -Post $post -NowMs $NowMs) -eq 'new') { $bf.kept = [int]$bf.kept + 1 }
         }
     }
@@ -1215,7 +1438,15 @@ function Invoke-PantheonNewsStep {
         $topics = @(Get-PantheonNewsWantedTopics -Settings $Settings -State $state -NowMs $NowMs)
         $pages = @($browserFeeds | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } }) +
             @($topics | ForEach-Object { [pscustomobject]@{ url = $_.url; fixture = (Get-PantheonNewsFixtureName -Url $_.url) } })
-        $read = Invoke-PantheonNewsBrowserRead -Settings $Settings -Check $check -Feeds $pages
+        # (2026-12-17) The forum's theme stylesheets come from a forum page's links: with none kept yet and no topic to
+        # read, the PC Update Notes board page is read once as well (at most once a day while that fails).
+        $styleBoard = ''
+        if (-not $topics.Count -and -not (Get-PantheonForumStyle -Settings $Settings) -and ($NowMs - [long]$(if ($state.Contains('styleTriedAt')) { $state['styleTriedAt'] } else { 0 }) -ge 86400000)) {
+            $styleBoard = $script:NewsFeeds[0].board
+            $pages += [pscustomobject]@{ url = $styleBoard; fixture = (Get-PantheonNewsFixtureName -Url $styleBoard) }
+            $state['styleTriedAt'] = $NowMs
+        }
+        $read =Invoke-PantheonNewsBrowserRead -Settings $Settings -Check $check -Feeds $pages
         $result['browser'] = [ordered]@{ ok = $read.ok; asked = $read.asked; outcome = $read.outcome; problem = $read.problem; browser = $read.browser }
         if ($read.ok) {
             $topicResults = @()
@@ -1225,6 +1456,13 @@ function Invoke-PantheonNewsStep {
                 $topicResults += [ordered]@{ id = $tp.id; result = (Save-PantheonNewsTopicAnswer -Settings $Settings -State $state -Topic $tp -Answer $a -NowMs $NowMs) }
             }
             $result['topics'] = $topicResults
+            foreach ($u in @(@($topics | ForEach-Object { $_.url }) + @($styleBoard) | Where-Object { $_ })) {
+                $a = $(if ($read.answers.ContainsKey($u)) { $read.answers[$u] } else { $null })
+                if (-not $a -or [int]$a.status -ne 200 -or -not @(Get-PantheonForumStyleLinks -Html $a.text).Count) { continue }
+                if ($u -eq $styleBoard) { Write-PantheonNewsLog -Settings $Settings -Url $u -Ok $true -Bytes $a.text.Length -Problem '' -Via 'browser' }
+                $result['style'] = Update-PantheonForumStyle -Settings $Settings -Html $a.text -NowMs $NowMs
+                break
+            }
         }
         foreach ($feed in $browserFeeds) {
             $a = $(if ($read.answers.ContainsKey($feed.url)) { $read.answers[$feed.url] } else { $null })
@@ -1274,4 +1512,5 @@ Export-ModuleMember -Function Get-PantheonNewsFixtureName, ConvertFrom-PantheonN
     Save-PantheonNewsPost, Update-PantheonNewsIndex, Get-PantheonNewsIndex, Get-PantheonNewsPost, Get-PantheonNewsPostFile, Set-PantheonNewsRelevance, Get-PantheonNewsState,
     Get-PantheonNewsOptions, Get-PantheonNewsWindows, Get-PantheonNewsDue, Get-PantheonNewsHabit, Update-PantheonNewsFeed, Update-PantheonWorldNews,
     Invoke-PantheonNewsBackfill, Invoke-PantheonNewsStep, Get-PantheonNewsStatus, New-PantheonNewsPost,
-    Get-PantheonSiteNoteSlugs, ConvertFrom-PantheonSiteNote, Update-PantheonSiteNotes, Import-PantheonNewsInbox, ConvertFrom-PantheonSteamBbcode, ConvertFrom-PantheonSteamNews
+    Get-PantheonSiteNoteSlugs, ConvertFrom-PantheonSiteNote, Update-PantheonSiteNotes, Import-PantheonNewsInbox, ConvertFrom-PantheonSteamBbcode, ConvertFrom-PantheonSteamNews,
+    ConvertTo-PantheonNewsMarkup, Get-PantheonForumStyleLinks, Get-PantheonForumStyle, Get-PantheonForumStyleFile, Update-PantheonForumStyle, New-PantheonNewsView

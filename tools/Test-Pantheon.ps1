@@ -596,6 +596,68 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $ix.Count -eq 2 -and (@($bRow.copies) -join ',') -eq 'site,forum' -and $bRow.siteUrl -eq 'https://www.warframe.com/en/patch-notes/pc/99-0-1' -and
             $null -eq (Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4102' -Copy 'other') -and $null -eq (Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4999' -Copy 'forum')
     }
+    # (2026-12-17) A forum post's own markup, cleaned, and the forum's stylesheets, so Huginn shows it as the forum does.
+    $mkRaw = '<p onclick="steal()">Made-up <b>fix<script>alert(1)</script></p><a href="javascript:alert(1)">bad</a><a href="/topic/1-made-up/">rel</a>' +
+        '<img src="https://example.invalid/pic.png" alt="A made-up picture"><span style="color:#27ae60;background:url(https://example.invalid/x.png);font-size:20px">big</span>' +
+        '<iframe src="https://example.invalid/"></iframe></div><!-- a note --><div class="ipsEmbeddedVideo"><iframe src="about:blank" data-embed-src="https://www.youtube-nocookie.com/embed/AbCdEf12345?feature=oembed" title="A made-up &quot;video&quot;"></iframe></div>' +
+        '<video controls onplay="x()"><source src="//example.invalid/clip.mp4" type="video/mp4"><source src="javascript:alert(1)" type="video/mp4"></video><ul><li>open item'
+    Test-Check 'news (2026-12-17): a forum post keeps its own markup, cleaned (no scripts, handlers, other frames or javascript: links; pictures, DE videos and YouTube players by address; tags closed), never in its head line; a post kept before gets it without counting as an edit' {
+        $m = ConvertTo-PantheonNewsMarkup -Html $mkRaw
+        $ms = [pscustomobject]@{ DataRoot = (Join-Path $newsSettings.DataRoot 'markup-check') }
+        $mk = { param([bool]$WithHtml) New-PantheonNewsPost -Id 'forum-4201' -Source 'pc-notes' -SourceName 'PC Update Notes' -FeedKind 'notes' -Title 'Made-Up: Hotfix 99.0.2' `
+            -Link 'https://forums.warframe.com/topic/4201-made-up-hotfix-9902/' -PublishedAt $nNow -Blocks (ConvertFrom-PantheonNewsHtml -Html $mkRaw) -Via 'feed' -NowMs $nNow -Html $(if ($WithHtml) { $mkRaw } else { '' }) }
+        $s1 = Save-PantheonNewsPost -Settings $ms -Post (& $mk $false) -NowMs $nNow
+        $s2 = Save-PantheonNewsPost -Settings $ms -Post (& $mk $true) -NowMs ($nNow + 60000)
+        $s3 = Save-PantheonNewsPost -Settings $ms -Post (& $mk $true) -NowMs ($nNow + 120000)
+        $p = Get-PantheonNewsPost -Settings $ms -Id 'forum-4201'
+        $head = [IO.File]::ReadAllText((Join-Path $ms.DataRoot 'news\posts\forum-4201.head.json')) | ConvertFrom-Json
+        $m -notmatch '<script|onclick|onplay|javascript:|example\.invalid/"|url\(|a note|about:blank' -and [regex]::Matches($m, '<iframe').Count -eq 1 -and $m.StartsWith('<p>Made-up <b>fix</b></p><a>bad</a>') -and
+            $m.Contains('<a href="https://forums.warframe.com/topic/1-made-up/" target="_blank" rel="noopener noreferrer">rel</a>') -and
+            $m.Contains('<img class="ipsImage" src="https://example.invalid/pic.png" alt="A made-up picture" loading="lazy" referrerpolicy="no-referrer">') -and
+            $m.Contains('<span style="color:#27ae60;font-size:20px">big</span><div class="ipsEmbeddedVideo"><span class="pantheonVideo"><iframe src="https://www.youtube-nocookie.com/embed/AbCdEf12345" title="A made-up &quot;video&quot;" loading="lazy" ') -and
+            $m.Contains('<video controls preload="none"><source src="https://example.invalid/clip.mp4" type="video/mp4"></video>') -and
+            $m.Contains('<span style="color:#27ae60;font-size:20px">big</span>') -and $m.EndsWith('<ul><li>open item</li></ul>') -and
+            (ConvertTo-PantheonNewsMarkup -Html 'a < b & c > d') -eq 'a &lt; b & c &gt; d' -and
+            $s1 -eq 'new' -and $s2 -eq 'same' -and $s3 -eq 'same' -and $p.hasMarkup -and $p.markup -eq $m -and $null -eq $p.editedAt -and $p.firstSeenAt -eq $nNow -and
+            $head.hasMarkup -and -not ($head.PSObject.Properties.Name -contains 'markup') -and -not ($head.PSObject.Properties.Name -contains 'blocks')
+    }
+    $styleSrc = Join-Path $scratch 'news-style-source'
+    New-Item -ItemType Directory -Path $styleSrc -Force | Out-Null
+    $styleLink = { param($hash, $name) "<link rel='stylesheet' href='//media.invisioncic.com/Mtest/css_built_7/" + $hash + '_' + $name + ".css?v=0a1b2c' media='all'>" }
+    $styleHashA = 'a' * 32; $styleHashB = 'b' * 32; $styleHashC = 'c' * 32
+    foreach ($sf in @(@($styleHashA, 'core', '.ipsType_richText{color:#123456}'), @($styleHashB, 'custom', 'body{background:#000}'), @($styleHashC, 'core', '.ipsType_richText{color:#654321}'))) {
+        [IO.File]::WriteAllText((Join-Path $styleSrc (Get-PantheonNewsFixtureName -Url ('https://media.invisioncic.com/Mtest/css_built_7/' + $sf[0] + '_' + $sf[1] + '.css'))), $sf[2])
+    }
+    $stylePage1 = '<html><head>' + (& $styleLink $styleHashA 'core') + (& $styleLink $styleHashB 'custom') + "<link rel='stylesheet' href='https://example.invalid/other.css'></head><body></body></html>"
+    $stylePage2 = '<html><head>' + (& $styleLink $styleHashC 'core') + (& $styleLink $styleHashB 'custom') + '</head><body></body></html>'
+    $stylePage3 = '<html><head>' + (& $styleLink ('d' * 32) 'core') + '</head><body></body></html>'
+    Test-Check 'news (2026-12-17): the forum''s theme stylesheets a page links are kept once, again only when the theme changes; a failed read keeps the old ones; the post''s own page links them' {
+        $ss = [pscustomobject]@{ DataRoot = (Join-Path $newsSettings.DataRoot 'style-check') }
+        $was = $env:PANTHEON_NEWS_SOURCE
+        try {
+            $env:PANTHEON_NEWS_SOURCE = $styleSrc
+            $links = @(Get-PantheonForumStyleLinks -Html $stylePage1)
+            $r1 = Update-PantheonForumStyle -Settings $ss -Html $stylePage1 -NowMs $nNow
+            $r2 = Update-PantheonForumStyle -Settings $ss -Html $stylePage1 -NowMs ($nNow + 1)
+            $r3 = Update-PantheonForumStyle -Settings $ss -Html $stylePage2 -NowMs ($nNow + 2)
+            $r4 = Update-PantheonForumStyle -Settings $ss -Html $stylePage3 -NowMs ($nNow + 3)
+            $r5 = Update-PantheonForumStyle -Settings $ss -Html '<p>No stylesheets here.</p>' -NowMs ($nNow + 4)
+        } finally { $env:PANTHEON_NEWS_SOURCE = $was }
+        $core = Get-PantheonForumStyleFile -Settings $ss -Name 'core.css'
+        $withM = New-PantheonNewsPost -Id 'forum-4301' -Source 'pc-notes' -SourceName 'PC Update Notes' -FeedKind 'notes' -Title 'Made-Up <Hotfix> 99.0.3' -Link 'https://forums.warframe.com/topic/4301-x/' `
+            -PublishedAt $nNow -Blocks (ConvertFrom-PantheonNewsHtml -Html $mkRaw) -Via 'feed' -NowMs $nNow -Html $mkRaw
+        $noM = New-PantheonNewsPost -Id 'forum-4302' -Source 'pc-notes' -SourceName 'PC Update Notes' -FeedKind 'notes' -Title 'Made-Up: Hotfix 99.0.4' -Link 'https://forums.warframe.com/topic/4302-x/' `
+            -PublishedAt $nNow -Blocks @([ordered]@{ t = 'p'; x = 'Only text.' }) -Via 'feed' -NowMs $nNow
+        [void](Save-PantheonNewsPost -Settings $ss -Post $withM -NowMs $nNow); [void](Save-PantheonNewsPost -Settings $ss -Post $noM -NowMs $nNow)
+        $view = New-PantheonNewsView -Settings $ss -Id 'forum-4301'
+        $links.Count -eq 2 -and $links[0].name -eq 'core.css' -and $links[0].url -eq ('https://media.invisioncic.com/Mtest/css_built_7/' + $styleHashA + '_core.css') -and
+            $r1 -eq 'kept' -and $r2 -eq 'same' -and $r3 -eq 'kept' -and $r4 -match 'could not be read' -and $r5 -eq 'none' -and
+            [IO.File]::ReadAllText($core) -eq '.ipsType_richText{color:#654321}' -and (@((Get-PantheonForumStyle -Settings $ss).files) -join ',') -eq 'core.css,custom.css' -and
+            $null -eq (Get-PantheonForumStyleFile -Settings $ss -Name '..\style.json') -and $null -eq (Get-PantheonForumStyleFile -Settings $ss -Name 'other.css') -and
+            $view.Contains('<link rel="stylesheet" href="/forumstyle?file=core.css">') -and $view.Contains('<link rel="stylesheet" href="/forumstyle?file=custom.css">') -and
+            $view.Contains('<title>Made-Up &lt;Hotfix&gt; 99.0.3</title>') -and $view.Contains($withM.markup) -and $view -notmatch '<script' -and
+            $null -eq (New-PantheonNewsView -Settings $ss -Id 'forum-4302') -and $null -eq (New-PantheonNewsView -Settings $ss -Id '..\x')
+    }
     $n2 = Invoke-PantheonNewsStep -Settings $newsSettings -User $newsUser -NowMs ($nNow + 11 * 60000) -Force
     $env:PANTHEON_NEWS_SOURCE = Join-Path $repoRoot 'tests\fixtures\news-bad'
     $n3 = Invoke-PantheonNewsStep -Settings $newsSettings -User $newsUser -NowMs ($nNow + 30 * 60000) -Force
@@ -659,13 +721,27 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         (& $ntEvent '0000000000000000000a7001' 'PSA: A made-up fix is coming' 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/?utm_medium=in-game' ($nNow - 2 * $nH)),
         (& $ntEvent '0000000000000000000a7002' 'A made-up stream' 'https://forums.warframe.com/topic/7002-a-made-up-stream/' ($nNow - 3 * $nH))) }
     [IO.File]::WriteAllText((Join-Path $ntSet.DataRoot 'cache\worldstate.json'), ($ntWorld | ConvertTo-Json -Depth 8))
-    $ntPage = '<html><head><title>PSA: A made-up fix is coming - PSAs - Warframe Forums</title></head><body><a href="https://forums.warframe.com/forum/1891-psas/">PSAs</a>' +
+    $ntPage = '<html><head><title>PSA: A made-up fix is coming - PSAs - Warframe Forums</title>' + (& $styleLink $styleHashA 'core') + '</head><body><a href="https://forums.warframe.com/forum/1891-psas/">PSAs</a>' +
         "<article id='elComment_1'><p><time datetime='2026-11-20T10:00:00Z'>then</time></p><div class='ipsType_normal ipsType_richText'><p>Tenno! A made-up fix is coming in the next hotfix, with words enough to count as a post.</p></div>" +
         "<div class='ipsItemControls'><ul class='ipsReact_reactions'><li><span>36</span></li></ul></div></article></body></html>"
     [IO.File]::WriteAllText((Join-Path $nbFake (Get-PantheonNewsFixtureName -Url 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/')), $ntPage)
     [IO.File]::WriteAllText((Join-Path $nbFake 'mode.txt'), 'open')
     $ntRun = { param([long]$At) Invoke-PantheonNewsStep -Settings $ntSet -User $nbUser -NowMs $At -Progress ([hashtable]::Synchronized(@{ step = ''; check = (New-PantheonNewsCheck) })) }
+    # (2026-12-17) The topic page links the forum's stylesheets: read with plain requests from the made-up files.
+    $ntSource = Join-Path $scratch 'news-browser-topics-source'
+    New-Item -ItemType Directory -Path $ntSource -Force | Out-Null
+    Copy-Item -Path (Join-Path $repoRoot 'tests\fixtures\news\*') -Destination $ntSource -Force
+    Copy-Item -Path (Join-Path $styleSrc '*') -Destination $ntSource -Force
+    $ntWas = $env:PANTHEON_NEWS_SOURCE
+    $env:PANTHEON_NEWS_SOURCE = $ntSource
     $nt1 = & $ntRun $nNow
+    # The board page, for a profile with no stylesheets kept and no linked topic.
+    $nbBoardFile = Join-Path $nbFake (Get-PantheonNewsFixtureName -Url 'https://forums.warframe.com/forum/3-pc-update-notes/')
+    [IO.File]::WriteAllText($nbBoardFile, $stylePage1)
+    $nbBoard = & $nbRun 'open' 'news-browser-board'
+    Remove-Item -LiteralPath $nbBoardFile -Force
+    [IO.File]::WriteAllText((Join-Path $nbFake 'mode.txt'), 'open')
+    $env:PANTHEON_NEWS_SOURCE = $ntWas
     $nt2 = & $ntRun ($nNow + 7 * $nH)
     $nt3 = & $ntRun ($nNow + 32 * $nH)
     $ntState = Get-PantheonNewsState -Settings $ntSet
@@ -698,7 +774,40 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $t1.Count -eq 2 -and @($t1 | Where-Object { $_.id -eq '7001' })[0].result -eq 'new' -and @($t1 | Where-Object { $_.id -eq '7002' })[0].result -match '404|not found' -and
             $p.via -eq 'topic' -and $p.source -eq 'announcements' -and $p.title -eq 'PSA: A made-up fix is coming' -and $p.link -eq 'https://forums.warframe.com/topic/7001-psa-a-made-up-fix-is-coming/' -and
             $p.publishedAt -eq [DateTimeOffset]::Parse('2026-11-20T10:00:00Z').ToUnixTimeMilliseconds() -and ((@($p.blocks) | ForEach-Object { $_.x }) -join '|') -notmatch '36' -and
-            $nt2.Contains('browser') -and $nt2['browser'].ok -and $t2.Count -eq 0 -and $t3.Count -eq 1 -and $t3[0].id -eq '7002' -and $tries.tries -eq 2 -and -not (Get-PantheonNewsPost -Settings $ntSet -Id 'forum-7002')
+            $nt2.Contains('browser') -and $nt2['browser'].ok -and $t2.Count -eq 0 -and $t3.Count -eq 1 -and $t3[0].id -eq '7002' -and $tries.tries -eq 2 -and -not (Get-PantheonNewsPost -Settings $ntSet -Id 'forum-7002') -and
+            # (2026-12-17) Its markup, the reaction bar cut off, and the stylesheets its page links.
+            $p.hasMarkup -and $p.markup.StartsWith('<p>Tenno! A made-up fix') -and $p.markup -notmatch '36' -and $nt1['style'] -eq 'kept' -and
+            [bool](Get-PantheonForumStyleFile -Settings $ntSet -Name 'core.css') -and -not $nt2.Contains('style')
+    }
+    Test-Check 'news through the browser (2026-12-17): with no forum stylesheets kept and no topic to read, the board page is read for them as well (at most once a day while that fails)' {
+        $boardPages = @($nbBoard.log | Where-Object { $_ -match 'forum/3-pc-update-notes/"' -and $_ -match '"via":"browser"' })
+        $nbOpen.state['styleTriedAt'] -eq $nNow -and -not $nbOpen.result.Contains('style') -and
+            $nbBoard.result['style'] -eq 'kept' -and $boardPages.Count -eq 1 -and $nbBoard.state['styleTriedAt'] -eq $nNow
+    }
+    # (2026-12-17) A forum post's own page for Huginn's frame, and the kept stylesheets, from the helper's data folder.
+    $nvSet = [pscustomobject]@{ DataRoot = $env:PANTHEON_HOME }
+    $nvWas = $env:PANTHEON_NEWS_SOURCE
+    $env:PANTHEON_NEWS_SOURCE = $styleSrc
+    [void](Update-PantheonForumStyle -Settings $nvSet -Html $stylePage1 -NowMs $nNow)
+    $env:PANTHEON_NEWS_SOURCE = $nvWas
+    [void](Save-PantheonNewsPost -Settings $nvSet -NowMs $nNow -Post (New-PantheonNewsPost -Id 'forum-4401' -Source 'pc-notes' -SourceName 'PC Update Notes' -FeedKind 'notes' -Title 'Made-Up: Hotfix 99.0.5' `
+        -Link 'https://forums.warframe.com/topic/4401-x/' -PublishedAt $nNow -Blocks (ConvertFrom-PantheonNewsHtml -Html $mkRaw) -Via 'feed' -NowMs $nNow -Html $mkRaw))
+    $nv1 = Invoke-TestRequest -Path '/newsview?id=forum-4401'
+    $nv2 = Invoke-TestRequest -Path '/newsview?id=forum-4999'
+    $nv3 = Invoke-TestRequest -Path '/newsview?id=forum-4401' -Method 'POST'
+    $nv4 = Invoke-TestRequest -Path '/newsview?id=forum-4401' -Headers @{ 'Sec-Fetch-Site' = 'cross-site' }
+    $nv5 = Invoke-TestRequest -Path '/forumstyle?file=core.css'
+    $nv6 = Invoke-TestRequest -Path '/forumstyle?file=..%5Cstyle.json'
+    $nv7 = Invoke-TestRequest -Path '/'
+    foreach ($nvFile in 'forum-4401.json', 'forum-4401.head.json') { Remove-Item -LiteralPath (Join-Path $env:PANTHEON_HOME ('news\posts\' + $nvFile)) -Force }
+    Remove-Item -LiteralPath (Join-Path $env:PANTHEON_HOME 'news\forum-style') -Recurse -Force
+    Test-Check 'news view routes (2026-12-17): a forum post''s own page under a policy with no scripts that only Pantheon may frame, and its stylesheets; other sites, unknown posts and files refused' {
+        $csp = [string]$nv1.Headers['Content-Security-Policy']
+        $nv1.Status -eq 200 -and $nv1.Headers['Content-Type'] -match '^text/html' -and $nv1.Body.Contains('<img class="ipsImage" src="https://example.invalid/pic.png"') -and $nv1.Body -notmatch '<script|onclick' -and
+            $csp.StartsWith("default-src 'none';") -and $csp -match "frame-ancestors 'self'" -and $csp -notmatch 'script-src' -and $csp -match "img-src 'self' data: https:;" -and $csp -match 'frame-src https://www\.youtube-nocookie\.com;' -and
+            $nv2.Status -eq 404 -and $nv3.Status -eq 405 -and $nv4.Status -eq 403 -and
+            $nv5.Status -eq 200 -and $nv5.Headers['Content-Type'] -match '^text/css' -and $nv5.Body -eq '.ipsType_richText{color:#123456}' -and $nv6.Status -eq 404 -and
+            [string]$nv7.Headers['Content-Security-Policy'] -match "frame-ancestors 'none'"
     }
     $nh0 = Invoke-TestRequest -Path '/api/news/human' -Headers $auth
     $nh1 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":0.5,"fy":0.5}'

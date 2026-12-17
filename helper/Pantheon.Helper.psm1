@@ -226,13 +226,14 @@ function Update-PantheonWorldState {
 
 function Send-PantheonResponse {
     # -CacheSeconds: only for game pictures (/picture), which never change under one address.
-    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0)
+    # -Policy: another content policy, only for /newsview (a forum post's markup in Huginn's frame).
+    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0, [string]$Policy = '')
     $Response.StatusCode = $Status
     $Response.ContentType = $ContentType
     $Response.Headers['X-Content-Type-Options'] = 'nosniff'
     $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } else { 'no-store' })
     $Response.Headers['Referrer-Policy'] = 'no-referrer'
-    $Response.Headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
     if ($null -eq $Body) { $Body = [byte[]]@() }
     $Response.ContentLength64 = $Body.Length
     if ($Body.Length -gt 0) { $Response.OutputStream.Write($Body, 0, $Body.Length) }
@@ -3131,6 +3132,36 @@ function Invoke-PantheonWikiPicture {
     Send-PantheonResponse -Response $response -Status 200 -ContentType $picture.ContentType -Body ([System.IO.File]::ReadAllBytes($picture.Path)) -CacheSeconds 604800
 }
 
+function Invoke-PantheonNewsView {
+    # GET /newsview?id=<post>[&copy=forum]: (2026-12-17) a forum post's cleaned markup as a page of its own, for the
+    # frame Huginn shows it in, styled by the forum's kept stylesheets (/forumstyle). Not under /api/ because a frame
+    # cannot send the session token; it holds only DE's public post (nothing about the player), to this page only
+    # (the host, origin and fetch-site checks still apply). Its own content policy: no script of its own at all; its
+    # styles from this helper; the post's pictures and videos from where DE posted them (https only) and YouTube's
+    # player (youtube-nocookie.com) only, loaded while the post is shown; only Pantheon's page may frame it.
+    param($Context, $State)
+    $response = $Context.Response
+    if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+    $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
+    $page = $null
+    try { $page = New-PantheonNewsView -Settings $State.Settings -Id ([string]$query['id']) -Copy ([string]$query['copy']) } catch { $page = $null }
+    if (-not $page) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such post' }; return }
+    Send-PantheonResponse -Response $response -Status 200 -ContentType 'text/html; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($page)) `
+        -Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src https:; frame-src https://www.youtube-nocookie.com; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+}
+
+function Invoke-PantheonForumStyle {
+    # GET /forumstyle?file=<name>.css: one of the forum's theme stylesheets Huginn keeps (news\forum-style), for /newsview.
+    param($Context, $State)
+    $response = $Context.Response
+    if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+    $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
+    $file = $null
+    try { $file = Get-PantheonForumStyleFile -Settings $State.Settings -Name ([string]$query['file']) } catch { $file = $null }
+    if (-not $file) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such stylesheet' }; return }
+    Send-PantheonResponse -Response $response -Status 200 -ContentType 'text/css; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($file)) -CacheSeconds 86400
+}
+
 function Invoke-PantheonWikiIcon {
     # GET /wikiicon?file=<name>: an Incarnon evolution's icon, fetched once from the WARFRAME Wiki, where it is
     # hosted, and kept on this PC (Pantheon.Pictures.psm1). Only files the shipped table lists; to this page only.
@@ -3156,6 +3187,8 @@ function Invoke-PantheonRequest {
     elseif ($path -eq '/picture') { Invoke-PantheonPicture -Context $Context -State $State }
     elseif ($path -eq '/wikiicon') { Invoke-PantheonWikiIcon -Context $Context -State $State }
     elseif ($path -eq '/wikipic') { Invoke-PantheonWikiPicture -Context $Context -State $State }
+    elseif ($path -eq '/newsview') { Invoke-PantheonNewsView -Context $Context -State $State }
+    elseif ($path -eq '/forumstyle') { Invoke-PantheonForumStyle -Context $Context -State $State }
     else { Invoke-PantheonStatic -Context $Context -State $State -Path $path }
 }
 
