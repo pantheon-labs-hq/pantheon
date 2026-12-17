@@ -40,6 +40,60 @@
     return out;
   }
 
+  // (2026-12-17) An in-game news item is only its one-line message; most link the forum post (or DE's patch notes
+  // page) that holds the text. Which kept post that is, from the item and the head lines: { id } when kept; else
+  // { id: null, topic } for a forum topic Huginn does not hold; null when the link is neither.
+  function linkedPost(post, heads) {
+    if (!post || post.source !== 'world') return null;
+    const link = String(post.link || '');
+    const ids = new Set((heads || []).filter(Boolean).map(h => h.id));
+    const m = link.match(/forums\.warframe\.com\/topic\/(\d{1,10})-/);
+    const topic = String(post.topic || (m ? m[1] : '') || '');
+    if (topic) return { id: ids.has('forum-' + topic) ? 'forum-' + topic : null, topic };
+    const s = link.match(/warframe\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?patch-notes\/pc\/(\d{1,3}-\d{1,3}-\d{1,3}(?:-\d{1,3})?)(?![\d-])/i);
+    if (!s) return null;
+    const slug = s[1];
+    const bySite = (heads || []).find(h => h && h.siteUrl && /\/patch-notes\/pc\/([\d-]+)\/?$/.test(h.siteUrl) && h.siteUrl.replace(/\/$/, '').split('/').pop() === slug);
+    if (bySite) return { id: bySite.id };
+    const siteId = 'site-' + slug.replace(/-/g, 'x');
+    if (ids.has(siteId)) return { id: siteId };
+    // A head line without its page (kept before siteUrl was): the patch notes of that version (45-0-0 is "45"), else
+    // of its own follow-up (a later hotfix is added to the same page and renames it: 44.1.4 becomes 44.1.4.1).
+    const ver = slug.replace(/-/g, '.'), short = ver.replace(/(\.0)+$/, '');
+    const notes = (heads || []).filter(h => h && isPatchNotes(h)).sort((a, b) => (Number(a.publishedAt) || 0) - (Number(b.publishedAt) || 0));
+    const byVer = notes.find(h => (h.versions || []).some(v => v === ver || v === short)) || notes.find(h => (h.versions || []).some(v => String(v).startsWith(ver + '.')));
+    return byVer ? { id: byVer.id } : null;
+  }
+
+  // (2026-12-17) One entry per thing reported: an in-game news item whose linked post is kept is folded into that
+  // post's entry (as gameNews: its head lines, oldest first), so the list has one button for it. Returns new head
+  // lines; the input is left as it was.
+  function foldLinked(heads) {
+    const list = (heads || []).filter(Boolean);
+    const byId = new Map(list.map(h => [h.id, h]));
+    const into = new Map();
+    for (const h of list) {
+      const ln = h.source === 'world' ? linkedPost(h, list) : null;
+      if (!ln || !ln.id || !byId.has(ln.id)) continue;
+      if (!into.has(ln.id)) into.set(ln.id, []);
+      into.get(ln.id).push(h);
+    }
+    const folded = new Set([].concat(...into.values()).map(h => h.id));
+    return list.filter(h => !folded.has(h.id)).map(h => into.has(h.id)
+      ? Object.assign({}, h, { gameNews: into.get(h.id).slice().sort((a, b) => (Number(a.publishedAt) || 0) - (Number(b.publishedAt) || 0)) }) : h);
+  }
+
+  // The copies of one post, for its tabs: [{ id: 'site' | 'forum' | 'game', label }], in that order; one copy, no tabs.
+  function copyTabs(head) {
+    if (!head) return [];
+    const copies = Array.isArray(head.copies) ? head.copies : [];
+    const out = [];
+    if (head.via === 'site' || copies.includes('site')) out.push({ id: 'site', label: 'warframe.com' });
+    if (copies.includes('forum') || (head.via !== 'site' && head.source !== 'world' && head.source !== 'steam')) out.push({ id: 'forum', label: 'Forum' });
+    if (head.gameNews && head.gameNews.length) out.push({ id: 'game', label: 'In-game news' });
+    return out;
+  }
+
   // How long until (or since) a time, in plain words: "in 3 h 20 min", "2 days ago", "now".
   function relative(ms, nowMs) {
     const d = Number(ms) - Number(nowMs);
@@ -602,7 +656,7 @@
     return /damage|impact|puncture|slash|heat|cold|electric|toxin|blast|radiation|gas\b|magnetic|viral|corrosive|radial|explosion/i.test(s) && !/crit|status|multiplier|falloff/i.test(s);
   }
 
-  const api = { isPatchNotes, filterPosts, groupBlocks, relative, windowText, label, KINDS, SOURCES, upcomingNews, accountIndex, forAccount, itemHistory, staleWiki, damageStat,
+  const api = { isPatchNotes, filterPosts, groupBlocks, linkedPost, foldLinked, copyTabs, relative, windowText, label, KINDS, SOURCES, upcomingNews, accountIndex, forAccount, itemHistory, staleWiki, damageStat,
     sectionKind, sections, compareVersions, releaseKey, releases, tokens, nameIndex, plainWords, findNames, readRelease, SECTION_KINDS, NAME_KINDS,
     numberChanges, releaseChanges, checkChanges, changeText, numberText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

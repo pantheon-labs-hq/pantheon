@@ -347,15 +347,42 @@ function Save-PantheonNewsPost {
     $headPath = Join-Path $root ('posts\' + $Post.id + '.head.json')
     $old = Read-PantheonNewsJson -Path $headPath
     $status = 'new'
+    # (2026-12-17) A note DE posts both on warframe.com and on the forum is one post with two copies: the site's
+    # page is the post (<id>.json), the forum's copy is kept beside it (<id>.forum.json), and Huginn shows each on
+    # its own tab. The head line's copies says which are kept.
+    $forumPath = Join-Path $root ('posts\' + $Post.id + '.forum.json')
     if ($old) {
-        if ($old.textHash -eq $Post.textHash) { return 'same' }
-        if ($Post.via -eq 'wayback' -and $old.via -ne 'wayback') { return 'kept' }
-        # (s59) The feed's copy and DE's site copy of a note differ in markup; the site's full page is kept.
-        if ($Post.via -eq 'feed' -and $old.via -eq 'site') { return 'kept' }
+        if ($Post.via -ne 'site' -and $old.via -eq 'site') {
+            if ($Post.via -eq 'wayback' -and (Test-Path -LiteralPath $forumPath)) { return 'kept' }
+            $side = Read-PantheonNewsJson -Path $forumPath
+            if ($side -and $side.textHash -eq $Post.textHash) { return 'same' }
+            Save-PantheonNewsJson -Path $forumPath -Data $Post
+            $old | Add-Member -NotePropertyName copies -NotePropertyValue @('site', 'forum') -Force
+            Save-PantheonNewsJson -Path $headPath -Data $old
+            return $(if ($side) { 'edited' } else { 'kept' })
+        }
+        if ($Post.via -eq 'site' -and $old.via -ne 'site') {
+            # The forum's copy came first: it moves beside the site's page.
+            $was = Read-PantheonNewsJson -Path $path
+            if ($was) { Save-PantheonNewsJson -Path $forumPath -Data $was }
+            # Not an edit by DE: the same note, now with its site copy as well.
+            $Post['firstSeenAt'] = $old.firstSeenAt
+            $Post['editedAt'] = $old.editedAt
+            $Post['copies'] = @('site', 'forum')
+            Save-PantheonNewsJson -Path $path -Data $Post
+            $head = [ordered]@{}
+            foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks') { $head[$k] = $Post[$k] } }
+            Save-PantheonNewsJson -Path $headPath -Data $head
+            return 'copy'
+        } else {
+            if ($old.textHash -eq $Post.textHash) { return 'same' }
+            if ($Post.via -eq 'wayback' -and $old.via -ne 'wayback') { return 'kept' }
+        }
         $Post['firstSeenAt'] = $old.firstSeenAt
         $Post['editedAt'] = $NowMs
         $status = 'edited'
     }
+    if ($Post.via -eq 'site' -and (Test-Path -LiteralPath $forumPath)) { $Post['copies'] = @('site', 'forum') }
     # The post, then its head line (everything but the text), which the index is built from.
     Save-PantheonNewsJson -Path $path -Data $Post
     $head = [ordered]@{}
@@ -403,6 +430,9 @@ function Update-PantheonNewsIndex {
             relevant = $relevant; relevanceWhy = $p.relevanceWhy; chosen = $chosen; chars = $p.chars; announced = @($p.announced)
             # In-game news items' own start and end (world state EventStartDate / EventEndDate), for Kairos' timeline.
             startsAt = $(if ($p.PSObject.Properties.Name -contains 'startsAt') { $p.startsAt } else { $null }); endsAt = $(if ($p.PSObject.Properties.Name -contains 'endsAt') { $p.endsAt } else { $null })
+            # (2026-12-17) DE's patch notes page a site copy came from: an in-game news item linking that page opens its text.
+            siteUrl = $(if ($p.PSObject.Properties.Name -contains 'siteUrl') { $p.siteUrl } else { $null })
+            copies = $(if ($p.PSObject.Properties.Name -contains 'copies') { @($p.copies) } else { $null })
         })
     }
     # (2026-12-13) A Steam announcement the forum also posted (the same title within 3 days) shows once, as the forum's.
@@ -434,9 +464,11 @@ function Get-PantheonNewsPost {
 
 function Get-PantheonNewsPostFile {
     # The kept post's file (the helper sends it as it is: big update notes are slow to parse and re-write).
-    param($Settings, [string]$Id)
+    # Copy 'forum': the forum's copy kept beside a warframe.com note.
+    param($Settings, [string]$Id, [string]$Copy = '')
     if ($Id -notmatch '^[a-z]+-[A-Za-z0-9]{1,40}$') { return $null }
-    $path = Join-Path (Get-PantheonNewsRoot -Settings $Settings) ('posts\' + $Id + '.json')
+    if ($Copy -and $Copy -ne 'forum') { return $null }
+    $path = Join-Path (Get-PantheonNewsRoot -Settings $Settings) ('posts\' + $Id + $(if ($Copy) { '.' + $Copy } else { '' }) + '.json')
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     return $path
 }

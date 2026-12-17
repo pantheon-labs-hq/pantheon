@@ -571,6 +571,31 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $after = Get-PantheonNewsPost -Settings $newsSettings -Id 'forum-1001'
         $kept -eq 'kept' -and $edited -eq 'edited' -and $after.editedAt -eq ($nNow + 6 * 60000) -and $after.firstSeenAt -eq $before.firstSeenAt -and $after.blocks[0].x -eq 'DE changed the post.'
     }
+    Test-Check 'news (2026-12-17): a note on both warframe.com and the forum is one post with both copies kept (the site''s as the post, the forum''s beside it), whichever came first' {
+        $cs = [pscustomobject]@{ DataRoot = (Join-Path $newsSettings.DataRoot 'copies-check') }
+        $mk = { param($id, $via, $text) New-PantheonNewsPost -Id $id -Source $(if ($via -eq 'site') { 'site-notes' } else { 'pc-notes' }) -SourceName 'Made-up' -FeedKind 'notes' -Title 'Made-Up: Hotfix 99.0.1' `
+            -Link ('https://forums.warframe.com/topic/' + ($id -replace '^forum-', '') + '-made-up-hotfix-9901/') -PublishedAt $nNow -Blocks @([ordered]@{ t = 'p'; x = $text }) -Via $via -NowMs $nNow `
+            -Extra $(if ($via -eq 'site') { [ordered]@{ siteUrl = 'https://www.warframe.com/en/patch-notes/pc/99-0-1' } } else { $null }) }
+        # The forum's copy first, then the site's page, then the forum's copy again (same, then changed).
+        $a1 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4101' 'feed' 'The forum says a made-up fix.') -NowMs $nNow
+        $a2 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4101' 'site' 'The site says a made-up fix, with more markup.') -NowMs ($nNow + 60000)
+        $a3 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4101' 'feed' 'The forum says a made-up fix.') -NowMs ($nNow + 120000)
+        $a4 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4101' 'feed' 'The forum says a made-up fix, edited.') -NowMs ($nNow + 180000)
+        $aMain = Get-PantheonNewsPost -Settings $cs -Id 'forum-4101'
+        $aSide = [IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4101' -Copy 'forum')) | ConvertFrom-Json
+        # The site's page first, then the forum's copy; an archived copy never replaces a forum copy kept.
+        $b1 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4102' 'site' 'The site page.') -NowMs $nNow
+        $b2 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4102' 'feed' 'The forum post.') -NowMs $nNow
+        $b3 = Save-PantheonNewsPost -Settings $cs -Post (& $mk 'forum-4102' 'wayback' 'An archived copy.') -NowMs $nNow
+        [void](Update-PantheonNewsIndex -Settings $cs)
+        $ix = @(Get-PantheonNewsIndex -Settings $cs); $bRow = @($ix | Where-Object { $_.id -eq 'forum-4102' })[0]
+        $a1 -eq 'new' -and $a2 -eq 'copy' -and $a3 -eq 'same' -and $a4 -eq 'edited' -and $aMain.via -eq 'site' -and $null -eq $aMain.editedAt -and (@($aMain.copies) -join ',') -eq 'site,forum' -and
+            $aSide.via -eq 'feed' -and $aSide.blocks[0].x -eq 'The forum says a made-up fix, edited.' -and
+            $b1 -eq 'new' -and $b2 -eq 'kept' -and $b3 -eq 'kept' -and (Get-PantheonNewsPost -Settings $cs -Id 'forum-4102').blocks[0].x -eq 'The site page.' -and
+            ([IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4102' -Copy 'forum')) | ConvertFrom-Json).blocks[0].x -eq 'The forum post.' -and
+            $ix.Count -eq 2 -and (@($bRow.copies) -join ',') -eq 'site,forum' -and $bRow.siteUrl -eq 'https://www.warframe.com/en/patch-notes/pc/99-0-1' -and
+            $null -eq (Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4102' -Copy 'other') -and $null -eq (Get-PantheonNewsPostFile -Settings $cs -Id 'forum-4999' -Copy 'forum')
+    }
     $n2 = Invoke-PantheonNewsStep -Settings $newsSettings -User $newsUser -NowMs ($nNow + 11 * 60000) -Force
     $env:PANTHEON_NEWS_SOURCE = Join-Path $repoRoot 'tests\fixtures\news-bad'
     $n3 = Invoke-PantheonNewsStep -Settings $newsSettings -User $newsUser -NowMs ($nNow + 30 * 60000) -Force

@@ -24,6 +24,36 @@
     const g = N.groupBlocks([{ t: 'h', x: 'Changes:' }, { t: 'li', x: 'a' }, { t: 'li', x: 'b' }, { t: 'p', x: 'c' }, { t: 'li', x: 'd' }, { t: 'img', x: 'https://x/y.png' }, { t: 'odd', x: 'e' }, { t: 'p' }]);
     return g.length === 6 && g[1].t === 'ul' && g[1].items.join() === 'a,b' && g[3].items.join() === 'd' && g[4].t === 'img' && g[5].t === 'p';
   });
+  T('news: an in-game news item opens the forum post or patch notes it links, when kept', () => {
+    const heads = [{ id: 'forum-900001' }, { id: 'forum-900002', siteUrl: 'https://www.warframe.com/en/patch-notes/pc/99-0-1' }, { id: 'site-99x0x2' },
+      { id: 'forum-900003', source: 'site-notes', versions: ['99'], publishedAt: 5 }, { id: 'forum-900004', source: 'announcements', versions: ['99.0.3'] },
+      { id: 'forum-900005', source: 'pc-notes', versions: ['99.0.4.1'], publishedAt: 9 }];
+    const w = (link, topic) => N.linkedPost({ id: 'world-x', source: 'world', link, topic }, heads);
+    const a = w('https://forums.warframe.com/topic/900001-made-up-psa/?utm_medium=in-game');
+    const b = w('https://forums.warframe.com/topic/900009-not-kept/');
+    const c = w('', '900001');
+    const d = w('https://www.warframe.com/en/patch-notes/pc/99-0-1');
+    const e = w('https://www.warframe.com/patch-notes/pc/99-0-2');
+    const f = w('https://www.warframe.com/en/news/made-up-sale');
+    const g = N.linkedPost({ id: 'forum-900001', source: 'announcements', link: 'https://forums.warframe.com/topic/900001-made-up-psa/' }, heads);
+    const h = w('https://www.warframe.com/en/patch-notes/pc/99-0-0'), i = w('https://www.warframe.com/en/patch-notes/pc/99-0-3'), j = w('https://www.warframe.com/en/patch-notes/pc/99-0-4');
+    return a.id === 'forum-900001' && b.id === null && b.topic === '900009' && c.id === 'forum-900001' && d.id === 'forum-900002' && e.id === 'site-99x0x2' && f === null && g === null &&
+      h.id === 'forum-900003' && i === null && j.id === 'forum-900005';
+  });
+  T('news: a post on warframe.com, the forum and the in-game news is one entry, with a tab for each copy', () => {
+    const heads = [
+      { id: 'forum-910001', source: 'site-notes', via: 'site', copies: ['site', 'forum'], title: 'Made-Up: Hotfix 98.0.1', publishedAt: 10, versions: ['98.0.1'] },
+      { id: 'world-a', source: 'world', via: 'world', title: 'Made-Up: Hotfix 98.0.1', link: 'https://www.warframe.com/en/patch-notes/pc/98-0-1', publishedAt: 12 },
+      { id: 'world-b', source: 'world', via: 'world', title: 'Hotfix 98.0.1 is out', link: 'https://forums.warframe.com/topic/910001-made-up-hotfix/', publishedAt: 11 },
+      { id: 'forum-910002', source: 'announcements', via: 'feed', title: 'A made-up announcement', publishedAt: 9 },
+      { id: 'world-c', source: 'world', via: 'world', title: 'A made-up sale', link: 'https://www.warframe.com/en/news/made-up-sale', publishedAt: 8 }
+    ];
+    const f = N.foldLinked(heads), one = f.find(h => h.id === 'forum-910001');
+    const tabs = h => N.copyTabs(h).map(t => t.id).join();
+    return f.map(h => h.id).join() === 'forum-910001,forum-910002,world-c' && one.gameNews.map(g => g.id).join() === 'world-b,world-a' && !heads[0].gameNews &&
+      tabs(one) === 'site,forum,game' && tabs(heads[0]) === 'site,forum' && tabs({ via: 'site' }) === 'site' && tabs(f[1]) === 'forum' && tabs(f[2]) === '' &&
+      tabs({ source: 'pc-notes', via: 'wayback', gameNews: [heads[2]] }) === 'forum,game' && tabs({ source: 'steam', via: 'steam' }) === '';
+  });
   T('news: relative times in plain words', () => {
     return N.relative(now + 30000, now) === 'now' && N.relative(now + 3 * H + 20 * 60000, now) === 'in 3 h 20 min' && N.relative(now - 2 * D, now) === '2 days ago' &&
       N.relative(now - 45 * 60000, now) === '45 min ago' && N.relative(now + 2 * H, now) === 'in 2 h';

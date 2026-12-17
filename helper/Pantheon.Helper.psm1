@@ -2949,7 +2949,7 @@ function Invoke-PantheonApi {
         }
         '/api/news/post' {
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
-            $postFile = Get-PantheonNewsPostFile -Settings $State.Settings -Id ([string]$query['id'])
+            $postFile = Get-PantheonNewsPostFile -Settings $State.Settings -Id ([string]$query['id']) -Copy ([string]$query['copy'])
             if (-not $postFile) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such post' }; return }
             Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($postFile))
         }

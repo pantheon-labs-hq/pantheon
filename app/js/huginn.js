@@ -336,8 +336,30 @@ function huginnRedraw() {
   if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && main.dataset.view === 'huginn') return;
   swapMain(main, renderHuginn(), 'huginn');
 }
-async function huginnOpen(id) {
-  try { huginnPost = await api('/api/news/post?id=' + encodeURIComponent(id)); } catch (e) { huginnPost = null; huginnProblem = 'Couldn\'t open that post. Try again.'; }
+// (2026-12-17) One post, every copy of it: DE's page on warframe.com, the forum's post, and the in-game news items
+// that link it share one entry in the list; the post page has a tab for each. Opening a folded in-game news item
+// opens the post it links, on its In-game news tab.
+let huginnPostTab = null;
+async function huginnOpen(id, tab) {
+  const N = PantheonNews;
+  let heads = huginnData && huginnData.posts ? huginnData.posts : null;
+  if (!heads) { try { heads = (await api('/api/news')).posts || []; } catch (e) { heads = []; } }
+  const folded = N.foldLinked(heads);
+  let entry = folded.find(h => h.id === id);
+  if (!entry) { entry = folded.find(h => (h.gameNews || []).some(g => g.id === id)) || null; if (entry) tab = 'game'; }
+  const openId = entry ? entry.id : id;
+  try { huginnPost = await api('/api/news/post?id=' + encodeURIComponent(openId)); } catch (e) { huginnPost = null; huginnProblem = 'Couldn\'t open that post. Try again.'; }
+  if (huginnPost) {
+    huginnPost.gameNews = entry && entry.gameNews ? entry.gameNews : [];
+    const copies = huginnPost.copies || (entry && entry.copies) || [];
+    huginnPost.copies = copies;
+    if (huginnPost.via === 'site' && copies.includes('forum')) {
+      try { huginnPost.forumCopy = await api('/api/news/post?id=' + encodeURIComponent(openId) + '&copy=forum'); } catch (e) { huginnPost.forumCopy = false; }
+    }
+    // An in-game news item whose post Huginn does not keep: say so (the item is only its one line).
+    if (huginnPost.source === 'world') huginnPost.linkedMissing = N.linkedPost(huginnPost, heads);
+  }
+  huginnPostTab = tab || null;
   huginnRedraw();
   window.scrollTo(0, 0);
 }
@@ -352,27 +374,53 @@ function huginnLink(href, text) {
 }
 function huginnWhen(ms) { return ms ? formatLocal(Number(ms)) : 'never'; }
 
-function renderHuginnPost(p) {
-  const N = PantheonNews;
-  const parts = [el('p', {}, el('button', { class: 'btn btn-quiet', onclick: () => { huginnPost = null; huginnRedraw(); } }, huginnRelease ? '← Back to the release' : '← All posts'))];
-  parts.push(el('h2', {}, p.title));
-  const meta = [N.label(p), N.SOURCES[p.source] || p.sourceName || p.source, 'posted ' + huginnWhen(p.publishedAt)];
-  if (p.via === 'wayback') meta.push('saved copy from ' + huginnWhen(p.archivedAt));
-  if (p.editedAt) meta.push('edited by DE since (' + huginnWhen(p.editedAt) + ')');
-  parts.push(el('p', { class: 'dim' }, meta.join(' · ')));
-  if (p.link) parts.push(el('p', {}, huginnLink(p.link, p.source === 'world' ? 'Open the link' : 'Open the post on the forum')));
-  const ann = (p.announced || []).filter(a => a && a.at);
-  if (ann.length) {
-    parts.push(el('p', {}, el('strong', {}, 'Dates in this post: '), ann.map(a => '"' + a.text + '" = ' + (a.hasTime ? formatLocal(a.at) : new Date(a.at).toLocaleDateString(undefined, { timeZone: 'UTC' }))).join(' · ')));
-  }
+function huginnBlocks(blocks) {
   const body = el('div', { class: 'card' });
-  for (const b of N.groupBlocks(p.blocks)) {
+  for (const b of PantheonNews.groupBlocks(blocks)) {
     if (b.t === 'h') body.append(el('h3', {}, b.x));
     else if (b.t === 'ul') body.append(el('ul', {}, ...b.items.map(x => el('li', {}, x))));
     else if (b.t === 'img') body.append(el('p', { class: 'dim' }, 'Picture: ', huginnLink(b.x, 'open it')));
     else body.append(el('p', {}, b.x));
   }
-  parts.push(body);
+  return body;
+}
+// One copy of a post: where and when it was posted, its link and its text.
+function huginnCopy(c) {
+  const N = PantheonNews, out = [];
+  const site = c.via === 'site';
+  const meta = [site ? 'warframe.com' : (N.SOURCES[c.source] || c.sourceName || c.source), 'posted ' + huginnWhen(c.publishedAt)];
+  if (c.via === 'wayback') meta.push('saved copy from ' + huginnWhen(c.archivedAt));
+  if (c.editedAt) meta.push('edited by DE since (' + huginnWhen(c.editedAt) + ')');
+  out.push(el('p', { class: 'dim' }, meta.join(' · ')));
+  if (site && c.siteUrl) out.push(el('p', {}, huginnLink(c.siteUrl, 'Open it on warframe.com')));
+  else if (c.link) out.push(el('p', {}, huginnLink(c.link, c.source === 'world' ? 'Open the link' : 'Open the post on the forum')));
+  if (c.source === 'world') {
+    out.push(el('div', { class: 'card' }, el('p', {}, c.title), el('p', { class: 'dim' }, c.linkedMissing && c.linkedMissing.topic
+      ? 'Huginn hasn\'t kept the forum post this links to (the forum\'s feeds list only the newest posts of three boards). Open it on the forum.'
+      : 'The in-game news gives only this line.')));
+  } else out.push(huginnBlocks(c.blocks));
+  return out;
+}
+
+function renderHuginnPost(p) {
+  const N = PantheonNews;
+  const parts = [el('p', {}, el('button', { class: 'btn btn-quiet', onclick: () => { huginnPost = null; huginnRedraw(); } }, huginnRelease ? '← Back to the release' : '← All posts'))];
+  parts.push(el('h2', {}, p.title));
+  parts.push(el('p', { class: 'dim' }, N.label(p)));
+  const ann = (p.announced || []).filter(a => a && a.at);
+  if (ann.length) {
+    parts.push(el('p', {}, el('strong', {}, 'Dates in this post: '), ann.map(a => '"' + a.text + '" = ' + (a.hasTime ? formatLocal(a.at) : new Date(a.at).toLocaleDateString(undefined, { timeZone: 'UTC' }))).join(' · ')));
+  }
+  const tabs = N.copyTabs(p);
+  if (tabs.length >= 2) {
+    const draw = {
+      site: () => huginnCopy(p),
+      forum: () => p.via !== 'site' ? huginnCopy(p) : p.forumCopy ? huginnCopy(p.forumCopy) : [el('p', { class: 'dim' }, 'Couldn\'t read the forum\'s copy. Try again.'), p.link ? el('p', {}, huginnLink(p.link, 'Open the post on the forum')) : null],
+      game: () => [el('div', { class: 'card' }, ...(p.gameNews || []).map(g => el('p', {}, el('strong', {}, g.title), el('br'),
+        el('span', { class: 'dim' }, 'In the game\'s news from ' + huginnWhen(g.publishedAt) + (g.link ? ' · ' : '')), g.link ? huginnLink(g.link, 'Open the link') : '')))]
+    };
+    parts.push(subTabs('huginn-post', tabs.map(t => ({ id: t.id, label: t.label, draw: draw[t.id] })), { open: huginnPostTab }));
+  } else parts.push(...huginnCopy(p));
   parts.push(el('p', { class: 'dim', title: 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, 'Text as Digital Extremes posted it. Pictures are links.'));
   return parts;
 }
@@ -516,7 +564,8 @@ function renderHuginn() {
   q.addEventListener('input', () => { f.q = q.value; const main = document.getElementById('main'); main.replaceChildren(...renderHuginn()); const again = main.querySelector('input[type=search]'); if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); } });
   const left = el('input', { type: 'checkbox' }); left.checked = f.leftOut;
   left.addEventListener('change', () => { f.leftOut = left.checked; huginnRedraw(); });
-  const shown = N.filterPosts(posts, f);
+  // One entry per thing reported (in-game news items folded into the post they link), unless one source is asked for.
+  const shown = N.filterPosts(f.source === 'all' ? N.foldLinked(posts) : posts, f);
   const leftOutCount = posts.filter(p => p.relevant === false).length;
   const list = el('section', { class: 'section' }, el('h2', {}, 'Latest'),
     el('p', {}, pick('source', [['all', 'Every source']].concat(Object.entries(N.SOURCES))), ' ', pick('kind', [['all', 'Every kind']].concat(Object.entries(N.KINDS))), ' ', q, ' ',
@@ -529,7 +578,8 @@ function renderHuginn() {
     const MARK = { update: '\u25b2', hotfix: '\u271a', notes: '\u2261', workshop: '\u270e', announcement: '\u2709', news: '\u2605' };
     const t = el('div', { class: 'post-cards' });
     for (const p of shown.slice(0, 300)) {
-      const from = (N.SOURCES[p.source] || p.source) + (p.via === 'wayback' ? ' (saved copy)' : '');
+      const also = N.copyTabs(p).map(c => c.label);
+      const from = also.length >= 2 ? also.join(', ') : (N.SOURCES[p.source] || p.source) + (p.via === 'wayback' ? ' (saved copy)' : '');
       const titleLink = el('a', { href: '#', onclick: e => { e.preventDefault(); huginnOpen(p.id); } }, p.title);
       let action = '';
       if (p.kind === 'announcement') {
