@@ -84,12 +84,36 @@
   }
 
   // The copies of one post, for its tabs: [{ id: 'site' | 'forum' | 'game', label }], in that order; one copy, no tabs.
+  // (2026-12-17) A version an edit by DE replaced (head.earlier) follows its copy's tab, newest first:
+  // { id: 'old-v2' | 'old-forum-v1', label: 'Version of Dec 14', earlier: { copy, of, from, until } }; the copy's own
+  // tab is then marked as the latest.
+  function shortDate(ms) {
+    const d = new Date(Number(ms));
+    return isNaN(d.getTime()) ? 'an earlier day' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
   function copyTabs(head) {
     if (!head) return [];
     const copies = Array.isArray(head.copies) ? head.copies : [];
+    const earlier = (Array.isArray(head.earlier) ? head.earlier : head.earlier ? [head.earlier] : []).filter(e => e && /^(?:forum\.)?v\d{1,3}$/.test(String(e.copy)));
     const out = [];
-    if (head.via === 'site' || copies.includes('site')) out.push({ id: 'site', label: 'warframe.com' });
-    if (copies.includes('forum') || (head.via !== 'site' && head.source !== 'world' && head.source !== 'steam')) out.push({ id: 'forum', label: 'Forum' });
+    const site = head.via === 'site' || copies.includes('site');
+    const forum = copies.includes('forum') || (head.via !== 'site' && head.source !== 'world' && head.source !== 'steam');
+    const both = site && forum;
+    // A version's name is its day; versions of one copy on one day also get the time, and a number if even that is the same.
+    const when = e => { const d = new Date(Number(e.from)); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+    const named = new Map(), count = (list, k) => list.filter(x => x === k).length;
+    for (const of of ['site', 'forum']) {
+      const mine = earlier.filter(e => (e.of === 'site' ? 'site' : 'forum') === of);
+      const days = mine.map(e => shortDate(e.from)), times = mine.map((e, i) => days[i] + ', ' + when(e));
+      mine.forEach((e, i) => named.set(e, count(days, days[i]) < 2 ? days[i] : count(times, times[i]) < 2 ? times[i] : times[i] + ' (' + (times.slice(0, i + 1).filter(x => x === times[i]).length) + ')'));
+    }
+    const add = (id, name, of) => {
+      const mine = earlier.filter(e => (e.of === 'site' ? 'site' : 'forum') === of).reverse();
+      out.push({ id, label: name + (mine.length ? ' (latest)' : '') });
+      for (const e of mine) out.push({ id: 'old-' + String(e.copy).replace('.', '-'), label: (both ? name + ' · ' : '') + 'Version of ' + named.get(e), earlier: e });
+    };
+    if (site) add('site', 'warframe.com', 'site');
+    if (forum) add('forum', 'Forum', 'forum');
     if (head.gameNews && head.gameNews.length) out.push({ id: 'game', label: 'In-game news' });
     return out;
   }

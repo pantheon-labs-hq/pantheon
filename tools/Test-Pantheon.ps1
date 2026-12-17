@@ -621,6 +621,41 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $s1 -eq 'new' -and $s2 -eq 'same' -and $s3 -eq 'same' -and $p.hasMarkup -and $p.markup -eq $m -and $null -eq $p.editedAt -and $p.firstSeenAt -eq $nNow -and
             $head.hasMarkup -and -not ($head.PSObject.Properties.Name -contains 'markup') -and -not ($head.PSObject.Properties.Name -contains 'blocks')
     }
+    Test-Check 'news (2026-12-17): an edit by DE keeps the version it replaces beside the post (the same text read again keeps none); the forum copy of a warframe.com note keeps its own; at most 10, the oldest goes; each opens by its copy name, and nothing else does' {
+        $vs = [pscustomobject]@{ DataRoot = (Join-Path $newsSettings.DataRoot 'versions-check') }
+        $vp = { param([string]$Id, [string]$Text, [string]$Via = 'feed') New-PantheonNewsPost -Id $Id -Source $(if ($Via -eq 'site') { 'site-notes' } else { 'pc-notes' }) -SourceName 'PC Update Notes' -FeedKind 'notes' `
+            -Title 'Made-Up: Hotfix 99.0.6' -Link ('https://forums.warframe.com/topic/' + ($Id -replace 'forum-', '') + '-x/') -PublishedAt $nNow -Blocks @([ordered]@{ t = 'p'; x = $Text }) -Via $Via -NowMs $nNow -Html ('<p>' + $Text + '</p>') }
+        $v1 = Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4501' 'First words.') -NowMs $nNow
+        $v2 = Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4501' 'First words.') -NowMs ($nNow + 1000)
+        $v3 = Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4501' 'Second words.') -NowMs ($nNow + 2000)
+        $v4 = Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4501' 'Third words.') -NowMs ($nNow + 3000)
+        $h1 = [IO.File]::ReadAllText((Join-Path $vs.DataRoot 'news\posts\forum-4501.head.json')) | ConvertFrom-Json
+        $old1 = ([IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'v1')) | ConvertFrom-Json)
+        $old2 = ([IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'v2')) | ConvertFrom-Json)
+        $view1 = New-PantheonNewsView -Settings $vs -Id 'forum-4501' -Copy 'v1'
+        # The site's page and the forum's copy of one note: an edit of the forum's copy keeps its version as forum.v1.
+        [void](Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4502' 'Site words.' 'site') -NowMs $nNow)
+        [void](Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4502' 'Forum words.') -NowMs ($nNow + 1000))
+        $sideEdit = Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4502' 'Forum words, edited.') -NowMs ($nNow + 2000)
+        $h2 = [IO.File]::ReadAllText((Join-Path $vs.DataRoot 'news\posts\forum-4502.head.json')) | ConvertFrom-Json
+        $side1 = ([IO.File]::ReadAllText((Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4502' -Copy 'forum.v1')) | ConvertFrom-Json)
+        foreach ($k in 4..15) { [void](Save-PantheonNewsPost -Settings $vs -Post (& $vp 'forum-4501' ('Words number ' + $k + '.')) -NowMs ($nNow + $k * 1000)) }
+        $h3 = [IO.File]::ReadAllText((Join-Path $vs.DataRoot 'news\posts\forum-4501.head.json')) | ConvertFrom-Json
+        [void](Update-PantheonNewsIndex -Settings $vs)
+        $row = @(Get-PantheonNewsIndex -Settings $vs) | Where-Object { $_.id -eq 'forum-4501' }
+        $v1 -eq 'new' -and $v2 -eq 'same' -and $v3 -eq 'edited' -and $v4 -eq 'edited' -and
+            (@($h1.earlier | ForEach-Object { $_.copy }) -join ',') -eq 'v1,v2' -and $h1.earlier[0].of -eq 'forum' -and $h1.earlier[0].from -eq $nNow -and $h1.earlier[0].until -eq ($nNow + 2000) -and
+            $h1.earlier[1].from -eq ($nNow + 2000) -and $h1.earlier[1].until -eq ($nNow + 3000) -and
+            $old1.blocks[0].x -eq 'First words.' -and $old2.blocks[0].x -eq 'Second words.' -and $view1.Contains('<p>First words.</p>') -and
+            (Get-PantheonNewsPost -Settings $vs -Id 'forum-4501').blocks[0].x -eq 'Words number 15.' -and
+            $sideEdit -eq 'edited' -and (@($h2.earlier | ForEach-Object { $_.copy }) -join ',') -eq 'forum.v1' -and $h2.earlier[0].of -eq 'forum' -and $side1.blocks[0].x -eq 'Forum words.' -and
+            (Get-PantheonNewsPost -Settings $vs -Id 'forum-4502').blocks[0].x -eq 'Site words.' -and
+            @($h3.earlier).Count -eq 10 -and $h3.earlier[0].copy -eq 'v5' -and $h3.earlier[9].copy -eq 'v14' -and
+            $null -eq (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'v4') -and $null -ne (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'v5') -and
+            @($row.earlier).Count -eq 10 -and [IO.File]::ReadAllText((Join-Path $vs.DataRoot 'news\index.json')).Contains('"earlier":[{"copy":"forum.v1"') -and
+            $null -eq (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'V5') -and $null -eq (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'v5\..\..\x') -and
+            $null -eq (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'head') -and $null -eq (Get-PantheonNewsPostFile -Settings $vs -Id 'forum-4501' -Copy 'forum.v')
+    }
     $styleSrc = Join-Path $scratch 'news-style-source'
     New-Item -ItemType Directory -Path $styleSrc -Force | Out-Null
     $styleLink = { param($hash, $name) "<link rel='stylesheet' href='//media.invisioncic.com/Mtest/css_built_7/" + $hash + '_' + $name + ".css?v=0a1b2c' media='all'>" }

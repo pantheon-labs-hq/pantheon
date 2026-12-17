@@ -559,6 +559,38 @@ function Add-PantheonNewsMarkup {
     return $true
 }
 
+$script:MaxEarlier = 10
+
+function Save-PantheonNewsEarlier {
+    # (2026-12-17) A forum post DE edits keeps the version the edit replaces, beside it: <id>.v<n>.json, or
+    # <id>.forum.v<n>.json for the forum's copy of a warframe.com note. Each is listed in the head line's earlier
+    # (oldest first; of: which copy it was; from: when that version was posted or edited; until: when the edit was
+    # read), and Huginn shows it on a tab of its own. At most 10 for a post: the oldest goes first. The same text read
+    # again, or its markup added, is no edit and keeps no version. Returns the new list.
+    param([string]$Root, [string]$Id, [string]$Path, [switch]$Side, $Earlier, [long]$NowMs)
+    $list = New-Object System.Collections.ArrayList
+    foreach ($e in @($Earlier)) { if ($e -and $e.copy) { [void]$list.Add([ordered]@{ copy = [string]$e.copy; n = [int]$e.n; of = [string]$e.of; from = $e.from; until = $e.until }) } }
+    if ($Id -notmatch '^forum-\d{1,10}$') { return @($list) }
+    $was = Read-PantheonNewsJson -Path $Path
+    if (-not $was) { return @($list) }
+    $n = 1; foreach ($e in $list) { if ($e.n -ge $n) { $n = $e.n + 1 } }
+    $copy = $(if ($Side) { 'forum.v' } else { 'v' }) + $n
+    Copy-Item -LiteralPath $Path -Destination (Join-Path $Root ('posts\' + $Id + '.' + $copy + '.json')) -Force
+    [void]$list.Add([ordered]@{ copy = $copy; n = $n; of = $(if ($was.via -eq 'site') { 'site' } else { 'forum' })
+            from = $(if ($was.editedAt) { $was.editedAt } else { $was.publishedAt }); until = $NowMs })
+    while ($list.Count -gt $script:MaxEarlier) {
+        $gone = $list[0]; $list.RemoveAt(0)
+        try { Remove-Item -LiteralPath (Join-Path $Root ('posts\' + $Id + '.' + $gone.copy + '.json')) -Force -ErrorAction Stop } catch { }
+    }
+    return @($list)   # (callers wrap it in @(): one version comes back as one item)
+}
+
+function Get-PantheonNewsEarlierOf {
+    param($Head)
+    if ($Head -and $Head.PSObject.Properties.Name -contains 'earlier' -and $Head.earlier) { return @($Head.earlier) }
+    return @()
+}
+
 function Save-PantheonNewsPost {
     # Keeps a post. Returns 'new', 'edited' (the text changed since it was kept), 'same', or 'kept' (a feed copy is
     # never replaced by an archived copy). Posts over 2,000,000 characters are refused ('refused').
@@ -581,6 +613,7 @@ function Save-PantheonNewsPost {
                 Add-PantheonNewsMarkup -Path $forumPath -Post $Post
                 return 'same'
             }
+            if ($side) { $old | Add-Member -NotePropertyName earlier -NotePropertyValue @(Save-PantheonNewsEarlier -Root $root -Id $Post.id -Path $forumPath -Side -Earlier (Get-PantheonNewsEarlierOf -Head $old) -NowMs $NowMs) -Force }
             Save-PantheonNewsJson -Path $forumPath -Data $Post
             $old | Add-Member -NotePropertyName copies -NotePropertyValue @('site', 'forum') -Force
             Save-PantheonNewsJson -Path $headPath -Data $old
@@ -594,6 +627,8 @@ function Save-PantheonNewsPost {
             $Post['firstSeenAt'] = $old.firstSeenAt
             $Post['editedAt'] = $old.editedAt
             $Post['copies'] = @('site', 'forum')
+            $earlier = @(Get-PantheonNewsEarlierOf -Head $old)
+            if ($earlier.Count) { $Post['earlier'] = $earlier }
             Save-PantheonNewsJson -Path $path -Data $Post
             $head = [ordered]@{}
             foreach ($k in @($Post.Keys)) { if ($k -ne 'blocks' -and $k -ne 'markup') { $head[$k] = $Post[$k] } }
@@ -608,6 +643,8 @@ function Save-PantheonNewsPost {
         }
         $Post['firstSeenAt'] = $old.firstSeenAt
         $Post['editedAt'] = $NowMs
+        $earlier = @(Save-PantheonNewsEarlier -Root $root -Id $Post.id -Path $path -Earlier (Get-PantheonNewsEarlierOf -Head $old) -NowMs $NowMs)
+        if ($earlier.Count) { $Post['earlier'] = $earlier }
         $status = 'edited'
     }
     if ($Post.via -eq 'site' -and (Test-Path -LiteralPath $forumPath)) { $Post['copies'] = @('site', 'forum') }
@@ -661,6 +698,8 @@ function Update-PantheonNewsIndex {
             # (2026-12-17) DE's patch notes page a site copy came from: an in-game news item linking that page opens its text.
             siteUrl = $(if ($p.PSObject.Properties.Name -contains 'siteUrl') { $p.siteUrl } else { $null })
             copies = $(if ($p.PSObject.Properties.Name -contains 'copies') { @($p.copies) } else { $null })
+            # (2026-12-17) The versions an edit by DE replaced, each on its own tab in Huginn.
+            earlier = $(if ($p.PSObject.Properties.Name -contains 'earlier' -and $p.earlier) { ,@($p.earlier) } else { $null })   # (a list of one stays a list)
         })
     }
     # (2026-12-13) A Steam announcement the forum also posted (the same title within 3 days) shows once, as the forum's.
@@ -692,10 +731,10 @@ function Get-PantheonNewsPost {
 
 function Get-PantheonNewsPostFile {
     # The kept post's file (the helper sends it as it is: big update notes are slow to parse and re-write).
-    # Copy 'forum': the forum's copy kept beside a warframe.com note.
+    # Copy 'forum': the forum's copy kept beside a warframe.com note; 'v<n>' or 'forum.v<n>': a version an edit replaced.
     param($Settings, [string]$Id, [string]$Copy = '')
     if ($Id -notmatch '^[a-z]+-[A-Za-z0-9]{1,40}$') { return $null }
-    if ($Copy -and $Copy -ne 'forum') { return $null }
+    if ($Copy -and $Copy -cnotmatch '^(?:forum|v\d{1,3}|forum\.v\d{1,3})$') { return $null }
     $path = Join-Path (Get-PantheonNewsRoot -Settings $Settings) ('posts\' + $Id + $(if ($Copy) { '.' + $Copy } else { '' }) + '.json')
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     return $path

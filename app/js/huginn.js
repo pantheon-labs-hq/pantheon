@@ -353,6 +353,8 @@ async function huginnOpen(id, tab) {
     huginnPost.gameNews = entry && entry.gameNews ? entry.gameNews : [];
     const copies = huginnPost.copies || (entry && entry.copies) || [];
     huginnPost.copies = copies;
+    // (2026-12-17) The versions an edit replaced: the index's head line is the one kept current for every copy.
+    if (entry && entry.earlier) huginnPost.earlier = entry.earlier;
     if (huginnPost.via === 'site' && copies.includes('forum')) {
       try { huginnPost.forumCopy = await api('/api/news/post?id=' + encodeURIComponent(openId) + '&copy=forum'); huginnPost.forumCopy.isForumCopy = true; } catch (e) { huginnPost.forumCopy = false; }
     }
@@ -390,7 +392,8 @@ function huginnCopy(c) {
   const site = c.via === 'site';
   const meta = [site ? 'warframe.com' : (N.SOURCES[c.source] || c.sourceName || c.source), 'posted ' + huginnWhen(c.publishedAt)];
   if (c.via === 'wayback') meta.push('saved copy from ' + huginnWhen(c.archivedAt));
-  if (c.editedAt) meta.push('edited by DE since (' + huginnWhen(c.editedAt) + ')');
+  if (c.earlierCopy) meta.push('this version kept until DE edited it (read ' + huginnWhen(c.earlierUntil) + ')');
+  else if (c.editedAt) meta.push('edited by DE since (' + huginnWhen(c.editedAt) + ')');
   out.push(el('p', { class: 'dim' }, meta.join(' · ')));
   if (site && c.siteUrl) out.push(el('p', {}, huginnLink(c.siteUrl, 'Open it on warframe.com')));
   else if (c.link) out.push(el('p', {}, huginnLink(c.link, c.source === 'world' ? 'Open the link' : 'Open the post on the forum')));
@@ -423,7 +426,8 @@ function huginnLookSwitch(forum) {
 }
 const huginnFrameHeights = new Map();
 function huginnFrame(c) {
-  const src = '/newsview?id=' + encodeURIComponent(c.id) + (c.isForumCopy ? '&copy=forum' : '');
+  const copy = c.earlierCopy || (c.isForumCopy ? 'forum' : '');
+  const src = '/newsview?id=' + encodeURIComponent(c.id) + (copy ? '&copy=' + encodeURIComponent(copy) : '');
   const frame = el('iframe', { class: 'huginn-forum-frame', src, title: 'The post as the forum shows it',
     sandbox: 'allow-same-origin allow-scripts allow-presentation allow-popups allow-popups-to-escape-sandbox', referrerpolicy: 'no-referrer' });
   if (huginnFrameHeights.has(src)) frame.style.height = huginnFrameHeights.get(src) + 'px';
@@ -448,6 +452,19 @@ function huginnFrame(c) {
   return frame;
 }
 
+// (2026-12-17) A version of the post that an edit by DE replaced, on a tab of its own: read when its tab is opened.
+const huginnEarlierCache = new Map();
+function huginnEarlierTab(p, e) {
+  const key = p.id + '|' + e.copy;
+  const box = el('div', {}, el('p', { class: 'dim' }, 'Opening this version…'));
+  const fill = v => box.replaceChildren(...(v ? huginnCopy(v) : [el('p', { class: 'dim' }, 'Couldn\'t open this version. Try again.')]).filter(Boolean));
+  if (huginnEarlierCache.has(key)) { fill(huginnEarlierCache.get(key)); return [box]; }
+  api('/api/news/post?id=' + encodeURIComponent(p.id) + '&copy=' + encodeURIComponent(e.copy)).then(v => {
+    v.earlierCopy = e.copy; v.earlierUntil = e.until; huginnEarlierCache.set(key, v); fill(v);
+  }).catch(() => fill(null));
+  return [box];
+}
+
 function renderHuginnPost(p) {
   const N = PantheonNews;
   const parts = [el('p', {}, el('button', { class: 'btn btn-quiet', onclick: () => { huginnPost = null; huginnRedraw(); } }, huginnRelease ? '← Back to the release' : '← All posts'))];
@@ -465,7 +482,7 @@ function renderHuginnPost(p) {
       game: () => [el('div', { class: 'card' }, ...(p.gameNews || []).map(g => el('p', {}, el('strong', {}, g.title), el('br'),
         el('span', { class: 'dim' }, 'In the game\'s news from ' + huginnWhen(g.publishedAt) + (g.link ? ' · ' : '')), g.link ? huginnLink(g.link, 'Open the link') : '')))]
     };
-    parts.push(subTabs('huginn-post', tabs.map(t => ({ id: t.id, label: t.label, draw: draw[t.id] })), { open: huginnPostTab }));
+    parts.push(subTabs('huginn-post', tabs.map(t => ({ id: t.id, label: t.label, draw: t.earlier ? () => huginnEarlierTab(p, t.earlier) : draw[t.id] })), { open: huginnPostTab }));
   } else parts.push(...huginnCopy(p));
   parts.push(el('p', { class: 'dim', title: 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, p.hasMarkup && huginnForumLook() ? 'As Digital Extremes posted it. Pictures and videos load from where DE posted them, only while you look at the post.' : 'Text as Digital Extremes posted it. Pictures are links.'));
   return parts;
@@ -624,7 +641,7 @@ function renderHuginn() {
     const MARK = { update: '\u25b2', hotfix: '\u271a', notes: '\u2261', workshop: '\u270e', announcement: '\u2709', news: '\u2605' };
     const t = el('div', { class: 'post-cards' });
     for (const p of shown.slice(0, 300)) {
-      const also = N.copyTabs(p).map(c => c.label);
+      const also = N.copyTabs(p).filter(c => !c.earlier).map(c => c.label.replace(' (latest)', ''));
       const from = also.length >= 2 ? also.join(', ') : (N.SOURCES[p.source] || p.source) + (p.via === 'wayback' ? ' (saved copy)' : '');
       const titleLink = el('a', { href: '#', onclick: e => { e.preventDefault(); huginnOpen(p.id); } }, p.title);
       let action = '';

@@ -54,6 +54,16 @@
       tabs(one) === 'site,forum,game' && tabs(heads[0]) === 'site,forum' && tabs({ via: 'site' }) === 'site' && tabs(f[1]) === 'forum' && tabs(f[2]) === '' &&
       tabs({ source: 'pc-notes', via: 'wayback', gameNews: [heads[2]] }) === 'forum,game' && tabs({ source: 'steam', via: 'steam' }) === '';
   });
+  T('news: a version an edit replaced follows its own copy\'s tab, newest first, and the copy is marked latest', () => {
+    const day = Date.UTC(2026, 11, 14, 12);
+    const one = N.copyTabs({ source: 'pc-notes', via: 'feed', earlier: [{ copy: 'v1', of: 'forum', from: day, until: day + D }, { copy: 'v2', of: 'forum', from: day + D, until: day + 2 * D }] });
+    const two = N.copyTabs({ source: 'site-notes', via: 'site', copies: ['site', 'forum'], gameNews: [{ id: 'w' }], earlier: [{ copy: 'forum.v1', of: 'forum', from: day, until: day + D }, { copy: 'v1', of: 'site', from: day, until: day + D }, { copy: '../x', of: 'site', from: day }] });
+    return one.map(t => t.id).join() === 'forum,old-v2,old-v1' && one[0].label === 'Forum (latest)' && one[1].label === 'Version of Dec 15' && one[2].earlier.copy === 'v1' &&
+      two.map(t => t.id).join() === 'site,old-v1,forum,old-forum-v1,game' && two[1].label === 'warframe.com · Version of Dec 14' && two[2].label === 'Forum (latest)' &&
+      N.copyTabs({ source: 'pc-notes', via: 'feed' })[0].label === 'Forum' && N.copyTabs({ source: 'pc-notes', via: 'feed', earlier: { copy: 'v1', of: 'forum', from: day } }).map(t => t.id).join() === 'forum,old-v1' &&
+      new Set(N.copyTabs({ source: 'pc-notes', via: 'feed', earlier: [{ copy: 'v1', of: 'forum', from: day }, { copy: 'v2', of: 'forum', from: day + H }, { copy: 'v3', of: 'forum', from: day + H }] }).map(t => t.label)).size === 4 &&
+      /Version of Dec 14, \d/.test(N.copyTabs({ source: 'pc-notes', via: 'feed', earlier: [{ copy: 'v1', of: 'forum', from: day }, { copy: 'v2', of: 'forum', from: day + H }] })[1].label);
+  });
   T('news: relative times in plain words', () => {
     return N.relative(now + 30000, now) === 'now' && N.relative(now + 3 * H + 20 * 60000, now) === 'in 3 h 20 min' && N.relative(now - 2 * D, now) === '2 days ago' &&
       N.relative(now - 45 * 60000, now) === '45 min ago' && N.relative(now + 2 * H, now) === 'in 2 h';
