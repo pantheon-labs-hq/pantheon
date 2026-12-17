@@ -223,7 +223,93 @@
     return out;
   }
 
-  const api = { spiralAt, spiralStart, mood, seed, rng, family, tier, pools, roll, forecast, MOODS, STEPS_PER_RUN };
+  // --- The Spiral Forecast (Kairos's tab; as asked: "an entire calendar of predictions for any loadout") ---
+
+  // A Spiral's offers after `runs` successful runs in it, from lists made once by pools().
+  function rollAt(spiral, runs, lists, nameOf) { return roll(seed(spiral, runs), lists, nameOf); }
+  // The Spirals that overlap [from, to) (ms), in order.
+  function spiralsBetween(from, to) {
+    const out = [];
+    for (let s = spiralAt(from); spiralStart(s) < to; s++) out.push(s);
+    return out;
+  }
+
+  // What the account has of each of its Warframes and weapons: path -> { rank, forma, adapter } (the best entry of a
+  // path held twice). Rank from the item's affinity (1000 a rank squared for a Warframe, 500 for a weapon), up to 40
+  // (describe() caps it at 30 but for the Kuva, Tenet and Coda weapons and the Paracesis).
+  function ownedFacts(inv) {
+    const out = new Map();
+    for (const c of Object.keys(LISTS)) {
+      for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) {
+        const t = x && x.ItemType;
+        if (typeof t !== 'string') continue;
+        const rank = Math.min(40, Math.floor(Math.sqrt((Number(x.XP) || 0) / (c === '3' ? 1000 : 500))));
+        const f = { rank, forma: Math.max(0, Number(x.Polarized) || 0), adapter: (Number(x.Features) & INCARNON) !== 0 };
+        const had = out.get(t);
+        out.set(t, had ? { rank: Math.max(had.rank, f.rank), forma: Math.max(had.forma, f.forma), adapter: had.adapter || f.adapter } : f);
+      }
+    }
+    return out;
+  }
+
+  // The version word of an item's name ('Prime', 'Vandal', 'Wraith', 'Umbra', 'Kuva', 'Tenet', 'Coda', 'Prisma', 'Dex',
+  // 'MK1'), or ''.
+  function version(name) {
+    const n = String(name || '').replace(/<[^>]+>\s*/, '');
+    const m = /\s(Prime|Vandal|Wraith|Umbra)$/.exec(n) || /^(Kuva|Tenet|Coda|Prisma|Dex|MK1)[\s-]/.exec(n);
+    return m ? m[1] : '';
+  }
+
+  // An offer as the forecast shows it: { path, name, category (3 Warframe, 1 primary, 0 secondary, 5 melee), kind (the
+  // wiki's weapon class, 'Warframe' for a Warframe), version, incarnon (its family has an Incarnon Genesis), adapter,
+  // owned, rank, forma, mastered, sure }. ctx: { nameOf, kindOf(path) -> class, incarnon: Set of Incarnon families
+  // (names), facts: ownedFacts(), mastered(path) -> true/false (the account's mastery; without it: owned at rank 30+) }.
+  function describe(offer, category, ctx) {
+    const c = ctx || {}, path = offer.path, name = String((c.nameOf && c.nameOf(path)) || path.split('/').pop()).replace(/<[^>]+>\s*/, '');
+    const fam = offer.family || family(path, c.nameOf), f = c.facts ? c.facts.get(path) : null;
+    return {
+      path, name, category, kind: category === 3 ? 'Warframe' : String((c.kindOf && c.kindOf(path)) || ''), version: version(name),
+      incarnon: category !== 3 && !!(c.incarnon && c.incarnon.has(fam)), adapter: !!(offer.adapter || (f && f.adapter)),
+      owned: offer.owned !== false, rank: f ? Math.min(f.rank, /^(Kuva|Tenet|Coda)\s/.test(name) || name === 'Paracesis' ? 40 : 30) : 0, forma: f ? f.forma : 0,
+      mastered: c.mastered ? !!c.mastered(path) : !!(f && f.rank >= 30), sure: offer.sure !== false
+    };
+  }
+  // A whole roll described: { warframes: [...], weapons: [...], all: [...] } (all: the Warframes, then the weapons).
+  function describeRoll(r, ctx) {
+    const warframes = r.warframes.map(o => describe(o, 3, ctx)), weapons = r.weapons.map(o => describe(o, o.category, ctx));
+    return { warframes, weapons, all: warframes.concat(weapons) };
+  }
+
+  // Whether an offer meets the filters: { names: [..], kinds: [..], versions: [..], incarnon: 'takes' | 'installed',
+  // notOwned, notMastered }. Within a list any one is enough; every filter given must hold. No filter: false.
+  function filtering(f) {
+    const x = f || {};
+    return !!((x.names && x.names.length) || (x.kinds && x.kinds.length) || (x.versions && x.versions.length) || x.incarnon || x.notOwned || x.notMastered);
+  }
+  function matches(item, f) {
+    const x = f || {};
+    if (!filtering(x)) return false;
+    if (x.names && x.names.length && !x.names.includes(item.name)) return false;
+    if (x.kinds && x.kinds.length && !x.kinds.includes(item.kind)) return false;
+    if (x.versions && x.versions.length && !x.versions.includes(item.version)) return false;
+    if (x.incarnon === 'takes' && !(item.incarnon && !item.adapter)) return false;
+    if (x.incarnon === 'installed' && !item.adapter) return false;
+    if (x.notOwned && item.owned) return false;
+    if (x.notMastered && item.mastered) return false;
+    return true;
+  }
+  // The offers of a described roll that meet the filters. With f.all and names, every named item must be in the roll
+  // (else none counts).
+  function rollMatches(described, f) {
+    const hits = described.all.filter(i => matches(i, f));
+    if (f && f.all && f.names && f.names.length > 1) {
+      const have = new Set(described.all.map(i => i.name));
+      if (!f.names.every(n => have.has(n))) return [];
+    }
+    return hits;
+  }
+
+  const api = { spiralAt, spiralStart, mood, seed, rng, family, tier, pools, roll, forecast, rollAt, spiralsBetween, ownedFacts, version, describe, describeRoll, filtering, matches, rollMatches, MOODS, STEPS_PER_RUN, SPIRAL_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDuviriCave = api;
 })(typeof window !== 'undefined' ? window : globalThis);

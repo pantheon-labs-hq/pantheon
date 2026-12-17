@@ -96,4 +96,34 @@
     for (let sp = 249600; sp < 249700 && ok; sp++) for (let r = 0; r < 4 && ok; r++) { const o = C.roll(C.seed(sp, r), lists, nameOf); const un = o.weapons.filter(w => !w.owned).map(w => w.path); ok = new Set(un).size === un.length; }
     return ok;
   });
+  // The Spiral Forecast's pieces (made-up gear and classes).
+  T('duviri cave (forecast): a Spiral\'s roll after runs is the forecast\'s; the Spirals over a span, in order', () => {
+    const now = C.spiralStart(249644) + 60000, inv = { PlayerSkills: { LPS_DRIFT_OPPORTUNITY: 9 }, Suits: lists[3].map(t => ({ ItemType: t })), LongGuns: lists[1].map(t => ({ ItemType: t })), Pistols: lists[0].map(t => ({ ItemType: t })), Melee: lists[5].map(t => ({ ItemType: t })) };
+    const f = C.forecast({ inventory: inv, nameOf, now, runs: 2, runsAt: now }), l = C.pools(inv, nameOf), r = C.rollAt(249644, 2, l, nameOf);
+    const span = C.spiralsBetween(C.spiralStart(249644) + 1, C.spiralStart(249647));
+    return r.warframes.map(w => w.path).join() === f[0].warframes.map(w => w.path).join() && r.weapons.map(w => w.path).join() === f[0].weapons.map(w => w.path).join() &&
+      span.join() === '249644,249645,249646' && C.spiralsBetween(C.spiralStart(249644), C.spiralStart(249644)).length === 0;
+  });
+  T('duviri cave (forecast): what the account has: rank from affinity (Warframe 1000, weapon 500 a rank squared, up to 40), Forma, an adapter; the best of two', () => {
+    const facts = C.ownedFacts({ Suits: [{ ItemType: F('Test/Test'), XP: 900000, Polarized: 2 }], LongGuns: [{ ItemType: Wp('Bow'), XP: 500 * 100, Features: 512 }, { ItemType: Wp('Bow'), XP: 500 * 400, Polarized: 1 }],
+      Melee: [{ ItemType: Wp('Sword'), XP: 500 * 2000 }] });
+    const t = facts.get(F('Test/Test')), b = facts.get(Wp('Bow')), s = facts.get(Wp('Sword'));
+    return t.rank === 30 && t.forma === 2 && !t.adapter && b.rank === 20 && b.forma === 1 && b.adapter && s.rank === 40 && !facts.has(Wp('Whip'));
+  });
+  T('duviri cave (forecast): an offer described: its class, version word, Incarnon (by family), adapter, owned, rank, mastery', () => {
+    const facts = C.ownedFacts({ LongGuns: [{ ItemType: Wp('BowPrime'), XP: 500 * 1600, Features: 512, Polarized: 3 }] });
+    const ctx = { nameOf, kindOf: p => (/Bow/.test(p) ? 'Bow' : 'Rifle'), incarnon: new Set(['Made Bow']), facts };
+    const a = C.describe({ path: Wp('BowPrime'), adapter: true }, 1, ctx), b = C.describe({ path: Wp('Rifle') }, 1, ctx), w = C.describe({ path: F('Test/TestPrime'), owned: false }, 3, ctx);
+    return a.name === 'Made Bow Prime' && a.kind === 'Bow' && a.version === 'Prime' && a.incarnon && a.adapter && a.rank === 30 && a.forma === 3 && a.mastered &&
+      b.kind === 'Rifle' && !b.incarnon && b.version === '' && !b.mastered && w.kind === 'Warframe' && w.owned === false && !w.incarnon &&
+      C.version('Kuva Made Pistol') === 'Kuva' && C.version('MK1-Made Gun') === 'MK1' && C.version('Made Gun Wraith') === 'Wraith';
+  });
+  T('duviri cave (forecast): the filters: any in a list, every filter given; nothing chosen matches nothing; "all in one roll" needs every name', () => {
+    const it = (name, kind, extra) => Object.assign({ name, kind, version: C.version(name), incarnon: false, adapter: false, owned: true, rank: 30, mastered: true }, extra || {});
+    const roll = { all: [it('Made Bow Prime', 'Bow', { incarnon: true }), it('Made Rifle', 'Rifle', { owned: false, rank: 0, mastered: false }), it('Made Sword', 'Sword')] };
+    const names = f => C.rollMatches(roll, f).map(i => i.name).join();
+    return !C.filtering({}) && names({}) === '' && names({ kinds: ['Bow', 'Rifle'] }) === 'Made Bow Prime,Made Rifle' && names({ kinds: ['Bow', 'Rifle'], versions: ['Prime'] }) === 'Made Bow Prime' &&
+      names({ incarnon: 'takes' }) === 'Made Bow Prime' && names({ incarnon: 'installed' }) === '' && names({ notOwned: true }) === 'Made Rifle' && names({ notMastered: true }) === 'Made Rifle' &&
+      names({ names: ['Made Sword', 'Made Rifle'] }) === 'Made Rifle,Made Sword' && names({ names: ['Made Sword', 'Made Whip'], all: true }) === '' && names({ names: ['Made Sword', 'Made Rifle'], all: true }) === 'Made Rifle,Made Sword';
+  });
 })(window.PantheonTest);

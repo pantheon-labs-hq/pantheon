@@ -1601,6 +1601,195 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .pom-tick { width: 40px; height: 36px; }
 .pom-fit { width: 100%; min-width: 0; max-width: 1440px; overflow: hidden; contain: inline-size; }   /* never wider than the page: the window is scaled into it */
 
+/* Plan 47: the Spiral Forecast (app/js/spiral-forecast.js) on Kairos's "Spiral Forecast" tab. The month and the day are
+   the Pom-2 Calendar window's own look (pantheon.css's .pom-* and .cal-*); the filter bar and a Spiral are drawn in
+   Duviri's look, after the game's Duviri screen as seen 2026-12-16 (pantheon-notes/design/spiral-forecast-in-game.md):
+   a mood's mist, gold arches with a portrait each, dark labels with a gold hairline and white serif capitals, the
+   Spiral's banner in an orange-gold frame, navy tooltips with orange-red and yellow headings. As in the game a hover
+   swaps at once: the portrait glows white, its label turns yellow, the others fade. Nothing here is cut from the game. */
+.sf { --sf-gold: #e8b84a; --sf-gold-2: #f6d77d; --sf-hot: #f0592a; --sf-hot-2: #ff7a3d; --sf-yellow: #f2d23c; --sf-new: #2f9a5a; --sf-new-2: #6fe09a; }
+
+/* ---------- the filter bar ---------- */
+.sf-bar { position: relative; display: grid; grid-template-columns: minmax(220px, 300px) 1fr auto; gap: 14px 20px; margin: 10px 0 12px; padding: 14px 20px 12px;
+  background: linear-gradient(180deg, rgba(26, 35, 54, .97), rgba(36, 48, 70, .95)); border-top: 1px solid var(--sf-gold); border-bottom: 1px solid var(--sf-gold);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 40px rgba(120, 150, 190, .12); color: #e9edf3; font: 13px/1.3 'Segoe UI', Roboto, sans-serif; }
+.sf-bar::before, .sf-bar::after { content: '\25C6'; position: absolute; top: -9px; color: var(--sf-gold); font-size: 14px; }
+.sf-bar::before { left: 12px; } .sf-bar::after { right: 12px; }
+@media (max-width: 900px) { .sf-bar { grid-template-columns: 1fr; } }
+.sf-title { display: flex; align-items: center; gap: 8px; font: 700 20px/1 Georgia, 'Times New Roman', serif; letter-spacing: 3px; color: #fff; text-transform: uppercase; }
+.sf-orn { color: var(--sf-gold); font-size: 12px; }
+.sf-search { margin-top: 10px; }
+.sf-search-input { width: 100%; box-sizing: border-box; padding: 6px 10px; background: rgba(0, 0, 0, .35); border: 1px solid #5b6c88; color: #fff; font: 14px 'Segoe UI', sans-serif; border-radius: 0; }
+.sf-search-input::placeholder { color: #9fb0c8; }
+.sf-search-input:focus { outline: 2px solid var(--sf-gold); outline-offset: 0; }
+.sf-bar-left > .sf-chips { margin-top: 8px; }
+.sf-groups { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start; }
+.sf-group { min-width: 0; }
+.sf-group-title { margin: 0 0 5px; font: 700 12px/1 'Segoe UI', sans-serif; letter-spacing: 1px; color: var(--sf-yellow); text-transform: uppercase; }
+.sf-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 470px; }
+.sf-chip { font: 600 12px/1 'Segoe UI', sans-serif; color: #e9edf3; padding: 5px 9px; border: 1px solid #7d6a35; background: rgba(0, 0, 0, .25); border-radius: 12px; cursor: pointer;
+  text-transform: uppercase; letter-spacing: .5px; }
+.sf-chip:hover { border-color: var(--sf-gold-2); color: var(--sf-yellow); }
+.sf-chip.on { background: var(--sf-hot); border-color: var(--sf-hot-2); color: #fff; box-shadow: 0 0 8px rgba(240, 89, 42, .6); }
+.sf-chip:focus-visible, .sf-med:focus-visible, .sf-tog:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.sf-chip.sf-clear { border-color: #8a8f99; }
+.sf-bar-side { border-left: 1px solid rgba(232, 184, 74, .4); padding-left: 16px; }
+@media (max-width: 900px) { .sf-bar-side { border-left: 0; padding-left: 0; } }
+.sf-meds { display: flex; gap: 4px; }
+.sf-med { width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid #8a7740; color: #d8dde6;
+  font: 600 13px Georgia, serif; background: rgba(0, 0, 0, .35); cursor: pointer; }
+.sf-med:hover { border-color: var(--sf-gold-2); color: var(--sf-yellow); }
+.sf-med.on { background: var(--sf-hot); border-color: var(--sf-hot-2); color: #fff; }
+.sf-match { margin-top: 10px; font-size: 12px; color: #c8d1de; }
+.sf-match b { color: var(--sf-hot-2); }
+.sf-match .sf-chip { margin-left: 4px; padding: 3px 7px; font-size: 11px; }
+
+/* ---------- the month (inside the Pom-2 window) ---------- */
+.sf-stage .pom-body { font-family: 'Pom Roboto', 'Segoe UI', sans-serif; }
+.sf-head-title { position: absolute; left: 14px; top: 6px; font: 700 40px/1 Bahnschrift, 'Arial Black', sans-serif; letter-spacing: -.5px; transform: scaleX(.94); transform-origin: left;
+  background: linear-gradient(#7b8aa3, #b5c2d6); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 1px #2c3240; }
+.sf-head-sub { position: absolute; left: 16px; bottom: 6px; font-size: 17px; color: #444; }
+.sf-legend { left: 854px; top: 15px; width: 516px; height: 78px; background: #e0e0de; padding: 8px 12px; font-size: 15px; line-height: 1.6; }
+.sf-key { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; white-space: nowrap; }
+.sf-swatch { width: 16px; height: 16px; display: inline-block; border: 2px solid #8d8d8b; }
+.sf-swatch-worked { background: repeating-linear-gradient(135deg, #c9c9c6 0 4px, #b4b4b0 4px 6px); }
+.cal-cell.sf-past { background: #c9c9c6; color: #333; }
+.cal-cell.sf-past:hover { background: #dedbd0; color: #111; }
+.cal-cell.sf-worked::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, transparent 0 7px, rgba(0, 0, 0, .07) 7px 9px); }
+.sf-ticks { position: absolute; left: 7px; right: 7px; bottom: 8px; height: 12px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; }
+.sf-ticks i { display: block; border: 1px solid rgba(0, 0, 0, .35); }
+.sf-ticks i.hit { box-shadow: 0 -5px 0 -1px #f0592a; }
+.sf-badge { position: absolute; left: 8px; top: 8px; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; background: #f0592a; color: #fff;
+  font: 700 18px/1 'Pom Roboto', sans-serif; border: 2px solid #7a2a10; box-shadow: 2px 2px 0 rgba(0, 0, 0, .25); }
+.sf-key .sf-badge-key, .sf-key .sf-new-key { position: static; min-width: 22px; height: 22px; font-size: 13px; padding: 0 4px; }
+.sf-new { position: absolute; right: 8px; bottom: 26px; padding: 1px 5px; background: var(--sf-new); color: #fff; font: 700 13px/1.2 'Pom Roboto', sans-serif; border: 2px solid #1d5a34; }
+.sf-stamp { position: absolute; left: 8px; bottom: 46px; font: 700 12px/1 'Pom Roboto', sans-serif; color: #6a6a66; }
+/* the margin: each week row's Circuit offers */
+.sf-week { left: 838px; width: 532px; height: 108px; background: #e2e3e2; padding: 6px 10px; font-size: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; overflow: hidden; }
+.sf-week-head { margin: 0 0 4px; font: 700 13px/1 'Pom Roboto', sans-serif; letter-spacing: .5px; color: #333; text-transform: uppercase; }
+.sf-items { display: flex; flex-wrap: wrap; gap: 3px 4px; }
+.sf-item { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 1px; background: #f4d3bd; border: 2px solid; border-color: #f6b07c #a5401c #a5401c #f6b07c; font-size: 14px; line-height: 1.15; }
+.sf-item.have { background: #d4d5d4; border-color: #fbfbfa #8d8d8b #8d8d8b #fbfbfa; opacity: .6; }
+.pom-stage .sf-item-pic { width: 24px; height: 24px; object-fit: contain; image-rendering: auto; }
+.sf-unknown { color: #777; font-size: 13px; }
+.sf-when { position: absolute; right: 8px; top: 5px; font-size: 12px; color: #666; }
+.sf-week.now { background: #d3e0d8; }
+
+/* ---------- the day: a 24-hour circle and the Spirals' first rolls ---------- */
+.sf-back { position: absolute; left: 19px; top: 15px; height: 46px; padding: 0 14px; font: 700 21px/1 'Pom Roboto', sans-serif; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #222; }
+.sf-back:hover { background: #e7dec0; }
+.sf-daytitle { position: absolute; left: 230px; top: 22px; font: 700 30px/1 'Pom Roboto', sans-serif; color: #222; }
+.sf-clockbox { left: 19px; top: 80px; width: 760px; height: 770px; background: #dcdcdb; }
+.sf-clock { position: absolute; left: 6px; top: 4px; }
+.sf-face { fill: #d4d5d4; stroke: #8d8d8b; stroke-width: 3; }
+.sf-seg { cursor: pointer; stroke: #2a2a2a; stroke-width: 2; }
+.sf-seg:hover, .sf-seg:focus-visible { filter: brightness(1.18); stroke: #111; stroke-width: 4; outline: none; }
+.sf-seg.now { stroke: #f0592a; stroke-width: 4; }
+.sf-seg-mood, .sf-seg-time, .sf-hour, .sf-day-big, .sf-day-small, .sf-seg-hit-n { text-anchor: middle; pointer-events: none; font-family: 'Pom Roboto', sans-serif; }
+.sf-seg-mood { font-size: 15px; font-weight: 700; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, .45); stroke-width: 3px; }
+.sf-seg-time { font-size: 14px; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, .45); stroke-width: 3px; }
+.sf-seg-hit { fill: #f0592a; stroke: #7a2a10; stroke-width: 2; pointer-events: none; }
+.sf-seg-hit-n { font-size: 13px; font-weight: 700; fill: #fff; }
+.sf-seg-new { fill: var(--sf-new); stroke: #c9f5d8; stroke-width: 2; }
+.sf-tick { stroke: #555; stroke-width: 2; }
+.sf-hour { font-size: 15px; fill: #555; }
+.sf-hand { stroke: #1b1b1b; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
+.sf-hand-dot { fill: #1b1b1b; }
+.sf-day-big { font-size: 40px; font-weight: 700; fill: #222; }
+.sf-day-small { font-size: 18px; fill: #555; }
+.sf-list { left: 800px; top: 80px; width: 570px; height: 770px; background: #e2e3e2; overflow-y: auto; padding: 6px; }
+.sf-row { width: 100%; display: grid; grid-template-columns: 112px 1fr; gap: 8px; padding: 5px 8px; margin-bottom: 4px; background: #d4d5d4; border: 3px solid;
+  border-color: #fbfbfa #8d8d8b #8d8d8b #fbfbfa; cursor: pointer; font: 14px/1.2 'Pom Roboto', sans-serif; color: #222; text-align: left; min-height: 52px; }
+.sf-row:hover { background: #e7dec0; }
+.sf-row:focus-visible { outline: 3px solid #1f2fb0; outline-offset: -3px; }
+.sf-row.now { background: #c9d9cf; }
+.sf-row-time { font: 700 15px/1.15 'Pom Roboto', sans-serif; }
+.sf-row-mood { display: inline-block; margin-top: 3px; padding: 1px 6px; color: #fff; font: 700 12px/1.3 'Pom Roboto', sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+.sf-row-runs { margin-top: 3px; font-size: 12px; color: #b23a12; }
+.sf-row-roll b { color: #b23a12; }
+.sf-row-weapons { color: #555; }
+.sf-tag-new { display: inline-block; margin-left: 4px; padding: 0 4px; background: var(--sf-new); color: #fff; font: 800 9px/1.5 'Segoe UI', sans-serif; letter-spacing: .5px; vertical-align: 1px; }
+
+/* ---------- a Spiral, as Duviri's screen ---------- */
+.pom-body.sf-body-dvs::after { display: none; }
+.sf-dvs { position: absolute; inset: 0; overflow: hidden; color: #fff; font-family: 'Segoe UI', Roboto, sans-serif; }
+.sf-dvs .sf-mist { position: absolute; inset: 0; background:
+  radial-gradient(ellipse 60% 45% at 50% 30%, var(--sf-m1), transparent 70%),
+  radial-gradient(ellipse 90% 70% at 30% 80%, var(--sf-m2), transparent 75%),
+  radial-gradient(ellipse 80% 60% at 80% 70%, var(--sf-m2), transparent 70%),
+  linear-gradient(180deg, var(--sf-m2), var(--sf-m3)); }
+.sf-dvs .sf-mist::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 70% 65% at 50% 45%, transparent 45%, rgba(10, 14, 22, .5) 100%); }
+.sf-ring { position: absolute; left: 120px; right: 120px; top: 520px; height: 300px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; }
+.sf-ornament { position: absolute; left: 50%; top: -16px; margin-left: -130px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .35)); }
+.sf-dvs.strip .sf-ornament { transform: scale(.72); transform-origin: top center; }
+.sf-dvs-back { position: absolute; left: 22px; top: 18px; padding: 0 0 3px; background: none; border: 0; border-bottom: 1px solid var(--sf-yellow); color: var(--sf-yellow);
+  font: 700 19px/1 'Segoe UI', sans-serif; letter-spacing: .5px; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.sf-dvs-back:hover { color: #fff; border-bottom-color: #fff; }
+.sf-banner { position: absolute; right: 30px; top: 16px; width: 340px; height: 60px; display: flex; align-items: center; justify-content: flex-end; padding-right: 22px; box-sizing: border-box;
+  background: linear-gradient(90deg, rgba(40, 52, 74, .92), rgba(28, 36, 54, .96)); border: 2px solid var(--sf-gold); border-radius: 6px;
+  box-shadow: 0 0 0 1px #6a4a10, 0 0 12px rgba(240, 160, 40, .35); }
+.sf-banner::before, .sf-banner::after { content: ''; position: absolute; top: 12px; width: 16px; height: 32px; border: 2px solid var(--sf-gold); border-radius: 50%; }
+.sf-banner::before { left: -12px; border-right-color: transparent; } .sf-banner::after { right: -12px; border-left-color: transparent; }
+.sf-banner-mood { font: 600 23px/1 'Segoe UI', sans-serif; color: var(--sf-accent, var(--sf-hot-2)); letter-spacing: .5px; }
+.sf-banner-sp { font: 600 23px/1 'Segoe UI', sans-serif; color: #fff; margin-left: 8px; }
+.sf-banner-when { position: absolute; right: 52px; top: 82px; color: #fff; font: 600 15px/1 'Segoe UI', sans-serif; background: rgba(28, 36, 54, .85); padding: 5px 10px; border-bottom: 1px solid var(--sf-gold); }
+.sf-toggle { position: absolute; left: 22px; top: 58px; display: flex; align-items: center; }
+.sf-toggle-label { color: #fff; font: 700 13px 'Segoe UI', sans-serif; letter-spacing: 1.5px; margin-right: 10px; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+.sf-tog { font: 700 13px/1 'Segoe UI', sans-serif; letter-spacing: 1px; color: #e9edf3; padding: 7px 14px; background: rgba(20, 28, 44, .75); border: 1px solid var(--sf-gold); cursor: pointer; }
+.sf-tog:first-of-type { border-radius: 14px 0 0 14px; } .sf-tog:last-of-type { border-radius: 0 14px 14px 0; border-left: 0; }
+.sf-tog:hover { color: var(--sf-yellow); }
+.sf-tog.on { background: var(--sf-hot); border-color: var(--sf-hot-2); color: #fff; }
+.sf-group-name { position: absolute; color: var(--sf-yellow); font: 700 13px/1 'Segoe UI', sans-serif; letter-spacing: 1.5px; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+.sf-arches { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: flex-start; }
+.sf-cat { margin: 0 10px; }
+.sf-cat-name { position: static; text-align: center; margin-bottom: 14px; }
+.sf-cat-row { display: flex; }
+.sf-arch { position: relative; margin: 0 6px; text-align: center; outline: none; cursor: default; }
+.sf-frame { position: relative; margin: 0 auto; border: 3px solid var(--sf-gold); border-radius: 999px 999px 6px 6px; padding: 5px; box-sizing: border-box;
+  background: linear-gradient(rgba(245, 215, 130, .25), rgba(30, 40, 60, .25)); box-shadow: 0 0 0 1px #7a5a18, inset 0 0 0 1px rgba(255, 240, 200, .6), 0 4px 14px rgba(0, 0, 0, .35); }
+.sf-frame::before { content: ''; position: absolute; left: 50%; top: -12px; width: 10px; height: 10px; margin-left: -5px; transform: rotate(45deg); background: var(--sf-gold); box-shadow: 0 0 6px rgba(255, 220, 120, .9); }
+.sf-arch-pic { width: 100%; height: 100%; border-radius: 999px 999px 3px 3px; background: radial-gradient(ellipse at 50% 30%, #f4f6fb, #a9b6c9 70%, #6f7d93); overflow: hidden; display: grid; place-items: center; }
+.pom-stage .sf-arch-pic img { width: 92%; height: 92%; object-fit: contain; image-rendering: auto; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .4)); }
+.sf-ini { font: 700 30px Georgia, serif; color: #415069; }
+.sf-label { position: relative; margin: -6px -4px 0; padding: 7px 10px 6px; background: linear-gradient(rgba(24, 30, 42, .9), rgba(36, 44, 60, .92)); border-bottom: 1px solid var(--sf-gold);
+  color: #fff; font: 600 12px/1.1 Georgia, 'Times New Roman', serif; letter-spacing: .2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-label::before { content: '\25B2'; font-size: 8px; color: #d7dbe3; margin-right: 6px; vertical-align: 2px; }
+.sf-sub { font: 12px/1.2 'Segoe UI', sans-serif; color: #dfe6f0; margin-top: 3px; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); white-space: nowrap; }
+.sf-arch:hover .sf-frame, .sf-arch:focus-visible .sf-frame { box-shadow: 0 0 0 1px #7a5a18, 0 0 26px 8px rgba(255, 255, 255, .75); }
+.sf-arch:hover .sf-label, .sf-arch:focus-visible .sf-label { color: var(--sf-yellow); }
+.sf-dvs.hovering .sf-arch:not(:hover):not(:focus-visible) { opacity: .55; }
+.sf-arch.hit .sf-frame { border-color: var(--sf-hot-2); box-shadow: 0 0 0 1px #7a2a10, 0 0 18px rgba(240, 89, 42, .8); }
+.sf-arch.hit .sf-label { border-bottom-color: var(--sf-hot-2); }
+/* "rolled and not owned": a green ribbon and a green glow, on every layer the same green */
+.sf-noown { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); z-index: 3; white-space: nowrap; background: linear-gradient(#5fd08a, var(--sf-new)); color: #062a14;
+  font: 800 10px/1 'Segoe UI', sans-serif; letter-spacing: 1px; padding: 4px 7px; border: 1px solid #c9f5d8; box-shadow: 0 0 10px rgba(95, 208, 138, .8); }
+.sf-arch.unowned .sf-frame { border-color: var(--sf-new-2); box-shadow: 0 0 0 1px #1d6a3a, 0 0 16px rgba(95, 208, 138, .75); }
+.sf-arch.unowned .sf-arch-pic { background: radial-gradient(ellipse at 50% 30%, #fff3d0, #c9a65a 75%, #7a5a20); }
+/* the runs: medallions (A) */
+.sf-runs { position: absolute; right: 22px; top: 122px; display: flex; align-items: center; gap: 6px; }
+.sf-runs .sf-med { width: 34px; height: 34px; background: rgba(20, 28, 44, .7); border-color: var(--sf-gold); color: #fff; font-size: 15px; }
+.sf-runs .sf-med.on { background: var(--sf-hot); border-color: var(--sf-hot-2); }
+.sf-runs .sf-med.hit { box-shadow: 0 0 0 2px var(--sf-hot-2); }
+/* the runs: a strip of every roll (B) */
+.sf-strip { position: absolute; left: 14px; right: 14px; bottom: 12px; height: 252px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+.sf-col { min-width: 0; padding: 6px 7px; text-align: left; background: linear-gradient(180deg, rgba(27, 39, 64, .94), rgba(44, 61, 90, .94)); font: 11.5px/1.28 'Segoe UI', sans-serif;
+  color: #e8edf4; cursor: pointer; border: 0; border-top: 2px solid transparent; overflow: hidden; }
+.sf-col:hover { border-top-color: var(--sf-gold); }
+.sf-col.on { border-top-color: var(--sf-hot-2); box-shadow: 0 0 0 1px var(--sf-hot-2), 0 0 14px rgba(240, 89, 42, .5); }
+.sf-col:focus-visible { outline: 2px solid #fff; }
+.sf-col-head { margin: 0 0 4px; font: 700 12px/1 'Segoe UI', sans-serif; color: var(--sf-hot-2); letter-spacing: 1px; }
+.sf-col-group { color: var(--sf-yellow); font-weight: 700; font-size: 10px; letter-spacing: 1px; margin-top: 4px; }
+.sf-strip-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-strip-n.hit { color: #fff; background: rgba(240, 89, 42, .55); }
+/* the tooltip, as the game's Cave lists */
+.sf-tip { position: absolute; z-index: 10; width: 300px; display: none; padding: 10px 12px 12px; background: linear-gradient(180deg, #1b2740, #2c3d5a); box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+  color: #fff; font: 15px/1.35 'Segoe UI', sans-serif; pointer-events: none; }
+.sf-tip.on { display: block; }
+.sf-tip-name { margin: 0 0 6px; font: 700 17px/1.1 'Segoe UI', sans-serif; color: var(--sf-hot-2); text-transform: uppercase; }
+.sf-tip-head { margin: 8px 0 2px; font: 700 13px/1 'Segoe UI', sans-serif; color: var(--sf-yellow); text-transform: uppercase; }
+.sf-tip-new { color: var(--sf-new-2); }
+.sf-tip-dim { color: #b8c3d4; font-size: 13px; }
+
 /* (s57, Plan 36) The game's Foundry and VOID RELICS / REFINEMENT screens as Muninn tabs (app/js/game-screens.js),
    after captures of the running game (2026-12-05; pantheon-notes/design/foundry-in-game.md and relics-in-game.md).
    Foundry: a dark room, FOUNDRY in white, kind tabs, two columns of pale grey cards with a blue-grey bar; a card

@@ -2,7 +2,7 @@
 for all of the re-created menus to match Pantheon's themes").
 
 The game's screens Pantheon draws (Muninn's Helminth, Archon Shards, Nightwave, Foundry and Void Relics, the 1999
-calendar with its Overrides and POM-2 windows, the Focus tree, the Plexus, the upgrade bench, its mod tray and the
+calendar with its Overrides and POM-2 windows, the Spiral Forecast, the Focus tree, the Plexus, the upgrade bench, its mod tray and the
 REMOVE ALL question) are styled in the game's own colours in app/css/pantheon.css and app/css/parts.css. This tool
 writes app/css/game-themed.css: every declaration of those screens that names a colour, again, with each colour
 swapped for the theme's own (its panels, lines, text and accent), under html[data-game-look="theme"], which the
@@ -29,7 +29,7 @@ SOURCES = ["pantheon.css", "parts.css"]
 OUT = os.path.join(CSS, "game-themed.css")
 # The class prefixes of the re-created screens (a selector naming any of them is one of theirs).
 PREFIXES = ["gm", "gh", "gn", "gsf", "gsr", "gs", "cal", "ovw", "pom", "gc", "game-confirm", "stat", "ft", "plexus", "shard",
-            "bg", "bench", "tray", "drag"]
+            "bg", "bench", "tray", "drag", "sf"]
 PREFIX_RE = re.compile(r"\.(?:" + "|".join(re.escape(p) for p in PREFIXES) + r")(?:-|\b)")
 COLOUR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)")
 KEEP_PROPS = re.compile(r"^(box-shadow|text-shadow|filter|-webkit-filter|drop-shadow)$")
