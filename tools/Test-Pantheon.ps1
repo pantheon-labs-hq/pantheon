@@ -5599,6 +5599,18 @@ info={
     Test-Check 'Live (2026-12-16): Defense''s exact kills for the squad from its waves (the waves done and the one under way less what it has left), and each wave''s tier, cap, eximus chance and rush' {
         if (-not $kdRate -or $kdRate.text -ne 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus') { Write-Host "    defense: $(if ($kdRate) { $kdRate.text } else { 'none' }) | done $($kd.activity.objective['killsDone']) left $($kd.activity.objective['waveLeft'])" }
         $kdRate -and $kdRate.text -eq 'Squad kills 56 | 56/min | last min 56 | wave 2: 29 at once, 2% eximus, rush 20% eximus' -and $kd.activity.objective['waveEximusQueued'] -eq 1 -and @($kd.events | Where-Object { $_.text -like 'Wave 2:*' }).Count -eq 1 -and @($kd.events | Where-Object { $_.text -eq 'Wave 2: 52 enemies (tier 0), 29 at once, 2% eximus' }).Count -eq 1 -and $kdRate.exact -eq $true -and $kd.activity.objective['waveCap'] -eq 29 }
+    # (2026-12-16, asked) The overlay's kill box: the kill rate in Survival and Void Cascade only; Defense's wave in lines
+    # (its enemies and eximus chance, the killed, the eximus rush); nothing in an Exterminate.
+    $koDef = Get-PantheonLiveKillOverlay -Activity $kd.activity -NowMs ([long]$kd.logStartMs + 160000)
+    $koExt = Get-PantheonLiveKillOverlay -Activity $kr.activity -NowMs $krNow
+    $kr.activity.objective.mode = 'voidcascade'
+    $koVc = Get-PantheonLiveKillOverlay -Activity $kr.activity -NowMs $krNow
+    $kr.activity.objective.mode = $null; $kr.activity.missionType = 'MT_SURVIVAL'
+    $koSv = Get-PantheonLiveKillOverlay -Activity $kr.activity -NowMs $krNow
+    Test-Check 'Live (2026-12-16): the kill box shows the rate in Survival and Void Cascade only, and Defense''s wave in lines' {
+        $koWant = "52 enemies + 2% eximus`n12 killed`n20% eximus rush"
+        if (-not $koDef -or $koDef.text -ne $koWant) { Write-Host "    defense: $(if ($koDef) { $koDef.text -replace "`n", ' / ' } else { 'none' })" }
+        $koDef -and $koDef.text -eq $koWant -and $koDef.exact -and $null -eq $koExt -and $koVc -and $koVc.text -like '*54/min*' -and $koSv -and $koSv.text -like '*last min 54' }
     # (2026-12-16, review) Over 10 minutes the average is the mission's, not the last 5 minutes'; past Exterminate's
     # target the count reads "108+ of 108"; the host's count starting again keeps the kills before it; a reward screen
     # in a mission that is not an Icebind run is still kept as a screen.

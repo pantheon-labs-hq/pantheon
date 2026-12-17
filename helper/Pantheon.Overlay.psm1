@@ -730,7 +730,9 @@ namespace Pantheon {
                             $kpx = [int][Math]::Max(11, 14 * $kk)
                             if ($kpx -ne $killBox.px) { if ($killBox.font) { $killBox.font.Dispose() }; $killBox.px = $kpx; $killBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$kpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel) }
                             $ksz = [System.Windows.Forms.TextRenderer]::MeasureText($killBox.text, $killBox.font)
-                            $kw = [int]($ksz.Width + 16 * $kk); $kh = [int](24 * $kk)
+                            # (2026-12-16) Defense's wave in lines: the box as high as its lines.
+                            $kLines = [Math]::Max(1, ($killBox.text -split "`n").Count)
+                            $kw = [int]($ksz.Width + 16 * $kk); $kh = [int]([Math]::Max(24 * $kk, $ksz.Height + 8 * $kk)); $killBox.rows = [int](24 * $kLines + 8 * ($kLines - 1))
                             $killF.Bounds = New-Object System.Drawing.Rectangle ([int]($ka.X + $ka.Width - $kw - 12 * $kk)), ([int]($ka.Y + 440 * $kk)), $kw, $kh
                             if (-not $killF.Visible) { $killF.Show() }
                             $killF.Invalidate()
@@ -746,7 +748,7 @@ namespace Pantheon {
                     $ba = $Box.Area
                     if (-not $ba -or $ba.Width -le 0) { $ba = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                     $texts = @($bd | ForEach-Object { Format-PantheonOverlayBoostTime -To ([long]$_.to) -NowMs $nowU })
-                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)|$($killF.Visible)"
+                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)|$($killF.Visible)|$($killBox['rows'])"
                     if ($bkey -ne $boostBox.key) {
                         $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
                         # (2026-12-16) The columns keep to a band, rows 440 to 790 of 1080 (below the names and health bars of
@@ -755,8 +757,8 @@ namespace Pantheon {
                         # circle, text and gap is made smaller together (to no less than 0.5). $k: pixels per 1080-high row,
                         # times that.
                         $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
-                        # (2026-12-16) Below the kill rate when it shows (row 470).
-                        $bTop = $(if ($killF.Visible) { 470 } else { 440 })
+                        # (2026-12-16) Below the kill box when it shows (row 470 for one line; Defense's wave is taller).
+                        $bTop = $(if ($killF.Visible) { 446 + $(if ($killBox["rows"]) { [int]$killBox["rows"] } else { 24 }) } else { 440 })
                         $bFit = [Math]::Max(0.5, [Math]::Min(0.82, (790 - $bTop) / (76.0 * $bRows + 8)))
                         $k = $ba.Height / 1080.0 * $bFit; $boostBox.k = $k
                         $bpx = [int][Math]::Max(11, 14 * $k)

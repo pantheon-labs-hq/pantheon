@@ -760,6 +760,32 @@ function Get-PantheonLiveKillRate {
     }
     return @{ text = ($parts -join ' | '); kills = $c.kills; exact = $c.exact; perMin = $avg; lastMin = $recent }
 }
+
+function Get-PantheonLiveKillOverlay {
+    # (2026-12-16, asked: "for the kill rate overlay ... I want it to only display for survival and void cascade. For
+    # defense I want it to display per wave: N enemies + N% eximus / N killed / N% eximus rush") What the overlay's kill
+    # box shows: Survival and Void Cascade, the kills and their rate (Get-PantheonLiveKillRate); Defense, the wave under
+    # way in lines; nothing in other missions. @{ text (lines joined by newlines); exact } or $null.
+    param($Activity, [long]$NowMs)
+    if (-not $Activity) { return $null }
+    $o = $Activity.objective
+    $mode = $(if ($o -and $o.mode) { [string]$o.mode } else { Get-PantheonLiveObjectiveMode -MissionType ([string]$Activity['missionType']) })
+    if ($mode -in @('survival', 'voidcascade')) {
+        $kr = Get-PantheonLiveKillRate -Activity $Activity -NowMs $NowMs
+        if (-not $kr) { return $null }
+        return @{ text = [string]$kr.text; exact = [bool]$kr.exact }
+    }
+    if ($mode -eq 'defense' -and $o -and $null -ne $o.waveTotal -and $o.Contains('waveLeft')) {
+        $total = [int]$o.waveTotal
+        $first = "$total enemies"
+        if ($o.Contains('waveEximus') -and $null -ne $o['waveEximus']) { $first += " + $($o['waveEximus'])% eximus" }
+        $lines = @($first, "$([Math]::Max(0, $total - [int]$o['waveLeft'])) killed")
+        $rush = $(if ($o.Contains('waveRush')) { $o['waveRush'] } else { $null })
+        if ($rush) { $lines += "$($rush.chance)% eximus rush" }
+        return @{ text = ($lines -join "`n"); exact = $true }
+    }
+    return $null
+}
 function Set-PantheonLiveFrameNames { param([hashtable]$Names) $script:LiveFrameNames = $Names }
 # (2026-12-15, a Stropha joined a Spy as a client: shown as "TauNode122") Nodes by their code, "Coral (Perita)", set by
 # the helper from the game data: for a mission with no "Mission name" line (a client's). A node the data names only by
@@ -3613,4 +3639,4 @@ function Get-PantheonLiveView {
     }
 }
 
-Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings

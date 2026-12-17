@@ -1162,7 +1162,8 @@ function Update-PantheonKillRate {
     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'playing') { return }
     if ($State.Live.escMenuAt) { return }
     if ((Get-PantheonUserSettings -Settings $State.Settings).liveOverlay -eq 'off' -or $env:PANTHEON_OVERLAY -eq 'off') { return }
-    $kr = Get-PantheonLiveKillRate -Activity $a -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    # (2026-12-16, asked) Survival and Void Cascade: the kill rate; Defense: the wave in lines (Get-PantheonLiveKillOverlay).
+    $kr = Get-PantheonLiveKillOverlay -Activity $a -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     if (-not $kr) { return }
     if (-not (Import-PantheonLiveVision)) { return }
     $win = [Pantheon.Vision]::WarframeInFront()
