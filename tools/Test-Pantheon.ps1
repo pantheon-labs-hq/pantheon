@@ -655,7 +655,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             [IO.File]::ReadAllText($core) -eq '.ipsType_richText{color:#654321}' -and (@((Get-PantheonForumStyle -Settings $ss).files) -join ',') -eq 'core.css,custom.css' -and
             $null -eq (Get-PantheonForumStyleFile -Settings $ss -Name '..\style.json') -and $null -eq (Get-PantheonForumStyleFile -Settings $ss -Name 'other.css') -and
             $view.Contains('<link rel="stylesheet" href="/forumstyle?file=core.css">') -and $view.Contains('<link rel="stylesheet" href="/forumstyle?file=custom.css">') -and
-            $view.Contains('<title>Made-Up &lt;Hotfix&gt; 99.0.3</title>') -and $view.Contains($withM.markup) -and $view -notmatch '<script' -and
+            $view.Contains('<title>Made-Up &lt;Hotfix&gt; 99.0.3</title>') -and $view.Contains($withM.markup.Replace('/clip.mp4"', '/clip.mp4#t=1"')) -and $withM.markup.Contains('/clip.mp4"') -and $view -notmatch '<script' -and
             $null -eq (New-PantheonNewsView -Settings $ss -Id 'forum-4302') -and $null -eq (New-PantheonNewsView -Settings $ss -Id '..\x')
     }
     $n2 = Invoke-PantheonNewsStep -Settings $newsSettings -User $newsUser -NowMs ($nNow + 11 * 60000) -Force

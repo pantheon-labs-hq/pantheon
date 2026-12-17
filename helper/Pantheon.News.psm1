@@ -421,9 +421,14 @@ function New-PantheonNewsView {
         'body{padding:16px 20px;font-family:"Open Sans",Helvetica,Arial,sans-serif;color:#353c41;font-size:14px;line-height:1.6}' +
         'img{max-width:100%;height:auto}.pantheonVideo{display:block;max-width:640px;margin:8px 0}' +
         '.pantheonVideo iframe{display:block;width:100%;aspect-ratio:16/9;height:auto;border:0}video{max-width:100%;height:auto}'
+    # Markup kept before 2026-12-17 had preload="none" and showed no frame. DE's clips fade in from black, so a video's
+    # still frame (and its start) is taken from 1 s in: #t=1 on each source of a video, not of an audio.
+    $markup = ([string]$post.markup).Replace(' controls preload="none"', ' controls preload="metadata"')
+    $markup = [regex]::Replace($markup, '(?s)<video\b.*?</video>', {
+            param($m) [regex]::Replace($m.Value, '((?:<source|<video\b[^>]*?) src="https://[^"#]+)"', '$1#t=1"') })
     return ("<!DOCTYPE html>`n<html lang=`"en`" dir=`"ltr`"><head><meta charset=`"utf-8`"><title>" + [System.Net.WebUtility]::HtmlEncode([string]$post.title) + "</title>`n" +
         $links + "`n<style>" + $own + "</style></head>`n<body class=`"ipsApp ipsApp_front`"><div data-role=`"commentContent`" class=`"ipsType_normal ipsType_richText ipsContained`">`n" +
-        ([string]$post.markup).Replace(' controls preload="none"', ' controls preload="metadata"') + "`n</div></body></html>")   # markup kept before that showed no frame
+        $markup + "`n</div></body></html>")
 }
 
 function Get-PantheonNewsVersions {
