@@ -13,7 +13,8 @@
 // - Each category's list is the account's own items of it in the inventory's order, one entry each; modular weapons
 //   (Kitguns, Zaws), the Drifter's own melee and Arch-guns are not in it. A pick takes one at random, and every item
 //   of its family (a Warframe and its Prime, a weapon and its Prime, Wraith, Vandal, Kuva, Tenet, Prisma ...
-//   versions) leaves the list.
+//   versions; Dex Dakra is not Dakra Prime's) leaves the list. After Kullervo is picked the game draws once more, and
+//   the Machete's version is drawn (CYCLES below).
 // - Warframes: a draw of 0..2 (which first-round pick has an unowned chance), three picks, a draw of 0..1 (r), a pick,
 //   then the fifth pick with one fraction drawn before it (r = 1) or after it (r = 0) (perhaps the Stalker's chance,
 //   which the Drifter's Opportunity at rank 10 adds; drawn at rank 9 too).
@@ -54,6 +55,22 @@
   const UNOWNED = { 1: ['/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer'], 0: [], 5: ['/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon'] };
   const VERSION_WORDS = /^(Prisma|Kuva|Tenet|Coda|Dex|Mara|Rakta|Sancti|Secura|Synoid|Telos|Vaykor|Carmine|Ceti)\s+/;
   const SAME_FAMILY = { 'Pangolin Sword': 'Pangolin' };
+  // Names that share a family word with an unrelated weapon: the game's families follow its own lineage (Mutalist and
+  // Proboscis Cernos are their own, as their names already say). Dex Dakra is not Dakra Prime's (whose own line is the
+  // Cronus sword's folder, and no base Dakra exists): the only such pair among the game's weapons, so in all 35 offers
+  // the game wrote (one, 2026-12-15, picked Dakra Prime and was worked out wrong while the two were one family).
+  const OWN_FAMILY = new Set(['Dex Dakra']);
+  // Families whose version the game draws (Update 33.5, "The Seven Crimes of Kullervo", June 2023: "Weapons with
+  // numerous variants will now properly cycle through those options", its example the Prisma Machete and the Machete
+  // Wraith; as told: "Kullervo prime just came out, but I
+  // don't own kullervo prime"). Not every family: the 155 picks of other families owned more than once drew nothing. Seen in the 35 offers the game wrote:
+  // - Kullervo: a draw after his pick, in all 4 that held him (first, second or third), the one owned shown whatever it
+  //   gave (perhaps over him and his Prime); no other Warframe, not Voruna, Styanax or Citrine, whose Primes the account
+  //   also lacks.
+  // - The Machete: a whole number over the versions owned, in the inventory's order, gives the one shown (Machete Wraith,
+  //   the second of three, in its only offer; so the pick is marked unsure).
+  const DRAWS_AFTER = new Set(['PaxDuviricus']);
+  const CYCLES = new Set(['Machete']);
 
   function spiralAt(ms) { return Math.floor((ms - SPIRAL_FROM) / SPIRAL_MS); }
   function spiralStart(spiral) { return spiral * SPIRAL_MS + SPIRAL_FROM; }
@@ -80,6 +97,7 @@
     if (p.startsWith('/Lotus/Powersuits/')) return p.split('/')[3] || p;
     const n = nameOf ? nameOf(p) : '';
     if (!n) return p;
+    if (OWN_FAMILY.has(String(n).replace(/<[^>]+>\s*/, '').trim())) return String(n).replace(/<[^>]+>\s*/, '').trim();
     const f = String(n).replace(/^MK1-/, '').replace(/<[^>]+>\s*/, '').replace(/\s+(Prime|Vandal|Wraith|Umbra)$/, '').replace(VERSION_WORDS, '').trim();
     return SAME_FAMILY[f] || f;
   }
@@ -174,6 +192,7 @@
       const list = left[c];
       if (!list.length) return null;
       const f = famOf(list[r.int(0, list.length - 1)]);
+      if (String(c) === '3' && DRAWS_AFTER.has(f)) r.fraction();
       const members = list.filter(p => famOf(p) === f);
       left[c] = list.filter(p => famOf(p) !== f);
       if (fixedOwned) return { path: members[0], family: f, owned: fixedOwned.has(members[0]), versions: 1, sure: true };
@@ -185,6 +204,10 @@
       // the incarnon adapter, that one will take precedence"; so in all 37 such picks), else the highest tier.
       const withAdapter = members.filter(p => incarnon.has(p));
       let from = withAdapter;
+      if (!from.length && CYCLES.has(f)) {
+        const p = members[r.int(0, members.length - 1)];
+        return { path: p, family: f, owned: true, versions: members.length, adapter: false, sure: members.length === 1 };
+      }
       if (!from.length) { const top = Math.max(...members.map(p => tier(nameOf ? nameOf(p) : ''))); from = members.filter(p => tier(nameOf ? nameOf(p) : '') === top); }
       return { path: from[from.length - 1], family: f, owned: true, versions: members.length, adapter: withAdapter.length > 0, sure: from.length === 1 };
     };

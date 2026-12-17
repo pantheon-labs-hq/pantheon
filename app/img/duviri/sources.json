@@ -1,7 +1,19 @@
 {
     "_licence": "Game art (c) Digital Extremes. Captured from the game's own Duviri screen (the star chart's Duviri node) on 2026-12-17 and cut out for Pantheon's Spiral Forecast; Pantheon is free and non-commercial.",
-    "source": "Warframe, the Duviri screen in each Spiral mood (Sorrow, Envy): Dominus Thrax's head and his two hands, each mood's own pose, cut from full-resolution captures of the running game with soft edges (the game's mist around and inside them kept); the arches in front of his hands left out",
+    "source": "Warframe, the Duviri screen in each Spiral mood (Sorrow, Envy, Fear, Joy, Anger): Dominus Thrax's head and his two hands, each mood's own pose, cut from full-resolution captures of the running game with soft edges (the game's mist around and inside them kept); the arches in front of his hands left out",
     "files": {
+        "thrax-anger-hand-left.png": {
+            "bytes": 177064,
+            "sha256": "d4599af51dd99a4ae3930594d9064d34caee18bddd08e009d560ce00b94cd1ab"
+        },
+        "thrax-anger-hand-right.png": {
+            "bytes": 182224,
+            "sha256": "7920b8e58ac75c377086c99f63519d5bb035a870b494d33fa4e6ce34f8935370"
+        },
+        "thrax-anger-head.png": {
+            "bytes": 390344,
+            "sha256": "3c4310f1831c862577ce08fe63e025902b980cdb042a6439002ae31f115c8e31"
+        },
         "thrax-envy-hand-left.png": {
             "bytes": 286187,
             "sha256": "30ff60ad11935dd6cbfc41c64bc3ede03985cec875fd9c6cedfbcf42a90759a3"
@@ -13,6 +25,30 @@
         "thrax-envy-head.png": {
             "bytes": 512091,
             "sha256": "e0b21da5c417edd06da3f01143b60d45e125f2a860b88dfceb238d53f7874ac8"
+        },
+        "thrax-fear-hand-left.png": {
+            "bytes": 316719,
+            "sha256": "3af7916d1e41cb95e66626756d7df04526da4b9851107f1f45b5046177fbf349"
+        },
+        "thrax-fear-hand-right.png": {
+            "bytes": 306744,
+            "sha256": "49563ac38a7b757b8c318af23c9b9011c930ae222fee74855513f81d714bf332"
+        },
+        "thrax-fear-head.png": {
+            "bytes": 511682,
+            "sha256": "74011b3ecb04b78ba04030c6df86265fea740be9eb0e57ccd81bf452eaea06d6"
+        },
+        "thrax-joy-hand-left.png": {
+            "bytes": 335924,
+            "sha256": "7cdca94c4329e7d029630be4a66f2966128f22a93e4ba0a594408bcb1b36d37c"
+        },
+        "thrax-joy-hand-right.png": {
+            "bytes": 360884,
+            "sha256": "1443ca7d3cb534cf8f2af9d2bbf74fbb85e4adb29ef0e5988603a9f2ad6496b0"
+        },
+        "thrax-joy-head.png": {
+            "bytes": 475488,
+            "sha256": "07b73df361b8a133054e65ca4499b059e2484b58d67e4ee0e5393c80ab742f41"
         },
         "thrax-sorrow-hand-left.png": {
             "bytes": 218826,

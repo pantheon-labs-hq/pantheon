@@ -19,9 +19,12 @@
 const SF_MOODS = {
   Sorrow: { colour: '#7f8ea3', mist: ['#a3adbd', '#6b7485', '#3b404b'], accent: '#ff7a3d',
     thrax: { head: [505, -8, 380], left: [12, 236, 266], right: [1090, 236, 288] } },
-  Fear: { colour: '#5b4a8a', mist: ['#8c7bb8', '#4a3b6e', '#1f1833'], accent: '#c9a6ff' },
-  Joy: { colour: '#d4a93a', mist: ['#f6e3a6', '#d3a945', '#7a5a1c'], accent: '#ff7a3d' },
-  Anger: { colour: '#b8432f', mist: ['#e7a08a', '#a63a26', '#4a130b'], accent: '#ffcf5a' },
+  Fear: { colour: '#5b4a8a', mist: ['#67e8f7', '#3aa9c9', '#226276'], accent: '#ff7a3d',
+    thrax: { head: [505, -8, 380], left: [-9, 199, 288], right: [1101, 199, 288] } },
+  Joy: { colour: '#d4a93a', mist: ['#cbb0c7', '#a18fb1', '#6e5c7e'], accent: '#ff7a3d',
+    thrax: { head: [495, 7, 409], left: [-15, 220, 362], right: [1034, 220, 362] } },
+  Anger: { colour: '#b8432f', mist: ['#c75625', '#ae461d', '#662208'], accent: '#ffcf5a',
+    thrax: { head: [516, 0, 358], left: [212, 175, 236], right: [948, 175, 240] } },
   Envy: { colour: '#5c9a45', mist: ['#c9e53b', '#8fa826', '#4c5a10'], accent: '#ffcf5a',
     thrax: { head: [505, -8, 380], left: [12, 228, 266], right: [1106, 228, 271] } }
 };

@@ -43,6 +43,22 @@
       o.weapons.map(w => w.category + ':' + last(w.path) + (w.owned ? '' : '!') + w.versions).join() === '1:Rifle1,0:Dagger1,5:Whip1,0:KuvaPistol2,1:SentBryskoShotgunPlayer!0,5:Staff1,5:Sword1,1:Shotgun1' &&
       new Set(fams).size === fams.length && o.draws === 22;
   });
+  T('duviri cave (2026-12-17): after Kullervo is picked the game draws once more; Dex Dakra is not Dakra Prime\'s family', () => {
+    // An account owning every family (no unowned chances), with Kullervo or another Warframe at the same place.
+    const none = { 3: [], 1: [], 0: [], 5: [] }, kv = F('PaxDuviricus/PaxDuviricus');
+    const at = p => Object.assign({}, lists, { 3: lists[3].slice(0, 2).concat([p], lists[3].slice(2)), unowned: none });
+    const a = C.roll(C.seed(249644, 0), at(kv), nameOf), b = C.roll(C.seed(249644, 0), at(F('Kappa/Kappa')), nameOf);
+    const kvAt = a.warframes.findIndex(w => w.path === kv), dex = { Dk: 'Dex Dakra', DkP: 'Dakra Prime', Sy: 'Dex Sybaris' }, nm = p => dex[p.split('/').pop()] || '';
+    return kvAt === 1 && b.warframes[1].path === F('Kappa/Kappa') && a.draws === b.draws + 1 && C.family(Wp('Dk'), nm) === 'Dex Dakra' && C.family(Wp('DkP'), nm) === 'Dakra' && C.family(Wp('Sy'), nm) === 'Sybaris';
+  });
+  T('duviri cave (2026-12-17): the Machete\'s version is drawn among those owned (marked unsure); another family of three takes its top tier', () => {
+    const none = { 3: [], 1: [], 0: [], 5: [] }, nm = p => ({ M1: 'Machete', M2: 'Machete Wraith', M3: 'Prisma Machete', G1: 'Gorp', G2: 'Gorp Wraith', G3: 'Prisma Gorp' })[p.split('/').pop()] || p.split('/').pop();
+    const with5 = ids => Object.assign({}, lists, { 5: ids.map(Wp), unowned: none });
+    const a = C.roll(C.seed(249644, 0), with5(['M1', 'M2', 'M3']), nm), b = C.roll(C.seed(249644, 0), with5(['G1', 'G2', 'G3']), nm);
+    const m = a.weapons.find(w => w.category === 5), g = b.weapons.find(w => w.category === 5);
+    return m.family === 'Machete' && m.sure === false && m.versions === 3 && ['M1', 'M2', 'M3'].includes(last(m.path)) &&
+      last(g.path) === 'G2' && g.sure === true && a.draws === b.draws + 1;
+  });
   T('duviri cave: the forecast: this Spiral and the next ones; the runs count only when the copy was made in this Spiral', () => {
     const now = C.spiralStart(249644) + 3600000, inv = { PlayerSkills: { LPS_DRIFT_OPPORTUNITY: 9 }, Suits: lists[3].map(t => ({ ItemType: t })), LongGuns: lists[1].map(t => ({ ItemType: t })), Pistols: lists[0].map(t => ({ ItemType: t })), Melee: lists[5].map(t => ({ ItemType: t })) };
     const fresh = C.forecast({ inventory: inv, nameOf, now, runs: 1, runsAt: now - 60000, count: 3 });
