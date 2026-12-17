@@ -42,7 +42,9 @@ function sfPrefs() {
   let p = null;
   try { p = JSON.parse(localStorage.getItem(SF_KEY) || 'null'); } catch (e) { p = null; }
   const f = p && p.filters ? p.filters : {};
-  return { layout: p && p.layout === 'strip' ? 'strip' : 'medallions', upTo: Math.max(0, Math.min(5, Number(p && p.upTo) || 0)),
+  const hour = h => Number.isInteger(h) && h >= 0 && h <= 24;
+  const hours = p && Array.isArray(p.hours) ? p.hours.filter(r => Array.isArray(r) && hour(r[0]) && hour(r[1]) && r[0] % 24 !== r[1] % 24).slice(0, 6) : [];
+  return { layout: p && p.layout === 'strip' ? 'strip' : 'medallions', barOpen: !(p && p.barOpen === false), hours, upTo: Math.max(0, Math.min(5, Number(p && p.upTo) || 0)),
     filters: { names: Array.isArray(f.names) ? f.names.slice(0, 8) : [], kinds: Array.isArray(f.kinds) ? f.kinds : [], versions: Array.isArray(f.versions) ? f.versions : [],
       incarnon: f.incarnon === 'takes' || f.incarnon === 'installed' ? f.incarnon : '', notOwned: !!f.notOwned, notMastered: !!f.notMastered, all: !!f.all } };
 }
@@ -88,11 +90,21 @@ function sfRoll(m, spiral, runs) {
   if (!r) { r = m.C.describeRoll(m.C.rollAt(spiral, runs, m.lists, m.nameOf), m.ctx); m.cache.set(k, r); }
   return r;
 }
+// The hours chosen in the filters (asked: "include hours ranges (multiple at a time) as an option"): [from, to] in local
+// hours, 0 to 24, a range past midnight when to <= from. A Spiral is in them when any part of its two hours is in one of
+// them (it can be played then); with none chosen every Spiral is.
+function sfInHours(m, spiral, prefs) {
+  if (!prefs.hours.length) return true;
+  const d = new Date(m.C.spiralStart(spiral)), st = d.getHours() * 60 + d.getMinutes(), len = m.C.SPIRAL_MS / 60000;
+  return prefs.hours.some(([a, b]) => { const lo = a * 60, hi = (b > a ? b : b + 24) * 60;
+    return [-1440, 0, 1440].some(k => st + k < hi && st + k + len > lo); });
+}
+const sfHourName = h => new Date(2000, 0, 1, h % 24).toLocaleTimeString(undefined, { hour: 'numeric' });
 // A Spiral's matches up to `upTo` runs: { runs (the fewest with a match, or -1), hits (that roll's), notOwned (in the
 // first roll) }.
 function sfSpiralMatch(m, spiral, prefs) {
   const out = { runs: -1, hits: [], notOwned: sfRoll(m, spiral, 0).all.filter(i => !i.owned) };
-  if (!m.C.filtering(prefs.filters)) return out;
+  if (!m.C.filtering(prefs.filters) || !sfInHours(m, spiral, prefs)) return out;
   for (let k = 0; k <= prefs.upTo; k++) {
     const hits = m.C.rollMatches(sfRoll(m, spiral, k), prefs.filters);
     if (hits.length) { out.runs = k; out.hits = hits; break; }
@@ -151,14 +163,31 @@ function sfFilterBar(m, prefs, redraw) {
   const addName = () => { const v = input.value.trim(), hit = [...names].find(n => n.toLowerCase() === v.toLowerCase()); if (hit && !f.names.includes(hit)) { f.names.push(hit); save(); } else input.value = ''; };
   input.addEventListener('change', addName);
   input.addEventListener('keydown', e => { if (e.key === 'Enter') addName(); });
-  const anything = m.C.filtering(f);
+  const anything = m.C.filtering(f) || prefs.hours.length > 0;
+  // Hours: from and to (to past midnight when earlier), each range added as a chip; several at a time.
+  const hourSel = (label, first, pick) => el('select', { class: 'sf-hour-sel', 'aria-label': label },
+    ...Array.from({ length: 24 }, (_, k) => k + first).map(h => el('option', { value: String(h), selected: h === pick ? '' : null }, sfHourName(h))));
+  const fromSel = hourSel('Hours from', 0, 18), toSel = hourSel('Hours to', 1, 23);
+  const addHours = () => { const a = Number(fromSel.value), b = Number(toSel.value);
+    if (a % 24 === b % 24 || prefs.hours.some(r => r[0] === a && r[1] === b) || prefs.hours.length >= 6) return;
+    prefs.hours.push([a, b]); save(); };
+  // Collapsed (asked: "Have the filter bar be collapsible"): the title, what is on, and the button to open it again.
+  const on = f.names.length + f.kinds.length + f.versions.length + (f.incarnon ? 1 : 0) + (f.notOwned ? 1 : 0) + (f.notMastered ? 1 : 0) + prefs.hours.length;
+  const toggleBar = el('button', { class: 'sf-chip sf-fold', type: 'button', 'aria-expanded': String(prefs.barOpen), onclick: () => { prefs.barOpen = !prefs.barOpen; save(); } },
+    prefs.barOpen ? 'Hide filters \u25b4' : 'Show filters \u25be');
+  const title = el('div', { class: 'sf-title' }, el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6'), 'Spiral Forecast', el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6'));
+  if (!prefs.barOpen) return el('div', { class: 'sf-bar closed no-names', role: 'search', 'aria-label': 'Spiral Forecast filters' },
+    title, el('div', { class: 'sf-summary' }, on ? on + (on === 1 ? ' filter on' : ' filters on') + ' \u00b7 runs up to ' + prefs.upTo : 'No filters on'), toggleBar);
   return el('div', { class: 'sf-bar no-names', role: 'search', 'aria-label': 'Spiral Forecast filters' },
     el('div', { class: 'sf-bar-left' },
-      el('div', { class: 'sf-title' }, el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6'), 'Spiral Forecast', el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6')),
+      title,
       el('div', { class: 'sf-search' }, input, el('datalist', { id: listId }, ...[...names].sort().map(n => el('option', { value: n })))),
       el('div', { class: 'sf-chips' }, ...f.names.map(n => chip(true, n + ' \u00d7', () => toggle(f.names, n), 'Remove ' + n)),
-        anything ? el('button', { class: 'sf-chip sf-clear', type: 'button', onclick: () => { prefs.filters = sfPrefs().filters; Object.assign(prefs.filters, { names: [], kinds: [], versions: [], incarnon: '', notOwned: false, notMastered: false }); save(); } }, 'Clear') : null)),
+        anything ? el('button', { class: 'sf-chip sf-clear', type: 'button', onclick: () => { prefs.filters = sfPrefs().filters; Object.assign(prefs.filters, { names: [], kinds: [], versions: [], incarnon: '', notOwned: false, notMastered: false }); prefs.hours = []; save(); } }, 'Clear') : null)),
     el('div', { class: 'sf-groups' },
+      group('Hours', [...prefs.hours.map(([a, b]) => chip(true, sfHourName(a) + '\u2013' + sfHourName(b) + ' \u00d7', () => { prefs.hours = prefs.hours.filter(r => r[0] !== a || r[1] !== b); save(); }, 'Remove these hours')),
+        el('span', { class: 'sf-hours-add' }, fromSel, el('span', { 'aria-hidden': 'true' }, '\u2013'), toSel,
+          el('button', { class: 'sf-chip', type: 'button', onclick: addHours, title: 'Only Spirals that can be played in these hours count as a match' }, '+ Add'))]),
       group('Type', SF_KINDS.map(k => chip(f.kinds.includes(k), k, () => toggle(f.kinds, k)))),
       group('Version', SF_VERSIONS.map(v => chip(f.versions.includes(v), v, () => toggle(f.versions, v)))),
       group('Incarnon', [chip(f.incarnon === 'takes', 'Takes an adapter', () => { f.incarnon = f.incarnon === 'takes' ? '' : 'takes'; save(); }, 'A weapon whose family has an Incarnon Genesis, with no adapter on yours yet'),
@@ -168,7 +197,7 @@ function sfFilterBar(m, prefs, redraw) {
       el('div', { class: 'sf-group-title' }, 'Runs up to'),
       el('div', { class: 'sf-meds', role: 'radiogroup', 'aria-label': 'Runs up to' }, ...[0, 1, 2, 3, 4, 5].map(n => el('button', { class: 'sf-med' + (prefs.upTo === n ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(prefs.upTo === n), onclick: () => { prefs.upTo = n; save(); } }, String(n)))),
       el('div', { class: 'sf-match' }, 'Match ', el('b', {}, f.all ? 'all named items in one roll' : 'any item'), ' ',
-        el('button', { class: 'sf-chip', type: 'button', onclick: () => { f.all = !f.all; save(); }, title: 'With two or more names: any one of them, or all of them in the same roll' }, 'Switch'))));
+        el('button', { class: 'sf-chip', type: 'button', onclick: () => { f.all = !f.all; save(); }, title: 'With two or more names: any one of them, or all of them in the same roll' }, 'Switch'))), toggleBar);
 }
 
 // ---------- layer 1: the month ----------
@@ -205,7 +234,7 @@ function sfMonth(m, prefs, now, world, redraw) {
       notOwned ? el('span', { class: 'sf-new', title: notOwned + ' Spirals offer something you do not own' }, '+' + notOwned) : null,
       seenHere.length ? el('span', { class: 'sf-stamp sf-stamp-seen' + (differs ? ' differs' : ''), title: seenHere.length + ' Spirals seen in the game' + (differs ? ', ' + differs + ' unlike the forecast' : '') },
         '\u2713 ' + seenHere.length + ' seen' + (differs ? ' \u00b7 ' + differs + ' \u2260' : '')) : past ? el('span', { class: 'sf-stamp' }, '\u2248 worked out') : null,
-      el('span', { class: 'sf-ticks', 'aria-hidden': 'true' }, ...sps.map((s, k) => el('i', { class: res[k].runs >= 0 ? 'hit' : null, style: 'background:' + SF_MOODS[m.C.mood(s)].colour })))));
+      el('span', { class: 'sf-ticks', 'aria-hidden': 'true' }, ...sps.map((s, k) => el('i', { class: res[k].runs >= 0 ? 'hit' : sfInHours(m, s, prefs) ? null : 'off', style: 'background:' + SF_MOODS[m.C.mood(s)].colour })))));
   }
   const gridbox = el('div', { class: 'pom-sunken cal-gridbox' },
     el('div', { class: 'cal-dows', 'aria-hidden': 'true' }, ...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(t => el('div', { class: 'pom-raised cal-dow' }, t))), grid);
@@ -258,7 +287,7 @@ function sfDay(m, prefs, now, redraw) {
     const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r0), [x3, y3] = pt(a0, r0);
     const md = m.C.mood(s), res = sfSpiralMatch(m, s, prefs), cur = st <= now && now < en, past = en <= now;
     const seg = sfSvg('path', { class: 'sf-seg' + (cur ? ' now' : ''), d: 'M' + x0 + ' ' + y0 + ' A' + R + ' ' + R + ' 0 0 1 ' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2 + ' A' + r0 + ' ' + r0 + ' 0 0 0 ' + x3 + ' ' + y3 + 'Z',
-      fill: SF_MOODS[md].colour, opacity: past ? '.55' : '1', tabindex: '0', role: 'button', 'aria-label': md + ' Spiral, ' + sfClock(st) + ' to ' + sfClock(en) + (res.runs >= 0 ? ', a match' : ''),
+      fill: SF_MOODS[md].colour, opacity: !sfInHours(m, s, prefs) ? '.3' : past ? '.55' : '1', tabindex: '0', role: 'button', 'aria-label': md + ' Spiral, ' + sfClock(st) + ' to ' + sfClock(en) + (res.runs >= 0 ? ', a match' : ''),
       onclick: () => open(s), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(s); } } }, sfSvg('title', {}, md + ' \u00b7 ' + sfClock(st) + ' to ' + sfClock(en)));
     const [tx, ty] = pt((a0 + a1) / 2, (R + r0) / 2);
     svg.append(seg, sfSvg('text', { x: tx, y: ty - 2, class: 'sf-seg-mood' }, md.toUpperCase()), sfSvg('text', { x: tx, y: ty + 18, class: 'sf-seg-time' }, sfClock(st)));
@@ -276,7 +305,7 @@ function sfDay(m, prefs, now, redraw) {
     const st = m.C.spiralStart(s), md = m.C.mood(s), res = sfSpiralMatch(m, s, prefs), hit = new Set(res.runs === 0 ? res.hits.map(i => i.name) : []);
     const name = i => [hit.has(i.name) ? el('b', {}, i.name) : i.name, i.owned ? null : el('span', { class: 'sf-tag-new', title: 'Not owned' }, 'UNOWNED')];
     const join = arr => arr.flatMap((i, k) => (k ? [', '] : []).concat(name(i)));
-    return el('button', { class: 'sf-row' + (st <= now && now < st + 7200000 ? ' now' : ''), type: 'button', onclick: () => open(s) },
+    return el('button', { class: 'sf-row' + (st <= now && now < st + 7200000 ? ' now' : '') + (sfInHours(m, s, prefs) ? '' : ' off'), type: 'button', onclick: () => open(s) },
       el('div', {}, el('div', { class: 'sf-row-time' }, sfClock(st)), el('span', { class: 'sf-row-mood', style: 'background:' + SF_MOODS[md].colour }, md),
         res.runs > 0 ? el('div', { class: 'sf-row-runs' }, 'match after ' + res.runs) : null,
         sn ? el('div', { class: 'sf-row-seen' + ([...sn.values()].some(x => !x.same) ? ' differs' : '') }, '\u2713 seen' + ([...sn.values()].some(x => !x.same) ? ', unlike the forecast' : '')) : null),

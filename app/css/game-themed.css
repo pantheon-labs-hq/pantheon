@@ -359,6 +359,13 @@ html[data-game-look="theme"] .sf-bar-side { border-left: 1px solid color-mix(in 
 html[data-game-look="theme"] .sf-med { border: 1px solid var(--accent); color: var(--text); background: var(--panel-2); }
 html[data-game-look="theme"] .sf-med.on { color: var(--text); }
 html[data-game-look="theme"] .sf-match { color: var(--accent-hot); }
+html[data-game-look="theme"] .sf-fold { background: var(--panel-solid); }
+html[data-game-look="theme"] .sf-bar.closed .sf-summary { color: var(--accent-hot); }
+html[data-game-look="theme"] .sf-hours-add { color: var(--accent-hot); }
+html[data-game-look="theme"] .sf-hour-sel { background: var(--panel-2); border: 1px solid var(--accent); color: var(--text); }
+html[data-game-look="theme"] .sf-hour-sel option { background: var(--panel-solid); }
+html[data-game-look="theme"] .sf-hour-sel:focus-visible { outline: 2px solid var(--line); }
+html[data-game-look="theme"] .sf-chip.on, html[data-game-look="theme"] .sf-med.on { background: var(--accent); border-color: var(--accent-hot); color: var(--on-accent); }
 html[data-game-look="theme"] .sf-head-title { background: linear-gradient(var(--panel-2), var(--accent-hot)); -webkit-text-stroke: 1px var(--panel-solid); }
 html[data-game-look="theme"] .sf-head-sub { color: var(--text); }
 html[data-game-look="theme"] .sf-legend { background: var(--panel-solid); }

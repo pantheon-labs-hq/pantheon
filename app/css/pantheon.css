@@ -1643,6 +1643,15 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-match { margin-top: 10px; font-size: 12px; color: #c8d1de; }
 .sf-match b { color: var(--sf-hot-2); }
 .sf-match .sf-chip { margin-left: 4px; padding: 3px 7px; font-size: 11px; }
+.sf-fold { white-space: nowrap; background: #1f2a40; }
+.sf-bar:not(.closed) > .sf-fold { position: absolute; top: -12px; right: 34px; padding: 4px 9px; font-size: 11px; }
+.sf-bar.closed { display: flex; align-items: center; gap: 18px; padding: 10px 20px; }
+.sf-bar.closed .sf-summary { flex: 1; font-size: 12px; color: #c8d1de; }
+.sf-hours-add { display: inline-flex; align-items: center; gap: 4px; color: #c8d1de; }
+.sf-hour-sel { padding: 3px 4px; background: rgba(0, 0, 0, .35); border: 1px solid #7d6a35; color: #e9edf3; font: 600 12px 'Segoe UI', sans-serif; }
+.sf-hour-sel option { background: #1a2336; }
+.sf-hour-sel:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.sf-row.off { opacity: .45; }
 
 /* ---------- the month (inside the Pom-2 window) ---------- */
 .sf-stage .pom-body { font-family: 'Pom Roboto', 'Segoe UI', sans-serif; }
@@ -1659,6 +1668,7 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-ticks { position: absolute; left: 7px; right: 7px; bottom: 8px; height: 12px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; }
 .sf-ticks i { display: block; border: 1px solid rgba(0, 0, 0, .35); }
 .sf-ticks i.hit { box-shadow: 0 -5px 0 -1px #f0592a; }
+.sf-ticks i.off { opacity: .3; }
 .sf-badge { position: absolute; left: 8px; top: 8px; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; background: #f0592a; color: #fff;
   font: 700 18px/1 'Pom Roboto', sans-serif; border: 2px solid #7a2a10; box-shadow: 2px 2px 0 rgba(0, 0, 0, .25); }
 .sf-key .sf-badge-key, .sf-key .sf-new-key { position: static; min-width: 22px; height: 22px; font-size: 13px; padding: 0 4px; }
