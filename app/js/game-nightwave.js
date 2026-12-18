@@ -168,10 +168,9 @@ function gnActs(stage, redraw, season, table, world) {
 // a prestige rank's 15 Cred is the season's Cred. null when nothing is found (the reward's words show instead).
 function gnRewardPic(t, season) {
   if (typeof catalogueById === 'undefined' || !catalogueById) return null;
-  const want = (t.prestige ? (season && season.name ? season.name.split(':')[0] + ' Cred' : '') : String(t.target || t.reward).replace(/\s*-\s*(Glyph|Sigil).*$/i, ' $1')).toLowerCase().trim();
-  if (!want) return null;
-  let hit = null;
-  for (const [id, r] of catalogueById) { const n = String((r && r.name) || '').toLowerCase(); if (n === want) { hit = id; break; } if (!hit && n && want.length > 6 && n.indexOf(want) === 0) hit = id; }
+  // (wave F [27]) the names the reward may go by, best first (PantheonScreens.nightwaveRewardNames: the reward's own
+  // words before the table's target, counts and "- Emote" taken off); 278 of 555 season tiers found a picture before, 481 now.
+  const hit = PantheonScreens.nightwaveRewardId(t, season, catalogueById);
   return hit ? gameScreenPic(hit, 'l', t.reward) : null;
 }
 

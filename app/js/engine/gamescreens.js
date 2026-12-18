@@ -117,7 +117,50 @@
     });
   }
 
-  const api = { PER_RANK, SHARD_ORDER, SHARD_REMOVAL, FEED_ORDER, nightwaveSeason, nightwaveLadder, shardCounts, helminthGrid, shardRemoval, feedKey, feedPlan };
+  // (wave F [27]) The names a Nightwave reward may go by in the game data, best first, lower case, for its picture. The
+  // season table (nightwave.json) writes a reward as the wiki does ("Wolf Salute - Emote", "Wolf Cred x50", "Range
+  // Advantage (Akjagara Augment)", "3-Day Affinity Booster") and its `target` is sometimes only a kind ("Sigil",
+  // "ephemera"); the game data names them "Wolf Salute", "Wolf Cred", "Range Advantage", "3 Day Affinity Booster".
+  // t: { reward, target, prestige }; season: { name } (a prestige rank's 15 Cred is the season's Cred).
+  const KIND_WORDS = /^(sigils?|glyphs?|emotes?|ephemera|syandanas?|captura|armor.*|riven.?mods?|ayatan.?treasures?|sugatra|.*\(landing craft\)|affinity booster|credit booster|endo)$/i;
+  function nightwaveRewardNames(t, season) {
+    if (!t) return [];
+    if (t.prestige) return season && season.name ? [String(season.name).split(':')[0].trim().toLowerCase() + ' cred'] : [];
+    const out = [];
+    const add = n => { const x = String(n || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (x && out.indexOf(x) < 0) out.push(x); };
+    const whole = String(t.reward || ''), pieces = whole.split(/\s+and\s+/i);
+    for (let part of pieces.length > 1 ? [whole].concat(pieces) : pieces) {
+      part = part.replace(/\s*\([^)]*Augment\)\s*$/i, '').replace(/\s*\((Light|Dark)\)\s*$/i, '').trim();
+      part = part.replace(/["\u201c\u201d]/g, '').replace(/^\d+\s*x\s+/i, '').replace(/\s+x?\s*[\d,]+$/i, '').replace(/\bCreds\b/i, 'Cred').replace(/(\d)-Day\b/i, '$1 Day');
+      let m;
+      if ((m = /^(.+?)\s+-\s+(Sigil|Glyph)$/i.exec(part))) { add(m[1] + ' ' + m[2]); add(m[1]); continue; }
+      if ((m = /^(.+?)\s+-\s+Emote$/i.exec(part))) { add(m[1]); add(m[1] + ' Emote'); continue; }
+      if ((m = /^(.+?)\s+-\s+Noggle Statue$/i.exec(part))) { add('Noggle Statue - ' + m[1].replace(/^The\s+/i, '')); add(m[1] + ' Noggle Statue'); continue; }
+      if ((m = /^(.+?)\s+-\s+Captura Scene$/i.exec(part))) { add(m[1] + ' Scene'); continue; }
+      if ((m = /^(.+?)\s+Colou?r Picker$/i.exec(part))) { add(m[1] + ' Color Palette'); add(m[1]); continue; }
+      add(part);
+      if (/ (Glyph|Sigil) Pack$/i.test(part)) add(part.replace(/ Pack$/i, ''));
+    }
+    if (t.target && !KIND_WORDS.test(String(t.target).trim())) add(String(t.target).replace(/\s*-\s*(Glyph|Sigil).*$/i, ' $1'));
+    return out;
+  }
+  // The first of those names found among the game data's rows: an exact name first, then a name that starts with it
+  // (longer than six letters). rows: iterable of [id, { name }]. Returns the id or null.
+  function nightwaveRewardId(t, season, rows) {
+    const wants = nightwaveRewardNames(t, season);
+    if (!wants.length || !rows) return null;
+    const exact = new Map(), prefix = new Map();
+    for (const [id, r] of rows) {
+      const n = String((r && r.name) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!n) continue;
+      for (const w of wants) { if (n === w && !exact.has(w)) exact.set(w, id); else if (w.length > 6 && !prefix.has(w) && n.indexOf(w) === 0) prefix.set(w, id); }
+    }
+    for (const w of wants) if (exact.has(w)) return exact.get(w);
+    for (const w of wants) if (prefix.has(w)) return prefix.get(w);
+    return null;
+  }
+
+  const api = { PER_RANK, SHARD_ORDER, SHARD_REMOVAL, FEED_ORDER, nightwaveSeason, nightwaveLadder, shardCounts, helminthGrid, shardRemoval, feedKey, feedPlan, nightwaveRewardNames, nightwaveRewardId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonScreens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -167,3 +167,19 @@
       S.shardRemoval({ colour: 'Nope' }, sec) === null;
   });
 })(window.PantheonTest);
+
+(function (T) {
+  // (wave F [27]) A Nightwave reward's picture is found by the reward's own words before the table's target.
+  const G = window.PantheonScreens;
+  const rows = [['/i/salute', { name: 'Wolf Salute' }], ['/i/sigil', { name: 'Saturn Six Sigil' }], ['/i/kind', { name: 'Sigil' }], ['/i/cred', { name: 'Wolf Cred' }],
+    ['/i/boost', { name: '3 Day Affinity Booster' }], ['/i/nog', { name: 'Noggle Statue - Wolf' }], ['/i/pal', { name: 'Gamma' }], ['/i/both', { name: 'Noggle Statue - Yareli and Merulina' }],
+    ['/i/yareli', { name: 'Noggle Statue - Yareli' }], ['/i/mix', { name: 'Nora\'s Mix:\nDreams of the Dead Cred' }], ['/i/glyph', { name: 'Wolf of Saturn Six Glyph' }]];
+  T('nightwave: reward pictures by the reward\'s own name (emote, sigil, cred counts, boosters, noggles, palettes, two-part rewards, line breaks); a kind word alone is not used', () => {
+    const id = (reward, target) => G.nightwaveRewardId({ reward, target }, { name: 'Series 1: The Wolf' }, rows);
+    return id('Wolf Salute - Emote', 'emote') === '/i/salute' && id('Saturn Six - Sigil', 'Sigil') === '/i/sigil' && id('Wolf Cred x50') === '/i/cred'
+      && id('3-Day Affinity Booster', 'affinity booster') === '/i/boost' && id('The Wolf - Noggle Statue') === '/i/nog' && id('Gamma Color Picker') === '/i/pal'
+      && id('Noggle Statue - Yareli and Merulina') === '/i/both' && id('Nora\'s Mix: Dreams of the Dead Cred x150') === '/i/mix'
+      && id('Wolf of Saturn Six - Glyph (Light) and Wolf of Saturn Six - Glyph (Dark)') === '/i/glyph' && id('Weapon Slots x2', 'Sigil') === null
+      && G.nightwaveRewardId({ prestige: true }, { name: 'Series 1: The Wolf' }, rows) === null && G.nightwaveRewardNames({ prestige: true }, { name: 'Wolf: x' })[0] === 'wolf cred';
+  });
+})(window.PantheonTest);
