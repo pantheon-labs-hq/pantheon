@@ -5257,6 +5257,18 @@ info={
         ($edEv -contains 'The engineer moves on: follow it') -and ($edEv -contains 'The engineer stopped: defend it (point 1)') -and ($edEv -contains 'Point 1 defended') -and
         ($edEv -contains 'Engineer Defense complete (1 point)') -and ($edEv -contains 'Elite squad 1 spawned: Abductor') -and
         ($edEv -contains 'Syndicate medallion marked on the map (1 so far): pick it up') -and ($edEv -contains 'The engineer got stuck: the game moved it on') }
+    # (2026-12-18, the play watch: a Steel Path Lephantis, the log's own lines) Its intro names it ("Golem", the game's
+    # word for Lephantis): the ring is titled Lephantis and the fight told.
+    $lph = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $lph -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Magnacidium (Deimos) - STEEL PATH INCURSION', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ASSASSINATION with location SolNode712',
+        '150.250 Sys [Info]: Cinematic /Layer5/Layer4/LotusCinematic1 Start, 1 scene(s), first: /Lotus/Animations/Cinematics/BossIntro/GolemStageOneIntro01_cin.fbx',
+        '257.893 Sys [Info]: Cinematic /Layer5/Layer4/LotusCinematic2 Start, 1 scene(s), first: /Lotus/Animations/Cinematics/BossIntro/GolemRevealIntroREWORK01_cin.fbx',
+        '257.895 Anim [Info]: Using GolemFullAvatar7055 as InfestedBoss')
+    $lph.activity.state = 'playing'
+    $lphRing = Get-PantheonLiveAssassinRings -Activity $lph.activity -NowMs 0
+    Test-Check 'Live (2026-12-18): Lephantis (the intro''s "Golem") is named: its Assassination ring is titled Lephantis and the fight told once' {
+        $lphRing -and $lphRing.title -eq 'Lephantis' -and @($lph.events | Where-Object { $_.text -eq 'Lephantis: the fight begins' }).Count -eq 1 }
     $sx = New-PantheonLiveState -Path 'none'
     & (Get-Module Pantheon.Live) { $script:LiveFrameNames = @{ Inkblot = 'Follie' } }
     Add-PantheonLiveLines -Live $sx -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
@@ -6210,6 +6222,20 @@ info={
         if ($kdipGone -ne 2026) { Write-Host "    dip: $kdipGone" }
         if ([int]$krs.activity.pop.gone -ne 2048) { Write-Host "    restart: $($krs.activity.pop.gone)" }
         $kdipGone -eq 2026 -and [int]$krs.activity.pop.gone -eq 2048 }
+    # (2026-12-18, the play watch: the game's bars) Each boss after the mission's first is 10 levels above the "Spawning
+    # Stalker" line, one more ten each, as the game's bars showed in one Survival.
+    $hk3 = New-PantheonLiveState -Path 'none'
+    $hkB = 'Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Barks/Battle/TauCitySentients/TscEsoptrolyst/BbSpawnHokra'
+    Add-PantheonLiveLines -Live $hk3 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SURVIVAL (Fornax) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode1',
+        '100.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 174, ActiveJob: true, Recalculated Level: 174', "106.000 $($hkB)Gef0420", '112.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
+        '130.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 184, ActiveJob: true, Recalculated Level: 184', "136.000 $($hkB)Vekk0730", '142.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
+        '160.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 203, ActiveJob: true, Recalculated Level: 203', "166.000 $($hkB)Skrot0370", '172.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
+    $hk3Ev = @($hk3.events | Where-Object { $_.kind -eq 'boss' } | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-18): each boss after a mission''s first is told 10 levels higher than the last (the game''s bars), and Hokra Vekk has his warning' {
+        if (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',' -ne 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223') { Write-Host "    $(@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ', ')" }
+        (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',') -eq 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223' -and
+            @($hk3Ev | Where-Object { $_ -like 'Hokra Vekk spawned (level 194): beware, *' }).Count -eq 1 }
     # (2026-12-15) A joined bounty: its name line starts the mission before the client's MissionInfo is read.
     $cb = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $cb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

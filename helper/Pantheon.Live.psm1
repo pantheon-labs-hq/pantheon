@@ -1312,6 +1312,8 @@ $script:LiveBossWarnings = @{
     'Hokra Skoth' = 'he dashes into you; in his sword spin, shoot the blue core on his back to break it'
     # (2026-12-14, the owner, who fought him) Sten's body is the Esoptrolyst's (TscEsoptrolystSuitB), fire damage.
     'Hokra Sten' = 'a heavy rapid-fire artillery barrage from the big ring on his head: get behind cover'
+    # (2026-12-18, the play watch: Vekk was told with no warning; wiki.warframe.com Hokra-Vekk) A back-line fighter.
+    'Hokra Vekk' = 'he hangs back behind the fight and fires slow-charging Sentient volleys: look for him at the back'
 }
 # (2026-12-13) A brother whose bark names him otherwise than his body does ("BbSpawnHokraSkrot", "Hokra-Skoth").
 # (2026-12-14, the owner's Survival) "BbSpawnHokraGef": the game's bar and his portrait (HokraZefPortrait) say ZEF.
@@ -1444,6 +1446,8 @@ function Get-PantheonLiveFissureBonus {
     return [ordered]@{ boosters = $b; last = $last }
 }
 $script:LiveHokraBarkNames = @{ Skrot = 'Skoth'; Gef = 'Zef' }
+# (2026-12-18, the play watch) An Assassination's boss by the word its intro's file uses ("BossIntro/GolemStageOneIntro01").
+$script:LiveAssassinIntroNames = @{ Golem = 'Lephantis' }
 $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mania'; AreaCaster = 'Misery'; Control = 'Torment'; Duellist = 'Violence' }
 # (2026-12-13) Names of resources a Defense wave hands out, by the last part of their path (ExportResources.json).
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
@@ -2672,7 +2676,11 @@ function Add-PantheonLiveLines {
                 if ($a) {
                     $who = $(if ($a.node -match '^Tau' -or $a.name -match 'FORNAX|PERITA') { 'Hokra Brother' } else { 'Acolyte' })
                     if ($a.lastBark -and $at -and ($at - $a.lastBark.at) -lt 20000) { $who = $a.lastBark.name }   # announced just before the spawn
-                    $b = @{ name = $who; level = $a.pendingBossLevel; spawnedAt = $at; killedAt = [long]0 }
+                    # (2026-12-18, the play watch: the game's bars against "Spawning Stalker, Max Enemy Level") Each boss
+                    # after the mission's first comes 10 levels above that line, one more ten for each, as the game's bars
+                    # showed for three Hokra in one Survival and two Acolytes in a Hell-Scrub.
+                    $lvGuess = $(if ($a.pendingBossLevel) { [int]$a.pendingBossLevel + 10 * $a.bosses.Count } else { $null })
+                    $b = @{ name = $who; level = $lvGuess; spawnedAt = $at; killedAt = [long]0 }
                     [void]$a.bosses.Add($b); $a.pendingBossLevel = $null
                     $lvl = $(if ($b.level) { " (level $($b.level))" } else { '' })
                     $warn = $(if ($script:LiveBossWarnings.ContainsKey($who)) { ': beware, ' + $script:LiveBossWarnings[$who] } else { '' })
@@ -2834,7 +2842,14 @@ function Add-PantheonLiveLines {
             }
             'assassinIntro' {
                 if ($a -and $a.kind -eq 'mission' -and [string]$a.missionType -eq 'MT_ASSASSINATION' -and -not $a.Contains('assassinBoss')) {
-                    $a['assassinBoss'] = @{ name = 'Boss'; at = [long]$at; plates = 0 }
+                    # (2026-12-18, the play watch: a Steel Path Lephantis told only as "Boss", with no word of the fight) The
+                    # intro's file names the boss by the game's own word for it ("BossIntro/GolemStageOneIntro01_cin":
+                    # Lephantis): named, and the fight told.
+                    $nm = 'Boss'
+                    $im = [regex]::Match($m.Value, 'BossIntro/(?<w>[A-Z][a-z]+)')
+                    if ($im.Success -and $script:LiveAssassinIntroNames.ContainsKey($im.Groups['w'].Value)) { $nm = $script:LiveAssassinIntroNames[$im.Groups['w'].Value] }
+                    $a['assassinBoss'] = @{ name = $nm; at = [long]$at; plates = 0 }
+                    if ($nm -ne 'Boss') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text "$($nm): the fight begins" -Notify }
                 }
             }
             'thumperNova' {
