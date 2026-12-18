@@ -5716,6 +5716,26 @@ info={
         '40.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode125')
     Test-Check 'Live (2026-12-13): a loadout changed in a bounty''s countdown (the hub re-synced) does not end the bounty' {
         $rs.activity.kind -eq 'mission' -and $rs.activity.name -eq 'Bounty: Destroy Decoration' -and $rs.activity.node -eq 'TauNode125' }
+    # (2026-12-18, the EE.log watcher) A bounty picked at a hub's board and left (the squad's pick cleared, none of its
+    # levels loaded) is not a mission: the hub stay goes on. One entered keeps its mission when the pick is cleared at its end.
+    $hpk = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hpk -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauDestroyDecorationChallenge_Name',
+        '20.001 Script [Info]: ThemedSquadOverlay.lua: Hub mission selected')
+    $hpkPicked = "$($hpk.activity.kind) $($hpk.activity.state)"
+    Add-PantheonLiveLines -Live $hpk -Lines @('200.000 Script [Info]: ThemedSquadOverlay.lua: ResetSquadMission', '200.300 Script [Info]: ThemedSquadOverlay.lua: ResetSquadMission')
+    $hpe = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hpe -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: /Lotus/Language/TauMafiaBounties/Challenge_TauDestroyDecorationChallenge_Name',
+        '40.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode125',
+        '400.000 Script [Info]: ThemedSquadOverlay.lua: ResetSquadMission')
+    Test-Check 'Live (2026-12-18): a bounty picked at a hub''s board and left is undone (back in the hub); one entered stays a mission when the pick is cleared' {
+        $hpkPicked -eq 'mission loading' -and $hpk.activity.kind -eq 'hub' -and $hpk.activity.state -eq 'playing' -and $hpk.activity.node -eq 'FornaxDocksHub1' -and
+        [long]$hpk.activity.endedAt -eq 0 -and (@($hpk.events | ForEach-Object { $_.text }) -match '^Back in .+: Bounty: Destroy Decoration was not started$').Count -eq 1 -and
+        $hpe.activity.kind -eq 'mission' -and $hpe.activity.node -eq 'TauNode125' -and $hpe.activity.state -eq 'playing' -and
+        (Get-PantheonLiveLineRule -Line '5080.606 Script [Info]: ThemedSquadOverlay.lua: ResetSquadMission') -eq 'squadReset' }
     # (2026-12-13, the owner: "6 minute timer doesn't start until you get to the sisters") The Assassination Fast Complete
     # bounty's clock starts at the twins' first arena line.
     $twc = New-PantheonLiveState -Path 'none'

@@ -949,6 +949,8 @@ $script:LiveRules = @(
     @{ key = 'TauBetting.lua: Message: Out: SETTINGS'; rx = 'Message: Out: SETTINGS'; name = 'portau' }
     @{ key = 'TauPoker.lua: '; rx = '(?<f>\w*?)TauPoker\.lua: (?<t>.+?)\s*$'; name = 'portau' }
     @{ key = 'Mission name:'; rx = 'ThemedSquadOverlay\.lua: Mission name: (?<name>.+?)\s*$'; name = 'missionName' }
+    # (2026-12-18, the EE.log watcher) The squad's pick cleared: a mission picked in a hub and not entered is left (see 'squadReset').
+    @{ key = 'ThemedSquadOverlay.lua: ResetSquadMission'; rx = 'ThemedSquadOverlay\.lua: ResetSquadMission'; name = 'squadReset' }
     @{ key = 'SyncAutoPopulatedConsumables'; rx = 'SyncAutoPopulatedConsumables for mission (?<mt>MT_\w+) with location ?(?<loc>\S*)'; name = 'sync' }
     # (2026-12-12, the owner's squad survival on Ooid) At each reward stop every player's choice is written by number
     # ('player 0' the host, then each as they joined), then the host's own ('Host wants to continue!' when the host goes on
@@ -2397,6 +2399,17 @@ function Add-PantheonLiveLines {
                 $sec = $(if ($Live.Contains('sector')) { $Live['sector'] } else { $null })
                 $toHub = $sec -and $sec.name -match '_HUB$' -and ($at - $sec.at) -lt 60000
                 Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text $(if ($name -match '\bRelay \(' -or $toHub) { "Heading to $name" } else { "Mission chosen: $name" })
+            }
+            'squadReset' {
+                # (2026-12-18, the EE.log watcher) A mission picked at a hub's board shows as loading from its "Mission name"
+                # line. Left there (the pick cleared, none of its levels loaded), the player never went: the hub stay goes on.
+                # The squad's pick is also cleared at every mission's end; only a pick still loading is undone.
+                $p = $Live.previous
+                if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and
+                    $p -and $p.kind -eq 'hub' -and [string]$p.node -eq [string]$a['fromNode'] -and -not ($a.Contains('levels') -and $a['levels'].Count)) {
+                    $Live.activity = $p; $Live.previous = $null; $p.state = 'playing'; $p.endedAt = [long]0
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "Back in $($p.name): $($a.name) was not started"
+                }
             }
             'sync' {
                 $mt = $m.Groups['mt'].Value; $loc = $m.Groups['loc'].Value
