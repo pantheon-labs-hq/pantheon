@@ -71,6 +71,42 @@ $script:OverlayParts = {
         if ($h -gt 0) { return ('{0}h {1:00}m' -f $h, $m) }
         return ('{0}:{1:00}' -f $m, $sx)
     }
+    # (2026-12-17, review of 2026-12-15) The brushes, pens and string formats a window's drawing makes are kept in a
+    # bag (an ArrayList) and let go together when the drawing ends, also when it fails: made inline, each paint left
+    # them for the garbage collector, and the overlay's GDI handles climbed through a long mission. The look is the same.
+    function New-PantheonOverlayBrush {
+        param($Bag, $Color)
+        $o = New-Object System.Drawing.SolidBrush $Color; [void]$Bag.Add($o); return $o
+    }
+    function New-PantheonOverlayPen {
+        param($Bag, $Color, [single]$Width = 1)
+        $o = New-Object System.Drawing.Pen $Color, $Width; [void]$Bag.Add($o); return $o
+    }
+    function New-PantheonOverlayFormat {
+        param($Bag)
+        $o = New-Object System.Drawing.StringFormat; [void]$Bag.Add($o); return $o
+    }
+    function Clear-PantheonOverlayBag {
+        param($Bag)
+        if (-not $Bag) { return }
+        foreach ($o in @($Bag)) { try { $o.Dispose() } catch { } }
+        $Bag.Clear()
+    }
+    # (2026-12-17) The booster column's size in 1080-high rows. It keeps to its band (Top, below the kill box when that
+    # shows, to Bottom 790): every circle, text and gap at 0.82 of their first size, smaller together when more rows
+    # are wanted, to no less than 0.5. Past that the column is cut: as many rows as fit at 0.5, the last of them saying
+    # "+N more" for the circles left out. Returns @{ fit (the size), rows (the rows drawn, the "+N more" one included),
+    # cut; height (in 1080-high rows) }.
+    function Get-PantheonOverlayBoostFit {
+        param([int]$Rows, [double]$Top, [double]$Bottom = 790)
+        $want = [Math]::Max(1, $Rows); $room = [Math]::Max(1.0, $Bottom - $Top)
+        $fit = [Math]::Min(0.82, $room / (76.0 * $want + 8))
+        if ($fit -ge 0.5) { return @{ fit = $fit; rows = $want; cut = $false; height = (76.0 * $want + 8) * $fit } }
+        # Two rows at least (one circle and the "+N more"), smaller than 0.5 only when even those do not fit.
+        $fitRows = [Math]::Max(2, [int][Math]::Floor(($room / 0.5 - 8) / 76.0))
+        $fit = [Math]::Min(0.5, $room / (76.0 * $fitRows + 8))
+        return @{ fit = $fit; rows = $fitRows; cut = $true; height = (76.0 * $fitRows + 8) * $fit }
+    }
 }
 . $script:OverlayParts
 
@@ -191,7 +227,7 @@ namespace Pantheon {
         $boostF.TransparencyKey = $boostF.BackColor
         $boostF.Size = New-Object System.Drawing.Size 10, 10
         # k: pixels per 1080-high row; texts: each circle's time left as last drawn; imgs: the icons, read once.
-        $boostBox = @{ key = ''; data = @(); texts = @(); k = 1.0; px = 0; font = $null; small = $null; imgs = @{} }
+        $boostBox = @{ key = ''; data = @(); texts = @(); k = 1.0; px = 0; font = $null; small = $null; imgs = @{}; more = 0; moreRow = 0 }
         # (2026-12-16, asked) The kills so far and their rate, at the right edge above the booster column (Box.Kills:
         # @{ text; exact }, Box.KillsAt).
         $killF = New-Object Pantheon.ToastForm
@@ -216,22 +252,23 @@ namespace Pantheon {
         $popBox = @{ phase = 'idle'; text = ''; w = 0.0; full = 0; h = 0; x = 0; y = 0; until = [DateTime]::MinValue; font = $null; px = 0 }
         $pop.add_Paint({
             param($s, $e)
+            $popBag = New-Object System.Collections.ArrayList
             try {
                 if (-not $popBox.font -or $popBox.full -le 0) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 # The whole box drawn with its right edge at the form's: it seems to come out from behind the ring.
                 $ox = [single]($pop.Width - $popBox.full); $w = $popBox.full - 1; $h = $pop.Height - 1; $rad = 8
                 $g.TranslateTransform($ox, 0)
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$popBag.Add($path)
                 $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
                 $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $g.FillPath((New-PantheonOverlayBrush -Bag $popBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
                 $gold = $(if ($popBox.anchor -eq 'rain') { $rainBox.color } elseif ($popBox.anchor -eq 'cryo') { [System.Drawing.Color]::FromArgb(255, 232, 96, 64) } else { $gaugeBox.color })
-                $g.FillRectangle((New-Object System.Drawing.SolidBrush $gold), 0, 4, 4, $h - 8)
+                $g.FillRectangle((New-PantheonOverlayBrush -Bag $popBag -Color $gold), 0, 4, 4, $h - 8)
                 $sz = $g.MeasureString($popBox.text, $popBox.font, $w - 24)
-                $g.DrawString($popBox.text, $popBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), (New-Object System.Drawing.RectangleF 14, ([single](($h - $sz.Height) / 2)), ([single]($w - 24)), ([single]$sz.Height)))
-                $path.Dispose()
+                $g.DrawString($popBox.text, $popBox.font, (New-PantheonOverlayBrush -Bag $popBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), (New-Object System.Drawing.RectangleF 14, ([single](($h - $sz.Height) / 2)), ([single]($w - 24)), ([single]$sz.Height)))
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the slide-out (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $popBag }
         })
         $popTimer = New-Object System.Windows.Forms.Timer
         $popTimer.Interval = 16
@@ -281,16 +318,17 @@ namespace Pantheon {
         $popTimer.Start()
         $joker.add_Paint({
             param($s, $e)
+            $jokerBag = New-Object System.Collections.ArrayList
             try {
                 if ((-not $jokerBox.img -and -not $jokerBox.mode) -or -not $jokerBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $w = $joker.Width - 1; $h = $joker.Height - 1; $rad = 8
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$jokerBag.Add($path)
                 $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
                 $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-                $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
-                $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
+                $g.FillPath((New-PantheonOverlayBrush -Bag $jokerBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $g.FillRectangle((New-PantheonOverlayBrush -Bag $jokerBag -Color ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
+                $white = New-PantheonOverlayBrush -Bag $jokerBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
                 if ($jokerBox.img) {
                     $g.DrawString('Vault code', $jokerBox.font, $white, [single]12, [single]6)
                     $g.DrawImage($jokerBox.img, 10, [int]($jokerBox.px + 14))
@@ -304,69 +342,69 @@ namespace Pantheon {
                     if ($jokerBox.mode -eq 'shooting') {
                         $pw = [single][Math]::Max(3, $px / 4.0)
                         $box = @([single]($rx + $pw / 2), [single]($ry + $pw / 2), [single]($d - $pw), [single]($d - $pw))
-                        $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 60, 62, 70)), $pw), $box[0], $box[1], $box[2], $box[3])
-                        if ($jokerBox.left -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen $gold, $pw), $box[0], $box[1], $box[2], $box[3], [single]-90, [single](360 * $jokerBox.left)) }
+                        $g.DrawEllipse((New-PantheonOverlayPen -Bag $jokerBag -Color ([System.Drawing.Color]::FromArgb(255, 60, 62, 70)) -Width $pw), $box[0], $box[1], $box[2], $box[3])
+                        if ($jokerBox.left -gt 0) { $g.DrawArc((New-PantheonOverlayPen -Bag $jokerBag -Color $gold -Width $pw), $box[0], $box[1], $box[2], $box[3], [single]-90, [single](360 * $jokerBox.left)) }
                         $num = [string][int][Math]::Max(1, [Math]::Ceiling(3 * $jokerBox.left))
-                        $sf = New-Object System.Drawing.StringFormat; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+                        $sf = New-PantheonOverlayFormat -Bag $jokerBag; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
                         $g.DrawString($num, $jokerBox.font, $white, (New-Object System.Drawing.RectangleF ([single]$rx, [single]$ry, [single]$d, [single]$d)), $sf)
                         $g.DrawString('Joker found', $jokerBox.font, $white, $tx, [single]($ry + $d / 2 - $px - 4))
-                        $g.DrawString('Taking pictures', $jokerBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, [single]($ry + $d / 2 + 2))
+                        $g.DrawString('Taking pictures', $jokerBox.small, (New-PantheonOverlayBrush -Bag $jokerBag -Color $gold), $tx, [single]($ry + $d / 2 + 2))
                     }
                     else {
-                        $lw = [single][Math]::Max(2, $px / 6.0); $g.DrawEllipse((New-Object System.Drawing.Pen $gold, $lw), [single]($rx + 4), [single]($ry + 4), [single]($d - 8), [single]($d - 8))
-                        $g.FillEllipse((New-Object System.Drawing.SolidBrush $gold), [single]($rx + $d / 2 - $px / 4), [single]($ry + $d / 2 - $px / 4), [single]($px / 2), [single]($px / 2))
+                        $lw = [single][Math]::Max(2, $px / 6.0); $g.DrawEllipse((New-PantheonOverlayPen -Bag $jokerBag -Color $gold -Width $lw), [single]($rx + 4), [single]($ry + 4), [single]($d - 8), [single]($d - 8))
+                        $g.FillEllipse((New-PantheonOverlayBrush -Bag $jokerBag -Color $gold), [single]($rx + $d / 2 - $px / 4), [single]($ry + $d / 2 - $px / 4), [single]($px / 2), [single]($px / 2))
                         $g.DrawString('Joker chime heard', $jokerBox.font, $white, $tx, [single]($ry + $d / 2 - $px - 4))
-                        $g.DrawString('Looking for the Joker', $jokerBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, [single]($ry + $d / 2 + 2))
+                        $g.DrawString('Looking for the Joker', $jokerBox.small, (New-PantheonOverlayBrush -Bag $jokerBag -Color $gold), $tx, [single]($ry + $d / 2 + 2))
                     }
                 }
-                $path.Dispose()
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Joker box (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $jokerBag }
         })
         $life.add_Paint({
             param($s, $e)
+            $lifeBag = New-Object System.Collections.ArrayList
             try {
                 if (-not $lifeBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $w = $life.Width - 1; $h = $life.Height - 1; $rad = [Math]::Min(6, [int]($h / 2))
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$lifeBag.Add($path)
                 $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
                 $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $g.FillPath((New-PantheonOverlayBrush -Bag $lifeBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
                 $sz = $g.MeasureString($lifeBox.text, $lifeBox.font)
-                $g.DrawString($lifeBox.text, $lifeBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
-                $path.Dispose()
+                $g.DrawString($lifeBox.text, $lifeBox.font, (New-PantheonOverlayBrush -Bag $lifeBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the time left (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $lifeBag }
         })
         $killF.add_Paint({
             param($s, $e)
+            # (2026-12-16, review) The shape and brushes are let go after each drawing, also when it fails.
+            $killBag = New-Object System.Collections.ArrayList
             try {
                 if (-not $killBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $w = $killF.Width - 1; $h = $killF.Height - 1; $rad = [Math]::Min(6, [int]($h / 2))
-                # (2026-12-16, review) The shape and brushes are let go after each drawing, also when it fails.
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; $kBack = $null; $kFore = $null
-                try {
-                    $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
-                    $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                    $kBack = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))
-                    $g.FillPath($kBack, $path)
-                    # Defense's exact count in gold, the host's estimate in white.
-                    $kc = $(if ($killBox.exact) { [System.Drawing.Color]::FromArgb(255, 240, 200, 90) } else { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) })
-                    $kFore = New-Object System.Drawing.SolidBrush $kc
-                    $sz = $g.MeasureString($killBox.text, $killBox.font)
-                    $g.DrawString($killBox.text, $killBox.font, $kFore, [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
-                } finally { $path.Dispose(); if ($kBack) { $kBack.Dispose() }; if ($kFore) { $kFore.Dispose() } }
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$killBag.Add($path)
+                $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+                $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+                $g.FillPath((New-PantheonOverlayBrush -Bag $killBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                # Defense's exact count in gold, the host's estimate in white.
+                $kc = $(if ($killBox.exact) { [System.Drawing.Color]::FromArgb(255, 240, 200, 90) } else { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) })
+                $sz = $g.MeasureString($killBox.text, $killBox.font)
+                $g.DrawString($killBox.text, $killBox.font, (New-PantheonOverlayBrush -Bag $killBag -Color $kc), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $killBag }
         })
         $boostF.add_Paint({
             param($s, $e)
+            $boostBag = New-Object System.Collections.ArrayList
             try {
                 if (-not $boostBox.font) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'; $g.InterpolationMode = 'HighQualityBicubic'
                 $k = $boostBox.k; $r = [single](26 * $k); $step = 76 * $k
                 $kindCol = @{ Af = @(90, 170, 230); Cr = @(214, 170, 72); Re = @(110, 200, 120); Rd = @(64, 200, 220); Md = @(170, 120, 230) }
-                $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
-                $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 22, 24, 30))
+                $white = New-PantheonOverlayBrush -Bag $boostBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
+                $dark = New-PantheonOverlayBrush -Bag $boostBag -Color ([System.Drawing.Color]::FromArgb(230, 22, 24, 30))
                 $i = 0
                 foreach ($d in @($boostBox.data)) {
                     # (2026-12-16) Its row (its kind) and column (0 the right one: boosters, then blessings, events, relic boosters).
@@ -375,10 +413,10 @@ namespace Pantheon {
                     $c = $(if ($d.ring -eq 'relic') { @(230, 200, 110) } elseif ($d.ring -eq 'event') { @(232, 140, 64) } elseif ($d.ring -eq 'blessing') { @(236, 236, 240) } elseif ($kindCol.ContainsKey([string]$d.short)) { $kindCol[[string]$d.short] } else { @(200, 200, 200) })
                     $col = [System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2])
                     $g.FillEllipse($dark, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
-                    $pen = New-Object System.Drawing.Pen $col, ([single][Math]::Max(2, 3 * $k))
+                    $pen = New-PantheonOverlayPen -Bag $boostBag -Color $col -Width ([single][Math]::Max(2, 3 * $k))
                     # An endless fissure's relic booster: a dashed ring (it lasts the mission, not a time).
                     if ($d.ring -eq 'relic') { $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash }
-                    $g.DrawEllipse($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r)); $pen.Dispose()
+                    $g.DrawEllipse($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
                     $img = $(if ($d.icon -and $boostBox.imgs.ContainsKey([string]$d.icon)) { $boostBox.imgs[[string]$d.icon] } else { $null })
                     # (2026-12-16) The multiplier only where it varies (relic and event boosters): a booster is always 2x
                     # and a blessing +25%, which its ring's colour says; smaller, the text ran into the icon. Without it the
@@ -389,8 +427,7 @@ namespace Pantheon {
                     else { $sz = $g.MeasureString([string]$d.short, $boostBox.font); $g.DrawString([string]$d.short, $boostBox.font, $white, [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2 + $iy)) }
                     if ($showMult) {
                         $mt = [string]$d.mult; $sz = $g.MeasureString($mt, $boostBox.small)
-                        $mBrush = New-Object System.Drawing.SolidBrush $col
-                        try { $g.DrawString($mt, $boostBox.small, $mBrush, [single]($cx - $sz.Width / 2), [single]($cy + 7 * $k)) } finally { $mBrush.Dispose() }
+                        $g.DrawString($mt, $boostBox.small, (New-PantheonOverlayBrush -Bag $boostBag -Color $col), [single]($cx - $sz.Width / 2), [single]($cy + 7 * $k))
                     }
                     $tt = $(if ($i -lt $boostBox.texts.Count) { [string]$boostBox.texts[$i] } else { '' }); $sz = $g.MeasureString($tt, $boostBox.font)
                     $tx = [single]($cx - $sz.Width / 2); $ty = [single]($cy + $r + 1 * $k)
@@ -398,63 +435,76 @@ namespace Pantheon {
                     $g.DrawString($tt, $boostBox.font, $white, $tx, $ty)
                     $i++
                 }
-                $white.Dispose(); $dark.Dispose()
+                # (2026-12-17) A column cut to its band: its last row says how many circles were left out, at the right edge.
+                if ($boostBox['more'] -gt 0) {
+                    $mtx = '+' + [string]$boostBox['more'] + ' more'; $sz = $g.MeasureString($mtx, $boostBox.font)
+                    $mcy = [single]($r + 4 * $k + [int]$boostBox['moreRow'] * $step)
+                    $tx = [single][Math]::Max(0, $boostF.Width - $sz.Width - 4 * $k); $ty = [single]($mcy - $sz.Height / 2)
+                    $g.FillRectangle($dark, [single][Math]::Max(0, $tx - 3 * $k), $ty, [single]($sz.Width + 6 * $k), [single]$sz.Height)
+                    $g.DrawString($mtx, $boostBox.font, $white, $tx, $ty)
+                }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the booster column (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $boostBag }
         })
         $colours = @{ alert = @(232, 96, 64); boss = @(214, 170, 72); rain = @(150, 110, 220); squad = @(90, 170, 230); hint = @(64, 200, 220); objective = @(200, 200, 200); extra = @(140, 210, 120) }
         $fontBox = @{ px = 16; font = (New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)) }
         $form.add_Paint({
             param($s, $e)
+            $toastBag = New-Object System.Collections.ArrayList
             try {
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
                 $y = 0
+                $toastBack = New-PantheonOverlayBrush -Bag $toastBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))
+                $toastFore = New-PantheonOverlayBrush -Bag $toastBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))
                 foreach ($t in $shown) {
                     $c = $colours[[string]$t.kind]; if (-not $c) { $c = $colours.objective }
                     $h = $t.h
-                    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                    $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$toastBag.Add($path)
                     $rad = 8; $w = $form.Width - 1
                     $path.AddArc(0, $y, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, $y, $rad * 2, $rad * 2, 270, 90)
                     $path.AddArc($w - $rad * 2, $y + $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $y + $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                    $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-                    $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2]))), 0, $y + 4, 4, $h - 8)
-                    $g.DrawString([string]$t.text, $fontBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), (New-Object System.Drawing.RectangleF 14, ($y + 8), ($w - 24), ($h - 12)))
-                    $path.Dispose()
+                    $g.FillPath($toastBack, $path)
+                    $g.FillRectangle((New-PantheonOverlayBrush -Bag $toastBag -Color ([System.Drawing.Color]::FromArgb(255, $c[0], $c[1], $c[2]))), 0, $y + 4, 4, $h - 8)
+                    $g.DrawString([string]$t.text, $fontBox.font, $toastFore, (New-Object System.Drawing.RectangleF 14, ($y + 8), ($w - 24), ($h - 12)))
                     $y += $h + 6
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the toasts (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $toastBag }
         })
         $panel.add_Paint({
             param($s, $e)
+            $panelBag = New-Object System.Collections.ArrayList
             try {
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
                 $w = $panel.Width - 1; $h = $panel.Height - 1; $rad = 8
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$panelBag.Add($path)
                 $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
                 $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
-                $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
+                $g.FillPath((New-PantheonOverlayBrush -Bag $panelBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $g.FillRectangle((New-PantheonOverlayBrush -Bag $panelBag -Color ([System.Drawing.Color]::FromArgb(255, 214, 170, 72))), 0, 4, 4, $h - 8)
                 $y = 8
                 for ($i = 0; $i -lt $panelBox.lines.Count; $i++) {
                     $c = $(if ($panelBox.lines[$i] -match '^(It opens|Your opponent holds)') { [System.Drawing.Color]::FromArgb(255, 240, 140, 110) } elseif ($i -eq 0) { [System.Drawing.Color]::FromArgb(255, 236, 236, 240) } else { [System.Drawing.Color]::FromArgb(255, 200, 200, 208) })
-                    $g.DrawString([string]$panelBox.lines[$i], $fontBox.font, (New-Object System.Drawing.SolidBrush $c), (New-Object System.Drawing.RectangleF 14, $y, ($w - 24), $panelBox.h[$i]))
+                    $g.DrawString([string]$panelBox.lines[$i], $fontBox.font, (New-PantheonOverlayBrush -Bag $panelBag -Color $c), (New-Object System.Drawing.RectangleF 14, $y, ($w - 24), $panelBox.h[$i]))
                     $y += $panelBox.h[$i]
                 }
-                $path.Dispose()
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau panel (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $panelBag }
         })
         $gaugePaint = {
             # (2026-12-12, the owner's ask: "more like the defense objective health percentage circle") A ring with the
             # chance inside, like the game's own objective circles and Pantheon's siphon rings, and what it is beside it.
             param($s, $e)
+            $gaugeBag = New-Object System.Collections.ArrayList
             try {
                 $gaugeBox = $s.Tag; $gauge = $s
                 $d = $gaugeBox.data; if (-not $d) { return }
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $w = $gauge.Width - 1; $h = $gauge.Height - 1; $rad = 8; $k = $gaugeBox.px / 14.0
-                $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$gaugeBag.Add($path)
                 $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
                 $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
-                $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $g.FillPath((New-PantheonOverlayBrush -Bag $gaugeBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
                 $gold = $gaugeBox.color
                 $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
                 $r = [single](24 * $k); $cx = [single](10 * $k + $r); $cy = [single]($h / 2.0)
@@ -485,20 +535,20 @@ namespace Pantheon {
                 if ($nseg -gt 1) {
                     $span = 360.0 / $nseg; $gap = [Math]::Min(8.0, $span * 0.3); $full = [int][Math]::Round($pct * $nseg / 100.0)
                     for ($q = 0; $q -lt $nseg; $q++) {
-                        $pen = New-Object System.Drawing.Pen (& $colAt 50 $(if ($q -lt $full) { 255 } else { 60 })), $pw
+                        $pen = New-PantheonOverlayPen -Bag $gaugeBag -Color (& $colAt 50 $(if ($q -lt $full) { 255 } else { 60 })) -Width $pw
                         $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
                     }
                 }
                 for ($p = 0; $nseg -le 1 -and $p -lt 100; $p += 2) {
-                    $g.DrawArc((New-Object System.Drawing.Pen (& $colAt ($p + 1) 60), $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * 2.3))
+                    $g.DrawArc((New-PantheonOverlayPen -Bag $gaugeBag -Color (& $colAt ($p + 1) 60) -Width $pw), $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * 2.3))
                 }
                 if ($pct -gt 0 -and $nseg -le 1) {
                     # The bar in short pieces, each its own colour (overlapping a little, so no seams show); round at both ends.
-                    $cap = New-Object System.Drawing.Pen (& $colAt 0 255), $pw; $cap.StartCap = 'Round'
+                    $cap = New-PantheonOverlayPen -Bag $gaugeBag -Color (& $colAt 0 255) -Width $pw; $cap.StartCap = 'Round'
                     $g.DrawArc($cap, $box[0], $box[1], $box[2], $box[3], -90, [single][Math]::Min(1.0, 3.6 * $pct))
                     for ($p = 0; $p -lt $pct; $p += 1) {
                         $len = [Math]::Min(1.0, $pct - $p)
-                        $pen = New-Object System.Drawing.Pen (& $colAt ($p + $len / 2) 255), $pw
+                        $pen = New-PantheonOverlayPen -Bag $gaugeBag -Color (& $colAt ($p + $len / 2) 255) -Width $pw
                         if ($p + $len -ge $pct) { $pen.EndCap = 'Round' }
                         $g.DrawArc($pen, $box[0], $box[1], $box[2], $box[3], [single](-90 + 3.6 * $p), [single](3.6 * $len + $(if ($p + $len -ge $pct) { 0 } else { 0.6 })))
                     }
@@ -508,22 +558,22 @@ namespace Pantheon {
                 if ($inn -and [int]$inn['segments'] -le 1) {
                     # (2026-12-14) A second phase's health: one arc, its share bright on a faint track.
                     $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ic = @($inn['colour'])
-                    $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 70, 74, 84)), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir))
+                    $g.DrawEllipse((New-PantheonOverlayPen -Bag $gaugeBag -Color ([System.Drawing.Color]::FromArgb(255, 70, 74, 84)) -Width $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir))
                     $sw = [single](3.6 * [Math]::Max(0, [Math]::Min(100, [int]$inn['pct'])))
-                    if ($sw -gt 0) { $g.DrawArc((New-Object System.Drawing.Pen (& $dimC $ic), $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single]-90, $sw) }
+                    if ($sw -gt 0) { $g.DrawArc((New-PantheonOverlayPen -Bag $gaugeBag -Color (& $dimC $ic) -Width $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single]-90, $sw) }
                 }
                 if ($inn -and [int]$inn['segments'] -gt 1) {
                     $ir = [single]($r - $pw * 1.7); $iw = [single][Math]::Max(2, $pw * 0.8); $ns = [int]$inn['segments']
                     $span = 360.0 / $ns; $gap = [Math]::Min(10.0, $span * 0.3); $full = [int][Math]::Round([int]$inn['pct'] * $ns / 100.0); $ic = @($inn['colour'])
                     for ($q = 0; $q -lt $ns; $q++) {
                         $c = $(if ($q -lt $full) { & $dimC $ic } else { [System.Drawing.Color]::FromArgb(255, 70, 74, 84) })
-                        $g.DrawArc((New-Object System.Drawing.Pen $c, $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
+                        $g.DrawArc((New-PantheonOverlayPen -Bag $gaugeBag -Color $c -Width $iw), [single]($cx - $ir), [single]($cy - $ir), [single](2 * $ir), [single](2 * $ir), [single](-90 + $q * $span + $gap / 2), [single]($span - $gap))
                     }
                 }
                 $t = $(if ($d['label']) { [string]$d['label'] } else { "$pct%" }); $sz = $g.MeasureString($t, $gaugeBox.small)
-                $g.DrawString($t, $gaugeBox.small, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
+                $g.DrawString($t, $gaugeBox.small, (New-PantheonOverlayBrush -Bag $gaugeBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
                 $tx = [single]($cx + $r + 10 * $k)
-                $grey = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))
+                $grey = New-PantheonOverlayBrush -Bag $gaugeBag -Color ([System.Drawing.Color]::FromArgb(255, 200, 200, 208))
                 # The words the helper sends (title, sub, note: the last boss's kill time), defaults for the plain chance.
                 $t1 = $(if ($d['title']) { [string]$d['title'] } else { [string]$gaugeBox.title }); $t2 = $(if ($d['sub']) { [string]$d['sub'] } else { 'in the next minute' }); $t3 = [string]$d['note']
                 $lh = $g.MeasureString('Ag', $gaugeBox.small).Height - 2 * $k
@@ -532,16 +582,18 @@ namespace Pantheon {
                 # their measured width, and the box made wide and tall enough for them.
                 $t3l = @($gaugeBox['noteLines'] | Where-Object { $_ })
                 $ty = [single]($cy - $lh * (1 + $t3l.Count / 2))
-                $g.DrawString($t1, $gaugeBox.small, (New-Object System.Drawing.SolidBrush $gold), $tx, $ty)
+                $g.DrawString($t1, $gaugeBox.small, (New-PantheonOverlayBrush -Bag $gaugeBag -Color $gold), $tx, $ty)
                 $g.DrawString($t2, $gaugeBox.small, $grey, $tx, [single]($ty + $lh))
                 $t3c = $(if ($t3 -like 'last seen*' -or $t3 -like 'checking*' -or $t3 -like 'reading*') { [System.Drawing.Color]::FromArgb(255, 160, 164, 176) } elseif ($t3 -like 'Beware*') { [System.Drawing.Color]::FromArgb(255, 240, 150, 70) } else { [System.Drawing.Color]::FromArgb(255, 150, 200, 150) })
-                for ($li = 0; $li -lt $t3l.Count; $li++) { $g.DrawString($t3l[$li], $gaugeBox.small, (New-Object System.Drawing.SolidBrush $t3c), $tx, [single]($ty + (2 + $li) * $lh)) }
-                $path.Dispose()
+                $t3b = New-PantheonOverlayBrush -Bag $gaugeBag -Color $t3c
+                for ($li = 0; $li -lt $t3l.Count; $li++) { $g.DrawString($t3l[$li], $gaugeBox.small, $t3b, $tx, [single]($ty + (2 + $li) * $lh)) }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'a ring (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $gaugeBag }
         }
         $gauge.add_Paint($gaugePaint); $rainG.add_Paint($gaugePaint)
         $rings.add_Paint({
             param($s, $e)
+            $ringBag = New-Object System.Collections.ArrayList
             try {
                 $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
                 $k = $ringBox.k; $cx = [single]($rings.Width / 2.0)
@@ -554,28 +606,29 @@ namespace Pantheon {
                     $pct = [Math]::Max(0, [Math]::Min(100, [int]$d.pct))
                     $col = $(if ($pct -gt 50) { [System.Drawing.Color]::FromArgb(255, 110, 200, 120) } elseif ($pct -gt 25) { [System.Drawing.Color]::FromArgb(255, 214, 170, 72) } else { [System.Drawing.Color]::FromArgb(255, 232, 96, 64) })
                     $br = $(if ($cryo) { 32 * $k } else { $r + 3 * $k })
-                    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), [single]($cx - $br), [single]($cy - $br), [single](2 * $br), [single](2 * $br))
+                    $g.FillEllipse((New-PantheonOverlayBrush -Bag $ringBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), [single]($cx - $br), [single]($cy - $br), [single](2 * $br), [single](2 * $br))
                     $w = [single][Math]::Max(3, 5 * $k)
                     if ($cryo -and $null -ne $d['shield']) {
                         $sr = 28 * $k
                         $scol = $(if ($d['shield']) { [System.Drawing.Color]::FromArgb(255, 70, 150, 255) } else { [System.Drawing.Color]::FromArgb(255, 56, 60, 70) })
-                        $g.DrawEllipse((New-Object System.Drawing.Pen $scol, ([single][Math]::Max(2, 4 * $k))), [single]($cx - $sr), [single]($cy - $sr), [single](2 * $sr), [single](2 * $sr))
+                        $g.DrawEllipse((New-PantheonOverlayPen -Bag $ringBag -Color $scol -Width ([single][Math]::Max(2, 4 * $k))), [single]($cx - $sr), [single]($cy - $sr), [single](2 * $sr), [single](2 * $sr))
                     }
-                    $g.DrawEllipse((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)), $w), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+                    $g.DrawEllipse((New-PantheonOverlayPen -Bag $ringBag -Color ([System.Drawing.Color]::FromArgb(255, 56, 60, 70)) -Width $w), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
                     if ($pct -gt 0) {
-                        $pen = New-Object System.Drawing.Pen $col, $w
+                        $pen = New-PantheonOverlayPen -Bag $ringBag -Color $col -Width $w
                         $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
                         $g.DrawArc($pen, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r), -90, [single](3.6 * $pct))
                     }
                     $t = "$pct%"; $sz = $g.MeasureString($t, $ringBox.font)
-                    $g.DrawString($t, $ringBox.font, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
+                    $g.DrawString($t, $ringBox.font, (New-PantheonOverlayBrush -Bag $ringBag -Color ([System.Drawing.Color]::FromArgb(255, 236, 236, 240))), [single]($cx - $sz.Width / 2), [single]($cy - $sz.Height / 2))
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the siphon rings (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $ringBag }
         })
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
             try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
@@ -747,20 +800,25 @@ namespace Pantheon {
                 else {
                     $ba = $Box.Area
                     if (-not $ba -or $ba.Width -le 0) { $ba = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                    # (2026-12-16) The columns keep to a band, rows 440 to 790 of 1080 (below the names and health bars of
+                    # a full squad of six at the top right, asked: "When I have 5 other teammates some of their names get
+                    # covered"; above the companion's bar), at 0.82 of their first size; with more rows than fit, every
+                    # circle, text and gap is made smaller together (to no less than 0.5). (2026-12-17, review) Nine rows
+                    # under the kill box, or twelve, still ran past row 790 at 0.5: the column is then cut, its last row
+                    # saying "+N more" (Get-PantheonOverlayBoostFit).
+                    $bRowsAll = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
+                    # (2026-12-16) Below the kill box when it shows (row 470 for one line; Defense's wave is taller).
+                    $bTop = $(if ($killF.Visible) { 446 + $(if ($killBox["rows"]) { [int]$killBox["rows"] } else { 24 }) } else { 440 })
+                    $bLay = Get-PantheonOverlayBoostFit -Rows $bRowsAll -Top $bTop
+                    $bRows = [int]$bLay.rows; $bMore = 0
+                    if ($bLay.cut) { $bKeep = @($bd | Where-Object { [int]$_['row'] -lt $bRows - 1 }); $bMore = $bd.Count - $bKeep.Count; $bd = $bKeep }
                     $texts = @($bd | ForEach-Object { Format-PantheonOverlayBoostTime -To ([long]$_.to) -NowMs $nowU })
-                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)|$($killF.Visible)|$($killBox['rows'])"
+                    $bkey = (@($bd | ForEach-Object { "$($_.icon)|$($_.mult)|$($_.ring)|$($_['row'])|$($_['col'])" }) -join ',') + '#' + ($texts -join ',') + "|$($ba.X),$($ba.Y),$($ba.Width),$($ba.Height)|$($killF.Visible)|$($killBox['rows'])|+$bMore"
                     if ($bkey -ne $boostBox.key) {
                         $boostBox.key = $bkey; $boostBox.data = $bd; $boostBox.texts = $texts
-                        # (2026-12-16) The columns keep to a band, rows 440 to 790 of 1080 (below the names and health bars of
-                        # a full squad of six at the top right, asked: "When I have 5 other teammates some of their names get
-                        # covered"; above the companion's bar), at 0.82 of their first size; with more rows than fit, every
-                        # circle, text and gap is made smaller together (to no less than 0.5). $k: pixels per 1080-high row,
-                        # times that.
-                        $bRows = 1 + [int](@($bd | ForEach-Object { [int]$_['row'] }) | Measure-Object -Maximum).Maximum
-                        # (2026-12-16) Below the kill box when it shows (row 470 for one line; Defense's wave is taller).
-                        $bTop = $(if ($killF.Visible) { 446 + $(if ($killBox["rows"]) { [int]$killBox["rows"] } else { 24 }) } else { 440 })
-                        $bFit = [Math]::Max(0.5, [Math]::Min(0.82, (790 - $bTop) / (76.0 * $bRows + 8)))
-                        $k = $ba.Height / 1080.0 * $bFit; $boostBox.k = $k
+                        $boostBox['more'] = $bMore; $boostBox['moreRow'] = $bRows - 1
+                        # $k: pixels per 1080-high row, times the column's size.
+                        $k = $ba.Height / 1080.0 * [double]$bLay.fit; $boostBox.k = $k
                         $bpx = [int][Math]::Max(11, 14 * $k)
                         if ($bpx -ne $boostBox.px) {
                             if ($boostBox.font) { $boostBox.font.Dispose() }; if ($boostBox.small) { $boostBox.small.Dispose() }
@@ -779,6 +837,7 @@ namespace Pantheon {
                         # At the right edge from row 440, one circle and its time every 76 (fitted) rows.
                         $bCols = 1 + [int](@($bd | ForEach-Object { [int]$_['col'] }) | Measure-Object -Maximum).Maximum
                         $bw = [int](84 * $bCols * $k); $bh = [int]((76 * $bRows + 8) * $k)
+                        if ($bMore -gt 0) { $bw = [int][Math]::Max($bw, [System.Windows.Forms.TextRenderer]::MeasureText(('+' + $bMore + ' more'), $boostBox.font).Width + 10 * $k) }
                         $boostF.Bounds = New-Object System.Drawing.Rectangle ([int]($ba.X + $ba.Width - $bw - 12 * $ba.Height / 1080.0)), ([int]($ba.Y + $bTop * $ba.Height / 1080.0)), $bw, $bh
                         if (-not $boostF.Visible) { $boostF.Show() }
                         $boostF.Invalidate()
@@ -991,4 +1050,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Format-PantheonOverlayBoostTime, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey
+Export-ModuleMember -Function Start-PantheonOverlay, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey

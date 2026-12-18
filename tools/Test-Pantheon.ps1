@@ -5358,6 +5358,70 @@ info={
     Test-Check 'Overlay (2026-12-15): a piece that cannot be worked out is told once by its name and taken away, and the other pieces go on' {
         $ovFault.Count -eq 1 -and $ovFault[0] -like 'the boss ring: *not a number*' -and $ovAgain.Count -eq 0 -and $ovKept.rings -and $ovKept.life -and
         $ovPics2 -notcontains 'boss' -and @('life', 'rain', 'rings' | Where-Object { $ovPics2 -notcontains $_ }).Count -eq 0 }
+    # (2026-12-17, review of 2026-12-15) The booster column keeps to its band (rows 440 to 790 of 1080, from below the kill
+    # box when it shows) at every screen height: smaller together down to 0.5, then cut, its last row "+N more". Worked
+    # out as the overlay's tick does it: the top at Top rows, the height (76 a row + 8) times the size, in pixels.
+    $ofzOut = @()
+    foreach ($ofzH in @(1080, 1440, 2160, 768)) {
+        foreach ($ofzTop in @(440, 470, 534)) {
+            foreach ($ofzRows in @(1, 2, 4, 5, 9, 12, 20)) {
+                $ofzL = Get-PantheonOverlayBoostFit -Rows $ofzRows -Top $ofzTop
+                $ofzK = $ofzH / 1080.0 * [double]$ofzL.fit
+                $ofzBottom = [int]($ofzTop * $ofzH / 1080.0) + [int]((76 * [int]$ofzL.rows + 8) * $ofzK)
+                if ($ofzBottom -gt [Math]::Ceiling(790 * $ofzH / 1080.0) -or ($ofzL.cut -and [int]$ofzL.rows -ge $ofzRows) -or (-not $ofzL.cut -and [int]$ofzL.rows -ne $ofzRows) -or [double]$ofzL.fit -gt 0.82) {
+                    $ofzOut += "$ofzRows rows from $ofzTop at $ofzH high: ends at $ofzBottom (size $($ofzL.fit), rows $($ofzL.rows), cut $($ofzL.cut))" }
+            }
+        }
+    }
+    $ofz2 = Get-PantheonOverlayBoostFit -Rows 2 -Top 440; $ofz9 = Get-PantheonOverlayBoostFit -Rows 9 -Top 440
+    $ofz9k = Get-PantheonOverlayBoostFit -Rows 9 -Top 470; $ofz12 = Get-PantheonOverlayBoostFit -Rows 12 -Top 440
+    Test-Check 'Overlay (2026-12-17): the booster column stays in its band (440 to 790 of 1080, below the kill box when it shows) with 9 and 12 rows at any screen height: smaller together to 0.5, then cut with a "+N more" row' {
+        if ($ofzOut.Count) { Write-Host ('    ' + ($ofzOut -join ' || ')) }
+        $ofzOut.Count -eq 0 -and [Math]::Abs($ofz2.fit - 0.82) -lt 0.0001 -and -not $ofz2.cut -and -not $ofz9.cut -and $ofz9.fit -ge 0.5 -and
+        $ofz9k.cut -and $ofz9k.rows -eq 8 -and $ofz12.cut -and $ofz12.rows -eq 9 -and $ofz12.fit -eq 0.5 }
+    # What a window's drawing makes (brushes, pens, string formats) goes in a bag and is let go when the drawing ends;
+    # the module makes them nowhere else.
+    $ofzBag = New-Object System.Collections.ArrayList
+    $ofzBrush = New-PantheonOverlayBrush -Bag $ofzBag -Color ([System.Drawing.Color]::FromArgb(255, 1, 2, 3))
+    $ofzPen = New-PantheonOverlayPen -Bag $ofzBag -Color ([System.Drawing.Color]::FromArgb(255, 1, 2, 3)) -Width 3
+    $ofzFmt = New-PantheonOverlayFormat -Bag $ofzBag
+    # Let go: its GDI+ handle (a private IntPtr field of its class or the class it comes from) is back to zero.
+    $ofzHandles = { param($o) $hs = @(); $ty = $o.GetType()
+        while ($ty -and $ty -ne [object]) { $hs += @($ty.GetFields([System.Reflection.BindingFlags]'NonPublic,Instance,DeclaredOnly') | Where-Object { $_.FieldType -eq [IntPtr] } | ForEach-Object { [long]$_.GetValue($o) }); $ty = $ty.BaseType }
+        , $hs }
+    $ofzBefore = $ofzBag.Count; $ofzPenW = $ofzPen.Width
+    $ofzLive = @(@($ofzBrush, $ofzPen, $ofzFmt) | Where-Object { @(& $ofzHandles $_ | Where-Object { $_ -ne 0 }).Count -gt 0 }).Count
+    Clear-PantheonOverlayBag -Bag $ofzBag
+    $ofzStill = @(@($ofzBrush, $ofzPen, $ofzFmt) | Where-Object { @(& $ofzHandles $_ | Where-Object { $_ -ne 0 }).Count -gt 0 }).Count
+    $ofzGone = $ofzLive -eq 3 -and $ofzStill -eq 0
+    $ofzText = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1'))
+    $ofzMade = [regex]::Matches($ofzText, 'New-Object\s+(System\.Drawing\.)?(SolidBrush|Pen|StringFormat)\b').Count
+    $ofzBags = [regex]::Matches($ofzText, 'finally \{ Clear-PantheonOverlayBag -Bag \$\w+Bag \}').Count
+    Test-Check 'Overlay (2026-12-17): the brushes, pens and string formats a drawing makes are kept in its bag and let go when it ends (also when it fails); the module makes them nowhere else' {
+        if ($ofzMade -ne 3 -or $ofzBags -lt 9 -or -not $ofzGone) { Write-Host "    made outside the bag: $($ofzMade - 3); drawings that let their bag go: $ofzBags; handles before $ofzLive, after $ofzStill" }
+        $ofzBefore -eq 3 -and $ofzPenW -eq 3 -and $ofzBag.Count -eq 0 -and $ofzGone -and $null -ne $ofzFmt -and $ofzMade -eq 3 -and $ofzBags -ge 9 }
+    # The column run off the screen with twelve rows of boosters: drawn without a fault, its picture within the band.
+    $ofzE = $null; $ofzErrs = @('not run'); $ofzPicH = -1; $ofzMore = $null
+    $ofzDir = Join-Path $scratch 'overlay-pictures-boosts'
+    New-Item -ItemType Directory -Path $ofzDir -Force | Out-Null
+    try {
+        $ofzE = Start-PantheonOverlay
+        $ofzB = $ofzE.Box; $ofzNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $ofzB.Area = New-Object System.Drawing.Rectangle -20000, -20000, 1920, 1080
+        $ofzB.Beat = [DateTime]::UtcNow
+        $ofzB.Boosts = @(0..11 | ForEach-Object { @{ icon = 'no-such-icon.png'; short = 'Af'; mult = '2x'; to = [long]($ofzNow + 3600000 * ($_ + 1)); ring = $(if ($_ % 3) { 'booster' } else { 'relic' }); row = $_; col = $(if ($_ -eq 0) { 1 } else { 0 }) } })
+        $ofzB.BoostsAt = [DateTime]::UtcNow
+        Start-Sleep -Milliseconds 800
+        $ofzB.BoostsAt = [DateTime]::UtcNow; $ofzB.Snap = $ofzDir
+        $ofzUntil = [DateTime]::UtcNow.AddSeconds(4); while (-not $ofzB['Snapped'] -and [DateTime]::UtcNow -lt $ofzUntil) { Start-Sleep -Milliseconds 100 }
+        $ofzPic = Join-Path $ofzDir 'boosts.png'
+        if (Test-Path -LiteralPath $ofzPic) { $ofzImg = [System.Drawing.Image]::FromFile($ofzPic); try { $ofzPicH = $ofzImg.Height } finally { $ofzImg.Dispose() } }
+        $ofzErrs = @(Read-PantheonOverlayErrors -Overlay $ofzE)
+    } catch { $ofzErrs = @("could not run: $($_.Exception.Message)") }
+    finally { if ($ofzE) { Stop-PantheonOverlay -Overlay $ofzE } }
+    Test-Check 'Overlay (2026-12-17): twelve rows of boosters are drawn off the screen without a fault, the column cut to its band (rows 440 to 790)' {
+        if ($ofzErrs.Count) { Write-Host ("    overlay faults: " + ($ofzErrs -join ' || ')) }
+        $ofzErrs.Count -eq 0 -and $ofzPicH -gt 0 -and $ofzPicH -le 350 }
     # (2026-12-15) The time left carries when it runs out, for the overlay to count down by itself.
     $lsA = @{ kind = 'mission'; objective = @{ mode = 'survival'; panel = @{ lifeSupport = @{ at = [long]1040000; x = 115; y = 145 } }; lsSteps = @(@{ value = 90; at = [long]1000000 }, @{ value = 85; at = [long]1010000 }, @{ value = 80; at = [long]1020000 }, @{ value = 75; at = [long]1030000 }, @{ value = 70; at = [long]1040000 }) } }
     $lsL = Get-PantheonLiveLifeSupportLeft -Activity $lsA -NowMs 1045000
