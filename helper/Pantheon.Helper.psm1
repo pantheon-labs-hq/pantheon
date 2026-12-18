@@ -3188,7 +3188,7 @@ function Invoke-PantheonApi {
             # small JSON object.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $bn = @($body.PSObject.Properties.Name)
+            $bn = @(if ($null -ne $body) { $body.PSObject.Properties | ForEach-Object { $_.Name } })   # (an empty '{}' has no names)
             $str = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { [string]$body.$n } else { '' } }
             $list = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { @($body.$n) } else { @() } }
             $r = $null

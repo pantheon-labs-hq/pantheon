@@ -38,6 +38,14 @@ $script:VidKeepDays = 30              # a video no longer in a channel's list is
 $script:VidApiBase = 'https://www.googleapis.com/youtube/v3/'
 $script:VidKeyShape = '^[A-Za-z0-9_-]{20,100}$'
 
+function Get-PantheonVideosNames {
+    # The property names of an object read from JSON (none for $null or an empty {}, where .PSObject.Properties.Name
+    # fails under strict mode).
+    param($Object)
+    if ($null -eq $Object -or $Object -isnot [System.Management.Automation.PSCustomObject]) { return , @() }
+    return , @($Object.PSObject.Properties | ForEach-Object { $_.Name })
+}
+
 function Get-PantheonVideosNow { return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 function Get-PantheonVideosDir {
@@ -153,13 +161,13 @@ function Get-PantheonVideosStore {
         $store.channels = @($script:VidStarter | ForEach-Object { [ordered]@{ id = $_.id; title = $_.title; tags = @($_.tags); addedAt = 0; starter = $true } })
         return $store
     }
-    $names = @($raw.PSObject.Properties.Name)
+    $names = @((Get-PantheonVideosNames $raw))
     if ($names -contains 'channels') {
         $seen = @{}
         $store.channels = @(foreach ($c in @($raw.channels)) {
             if ($null -eq $c -or -not ([string]$c.id -cmatch $script:VidChannelId) -or $seen.ContainsKey([string]$c.id)) { continue }
             $seen[[string]$c.id] = $true
-            $cn = @($c.PSObject.Properties.Name)
+            $cn = @((Get-PantheonVideosNames $c))
             [ordered]@{ id = [string]$c.id; title = $(if ($cn -contains 'title') { ([string]$c.title).Substring(0, [Math]::Min(120, ([string]$c.title).Length)) } else { '' })
                 tags = (Get-PantheonVideosTags -List $(if ($cn -contains 'tags') { $c.tags } else { @() })); addedAt = $(if ($cn -contains 'addedAt') { [long]$c.addedAt } else { 0 })
                 starter = ($cn -contains 'starter' -and $c.starter -eq $true) }
@@ -169,12 +177,12 @@ function Get-PantheonVideosStore {
     if ($names -contains 'videos' -and $raw.videos) {
         foreach ($p in $raw.videos.PSObject.Properties) {
             if (-not ($p.Name -cmatch $script:VidVideoId)) { continue }
-            $v = $p.Value; $vn = @($v.PSObject.Properties.Name)
+            $v = $p.Value; $vn = @((Get-PantheonVideosNames $v))
             $entry = [ordered]@{ tags = (Get-PantheonVideosTags -List $(if ($vn -contains 'tags') { $v.tags } else { @() }))
                 declined = (Get-PantheonVideosTags -List $(if ($vn -contains 'declined') { $v.declined } else { @() }))
                 watched = ($vn -contains 'watched' -and $v.watched -eq $true) }
             if ($vn -contains 'added' -and $v.added) {
-                $a = $v.added; $an = @($a.PSObject.Properties.Name)
+                $a = $v.added; $an = @((Get-PantheonVideosNames $a))
                 $entry.added = [ordered]@{ title = [string]$(if ($an -contains 'title') { $a.title }); author = [string]$(if ($an -contains 'author') { $a.author })
                     channelId = $(if ($an -contains 'channelId' -and [string]$a.channelId -cmatch $script:VidChannelId) { [string]$a.channelId } else { '' })
                     addedAt = $(if ($an -contains 'addedAt') { [long]$a.addedAt } else { 0 }) }
@@ -286,9 +294,9 @@ function Add-PantheonVideosVideo {
     if ($answer.status -ne 200) { return [ordered]@{ ok = $false; problem = 'YouTube did not answer (' + $(if ($answer.problem) { $answer.problem } else { 'HTTP ' + $answer.status }) + '). Try again later.' } }
     $o = $null
     try { $o = $answer.text | ConvertFrom-Json } catch { $o = $null }
-    if (-not $o -or -not ($o.PSObject.Properties.Name -contains 'title')) { return [ordered]@{ ok = $false; problem = 'YouTube''s answer was not understood' } }
+    if (-not $o -or -not ((Get-PantheonVideosNames $o) -contains 'title')) { return [ordered]@{ ok = $false; problem = 'YouTube''s answer was not understood' } }
     $e = Get-PantheonVideosEntry -Store $store -Id $Id
-    $title = [string]$o.title; $author = $(if ($o.PSObject.Properties.Name -contains 'author_name') { [string]$o.author_name } else { '' })
+    $title = [string]$o.title; $author = $(if ((Get-PantheonVideosNames $o) -contains 'author_name') { [string]$o.author_name } else { '' })
     $e.added = [ordered]@{ title = $title.Substring(0, [Math]::Min(300, $title.Length)); author = $author.Substring(0, [Math]::Min(120, $author.Length)); channelId = ''; addedAt = $NowMs }
     $e.tags = Get-PantheonVideosTags -List (@($e.tags) + @($Tags))
     Save-PantheonVideosStore -Settings $Settings -Store $store
@@ -329,7 +337,7 @@ function Get-PantheonVideosShort {
 function Get-PantheonVideosKey {
     param($Settings)
     $k = Read-PantheonVideosJson -Path (Join-Path $Settings.ConfigRoot 'videos-key.json')
-    if ($k -and $k.PSObject.Properties.Name -contains 'key' -and [string]$k.key -cmatch $script:VidKeyShape) { return [string]$k.key }
+    if ($k -and (Get-PantheonVideosNames $k) -contains 'key' -and [string]$k.key -cmatch $script:VidKeyShape) { return [string]$k.key }
     return ''
 }
 
@@ -345,7 +353,7 @@ function Set-PantheonVideosKey {
     $dir = Get-PantheonVideosDir -Settings $Settings
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter 'channel-*.json' -ErrorAction SilentlyContinue)) {
         $k = Read-PantheonVideosJson -Path $f.FullName
-        if ($k -and $k.PSObject.Properties.Name -contains 'failures' -and [int]$k.failures -gt 0) { $k.failures = 0; $k.backoffUntil = 0; $k.problem = ''; Save-PantheonVideosJson -Path $f.FullName -Data $k -Depth 6 }
+        if ($k -and (Get-PantheonVideosNames $k) -contains 'failures' -and [int]$k.failures -gt 0) { $k.failures = 0; $k.backoffUntil = 0; $k.problem = ''; Save-PantheonVideosJson -Path $f.FullName -Data $k -Depth 6 }
     }
     return [ordered]@{ ok = $true; keySet = $true }
 }
@@ -391,7 +399,7 @@ function ConvertFrom-PantheonVideosApiItems {
     # A playlistItems.list answer (a channel's uploads, newest first): @({ id; title; publishedAt; thumb; description }),
     # or $null when it is not that shape. Private and deleted videos are left out; only YouTube's own picture addresses.
     param($Data)
-    if (-not $Data -or -not ($Data.PSObject.Properties.Name -contains 'items')) { return $null }
+    if (-not $Data -or -not ((Get-PantheonVideosNames $Data) -contains 'items')) { return $null }
     return , @(foreach ($it in @($Data.items)) {
         if ($null -eq $it) { continue }
         $sn = $it.snippet
@@ -468,7 +476,7 @@ function Update-PantheonVideosChannel {
         }
         $now = @{}; foreach ($e in $list) { $now[$e.id] = $true }
         foreach ($e in @($kept.entries)) {
-            $seen = $(if ($e.PSObject.Properties.Name -contains 'seenAt') { [long]$e.seenAt } else { 0 })
+            $seen = $(if ((Get-PantheonVideosNames $e) -contains 'seenAt') { [long]$e.seenAt } else { 0 })
             if (-not $now.ContainsKey([string]$e.id) -and $NowMs - $seen -lt $script:VidKeepDays * 86400000) { [void]$list.Add($e) }
         }
         $kept.entries = @($list | Select-Object -First 200)
