@@ -96,4 +96,25 @@
     return d.relics.length === 1 && d.names.join() === 'Made Prime Blueprint' && Object.keys(d.types).join() === 'LotusRifleRandomModRare' && d.types.LotusRifleRandomModRare[0].prefixTag === 'crita'
       && d.weapons.map(w => w.name + ':' + w.type).join() === 'Made Gun:LotusRifleRandomModRare,Made Boom:LotusShotgunRandomModRare';
   });
+
+  T('relic screen tables (2026-12-18): prepareRelics keeps the reward names and their Ducats: a part as the export names it ("<item> Blueprint" in the drop tables), a main blueprint named after what it builds', () => {
+    const drops = JSON.stringify({ relics: [{ tier: 'Lith', relicName: 'Z1', state: 'Intact', rewards: [{ itemName: 'Made Prime Chassis Blueprint' }, { itemName: 'Made Prime Blueprint' }, { itemName: 'Gun Prime Barrel' }, { itemName: 'Forma Blueprint' }] },
+      { tier: 'Lith', relicName: 'Z1', state: 'Radiant', rewards: [{ itemName: 'Other Prime Link' }] }] });
+    const res = JSON.stringify({ ExportResources: [{ uniqueName: '/M/C', name: 'Made Prime Chassis', primeSellingPrice: 15 }, { uniqueName: '/G/B', name: 'Gun Prime Barrel', primeSellingPrice: 45 }, { uniqueName: '/F', name: 'Forma', primeSellingPrice: 0 }] });
+    const rec = JSON.stringify({ ExportRecipes: [{ uniqueName: '/R/MadePrimeBlueprint', resultType: '/W/MadePrime', primeSellingPrice: 100 }] });
+    const t = SR.prepareRelics(drops, res, rec, [JSON.stringify({ ExportWarframes: [{ uniqueName: '/W/MadePrime', name: 'Made Prime' }] })]);
+    return t.names.length === 4 && t.names.indexOf('Other Prime Link') < 0 && t.ducats['Made Prime Chassis Blueprint'] === 15 && t.ducats['Made Prime Blueprint'] === 100 &&
+      t.ducats['Gun Prime Barrel'] === 45 && !('Forma Blueprint' in t.ducats);
+  });
+
+  T('relic screen advice (2026-12-18): each reward with its platinum and Ducats; the pick is the most platinum (a part priced with or without "blueprint"), else the most Ducats, else none', () => {
+    const rewards = [{ name: 'Made Prime Chassis Blueprint', conf: 1 }, { name: 'Forma Blueprint', conf: 1 }, { name: 'Gun Prime Barrel', conf: 0.9 }, { name: 'Made Prime Blueprint', conf: 1 }];
+    const ducats = { 'Made Prime Chassis Blueprint': 15, 'Gun Prime Barrel': 45, 'Made Prime Blueprint': 100 };
+    const a = SR.relicAdvice(rewards, { ducats: ducats, prices: { 'made prime chassis': { median: 8.04, volume: 30 }, 'gun prime barrel': { median: 21.5, volume: 12 }, 'made prime blueprint': { median: 4, volume: 50 } } });
+    const b = SR.relicAdvice(rewards, { ducats: ducats, prices: {} });
+    const c = SR.relicAdvice(rewards.slice(1, 2), { ducats: ducats });
+    const tie = SR.relicAdvice(rewards, { ducats: ducats, prices: { 'gun prime barrel': { median: 9 }, 'made prime blueprint': { median: 9 } } });
+    return a.pick === 2 && a.why === 'platinum' && a.rows[0].plat === 8 && a.rows[0].ducats === 15 && a.rows[1].plat === null && a.rows[1].ducats === null && a.rows[2].conf === 0.9 &&
+      b.pick === 3 && b.why === 'ducats' && c.pick === -1 && c.why === '' && tie.pick === 3;
+  });
 })(window.PantheonTest);

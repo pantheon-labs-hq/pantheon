@@ -451,7 +451,13 @@ function heimdallActivityCards(a, now, live) {
       cards.push(heimdallCard('Void Fissure', last || 'Fissure', a.relicRounds ? a.relicRounds + (a.relicRounds === 1 ? ' relic round' : ' relic rounds') : null,
         (a.relics || []).length > 1 ? 'Relics used: ' + a.relics.join(', ') : null,
         (a.relicRolls || []).length ? 'Your relic\'s rewards: ' + a.relicRolls.join(', ') : null,
-        a.relicsOpened ? a.relicsOpened + (a.relicsOpened === 1 ? ' relic closed' : ' relics closed') : null));
+        a.relicsOpened ? a.relicsOpened + (a.relicsOpened === 1 ? ' relic closed' : ' relics closed') : null,
+        // (2026-12-18) Each reward screen read by itself (one screenshot): the four rewards, the pick first.
+        ...(a.relicReads || []).filter(r => r && (r.rewards || []).length).map((r, i) => {
+          const val = w => [w.plat != null ? w.plat + 'p' : '', w.ducats != null ? w.ducats + 'd' : ''].filter(Boolean).join(' ');
+          const k = r.rewards[r.pick];
+          return 'Screen ' + (i + 1) + ': ' + (k ? 'pick ' + k.name + (val(k) ? ' (' + val(k) + ')' : '') + '; ' : '') + r.rewards.filter((w, j) => j !== r.pick).map(w => w.name + (val(w) ? ' (' + val(w) + ')' : '')).join(', ');
+        })));
     }
     const due = a.forecast || {};
     const bosses = a.bosses || [];

@@ -1271,6 +1271,7 @@ let accountBaseline = null;   // /api/account/baseline: each value chosen across
 let accountEeApplied = null;   // (s59, plan 43) what the EE.log readings since the copy changed in the account (PantheonAccount.withEeLog)
 let accountPlay = null;       // /api/eelog: EE.log setting, status and play sessions for the current account
 let accountMissions = [];     // /api/missions: the mission ledger (P1), newest first
+let relicReadsKept = [];      // (2026-12-18) /api/relic-reads: the relic reward screens the helper read by itself, newest first
 let lachesisView = { period: 'all', steelPath: '', squad: '', type: '', enemiesOf: '' };
 // Plan 22 rule 2: Lachesis back to every mission (no filter picked).
 function lachesisClear() { lachesisView = { period: 'all', steelPath: '', squad: '', type: '' }; if (current === 'lachesis') show('lachesis'); }
@@ -1309,6 +1310,7 @@ async function refreshAccounts() {
   if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
   else if (missionsFor !== accountMissionsFor || Date.now() - accountMissionsAt > 60000) {
     try { accountMissions = (await apiKept('/api/missions?key=' + metaNow.key)).missions || []; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountMissionsFor = null; }
+    try { relicReadsKept = (await api('/api/relic-reads')).reads || []; } catch (e) { relicReadsKept = []; }
   }
   const playSig = (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : '') +
     ':' + accountMissions.length + ':' + (accountMissions[0] ? accountMissions[0].id + '/' + accountMissions[0].endedAt : '');
@@ -2546,12 +2548,24 @@ function renderLachesis() {
     parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Loadouts you play'), el('div', { class: 'table-wrap' }, pt)));
   }
 
-  // Mission list
-  const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted')));
+  // Mission list. (2026-12-18, the owner: the relic rewards "with a copy in that mission's row afterwards") A mission
+  // whose reward screens the helper read shows each one's pick; the column is there only when some mission has one.
+  const relicCell = m => {
+    const from = Number(m.startedAt) || 0, to = Number(m.endedAt) || (from + (Number(m.durationMs) || 0));
+    const reads = (relicReadsKept || []).filter(r => r && Number(r.round) >= from && Number(r.round) <= to + 60000).reverse();
+    if (!reads.length) return null;
+    const val = w => [w.plat != null ? w.plat + 'p' : '', w.ducats != null ? w.ducats + 'd' : ''].filter(Boolean).join(' ');
+    const pickOf = r => r.rewards && r.rewards[r.pick] ? r.rewards[r.pick] : null;
+    const text = reads.map(r => { const k = pickOf(r); return k ? k.name + (val(k) ? ' (' + val(k) + ')' : '') : (r.rewards || []).length + ' rewards'; }).join('; ');
+    const title = reads.map((r, i) => 'Round ' + (i + 1) + ': ' + (r.rewards || []).map((w, j) => (j === r.pick ? '> ' : '') + w.name + (val(w) ? ' ' + val(w) : '')).join(', ')).join('\n');
+    return el('td', { title: title + '\n(Read from one screenshot of each reward screen; > marks the suggested pick.)' }, (reads.length > 1 ? reads.length + ' rounds, picks: ' : 'Pick: ') + text);
+  };
+  const relicCol = ms.slice(0, 100).some(m => relicCell(m));
+  const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), relicCol ? el('th', {}, 'Relic rewards') : null));
   for (const m of ms.slice(0, 100)) mt.append(el('tr', {}, el('td', {}, formatLocal(m.startedAt)), el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
     el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome || '—'), el('td', { title: P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
     el('td', {}, m.confidence === 'full' ? (changeLines(m.changes, 3).gainedText || 'nothing') : m.confidence === 'shared-window' ? 'together with ' + ((m.windowMissions || 2) - 1) + ' other mission' + ((m.windowMissions || 2) > 2 ? 's' : '') : '—'),
-    el('td', {}, missionBoostCell(m, 'icons') || '—')));
+    el('td', {}, missionBoostCell(m, 'icons') || '—'), relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > 100 ? ' (newest 100 of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt)));
   // (2026-12-12) The enemies each mission made (from the game's log, since 0.1.79) and what they can drop, for the
   // mission picked (the newest by default); the same tables as Heimdall's (heimdall.js enemyDropParts).

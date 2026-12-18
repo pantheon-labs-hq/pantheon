@@ -40,6 +40,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Invigorations.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Oracle.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Market.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.RelicScreen.psm1') -Force   # (2026-12-18) the relic reward screen, read by itself
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Wiki.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Ebisu.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Cephalon.psm1') -Force
@@ -1042,6 +1043,8 @@ function Update-PantheonLiveWatch {
     Add-PantheonPerf -State $State -Name 'live: the kill rate' -Watch $sw
     Update-PantheonTrail -State $State
     Add-PantheonPerf -State $State -Name 'live: the movement trail' -Watch $sw
+    Update-PantheonRelicScreen -State $State
+    Add-PantheonPerf -State $State -Name 'live: the relic reward screen' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
     # front, never with screen reading off. The frame is read in memory and thrown away at once.
     $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -1283,6 +1286,57 @@ function Update-PantheonBossGauge {
     $ga0 = $State.Live.activity
     if ($State.Overlay) { $State.Overlay.Box.GaugeX = $(if ($ga0 -and $ga0.kind -eq 'mission' -and $ga0.objective -and $ga0.objective.mode -eq 'racket') { 300 } else { $null }) }
     if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring['note']; colour = $rring['colour']; segments = $rring['segments']; label = $rring['label']; clocks = $rring['clocks'] }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
+}
+
+function Update-PantheonRelicScreen {
+    # (2026-12-18, the owner: "by itself for both relic screen and rivens") The relic reward screen: once the log says
+    # its rewards came, ONE screenshot of the Warframe window (only with Warframe in front and screen reading on), read
+    # in the background (Pantheon.RelicScreen.psm1) and let go; the rewards with their platinum and Ducats and the pick
+    # are shown beside the screen (Box.Relic) and kept: in the mission's record and in <data>\relic-reads.jsonl for the
+    # Missions table.
+    param($State)
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $job = $State.RelicRead
+    if ($job -and $job.Handle.IsCompleted) {
+        try { [void]$job.Shell.EndInvoke($job.Handle) } catch { $job.Arg.error = $_.Exception.Message }
+        try { $job.Shell.Dispose() } catch { }
+        $State.RelicRead = $null
+        $rec = ConvertTo-PantheonRelicRecord -Arg $job.Arg -Round $job.Round -NowMs $nowMs
+        if ($rec.problem) { Write-Host "Relic screen: $($rec.problem)" }
+        $a = $(if ($State.Live) { $State.Live.activity } else { $null })
+        if ($a -and $a.kind -eq 'mission') {
+            if (-not $a.Contains('relicReads')) { $a['relicReads'] = New-Object System.Collections.ArrayList }
+            [void]$a['relicReads'].Add($rec)
+        }
+        if (@($rec.rewards).Count) { try { Add-PantheonRelicReadLine -Settings $State.Settings -Record $rec } catch { Write-Host "Relic screen: $($_.Exception.Message)" } }
+        $user = Get-PantheonUserSettings -Settings $State.Settings
+        if ($user.liveOverlay -ne 'off' -and $env:PANTHEON_OVERLAY -ne 'off' -and (@($rec.rewards).Count -or $rec.problem)) {
+            if ($State.Overlay -and $State.Overlay.Box.Ended) { $State.Overlay = $null }
+            if (-not $State.Overlay) { try { $State.Overlay = Start-PantheonOverlay } catch { Write-Host "No overlay: $($_.Exception.Message)" } }
+            if ($State.Overlay) {
+                $win = $(if (Import-PantheonLiveVision) { [Pantheon.Vision]::WarframeInFront() } else { [IntPtr]::Zero })
+                if ($win -ne [IntPtr]::Zero) { $State.Overlay.Box.Area = [Pantheon.Vision]::ClientArea($win) }
+                $State.Overlay.Box.Relic = Format-PantheonRelicOverlay -Record $rec -NowMs $nowMs
+                $State.Overlay.Box.RelicAt = [DateTime]::UtcNow
+            }
+        }
+    }
+    if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
+    $a = $State.Live.activity
+    $due = Test-PantheonRelicShotDue -Activity $a -NowMs $nowMs -CaughtUpAt ([long]$State.Live.caughtUpAt)
+    if (-not $due -or $State.RelicRead) { return }
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    if ($user.liveScreen -eq 'off' -or $env:PANTHEON_NO_SCREEN) { $a['relicShotFor'] = $due; return }
+    if (-not (Import-PantheonLiveVision)) { $a['relicShotFor'] = $due; return }
+    # Only the game's own window, and only while it is in front (tried again on the next look while the screen is up).
+    $win = [Pantheon.Vision]::WarframeInFront()
+    if ($win -eq [IntPtr]::Zero) { return }
+    $bmp = [Pantheon.Vision]::CaptureWindow($win)
+    if (-not $bmp) { return }
+    $a['relicShotFor'] = $due
+    $cur = $null; try { $cur = Get-PantheonCurrentData -Settings $State.Settings } catch { $cur = $null }
+    $build = $(if ($cur -and $cur.PSObject.Properties['build']) { [string]$cur.build } else { '' })
+    $State.RelicRead = Start-PantheonRelicRead -Settings $State.Settings -Bitmap $bmp -Build $build -PricesOn ([string]$user.marketPrices -eq 'on') -Round $due -NowMs $nowMs
 }
 
 function Remove-PantheonJokerPictures {
@@ -2810,6 +2864,10 @@ function Invoke-PantheonApi {
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
+        '/api/relic-reads' {
+            # (2026-12-18) The relic reward screens read by themselves, newest first, for the Missions table.
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ reads = @(Get-PantheonRelicReadLines -Settings $State.Settings) })
+        }
         '/api/live' {
             # Plan 46 C1: the live companion's state (what the game is doing now, from EE.log as it is written).
             $on = (Get-PantheonUserSettings -Settings $State.Settings).eelog -eq 'on'
@@ -3819,7 +3877,7 @@ function Start-PantheonHelper {
             endedAt = [long]0; tookMs = [long]0; lastMission = [long]0; momentDone = $null; momentSeen = $false; owed = $false }   # (2026-12-15) Update-PantheonEeLogWatch
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
-        OverframeJob = $null
+        OverframeJob = $null; RelicRead = $null   # (2026-12-18) the relic reward screen being read (Pantheon.RelicScreen.psm1)
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         VideosJob  = $null   # (plan 58) the Videos app's channel checks
         VideosWatchAt = [long](Get-PantheonNowMs) - 240000   # first look a minute after start
@@ -3998,4 +4056,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Save-PantheonDuviriSeen, Start-PantheonEeJob, Test-PantheonEeJobHung, Get-PantheonEeReadMaxMs, Get-PantheonEeReader, Get-PantheonModuleFilesStamp, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Update-PantheonRelicScreen, Save-PantheonDuviriSeen, Start-PantheonEeJob, Test-PantheonEeJobHung, Get-PantheonEeReadMaxMs, Get-PantheonEeReader, Get-PantheonModuleFilesStamp, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

@@ -281,4 +281,4 @@ function Get-PantheonMarketPrice {
     return $out
 }
 
-Export-ModuleMember -Function Get-PantheonMarketPrice, Get-PantheonMarketUrlName, ConvertTo-PantheonMarketPrice, ConvertTo-PantheonPrimeList, Find-PantheonPrimePrice
+Export-ModuleMember -Function Get-PantheonMarketPrice, Get-PantheonMarketUrlName, ConvertTo-PantheonMarketPrice, ConvertTo-PantheonPrimeList, Find-PantheonPrimePrice, Get-PantheonPrimeList

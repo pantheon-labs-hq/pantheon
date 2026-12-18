@@ -2485,6 +2485,82 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             }
         }
         $srRelicPic.Dispose(); $srRivenPic.Dispose()
+        # (2026-12-18, the owner: relic rewards read "by itself" and shown "as an OVERLAY beside the reward screen") The
+        # helper's own reading (helper\Pantheon.RelicScreen.psm1): a made-up reward screen drawn here, made-up DE tables and
+        # made-up prices; Windows OCR, the engine's reader and the advice; the background job as the helper runs it.
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.RelicScreen.psm1') -Force -DisableNameChecking
+        $rsData = Join-Path $trainDir 'relicscreen'; $rsRaw = Join-Path $rsData 'gamedata\TestBuild\raw'; [void](New-Item -ItemType Directory -Path $rsRaw -Force)
+        $rsW = { param($n, $o) [System.IO.File]::WriteAllText((Join-Path $rsRaw $n), ($o | ConvertTo-Json -Depth 6 -Compress)) }
+        & $rsW 'Drops.json' @{ relics = @(@{ tier = 'Lith'; relicName = 'Z1'; state = 'Intact'; rewards = @(@{ itemName = 'Nekros Prime Chassis Blueprint' }, @{ itemName = '2X Forma Blueprint' }, @{ itemName = 'Forma Blueprint' }, @{ itemName = 'Trinity Prime Blueprint' }) },
+            @{ tier = 'Axi'; relicName = 'Z2'; state = 'Intact'; rewards = @(@{ itemName = 'Akstiletto Prime Barrel' }, @{ itemName = 'Trinity Prime Systems Blueprint' }, @{ itemName = 'Nekros Prime Blueprint' }) }) }
+        & $rsW 'ExportResources.json' @{ ExportResources = @(@{ uniqueName = '/T/NC'; name = 'Nekros Prime Chassis'; primeSellingPrice = 15 }, @{ uniqueName = '/T/AB'; name = 'Akstiletto Prime Barrel'; primeSellingPrice = 45 }, @{ uniqueName = '/T/TS'; name = 'Trinity Prime Systems'; primeSellingPrice = 100 }) }
+        & $rsW 'ExportRecipes.json' @{ ExportRecipes = @(@{ uniqueName = '/T/TPB'; resultType = '/T/TrinityPrime'; primeSellingPrice = 25 }) }
+        & $rsW 'ExportWarframes.json' @{ ExportWarframes = @(@{ uniqueName = '/T/TrinityPrime'; name = 'Trinity Prime' }) }
+        $rsPic = {
+            $b = New-Object System.Drawing.Bitmap(1920, 1080); $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::FromArgb(18, 20, 28))
+            $f = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold); $sf = New-Object System.Drawing.Font('Segoe UI', 14)
+            $cards = @(@('NEKROS PRIME', 'CHASSIS BLUEPRINT'), @('2 X FORMA', 'BLUEPRINT'), @('AKSTILETTO PRIME', 'BARREL'), @('TRINITY PRIME', 'SYSTEMS BLUEPRINT'))
+            $card = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(40, 44, 60))
+            for ($i = 0; $i -lt 4; $i++) {
+                $g.FillRectangle($card, 260 + 360 * $i, 380, 300, 340)
+                $g.DrawString($cards[$i][0], $f, [System.Drawing.Brushes]::WhiteSmoke, 270 + 360 * $i, 640); $g.DrawString($cards[$i][1], $f, [System.Drawing.Brushes]::WhiteSmoke, 270 + 360 * $i, 672)
+                $g.DrawString(('Player' + $i), $sf, [System.Drawing.Brushes]::Gold, 270 + 360 * $i, 740)
+            }
+            $g.DrawString('VOID FISSURE', $f, [System.Drawing.Brushes]::Gold, 860, 120); $g.Dispose(); $f.Dispose(); $sf.Dispose(); $card.Dispose()
+            return $b
+        }
+        $rsPrices = @{ 'nekros prime chassis blueprint' = @{ median = 8; volume = 30 }; 'akstiletto prime barrel' = @{ median = 21.5; volume = 12 }; 'trinity prime systems' = @{ median = 4; volume = 50 } }
+        $rsCache = Join-Path $rsData 'readers\relic-TestBuild.json'
+        $rsApp = Join-Path $repoRoot 'app'
+        $rsB1 = & $rsPic; $rsOne = $null; $rsTwo = $null; $rsGone = $false; $rsProblem = ''
+        try {
+            $rsOne = Read-PantheonRelicScreenPicture -Bitmap $rsB1 -AppRoot $rsApp -RawDir $rsRaw -CachePath $rsCache -Prices $rsPrices
+            try { [void]$rsB1.GetPixel(0, 0) } catch { $rsGone = $true }
+            $rsTwo = Read-PantheonRelicScreenPicture -Bitmap (& $rsPic) -AppRoot $rsApp -RawDir '' -CachePath $rsCache -Prices $null
+        } catch { $rsProblem = $_.Exception.Message }
+        $rsNames = { param($r) (@($r.advice.rows) | ForEach-Object { $_.name }) -join '|' }
+        Test-Check 'Relic screen (2026-12-18): a drawn reward screen read by the helper (Windows OCR, the reader, DE''s tables kept per build): four rewards left to right with platinum and Ducats, the pick the most platinum; the picture let go' {
+            if ($rsProblem) { Write-Output ('   relic screen: ' + $rsProblem) }
+            (& $rsNames $rsOne) -eq 'Nekros Prime Chassis Blueprint|2X Forma Blueprint|Akstiletto Prime Barrel|Trinity Prime Systems Blueprint' -and
+                (@($rsOne.advice.rows) | ForEach-Object { '{0}/{1}' -f $_.plat, $_.ducats }) -join ',' -eq '8/15,/,21.5/45,4/100' -and $rsOne.advice.pick -eq 2 -and $rsOne.advice.why -eq 'platinum' -and
+                $rsOne.reader.found -and $rsOne.width -eq 1920 -and $rsGone -and (Test-Path -LiteralPath $rsCache) -and
+                $rsTwo.advice.pick -eq 3 -and $rsTwo.advice.why -eq 'ducats' -and ($rsOne | ConvertTo-Json -Depth 5) -notmatch 'Player'
+        }
+        # The background job, as the helper starts it: the price list from a made-up file (PANTHEON_PRIME_PRICES), kept in
+        # the data folder; the reading turned into the mission's record, the overlay's piece and the kept line.
+        $rsPriceFile = Join-Path $rsData 'prices.json'
+        [System.IO.File]::WriteAllText($rsPriceFile, (@(@{ name = 'Nekros Prime Chassis Blueprint'; custom_avg = '8'; yesterday_vol = '30' }, @{ name = 'Akstiletto Prime Barrel'; custom_avg = '21.5'; yesterday_vol = '12' }) | ConvertTo-Json -Compress))
+        $rsOldPrices = $env:PANTHEON_PRIME_PRICES; $env:PANTHEON_PRIME_PRICES = $rsPriceFile
+        $rsSet = [pscustomobject]@{ AppRoot = $rsApp; DataRoot = $rsData }
+        $rsRec = $null; $rsOv = $null; $rsKept = @(); $rsJobProblem = ''
+        try {
+            Remove-Item -LiteralPath $rsCache -Force -ErrorAction SilentlyContinue
+            $rsJob = Start-PantheonRelicRead -Settings $rsSet -Bitmap (& $rsPic) -Build 'TestBuild' -PricesOn $true -Round 1797000000000 -NowMs 1797000002000
+            if (-not $rsJob.Handle.AsyncWaitHandle.WaitOne(60000)) { $rsJobProblem = 'the job took over a minute' }
+            [void]$rsJob.Shell.EndInvoke($rsJob.Handle); $rsJob.Shell.Dispose()
+            $rsRec = ConvertTo-PantheonRelicRecord -Arg $rsJob.Arg -Round $rsJob.Round -NowMs 1797000003000
+            $rsOv = Format-PantheonRelicOverlay -Record $rsRec -NowMs 1797000003000
+            Add-PantheonRelicReadLine -Settings $rsSet -Record $rsRec; Add-PantheonRelicReadLine -Settings $rsSet -Record $rsRec
+            $rsKept = @(Get-PantheonRelicReadLines -Settings $rsSet)
+        } catch { $rsJobProblem = $_.Exception.Message }
+        finally { $env:PANTHEON_PRIME_PRICES = $rsOldPrices }
+        $rsFail = ConvertTo-PantheonRelicRecord -Arg @{ error = 'no text reader for this language'; result = $null; pricesKnown = $false } -Round 5 -NowMs 6
+        Test-Check 'Relic screen (2026-12-18): the background read as the helper runs it (price list from the "trade prices" source, game data of the current build): the record, the overlay''s rows (the pick marked) and the kept lines' {
+            if ($rsJobProblem -or ($rsRec -and $rsRec.problem)) { Write-Output ('   relic job: ' + $rsJobProblem + ' ' + $(if ($rsRec) { $rsRec.problem })) }
+            $rsRec -and -not $rsRec.problem -and $rsRec.pricesKnown -and $rsRec.pick -eq 2 -and $rsRec.why -eq 'platinum' -and @($rsRec.rewards).Count -eq 4 -and $rsRec.round -eq 1797000000000 -and
+                (Test-Path -LiteralPath (Join-Path $rsData 'market\_prime-list.json')) -and (Test-Path -LiteralPath $rsCache) -and
+                $rsOv.rows.Count -eq 4 -and $rsOv.rows[2].pick -and $rsOv.rows[2].value -eq '21.5p  45d' -and $rsOv.rows[1].value -eq '' -and $rsOv.foot -like 'Pick: the most platinum*' -and $rsOv.until -eq 1797000023000 -and
+                $rsKept.Count -eq 2 -and $rsKept[0].rewards[2].name -eq 'Akstiletto Prime Barrel' -and
+                $rsFail.problem -eq 'no text reader for this language' -and (Format-PantheonRelicOverlay -Record $rsFail -NowMs 0).foot -eq 'Not read: no text reader for this language'
+        }
+        $rsLive = @{ relicShotDue = [long]100000 }
+        Test-Check 'Relic screen (2026-12-18): the one screenshot is due 1.5 to 12 s after the log''s rewards, once a screen, and never from an old log being read through' {
+            (Test-PantheonRelicShotDue -Activity $rsLive -NowMs 101000 -CaughtUpAt 50000) -eq 0 -and (Test-PantheonRelicShotDue -Activity $rsLive -NowMs 101600 -CaughtUpAt 50000) -eq 100000 -and
+                (Test-PantheonRelicShotDue -Activity $rsLive -NowMs 112500 -CaughtUpAt 50000) -eq 0 -and (Test-PantheonRelicShotDue -Activity $rsLive -NowMs 101600 -CaughtUpAt 0) -eq 0 -and
+                (Test-PantheonRelicShotDue -Activity $rsLive -NowMs 101600 -CaughtUpAt 200000) -eq 0 -and
+                (Test-PantheonRelicShotDue -Activity @{ relicShotDue = [long]100000; relicShotFor = [long]100000 } -NowMs 101600 -CaughtUpAt 50000) -eq 0 -and
+                (Test-PantheonRelicShotDue -Activity @{ kind = 'mission' } -NowMs 101600 -CaughtUpAt 50000) -eq 0
+        }
         # Window smoke test (after a one-row list crashed the window): a folder with a little of everything - three screens
         # (two labelled, so one is left), two caught icons, a damage-number picture - and every tab, filter and main
         # button clicked.
@@ -5977,6 +6053,13 @@ info={
         '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999',
         '66.000 Sys [Info]: VoidProjections: OpenVoidProjectionRewardScreen - PostMigration: 0', '72.000 Script [Info]: ProjectionRewardChoice.lua: Got rewards')
     $cvOk.activity.state = 'playing'; Update-PantheonLiveForecast -Live $cvOk -NowMs ($cvT0 + 120000)
+    # (2026-12-18) The rewards came on an opened reward screen: the helper's one screenshot is due from that line's time.
+    $rsDueOk = $(if ($cvOk.activity.Contains('relicShotDue')) { [long]$cvOk.activity['relicShotDue'] } else { 0 })
+    $rsNoScreen = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $rsNoScreen -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_CONVOY_DEFENSE with location TauNode999', '72.000 Script [Info]: ProjectionRewardChoice.lua: Got rewards')
+    Test-Check 'Live (2026-12-18): "Got rewards" on a relic reward screen the log saw open marks the one screenshot due (its time); without the screen, none' {
+        $rsDueOk -eq ($cvT0 + 71500) -and -not ($rsNoScreen.activity.Contains('relicShotDue') -and $rsNoScreen.activity['relicShotDue']) }
     $cvPod = @{ missionType = 'MT_CONVOY_DEFENSE'; objective = @{ panelMax = @{}; panelAlerted = @{}; cryoFull = (New-Object System.Collections.ArrayList) } }
     $cvPodL = New-PantheonLiveState -Path 'none'
     & (Get-Module Pantheon.Live) { param($l, $a) Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 10000 -At 1000; Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 4000 -At 2000 } $cvPodL $cvPod
@@ -6511,6 +6594,7 @@ info={
         $ovB.LifeLeft = @{ text = 'Time Left: 1:23'; x = 100; y = 280; clocks = @(@{ field = 'text'; text = 'Time Left: {t}'; to = [long]($ovNow + 83000) }) }; $ovB.LifeLeftAt = [DateTime]::UtcNow
         $ovB.Joker = @{ img = $null; key = 'shooting|30'; mode = 'shooting'; left = 1.0; clocks = @(@{ field = 'left'; to = [long]($ovNow + 3000); span = 3000 }) }; $ovB.JokerAt = [DateTime]::UtcNow
         $ovB.Panel = @('Portau  1 - 0', 'Play the 7'); $ovB.PanelAt = [DateTime]::UtcNow
+        $ovB.Relic = @{ title = 'Relic rewards'; rows = @(@{ name = 'Made Prime Chassis Blueprint'; value = '8p  15d'; pick = $false; unsure = $false }, @{ name = 'Gun Prime Barrel'; value = '21.5p  45d'; pick = $true; unsure = $false }, @{ name = 'Forma Blueprint'; value = ''; pick = $false; unsure = $true }); foot = 'Pick: the most platinum (trade average, yesterday)'; until = [long]($ovNow + 60000) }; $ovB.RelicAt = [DateTime]::UtcNow
         $ovB.Boosts = @(@{ icon = (Join-Path $repoRoot 'app\img\core\booster-affinity.png'); short = 'Af'; mult = '2x'; to = [long]($ovNow + 90000000); ring = 'booster' }, @{ icon = 'no-such-icon.png'; short = 'Cr'; mult = '1.5x'; to = 0; ring = 'relic' }); $ovB.BoostsAt = [DateTime]::UtcNow
         $ovB.Kills = @{ text = 'Squad kills 56 | 56/min | last min 56'; exact = $true }; $ovB.KillsAt = [DateTime]::UtcNow
         [void]$ovB.Queue.Add(@{ text = 'Hokra Zef spawned (level 392): beware, he dashes into you'; kind = 'boss' }); [void]$ovB.Queue.Add(@{ text = 'A test toast'; kind = 'squad' })
@@ -6538,7 +6622,7 @@ info={
     Test-Check 'Overlay (2026-12-15): run off the screen with every piece fed and the helper then busy, no piece tells a fault, each stays up and each is drawn' {
         if ($ovErrs.Count) { Write-Host ("    overlay faults: " + ($ovErrs -join ' || ')) }
         $ovErrs.Count -eq 0 -and $ovShown.rings -and $ovShown.life -and $ovShown.joker -and
-        @('boosts', 'boss', 'joker', 'kills', 'life', 'panel', 'rain', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
+        @('boosts', 'boss', 'joker', 'kills', 'life', 'panel', 'rain', 'relic', 'rings', 'toasts' | Where-Object { $ovPics -notcontains $_ }).Count -eq 0 }
     # (2026-12-16) Blessings given or received, from the log, join the column for 3 hours (the account copy lags).
     $blL = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $blL -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

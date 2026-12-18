@@ -3118,6 +3118,9 @@ function Add-PantheonLiveLines {
             }
             'relicRound' {
                 if ($a) {
+                    # (2026-12-18, the owner: "by itself for both relic screen and rivens") The rewards are on the screen
+                    # now: the helper takes one screenshot of it (Pantheon.RelicScreen.psm1) a moment later.
+                    if ($a['relicScreenAt']) { $a['relicShotDue'] = [long]$at }
                     $a['relicScreenAt'] = $null
                     $a.fissure = $true; $a.relicRounds++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'fissure' -Text "Relic round $($a.relicRounds): rewards shown"
                     if ([string]$a.missionType -in $script:LiveEndlessTypes) {
@@ -3941,6 +3944,8 @@ function Get-PantheonLiveView {
             syndicate = $(if ($a.Contains('syndicate') -and $a.syndicate) { [ordered]@{ name = $a.syndicate.name; bonus = $a.syndicate.bonus; rank = $a.syndicate.rank } } else { $null })
             fissureBonus = $(if ($a.relicRounds -and [string]$a.missionType -in $script:LiveEndlessTypes) { (Get-PantheonLiveFissureBonus -Rounds $a.relicRounds).boosters } else { $null })
             relics = @($a.relics); relicRounds = $a.relicRounds; relicRolls = @($a.relicRolls); relicsOpened = $a.relicsOpened
+            # (2026-12-18) Each reward screen as read by itself: rewards with platinum and Ducats, the pick (RelicScreen.psm1).
+            relicReads = $(if ($a.Contains('relicReads')) { @($a['relicReads']) } else { @() })
             bosses = @($a.bosses | ForEach-Object { [ordered]@{ name = $_.name; level = $_.level; spawnedAt = $_.spawnedAt; killedAt = $_.killedAt; escaped = [bool]$_.escaped; bar = (Get-PantheonLiveBarFor -Activity $a -Boss $_) } })
             blackRain = [ordered]@{ possible = [bool]$a.blackRain.possible; starts = $a.blackRain.starts; lastStart = $a.blackRain.lastStart }
             screens = @($a.screens.Keys | Sort-Object | ForEach-Object { [ordered]@{ name = $_; count = $a.screens[$_] } })

@@ -166,6 +166,16 @@ namespace Pantheon {
         $panel.TransparencyKey = $panel.BackColor
         $panel.Size = New-Object System.Drawing.Size 10, 10
         $panelBox = @{ text = ''; lines = @(); h = @() }
+        # (2026-12-18) The relic reward screen's reading (Box.Relic), beside the reward cards.
+        $relicF = New-Object Pantheon.ToastForm
+        $relicF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $relicF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $relicF.ShowInTaskbar = $false
+        $relicF.TopMost = $true
+        $relicF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $relicF.TransparencyKey = $relicF.BackColor
+        $relicF.Size = New-Object System.Drawing.Size 10, 10
+        $relicBox = @{ key = ''; data = $null; px = 0; font = $null; small = $null; rowH = 0 }
         $gauge = New-Object Pantheon.ToastForm
         $gauge.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $gauge.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -547,6 +557,37 @@ namespace Pantheon {
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau panel (drawing)' -Err $_ }
             finally { Clear-PantheonOverlayBag -Bag $panelBag }
         })
+        $relicF.add_Paint({
+            # (2026-12-18, the owner: each reward's "ducats and platinum ... and a suggested pick") A dark box: the title,
+            # one row a reward (name at the left, "45p  100d" at the right; the pick in gold with a bar), the reason below.
+            param($s, $e)
+            $relicBag = New-Object System.Collections.ArrayList
+            try {
+                $d = $relicBox.data; if (-not $d -or -not $relicBox.font) { return }
+                $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+                $w = $relicF.Width - 1; $h = $relicF.Height - 1; $rad = 8; $rh = $relicBox.rowH
+                $path = New-Object System.Drawing.Drawing2D.GraphicsPath; [void]$relicBag.Add($path)
+                $path.AddArc(0, 0, $rad * 2, $rad * 2, 180, 90); $path.AddArc($w - $rad * 2, 0, $rad * 2, $rad * 2, 270, 90)
+                $path.AddArc($w - $rad * 2, $h - $rad * 2, $rad * 2, $rad * 2, 0, 90); $path.AddArc(0, $h - $rad * 2, $rad * 2, $rad * 2, 90, 90); $path.CloseFigure()
+                $g.FillPath((New-PantheonOverlayBrush -Bag $relicBag -Color ([System.Drawing.Color]::FromArgb(255, 22, 24, 30))), $path)
+                $goldC = [System.Drawing.Color]::FromArgb(255, 214, 170, 72); $textC = [System.Drawing.Color]::FromArgb(255, 220, 222, 228); $dimC = [System.Drawing.Color]::FromArgb(255, 150, 154, 164)
+                $right = New-PantheonOverlayFormat -Bag $relicBag; $right.Alignment = [System.Drawing.StringAlignment]::Far
+                $clip = New-PantheonOverlayFormat -Bag $relicBag; $clip.Trimming = [System.Drawing.StringTrimming]::EllipsisCharacter; $clip.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+                $y = 8
+                $g.DrawString([string]$d.title, $relicBox.small, (New-PantheonOverlayBrush -Bag $relicBag -Color $dimC), (New-Object System.Drawing.RectangleF 14, $y, ($w - 24), $rh)); $y += $rh
+                foreach ($r in @($d.rows)) {
+                    $c = $(if ($r.pick) { $goldC } elseif ($r.unsure) { $dimC } else { $textC })
+                    if ($r.pick) { $g.FillRectangle((New-PantheonOverlayBrush -Bag $relicBag -Color $goldC), 0, $y + 2, 4, $rh - 4) }
+                    $vw = [int]$g.MeasureString([string]$r.value, $relicBox.font).Width + 6
+                    $nw = [single][Math]::Max(40, $w - 24 - $vw)
+                    $g.DrawString([string]$r.name + $(if ($r.unsure) { ' (?)' } else { '' }), $relicBox.font, (New-PantheonOverlayBrush -Bag $relicBag -Color $c), (New-Object System.Drawing.RectangleF 14, $y, $nw, $rh), $clip)
+                    $g.DrawString([string]$r.value, $relicBox.font, (New-PantheonOverlayBrush -Bag $relicBag -Color $c), (New-Object System.Drawing.RectangleF 14, $y, ($w - 24), $rh), $right)
+                    $y += $rh
+                }
+                $g.DrawString([string]$d.foot, $relicBox.small, (New-PantheonOverlayBrush -Bag $relicBag -Color $dimC), (New-Object System.Drawing.RectangleF 14, ($y + 2), ($w - 24), ($h - $y)))
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the relic rewards (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $relicBag }
+        })
         $gaugePaint = {
             # (2026-12-12, the owner's ask: "more like the defense objective health percentage circle") A ring with the
             # chance inside, like the game's own objective circles and Pantheon's siphon rings, and what it is beside it.
@@ -705,11 +746,11 @@ namespace Pantheon {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); & $freeHeld; [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $relicF.Close(); $relicF.Dispose(); if ($relicBox.font) { $relicBox.font.Dispose(); $relicBox.small.Dispose() }; $form.Close(); $form.Dispose(); & $freeHeld; [System.Windows.Forms.Application]::ExitThread(); return }
             if ($Box.Retired.Count) { try { & $freeRetired } catch { } }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
-            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF, $trailF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
+            try { foreach ($of in @($form, $panel, $relicF, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF, $trailF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
             catch { Add-PantheonOverlayFault -Box $Box -Piece 'putting a minimized window back' -Err $_ }
             # (2026-12-15) Box.Snap (a folder): a picture of each window that shows is saved there once, drawn by its own
             # paint (for the checks, which run the overlay off the screen where nothing is painted, and to look at a
@@ -717,7 +758,7 @@ namespace Pantheon {
             if ($Box['Snap']) {
                 try {
                     $snapTo = [string]$Box['Snap']; $Box['Snap'] = $null
-                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF), @('trail', $trailF))) {
+                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('relic', $relicF), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF), @('trail', $trailF))) {
                         $sf = $sp[1]; if (-not $sf.Visible -or $sf.Width -lt 2 -or $sf.Height -lt 2) { continue }
                         $sb = New-Object System.Drawing.Bitmap $sf.Width, $sf.Height
                         try { $sf.DrawToBitmap($sb, (New-Object System.Drawing.Rectangle 0, 0, $sf.Width, $sf.Height)); $sb.Save((Join-Path $snapTo ($sp[0] + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $sb.Dispose() }
@@ -759,6 +800,33 @@ namespace Pantheon {
                     }
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the Portau panel' -Err $_ -Hide $panel }
+            try {
+                # (2026-12-18) The relic rewards: shown until the time the helper gave (the screen's pick time and a little),
+                # counted here, at the right of the game's picture beside the reward cards.
+                $rd = $Box['Relic']
+                if (-not $rd -or $nowU -ge [long]$rd['until']) { if ($relicF.Visible) { $relicF.Hide() }; $relicBox.key = '' }
+                else {
+                    $ra = $Box.Area
+                    if (-not $ra -or $ra.Width -le 0) { $ra = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                    $rk = ('{0}|{1}|{2}|{3}|{4}' -f $rd['until'], $ra.X, $ra.Y, $ra.Width, $ra.Height)
+                    if ($rk -ne $relicBox.key -or -not $relicF.Visible) {
+                        $relicBox.key = $rk; $relicBox.data = $rd
+                        $rpx = [int][Math]::Max(13, 15 * $ra.Height / 1080.0)
+                        if ($rpx -ne $relicBox.px) {
+                            if ($relicBox.font) { $relicBox.font.Dispose(); $relicBox.small.Dispose() }
+                            $relicBox.px = $rpx
+                            $relicBox.font = New-Object System.Drawing.Font('Segoe UI', [single]$rpx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+                            $relicBox.small = New-Object System.Drawing.Font('Segoe UI', [single][Math]::Max(11, $rpx - 2), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+                        }
+                        $relicBox.rowH = [int]($rpx * 1.6)
+                        $rw = [int][Math]::Min($ra.Width * 0.3, [Math]::Max(300, $ra.Height * 0.36))
+                        $rhAll = 16 + $relicBox.rowH * (1 + @($rd['rows']).Count) + [int]($rpx * 2.6)
+                        $relicF.Bounds = New-Object System.Drawing.Rectangle ([int]($ra.X + $ra.Width - $rw - $ra.Width * 0.015)), ([int]($ra.Y + $ra.Height * 0.14)), $rw, $rhAll
+                        if (-not $relicF.Visible) { $relicF.Show() }
+                        $relicF.Invalidate()
+                    }
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the relic rewards' -Err $_ -Hide $relicF }
             # The boss and Black Rain rings: each shown while the helper keeps it fresh (within 3 s).
             foreach ($gp in @(@($gauge, $gaugeBox, 'Gauge'), @($rainG, $rainBox, 'Rain'))) {
                 try {
@@ -1068,7 +1136,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Relic = $null; RelicAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         Retired = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))   # (2026-12-18, wave C [71]) pictures the helper is done with
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })

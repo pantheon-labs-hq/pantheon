@@ -368,7 +368,57 @@
     return { relics: relics, names: relicNames(relics), types: types, weapons: weapons };
   }
 
-  const api = { prepare: prepare, rivenTypeOf: rivenTypeOf, likeness: likeness, closest: closest, relicRewards: relicRewards, riven: riven, statNumber: statNumber, wordsFor: wordsFor, relicNames: relicNames, rewardsOf: rewardsOf };
+  // (2026-12-18, the relic screen overlay) The tables the reward screen needs, and no more: every relic reward's name
+  // and its Ducats (primeSellingPrice in DE's ExportResources for a part, ExportRecipes for a main blueprint, named
+  // after what it builds, from nameTexts: ExportWeapons, ExportWarframes, ExportSentinels; the drop tables write a part
+  // as "<item> Blueprint" where the export names the part "<item>"). About 35 KB.
+  function prepareRelics(dropsText, resourcesText, recipesText, nameTexts) {
+    const drops = JSON.parse(dropsText || '{}');
+    const relics = (drops.relics || []).filter(function (r) { return !r.state || r.state === 'Intact'; })
+      .map(function (r) { return { rewards: (r.rewards || []).map(function (w) { return { itemName: w.itemName }; }) }; });
+    const names = relicNames(relics);
+    const sell = {}, nameOf = {};
+    const parse = function (t) { try { return JSON.parse(t || '{}'); } catch (e) { return {}; } };
+    (nameTexts || []).forEach(function (t) {
+      const j = parse(t);
+      Object.keys(j).forEach(function (k) { if (Array.isArray(j[k])) j[k].forEach(function (r) { if (r && r.uniqueName && r.name) nameOf[r.uniqueName] = String(r.name); }); });
+    });
+    const put = function (n, v) { const k = String(n).toLowerCase(); if (Number(v) > 0 && !(k in sell)) sell[k] = Number(v); };
+    (parse(resourcesText).ExportResources || []).forEach(function (r) { if (r && r.name) put(r.name, r.primeSellingPrice); });
+    (parse(recipesText).ExportRecipes || []).forEach(function (r) { if (r && nameOf[r.resultType]) put(nameOf[r.resultType] + ' Blueprint', r.primeSellingPrice); });
+    const ducats = {};
+    names.forEach(function (n) {
+      const k = n.toLowerCase(), v = k in sell ? sell[k] : (/ blueprint$/.test(k) && k.replace(/ blueprint$/, '') in sell ? sell[k.replace(/ blueprint$/, '')] : null);
+      if (v != null) ducats[n] = v;
+    });
+    return { names: names, ducats: ducats };
+  }
+
+  // (2026-12-18, the owner: relic rewards "as an OVERLAY beside the reward screen: each reward's ducats and platinum ...
+  // and a suggested pick") The rewards read, each with its Ducats and its platinum (yesterday's average on the trading
+  // site, from Seshat's daily Prime price list; prices: { "<name in lower case>": { median, volume } }, keys as that
+  // list writes them, a part with or without " blueprint"), and the pick: the most platinum; when no reward has a
+  // price, the most Ducats; none when neither is known. A reward nobody trades (Forma) has no price.
+  // Returns { rows: [{ name, ducats, plat, volume, conf }], pick (index or -1), why ('platinum' | 'ducats' | '') }.
+  function relicAdvice(rewards, info) {
+    const d = (info && info.ducats) || {}, pr = (info && info.prices) || {};
+    const priceOf = function (n) {
+      const k = String(n || '').toLowerCase(), other = / blueprint$/.test(k) ? k.replace(/ blueprint$/, '') : k + ' blueprint';
+      const p = Object.prototype.hasOwnProperty.call(pr, k) ? pr[k] : Object.prototype.hasOwnProperty.call(pr, other) ? pr[other] : null;
+      return p && Number(p.median) > 0 ? { plat: Math.round(Number(p.median) * 10) / 10, volume: Number(p.volume) || 0 } : null;
+    };
+    const rows = (rewards || []).map(function (w) {
+      const p = priceOf(w.name);
+      return { name: w.name, ducats: Object.prototype.hasOwnProperty.call(d, w.name) ? d[w.name] : null, plat: p ? p.plat : null, volume: p ? p.volume : null, conf: w.conf };
+    });
+    let pick = -1, why = '';
+    const best = function (f) { let b = -1; rows.forEach(function (r, i) { if (r[f] != null && (b < 0 || r[f] > rows[b][f] || (r[f] === rows[b][f] && (r.ducats || 0) > (rows[b].ducats || 0)))) b = i; }); return b; };
+    if (rows.some(function (r) { return r.plat != null; })) { pick = best('plat'); why = 'platinum'; }
+    else if (rows.some(function (r) { return r.ducats != null; })) { pick = best('ducats'); why = 'ducats'; }
+    return { rows: rows, pick: pick, why: why };
+  }
+
+  const api = { prepareRelics: prepareRelics, relicAdvice: relicAdvice, prepare: prepare, rivenTypeOf: rivenTypeOf, likeness: likeness, closest: closest, relicRewards: relicRewards, riven: riven, statNumber: statNumber, wordsFor: wordsFor, relicNames: relicNames, rewardsOf: rewardsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonScreenRead = api;
 })(typeof window !== 'undefined' ? window : this);
