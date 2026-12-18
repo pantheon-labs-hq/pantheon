@@ -141,7 +141,11 @@
   function bestSlots(slotPols, mods) {
     const list = (mods || []).slice(0, 10), n = list.length;
     const pol = i => ((slotPols || [])[i] && slotPols[i] !== 'AP_UNIVERSAL' ? slotPols[i] : '');
-    const cost = (j, i) => { const m = list[j], d = m && m.mod ? drain(m.mod, m.rank, pol(i)) : null; return d ? d.drain : 0; };
+    const costOf = (j, i) => { const m = list[j], d = m && m.mod ? drain(m.mod, m.rank, pol(i)) : null; return d ? d.drain : 0; };
+    // (Performance pass, 2026-12-18) Each mod's drain in each slot, worked out once (the walk below asked it n x 2^n
+    // times); the same numbers, added in the same order.
+    const table = list.map((_, j) => Array.from({ length: n }, (__, i) => costOf(j, i)));
+    const cost = (j, i) => table[j][i];
     const full = (1 << n) - 1, best = new Array(full + 1).fill(Infinity), pick = new Array(full + 1).fill(-1);
     best[0] = 0;
     for (let mask = 0; mask < full; mask++) {
@@ -222,17 +226,38 @@
     });
     let best = null, leaves = 0, partial = false;
     const layout = {};
+    // (Performance pass, 2026-12-18) At a full layout every slot's drain is one of a few, known before the walk: each
+    // build's slots get their drain for every polarity their slot is tried with, worked out once (the walk worked them
+    // out again at every layout it reached, up to 300,000). The room is added up from them in the same order, and
+    // room() itself still gives the answer's numbers.
+    const at = {};
+    ids.forEach((id, i) => { at[id] = i; });
+    const cur = new Array(ids.length).fill(0);
+    const pre = builds.map(b => b.slots.filter(sl => sl && sl.mod).map(sl => {
+      const i = Object.prototype.hasOwnProperty.call(at, sl.slot) ? at[sl.slot] : -1;
+      const val = p => { const d = drain(sl.mod, sl.rank, p); return d ? d.drain : null; };
+      return i < 0 ? { i, v: val(now(sl.slot)) } : { i, vals: choices[i].map(val) };
+    }));
+    const tightNow = () => {
+      let tight = Infinity;
+      for (const list of pre) {
+        let used = 0, bonus = 0;
+        for (const e of list) { const v = e.i < 0 ? e.v : e.vals[cur[e.i]]; if (v == null) continue; if (v < 0) bonus -= v; else used += v; }
+        tight = Math.min(tight, base + bonus - used);
+      }
+      return tight;
+    };
     const walk = (i, cost) => {
       if (best && cost > best.forma) return;
       if (leaves > 300000) { partial = true; return; }
       if (i === ids.length) {
         leaves++;
-        const r = room(layout), tight = Math.min.apply(null, r.map(x => x.remaining).concat([Infinity]));
+        const tight = tightNow();
         if (tight < 0) return;
-        if (!best || cost < best.forma || tight > best.tight) best = { forma: cost, tight, layout: Object.assign({}, layout), builds: r };
+        if (!best || cost < best.forma || tight > best.tight) best = { forma: cost, tight, layout: Object.assign({}, layout), builds: room(layout) };
         return;
       }
-      for (const p of choices[i]) { layout[ids[i]] = p; walk(i + 1, cost + (p === now(ids[i]) ? 0 : 1)); }
+      for (let c = 0; c < choices[i].length; c++) { const p = choices[i][c]; layout[ids[i]] = p; cur[i] = c; walk(i + 1, cost + (p === now(ids[i]) ? 0 : 1)); }
       delete layout[ids[i]];
     };
     walk(0, 0);

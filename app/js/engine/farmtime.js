@@ -46,8 +46,34 @@
   // The length of one try at a place, from the player's own missions: { ms, from: 'node' | 'type', runs } or null.
   // For an endless mode the length between rewards (a run's length over the rewards the log counted in it); for the
   // rest a whole run that succeeded. Only missions that succeeded count.
+  // (Performance pass, 2026-12-18) Each place's answer and the fissure answer are kept per list of missions: a goal's
+  // every drop source asked again, and every mission's name was made a key again each time (200 goals over 10,000
+  // missions took 51 s). The list's keys are made once; the answers are the same, computed in the same order. A list
+  // whose length, first or last mission changed is read again (main.js replaces the list when it reads it again).
+  const OWN_CACHE = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function ownCache(missions) {
+    if (!OWN_CACHE) return null;
+    const n = missions.length, first = missions[0], last = missions[n - 1];
+    let c = OWN_CACHE.get(missions);
+    if (!c || c.n !== n || c.first !== first || c.last !== last) {
+      c = { n, first, last, places: new Map(), fissure: undefined, rows: null };
+      OWN_CACHE.set(missions, c);
+    }
+    return c;
+  }
+  function ownRows(c, missions) {
+    if (!c.rows) c.rows = missions.map(m => (m ? { m, name: key(m.name), planet: m.planet ? key(m.planet) : '', mode: modeOf(m) } : null));
+    return c.rows;
+  }
   function ownLength(missions, place) {
     if (!place || !Array.isArray(missions) || !missions.length) return null;
+    const c = ownCache(missions);
+    if (!c) return ownLengthOf(missions, place, null);
+    const k = place.node + '\u0000' + place.planet + '\u0000' + place.mode;
+    if (!c.places.has(k)) c.places.set(k, ownLengthOf(missions, place, ownRows(c, missions)));
+    return c.places.get(k);
+  }
+  function ownLengthOf(missions, place, rows) {
     const endless = isEndless(place.mode);
     const one = m => {
       if (!m || m.outcome !== 'succeeded' || !(m.durationMs > 0)) return 0;
@@ -55,14 +81,22 @@
       const n = m.endless && Array.isArray(m.endless.rotations) ? m.endless.rotations.length : 0;
       return n > 0 ? m.durationMs / n : 0;
     };
-    const atNode = missions.filter(m => m && key(m.name) === key(place.node) && (!m.planet || key(m.planet) === key(place.planet)) && !m.steelPath).map(one).filter(Boolean);
+    const kn = key(place.node), kp = key(place.planet);
+    const atNode = rows ? rows.filter(r => r && r.name === kn && (!r.m.planet || r.planet === kp) && !r.m.steelPath).map(r => one(r.m)).filter(Boolean)
+      : missions.filter(m => m && key(m.name) === kn && (!m.planet || key(m.planet) === kp) && !m.steelPath).map(one).filter(Boolean);
     if (atNode.length) return { ms: median(atNode), from: 'node', runs: atNode.length };
-    const ofType = missions.filter(m => m && modeOf(m) === place.mode && !m.steelPath && !m.fissure).map(one).filter(Boolean);
+    const ofType = rows ? rows.filter(r => r && r.mode === place.mode && !r.m.steelPath && !r.m.fissure).map(r => one(r.m)).filter(Boolean)
+      : missions.filter(m => m && modeOf(m) === place.mode && !m.steelPath && !m.fissure).map(one).filter(Boolean);
     if (ofType.length >= 2) return { ms: median(ofType), from: 'type', runs: ofType.length };
     return null;
   }
   // A fissure run's length from the player's own fissure missions, else null.
   function ownFissure(missions) {
+    const c = Array.isArray(missions) && missions.length ? ownCache(missions) : null;
+    if (c) { if (c.fissure === undefined) c.fissure = ownFissureOf(missions); return c.fissure; }
+    return ownFissureOf(missions);
+  }
+  function ownFissureOf(missions) {
     const runs = (missions || []).filter(m => m && m.fissure && m.outcome === 'succeeded' && m.durationMs > 0).map(m => m.durationMs);
     return runs.length ? { ms: median(runs), runs: runs.length } : null;
   }

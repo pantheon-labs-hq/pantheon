@@ -352,7 +352,30 @@
   // once, as permanent (wiki, Primary Merciless: "At max rank, it also passively increases reload speed").
   // A conditional's trigger is the "On ...:" line above it, or the condition written in the line ("when Aiming",
   // "while Invisible"); aiming: the effect also needs you to be aiming.
+  // (Performance pass, 2026-12-18) A build's numbers read every fitted mod's text again, and a planner search worked
+  // out thousands of builds from the same few hundred mods. The reading depends only on the level's lines, the rank and
+  // how many ranks there are (the rules it reads by never change), so it is kept per mod and rank, keyed by those
+  // lines too (a mod object whose text changes is read again). Every caller gets its own copy: computeWeapon and
+  // others change what they are given.
+  const FX_KEPT = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function copyFx(v) {
+    if (Array.isArray(v)) return v.map(copyFx);
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const k of Object.keys(v)) o[k] = copyFx(v[k]); return o; }
+    return v;
+  }
   function modEffects(mod, rank) {
+    if (!FX_KEPT || !mod || typeof mod !== 'object') return modEffectsOf(mod, rank);
+    const levels = mod.levelStats || [];
+    const at = Math.max(0, Math.min(levels.length - 1, Number(rank) || 0));
+    const lvl = levels[at];
+    const key = levels.length + '\u0001' + at + '\u0001' + (lvl && Array.isArray(lvl.stats) ? lvl.stats.join('\u0002') : JSON.stringify(lvl === undefined ? null : lvl));
+    let byKey = FX_KEPT.get(mod);
+    if (!byKey) { byKey = new Map(); FX_KEPT.set(mod, byKey); }
+    let fx = byKey.get(key);
+    if (!fx) { fx = modEffectsOf(mod, rank); byKey.set(key, fx); }
+    return copyFx(fx);
+  }
+  function modEffectsOf(mod, rank) {
     const levels = (mod && mod.levelStats) || [];
     const lvl = levels[Math.max(0, Math.min(levels.length - 1, Number(rank) || 0))] || { stats: [] };
     const out = { always: [], conditional: [], unknown: [] };

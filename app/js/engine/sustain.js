@@ -378,7 +378,21 @@
   // The triggers a kit meets: { keys: Set, statuses: Set (status types its abilities, exalted weapons and the weapons
   // given inflict), why: { key: [reasons] } }. kit: { table, frame (name), helminth: { ability, slot } (optional),
   // weapons: [{ name, statuses: [types], melee, headshots }] (optional, step 3 links fill it) }.
+  // (Performance pass, 2026-12-18) The answer depends only on the kit (the table, the frame, the Helminth ability, the
+  // weapons and exalted statuses, the companion and Operator switches), never on the mods, yet a planner search asked it
+  // again for every build it tried. Kept per ability table and kit; the answer is only read (meets, forBuild).
+  const TRIGGERS_KEPT = typeof WeakMap === 'function' ? new WeakMap() : null;
   function kitTriggers(kit) {
+    const k = kit || {}, t = k.table;
+    if (!TRIGGERS_KEPT || !t || typeof t !== 'object') return kitTriggersOf(k);
+    const h = k.helminth && k.helminth.ability ? k.helminth.ability + '@' + (Number(k.helminth.slot) || 1) : '';
+    const id = JSON.stringify([k.frame || '', h, k.weapons || null, k.exaltedStatuses || null, !!k.companion, k.operator !== false]);
+    let byKit = TRIGGERS_KEPT.get(t);
+    if (!byKit) { byKit = new Map(); TRIGGERS_KEPT.set(t, byKit); }
+    if (!byKit.has(id)) byKit.set(id, kitTriggersOf(k));
+    return byKit.get(id);
+  }
+  function kitTriggersOf(kit) {
     const k = kit || {}, table = k.table || {}, A = table.abilities || {}, fr = (table.frames || {})[k.frame] || {};
     const keys = new Set(), statuses = new Set(), abilityStatuses = new Set(), why = {};
     const met = (key, reason) => { keys.add(key); (why[key] = why[key] || []).includes(reason) || why[key].push(reason); };

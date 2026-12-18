@@ -49,14 +49,23 @@
 
   // How one ability uses energy: { name, runsOn ('energy' | 'shield' | 'cooldown'), how ('duration' | 'channelled' |
   // 'cast'), cost (after Efficiency), duration (after Duration), perSecond (needed to keep it as wanted), note }.
+  // (Performance pass, 2026-12-18) An ability's longest duration row at rank 3, before Duration: the same for every
+  // build, worked out once per row list (the wiki table's own array; planner searches asked it for every build).
+  const DURATION_KEPT = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function baseDuration(rows) {
+    if (DURATION_KEPT && DURATION_KEPT.has(rows)) return DURATION_KEPT.get(rows);
+    const durRows = rows.filter(s => s.field === 'duration' && s.unit === 's' && (!s.label || /^(buff |prime |effect |ability )?duration$|lasts|buff/i.test(s.label)));
+    const v = durRows.length ? Math.max(...durRows.map(s => (Ab() ? Ab().valueAt(s, 3) : s.values[s.values.length - 1]) || 0)) : 0;
+    if (DURATION_KEPT && rows.length && Ab()) DURATION_KEPT.set(rows, v);
+    return v;
+  }
   function abilityNeed(ability, stats, opts) {
     const a = ability || {}, o = opts || {}, R = Object.assign({}, BASELINE, o.rates || {});
     const m = Ab() ? Ab().modifiers(stats) : { cost: 1, duration: 1, efficiency: 1 };
     const runsOn = a.costType === 'shield' ? 'shield' : a.costType === 'time' ? 'cooldown' : 'energy';
     const base = num(a.cost != null ? a.cost : ((a.stats || []).find(s => s.field === 'energy') || {}).values?.[0]);
     const cost = runsOn === 'cooldown' ? base : base * m.cost;
-    const durRows = (a.stats || []).filter(s => s.field === 'duration' && s.unit === 's' && (!s.label || /^(buff |prime |effect |ability )?duration$|lasts|buff/i.test(s.label)));
-    const durBase = durRows.length ? Math.max(...durRows.map(s => (Ab() ? Ab().valueAt(s, 3) : s.values[s.values.length - 1]) || 0)) : 0;
+    const durBase = baseDuration(a.stats || []);
     const out = { name: a.name || o.name || '', runsOn, cost, duration: durBase * m.duration, note: '' };
     const want = o.want || 'auto';
     if (runsOn === 'cooldown') { out.how = 'cooldown'; out.perSecond = 0; out.note = 'every ' + base + ' s, no energy'; return out; }
