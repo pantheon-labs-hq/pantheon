@@ -103,6 +103,19 @@
       && plain.XPInfo.some(x => x.ItemType === '/Made/Up/Strange');
   });
 
+  // (Bug hunt 3, BH3-060) An equal time was "DE is older"; with no time for the copy everything was "behind" and filled.
+  T('DE check (BH3-060): a reading from the same moment as the copy, or a copy with no time, explains nothing by age: no behind or older lines, a plain note, and only gaps filled', () => {
+    const same = D.compare(base(1000, 1000)), none = D.compare(base(2000, 0)), kinds = r => r.lines.map(l => l.kind);
+    const xp = (v, id) => (v.XPInfo.find(x => x.ItemType === id) || {}).XP, st = (v, t) => v.Affiliations.find(a => a.Tag === t);
+    const fs = D.fill(inv(), profile(1000), 1000).inv, fn = D.fill(inv(), profile(2000), 0).inv;
+    return same.when === 'same' && !same.newer && !kinds(same).includes('behind') && !kinds(same).includes('older') && /same moment/.test(same.lines.find(l => l.field === 'mr').note)
+      && same.lines.find(l => l.id === 'SyndB').kind === 'disagree' && same.lines.find(l => l.id === 'SyndC').kind === 'gap'
+      && none.when === 'unknown' && !kinds(none).includes('behind') && /not known/.test(none.lines.find(l => l.id === '/Made/Up/GunA').note)
+      && fs.PlayerLevel === 20 && xp(fs, '/Made/Up/GunA') === 100000 && st(fs, 'SyndB').Standing === 500 && st(fs, 'SyndC').Standing === 50
+      && fn.PlayerLevel === 20 && xp(fn, '/Made/Up/GunA') === 100000 && st(fn, 'SyndB').Standing === 500
+      && D.compare(base(2000, 1000)).when === 'newer' && D.compare(base(1000, 2000)).when === 'older';
+  });
+
   T('DE check (plan 52): more missions counted by DE between two readings than Pantheon recorded is a disagreement; the text to copy for a fix has no id of the account', () => {
     const b = base(2000, 1000);
     b.copies = [{ at: 100, stats: { MissionsCompleted: 10 } }, { at: 900, stats: { MissionsCompleted: 20 } }];

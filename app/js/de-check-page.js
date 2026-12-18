@@ -85,7 +85,9 @@ function deCheckBox() {
   const parts = [el('h2', {}, 'Checked against DE\'s profile')];
   if (userSettings.deCheck === 'off') return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Off (Settings, Data and sites).'));
   if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn), and the check runs once a day after that.'));
-  parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + (r.newer ? ', newer than Pantheon\'s copy. ' : ', older than Pantheon\'s copy. ') +
+  // (Bug hunt 3, BH3-060) The same moment, or a copy with no time, is said as such, not as "older".
+  const age = { newer: ', newer than Pantheon\'s copy. ', older: ', older than Pantheon\'s copy. ', same: ', at the same moment as Pantheon\'s copy. ', unknown: '; when Pantheon\'s copy was read is not known. ' }[r.when || (r.newer ? 'newer' : 'older')];
+  parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + age +
     (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + (deCheckState.filled === 1 ? '' : 's') + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
   const stale = PantheonDeCheck.stale ? PantheonDeCheck.stale(r.at, Date.now(), deCheckState.watch) : null;
   if (stale) parts.push(el('p', { class: 'de-check-stale' }, stale));

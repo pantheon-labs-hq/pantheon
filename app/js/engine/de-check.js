@@ -26,30 +26,45 @@
   // fills by. Standing is earned and spent (a rank up spends it too), so any other number fits the age, whichever is
   // newer. A rank is never lost once above neutral, so a higher one in the older of the two is not age (bug hunt 3,
   // BH3-059: it was looked at only with the same standing); nor is the same standing with another rank.
-  function standingKind(o, a, newer) {
-    const sameStanding = num(o.Standing) === num(a.standing), sameTitle = a.title == null || num(o.Title) === num(a.title);
+  // when: whenOf(), which of the two is newer.
+  function standingKind(o, a, when) {
+    const sameStanding = num(o.Standing) === num(a.standing), sameTitle = a.title == null || num(o.Title) === num(a.title), newer = when === 'newer';
     const before = newer ? num(o.Title) : num(a.title), after = newer ? num(a.title) : num(o.Title);
     if (sameStanding && !sameTitle) return { kind: 'disagree', note: 'The same standing, a different rank.' };
+    if (when !== 'newer' && when !== 'older') return sameStanding ? { kind: null, note: '' } : { kind: 'disagree', note: AGELESS[when] };
     if (!sameTitle && before > 0 && after < before) return { kind: 'disagree', note: 'A rank above neutral is never lost, but the ' + (newer ? 'newer reading of DE\'s' : 'newer copy of Pantheon\'s') + ' has a lower one.' };
     if (!sameStanding) return { kind: newer ? 'behind' : 'older', note: newer ? 'Pantheon\'s copy is older than DE\'s reading.' : 'DE\'s reading is older than Pantheon\'s copy.' };
     return { kind: null, note: '' };
   }
 
+  // Which of the two is newer: 'newer' (DE's reading), 'older' (DE's reading is older), 'same' (read at the same
+  // moment) or 'unknown' (no time for Pantheon's copy). Bug hunt 3, BH3-060: an equal time was "DE is older", and with
+  // no copy time everything was "behind" and filled, as if the copy were known to be older.
+  function whenOf(at, snapshotAt) {
+    const snap = num(snapshotAt);
+    return !snap ? 'unknown' : num(at) > snap ? 'newer' : num(at) < snap ? 'older' : 'same';
+  }
+  const AGELESS = { same: 'DE\'s reading and Pantheon\'s copy are from the same moment, so age does not explain it.', unknown: 'When Pantheon\'s copy was read is not known, so age cannot explain it.' };
+
   // src: { profile (source-de-profile.json), inventory (Pantheon's), snapshotAt (when that copy was read, ms),
   //   names: id -> name or null, knownItem: id -> bool, knownNode: tag -> bool, activeFrame (item type or null),
   //   ledger (missions), copies (daily lifetime numbers) }.
-  // Returns { at, newer, lines: [{ field, kind, id, label, ours, theirs, note }], counts: { behind, older, gap, disagree } }.
+  // Returns { at, newer, when (whenOf), lines: [{ field, kind, id, label, ours, theirs, note }], counts: { behind, older, gap, disagree } }.
   function compare(src) {
-    const s = src || {}, p = s.profile || {}, inv = s.inventory || {}, at = num(p.fetchedAt), newer = at > num(s.snapshotAt);
+    const s = src || {}, p = s.profile || {}, inv = s.inventory || {}, at = num(p.fetchedAt), when = whenOf(at, s.snapshotAt), newer = when === 'newer';
     const lines = [], name = id => (s.names && s.names(id)) || String(id || '').split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
     const add = (field, kind, id, label, ours, theirs, note) => lines.push({ field, kind, id: id || null, label, ours: ours == null ? null : ours, theirs: theirs == null ? null : theirs, note: note || '' });
     const aged = 'Pantheon\'s copy is older than DE\'s reading.', dated = 'DE\'s reading is older than Pantheon\'s copy.';
+    // A difference filed by which is newer: [kind, note] when DE's reading is, when it is older, and when neither is
+    // known to be (the same moment, or no time for the copy): a disagreement unless given.
+    const by = (ifNewer, ifOlder, ifNeither) => when === 'newer' ? ifNewer : when === 'older' ? ifOlder : (ifNeither || ['disagree', AGELESS[when]]);
+    const put = (field, k, id, label, ours, theirs) => { if (k) add(field, k[0], id, label, ours, theirs, k[1]); };
 
     // Mastery Rank.
     if (p.masteryRank != null && inv.PlayerLevel != null && num(p.masteryRank) !== num(inv.PlayerLevel)) {
       // A rank only goes up: higher in the newer of the two fits the age; higher in the older one does not.
-      const up = num(p.masteryRank) > num(inv.PlayerLevel), kind = newer ? (up ? 'behind' : 'disagree') : (up ? 'disagree' : 'older');
-      add('mr', kind, null, 'Mastery Rank', num(inv.PlayerLevel), num(p.masteryRank), kind === 'behind' ? aged : kind === 'older' ? dated : 'DE says ' + p.masteryRank + ', Pantheon\'s ' + (newer ? 'older' : 'newer') + ' copy says ' + inv.PlayerLevel + '.');
+      const up = num(p.masteryRank) > num(inv.PlayerLevel), says = 'DE says ' + p.masteryRank + ', Pantheon\'s ' + (newer ? 'older' : 'newer') + ' copy says ' + inv.PlayerLevel + '.';
+      put('mr', by(up ? ['behind', aged] : ['disagree', says], up ? ['disagree', says] : ['older', dated]), null, 'Mastery Rank', num(inv.PlayerLevel), num(p.masteryRank));
     }
     // Mastery XP, item by item.
     const ours = new Map(list(inv.XPInfo).filter(x => x && x.ItemType).map(x => [String(x.ItemType), num(x.XP)]));
@@ -57,18 +72,18 @@
     for (const [id, xp] of theirs) {
       // An item the game data does not know is that one disagreement only (bug hunt 3, BH3-058: it was also "behind").
       if (s.knownItem && !s.knownItem(id)) { add('name', 'disagree', id, name(id), null, xp, 'DE lists mastery XP on an item Pantheon\'s game data does not know.'); continue; }
-      if (!ours.has(id)) add('xp', newer ? 'behind' : 'disagree', id, name(id), null, xp, newer ? aged : 'Pantheon\'s newer copy has no mastery XP on it.');
-      else if (xp > ours.get(id)) add('xp', newer ? 'behind' : 'disagree', id, name(id), ours.get(id), xp, newer ? aged : 'Pantheon\'s newer copy has less XP than DE.');
-      else if (xp < ours.get(id) && newer) add('xp', 'disagree', id, name(id), ours.get(id), xp, 'DE\'s newer reading has less XP than Pantheon\'s copy.');
+      if (!ours.has(id)) put('xp', by(['behind', aged], ['disagree', 'Pantheon\'s newer copy has no mastery XP on it.']), id, name(id), null, xp);
+      else if (xp > ours.get(id)) put('xp', by(['behind', aged], ['disagree', 'Pantheon\'s newer copy has less XP than DE.']), id, name(id), ours.get(id), xp);
+      else if (xp < ours.get(id) && (newer || when === 'same')) put('xp', by(['disagree', 'DE\'s newer reading has less XP than Pantheon\'s copy.'], null), id, name(id), ours.get(id), xp);
     }
-    if (newer && theirs.size) for (const [id, xp] of ours) if (!theirs.has(id) && xp > 0) add('xp', 'disagree', id, name(id), xp, null, 'Pantheon has mastery XP on it; DE\'s newer reading does not list it.');
+    if ((newer || when === 'same') && theirs.size) for (const [id, xp] of ours) if (!theirs.has(id) && xp > 0) add('xp', 'disagree', id, name(id), xp, null, 'Pantheon has mastery XP on it; DE\'s newer reading does not list it.');
     // Standing.
     const synd = new Map(list(inv.Affiliations).filter(a => a && a.Tag).map(a => [String(a.Tag), a]));
     for (const a of list(p.standing)) {
       if (!a || !a.tag) continue;
       const o = synd.get(String(a.tag)), label = (s.syndicate && s.syndicate(a.tag)) || a.tag;
       if (!o) { add('standing', 'gap', a.tag, label, null, num(a.standing), 'Pantheon\'s copy has no standing with it.'); continue; }
-      const k = standingKind(o, a, newer);
+      const k = standingKind(o, a, when);
       if (k.kind === 'disagree') add('standing', 'disagree', a.tag, label, 'rank ' + num(o.Title), 'rank ' + num(a.title), k.note);
       else if (k.kind) add('standing', k.kind, a.tag, label, num(o.Standing), num(a.standing), k.note);
     }
@@ -78,14 +93,15 @@
       if (!m || !m.tag) continue;
       const o = nodes.get(String(m.tag)), label = (s.nodeName && s.nodeName(m.tag)) || m.tag;
       if (s.knownNode && !s.knownNode(m.tag)) { add('name', 'disagree', m.tag, label, null, null, 'DE lists a node Pantheon\'s game data does not know.'); continue; }
-      if (!o) { add('node', newer ? 'behind' : 'gap', m.tag, label, null, num(m.completes), newer ? aged : 'Pantheon\'s copy does not have it.'); continue; }
-      if (num(m.completes) > num(o.Completes)) add('node', newer ? 'behind' : 'disagree', m.tag, label, num(o.Completes), num(m.completes), newer ? aged : 'Pantheon\'s newer copy has fewer completions.');
-      if (num(m.tier) > num(o.Tier)) add('node', newer ? 'behind' : 'gap', m.tag, label + ' (Steel Path)', num(o.Tier), num(m.tier), newer ? aged : 'Pantheon\'s copy has no Steel Path on it.');
+      const lacks = ['gap', 'Pantheon\'s copy does not have it.'], noSteel = ['gap', 'Pantheon\'s copy has no Steel Path on it.'];
+      if (!o) { put('node', by(['behind', aged], lacks, lacks), m.tag, label, null, num(m.completes)); continue; }
+      if (num(m.completes) > num(o.Completes)) put('node', by(['behind', aged], ['disagree', 'Pantheon\'s newer copy has fewer completions.']), m.tag, label, num(o.Completes), num(m.completes));
+      if (num(m.tier) > num(o.Tier)) put('node', by(['behind', aged], noSteel, noSteel), m.tag, label + ' (Steel Path)', num(o.Tier), num(m.tier));
     }
     // The Warframe equipped.
     const deFrame = p.loadout && list(p.loadout.suits)[0];
     // Changed at will in the game: another one in the older of the two is what age gives, whichever is newer.
-    if (deFrame && s.activeFrame && deFrame !== s.activeFrame) add('loadout', newer ? 'behind' : 'older', deFrame, 'Warframe equipped', name(s.activeFrame), name(deFrame), newer ? aged : dated);
+    if (deFrame && s.activeFrame && deFrame !== s.activeFrame) put('loadout', by(['behind', aged], ['older', dated]), deFrame, 'Warframe equipped', name(s.activeFrame), name(deFrame));
     // Lifetime missions against the missions Pantheon recorded, between the last two daily copies.
     const copies = list(s.copies).filter(c => c && c.stats && num(c.at) > 0).sort((a, b) => a.at - b.at);
     if (copies.length >= 2) {
@@ -97,15 +113,16 @@
     }
     const counts = { behind: 0, older: 0, gap: 0, disagree: 0 };
     for (const l of lines) counts[l.kind]++;
-    return { at, newer, lines, counts };
+    return { at, newer, when, lines, counts };
   }
 
   // DE's values laid over a copy of the inventory: for behind (DE newer) and gap lines only. Returns { inv, filled }.
   // opts: { knownItem: id -> bool, knownNode: tag -> bool }, as compare() is given them: what the game data does not
   // know is a disagreement there, so it is not filled (bug hunt 3, BH3-058).
   function fill(inventory, profile, snapshotAt, opts) {
-    const inv = JSON.parse(JSON.stringify(inventory || {})), p = profile || {}, newer = num(p.fetchedAt) > num(snapshotAt), o = opts || {};
-    const knownItem = id => !o.knownItem || o.knownItem(id), knownNode = tag => !o.knownNode || o.knownNode(tag);
+    // Only a reading known to be newer fills a behind line: not one from the same moment, nor against a copy with no time.
+    const inv = JSON.parse(JSON.stringify(inventory || {})), p = profile || {}, when = whenOf(p.fetchedAt, snapshotAt), newer = when === 'newer', op = opts || {};
+    const knownItem = id => !op.knownItem || op.knownItem(id), knownNode = tag => !op.knownNode || op.knownNode(tag);
     let filled = 0;
     if (newer && p.masteryRank != null && num(p.masteryRank) > num(inv.PlayerLevel)) { inv.PlayerLevel = num(p.masteryRank); filled++; }
     if (newer && list(p.mastered).length) {
@@ -126,7 +143,7 @@
         else if (newer) {
           // Behind lines only: a disagreement (bug hunt 3, BH3-005: the same standing with another rank) stays as it is.
           const o = inv.Affiliations[at.get(a.tag)];
-          if (standingKind(o, a, newer).kind === 'behind') { inv.Affiliations[at.get(a.tag)] = Object.assign({}, o, { Standing: num(a.standing) }, a.title != null ? { Title: num(a.title) } : {}); filled++; }
+          if (standingKind(o, a, when).kind === 'behind') { inv.Affiliations[at.get(a.tag)] = Object.assign({}, o, { Standing: num(a.standing) }, a.title != null ? { Title: num(a.title) } : {}); filled++; }
         }
       }
     }
