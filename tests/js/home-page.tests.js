@@ -81,6 +81,20 @@
     }).finally(() => { Object.assign(todayBuilds, { list: null, at: 0, reading: false, failed: false }); back(); });
   });
 
+  T('Home (BH3-023): the control the keyboard is on is found by its widget and name, so a redraw can put it back', () => {
+    const done = withMain();
+    try {
+      const b = el('button', { type: 'button', 'data-ctl': 'handle' });
+      document.getElementById('main').append(el('div', { 'data-widget': 'goals' }, b), el('button', { type: 'button', 'data-ctl': 'done' }));
+      b.focus();
+      const a = todayFocusNow();
+      ok(a && a[0] === 'goals' && a[1] === 'handle', JSON.stringify(a));
+      document.querySelector('#main [data-ctl="done"]').focus();
+      ok(JSON.stringify(todayFocusNow()) === '["","done"]');
+    } finally { done(); }
+    return true;
+  });
+
   T('Home (BH3-024): before the settings arrive, Home uses the layout kept in this browser; once they are in, it keeps theirs', () => {
     let kept = null;
     const KEY = 'pantheon.home';   // (the key today.js keeps the layout under)
@@ -98,4 +112,65 @@
     return true;
   });
 
+  T('Home (BH3-047, BH3-048): Escape anywhere in Home ends arranging; going to another page ends it too', () => {
+    const done = withMain(), drawn = [];
+    const back = stub({ current: 'home', show: id => drawn.push(id) });
+    try {
+      const b = el('button', { type: 'button', 'data-ctl': 'done' });
+      document.getElementById('main').append(b); b.focus();
+      todayArrange.on = true;
+      b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok(!todayArrange.on && drawn.join() === 'home', 'Escape on Done');
+      todayArrange.on = true; window.current = 'ganesha';
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      ok(!todayArrange.on, 'left Home');
+      todayArrange.on = true; window.current = 'home';
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      ok(todayArrange.on, 'still on Home');
+    } finally { todayArrange.on = false; todayArrange.focus = null; todayArrange.said = ''; done(); back(); }
+    return true;
+  });
+
+  T('Home (BH3-049): Reset to default can be undone, and the next change forgets the undo', () => {
+    const H = PantheonHomeLayout, mine = H.save(H.hide(H.fresh(), 'year'));
+    const back = stub({ current: 'other', show: () => {}, settingsLoaded: true, userSettings: { home: mine },
+      saveSettings: changes => { window.userSettings = Object.assign({}, window.userSettings, changes); return Promise.resolve(); } });
+    try {
+      todayArrange.cache = null; todayArrange.pending = null;
+      todayReset();
+      ok(H.same(todayLayout(), H.fresh()) && todayArrange.undo && H.same(todayArrange.undo, H.clean(mine)), 'reset, undo kept');
+      todayUndo();
+      ok(H.same(todayLayout(), H.clean(mine)) && !todayArrange.undo, 'undone');
+      todayReset(); todayChange(H.hide(todayLayout(), 'states'), '', null);
+      ok(!todayArrange.undo, 'forgotten after another change');
+    } finally { Object.assign(todayArrange, { pending: null, cache: null, undo: null, said: '', focus: null }); back(); }
+    return true;
+  });
+
+  T('Home (BH3-051): the drop marker stays while over the bar\'s own buttons and is drawn by height in a tall widget; changes are said in one live region outside the page', () => {
+    const cell = el('div', { style: 'width:100px;height:300px' }, el('button', { type: 'button' }, 'x'));
+    document.body.append(cell);
+    try {
+      todayDragWire(cell, { id: 'goals', size: 'tall' });
+      todayArrange.drag = 'states';
+      cell.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: 10, clientY: cell.getBoundingClientRect().top + 5 }));
+      ok(cell.classList.contains('home-drop-before') && cell.classList.contains('home-drop-v'), 'above, by height');
+      cell.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: cell.firstChild }));
+      ok(cell.classList.contains('home-drop-before'), 'kept over its own button');
+      cell.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: document.body }));
+      ok(!cell.classList.contains('home-drop-before'), 'gone when left');
+      todayAnnounce('Made-up change.');
+      const live = document.getElementById('homeLive');
+      ok(live && live.getAttribute('aria-live') === 'polite' && !live.closest('#main'), 'live region outside the page');
+    } finally { todayArrange.drag = null; cell.remove(); }
+    return true;
+  });
+
+  T('Home (BH3-025, BH3-026, BH3-051): the grid keeps the list\'s order (no dense filling), goal cards fit a small cell, and the markers have an above and below', () => {
+    const grid = rule('.home-grid');
+    ok(grid && /grid-auto-flow:\s*row;/.test(grid) && !/dense/.test(grid), 'grid flow: ' + grid);
+    ok(/minmax\(min\(280px, 100%\), 1fr\)/.test(rule('.today-goals')), 'goal columns');
+    ok(/0 -4px 0/.test(rule('.home-drop-v.home-drop-before')) && /0 4px 0/.test(rule('.home-drop-v.home-drop-after')), 'markers by height');
+    return true;
+  });
 })(window.PantheonTest);

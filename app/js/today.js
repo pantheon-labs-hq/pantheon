@@ -42,7 +42,7 @@ function todayParts(tree) {
 }
 
 // ---------- The layout (plan 57) ----------
-const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
+const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null, undo: null };
 // The saved builds for the build of the day: list (null until read), at (when read), reading, failed (the helper did
 // not answer). (BH3-027) Read again when older than a minute, so a build saved or deleted since shows.
 const todayBuilds = { list: null, at: 0, reading: false, failed: false };
@@ -75,9 +75,45 @@ function todayLayout() {
 // Home is not drawn again while a widget is being dragged (main.js's show asks).
 function todayHolding() { return !!todayArrange.drag; }
 function todayRedraw() { if (typeof current !== 'undefined' && current === 'home') show('home'); }
+// (BH3-051) One live region for Home's arranging, outside the page, so a screen reader hears each change (one made
+// anew with its text already in it is often not read out).
+function todayAnnounce(text) {
+  let live = document.getElementById('homeLive');
+  if (!live) { live = el('p', { id: 'homeLive', class: 'visually-hidden', role: 'status', 'aria-live': 'polite' }); document.body.append(live); }
+  live.textContent = '';
+  if (text) requestAnimationFrame(() => { live.textContent = text; });
+}
+// (BH3-023) The control the keyboard is on inside Home ([widget id or '', control]), so a redraw Home did not ask for
+// (the minute's refresh, data arriving) puts it back.
+function todayFocusNow() {
+  const a = document.activeElement, main = document.getElementById('main');
+  if (!a || !main || !main.contains(a) || !a.dataset || !a.dataset.ctl) return null;
+  const w = a.closest('[data-widget]');
+  return [w ? w.dataset.widget : '', a.dataset.ctl];
+}
+function todayArrangeOff(said) { todayArrange.on = false; todayArrange.undo = null; todayArrange.said = said || ''; }
+// (BH3-047) Escape anywhere in Home ends arranging; (BH3-048) going to another page ends it too.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !todayArrange.on || typeof current === 'undefined' || current !== 'home') return;
+  const main = document.getElementById('main');
+  if (!main || !main.contains(document.activeElement)) return;
+  todayArrangeOff('Arranging is off.'); todayArrange.focus = ['', 'arrange']; todayRedraw();
+});
+for (const ev of ['click', 'keyup']) document.addEventListener(ev, () => { if (todayArrange.on && typeof current !== 'undefined' && current !== 'home') todayArrangeOff(''); });
+// (BH3-049) Reset to default can be undone until the next change or the end of arranging.
+function todayReset() {
+  const before = todayLayout();
+  todayChange(PantheonHomeLayout.reset(), 'Home is back to its first layout. Undo puts yours back.', ['', 'undo'], before);
+}
+function todayUndo() {
+  const back = todayArrange.undo;
+  if (!back) return;
+  todayChange(back, 'Your layout is back.', ['', 'reset']);
+}
 // A change of layout: shown at once, then kept in the settings. focus: [widget id or '', control] to put the keyboard
-// back on after the page is drawn again.
-function todayChange(next, said, focus) {
+// back on after the page is drawn again; undo: the layout "Undo reset" puts back.
+function todayChange(next, said, focus, undo) {
+  todayArrange.undo = undo || null;
   todayArrange.pending = next; todayArrange.said = said || ''; todayArrange.focus = focus || null;
   todayRedraw();
   const text = PantheonHomeLayout.save(next);
@@ -336,6 +372,7 @@ function todayBar(item, index, count) {
   const place = (next, word) => todayChange(next, name + ' ' + word + '.', [item.id, 'handle']);
   const moveTo = delta => {
     const next = H.step(todayLayout(), item.id, delta), at = H.shown(next).findIndex(i => i.id === item.id);
+    if (H.same(next, todayLayout())) { todayAnnounce(name + ' is already ' + (delta < 0 ? 'first' : 'last') + '.'); return; }
     todayChange(next, name + ' is now ' + (at + 1) + ' of ' + count + '.', [item.id, 'handle']);
   };
   const keys = e => {
@@ -362,7 +399,8 @@ function todayBar(item, index, count) {
 // Drag and drop: dropped on a widget's first half it goes before it, on its second half after it.
 function todayDragWire(cell, item) {
   const H = PantheonHomeLayout;
-  const side = e => { const r = cell.getBoundingClientRect(); return r.width > r.height * 1.5 ? (e.clientX < r.left + r.width / 2 ? 'before' : 'after') : (e.clientY < r.top + r.height / 2 ? 'before' : 'after'); };
+  const across = () => { const r = cell.getBoundingClientRect(); return r.width > r.height * 1.5; };
+  const side = e => { const r = cell.getBoundingClientRect(); return across() ? (e.clientX < r.left + r.width / 2 ? 'before' : 'after') : (e.clientY < r.top + r.height / 2 ? 'before' : 'after'); };
   cell.setAttribute('draggable', 'true');
   cell.addEventListener('dragstart', e => {
     todayArrange.drag = item.id; cell.classList.add('home-dragging');
@@ -373,9 +411,11 @@ function todayDragWire(cell, item) {
     if (!todayArrange.drag || todayArrange.drag === item.id) return;
     e.preventDefault();
     const s = side(e);
-    cell.classList.toggle('home-drop-before', s === 'before'); cell.classList.toggle('home-drop-after', s === 'after');
+    // (BH3-051) The marker on the side the widget goes: left or right in a wide one, above or below in the others.
+    cell.classList.toggle('home-drop-before', s === 'before'); cell.classList.toggle('home-drop-after', s === 'after'); cell.classList.toggle('home-drop-v', !across());
   });
-  cell.addEventListener('dragleave', () => cell.classList.remove('home-drop-before', 'home-drop-after'));
+  // (Moving over the bar's own buttons is still over the widget: the marker stays.)
+  cell.addEventListener('dragleave', e => { if (!e.relatedTarget || !cell.contains(e.relatedTarget)) cell.classList.remove('home-drop-before', 'home-drop-after', 'home-drop-v'); });
   cell.addEventListener('drop', e => {
     const id = todayArrange.drag;
     if (!id || id === item.id) return;
@@ -390,6 +430,7 @@ function todayDragWire(cell, item) {
 
 function renderToday() {
   const H = PantheonHomeLayout, again = () => { if (current === 'home') show('home'); };
+  if (!todayArrange.focus) todayArrange.focus = todayFocusNow();
   const layout = todayLayout(), shown = H.shown(layout), editing = todayArrange.on;
   const d = todayData(again);
   const out = [el('h1', {}, 'Pantheon')];
@@ -401,8 +442,9 @@ function renderToday() {
     + (next ? '. ' + next.name + ' ' + kairosIn(next.to, d.now) + '.' : '.') : 'Your Warframe planner: what you own, what to do today, and builds that fit how you play.';
   out.push(el('div', { class: 'home-head' }, el('p', { class: 'lead' }, lead),
     editing ? el('span', { class: 'home-head-tools' },
-      el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: () => todayChange(H.reset(), 'Home is back to its first layout.', ['', 'done']) }, 'Reset to default'),
-      el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrange.on = false; todayArrange.said = 'Arranging is off.'; todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
+      todayArrange.undo ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'undo', onclick: todayUndo }, 'Undo reset') : null,
+      el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: todayReset }, 'Reset to default'),
+      el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrangeOff('Arranging is off.'); todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
       : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', title: 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
   if (!account) out.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
   if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
@@ -422,7 +464,6 @@ function renderToday() {
     grid.append(cell);
   });
   if (editing) {
-    grid.addEventListener('keydown', e => { if (e.key === 'Escape') { todayArrange.on = false; todayArrange.focus = ['', 'arrange']; todayArrange.said = 'Arranging is off.'; todayRedraw(); } });
     // Dropped on the grid's empty space: to the end.
     grid.addEventListener('dragover', e => { if (todayArrange.drag && e.target === grid) e.preventDefault(); });
     grid.addEventListener('drop', e => {
@@ -445,7 +486,7 @@ function renderToday() {
         : el('p', { class: 'dim' }, 'Every widget is on Home. Hide one to see it here.')));
   }
   // What changed, said to a screen reader.
-  out.push(el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' }, todayArrange.said));
+  if (todayArrange.said) todayAnnounce(todayArrange.said);
   todayArrange.said = '';
   // The keyboard back where it was after the page is drawn again.
   if (todayArrange.focus) {

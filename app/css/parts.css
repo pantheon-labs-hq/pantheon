@@ -147,7 +147,7 @@
 .today-tile-pic img { width: 44px; height: 44px; object-fit: contain; }
 /* (s57) The Mastery Rank insignia before "Mastery 35" on the account card. */
 .today-tile .today-mr { height: 1.25em; width: auto; vertical-align: -0.22em; margin-right: 6px; }
-.today-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.today-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; margin: 0 0 14px; }
 .today-goal { display: flex; gap: 10px; align-items: flex-start; }
 .today-goal .today-tile-pic { float: none; margin: 0; order: -1; }
 .today-goal-text { display: grid; gap: 4px; min-width: 0; flex: 1; }
@@ -162,12 +162,13 @@
 .today-version { margin-left: auto; }
 @media (max-width: 760px) { .today-hero { grid-template-columns: 1fr; } }
 /* (Plan 57) Home as widgets: a grid that fills its gaps; wide takes two columns, tall two rows; in a narrow window
-   (or a narrow desktop window) a wide widget takes the whole row. Arranging shows a bar on each widget. */
+   (or a narrow desktop window) a wide widget takes the whole row. Arranging shows a bar on each widget. The grid
+   leaves holes rather than fill them with later widgets, so the order on screen is the order the keys use (BH3-025). */
 .home-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .home-head .lead { flex: 1 1 320px; }
 .home-head-tools { display: inline-flex; gap: 8px; }
 .home-hint { margin: 0 0 8px; }
-.home-grid { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-flow: row dense; gap: 12px; margin: 4px 0 14px; align-items: stretch; }
+.home-grid { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-flow: row; gap: 12px; margin: 4px 0 14px; align-items: stretch; }
 .home-w { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .home-w[data-size="wide"] { grid-column: span 2; }
 .home-w[data-size="tall"] { grid-row: span 2; }
@@ -192,6 +193,9 @@
 .home-dragging { opacity: .45; }
 .home-drop-before { box-shadow: -4px 0 0 var(--accent); }
 .home-drop-after { box-shadow: 4px 0 0 var(--accent); }
+/* (BH3-051) Above or below when the drop goes by height. */
+.home-drop-v.home-drop-before { box-shadow: 0 -4px 0 var(--accent); }
+.home-drop-v.home-drop-after { box-shadow: 0 4px 0 var(--accent); }
 .home-add-list { display: grid; gap: 8px; }
 .home-add-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
 .today-cycle-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; margin: 0; }
