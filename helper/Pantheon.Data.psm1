@@ -15,6 +15,7 @@
 # Only the export, drop table files and the report go into one: the game data holds no account data.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) tries again on 5xx and timeouts
 
 $script:DataUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:DataMaxBytes = 64MB
@@ -104,11 +105,15 @@ function ConvertFrom-PantheonDeDropTables {
 
 function Get-PantheonBytes {
     # Reads a URL or a local file (tests) as bytes. Throws on failure.
-    param([string]$Source)
+    # (2026-12-18, update readiness 4) A URL is tried again when DE's server answers 5xx or does not answer in time
+    # (Invoke-PantheonWithRetry, the 'export' waits: 2, 8 and 20 s); any other failure is thrown at once.
+    param([string]$Source, [int]$TimeoutSec = 60)
     if ($Source -match '^https?://') {
-        # Raw bytes always: .Content turns some answers into text, which corrupts binary files.
-        $answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec 60
-        return $answer.RawContentStream.ToArray()
+        # Raw bytes always: .Content turns some answers into text, which corrupts binary files. (Kept in a box, not
+        # given back down the pipeline, so they stay one byte array.)
+        $box = @{ bytes = $null }
+        [void](Invoke-PantheonWithRetry -Kind 'export' -Action { $box.bytes = (Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec).RawContentStream.ToArray() })
+        return , $box.bytes
     }
     return [System.IO.File]::ReadAllBytes($Source)
 }
@@ -621,4 +626,4 @@ function Get-PantheonExportFilePath {
     return $null
 }
 
-Export-ModuleMember -Function Get-PantheonKeptData, Set-PantheonKeptData, Get-PantheonDataSnapshots, Save-PantheonDataSnapshot, Remove-PantheonOldSnapshots, Get-PantheonSnapshotCap, Update-PantheonGameData, Update-PantheonDeDrops, Get-PantheonCurrentData, Get-PantheonDataReport, Get-PantheonExportFilePath, ConvertTo-PantheonSafeBuild, Initialize-PantheonLzma, ConvertFrom-PantheonDeDropTables
+Export-ModuleMember -Function Get-PantheonBytes, Get-PantheonKeptData, Set-PantheonKeptData, Get-PantheonDataSnapshots, Save-PantheonDataSnapshot, Remove-PantheonOldSnapshots, Get-PantheonSnapshotCap, Update-PantheonGameData, Update-PantheonDeDrops, Get-PantheonCurrentData, Get-PantheonDataReport, Get-PantheonExportFilePath, ConvertTo-PantheonSafeBuild, Initialize-PantheonLzma, ConvertFrom-PantheonDeDropTables

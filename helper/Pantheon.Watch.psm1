@@ -12,6 +12,7 @@
 #    phoneLines; the helper sends each line once (Pantheon.Helper.psm1, Invoke-PantheonWatchRound).
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) one quick retry on 5xx
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The engine files the watch runs, in load order. They must keep to the syntax chakra.dll reads (see watch.js).
@@ -143,8 +144,12 @@ function Read-PantheonWorldSource {
     $took = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if ($Source -match '^https?://') {
-            $answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec
-            $text = $answer.Content
+            # (2026-12-18, update readiness 4) A 5xx or a dropped connection is tried once more after 1.5 s, only while
+            # the whole read stays within the time limit plus 5 s (this may run on the helper's thread): a fetch that
+            # timed out is not tried again here; Get-PantheonWorldStateWait spaces those out.
+            $box = @{ answer = $null }
+            [void](Invoke-PantheonWithRetry -Kind 'world' -BudgetMs (([long]$TimeoutSec * 1000) + 5000) -Action { $box.answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec })
+            $text = $box.answer.Content
         } else {
             $text = [System.IO.File]::ReadAllText($Source, $script:Utf8NoBom)
         }

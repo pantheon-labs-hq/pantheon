@@ -10411,6 +10411,69 @@ info={
         if ($ledDiff.Count -or $ledMade -lt 4) { throw "$ledMade kept answers compared (4 at least), $($ledDiff.Count) different" }
         $true }
 
+    # ---------- Update readiness 4 (2026-12-18): DE's content reads try again on 5xx and timeouts ----------
+    # A made-up server on 127.0.0.1 (a free port, its own runspace): paths answer 503 twice then 200, 503 always, 403,
+    # slow once, 500 once. It counts each path's requests, so the checks see how many tries each read made.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Data.psm1') -Force
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Watch.psm1') -Force
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.News.psm1') -Force
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Retry.psm1') -Force   # last: a -Force import above takes it out of this scope again
+    $rtFree = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $rtFree.Start(); $rtPort = $rtFree.LocalEndpoint.Port; $rtFree.Stop()
+    $rtBase = "http://127.0.0.1:$rtPort"
+    $rtHits = [hashtable]::Synchronized(@{})
+    $rtListener = New-Object System.Net.HttpListener; $rtListener.Prefixes.Add("$rtBase/"); $rtListener.Start()
+    $rtServer = [powershell]::Create()
+    [void]$rtServer.AddScript({
+        param($Listener, $Hits)
+        while ($Listener.IsListening) {
+            try { $c = $Listener.GetContext() } catch { break }
+            $p = $c.Request.Url.AbsolutePath; $n = 1 + [int]$Hits[$p]; $Hits[$p] = $n
+            $code = 200
+            switch -regex ($p) { '^/flaky503' { if ($n -le 2) { $code = 503 } } '^/always503' { $code = 503 } '^/forbidden' { $code = 403 } '^/once500' { if ($n -eq 1) { $code = 500 } } '^/slowonce' { if ($n -eq 1) { Start-Sleep -Milliseconds 2500 } } }
+            $b = [Text.Encoding]::UTF8.GetBytes('{"made":"up","n":' + $n + '}')
+            try { $c.Response.StatusCode = $code; $c.Response.ContentType = 'application/json; charset=utf-8'; $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close() } catch { }
+        }
+    }).AddArgument($rtListener).AddArgument($rtHits)
+    $rtHandle = $rtServer.BeginInvoke()
+    $rtWasMs = $env:PANTHEON_RETRY_MS; $rtWasNews = $env:PANTHEON_NEWS_SOURCE
+    try {
+        $env:PANTHEON_RETRY_MS = '10,10,10'
+        $rtFlaky = [Text.Encoding]::UTF8.GetString((Get-PantheonBytes -Source "$rtBase/flaky503/ExportWarframes.json"))
+        $rtAlways = ''; try { [void](Get-PantheonBytes -Source "$rtBase/always503/x.json") } catch { $rtAlways = $_.Exception.Message }
+        $rtForbid = ''; try { [void](Get-PantheonBytes -Source "$rtBase/forbidden/x.json") } catch { $rtForbid = $_.Exception.Message }
+        $rtSlow = Invoke-PantheonWithRetry -Waits @(2000) -Action { (Invoke-WebRequest -Uri "$rtBase/slowonce/a" -UseBasicParsing -TimeoutSec 1).Content }
+        $rtWorld = Read-PantheonWorldSource -Source "$rtBase/once500/worldState.php" -TimeoutSec 5
+        Remove-Item Env:PANTHEON_NEWS_SOURCE -ErrorAction SilentlyContinue
+        $rtNewsSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'retry-news'); ConfigRoot = (Join-Path $scratch 'retry-news') }
+        New-Item -ItemType Directory -Path $rtNewsSet.DataRoot -Force | Out-Null
+        $rtNews = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/flaky503/news.xml"
+        $rtNews403 = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/forbidden/news.xml"
+        $rtBudget = ''; $rtBudgetAt = [Diagnostics.Stopwatch]::StartNew()
+        try { [void](Invoke-PantheonWithRetry -Waits @(5000) -BudgetMs 1000 -Action { Invoke-WebRequest -Uri "$rtBase/always503/budget" -UseBasicParsing -TimeoutSec 5 }) } catch { $rtBudget = $_.Exception.Message }
+        $rtBudgetMs = $rtBudgetAt.ElapsedMilliseconds
+        $env:PANTHEON_RETRY_MS = '0'
+        $rtOff = ''; try { [void](Get-PantheonBytes -Source "$rtBase/always503/off.json") } catch { $rtOff = $_.Exception.Message }
+    } finally {
+        $env:PANTHEON_RETRY_MS = $rtWasMs; if ($null -eq $rtWasMs) { Remove-Item Env:PANTHEON_RETRY_MS -ErrorAction SilentlyContinue }
+        if ($null -ne $rtWasNews) { $env:PANTHEON_NEWS_SOURCE = $rtWasNews }
+        try { $rtListener.Stop(); $rtListener.Close() } catch { }
+        [void]$rtHandle.AsyncWaitHandle.WaitOne(3000); $rtServer.Dispose()
+    }
+    Test-Check 'readiness 4: an export file read after two 503 answers comes on the third try; one that stays 503 fails after four tries; a 403 is not tried again' {
+        $rtFlaky -match '"n":3' -and [int]$rtHits['/flaky503/ExportWarframes.json'] -eq 3 -and $rtAlways -match '503' -and [int]$rtHits['/always503/x.json'] -eq 4 -and
+            $rtForbid -match '403' -and [int]$rtHits['/forbidden/x.json'] -eq 1
+    }
+    Test-Check 'readiness 4: a read that timed out is tried again; the world state is read again after a 500; news after 503s, never after a 403' {
+        $rtSlow -match '"n":2' -and $rtWorld.text -match '"n":2' -and -not $rtWorld.problem -and [int]$rtHits['/once500/worldState.php'] -eq 2 -and
+            $rtNews.status -eq 200 -and $rtNews.text -match '"n":3' -and [int]$rtHits['/flaky503/news.xml'] -eq 3 -and $rtNews403.status -eq 403 -and [int]$rtHits['/forbidden/news.xml'] -eq 1
+    }
+    Test-Check 'readiness 4: no try past the time budget; PANTHEON_RETRY_MS=0 means one try; only 5xx and timeouts count as worth another try' {
+        $rtBudget -match '503' -and [int]$rtHits['/always503/budget'] -eq 1 -and $rtBudgetMs -lt 4000 -and $rtOff -match '503' -and [int]$rtHits['/always503/off.json'] -eq 1 -and
+            (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('t', [System.Net.WebExceptionStatus]::Timeout))) -and
+            -not (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('n', [System.Net.WebExceptionStatus]::NameResolutionFailure))) -and
+            -not (Test-PantheonRetryable -Exception (New-Object System.InvalidOperationException('x'))) -and (Test-PantheonRetryable -Exception (New-Object System.TimeoutException('t')))
+    }
+
     # ---------- Bug hunt 2 (2026-12-18): the account import's helper side (BH2-008, BH2-012) ----------
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force   # later -Force imports of other modules took it out of this scope
     Test-Check 'BH2-008: a file that is not JSON is refused in plain words, not with the serializer''s error' {

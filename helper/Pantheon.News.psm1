@@ -25,6 +25,7 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-12-18, update readiness 4) tries again on 5xx and timeouts
 
 $script:NewsUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:NewsAgent = 'Pantheon (personal Warframe companion; reads DE feeds for its user)'
@@ -137,6 +138,17 @@ function Invoke-PantheonNewsGet {
         Write-PantheonNewsLog -Settings $Settings -Url ('file:' + $name) -Ok ($result.status -lt 400) -Bytes $result.text.Length -Problem $result.problem
         return $result
     }
+    # (2026-12-18, update readiness 4) A 5xx answer or no answer in time is tried again (the 'news' waits: 2 and 6 s);
+    # a 403 (the forum's bot check), a 404 or a 304 never is.
+    $result = Invoke-PantheonWithRetry -Kind 'news' -Action { Invoke-PantheonNewsGetOnce -Url $Url -Etag $Etag -LastModified $LastModified } -RetryIf {
+        param($r) ($r.status -ge 500 -and $r.status -le 599) -or ($r.status -eq 0 -and [string]$r.problem -match '(?i)timed? ?out|connection was closed|unable to connect|underlying connection') }
+    Write-PantheonNewsLog -Settings $Settings -Url $Url -Ok ($result.status -ge 200 -and $result.status -lt 400) -Bytes $result.text.Length -Problem $result.problem
+    return $result
+}
+
+function Invoke-PantheonNewsGetOnce {
+    # One GET to the network, as Invoke-PantheonNewsGet asks it: { status, text, etag, lastModified, problem }.
+    param([string]$Url, [string]$Etag = '', [string]$LastModified = '')
     $result = [pscustomobject]@{ status = 0; text = ''; etag = ''; lastModified = ''; problem = '' }
     try {
         $req = [System.Net.HttpWebRequest]::Create($Url)
@@ -167,7 +179,6 @@ function Invoke-PantheonNewsGet {
         if ($r) { try { $result.status = [int]$r.StatusCode } catch { }; try { $r.Close() } catch { } }
         $result.problem = $(if ($result.status -eq 304) { '' } else { $_.Exception.Message })
     } catch { $result.problem = [string]$_.Exception.Message }
-    Write-PantheonNewsLog -Settings $Settings -Url $Url -Ok ($result.status -ge 200 -and $result.status -lt 400) -Bytes $result.text.Length -Problem $result.problem
     return $result
 }
 
@@ -1552,7 +1563,7 @@ function Get-PantheonNewsStatus {
     }
 }
 
-Export-ModuleMember -Function Get-PantheonNewsFixtureName, ConvertFrom-PantheonNewsHtml, Get-PantheonNewsVersions, Get-PantheonNewsKind, Get-PantheonNewsAnnounced,
+Export-ModuleMember -Function Invoke-PantheonNewsGet, Get-PantheonNewsFixtureName, ConvertFrom-PantheonNewsHtml, Get-PantheonNewsVersions, Get-PantheonNewsKind, Get-PantheonNewsAnnounced,
     Get-PantheonNewsRelevance, ConvertFrom-PantheonNewsFeed, ConvertFrom-PantheonWorldNews, ConvertFrom-PantheonForumTopic, Test-PantheonNewsBotPage,
     Save-PantheonNewsPost, Update-PantheonNewsIndex, Get-PantheonNewsIndex, Get-PantheonNewsPost, Get-PantheonNewsPostFile, Set-PantheonNewsRelevance, Get-PantheonNewsState,
     Get-PantheonNewsOptions, Get-PantheonNewsWindows, Get-PantheonNewsDue, Get-PantheonNewsHabit, Update-PantheonNewsFeed, Update-PantheonWorldNews,
