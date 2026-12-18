@@ -27,7 +27,9 @@
       { id: 'muninn', menu: 'Account', name: 'Muninn', job: 'What you own', does: 'What you own', words: 'memory account inventory arsenal import alecaframe resources rivens' },
       { id: 'lugh', menu: 'Mastery', name: 'Lugh', job: 'Mastery', does: 'Mastery and progress', words: 'mastery rank quests star chart syndicates progress' },
       { id: 'lachesis', menu: 'Missions', name: 'Lachesis', job: 'Your missions', does: 'Your missions', row: true, words: 'fortune missions log rewards history last mission' },
-      { id: 'norns', menu: 'Changes', name: 'Norns', job: 'What changed', does: 'What changed in your account', words: 'timeline changes history between imports' }
+      { id: 'norns', menu: 'Changes', name: 'Norns', job: 'What changed', does: 'What changed in your account', words: 'timeline changes history between imports' },
+      // (Plan 50) Asked: "Friends page". Friends' accounts from the files they share; every other page stays on yours.
+      { id: 'friends', menu: 'Friends', name: 'Mitra', job: 'Friends', does: 'Your friends\' accounts, from their files', words: 'friends share shared account file compare friend import' }
     ] },
     { id: 'reference', name: 'Reference', pages: [
       { id: 'mimir', menu: 'Look up', name: 'Mímir', job: 'Look up an item', does: 'Look up any item', words: 'mimir knowledge search item drops enemies abilities game data patch almanac' },
@@ -155,6 +157,15 @@
       { id: 'game', label: 'The game', words: 'game files' },
       { id: 'wiki', label: 'Wiki tables', words: 'wiki tables' },
       { id: 'yours', label: 'Your data', words: 'your data' }
+    ],
+    friends: [
+      { id: 'overview', label: 'Overview', words: 'friend summary mastery rank' },
+      { id: 'arsenal', label: 'Arsenal', words: 'friend arsenal weapons warframes' },
+      { id: 'mods', label: 'Mods', words: 'friend mods arcanes' },
+      { id: 'quests', label: 'Quests and star chart', words: 'friend quests star chart' },
+      { id: 'standing', label: 'Standing', words: 'friend standing syndicates' },
+      { id: 'more', label: 'More', words: 'friend resources helminth focus credits platinum' },
+      { id: 'compare', label: 'Compare with mine', words: 'compare friend versus mine difference' }
     ],
     settings: [
       { id: 'look', label: 'Look', words: 'look theme motion performance' },

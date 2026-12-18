@@ -1567,6 +1567,8 @@ function renderMuninn() {
   tab.standing.push(listSection('Intrinsics', s.intrinsics, ['Class', 'Rank'], x => el('tr', {}, el('td', {}, x.name), el('td', {}, String(x.rank))), 'Filter intrinsics'));
   // How the account is loaded (the bar under the title) belongs to the Overview.
   tab.overview.unshift(parts.splice(2, 1)[0]);
+  // (Plan 50) Share my account: a picture, a readable file and a Pantheon file for a friend (app/js/friends.js).
+  if (typeof shareAccountSection === 'function') tab.overview.push(shareAccountSection());
   parts.push(subTabs('muninn', [
     { id: 'overview', label: 'Overview', draw: () => tab.overview },
     { id: 'arsenal', label: 'Arsenal', count: account.arsenal.length, draw: () => tab.arsenal },
@@ -3167,6 +3169,12 @@ function show(id) {
     // Keep a filter box being typed in: don't redraw under the user's cursor.
     if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && main.dataset.view === id) return;
     swapMain(main, id === 'muninn' ? renderMuninn() : id === 'norns' ? renderNorns() : renderLachesis(), id);
+    return;
+  }
+  if (id === 'friends' && typeof renderFriends === 'function') {
+    // (Plan 50) Mitra, friends' accounts (app/js/friends.js). Not redrawn under a filter box being typed in.
+    if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'file' && main.dataset.view === id) return;
+    swapMain(main, renderFriends(), id);
     return;
   }
   if (id === 'heimdall' && typeof renderHeimdall === 'function') {

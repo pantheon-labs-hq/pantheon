@@ -23,6 +23,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Connect.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Builds.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Friends.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
@@ -2567,6 +2568,32 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             if (-not (Remove-PantheonGearBuild -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
+        }
+        '/api/friends' {
+            # (Plan 50) Friends' account files kept for the Friends page (Pantheon.Friends.psm1): the list, newest first.
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ friends = @(Get-PantheonFriends -Settings $State.Settings) })
+        }
+        '/api/friends/file' {
+            # A kept file as it came; the page checks all of it (PantheonAccountShare.readAccountFile).
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $path = Get-PantheonFriendFilePath -Settings $State.Settings -Id ([string]$query['id'])
+            if (-not $path) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such friend' }; return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($path))
+        }
+        '/api/friends/import' {
+            # The file's text as the body (up to 16 MB: an account is larger than the 64 KB of other requests).
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            if ($request.ContentLength64 -gt 16MB) { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'The file is too large.' }; return }
+            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
+            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $result = Save-PantheonFriendFile -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
+        }
+        '/api/friends/delete' {
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            if (-not (Remove-PantheonFriendFile -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such friend' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/benches' {

@@ -29,6 +29,8 @@ const MYTH = {
     theme: 'Counsel: suggestions and comparisons: what to do next, and why.' },
   'Seshat': { from: 'Egyptian', origin: 'Goddess of writing, measuring and record keeping, who kept the royal accounts and marked out the ground for temples.',
     theme: 'The ledger: what things cost, what is held, and what comes in and goes out.' },
+  'Mitra': { from: 'Vedic (India)', origin: 'The god of friendship, of promises kept and of agreements between people; his name means "friend", and he keeps the bonds that hold people together.',
+    theme: 'Friends: the accounts your friends share with you, and how yours compares.' },
   'Lugh': { from: 'Irish', origin: 'A hero-god of the Tuatha De Danann, called Samildanach, "skilled in every art"; he was let into Tara because no one else there had all the skills at once.',
     theme: 'Mastery: how far your account has come, across everything.' },
   'Mímir': { from: 'Norse', origin: 'The wise one whose well under the world tree holds knowledge; Odin gave an eye to drink from it, and still asks Mímir\'s head for advice.',

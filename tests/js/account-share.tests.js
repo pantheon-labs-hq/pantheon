@@ -1,0 +1,61 @@
+// Tests for sharing an account as files (app/js/engine/account-share.js, plan 50), over a made-up inventory: what is
+// ticked goes in, what is not and what points at an account never does, a changed file is refused, and the readable
+// file says what was shared in the game's names.
+'use strict';
+
+(function (T) {
+  const S = window.PantheonAccountShare, A = window.PantheonAccount;
+  const NOW = Date.UTC(2026, 11, 17, 12, 0, 0);
+  const inventory = () => ({
+    AccountId: { $oid: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, GuildId: { $oid: 'bbbbbbbbbbbbbbbbbbbbbbbb' }, TradesRemaining: 7, PendingTrades: [{ ItemType: '/Made/Up/Trade' }],
+    PlayerLevel: 18, RegularCredits: 1234567, PremiumCredits: 99,
+    Suits: [{ ItemId: { $oid: 's1' }, ItemType: '/Made/Up/FrameA', XP: 900000, OwnerId: 'secret' }],
+    LongGuns: [{ ItemId: { $oid: 'g1' }, ItemType: '/Made/Up/GunA', XP: 1000 }],
+    XPInfo: [{ ItemType: '/Made/Up/FrameA', XP: 900000 }, { ItemType: '/Made/Up/GunA', XP: 1000 }],
+    Upgrades: [{ ItemId: { $oid: 'u1' }, ItemType: '/Made/Up/ModA', UpgradeFingerprint: '{"lvl":5}' }],
+    RawUpgrades: [{ ItemType: '/Made/Up/ModB', ItemCount: 3 }],
+    QuestKeys: [{ ItemType: '/Made/Up/QuestA', Completed: true }, { ItemType: '/Made/Up/QuestB' }],
+    Missions: [{ Tag: 'SolNode1', Completes: 2 }, { Tag: 'SolNode2', Completes: 0 }],
+    Affiliations: [{ Tag: 'NewLokaSyndicate', Standing: 5000, Title: 2 }], SupportedSyndicate: 'NewLokaSyndicate',
+    MiscItems: [{ ItemType: '/Made/Up/ResA', ItemCount: 40 }]
+  });
+
+  T('share (plan 50): the import file holds the in-game name and only the parts ticked; ids of the account, clan and trades never go in', () => {
+    const f = S.exportAccount(inventory(), ['arsenal', 'quests', 'nope'], 'Kestrel#123\uE000 ', NOW, '2026.12.17/abc');
+    const text = JSON.stringify(f);
+    return f.format === 'PANACCT1' && f.name === 'Kestrel#123' && f.madeAt === NOW && f.picks.join() === 'arsenal,quests'
+      && Object.keys(f.data).sort().join() === 'LongGuns,Missions,PlayerLevel,QuestKeys,Suits,XPInfo'
+      && !/AccountId|GuildId|TradesRemaining|PendingTrades|OwnerId|secret|RegularCredits|Upgrades|Affiliations|MiscItems/.test(text)
+      && f.data.Suits[0].ItemType === '/Made/Up/FrameA' && /^[0-9a-f]{8}$/.test(f.sum);
+  });
+
+  T('share (plan 50): a file is read back as written; a changed, cut or strange file is refused, and fields its picks do not name are dropped', () => {
+    const text = S.exportText(inventory(), ['arsenal', 'standing', 'credits'], 'Kestrel#123', NOW, 'v1');
+    const back = S.readAccountFile(text);
+    const changed = text.replace('"PlayerLevel":18', '"PlayerLevel":30'), cut = text.slice(0, text.length - 20);
+    // A file whose data holds a field of a part it does not name (sum made right): the field is dropped.
+    const sneaky = JSON.parse(text); sneaky.data.MiscItems = [{ ItemType: '/Made/Up/ResA', ItemCount: 1 }]; sneaky.data.AccountId = 'x';
+    sneaky.sum = S.sum(JSON.stringify({ format: sneaky.format, name: sneaky.name, madeAt: sneaky.madeAt, game: sneaky.game, picks: sneaky.picks, data: sneaky.data }));
+    const s2 = S.readAccountFile(JSON.stringify(sneaky));
+    return back.ok && back.file.name === 'Kestrel#123' && back.file.picks.join() === 'arsenal,standing,credits' && back.file.data.PlayerLevel === 18 && back.file.data.RegularCredits === 1234567
+      && back.file.data.Affiliations[0].Title === 2 && !S.readAccountFile(changed).ok && /changed or cut/.test(S.readAccountFile(changed).error)
+      && !S.readAccountFile(cut).ok && !S.readAccountFile('').ok && !S.readAccountFile('{"format":"OTHER"}').ok && !S.readAccountFile('not json').ok
+      && s2.ok && !('MiscItems' in s2.file.data) && !('AccountId' in s2.file.data);
+  });
+
+  T('share (plan 50): the readable file lists what was shared in plain words, with the in-game name, and nothing that was not', () => {
+    const r = S.readAccountFile(S.exportText(inventory(), ['arsenal', 'quests', 'standing', 'credits'], 'Kestrel#123', NOW, '2026.12.17/abc')).file;
+    const acc = A.buildAccount(r.data, [], {});
+    const text = S.readableAccount(acc, { name: r.name, madeAt: r.madeAt, game: r.game, picks: r.picks, quests: { total: 2, done: 1, list: [{ name: 'Quest A', state: 'done' }, { name: 'Quest B', state: 'started' }] } });
+    return /^Pantheon account: Kestrel#123\r\n/.test(text) && /Made 2026-12-17, game version 2026\.12\.17/.test(text) && /Mastery Rank: 18/.test(text)
+      && /Shared: Arsenal and mastery, Quests and star chart, Standing and syndicates, Credits and platinum/.test(text)
+      && /Quests done: 1 of 2/.test(text) && /Star chart missions completed: 1/.test(text) && /Pledged to: New Loka/.test(text) && /Credits: 1,234,567/.test(text)
+      && !/Mods and arcanes \(|Resources \(|\/Lotus\//.test(text);
+  });
+
+  T('share (plan 50): the preview counts and the file name come from the parts ticked and the name', () => {
+    const c = S.counts(inventory(), ['arsenal', 'mods', 'quests']);
+    return c.join(', ') === '2 items, 4 mod and arcane copies, 2 quests' && S.fileStem('Kestrel#123') === 'Kestrel#123-pantheon' && S.fileStem('  ') === 'account-pantheon'
+      && S.fileStem('A b/c') === 'A-b-c-pantheon' && S.PICKS.filter(p => p.on).map(p => p.id).join() === 'arsenal,mods,quests,standing';
+  });
+})(window.PantheonTest);

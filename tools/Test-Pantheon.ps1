@@ -7274,6 +7274,28 @@ info={
             $b.extras[0].polarities.mods[0] -eq 'AP_ATTACK' -and $b.extras[0].polarities.exilus -eq 'AP_TACTIC' -and $b.extras[0].arcane.rank -eq 5 -and $null -eq $b.extras[1].arcane -and -not $b.extras[0].PSObject.Properties['sneaky'] -and $b.extras[1].aura.rank -eq 5 -and
             @($dupe, $badId, $badPol | Where-Object { (Invoke-TestRequest -Path '/api/framebuilds/save' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
     }
+    # Plan 50: friends' account files for the Friends page (Pantheon.Friends.psm1). Made-up files; the page checks the sum.
+    $friendFile = { param($name, $picks) '{"format":"PANACCT1","name":"' + $name + '","madeAt":1765972800000,"game":"v1","picks":[' + $picks + '],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
+    Test-Check 'friends'' files: none at first; one is kept with its name and parts, read back as it came, listed, and deleted' {
+        $none = @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count
+        $text = & $friendFile 'Kestrel#123' '"arsenal","quests"'
+        $saved = Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body $text
+        $id = ($saved.Body | ConvertFrom-Json).friend.id
+        $list = @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends)
+        $back = Invoke-TestRequest -Path ('/api/friends/file?id=' + $id) -Headers $auth
+        $gone = Invoke-TestRequest -Path '/api/friends/delete' -Method 'POST' -Headers $auth -Body ('{"id":"' + $id + '"}')
+        $again = Invoke-TestRequest -Path '/api/friends/delete' -Method 'POST' -Headers $auth -Body ('{"id":"' + $id + '"}')
+        $after = Invoke-TestRequest -Path ('/api/friends/file?id=' + $id) -Headers $auth
+        $none -eq 0 -and $saved.Status -eq 200 -and $id -match '^f[0-9a-f]{12}$' -and $list.Count -eq 1 -and $list[0].name -eq 'Kestrel#123' -and (@($list[0].picks) -join ',') -eq 'arsenal,quests' -and
+            $list[0].importedAt -gt 0 -and $back.Status -eq 200 -and $back.Body -eq $text -and $gone.Status -eq 200 -and $again.Status -eq 404 -and $after.Status -eq 404 -and
+            @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count -eq 0
+    }
+    Test-Check 'friends'' files: not a Pantheon file, a cut file, a part Pantheon does not know, a name with < >, a bad id and a GET import are refused' {
+        $bad = @('{"format":"OTHER"}', ((& $friendFile 'A' '"arsenal"') -replace ',"sum":.*$', ''), (& $friendFile 'A' '"wallet"'), (& $friendFile '<b>A</b>' '"arsenal"'), 'not json')
+        @($bad | Where-Object { (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0 -and
+            @(400, 404) -contains (Invoke-TestRequest -Path '/api/friends/file?id=../../x' -Headers $auth).Status -and (Invoke-TestRequest -Path '/api/friends/import' -Headers $auth).Status -eq 405 -and
+            @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count -eq 0
+    }
     # Plan 28 step 4 (s52): saved companion, Archwing and Necramech builds (gear-builds.json).
     $gearBuild = { param($id, $name, $more) '{"id":"' + $id + '","name":"' + $name + '","kind":"companion","item":"/Lotus/Types/Sentinels/SentinelPowersuits/CarrierPowerSuit","mods":[{"id":"/Lotus/Upgrades/Mods/Sentinel/SentinelHealthMod","rank":10},null,{"id":"/Lotus/Upgrades/Mods/Sentinel/SentinelArmorMod","rank":3}],"frame":{"health":740,"shields":555.4,"armor":480}' + $more + '}' }
     Test-Check 'companion and vehicle builds: none at first; one is saved with only its checked fields, read back, replaced by id, and deleted' {

@@ -1,0 +1,387 @@
+// Sharing your account, and your friends' accounts (plan 50). Asked: "a 'share account' button/app that has an
+// import/export feature to see a friends account", "Include your in-game name", "I want 3 different files. An
+// infographic export of your account data, a data file that's human-readable, and a data file meant to be imported by
+// Pantheon", "Friends page".
+//
+// - Muninn's Overview has a "Share my account" box: pick the parts, check the in-game name, save a picture (PNG), a
+//   readable text file and a Pantheon file (engine/account-share.js makes the two files; the picture is drawn here).
+// - Mitra, the Friends page: open a friend's Pantheon file (kept by the helper, Pantheon.Friends.psm1), look around
+//   their account on tabs of its own, and compare it with yours. A friend's account is built apart from yours
+//   (friendView.account); the global account, and every other page, stay on your own.
+'use strict';
+
+const friendView = { list: null, busy: false, message: '', open: null };   // open: { id, file, account, mastery, quests, chart }
+
+// ---------- Saving a file ----------
+// The Save dialog where the browser has one (it lets the player choose the folder), else the Downloads folder.
+async function friendsSaveBlob(blob, name, description, mime, ext) {
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description, accept: { [mime]: [ext] } }] });
+      const w = await handle.createWritable(); await w.write(blob); await w.close();
+      return 'saved';
+    } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+  }
+  const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return 'downloaded';
+}
+
+// ---------- The picture ----------
+// The colours of the theme in use, read from the page, so the picture looks like Pantheon does.
+function friendsThemeColours() {
+  const cs = getComputedStyle(document.body), v = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
+  return { bg: v('--panel-solid', '#16181d'), text: v('--text', '#e8e6e1'), dim: v('--text-dim', '#9a978f'), accent: v('--accent', '#c9a45c'),
+    hot: v('--accent-hot', '#e0b96a'), ok: v('--ok', '#6fbf73'), line: v('--line', '#3a3d44'), font: cs.fontFamily || 'sans-serif' };
+}
+
+// The facts the picture and the Overview show, from an account and the parts shared.
+function friendsFacts(acc, o) {
+  const picks = o.picks || [], s = (acc && acc.summary) || {}, out = [];
+  if (picks.includes('arsenal')) {
+    out.push({ label: 'Mastery Rank', value: s.mr == null ? '?' : String(s.mr) });
+    if (o.mastery && o.mastery.total) out.push({ label: 'Mastered', value: o.mastery.mastered.toLocaleString(), note: 'of ' + o.mastery.total.toLocaleString() });
+    else out.push({ label: 'Arsenal', value: String((acc.arsenal || []).length), note: 'items' });
+  }
+  if (picks.includes('quests')) {
+    if (o.quests && o.quests.total) out.push({ label: 'Quests done', value: String(o.quests.done), note: 'of ' + o.quests.total });
+    if (o.chart && o.chart.total) out.push({ label: 'Star chart', value: String(o.chart.done), note: 'of ' + o.chart.total + ' nodes' });
+  }
+  if (picks.includes('mods')) out.push({ label: 'Mods and arcanes', value: (acc.mods || []).length.toLocaleString(), note: 'kinds' });
+  if (picks.includes('standing') && s.pledged) out.push({ label: 'Pledged to', value: s.pledged, small: true });
+  if (picks.includes('credits')) out.push({ label: 'Platinum', value: (Number(s.platinum) || 0).toLocaleString() });
+  return out;
+}
+
+// The account card: 1200 x 675, drawn on a canvas. o: { name, madeAt, picks, mastery, quests, chart }.
+function drawAccountCard(canvas, acc, o) {
+  const W = 1200, H = 675, c = friendsThemeColours(), x = canvas.getContext('2d'), picks = o.picks || [], s = (acc && acc.summary) || {};
+  canvas.width = W; canvas.height = H;
+  const font = (px, weight) => (weight || '') + ' ' + px + 'px ' + c.font;
+  const fit = (text, max) => { let t = String(text); if (x.measureText(t).width <= max) return t; while (t && x.measureText(t + '\u2026').width > max) t = t.slice(0, -1); return t + '\u2026'; };
+  x.fillStyle = c.bg; x.fillRect(0, 0, W, H);
+  x.strokeStyle = c.line; x.lineWidth = 2; x.strokeRect(1, 1, W - 2, H - 2);
+  x.fillStyle = c.accent; x.fillRect(0, 0, W, 6);
+  // The head: the in-game name, then what this is.
+  x.textBaseline = 'alphabetic'; x.fillStyle = c.text; x.font = font(46, '600');
+  x.fillText(fit(PantheonAccountShare.cleanName(o.name) || 'A Tenno', 820), 40, 78);
+  x.fillStyle = c.dim; x.font = font(20);
+  const d = new Date(Number(o.madeAt) || Date.now());
+  x.fillText('Warframe account, shared ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), 40, 112);
+  x.textAlign = 'right'; x.fillStyle = c.accent; x.font = font(22, '600'); x.fillText('PANTHEON', W - 40, 70); x.textAlign = 'left';
+  // The tiles.
+  const facts = friendsFacts(acc, o).slice(0, 5), tw = facts.length ? Math.floor((W - 80 - (facts.length - 1) * 16) / facts.length) : 0;
+  facts.forEach((f, i) => {
+    const tx = 40 + i * (tw + 16), ty = 140;
+    x.strokeStyle = c.line; x.lineWidth = 1.5; x.strokeRect(tx, ty, tw, 120);
+    x.fillStyle = c.dim; x.font = font(17); x.fillText(fit(f.label, tw - 32), tx + 16, ty + 32);
+    x.fillStyle = c.hot; x.font = font(f.small ? 26 : 44, '600'); x.fillText(fit(f.value, tw - 32), tx + 16, ty + (f.small ? 76 : 84));
+    if (f.note) { x.fillStyle = c.dim; x.font = font(16); x.fillText(fit(f.note, tw - 32), tx + 16, ty + 108); }
+  });
+  // Left: mastery by kind, as bars.
+  const heading = (t, hx, hy) => { x.fillStyle = c.text; x.font = font(22, '600'); x.fillText(t, hx, hy); };
+  const kinds = (o.mastery && o.mastery.kinds) || [];
+  if (picks.includes('arsenal') && kinds.length) {
+    heading('Mastered, by kind', 40, 310);
+    kinds.slice(0, 9).forEach((k, i) => {
+      const by = 334 + i * 32, share = k.total ? k.mastered / k.total : 0;
+      x.fillStyle = c.dim; x.font = font(16); x.fillText(fit(k.name, 150), 40, by + 16);
+      x.fillStyle = c.line; x.fillRect(200, by + 4, 360, 14);
+      x.fillStyle = c.ok; x.fillRect(200, by + 4, Math.round(360 * share), 14);
+      x.fillStyle = c.text; x.font = font(15); x.fillText(k.mastered + ' / ' + k.total, 574, by + 16);
+    });
+  } else if (picks.includes('arsenal')) {
+    heading('Arsenal', 40, 310);
+    const groups = new Map(); for (const a of acc.arsenal || []) groups.set(a.group, (groups.get(a.group) || 0) + 1);
+    [...groups].slice(0, 9).forEach(([g, n], i) => { x.fillStyle = c.dim; x.font = font(16); x.fillText(fit(g, 260), 40, 350 + i * 32); x.fillStyle = c.text; x.fillText(String(n), 320, 350 + i * 32); });
+  }
+  // Right: standing (highest ranks first), else the mods' kinds, else credits.
+  const rx = 720;
+  if (picks.includes('standing') && (s.standing || []).length) {
+    heading('Standing', rx, 310);
+    s.standing.slice().sort((a, b) => (Number(b.rank) || 0) - (Number(a.rank) || 0) || b.standing - a.standing).slice(0, 9).forEach((st, i) => {
+      const by = 350 + i * 32;
+      x.fillStyle = c.dim; x.font = font(16); x.fillText(fit(st.name, 280), rx, by);
+      x.fillStyle = c.text; x.textAlign = 'right'; x.fillText('rank ' + (st.rank == null ? '?' : st.rank), W - 40, by); x.textAlign = 'left';
+    });
+  } else if (picks.includes('mods')) {
+    heading('Mods', rx, 310);
+    const arc = (acc.mods || []).filter(m => m.kind === 'Arcane').length;
+    [['Mods', (acc.mods || []).length - arc], ['Arcanes', arc], ['Rivens', (acc.rivens || []).length]].forEach(([k, n], i) => {
+      x.fillStyle = c.dim; x.font = font(16); x.fillText(k, rx, 350 + i * 32); x.fillStyle = c.text; x.textAlign = 'right'; x.fillText(n.toLocaleString(), W - 40, 350 + i * 32); x.textAlign = 'left';
+    });
+  } else if (picks.includes('credits')) {
+    heading('Wallet', rx, 310);
+    [['Credits', s.credits], ['Platinum', s.platinum]].forEach(([k, n], i) => {
+      x.fillStyle = c.dim; x.font = font(16); x.fillText(k, rx, 350 + i * 32); x.fillStyle = c.text; x.textAlign = 'right'; x.fillText((Number(n) || 0).toLocaleString(), W - 40, 350 + i * 32); x.textAlign = 'left';
+    });
+  }
+  // The foot: what was shared.
+  x.strokeStyle = c.line; x.beginPath(); x.moveTo(40, H - 58); x.lineTo(W - 40, H - 58); x.stroke();
+  x.fillStyle = c.dim; x.font = font(15);
+  const credit = 'Made with Pantheon, a Warframe build planner', creditW = x.measureText(credit).width;
+  x.fillText(fit('Shared: ' + PantheonAccountShare.PICKS.filter(p => picks.includes(p.id)).map(p => p.label).join(', '), W - 80 - creditW - 32), 40, H - 26);
+  x.textAlign = 'right'; x.fillText(credit, W - 40, H - 26); x.textAlign = 'left';
+  return canvas;
+}
+
+// The mastery, quests and star chart an account has, from the game data in hand (each null without it).
+function friendsProgress(acc) {
+  const P = typeof PantheonProgress !== 'undefined' ? PantheonProgress : null, g = typeof gameFiles !== 'undefined' ? gameFiles : null;
+  return {
+    mastery: P && catalogue ? P.mastery(catalogue, acc) : null,
+    quests: P && g && g.ExportKeys ? P.quests(g.ExportKeys.ExportKeys || [], acc) : null,
+    chart: P && g && g.ExportRegions ? P.starChart(g.ExportRegions.ExportRegions || [], acc) : null
+  };
+}
+
+// ---------- Muninn: Share my account ----------
+const shareState = { name: null, picks: null };
+
+function shareAccountSection() {
+  return el('section', { class: 'card section share-account' },
+    el('h2', {}, 'Share my account'),
+    el('p', { class: 'dim' }, 'Make files to send a friend: a picture of your account, a text file anyone can read, and a file their Pantheon opens on its Friends page. You choose what goes in; your account id, clan, trades and mail never do.'),
+    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: () => openShareDialog() }, 'Share my account\u2026')));
+}
+
+async function shareDefaultName() {
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (!meta) return '';
+  try { const p = await api('/api/account/file?key=' + encodeURIComponent(meta.key) + '&name=source-de-profile.json'); return PantheonAccountShare.cleanName(p && p.displayName); } catch (e) { return ''; }
+}
+
+async function openShareDialog() {
+  if (!account || !accountInventory) return;
+  const S = PantheonAccountShare;
+  if (!shareState.picks) shareState.picks = new Set(S.PICKS.filter(p => p.on).map(p => p.id));
+  if (shareState.name === null) shareState.name = await shareDefaultName();
+  const dlg = el('dialog', { class: 'share-dialog', 'aria-label': 'Share my account' });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  const name = el('input', { class: 'field', type: 'text', maxlength: '40', value: shareState.name, 'aria-label': 'Your in-game name', placeholder: 'Your in-game name' });
+  const counts = el('p', { class: 'dim share-counts', role: 'status' }), canvas = el('canvas', { class: 'share-preview', role: 'img', 'aria-label': 'The picture that will be saved' });
+  const status = el('p', { class: 'share-status', role: 'status' });
+  const progress = friendsProgress(account);
+  const picks = () => S.cleanPicks([...shareState.picks]);
+  const draw = () => {
+    const p = picks();
+    counts.textContent = p.length ? 'In the files: ' + S.counts(accountInventory, p).join(', ') + (p.includes('helminth') || p.includes('credits') ? ', and the other parts ticked' : '') + '.' : 'Tick at least one part.';
+    drawAccountCard(canvas, account, Object.assign({ name: shareState.name, madeAt: Date.now(), picks: p }, progress));
+    for (const b of dlg.querySelectorAll('.share-save')) b.disabled = !p.length;
+  };
+  name.addEventListener('input', () => { shareState.name = S.cleanName(name.value); draw(); });
+  const boxes = S.PICKS.map(p => {
+    const box = el('input', Object.assign({ type: 'checkbox', 'data-pick': p.id }, shareState.picks.has(p.id) ? { checked: '' } : {}));
+    box.addEventListener('change', () => { if (box.checked) shareState.picks.add(p.id); else shareState.picks.delete(p.id); draw(); });
+    return el('label', { class: 'share-pick' }, box, el('span', {}, el('b', {}, p.label), el('span', { class: 'dim' }, p.holds)));
+  });
+  const game = () => (dataStatus && dataStatus.current ? String(dataStatus.current.buildLabel || dataStatus.current.build || '') : '');
+  const stem = () => S.fileStem(shareState.name);
+  const saved = (what, how) => { status.textContent = how === 'cancelled' ? '' : what + (how === 'downloaded' ? ' saved in your Downloads folder.' : ' saved.'); };
+  const savePicture = () => new Promise(res => canvas.toBlob(res, 'image/png')).then(b => friendsSaveBlob(b, stem() + '.png', 'Picture', 'image/png', '.png')).then(h => saved('The picture', h));
+  const saveText = () => {
+    const now = Date.now(), p = picks();
+    const text = S.readableAccount(account, Object.assign({ name: shareState.name, madeAt: now, game: game(), picks: p }, progress));
+    return friendsSaveBlob(new Blob([text], { type: 'text/plain' }), stem() + '.txt', 'Text file', 'text/plain', '.txt').then(h => saved('The text file', h));
+  };
+  const saveFile = () => {
+    const text = S.exportText(accountInventory, picks(), shareState.name, Date.now(), game());
+    return friendsSaveBlob(new Blob([text], { type: 'application/json' }), S.fileStem(shareState.name).replace(/-pantheon$/, '') + '.pantheon-account', 'Pantheon account file', 'application/json', '.pantheon-account')
+      .then(h => saved('The Pantheon file', h));
+  };
+  const btn = (label, fn, main) => el('button', { class: 'btn share-save ' + (main ? 'btn-main' : 'btn-secondary'), type: 'button', onclick: () => fn().catch(e => { status.textContent = 'Could not save: ' + ((e && e.message) || e); }) }, label);
+  dlg.append(el('div', { class: 'share-box' },
+    el('div', { class: 'share-head' }, el('h2', {}, 'Share my account'), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: close }, 'Close')),
+    el('label', { class: 'share-name' }, el('span', {}, 'In-game name'), name),
+    el('p', { class: 'dim' }, 'Your friend sees this name on the picture and in their Friends page. ' + (shareState.name ? 'Taken from your profile; change it if you like.' : 'Type it as it is in the game.')),
+    el('div', { class: 'share-picks no-names' }, ...boxes),
+    counts, canvas,
+    el('div', { class: 'row-actions share-buttons' }, btn('Save picture', savePicture, true), btn('Save readable text', saveText), btn('Save Pantheon file', saveFile)),
+    status,
+    el('p', { class: 'dim' }, 'Never in any file: your account id, your clan, trades, gifts, mail or log-in times.')));
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  document.body.append(dlg);
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  draw();
+}
+
+// ---------- Mitra: the Friends page ----------
+async function friendsLoadList() {
+  if (friendView.busy) return;
+  friendView.busy = true;
+  try { friendView.list = (await api('/api/friends')).friends || []; } catch (e) { friendView.list = []; friendView.message = 'Could not read the friends list: ' + ((e && e.message) || e); }
+  friendView.busy = false;
+  if (current === 'friends') show('friends');
+}
+
+async function friendsImport(file) {
+  if (!file) return;
+  friendView.message = '';
+  try {
+    if (file.size > 16 * 1024 * 1024) throw new Error('The file is too large to be a Pantheon account file.');
+    const text = await file.text(), check = PantheonAccountShare.readAccountFile(text);
+    if (!check.ok) throw new Error(check.error);
+    const answer = await fetch('/api/friends/import', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
+    const r = await answer.json().catch(() => ({}));
+    if (!answer.ok || !r.ok) throw new Error(r.error || ('HTTP ' + answer.status));
+    friendView.list = null;
+    await friendsLoadList();
+    await friendsOpen(r.friend.id);
+  } catch (e) { friendView.message = String((e && e.message) || e); if (current === 'friends') show('friends'); }
+}
+
+async function friendsOpen(id) {
+  friendView.message = '';
+  try {
+    await loadCatalogue();
+    const answer = await fetch('/api/friends/file?id=' + encodeURIComponent(id), { headers: { 'X-Pantheon-Token': TOKEN } });
+    if (!answer.ok) throw new Error('HTTP ' + answer.status);
+    const read = PantheonAccountShare.readAccountFile(await answer.text());
+    if (!read.ok) throw new Error(read.error);
+    const acc = PantheonAccount.buildAccount(read.file.data, catalogue, {});
+    friendView.open = Object.assign({ id, file: read.file, account: acc }, friendsProgress(acc));
+  } catch (e) { friendView.open = null; friendView.message = 'Could not open that file: ' + ((e && e.message) || e); }
+  if (current === 'friends') { show('friends'); window.scrollTo(0, 0); }
+}
+
+async function friendsDelete(f) {
+  const yes = typeof gameConfirm === 'function' ? await gameConfirm('Delete ' + (f.name || 'this friend') + '\'s file from Pantheon?', 'DELETE') : true;
+  if (!yes) return;
+  try { await postJson('/api/friends/delete', { id: f.id }); } catch (e) { friendView.message = 'Could not delete: ' + ((e && e.message) || e); }
+  if (friendView.open && friendView.open.id === f.id) friendView.open = null;
+  friendView.list = null;
+  friendsLoadList();
+}
+
+// A table with a filter box above it, open on its tab.
+function friendsTable(title, rows, heads, rowEl, filterLabel) {
+  const body = el('tbody'), f = el('input', { class: 'field', type: 'search', placeholder: filterLabel || 'Filter', 'aria-label': filterLabel || 'Filter' });
+  const draw = () => {
+    const w = f.value.trim().toLowerCase(), shown = rows.filter(r => !w || JSON.stringify(Object.values(r).filter(v => typeof v !== 'object')).toLowerCase().includes(w));
+    body.replaceChildren(...shown.slice(0, 600).map(rowEl));
+  };
+  f.addEventListener('input', draw); draw();
+  return el('section', { class: 'section' }, el('h2', {}, title + ' (' + rows.length.toLocaleString() + ')'), rows.length > 12 ? el('div', { class: 'row-actions' }, f) : null,
+    el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))), body)));
+}
+const friendsTd = v => el('td', {}, v == null ? '' : String(v));
+const friendsBest = m => Math.max(0, ...Object.keys(m.ranks || {}).map(Number).filter(Number.isFinite));
+
+function friendsFigures(facts) {
+  return el('div', { class: 'figures section' }, ...facts.map(f => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, f.label), el('div', { class: 'figure-value' }, f.value), f.note ? el('div', { class: 'figure-note' }, f.note) : null)));
+}
+
+// The Compare tab: the friend's figures beside yours, then what one has and the other does not, for the parts shared.
+function friendsCompare(o) {
+  const mine = account, out = [];
+  if (!mine) return [el('p', { class: 'dim' }, 'Load your own account in Muninn to compare.')];
+  const me = friendsProgress(mine), them = o.account, picks = o.file.picks, who = o.file.name || 'Your friend';
+  const rows = [];
+  const row = (label, a, b) => rows.push(el('tr', {}, el('td', {}, label), friendsTd(a), friendsTd(b)));
+  if (picks.includes('arsenal')) {
+    row('Mastery Rank', them.summary.mr, mine.summary.mr);
+    if (o.mastery && me.mastery) row('Mastered', o.mastery.mastered.toLocaleString(), me.mastery.mastered.toLocaleString());
+    row('Items owned', them.arsenal.length, mine.arsenal.length);
+  }
+  if (picks.includes('quests')) {
+    if (o.quests && me.quests) row('Quests done', o.quests.done, me.quests.done);
+    if (o.chart && me.chart) row('Star chart nodes', o.chart.done, me.chart.done);
+  }
+  if (picks.includes('mods')) row('Mods and arcanes (kinds)', them.mods.length, mine.mods.length);
+  if (picks.includes('credits')) { row('Credits', (Number(them.summary.credits) || 0).toLocaleString(), (Number(mine.summary.credits) || 0).toLocaleString()); row('Platinum', (Number(them.summary.platinum) || 0).toLocaleString(), (Number(mine.summary.platinum) || 0).toLocaleString()); }
+  out.push(el('section', { class: 'section' }, el('h2', {}, who + ' and you'), el('div', { class: 'table-wrap' }, el('table', { class: 'table' },
+    el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', {}, who), el('th', {}, 'You'))), el('tbody', {}, ...rows)))));
+  if (picks.includes('arsenal') && o.mastery && me.mastery) {
+    const mineKinds = new Map(me.mastery.kinds.map(k => [k.name, k]));
+    out.push(friendsTable('Mastered, by kind', o.mastery.kinds, ['Kind', who, 'You', 'Of'], k => el('tr', {}, friendsTd(k.name), friendsTd(k.mastered), friendsTd((mineKinds.get(k.name) || {}).mastered || 0), friendsTd(k.total))));
+  }
+  // What one has and the other does not, by item (one line each, the Parazon left out).
+  const diff = (a, b, key) => { const have = new Set(b.map(key)); const seen = new Set(); return a.filter(x => { const k = key(x); if (have.has(k) || seen.has(k)) return false; seen.add(k); return true; }); };
+  if (picks.includes('arsenal')) {
+    const theirs = them.arsenal.filter(a => a.group !== 'Parazon'), ours = mine.arsenal.filter(a => a.group !== 'Parazon');
+    out.push(friendsTable(who + ' has, you don\'t', diff(theirs, ours, a => a.type), ['Item', 'Kind', 'Their rank'], a => el('tr', {}, friendsTd(a.name), friendsTd(a.group), friendsTd(a.rank)), 'Filter these items'));
+    out.push(friendsTable('You have, ' + who + ' doesn\'t', diff(ours, theirs, a => a.type), ['Item', 'Kind', 'Your rank'], a => el('tr', {}, friendsTd(a.name), friendsTd(a.group), friendsTd(a.rank)), 'Filter these items'));
+  }
+  if (picks.includes('quests') && o.quests && me.quests) {
+    const done = new Set(me.quests.list.filter(q => q.state === 'done').map(q => q.id));
+    out.push(friendsTable('Quests ' + who + ' has done and you haven\'t', o.quests.list.filter(q => q.state === 'done' && !done.has(q.id)), ['Quest'], q => el('tr', {}, friendsTd(q.name))));
+  }
+  if (picks.includes('mods')) out.push(friendsTable('Mods ' + who + ' has, you don\'t', diff(them.mods, mine.mods, m => m.type), ['Name', 'Kind', 'Best rank'], m => el('tr', {}, friendsTd(m.name), friendsTd(m.kind), friendsTd(friendsBest(m))), 'Filter these mods'));
+  if (picks.includes('standing')) {
+    const yours = new Map((mine.summary.standing || []).map(s => [s.name, s]));
+    out.push(friendsTable('Standing', them.summary.standing || [], ['Syndicate', who + '\'s rank', 'Your rank'], s => el('tr', {}, friendsTd(s.name), friendsTd(s.rank), friendsTd((yours.get(s.name) || {}).rank))));
+  }
+  return out;
+}
+
+// One friend's account, on its tabs (only the parts they shared).
+function friendsAccountView(o) {
+  const a = o.account, s = a.summary || {}, picks = o.file.picks, who = o.file.name || 'Your friend';
+  const card = drawAccountCard(el('canvas', { class: 'share-preview', role: 'img', 'aria-label': who + '\'s account card' }), a, Object.assign({ name: o.file.name, madeAt: o.file.madeAt, picks }, o));
+  const saveCard = () => new Promise(res => card.toBlob(res, 'image/png')).then(b => friendsSaveBlob(b, PantheonAccountShare.fileStem(o.file.name) + '.png', 'Picture', 'image/png', '.png'));
+  const overview = [
+    el('p', { class: 'dim no-names' }, 'Shared ' + formatFriendDate(o.file.madeAt) + (o.file.game ? ', game version ' + o.file.game.split('/')[0] : '') + '. Shared: ' +
+      PantheonAccountShare.PICKS.filter(p => picks.includes(p.id)).map(p => p.label).join(', ') + '.'),
+    friendsFigures(friendsFacts(a, Object.assign({ picks }, o))),
+    el('div', { class: 'section' }, card, el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => saveCard() }, 'Save this picture')))
+  ];
+  const tabs = [{ id: 'overview', label: 'Overview', draw: () => overview }];
+  if (picks.includes('arsenal')) {
+    const items = a.arsenal.slice().sort((x, y) => String(x.group).localeCompare(String(y.group)) || String(x.name).localeCompare(String(y.name)));
+    tabs.push({ id: 'arsenal', label: 'Arsenal', count: items.length, draw: () => [friendsTable('Arsenal', items, ['Item', 'Kind', 'Rank', 'Mastered'], i => el('tr', {}, friendsTd(i.name), friendsTd(i.group), friendsTd(i.rank), friendsTd(i.mastered ? 'yes' : '')), 'Filter the arsenal')] });
+  }
+  if (picks.includes('mods')) {
+    tabs.push({ id: 'mods', label: 'Mods', count: a.mods.length, draw: () => [friendsTable('Mods and arcanes', a.mods.slice().sort((x, y) => String(x.name).localeCompare(String(y.name))), ['Name', 'Kind', 'Copies', 'Best rank'],
+      m => el('tr', {}, friendsTd(m.name), friendsTd(m.kind), friendsTd(m.copies), friendsTd(friendsBest(m))), 'Filter mods')] });
+  }
+  if (picks.includes('quests')) {
+    tabs.push({ id: 'quests', label: 'Quests and star chart', draw: () => {
+      const out = [];
+      if (o.quests) out.push(friendsFigures([{ label: 'Quests done', value: String(o.quests.done), note: 'of ' + o.quests.total }].concat(o.chart ? [{ label: 'Star chart nodes', value: String(o.chart.done), note: 'of ' + o.chart.total }] : [])),
+        friendsTable('Quests', o.quests.list.filter(q => q.state !== 'not started'), ['Quest', 'State'], q => el('tr', {}, friendsTd(q.name), friendsTd(q.state))));
+      if (o.chart) out.push(friendsTable('Star chart', o.chart.planets, ['Planet', 'Done', 'Of', 'Steel Path'], p => el('tr', {}, friendsTd(p.name), friendsTd(p.done), friendsTd(p.total), friendsTd(p.steel))));
+      if (!out.length) out.push(el('p', { class: 'dim' }, 'Game data is still loading.'));
+      return out;
+    } });
+  }
+  if (picks.includes('standing')) {
+    tabs.push({ id: 'standing', label: 'Standing', draw: () => [s.pledged ? el('p', {}, 'Pledged to ' + s.pledged + '.') : null,
+      friendsTable('Standing', s.standing || [], ['Syndicate', 'Rank', 'Standing'], x => el('tr', {}, friendsTd(x.name), friendsTd(x.rank), friendsTd(x.standing.toLocaleString())))] });
+  }
+  if (picks.includes('resources') || picks.includes('helminth') || picks.includes('credits')) {
+    tabs.push({ id: 'more', label: 'More', draw: () => {
+      const out = [];
+      if (picks.includes('credits')) out.push(friendsFigures([{ label: 'Credits', value: (Number(s.credits) || 0).toLocaleString() }, { label: 'Platinum', value: (Number(s.platinum) || 0).toLocaleString() }]));
+      if (picks.includes('helminth')) out.push(friendsTable('Intrinsics', s.intrinsics || [], ['Class', 'Rank'], x => el('tr', {}, friendsTd(x.name), friendsTd(x.rank))));
+      if (picks.includes('resources')) out.push(friendsTable('Resources', a.resources || [], ['Name', 'Count'], r => el('tr', {}, friendsTd(r.name), friendsTd(r.count.toLocaleString())), 'Filter resources'),
+        friendsTable('Blueprints', a.blueprints || [], ['Name', 'Count'], r => el('tr', {}, friendsTd(r.name), friendsTd(r.count)), 'Filter blueprints'));
+      return out;
+    } });
+  }
+  tabs.push({ id: 'compare', label: 'Compare with mine', draw: () => friendsCompare(o) });
+  return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
+    subTabs('friends', tabs)];
+}
+
+function formatFriendDate(ms) { return new Date(Number(ms) || 0).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+
+function renderFriends() {
+  const parts = [el('h1', {}, 'Mitra'), el('p', { class: 'lead' }, 'Your friends\' accounts, from the files they share with you. Every other page stays on your own account.')];
+  if (friendView.message) parts.push(plainStatus(friendView.message));
+  if (friendView.list === null) { friendsLoadList(); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your friends\' files\u2026')); return parts; }
+  if (friendView.open) { parts.push(...friendsAccountView(friendView.open)); return parts; }
+  const input = el('input', { type: 'file', accept: '.pantheon-account,application/json', class: 'field', 'aria-label': 'A friend\'s Pantheon account file' });
+  input.addEventListener('change', () => friendsImport(input.files && input.files[0]));
+  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Open a friend\'s file'),
+    el('p', { class: 'dim' }, 'A .pantheon-account file a friend saved from Muninn\'s "Share my account". Pantheon keeps a copy here, so it is in this list next time. Nothing is sent anywhere.'),
+    el('div', { class: 'row-actions' }, input)));
+  if (!friendView.list.length) { parts.push(el('p', { class: 'dim' }, 'No friends\' files yet.')); return parts; }
+  parts.push(el('section', { class: 'section' }, el('h2', {}, 'Friends (' + friendView.list.length + ')'),
+    el('ul', { class: 'plain friends-list' }, ...friendView.list.map(f => el('li', { class: 'friend-row' },
+      el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: () => friendsOpen(f.id) }, 'Open'),
+      el('b', { class: 'no-names' }, f.name || 'A friend'),
+      el('span', { class: 'dim no-names' }, 'shared ' + formatFriendDate(f.madeAt) + ' \u00B7 ' + PantheonAccountShare.PICKS.filter(p => (f.picks || []).includes(p.id)).map(p => p.label).join(', ')),
+      el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => friendsDelete(f) }, 'Delete'))))));
+  return parts;
+}
