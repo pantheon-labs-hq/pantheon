@@ -161,7 +161,9 @@ function ConvertFrom-PantheonInventoryText {
     # Returns the inventory as a dictionary, unwrapping AlecaFrame's {InventoryJson: "..."} wrapper.
     param([string]$Text)
     $serializer = New-PantheonSerializer
-    $value = $serializer.DeserializeObject($Text.TrimStart([char]0xFEFF))
+    # (BH2-008) The serializer's own error ("Invalid JSON primitive: ...") means nothing to a player.
+    try { $value = $serializer.DeserializeObject($Text.TrimStart([char]0xFEFF)) }
+    catch { throw 'That file is not an inventory (it is not JSON).' }
     for ($depth = 0; $depth -lt 6; $depth++) {
         if (-not ($value -is [System.Collections.IDictionary])) { break }
         if ($value.ContainsKey('Suits') -or $value.ContainsKey('MiscItems')) { return $value }
@@ -655,8 +657,16 @@ function Import-PantheonInventory {
     $accounts = @(Get-PantheonAccounts -Settings $Settings)
     $existing = @($accounts | Where-Object { $_.key -eq $key })
     $name = 'Account (MR ' + $(if ($inventory.ContainsKey('PlayerLevel')) { $inventory['PlayerLevel'] } else { '?' }) + ')'
-    if ($existing.Count -gt 0 -and $existing[0].name) { $name = $existing[0].name }
+    # (BH2-012) A name the player chose is kept; the default one follows the mastery rank. A list from before
+    # 'named' was kept: a name that is not of the default's form was chosen.
+    $chosen = $false
+    if ($existing.Count -gt 0 -and $existing[0].name) {
+        $wasNamed = $existing[0].PSObject.Properties.Name -contains 'named'
+        $chosen = $(if ($wasNamed) { [bool]$existing[0].named } else { [string]$existing[0].name -notmatch '^Account \(MR [0-9?]+\)$' })
+        if ($chosen) { $name = $existing[0].name }
+    }
     $meta = [ordered]@{ key = $key; name = $name; source = $Source; importedAt = $now; sourceTime = $SourceTime; mr = $(if ($inventory.ContainsKey('PlayerLevel')) { [int]$inventory['PlayerLevel'] } else { $null }) }
+    if ($chosen) { $meta.named = $true }
     $accounts = @($accounts | Where-Object { $_.key -ne $key }) + @([pscustomobject]$meta)
     Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     Write-PantheonJsonFile -Path (Join-Path $dir 'meta.json') -Json ($meta | ConvertTo-Json)
@@ -701,6 +711,8 @@ function Set-PantheonAccountName {
     $hit = @($accounts | Where-Object { $_.key -eq $Key })
     if ($hit.Count -eq 0) { return $false }
     $hit[0].name = $Name
+    # (BH2-012) Marked as the player's own, so a later import keeps it rather than the "Account (MR n)" default.
+    $hit[0] | Add-Member -NotePropertyName named -NotePropertyValue $true -Force
     Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     return $true
 }

@@ -9418,6 +9418,34 @@ info={
         if ($ledDiff.Count -or $ledMade -lt 4) { throw "$ledMade kept answers compared (4 at least), $($ledDiff.Count) different" }
         $true }
 
+    # ---------- Bug hunt 2 (2026-12-18): the account import's helper side (BH2-008, BH2-012) ----------
+    Test-Check 'BH2-008: a file that is not JSON is refused in plain words, not with the serializer''s error' {
+        $bhSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'bh2-notjson') }
+        $bhBad = Import-PantheonInventory -Settings $bhSet -Text 'this is a made-up text file, not an inventory' -Source 'json'
+        -not $bhBad.ok -and $bhBad.problem -eq 'That file is not an inventory (it is not JSON).'
+    }
+    Test-Check 'BH2-012: the default account name follows the mastery rank on each import; a name the player chose is kept' {
+        $bhSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'bh2-name') }
+        $bhInv = $(New-TestInventoryJson) | ConvertFrom-Json
+        [void](Import-PantheonInventory -Settings $bhSet -Text ($bhInv | ConvertTo-Json -Depth 8 -Compress) -Source 'json'); Start-Sleep -Milliseconds 5
+        $bhFirst = @(Get-PantheonAccounts -Settings $bhSet)[0]
+        $bhInv.PlayerLevel = 13
+        [void](Import-PantheonInventory -Settings $bhSet -Text ($bhInv | ConvertTo-Json -Depth 8 -Compress) -Source 'json'); Start-Sleep -Milliseconds 5
+        $bhSecond = @(Get-PantheonAccounts -Settings $bhSet)[0]
+        [void](Set-PantheonAccountName -Settings $bhSet -Key $bhSecond.key -Name 'Made Up Main')
+        $bhInv.PlayerLevel = 14
+        [void](Import-PantheonInventory -Settings $bhSet -Text ($bhInv | ConvertTo-Json -Depth 8 -Compress) -Source 'json'); Start-Sleep -Milliseconds 5
+        $bhThird = @(Get-PantheonAccounts -Settings $bhSet)[0]
+        # A list from before 'named' was kept: a name not of the default's form counts as chosen.
+        $bhOld = @(Get-PantheonAccounts -Settings $bhSet); $bhOld[0].PSObject.Properties.Remove('named'); $bhOld[0].name = 'Old Chosen Name'
+        Save-PantheonAccountList -Settings $bhSet -Accounts $bhOld
+        $bhInv.PlayerLevel = 15
+        [void](Import-PantheonInventory -Settings $bhSet -Text ($bhInv | ConvertTo-Json -Depth 8 -Compress) -Source 'json')
+        $bhFourth = @(Get-PantheonAccounts -Settings $bhSet)[0]
+        $bhFirst.name -eq 'Account (MR 12)' -and $bhSecond.name -eq 'Account (MR 13)' -and $bhThird.name -eq 'Made Up Main' -and $bhThird.named -eq $true -and
+            $bhFourth.name -eq 'Old Chosen Name' -and $bhFourth.named -eq $true -and $bhFourth.mr -eq 15
+    }
+
     $stop = Invoke-TestRequest -Path '/api/stop' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token }
     Test-Check 'stop with token answers 200' { $stop.Status -eq 200 }
     $finished = $handle.AsyncWaitHandle.WaitOne(5000)
