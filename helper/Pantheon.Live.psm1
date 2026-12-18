@@ -1356,6 +1356,9 @@ $script:LiveRules = @(
     @{ key = 'OnAgentCreated /Npc/Necramech'; rx = 'OnAgentCreated /Npc/Necramech(?<k>VoidRig|Voidrig|Bonewidow)Agent'; name = 'mode'; what = 'necramech' }
     @{ key = 'summon console cooldown'; rx = 'NecramechSummonConsole\.lua: Starting summon console cooldown: (?<s>\d+) sec'; name = 'mode'; what = 'ownMech' }
     @{ key = 'persistent enemy wins'; rx = 'LotusGameRules\.lua: persistent enemy wins! leaving'; name = 'mode'; what = 'bossLeft' }
+    # (2026-12-18, Wave B, a kept log's failed Mobile Defense) The data terminal destroyed: the mission fails (the outcome
+    # comes from EndOfMatch two seconds later; this says why).
+    @{ key = 'Mobile Defense: Defense avatar health reached 0'; rx = 'Mobile Defense: Defense avatar health reached 0\s*$'; name = 'mode'; what = 'mdTerminalLost' }
     @{ key = 'FocusBoost.lua: Awarding'; rx = 'FocusBoost\.lua: Awarding\s+(?<n>\d+)'; name = 'mode'; what = 'focus' }
     # (2026-12-11, checked by opening every menu in the game) The Esc menu is 'CmdShowPauseMenu'; the controls going back
     # to the player are 'ActivateActionSet: Warframe' (a Portau table and every screen are 'Menu', and a screen loading
@@ -2019,6 +2022,7 @@ function Add-PantheonLiveModeLine {
             }
         }
         'focus' { $A.focus = [long]$A.focus + $n; & $ev 'extra' ("Focus orb: +$n Focus") }
+        'mdTerminalLost' { & $ev 'objective' 'The data terminal was destroyed: the mission fails' -Notify }
     }
 }
 

@@ -3035,6 +3035,16 @@
       "prefix": "Script [Info]: ZarimanSurvivalCorruptionBehavior.lua: ",
       "status": "watch",
       "note": "Void Cascade: a wraith out of a pillar"
+    },
+    {
+      "prefix": "Script [Info]: ProceduralLevel.lua: Empowered Enemies: ",
+      "status": "noise",
+      "note": "(2026-12-18, Wave B) the Eximus spawn rate set for the squad's size; the squad is read from its own lines"
+    },
+    {
+      "prefix": "Script [Info]: MobileDefense.lua: Mobile Defense: Mission failed!",
+      "status": "noise",
+      "note": "(2026-12-18, Wave B) after the terminal's health reached 0 (read live); the outcome is read from EndOfMatch two seconds later"
     }
   ]
 }

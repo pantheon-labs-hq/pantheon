@@ -6930,6 +6930,16 @@ info={
             (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: SurvivalMission.lua: Survival: Host reward #') -eq 'watch' -and
             $null -eq (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]: a line nothing knows')
     }
+    # (2026-12-18, Wave B) Mobile Defense's terminal destroyed is told live (its outcome comes from EndOfMatch), the
+    # mode's own "Mission failed!" and the Eximus rate set for the squad's size are noise.
+    $mdl = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $mdl -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location SolNode1',
+        '80.000 Script [Info]: MobileDefense.lua: Mobile Defense: Defense avatar health reached 0', '80.000 Script [Info]: MobileDefense.lua: Mobile Defense: Mission failed!')
+    Test-Check 'Log watcher (2026-12-18): Mobile Defense''s terminal destroyed is told; its "Mission failed!" and the Empowered Enemies line are noise' {
+        @($mdl.events | Where-Object { $_.text -eq 'The data terminal was destroyed: the mission fails' }).Count -eq 1 -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: MobileDefense.lua: Mobile Defense: Mission failed!') -eq 'noise' -and
+            (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: ProceduralLevel.lua: Empowered Enemies: num players changed to #. Eximus cooldown is now #.# (x#.# mult)') -eq 'noise' }
     Remove-Item -LiteralPath $lwRoot -Recurse -Force -ErrorAction SilentlyContinue
     # The helper loads the watcher in its own scope, where the live module's functions are not seen unless it imports them.
     $lwAlone = @(powershell -NoProfile -ExecutionPolicy Bypass -Command "Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.LogWatch.psm1')'; `$w = New-PantheonLogWatchState -Root '$lwRoot-alone' -CatalogPath ''; Add-PantheonLogWatchLines -Watch `$w -Lines @('1.0 AI [Info]: OnAgentCreated /Npc/FooAgent1 Live') -NowMs 1 -Names @(); `$w.counts.read" 2>&1 | ForEach-Object { "$_" }) -join ' '
