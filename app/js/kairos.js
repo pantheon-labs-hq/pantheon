@@ -61,7 +61,9 @@ function kairosNode(code) {
 // the same rules the helper uses for phone alerts while the page is closed).
 function kairosWanted() {
   if (typeof PantheonGoals === 'undefined' || !gameFiles || !gameFiles.ExportRecipes || !catalogue || typeof ganeshaGoals === 'undefined' || !ganeshaGoals) return [];
-  return PantheonWatch.wanted(ganeshaGoals, { recipes: gameFiles.ExportRecipes.ExportRecipes || [], byId: catalogueById, account, dropIndex: typeof dropIndex !== 'undefined' ? dropIndex : null });
+  // (BH3-063) Planned as Ganesha plans: gear the Market sells built is bought, gear that comes with other gear is not looked for.
+  return PantheonWatch.wanted(ganeshaGoals, { recipes: gameFiles.ExportRecipes.ExportRecipes || [], byId: catalogueById, account, dropIndex: typeof dropIndex !== 'undefined' ? dropIndex : null,
+    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
 }
 function kairosRelicRewards(id) { return PantheonWatch.relicRewards(catalogueById, id); }
 

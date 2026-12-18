@@ -52,7 +52,8 @@
     } catch (e) { put(); throw e; }
   })());
 
-  T('BH3-012: ganeshaTablesRead asks for the shop list and the wiki lines and settles once both are read (for Cephalon, which plans once)', () => firstRead.then(() => true, () => true).then(() => {
+  let tablesRead = Promise.resolve();
+  T('BH3-012: ganeshaTablesRead asks for the shop list and the wiki lines and settles once both are read (for Cephalon, which plans once)', () => tablesRead = firstRead.then(() => true, () => true).then(() => {
     const was = [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch];
     const asked = [];
     window.fetch = url => { asked.push(url); return Promise.resolve({ ok: true, json: () => Promise.resolve(/vendors/.test(url) ? { data: { shops: {}, wares: [] } } : { data: {} }) }); };
@@ -102,4 +103,27 @@
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;
   });
+  // ---------- Follow-ups (the callers outside the goal files) ----------
+  // window's names set for one call, then put back as they were (a name not there before is deleted).
+  const withGlobals = (set, fn) => {
+    const had = Object.keys(set).map(k => [k, Object.prototype.hasOwnProperty.call(window, k), window[k]]);
+    const back = () => { for (const [k, own, v] of had) { if (own) window[k] = v; else delete window[k]; } };
+    Object.assign(window, set);
+    let out;
+    try { out = fn(); } catch (e) { back(); throw e; }
+    if (out && typeof out.then === 'function') return out.then(v => { back(); return v; }, e => { back(); throw e; });
+    back();
+    return out;
+  };
+
+  T('BH3-063 follow-up: Kairos\'s page asks the world for the Aklex goal itself, not for the Lex the Market sells built', () => withGlobals({
+    gameFiles: { ExportRecipes: { ExportRecipes: recipes } }, catalogue: rows, catalogueById: new Map(rows.map(r => [r.id, r])), account: account(0),
+    dropIndex: null, ganeshaBought: bought, ganeshaComesWith: () => null
+  }, () => {
+    // (Ganesha's goals are its own let, not a window name: set and put back here.)
+    const saved = ganeshaGoals;
+    ganeshaGoals = [{ id: 'g1', item: AKLEX, count: 1 }];
+    try { const ids = kairosWanted().map(w => w.id); return !ids.includes(LEX) && ids.includes(AKLEX); } finally { ganeshaGoals = saved; }
+  }));
+
 })(window.PantheonTest);

@@ -9455,6 +9455,20 @@ info={
         $r.ok -and $r.wanted -eq 3 -and $doc.signature -eq 'test-sig' -and $doc.at -eq 1700000000000 -and $doc.account -eq $false -and $need.Count -eq 1 -and $need[0].count -eq 5 -and $need[0].name -eq 'Test Fieldron' -and
         $doc.list.nodes.SolNode97 -eq 'Test Node (Earth)' -and -not $empty.ok -and $empty.problem -eq 'No game data yet' -and -not (Test-Path (Join-Path $scratch 'unused.json'))
     }
+    Test-Check 'BH3-063: the helper''s watch list reads the wiki''s acquisition lines, so an Aklex goal does not watch the world for the Lex the Market sells built' {
+        $lexRaw = Join-Path $scratch 'watch-raw-lex'
+        New-Item -ItemType Directory -Force -Path $lexRaw | Out-Null
+        $lex = '/Lotus/Weapons/Tenno/Pistol/HeavyPistol'; $aklex = '/Lotus/Weapons/Tenno/Akimbo/AkLexPistols'
+        [System.IO.File]::WriteAllText((Join-Path $lexRaw 'ExportWeapons.json'), (ConvertTo-Json -Depth 6 -Compress -InputObject @{ ExportWeapons = @(
+            @{ uniqueName = $lex; name = 'Lex'; productCategory = 'Pistols'; slot = 0 }, @{ uniqueName = $aklex; name = 'Aklex'; productCategory = 'Pistols'; slot = 0 }) }))
+        [System.IO.File]::WriteAllText((Join-Path $lexRaw 'ExportRecipes.json'), (ConvertTo-Json -Depth 6 -Compress -InputObject @{ ExportRecipes = @(
+            @{ uniqueName = '/Lotus/Types/Recipes/Weapons/AklexBlueprint'; resultType = $aklex; buildPrice = 15000; buildTime = 43200; consumeOnUse = $true; num = 1; ingredients = @(@{ ItemType = $lex; ItemCount = 2 }) }) }))
+        $lexOut = Join-Path $scratch 'watch-lex.json'
+        $r = Update-PantheonWatchList -AppRoot $appRoot -RawDir $lexRaw -InventoryPath '' -GoalsJson ('[{"id":"goalwatchlex00001","item":"' + $aklex + '","count":1}]') -OutPath $lexOut -Signature 'lex-sig' -NowMs 1700000000000
+        $ids = @(([System.IO.File]::ReadAllText($lexOut) | ConvertFrom-Json).list.wanted | ForEach-Object { $_.id })
+        if (-not ($r.ok -and $ids -contains $aklex -and $ids -notcontains $lex)) { throw ('wanted: ' + ($ids -join ', ')) }
+        $true
+    }
     Test-Check 'R143: the round sends what the world gives for a goal once, only while phone alerts are on, by the page''s wording' {
         $roundState = [pscustomobject]@{ Settings = $watchSettings; Watch = [pscustomobject]@{ lastSentAt = 0L } }
         $nowR = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # after the made-up world's booster and alert: only the invasion counts

@@ -79,13 +79,17 @@ function Update-PantheonWatchList {
     $drops = Join-Path $RawDir 'Drops.json'
     if (Test-Path -LiteralPath $drops -PathType Leaf) { $globals.__drops = [System.IO.File]::ReadAllText($drops, $script:Utf8NoBom) }
     if ($InventoryPath -and (Test-Path -LiteralPath $InventoryPath -PathType Leaf)) { $globals.__inventory = [System.IO.File]::ReadAllText($InventoryPath, $script:Utf8NoBom) }
+    # (BH3-063) The wiki's acquisition lines, shipped with the app: gear the Market sells built is bought, not looked for.
+    $globals.__acquisition = ''
+    $acq = Join-Path $AppRoot 'data\wiki\acquisition.json'
+    if (Test-Path -LiteralPath $acq -PathType Leaf) { $globals.__acquisition = [System.IO.File]::ReadAllText($acq, $script:Utf8NoBom) }
     $globals.__keys = ConvertTo-Json -InputObject @($keys) -Compress
     $step = @'
 (function (g) {
   var files = {};
   JSON.parse(g.__keys).forEach(function (k) { files[k] = JSON.parse(g['__file_' + k]); g['__file_' + k] = null; });
   var list = PantheonWatch.watchList({ files: files, drops: g.__drops ? JSON.parse(g.__drops) : null, inventory: g.__inventory ? JSON.parse(g.__inventory) : null, goals: JSON.parse(g.__goals || '[]'),
-    shops: g.__shops ? JSON.parse(g.__shops) : null, now: Number(g.__now) });
+    shops: g.__shops ? JSON.parse(g.__shops) : null, now: Number(g.__now), acquisition: g.__acquisition ? JSON.parse(g.__acquisition) : null });
   return JSON.stringify(list);
 })(this);
 '@
