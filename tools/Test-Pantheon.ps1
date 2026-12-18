@@ -1063,6 +1063,12 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $b13W.ok -and $b13S.videos.Count -eq 1901 -and $b13S.videos.Contains('Fixture0777') -and $b13S.videos.Contains('W0000000000') -and -not $b13S.videos.Contains('W0000000001') -and
             $b13S.videos.Contains('W0000001999') -and -not $b13F.ok -and $b13F.problem -match '2,000'
     }
+    # BH3-029: the next check is never before now (a channel never read is due now, not at 01:00 in 1970).
+    $b29Set = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh29'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh29') }
+    New-Item -ItemType Directory -Force -Path $b29Set.DataRoot, $b29Set.ConfigRoot | Out-Null
+    [void](Set-PantheonVideosKey -Settings $b29Set -Key $vKey)
+    $b29Next = (Get-PantheonVideosList -Settings $b29Set -NowMs $vNow).nextAt
+    Test-Check 'videos BH3-029: a channel never read makes the next check now, not an hour after 1970' { $b29Next -eq $vNow }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).

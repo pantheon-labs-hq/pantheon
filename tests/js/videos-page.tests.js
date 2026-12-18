@@ -68,4 +68,20 @@
     eq([input.value, problem && problem.textContent, vids.message], ['made-up link', 'Made-up refusal', '']);
     return true;
   })));
+
+  T('Videos BH3-034: the date filter says "Published or added" and counts back from now (last 24 hours, 7 and 30 days)', withStub(async () => {
+    answer = list();
+    let box = mount('all'); await vids.loading;
+    const sel = Array.from(box.querySelectorAll('label.vid-filter')).find(l => /Published/.test(l.textContent));
+    eq([sel && sel.firstChild.textContent.trim(), Array.from(sel.querySelectorAll('option')).map(o => o.textContent)], ['Published or added', ['Any time', 'Last 24 hours', 'Last 7 days', 'Last 30 days']]);
+    return true;
+  }));
+
+  T('Videos BH3-035: a key YouTube refused is said in "Your YouTube key", which opens, not "saved"', withStub(async () => {
+    answer = list({ keySet: true, channels: [{ id: CH1, title: 'Made-up Builds Channel', tags: [], starter: false, checkedAt: 1, okAt: 0, problem: 'YouTube refused the key: check it in "Your YouTube key"', backoffUntil: 0, count: 0 }] });
+    const box = mount('follow'); await vids.loading;
+    const sec = box.querySelector('details.vid-key');
+    eq([sec.open, /refused it/.test(sec.querySelector('summary').textContent), !!sec.querySelector('[role="alert"]')], [true, true, true]);
+    return true;
+  }));
 })(window.PantheonTest);

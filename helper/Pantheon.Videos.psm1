@@ -635,11 +635,13 @@ function Invoke-PantheonVideosStep {
 }
 
 function Get-PantheonVideosNextAt {
-    param($Settings, $Store)
+    # When the next check is due: never before now (BH3-029: a channel never read, or one overdue, is due now).
+    param($Settings, $Store, [long]$NowMs = 0)
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
     if (-not (Get-PantheonVideosKey -Settings $Settings)) { return $null }
     $next = [long]::MaxValue
     foreach ($c in @($Store.channels)) { $k = Get-PantheonVideosChannelKept -Settings $Settings -Id $c.id; $next = [Math]::Min($next, [Math]::Max([long]$k.checkedAt + $script:VidEveryMs, [long]$k.backoffUntil)) }
-    return $(if ($next -eq [long]::MaxValue) { $null } else { $next })
+    return $(if ($next -eq [long]::MaxValue) { $null } else { [Math]::Max($next, $NowMs) })
 }
 
 function Resolve-PantheonVideosChannel {
@@ -851,7 +853,7 @@ function Get-PantheonVideosList {
     foreach ($k in @($kept.Keys | Sort-Object)) { if ($kept[$k].url) { $iconMap[$k] = $kept[$k].url } }
     $mine = [ordered]@{}
     foreach ($id in @($store.videos.Keys)) { $e = $store.videos[$id]; $mine[$id] = [ordered]@{ tags = @($e.tags); declined = @($e.declined); watched = [bool]$e.watched } }
-    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); icons = $iconMap; damaged = $(if ($store.Contains('damaged')) { [string]$store.damaged } else { '' }); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
+    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); icons = $iconMap; damaged = $(if ($store.Contains('damaged')) { [string]$store.damaged } else { '' }); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store -NowMs $NowMs) }
 }
 
 Export-ModuleMember -Function Get-PantheonVideosFixtureName, Invoke-PantheonVideosGet, Get-PantheonVideosTags, Get-PantheonVideosStore, Save-PantheonVideosStore,

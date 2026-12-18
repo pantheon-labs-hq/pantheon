@@ -169,14 +169,16 @@ function videosChecksLine() {
   const d = vids.data, parts = [];
   if (d.checks === 'off') parts.push('Hourly checks are off (Follow and add), so the lists are as last read.');
   else if (d.job && d.job.running) parts.push('Checking the channels now…');
-  else if (d.nextAt) parts.push('Next check of the channels: ' + new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.');
+  else if (d.nextAt) parts.push('Next check of the channels: ' + (PantheonVideos.nextCheckSoon(d.nextAt, d.now) || new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '.');
   if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" on Follow and add).');
   parts.push('Each channel shows its latest 25 uploads. Older videos can be added by their link.');
   return el('p', { class: 'dim' }, parts.join(' '));
 }
 
 function videosAllTab() {
-  const V = PantheonVideos, d = vids.data, f = vids.filter, store = videosStore();
+  const V = PantheonVideos, d = vids.data, store = videosStore();
+  vids.filter = V.settleVideoFilter(d.channels, vids.filter);   // (BH3-028)
+  const f = vids.filter;
   const own = d.ownTags || [];
   const counts = V.tagCounts(d.videos, store);
   const tagBtn = (id, label) => el('button', { class: 'btn ' + (f.tag === id ? 'btn-secondary' : 'btn-quiet') + ' btn-tiny', type: 'button', 'aria-pressed': String(f.tag === id),
@@ -193,7 +195,7 @@ function videosAllTab() {
     el('div', { class: 'chip-row', role: 'group', 'aria-label': 'Tag' }, tagBtn('', 'Every tag'), ...V.allTags(own).map(t => tagBtn(t.id, t.label))),
     el('div', { class: 'chip-row' },
       sel('Creator', f.creator, [['', 'Every creator']].concat(creators.map(c => [c.id, c.title])), v => { f.creator = v; }),
-      sel('Published', f.days, [[0, 'Any time'], [1, 'Today'], [7, 'This week'], [30, 'This month']], v => { f.days = Number(v) || 0; }),
+      sel('Published or added', f.days, [[0, 'Any time'], [1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days']], v => { f.days = Number(v) || 0; }),
       q, el('label', {}, unw, ' Not watched yet')),
     el('div', { id: 'videosList' }, ...videosListParts()),
     videosChecksLine()];
@@ -284,10 +286,12 @@ function videosIcon(id, name) {
 
 // ---------- Creators to browse ----------
 function videosBrowseTab() {
-  const V = PantheonVideos, d = vids.data, f = vids.cfilter;
+  const V = PantheonVideos, d = vids.data;
   if (vids.creators === null) videosCreatorsLoad();
   if (!vids.creators) return [el('p', { class: 'dim', role: 'status' }, 'Reading the list of creators…')];
   const all = V.creatorList(vids.creators.creators, d.creatorsOwn || [], d.creatorsHidden || []);
+  vids.cfilter = V.settleCreatorFilter(all, vids.cfilter);   // (BH3-028)
+  const f = vids.cfilter;
   const counts = V.creatorTagCounts(all), shown = all.filter(c => !c.hidden), hiddenN = all.length - shown.length;
   const following = new Set((d.channels || []).map(c => c.id));
   const chip = (id, label, n) => el('button', { class: 'btn btn-tiny ' + (f.tag === id && !f.hidden ? 'btn-secondary' : 'btn-quiet'), type: 'button', 'aria-pressed': String(f.tag === id && !f.hidden),
@@ -392,8 +396,11 @@ function videosKeySection() {
   const save = () => videosPost('/api/videos/key', { key: box.value }, 'Key saved. Pantheon reads your channels now.', 'key');
   const remove = () => videosPost('/api/videos/key', { key: '' }, 'Key removed. Channels are no longer read.', 'key');
   const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
-  const sec = el('details', { class: 'card section vid-key' + (d.keySet ? '' : ' vid-key-missing') },
-    el('summary', {}, el('strong', {}, 'Your YouTube key'), el('span', { class: 'dim' }, d.keySet ? ' \u00b7 saved' : ' \u00b7 needed to read channels')),
+  // (BH3-035) A key YouTube refused (or whose day's allowance is used up) is said here, not only on each channel's line.
+  const refusal = d.keySet ? ((d.channels || []).map(c => c.problem || '').find(p => /refused the key|allowance/.test(p)) || '') : '';
+  const sec = el('details', { class: 'card section vid-key' + (d.keySet && !refusal ? '' : ' vid-key-missing') },
+    el('summary', {}, el('strong', {}, 'Your YouTube key'), el('span', { class: 'dim' }, !d.keySet ? ' \u00b7 needed to read channels' : /allowance/.test(refusal) ? ' \u00b7 saved; today\'s allowance is used up' : refusal ? ' \u00b7 saved, but YouTube refused it' : ' \u00b7 saved')),
+    refusal ? el('p', { role: 'alert' }, el('strong', {}, refusal + '.')) : null,
     el('p', {}, 'To read the channels you follow, Pantheon asks YouTube\'s data service (the YouTube Data API), the way YouTube allows apps to. It needs a key of your own, free from Google. Videos you add by their link work without one.'),
     el('ol', {},
       el('li', {}, 'Open ', link('https://console.cloud.google.com/', 'Google Cloud Console'), ' and sign in with a Google account. Make a project when it asks (any name).'),
@@ -404,7 +411,7 @@ function videosKeySection() {
     el('p', { class: 'dim' }, 'It costs nothing: a key gets 10,000 units a day, and Pantheon uses one or two per channel per hour (100 channels is about 2,400 a day). The key stays on this PC and is sent only to YouTube\'s data service. Using it, you agree to ', link('https://developers.google.com/youtube/terms/api-services-terms-of-service', 'YouTube\'s API Services Terms'), '.'),
     el('div', { class: 'chip-row' }, box, el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
       d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null), videosFormProblem('key'));
-  if (!d.keySet || (vids.forms.key && vids.forms.key.problem)) sec.open = true;
+  if (!d.keySet || refusal || (vids.forms.key && vids.forms.key.problem)) sec.open = true;
   return sec;
 }
 

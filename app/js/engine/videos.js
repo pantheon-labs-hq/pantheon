@@ -206,6 +206,27 @@
         && words.every(w => (c.name + ' ' + c.about).toLowerCase().indexOf(w) >= 0))
       .sort((a, b) => (b.official - a.official) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }
+  // (BH3-028) A filter left on something no longer offered is put back: the creators' tag (no shown creator has it, or
+  // "own" with none of the player's own shown) and "Hidden" with none hidden; the videos' creator when no longer
+  // followed. Returns a corrected copy.
+  function settleCreatorFilter(list, f) {
+    const g = Object.assign({}, f || {}), shown = (list || []).filter(c => !c.hidden);
+    if (g.hidden && !(list || []).some(c => c.hidden)) g.hidden = false;
+    if (g.tag === 'own' ? !shown.some(c => c.own) : g.tag && !shown.some(c => c.tags.indexOf(g.tag) >= 0)) g.tag = '';
+    return g;
+  }
+  function settleVideoFilter(channels, f) {
+    const g = Object.assign({}, f || {});
+    if (g.creator && !(channels || []).some(c => c.id === g.creator && c.title)) g.creator = '';
+    return g;
+  }
+  // (BH3-029) When the next check is: '' for none, 'within a few minutes' when it is due (or past), else null (the
+  // page prints the time).
+  function nextCheckSoon(nextAt, now) {
+    if (!nextAt) return '';
+    return Number(nextAt) - (Number(now) || Date.now()) < 3 * 60000 ? 'within a few minutes' : null;
+  }
+
   // How many shown (not hidden) creators carry each tag, for the filter's labels.
   function creatorTagCounts(list) {
     const n = {};
@@ -220,14 +241,20 @@
   function iconUrl(url) { return /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[A-Za-z0-9._~\/=+-]{1,300}$/.test(String(url || '')) ? String(url) : ''; }
   // The initials drawn when there is no channel picture: the first letters of the first two words (or the first two
   // letters of one word), upper case; '?' for nothing.
+  // (BH3-030) Words are split on spaces only ("Made-up Builds" is two words), and letters are taken whole (Array.from),
+  // so stylised Unicode letters outside the basic plane are not cut in half.
   function initials(name) {
-    const words = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    const words = String(name || '').trim().split(/\s+/).map(w => Array.from(w).filter(ch => /[\p{L}\p{N}]/u.test(ch))).filter(w => w.length);
     if (!words.length) return '?';
-    const camel = words.length === 1 ? words[0].match(/^(\p{L})\p{Ll}*(\p{Lu})/u) : null;
-    const t = words.length > 1 ? words[0][0] + words[1][0] : camel ? camel[1] + camel[2] : words[0].slice(0, 2);
+    let t;
+    if (words.length > 1) t = words[0][0] + words[1][0];
+    else {
+      const w = words[0], up = w.findIndex((ch, i) => i > 0 && /\p{Lu}/u.test(ch) && /\p{Ll}/u.test(w[i - 1]));
+      t = up > 0 ? w[0] + w[up] : w.slice(0, 2).join('');
+    }
     return t.toUpperCase();
   }
 
   global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
-    thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts };
+    thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts, settleCreatorFilter, settleVideoFilter, nextCheckSoon };
 })(typeof window !== 'undefined' ? window : globalThis);

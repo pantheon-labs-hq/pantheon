@@ -157,7 +157,7 @@
     eq(V.iconUrl('https://yt3.ggpht.com/made-up=s88-c-k-c0x00ffffff-no-rj'), 'https://yt3.ggpht.com/made-up=s88-c-k-c0x00ffffff-no-rj');
     eq(V.iconUrl('https://yt3.googleusercontent.com/made-up=s88'), 'https://yt3.googleusercontent.com/made-up=s88');
     eq([V.iconUrl('http://yt3.ggpht.com/x'), V.iconUrl('https://elsewhere.example/x.jpg'), V.iconUrl('https://yt3.ggpht.com/x"><script>'), V.iconUrl(undefined)], ['', '', '', '']);
-    eq(['Tactical Potato', 'MHBlacky', 'kyaii', 'H3dsh0t', 'Made-up (Creator)', '', '***'].map(V.initials), ['TP', 'MH', 'KY', 'H3', 'MU', '?', '?']);
+    eq(['Tactical Potato', 'MHBlacky', 'kyaii', 'H3dsh0t', 'Made-up (Creator)', '', '***'].map(V.initials), ['TP', 'MH', 'KY', 'H3', 'MC', '?', '?']);
     return true;
   });
 
@@ -175,6 +175,30 @@
   T('Videos BH3-010: a listed creator the player also added is listed once, as listed, and the player\'s copy can be removed', () => {
     const all = V.creatorList([{ name: 'Listed', id: CH1, about: '', tags: ['builds'] }], [{ id: CH1, name: 'My copy', tags: ['fun'] }, { id: CH2, name: 'Mine', tags: [] }], []);
     eq(all.map(c => [c.name, c.own, !!c.alsoOwn]), [['Listed', false, true], ['Mine', true, false]]);
+    return true;
+  });
+
+  T('Videos BH3-030: initials split names on spaces only and take whole letters (stylised Unicode letters are not cut in half)', () => {
+    eq(V.initials('Made-up Builds Channel'), 'MB');
+    eq(V.initials('\u{1D413}\u{1D41A}\u{1D41C} \u{1D40F}\u{1D428}\u{1D42D}'), '\u{1D413}\u{1D40F}');
+    eq(V.initials('\u{1D413}\u{1D41A}\u{1D41C}'), '\u{1D413}\u{1D41A}');
+    eq([V.initials('iFlynn'), V.initials('MrWarframe'), V.initials('x')], ['IF', 'MW', 'X']);
+    return true;
+  });
+
+  T('Videos BH3-028: a filter left on something no longer offered is put back (a tag no shown creator has, "Yours" with none, "Hidden" with none hidden, a creator no longer followed)', () => {
+    const all = V.creatorList([{ name: 'A', id: CH1, about: '', tags: ['builds'] }], [], []);
+    eq(V.settleCreatorFilter(all, { tag: 'own', hidden: false, q: 'x' }), { tag: '', hidden: false, q: 'x' });
+    eq(V.settleCreatorFilter(all, { tag: 'farming' }).tag, '');
+    eq(V.settleCreatorFilter(all, { tag: 'builds' }).tag, 'builds');
+    eq(V.settleCreatorFilter(all, { tag: '', hidden: true }).hidden, false);
+    eq(V.settleVideoFilter([{ id: CH1, title: 'A' }], { creator: CH2, tag: 'news' }), { creator: '', tag: 'news' });
+    eq(V.settleVideoFilter([{ id: CH1, title: 'A' }], { creator: CH1 }).creator, CH1);
+    return true;
+  });
+
+  T('Videos BH3-029: a next check that is due or past reads "within a few minutes"; none reads nothing; a later one is left to the time', () => {
+    eq([V.nextCheckSoon(NOW - DAY, NOW), V.nextCheckSoon(NOW + 60000, NOW), V.nextCheckSoon(0, NOW), V.nextCheckSoon(NOW + 3600000, NOW)], ['within a few minutes', 'within a few minutes', '', null]);
     return true;
   });
 })(window.PantheonTest);
