@@ -289,7 +289,7 @@ function renderEbisu() {
   if (!rep) { parts.push(el('p', { class: 'dim' }, 'Nothing to show yet.')); return parts; }
   // New syndicate items since you last looked (plan 24 step 3).
   // (Plan 56) The standing on screen, for the assistant's card of this page.
-  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ebisu', { numbers: rep.factions.filter(r => r.group !== 'New').slice(0, 10).map(r => ({ what: r.name, value: 'rank ' + r.rank + ', ' + ebisuNumber(r.standing) + ' standing' + (r.hasDailyLimit && !r.noDailyLimit ? ', ' + ebisuNumber(r.leftToday) + ' left today' : '') })) });
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ebisu', { onTab: 'standing', numbers: rep.factions.filter(r => r.group !== 'New').slice(0, 10).map(r => ({ what: r.name, value: 'rank ' + r.rank + ', ' + ebisuNumber(r.standing) + ' standing' + (r.hasDailyLimit && !r.noDailyLimit ? ', ' + ebisuNumber(r.leftToday) + ' left today' : '') })) });
   const notice = ebisuNewItems(rep);
   if (notice) parts.push(notice);
   const tabs = [

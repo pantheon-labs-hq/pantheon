@@ -9,8 +9,19 @@
 // The page of the window in front: on the desktop `current` follows the front window (desktop.js), in the Pages
 // layout it is the page shown. null when no window is in front.
 function pageContextFront() { return typeof current !== 'undefined' && current ? current : null; }
+// The label a page's sub-tab shows (its button drawn by subTabs in blocks.js), without its small count; '' when the
+// tab is not drawn. (BH3-040: a card names the tab as the player sees it.)
+function pageContextTabLabel(page, id) {
+  if (typeof document === 'undefined') return '';
+  const b = document.getElementById('subtab-' + page + '-' + id);
+  if (!b) return '';
+  const n = b.querySelector('.subtab-count');
+  let s = b.textContent || '';
+  if (n && n.textContent) s = s.slice(0, s.length - n.textContent.length);
+  return s.trim();
+}
 // The card of the window in front, cleaned, or null.
-function pageContextNow() { return typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.read(pageContextFront()) : null; }
+function pageContextNow() { return typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.read(pageContextFront(), { tabName: pageContextTabLabel }) : null; }
 
 // Called whenever the page row is drawn (renderNav in main.js), which follows every change of the page or window in
 // front (show(), a window raised, the last window closed): when the front page is another one, the event
@@ -40,7 +51,8 @@ function pageContextAsk(about, button) {
 // The button, or null while the local AI is off (a card drawn then simply has none). about: { kind, name, facts }.
 function askAboutButton(about, label) {
   if (typeof cephalonOn !== 'function' || !cephalonOn()) return null;
-  const name = about && about.name ? String(about.name) : '';
+  // (BH3-042) Only a card that can be asked about (its name not empty or private, as cleanAbout says) gets a button.
+  const a = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.cleanAbout(about) : null, name = a ? a.name : '';
   if (!name) return null;
   const b = el('button', { class: 'btn btn-quiet ask-about', type: 'button', 'data-ask-about': about.kind || 'item',
     title: 'Open Cephalon Metis (your local AI) with this card and a question to start from', 'aria-label': 'Ask Cephalon Metis about ' + name,

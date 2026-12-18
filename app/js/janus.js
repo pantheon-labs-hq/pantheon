@@ -135,7 +135,7 @@ function renderJanus() {
 // (Plan 56) Janus's context card for the assistant (app/js/engine/page-context.js): the tab; the span's figures are
 // remembered as drawn (and dropped on the tabs that are not a span).
 if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('janus', () => {
-  const tab = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('janus') : '' || 'month';
+  const tab = (typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('janus') : '') || 'month';   // (BH3-041) Month until a tab is picked
   if (!/^(week|month|year|all)$/.test(tab)) PantheonPageContext.forget('janus');
   return { title: 'Janus (your week, month, year and changes)', tab };
 });

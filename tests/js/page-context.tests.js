@@ -101,4 +101,61 @@
       if (had) window.current = was; else delete window.current;
     }
   });
+  // ---- Bug hunt 3 (2026-12-18): the assistant's context cards ----
+  // Sets window globals for one test and puts them back afterwards.
+  function withGlobals(values, fn) {
+    const had = {};
+    for (const k of Object.keys(values)) { had[k] = { own: Object.prototype.hasOwnProperty.call(window, k), v: window[k] }; window[k] = values[k]; }
+    const back = () => { for (const k of Object.keys(had)) { if (had[k].own) window[k] = had[k].v; else { try { delete window[k]; } catch (e) { window[k] = undefined; } } } };
+    let r;
+    try { r = fn(); } catch (e) { back(); throw e; }
+    if (r && typeof r.then === 'function') return r.finally(back);   // put back once an async test is over
+    back();
+    return r;
+  }
+
+  T('BH3-032/037 page context: rows remembered for one tab are told only on that tab, rows for one weapon only while that weapon is shown', () => {
+    let tab = 'standing', of = 'weapon-a';
+    P.register('test-bh3-tabbed', () => ({ title: 'Made-up tabbed page', tab }));
+    P.remember('test-bh3-tabbed', { onTab: 'standing', numbers: [{ what: 'Made-up Syndicate', value: 'rank 2' }] });
+    const onIt = P.read('test-bh3-tabbed'); tab = 'shops'; const offIt = P.read('test-bh3-tabbed'); tab = ''; const noTab = P.read('test-bh3-tabbed');
+    P.register('test-bh3-bench', () => ({ title: 'Made-up bench', tab: 'build', of }));
+    P.remember('test-bh3-bench', { onTab: 'build', of: 'weapon-a', numbers: [{ what: 'Damage a second', value: 1234 }] });
+    const same = P.read('test-bh3-bench'); of = 'weapon-b'; const other = P.read('test-bh3-bench'); of = null; const none = P.read('test-bh3-bench');
+    P.forget('test-bh3-tabbed'); P.forget('test-bh3-bench');
+    return onIt.numbers.length === 1 && offIt.numbers.length === 0 && noTab.numbers.length === 1
+      && same.numbers.length === 1 && other.numbers.length === 0 && none.numbers.length === 0 && none.title === 'Made-up bench';
+  });
+
+  T('BH3-040 page context: the card names the tab by the label it shows, not by its inner id (the id stays when no label is found)', () => {
+    P.register('test-bh3-label', () => ({ title: 'Made-up bench', tab: 'build' }));
+    const named = P.read('test-bh3-label', { tabName: (page, id) => page === 'test-bh3-label' && id === 'build' ? 'Weapon' : '' });
+    const kept = P.read('test-bh3-label', { tabName: () => '' }), thrown = P.read('test-bh3-label', { tabName: () => { throw new Error('x'); } });
+    const shown = document.createElement('div');
+    shown.append(el('button', { id: 'subtab-test-bh3-label-build', class: 'subtab' }, 'Weapon', el('span', { class: 'subtab-count' }, '3')));
+    document.body.append(shown);
+    let fromPage = null;
+    try { fromPage = withGlobals({ current: 'test-bh3-label' }, () => pageContextNow()); } finally { shown.remove(); }
+    return named.tab === 'Weapon' && kept.tab === 'build' && thrown.tab === 'build' && fromPage && fromPage.tab === 'Weapon' && /on its "Weapon" tab/.test(P.lines(fromPage)[0]);
+  });
+
+  T('BH3-041 Janus: with no tab remembered the card is on its Month tab and keeps the span\'s figures', () => {
+    if (typeof PantheonBlocks === 'undefined') return false;
+    const key = 'pantheon.subtabs', was = localStorage.getItem(key);
+    try {
+      const all = JSON.parse(was || '{}'); delete all.janus; localStorage.setItem(key, JSON.stringify(all));
+      P.remember('janus', { filters: [{ what: 'Span', value: 'Made-up month' }], numbers: [{ what: 'Missions', value: 12 }] });
+      const c = P.read('janus');
+      return !!c && c.tab === 'month' && c.numbers.length === 1 && c.filters.length === 1;
+    } finally { P.forget('janus'); if (was == null) localStorage.removeItem(key); else localStorage.setItem(key, was); }
+  });
+
+  T('BH3-042 page context: one private-looking thing in a list drops itself, not the whole line; a card whose name is private gets no "Ask about this"', () => {
+    const c = P.clean({ notes: ['Open goals, first first: Made-up Prime, /Lotus/Made/Up/Path, Made-up Rifle x2.', '/Lotus/Only/A/Path'],
+      numbers: [{ what: 'Goals', value: 'Made-up Prime; C:\\Made\\Up\\Folder; Made-up Rifle' }] });
+    const button = withGlobals({ cephalonOn: () => true }, () => [askAboutButton({ kind: 'goal', name: '/Lotus/Made/Up/Path' }, null), askAboutButton({ kind: 'goal', name: 'Made-up Prime' }, null)]);
+    return c.notes.length === 1 && /Made-up Prime/.test(c.notes[0]) && /Made-up Rifle x2/.test(c.notes[0]) && !/Lotus/.test(c.notes[0])
+      && c.numbers.length === 1 && c.numbers[0].value === 'Made-up Prime; Made-up Rifle' && button[0] === null && !!button[1];
+  });
+
 })(window.PantheonTest);
