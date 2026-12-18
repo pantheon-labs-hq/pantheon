@@ -3336,7 +3336,7 @@ function Invoke-PantheonApi {
                 }
                 '/api/videos/remove' { $r = [ordered]@{ ok = (Remove-PantheonVideosVideo -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'No such video on your list' } }
                 '/api/videos/tags' { $r = Set-PantheonVideosTags -Settings $State.Settings -Kind (& $str 'kind') -Id (& $str 'id') -Tags (& $list 'tags') -Declined $(if ($bn -contains 'declined') { @($body.declined) } else { $null }) }
-                '/api/videos/watched' { $r = [ordered]@{ ok = (Set-PantheonVideosWatched -Settings $State.Settings -Id (& $str 'id') -Watched ($bn -contains 'watched' -and $body.watched -eq $true)) } }
+                '/api/videos/watched' { $r = Set-PantheonVideosWatched -Settings $State.Settings -Id (& $str 'id') -Watched ($bn -contains 'watched' -and $body.watched -eq $true) }
                 '/api/videos/check' { $r = [ordered]@{ ok = $true; started = (Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/key' { $r = Set-PantheonVideosKey -Settings $State.Settings -Key (& $str 'key'); if ($r.ok -and $r.keySet) { [void](Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/creator-hide' { $r = Set-PantheonVideosCreatorHidden -Settings $State.Settings -Id (& $str 'id') -Hidden ($bn -contains 'hidden' -and $body.hidden -eq $true) }

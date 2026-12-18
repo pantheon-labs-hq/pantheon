@@ -34,6 +34,7 @@ $script:VidIconShape = '^https://yt3\.(ggpht|googleusercontent)\.com/[A-Za-z0-9.
 $script:VidIconEveryMs = 7 * 86400000   # channel pictures asked again after a week (kept data is shown at most 30 days)
 $script:VidCreatorTags = @('builds', 'guides', 'news', 'farming', 'fun', 'endgame', 'official')   # app/data/creators.json's tags
 $script:VidMaxVideos = 2000           # videos the player tagged or added
+$script:VidFullProblem = 'Pantheon keeps your tags and added videos for at most 2,000 videos, and that many have tags or were added by a link: take some tags off, or some added videos off the list, to make room'
 $script:VidMaxTags = 12
 # The one channel followed at first: Digital Extremes' own (PlayWarframe), tagged DE and news.
 $script:VidStarter = @([pscustomobject]@{ id = 'UCBIdHvSAyoud-CNZOVKW2-w'; title = 'Warframe (Digital Extremes)'; tags = @('de', 'news') })
@@ -196,7 +197,7 @@ function Get-PantheonVideosStore {
                 tags = (Get-PantheonVideosTags -List $(if ($cn -contains 'tags') { $c.tags } else { @() })); addedAt = $(if ($cn -contains 'addedAt') { [long]$c.addedAt } else { 0 })
                 starter = ($cn -contains 'starter' -and $c.starter -eq $true) }
         }) | Select-Object -First $script:VidMaxChannels
-        $store.channels = @($store.channels)
+        $store.channels = @($store.channels | Where-Object { $null -ne $_ })   # none followed: an empty list, not one $null
     }
     if ($names -contains 'videos' -and $raw.videos) {
         foreach ($p in $raw.videos.PSObject.Properties) {
@@ -204,7 +205,7 @@ function Get-PantheonVideosStore {
             $v = $p.Value; $vn = @((Get-PantheonVideosNames $v))
             $entry = [ordered]@{ tags = (Get-PantheonVideosTags -List $(if ($vn -contains 'tags') { $v.tags } else { @() }))
                 declined = (Get-PantheonVideosTags -List $(if ($vn -contains 'declined') { $v.declined } else { @() }))
-                watched = ($vn -contains 'watched' -and $v.watched -eq $true) }
+                watched = ($vn -contains 'watched' -and $v.watched -eq $true); watchedAt = $(if ($vn -contains 'watchedAt') { [long]$v.watchedAt } else { [long]0 }) }
             if ($vn -contains 'added' -and $v.added) {
                 $a = $v.added; $an = @((Get-PantheonVideosNames $a))
                 $entry.added = [ordered]@{ title = [string]$(if ($an -contains 'title') { $a.title }); author = [string]$(if ($an -contains 'author') { $a.author })
@@ -286,7 +287,7 @@ function Save-PantheonVideosStore {
 function Get-PantheonVideosEntry {
     # The player's record for one video, made when missing.
     param($Store, [string]$Id)
-    if (-not $Store.videos.Contains($Id)) { $Store.videos[$Id] = [ordered]@{ tags = @(); declined = @(); watched = $false } }
+    if (-not $Store.videos.Contains($Id)) { $Store.videos[$Id] = [ordered]@{ tags = @(); declined = @(); watched = $false; watchedAt = [long]0 } }
     return $Store.videos[$Id]
 }
 
@@ -307,7 +308,7 @@ function Set-PantheonVideosTags {
         $c.tags = $clean
     } elseif ($Kind -eq 'video') {
         if (-not ($Id -cmatch $script:VidVideoId)) { return [ordered]@{ ok = $false; problem = 'That is not a video id' } }
-        if (-not $store.videos.Contains($Id) -and $store.videos.Count -ge $script:VidMaxVideos) { return [ordered]@{ ok = $false; problem = 'The list is full' } }
+        if (-not $store.videos.Contains($Id) -and -not (Limit-PantheonVideosRecords -Settings $Settings -Store $store)) { return [ordered]@{ ok = $false; problem = $script:VidFullProblem } }
         $e = Get-PantheonVideosEntry -Store $store -Id $Id
         $e.tags = $clean
         if ($null -ne $Declined) { $e.declined = Get-PantheonVideosTags -List $Declined }
@@ -322,16 +323,35 @@ function Set-PantheonVideosTags {
     return [ordered]@{ ok = $true; tags = $clean }
 }
 
+function Limit-PantheonVideosRecords {
+    # (BH3-013) Makes room for a new record when the player's records reach the most kept (2,000): records that only
+    # say "watched" (no tags of the player's, not added by a link) for a video in no followed channel's list go first,
+    # the longest watched first, down to 100 under the limit. Returns whether there is room now.
+    param($Settings, $Store)
+    if ($Store.videos.Count -lt $script:VidMaxVideos) { return $true }
+    $listed = @{}
+    foreach ($c in @($Store.channels)) { foreach ($e in @((Get-PantheonVideosChannelKept -Settings $Settings -Id $c.id).entries)) { $listed[[string]$e.id] = $true } }
+    $drop = @(@($Store.videos.Keys) | Where-Object {
+            $v = $Store.videos[$_]
+            -not $listed.ContainsKey($_) -and -not @($v.tags).Count -and -not ($v.Contains('added') -and $v.added)
+        } | Sort-Object { [long]$Store.videos[$_].watchedAt })
+    $need = $Store.videos.Count - ($script:VidMaxVideos - 100)
+    foreach ($id in @($drop | Select-Object -First $need)) { $Store.videos.Remove($id) }
+    return ($Store.videos.Count -lt $script:VidMaxVideos)
+}
 function Set-PantheonVideosWatched {
-    param($Settings, [string]$Id, [bool]$Watched)
-    if (-not ($Id -cmatch $script:VidVideoId)) { return $false }
+    # Marks a video watched or not. Returns { ok; problem }.
+    param($Settings, [string]$Id, [bool]$Watched, [long]$NowMs = 0)
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+    if (-not ($Id -cmatch $script:VidVideoId)) { return [ordered]@{ ok = $false; problem = 'That is not a video id' } }
     $store = Get-PantheonVideosStore -Settings $Settings
-    if ($Watched -and -not $store.videos.Contains($Id) -and $store.videos.Count -ge $script:VidMaxVideos) { return $false }
+    if ($Watched -and -not $store.videos.Contains($Id) -and -not (Limit-PantheonVideosRecords -Settings $Settings -Store $store)) { return [ordered]@{ ok = $false; problem = $script:VidFullProblem } }
     $e = Get-PantheonVideosEntry -Store $store -Id $Id
     $e.watched = $Watched
+    $e.watchedAt = $(if ($Watched) { $NowMs } else { [long]0 })
     if (Test-PantheonVideosEntryEmpty -Entry $e) { $store.videos.Remove($Id) }
     Save-PantheonVideosStore -Settings $Settings -Store $store
-    return $true
+    return [ordered]@{ ok = $true; problem = '' }
 }
 
 function ConvertFrom-PantheonVideosLink {
@@ -369,7 +389,7 @@ function Add-PantheonVideosVideo {
     if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
     if (-not ($Id -cmatch $script:VidVideoId)) { return [ordered]@{ ok = $false; problem = 'That is not a YouTube video link' } }
     $store = Get-PantheonVideosStore -Settings $Settings
-    if (-not $store.videos.Contains($Id) -and $store.videos.Count -ge $script:VidMaxVideos) { return [ordered]@{ ok = $false; problem = 'The list is full' } }
+    if (-not $store.videos.Contains($Id) -and -not (Limit-PantheonVideosRecords -Settings $Settings -Store $store)) { return [ordered]@{ ok = $false; problem = $script:VidFullProblem } }
     $watch = 'https://www.youtube.com/watch?v=' + $Id
     $answer = Invoke-PantheonVideosGet -Settings $Settings -Url ('https://www.youtube.com/oembed?format=json&url=' + [Uri]::EscapeDataString($watch))
     if ($answer.status -eq 401 -or $answer.status -eq 403) { return [ordered]@{ ok = $false; problem = 'YouTube says this video cannot be shown outside YouTube (its owner turned that off, or it is private)' } }

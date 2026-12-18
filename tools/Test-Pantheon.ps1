@@ -1041,6 +1041,28 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         -not $b10A.ok -and $b10A.problem -match 'already on the list of creators' -and $b10B.ok -and
             (@((Get-PantheonVideosStore -Settings $b10Set).creatorsOwn | ForEach-Object { $_.id }) -join ',') -eq 'UCzzzzzzzzzzzzzzzzzzzz09'
     }
+    # Found with BH3-013: a list with no channel followed was read as one empty channel, and the list failed.
+    $b13nSet = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh13n'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh13n') }
+    New-Item -ItemType Directory -Force -Path $b13nSet.DataRoot, $b13nSet.ConfigRoot | Out-Null
+    [void](Remove-PantheonVideosChannel -Settings $b13nSet -Id 'UCBIdHvSAyoud-CNZOVKW2-w')
+    $b13nE = ''; $b13nL = $null; try { $b13nL = Get-PantheonVideosList -Settings $b13nSet -NowMs $vNow } catch { $b13nE = $_.Exception.Message }
+    Test-Check 'videos (found with BH3-013): with every channel unfollowed the list still reads, with no channels' { -not $b13nE -and $b13nL -and @($b13nL.channels).Count -eq 0 }
+    # BH3-013: at 2,000 records, the oldest "watched only" records of videos in no list make room; a list full of
+    # tagged videos says so plainly.
+    $b13Set = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh13'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh13') }
+    New-Item -ItemType Directory -Force -Path $b13Set.DataRoot, $b13Set.ConfigRoot | Out-Null
+    $b13V = [ordered]@{}; for ($i = 0; $i -lt 2000; $i++) { $b13V[('W' + $i.ToString('0000000000'))] = [ordered]@{ tags = @(); declined = @(); watched = $true; watchedAt = [long](1000 + $i) } }
+    $b13V['W0000000000'].tags = @('builds')
+    [IO.File]::WriteAllText((Join-Path $b13Set.ConfigRoot 'videos.json'), ([ordered]@{ channels = @(); videos = $b13V } | ConvertTo-Json -Depth 6 -Compress))
+    $b13W = Set-PantheonVideosWatched -Settings $b13Set -Id 'Fixture0777' -Watched $true -NowMs $vNow
+    $b13S = Get-PantheonVideosStore -Settings $b13Set
+    foreach ($k in @($b13V.Keys)) { $b13V[$k].tags = @('builds') }
+    [IO.File]::WriteAllText((Join-Path $b13Set.ConfigRoot 'videos.json'), ([ordered]@{ channels = @(); videos = $b13V } | ConvertTo-Json -Depth 6 -Compress))
+    $b13F = Set-PantheonVideosWatched -Settings $b13Set -Id 'Fixture0778' -Watched $true -NowMs $vNow
+    Test-Check 'videos BH3-013: at 2,000 records the longest-watched records that only say "watched" make room (a tagged one stays); a list full of tagged videos says what to do' {
+        $b13W.ok -and $b13S.videos.Count -eq 1901 -and $b13S.videos.Contains('Fixture0777') -and $b13S.videos.Contains('W0000000000') -and -not $b13S.videos.Contains('W0000000001') -and
+            $b13S.videos.Contains('W0000001999') -and -not $b13F.ok -and $b13F.problem -match '2,000'
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).
