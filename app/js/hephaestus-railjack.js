@@ -133,7 +133,7 @@ function renderRailjackForge() {
   parts.push(plainDetails('railjack.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'The mods are the game\'s own list of Railjack mods. A Battle mod goes in a Battle slot, a Tactical mod in a Tactical slot, a mod named "... Matrix" in the aura slot and the rest in the Integrated slots. The number of slots (one, eight, three, three) is the game\'s layout as the WARFRAME Wiki describes it; it is not in the game data.'),
     el('p', { class: 'dim' }, 'The cards add up lines of the same wording ("+N% Turret Damage") across the Integrated mods and the aura. Lines worded otherwise, and every Battle and Tactical mod, stay in their own words.'),
-    el('p', { class: 'dim' }, 'Your Railjack (under the Plexus) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. Not here: crew, Intrinsics, the Mk III parts\' unique traits (in words on the wiki), heat and status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build is kept with your saved builds.')));
+    el('p', { class: 'dim' }, 'Your Railjack (under the Plexus) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. The reactor gives the Battle mods their strength, duration and range; the Gunnery Intrinsic changes the turrets\' heat. Not here: crew, the other Intrinsics, the Mk III parts\' unique traits (in words on the wiki), status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build is kept with your saved builds.')));
   return wrap(parts);
 }
 // ---- (s57) The ship itself: its parts and guns -----------------------------------------------------------------------
@@ -174,17 +174,62 @@ function railjackShipSection(plexusLines) {
   };
   const partSels = RAILJACK_PARTS.map(([k, label]) => el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, label + ' '), partChoice(k)));
   const gunSels = RAILJACK_SEATS.map(([k, label, kind]) => el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, label + ' '), gunChoice(k, kind)));
-  const s = R.ship({ table: T, parts, plexusLines, guns });
+  // (s59, roadmap [24]) The reactor (its battle stats, as Mímir works them out), the Gunnery Intrinsic (turret heat) and
+  // an enemy to shoot at.
+  const intr = name => { const x = account && account.summary && Array.isArray(account.summary.intrinsics) ? account.summary.intrinsics.find(i => i.name === name) : null; return x ? Number(x.rank) || 0 : null; };
+  const RT = wiki.abilities && wiki.abilities.railjack && wiki.abilities.railjack.reactors ? wiki.abilities.railjack.reactors : null;
+  let reactorSel = null, reactor = null;
+  if (RT && typeof PantheonAbilities !== 'undefined') {
+    const own = mine && mine.fitted ? mine.fitted : null;
+    reactorSel = el('select', { class: 'field field-small', 'aria-label': 'The Railjack\'s reactor', 'data-rj-part': 'reactor' });
+    reactorSel.append(el('option', { value: '' }, own ? 'Yours: ' + own.house + ' ' + own.mark : 'The bare ship (Sigma)'));
+    for (const mark of ['Mk III', 'Mk II', 'Mk I']) for (const house of ['Zetki', 'Vidar', 'Lavan', 'Sigma']) if ((RT[mark] || {})[house]) reactorSel.append(el('option', { value: house + '|' + mark }, house + ' ' + mark + ' (at its most)'));
+    reactorSel.value = S.reactor || '';
+    reactorSel.addEventListener('change', () => { S.reactor = reactorSel.value; railjackForgeRedraw(); });
+    const pickR = S.reactor ? { house: S.reactor.split('|')[0], mark: S.reactor.split('|')[1], roll: 1 } : own || { house: 'Sigma', mark: 'starter' };
+    reactor = PantheonAbilities.railjackStats(wiki.abilities, pickR, intr('Railjack Tactical'));
+  }
+  const gunneryOwn = intr('Railjack Gunnery'), gunnery = S.gunnery != null && S.gunnery !== '' ? Number(S.gunnery) : (gunneryOwn || 0);
+  const gunnerySel = el('select', { class: 'field field-small', 'aria-label': 'Gunnery Intrinsic rank', 'data-rj-gunnery': '' },
+    el('option', { value: '' }, gunneryOwn != null ? 'Yours: rank ' + gunneryOwn : 'Rank 0 (no account)'), ...Array.from({ length: 11 }, (_, i) => el('option', { value: String(i) }, 'Rank ' + i)));
+  gunnerySel.value = S.gunnery != null ? String(S.gunnery) : '';
+  gunnerySel.addEventListener('change', () => { S.gunnery = gunnerySel.value; railjackForgeRedraw(); });
+  const foes = wiki.enemies ? R.spaceEnemies(wiki.enemies) : [];
+  const foeSel = el('select', { class: 'field field-small', 'aria-label': 'Enemy to shoot at', 'data-rj-enemy': '' }, el('option', { value: '' }, 'None'), ...foes.map(n => el('option', { value: n }, n)));
+  foeSel.value = S.enemy && foes.includes(S.enemy) ? S.enemy : '';
+  foeSel.addEventListener('change', () => { S.enemy = foeSel.value; S.level = null; railjackForgeRedraw(); });
+  const foeRec = foeSel.value ? wiki.enemies[foeSel.value] : null, foeLevel = S.level != null ? S.level : foeRec ? Number(foeRec.Stats.SpawnLevel) || Number(foeRec.Stats.BaseLevel) || 1 : 1;
+  const levelBox = el('input', { class: 'field field-small', type: 'number', min: '1', max: '9999', value: String(foeLevel), 'aria-label': 'Enemy level', 'data-rj-level': '' });
+  levelBox.addEventListener('change', () => { S.level = Math.max(1, Number(levelBox.value) || 1); railjackForgeRedraw(); });
+  const target = foeRec && typeof PantheonWeapon !== 'undefined' ? PantheonWeapon.scaleEnemy(foeRec, foeLevel, false) : null;
+  const s = R.ship({ table: T, parts, plexusLines, guns, gunnery });
   const card = (name, value, note) => el('div', { class: 'card' }, el('h2', {}, name), el('div', { class: 'value' }, value), note ? el('div', { class: 'dim' }, note) : null);
-  for (const [seat, label] of RAILJACK_SEATS) { const g = s.guns[seat]; if (g) rows.push(el('tr', {}, el('td', {}, label), el('td', {}, g.name + (g.bonus ? ' (' + g.bonus + ')' : '')), el('td', {}, n0(g.perShot)), el('td', {}, Math.round(g.critChance * 1000) / 10 + '% x' + (Math.round(g.critMult * 100) / 100)), el('td', {}, n1(g.fireRate)), el('td', { 'data-rj-dps': seat }, n0(g.dps)), el('td', {}, g.heatShots == null ? '—' : String(g.heatShots)))); }
+  const secs = v => (v < 10 ? n1(v) : n0(v)) + ' s';
+  const artPath = Object.keys(T.guns).find(k => T.guns[k].kind === 'artillery');
+  for (const [seat, label] of RAILJACK_SEATS.concat(s.artillery ? [['artillery', 'Forward artillery']] : [])) {
+    const g = seat === 'artillery' ? s.artillery : s.guns[seat]; if (!g) continue;
+    const reloads = g.fire && g.fire.way === 'reload', rec = T.guns[seat === 'artillery' ? artPath : (guns[seat] || {}).type];
+    const kept = g.sustainedDps == null || seat === 'artillery' ? '—' : n0(g.sustainedDps) + (reloads ? ' (reloads ' + n1(g.fire.downtime) + ' s)' : g.fire && g.fire.way === 'overheat' ? ' (fired to overheating)' : '');
+    const v = target ? R.versusEnemy(g, rec, target, wiki.damage, PantheonWeapon) : null;
+    rows.push(el('tr', {}, el('td', {}, label), el('td', {}, g.name + (g.bonus ? ' (' + g.bonus + ')' : '')), el('td', {}, n0(g.perShot)), el('td', {}, Math.round(g.critChance * 1000) / 10 + '% x' + (Math.round(g.critMult * 100) / 100)), el('td', {}, n1(g.fireRate)),
+      el('td', { 'data-rj-dps': seat }, reloads ? '—' : n0(g.dps)), el('td', { 'data-rj-kept': seat }, kept),
+      el('td', {}, g.heatShots != null ? String(g.heatShots) : g.munitions != null ? g.munitions + ' Munitions' : g.charges != null ? g.charges + ' Dome Charges' : '—'),
+      target ? el('td', { 'data-rj-ttk': seat }, v ? secs(v.ttk) + (v.sustained ? ' (kept up)' : '') : '—') : null));
+  }
   const counted = Object.entries(s.counted).map(([k, v]) => '+' + Math.round(v * 1000) / 10 + '% ' + ({ hull: 'hull', armor: 'armour', shield: 'shields', recharge: 'shield recharge', speed: 'speed', boost: 'boost', turretDamage: 'turret damage', turretCrit: 'turret critical chance', turretCritDamage: 'turret critical damage', ordnanceDamage: 'ordnance damage' }[k] || k));
   return el('section', { class: 'section', 'data-railjack-ship': '' }, el('h2', {}, 'Your Railjack'),
     el('p', { class: 'dim' }, mine && mine.hasShip ? 'As your ship has it, from your account (the parts\' and guns\' own rolls). Change a part or a gun to see another.' : 'No Railjack read from an account: the bare ship. Pick parts and guns to see what they make.'),
-    el('div', { class: 'row-actions rj-picks' }, ...partSels), el('div', { class: 'comp-cards', 'data-rj-hull': String(Math.round(s.hull)) },
-      card('Hull', n0(s.hull)), card('Armour', n0(s.armor)), card('Shields', n0(s.shield), n1(s.recharge) + '% a second after ' + n1(s.delay) + ' s'), card('Speed', n0(s.speed) + ' m/s', 'x' + (Math.round(s.boost * 100) / 100) + ' boost: ' + n0(s.boostSpeed) + ' m/s')),
+    el('div', { class: 'row-actions rj-picks' }, ...partSels, reactorSel ? el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, 'Reactor '), reactorSel) : null), el('div', { class: 'comp-cards', 'data-rj-hull': String(Math.round(s.hull)) },
+      card('Hull', n0(s.hull)), card('Armour', n0(s.armor)), card('Shields', n0(s.shield), n1(s.recharge) + '% a second after ' + n1(s.delay) + ' s'), card('Speed', n0(s.speed) + ' m/s', 'x' + (Math.round(s.boost * 100) / 100) + ' boost: ' + n0(s.boostSpeed) + ' m/s'),
+      reactor ? el('div', { class: 'card', 'data-rj-reactor': String(Math.round(reactor.reactor.strength)) }, el('h2', {}, 'Reactor'), el('div', { class: 'value' }, '+' + n1(reactor.reactor.strength) + '% strength'),
+        el('div', { class: 'dim' }, '+' + n1(reactor.reactor.duration) + '% duration, +' + n1(reactor.reactor.range) + '% range for the Battle mods' + (reactor.tactical ? '; they cost ' + reactor.costCut + '% less (Tactical rank ' + reactor.tacticalRank + ')' : ''))) : null),
     el('h3', {}, 'Guns'), el('div', { class: 'row-actions rj-picks' }, ...gunSels),
-    rows.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Seat'), el('th', {}, 'Gun'), el('th', {}, 'Damage a shot'), el('th', {}, 'Critical'), el('th', {}, 'Shots a second'), el('th', {}, 'Damage a second'), el('th', {}, 'Shots before it overheats')), ...rows)) : el('p', { class: 'dim' }, 'No guns fitted.'),
-    el('p', { class: 'dim' }, (counted.length ? 'Counted from the Plexus: ' + counted.join(', ') + '. ' : '') + 'Damage a second averages critical hits and leaves out status effects, heat and enemies\' armour and shields. Hull, armour and shields are the part\'s value (its roll within the wiki\'s range for its House and Mk) with the Plexus on top; speed is (150 + the Engines\' bonus) x the Plexus, as the wiki\'s Engines page gives it. A gun recovered at Mk II or above carries an innate bonus of 30-60% to damage or fire rate, placed by its roll. Numbers from the WARFRAME Wiki\'s Shield Array, Engines and Plating pages and its Railjack weapons table.'));
+    el('div', { class: 'row-actions rj-picks' }, el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, 'Gunnery Intrinsic '), gunnerySel),
+      el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, 'Shoot at '), foeSel), foeRec ? el('label', { class: 'rj-pick' }, el('span', { class: 'dim' }, 'level '), levelBox) : null),
+    target ? el('p', { class: 'dim', 'data-rj-target': '' }, 'A level ' + foeLevel + ' ' + foeSel.value + ': ' + n0(target.health) + ' health' + (target.shield ? ', ' + n0(target.shield) + ' shields' : '') + ', ' + n0(target.armor) + ' armour (' + target.faction + ').') : null,
+    rows.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Seat'), el('th', {}, 'Gun'), el('th', {}, 'Damage a shot'), el('th', {}, 'Critical'), el('th', {}, 'Shots a second'), el('th', {}, 'Damage a second'), el('th', {}, 'Kept up a second'), el('th', {}, 'Shots before it overheats'), target ? el('th', {}, 'Time to kill') : null), ...rows)) : el('p', { class: 'dim' }, 'No guns fitted.'),
+    el('p', { class: 'dim' }, (counted.length ? 'Counted from the Plexus: ' + counted.join(', ') + '. ' : '') + 'Damage a second averages critical hits and leaves out status effects and enemies\' armour and shields. Hull, armour and shields are the part\'s value (its roll within the wiki\'s range for its House and Mk) with the Plexus on top; speed is (150 + the Engines\' bonus) x the Plexus, as the wiki\'s Engines page gives it. A gun recovered at Mk II or above carries an innate bonus of 30-60% to damage or fire rate, placed by its roll. Numbers from the WARFRAME Wiki\'s Shield Array, Engines, Plating and Reactor pages and its Railjack weapons table.'),
+    el('p', { class: 'dim' }, 'Kept up a second counts the heat (the wiki\'s Railjack/Armaments page): each shot heats the turret, which cools 500 a second only while it is not firing and overheats at 1,000 for 3 s (1.5 s from Gunnery rank 7; heat 20% less from rank 6; from rank 9 a reload cools it at once). Pantheon takes the better of stopping short of overheating or firing until it overheats. Ordnance fires its magazine and reloads. Time to kill uses the enemy\'s level as the wiki\'s enemy table scales any enemy, its weaknesses and armour as for a Warframe\'s gun; whether Railjack enemies scale the same way is not known.'));
 }
 
 if (typeof clearPlace === 'function') clearPlace({

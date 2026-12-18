@@ -1450,13 +1450,52 @@ def railjack_table():
                       "damage": a.get("Damage") or {}, "crit": a.get("CritChance") or 0, "critMult": a.get("CritMultiplier") or 1,
                       "status": a.get("StatusChance") or 0, "fireRate": a.get("FireRate") or 0, "multishot": a.get("Multishot") or 1,
                       "heatPerShot": a.get("AmmoCost") or 0, "heatCap": w.get("Magazine") or 0}
+        # (s59, roadmap [24]) The turret's overheat or the ordnance's reload, its munitions (ordnance: AmmoMax, the
+        # Munitions it takes on a mission), its range and punch through, where the module gives them.
+        g = guns[path]
+        for src, key in (("Reload", "reload"), ("Range", "range"), ("PunchThrough", "punchThrough")):
+            v = w.get(src) if src == "Reload" else a.get(src)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                g[key] = v
+        if g["kind"] == "ordnance" and isinstance(w.get("AmmoMax"), (int, float)):
+            g["munitions"] = w["AmmoMax"]
+        # The Tunguska Cannon, the forward artillery every Railjack has (the Armaments page), fires Dome Charges: no seat.
+        if w.get("AmmoType") == "Dome Charge":
+            g["kind"] = "artillery"
+            if isinstance(w.get("AmmoMax"), (int, float)):
+                g["charges"] = w["AmmoMax"]
     if len(guns) < 100:
         raise SystemExit("Weapons/data/railjack: only %d guns; nothing changed" % len(guns))
     sources.append({"table": "railjack", "module": "Module:Weapons/data/railjack", "url": url, "readAt": now_ms,
                     "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": len(guns)})
+    # (s59) The turrets' heat, from the Railjack/Armaments page's "Turret Heat" section: the heat capacity, how fast a
+    # turret cools while not firing, how long it overheats, and the Gunnery Intrinsic ranks that change them.
+    time.sleep(1)
+    arm_page = "Railjack/Armaments"
+    arm, missing = fetch_pages([arm_page])
+    if missing:
+        raise SystemExit("Railjack/Armaments page missing; nothing changed")
+    atext = arm[arm_page]["content"]
+    sec = re.search(r"===\s*Turret Heat\s*===(.*?)\n===", atext, re.S)
+    sec = sec.group(1) if sec else ""
+    pats = {"heatCut": r"reduced by '''(\d+)%''' by taking \[\[Gunnery Intrinsic\]\] Rank (\d+)",
+            "cap": r"'''(\d+) base heat capacity'''", "cool": r"losing '''(\d+) heat per second'''",
+            "overheat": r"overheats for '''([\d.]+) seconds'''", "overheatCut": r"reduced to '''([\d.]+) seconds''' with Gunnery Rank (\d+)",
+            "vent": r"cooled to 0 heat in '''([\d.]+)''' seconds by manually reloading.*?Gunnery Rank (\d+)"}
+    found = {k: re.search(p, sec, re.S) for k, p in pats.items()}
+    lost = [k for k, m in found.items() if not m]
+    if lost:
+        raise SystemExit("Railjack/Armaments: Turret Heat not as the reader expects (%s); nothing changed" % ", ".join(lost))
+    f = {k: m.groups() for k, m in found.items()}
+    heat = {"cap": float(f["cap"][0]), "coolPerSecond": float(f["cool"][0]), "overheat": float(f["overheat"][0]),
+            "gunneryHeatCut": {"rank": int(f["heatCut"][1]), "cut": int(f["heatCut"][0]) / 100},
+            "gunneryOverheat": {"rank": int(f["overheatCut"][1]), "seconds": float(f["overheatCut"][0])},
+            "gunneryVent": {"rank": int(f["vent"][1]), "seconds": float(f["vent"][0])}}
+    sources.append({"table": "railjack", "page": arm_page, "url": "https://wiki.warframe.com/w/" + arm_page, "readAt": now_ms,
+                    "sha256": hashlib.sha256(atext.encode("utf-8")).hexdigest(), "entries": 1})
     # The Railjack with nothing fitted (the Railjack page's infobox, read 2026-12-04; Sigma parts give the same).
     base = {"hull": 1050, "armor": 650, "shield": 1000, "recharge": 5.0, "delay": 5.0, "speed": 150, "boost": 1.25}
-    return {"base": base, "parts": parts, "guns": guns, "names": guns}, sources, now_ms
+    return {"base": base, "parts": parts, "guns": guns, "heat": heat, "names": guns}, sources, now_ms
 
 
 def unlock_table():

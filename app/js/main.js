@@ -2631,6 +2631,15 @@ function renderItemDetail(row) {
     const got = hit ? PantheonAmp.arcaneSum([{ name: hit.name, lines: ls || hit.description }], true) : null;
     if (got) parts.push(el('p', { 'data-mimir-op-arcane': '1' }, el('strong', {}, 'On the Operator tab: '), got.counted.length ? got.counted.map(x => x.what).join('; ') + (got.counted.some(x => /triggered|on (?!every)/.test(x.what)) ? ', counted when its arcanes are switched on' : '') + '.' : 'in its words only (nothing it does has a number there).'));
   }
+  else if (row.category === 'Railjack weapon' && wiki && wiki.railjack && wiki.railjack.guns && wiki.railjack.guns[row.id] && typeof PantheonRailship !== 'undefined') {
+    // (s59, roadmap [24]) A Railjack gun: its numbers from the wiki's Railjack weapons table, without a Plexus.
+    const rec = wiki.railjack.guns[row.id], g = PantheonRailship.gunStats(rec, null, {}, { heat: wiki.railjack.heat, gunnery: 0 });
+    const n0 = v => Math.round(v).toLocaleString('en-US'), reloads = g.fire && g.fire.way === 'reload';
+    parts.push(el('h3', {}, 'As a Railjack ' + (rec.kind === 'ordnance' ? 'ordnance' : 'gun')), el('p', { 'data-mimir-rj-gun': '1' },
+      n0(g.perShot) + ' a shot (' + Object.entries(rec.damage || {}).map(([t, v]) => n0(v) + ' ' + t).join(', ') + (rec.multishot > 1 ? ', x' + rec.multishot + ' projectiles' : '') + '), critical ' + Math.round(g.critChance * 1000) / 10 + '% x' + g.critMult + ', status ' + Math.round(g.status * 1000) / 10 + '%, ' + g.fireRate + ' a second'
+      + (reloads ? '; about ' + n0(g.sustainedDps) + ' a second with its ' + g.fire.downtime + ' s reload' + (g.munitions ? ', ' + g.munitions + ' Munitions' : '') : '; ' + n0(g.dps) + ' a second, about ' + n0(g.sustainedDps) + ' kept up under heat (' + g.heatShots + ' shots before it overheats)') + '.'),
+      el('p', { class: 'dim' }, 'Without Plexus mods or Gunnery Intrinsics; the Railjack tab in Hephaestus adds yours. Source: WARFRAME Wiki, Module:Weapons/data/railjack and the Railjack/Armaments page.'));
+  }
   else if (wiki && wiki.abilities && /^(Railjack avionic|Focus way)$/.test(row.category)) {
     // A Railjack battle avionic or a Focus way: the one ability it is, by game id, else by name.
     const A = wiki.abilities.abilities || {};

@@ -463,38 +463,6 @@
    "entries": 132
   },
   {
-   "table": "railjack",
-   "page": "Shield Array",
-   "url": "https://wiki.warframe.com/w/Shield_Array",
-   "readAt": 1796402500056,
-   "sha256": "7419b0a5556fc72cee1bd23f0e9eaecfeab6995b6d350050e53cfb7d2af2e754",
-   "entries": 4
-  },
-  {
-   "table": "railjack",
-   "page": "Engines",
-   "url": "https://wiki.warframe.com/w/Engines",
-   "readAt": 1796402500056,
-   "sha256": "7df1ba6064c8f8fbbb4c90c2af719caf4b420e61b20d574e8e58b42130160a87",
-   "entries": 4
-  },
-  {
-   "table": "railjack",
-   "page": "Plating",
-   "url": "https://wiki.warframe.com/w/Plating",
-   "readAt": 1796402500056,
-   "sha256": "38307fb79a101d54d93eb8922d52a7228d0631b7f36b50e68a63c62f5cfa20d4",
-   "entries": 4
-  },
-  {
-   "table": "railjack",
-   "module": "Module:Weapons/data/railjack",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Weapons/data/railjack&action=raw",
-   "readAt": 1796402500056,
-   "sha256": "0e24a54c5a01c73e4b6b0ae6ebd51ecc7d5e8b31538cbce4467bb9dc95974126",
-   "entries": 153
-  },
-  {
    "table": "unlocks",
    "page": "Quest",
    "url": "https://wiki.warframe.com/w/Quest",
@@ -924,6 +892,46 @@
    "readAt": 1797592029173,
    "sha256": "07609132f8d6bfb0ff92ed975ac42229e5ac1bdc30ef5b7a06a0cdb38516f37b",
    "entries": 36
+  },
+  {
+   "table": "railjack",
+   "page": "Shield Array",
+   "url": "https://wiki.warframe.com/w/Shield_Array",
+   "readAt": 1797596921469,
+   "sha256": "7419b0a5556fc72cee1bd23f0e9eaecfeab6995b6d350050e53cfb7d2af2e754",
+   "entries": 4
+  },
+  {
+   "table": "railjack",
+   "page": "Engines",
+   "url": "https://wiki.warframe.com/w/Engines",
+   "readAt": 1797596921469,
+   "sha256": "7df1ba6064c8f8fbbb4c90c2af719caf4b420e61b20d574e8e58b42130160a87",
+   "entries": 4
+  },
+  {
+   "table": "railjack",
+   "page": "Plating",
+   "url": "https://wiki.warframe.com/w/Plating",
+   "readAt": 1797596921469,
+   "sha256": "38307fb79a101d54d93eb8922d52a7228d0631b7f36b50e68a63c62f5cfa20d4",
+   "entries": 4
+  },
+  {
+   "table": "railjack",
+   "module": "Module:Weapons/data/railjack",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Weapons/data/railjack&action=raw",
+   "readAt": 1797596921469,
+   "sha256": "0e24a54c5a01c73e4b6b0ae6ebd51ecc7d5e8b31538cbce4467bb9dc95974126",
+   "entries": 153
+  },
+  {
+   "table": "railjack",
+   "page": "Railjack/Armaments",
+   "url": "https://wiki.warframe.com/w/Railjack/Armaments",
+   "readAt": 1797596921469,
+   "sha256": "1b79b447ac6b66b355191c9932b967d6153bff6564bca7fc649d28ec84c1713d",
+   "entries": 1
   }
  ],
  "warnings": [
