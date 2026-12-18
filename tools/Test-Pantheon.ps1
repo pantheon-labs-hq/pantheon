@@ -2418,6 +2418,53 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $keptRaw = @(Get-ChildItem (Join-Path $pset.DataRoot "accounts\$($l10.key)\raw") -Filter 'de-profile-*.json' | ForEach-Object { [long]$_.BaseName.Substring(11) } | Sort-Object)
     Test-Check 'raw pulls: only the newest 3 are kept' { $l10.ok -and $keptRaw.Count -eq 3 -and ($keptRaw -join ',') -eq ((($t0 + $hr + 60000), ($t0 + 9 * $hr + 1), ($t0 + 11 * $hr)) -join ',') }
 
+    # (Wave B) Retries: a server error (5xx) or no answer is tried again after 1, 2, 4 hours (the hour or the gap, if
+    # longer, doubled), never sooner than the limits; the daily read retries then instead of tomorrow. Own folders.
+    Test-Check 'retries: a 503 and no answer are tried again with a doubling back-off that keeps the hour and the gap; a stored copy shows meanwhile; an answer ends the run; after the third retry the usual hour; a 404 is not retried; the daily read waits for the retry' {
+        $rSrc = Join-Path $scratch 'profile-retry-src'; [void](New-Item -ItemType Directory -Path $rSrc -Force)
+        $rSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'profile-retry') }
+        $rid = 'aaaaaaaaaaaaaaaaaaaa0016'; $rStatus = Join-Path $rSrc ($rid + '.status'); $rJson = Join-Path $rSrc ($rid + '.json')
+        $keepSrc = $env:PANTHEON_PROFILE_SOURCE; $env:PANTHEON_PROFILE_SOURCE = $rSrc
+        try {
+            [IO.File]::WriteAllText($rStatus, '503')
+            $r1 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs $t0
+            $r1b = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + $hr - 1)
+            [IO.File]::WriteAllText($rStatus, '0')
+            $r2 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + $hr)
+            $r2b = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 2 * $hr)
+            Remove-Item -LiteralPath $rStatus; Copy-Item (Join-Path $repoRoot 'tests\fixtures\profiles\aaaaaaaaaaaaaaaaaaaa0016.json') $rJson
+            $r3 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 3 * $hr)
+            # Now with a stored copy: four 502s in a row, each after its back-off; the stored copy between them.
+            [IO.File]::WriteAllText($rStatus, '502')
+            $s1 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 4 * $hr)
+            $s1b = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 4 * $hr + 30 * 60000)
+            $s2 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 5 * $hr)
+            $s3 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 7 * $hr)
+            $s4 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 11 * $hr)
+            # The gap longer than the hour: the back-off follows the gap.
+            $env:PANTHEON_PROFILE_GAP_MS = [string](2 * $hr)
+            $g1 = Import-PantheonProfile -Settings $rSet -AccountId $rid -NowMs ($t0 + 13 * $hr)
+            $env:PANTHEON_PROFILE_GAP_MS = '0'
+            [IO.File]::WriteAllText($rStatus, '404')
+            $n1 = Import-PantheonProfile -Settings (([pscustomobject]@{ DataRoot = (Join-Path $scratch 'profile-retry-404') })) -AccountId $rid -NowMs $t0
+            Import-Module (Join-Path $repoRoot 'helper\Pantheon.DeCheck.psm1') -Force
+            $watch = @{ tried = @{}; notBefore = @{}; last = @{} }
+            $line = Register-PantheonDeCheckTry -Watch $watch -Key ('e' * 64) -Result $s2 -NowMs ($t0 + 5 * $hr)
+        } finally {
+            $env:PANTHEON_PROFILE_SOURCE = $keepSrc; $env:PANTHEON_PROFILE_GAP_MS = '0'
+            Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force; Import-Module (Join-Path $repoRoot 'helper\Pantheon.Profile.psm1') -Force   # (DeCheck's import reloads them nested)
+        }
+        -not $r1.ok -and $r1.status -eq 503 -and $r1.retryAt -eq ($t0 + $hr) -and $r1.nextAllowedAt -eq ($t0 + $hr) -and $r1.problem -match 'retry 1 of 3' -and
+            -not $r1b.ok -and $r1b.status -eq 0 -and $r1b.retryAt -eq ($t0 + $hr) -and -not $r1b.url -and
+            -not $r2.ok -and $r2.retryAt -eq ($t0 + 3 * $hr) -and $r2.problem -match 'did not answer' -and $r2.problem -match 'retry 2 of 3' -and -not $r2b.url -and
+            $r3.ok -and -not $r3.cached -and $r3.retryAt -eq 0 -and
+            $s1.retryAt -eq ($t0 + 5 * $hr) -and $s1.problem -match 'retry 1 of 3' -and $s1b.ok -and $s1b.cached -and $s1b.nextAllowedAt -eq ($t0 + 5 * $hr) -and
+            $s2.retryAt -eq ($t0 + 7 * $hr) -and $s3.retryAt -eq ($t0 + 11 * $hr) -and $s3.problem -match 'retry 3 of 3' -and
+            $s4.retryAt -eq 0 -and $s4.nextAllowedAt -eq ($t0 + 12 * $hr) -and $s4.problem -match '4 times' -and
+            $g1.retryAt -eq ($t0 + 15 * $hr) -and
+            -not $n1.ok -and $n1.status -eq 404 -and $n1.retryAt -eq 0 -and
+            -not $line.ok -and $line.nextAt -eq ($t0 + 7 * $hr) -and -not $watch.tried.ContainsKey(('e' * 64)) -and $watch.notBefore[('e' * 64)] -eq ($t0 + 7 * $hr)
+    }
     # Plan 51: a copy a day of DE's lifetime numbers (profile-stats.jsonl), for Janus's spans; kills added up.
     Test-Check 'lifetime copies: the profile read keeps one copy of its numbers, served by its route; a bad key gives none' {
         $pc = (Invoke-TestRequest -Path "/api/account/profile-stats?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json

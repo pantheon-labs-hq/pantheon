@@ -34,7 +34,7 @@ Pantheon is a Warframe build planner and account companion for Windows (Linux la
 | AlecaFrame inventory file (read only) | `%LOCALAPPDATA%\AlecaFrame\lastData.dat` | `PANTHEON_ALECA_FILE` |
 | EE.log (read only) | `%LOCALAPPDATA%\Warframe\EE.log` | `PANTHEON_EELOG` |
 | World state source | `https://api.warframe.com/cdn/worldState.php` | `PANTHEON_WORLDSTATE` (URL or file) |
-| DE public profile (read only, by account id) | `https://api.warframe.com/cdn/getProfileViewingData.php?playerId=<id>` (other platforms: `api-ps4`, `api-xb1`, `api-swi`, `api-mob`, `api-and`) | `PANTHEON_PROFILE_SOURCE` (URL template with `{id}`, or a folder of `<id>.json` / `<id>.status` for tests); limits `PANTHEON_PROFILE_MIN_AGE_MS` (default 1 h per account), `PANTHEON_PROFILE_GAP_MS` (default 2 min between lookups) |
+| DE public profile (read only, by account id) | `https://api.warframe.com/cdn/getProfileViewingData.php?playerId=<id>` (other platforms: `api-ps4`, `api-xb1`, `api-swi`, `api-mob`, `api-and`) | `PANTHEON_PROFILE_SOURCE` (URL template with `{id}`, or a folder of `<id>.json` / `<id>.status` for tests); limits `PANTHEON_PROFILE_MIN_AGE_MS` (default 1 h per account), `PANTHEON_PROFILE_GAP_MS` (default 2 min between lookups); no answer or HTTP 5xx is retried up to 3 times after 1, 2, 4 times the longer of the two, within both limits |
 | DE export index / files | `https://origin.warframe.com/PublicExport/index_en.txt.lzma`, `https://content.warframe.com/PublicExport/Manifest/` | `PANTHEON_EXPORT_INDEX`, `PANTHEON_EXPORT_BASE` (URL or folder), `PANTHEON_EXPORT_WANT` (comma list) |
 
 | Drop tables | `https://drops.warframestat.us/data/` (`all.json`, `info.json`) | `PANTHEON_DROPS_BASE` (URL or folder; `off` to skip) |

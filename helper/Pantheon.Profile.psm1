@@ -27,6 +27,12 @@
 #          stored copy is returned), at least 2 minutes between any two lookups, and a 6-hour pause for the
 #          whole PC after DE answers 403 or 429. Test overrides: PANTHEON_PROFILE_MIN_AGE_MS,
 #          PANTHEON_PROFILE_GAP_MS.
+# Retries (wave B): no answer (a timeout, no network) or a server error (HTTP 5xx, 503 among them) is tried again,
+#          up to 3 times in a row for an account, each after a back-off that doubles: the hour (or the gap, if
+#          longer) times 1, 2, 4. A retry is a lookup like any other: it waits for the hour and the gap, and counts
+#          for them, so a retry never breaks the limits; before its back-off ends the stored copy is returned. The
+#          result's retryAt says when (0: no retry; after the third, the usual hour). The daily read
+#          (Pantheon.DeCheck.psm1) makes it then; the Muninn button can be pressed again then.
 #
 # Sources [S]: endpoint, playerId parameter and platform hosts from the FrameHub sync guide (gist, July 2026)
 # and Tennoform (Oct 2026); confirmed live on PC 2026-11-23 (HTTP 200, same account key as AlecaFrame's file).
@@ -44,6 +50,7 @@ $script:ProfileHosts = [ordered]@{ pc = 'api.warframe.com'; playstation = 'api-p
 $script:MaxProfileBytes = 16MB
 $script:ProfileBackoffMs = 6 * 3600 * 1000
 $script:ProfileRawKeep = 3
+$script:ProfileRetryMax = 3
 
 function Get-PantheonProfilePlatforms { return @($script:ProfileHosts.Keys) }
 
@@ -210,11 +217,15 @@ function Get-PantheonProfileRateState {
     param($Settings)
     $path = Join-Path (Join-Path $Settings.DataRoot 'cache') 'profile-rate.json'
     $state = Read-PantheonJsonFile -Path $path
-    $out = @{ lastAnyAt = [long]0; backoffUntil = [long]0; ids = @{} }
+    $out = @{ lastAnyAt = [long]0; backoffUntil = [long]0; ids = @{}; retries = @{} }
     if ($state) {
         if ($state.PSObject.Properties.Name -contains 'lastAnyAt') { $out.lastAnyAt = [long]$state.lastAnyAt }
         if ($state.PSObject.Properties.Name -contains 'backoffUntil') { $out.backoffUntil = [long]$state.backoffUntil }
         if ($state.PSObject.Properties.Name -contains 'ids' -and $state.ids) { foreach ($p in $state.ids.PSObject.Properties) { $out.ids[$p.Name] = [long]$p.Value } }
+        # Retries due per account (the same hash): { n (failures in a row), at (not before) }.
+        if ($state.PSObject.Properties.Name -contains 'retries' -and $state.retries) {
+            foreach ($p in $state.retries.PSObject.Properties) { if ($p.Value -and $p.Value.PSObject.Properties.Name -contains 'n' -and $p.Value.PSObject.Properties.Name -contains 'at') { $out.retries[$p.Name] = @{ n = [int]$p.Value.n; at = [long]$p.Value.at } } }
+        }
     }
     return $out
 }
@@ -223,7 +234,8 @@ function Save-PantheonProfileRateState {
     param($Settings, $State)
     $dir = Join-Path $Settings.DataRoot 'cache'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    Write-PantheonJsonFile -Path (Join-Path $dir 'profile-rate.json') -Json (([ordered]@{ lastAnyAt = $State.lastAnyAt; backoffUntil = $State.backoffUntil; ids = $State.ids }) | ConvertTo-Json -Depth 4)
+    $retries = $(if ($State.ContainsKey('retries') -and $State.retries) { $State.retries } else { @{} })
+    Write-PantheonJsonFile -Path (Join-Path $dir 'profile-rate.json') -Json (([ordered]@{ lastAnyAt = $State.lastAnyAt; backoffUntil = $State.backoffUntil; ids = $State.ids; retries = $retries }) | ConvertTo-Json -Depth 4)
 }
 
 function Get-PantheonProfileIdHash {
@@ -250,8 +262,8 @@ function Find-PantheonProfileSource {
 }
 
 function New-PantheonProfileResult {
-    param([bool]$Ok, [string]$Problem, $Key = $null, $MasteryRank = $null, [bool]$Cached = $false, [long]$FetchedAt = 0, [long]$NextAllowedAt = 0, [string]$Url = $null, [long]$Bytes = 0, [int]$Status = 0, [bool]$Network = $false)
-    return [pscustomobject]@{ ok = $Ok; problem = $Problem; key = $Key; masteryRank = $MasteryRank; cached = $Cached; fetchedAt = $FetchedAt; nextAllowedAt = $NextAllowedAt; url = $Url; bytes = $Bytes; status = $Status; network = $Network }
+    param([bool]$Ok, [string]$Problem, $Key = $null, $MasteryRank = $null, [bool]$Cached = $false, [long]$FetchedAt = 0, [long]$NextAllowedAt = 0, [string]$Url = $null, [long]$Bytes = 0, [int]$Status = 0, [bool]$Network = $false, [long]$RetryAt = 0)
+    return [pscustomobject]@{ ok = $Ok; problem = $Problem; key = $Key; masteryRank = $MasteryRank; cached = $Cached; fetchedAt = $FetchedAt; nextAllowedAt = $NextAllowedAt; url = $Url; bytes = $Bytes; status = $Status; network = $Network; retryAt = $RetryAt }
 }
 
 function Import-PantheonProfile {
@@ -288,6 +300,12 @@ function Import-PantheonProfile {
     }
     $lastForId = $(if ($rate.ids.ContainsKey($idHash)) { $rate.ids[$idHash] } else { [long]0 })
     $minAge = Get-PantheonProfileMinAgeMs
+    # A retry's back-off (after no answer or a server error) is waited out like the hour.
+    $retry = $(if ($rate.retries.ContainsKey($idHash)) { $rate.retries[$idHash] } else { $null })
+    if ($retry -and $retry.at -gt $now) {
+        if ($stored) { return (& $storedResult '' $retry.at) }
+        return (New-PantheonProfileResult -Ok $false -Problem 'DE''s server did not answer the last lookup; Pantheon tries again later' -NextAllowedAt $retry.at -RetryAt $retry.at)
+    }
     if ($lastForId -gt 0 -and ($now - $lastForId) -lt $minAge) {
         if ($stored) { return (& $storedResult '' ($lastForId + $minAge)) }
         return (New-PantheonProfileResult -Ok $false -Problem 'This account was looked up less than an hour ago; try again later' -NextAllowedAt ($lastForId + $minAge))
@@ -306,6 +324,22 @@ function Import-PantheonProfile {
     $fetched = Invoke-PantheonProfileFetch -Id $AccountId -Platform $Platform
     $bytes = $(if ($fetched.text) { [long]$script:ProfileUtf8.GetByteCount($fetched.text) } else { [long]0 })
     $network = ($fetched.url -ne 'file')
+    # No answer or a server error: a retry with back-off (see the top). Any other answer ends a run of retries.
+    $failedRun = $(if ($retry) { $retry.n } else { 0 })
+    if ([int]$fetched.status -eq 0 -or ([int]$fetched.status -ge 500 -and [int]$fetched.status -le 599)) {
+        $n = $failedRun + 1
+        $what = $(if ([int]$fetched.status -eq 0) { 'DE did not answer (' + $fetched.problem + ')' } else { 'DE''s server had a problem (HTTP ' + $fetched.status + ')' })
+        if ($n -le $script:ProfileRetryMax) {
+            $wait = [long]([Math]::Max($minAge, (Get-PantheonProfileGapMs)) * [Math]::Pow(2, $n - 1))
+            $rate.retries[$idHash] = @{ n = $n; at = $now + $wait }
+            Save-PantheonProfileRateState -Settings $Settings -State $rate
+            return (New-PantheonProfileResult -Ok $false -Problem ($what + '; Pantheon tries again later (retry ' + $n + ' of ' + $script:ProfileRetryMax + ')') -NextAllowedAt ($now + $wait) -RetryAt ($now + $wait) -Url $fetched.url -Status $fetched.status -Network $network)
+        }
+        if ($rate.retries.ContainsKey($idHash)) { $rate.retries.Remove($idHash) }
+        Save-PantheonProfileRateState -Settings $Settings -State $rate
+        return (New-PantheonProfileResult -Ok $false -Problem ($what + '; tried ' + ($script:ProfileRetryMax + 1) + ' times in a row, so Pantheon waits for the next usual lookup') -NextAllowedAt ($now + $minAge) -Url $fetched.url -Status $fetched.status -Network $network)
+    }
+    if ($rate.retries.ContainsKey($idHash)) { $rate.retries.Remove($idHash); Save-PantheonProfileRateState -Settings $Settings -State $rate }
     if ($fetched.status -eq 403 -or $fetched.status -eq 429) {
         $rate.backoffUntil = $now + $script:ProfileBackoffMs
         Save-PantheonProfileRateState -Settings $Settings -State $rate

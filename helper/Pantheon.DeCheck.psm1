@@ -49,14 +49,17 @@ function Get-PantheonDeCheckDue {
 function Register-PantheonDeCheckTry {
     # What a try of the daily read gave ($Result: Import-PantheonProfile's), kept in $Watch (tried, notBefore, last).
     # A lookup made (an answer or none) counts for the day: one a day, the limits in Pantheon.Profile.psm1 besides.
-    # One turned away before asking (the hour, the 2-minute gap, the 6-hour pause after DE refused) or with no
-    # answer at all (offline) is tried again when the limits allow, at the latest in an hour. Returns the line kept
+    # One turned away before asking (the hour, the 2-minute gap, the 6-hour pause after DE refused), with no answer
+    # at all (offline) or with a server error to retry is tried again when the limits or the retry's back-off allow
+    # (nextAllowedAt), else in an hour. Returns the line kept
     # for the page: { triedAt, ok (a new reading), problem, nextAt }.
     param($Watch, [string]$Key, $Result, [double]$NowMs)
     $now = [long]$NowMs
     $names = $(if ($Result) { @($Result.PSObject.Properties.Name) } else { @() })
     $fresh = [bool]($Result -and $Result.ok -and -not $Result.cached)
-    $asked = [bool]($names -contains 'url' -and $Result.url -and $names -contains 'status' -and [int]$Result.status -ne 0)
+    # (Wave B) A server error with a retry due (retryAt, Pantheon.Profile.psm1) is tried again then, not tomorrow.
+    $retryDue = [bool]($names -contains 'retryAt' -and [long]$Result.retryAt -gt $now)
+    $asked = [bool]($names -contains 'url' -and $Result.url -and $names -contains 'status' -and [int]$Result.status -ne 0 -and -not $retryDue)
     $next = $(if ($names -contains 'nextAllowedAt' -and [long]$Result.nextAllowedAt -gt $now) { [long]$Result.nextAllowedAt } else { $now + 3600000 })
     if ($fresh -or $asked) {
         $Watch.tried[$Key] = Get-PantheonLocalDay -Ms $now
