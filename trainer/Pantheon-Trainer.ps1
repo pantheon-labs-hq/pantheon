@@ -432,8 +432,10 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
             <Button x:Name="ReaderNotScreen" Style="{StaticResource Quiet}" Content="Not this screen" Margin="0,0,8,6" ToolTip="This screenshot is not an Invigoration screen: kept out of the measurement"/>
             <Button x:Name="ReaderRemove" Style="{StaticResource Quiet}" Content="Remove from the gold set" Margin="0,0,8,6" ToolTip="Deletes the copy of this screenshot from the gold set"/>
           </WrapPanel>
-          <TextBlock DockPanel.Dock="Top" Style="{StaticResource Label}" Text="OFFERS (FRAME, OFFENCE, UTILITY)" Margin="0,0,0,6"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <TextBlock DockPanel.Dock="Top" x:Name="ReaderAnswerLabel" Style="{StaticResource Label}" Text="OFFERS (FRAME, OFFENCE, UTILITY)" Margin="0,0,0,6" TextWrapping="Wrap"/>
+          <Grid>
+          <TextBox x:Name="ReaderAnswer" Visibility="Collapsed" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="#1C1930" Foreground="#E8E2D0" BorderBrush="#3A3456" FontSize="12" FontFamily="Consolas" ToolTip="H4: one reward per line, left to right. H5: the weapon on the first line, then each stat as: label | number as on the card (x1.32 is 1.32)"/>
+          <ScrollViewer x:Name="ReaderOffers" VerticalScrollBarVisibility="Auto">
             <StackPanel>
               <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <TextBlock Text="1" Foreground="#D9A336" FontWeight="Bold" VerticalAlignment="Top" Margin="0,4,0,0"/>
@@ -469,6 +471,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
               </Grid>
             </StackPanel>
           </ScrollViewer>
+          </Grid>
         </DockPanel>
       </Grid>
     </DockPanel>
@@ -632,7 +635,7 @@ foreach ($n in 'ReviewKeys', 'ScreenKeys', 'ManageIcons', 'ManageScreens', 'Mana
     'Tabs', 'ReviewTab', 'ReviewFilter', 'ConfirmShown', 'ReloadGlyphs', 'ReviewCount', 'ReviewScore', 'GlyphList',
     'ScreensTab', 'ScreenFilter', 'ScreensRight', 'ScreensRefresh', 'ScreenCount', 'ScreenScore', 'ScreenList',
     'CleanTab', 'ExpiryText', 'ExportSummary', 'ExportProof', 'ExportList', 'ExportOne', 'ExportFree', 'ExportAllFree', 'ExportBar', 'ExportText',
-    'GlyphFit', 'GlyphZoomText', 'GlyphInfo', 'GlyphScroll', 'GlyphZoomHost', 'GlyphZoom', 'GlyphBig', 'DpsTab', 'DpsRec', 'ReadersTab', 'ReaderPick', 'ReaderAddFiles', 'ReaderAddRec', 'ReaderMeasure', 'ReaderScore', 'ReaderShots', 'ReaderFit', 'ReaderZoomText', 'ReaderReading', 'ReaderScroll', 'ReaderZoomHost', 'ReaderZoom', 'ReaderPicture', 'ReaderSaved', 'ReaderSave', 'ReaderNotScreen', 'ReaderRemove', 'ReaderF1', 'ReaderO1', 'ReaderU1', 'ReaderF2', 'ReaderO2', 'ReaderU2', 'ReaderF3', 'ReaderO3', 'ReaderU3', 'ReaderF4', 'ReaderO4', 'ReaderU4',
+    'GlyphFit', 'GlyphZoomText', 'GlyphInfo', 'GlyphScroll', 'GlyphZoomHost', 'GlyphZoom', 'GlyphBig', 'DpsTab', 'DpsRec', 'ReadersTab', 'ReaderPick', 'ReaderAddFiles', 'ReaderAddRec', 'ReaderMeasure', 'ReaderScore', 'ReaderShots', 'ReaderFit', 'ReaderZoomText', 'ReaderReading', 'ReaderScroll', 'ReaderZoomHost', 'ReaderZoom', 'ReaderPicture', 'ReaderSaved', 'ReaderSave', 'ReaderNotScreen', 'ReaderRemove', 'ReaderF1', 'ReaderO1', 'ReaderU1', 'ReaderF2', 'ReaderO2', 'ReaderU2', 'ReaderF3', 'ReaderO3', 'ReaderU3', 'ReaderF4', 'ReaderO4', 'ReaderU4', 'ReaderAnswer', 'ReaderAnswerLabel', 'ReaderOffers',
     'AuditKind', 'AuditScanText', 'AuditDrop', 'AuditQualityCard', 'AuditQuality', 'AuditScreen', 'AuditFit', 'AuditZoomText', 'AuditScroll', 'AuditZoomHost', 'AuditZoom',
     'AuditTab', 'AuditRec', 'AuditFilter', 'AuditHideRepeats', 'AuditFind', 'AuditBar', 'AuditDps', 'AuditDetail', 'AuditSamples', 'AuditPicture', 'AuditSampleInfo', 'AuditItems', 'AuditCanvas', 'AuditBand', 'AuditRedraw', 'AuditRemove', 'AuditSave', 'AuditNoDamage', 'AuditReset', 'AuditOpenFrame', 'AuditSaved', 'AuditRescore', 'AuditScore') { $ui[$n] = $window.FindName($n) }
 # ---------- Questions, file pickers and other programs, in one place (2026-11-22 audit) ----------
@@ -2384,29 +2387,60 @@ $ui.Tabs.add_SelectionChanged({
     if ($ui.Tabs.SelectedItem -eq $ui.AuditTab -and -not $auditTimer.IsEnabled -and -not ($textTimer -and $textTimer.IsEnabled)) { Import-AuditRecordings }
 })
 
-# ---------- Readers (plan 15 step 2: H1 Invigoration with its gold set) ----------
-$script:readerReads = @{}; $script:readerFile = ''
+# ---------- Readers (plan 15 step 2: H1 Invigoration with its gold set; wave G, 2026-12-18: H4 relic rewards, H5 rivens) ----------
+$script:readerReads = @{}; $script:readerFile = ''; $script:readerKey = 'invigoration'
 Register-ZoomView 'reader' $ui.ReaderScroll $ui.ReaderZoom $ui.ReaderPicture $ui.ReaderZoomText
-$ui.ReaderPick.ItemsSource = @('H1 Invigoration offers'); $ui.ReaderPick.SelectedIndex = 0
+# Each reader: its gold folder's name, its screen in the context watcher's labels, its field name and target.
+$script:readerKinds = [ordered]@{
+    'H1 Invigoration offers' = @{ Key = 'invigoration'; Screen = 'Helminth: Invigoration'; Target = 'every field right on 99% of readings'; Hint = 'open Helminth > Invigoration while recording' }
+    'H4 Relic rewards' = @{ Key = 'relic'; Screen = 'Relic rewards'; Target = 'the four names right on 99% of readings'; Hint = 'record while a relic opens (the reward screen after a fissure)' }
+    'H5 Riven' = @{ Key = 'riven'; Screen = 'Riven'; Target = 'every stat exact on 98% of readings'; Hint = 'in Mods, pick a riven while recording' }
+}
+$ui.ReaderPick.ItemsSource = @($script:readerKinds.Keys); $ui.ReaderPick.SelectedIndex = 0
+function Get-ReaderKind { $k = [string]$ui.ReaderPick.SelectedItem; if (-not $k -or -not $script:readerKinds.Contains($k)) { $k = 'H1 Invigoration offers' }; return $script:readerKinds[$k] }
+$ui.ReaderPick.add_SelectionChanged({ $kind = Get-ReaderKind; if ($kind.Key -ne $script:readerKey) { $script:readerKey = $kind.Key; $script:readerReads = @{}; $script:readerFile = ''; Import-Readers } })
+# The text answer of H4 and H5: rewards one per line; a riven's weapon, then "label | number" per stat.
+function ConvertTo-ReaderAnswerText($e, $r) {
+    if ($script:readerKey -eq 'relic') {
+        if ($e -and $e.PSObject.Properties['rewards'] -and $e.labelled -and -not $e.notThisScreen) { return (@($e.rewards) -join [Environment]::NewLine) }
+        return (@($r.Rewards | ForEach-Object { $_.Name }) -join [Environment]::NewLine)
+    }
+    if ($e -and $e.PSObject.Properties['stats'] -and $e.labelled -and -not $e.notThisScreen) { return (@([string]$e.weapon) + @(@($e.stats) | ForEach-Object { $_.label + ' | ' + ([double]$_.number).ToString([Globalization.CultureInfo]::InvariantCulture) })) -join [Environment]::NewLine }
+    return (@([string]$r.Weapon) + @(@($r.Stats) | ForEach-Object { $_.Label + ' | ' + $(if ($null -ne $_.Number) { ([double]$_.Number).ToString([Globalization.CultureInfo]::InvariantCulture) } else { '?' }) })) -join [Environment]::NewLine
+}
+function ConvertFrom-ReaderAnswerText([string]$Text) {
+    $rows = @(([string]$Text) -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($script:readerKey -eq 'relic') { return @{ rewards = $rows } }
+    $stats = @($rows | Select-Object -Skip 1 | ForEach-Object {
+        $pp = $_ -split '\|'; if ($pp.Count -ne 2) { throw ('Write each stat as: label | number (not "' + $_ + '")') }
+        $n = 0.0; if (-not [double]::TryParse($pp[1].Trim().TrimStart('x', 'X').TrimEnd('%'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$n)) { throw ('Not a number: ' + $pp[1]) }
+        @{ label = $pp[0].Trim(); number = $n } })
+    return @{ weapon = $(if ($rows.Count) { $rows[0] } else { '' }); stats = $stats }
+}
 function Get-ReaderRows { @(1..4 | ForEach-Object { @{ F = $ui[('ReaderF' + $_)]; O = $ui[('ReaderO' + $_)]; U = $ui[('ReaderU' + $_)] } }) }
 function Import-Readers {
+    $kind = Get-ReaderKind; $script:readerKey = $kind.Key
+    $h1 = $script:readerKey -eq 'invigoration'
+    $ui.ReaderOffers.Visibility = $(if ($h1) { 'Visible' } else { 'Collapsed' }); $ui.ReaderAnswer.Visibility = $(if ($h1) { 'Collapsed' } else { 'Visible' })
+    $ui.ReaderAnswerLabel.Text = $(switch ($script:readerKey) { 'relic' { 'REWARDS, ONE PER LINE, LEFT TO RIGHT' } 'riven' { 'WEAPON, THEN EACH STAT: LABEL | NUMBER' } default { 'OFFERS (FRAME, OFFENCE, UTILITY)' } })
     # (These lists come back whole: unwrapped with [string[]], not @(), or each would show as a single entry.)
     $names = @([string[]](Get-PantheonWarframeNames -Root $root) | Sort-Object)
     $off = @('') + [string[]](Get-PantheonInvigorationPools 'Offence'); $uti = @('') + [string[]](Get-PantheonInvigorationPools 'Utility')
     foreach ($r in (Get-ReaderRows)) { $r.F.ItemsSource = @('') + $names; $r.O.ItemsSource = $off; $r.U.ItemsSource = $uti }
-    $lab = Get-PantheonReaderLabels -Root $root -Reader 'invigoration'
+    $lab = Get-PantheonReaderLabels -Root $root -Reader $script:readerKey
     $sel = $script:readerFile
     $ui.ReaderShots.ItemsSource = @(foreach ($k in $lab.Keys) { $e = $lab[$k]; $x = New-Object PantheonTrainer.AuditEntry; $x.Data = $k
-        $x.Label = '{0}  {1}' -f $(if (-not $e.labelled) { 'not labelled' } elseif ($e.notThisScreen) { 'not this screen' } else { 'gold, ' + @($e.offers).Count + ' offers' }), [string]$e.from; $x })
+        $what = $(switch ($script:readerKey) { 'relic' { if ($e.PSObject.Properties['rewards']) { @($e.rewards).Count } else { 0 }; ' rewards' } 'riven' { if ($e.PSObject.Properties['weapon']) { [string]$e.weapon } } default { @($e.offers).Count; ' offers' } }) -join ''
+        $x.Label = '{0}  {1}' -f $(if (-not $e.labelled) { 'not labelled' } elseif ($e.notThisScreen) { 'not this screen' } else { 'gold, ' + $what }), [string]$e.from; $x })
     $pick = @(@($ui.ReaderShots.ItemsSource) | Where-Object { $_.Data -eq $sel }) + @(@($ui.ReaderShots.ItemsSource))
-    if ($pick.Count) { $ui.ReaderShots.SelectedItem = $pick[0] } else { $ui.ReaderPicture.Source = $null; $ui.ReaderReading.Text = 'No screenshots yet: open Helminth > Invigoration while recording and press Add from recordings, or press Add screenshots... (any resolution).' }
+    if ($pick.Count) { $ui.ReaderShots.SelectedItem = $pick[0] } else { $ui.ReaderPicture.Source = $null; $ui.ReaderAnswer.Text = ''; $ui.ReaderReading.Text = 'No screenshots yet: ' + $kind.Hint + ' and press Add from recordings, or press Add screenshots... (any resolution).' }
     Show-ReaderScore
 }
 function Show-ReaderScore {
-    $lab = Get-PantheonReaderLabels -Root $root -Reader 'invigoration'
+    $lab = Get-PantheonReaderLabels -Root $root -Reader $script:readerKey
     $n = @($lab.Keys).Count; $gold = @($lab.Keys | Where-Object { $lab[$_].labelled -and -not $lab[$_].notThisScreen }).Count
-    $ui.ReaderScore.Text = '{0} screenshots, {1} labelled as gold. Target: every field right on 99% of readings.' -f $n, $gold
-    $ui.ReaderScore.Text += Get-ReaderWeekText
+    $ui.ReaderScore.Text = '{0} screenshots, {1} labelled as gold. Target: {2}.' -f $n, $gold, (Get-ReaderKind).Target
+    if ($script:readerKey -eq 'invigoration') { $ui.ReaderScore.Text += Get-ReaderWeekText }
 }
 function Get-ReaderWeekText {
     # The week's offers from its screenshots (yours where labelled, else the reader's).
@@ -2419,8 +2453,9 @@ function Get-ReaderWeekText {
 function Show-ReaderShot([string]$file) {
     $script:readerFile = $file
     $ui.ReaderSaved.Text = ''
-    $p = Join-Path (Get-PantheonReaderGoldFolder $root 'invigoration') $file
+    $p = Join-Path (Get-PantheonReaderGoldFolder $root $script:readerKey) $file
     if (-not (Test-Path -LiteralPath $p)) { $ui.ReaderPicture.Source = $null; $ui.ReaderReading.Text = 'The picture is missing.'; return }
+    if ($script:readerKey -ne 'invigoration') { Show-ReaderShotText $file $p; return }
     $b = Read-PantheonBitmapCopy -Path $p
     try {
         if (-not $script:readerReads.ContainsKey($file)) { $script:readerReads[$file] = Read-PantheonInvigoration -Bitmap $b -Root $root }
@@ -2438,52 +2473,78 @@ function Show-ReaderShot([string]$file) {
     $ui.ReaderReading.Text = ('Read ({0}x{1}): ' -f $r.Width, $r.Height) + $(if ($r.Offers.Count) { (@($r.Offers | ForEach-Object { '{0} - {1} / {2} ({3:P0})' -f $_.Frame, $(if ($_.Offence) { $_.Offence } else { '?' }), $(if ($_.Utility) { $_.Utility } else { '?' }), $_.Confidence }) -join ';  ') } else { 'no offers found' }) +
         ('.  Confidence {0:P0}.' -f $r.Confidence) + $(if (@($r.Flags).Count) { '  Flags: ' + (@($r.Flags) -join '; ') + '.' } else { '' }) + $(if ($e -and $e.labelled) { '  Your answer is saved (shown on the right).' } else { '  Not labelled yet: check the offers on the right and save.' })
 }
+function Show-ReaderShotText([string]$file, [string]$p) {
+    # H4 and H5: the reading on the picture (the rewards marked), and the answer as text (yours when saved).
+    $b = Read-PantheonBitmapCopy -Path $p
+    try {
+        if (-not $script:readerReads.ContainsKey($file)) { $script:readerReads[$file] = $(if ($script:readerKey -eq 'relic') { Read-PantheonRelicRewards -Bitmap $b -Root $root } else { Read-PantheonRiven -Bitmap $b -Root $root }) }
+        $r = $script:readerReads[$file]
+        if ($script:readerKey -eq 'relic') {
+            $g = [System.Drawing.Graphics]::FromImage($b); $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(217, 163, 54), [float][Math]::Max(2, $b.Width / 640)); $u = [int][Math]::Max(12, $b.Height / 40)
+            foreach ($w in @($r.Rewards)) { $g.DrawRectangle($pen, [int]$w.X - 6 * $u, [int]$w.Y - $u, 12 * $u, 3 * $u) }
+            $pen.Dispose(); $g.Dispose()
+        }
+        $ui.ReaderPicture.Source = ConvertTo-AuditImage $b
+        Set-ZoomFit $script:zoomViews['reader'] $b.Width $b.Height
+    } finally { $b.Dispose() }
+    $e = (Get-PantheonReaderLabels -Root $root -Reader $script:readerKey)[$file]
+    $ui.ReaderAnswer.Text = ConvertTo-ReaderAnswerText $e $r
+    $what = $(if ($script:readerKey -eq 'relic') { if (@($r.Rewards).Count) { (@($r.Rewards | ForEach-Object { '{0} ({1:P0})' -f $_.Name, $_.Confidence }) -join ';  ') } else { 'no rewards found' } }
+        else { if ($r.Found) { '{0} {1}{2}: {3}{4}' -f $r.Weapon, $r.Word, $(if ($r.NameOk -eq $false) { ' (word not of its buffs)' } else { '' }), (@($r.Stats | ForEach-Object { '{0} {1}{2}' -f $_.Number, $_.Label, $(if ($_.Curse) { ' (curse)' } else { '' }) }) -join ', '), $(if ($null -ne $r.Rank) { '; rank ' + $r.Rank } else { '' }) } elseif ($r.PSObject.Properties['Veiled'] -and $r.Veiled) { 'a veiled riven' } else { 'no riven found' } })
+    $ui.ReaderReading.Text = ('Read ({0}x{1}): ' -f $r.Width, $r.Height) + $what + ('.  Confidence {0:P0}.' -f $r.Confidence) + $(if (@($r.Flags).Count) { '  Flags: ' + (@($r.Flags) -join '; ') + '.' } else { '' }) + $(if ($e -and $e.labelled) { '  Your answer is saved (shown on the right).' } else { '  Not labelled yet: check the answer on the right and save.' })
+}
 $ui.ReaderShots.add_SelectionChanged({ if ($ui.ReaderShots.SelectedItem) { Show-ReaderShot $ui.ReaderShots.SelectedItem.Data } })
 $ui.ReaderFit.add_Click({ if ($ui.ReaderPicture.Source) { Set-ZoomFit $script:zoomViews['reader'] $ui.ReaderPicture.Source.PixelWidth $ui.ReaderPicture.Source.PixelHeight } })
 function Move-ReaderNext { $i = $ui.ReaderShots.SelectedIndex; Import-Readers; if ($i + 1 -lt $ui.ReaderShots.Items.Count) { $ui.ReaderShots.SelectedIndex = $i + 1 } elseif ($ui.ReaderShots.Items.Count) { $ui.ReaderShots.SelectedIndex = [Math]::Min($i, $ui.ReaderShots.Items.Count - 1) } }
 $ui.ReaderSave.add_Click({
     if (-not $script:readerFile) { return }
+    if ($script:readerKey -ne 'invigoration') {
+        try { Set-PantheonScreenReaderGold -Root $root -Reader $script:readerKey -File $script:readerFile -Answer (ConvertFrom-ReaderAnswerText $ui.ReaderAnswer.Text) } catch { $ui.ReaderSaved.Foreground = $gold; $ui.ReaderSaved.Text = $_.Exception.Message; return }
+        $ui.ReaderSaved.Foreground = $green; $ui.ReaderSaved.Text = 'Saved as gold.'
+        Move-ReaderNext; return
+    }
     $offers = @(foreach ($r in (Get-ReaderRows)) { $f = ([string]$r.F.Text).Trim(); if ($f) { [pscustomobject]@{ Frame = $f; Offence = [string]$r.O.SelectedItem; Utility = [string]$r.U.SelectedItem } } })
     try { Set-PantheonInvigorationGold -Root $root -File $script:readerFile -Offers $offers } catch { $ui.ReaderSaved.Foreground = $gold; $ui.ReaderSaved.Text = $_.Exception.Message + ' (pick the name from the list)'; return }
     $ui.ReaderSaved.Foreground = $green; $ui.ReaderSaved.Text = 'Saved as gold: {0} offers.' -f $offers.Count
     Move-ReaderNext
 })
-$ui.ReaderNotScreen.add_Click({ if ($script:readerFile) { Set-PantheonInvigorationGold -Root $root -File $script:readerFile -NotThisScreen; Move-ReaderNext } })
+$ui.ReaderNotScreen.add_Click({ if ($script:readerFile) { if ($script:readerKey -eq 'invigoration') { Set-PantheonInvigorationGold -Root $root -File $script:readerFile -NotThisScreen } else { Set-PantheonScreenReaderGold -Root $root -Reader $script:readerKey -File $script:readerFile -NotThisScreen }; Move-ReaderNext } })
 $ui.ReaderRemove.add_Click({
     if (-not $script:readerFile) { return }
-    $lab = Get-PantheonReaderLabels -Root $root -Reader 'invigoration'; $lab.Remove($script:readerFile); Save-PantheonReaderLabels -Root $root -Reader 'invigoration' -Labels $lab
-    Remove-Item -LiteralPath (Join-Path (Get-PantheonReaderGoldFolder $root 'invigoration') $script:readerFile) -Force -ErrorAction SilentlyContinue
+    $lab = Get-PantheonReaderLabels -Root $root -Reader $script:readerKey; $lab.Remove($script:readerFile); Save-PantheonReaderLabels -Root $root -Reader $script:readerKey -Labels $lab
+    Remove-Item -LiteralPath (Join-Path (Get-PantheonReaderGoldFolder $root $script:readerKey) $script:readerFile) -Force -ErrorAction SilentlyContinue
     $script:readerReads.Remove($script:readerFile); $script:readerFile = ''; Import-Readers
 })
 $ui.ReaderAddFiles.add_Click({
-    $files = @(Select-TrainerFiles 'Screenshots of the Invigoration screen' 'Screenshots (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp')
+    $files = @(Select-TrainerFiles ('Screenshots for ' + [string]$ui.ReaderPick.SelectedItem) 'Screenshots (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp')
     if (-not $files.Count) { return }
-    $n = 0; foreach ($f in $files) { if (Add-PantheonReaderGold -Root $root -Reader 'invigoration' -Path $f -Source 'file') { $n++ } }
+    $n = 0; foreach ($f in $files) { if (Add-PantheonReaderGold -Root $root -Reader $script:readerKey -Path $f -Source 'file') { $n++ } }
     Import-Readers; $ui.ReaderSaved.Foreground = $green; $ui.ReaderSaved.Text = '{0} screenshots added ({1} were there already).' -f $n, ($files.Count - $n)
 })
 $ui.ReaderAddRec.add_Click({
-    # Whole frames of the recordings whose screen you labelled (or the watcher guessed) as the Invigoration screen.
-    $want = 'Helminth: Invigoration'
+    # Whole frames of the recordings whose screen you labelled (or the watcher guessed) as this reader's screen.
+    $want = (Get-ReaderKind).Screen
     $n = 0; $seen = 0
     foreach ($x in @(Get-PantheonScreenSamples -Root $root | Where-Object { ($_.Reviewed -and $_.Label -eq $want) -or (-not $_.Reviewed -and $_.Guess -eq $want) })) {
         $seen++; $fp = Get-PantheonScreenFramePath -Root $root -Sample $x
-        if ($fp -and $fp -ne $x.Image -and (Test-Path -LiteralPath $fp)) { if (Add-PantheonReaderGold -Root $root -Reader 'invigoration' -Path $fp -Source ('recording ' + $x.Rec)) { $n++ } }
+        if ($fp -and $fp -ne $x.Image -and (Test-Path -LiteralPath $fp)) { if (Add-PantheonReaderGold -Root $root -Reader $script:readerKey -Path $fp -Source ('recording ' + $x.Rec)) { $n++ } }
     }
     Import-Readers
     $ui.ReaderSaved.Foreground = $(if ($n) { $green } else { $gold })
-    $ui.ReaderSaved.Text = $(if ($seen) { '{0} frames added from {1} Invigoration screen pictures.' -f $n, $seen } else { 'No Invigoration screens in your recordings yet: open Helminth > Invigoration while recording (then label it in Screens), or add screenshots.' })
+    $ui.ReaderSaved.Text = $(if ($seen) { '{0} frames added from {1} "{2}" screen pictures.' -f $n, $seen, $want } else { 'No "' + $want + '" screens in your recordings yet: ' + (Get-ReaderKind).Hint + ' (then label it in Screens), or add screenshots.' })
 })
 $ui.ReaderMeasure.add_Click({
     $ui.ReaderScore.Text = 'Measuring on the gold set (in the background)...'
+    if ($script:readerKey -ne 'invigoration') { Start-Background 'reader measure' 'param($r, $known, $k) Measure-PantheonScreenReader -Root $r -Reader $k -Readings $known' @($root, $script:readerReads, $script:readerKey) { param($m, $err) if ($err -or -not $m) { $ui.ReaderScore.Text = 'Not available: ' + $err } else { Show-ReaderMeasure $m } }; return }
     Start-Background 'reader measure' 'param($r, $known) Measure-PantheonInvigorationReader -Root $r -Readings $known' @($root, $script:readerReads) { param($m, $err) if ($err -or -not $m) { $ui.ReaderScore.Text = 'Not available: ' + $err } else { Show-ReaderMeasure $m } }
 })
 function Show-ReaderMeasure($m) {
     foreach ($k in $m.Readings.Keys) { $script:readerReads[$k] = $m.Readings[$k] }
     if (-not $m.Shots) { $ui.ReaderScore.Text = 'Nothing to measure yet: label some screenshots as gold first.'; return }
-    $fr = New-PantheonFieldResult -Field 'H1 Invigoration offers' -Pred @($m.Pred)
+    $fr = New-PantheonFieldResult -Field ([string]$ui.ReaderPick.SelectedItem) -Pred @($m.Pred)
     $conf = @($m.Pred | Where-Object { $_.Confident }); $cr = @($conf | Where-Object { $_.Right }).Count
-    $ui.ReaderScore.Text = ('{0} gold screenshots: fields right {1} of {2} ({3:P1}), every field right on {4} of {0}; confident fields right {5} of {6}. Proven {7:P0} against the 99% target{8}' -f $m.Shots, $m.Right, $m.Fields, $(if ($m.Fields) { $m.Right / $m.Fields } else { 0 }), $m.AllRight, $cr, $conf.Count, $fr.Low, $(if ($fr.Why) { ' - ' + $fr.Why + '.' } else { ' - at baseline.' }))
-    $ui.ReaderScore.Text += Get-ReaderWeekText
+    $ui.ReaderScore.Text = ('{0} gold screenshots: fields right {1} of {2} ({3:P1}), every field right on {4} of {0}; confident fields right {5} of {6}. Proven {7:P0} against the {9:P0} target{8}' -f $m.Shots, $m.Right, $m.Fields, $(if ($m.Fields) { $m.Right / $m.Fields } else { 0 }), $m.AllRight, $cr, $conf.Count, $fr.Low, $(if ($fr.Why) { ' - ' + $fr.Why + '.' } else { ' - at baseline.' }), $fr.Target)
+    if ($script:readerKey -eq 'invigoration') { $ui.ReaderScore.Text += Get-ReaderWeekText }
 }
 $ui.Tabs.add_SelectionChanged({ param($sender, $e) if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.ReadersTab) { Import-Readers } })
 
@@ -3354,6 +3415,27 @@ if ($SelfTest) {
             $ui.ReaderShots.SelectedIndex = 0; & $click $ui.ReaderSave; & $click $ui.ReaderMeasure; Wait-Smoke { Test-BackgroundIdle }
             # (The buttons are what is checked here; the scratch copy has no warframe list, so there may be nothing to measure.)
             if ($ui.ReaderScore.Text -like 'Not available*' -or $ui.ReaderScore.Text -like 'Measuring*') { throw ('measurement failed: ' + $ui.ReaderScore.Text) }
+        }
+        Invoke-SmokeAct 'readers: H4 relic rewards and H5 riven, add, read, save as gold, measure' {
+            # (The scratch copy has no game data: the readings say so; the buttons and the text answers are what is checked.)
+            foreach ($rk in @(@('H4 Relic rewards', 'relic', ('Forma Blueprint' + [Environment]::NewLine + 'Akstiletto Prime Barrel')), @('H5 Riven', 'riven', ('Braton Prime' + [Environment]::NewLine + 'Critical Chance | 120.5' + [Environment]::NewLine + 'Zoom | -34.2')))) {
+                $ui.ReaderPick.SelectedItem = $rk[0]; Invoke-DispatcherQueue
+                if ($ui.ReaderAnswer.Visibility -ne 'Visible' -or $ui.ReaderOffers.Visibility -ne 'Collapsed') { throw ($rk[0] + ': the text answer is not the one shown') }
+                $sb = New-Object System.Drawing.Bitmap(960, 540); $sg = [System.Drawing.Graphics]::FromImage($sb); $sg.Clear([System.Drawing.Color]::Black)
+                $sf = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold); $sg.DrawString('FORMA BLUEPRINT', $sf, [System.Drawing.Brushes]::White, 100, 300); $sg.Dispose()
+                $sp = Join-Path $root ('smoke-' + $rk[1] + '.png'); $sb.Save($sp); $sb.Dispose()
+                [void](Add-PantheonReaderGold -Root $root -Reader $rk[1] -Path $sp)
+                Import-Readers
+                if (-not $ui.ReaderShots.Items.Count) { throw ($rk[0] + ': the added screenshot is not listed') }
+                $ui.ReaderShots.SelectedIndex = 0; Invoke-DispatcherQueue
+                $ui.ReaderAnswer.Text = $rk[2]; & $click $ui.ReaderSave
+                $saved = @((Get-PantheonReaderLabels -Root $root -Reader $rk[1]).Values | Where-Object { $_.labelled })
+                if (-not $saved.Count) { throw ($rk[0] + ': the answer was not saved: ' + $ui.ReaderSaved.Text) }
+                if ($rk[1] -eq 'riven' -and ([string]$saved[0].weapon -ne 'Braton Prime' -or @($saved[0].stats).Count -ne 2 -or [double]@($saved[0].stats)[1].number -ne -34.2)) { throw 'H5: the saved answer is not the text given' }
+                & $click $ui.ReaderMeasure; Wait-Smoke { Test-BackgroundIdle }
+                if ($ui.ReaderScore.Text -like 'Not available*' -or $ui.ReaderScore.Text -like 'Measuring*') { throw ($rk[0] + ': measurement failed: ' + $ui.ReaderScore.Text) }
+            }
+            $ui.ReaderPick.SelectedIndex = 0; Invoke-DispatcherQueue
         }
         Invoke-SmokeAct 'ocr measurements' { Show-OcrQuality; Wait-Smoke { Test-BackgroundIdle }; if ($ui.AuditQuality.Text -like 'Not available*' -or $ui.AuditQuality.Text -like 'Measuring*') { throw $ui.AuditQuality.Text } }
         Invoke-SmokeAct 'background: benchmark and scores done' { Wait-Smoke { Test-BackgroundIdle } 300000; if (-not (Test-BackgroundIdle)) { throw 'background work still running after 5 minutes' } }

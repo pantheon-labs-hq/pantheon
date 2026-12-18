@@ -1581,6 +1581,186 @@ function Get-PantheonInvigorationWeek {
     return @($weeks.Keys | Sort-Object -Descending | ForEach-Object { [pscustomobject]@{ Week = [DateTimeOffset]::FromUnixTimeSeconds(1391990400 + $_ * 604800).UtcDateTime; Offers = @($weeks[$_].Values | Sort-Object Frame) } })
 }
 
+# ---------- H4 relic rewards and H5 rivens (plan 15; wave G, 2026-12-18) ----------
+# The two readers themselves are app/js/engine/screenread.js (PantheonScreenRead), run in Windows' own JavaScript
+# engine (helper/PantheonJs.cs, as the helper's watch runs the engine): the same code the engine tests check on made-up
+# lines. Here: the screenshot's lines from Windows OCR, the game tables they check against (trimmed once per game build
+# into <trainer>\readers\screenread-<build>.json), the gold sets and the measurement. Screenshots only: nothing here
+# touches the game. A reading keeps item names, stats and numbers; other text on the screen (players' names) is dropped.
+$script:ScreenReadData = $null; $script:ScreenReadBuild = ''
+$script:NoReadData = 'no game data to check names against (update the game data in Pantheon)'
+
+function Invoke-PantheonScreenReadEngine {
+    # Runs screenread.js (and riven.js) then Script, with string globals. Returns the script's last value (a string).
+    param([hashtable]$Globals, [string]$Script, [int]$MaxMegabytes = 512)
+    if (-not ('Pantheon.Js' -as [type])) {
+        $src = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\helper\PantheonJs.cs'), $script:Utf8)
+        Add-Type -TypeDefinition $src -Language CSharp
+    }
+    $eng = Join-Path $PSScriptRoot '..\app\js\engine'
+    $scripts = @('var globalThis = this;', [System.IO.File]::ReadAllText((Join-Path $eng 'riven.js'), $script:Utf8), [System.IO.File]::ReadAllText((Join-Path $eng 'screenread.js'), $script:Utf8), $Script)
+    $names = @('shim', 'riven.js', 'screenread.js', 'reader step')
+    $gN = @(); $gV = @(); if ($Globals) { foreach ($k in $Globals.Keys) { $gN += [string]$k; $gV += [string]$Globals[$k] } }
+    return [Pantheon.Js]::Run([string[]]$scripts, [string[]]$names, [string[]]$gN, [string[]]$gV, $MaxMegabytes)
+}
+
+function Get-PantheonScreenReadData {
+    # The tables both readers check against, as JSON: relic rewards from the drop tables, riven stats from
+    # ExportUpgrades, each weapon's riven type from ExportWeapons and the wiki's classes. -Json gives them directly
+    # (tests). Returns '' when the game data is not there.
+    param([string]$Root, [string]$Json = '')
+    if ($Json) { return $Json }
+    $gd = Join-Path (Split-Path $Root -Parent) 'gamedata'
+    $cur = Join-Path $gd 'current.json'
+    if (-not (Test-Path -LiteralPath $cur)) { return '' }
+    $build = ''; try { $build = [string](([System.IO.File]::ReadAllText($cur) | ConvertFrom-Json).build) } catch { return '' }
+    if (-not $build -or $build -notmatch '^[\w.\-]+$') { return '' }
+    if ($script:ScreenReadData -and $script:ScreenReadBuild -eq $build) { return $script:ScreenReadData }
+    $keep = Join-Path $Root ('readers\screenread-' + $build + '.json')
+    if (Test-Path -LiteralPath $keep) { $script:ScreenReadData = [System.IO.File]::ReadAllText($keep, $script:Utf8); $script:ScreenReadBuild = $build; return $script:ScreenReadData }
+    $raw = Join-Path $gd ($build + '\raw')
+    $need = @('Drops.json', 'ExportUpgrades.json', 'ExportWeapons.json')
+    foreach ($n in $need) { if (-not (Test-Path -LiteralPath (Join-Path $raw $n))) { return '' } }
+    $wiki = Join-Path $PSScriptRoot '..\app\data\wiki'
+    $g = @{ DROPS = [System.IO.File]::ReadAllText((Join-Path $raw 'Drops.json'), $script:Utf8); UPS = [System.IO.File]::ReadAllText((Join-Path $raw 'ExportUpgrades.json'), $script:Utf8)
+        WPS = [System.IO.File]::ReadAllText((Join-Path $raw 'ExportWeapons.json'), $script:Utf8); C1 = ''; C2 = '' }
+    foreach ($c in @(@('C1', 'weapon-slots.json'), @('C2', 'weapon-extras.json'))) { $p = Join-Path $wiki $c[1]; if (Test-Path -LiteralPath $p) { $g[$c[0]] = [System.IO.File]::ReadAllText($p, $script:Utf8) } }
+    $json = Invoke-PantheonScreenReadEngine -Globals $g -Script 'JSON.stringify(PantheonScreenRead.prepare(DROPS, UPS, WPS, [C1, C2]))' -MaxMegabytes 1536
+    $dir = Split-Path $keep -Parent; if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter 'screenread-*.json' -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Force }
+    [System.IO.File]::WriteAllText($keep, $json, $script:Utf8)
+    $script:ScreenReadData = $json; $script:ScreenReadBuild = $build
+    return $json
+}
+
+function ConvertTo-PantheonScreenLines {
+    # OCR lines (Text, X, Y, W, H) as the readers take them, JSON.
+    param([object[]]$Lines)
+    $list = @(@($Lines) | Where-Object { $_ -and $_.Text } | ForEach-Object { [ordered]@{ x = [int]$_.X; y = [int]$_.Y; w = [int]$_.W; h = [int]$_.H; text = [string]$_.Text } })
+    if (-not $list.Count) { return '[]' }
+    return (ConvertTo-Json -InputObject @($list) -Depth 3 -Compress)
+}
+
+function Read-PantheonRelicRewardLines {
+    # H4 on OCR lines. -Relics: the relics in this mission ("Axi A1 Relic"), from the game's log, to narrow the check.
+    param([object[]]$Lines, [string]$Data, [string[]]$Relics = @())
+    if (-not $Data) { return [pscustomobject]@{ Reader = 'relic'; Found = $false; Rewards = @(); Confidence = 0.0; Flags = @($script:NoReadData) } }
+    $rel = ConvertTo-Json -InputObject @($Relics | ForEach-Object { [string]$_ }) -Compress; if (-not @($Relics).Count) { $rel = '[]' }
+    $out = Invoke-PantheonScreenReadEngine -Globals @{ LINES = (ConvertTo-PantheonScreenLines $Lines); DATA = $Data; RELICS = $rel } -Script @'
+var d = JSON.parse(DATA), rel = JSON.parse(RELICS);
+JSON.stringify(PantheonScreenRead.relicRewards(JSON.parse(LINES), { names: d.names, relicRewards: rel.length ? PantheonScreenRead.rewardsOf(d.relics, rel) : null }))
+'@
+    $j = $out | ConvertFrom-Json
+    return [pscustomobject]@{ Reader = 'relic'; Found = [bool]$j.found; Rewards = @($j.rewards | ForEach-Object { [pscustomobject]@{ Name = [string]$_.name; Confidence = [double]$_.conf; InRelics = $_.inRelics; X = [int]$_.x; Y = [int]$_.y } }); Confidence = [double]$j.confidence; Flags = @($j.flags) }
+}
+
+function Read-PantheonRivenLines {
+    # H5 on OCR lines.
+    param([object[]]$Lines, [string]$Data)
+    if (-not $Data) { return [pscustomobject]@{ Reader = 'riven'; Found = $false; Veiled = $false; Weapon = ''; WeaponConf = 0.0; Type = ''; Word = ''; NameOk = $null; Stats = @(); Rank = $null; Ranks = @(); Rolls = @(); Mr = $null; Rerolls = $null; Confidence = 0.0; Flags = @($script:NoReadData) } }
+    $out = Invoke-PantheonScreenReadEngine -Globals @{ LINES = (ConvertTo-PantheonScreenLines $Lines); DATA = $Data } -Script @'
+var d = JSON.parse(DATA);
+JSON.stringify(PantheonScreenRead.riven(JSON.parse(LINES), { types: d.types, weapons: d.weapons }))
+'@
+    $j = $out | ConvertFrom-Json
+    return [pscustomobject]@{ Reader = 'riven'; Found = [bool]$j.found; Veiled = [bool]$j.veiled; Weapon = [string]$j.weapon; WeaponConf = [double]$j.weaponConf; Type = [string]$j.type; Word = [string]$j.word; NameOk = $j.nameOk
+        Stats = @($j.stats | ForEach-Object { [pscustomobject]@{ Tag = [string]$_.tag; Label = [string]$_.label; Number = $_.number; Value = $_.value; Curse = [bool]$_.curse; Confidence = [double]$_.conf; Fits = [bool]$_.fits } })
+        Rank = $j.rank; Ranks = @($j.ranks); Rolls = @($j.rolls); Mr = $j.mr; Rerolls = $j.rerolls; Confidence = [double]$j.confidence; Flags = @($j.flags) }
+}
+
+function Read-PantheonRelicRewards {
+    # H4 on a screenshot of the relic reward screen: Windows OCR of the whole picture, then the reader. -Data: the
+    # tables as JSON (tests); else the game data Pantheon downloaded.
+    param([System.Drawing.Bitmap]$Bitmap, [string]$Root, [string[]]$Relics = @(), [string]$Data = '')
+    $lines = @(Read-PantheonOcrLines -Bitmap $Bitmap)
+    $r = Read-PantheonRelicRewardLines -Lines $lines -Data (Get-PantheonScreenReadData -Root $Root -Json $Data) -Relics $Relics
+    $r | Add-Member -NotePropertyName Width -NotePropertyValue $Bitmap.Width -PassThru | Add-Member -NotePropertyName Height -NotePropertyValue $Bitmap.Height -PassThru
+}
+
+function Read-PantheonRiven {
+    # H5 on a screenshot of a riven card (the Mods screen with the riven picked): Windows OCR of the whole picture, then
+    # a second look at the card (from just above its first stat line, read at its own size and doubled), then the reader.
+    # (Windows OCR can miss a short "MR 12" on its own, in either look: the Mastery Rank is then left empty, never guessed.)
+    param([System.Drawing.Bitmap]$Bitmap, [string]$Root, [string]$Data = '')
+    $data = Get-PantheonScreenReadData -Root $Root -Json $Data
+    $lines = @(Read-PantheonOcrLines -Bitmap $Bitmap)
+    $first = @($lines | Where-Object { $_.Text -match '^\s*[+\-x]?\s*\d[\d.,]*\s*%?\s+\p{L}' } | Sort-Object Y)[0]
+    if ($first) {
+        $lh = [Math]::Max(10, [int]$first.H)
+        $title = [pscustomobject]@{ X = [int]$first.X; Y = [int]([Math]::Max(0, $first.Y - 4 * $lh)); W = [int]$first.W; H = $lh }
+        $lines += @(Read-PantheonOcrBox -Bitmap $Bitmap -Title $title)
+    }
+    $r = Read-PantheonRivenLines -Lines $lines -Data $data
+    $r | Add-Member -NotePropertyName Width -NotePropertyValue $Bitmap.Width -PassThru | Add-Member -NotePropertyName Height -NotePropertyValue $Bitmap.Height -PassThru
+}
+
+function Set-PantheonScreenReaderGold {
+    # The owner's answer for a gold screenshot of the relic or riven reader (the screenshot added with
+    # Add-PantheonReaderGold -Reader relic|riven). relic: -Answer @{ rewards = @(names left to right) }; riven:
+    # -Answer @{ weapon = ''; stats = @(@{ label = ''; number = 120.5 }, ...) } (the number as on the card; x1.32 is 1.32);
+    # or -NotThisScreen to leave it out.
+    param([string]$Root, [ValidateSet('relic', 'riven')][string]$Reader, [string]$File, $Answer = $null, [switch]$NotThisScreen)
+    $lab = Get-PantheonReaderLabels -Root $Root -Reader $Reader
+    if (-not $lab.Contains($File)) { throw ('Not in the gold set: ' + $File) }
+    $e = [ordered]@{}; foreach ($pr in $lab[$File].PSObject.Properties) { $e[$pr.Name] = $pr.Value }
+    $e.labelled = $true; $e.notThisScreen = [bool]$NotThisScreen
+    if (-not $NotThisScreen) {
+        if ($Reader -eq 'relic') {
+            $rw = @(@($Answer.rewards) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+            if ($rw.Count -lt 1 -or $rw.Count -gt 4) { throw 'A relic reward screen shows one to four rewards.' }
+            $e.rewards = $rw
+        } else {
+            $st = @(@($Answer.stats) | ForEach-Object { [ordered]@{ label = [string]$_.label; number = [double]$_.number } })
+            if (-not [string]$Answer.weapon) { throw 'Name the riven''s weapon.' }
+            if ($st.Count -lt 2 -or $st.Count -gt 4) { throw 'A riven shows two to four stats.' }
+            $e.weapon = [string]$Answer.weapon; $e.stats = $st
+        }
+    }
+    $e.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $lab[$File] = $e
+    Save-PantheonReaderLabels -Root $Root -Reader $Reader -Labels $lab
+}
+
+function Measure-PantheonScreenReader {
+    # A reader on its gold set, field by field (Rec, Field, Right, Confident at 0.9 or more): relic - each reward in its
+    # place; riven - the weapon, then each stat (its label and its number within 0.1). -Readings: name -> reading
+    # (tests, or readings already made). Returns Shots, AllRight, Pred, Fields, Right, Readings.
+    param([string]$Root, [ValidateSet('relic', 'riven')][string]$Reader, $Readings = $null, [string]$Data = '')
+    $lab = Get-PantheonReaderLabels -Root $Root -Reader $Reader
+    $d = Join-Path $Root ('readers\' + $Reader + '\gold')
+    $pred = New-Object System.Collections.Generic.List[object]; $shots = 0; $allRight = 0; $reads = @{}
+    foreach ($k in @($lab.Keys)) {
+        $e = $lab[$k]
+        if (-not ($e.PSObject.Properties['labelled'] -and $e.labelled) -or ($e.PSObject.Properties['notThisScreen'] -and $e.notThisScreen)) { continue }
+        $r = if ($Readings -and $Readings.ContainsKey($k)) { $Readings[$k] } else {
+            $b = Read-PantheonBitmapCopy -Path (Join-Path $d $k)
+            try { if ($Reader -eq 'relic') { Read-PantheonRelicRewards -Bitmap $b -Root $Root -Data $Data } else { Read-PantheonRiven -Bitmap $b -Root $Root -Data $Data } } finally { $b.Dispose() }
+        }
+        $reads[$k] = $r; $shots++; $ok = $true
+        if ($Reader -eq 'relic') {
+            $want = @($e.rewards); $got = @($r.Rewards)
+            for ($i = 0; $i -lt $want.Count; $i++) {
+                $g = if ($i -lt $got.Count) { $got[$i] } else { $null }
+                $right = [bool]$g -and $g.Name -eq [string]$want[$i]
+                $pred.Add([pscustomobject]@{ Rec = $k; Field = 'reward'; Right = $right; Confident = ([bool]$g -and $g.Confidence -ge 0.9) }); if (-not $right) { $ok = $false }
+            }
+            if ($got.Count -gt $want.Count) { $ok = $false }
+        } else {
+            $right = $r.Weapon -eq [string]$e.weapon
+            $pred.Add([pscustomobject]@{ Rec = $k; Field = 'weapon'; Right = $right; Confident = ($r.WeaponConf -ge 0.9) }); if (-not $right) { $ok = $false }
+            $want = @($e.stats); $got = @($r.Stats)
+            for ($i = 0; $i -lt $want.Count; $i++) {
+                $g = if ($i -lt $got.Count) { $got[$i] } else { $null }
+                $right = [bool]$g -and $g.Label -eq [string]$want[$i].label -and $null -ne $g.Number -and [Math]::Abs([double]$g.Number - [double]$want[$i].number) -le 0.1
+                $pred.Add([pscustomobject]@{ Rec = $k; Field = 'stat'; Right = $right; Confident = ([bool]$g -and $g.Confidence -ge 0.9) }); if (-not $right) { $ok = $false }
+            }
+            if ($got.Count -gt $want.Count) { $ok = $false }
+        }
+        if ($ok) { $allRight++ }
+    }
+    return [pscustomobject]@{ Shots = $shots; AllRight = $allRight; Pred = $pred.ToArray(); Readings = $reads; Fields = $pred.Count; Right = @($pred | Where-Object { $_.Right }).Count }
+}
+
 # ---------- OCR measurements (owner, 2026-11-22) ----------
 # How well text is found and read on the Warframe UI, from the owner's OCR audit answers: the finder (precision -
 # boxes that were real text; recall - real text it found rather than you drew; overlap of its box with yours), the
@@ -2494,7 +2674,17 @@ function Measure-PantheonReaders {
         $hr | Add-Member -NotePropertyName Screenshots -NotePropertyValue $h1.Shots; $hr | Add-Member -NotePropertyName AllFieldsRight -NotePropertyValue $h1.AllRight
         $fields.Add($hr)
     } else { $fields.Add([pscustomobject][ordered]@{ Field = 'H1 Invigoration offers'; Kind = ''; Tested = 0; Right = 0; Score = 0; Low = 0; High = 1; Target = (Get-PantheonFieldTarget 'H1 Invigoration offers'); Needed = -1; CannotReach = $false; Recordings = 0; Confident = 0; ConfidentRight = 0; LatestMoved = $null; AtBaseline = $false; Why = 'no gold screenshots yet (Readers tab)' }) }
-    foreach ($f in 'H2 Arsenal panel', 'H4 Relic rewards', 'H6 Mission results', 'H5 Riven', 'H3 Mod screen', 'Enemy name and level', 'Bar layers and fill', 'Armour integrity icon', 'Weapon and magazine', 'Map arrow') {
+    # (wave G, 2026-12-18) H4 and H5 on their gold sets, once they have labelled screenshots.
+    $later = @()
+    foreach ($hx in @(@('relic', 'H4 Relic rewards'), @('riven', 'H5 Riven'))) {
+        $hm = $null; try { $hm = Measure-PantheonScreenReader -Root $Root -Reader $hx[0] } catch { }
+        if ($hm -and $hm.Shots) {
+            $hr2 = New-PantheonFieldResult -Field $hx[1] -Pred @($hm.Pred)
+            $hr2 | Add-Member -NotePropertyName Screenshots -NotePropertyValue $hm.Shots; $hr2 | Add-Member -NotePropertyName AllFieldsRight -NotePropertyValue $hm.AllRight
+            $fields.Add($hr2)
+        } else { $later += $hx[1] }
+    }
+    foreach ($f in @(@('H2 Arsenal panel') + @($later | Where-Object { $_ -eq 'H4 Relic rewards' }) + @('H6 Mission results') + @($later | Where-Object { $_ -eq 'H5 Riven' }) + @('H3 Mod screen', 'Enemy name and level', 'Bar layers and fill', 'Armour integrity icon', 'Weapon and magazine', 'Map arrow'))) {
         $fields.Add([pscustomobject][ordered]@{ Field = $f; Kind = ''; Tested = 0; Right = 0; Score = 0; Low = 0; High = 1; Target = (Get-PantheonFieldTarget $f); Needed = -1; CannotReach = $false; Recordings = 0; Confident = 0; ConfidentRight = 0; LatestMoved = $null; AtBaseline = $false; Why = 'no test set yet' })
     }
     $run = [pscustomobject][ordered]@{ At = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Readers = (Get-PantheonCheckRules); Fields = $fields.ToArray()
@@ -5474,6 +5664,7 @@ function Remove-PantheonSnapshot {
 Export-ModuleMember -Function Get-PantheonSnapshotPlan, Get-PantheonSnapshotFolder, Get-PantheonSnapshotLayout, Get-PantheonAspectName, Get-PantheonSnapshotDisplay, Set-PantheonSnapshotDisplay,
     Get-PantheonSnapshot, Get-PantheonSnapshots, Save-PantheonSnapshot, Set-PantheonSnapshotLabel, Set-PantheonSnapshotFields, Read-PantheonSnapshotFields, Read-PantheonSnapshotHits, Get-PantheonHitScreen, Update-PantheonSnapshotReading,
     Measure-PantheonSnapshot, Get-PantheonSnapshotNeeds, Remove-PantheonSnapshot, Test-PantheonSnapshotSame, Read-PantheonOcrBox, Read-PantheonSnapshotArea, Add-PantheonSnapshotMemory, Get-PantheonGameNames, Get-PantheonWarframeAbilities, Find-PantheonGameName, Read-PantheonUpgradeByLayout, Find-PantheonSnapshotMenu, Get-PantheonSnapshotLayoutSeen, Get-PantheonSnapshotReaderVersion, Read-PantheonSnapshotPicture, Convert-PantheonSnapshotToCheck, Get-PantheonSnapshotMap, Read-PantheonSnapshotByLayout, ConvertTo-PantheonLayoutValue, Read-PantheonSmallText, Read-PantheonOcrLines, Read-PantheonBitmapCopy, Test-PantheonTextSame
+Export-ModuleMember -Function Invoke-PantheonScreenReadEngine, Get-PantheonScreenReadData, ConvertTo-PantheonScreenLines, Read-PantheonRelicRewardLines, Read-PantheonRivenLines, Read-PantheonRelicRewards, Read-PantheonRiven, Set-PantheonScreenReaderGold, Measure-PantheonScreenReader
 Export-ModuleMember -Function Import-PantheonVision, Get-PantheonTrainerFolder, Get-PantheonTrainerSize, New-PantheonTrainerSession, Step-PantheonTrainer, Close-PantheonTrainerSession,
     New-PantheonTrainerCoverage, Add-PantheonTrainerCoverage, Get-PantheonFightDpsNow, Measure-PantheonFightDps, Get-PantheonTrainerSummary, Add-PantheonTrainerSummary, Import-PantheonTrainerCoverage,
     Get-PantheonTrainerCurriculum, Get-PantheonTrainerTasks, Get-PantheonTaskCount, Get-PantheonMetric, Get-PantheonValue,

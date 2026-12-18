@@ -1,0 +1,99 @@
+// Tests: the relic reward (H4) and riven (H5) screen readers (app/js/engine/screenread.js), on made-up OCR lines and
+// the trimmed game tables in tests/fixtures/screenread/data.js. No screenshot of anyone's game.
+(function (T) {
+  const SR = window.PantheonScreenRead, D = window.PantheonScreenReadData;
+  const line = (x, y, text, h) => ({ x: x, y: y, w: text.length * 13, h: h || 24, text: text });
+  // A riven's value on the card, from DE's base (riven.js's formula): rank, buffs/curses, roll.
+  const entry = (type, tag) => D.types[type].find(e => e.tag === tag);
+  const shown = (type, tag, rank, buffs, curses, curse, roll) => window.PantheonRiven.statValue(entry(type, tag).upgradeValues[0].value, rank, buffs, curses, curse, roll);
+  const pct = v => (v >= 0 ? '+' : '') + (Math.round(v * 1000) / 10).toFixed(1) + '%';
+
+  T('screen reader H4: four relic rewards read left to right, a long name on two lines joined, player names and other text dropped', () => {
+    const lines = [line(300, 700, 'NEKROS PRIME'), line(306, 728, 'CHASSIS BLUEPRINT'), line(700, 700, '2 X FORMA BLUEPRINT'), line(1100, 700, 'AKSTILETTO PRIME'), line(1110, 728, 'BARREL'),
+      line(1500, 700, 'TRINlTY PRIME SYSTEMS'), line(1512, 728, 'BLUEPRINT'), line(320, 780, 'Someone_123'), line(720, 780, 'AnotherPlayer'), line(900, 100, 'VOID FISSURE'), line(40, 1000, 'Nekros Prime Blueprint')];
+    const r = SR.relicRewards(lines, { names: D.names });
+    return r.found && r.rewards.map(x => x.name).join(' | ') === 'Nekros Prime Chassis Blueprint | 2X Forma Blueprint | Akstiletto Prime Barrel | Trinity Prime Systems Blueprint'
+      && r.rewards[3].conf < 1 && r.rewards[3].conf > 0.9 && r.rewards[0].conf === 1 && !/Someone|Another/.test(JSON.stringify(r)) && /away from the row/.test(r.flags.join());
+  });
+
+  T('screen reader H4: the relics the mission\'s log names narrow the check: a name outside them is flagged and its confidence capped', () => {
+    const mine = SR.rewardsOf(D.relics, ['Axi A1 Relic', 'Lith N1']);
+    const r = SR.relicRewards([line(300, 700, 'AKSTILETTO PRIME BARREL'), line(700, 700, 'NOVA PRIME CHASSIS'), line(705, 728, 'BLUEPRINT'), line(1100, 700, 'GLAIVE PRIME BLUEPRINT')], { names: D.names, relicRewards: mine });
+    return mine.indexOf('Akstiletto Prime Barrel') >= 0 && mine.indexOf('Glaive Prime Blueprint') < 0 && r.rewards.length === 3 && r.rewards[0].inRelics === true && r.rewards[1].inRelics === true
+      && r.rewards[2].inRelics === false && r.rewards[2].conf === 0.5 && r.confidence === 0.5 && /Glaive Prime Blueprint is not a reward/.test(r.flags.join());
+  });
+
+  T('screen reader H4: no reward names, no reading; a name OCR mangled past a fifth of its letters is not taken', () => {
+    const none = SR.relicRewards([line(10, 10, 'ARSENAL'), line(10, 60, 'Equipment')], { names: D.names });
+    const bad = SR.relicRewards([line(300, 700, 'NXKRZS PRQMX CHXSSXS BLXXPRXNT')], { names: D.names });
+    return !none.found && none.confidence === 0 && /not found/.test(none.flags[0]) && !bad.found;
+  });
+
+  T('screen reader H5: a Braton Prime riven: weapon, its word, three stats with the curse, the rank and rolls found from DE\'s formula, MR and rerolls', () => {
+    const t = 'LotusRifleRandomModRare';
+    const cc = shown(t, 'WeaponCritChanceMod', 8, 2, 1, false, 0.5), ms = shown(t, 'WeaponFireIterationsMod', 8, 2, 1, false, 1), zm = shown(t, 'WeaponZoomFovMod', 8, 2, 1, true, 0.3);
+    const lines = [line(900, 300, 'BRATON PRIME SATICRON'), line(900, 380, pct(cc).replace(/0/g, 'O') + ' Critical Chance'), line(900, 420, pct(ms) + ' Multishot'), line(900, 460, pct(zm) + ' Zoom'), line(860, 600, 'MR 12'), line(1000, 640, 'Rerolls: 7')];
+    const r = SR.riven(lines, { types: D.types, weapons: D.weapons });
+    return r.found && r.weapon === 'Braton Prime' && r.type === t && r.word === 'Saticron' && r.nameOk === true && r.rank === 8 && r.mr === 12 && r.rerolls === 7
+      && r.stats.map(s => s.tag).join() === 'WeaponCritChanceMod,WeaponFireIterationsMod,WeaponZoomFovMod' && r.stats[2].curse && !r.stats[0].curse && r.stats.every(s => s.fits)
+      && Math.abs(r.rolls[0] - 0.5) < 0.01 && Math.abs(r.rolls[1] - 1) < 0.01 && r.stats[2].number < 0 && r.confidence === 1 && !r.flags.length;
+  });
+
+  T('screen reader H5: a faction stat (x1.xx), a label that wrapped onto two lines, an unranked riven (the values fit rank 0 only)', () => {
+    const t = 'LotusShotgunRandomModRare';
+    const fd = shown(t, 'WeaponFactionDamageGrineer', 0, 2, 0, false, 0.6), wc = shown(t, 'WeaponWeakpointCriticalChance', 0, 2, 0, false, 0.2);
+    const lines = [line(900, 300, 'TIGRIS PRIME'), line(900, 330, 'Argi-' + 'excon'), line(900, 380, 'x' + (1 + fd).toFixed(2) + ' Damage to Grineer'), line(900, 420, pct(wc) + ' Weak Point Critical'), line(905, 446, 'Chance')];
+    const r = SR.riven(lines, { types: D.types, weapons: D.weapons });
+    const words = SR.wordsFor([entry(t, 'WeaponFactionDamageGrineer'), entry(t, 'WeaponWeakpointCriticalChance')]);
+    return r.weapon === 'Tigris Prime' && r.type === t && r.stats.length === 2 && r.stats[0].tag === 'WeaponFactionDamageGrineer' && r.stats[1].tag === 'WeaponWeakpointCriticalChance'
+      && Math.abs(r.stats[0].value - fd) < 0.006 && r.ranks.indexOf(0) >= 0 && r.rank !== 8 && words.indexOf('Argieus') >= 0 && r.nameOk === false && /syllables/.test(r.flags.join()) && r.confidence <= 0.6;
+  });
+
+  T('screen reader H5: a value that fits no rank (a digit read wrong) is flagged and lowers the confidence; a stat this weapon\'s rivens never have is named', () => {
+    const t = 'LotusRifleRandomModRare';
+    const cc = shown(t, 'WeaponCritChanceMod', 8, 2, 0, false, 0.5), dm = shown(t, 'WeaponDamageAmountMod', 8, 2, 0, false, 0.5);
+    const wrong = SR.riven([line(900, 300, 'BRATON PRIME CRITAVISI'), line(900, 380, pct(cc * 3) + ' Critical Chance'), line(900, 420, pct(dm) + ' Damage')], { types: D.types, weapons: D.weapons });
+    const melee = SR.riven([line(900, 300, 'BRATON PRIME'), line(900, 380, pct(cc) + ' Critical Chance'), line(900, 420, '+90.0% Range')], { types: D.types, weapons: D.weapons });
+    return wrong.found && !wrong.ranks.length && /fit no rank/.test(wrong.flags.join()) && wrong.confidence <= 0.5
+      && /"Range" is not a stat this weapon's rivens have/.test(melee.flags.join()) && !melee.found;
+  });
+
+  T('screen reader H5: a veiled riven says so; a screen without stat lines is not a riven', () => {
+    const v = SR.riven([line(900, 300, 'Riven Mod'), line(900, 340, 'Veiled'), line(900, 380, 'Complete the challenge to unveil')], { types: D.types, weapons: D.weapons });
+    const n = SR.riven([line(10, 10, 'ARSENAL')], { types: D.types, weapons: D.weapons });
+    return v.veiled && !v.found && !n.found && /not found/.test(n.flags[0]);
+  });
+
+  T('screen reader H5: the riven\'s word is made the game\'s way: the best roll\'s prefix, for three buffs a hyphen and the next, the last one\'s suffix', () => {
+    const t = 'LotusRifleRandomModRare';
+    const w2 = SR.wordsFor([entry(t, 'WeaponCritChanceMod'), entry(t, 'WeaponFireIterationsMod')]);
+    const w3 = SR.wordsFor([entry(t, 'WeaponCritChanceMod'), entry(t, 'WeaponFireIterationsMod'), entry(t, 'WeaponDamageAmountMod')]);
+    return w2.join() === 'Critacan,Saticron' && w3.length === 6 && w3.indexOf('Crita-satiata') >= 0 && SR.wordsFor([entry(t, 'WeaponCritChanceMod')]).length === 0;
+  });
+
+  T('screen reader H5: Mastery Rank and rerolls read through OCR\'s slips ("MRIZ", "M R 1 4", "Rerolls: I5"); a rank outside 8-16 is no Mastery Rank', () => {
+    const t = 'LotusRifleRandomModRare';
+    const cc = shown(t, 'WeaponCritChanceMod', 8, 2, 0, false, 0.5), dm = shown(t, 'WeaponDamageAmountMod', 8, 2, 0, false, 0.5);
+    const card = extra => [line(900, 300, 'BRATON PRIME'), line(900, 380, pct(cc) + ' Critical Chance'), line(900, 420, pct(dm) + ' Damage')].concat(extra);
+    const a = SR.riven(card([line(860, 600, 'MRIZ'), line(1000, 600, 'Rerolls: I5')]), { types: D.types, weapons: D.weapons });
+    const b = SR.riven(card([line(860, 600, 'M R 1 4')]), { types: D.types, weapons: D.weapons });
+    const c = SR.riven(card([line(860, 600, 'MR 3')]), { types: D.types, weapons: D.weapons });
+    return a.mr === 12 && a.rerolls === 15 && b.mr === 14 && b.rerolls === null && c.mr === null;
+  });
+
+  T('screen reader numbers: OCR\'s slips in a stat\'s number are put right (O, l, a comma), and a line without a number is not a stat', () => {
+    const a = SR.statNumber('+12O,5% Critical Chance'), b = SR.statNumber('x l.32 Damage to Corpus'), c = SR.statNumber('\u221245.2% Zoom'), d = SR.statNumber('Critical Chance');
+    return a.n === 120.5 && a.percent && a.sign === 1 && a.rest === 'Critical Chance' && b.times && b.n === 1.32 && c.sign === -1 && c.n === 45.2 && d === null;
+  });
+
+  T('screen reader tables: prepare trims DE\'s raw files to what the readers check against; a shotgun told by the wiki\'s class, Kitgun parts left out', () => {
+    const drops = JSON.stringify({ relics: [{ tier: 'Axi', relicName: 'Z9', state: 'Intact', rewards: [{ itemName: 'Made Prime Blueprint', rarity: 'Rare', chance: 2 }] }, { tier: 'Axi', relicName: 'Z9', state: 'Radiant', rewards: [{ itemName: 'Made Prime Blueprint' }] }] });
+    const ups = JSON.stringify({ ExportUpgrades: [{ uniqueName: '/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare', upgradeEntries: [{ tag: 'WeaponCritChanceMod', prefixTag: 'crita', suffixTag: 'cron', upgradeValues: [{ value: 0.0111, locTag: '|val|% Critical Chance' }] }] }, { uniqueName: '/Lotus/Upgrades/Mods/Rifle/Serration', upgradeEntries: [] }] });
+    const wps = JSON.stringify({ ExportWeapons: [{ uniqueName: '/Lotus/Weapons/Made/Gun/MadeGun', name: 'Made Gun', productCategory: 'LongGuns' }, { uniqueName: '/Lotus/Weapons/Made/Gun/MadeBoom', name: 'Made Boom', productCategory: 'LongGuns' },
+      { uniqueName: '/Lotus/Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Barrel/A', name: 'Catchmoon', productCategory: 'Pistols' }, { uniqueName: '/Lotus/Weapons/Made/Amp', name: 'Made Amp', productCategory: 'OperatorAmps' }] });
+    const cls = JSON.stringify({ data: { '/Lotus/Weapons/Made/Gun/MadeBoom': { class: 'Shotgun' } } });
+    const d = SR.prepare(drops, ups, wps, [cls]);
+    return d.relics.length === 1 && d.names.join() === 'Made Prime Blueprint' && Object.keys(d.types).join() === 'LotusRifleRandomModRare' && d.types.LotusRifleRandomModRare[0].prefixTag === 'crita'
+      && d.weapons.map(w => w.name + ':' + w.type).join() === 'Made Gun:LotusRifleRandomModRare,Made Boom:LotusShotgunRandomModRare';
+  });
+})(window.PantheonTest);

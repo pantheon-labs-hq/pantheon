@@ -2395,6 +2395,65 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             Test-Check 'invigoration reader: an offence line the whole-picture reading dropped comes back from the second look' {
                 -not $boxWithout.Offers[0].Offence -and $boxWithout.Confidence -eq 0 -and $boxWith.Offers[0].Frame -eq 'Excalibur' -and $boxWith.Offers[0].Offence -like 'Melee Damage*' -and $boxWith.Offers[0].Utility -and $boxWith.Confidence -gt 0.9 }
         }
+        # (Wave G, 2026-12-18) H4 relic rewards and H5 rivens: made-up screens drawn here, read by Windows OCR and checked
+        # against the trimmed game tables in tests/fixtures/screenread/data.js (game facts only). No screenshot of a game.
+        $srData = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'tests\fixtures\screenread\data.js'))
+        $srData = $srData.Substring($srData.IndexOf('{')); $srData = $srData.Substring(0, $srData.LastIndexOf('}') + 1)
+        $srRoot = Join-Path $trainDir 'screenread\trainer'; [void](New-Item -ItemType Directory -Path $srRoot -Force)
+        $srFont = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold); $srSmall = New-Object System.Drawing.Font('Segoe UI', 14)
+        $srRelicPic = New-Object System.Drawing.Bitmap(1920, 1080); $srG = [System.Drawing.Graphics]::FromImage($srRelicPic); $srG.Clear([System.Drawing.Color]::FromArgb(18, 20, 28))
+        $srCards = @(@('NEKROS PRIME', 'CHASSIS BLUEPRINT'), @('2 X FORMA', 'BLUEPRINT'), @('AKSTILETTO PRIME', 'BARREL'), @('TRINITY PRIME', 'SYSTEMS BLUEPRINT'))
+        for ($i = 0; $i -lt 4; $i++) {
+            $srG.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(40, 44, 60))), 260 + 360 * $i, 380, 300, 340)
+            $srG.DrawString($srCards[$i][0], $srFont, [System.Drawing.Brushes]::WhiteSmoke, 270 + 360 * $i, 640); $srG.DrawString($srCards[$i][1], $srFont, [System.Drawing.Brushes]::WhiteSmoke, 270 + 360 * $i, 672)
+            $srG.DrawString(('Player' + $i), $srSmall, [System.Drawing.Brushes]::Gold, 270 + 360 * $i, 740)
+        }
+        $srG.DrawString('VOID FISSURE', $srFont, [System.Drawing.Brushes]::Gold, 860, 120); $srG.Dispose()
+        $srRivenPic = New-Object System.Drawing.Bitmap(1280, 720); $srG = [System.Drawing.Graphics]::FromImage($srRivenPic); $srG.Clear([System.Drawing.Color]::FromArgb(14, 12, 24))
+        $srG.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(60, 30, 90))), 440, 120, 400, 480)
+        $srG.DrawString('Braton Prime Saticron', $srFont, [System.Drawing.Brushes]::White, 470, 170)
+        $srY = 250; foreach ($t in '+222.7% Critical Chance', '+147.0% Multishot', '-34.2% Zoom') { $srG.DrawString($t, $srSmall, [System.Drawing.Brushes]::White, 470, $srY); $srY += 40 }
+        $srG.DrawString('MR 12', $srSmall, [System.Drawing.Brushes]::White, 470, 540); $srG.DrawString('Rerolls: 7', $srSmall, [System.Drawing.Brushes]::White, 660, 540); $srG.Dispose(); $srFont.Dispose(); $srSmall.Dispose()
+        if (Initialize-PantheonOcr) {
+            $srRelic = Read-PantheonRelicRewards -Bitmap $srRelicPic -Root $srRoot -Data $srData -Relics @('Lith N1 Relic', 'Axi A1 Relic')
+            $srRelicOff = Read-PantheonRelicRewards -Bitmap $srRelicPic -Root $srRoot -Data $srData -Relics @('Neo V8 Relic')
+            $srRiven = Read-PantheonRiven -Bitmap $srRivenPic -Root $srRoot -Data $srData
+            $srNone = Read-PantheonRiven -Bitmap $srRelicPic -Root $srRoot -Data $srData
+            Test-Check 'H4 relic rewards reader: a drawn reward screen through Windows OCR: four names left to right (two-line names joined, "2 X" kept), players'' names dropped; names outside the mission''s relics flagged' {
+                $srRelic.Found -and (@($srRelic.Rewards | ForEach-Object { $_.Name }) -join '|') -eq 'Nekros Prime Chassis Blueprint|2X Forma Blueprint|Akstiletto Prime Barrel|Trinity Prime Systems Blueprint' -and
+                    $srRelic.Confidence -ge 0.9 -and @($srRelic.Rewards | Where-Object { $_.InRelics -ne $true }).Count -eq 0 -and ($srRelic | ConvertTo-Json -Depth 4) -notmatch 'Player' -and
+                    @($srRelicOff.Rewards | Where-Object { $_.InRelics -eq $false }).Count -eq 3 -and $srRelicOff.Confidence -le 0.5 -and $srRelic.Width -eq 1920
+            }
+            # (Windows OCR reads the short "MR 12" in one run and misses it in another, at any priority: a Mastery Rank read
+            # must be 12, a missed one is left empty, never guessed. MR itself is checked in the engine tests, on lines.)
+            Test-Check 'H5 riven reader: a drawn riven card through Windows OCR (and its closer second look): weapon, word, three stats with the curse, rank 8 from DE''s formula, rerolls; another screen is no riven' {
+                $srRiven.Found -and $srRiven.Weapon -eq 'Braton Prime' -and $srRiven.Word -eq 'Saticron' -and $srRiven.NameOk -eq $true -and $srRiven.Rank -eq 8 -and ($null -eq $srRiven.Mr -or $srRiven.Mr -eq 12) -and $srRiven.Rerolls -eq 7 -and
+                    (@($srRiven.Stats | ForEach-Object { $_.Tag }) -join ',') -eq 'WeaponCritChanceMod,WeaponFireIterationsMod,WeaponZoomFovMod' -and @($srRiven.Stats)[2].Curse -and [double]@($srRiven.Stats)[0].Number -eq 222.7 -and
+                    $srRiven.Confidence -ge 0.9 -and @($srRiven.Flags).Count -eq 0 -and -not $srNone.Found
+            }
+            # (Said in full when it fails: what OCR read, so a slip shows.)
+            if (-not ($srRiven.Found -and $srRiven.Weapon -eq 'Braton Prime' -and $srRiven.Word -eq 'Saticron' -and $srRiven.NameOk -eq $true -and $srRiven.Rank -eq 8 -and ($null -eq $srRiven.Mr -or $srRiven.Mr -eq 12) -and $srRiven.Rerolls -eq 7 -and @($srRiven.Flags).Count -eq 0 -and -not $srNone.Found)) { Write-Output ('   riven read: ' + ($srRiven | ConvertTo-Json -Depth 4 -Compress) + ' | OCR lines: ' + ((@(Read-PantheonOcrLines -Bitmap $srRivenPic) | ForEach-Object { '[' + $_.Text + ']' }) -join ' ') + ' | other screen found: ' + $srNone.Found + ' ' + (@($srNone.Flags) -join '; ')) }
+            # The gold sets: both screenshots added, labelled (one riven stat answered wrong on purpose), measured.
+            $srRelicFile = Join-Path $trainDir 'screenread\relic.png'; $srRelicPic.Save($srRelicFile); $srRivenFile = Join-Path $trainDir 'screenread\riven.png'; $srRivenPic.Save($srRivenFile)
+            $srG1 = Add-PantheonReaderGold -Root $srRoot -Reader 'relic' -Path $srRelicFile; $srG2 = Add-PantheonReaderGold -Root $srRoot -Reader 'riven' -Path $srRivenFile
+            $srAgain = Add-PantheonReaderGold -Root $srRoot -Reader 'relic' -Path $srRelicFile
+            Set-PantheonScreenReaderGold -Root $srRoot -Reader 'relic' -File $srG1 -Answer @{ rewards = @('Nekros Prime Chassis Blueprint', '2X Forma Blueprint', 'Akstiletto Prime Barrel', 'Trinity Prime Systems Blueprint') }
+            Set-PantheonScreenReaderGold -Root $srRoot -Reader 'riven' -File $srG2 -Answer @{ weapon = 'Braton Prime'; stats = @(@{ label = 'Critical Chance'; number = 222.7 }, @{ label = 'Multishot'; number = 147 }, @{ label = 'Zoom'; number = -34.0 }) }
+            $srBad = ''; try { Set-PantheonScreenReaderGold -Root $srRoot -Reader 'riven' -File $srG2 -Answer @{ weapon = 'Braton Prime'; stats = @(@{ label = 'Zoom'; number = 1 }) } } catch { $srBad = $_.Exception.Message }
+            $srM1 = Measure-PantheonScreenReader -Root $srRoot -Reader 'relic' -Data $srData
+            $srM2 = Measure-PantheonScreenReader -Root $srRoot -Reader 'riven' -Data $srData
+            $srBench = @((Measure-PantheonReaders -Root $srRoot).Fields | Where-Object { $_.Field -in 'H4 Relic rewards', 'H5 Riven' })
+            Test-Check 'H4 and H5 gold sets: a screenshot added once, answers checked, each field measured (a wrong answer counts against the reading), and both fields in the benchmark' {
+                $srG1 -and -not $srAgain -and $srBad -match 'two to four' -and $srM1.Shots -eq 1 -and $srM1.Fields -eq 4 -and $srM1.Right -eq 4 -and $srM1.AllRight -eq 1 -and
+                    $srM2.Shots -eq 1 -and $srM2.Fields -eq 4 -and $srM2.Right -eq 3 -and $srM2.AllRight -eq 0 -and @($srBench).Count -eq 2
+            }
+            Set-PantheonScreenReaderGold -Root $srRoot -Reader 'riven' -File $srG2 -NotThisScreen
+            Test-Check 'H4 and H5: a screenshot marked "not this screen" leaves the measurement; without game data the readers say so and read nothing' {
+                (Measure-PantheonScreenReader -Root $srRoot -Reader 'riven' -Data $srData).Shots -eq 0 -and
+                    -not (Read-PantheonRelicRewardLines -Lines @([pscustomobject]@{ Text = 'FORMA BLUEPRINT'; X = 1; Y = 1; W = 100; H = 20 }) -Data '').Found -and (Read-PantheonRivenLines -Lines @() -Data '').Flags[0] -match 'no game data'
+            }
+        }
+        $srRelicPic.Dispose(); $srRivenPic.Dispose()
         # Window smoke test (after a one-row list crashed the window): a folder with a little of everything - three screens
         # (two labelled, so one is left), two caught icons, a damage-number picture - and every tab, filter and main
         # button clicked.
