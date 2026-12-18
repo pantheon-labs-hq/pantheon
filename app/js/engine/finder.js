@@ -141,7 +141,67 @@
     return out.sort((a, b) => b.score - a.score || a.order - b.order).map(x => x.setting);
   }
 
-  const api = { places, items, ownedMap, builds, settings, SETTINGS, SETTINGS_TABS, wordScore };
+  // (Plan 49, left for later, built 2026-12-17) More kinds: goals, quests, star chart nodes, Huginn's posts, and actions
+  // typed as commands. Same rules as the rest: every word typed must be found, a name that starts with it first.
+  // ranked: the entries of list whose levels hold every word, best first; tie(a, b) orders equal scores, then the list's.
+  const SPLIT = /[\s\-:,.()–—/]+/;
+  const nameLevels = name => { const n = plain(name); return [[[n], 4, 3], [n.split(SPLIT), 3, 2]]; };
+  function ranked(query, list, levelsOf, tie) {
+    const ws = wordsOf(query);
+    if (!ws.length) return [];
+    const out = [];
+    (list || []).forEach((x, order) => {
+      if (!x) return;
+      const levels = levelsOf(x);
+      let score = 0;
+      for (const w of ws) { const s = wordScore(w, levels); if (!s) return; score += s; }
+      out.push({ x, score, order });
+    });
+    return out.sort((a, b) => b.score - a.score || (tie ? tie(a.x, b.x) : 0) || a.order - b.order).map(r => r.x);
+  }
+
+  // Goals (Ganesha): [{ id, name, count, done }]; by the thing's name; the ones still to do before the finished.
+  function goals(query, list) {
+    return ranked(query, list, g => nameLevels(g.name).concat([[[g.done ? 'goal finished' : 'goal'], 1, 1]]), (a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0));
+  }
+
+  // Quests (Lugh's Quests tab, from the game data): [{ id, name, state: 'done' | 'started' | 'not started' }]; by name;
+  // on a tie the started first, then those not started, then the finished.
+  const QUEST_ORDER = { started: 0, 'not started': 1, done: 2 };
+  function quests(query, list) {
+    return ranked(query, list, q => nameLevels(q.name).concat([[['quest'], 1, 1]]), (a, b) => (QUEST_ORDER[a.state] || 0) - (QUEST_ORDER[b.state] || 0));
+  }
+
+  // Star chart nodes (Lugh's Star chart tab, from the game data): [{ id, name, planet }]; by the node's name, then its
+  // planet ("earth" finds Earth's nodes after any node named Earth...). On a tie, by name.
+  function nodes(query, list) {
+    return ranked(query, list, n => nameLevels(n.name).concat([[[plain(n.planet || '')], 2, 2], [['node star chart'], 1, 1]]), (a, b) => String(a.name).localeCompare(String(b.name)));
+  }
+
+  // Huginn's posts: [{ id, title, kind, publishedAt, relevant }]; by words of the title; on a tie the newest first, a
+  // post the player hid after the rest.
+  function news(query, list) {
+    return ranked(query, list, p => nameLevels(p.title).concat([[[plain(p.kind || '')], 1, 1]]),
+      (a, b) => (a.relevant === false ? 1 : 0) - (b.relevant === false ? 1 : 0) || (Number(b.publishedAt) || 0) - (Number(a.publishedAt) || 0));
+  }
+
+  // Actions typed as commands ("refresh account", "theme dune"): [{ id, name, words }], by their name and words.
+  function actions(query, list) {
+    return ranked(query, list, a => nameLevels(a.name).concat([[plain(a.words || '').split(SPLIT), 2, 1]]));
+  }
+
+  // Whether Enter should run an action rather than open the best page or tab: every word typed is in the action's
+  // name (not only its other words), and the best place was found by its words, not its name ("settings" opens the
+  // page; "refresh account" runs the action).
+  function actionFirst(query, place, action) {
+    const ws = wordsOf(query);
+    if (!ws.length || !action) return false;
+    const levels = nameLevels(action.name);
+    if (!ws.every(w => wordScore(w, levels) >= 3)) return false;
+    return !place || place.score < 3 * ws.length;
+  }
+
+  const api = { places, items, ownedMap, builds, settings, goals, quests, nodes, news, actions, actionFirst, SETTINGS, SETTINGS_TABS, wordScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonFinder = api;
 })(typeof window !== 'undefined' ? window : globalThis);

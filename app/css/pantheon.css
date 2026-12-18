@@ -2448,6 +2448,11 @@ html[data-taskbar="top"] .taskbar { border-top: 0; border-bottom: 1px solid var(
 .desk-task:hover { background: var(--tab-on); }
 .desk-task-front { background: var(--tab-on); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--accent); }
 .desk-task-min { opacity: .6; }
+.desk-bar { flex: none; display: flex; gap: 4px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--line); }
+.desk-bar[hidden] { display: none; }
+.desk-bar .desk-task { flex: none; width: auto; max-width: 150px; }
+.desk-task-pin:not(.desk-task-open) { opacity: .85; }
+.desk-task-pin.desk-task-open:not(.desk-task-front) { box-shadow: inset 0 -2px 0 var(--line); }
 .desk-tray { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .desk-tray .topbar-right { margin-left: 0; gap: 6px; }
 .desk-tray .world-tabs { flex-wrap: nowrap; max-width: 22vw; overflow-x: auto; scrollbar-width: none; }

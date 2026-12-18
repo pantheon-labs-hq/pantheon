@@ -679,6 +679,9 @@ function filterPages() {
 // up specific pages/tabs, by either function or 'god name'". The search is engine/finder.js; this draws and opens.
 // Items and builds are looked up a moment after the last key (the game data is large); tabs and settings at once.
 let goToFirst = null, goToPending = null, goToTurn = 0, goToTimer = null, goToBuildList = null, goToNameMap = null;
+// (Plan 49, left for later, built 2026-12-17) Goals and Huginn's posts: read once each time the panel opens, like the
+// builds; quests and star chart nodes: from the game data, kept while it is the same.
+let goToGoalList = null, goToNewsList = null, goToChart = null;
 const GOTO_SHOW = 5;
 function goToHit(main, sub, onOpen, picture) {
   return el('button', { class: 'side-item goto-hit', type: 'button', onclick: () => { toggleMenu(false); onOpen(); } },
@@ -703,9 +706,13 @@ function goToMore(text, more, places, pagesFound) {
   const sets = PantheonFinder.settings(text).slice(0, GOTO_SHOW).map(st => goToHit(st.name, 'Settings · ' + (PantheonFinder.SETTINGS_TABS[st.tab] || ''), () => openSettingsSection(st.tab, st.section)));
   const setFirst = sets.length && (!places.length || (places[0].kind === 'page' && places[0].page === 'settings'));
   if (setFirst) { sets[0].classList.add('side-item-first'); for (const i of document.querySelectorAll('#sideNav .side-item-first')) i.classList.remove('side-item-first'); }
-  const itemsHolder = el('div', {}), buildsHolder = el('div', {});
+  // Actions typed as commands ("refresh account", "theme dune"): each runs what its own button runs.
+  const acts = PantheonFinder.actions(text, goToActions()).slice(0, GOTO_SHOW);
+  const actHits = acts.map(a => goToHit(a.name, a.sub || 'Action', a.run));
+  const itemsHolder = el('div', {}), buildsHolder = el('div', {}), laterHolder = el('div', {});
   const draw = done => {   // done: the items and builds have been looked up (until then "Nothing matches" waits)
-    const parts = [goToSection('Tabs', tabHits), itemsHolder.firstChild ? itemsHolder : null, buildsHolder.firstChild ? buildsHolder : null, goToSection('Settings', sets)].filter(Boolean);
+    const parts = [goToSection('Tabs', tabHits), goToSection('Actions', actHits), itemsHolder.firstChild ? itemsHolder : null, buildsHolder.firstChild ? buildsHolder : null,
+      ...[...laterHolder.childNodes], goToSection('Settings', sets)].filter(Boolean);
     box.replaceChildren(...parts);
     box.hidden = !parts.length;
     none.hidden = pagesFound > 0 || parts.length > 0 || !done;
@@ -714,6 +721,12 @@ function goToMore(text, more, places, pagesFound) {
   // A setting comes before the Settings page itself ("theme" opens the Theme setting, not just the page).
   const bestSet = PantheonFinder.settings(text)[0];
   if (bestSet && (!goToFirst || setFirst)) goToFirst = () => openSettingsSection(bestSet.tab, bestSet.section);
+  // An action comes first when its name holds every word typed and no page or tab or setting is named so.
+  if (acts.length && !bestSet && PantheonFinder.actionFirst(text, places[0], acts[0])) {
+    goToFirst = acts[0].run;
+    actHits[0].classList.add('side-item-first');
+    for (const i of document.querySelectorAll('#sideNav .side-item-first, #goToMore .side-item-first')) if (i !== actHits[0]) i.classList.remove('side-item-first');
+  }
   goToPending = new Promise(done => { goToTimer = setTimeout(() => (async () => {
     // Items: from the game data, the ones owned first.
     const cat = typeof loadCatalogue === 'function' && dataStatus && dataStatus.current ? await loadCatalogue().catch(() => null) : null;
@@ -737,6 +750,13 @@ function goToMore(text, more, places, pagesFound) {
     const builds = PantheonFinder.builds(text, list).slice(0, GOTO_SHOW);
     buildsHolder.replaceChildren(...[goToSection('Your builds', builds.map(x => goToHit(x.name, x.kindName + (x.what ? ' · ' + x.what : ''), () => goToOpenBuild(x))))].filter(Boolean));
     if (!goToFirst && builds.length) goToFirst = () => goToOpenBuild(builds[0]);
+    // Goals, quests, star chart nodes and Huginn's posts.
+    if (!goToGoalList) goToGoalList = await goToReadGoals();
+    if (!goToNewsList) goToNewsList = await goToReadNews();
+    if (mine !== goToTurn) return;
+    const later = goToLater(text, cat, names);
+    laterHolder.replaceChildren(...later.sections);
+    if (!goToFirst && later.first) goToFirst = later.first;
     draw(true);
   })().catch(() => {}).finally(done), 150); });
 }
@@ -745,6 +765,92 @@ async function goToReadBuilds() {
   const all = [].concat(await read('/api/builds', 'W'), await read('/api/framebuilds', 'F'), await read('/api/gearbuilds', 'G'));
   return all.map(({ kind, b }) => ({ kind, b, id: String(b.id), name: b.name || 'Build',
     kindName: kind === 'W' ? 'Weapon build' : kind === 'F' ? 'Warframe build' : b.kind === 'vehicle' ? 'Archwing or Necramech build' : 'Companion build' }));
+}
+async function goToReadGoals() {
+  try { return ((await api('/api/goals')).goals || []).filter(g => g && g.id && g.item); } catch (e) { return []; }
+}
+async function goToReadNews() {
+  try {
+    const heads = (await api('/api/news')).posts || [];
+    return typeof PantheonNews !== 'undefined' && PantheonNews.foldLinked ? PantheonNews.foldLinked(heads) : heads;
+  } catch (e) { return []; }
+}
+// The quests and nodes of the game data (as Lugh lists them), with the account's quest states.
+function goToChartLists(cat) {
+  if (!cat || typeof gameFiles === 'undefined' || !gameFiles) return { quests: [], nodes: [] };
+  const acct = typeof account !== 'undefined' ? account : null;
+  if (!goToChart || goToChart.files !== gameFiles || goToChart.account !== acct) {
+    const keys = (gameFiles.ExportKeys && gameFiles.ExportKeys.ExportKeys) || [], regions = (gameFiles.ExportRegions && gameFiles.ExportRegions.ExportRegions) || [];
+    goToChart = { files: gameFiles, account: acct, quests: typeof PantheonProgress !== 'undefined' ? PantheonProgress.quests(keys, acct).list : [],
+      nodes: regions.filter(r => r && r.uniqueName && r.name && r.systemName).map(r => ({ id: r.uniqueName, name: r.name, planet: r.systemName })) };
+  }
+  return goToChart;
+}
+// The sections found in goals, quests, nodes and posts, and what Enter opens when nothing above found anything.
+function goToLater(text, cat, names) {
+  const F = PantheonFinder, out = [];
+  let first = null;
+  const add = (title, found, hit, open) => {
+    const shown = found.slice(0, GOTO_SHOW);
+    const s = goToSection(title, shown.map(x => goToHit(...hit(x), () => open(x))));
+    if (s) out.push(s);
+    if (!first && shown.length) first = () => open(shown[0]);
+  };
+  const goalName = g => (typeof ganeshaName === 'function' ? ganeshaName(g.item) : names.get(g.item) || String(g.item).split('/').pop());
+  const goals = (goToGoalList || []).map(g => ({ id: g.id, name: goalName(g), count: Number(g.count) || 1, done: !!g.done }));
+  add('Goals', F.goals(text, goals), g => [g.name + (g.count > 1 ? ' ×' + g.count : ''), 'Ganesha · ' + (g.done ? 'finished goal' : 'goal')], goToOpenGoal);
+  const chart = goToChartLists(cat), hasAccount = typeof account !== 'undefined' && !!account;
+  add('Quests', F.quests(text, chart.quests), q => [q.name, 'Lugh · quest' + (hasAccount ? ', ' + q.state : '')], goToOpenQuest);
+  add('Star chart', F.nodes(text, chart.nodes), n => [n.name, 'Lugh · ' + n.planet], goToOpenNode);
+  const when = p => (p.publishedAt ? new Date(Number(p.publishedAt)).toLocaleDateString() : '');
+  add('News', F.news(text, goToNewsList || []), p => [p.title, 'Huginn' + (when(p) ? ' · ' + when(p) : '')], goToOpenPost);
+  return { sections: out, first };
+}
+// The thing opened, then marked for a moment once its page has drawn it (a page that reads its data first draws it a
+// moment later, so it is looked for again for up to three seconds).
+function goToMark(find) {
+  let tries = 0;
+  const look = () => {
+    const node = find();
+    if (node) { node.scrollIntoView({ block: 'center' }); node.classList.add('goto-flash'); setTimeout(() => node.classList.remove('goto-flash'), 1800); return; }
+    if (++tries < 15) setTimeout(look, 200);
+  };
+  setTimeout(look, 0);
+}
+const goToIn = (sel, test) => [...document.querySelectorAll('#main ' + sel)].find(test) || null;
+// A goal on Ganesha, its "what it takes" table open (a finished one on the Finished tab).
+function goToOpenGoal(g) {
+  if (typeof ganeshaOpen !== 'undefined' && !g.done) ganeshaOpen[g.id] = true;
+  if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null;   // read again: the search's list may be newer than the page's
+  goToOpenTab({ page: 'ganesha', key: 'ganesha', tab: g.done ? 'finished' : 'goals', inside: null });
+  goToMark(() => (g.done ? goToIn('.goal-hits li', li => li.textContent.includes(g.name)) : (n => n && (n.closest('section, article, .card') || n))(goToIn('h3', h => h.textContent.replace(/^\d+\.\s*/, '').startsWith(g.name)))));
+}
+// A quest on Lugh's Quests tab; a node on the Star chart tab, its planet's card marked.
+function goToOpenQuest(q) {
+  goToOpenTab({ page: 'lugh', key: 'lugh', tab: 'quests', inside: null });
+  goToMark(() => goToIn('.world-task', c => c.textContent === q.name) || goToIn('h2', h => h.textContent === 'Quests'));
+}
+function goToOpenNode(n) {
+  goToOpenTab({ page: 'lugh', key: 'lugh', tab: 'chart', inside: null });
+  goToMark(() => goToIn('.cov-card', c => { const f = c.querySelector('.figure-name'); return !!f && f.textContent === n.planet; }));
+}
+// A post, opened in Huginn.
+function goToOpenPost(p) {
+  show('huginn');
+  if (typeof huginnOpen === 'function') huginnOpen(p.id);
+}
+// The actions: each runs what its own button runs. A theme or layout already on is left out.
+function goToActions() {
+  const list = [
+    { id: 'account', name: 'Refresh the account', words: 'read alecaframe now reload inventory', sub: 'Action · Muninn', run: () => { accountReadNow(); show('muninn'); } },
+    { id: 'gamedata', name: 'Update game data now', words: 'download refresh game data export', sub: 'Action · Mímir', run: () => { gameDataUpdateNow(); show('mimir'); } },
+    { id: 'settings', name: 'Open Settings', words: 'preferences options', sub: 'Action', run: () => show('settings') }];
+  if (typeof appUpdateCheck === 'function') list.splice(2, 0, { id: 'appupdate', name: 'Check for Pantheon updates', words: 'look for updates new version', sub: 'Action · Settings', run: () => { PantheonBlocks.rememberTab('settings', 'update'); show('settings'); appUpdateCheck(); } });
+  for (const t of THEMES) if (t.id !== userSettings.theme) list.push({ id: 'theme-' + t.id, name: 'Theme: ' + t.name, words: 'switch change colour color look', sub: 'Action · ' + t.about, run: () => saveSettings({ theme: t.id }) });
+  const layout = userSettings.layout || 'desktop';
+  if (layout !== 'desktop') list.push({ id: 'layout-desktop', name: 'Switch to the Desktop layout', words: 'windows taskbar start menu', sub: 'Action', run: () => saveSettings({ layout: 'desktop' }) });
+  if (layout !== 'pages') list.push({ id: 'layout-pages', name: 'Switch to the Pages layout', words: 'one page at a time no windows', sub: 'Action', run: () => saveSettings({ layout: 'pages' }) });
+  return list;
 }
 // Game id -> name, from the game data (kept while the game data is the same).
 function goToNames(cat) {
@@ -789,7 +895,7 @@ function toggleMenu(open, focusBox) {
   menu.hidden = !next;
   button.setAttribute('aria-expanded', String(next));
   const box = document.getElementById('goTo');
-  if (next && !was) { box.value = ''; goToBuildList = null; filterPages(); }
+  if (next && !was) { box.value = ''; goToBuildList = null; goToGoalList = null; goToNewsList = null; filterPages(); }
   if (next) placeMenu();
   if (next && (focusBox || !was)) box.focus();
   if (!next && was && menu.contains(document.activeElement)) button.focus();
@@ -841,6 +947,12 @@ function dataSummary() {
   if (d.needsUpdate) return { value: 'Out of date', note: 'The game has been updated since ' + formatLocal(d.current.at) };
   const entries = d.files.reduce((sum, f) => sum + (f.entries || 0), 0);
   return { value: 'Up to date', note: entries.toLocaleString() + ' entries, downloaded ' + formatLocal(d.current.at) };
+}
+
+// "Update game data now" (Mimir), also the search's action of the same name.
+async function gameDataUpdateNow() {
+  try { await api('/api/gamedata/update', { method: 'POST' }); } catch (e) { /* shown by the next refresh */ }
+  refreshData();
 }
 
 async function refreshData() {
@@ -1102,7 +1214,9 @@ let accountProblem = '';   // why the account on file could not be read into the
 // The mission ledger is asked for again only when the log reading says something changed (its setting, a new read),
 // when the account changes, or once a minute (s48 audit: it was fetched whole every 10 seconds).
 let accountMissionsFor = null, accountMissionsAt = 0;
-async function loadAccounts() { accountsSignature = ''; return refreshAccounts(); }   // (plan 52) load again now, whatever changed
+async function loadAccounts() { accountsSignature = ''; return refreshAccounts(); }
+// "Read AlecaFrame now" (Muninn), also the search's "Refresh the account" action.
+async function accountReadNow() { await api('/api/account/refresh', { method: 'POST' }).catch(() => {}); setTimeout(refreshAccounts, 2500); }   // (plan 52) load again now, whatever changed
 async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
@@ -1187,7 +1301,7 @@ function accountBar() {
   fileInput.addEventListener('change', () => { if (fileInput.files[0]) importInventoryFile(fileInput.files[0], fileStatus); });
 
   const controls = el('div', { class: 'row-actions' },
-    el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { await api('/api/account/refresh', { method: 'POST' }).catch(() => {}); setTimeout(refreshAccounts, 2500); } }, 'Read AlecaFrame now'),
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: accountReadNow }, 'Read AlecaFrame now'),
     el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => saveSettings({ alecaframe: aleca.setting === 'off' ? 'on' : 'off' }).then(refreshAccounts) }, aleca.setting === 'off' ? 'Turn AlecaFrame reading on' : 'Turn AlecaFrame reading off'));
 
   // DE public profile (S4): by account id, refreshed at most once an hour per account.
@@ -3050,11 +3164,7 @@ function renderMimir() {
     status.append(bar);
   }
   if (d && d.progress && d.progress.state === 'failed') status.append(el('p', { class: 'bad' }, d.progress.step));
-  const updateButton = el('button', { class: 'btn btn-main', type: 'button', onclick: async () => {
-    updateButton.disabled = true;
-    try { await api('/api/gamedata/update', { method: 'POST' }); } catch (e) { /* shown by the next refresh */ }
-    refreshData();
-  } }, 'Update game data now');
+  const updateButton = el('button', { class: 'btn btn-main', type: 'button', onclick: () => { updateButton.disabled = true; gameDataUpdateNow(); } }, 'Update game data now');
   if (d && d.running) updateButton.disabled = true;
   status.append(el('div', { class: 'row-actions' }, updateButton));
   if (d && d.files.length) {

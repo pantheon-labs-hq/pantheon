@@ -62,8 +62,9 @@
     const stack = (Array.isArray(s.stack) ? s.stack : []).filter((id, i, a) => windows[id] && a.indexOf(id) === i);
     for (const id of Object.keys(windows)) if (stack.indexOf(id) < 0) stack.unshift(id);
     const pinned = Array.isArray(s.pinned) ? s.pinned.filter((id, i, a) => known(id) && a.indexOf(id) === i).slice(0, 60) : PINNED.filter(known);
+    const bar = pinList(s.bar, known);
     return {
-      windows, stack, pinned,
+      windows, stack, pinned, bar,
       wallpaper: WALLPAPERS.indexOf(s.wallpaper) >= 0 ? s.wallpaper : 'theme',
       clock24: s.clock24 === true,
       taskbarTop: s.taskbarTop === true,
@@ -72,11 +73,24 @@
     };
   }
 
+  // (Plan 54, left for later, built 2026-12-17) Pages pinned to the taskbar, shown left of the open windows: known
+  // pages, each once, at most BAR_MAX; none at first. barPin puts a page on (at the end, or before the page `before`)
+  // or takes it off.
+  const BAR_MAX = 20;
+  function pinList(list, known) { return Array.isArray(list) ? list.filter((id, i, a) => (known ? known(id) : okId(id)) && a.indexOf(id) === i).slice(0, BAR_MAX) : []; }
+  function barPin(list, id, on, before) {
+    const rest = (list || []).filter(x => x !== id);
+    if (!on || !okId(id)) return rest;
+    const at = before ? rest.indexOf(before) : -1;
+    if (at >= 0) rest.splice(at, 0, id); else rest.push(id);
+    return rest.slice(0, BAR_MAX);
+  }
+
   // What is saved: the same shape, as short as it can be.
   function save(d) {
     const windows = {};
     for (const [id, w] of Object.entries(d.windows || {})) windows[id] = Object.assign({ x: Math.round(w.x), y: Math.round(w.y), w: Math.round(w.w), h: Math.round(w.h) }, w.min ? { min: true } : {}, w.max ? { max: true } : {});
-    return JSON.stringify({ windows, stack: d.stack, pinned: d.pinned, wallpaper: d.wallpaper, clock24: d.clock24, taskbarTop: d.taskbarTop, toDo: d.toDo, opened: true });
+    return JSON.stringify({ windows, stack: d.stack, pinned: d.pinned, bar: d.bar || [], wallpaper: d.wallpaper, clock24: d.clock24, taskbarTop: d.taskbarTop, toDo: d.toDo, opened: true });
   }
 
   // The clock: "21:05" or "9:05 PM"; the day and weekly resets (00:00 UTC; Monday for the week) in local time.
@@ -102,5 +116,5 @@
     return weeks;
   }
 
-  global.PantheonDesktop = { MIN_W, MIN_H, WALLPAPERS, PINNED, clamp, place, snap, toFront, cycle, clean, save, clockText, resets, month };
+  global.PantheonDesktop = { MIN_W, MIN_H, WALLPAPERS, PINNED, BAR_MAX, barPin, clamp, place, snap, toFront, cycle, clean, save, clockText, resets, month };
 })(typeof window !== 'undefined' ? window : globalThis);

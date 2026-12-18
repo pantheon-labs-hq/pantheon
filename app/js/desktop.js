@@ -120,6 +120,7 @@ function deskMake(id, rect) {
   deskDrag(id, title, false);
   deskDrag(id, grip, true);
   title.addEventListener('dblclick', e => { if (!e.target.closest('button')) deskMaxToggle(id); });
+  title.addEventListener('contextmenu', e => { e.preventDefault(); deskMenu(e, deskPageMenu(id, [['Minimise', () => deskMinimise(id)], [desk.d.windows[id] && desk.d.windows[id].max ? 'Restore' : 'Maximise', () => deskMaxToggle(id)], ['Close', () => deskClose(id)]]).filter(m => m[0] !== 'Open')); });
   title.addEventListener('keydown', e => {
     const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!k) { if (e.key === 'Enter') deskMaxToggle(id); return; }
@@ -238,18 +239,50 @@ function deskTaskbar() {
   return el('div', { class: 'taskbar', role: 'toolbar', 'aria-label': 'Taskbar' },
     el('div', { id: 'deskStartSpot', class: 'desk-start-spot' }),
     el('button', { class: 'desk-todo', id: 'deskToDo', type: 'button', hidden: true, onclick: () => show('kairos') }),
+    el('div', { class: 'desk-bar', id: 'deskBar', role: 'group', 'aria-label': 'Pages pinned to the taskbar' }),
     el('div', { class: 'desk-tasks', id: 'deskTasks', role: 'group', 'aria-label': 'Open windows' }),
     el('div', { class: 'desk-tray', id: 'deskTray' }), bell, clock);
 }
 
+// The taskbar's buttons: the pages pinned to it first (plan 54, left for later: "pinned pages"), each marked when its
+// window is open, then the windows open that are not pinned. A pinned page's window has no second button.
 function deskTasks() {
-  const box = document.getElementById('deskTasks'); if (!box) return;
-  const front = deskFront();
-  box.replaceChildren(...Object.keys(desk.wins).map(id => el('button', {
-    class: 'desk-task' + (id === front ? ' desk-task-front' : '') + (desk.d.windows[id].min ? ' desk-task-min' : ''), type: 'button', title: deskTitle(id),
-    'aria-pressed': String(id === front),
-    onclick: () => { if (id === front) deskMinimise(id); else show(id); }
-  }, deskMonogram(id), el('span', {}, id === 'home' ? 'Home' : deskPage(id).name))));
+  const box = document.getElementById('deskTasks'), bar = document.getElementById('deskBar'); if (!box) return;
+  const front = deskFront(), pins = desk.d.bar || [];
+  const task = (id, pinned) => {
+    const open = !!desk.wins[id], w = desk.d.windows[id];
+    const b = el('button', {
+      class: 'desk-task' + (pinned ? ' desk-task-pin' : '') + (open ? ' desk-task-open' : '') + (id === front ? ' desk-task-front' : '') + (open && w && w.min ? ' desk-task-min' : ''), type: 'button',
+      title: deskTitle(id) + (pinned && !open ? ' (pinned)' : ''), 'data-page': id, 'aria-pressed': String(id === front),
+      onclick: () => { if (id === front) deskMinimise(id); else show(id); },
+      oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); }
+    }, deskMonogram(id), el('span', {}, id === 'home' ? 'Home' : deskPage(id).name));
+    if (pinned) {
+      b.draggable = true;
+      b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'bar:' + id); e.dataTransfer.effectAllowed = 'move'; });
+      b.addEventListener('dragover', e => e.preventDefault());
+      b.addEventListener('drop', e => {
+        e.preventDefault();
+        const from = String(e.dataTransfer.getData('text/plain') || '').replace(/^bar:/, ''); if (!from || from === id) return;
+        desk.d.bar = PantheonDesktop.barPin(desk.d.bar, from, true, id); deskTasks(); deskSaveSoon();
+      });
+    }
+    return b;
+  };
+  if (bar) { bar.replaceChildren(...pins.map(id => task(id, true))); bar.hidden = !pins.length; }
+  box.replaceChildren(...Object.keys(desk.wins).filter(id => pins.indexOf(id) < 0).map(id => task(id, false)));
+}
+
+// What a page's menu offers (a window's title bar, its taskbar button, the Start menu): open it, and pin or unpin it
+// on the taskbar and on the desktop.
+function deskPageMenu(id, more) {
+  const onBar = (desk.d.bar || []).indexOf(id) >= 0, onDesk = desk.d.pinned.indexOf(id) >= 0;
+  return [['Open', () => show(id)]].concat(more || [],
+    [[onBar ? 'Unpin from the taskbar' : 'Pin to the taskbar', () => deskBarPin(id, !onBar)], [onDesk ? 'Unpin from the desktop' : 'Pin to the desktop', () => deskPin(id, !onDesk)]]);
+}
+function deskBarPin(id, on) {
+  desk.d.bar = PantheonDesktop.barPin(desk.d.bar, id, on);
+  deskTasks(); deskSaveSoon();
 }
 
 // "To do": today's checklist from Kairos, as Home says it ("7 left today \u00b7 Sortie in 11 h").
@@ -355,7 +388,7 @@ function deskIcons() {
     const p = deskPage(id);
     const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, title: deskTitle(id) + (p.does ? ': ' + p.does : ''),
       ondblclick: () => show(id), onkeydown: e => { if (e.key === 'Enter') show(id); },
-      oncontextmenu: e => { e.preventDefault(); deskMenu(e, [['Open', () => show(id)], ['Unpin from the desktop', () => deskPin(id, false)]]); } },
+      oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); } },
       deskMonogram(id), el('span', { class: 'desk-icon-name' }, id === 'home' ? 'Home' : p.name), el('span', { class: 'desk-icon-job' }, id === 'home' ? '' : (p.menu || '')));
     b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; });
     b.addEventListener('dragover', e => e.preventDefault());
@@ -394,9 +427,9 @@ document.addEventListener('contextmenu', e => {
   if (!desk.on) return;
   const item = e.target.closest && e.target.closest('#sideNav .side-item');
   if (!item || !item.dataset.page) return;
-  const id = item.dataset.page, pinned = desk.d.pinned.indexOf(id) >= 0;
+  const id = item.dataset.page;
   e.preventDefault();
-  deskMenu(e, [['Open', () => { show(id); toggleMenu(false); }], [pinned ? 'Unpin from the desktop' : 'Pin to the desktop', () => deskPin(id, !pinned)]]);
+  deskMenu(e, deskPageMenu(id).map(m => (m[0] === 'Open' ? ['Open', () => { show(id); toggleMenu(false); }] : m)));
 });
 
 // Ctrl+` brings the next window forward (Shift goes the other way).
@@ -425,7 +458,7 @@ function renderDesktopSettings() {
     el('div', { class: 'row' }, el('span', {}, 'Clock:'), choice('12 hours', !d.clock24, () => deskSet('clock24', false)), choice('24 hours', d.clock24, () => deskSet('clock24', true))),
     el('div', { class: 'row' }, el('span', {}, 'To do (today\u2019s list from Kairos):'), choice('Shown', d.toDo, () => deskSet('toDo', true)), choice('Hidden', !d.toDo, () => deskSet('toDo', false)))));
   out.push(el('section', { class: 'section' }, el('h2', {}, 'Windows and icons'),
-    el('p', { class: 'dim' }, 'Pin a page from the Start menu with a right-click; drag icons to arrange them. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
+    el('p', { class: 'dim' }, 'Pin a page to the desktop or the taskbar with a right-click on it in the Start menu, on a window\u2019s title bar or on its taskbar button; drag icons and pinned buttons to arrange them. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
     el('button', { class: 'button button-quiet', type: 'button', onclick: deskReset }, 'Close every window and put the icons back')));
   return out;
 }
