@@ -60,4 +60,25 @@
     return true;
   });
 
+  T('Home (BH3-027): the build of the day is read again after a minute, and "could not be read" is told apart from "no builds"', () => {
+    let reads = 0, answer = [{ kind: 'W', id: 'b1', name: 'Made-up build', kindName: 'Weapon build' }];
+    const back = stub({ goToReadBuilds: () => { reads++; return Promise.resolve(answer); }, lastStatus: { version: 'x' }, goToOpenBuild: () => {} });
+    Object.assign(todayBuilds, { list: null, at: 0, reading: false, failed: false });
+    const now = Date.now();
+    TODAY_WIDGETS['build-day']({ facts: {}, now }, () => {});
+    return Promise.resolve().then(() => Promise.resolve()).then(() => {
+      ok(reads === 1 && todayBuilds.list.length === 1, 'first read');
+      TODAY_WIDGETS['build-day']({ facts: {}, now: now + 1000 }, () => {});
+      ok(reads === 1, 'not again within the minute');
+      answer = [];
+      window.lastStatus = null;
+      TODAY_WIDGETS['build-day']({ facts: {}, now: Date.now() + TODAY_BUILDS_FRESH_MS + 1000 }, () => {});
+      ok(reads === 2, 'read again after a minute');
+    }).then(() => Promise.resolve()).then(() => {
+      const card = TODAY_WIDGETS['build-day']({ facts: {}, now: todayBuilds.at + 10 }, () => {});
+      ok(todayBuilds.failed && /could not be read/.test(card.textContent), 'told as not read: ' + card.textContent);
+      return true;
+    }).finally(() => { Object.assign(todayBuilds, { list: null, at: 0, reading: false, failed: false }); back(); });
+  });
+
 })(window.PantheonTest);

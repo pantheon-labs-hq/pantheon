@@ -43,7 +43,10 @@ function todayParts(tree) {
 
 // ---------- The layout (plan 57) ----------
 const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
-let todayBuilds = null;      // the saved builds for the build of the day: null = not asked, false = being read, [..]
+// The saved builds for the build of the day: list (null until read), at (when read), reading, failed (the helper did
+// not answer). (BH3-027) Read again when older than a minute, so a build saved or deleted since shows.
+const todayBuilds = { list: null, at: 0, reading: false, failed: false };
+const TODAY_BUILDS_FRESH_MS = 60000;
 // (BH3-006, BH3-074) Janus's records: one wait at a time while Janus reads them.
 const todayJanus = { timer: null };
 // (BH3-002) Home's drag carries its own type, so the desktop's icons and taskbar never take a widget for a page.
@@ -302,9 +305,18 @@ const TODAY_WIDGETS = {
   },
   // One of the player's saved builds, a different one each day.
   'build-day': (d, again) => {
-    if (todayBuilds === null && typeof goToReadBuilds === 'function') { todayBuilds = false; goToReadBuilds().then(list => { todayBuilds = list.slice().sort((a, b) => (a.kind + a.id < b.kind + b.id ? -1 : 1)); again(); }, () => { todayBuilds = []; }); }
-    if (!todayBuilds) return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Build of the day'), el('div', { class: 'hero-sub' }, todayBuilds === false ? 'Reading your builds…' : ''));
-    const b = PantheonHomeLayout.ofTheDay(todayBuilds, d.now);
+    const B = todayBuilds;
+    if (!B.reading && typeof goToReadBuilds === 'function' && (B.list === null || B.failed || d.now - B.at > TODAY_BUILDS_FRESH_MS)) {
+      B.reading = true;
+      goToReadBuilds().then(list => {
+        // (goToReadBuilds answers [] for a source it could not read: with the helper not answering, it was not read.)
+        B.failed = !list.length && (typeof lastStatus === 'undefined' || !lastStatus);
+        B.list = list.slice().sort((a, b) => (a.kind + a.id < b.kind + b.id ? -1 : 1)); B.at = Date.now(); B.reading = false; again();
+      }, () => { B.failed = true; B.list = B.list || []; B.at = Date.now(); B.reading = false; again(); });
+    }
+    const card = text => el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Build of the day'), el('div', { class: 'hero-sub' }, text));
+    if (B.list === null || (B.failed && !B.list.length)) return card(B.failed ? 'Your builds could not be read: the helper did not answer. Home tries again shortly.' : 'Reading your builds…');
+    const b = PantheonHomeLayout.ofTheDay(B.list, d.now);
     if (!b) return todayTile('hephaestus', 'Build of the day', 'No builds yet', 'Save one in Hephaestus');
     return todayTile('hephaestus', 'Build of the day', b.name, b.kindName, null, null, () => goToOpenBuild(b));
   }
