@@ -48,7 +48,7 @@
     const soma = C.run('get_item', { name: 'Soma Prime' }, bare);
     return /no account loaded/.test(said(C.run('get_account', {}, bare))) && /no account loaded/.test(said(C.run('do_i_own', { name: 'Rhino' }, bare))) && /no live game info/.test(said(C.run('get_world', {}, bare)))
       && soma.found && soma.playerOwnsIt === undefined && soma.playerMasteryRank === undefined && /needs Mastery Rank 7\.$/.test(soma.inWords[1])
-      && /no tool named/.test(said(C.run('delete_everything', {}, ctx))) && C.run('get_item', null, null).found === false && C.TOOLS.length === 13 && C.TOOLS.every(t => t.type === 'function' && t.function.name && t.function.description.length > 40);
+      && /no tool named/.test(said(C.run('delete_everything', {}, ctx))) && C.run('get_item', null, null).found === false && C.TOOLS.length === 14 && C.TOOLS.every(t => t.type === 'function' && t.function.name && t.function.description.length > 40);
   });
   T('local AI tools: an answer is checked against what was looked up: a number from nowhere is named, a number from a lookup or the question is fine, and an answer with no lookup is called a guess', () => {
     const res = [{ name: 'get_item', result: C.run('get_item', { name: 'Vaykor Hek' }, ctx) }];
@@ -142,6 +142,6 @@
       && h.found && /rank 12/.test(said(h)) && /Oxides 64%, Bile 58.5%/.test(said(h)) && /Ferrite \(no arrow, 15% a feed; it gives more again in 13 h\)/.test(said(h)) && /Oxides: feed Rubedo 1 time/.test(said(h)) && /^What to feed your Helminth now, without passing 100%: Oxides: feed Rubedo 1 time\. Too full for a feed: Bile\./.test(said(h))
       && /^Nothing to feed your Helminth now.*do not rise or fall by themselves.*70% or less/.test(said(C.run('get_helminth', {}, Object.assign({}, ctx, { helminth: Object.assign({}, ctx.helminth, { plan: [{ secretion: 'Bile', pick: '', feeds: 0, full: true }] }) }))))
       && f.found && /Ready to claim: 10 x Cipher\./.test(said(f)) && /Forma \(ready in 22 h\)/.test(said(f)) && !noAcc.found && /Nothing is being built/.test(said(empty))
-      && /The item open here is Rhino/.test(said(C.run('get_page', {}, ctx))) && C.TOOLS.length === 13 && /Cephalon Metis/.test(C.SYSTEM);
+      && /The item open here is Rhino/.test(said(C.run('get_page', {}, ctx))) && C.TOOLS.length === 14 && /Cephalon Metis/.test(C.SYSTEM);
   });
 })(window.PantheonTest);

@@ -322,6 +322,13 @@ function cephalonFoundry() {
   });
 }
 
+// (Roadmap 59) The trade prices for get_prices: what the Seshat page asked on this visit and its spare Prime parts, as copies.
+function cephalonPrices(now) {
+  const off = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';
+  const asked = typeof seshatPrices !== 'undefined' && seshatPrices ? Object.assign({}, seshatPrices) : {};
+  const spare = typeof seshatSpareNow !== 'undefined' && Array.isArray(seshatSpareNow) ? seshatSpareNow.map(r => Object.assign({}, r)) : null;
+  return { off, now: now || Date.now(), asked, spare };
+}
 // What the lookups read: a plain copy of what Pantheon holds right now. page: the page as it was when Ask was pressed
 // (BH3-045: read before the slow look-ups below, so a window raised meanwhile is not the one described).
 async function cephalonContext(page) {
@@ -346,7 +353,9 @@ async function cephalonContext(page) {
     dropsFor: name => (typeof dropIndex !== 'undefined' && dropIndex ? PantheonDrops.sourcesFor(dropIndex, name) : []),
     builds: await cephalonBuilds(), goalNeeds: await cephalonGoalNeedsRead(),
     // (s57) The player's own things.
-    gear: cephalonGear, modValues: cephalonModValues, helminth: await cephalonHelminth(), foundry: cephalonFoundry()
+    gear: cephalonGear, modValues: cephalonModValues, helminth: await cephalonHelminth(), foundry: cephalonFoundry(),
+    // (roadmap 59) The trade prices Seshat holds (asked only when the player pressed "Get prices"; nothing is asked here).
+    prices: cephalonPrices(now)
   };
 }
 
@@ -412,7 +421,7 @@ async function cephalonAsk(question, ctx, onStep, before, about, page) {
   return { question, answer, results, check: T.check(answer, results, question, context), seconds: Math.round(seconds * 10) / 10, model, turns, sentBack, followsUp: !!before };
 }
 
-const CEPHALON_LOOKUP = { get_gear: a => 'Read your own ' + (a.name || 'gear on the page'), get_mod_values: a => 'Measured what each mod adds' + (a.name ? ' on your ' + a.name : ''), get_helminth: () => 'Read your Helminth', get_foundry: () => 'Read your Foundry', get_item:a => 'Looked up the item "' + (a.name || '') + '"', do_i_own: a => 'Checked whether you own "' + (a.name || '') + '"', get_account: () => 'Read your account', get_world: () => 'Read the game\'s live info', search_items: a => 'Searched item names for "' + (a.words || a.query || a.name || '') + '"', get_page: () => 'Read the page you are on' };
+const CEPHALON_LOOKUP = { get_gear: a => 'Read your own ' + (a.name || 'gear on the page'), get_mod_values: a => 'Measured what each mod adds' + (a.name ? ' on your ' + a.name : ''), get_helminth: () => 'Read your Helminth', get_foundry: () => 'Read your Foundry', get_prices: a => 'Read the trade prices Pantheon holds' + (a.name ? ' for "' + a.name + '"' : ''), get_item:a => 'Looked up the item "' + (a.name || '') + '"', do_i_own: a => 'Checked whether you own "' + (a.name || '') + '"', get_account: () => 'Read your account', get_world: () => 'Read the game\'s live info', search_items: a => 'Searched item names for "' + (a.words || a.query || a.name || '') + '"', get_page: () => 'Read the page you are on' };
 function cephalonProblemWords(p) {
   if (/stopped/.test(p)) return 'Stopped.';
   if (/HTTP 409/.test(p)) return 'The AI is still busy with the last question. Try again in a moment.';

@@ -9,7 +9,8 @@ let seshatHistory = null;      // the account's history records (more of them th
 let seshatHistoryFor = null;   // "<account key>|<importedAt>" the history was read for
 let seshatIndexFor = null, seshatIndex = null;
 let seshatShowAll = false;     // the earmarks table: every row, or the first 40
-let seshatPrices = {};         // trade prices asked this visit: name -> { median, low, high, volume, days } or null
+let seshatPrices = {};         // trade prices asked this visit: name -> { median, low, high, volume, days, from, fetchedAt } or null
+let seshatSpareNow = null;     // (roadmap 59) the spare Prime parts as the Selling tab last worked them out: [{ name, count, free, ducats }]; null = not yet
 let seshatPriceRun = null;     // { done, of, stop, note } while prices are being asked, else null
 let seshatSellAll = false;     // the selling table: every row, or the first 40
 let seshatShops = null;        // (wave F [28]) the wiki's shop table for syndicate wares; null = not read, false = being read or unreadable
@@ -41,7 +42,7 @@ async function seshatGetPrices(rows) {
       const got = await postJson('/api/market/price', { name: r.name });
       if (got.setting === 'off') { run.note = 'Trade prices are switched off in Settings.'; break; }
       if (got.problem) { run.note = 'warframe.market did not answer (' + got.problem + '). Try again in ten minutes.'; break; }
-      seshatPrices[r.name] = got.price || null;
+      seshatPrices[r.name] = got.price ? Object.assign({}, got.price, { fetchedAt: Number(got.fetchedAt) || 0 }) : null;   // (roadmap 59) when it was read, for the assistant
     } catch (e) { run.note = 'The price of ' + r.name + ' could not be asked (' + ((e && e.message) || e) + ').'; break; }
     run.done++;
     if (run.done % 5 === 0) seshatRedraw();
@@ -326,6 +327,7 @@ function renderSeshat() {
   const ducatOf = id => { const e = catalogueById && catalogueById.get(id); const r = index.byId.get(id); const m = r && catalogueById && catalogueById.get(r.resultType);
     return Number((e && e.entry && e.entry.primeSellingPrice) || (m && m.entry && m.entry.primeSellingPrice)) || 0; };
   const ducats = S.withDucats(spare, ducatOf), ducatByName = new Map(ducats.rows.map(r => [r.name, r.ducats]));
+  if (account) seshatSpareNow = spare.map(r => ({ name: r.name, count: r.count, free: r.free, ducats: ducatByName.get(r.name) || 0 }));   // (roadmap 59) for the assistant's get_prices
   const worth = S.tradeWorth(spare, seshatPrices);
   const sellParts = [el('h2', {}, 'What you could sell')];
   const pricesOff = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';

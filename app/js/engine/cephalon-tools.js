@@ -25,7 +25,13 @@
 //   whereFrom(name) -> a sentence or '', events: [{ name, detail, when }], cycles: [{ name, state, next, changes }],
 //   page: { name, job, tab, picked: [{ what, value }], text, says: [sentence] }, has: { account, world },
 //   dropsFor(name) -> [{ kind, where, rotation, chance, vaulted }], builds: [{ item, name, from ('saved' | 'game': a config on\n//   the player's own gear, s57), mods: [name] }],
-//   goalNeeds: [{ goal, state, missing: [{ name, count }], creditsShort }] }
+//   goalNeeds: [{ goal, state, missing: [{ name, count }], creditsShort }],
+//   prices (roadmap 59): { off (trade prices switched off in Settings), now (ms), asked: { <name>: { median, low, high,
+//     volume, days, from ('daily' or none), fetchedAt (ms) } or null (asked: nobody trades it) }, spare: [{ name, count,
+//     free, ducats }] or null (Seshat has not worked them out on this visit) } }
+// get_prices (roadmap 59, A11): the trade prices Seshat already holds, asked from warframe.market (or its daily list)
+// only when the player pressed "Get prices". Nothing is asked from here: a price Pantheon does not hold is said to be
+// missing, and each one says where it came from and how old it is. The sums are made here, never by the model (C7).
 'use strict';
 
 (function (global) {
@@ -56,7 +62,9 @@
     fn('get_mod_values', 'What each mod, arcane and shard on a build adds, measured by taking each one out in turn: for a Warframe its health, shields, armor, energy and ability stats; for a weapon its damage per second. With no name, the build open on the Hephaestus page; with a name, the config in use on the player\'s own copy. Use it for "which mod does the least", "what does X add", "what can I swap out".',
       { name: { type: 'string', description: 'the Warframe\'s or weapon\'s name; leave out for the build open on the page' } }),
     fn('get_helminth', 'The player\'s Helminth: its rank, how full each secretion is, how many Warframes are subsumed, which resources it is tired of now (Pantheon works this out from the feeding log) and when they recover, what to feed it next, and this week\'s invigoration offers.'),
-    fn('get_foundry', 'What the player is building in the Foundry: each item, and whether it is ready to claim or how long is left.')
+    fn('get_foundry', 'What the player is building in the Foundry: each item, and whether it is ready to claim or how long is left.'),
+    fn('get_prices', 'Trade prices Pantheon holds (from warframe.market, asked on the Seshat page\'s Selling tab): with a name, that item\'s price in platinum, where it came from and how old it is; with no name, what the player\'s spare Prime parts are worth, the dearest first. Use it for "what is X worth", "what are my spare parts worth" and "what should I sell".',
+      { name: { type: 'string', description: 'the item\'s name, for example "Rhino Prime Neuroptics Blueprint"; leave out for all the spare parts' } })
   ];
 
   const lower = s => String(s == null ? '' : s).toLowerCase().trim();
@@ -354,6 +362,63 @@
     return { found: true, building: list, inWords: words, source: 'the account copy Pantheon holds' };
   }
 
+  // ---------- Trade prices (roadmap 59) ----------
+  const PRICE_KEEP_MS = 6 * 3600000;   // the helper keeps a price six hours (helper/Pantheon.Market.psm1): older is out of date
+  const ASK_PRICES = 'Prices are asked only when you press "Get prices" on the Seshat page\'s Selling tab.';
+  function priceSource(p) { return p && p.from === 'daily' ? 'warframe.market\'s daily list (yesterday\'s average, published by WFCD)' : 'warframe.market (trades over the last ' + ((p && p.days) || 7) + ' days)'; }
+  function priceAge(p, now) {
+    const at = Number(p && p.fetchedAt) || 0;
+    if (!at || !now) return { text: 'when it was read is not known', old: true };
+    const mins = Math.max(0, Math.round((now - at) / 60000)), old = now - at > PRICE_KEEP_MS;
+    const text = mins < 2 ? 'read just now' : mins < 90 ? 'read ' + mins + ' minutes ago' : mins < 48 * 60 ? 'read ' + Math.round(mins / 60) + ' hours ago' : 'read ' + Math.round(mins / 1440) + ' days ago';
+    return { text: text + (old ? ', so it may be out of date' : ''), old };
+  }
+  const platinum = x => { const r = Math.round(Number(x) * 10) / 10; return r.toLocaleString('en-US') + ' platinum'; };
+  function priceFor(asked, name) {
+    const want = lower(name), keys = Object.keys(asked || {});
+    const hit = keys.find(k => lower(k) === want) || keys.find(k => lower(k) === want + ' blueprint') || keys.find(k => plainName(k) === plainName(name));
+    return hit == null ? null : { name: hit, price: asked[hit] };
+  }
+  function pricesNow(ctx, args) {
+    const P = ctx && ctx.prices;
+    const source = 'the trade prices the Seshat page asked for on this visit';
+    if (!P) return { found: false, inWords: ['Pantheon holds no trade prices. ' + ASK_PRICES], source };
+    if (P.off) return { found: false, inWords: ['Trade prices are switched off in Settings, so Pantheon holds none.'], source };
+    const asked = P.asked || {}, now = Number(P.now) || 0, name = String((args && args.name) || '').trim();
+    const spareOf = n => (P.spare || []).find(r => lower(r.name) === lower(n)) || null;
+    if (name) {
+      const got = priceFor(asked, name), spare = spareOf(got ? got.name : name);
+      const have = spare ? ' You have ' + n0(spare.free) + ' spare.' : '';
+      if (!got) return { found: false, name, inWords: ['Pantheon has no price for "' + name + '": it was not asked on this visit. ' + ASK_PRICES + have], source };
+      if (!got.price || !(Number(got.price.median) > 0)) return { found: true, name: got.name, price: null, inWords: ['Nobody has traded ' + got.name + ' on warframe.market lately, so Pantheon has no price for it.' + have], source };
+      const p = got.price, age = priceAge(p, now), words = [];
+      const spread = p.from === 'daily' ? '' : ' (' + platinum(p.low) + ' to ' + platinum(p.high) + ', ' + n0(p.volume) + ' sold)';
+      words.push(got.name + ' sells for about ' + platinum(p.median) + ' each' + spread + ', from ' + priceSource(p) + ', ' + age.text + '.');
+      if (spare && spare.free > 0) words.push('You have ' + n0(spare.free) + ' spare, worth about ' + platinum(Math.round(p.median * spare.free)) + ' together' + (spare.ducats ? ', or ' + n0(spare.ducats * spare.free) + ' ducats' : '') + '.');
+      return { found: true, name: got.name, price: { each: p.median, low: p.low, high: p.high, volume: p.volume, from: p.from || 'market', fetchedAt: p.fetchedAt || 0, old: age.old }, inWords: words, source };
+    }
+    if (!P.spare) return { found: false, inWords: ['Pantheon has not listed your spare Prime parts on this visit: open the Seshat page\'s Selling tab. ' + ASK_PRICES], source };
+    if (!P.spare.length) return { found: true, spare: [], inWords: ['You have no spare Prime parts: every one is set aside for a goal or named on your keep list.'], source };
+    const rows = P.spare.map(r => { const p = Object.prototype.hasOwnProperty.call(asked, r.name) ? asked[r.name] : undefined, each = p && Number(p.median) > 0 ? Number(p.median) : null;
+      return { name: r.name, free: r.free, ducats: r.ducats || 0, asked: p !== undefined, each, worth: each != null ? Math.round(each * r.free) : 0, from: p ? (p.from || 'market') : '', fetchedAt: (p && p.fetchedAt) || 0 }; });
+    const priced = rows.filter(r => r.each != null).sort((a, b) => b.worth - a.worth || a.name.localeCompare(b.name)), unasked = rows.filter(r => !r.asked), untraded = rows.filter(r => r.asked && r.each == null);
+    const total = priced.reduce((t, r) => t + r.worth, 0), words = [];
+    words.push('You have ' + n0(rows.length) + (rows.length === 1 ? ' kind' : ' kinds') + ' of spare Prime part (not set aside for a goal, not on your keep list).');
+    if (priced.length) {
+      words.push('The ' + n0(priced.length) + ' with a price are worth about ' + platinum(total) + ' together.');
+      words.push('Worth the most: ' + priced.slice(0, 5).map(r => r.name + (r.free > 1 ? ' x' + r.free : '') + ' (' + platinum(r.worth) + (r.free > 1 ? ', ' + platinum(r.each) + ' each' : '') + ')').join('; ') + '.');
+      const daily = priced.some(r => r.from === 'daily'), market = priced.some(r => r.from !== 'daily');
+      words.push('These prices are from ' + [daily ? priceSource({ from: 'daily' }) : '', market ? 'warframe.market\'s trades over the last week' : ''].filter(Boolean).join(' and ') + '.');
+      const ages = priced.map(r => priceAge(r, now)), oldest = priced.reduce((a, r) => (!a || (r.fetchedAt || 0) < (a.fetchedAt || 0) ? r : a), null);
+      words.push('The oldest of them was ' + priceAge(oldest, now).text + '.');
+      if (ages.some(a => a.old)) words.push(n0(ages.filter(a => a.old).length) + ' of these prices are older than six hours; pressing "Get prices" again on the Seshat page reads them afresh.');
+    } else words.push('None of them has a price yet.');
+    if (unasked.length) words.push(n0(unasked.length) + (unasked.length === 1 ? ' has' : ' have') + ' no price yet. ' + ASK_PRICES);
+    if (untraded.length) words.push(n0(untraded.length) + (untraded.length === 1 ? ' is' : ' are') + ' not traded on warframe.market lately, so ' + (untraded.length === 1 ? 'it has' : 'they have') + ' no price: ' + untraded.slice(0, 5).map(r => r.name).join(', ') + '.');
+    if (priced.length) words.push('Pantheon ranks them by what they would fetch; selling the ones worth the most gives the most platinum.');
+    return { found: true, spare: rows.length, priced: priced.length, unasked: unasked.length, untraded: untraded.length, total, top: priced.slice(0, 10), inWords: words, source };
+  }
+
   // Runs one lookup. Unknown names and faults come back as a result the model can read, never as a throw.
   function run(name, args, ctx) {
     try {
@@ -371,6 +436,7 @@
       if (name === 'get_mod_values') return modValues(ctx, a);
       if (name === 'get_helminth') return helminthNow(ctx);
       if (name === 'get_foundry') return foundryNow(ctx);
+      if (name === 'get_prices') return pricesNow(ctx, a);
       return { found: false, inWords: ['There is no tool named "' + String(name).slice(0, 40) + '".'] };
     } catch (e) { return { found: false, inWords: ['That lookup failed inside Pantheon.'] }; }
   }
@@ -402,7 +468,7 @@
   }
   // Of those, the ones no lookup was made for.
   function notLookedUp(question, results, ctx) {
-    const seen = (results || []).filter(r => r && (r.name === 'get_item' || r.name === 'do_i_own' || r.name === 'get_gear' || r.name === 'get_mod_values')).map(r => plainName(r.args && r.args.name));
+    const seen = (results || []).filter(r => r && (r.name === 'get_item' || r.name === 'do_i_own' || r.name === 'get_gear' || r.name === 'get_mod_values' || r.name === 'get_prices')).map(r => plainName(r.args && r.args.name));
     return namedItems(question, ctx).filter(n => seen.indexOf(plainName(n)) < 0);
   }
   // What the page shows under an answer: { looseNumbers, noLookup, warning ('' when nothing to say) }.
@@ -470,7 +536,7 @@
     }).join('\n\n');
   }
 
-  const api = { SYSTEM, TOOLS, run, check, trailEntry, trailFlags, trailSummary, trailText, looseNumbers, namedItems, notLookedUp, findItems, ownedBy };
+  const api = { SYSTEM, TOOLS, run, check, trailEntry, trailFlags, trailSummary, trailText, looseNumbers, namedItems, notLookedUp, findItems, ownedBy, PRICE_KEEP_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonCephalonTools = api;
 })(typeof window !== 'undefined' ? window : globalThis);
