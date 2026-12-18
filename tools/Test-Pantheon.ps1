@@ -1033,6 +1033,14 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'videos BH3-008: an error answer''s reason is read: a used-up quota says so and waits 24 hours; a key without the YouTube Data API switched on says to switch it on' {
         $b8Q.problem -match 'allowance' -and $b8Q.problem -notmatch 'refused' -and $b8QWait -eq 24 * 3600000 -and $b8N.problem -match 'not switched on' -and $b8N.problem -match 'refused the key'
     }
+    # BH3-010: a creator already on the shipped list is not added as the player's own.
+    $b10Set = [pscustomobject]@{ DataRoot = $bSet.DataRoot; ConfigRoot = $bSet.ConfigRoot; AppRoot = (Join-Path $repoRoot 'app') }
+    $b10A = Add-PantheonVideosCreator -Settings $b10Set -Link 'https://www.youtube.com/channel/UCBIdHvSAyoud-CNZOVKW2-w' -Name 'Made-up copy'
+    $b10B = Add-PantheonVideosCreator -Settings $b10Set -Link 'UCzzzzzzzzzzzzzzzzzzzz09' -Name 'Made-up own'
+    Test-Check 'videos BH3-010: a creator already on the list of creators is refused as the player''s own, with where to find them; another is added' {
+        -not $b10A.ok -and $b10A.problem -match 'already on the list of creators' -and $b10B.ok -and
+            (@((Get-PantheonVideosStore -Settings $b10Set).creatorsOwn | ForEach-Object { $_.id }) -join ',') -eq 'UCzzzzzzzzzzzzzzzzzzzz09'
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).

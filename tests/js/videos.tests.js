@@ -171,4 +171,10 @@
     eq(V.cleanTags(own, 40).length, 40);
     return true;
   });
+
+  T('Videos BH3-010: a listed creator the player also added is listed once, as listed, and the player\'s copy can be removed', () => {
+    const all = V.creatorList([{ name: 'Listed', id: CH1, about: '', tags: ['builds'] }], [{ id: CH1, name: 'My copy', tags: ['fun'] }, { id: CH2, name: 'Mine', tags: [] }], []);
+    eq(all.map(c => [c.name, c.own, !!c.alsoOwn]), [['Listed', false, true], ['Mine', true, false]]);
+    return true;
+  });
 })(window.PantheonTest);

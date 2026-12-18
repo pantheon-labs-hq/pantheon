@@ -302,7 +302,7 @@ function videosCreatorCards(all, following) {
           vids.data.keySet ? 'Following ' + c.name + '. Pantheon reads their latest videos now.' : 'Following ' + c.name + '. Their videos are read once you give your YouTube key (Follow and add).') }, 'Follow'),
       c.hidden ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: false }, c.name + ' is shown again.') }, 'Show again')
         : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: true }, c.name + ' is hidden. "Hidden" shows them again.') }, 'Hide'),
-      c.own ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.name + ' is off your list.') }, 'Remove') : null)));
+      c.own || c.alsoOwn ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', title: c.alsoOwn ? 'Remove the copy you added (the listed creator stays)' : null, onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.alsoOwn ? 'Your copy of ' + c.name + ' is removed.' : c.name + ' is off your list.') }, c.alsoOwn ? 'Remove your copy' : 'Remove') : null)));
 }
 function videosCreatorAddSection() {
   const V = PantheonVideos;

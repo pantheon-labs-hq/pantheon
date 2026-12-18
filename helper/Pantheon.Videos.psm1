@@ -709,6 +709,17 @@ function Get-PantheonVideosIconsKept {
     return $out
 }
 
+function Get-PantheonVideosShippedIds {
+    # The channel ids of Bragi's shipped list of creators (app\data\creators.json), when the settings name the app's
+    # folder; else none.
+    param($Settings)
+    $appRoot = ''; try { $appRoot = [string]$Settings.AppRoot } catch { $appRoot = '' }
+    if (-not $appRoot) { return , @() }
+    $j = Read-PantheonVideosJson -Path (Join-Path $appRoot 'data\creators.json')
+    if (-not $j -or (Get-PantheonVideosNames $j) -notcontains 'creators') { return , @() }
+    return , @(@($j.creators) | ForEach-Object { [string]$_.id } | Where-Object { $_ -cmatch $script:VidChannelId })
+}
+
 function Get-PantheonVideosIconIds {
     # The channels whose pictures Bragi shows: the followed ones, the player's own creators and the shipped list
     # (app\data\creators.json, when the settings name the app's folder). At most 150.
@@ -718,11 +729,7 @@ function Get-PantheonVideosIconIds {
     $add = { param($i) if ([string]$i -cmatch $script:VidChannelId -and -not $ids.Contains([string]$i)) { [void]$ids.Add([string]$i) } }
     foreach ($c in @($Store.channels)) { & $add $c.id }
     foreach ($c in @($Store.creatorsOwn)) { & $add $c.id }
-    $appRoot = ''; try { $appRoot = [string]$Settings.AppRoot } catch { $appRoot = '' }
-    if ($appRoot) {
-        $j = Read-PantheonVideosJson -Path (Join-Path $appRoot 'data\creators.json')
-        if ($j -and (Get-PantheonVideosNames $j) -contains 'creators') { foreach ($c in @($j.creators)) { & $add $c.id } }
-    }
+    foreach ($i in (Get-PantheonVideosShippedIds -Settings $Settings)) { & $add $i }
     return , @($ids | Select-Object -First 150)
 }
 
@@ -773,6 +780,8 @@ function Add-PantheonVideosCreator {
     if (-not $found.ok) { return $found }
     $store = Get-PantheonVideosStore -Settings $Settings
     if (@($store.creatorsOwn | Where-Object { $_.id -ceq $found.id }).Count) { return [ordered]@{ ok = $false; problem = 'That creator is already on your list' } }
+    # (BH3-010) A creator the shipped list already has is not added again (it would be hidden behind the listed one).
+    if ((Get-PantheonVideosShippedIds -Settings $Settings) -ccontains $found.id) { return [ordered]@{ ok = $false; problem = 'That creator is already on the list of creators (look under "All", or under "Hidden" if you hid them)' } }
     if (@($store.creatorsOwn).Count -ge $script:VidMaxChannels) { return [ordered]@{ ok = $false; problem = 'You added 100 creators, the most Pantheon keeps' } }
     $nm = Get-PantheonVideosShort -Text $Name -Max 80
     if (-not $nm) { $nm = Get-PantheonVideosShort -Text $found.title -Max 80 }

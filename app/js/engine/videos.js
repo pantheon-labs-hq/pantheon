@@ -178,12 +178,15 @@
     return /^UU[A-Za-z0-9_-]{22}$/.test(String(listId || '')) ? 'https://www.youtube-nocookie.com/embed/videoseries?list=' + listId + '&rel=0&autoplay=0' : '';
   }
 
-  // The shipped list joined with the player's own creators (own ones first marked own: true; a shipped id the player
-  // also added is listed once), each with hidden: true/false. Bad entries (no valid channel id) are left out.
+  // The shipped list joined with the player's own creators (the shipped ones first; the player's own marked own: true),
+  // each with hidden: true/false. A shipped creator the player also added (saved before the helper refused that,
+  // BH3-010) is listed once, as shipped, with alsoOwn: true so the player's copy can still be removed. Bad entries (no
+  // valid channel id) are left out.
   function creatorList(shipped, own, hidden) {
     const hide = new Set((hidden || []).map(String)), seen = new Set(), out = [];
     const add = (c, isOwn) => {
-      if (!c || !CHANNEL_ID.test(String(c.id)) || seen.has(c.id)) return;
+      if (!c || !CHANNEL_ID.test(String(c.id))) return;
+      if (seen.has(c.id)) { if (isOwn) { const was = out.find(x => x.id === c.id); if (was && !was.own) was.alsoOwn = true; } return; }
       seen.add(c.id);
       out.push({ id: c.id, name: String(c.name || c.id), about: String(c.about || ''), tags: (c.tags || []).filter(t => CREATOR_TAGS.some(x => x.id === t)),
         creatorProgram: c.creatorProgram === true, official: c.official === true, own: isOwn, hidden: hide.has(c.id) });
