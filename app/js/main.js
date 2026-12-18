@@ -960,7 +960,9 @@ async function refreshData() {
   if (dataStatus && dataStatus.current && !accountLoadedFor) refreshAccounts();
   if (dataStatus && dataStatus.running && !dataPoll) dataPoll = setInterval(refreshData, 1500);
   if ((!dataStatus || !dataStatus.running) && dataPoll) { clearInterval(dataPoll); dataPoll = null; }
-  if (current === 'home' || current === 'mimir') show(current);
+  // (Bug hunt 2, BH2-001) On the desktop every open window waiting for the game data is drawn again, not only this one.
+  if (typeof deskActive === 'function' && deskActive()) deskDataChanged(false);
+  else if (current === 'home' || current === 'mimir') show(current);
 }
 
 let wiki = null;      // { damage, enemies, sources } snapshot tables shipped with Pantheon
@@ -1055,10 +1057,19 @@ async function loadWiki() {
   return wiki;
 }
 
+// (Bug hunt 2, BH2-001) Callers that ask while the game data is being read share that one read.
+let catalogueLoading = null;
 async function loadCatalogue() {
   const d = dataStatus;
   if (!d || !d.current) return null;
   if (catalogue && catalogueBuild === d.current.build) return catalogue;
+  if (catalogueLoading && catalogueLoading.build === d.current.build) return catalogueLoading.done;
+  const loading = { build: d.current.build, done: null };
+  loading.done = loadCatalogueNow(d).finally(() => { if (catalogueLoading === loading) catalogueLoading = null; });
+  catalogueLoading = loading;
+  return loading.done;
+}
+async function loadCatalogueNow(d) {
   const files = {};
   let drops = null, deDrops = null;
   for (const f of d.files.filter(x => x.ok)) {
@@ -1080,6 +1091,7 @@ async function loadCatalogue() {
   catalogueBuild = d.current.build;
   // (s54) Which abilities the last game update worded differently, worked out quietly for the ability pages' warning.
   if (typeof updateAfterCatalogue === 'function') updateAfterCatalogue().catch(() => { /* the pages go without the warning */ });
+  if (typeof deskDataChanged === 'function') deskDataChanged(false);
   return catalogue;
 }
 
@@ -1264,7 +1276,9 @@ async function refreshAccounts() {
   // The header's tabs count what is left to do: drawn again when the account or the mission history has changed.
   if (typeof worldTabsDraw === 'function') worldTabsDraw();
   if (typeof boosterDraw === 'function') boosterDraw();   // (s57) the account's own boosters and blessings
-  if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
+  // (Bug hunt 2, BH2-001) On the desktop: every open window drawn before the account, and the account's own pages.
+  if (typeof deskActive === 'function' && deskActive()) deskDataChanged(true);
+  else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
 }
 
 async function importInventoryFile(file, statusNode) {

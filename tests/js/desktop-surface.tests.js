@@ -69,4 +69,51 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+  // (Bug hunt 2, BH2-001) Windows drawn before the game data or the account arrived are drawn again when they come.
+  T('Desktop (plan 54): windows drawn before the game data and the account arrive are drawn again when they come, the front one kept in front; a minimised one when it comes forward', () => {
+    const had = {}, names = ['current', 'show', 'userSettings', 'settingsLoaded', 'api', 'TOKEN', 'catalogue', 'account'];
+    for (const n of names) had[n] = Object.prototype.hasOwnProperty.call(window, n) ? { v: window[n] } : null;
+    const shell = el('div', { id: 'surfaceShell2' },
+      el('header', { class: 'topbar' }, el('button', { id: 'menuButton', type: 'button' }, 'All pages'), el('div', { class: 'topbar-right' }), el('span', { id: 'helperStatus' })),
+      el('div', { id: 'sideMenu', hidden: true }, el('div', { id: 'textSize' }), el('div', { id: 'versionInfo' })),
+      el('main', { id: 'main', class: 'main' }));
+    document.body.append(shell);
+    const problems = [], check = (when, ok) => { if (!ok) problems.push(when); };
+    let draws = [];
+    try {
+      window.current = 'home'; window.settingsLoaded = true; window.TOKEN = 'made-up'; window.api = () => Promise.resolve({});
+      window.catalogue = null; window.account = null;
+      window.userSettings = { layout: 'desktop', desktop: JSON.stringify({ windows: { ganesha: { x: 10, y: 10, w: 600, h: 400 }, lugh: { x: 40, y: 40, w: 600, h: 400 }, muninn: { x: 70, y: 70, w: 600, h: 400, min: true } }, stack: ['muninn', 'ganesha', 'lugh'], opened: true }) };
+      window.show = id => { if (typeof deskFocus === 'function') deskFocus(id); window.current = id; draws.push(id); document.getElementById('main').replaceChildren(el('p', {}, (window.catalogue ? 'DATA ' : 'WAITING ') + (window.account ? 'ACCOUNT ' : 'NO ACCOUNT ') + id)); };
+      deskApply();
+      check('opened: the two shown windows drawn, waiting', draws.join() === 'ganesha,lugh' && desk.wins.ganesha.body.textContent === 'WAITING NO ACCOUNT ganesha');
+      check('nothing came: nothing drawn again', deskRedrawStale(false).length === 0);
+      window.catalogue = [];
+      draws = [];
+      const again = deskRedrawStale(false);
+      check('game data came: both shown windows drawn again, back to front', again.join() === 'ganesha,lugh' && desk.wins.ganesha.body.textContent === 'DATA NO ACCOUNT ganesha');
+      check('the front one is still in front, and current', deskFront() === 'lugh' && window.current === 'lugh' && document.getElementById('main') === desk.wins.lugh.body);
+      check('the minimised one, never drawn, is not drawn', draws.indexOf('muninn') < 0);
+      check('drawn once: nothing more to draw', deskRedrawStale(false).length === 0);
+      deskMinimise('ganesha');
+      window.account = { made: 'up' };
+      check('the account came: the shown window drawn again', deskRedrawStale(true).join() === 'lugh' && desk.wins.lugh.body.textContent === 'DATA ACCOUNT lugh');
+      check('the minimised one waits', desk.wins.ganesha.stale === true && desk.wins.ganesha.body.textContent === 'DATA NO ACCOUNT ganesha');
+      draws = [];
+      deskRaise('ganesha');
+      check('the minimised one is drawn as it comes forward', draws.join() === 'ganesha' && desk.wins.ganesha.body.textContent === 'DATA ACCOUNT ganesha' && deskFront() === 'ganesha');
+      deskRaise('muninn');
+      // The account read again (no other change): only the account's own pages.
+      draws = [];
+      check('the account read again: only its own pages', deskRedrawStale(true).join() === 'muninn');
+      window.userSettings.layout = 'pages'; deskApply();
+    } finally {
+      if (deskActive()) { window.userSettings.layout = 'pages'; try { deskApply(); } catch (e) { /* cleaned below */ } }
+      shell.remove();
+      const left = document.getElementById('desk'); if (left) left.remove();
+      for (const n of names) { if (had[n]) window[n] = had[n].v; else delete window[n]; }
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

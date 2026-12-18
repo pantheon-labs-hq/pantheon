@@ -179,6 +179,10 @@ function deskFront() { const s = desk.d ? desk.d.stack.filter(id => desk.d.windo
 function deskFocus(id) {
   if (!desk.on) return;
   deskMake(id);
+  // What the page had when it drew: a window drawn before the game data or the account arrived is drawn again when
+  // they come (deskDataChanged; bug hunt 2, BH2-001).
+  desk.wins[id].drawn = deskHas();
+  desk.wins[id].stale = false;
   desk.d.windows[id].min = false;
   deskRaise(id, true);
   deskSaveSoon();
@@ -187,7 +191,7 @@ function deskFocus(id) {
 // To the front without drawing again (a press inside a window behind brings it forward and keeps what it shows).
 function deskRaise(id, quiet) {
   // A window never drawn yet (it was minimised when Pantheon opened) is drawn as it comes forward.
-  if (!quiet && desk.wins[id] && !desk.wins[id].body.childNodes.length) { show(id); return; }
+  if (!quiet && desk.wins[id] && (!desk.wins[id].body.childNodes.length || desk.wins[id].stale)) { show(id); return; }
   desk.d.stack = PantheonDesktop.toFront(desk.d.stack, id);
   for (const k of Object.keys(desk.wins)) { deskPlace(k); desk.wins[k].win.classList.toggle('desk-front', k === id); }
   deskSetMain(desk.wins[id].body);
@@ -212,6 +216,43 @@ function deskAfterGone(id) {
     if (typeof renderNav === 'function') renderNav();
     deskTasks();
   }
+}
+
+// (Bug hunt 2, BH2-001) The game data and the account, as a page drawing now would find them.
+function deskHas() {
+  return { data: typeof catalogue !== 'undefined' && !!catalogue, account: typeof account !== 'undefined' && !!account };
+}
+// The pages the Pages layout draws again whenever the account is read again (refreshAccounts in main.js).
+const DESK_ACCOUNT_PAGES = ['home', 'muninn', 'janus', 'ebisu'];
+// Called when the game data or the account arrive or change (main.js: refreshData, refreshAccounts, loadCatalogue):
+// every open window drawn without what has come since, and the account's own pages when the account changed, is
+// drawn again: those shown at once, back to front (the front one stays in front), the minimised ones when they come
+// forward. Soon, once: several callers in a row draw once.
+function deskDataChanged(accountChanged) {
+  if (!desk.on) return;
+  desk.accountChanged = desk.accountChanged || !!accountChanged;
+  clearTimeout(desk.dataTimer);
+  desk.dataTimer = setTimeout(() => { const a = desk.accountChanged; desk.accountChanged = false; deskRedrawStale(a); }, 0);
+}
+function deskRedrawStale(accountChanged) {
+  if (!desk.on) return [];
+  const has = deskHas(), drawn = [];
+  const needs = id => {
+    const w = desk.wins[id], was = w && w.drawn;
+    if (!w || !w.body.childNodes.length) return false;
+    return !was || (has.data && !was.data) || (has.account !== was.account) || (accountChanged && DESK_ACCOUNT_PAGES.indexOf(id) >= 0);
+  };
+  const front = deskFront();
+  for (const id of desk.d.stack.slice()) {
+    if (!needs(id)) { if (!desk.d.windows[id].min) deskRaise(id, true); continue; }
+    if (desk.d.windows[id].min) { desk.wins[id].stale = true; continue; }
+    show(id); drawn.push(id);
+  }
+  if (front && deskFront() !== front) deskRaise(front, true);
+  if (front && desk.wins[front]) deskSetMain(desk.wins[front].body);
+  current = front || null;
+  if (typeof renderNav === 'function') renderNav();
+  return drawn;
 }
 
 function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
