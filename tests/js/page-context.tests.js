@@ -215,4 +215,9 @@
     } finally { C.q = was.q; C.busy = was.busy; Pn.log = was.log; }
   });
 
+  T('BH3-046 Settings gives the assistant a card: its tab and the switches set', () => withGlobals({ userSettings: { cephalon: 'on', cephalonModel: 'made-up-model', layout: 'desktop', wikiData: 'off', marketPrices: 'on', gameUpdater: 'off', appAutoUpdate: 'on' } }, () => {
+    const c = P.read('settings'), words = P.lines(c).join(' ');
+    return !!c && c.title === 'Settings' && /Local AI: on \(made-up-model\)/.test(words) && /WARFRAME Wiki reading: off/.test(words) && /Layout: windows/.test(words)
+      && P.hint(c) === 'Ask about Settings, your account or the game';
+  }));
 })(window.PantheonTest);
