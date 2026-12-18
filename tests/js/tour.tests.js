@@ -1,0 +1,170 @@
+// Tests for the tour guide (plan 59): the script (app/js/engine/tour.js) and the page part (app/js/tour.js) on a
+// stand-in page: the stops' order, skipping a stop whose target is not on screen, Back, Next and End, the keys, where
+// the mark and box go, which voice may speak, and the mute and the offer kept. Made-up targets and a stand-in voice:
+// nothing is spoken and nothing of the player's is read.
+'use strict';
+
+(function (T) {
+  const P = window.PantheonTour;
+  const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' is not ' + JSON.stringify(b)); };
+  const ok = (v, why) => { if (!v) throw new Error(why || 'not so'); };
+  const memStore = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, m }; };
+
+  T('Tour (plan 59): the stops run from the welcome through the desktop, Start, search, live chips, boosters, Home and the main pages to the goodbye; each has plain words and its own id', () => {
+    const ids = P.STOPS.map(s => s.id);
+    eq(ids.length, new Set(ids).size);
+    eq(ids[0], 'welcome'); eq(ids[ids.length - 1], 'bye');
+    const order = ['desktop', 'taskbar', 'start', 'search', 'groups', 'live', 'boosters', 'home', 'hephaestus', 'athena', 'ganesha', 'kairos', 'ebisu', 'lachesis', 'muninn', 'mimir', 'settings'];
+    let last = -1;
+    for (const id of order) { const i = ids.indexOf(id); ok(i > last, id + ' out of order'); last = i; }
+    for (const s of P.STOPS) {
+      ok(s.title && s.text && s.text.length < 320, s.id + ' needs short words');
+      ok(!/\bJSON\b|selector|\bDOM\b|\bCSS\b/.test(s.text), s.id + ' uses a technical word');
+      for (const sel of s.targets || []) document.querySelector(sel);   // every selector is valid (a bad one throws)
+    }
+    ok(P.STOPS.filter(s => s.page).every(s => s.targets.indexOf('#main') >= 0), 'a page stop falls back to the page itself');
+    return true;
+  });
+
+  T('Tour (plan 59): a stop whose target is not on screen is skipped quietly, both ways; stops of the other layout are skipped too', () => {
+    const stops = [{ id: 'a' }, { id: 'b', targets: ['#x'] }, { id: 'c', targets: ['#y'], only: 'desktop' }, { id: 'd', targets: ['#z'] }, { id: 'e' }];
+    const here = s => s.id !== 'b';
+    eq(P.step(stops, 0, 1, 'pages', here), 3);     // b missing, c is the desktop's
+    eq(P.step(stops, 0, 1, 'desktop', here), 2);
+    eq(P.step(stops, 3, -1, 'pages', here), 0);
+    eq(P.step(stops, 4, 1, 'pages', here), -1);
+    eq(P.step(stops, 0, -1, 'pages', here), -1);
+    eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'pages').indexOf('All pages'), 0);
+    eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'desktop').indexOf('Start'), 0);
+    return true;
+  });
+
+  T('Tour (plan 59): Next, Back and End: Next skips a missing target, Back goes to the one before, Next past the last ends; End puts things back once', () => {
+    const drawn = [], said = [];
+    let hushed = 0, finished = 0, prepared = [];
+    const stops = [{ id: 'a', title: 'A', text: 'one' }, { id: 'b', title: 'B', text: 'two', targets: ['#gone'] }, { id: 'c', title: 'C', text: 'three', targets: ['#c'], page: 'kairos' }, { id: 'd', title: 'D', text: 'four' }];
+    const R = P.run(stops, {
+      layout: () => 'pages', prepare: s => { prepared.push(s.id); return Promise.resolve(); }, here: s => Promise.resolve(s.id !== 'b'),
+      draw: (s, i, info) => { drawn.push(s.id + ':' + info.number + '/' + info.count + (info.first ? ':first' : '') + (info.last ? ':last' : '')); },
+      speak: t => said.push(t), hush: () => { hushed++; }, finish: () => { finished++; }
+    });
+    return R.start()
+      .then(() => R.back())          // nothing before the first: it stays
+      .then(() => R.next())
+      .then(() => R.next())
+      .then(() => R.back())
+      .then(() => R.next())
+      .then(() => R.next())          // past the last: the tour ends
+      .then(() => R.end())           // a second End does nothing more
+      .then(() => {
+        eq(drawn, ['a:1/4:first', 'c:3/4', 'd:4/4:last', 'c:3/4', 'd:4/4:last']);
+        eq(prepared, ['c', 'c']);
+        eq(said[0], 'A. one');
+        eq(said.length, 5);
+        eq(finished, 1);
+        ok(hushed >= 6, 'the voice is stopped before each stop and at the end');
+        ok(!R.on && R.at === -1);
+        return true;
+      });
+  });
+
+  T('Tour (plan 59): a hook that fails or a page that never shows its part does not stop the tour; End from the keys works', () => {
+    const drawn = []; let finished = 0;
+    const stops = [{ id: 'a', title: 'A', text: 'x' }, { id: 'b', title: 'B', text: 'y', targets: ['#b'], page: 'p' }, { id: 'c', title: 'C', text: 'z' }];
+    const R = P.run(stops, {
+      layout: () => 'desktop', prepare: () => { throw new Error('page broke'); }, here: () => { throw new Error('no page'); },
+      draw: s => { drawn.push(s.id); }, speak: () => { throw new Error('no voice'); }, hush: () => {}, finish: () => { finished++; }
+    });
+    eq(P.keyAction('ArrowRight'), 'next'); eq(P.keyAction('ArrowLeft'), 'back'); eq(P.keyAction('Escape'), 'end'); eq(P.keyAction('a'), null); eq(P.keyAction('ArrowDown'), null);
+    return R.start().then(() => R.key('ArrowRight')).then(() => R.key('Escape')).then(() => {
+      eq(drawn, ['a', 'c']);
+      eq(finished, 1);
+      eq(R.key('q'), null);
+      return true;
+    });
+  });
+
+  T('Tour (plan 59): the mark and box go right of the target when there is room, then left, then below; a whole-page target gets them inside its corner; all stay on screen', () => {
+    const view = { w: 1600, h: 900 }, mark = { w: 44, h: 44 }, box = { w: 340, h: 160 };
+    const inView = p => p.mark.x >= 8 && p.mark.y >= 8 && p.box.x >= 8 && p.box.y >= 8 && p.mark.x + 44 <= view.w - 8 && p.box.x + 340 <= view.w - 8 && p.box.y + 160 <= view.h - 8;
+    const r1 = P.place({ left: 20, top: 10, width: 100, height: 30 }, view, mark, box);
+    eq(r1.side, 'right'); ok(r1.mark.x === 134 && r1.box.x === 192 && inView(r1));
+    const r2 = P.place({ left: 1400, top: 10, width: 180, height: 30 }, view, mark, box);
+    eq(r2.side, 'left'); ok(r2.box.x + 340 <= r2.mark.x && inView(r2));
+    const r3 = P.place({ left: 100, top: 100, width: 1400, height: 200 }, view, mark, box);
+    eq(r3.side, 'below'); ok(r3.mark.y === 314 && inView(r3));
+    const r4 = P.place({ left: 0, top: 0, width: 1600, height: 900 }, view, mark, box);
+    eq(r4.side, 'inside'); ok(inView(r4));
+    const r5 = P.place({ left: 0, top: 850, width: 1600, height: 50 }, view, mark, box);
+    eq(r5.side, 'above'); ok(inView(r5));
+    return true;
+  });
+
+  T('Tour (plan 59): only a voice the computer has itself may speak (online voices send the words away), English and the page\'s language first; none gives no voice', () => {
+    const v = (name, lang, local, def) => ({ name, lang, localService: local, default: !!def });
+    const online = v('Online Natural', 'en-US', false, true);
+    eq(P.pickVoice([online], 'en-US'), null);
+    eq(P.pickVoice([], 'en-US'), null);
+    eq(P.pickVoice(null, 'en-US'), null);
+    eq(P.pickVoice([online, v('German', 'de-DE', true, true), v('English GB', 'en-GB', true)], 'en-US').name, 'English GB');
+    eq(P.pickVoice([v('English GB', 'en-GB', true), v('English US', 'en-US', true)], 'en-US').name, 'English US');
+    eq(P.pickVoice([v('German', 'de-DE', true)], 'en-US').name, 'German');
+    return true;
+  });
+
+  T('Tour (plan 59): the voice is on until muted, and the mute and the offer\'s answer are kept; a store that refuses keeps nothing and breaks nothing', () => {
+    const s = memStore();
+    ok(!P.isMuted(s) && !P.offerAnswered(s));
+    P.setMuted(s, true); ok(P.isMuted(s)); eq(s.m['pantheon.tour.muted'], '1');
+    P.setMuted(s, false); ok(!P.isMuted(s));
+    P.answerOffer(s, 'declined'); ok(P.offerAnswered(s)); eq(s.m['pantheon.tour.offer'], 'declined');
+    const bad = { getItem: () => { throw new Error('no storage'); }, setItem: () => { throw new Error('no storage'); } };
+    ok(!P.isMuted(bad) && !P.offerAnswered(bad) && P.setMuted(bad, true) === false);
+    ok(!P.isMuted(null));
+    return true;
+  });
+
+  T('Tour (plan 59, page): on a stand-in page the guide lights the part, speaks its words, mutes (kept) and unmutes, skips a missing part, and Esc ends it and takes everything away', () => {
+    if (typeof tourStart !== 'function') throw new Error('app/js/tour.js not loaded');
+    const keep = localStorage.getItem('pantheon.tour.muted');
+    localStorage.removeItem('pantheon.tour.muted');
+    const spoken = [], hushes = [];
+    function Utter(text) { this.text = text; }
+    const hadUtter = window.SpeechSynthesisUtterance;
+    window.SpeechSynthesisUtterance = Utter;
+    const speech = { getVoices: () => [{ name: 'Stand-in', lang: 'en-US', localService: true }], speak: u => spoken.push(u.text), cancel: () => hushes.push(1) };
+    const spot = el('div', { id: 'tourTestSpot', style: 'position:fixed;left:40px;top:40px;width:120px;height:30px' }, 'a part');
+    document.body.append(spot);
+    const stops = [
+      { id: 'one', title: 'One', text: 'The first part.', targets: ['#tourTestSpot'] },
+      { id: 'gone', title: 'Gone', text: 'Not here.', targets: ['#tourTestNowhere'] },
+      { id: 'two', title: 'Two', text: 'The last part.' }
+    ];
+    const done = () => { spot.remove(); window.SpeechSynthesisUtterance = hadUtter; if (keep === null) localStorage.removeItem('pantheon.tour.muted'); else localStorage.setItem('pantheon.tour.muted', keep); tourUi.speech = undefined; };
+    return tourStart({ stops, speech }).then(run => {
+      ok(document.documentElement.dataset.tour === 'on');
+      eq(document.getElementById('tourTitle').textContent, 'One');
+      eq(spoken, ['One. The first part.']);
+      const shade = document.getElementById('tourShade');
+      eq([shade.style.left, shade.style.top, shade.style.width, shade.style.height], ['34px', '34px', '132px', '42px']);
+      ok(/translate\(180px, 34px\)/.test(document.getElementById('tourMark').style.transform), 'the mark sits right of the part');
+      ok(document.getElementById('tourBack').hidden, 'no Back on the first stop');
+      const mute = document.getElementById('tourMute');
+      mute.click();
+      ok(PantheonTour.isMuted(localStorage) && mute.getAttribute('aria-pressed') === 'true' && hushes.length > 0, 'muted, kept, and the voice stopped');
+      return run.next().then(() => {
+        eq(document.getElementById('tourTitle').textContent, 'Two');
+        eq(document.getElementById('tourNext').textContent, 'Finish');
+        eq(spoken.length, 1);    // muted: nothing more said
+        mute.click();            // the voice again: the stop shown is read out
+        eq(spoken[1], 'Two. The last part.');
+        document.getElementById('tourNext').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return run.busy;
+      }).then(() => {
+        ok(!document.getElementById('tourRoot') && !document.documentElement.dataset.tour && !run.on, 'everything taken away');
+        done();
+        return true;
+      });
+    }).catch(e => { done(); throw e; });
+  });
+})(window.PantheonTest);

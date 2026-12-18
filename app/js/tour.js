@@ -1,0 +1,286 @@
+// The tour guide (plan 59; the owner's idea of 2026-12-17: "Give the AI a tour guide mode that walks the user through
+// the main parts of Pantheon, highlighting parts of the UI and explaining how it works. Make the AI icon move around
+// the screen (animated) with a little speech box as he explains the different parts. Default to using an actual voice
+// to speak, but have a mute button in the bottom corner where he usually sits.").
+// The guide's own mark (drawn like the assistant's), a spotlight around each part, a speech box with Back, Next and
+// End, the arrow keys and Esc, and a mute button in the assistant's corner. The words are scripted
+// (engine/tour.js), so the tour works with the local AI off. The voice is the browser's own speech, with a voice the
+// computer has itself (Windows' offline voices): nothing is sent anywhere. The mute and the first-run offer's answer
+// are kept in the browser's storage. A part that is not on screen is skipped; the tour never stops a page working.
+'use strict';
+
+const tourUi = { run: null, nodes: null, stop: null, info: null, before: null, voice: undefined, noVoiceSaid: false, speech: undefined, onKey: null, onMove: null, frame: 0 };
+
+function tourStore() { try { return window.localStorage; } catch (e) { return null; } }
+function tourLayout() { return typeof deskActive === 'function' && deskActive() ? 'desktop' : 'pages'; }
+// No glide with motion turned down: Pantheon's setting, or the system's reduced motion while it is "auto".
+function tourStill() {
+  const m = document.documentElement.dataset.motion || 'auto';
+  return m === 'reduced' || m === 'off' || (m === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+// The assistant's side (it sits bottom right unless moved left), where the guide rests and the mute button sits.
+function tourSide() { try { return localStorage.getItem('pantheon.cephalon.side') === 'left' ? 'left' : 'right'; } catch (e) { return 'right'; } }
+function tourSpeech() { return tourUi.speech !== undefined ? tourUi.speech : (typeof speechSynthesis !== 'undefined' ? speechSynthesis : null); }
+
+// ---- The parts on screen ----
+// A target is on screen when it is drawn, has a size, and some of it is inside the window.
+function tourVisible(node) {
+  if (!node || !node.isConnected || node.closest('[hidden]') || !node.getClientRects().length) return false;
+  const r = node.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+}
+function tourTarget(stop) {
+  for (const sel of stop.targets || []) { let n = null; try { n = document.querySelector(sel); } catch (e) { /* a bad selector finds nothing */ } if (tourVisible(n)) return n; }
+  return null;
+}
+// A page drawn just now may take a moment: its target is looked for a little while.
+function tourWaitFor(stop) {
+  const tries = stop.page || stop.menu ? 12 : 1;
+  return new Promise(done => {
+    let n = 0;
+    const look = () => { if (tourTarget(stop)) return done(true); if (++n >= tries) return done(false); setTimeout(look, 100); };
+    look();
+  });
+}
+
+function tourMenuOpen() { const m = document.getElementById('sideMenu'); return !!m && !m.hidden; }
+function tourMenu(open) { if (typeof toggleMenu === 'function' && tourMenuOpen() !== open) toggleMenu(open); }
+
+// What the tour opens before a stop: its page, or the Start menu (and focus comes back to the speech box).
+async function tourPrepare(stop) {
+  if (stop.menu) { tourMenu(true); tourFocus(); return; }
+  tourMenu(false);
+  if (stop.page && typeof show === 'function') show(stop.page);
+}
+
+// ---- Drawing ----
+function tourBuild() {
+  if (tourUi.nodes) return tourUi.nodes;
+  const side = tourSide();
+  const shade = el('div', { class: 'tour-shade', id: 'tourShade', 'aria-hidden': 'true' });
+  const mark = el('div', { class: 'tour-mark', id: 'tourMark', 'aria-hidden': 'true' }, '\u25c8');
+  const title = el('strong', { class: 'tour-title', id: 'tourTitle' });
+  const count = el('span', { class: 'tour-count dim' });
+  const text = el('p', { class: 'tour-text', id: 'tourText' });
+  const note = el('p', { class: 'tour-note dim', role: 'status' });
+  const back = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourBack', title: 'The part before (Left arrow)', onclick: () => tourUi.run && tourUi.run.back() }, 'Back');
+  const next = el('button', { class: 'btn btn-main', type: 'button', id: 'tourNext', title: 'The next part (Right arrow)', onclick: () => tourUi.run && tourUi.run.next() }, 'Next');
+  const end = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourEnd', title: 'Stop the tour (Esc)', onclick: () => tourUi.run && tourUi.run.end() }, 'End');
+  const box = el('section', { class: 'tour-box', id: 'tourBox', role: 'dialog', 'aria-labelledby': 'tourTitle', 'aria-describedby': 'tourText' },
+    el('div', { class: 'tour-head' }, title, count), text, note, el('div', { class: 'tour-buttons' }, back, next, end));
+  const mute = el('button', { class: 'tour-mute tour-' + side, id: 'tourMute', type: 'button', onclick: () => tourToggleMute() });
+  const root = el('div', { class: 'tour-root' + (tourStill() ? ' tour-still' : ''), id: 'tourRoot' }, shade, mark, box, mute);
+  document.body.append(root);
+  tourUi.nodes = { root, shade, mark, box, title, count, text, note, back, next, end, mute };
+  tourMuteDraw();
+  // The mark starts at rest, then glides (the next frame) to its first place.
+  const rest = tourRest();
+  mark.style.transform = 'translate(' + rest.x + 'px, ' + rest.y + 'px)';
+  return tourUi.nodes;
+}
+
+// Where the guide rests: in the assistant's corner, just above the mute button.
+function tourRest() {
+  const size = 44, side = tourSide();
+  return { x: side === 'left' ? 16 : innerWidth - 16 - size, y: innerHeight - 48 - size - 12 - size };
+}
+
+function tourMuteDraw() {
+  const n = tourUi.nodes; if (!n) return;
+  const muted = PantheonTour.isMuted(tourStore());
+  n.mute.replaceChildren(muted ? '\u{1F507}' : '\u{1F50A}');
+  n.mute.setAttribute('aria-pressed', String(muted));
+  n.mute.setAttribute('aria-label', muted ? 'Turn the guide\'s voice on' : 'Mute the guide\'s voice');
+  n.mute.title = muted ? 'The guide is muted. Click to hear him again.' : 'Mute the guide\'s voice';
+}
+
+function tourDraw(stop, index, info) {
+  const n = tourBuild();
+  tourUi.stop = stop; tourUi.info = info;
+  if (!stop.menu) tourMenu(false);
+  n.title.textContent = stop.title;
+  n.count.textContent = info ? ' ' + info.number + ' of ' + info.count : '';
+  n.text.textContent = PantheonTour.textFor(stop, tourLayout());
+  n.back.hidden = !!(info && info.first);
+  n.next.textContent = info && info.last ? 'Finish' : 'Next';
+  const target = tourTarget(stop);
+  if (target && typeof target.scrollIntoView === 'function') { try { target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* stays where it is */ } }
+  tourPlace();
+  tourFocus();
+}
+
+// Places the spotlight, the mark and the box for the stop shown (again on a resize or scroll).
+function tourPlace() {
+  const n = tourUi.nodes, stop = tourUi.stop; if (!n || !stop) return;
+  const target = tourTarget(stop);
+  const view = { w: innerWidth, h: innerHeight }, markSize = { w: 44, h: 44 };
+  const box = { w: Math.min(n.box.offsetWidth || 340, 360), h: Math.min(n.box.offsetHeight || 160, 320) };
+  let spot;
+  if (target) {
+    const r = target.getBoundingClientRect(), pad = 6;
+    const left = Math.max(2, r.left - pad), top = Math.max(2, r.top - pad);
+    spot = { left, top, width: Math.min(view.w - 2, r.right + pad) - left, height: Math.min(view.h - 2, r.bottom + pad) - top };
+    n.shade.classList.remove('tour-shade-all');
+  } else {
+    // Nothing to light: the guide stays in his corner and the screen is dimmed a little.
+    const rest = tourRest();
+    spot = { left: rest.x, top: rest.y, width: markSize.w, height: markSize.h };
+    n.shade.classList.add('tour-shade-all');
+  }
+  Object.assign(n.shade.style, { left: spot.left + 'px', top: spot.top + 'px', width: spot.width + 'px', height: spot.height + 'px' });
+  let p;
+  if (target) p = PantheonTour.place(spot, view, markSize, box);
+  else {
+    const rest = tourRest();
+    p = { mark: rest, box: { x: tourSide() === 'left' ? rest.x : Math.max(8, rest.x + markSize.w - box.w), y: Math.max(8, rest.y - 12 - box.h) }, side: 'rest' };
+  }
+  n.mark.style.transform = 'translate(' + p.mark.x + 'px, ' + p.mark.y + 'px)';
+  Object.assign(n.box.style, { left: p.box.x + 'px', top: p.box.y + 'px' });
+  n.box.dataset.side = p.side;
+}
+
+function tourFocus() { const n = tourUi.nodes; if (n && !n.box.contains(document.activeElement)) n.next.focus({ preventScroll: true }); }
+
+// ---- The voice ----
+// The computer's own voices may come a moment after the page asks for them.
+function tourVoices() {
+  const s = tourSpeech();
+  if (!s || typeof s.getVoices !== 'function') return Promise.resolve([]);
+  const now = s.getVoices() || [];
+  if (now.length) return Promise.resolve(now);
+  return new Promise(done => {
+    let over = false;
+    const finish = () => { if (over) return; over = true; done(s.getVoices() || []); };
+    try { s.addEventListener('voiceschanged', finish, { once: true }); } catch (e) { /* older browsers: the timer decides */ }
+    setTimeout(finish, 1500);
+  });
+}
+function tourSay(text) {
+  const s = tourSpeech();
+  if (PantheonTour.isMuted(tourStore())) return;
+  if (!s || !tourUi.voice || typeof SpeechSynthesisUtterance === 'undefined') { tourNoVoice(); return; }
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = tourUi.voice; u.lang = tourUi.voice.lang; u.rate = 1; u.pitch = 1;
+    s.speak(u);
+  } catch (e) { tourNoVoice(); }
+}
+function tourHush() { const s = tourSpeech(); try { if (s && typeof s.cancel === 'function') s.cancel(); } catch (e) { /* nothing to stop */ } }
+// Said once a tour: no voice of the computer's own was found, so the words are shown only.
+function tourNoVoice() {
+  if (tourUi.noVoiceSaid || !tourUi.nodes) return;
+  tourUi.noVoiceSaid = true;
+  tourUi.nodes.note.textContent = 'No voice was found on this computer, so I will show the words only.';
+}
+function tourToggleMute() {
+  const muted = !PantheonTour.isMuted(tourStore());
+  PantheonTour.setMuted(tourStore(), muted);
+  tourMuteDraw();
+  if (muted) tourHush();
+  else if (tourUi.stop) tourSay(tourUi.stop.title + '. ' + PantheonTour.textFor(tourUi.stop, tourLayout()));
+}
+
+// ---- Starting and ending ----
+// opts (for the tests): stops, the speech to use.
+async function tourStart(opts) {
+  const o = opts || {};
+  if (tourUi.run && tourUi.run.on) return tourUi.run;
+  tourOfferClose();
+  if (o.speech !== undefined) tourUi.speech = o.speech;
+  tourUi.noVoiceSaid = false;
+  // What to put back afterwards: the page in front, the windows open, the focus.
+  tourUi.before = {
+    page: typeof current !== 'undefined' ? current : null,
+    windows: typeof desk !== 'undefined' && desk.on ? Object.keys(desk.wins) : null,
+    front: typeof deskFront === 'function' && typeof desk !== 'undefined' && desk.on ? deskFront() : null,
+    focus: document.activeElement
+  };
+  document.documentElement.dataset.tour = 'on';
+  tourBuild();
+  tourUi.onKey = e => {
+    if (!tourUi.run || !tourUi.run.on) return;
+    const a = PantheonTour.keyAction(e.key);
+    if (!a) return;
+    const typing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+    if (typing && a !== 'end') return;
+    e.preventDefault(); e.stopPropagation();
+    tourUi.run.key(e.key);
+  };
+  document.addEventListener('keydown', tourUi.onKey, true);
+  tourUi.onMove = () => { cancelAnimationFrame(tourUi.frame); tourUi.frame = requestAnimationFrame(tourPlace); };
+  window.addEventListener('resize', tourUi.onMove);
+  window.addEventListener('scroll', tourUi.onMove, true);
+  const voices = await tourVoices();
+  tourUi.voice = PantheonTour.pickVoice(voices, (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+  tourUi.run = PantheonTour.run(o.stops || PantheonTour.STOPS, {
+    layout: tourLayout, prepare: tourPrepare, here: tourWaitFor, draw: tourDraw, speak: tourSay, hush: tourHush, finish: tourFinish
+  });
+  await tourUi.run.start();
+  return tourUi.run;
+}
+
+function tourFinish() {
+  document.removeEventListener('keydown', tourUi.onKey, true);
+  window.removeEventListener('resize', tourUi.onMove);
+  window.removeEventListener('scroll', tourUi.onMove, true);
+  cancelAnimationFrame(tourUi.frame);
+  if (tourUi.nodes) tourUi.nodes.root.remove();
+  tourUi.nodes = null; tourUi.stop = null; tourUi.info = null;
+  delete document.documentElement.dataset.tour;
+  tourMenu(false);
+  // Things are put back as they were: the windows the tour opened close, and the page that was in front comes back.
+  const b = tourUi.before || {}; tourUi.before = null;
+  try {
+    if (b.windows && typeof desk !== 'undefined' && desk.on) {
+      for (const id of Object.keys(desk.wins)) if (b.windows.indexOf(id) < 0 && typeof deskClose === 'function') deskClose(id);
+      if (b.front && desk.wins[b.front] && deskFront() !== b.front && typeof deskRaise === 'function') deskRaise(b.front);
+    } else if (!b.windows && b.page && typeof current !== 'undefined' && current !== b.page && typeof show === 'function') show(b.page);
+  } catch (e) { /* the page stays where the tour left it */ }
+  if (b.focus && b.focus.isConnected && typeof b.focus.focus === 'function') b.focus.focus({ preventScroll: true });
+}
+
+// ---- The Start menu's entry and the first-run offer ----
+function tourEntryMount() {
+  const nav = document.getElementById('sideNav');
+  if (!nav || document.getElementById('tourEntry')) return;
+  const entry = el('div', { class: 'tour-entry', id: 'tourEntry' },
+    el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { tourMenu(false); tourStart(); } }, '\u25c8 Take the tour'),
+    el('span', { class: 'dim' }, ' A short guided walk through Pantheon\'s main parts, spoken aloud.'));
+  nav.after(entry);
+  // While "Go to" has words in it the list shows only what they find, and the entry steps aside.
+  const box = document.getElementById('goTo');
+  if (box) box.addEventListener('input', () => { entry.hidden = !!box.value.trim(); });
+}
+
+function tourOfferClose() { const o = document.getElementById('tourOffer'); if (o) o.remove(); }
+function tourOffer() {
+  if (PantheonTour.offerAnswered(tourStore()) || document.getElementById('tourOffer') || (tourUi.run && tourUi.run.on)) return;
+  const side = tourSide();
+  const answer = took => { PantheonTour.answerOffer(tourStore(), took ? 'took' : 'declined'); tourOfferClose(); if (took) tourStart(); };
+  const offer = el('div', { class: 'tour-offer tour-' + side, id: 'tourOffer' },
+    el('section', { class: 'tour-box tour-offer-box', role: 'dialog', 'aria-labelledby': 'tourOfferTitle' },
+      el('div', { class: 'tour-head' }, el('strong', { id: 'tourOfferTitle' }, 'New to Pantheon?')),
+      el('p', { class: 'tour-text' }, 'I can show you around its main parts in about two minutes. I speak aloud, and the button in the corner mutes me.'),
+      el('div', { class: 'tour-buttons' },
+        el('button', { class: 'btn btn-main', type: 'button', onclick: () => answer(true) }, 'Take the tour'),
+        el('button', { class: 'btn btn-quiet', type: 'button', title: 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
+    el('div', { class: 'tour-mark tour-mark-rest', 'aria-hidden': 'true' }, '\u25c8'));
+  document.body.append(offer);
+}
+
+// Once the page is up and its settings are read: the entry in the Start menu, and the offer if never answered.
+function tourBoot() {
+  if (!document.getElementById('sideMenu')) return;   // not Pantheon's page (the engine test page loads this file too)
+  let waited = 0;
+  const tick = () => {
+    const ready = typeof settingsLoaded !== 'undefined' && settingsLoaded;
+    if (!ready && waited < 60000) { waited += 500; setTimeout(tick, 500); return; }
+    tourEntryMount();
+    setTimeout(tourOffer, 2500);
+  };
+  tick();
+}
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tourBoot);
+  else tourBoot();
+}

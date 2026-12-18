@@ -1,0 +1,41 @@
+/* The tour guide (plan 59, app/js/tour.js): the guide's mark (drawn like the assistant's .ceph-mark), the spotlight,
+   the speech box, the mute button in the assistant's corner, the Start menu's entry and the first-run offer. Above
+   every window, menu and panel; the spotlight lets clicks through. */
+.tour-root { position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
+.tour-root > * { pointer-events: auto; }
+.tour-shade { position: fixed; pointer-events: none !important; border: 2px solid var(--accent-hot); border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55), 0 0 18px var(--accent);
+  transition: left .55s ease, top .55s ease, width .55s ease, height .55s ease; }
+.tour-shade.tour-shade-all { border-color: transparent; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); }
+.tour-mark { position: fixed; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--accent-hot);
+  background: var(--panel-solid); color: var(--accent); font-size: 22px; line-height: 42px; text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 14px var(--accent); pointer-events: none !important;
+  transition: transform .7s cubic-bezier(.3, .8, .3, 1); will-change: transform; }
+.tour-box { position: fixed; width: 340px; max-width: calc(100vw - 16px); background: var(--panel-solid); color: var(--text);
+  border: 1px solid var(--accent-hot); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .7); padding: 10px 12px 8px;
+  transition: left .7s cubic-bezier(.3, .8, .3, 1), top .7s cubic-bezier(.3, .8, .3, 1); }
+.tour-head { display: flex; align-items: baseline; gap: 6px; }
+.tour-count { margin-left: auto; font-size: var(--fs-0); }
+.tour-text { margin: 6px 0; line-height: 1.45; }
+.tour-note { margin: 0 0 6px; font-size: var(--fs-0); }
+.tour-note:empty { display: none; }
+.tour-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+/* The mute button sits where the assistant sits: bottom corner, 48px up (above the taskbar). */
+.tour-mute { position: fixed; bottom: 48px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--accent-hot);
+  background: var(--panel-solid); color: var(--accent); font-size: 18px; line-height: 1; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
+.tour-mute.tour-right { right: 16px; } .tour-mute.tour-left { left: 16px; }
+.tour-mute:hover, .tour-mute:focus-visible { color: var(--accent-hot); outline: 2px solid var(--accent-hot); outline-offset: 2px; }
+.tour-mute[aria-pressed="true"] { opacity: .75; }
+/* No glide with motion turned down. */
+.tour-still .tour-shade, .tour-still .tour-mark, .tour-still .tour-box { transition: none; }
+/* The assistant's own mark steps aside while the guide is out. */
+html[data-tour="on"] #cephalonRoot { display: none; }
+
+/* The Start menu's entry, under the page groups. */
+.tour-entry { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-0); }
+
+/* The first-run offer: the guide's mark in the assistant's corner with a box above it. */
+.tour-offer { position: fixed; bottom: 48px; z-index: 9000; display: flex; flex-direction: column; gap: 10px; }
+.tour-offer.tour-right { right: 16px; align-items: flex-end; } .tour-offer.tour-left { left: 16px; align-items: flex-start; }
+.tour-offer .tour-box { position: static; }
+.tour-offer .tour-mark { position: static; transition: none; }
