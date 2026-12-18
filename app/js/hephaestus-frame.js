@@ -324,12 +324,13 @@ function frameForgeDraw() {
   notesBox.addEventListener('input', () => { frameForge.notes = notesBox.value; });
   const save = el('button', { class: 'btn btn-main', type: 'button', onclick: async () => {
     if (!f) return;
+    // (BH2-015) A build is saved with a name, as on the Weapon and Companion tabs.
+    if (!String(frameForge.name || '').trim()) { frameForge.message = 'Give the build a name.'; redraw(); return; }
     // (Saved with the first body in the bench's place, whichever brother is shown.)
     const back = frameForge.swapped && otherBody ? otherBody.id : null;
     if (back) frameForgeSwapBodies(back);
     const snap = frameForgeSnapshot();
     if (back) frameForgeSwapBodies(back);
-    if (!snap.name.trim()) snap.name = f.name + ' build';
     snap.name = snap.name.trim().slice(0, 60);
     save.disabled = true;
     try {
