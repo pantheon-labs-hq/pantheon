@@ -51,6 +51,9 @@ const TODAY_BUILDS_FRESH_MS = 60000;
 const todayJanus = { timer: null };
 // (BH3-002) Home's drag carries its own type, so the desktop's icons and taskbar never take a widget for a page.
 const TODAY_DRAG_TYPE = 'application/x-pantheon-home-widget';
+// (BH3-024) The layout is also kept in this browser, so the first frame, drawn before the settings arrive, is the
+// player's own (and a hidden widget does no work in it either).
+const TODAY_LAYOUT_KEY = 'pantheon.home';
 let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
 // (Plan 56) Home's context card for the local AI: the widgets drawn last and the figures they drew (no names, no
 // account details: PantheonHomeLayout.card says what goes in), told when the assistant asks.
@@ -60,7 +63,12 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('ho
 // The layout in use: the one being saved, else the settings' (cleaned once per text).
 function todayLayout() {
   if (todayArrange.pending) return todayArrange.pending;
-  const text = typeof userSettings !== 'undefined' && userSettings && typeof userSettings.home === 'string' ? userSettings.home : '';
+  const loaded = typeof settingsLoaded === 'undefined' || settingsLoaded;
+  let text = typeof userSettings !== 'undefined' && userSettings && typeof userSettings.home === 'string' ? userSettings.home : '';
+  try {
+    if (!loaded) { const kept = localStorage.getItem(TODAY_LAYOUT_KEY); if (typeof kept === 'string') text = kept; }
+    else if (localStorage.getItem(TODAY_LAYOUT_KEY) !== text) localStorage.setItem(TODAY_LAYOUT_KEY, text);
+  } catch (e) { /* storage unavailable: the settings' only */ }
   if (!todayArrange.cache || todayArrange.cache.text !== text) todayArrange.cache = { text, layout: PantheonHomeLayout.clean(text) };
   return todayArrange.cache.layout;
 }

@@ -81,4 +81,21 @@
     }).finally(() => { Object.assign(todayBuilds, { list: null, at: 0, reading: false, failed: false }); back(); });
   });
 
+  T('Home (BH3-024): before the settings arrive, Home uses the layout kept in this browser; once they are in, it keeps theirs', () => {
+    let kept = null;
+    const KEY = 'pantheon.home';   // (the key today.js keeps the layout under)
+    try { kept = localStorage.getItem(KEY); } catch (e) { return true; }   // (no storage: nothing to test)
+    const mine = PantheonHomeLayout.save(PantheonHomeLayout.move(PantheonHomeLayout.fresh(), 'states', 'de-check'));
+    const back = stub({ settingsLoaded: false, userSettings: { home: '' } });
+    try {
+      localStorage.setItem(KEY, mine);
+      todayArrange.cache = null; todayArrange.pending = null;
+      ok(PantheonHomeLayout.shown(todayLayout())[0].id === 'states', 'kept layout first');
+      window.settingsLoaded = true; window.userSettings = { home: PantheonHomeLayout.save(PantheonHomeLayout.fresh()) };
+      ok(PantheonHomeLayout.shown(todayLayout())[0].id === 'de-check', 'settings win');
+      ok(localStorage.getItem(KEY) === window.userSettings.home, 'kept for next time');
+    } finally { if (kept === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, kept); todayArrange.cache = null; back(); }
+    return true;
+  });
+
 })(window.PantheonTest);
