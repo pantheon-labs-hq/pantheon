@@ -62,8 +62,9 @@
     return null;
   }
 
-  // The addresses a video is watched at: YouTube's own embedded player (privacy-enhanced) and its page on YouTube.
-  function embedUrl(id) { return VIDEO_ID.test(id) ? 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0' : null; }
+  // The addresses a video is watched at: YouTube's own embedded player (privacy-enhanced; it never starts by itself:
+  // the player presses play) and its page on YouTube.
+  function embedUrl(id) { return VIDEO_ID.test(id) ? 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&autoplay=0' : null; }
   function watchUrl(id) { return VIDEO_ID.test(id) ? 'https://www.youtube.com/watch?v=' + id : null; }
   function channelUrl(id) { return CHANNEL_ID.test(id) ? 'https://www.youtube.com/channel/' + id : null; }
 

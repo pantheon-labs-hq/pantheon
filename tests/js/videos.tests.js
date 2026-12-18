@@ -38,8 +38,8 @@
       && V.parseLink('https://www.youtube.com/watch?v=short') === null && V.parseLink('https://www.youtube.com/channel/UCshort') === null;
   });
 
-  T('Videos (plan 58): videos play only in YouTube\'s privacy-enhanced embedded player; "Open on YouTube" is its watch page', () =>
-    V.embedUrl('Fixture0001') === 'https://www.youtube-nocookie.com/embed/Fixture0001?rel=0' && V.watchUrl('Fixture0001') === 'https://www.youtube.com/watch?v=Fixture0001'
+  T('Videos (plan 58): videos play only in YouTube\'s privacy-enhanced embedded player, never starting by itself; "Open on YouTube" is its watch page', () =>
+    V.embedUrl('Fixture0001') === 'https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&autoplay=0' && V.watchUrl('Fixture0001') === 'https://www.youtube.com/watch?v=Fixture0001'
     && V.channelUrl(CH1) === 'https://www.youtube.com/channel/' + CH1 && V.embedUrl('"><script>') === null && V.watchUrl('../x') === null);
 
   T('Videos (plan 58): tags are cleaned (lower case, spaces as dashes, each once, at most 12); the starting six come first, then the player\'s own', () => {

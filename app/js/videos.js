@@ -86,7 +86,7 @@ function videosPlayerParts() {
         el('a', { class: 'btn btn-quiet', href: V.watchUrl(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube'),
         el('button', { class: 'btn btn-quiet', type: 'button', onclick: videosStop }, 'Close the player'))),
     el('div', { class: 'vid-frame' }, el('iframe', { src: '/videoview?v=' + encodeURIComponent(p.id), title: 'YouTube player: ' + (p.title || p.id),
-      allow: 'fullscreen; picture-in-picture; encrypted-media', allowfullscreen: '' }))];
+      allow: 'fullscreen; picture-in-picture; encrypted-media', allowfullscreen: '' }))];   // no autoplay: the player presses play
 }
 
 // ---------- The lists ----------
@@ -106,7 +106,8 @@ function videosChecksLine() {
   if (d.checks === 'off') parts.push('Hourly checks are off (Follow and add), so the lists are as last read.');
   else if (d.job && d.job.running) parts.push('Checking the channels now…');
   else if (d.nextAt) parts.push('Next check of the channels: ' + new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.');
-  parts.push('Each channel shows only its latest 15 or so videos: that is all YouTube\'s channel lists give. Older videos can be added by their link.');
+  if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" on Follow and add).');
+  parts.push('Each channel shows its latest 25 uploads. Older videos can be added by their link.');
   return el('p', { class: 'dim' }, parts.join(' '));
 }
 
@@ -137,7 +138,7 @@ function videosAllTab() {
 function videosListParts() {
   const V = PantheonVideos, d = vids.data, store = videosStore();
   const list = V.filter(d.videos, store, Object.assign({ now: Date.now() }, vids.filter));
-  if (!(d.videos || []).length) return [el('p', { class: 'dim' }, 'No videos yet. Pantheon reads the channels you follow within the hour; you can also add a video by its link on "Follow and add".')];
+  if (!(d.videos || []).length) return [el('p', { class: 'dim' }, d.keySet ? 'No videos yet. Pantheon reads the channels you follow within the hour; you can also add a video by its link on "Follow and add".' : 'No videos yet. To read the channels you follow, Pantheon needs your own YouTube key (on "Follow and add"); you can also add videos one by one by their links there.')];
   if (!list.length) return [el('p', { class: 'dim' }, 'No video matches these filters.')];
   const shown = list.slice(0, 120);
   return [el('p', { class: 'dim' }, list.length + ' video' + (list.length === 1 ? '' : 's') + ', newest first. From YouTube.'),
@@ -211,7 +212,7 @@ function videosCreatorsTab() {
       el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(ch.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open the channel on YouTube')),
     videosTagEditor('channel', ch.id, ch.tags || [], own)];
   if (ch.problem) parts.push(el('p', {}, el('strong', {}, 'The last check of this channel failed: ' + ch.problem + '. Pantheon tries again later.')));
-  if (!groups.length) parts.push(el('p', { class: 'dim' }, ch.checkedAt ? 'No videos read from this channel.' : 'Not read yet: Pantheon reads it within the hour.'));
+  if (!groups.length) parts.push(el('p', { class: 'dim' }, ch.checkedAt ? 'No videos read from this channel.' : vids.data.keySet ? 'Not read yet: Pantheon reads it within the hour.' : 'Not read yet: Pantheon needs your YouTube key first (on "Follow and add").'));
   for (const g of groups) {
     parts.push(el('section', { class: 'section' }, el('h2', {}, g.label + ' (' + g.videos.length + ')'),
       g.tag === null ? el('p', { class: 'dim' }, 'Give these a type with their Tags, or take a suggestion from their titles.') : null,
@@ -231,11 +232,35 @@ function videosChecksSwitch() {
   return el('label', {}, box, ' Check the channels every hour');
 }
 
+// The player's own YouTube Data API key: how to make one, and the box to give it. The key is kept by the helper on this
+// PC and sent only to YouTube's data service; the page is told only whether one is there.
+function videosKeySection() {
+  const d = vids.data;
+  const box = el('input', { class: 'field', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: d.keySet ? 'A key is saved. Paste a new one to change it' : 'Paste your key here', 'aria-label': 'Your YouTube key' });
+  const save = () => videosPost('/api/videos/key', { key: box.value }, 'Key saved. Pantheon reads your channels now.');
+  const remove = () => videosPost('/api/videos/key', { key: '' }, 'Key removed. Channels are no longer read.');
+  const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+  const sec = el('details', { class: 'card section vid-key' + (d.keySet ? '' : ' vid-key-missing') },
+    el('summary', {}, el('strong', {}, 'Your YouTube key'), el('span', { class: 'dim' }, d.keySet ? ' \u00b7 saved' : ' \u00b7 needed to read channels')),
+    el('p', {}, 'To read the channels you follow, Pantheon asks YouTube\'s data service (the YouTube Data API), the way YouTube allows apps to. It needs a key of your own, free from Google. Videos you add by their link work without one.'),
+    el('ol', {},
+      el('li', {}, 'Open ', link('https://console.cloud.google.com/', 'Google Cloud Console'), ' and sign in with a Google account. Make a project when it asks (any name).'),
+      el('li', {}, 'Open ', link('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'YouTube Data API v3'), ' and click Enable.'),
+      el('li', {}, 'Open ', link('https://console.cloud.google.com/apis/credentials', 'Credentials'), ', click "Create credentials", then "API key", and copy it.'),
+      el('li', {}, 'Safer: on the key\'s page, under "API restrictions", allow only the YouTube Data API v3.'),
+      el('li', {}, 'Paste it below and click Save.')),
+    el('p', { class: 'dim' }, 'It costs nothing: a key gets 10,000 units a day, and Pantheon uses one or two per channel per hour (100 channels is about 2,400 a day). The key stays on this PC and is sent only to YouTube\'s data service. Using it, you agree to ', link('https://developers.google.com/youtube/terms/api-services-terms-of-service', 'YouTube\'s API Services Terms'), '.'),
+    el('div', { class: 'chip-row' }, box, el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
+      d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null));
+  if (!d.keySet) sec.open = true;
+  return sec;
+}
+
 // ---------- Following channels and adding videos ----------
 function videosFollowTab() {
   const d = vids.data, own = d.ownTags || [];
-  const link = el('input', { class: 'field', type: 'text', placeholder: 'A channel link (youtube.com/channel/UC...) or its id', 'aria-label': 'Channel link or id' });
-  const follow = () => videosPost('/api/videos/follow', { link: link.value }, 'Followed. Pantheon reads its latest videos now.').then(r => { if (r && r.needId) vids.message += ' See "Where do I find a channel id?" below.'; videosRedraw(); });
+  const link = el('input', { class: 'field', type: 'text', placeholder: 'A channel link (youtube.com/@name or /channel/UC...), its @name or its id', 'aria-label': 'Channel link, @name or id' });
+  const follow = () => videosPost('/api/videos/follow', { link: link.value }, vids.data.keySet ? 'Followed. Pantheon reads its latest videos now.' : 'Followed. Its videos are read once you give your YouTube key.').then(r => { if (r && r.needId) vids.message += ' See "Your YouTube key" or "Where do I find a channel id?".'; videosRedraw(); });
   const vlink = el('input', { class: 'field', type: 'text', placeholder: 'A video link (youtube.com/watch?v=... or youtu.be/...)', 'aria-label': 'Video link' });
   const add = () => videosPost('/api/videos/add', { link: vlink.value }, 'Added to your list.');
   const rows = (d.channels || []).map(c => el('li', { class: 'vid-chan' },
@@ -245,10 +270,11 @@ function videosFollowTab() {
     el('div', { class: 'vid-actions' }, videosTagEditor('channel', c.id, c.tags || [], own),
       el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/unfollow', { id: c.id }, 'No longer followed.') }, 'Stop following'))));
   return [
+    videosKeySection(),
     el('section', { class: 'card section' }, el('h2', {}, 'Follow a channel'),
       el('div', { class: 'chip-row' }, link, el('button', { class: 'btn btn-secondary', type: 'button', onclick: follow }, 'Follow')),
       el('details', { class: 'diff' }, el('summary', {}, 'Where do I find a channel id?'),
-        el('p', {}, 'Pantheon needs the channel\'s id, which starts with UC and is 24 letters and digits long. A link with an @name (youtube.com/@name) does not hold it, and Pantheon does not read YouTube\'s pages to find it (YouTube\'s terms do not allow that).'),
+        el('p', {}, 'With your YouTube key, a channel\'s @name or its link is enough. Without the key, Pantheon needs the channel\'s id, which starts with UC and is 24 letters and digits long: an @name link does not hold it, and Pantheon does not read YouTube\'s pages to find it (YouTube\'s terms do not allow that).'),
         el('ol', {}, el('li', {}, 'Open the channel on YouTube in your browser.'),
           el('li', {}, 'Under the channel\'s name, click the line about the channel ("more about this channel").'),
           el('li', {}, 'At the bottom of the box, click "Share channel", then "Copy channel ID".'),
@@ -261,6 +287,8 @@ function videosFollowTab() {
       el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, 'Checking the channels now.') }, 'Check now')),
       videosChecksLine(),
       el('ul', { class: 'plain' }, ...rows)),
-    el('p', { class: 'dim' }, 'Pantheon reads each channel at most once an hour, one channel at a time, and keeps its list on this PC. It never downloads videos: they play in YouTube\'s own player, which YouTube may count and show ads in as on its site.')
+    el('p', { class: 'dim' }, 'Pantheon reads each channel at most once an hour, one channel at a time, and keeps its list on this PC. It never downloads videos: they play in YouTube\'s own player, which YouTube may count and show ads in as on its site.'),
+    el('p', { class: 'dim' }, 'Videos, pictures and channel lists come from YouTube: ', el('a', { href: 'https://www.youtube.com/t/terms', target: '_blank', rel: 'noopener noreferrer' }, 'YouTube\'s Terms of Service'),
+      ', ', el('a', { href: 'https://policies.google.com/privacy', target: '_blank', rel: 'noopener noreferrer' }, 'Google\'s Privacy Policy'), '.')
   ];
 }

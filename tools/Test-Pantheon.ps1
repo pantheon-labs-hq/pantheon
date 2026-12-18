@@ -121,7 +121,7 @@ $env:PANTHEON_APPUPDATE = 'off'   # s57: Pantheon's own update check never asks 
 $env:PANTHEON_NEWS_SOURCE = Join-Path $repoRoot 'tests\fixtures\news'
 $env:PANTHEON_NEWS_GAP_MS = '0'
 $env:PANTHEON_NEWS_AUTO = '0'
-# (Plan 58) The Videos app reads made-up channel lists and oEmbed answers from files (never YouTube); runs start only on Follow or "Check now".
+# (Plan 58) The Videos app reads made-up YouTube Data API and oEmbed answers from files (never YouTube or Google); runs start only on the key, Follow or "Check now".
 $env:PANTHEON_VIDEOS_SOURCE = Join-Path $repoRoot 'tests\fixtures\videos'
 $env:PANTHEON_VIDEOS_AUTO = '0'
 $env:PANTHEON_NO_TRAY = '1'   # R143: no tray icon, and the console is never put away, in a test run
@@ -902,18 +902,21 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             [string]$nv7.Headers['Content-Security-Policy'] -match "frame-ancestors 'none'"
     }
     # ---------- Bragi, the Videos app (plan 58): channel lists, the player's tags, the player page ----------
-    # Made-up channels and videos only (tests\fixtures\videos); every URL is read from a file, nothing leaves the PC.
+    # Made-up channels, videos and YouTube Data API answers only (tests\fixtures\videos, see its README.txt); every URL
+    # is read from a file, nothing leaves the PC. The key is made up. No player is ever loaded (no sound, no video).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Videos.psm1') -Force
     $vSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'videos-direct\data'); ConfigRoot = (Join-Path $scratch 'videos-direct\config') }
     New-Item -ItemType Directory -Path $vSet.DataRoot, $vSet.ConfigRoot -Force | Out-Null
     $vNow = [long]1797500000000
-    $vFeed = ConvertFrom-PantheonVideosFeed -Xml ([IO.File]::ReadAllText((Join-Path $repoRoot 'tests\fixtures\videos\www.youtube.com_feeds_videos.xml_channel_id_UCzzzzzzzzzzzzzzzzzzzz01')))
-    Test-Check 'videos (plan 58): a channel''s list of videos is read (channel id, name, each video''s id, title, date, YouTube thumbnail, short description); anything else is refused' {
-        $e2 = @($vFeed.entries | Where-Object { $_.id -eq 'Fixture0002' })[0]
-        $vFeed.channelId -eq 'UCzzzzzzzzzzzzzzzzzzzz01' -and $vFeed.title -eq 'Made-up Builds Channel' -and @($vFeed.entries).Count -eq 4 -and
-            $e2.title -eq 'Patch Notes Explained: Made-up Update 99' -and $e2.publishedAt -eq 1797087600000 -and $e2.thumb -eq 'https://i2.ytimg.com/vi/Fixture0002/hqdefault.jpg' -and $e2.description -eq 'Made-up patch notes & more.' -and
-            $null -eq (ConvertFrom-PantheonVideosFeed -Xml '<html><body>Not a feed</body></html>') -and $null -eq (ConvertFrom-PantheonVideosFeed -Xml '') -and
-            $null -eq (ConvertFrom-PantheonVideosFeed -Xml '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><feed xmlns="http://www.w3.org/2005/Atom"><title>&a;</title></feed>')
+    $vKey = 'AIzaFAKE-made-up-test-key-000000000000'
+    $vItems = ConvertFrom-PantheonVideosApiItems -Data ([IO.File]::ReadAllText((Join-Path $repoRoot ('tests\fixtures\videos\' + (Get-PantheonVideosFixtureName -Url ('https://www.googleapis.com/youtube/v3/playlistItems?maxResults=25&part=snippet%2CcontentDetails&playlistId=UUzzzzzzzzzzzzzzzzzzzz01&key=' + $vKey))))) | ConvertFrom-Json)
+    $vChan = ConvertFrom-PantheonVideosApiChannel -Data ('{"items":[{"id":"UCzzzzzzzzzzzzzzzzzzzz01","snippet":{"title":"Made-up Builds Channel"},"contentDetails":{"relatedPlaylists":{"uploads":"UUzzzzzzzzzzzzzzzzzzzz01"}}}]}' | ConvertFrom-Json)
+    Test-Check 'videos (plan 58): a channel''s uploads are read from the YouTube Data API''s answer (id, title, date, YouTube thumbnail, short description; private videos and bad ids left out); a channel answer gives its id, name and uploads list; anything else is refused' {
+        $e2 = @($vItems | Where-Object { $_.id -eq 'Fixture0002' })[0]
+        @($vItems).Count -eq 4 -and (@($vItems | ForEach-Object { $_.id }) -join ',') -eq 'Fixture0004,Fixture0003,Fixture0002,Fixture0001' -and
+            $e2.title -eq 'Patch Notes Explained: Made-up Update 99' -and $e2.publishedAt -eq 1797087600000 -and $e2.thumb -eq 'https://i.ytimg.com/vi/Fixture0002/mqdefault.jpg' -and $e2.description -eq 'Made-up patch notes and more.' -and
+            $vChan.id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' -and $vChan.title -eq 'Made-up Builds Channel' -and $vChan.uploads -eq 'UUzzzzzzzzzzzzzzzzzzzz01' -and
+            $null -eq (ConvertFrom-PantheonVideosApiItems -Data ('{"error":{}}' | ConvertFrom-Json)) -and $null -eq (ConvertFrom-PantheonVideosApiChannel -Data ('{"items":[]}' | ConvertFrom-Json))
     }
     Test-Check 'videos (plan 58): a pasted link is read like the page reads it (video, channel, handle, user); other sites refused' {
         (ConvertFrom-PantheonVideosLink -Text 'https://youtu.be/Fixture0001').id -eq 'Fixture0001' -and (ConvertFrom-PantheonVideosLink -Text 'https://www.youtube.com/watch?v=Fixture0001&t=3').id -eq 'Fixture0001' -and
@@ -928,19 +931,40 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vF4 = Add-PantheonVideosChannel -Settings $vSet -Link 'https://www.youtube.com/watch?v=Fixture0001'
     [void](Add-PantheonVideosChannel -Settings $vSet -Link 'UCzzzzzzzzzzzzzzzzzzzz02')
     [void](Add-PantheonVideosChannel -Settings $vSet -Link 'UCzzzzzzzzzzzzzzzzzzzz03')
-    Test-Check 'videos (plan 58): Digital Extremes'' channel is followed at first (tagged DE and news); a channel is followed by its link or id, once; a handle asks for the channel id; a video link is not a channel' {
+    $vRun0 = Invoke-PantheonVideosStep -Settings $vSet -NowMs $vNow
+    $vK1 = Set-PantheonVideosKey -Settings $vSet -Key 'not a key!'
+    $vK2 = Set-PantheonVideosKey -Settings $vSet -Key $vKey
+    $vF5 = Add-PantheonVideosChannel -Settings $vSet -Link 'https://www.youtube.com/@madeupcreator' -NowMs $vNow
+    Test-Check 'videos (plan 58): Digital Extremes'' channel is followed at first (tagged DE and news); a channel is followed by its link or id, once; nothing is read without the player''s key; a handle needs the key, then the Data API gives its channel; a video link is not a channel' {
         @($vStart.channels).Count -eq 1 -and $vStart.channels[0].id -eq 'UCBIdHvSAyoud-CNZOVKW2-w' -and (@($vStart.channels[0].tags) -join ',') -eq 'de,news' -and
-            $vF1.ok -and -not $vF2.ok -and -not $vF3.ok -and $vF3.needId -and -not $vF4.ok -and @((Get-PantheonVideosStore -Settings $vSet).channels).Count -eq 4
+            $vF1.ok -and -not $vF2.ok -and -not $vF3.ok -and $vF3.needId -and -not $vF4.ok -and @($vRun0.results).Count -eq 0 -and
+            -not $vK1.ok -and $vK2.ok -and (Get-PantheonVideosKey -Settings $vSet) -eq $vKey -and
+            $vF5.ok -and $vF5.id -eq 'UCzzzzzzzzzzzzzzzzzzzz04' -and $vF5.title -eq 'Made-up Handle Channel' -and @((Get-PantheonVideosStore -Settings $vSet).channels).Count -eq 5
     }
     $vRun1 = Invoke-PantheonVideosStep -Settings $vSet -NowMs $vNow
     $vRun2 = Invoke-PantheonVideosStep -Settings $vSet -NowMs ($vNow + 30 * 60000)
     $vDue = @(Get-PantheonVideosDue -Settings $vSet -Store (Get-PantheonVideosStore -Settings $vSet) -NowMs ($vNow + 61 * 60000))
     $vBad = Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02'
-    Test-Check 'videos (plan 58): a run reads every channel due; none is read again within the hour; a failed one waits 1 hour, then 6 (a page that is not a list, a channel YouTube does not have)' {
+    $vLog = [IO.File]::ReadAllText((Join-Path $vSet.DataRoot 'logs\requests.jsonl'))
+    Test-Check 'videos (plan 58): a run reads every channel due through the Data API (never a feed), the key never in the log; none is read again within the hour; a failed one waits 1 hour, then 6 (no such channel, no uploads list)' {
         $by = @{}; foreach ($r in @($vRun1.results)) { $by[$r.id] = $r }
-        @($vRun1.results).Count -eq 4 -and $by['UCzzzzzzzzzzzzzzzzzzzz01'].new -eq 4 -and $by['UCBIdHvSAyoud-CNZOVKW2-w'].new -eq 1 -and $by['UCzzzzzzzzzzzzzzzzzzzz02'].problem -eq 'The answer was not a list of videos' -and
-            $by['UCzzzzzzzzzzzzzzzzzzzz03'].problem -eq 'YouTube has no channel with this id' -and @($vRun2.results).Count -eq 0 -and $vBad.backoffUntil -eq ($vNow + 3600000) -and
-            $vDue.Count -eq 4 -and $(Update-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02' -NowMs ($vNow + 2 * 3600000) | Out-Null; (Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02').backoffUntil -eq ($vNow + 8 * 3600000))
+        @($vRun1.results).Count -eq 5 -and $by['UCzzzzzzzzzzzzzzzzzzzz01'].new -eq 4 -and $by['UCBIdHvSAyoud-CNZOVKW2-w'].new -eq 1 -and $by['UCzzzzzzzzzzzzzzzzzzzz04'].new -eq 1 -and
+            $by['UCzzzzzzzzzzzzzzzzzzzz02'].problem -eq 'YouTube has no channel with this id' -and $by['UCzzzzzzzzzzzzzzzzzzzz03'].problem -eq 'YouTube has no videos list for this channel' -and
+            @($vRun2.results).Count -eq 0 -and $vBad.backoffUntil -eq ($vNow + 3600000) -and $vDue.Count -eq 5 -and
+            $vLog -notmatch [regex]::Escape($vKey) -and $vLog -notmatch 'feeds' -and
+            $(Update-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02' -NowMs ($vNow + 2 * 3600000) | Out-Null; (Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02').backoffUntil -eq ($vNow + 8 * 3600000))
+    }
+    [void](Set-PantheonVideosKey -Settings $vSet -Key 'AIzaFAKE-made-up-refused-key-000000000')
+    $vRefused = Update-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs ($vNow + 2 * 3600000)
+    $vKeptBad = Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01'
+    [void](Set-PantheonVideosKey -Settings $vSet -Key $vKey)
+    $vKeptGood = Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01'
+    $vK3 = Set-PantheonVideosKey -Settings $vSet -Key ''
+    $vNoKey = Get-PantheonVideosList -Settings $vSet
+    [void](Set-PantheonVideosKey -Settings $vSet -Key $vKey)
+    Test-Check 'videos (plan 58): a refused key is said plainly and the channel keeps its videos; a new key clears the waits; the key can be taken away; the list says whether a key is there, never the key' {
+        -not $vRefused.ok -and $vRefused.problem -match 'refused the key' -and @($vKeptBad.entries).Count -eq 4 -and $vKeptBad.failures -eq 1 -and $vKeptGood.failures -eq 0 -and $vKeptGood.backoffUntil -eq 0 -and
+            $vK3.ok -and -not $vK3.keySet -and $vNoKey.keySet -eq $false -and $null -eq $vNoKey.nextAt -and ((Get-PantheonVideosList -Settings $vSet) | ConvertTo-Json -Depth 8) -notmatch [regex]::Escape($vKey)
     }
     $vT1 = Set-PantheonVideosTags -Settings $vSet -Kind 'video' -Id 'Fixture0001' -Tags @('builds', 'My Tag', 'builds', '!!')
     $vT2 = Set-PantheonVideosTags -Settings $vSet -Kind 'channel' -Id 'UCzzzzzzzzzzzzzzzzzzzz09' -Tags @('news')
@@ -956,7 +980,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vT1.ok -and (@($vT1.tags) -join ',') -eq 'builds,my-tag' -and -not $vT2.ok -and -not $vT3.ok -and $vT4.ok -and
             (@($vList.mine['Fixture0003'].declined) -join ',') -eq 'guides' -and $vList.mine['Fixture0002'].watched -and (@($vList.ownTags) -join ',') -eq 'my-tag' -and
             $vA1.ok -and $v201.added -and $v201.title -eq 'Made-up Community Fashion Frame Contest' -and $v201.author -eq 'Made-up Fashion Channel' -and (@($vList.mine['Fixture0201'].tags) -join ',') -eq 'community' -and
-            -not $vA2.ok -and $vA2.problem -match 'cannot be shown outside YouTube' -and -not $vA3.ok -and @($vList.videos).Count -eq 6 -and @($vList.channels).Count -eq 4 -and
+            -not $vA2.ok -and $vA2.problem -match 'cannot be shown outside YouTube' -and -not $vA3.ok -and @($vList.videos).Count -eq 7 -and @($vList.channels).Count -eq 5 -and $vList.keySet -and
             (@($vList.channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' })[0].title -eq 'Made-up Builds Channel')
     }
     $vOld = Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01'
@@ -970,13 +994,17 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vAfter.Count -eq 5 -and $vAfter -contains 'Fixture0008' -and $vAfter -notcontains 'Fixture0009' -and $vGone -and
             -not (Test-Path -LiteralPath (Join-Path $vSet.DataRoot 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz02.json')) -and -not (Remove-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02')
     }
-    # Through the helper (its own folders; automatic checks are off in tests, so following a channel or "Check now"
-    # starts the run).
+    # Through the helper (its own folders; automatic checks are off in tests, so the key, Follow or "Check now" starts
+    # the run).
     $va0 = Invoke-TestRequest -Path '/api/videos' -Headers $auth
+    $vaK0 = Invoke-TestRequest -Path '/api/videos/key' -Method 'POST' -Headers $auth -Body '{"key":"no good"}'
+    $vaK = Invoke-TestRequest -Path '/api/videos/key' -Method 'POST' -Headers $auth -Body ('{"key":"' + $vKey + '"}')
+    $vWait = [DateTime]::UtcNow.AddSeconds(30)
+    do { Start-Sleep -Milliseconds 300; $vaJ = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json } while ($vaJ.job -and $vaJ.job.running -and [DateTime]::UtcNow -lt $vWait)
     $vaF = Invoke-TestRequest -Path '/api/videos/follow' -Method 'POST' -Headers $auth -Body '{"link":"https://www.youtube.com/channel/UCzzzzzzzzzzzzzzzzzzzz01","tags":["builds"]}'
     $vWait = [DateTime]::UtcNow.AddSeconds(30)
     do { Start-Sleep -Milliseconds 300; $va1 = Invoke-TestRequest -Path '/api/videos' -Headers $auth; $va1j = $va1.Body | ConvertFrom-Json } while ($va1j.job -and $va1j.job.running -and [DateTime]::UtcNow -lt $vWait)
-    $vaH = Invoke-TestRequest -Path '/api/videos/follow' -Method 'POST' -Headers $auth -Body '{"link":"@madeupcreator"}'
+    $vaH = Invoke-TestRequest -Path '/api/videos/follow' -Method 'POST' -Headers $auth -Body '{"link":"youtube.com/c/Made%20Up"}'
     $vaT = Invoke-TestRequest -Path '/api/videos/tags' -Method 'POST' -Headers $auth -Body '{"kind":"video","id":"Fixture0003","tags":["guides"]}'
     $vaW = Invoke-TestRequest -Path '/api/videos/watched' -Method 'POST' -Headers $auth -Body '{"id":"Fixture0003","watched":true}'
     $vaA = Invoke-TestRequest -Path '/api/videos/add' -Method 'POST' -Headers $auth -Body '{"link":"https://youtu.be/Fixture0201"}'
@@ -984,13 +1012,15 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vaG = Invoke-TestRequest -Path '/api/videos/follow' -Headers $auth
     $vaX = Invoke-TestRequest -Path '/api/videos/nothing' -Method 'POST' -Headers $auth -Body '{}'
     $vaN = Invoke-TestRequest -Path '/api/videos'
-    $va2j = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
-    Test-Check 'videos routes (plan 58): the list (DE''s channel at first), follow (reads the channel at once), a handle refused with help, tags, watched, add a video, a channel link refused as a video; GET, unknown routes and no token refused' {
+    $va2 = Invoke-TestRequest -Path '/api/videos' -Headers $auth
+    $va2j = $va2.Body | ConvertFrom-Json
+    Test-Check 'videos routes (plan 58): the list (DE''s channel at first, no key), the key (checked, never sent back), follow (reads the channel at once), a /c/ link refused with help, tags, watched, add a video, a channel link refused as a video; GET, unknown routes and no token refused' {
         $l0 = $va0.Body | ConvertFrom-Json
-        $va0.Status -eq 200 -and @($l0.channels).Count -eq 1 -and $l0.channels[0].id -eq 'UCBIdHvSAyoud-CNZOVKW2-w' -and $l0.checks -eq 'on' -and
+        $va0.Status -eq 200 -and @($l0.channels).Count -eq 1 -and $l0.channels[0].id -eq 'UCBIdHvSAyoud-CNZOVKW2-w' -and $l0.checks -eq 'on' -and $l0.keySet -eq $false -and
+            $vaK0.Status -eq 400 -and $vaK.Status -eq 200 -and $vaJ.keySet -eq $true -and @($vaJ.videos).Count -eq 1 -and
             $vaF.Status -eq 200 -and $va1j.job.state -eq 'done' -and @($va1j.videos).Count -eq 5 -and $vaH.Status -eq 400 -and ($vaH.Body | ConvertFrom-Json).needId -eq $true -and
             $vaT.Status -eq 200 -and $vaW.Status -eq 200 -and $vaA.Status -eq 200 -and $vaC.Status -eq 400 -and $vaG.Status -eq 405 -and $vaX.Status -eq 404 -and $vaN.Status -eq 401 -and
-            (@($va2j.mine.Fixture0003.tags) -join ',') -eq 'guides' -and $va2j.mine.Fixture0003.watched -eq $true -and @($va2j.videos).Count -eq 6 -and
+            (@($va2j.mine.Fixture0003.tags) -join ',') -eq 'guides' -and $va2j.mine.Fixture0003.watched -eq $true -and @($va2j.videos).Count -eq 6 -and $va2.Body -notmatch [regex]::Escape($vKey) -and
             (Test-Path -LiteralPath (Join-Path $env:PANTHEON_CONFIG 'videos.json')) -and (Test-Path -LiteralPath (Join-Path $env:PANTHEON_HOME 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz01.json'))
     }
     $vs1 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videos":"off"}'
@@ -998,13 +1028,14 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vs3 = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videos":"on"}')
     Test-Check 'videos settings (plan 58): the hourly checks switch takes on or off' { $vs1.Status -eq 200 -and $vs2.Status -eq 400 -and $vs3.checks -eq 'off' }
+    # Only the player page's HTML is asked for: no browser loads it, so YouTube's player never starts (no sound).
     $vv1 = Invoke-TestRequest -Path '/videoview?v=Fixture0001'
     $vv2 = Invoke-TestRequest -Path '/videoview?v=%22%3E%3Cscript%3E'
     $vv3 = Invoke-TestRequest -Path '/videoview?v=Fixture0001' -Method 'POST'
     $vv4 = Invoke-TestRequest -Path '/videoview?v=Fixture0001' -Headers @{ 'Sec-Fetch-Site' = 'cross-site' }
-    Test-Check 'video player route (plan 58): only YouTube''s own embedded player (youtube-nocookie.com) for one video, no script, framed by Pantheon only, sending its origin as referrer (YouTube''s player needs it); bad ids, POST and other sites refused; the page may show YouTube thumbnails' {
+    Test-Check 'video player route (plan 58): only YouTube''s own embedded player (youtube-nocookie.com) for one video, never starting by itself, no script, framed by Pantheon only, sending its origin as referrer (YouTube''s player needs it); bad ids, POST and other sites refused; the page may show YouTube thumbnails' {
         $csp = [string]$vv1.Headers['Content-Security-Policy']
-        $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0"') -and $vv1.Body -notmatch '<script' -and
+        $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0"') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
             $csp.StartsWith("default-src 'none';") -and $csp -match 'frame-src https://www\.youtube-nocookie\.com;' -and $csp -match "frame-ancestors 'self'" -and $csp -notmatch 'script-src' -and
             [string]$vv1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and $vv2.Status -eq 404 -and $vv3.Status -eq 405 -and $vv4.Status -eq 403 -and
             [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://\*\.ytimg\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
