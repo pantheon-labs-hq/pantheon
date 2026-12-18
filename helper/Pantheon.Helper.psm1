@@ -32,6 +32,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Videos.psm1') -Force   # (plan 58) the Videos app
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Expected.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Kairos.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Invigorations.psm1') -Force
@@ -2887,6 +2888,17 @@ function Invoke-PantheonApi {
                 } catch { $traders = @() }
             }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ traders = @($traders) })
+        }
+        '/api/expected' {
+            # (2026-12-18, update readiness 3) What a coming update is expected to change: the maintainer's list shipped
+            # with Pantheon and the player's own (entries, and the state given to each entry of either list). GET reads,
+            # POST saves the player's whole list.
+            if ($request.HttpMethod -eq 'POST') {
+                try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 262144 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a JSON object of at most 256 KB' }; return }
+                $saved = Set-PantheonExpected -Settings $State.Settings -Value $body
+                if (-not $saved.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $saved.problem }; return }
+            } elseif ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ shipped = (Get-PantheonExpectedShipped -AppRoot $State.Settings.AppRoot); mine = (Get-PantheonExpected -Settings $State.Settings) })
         }
         '/api/goals' {
             # Ganesha: the saved goals, in their order.

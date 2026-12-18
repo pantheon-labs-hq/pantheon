@@ -1,0 +1,85 @@
+// Mimir: what a coming game update is expected to change (update readiness 3, 2026-12-18). The maintainer's list
+// shipped with Pantheon and the player's own, entered here from devstreams and DE's news, each checked off when the
+// update lands and the change is seen. Engine: app/js/engine/expected.js. Helper: /api/expected (helper\Pantheon.Expected.psm1).
+// Uses the page's shared helpers from main.js (el, api, formatLocal, dataStatus, catalogue). Sends nothing elsewhere.
+'use strict';
+
+let expectedData = null;   // /api/expected; null = not asked yet, false = failed
+
+async function expectedLoad() {
+  try { expectedData = await api('/api/expected'); } catch (e) { expectedData = false; }
+}
+async function expectedSave(mine, box) {
+  try {
+    const r = await fetch('/api/expected', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN }, body: JSON.stringify(mine) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j && j.error ? j.error : 'HTTP ' + r.status);
+    expectedData = j;
+  } catch (e) { box.prepend(el('p', { class: 'bad', role: 'alert' }, 'Not saved: ' + ((e && e.message) || e))); return; }
+  expectedDraw(box);
+}
+function expectedNames() {
+  return typeof catalogue !== 'undefined' && Array.isArray(catalogue) ? catalogue.map(c => c && c.name).filter(Boolean) : [];
+}
+function expectedDraw(box) {
+  const E = PantheonExpected;
+  if (!expectedData) { box.replaceChildren(el('p', { class: 'dim' }, expectedData === false ? 'Could not ask the helper.' : 'Looking…')); return; }
+  const mine = expectedData.mine || { items: [], marks: {} };
+  const rows = E.merge(expectedData.shipped, mine);
+  const hints = E.look(rows, expectedNames());
+  const s = E.summary(rows, hints);
+  const build = typeof dataStatus !== 'undefined' && dataStatus && dataStatus.current ? String(dataStatus.current.buildLabel || dataStatus.current.build).split('/')[0] : '';
+  const setState = (r, state) => expectedSave(E.mark(mine, r.id, state, { at: Date.now(), build: state === 'expected' ? '' : build, note: r.note }), box);
+  const parts = [el('p', { 'data-expected-line': String(s.open) }, s.line)];
+  let update = null, list = null;
+  for (const r of rows) {
+    if (r.update !== update || !list) { update = r.update; list = el('ul', {}); parts.push(el('h4', {}, update || 'No update named'), list); }
+    const acts = el('span', { class: 'row-actions' });
+    for (const st of Object.keys(E.STATES)) {
+      if (st === r.state) continue;
+      const b = el('button', { class: 'btn btn-quiet', type: 'button' }, st === 'expected' ? 'Back to expected' : st === 'seen' ? 'Seen' : st === 'not-in' ? 'Not in it' : 'Dropped');
+      b.addEventListener('click', () => { b.disabled = true; setState(r, st); });
+      acts.append(b);
+    }
+    if (r.by === 'you') {
+      const x = el('button', { class: 'btn btn-quiet', type: 'button', title: 'Remove this entry' }, 'Remove');
+      x.addEventListener('click', () => { x.disabled = true; expectedSave(E.remove(mine, r.id), box); });
+      acts.append(x);
+    }
+    list.append(el('li', { 'data-expected': r.id, 'data-state': r.state },
+      el('span', { class: 'th-pill ' + (r.state === 'seen' ? 'th-fine' : r.state === 'expected' ? 'nr-out' : 'th-bad') }, E.STATES[r.state]), ' ',
+      el('b', {}, r.text), ' ', el('span', { class: 'dim' }, '(' + (E.KINDS[r.kind] || 'Other') + (r.by === 'maintainer' ? ', from Pantheon' : '') + ')'),
+      el('div', { class: 'dim' }, r.url ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.source || r.url) : (r.source || 'No source given'),
+        r.state !== 'expected' && r.at && typeof formatLocal === 'function' ? ' · checked ' + formatLocal(r.at) + (r.build ? ' on game version ' + r.build : '') : ''),
+      hints[r.id] ? el('div', { class: 'dim', 'data-expected-hint': hints[r.id] }, 'The game data has "' + hints[r.id] + '" now: look, and check it off if it is the change.') : null,
+      acts));
+  }
+  // The form for a new entry.
+  const f = { update: el('input', { type: 'text', maxlength: '60', placeholder: 'Update (e.g. the next update\'s name)' }),
+    text: el('input', { type: 'text', maxlength: '300', placeholder: 'What is expected to change' }),
+    kind: el('select', {}, ...Object.keys(E.KINDS).map(k => el('option', { value: k }, E.KINDS[k]))),
+    source: el('input', { type: 'text', maxlength: '200', placeholder: 'Where it was said (a devstream, a news post)' }),
+    url: el('input', { type: 'url', maxlength: '300', placeholder: 'Link (optional)' }),
+    look: el('input', { type: 'text', maxlength: '80', placeholder: 'A name to look for in the game data (optional)' }) };
+  f.kind.value = 'other';
+  const add = el('button', { class: 'btn btn-secondary', type: 'submit' }, 'Add');
+  const form = el('form', { class: 'expected-form' }, f.update, f.text, f.kind, f.source, f.url, f.look, add);
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const c = E.clean({ id: E.newId(Date.now()), update: f.update.value, text: f.text.value, kind: f.kind.value, source: f.source.value, url: f.url.value, look: f.look.value, addedAt: Date.now() });
+    if (c.problem) { form.prepend(el('p', { class: 'bad', role: 'alert' }, c.problem)); return; }
+    add.disabled = true;
+    expectedSave(E.put(mine, c.item), box);
+  });
+  parts.push(plainDetails('mimir.expected.add', 'Add an expected change', form),
+    el('p', { class: 'dim' }, 'Kept on this PC (your own entries, and which ones you checked off). Entries marked "from Pantheon" ship with it. A name found in the game data is only a hint: it is you who checks an entry off.'));
+  box.replaceChildren(...parts);
+}
+// The section for Mímir's checks, beside "After a game update".
+function expectedSection() {
+  const box = el('div', { 'data-expected-box': '' });
+  box.append(el('p', { class: 'dim' }, 'Looking…'));
+  expectedLoad().then(() => expectedDraw(box));
+  return el('section', { class: 'section' }, el('h3', {}, 'Expected in the coming update'),
+    el('p', { class: 'dim' }, 'What devstreams and DE\'s news say the next update will change, checked off when it lands and you have seen it.'), box);
+}

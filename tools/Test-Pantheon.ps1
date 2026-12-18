@@ -4214,6 +4214,35 @@ info={
         $k4.lines -eq 7 -and $k4.newKinds -eq 1 -and -not (Test-Path (Join-Path $scratch 'line-kinds\eelog\line-kinds.json')) -and (Get-PantheonEeLineKinds -Settings $kSet).updatedAt -eq 0
     }
 
+    # (2026-12-18, update readiness 3) What a coming update is expected to change: the shipped list and the player's own.
+    $expGet = Invoke-TestRequest -Path '/api/expected' -Headers $auth
+    $expBody = $expGet.Body | ConvertFrom-Json
+    $expDoc = '{"items":[{"id":"p-1800000000000-abc","update":"Update 99","text":"A made-up new Warframe","kind":"warframe","source":"Devstream 999","url":"https://example.com/x","look":"Testframe Delta","addedAt":5,"extra":"<script>"}],"marks":{"s-made-up":{"state":"seen","at":7,"build":"2026.12.20.00.00","note":"seen","more":1},"p-1800000000000-abc":{"state":"dropped"}}}'
+    $expPost = Invoke-TestRequest -Path '/api/expected' -Method 'POST' -Headers $auth -Body $expDoc
+    $expSaved = $expPost.Body | ConvertFrom-Json
+    $expFile = Join-Path $env:PANTHEON_CONFIG 'expected-changes.json'
+    Test-Check 'readiness 3: the expected-changes list ships empty; the player''s list is saved with only the known fields and read back' {
+        $expGet.Status -eq 200 -and @($expBody.shipped.items).Count -eq 0 -and $expBody.shipped.about -match 'maintainer' -and @($expBody.mine.items).Count -eq 0 -and
+        $expPost.Status -eq 200 -and @($expSaved.mine.items).Count -eq 1 -and $expSaved.mine.items[0].look -eq 'Testframe Delta' -and $expSaved.mine.marks.'s-made-up'.state -eq 'seen' -and
+        $expSaved.mine.marks.'p-1800000000000-abc'.state -eq 'dropped' -and (Test-Path $expFile) -and ([IO.File]::ReadAllText($expFile)) -notmatch 'script|"more"|"extra"' -and
+        @(((Invoke-TestRequest -Path '/api/expected' -Headers $auth).Body | ConvertFrom-Json).mine.items).Count -eq 1
+    }
+    Test-Check 'readiness 3: a bad link, an unknown kind or state, a bad id, an empty text, a list that is not an object are refused; the saved list stays; the token is needed' {
+        $bad = @('{"items":[{"id":"p-1800000000000-abc","text":"x","url":"javascript:alert(1)"}]}', '{"items":[{"id":"p-1800000000000-abc","text":"x","kind":"nope"}]}',
+            '{"items":[{"id":"../x","text":"x"}]}', '{"items":[{"id":"p-1800000000000-abc","text":""}]}', '{"marks":{"p-1800000000000-abc":{"state":"maybe"}}}', '[1,2]', 'not json',
+            '{"items":[{"id":"p-1800000000000-abc","text":"x"},{"id":"p-1800000000000-abc","text":"y"}]}')
+        $codes = @($bad | ForEach-Object { (Invoke-TestRequest -Path '/api/expected' -Method 'POST' -Headers $auth -Body $_).Status })
+        ($codes | Where-Object { $_ -ne 400 }).Count -eq 0 -and @(((Invoke-TestRequest -Path '/api/expected' -Headers $auth).Body | ConvertFrom-Json).mine.items).Count -eq 1 -and
+            (Invoke-TestRequest -Path '/api/expected').Status -eq 401 -and (Invoke-TestRequest -Path '/api/expected' -Method 'POST' -Body '{}').Status -eq 401 -and
+            (Invoke-TestRequest -Path '/api/expected' -Method 'DELETE' -Headers $auth).Status -eq 405
+    }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Expected.psm1') -Force
+    $expApp = Join-Path $scratch 'expected-app'; New-Item -ItemType Directory -Path (Join-Path $expApp 'data') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $expApp 'data\expected-changes.json'), '{"about":"made up","items":[{"id":"s-one","text":"A made-up change","kind":"mod","addedAt":1},{"id":"p-1800000000000-abc","text":"a player id in the shipped list"},{"id":"s-two","text":""},null]}', (New-Object System.Text.UTF8Encoding($false)))
+    $expShip = Get-PantheonExpectedShipped -AppRoot $expApp
+    Test-Check 'readiness 3: the shipped list keeps only well-formed entries with the maintainer''s ids; a missing file is an empty list' {
+        @($expShip.items).Count -eq 1 -and $expShip.items[0].id -eq 's-one' -and $expShip.about -eq 'made up' -and @((Get-PantheonExpectedShipped -AppRoot (Join-Path $scratch 'nowhere')).items).Count -eq 0
+    }
     # --- Plan 46 C1: the live companion follows a made-up log as it grows ---
     $liveRoute = (Invoke-TestRequest -Path '/api/live' -Headers $auth).Body | ConvertFrom-Json
     Test-Check 'Live: /api/live answers while mission tracking is on and needs the token' { $liveRoute.setting -eq 'on' -and (Invoke-TestRequest -Path '/api/live').Status -eq 401 }

@@ -3261,6 +3261,8 @@ function renderMimir() {
     const checks = [];
     // (s54) After a game update: what Pantheon does not understand yet and what may be out of date (update-check.js).
     if (typeof updateCheckSection === 'function') checks.push(updateCheckSection());
+    // (2026-12-18, update readiness 3) What the coming update is expected to change, checked off when it lands.
+    if (typeof expectedSection === 'function') checks.push(expectedSection());
     const review = el('div', {});
     const reviewButton = el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => renderReview(review) }, 'Check the data');
     checks.push(el('section', { class: 'section' }, el('h3', {}, 'Data review'),

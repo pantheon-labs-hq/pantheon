@@ -1,0 +1,4 @@
+{
+  "about": "What a coming game update is expected to change, kept by Pantheon's maintainer from Digital Extremes' devstreams and news (each entry names its source). Shown in Mimir > Game data > Checks on Pantheon's data, beside the player's own list. An entry: { id: 's-<letters, digits, ->', update, text, kind, source, url, look (a name to look for in the game data), addedAt (unix ms) }. Kinds: warframe, ability, weapon, mod, arcane, enemy, faction, mission, place, vendor, resource, system, quest, other.",
+  "items": []
+}
