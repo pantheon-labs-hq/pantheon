@@ -2768,7 +2768,8 @@ function Add-PantheonLiveLines {
                     if ($a.lastBark -and $at -and ($at - $a.lastBark.at) -lt 20000) { $who = $a.lastBark.name }   # announced just before the spawn
                     # (2026-12-18, the play watch: the game's bars against "Spawning Stalker, Max Enemy Level") Each boss
                     # after the mission's first comes 10 levels above that line, one more ten for each, as the game's bars
-                    # showed for three Hokra in one Survival and two Acolytes in a Hell-Scrub.
+                    # showed for three Hokra in one Survival and two Acolytes in a Hell-Scrub; a fourth Hokra's first hit, 30 above,
+                    # in another Survival (a kept log of 2026-12-15) shows it holds past the third.
                     $lvGuess = $(if ($a.pendingBossLevel) { [int]$a.pendingBossLevel + 10 * $a.bosses.Count } else { $null })
                     $b = @{ name = $who; level = $lvGuess; spawnedAt = $at; killedAt = [long]0 }
                     [void]$a.bosses.Add($b); $a.pendingBossLevel = $null

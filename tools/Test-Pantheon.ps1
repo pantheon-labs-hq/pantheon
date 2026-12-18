@@ -6458,18 +6458,19 @@ info={
         if ([int]$krs.activity.pop.gone -ne 2048) { Write-Host "    restart: $($krs.activity.pop.gone)" }
         $kdipGone -eq 2026 -and [int]$krs.activity.pop.gone -eq 2048 }
     # (2026-12-18, the play watch: the game's bars) Each boss after the mission's first is 10 levels above the "Spawning
-    # Stalker" line, one more ten each, as the game's bars showed in one Survival.
+    # Stalker" line, one more ten each, as the game's bars showed in one Survival (and a fourth's first hit in another).
     $hk3 = New-PantheonLiveState -Path 'none'
     $hkB = 'Sys [Info]: TRANSMISSION: Received Transmission: /Lotus/Sounds/Dialog/Barks/Battle/TauCitySentients/TscEsoptrolyst/BbSpawnHokra'
     Add-PantheonLiveLines -Live $hk3 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SURVIVAL (Fornax) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode1',
         '100.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 174, ActiveJob: true, Recalculated Level: 174', "106.000 $($hkB)Gef0420", '112.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
         '130.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 184, ActiveJob: true, Recalculated Level: 184', "136.000 $($hkB)Vekk0730", '142.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
-        '160.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 203, ActiveJob: true, Recalculated Level: 203', "166.000 $($hkB)Skrot0370", '172.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
+        '160.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 203, ActiveJob: true, Recalculated Level: 203', "166.000 $($hkB)Skrot0370", '172.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
+        '190.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 191, ActiveJob: true, Recalculated Level: 191', "196.000 $($hkB)Sten0110", '202.000 Script [Info]: LotusGameRules.lua: spawned persistent enemy!')
     $hk3Ev = @($hk3.events | Where-Object { $_.kind -eq 'boss' } | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-18): each boss after a mission''s first is told 10 levels higher than the last (the game''s bars), and Hokra Vekk has his warning' {
-        if (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',' -ne 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223') { Write-Host "    $(@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ', ')" }
-        (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',') -eq 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223' -and
+        if (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',' -ne 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223,Hokra Sten 221') { Write-Host "    $(@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ', ')" }
+        (@($hk3.activity.bosses | ForEach-Object { "$($_.name) $($_.level)" }) -join ',') -eq 'Hokra Zef 174,Hokra Vekk 194,Hokra Skoth 223,Hokra Sten 221' -and
             @($hk3Ev | Where-Object { $_ -like 'Hokra Vekk spawned (level 194): beware, *' }).Count -eq 1 }
     # (2026-12-15) A joined bounty: its name line starts the mission before the client's MissionInfo is read.
     $cb = New-PantheonLiveState -Path 'none'
