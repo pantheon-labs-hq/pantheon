@@ -608,11 +608,29 @@ function Update-PantheonVideosChannel {
     return $result
 }
 
+function Get-PantheonVideosKeyHold {
+    # (BH3-073) Until when the hourly checks leave YouTube alone after it refused the key or its day's allowance was
+    # used up (kept with the key, so a new key ends it). 0 when none.
+    param($Settings)
+    $k = Read-PantheonVideosJson -Path (Join-Path $Settings.ConfigRoot 'videos-key.json')
+    if (-not $k -or (Get-PantheonVideosNames $k) -notcontains 'holdUntil') { return [long]0 }
+    return [long]$k.holdUntil
+}
+function Set-PantheonVideosKeyHold {
+    param($Settings, [long]$Until)
+    $path = Join-Path $Settings.ConfigRoot 'videos-key.json'
+    $k = Read-PantheonVideosJson -Path $path
+    if (-not $k -or (Get-PantheonVideosNames $k) -notcontains 'key') { return }
+    Save-PantheonVideosJson -Path $path -Data ([ordered]@{ key = [string]$k.key; holdUntil = $Until })
+}
 function Get-PantheonVideosDue {
     # The followed channels to read now: last read an hour or more ago and not waiting after a failure, oldest first.
     # Force: every channel not read in the last 10 minutes and not waiting. None without the player's key.
     param($Settings, $Store, [long]$NowMs, [switch]$Force)
     if (-not (Get-PantheonVideosKey -Settings $Settings)) { return @() }
+    # (BH3-073) After a refused key or a used-up allowance, no channel is due until the hold ends (a day) or the key
+    # changes; "Check now" (Force) still asks.
+    if (-not $Force -and (Get-PantheonVideosKeyHold -Settings $Settings) -gt $NowMs) { return @() }
     $gap = $(if ($Force) { 10 * 60000 } else { $script:VidEveryMs })
     $due = @(foreach ($c in @($Store.channels)) {
         $k = Get-PantheonVideosChannelKept -Settings $Settings -Id $c.id
@@ -636,7 +654,7 @@ function Invoke-PantheonVideosStep {
         if ($Progress) { $Progress.step = 'Channel ' + $id }
         $r = Update-PantheonVideosChannel -Settings $Settings -Id $id -NowMs $NowMs
         $results += $r
-        if ($r.problem -match 'refused the key|allowance') { break }   # the same answer for every other channel: stop asking
+        if ($r.problem -match 'refused the key|allowance') { Set-PantheonVideosKeyHold -Settings $Settings -Until ($NowMs + 24 * 3600000); break }   # the same for every other channel: stop asking for a day (BH3-073)
     }
     $icons = $null
     if (-not @($results | Where-Object { $_.problem -match 'refused the key|allowance' }).Count -and (Get-PantheonVideosKey -Settings $Settings)) {

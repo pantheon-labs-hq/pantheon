@@ -1107,6 +1107,23 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'videos BH3-071: an id with a trailing newline is refused; a renamed channel takes its new name from the weekly picture read; a kept file of a channel not followed goes at the next run' {
         -not $b71Nl.ok -and $b71Before -eq 'Old made-up name' -and $b71After -eq 'Made-up Builds Channel' -and -not (Test-Path -LiteralPath $b71Orphan) -and (Test-Path -LiteralPath $b71File)
     }
+    # BH3-073: after a refused key no channel is due for a day (not one request every 5 minutes); "Check now" still asks;
+    # a new key ends the hold.
+    $b73Set = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh73'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh73') }
+    New-Item -ItemType Directory -Force -Path $b73Set.DataRoot, $b73Set.ConfigRoot | Out-Null
+    [void](Set-PantheonVideosKey -Settings $b73Set -Key $vKey)
+    [void](Add-PantheonVideosChannel -Settings $b73Set -Link 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow)
+    [void](Add-PantheonVideosChannel -Settings $b73Set -Link 'UCzzzzzzzzzzzzzzzzzzzz03' -NowMs $vNow)
+    [void](Set-PantheonVideosKey -Settings $b73Set -Key 'AIzaFAKE-made-up-quota-key-00000000000')
+    $b73R = Invoke-PantheonVideosStep -Settings $b73Set -NowMs $vNow
+    $b73Due = @(Get-PantheonVideosDue -Settings $b73Set -Store (Get-PantheonVideosStore -Settings $b73Set) -NowMs ($vNow + 2 * 3600000))
+    $b73Force = @(Get-PantheonVideosDue -Settings $b73Set -Store (Get-PantheonVideosStore -Settings $b73Set) -NowMs ($vNow + 2 * 3600000) -Force)
+    $b73Later = @(Get-PantheonVideosDue -Settings $b73Set -Store (Get-PantheonVideosStore -Settings $b73Set) -NowMs ($vNow + 25 * 3600000))
+    [void](Set-PantheonVideosKey -Settings $b73Set -Key $vKey)
+    $b73New = @(Get-PantheonVideosDue -Settings $b73Set -Store (Get-PantheonVideosStore -Settings $b73Set) -NowMs ($vNow + 2 * 3600000))
+    Test-Check 'videos BH3-073: after the key is refused (here: the allowance used up) no channel is due for a day; "Check now" still asks; a new key ends the wait' {
+        @($b73R.results | Where-Object { $_.problem -match 'allowance' }).Count -eq 1 -and $b73Due.Count -eq 0 -and $b73Force.Count -ge 1 -and $b73Later.Count -eq 3 -and $b73New.Count -eq 3
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).
