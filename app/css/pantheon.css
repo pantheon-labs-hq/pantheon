@@ -2395,3 +2395,103 @@ button.gh-btn:hover { color: #fff; }
 .yr-month { margin: 10px 0; }
 .yr-home-line { border-left: 3px solid var(--accent); padding-left: 10px; }
 @media (max-width: 760px) { .yr-headline, .yr-top { grid-template-columns: 1fr; } .yr-finished { columns: 1; } }
+
+/* ---------- The desktop (plan 54): windows, taskbar, Start menu, tray, icons, wallpapers ---------- */
+html[data-layout="desktop"] body { overflow: hidden; }
+html[data-layout="desktop"] .topbar, html[data-layout="desktop"] .status-strip, html[data-layout="desktop"] #mainPages { display: none; }
+.desk { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; }
+html[data-taskbar="top"] .desk { flex-direction: column-reverse; }
+.desk-area { position: relative; flex: 1; overflow: hidden; }
+.desk.wp-theme { background: transparent; }
+.desk.wp-none { background: var(--panel-solid); }
+.desk.wp-hill, .desk-wp-pick.wp-hill { background: radial-gradient(ellipse 70% 38% at 22% 108%, #5d9f45 0 60%, transparent 61%), radial-gradient(ellipse 80% 34% at 86% 112%, #4f8d3c 0 60%, transparent 61%), radial-gradient(ellipse 9% 4% at 18% 22%, rgba(255, 255, 255, .95) 0 60%, transparent 62%), radial-gradient(ellipse 10% 4% at 70% 14%, rgba(255, 255, 255, .9) 0 60%, transparent 62%), linear-gradient(#4f9bd8, #a9d8f2 62%, #d6eef8); }
+.desk.wp-grid, .desk-wp-pick.wp-grid { background: linear-gradient(rgba(120, 170, 255, .14) 1px, transparent 1px) 0 0 / 32px 32px, linear-gradient(90deg, rgba(120, 170, 255, .14) 1px, transparent 1px) 0 0 / 32px 32px, linear-gradient(#0d2646, #081a30); }
+.desk.wp-stars, .desk-wp-pick.wp-stars { background: radial-gradient(1.5px 1.5px at 20px 30px, #fff, transparent), radial-gradient(1px 1px at 90px 70px, #cfe0ff, transparent), radial-gradient(1.5px 1.5px at 150px 20px, #fff, transparent), radial-gradient(1px 1px at 200px 120px, #ffe9c2, transparent) 0 0 / 240px 160px, radial-gradient(ellipse at 50% 120%, #26204a, #070a18 70%); }
+.desk-wp-pick.wp-theme { background: var(--bg); }
+.desk-wp-pick.wp-none { background: var(--panel-solid); }
+
+.desk-icons { position: absolute; top: 12px; left: 12px; bottom: 12px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 96px); grid-auto-columns: 96px; gap: 4px; }
+.desk-icon { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--text); cursor: default; text-align: center; }
+.desk-icon:hover, .desk-icon:focus-visible { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .25); }
+.desk-icon-name { font-size: var(--fs-0); font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-icon-job { font-size: 11px; color: var(--text-dim); text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
+.desk-mono { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--accent); color: var(--accent); font-family: var(--display); font-weight: 700; font-size: 20px; }
+.desk-title .desk-mono, .desk-task .desk-mono { width: 20px; height: 20px; font-size: 12px; border-radius: 4px; }
+
+.desk-win { position: absolute; display: flex; flex-direction: column; min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: min(var(--radius), 10px); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); overflow: hidden; }
+.desk-win[hidden] { display: none; }
+.desk-win.desk-maxed { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
+.desk-front { border-color: var(--accent); }
+.desk-title { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 8px; background: var(--bar); border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
+.desk-win:not(.desk-front) .desk-title { opacity: .72; }
+.desk-front .desk-title { box-shadow: inset 0 -2px 0 var(--accent); }
+.desk-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.desk-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.desk-wbtn { flex: none; width: 30px; height: 24px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 4px; color: var(--text-dim); cursor: pointer; font-size: 14px; line-height: 1; }
+.desk-wbtn:hover { background: var(--tab-on); color: var(--text); }
+.desk-min::before { content: "\2013"; }
+.desk-max-btn::before { content: "\25a1"; font-size: 16px; }
+.desk-close::before { content: "\00d7"; font-size: 18px; }
+.desk-close:hover { background: var(--fail); color: #fff; }
+.desk-body { flex: 1; min-height: 0; overflow: auto; max-width: none; margin: 0; }
+.desk-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 58%, transparent 58%, transparent 70%, var(--line) 70%, var(--line) 78%, transparent 78%); }
+
+.taskbar { flex: none; display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 6px; background: var(--bar); border-top: 1px solid var(--line); backdrop-filter: blur(8px); position: relative; z-index: 1000; }
+html[data-taskbar="top"] .taskbar { border-top: 0; border-bottom: 1px solid var(--line); }
+.desk-start { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 8px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--tab-radius); font-weight: 700; }
+.desk-start-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 4px; background: rgba(0, 0, 0, .2); font-family: var(--display); }
+.desk-todo { flex: 0 1 auto; min-width: 0; max-width: 300px; height: 34px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--tab-radius); font-size: var(--fs-0); }
+.desk-todo-label { font-weight: 700; color: var(--accent); }
+.desk-tasks { flex: 1 1 0; min-width: 120px; display: flex; gap: 4px; overflow: hidden; }
+.desk-task { flex: 0 1 170px; min-width: 40px; height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 6px; overflow: hidden; white-space: nowrap; }
+.desk-task span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.desk-task:hover { background: var(--tab-on); }
+.desk-task-front { background: var(--tab-on); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--accent); }
+.desk-task-min { opacity: .6; }
+.desk-tray { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.desk-tray .topbar-right { margin-left: 0; gap: 6px; }
+.desk-tray .world-tabs { flex-wrap: nowrap; max-width: 22vw; overflow-x: auto; scrollbar-width: none; }
+.desk-tray #helperStatus { font-size: 0; }
+.desk-tray #helperStatus::before { margin-right: 0; }
+.desk-tray-btn { position: relative; height: 36px; min-width: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); }
+.desk-tray-btn:hover { background: var(--tab-on); }
+.desk-clock { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.desk-count { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fail); color: #fff; font-size: 11px; line-height: 16px; }
+.desk-count[hidden] { display: none; }
+
+html[data-layout="desktop"] .side-menu { position: fixed; top: auto !important; bottom: 52px; left: 6px; width: min(760px, calc(100vw - 12px)); max-height: calc(100vh - 66px) !important; z-index: 1100; }
+html[data-layout="desktop"][data-taskbar="top"] .side-menu { top: 52px !important; bottom: auto; }
+.desk-menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--fs-0); color: var(--text-dim); }
+
+.desk-pop { position: fixed; bottom: 52px; right: 6px; z-index: 1200; min-width: 260px; max-width: min(420px, calc(100vw - 12px)); max-height: 70vh; overflow: auto; padding: 10px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--line); border-radius: min(var(--radius), 10px); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+html[data-taskbar="top"] .desk-pop { top: 52px; bottom: auto; }
+.desk-menu { min-width: 220px; padding: 4px; }
+.desk-menu-item { display: block; width: 100%; padding: 7px 10px; text-align: left; background: transparent; border: 0; border-radius: 4px; color: var(--text); }
+.desk-menu-item:hover, .desk-menu-item:focus-visible { background: var(--tab-on); }
+.desk-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.desk-cal { border-collapse: collapse; margin: 0 auto 8px; }
+.desk-cal th, .desk-cal td { width: 34px; height: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.desk-cal th { color: var(--text-dim); font-weight: 600; }
+.desk-cal-today { background: var(--accent); color: var(--on-accent); border-radius: 6px; font-weight: 700; }
+.desk-note-list { display: flex; flex-direction: column; }
+.desk-note { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 4px; text-align: left; background: transparent; color: var(--text); border: 0; border-bottom: 1px solid var(--line); }
+.desk-note:hover { background: var(--tab-on); }
+.desk-toasts { position: fixed; right: 10px; bottom: 56px; z-index: 1300; display: flex; flex-direction: column; gap: 6px; }
+html[data-taskbar="top"] .desk-toasts { top: 56px; bottom: auto; }
+.desk-toast { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 300px; padding: 10px 12px; text-align: left; background: var(--panel-solid); color: var(--text); border: 1px solid var(--accent); border-radius: min(var(--radius), 10px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); animation: desk-toast-in .2s ease-out; }
+@keyframes desk-toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+html[data-motion="reduced"] .desk-toast { animation: none; }
+.desk-wp-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.desk-wp-pick { position: relative; width: 150px; height: 90px; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; align-items: flex-end; padding: 0; }
+.desk-wp-pick span { width: 100%; padding: 3px 6px; background: rgba(0, 0, 0, .55); color: #fff; font-size: var(--fs-0); text-align: left; }
+.desk-wp-on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+/* Narrow windows: one window at a time, filling the desktop, with the taskbar kept. */
+@media (max-width: 1279px) { .desk-todo { max-width: 190px; } }
+@media (max-width: 899px) {
+  .desk-win { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
+  .desk-win:not(.desk-front) { display: none; }
+  .desk-grip, .desk-todo { display: none; }
+  .desk-task span:last-child { display: none; }
+  .desk-task { flex: none; }
+}

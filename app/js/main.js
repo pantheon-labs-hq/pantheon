@@ -10,6 +10,7 @@ const TOKEN = document.querySelector('meta[name="pantheon-token"]').content;
 const DAILY = [PantheonPages.all()[0]].concat(PantheonPages.row());
 const MORE = PantheonPages.all().filter(p => p.id !== 'home' && !p.row);
 let current = 'home';
+let settingsLoaded = false;
 let lastStatus = null;
 let dataStatus = null;
 // The helper's answer about the game data, with its lists always lists (s48 audit: before any game data was
@@ -31,7 +32,10 @@ const THEMES = [
   { id: 'dune', name: 'Dune', about: 'Warm dusk, drifting sand', chips: ['#2b1a16', '#b9734a', '#f2c46d', '#fff1c2'], decor: '<div class="sun"></div>', motes: 22 },
   { id: 'tide', name: 'Tide', about: 'Deep sea teal with terracotta', chips: ['#06384a', '#2fc9b0', '#f0a35c', '#c8fff3'], decor: '<div class="shaft"></div>', motes: 16 },
   { id: 'wash', name: 'Watercolour', about: 'Light paper with rose and teal washes', chips: ['#fbf8f3', '#e0566b', '#4fa3a5', '#2a2a35'], decor: '<div class="paper"></div>', motes: 8 },
-  { id: 'quiet', name: 'Quiet', about: 'Plain, no decoration or motion', chips: ['#12151b', '#1a1f28', '#6fc3d6', '#e6e9ef'], decor: '', motes: 0 }
+  { id: 'quiet', name: 'Quiet', about: 'Plain, no decoration or motion', chips: ['#12151b', '#1a1f28', '#6fc3d6', '#e6e9ef'], decor: '', motes: 0 },
+  // (Plan 54, asked: "include a 1999 theme") A late-90s desktop: mint taskbar, grey windows, sky and hill. Drawn by
+  // Pantheon itself, after the kind of look of the game's 1999 PC, nothing taken from it.
+  { id: 'y1999', name: '1999', about: 'A late-90s desktop: mint taskbar, grey windows, sky and hill', chips: ['#8fc4e8', '#cfe6d6', '#c0c0b8', '#1b2a1e'], decor: '', motes: 0 }
 ];
 const MOTION = [
   { id: 'auto', name: 'Follow Windows' },
@@ -114,6 +118,8 @@ function applyTheme() {
     mote.style.animationDelay = (-Math.random() * 24) + 's';
     fx.append(mote);
   }
+  // (Plan 54) The desktop goes on or off, and follows its options (app/js/desktop.js).
+  if (typeof deskApply === 'function') deskApply();
 }
 
 // Plan 25: how Pantheon opened on this start ({ mode: 'window' | 'browser' | 'none', why, open }), from the helper.
@@ -123,6 +129,8 @@ const IN_OWN_WINDOW = /\bPantheonWindow\b/.test(navigator.userAgent);
 
 async function loadSettings() {
   try { const answer = await api('/api/settings'); userSettings = answer.settings; windowInfo = answer.window || null; } catch (e) { /* keep defaults */ }
+  // (Plan 54) The desktop waits for the saved settings, so it opens with the windows where they were left.
+  settingsLoaded = true;
   applyTheme();
   drawTextSize();
   if (typeof cephalonMount === 'function') cephalonMount();   // the local AI's mark, when it is switched on
@@ -224,6 +232,8 @@ function renderSettings() {
         el('p', { class: 'dim' }, 'The screens Pantheon draws as the game does (the Helminth and Archon Shards, Nightwave, the Foundry and Void Relics, the 1999 calendar, the Focus tree, the Plexus, the upgrade bench and its questions): in the game\'s own colours, or in this theme\'s. Their layout stays the game\'s either way; greens and reds keep their meaning.'), gameLookRow),
       perfSection(),
       renderIconAndShortcuts()] },
+    // (Plan 54) The layout (Desktop or Pages) and the desktop's own settings.
+    { id: 'desktop', label: 'Desktop', draw: () => typeof renderDesktopSettings === 'function' ? renderDesktopSettings() : [] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
     { id: 'data', label: 'Data and sites', draw: () => [renderKeepRules(), renderWikiData(), renderOutsideSites(), renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
@@ -3168,6 +3178,8 @@ function mimirSignature() {
 function show(id) {
   // (Plan 51) Norns folded into Janus: its old page id opens Janus on the Changes tab.
   if (id === 'norns') { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'changed'); id = 'janus'; }
+  // (Plan 54) On the desktop the page's window comes forward first, and the page draws into it.
+  if (typeof deskFocus === 'function') deskFocus(id);
   current = id;
   renderNav();
   // The browser tab names the open module (session 15.5): "Kairos · Timing — Pantheon"; home is just "Pantheon".

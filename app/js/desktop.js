@@ -1,0 +1,431 @@
+// Plan 54: Pantheon as a desktop. Asked: "the whole UI put into the POM-2 UI. Make the whole thing a virtual desktop
+// with windows, apps, settings, task bar, clock, notifications, start menu, etc.", then "Desktop by default" and
+// "default to the user's active Pantheon theme, but include a 1999 theme".
+//
+// How pages fit in: every page draws into the element with the id "main" (show() in main.js). On the desktop each
+// open page has a window of its own, and the id "main" belongs to the body of the window in front, so a page's code
+// is the same in both layouts. Windows behind keep their last drawing; one is drawn again when it is opened from the
+// Start menu, the taskbar or an icon. The pure parts (saved layout, places, snapping, stacking) are in
+// engine/desktop.js.
+'use strict';
+
+const desk = { on: false, d: null, wins: {}, saveTimer: 0, notes: [], seen: {}, moved: [], pagesMain: null, pop: null, tick: 0 };
+
+function deskWanted() { return typeof userSettings !== 'undefined' && userSettings && (userSettings.layout || 'desktop') === 'desktop'; }
+function deskActive() { return desk.on; }
+function deskPageList() { return typeof PantheonPages !== 'undefined' ? PantheonPages.all() : []; }
+function deskPage(id) { return deskPageList().find(p => p.id === id) || { id, name: id, menu: id, job: '' }; }
+function deskTitle(id) { const p = deskPage(id); return id === 'home' ? 'Home' : p.name + (p.job ? ' \u00b7 ' + p.job : ''); }
+function deskArea() { const a = document.getElementById('deskArea'); const r = a ? a.getBoundingClientRect() : { width: 1200, height: 800 }; return { w: Math.round(r.width), h: Math.round(r.height) }; }
+function deskMonogram(id) { const p = deskPage(id); return el('span', { class: 'desk-mono', 'aria-hidden': 'true' }, (id === 'home' ? 'P' : (p.name || '?').charAt(0)).toUpperCase()); }
+
+// Called by applyTheme (main.js) whenever the settings change: the desktop goes on or off, and follows its options.
+function deskApply() {
+  if (typeof document === 'undefined' || typeof settingsLoaded === 'undefined' || !settingsLoaded) return;
+  if (deskWanted() && !desk.on) deskEnter();
+  else if (!deskWanted() && desk.on) deskLeave();
+  else if (desk.on) deskOptions();
+}
+
+// ---- Going in and out of the desktop ----
+function deskEnter() {
+  const pages = deskPageList().map(p => p.id);
+  desk.d = PantheonDesktop.clean(userSettings.desktop || '', pages);
+  desk.on = true;
+  document.documentElement.dataset.layout = 'desktop';
+  desk.pagesMain = document.getElementById('main');
+  desk.pagesMain.id = 'mainPages';
+  const root = el('div', { id: 'desk', class: 'desk' },
+    el('div', { id: 'deskArea', class: 'desk-area', oncontextmenu: e => { if (e.target.id === 'deskArea' || e.target.classList.contains('desk-icons')) deskBackMenu(e); } },
+      el('div', { class: 'desk-icons', id: 'deskIcons', role: 'list', 'aria-label': 'Pages on the desktop' })),
+    el('div', { id: 'deskToasts', class: 'desk-toasts', role: 'status', 'aria-live': 'polite' }),
+    deskTaskbar());
+  document.body.append(root);
+  // The header's parts move into the taskbar while the desktop is on, and back after: their own code finds them by id.
+  const move = (node, into) => { if (!node || !into) return; desk.moved.push([node, node.parentNode, node.nextSibling]); into.append(node); };
+  const btn = document.getElementById('menuButton');
+  desk.startLabel = [...btn.childNodes];
+  btn.replaceChildren(el('span', { class: 'desk-start-mark', 'aria-hidden': 'true' }, 'P'), el('span', {}, 'Start'));
+  btn.classList.add('desk-start');
+  btn.setAttribute('aria-label', 'Start');
+  move(btn, document.getElementById('deskStartSpot'));
+  move(document.querySelector('.topbar-right'), document.getElementById('deskTray'));
+  move(document.getElementById('helperStatus'), document.getElementById('deskTray'));
+  const foot = el('div', { class: 'desk-menu-foot', id: 'deskMenuFoot' });
+  document.getElementById('sideMenu').append(foot);
+  move(document.getElementById('textSize'), foot);
+  move(document.getElementById('versionInfo'), foot);
+  document.getElementById('deskTray').append(document.getElementById('deskBell'), document.getElementById('deskClock'));
+  deskIcons();
+  for (const id of desk.d.stack) deskMake(id, desk.d.windows[id]);
+  deskOptions();
+  // Each window shown is drawn, back to front, so the one in front is drawn last and stays in front.
+  const shown = desk.d.stack.filter(id => !desk.d.windows[id].min);
+  if (!desk.d.opened && !desk.d.stack.length) show(current || 'home');
+  else if (shown.length) for (const id of shown) show(id);
+  else deskSetMain(null);
+  deskWatch();
+  desk.tick = setInterval(deskWatch, 15000);
+}
+
+function deskLeave() {
+  clearInterval(desk.tick);
+  deskPopClose();
+  if (typeof toggleMenu === 'function') toggleMenu(false);
+  for (const [node, parent, next] of desk.moved.reverse()) parent.insertBefore(node, next && next.parentNode === parent ? next : null);
+  desk.moved = [];
+  const btn = document.getElementById('menuButton');
+  btn.classList.remove('desk-start');
+  btn.removeAttribute('aria-label');
+  if (desk.startLabel) btn.replaceChildren(...desk.startLabel);
+  const foot = document.getElementById('deskMenuFoot'); if (foot) foot.remove();
+  const root = document.getElementById('desk'); if (root) root.remove();
+  for (const w of Object.values(desk.wins)) w.body.removeAttribute('id');
+  desk.wins = {};
+  desk.on = false;
+  desk.pagesMain.id = 'main';
+  delete document.documentElement.dataset.layout;
+  delete document.documentElement.dataset.taskbar;
+  show(current || 'home');
+}
+
+// The desktop's own options: wallpaper, taskbar at the top or bottom, the To do, the clock.
+function deskOptions() {
+  const root = document.getElementById('desk'); if (!root) return;
+  root.className = 'desk wp-' + desk.d.wallpaper;
+  document.documentElement.dataset.taskbar = desk.d.taskbarTop ? 'top' : 'bottom';
+  deskClockDraw();
+  deskToDoDraw();
+}
+
+// The id "main" goes to the body of the window in front (or, with none, to the hidden page area of the Pages layout).
+function deskSetMain(body) {
+  const had = document.getElementById('main'); if (had && had !== body) had.removeAttribute('id');
+  if (body) body.id = 'main'; else desk.pagesMain.id = 'main';
+}
+
+// ---- Windows ----
+function deskMake(id, rect) {
+  if (desk.wins[id]) return desk.wins[id];
+  const r = rect || PantheonDesktop.place(Object.values(desk.d.windows), deskArea());
+  desk.d.windows[id] = Object.assign({ min: false, max: false }, desk.d.windows[id] || {}, r);
+  const body = el('div', { class: 'main desk-body' });
+  const btn = (label, cls, fn) => el('button', { class: 'desk-wbtn ' + cls, type: 'button', title: label, 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } });
+  const title = el('div', { class: 'desk-title', tabindex: '0', title: 'Drag to move. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it.' },
+    deskMonogram(id), el('span', { class: 'desk-title-text' }, deskTitle(id)),
+    btn('Minimise', 'desk-min', () => deskMinimise(id)), btn('Maximise', 'desk-max-btn', () => deskMaxToggle(id)), btn('Close', 'desk-close', () => deskClose(id)));
+  const grip = el('div', { class: 'desk-grip', 'aria-hidden': 'true' });
+  const win = el('section', { class: 'desk-win', 'data-page': id, 'aria-label': deskTitle(id) }, title, body, grip);
+  win.addEventListener('pointerdown', () => { if (deskFront() !== id) deskRaise(id); }, true);
+  deskDrag(id, title, false);
+  deskDrag(id, grip, true);
+  title.addEventListener('dblclick', e => { if (!e.target.closest('button')) deskMaxToggle(id); });
+  title.addEventListener('keydown', e => {
+    const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!k) { if (e.key === 'Enter') deskMaxToggle(id); return; }
+    e.preventDefault();
+    const w = desk.d.windows[id];
+    const next = e.shiftKey ? { x: w.x, y: w.y, w: w.w + k[0] * 24, h: w.h + k[1] * 24 } : { x: w.x + k[0] * 24, y: w.y + k[1] * 24, w: w.w, h: w.h };
+    Object.assign(w, PantheonDesktop.clamp(next, deskArea()), { max: false });
+    deskPlace(id); deskSaveSoon();
+  });
+  document.getElementById('deskArea').append(win);
+  desk.wins[id] = { win, body, title };
+  deskPlace(id);
+  deskTasks();
+  return desk.wins[id];
+}
+
+function deskPlace(id) {
+  const w = desk.d.windows[id], n = desk.wins[id]; if (!w || !n) return;
+  n.win.style.left = w.x + 'px'; n.win.style.top = w.y + 'px'; n.win.style.width = w.w + 'px'; n.win.style.height = w.h + 'px';
+  n.win.classList.toggle('desk-maxed', !!w.max);
+  n.win.hidden = !!w.min;
+  n.win.style.zIndex = String(10 + desk.d.stack.indexOf(id));
+}
+
+function deskFront() { const s = desk.d ? desk.d.stack.filter(id => desk.d.windows[id] && !desk.d.windows[id].min) : []; return s[s.length - 1] || null; }
+
+// Called by show(id): the page's window is made (or shown again) and brought to the front before the page draws.
+function deskFocus(id) {
+  if (!desk.on) return;
+  deskMake(id);
+  desk.d.windows[id].min = false;
+  deskRaise(id, true);
+  deskSaveSoon();
+}
+
+// To the front without drawing again (a press inside a window behind brings it forward and keeps what it shows).
+function deskRaise(id, quiet) {
+  // A window never drawn yet (it was minimised when Pantheon opened) is drawn as it comes forward.
+  if (!quiet && desk.wins[id] && !desk.wins[id].body.childNodes.length) { show(id); return; }
+  desk.d.stack = PantheonDesktop.toFront(desk.d.stack, id);
+  for (const k of Object.keys(desk.wins)) { deskPlace(k); desk.wins[k].win.classList.toggle('desk-front', k === id); }
+  deskSetMain(desk.wins[id].body);
+  if (!quiet) {
+    current = id;
+    if (typeof renderNav === 'function') renderNav();
+    const appName = typeof appUpdate !== 'undefined' && appUpdate && appUpdate.developer ? 'Pantheon (dev build)' : 'Pantheon';
+    document.title = id === 'home' ? appName : deskTitle(id) + ' \u2014 ' + appName;
+    deskSaveSoon();
+  }
+  deskTasks();
+}
+
+function deskAfterGone(id) {
+  if (deskFront()) { if (current !== deskFront()) deskRaise(deskFront()); else deskTasks(); }
+  else { for (const k of Object.keys(desk.wins)) desk.wins[k].win.classList.remove('desk-front'); deskSetMain(null); deskTasks(); }
+}
+
+function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
+function deskMaxToggle(id) { const w = desk.d.windows[id]; w.max = !w.max; deskPlace(id); deskSaveSoon(); }
+function deskClose(id) {
+  const n = desk.wins[id]; if (!n) return;
+  n.win.remove();
+  delete desk.wins[id]; delete desk.d.windows[id];
+  desk.d.stack = desk.d.stack.filter(s => s !== id);
+  deskAfterGone(id);
+  deskSaveSoon();
+}
+
+// Moving by the title bar (let go at an edge: snapped) and sizing by the corner.
+function deskDrag(id, handle, sizing) {
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const w = desk.d.windows[id], area = deskArea(), box = document.getElementById('deskArea').getBoundingClientRect();
+    const start = { px: e.clientX, py: e.clientY, x: w.x, y: w.y, w: w.w, h: w.h };
+    if (w.max && !sizing) { w.max = false; start.x = w.x = Math.round(e.clientX - box.left - w.w / 2); start.y = w.y = 0; }
+    handle.setPointerCapture(e.pointerId);
+    const moveTo = ev => {
+      const dx = ev.clientX - start.px, dy = ev.clientY - start.py;
+      Object.assign(w, sizing ? { w: Math.max(PantheonDesktop.MIN_W, start.w + dx), h: Math.max(PantheonDesktop.MIN_H, start.h + dy) } : { x: start.x + dx, y: start.y + dy });
+      deskPlace(id);
+    };
+    const up = ev => {
+      handle.removeEventListener('pointermove', moveTo); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      const s = sizing ? null : PantheonDesktop.snap({ x: ev.clientX - box.left, y: ev.clientY - box.top }, area);
+      if (s && s.max) w.max = true; else Object.assign(w, PantheonDesktop.clamp(s || w, area));
+      deskPlace(id); deskSaveSoon();
+    };
+    handle.addEventListener('pointermove', moveTo); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+  });
+}
+
+// ---- Saving the layout (in the helper's settings; not through saveSettings, which would draw Settings again) ----
+function deskSaveSoon() {
+  clearTimeout(desk.saveTimer);
+  desk.saveTimer = setTimeout(async () => {
+    if (!desk.on) return;
+    const text = PantheonDesktop.save(desk.d);
+    if (text === userSettings.desktop) return;
+    userSettings.desktop = text;
+    try { await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ desktop: text }) }); } catch (e) { /* kept for this run */ }
+  }, 700);
+}
+
+// A desktop option changed in Settings or a menu.
+function deskSet(key, value) { if (!desk.d) return; desk.d[key] = value; deskOptions(); deskSaveSoon(); if (current === 'settings') show('settings'); }
+function deskReset() {
+  for (const id of Object.keys(desk.wins)) deskClose(id);
+  desk.d = PantheonDesktop.clean('', deskPageList().map(p => p.id));
+  deskIcons(); deskOptions(); show('home'); deskSaveSoon();
+}
+
+// ---- The taskbar ----
+function deskTaskbar() {
+  const bell = el('button', { class: 'desk-tray-btn desk-bell', id: 'deskBell', type: 'button', title: 'Notifications', 'aria-label': 'Notifications', onclick: e => { e.stopPropagation(); deskBellOpen(); } }, '\u{1F514}', el('span', { class: 'desk-count', id: 'deskBellCount', hidden: true }));
+  const clock = el('button', { class: 'desk-tray-btn desk-clock', id: 'deskClock', type: 'button', onclick: e => { e.stopPropagation(); deskCalendarOpen(); } });
+  return el('div', { class: 'taskbar', role: 'toolbar', 'aria-label': 'Taskbar' },
+    el('div', { id: 'deskStartSpot', class: 'desk-start-spot' }),
+    el('button', { class: 'desk-todo', id: 'deskToDo', type: 'button', hidden: true, onclick: () => show('kairos') }),
+    el('div', { class: 'desk-tasks', id: 'deskTasks', role: 'group', 'aria-label': 'Open windows' }),
+    el('div', { class: 'desk-tray', id: 'deskTray' }), bell, clock);
+}
+
+function deskTasks() {
+  const box = document.getElementById('deskTasks'); if (!box) return;
+  const front = deskFront();
+  box.replaceChildren(...Object.keys(desk.wins).map(id => el('button', {
+    class: 'desk-task' + (id === front ? ' desk-task-front' : '') + (desk.d.windows[id].min ? ' desk-task-min' : ''), type: 'button', title: deskTitle(id),
+    'aria-pressed': String(id === front),
+    onclick: () => { if (id === front) deskMinimise(id); else show(id); }
+  }, deskMonogram(id), el('span', {}, id === 'home' ? 'Home' : deskPage(id).name))));
+}
+
+// "To do": today's checklist from Kairos, as Home says it ("7 left today \u00b7 Sortie in 11 h").
+function deskToDoText(now) {
+  if (typeof kairosState === 'undefined' || !kairosState || typeof PantheonKairos === 'undefined') return null;
+  let list = null, next = null;
+  try {
+    const world = typeof kairosWorld !== 'undefined' && kairosWorld ? kairosWorld.world : null;
+    list = PantheonKairos.checklist(kairosState, now, world, kairosNightwave(world, now), kairosGame(world, now));
+    next = PantheonKairos.timeline(world, now).filter(t => t.to > now).sort((a, b) => a.to - b.to)[0] || null;
+  } catch (e) { return null; }
+  if (!list) return null;
+  return (list.left.day ? list.left.day + ' left today' : 'Today\u2019s list done') + (next && typeof kairosIn === 'function' ? ' \u00b7 ' + next.name + ' ' + kairosIn(next.to, now) : '');
+}
+function deskToDoDraw() {
+  const b = document.getElementById('deskToDo'); if (!b) return;
+  const t = desk.d.toDo ? deskToDoText(Date.now()) : null;
+  b.hidden = !t;
+  if (t) b.replaceChildren(el('span', { class: 'desk-todo-label' }, 'To do:'), ' ', t);
+}
+
+// ---- The clock and its calendar ----
+function deskClockDraw() {
+  const b = document.getElementById('deskClock'); if (!b || !desk.d) return;
+  const now = Date.now(), r = PantheonDesktop.resets(now);
+  b.textContent = PantheonDesktop.clockText(now, desk.d.clock24);
+  b.title = new Date(now).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    + '\nDaily reset: ' + PantheonDesktop.clockText(r.day, desk.d.clock24) + '\nWeekly reset: ' + new Date(r.week).toLocaleDateString(undefined, { weekday: 'long' }) + ' ' + PantheonDesktop.clockText(r.week, desk.d.clock24);
+}
+
+function deskPopOpen(node, anchor) {
+  deskPopClose();
+  node.classList.add('desk-pop');
+  document.getElementById('desk').append(node);
+  desk.pop = node;
+  if (anchor) { const a = anchor.getBoundingClientRect(); node.style.right = Math.max(4, window.innerWidth - a.right) + 'px'; }
+  const away = e => { if (!node.contains(e.target)) deskPopClose(); };
+  const esc = e => { if (e.key === 'Escape') deskPopClose(); };
+  setTimeout(() => { document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc); }, 0);
+  node._off = () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+}
+function deskPopClose() { if (desk.pop) { if (desk.pop._off) desk.pop._off(); desk.pop.remove(); desk.pop = null; } }
+
+function deskCalendarOpen(offset) {
+  const now = Date.now(), t = new Date(now), at = new Date(t.getFullYear(), t.getMonth() + (offset || 0), 1);
+  const weeks = PantheonDesktop.month(at.getFullYear(), at.getMonth(), now), r = PantheonDesktop.resets(now);
+  const inText = x => (typeof kairosIn === 'function' ? kairosIn(x, now) : new Date(x).toLocaleString());
+  const pop = el('div', { class: 'desk-calendar', role: 'dialog', 'aria-label': 'Calendar' },
+    el('div', { class: 'desk-cal-head' },
+      el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month before', onclick: () => deskCalendarOpen((offset || 0) - 1) }, '\u2039'),
+      el('strong', {}, at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })),
+      el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month after', onclick: () => deskCalendarOpen((offset || 0) + 1) }, '\u203a')),
+    el('table', { class: 'desk-cal' }, el('thead', {}, el('tr', {}, ...['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => el('th', {}, d)))),
+      el('tbody', {}, ...weeks.map(w => el('tr', {}, ...w.map(c => el('td', { class: c && c.today ? 'desk-cal-today' : '' }, c ? String(c.d) : '')))))),
+    el('p', { class: 'dim' }, 'Daily reset ' + inText(r.day) + '. Weekly reset ' + inText(r.week) + '.'),
+    el('button', { class: 'button', type: 'button', onclick: () => { deskPopClose(); show('kairos'); } }, 'Open Kairos'));
+  deskPopOpen(pop, document.getElementById('deskClock'));
+}
+
+// ---- Notifications: a toast above the tray, and the bell's list (this run only, newest first) ----
+function deskNotify(key, text, page) {
+  if (!desk.on || desk.seen[key]) return;
+  desk.seen[key] = true;
+  const note = { key, text, page, at: Date.now(), read: false };
+  desk.notes.unshift(note);
+  desk.notes = desk.notes.slice(0, 50);
+  deskBellCount();
+  const toast = el('button', { class: 'desk-toast', type: 'button', onclick: () => { note.read = true; deskBellCount(); toast.remove(); if (page) show(page); } }, el('strong', {}, 'Pantheon'), el('span', {}, text));
+  const box = document.getElementById('deskToasts'); if (!box) return;
+  box.append(toast);
+  setTimeout(() => toast.remove(), 7000);
+}
+function deskBellCount() {
+  const n = desk.notes.filter(x => !x.read).length, c = document.getElementById('deskBellCount');
+  if (c) { c.hidden = !n; c.textContent = String(n); }
+}
+function deskBellOpen() {
+  for (const n of desk.notes) n.read = true;
+  deskBellCount();
+  const pop = el('div', { class: 'desk-notes', role: 'dialog', 'aria-label': 'Notifications' },
+    el('div', { class: 'desk-cal-head' }, el('strong', {}, 'Notifications'),
+      desk.notes.length ? el('button', { class: 'button button-quiet', type: 'button', onclick: () => { desk.notes = []; deskBellOpen(); } }, 'Clear all') : null),
+    desk.notes.length ? el('div', { class: 'desk-note-list' }, ...desk.notes.map(n => el('button', { class: 'desk-note', type: 'button', onclick: () => { deskPopClose(); if (n.page) show(n.page); } },
+      el('span', {}, n.text), el('span', { class: 'dim' }, PantheonDesktop.clockText(n.at, desk.d.clock24)))))
+      : el('p', { class: 'dim' }, 'Nothing new. What Pantheon has to tell you shows here.'));
+  deskPopOpen(pop, document.getElementById('deskBell'));
+}
+
+// What Pantheon already tells (on Home and in its pages), said once a run as a notification.
+function deskWatch() {
+  if (!desk.on) return;
+  deskClockDraw();
+  deskToDoDraw();
+  try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', 'janus'); } catch (e) { }
+  try { if (typeof deCheckLine === 'function' && deCheckLine(true) && deCheckState.report) deskNotify('decheck-' + deCheckState.report.at, deCheckLine(true).textContent, 'hermes'); } catch (e) { }
+  try { if (typeof appUpdateAvailable === 'function' && appUpdateAvailable()) deskNotify('update-' + appUpdate.latest, 'Pantheon ' + appUpdate.latest + ' is available.', 'settings'); } catch (e) { }
+}
+
+// ---- The desktop's icons: pinned pages, dragged to arrange, a menu on right-click ----
+function deskIcons() {
+  const box = document.getElementById('deskIcons'); if (!box) return;
+  box.replaceChildren(...desk.d.pinned.map(id => {
+    const p = deskPage(id);
+    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, title: deskTitle(id) + (p.does ? ': ' + p.does : ''),
+      ondblclick: () => show(id), onkeydown: e => { if (e.key === 'Enter') show(id); },
+      oncontextmenu: e => { e.preventDefault(); deskMenu(e, [['Open', () => show(id)], ['Unpin from the desktop', () => deskPin(id, false)]]); } },
+      deskMonogram(id), el('span', { class: 'desk-icon-name' }, id === 'home' ? 'Home' : p.name), el('span', { class: 'desk-icon-job' }, id === 'home' ? '' : (p.menu || '')));
+    b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; });
+    b.addEventListener('dragover', e => e.preventDefault());
+    b.addEventListener('drop', e => {
+      e.preventDefault();
+      const from = e.dataTransfer.getData('text/plain'); if (!from || from === id) return;
+      const list = desk.d.pinned.filter(x => x !== from); list.splice(list.indexOf(id), 0, from);
+      desk.d.pinned = list; deskIcons(); deskSaveSoon();
+    });
+    return b;
+  }));
+}
+function deskPin(id, on) {
+  desk.d.pinned = desk.d.pinned.filter(x => x !== id).concat(on ? [id] : []);
+  deskIcons(); deskSaveSoon();
+}
+
+function deskMenu(e, items) {
+  const m = el('div', { class: 'desk-menu', role: 'menu' }, ...items.map(([label, fn]) => el('button', { type: 'button', role: 'menuitem', class: 'desk-menu-item', onclick: () => { deskPopClose(); fn(); } }, label)));
+  deskPopOpen(m);
+  m.style.left = Math.min(e.clientX, window.innerWidth - 240) + 'px';
+  m.style.top = Math.min(e.clientY, window.innerHeight - 40 - items.length * 34) + 'px';
+  m.style.bottom = 'auto'; m.style.right = 'auto';
+  const first = m.querySelector('button'); if (first) first.focus();
+}
+
+const DESK_WALLPAPERS = { theme: 'The theme\u2019s own', hill: 'Sky and hill', grid: 'Blueprint grid', stars: 'Night sky', none: 'Plain' };
+function deskBackMenu(e) {
+  e.preventDefault();
+  deskMenu(e, Object.entries(DESK_WALLPAPERS).map(([id, name]) => [(desk.d.wallpaper === id ? '\u2713 ' : '') + 'Wallpaper: ' + name, () => deskSet('wallpaper', id)])
+    .concat([['Desktop settings', () => { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('settings', 'desktop'); show('settings'); }]]));
+}
+
+// In the Start menu, a page's right-click pins it to the desktop.
+document.addEventListener('contextmenu', e => {
+  if (!desk.on) return;
+  const item = e.target.closest && e.target.closest('#sideNav .side-item');
+  if (!item || !item.dataset.page) return;
+  const id = item.dataset.page, pinned = desk.d.pinned.indexOf(id) >= 0;
+  e.preventDefault();
+  deskMenu(e, [['Open', () => { show(id); toggleMenu(false); }], [pinned ? 'Unpin from the desktop' : 'Pin to the desktop', () => deskPin(id, !pinned)]]);
+});
+
+// Ctrl+` brings the next window forward (Shift goes the other way).
+document.addEventListener('keydown', e => {
+  if (!desk.on || !e.ctrlKey || e.key !== '`') return;
+  e.preventDefault();
+  const id = PantheonDesktop.cycle(desk.d.stack, desk.d.windows, e.shiftKey);
+  if (id) show(id);
+});
+window.addEventListener('resize', () => { if (!desk.on) return; const a = deskArea(); for (const id of Object.keys(desk.wins)) { Object.assign(desk.d.windows[id], PantheonDesktop.clamp(desk.d.windows[id], a)); deskPlace(id); } });
+
+// ---- Settings > Desktop ----
+function renderDesktopSettings() {
+  const choice = (label, on, fn) => el('button', { class: 'button' + (on ? '' : ' button-quiet'), type: 'button', 'aria-pressed': String(!!on), onclick: fn }, label);
+  const layout = userSettings.layout || 'desktop';
+  const out = [el('section', { class: 'section' }, el('h2', {}, 'Layout'),
+    el('p', { class: 'dim' }, 'Desktop: each page in a window of its own, with a taskbar, a Start menu, a clock and notifications. Pages: one page at a time under the header.'),
+    el('div', { class: 'row' }, choice('Desktop', layout === 'desktop', () => saveSettings({ layout: 'desktop' })), choice('Pages', layout === 'pages', () => saveSettings({ layout: 'pages' }))))];
+  if (!desk.on) { out.push(el('p', { class: 'dim' }, 'The desktop\u2019s own settings show here when the Desktop layout is on.')); return out; }
+  const d = desk.d;
+  out.push(el('section', { class: 'section' }, el('h2', {}, 'Wallpaper'),
+    el('p', { class: 'dim' }, 'The look follows your theme (Settings, Look); the 1999 theme is a late-90s desktop.'),
+    el('div', { class: 'desk-wp-row' }, ...Object.entries(DESK_WALLPAPERS).map(([id, name]) => el('button', { class: 'desk-wp-pick wp-' + id + (d.wallpaper === id ? ' desk-wp-on' : ''), type: 'button', 'aria-pressed': String(d.wallpaper === id), onclick: () => deskSet('wallpaper', id) }, el('span', {}, name))))));
+  out.push(el('section', { class: 'section' }, el('h2', {}, 'Taskbar'),
+    el('div', { class: 'row' }, el('span', {}, 'Place:'), choice('Bottom', !d.taskbarTop, () => deskSet('taskbarTop', false)), choice('Top', d.taskbarTop, () => deskSet('taskbarTop', true))),
+    el('div', { class: 'row' }, el('span', {}, 'Clock:'), choice('12 hours', !d.clock24, () => deskSet('clock24', false)), choice('24 hours', d.clock24, () => deskSet('clock24', true))),
+    el('div', { class: 'row' }, el('span', {}, 'To do (today\u2019s list from Kairos):'), choice('Shown', d.toDo, () => deskSet('toDo', true)), choice('Hidden', !d.toDo, () => deskSet('toDo', false)))));
+  out.push(el('section', { class: 'section' }, el('h2', {}, 'Windows and icons'),
+    el('p', { class: 'dim' }, 'Pin a page from the Start menu with a right-click; drag icons to arrange them. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
+    el('button', { class: 'button button-quiet', type: 'button', onclick: deskReset }, 'Close every window and put the icons back')));
+  return out;
+}

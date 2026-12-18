@@ -517,7 +517,9 @@ function Update-PantheonDeDropsWatch {
     [void](Start-PantheonDataJob -State $State -DeDropsOnly)
 }
 
-$script:Themes = @('vitruvian', 'pantheon', 'nocturne', 'dune', 'tide', 'wash', 'quiet')
+$script:Themes = @('vitruvian', 'pantheon', 'nocturne', 'dune', 'tide', 'wash', 'quiet', 'y1999')
+# (Plan 54, asked: "Desktop by default") Each page in a window of its own, or one page at a time.
+$script:Layouts = @('desktop', 'pages')
 $script:MotionModes = @('auto', 'reduced', 'full')
 # (s57) The re-created game screens: in the game's own colours, or in the theme's (app/css/game-themed.css).
 $script:GameLooks = @('game', 'theme')
@@ -589,7 +591,10 @@ function Get-PantheonUserSettings {
         gameUpdaterWakeUntil = '17:00'
         # (s57, the owner) Pantheon's own updates from GitHub: looking for them is on (one plain request every 6 hours),
         # installing them by itself is opt-in.
-        appUpdateCheck = 'on'; appAutoUpdate = 'off' }
+        appUpdateCheck = 'on'; appAutoUpdate = 'off'
+        # (Plan 54) The layout, and the desktop's windows, icons and options as the page saves them (JSON text, cleaned
+        # by the page on read).
+        layout = 'desktop'; desktop = '' }
     $path = Join-Path $Settings.ConfigRoot 'settings.json'
     if (Test-Path -LiteralPath $path) {
         try {
@@ -600,6 +605,8 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'fxRate' -and $script:FxRates -contains $saved.fxRate) { $result.fxRate = [string]$saved.fxRate }
             if ($saved.PSObject.Properties.Name -contains 'fxPause' -and $script:FxPauses -contains $saved.fxPause) { $result.fxPause = [string]$saved.fxPause }
             if ($saved.PSObject.Properties.Name -contains 'stageScale' -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
+            if ($saved.PSObject.Properties.Name -contains 'layout' -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
+            if ($saved.PSObject.Properties.Name -contains 'desktop' -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
             if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
             if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
@@ -2250,6 +2257,14 @@ function Invoke-PantheonApi {
                     'fxRate' { if ($script:FxRates -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown effects rate' }; return }; $changes.fxRate = [string]$p.Value }
                     'fxPause' { if ($script:FxPauses -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.fxPause = [string]$p.Value }
                     'stageScale' { if ($script:StageScales -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown screen scaling' }; return }; $changes.stageScale = [string]$p.Value }
+                    'layout' { if ($script:Layouts -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use desktop or pages' }; return }; $changes.layout = [string]$p.Value }
+                    'desktop' {
+                        # The desktop's layout: a JSON object as text, 16 000 characters at most.
+                        $okDesk = $p.Value -is [string] -and $p.Value.Length -le 16000
+                        if ($okDesk) { try { $okDesk = (ConvertFrom-Json -InputObject $p.Value) -is [System.Management.Automation.PSCustomObject] } catch { $okDesk = $false } }
+                        if (-not $okDesk) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Not a desktop layout' }; return }
+                        $changes.desktop = [string]$p.Value
+                    }
                     'alecaframe' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.alecaframe = [string]$p.Value }
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }
                     { $_ -eq 'deCheck' -or $_ -eq 'deFill' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }

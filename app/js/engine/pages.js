@@ -177,6 +177,7 @@
     ],
     settings: [
       { id: 'look', label: 'Look', words: 'look theme motion performance' },
+      { id: 'desktop', label: 'Desktop', words: 'desktop layout pages windows taskbar start menu wallpaper clock notifications to do pin icons' },
       { id: 'window', label: 'Window', words: 'window text size' },
       { id: 'data', label: 'Data and sites', words: 'data sites wiki trade prices' },
       { id: 'updates', label: 'Warframe updates', words: 'warframe updates' },

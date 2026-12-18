@@ -330,7 +330,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     # --- Settings (theme and motion) ---
     $setAuth = @{ 'X-Pantheon-Token' = $token }
     $s0 = (Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json
-    Test-Check 'default theme is Vitruvian Blueprint, motion follows Windows' { $s0.settings.theme -eq 'vitruvian' -and $s0.settings.motion -eq 'auto' -and @($s0.themes).Count -eq 7 }
+    Test-Check 'default theme is Vitruvian Blueprint, motion follows Windows' { $s0.settings.theme -eq 'vitruvian' -and $s0.settings.motion -eq 'auto' -and @($s0.themes).Count -eq 8 }
     $s1 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"theme":"nocturne","motion":"reduced"}'
     Test-Check 'theme and motion saved' { $s1.Status -eq 200 -and (($s1.Body | ConvertFrom-Json).settings.theme -eq 'nocturne') }
     Test-Check 'settings file written in the scratch config folder' { (Get-Content (Join-Path $env:PANTHEON_CONFIG 'settings.json') -Raw) -match '"nocturne"' }
@@ -2220,6 +2220,27 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $tried = @{}; $tried[$ka] = (Get-PantheonLocalDay -Ms $nowD)
         $again = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried $tried
         $first -eq $ka -and $null -eq $again
+    }
+    # Plan 54: the desktop layout is the default; its saved layout is JSON text kept as sent; the 1999 theme is known.
+    Test-Check 'Desktop: the layout is Desktop by default and can be Pages; the desktop layout is kept as sent, and anything but a small JSON object is refused' {
+        $set = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $layout = '{"windows":{"kairos":{"x":120,"y":16,"w":900,"h":600}},"stack":["kairos"],"pinned":["home"],"wallpaper":"hill","opened":true}'
+        $saved = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ desktop = $layout; layout = 'pages' } | ConvertTo-Json -Compress)
+        $now2 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $badLayout = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"layout":"tiles"}'
+        $notJson = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ desktop = '{not json' } | ConvertTo-Json -Compress)
+        $notObject = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ desktop = '[1,2]' } | ConvertTo-Json -Compress)
+        $tooBig = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ desktop = '{"x":"' + ('a' * 16100) + '"}' } | ConvertTo-Json -Compress)
+        [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"layout":"desktop"}')
+        $set.layout -eq 'desktop' -and $set.desktop -eq '' -and $saved.Status -eq 200 -and $now2.layout -eq 'pages' -and $now2.desktop -eq $layout -and
+            $badLayout.Status -eq 400 -and $notJson.Status -eq 400 -and $notObject.Status -eq 400 -and $tooBig.Status -eq 400
+    }
+    Test-Check 'Desktop: the 1999 theme is one of the themes, and can be chosen' {
+        $all = (Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json
+        $pick = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"theme":"y1999"}'
+        $now2 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"theme":"vitruvian"}')
+        @($all.themes) -contains 'y1999' -and $pick.Status -eq 200 -and $now2.theme -eq 'y1999'
     }
     # --- Connect account by login (throwaway browser; cookies come from the override, no real browser) ---
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Connect.psm1') -Force
