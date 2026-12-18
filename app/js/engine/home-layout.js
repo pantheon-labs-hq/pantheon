@@ -105,13 +105,15 @@
   }
 
   // Home's context card for the local AI (plan 56's PantheonPageContext): which widgets are shown and the key figures
-  // they drew, in the order shown. Never a name or an account detail: no account name, Mastery Rank, glyph, item
-  // counts or build names (the "Your account" and "Build of the day" widgets add nothing but their being shown).
+  // they drew, in the order shown. Never a name or an account detail: no account name, Mastery Rank, glyph, counts of
+  // items owned or levelling, or build names (the "Your account" and "Build of the day" widgets add nothing but their
+  // being shown; BH3-050). Lifetime rows are chosen by key: hours, missions, kills.
   // ids: the widgets shown; facts: what the widgets drew ({ done: [d, t], week: [d, t], standingLeft, goalsOpen,
   // goalsReady, closest, next: { name, in }, cycles: [{ name, state }], mastered (share 0..1), levelling,
   // spiral: { in, mood }, lifetime: [{ label, text }], lastMission: { kind, outcome }, deCheck, states: { ok, of } });
-  // arranging: true while the player is arranging.
-  function card(ids, facts, arranging) {
+  // arranging: true while the player is arranging; shownCount: how many widgets are on Home, drawn or empty (BH3-039).
+  const LIFETIME_KEYS = ['hours', 'missions', 'kills'];
+  function card(ids, facts, arranging, shownCount) {
     const f = facts || {}, list = (Array.isArray(ids) ? ids : []).filter(id => BY_ID.has(id)), on = id => list.indexOf(id) >= 0;
     const numbers = [], notes = [], add = (what, value) => { if (value != null && value !== '') numbers.push({ what, value }); };
     for (const id of list) {
@@ -121,17 +123,24 @@
       if (id === 'standing' && typeof f.standingLeft === 'number') add('Standing left today', f.standingLeft);
       if (id === 'goals' && typeof f.goalsOpen === 'number') { add('Goals open', f.goalsOpen); if (typeof f.goalsReady === 'number') add('Goals ready to build or buy', f.goalsReady); }
       if (id === 'closest-goals' && typeof f.closest === 'number') add('Closest goals shown', f.closest);
-      if (id === 'mastery' && typeof f.mastered === 'number') { add('Share of the game mastered', Math.round(f.mastered * 100) + '%'); if (typeof f.levelling === 'number') add('Owned, still levelling', f.levelling); }
+      if (id === 'mastery' && typeof f.mastered === 'number') add('Share of the game mastered', Math.round(f.mastered * 100) + '%');
       if (id === 'spiral' && f.spiral && f.spiral.in) add('Next Spiral Forecast match', f.spiral.in + (f.spiral.mood ? ' (' + f.spiral.mood + ')' : ''));
       if (id === 'last-mission' && f.lastMission && (f.lastMission.kind || f.lastMission.outcome)) add('Last mission', [f.lastMission.kind, f.lastMission.outcome].filter(Boolean).join(', '));
-      if (id === 'lifetime' && Array.isArray(f.lifetime)) for (const x of f.lifetime.filter(x => x && x.label && !/mastery rank/i.test(x.label)).slice(0, 3)) add('Lifetime ' + String(x.label).toLowerCase(), x.text);
+      if (id === 'lifetime' && Array.isArray(f.lifetime)) for (const key of LIFETIME_KEYS) { const x = f.lifetime.find(r => r && r.key === key && r.label); if (x) add('Lifetime ' + String(x.label).toLowerCase(), x.text); }
       if (id === 'states' && f.states) add('Pantheon parts working', f.states.ok + ' of ' + f.states.of);
     }
     if (on('cycles') && Array.isArray(f.cycles) && f.cycles.length) notes.push('Cycles now: ' + f.cycles.slice(0, 6).map(c => c.name + ' ' + c.state).join(', ') + '.');
     if (on('de-check') && f.deCheck) notes.push('Home shows disagreements between the account and DE\'s public profile (see Hermes).');
-    notes.push(list.length ? 'Home shows ' + list.length + ' widgets; the player can arrange, resize, hide and add them with Arrange.' : 'Every widget on Home is hidden.');
-    return { title: 'Home (today at a glance)', tab: arranging ? 'Arranging' : '',
-      filters: [{ what: 'Widgets shown', value: list.map(id => BY_ID.get(id).name).join(', ') || 'none' }], numbers: numbers.slice(0, 12), notes };
+    const onHome = typeof shownCount === 'number' ? shownCount : list.length;
+    notes.push(list.length ? 'Home shows ' + list.length + ' widgets; the player can arrange, resize, hide and add them with Arrange.'
+      : onHome ? 'Home has ' + onHome + ' widgets, but none has anything to show yet (no account or game data read).' : 'Every widget on Home is hidden.');
+    // (BH3-038) The names in rows short enough to be told whole (a card's value is cut at 120 characters).
+    const rows = [];
+    for (const name of list.map(id => BY_ID.get(id).name)) {
+      if (rows.length && rows[rows.length - 1].length + 2 + name.length <= 110) rows[rows.length - 1] += ', ' + name; else rows.push(name);
+    }
+    const filters = (rows.length ? rows : ['none']).map((value, i) => ({ what: i ? 'Widgets shown (more)' : 'Widgets shown', value }));
+    return { title: 'Home (today at a glance)', tab: arranging ? 'Arranging' : '', filters, numbers: numbers.slice(0, 12), notes };
   }
 
   global.PantheonHomeLayout = { SIZES, WIDGETS, MAX_TEXT, widget: id => BY_ID.get(id) || null, fresh, clean, save, shown, hidden: hiddenOnes, move, step, resize, hide, add, reset, same, ofTheDay, card };

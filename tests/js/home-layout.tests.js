@@ -96,24 +96,36 @@
   });
   T('Home widgets (plans 56, 57): Home\'s card for the assistant tells the widgets shown and their figures in their order, never a name or account detail, and goes through the page-context rules', () => {
     const facts = { done: [3, 7], week: [10, 23], next: { name: 'Daily reset', in: 'in 2 h' }, standingLeft: 12345, goalsOpen: 4, goalsReady: 1, closest: 3,
-      mastered: 0.4567, levelling: 12, cycles: [{ name: 'Earth', state: 'Day' }], lifetime: [{ label: 'Hours played', text: '1,234' }, { label: 'Mastery Rank', text: '+2' }],
+      mastered: 0.4567, levelling: 12, cycles: [{ name: 'Earth', state: 'Day' }], lifetime: [{ key: 'hours', label: 'Hours played', text: '1,234' }, { key: 'mr', label: 'Mastery Rank', text: '+2' }, { key: 'maxed', label: 'Items maxed', text: '9' }, { key: 'kills', label: 'Kills', text: '5,000' }],
       lastMission: { kind: 'Survival', outcome: 'won' }, states: { ok: 3, of: 4 }, spiral: { in: 'in 3 h', mood: 'Joy' }, accountName: 'Made-up Tenno', build: 'My secret build' };
     const c = H.card(['next', 'done', 'account', 'standing', 'goals', 'mastery', 'cycles', 'build-day', 'nope'], facts, true);
-    eq(c.numbers.map(n => n.what), ['Next reset', 'Done today', 'Done this week', 'Standing left today', 'Goals open', 'Goals ready to build or buy', 'Share of the game mastered', 'Owned, still levelling']);
+    eq(c.numbers.map(n => n.what), ['Next reset', 'Done today', 'Done this week', 'Standing left today', 'Goals open', 'Goals ready to build or buy', 'Share of the game mastered']);
     eq(c.numbers[6].value, '46%');
     ok(/Next up, Done so far, Your account/.test(c.filters[0].value) && c.tab === 'Arranging' && /Earth Day/.test(c.notes.join(' ')));
     const all = JSON.stringify(c);
-    ok(!/Made-up Tenno|secret build|nope|Hours played|Survival/.test(all));
+    ok(!/Made-up Tenno|secret build|nope|Hours played|Survival|levelling/.test(all));
     // Through the registry's own cleaning (when worker A's engine is loaded).
     const P = window.PantheonPageContext;
     if (P) {
       P.register('home-test', () => H.card(['done', 'lifetime', 'last-mission'], facts, false));
       const read = P.read('home-test');
       ok(read && read.title === 'Home (today at a glance)' && read.numbers.some(n => n.what === 'Lifetime hours played' && n.value === '1,234') && read.numbers.some(n => n.value === 'Survival, won'));
-      ok(!read.numbers.some(n => /mastery rank/i.test(n.what)));
+      ok(!read.numbers.some(n => /mastery rank|maxed/i.test(n.what)) && read.numbers.some(n => n.what === 'Lifetime kills'));
       P.forget('home-test');
     }
     eq(H.card([], {}, false).notes, ['Every widget on Home is hidden.']);
+    return true;
+  });
+
+  T('Home widgets (bug hunt 3, BH3-038, BH3-039, BH3-050): every widget shown is told whole, empty widgets are not called hidden, and no count of items is told', () => {
+    const P = window.PantheonPageContext, all = H.WIDGETS.map(w => w.id);
+    const c = H.card(all, { mastered: 0.5, levelling: 40 }, false, all.length);
+    const told = (P ? P.clean(c, 'home') : c).filters.map(f => f.value).join(', ');
+    for (const w of H.WIDGETS) ok(told.indexOf(w.name) >= 0, w.name + ' told');
+    ok(!/\u2026/.test(told) && c.filters.every(f => f.value.length <= 110));
+    ok(!c.numbers.some(n => /levelling/i.test(n.what)));
+    const empty = H.card([], {}, false, 9);
+    ok(/9 widgets, but none has anything to show yet/.test(empty.notes.join(' ')) && !/hidden/.test(empty.notes.join(' ')));
     return true;
   });
 })(window.PantheonTest);

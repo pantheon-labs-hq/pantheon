@@ -57,8 +57,8 @@ const TODAY_LAYOUT_KEY = 'pantheon.home';
 let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
 // (Plan 56) Home's context card for the local AI: the widgets drawn last and the figures they drew (no names, no
 // account details: PantheonHomeLayout.card says what goes in), told when the assistant asks.
-const todayCard = { ids: [], facts: {}, arranging: false };
-if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('home', () => PantheonHomeLayout.card(todayCard.ids, todayCard.facts, todayCard.arranging));
+const todayCard = { ids: [], facts: {}, arranging: false, shown: 0 };
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('home', () => PantheonHomeLayout.card(todayCard.ids, todayCard.facts, todayCard.arranging, todayCard.shown));
 
 // The layout in use: the one being saved, else the settings' (cleaned once per text).
 function todayLayout() {
@@ -339,7 +339,7 @@ const TODAY_WIDGETS = {
       return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'), el('div', { class: 'hero-sub' }, 'Reading your records…')); }
     let figures = [];
     try { figures = PantheonStats.headline(janusStatsFor('all', 0)); } catch (e) { figures = []; }
-    d.facts.lifetime = figures.filter(x => x.key !== 'mr').map(x => ({ label: x.label, text: x.text }));
+    d.facts.lifetime = figures.filter(x => x.key !== 'mr').map(x => ({ key: x.key, label: x.label, text: x.text }));
     const go = () => { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'all'); show('janus'); };
     const c = el('section', { class: 'hero-card today-click today-lifetime' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'),
       figures.length ? el('div', { class: 'today-life-row' }, ...figures.slice(0, 6).map(f => el('div', { class: 'today-life' }, el('b', {}, f.text), el('span', { class: 'dim' }, f.label))))
@@ -474,7 +474,7 @@ function renderToday() {
     });
   }
   out.push(grid);
-  todayCard.ids = drawn; todayCard.facts = d.facts; todayCard.arranging = editing;
+  todayCard.ids = drawn; todayCard.facts = d.facts; todayCard.arranging = editing; todayCard.shown = shown.length;
   if (!shown.length && !editing) out.push(el('p', { class: 'dim' }, 'Every part of Home is hidden. Press Arrange to add some back.'));
 
   // The hidden ones, to add back.
