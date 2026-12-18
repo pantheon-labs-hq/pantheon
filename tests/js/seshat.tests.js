@@ -116,3 +116,43 @@
       && w.rows.length === 5 && w.unknown.join() === 'Ayatan Mystery Sculpture' && w.low === 4000 + 3000 + val.low + 300 + 100 && w.high === 4000 + 3000 + val.high + 400;
   });
 })(window.PantheonTest);
+(function (T) {
+  // (wave F [28]) Seshat's other income ways, on made-up holdings.
+  const S = window.PantheonSeshat;
+  T('seshat: Ducats for spare Prime parts come from the game data\'s primeSellingPrice, times the spare count', () => {
+    const d = S.withDucats([{ id: '/p/a', name: 'A Prime Barrel', free: 2 }, { id: '/p/b', name: 'B Prime Stock', free: 1 }, { id: '/p/c', name: 'C Prime Link', free: 3 }], id => ({ '/p/a': 45, '/p/b': 100 })[id]);
+    return d.total === 190 && d.rows[0].ducats === 45 && d.rows[0].ducatsAll === 90 && d.rows[2].ducats === null && d.rows[2].ducatsAll === 0 && S.withDucats(null, null).total === 0;
+  });
+  T('seshat: the wiki\'s dissolve and sell tables (Common rank 0 = 5 Endo and 200 credits; Legendary rank 10 = 30,710 Endo; Peculiar as Uncommon, Amalgam as Rare; unknown rarity none)', () => {
+    return S.modEndo('COMMON', 0) === 5 && S.modEndo('LEGENDARY', 10) === 30710 && S.modEndo('rare', 3) === 173 && S.modEndo('PECULIAR', 1) === 25 && S.modEndo('AMALGAM', 0) === 15
+      && S.modEndo('RARE', 15) === 23033 && S.modEndo('', 0) === null && S.modCredits('COMMON', 0) === 200 && S.modCredits('UNCOMMON', 10) === 741664 && S.modCredits('LEGENDARY', 2) === 7347;
+  });
+  T('seshat: spare mods keep one copy (the best rank) unless one is fitted; arcanes, rivens, kept names and unknown rarities are apart', () => {
+    const mods = [
+      { type: '/m/serr', name: 'Serration', kind: 'Mod', groups: [{ rank: 0, count: 4, stack: true }, { rank: 10, count: 1 }] },
+      { type: '/m/vit', name: 'Vitality', kind: 'Mod', groups: [{ rank: 0, count: 2, stack: true }, { rank: 10, count: 1, installed: true }] },
+      { type: '/m/lone', name: 'Lone Mod', kind: 'Mod', groups: [{ rank: 3, count: 1 }] },
+      { type: '/m/keep', name: 'Kept Mod', kind: 'Mod', groups: [{ rank: 0, count: 9, stack: true }] },
+      { type: '/m/odd', name: 'Odd Mod', kind: 'Mod', groups: [{ rank: 0, count: 2, stack: true }] },
+      { type: '/a/grace', name: 'Arcane Grace', kind: 'Arcane', groups: [{ rank: 0, count: 3, stack: true }, { rank: 2, count: 1 }, { rank: 5, count: 1, installed: true }] }
+    ];
+    const rar = { '/m/serr': 'UNCOMMON', '/m/vit': 'COMMON', '/m/lone': 'RARE', '/m/keep': 'COMMON' };
+    const s = S.spareMods(mods, t => rar[t], ['kept mod']);
+    const a = S.spareArcanes(mods, []);
+    return s.rows.map(r => r.name + ':' + r.spare).join() === 'Serration:4,Vitality:2' && s.endo === 40 + 10 && s.credits === 2000 + 400
+      && s.unknown.join() === 'Odd Mod' && a.length === 1 && a[0].name === 'Arcane Grace' && a[0].count === 4 && a[0].ranked === 1 && S.spareArcanes(mods, ['Arcane']).length === 0;
+  });
+  T('seshat: syndicate wares for platinum: tradeable standing wares only, named as traders name them, ranked by platinum per 1,000 standing', () => {
+    const shop = { wares: [
+      { name: 'Scattered Justice (Hek)', cost: 25000, currency: 'standing', trade: true, rank: 4, types: ['/m/hek'] },
+      { name: 'Rakta Cernos', cost: 100000, currency: 'standing', trade: true, rank: 5 },
+      { name: 'Sigil', cost: 1000, currency: 'standing', trade: false },
+      { name: 'Vosfor Pack', cost: 10, currency: 'credits', trade: true },
+      { name: 'Scattered Justice (Hek)', cost: 25000, currency: 'standing', trade: true }] };
+    const rows = S.standingWares(shop);
+    const w = S.standingWorth(rows, { 'Scattered Justice': { median: 20 }, 'Rakta Cernos': { median: 50 } });
+    const w2 = S.standingWorth(rows, { 'Rakta Cernos': null });
+    return rows.map(r => r.name).join() === 'Scattered Justice,Rakta Cernos' && rows[0].id === '/m/hek' && S.marketName('Gilded Truth (Burston Prime)') === 'Gilded Truth'
+      && w[0].name === 'Scattered Justice' && w[0].perThousand === 0.8 && w[1].perThousand === 0.5 && w2.every(r => r.perThousand === null) && w2.find(r => r.name === 'Rakta Cernos').asked;
+  });
+})(window.PantheonTest);

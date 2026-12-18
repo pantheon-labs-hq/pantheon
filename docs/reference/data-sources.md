@@ -139,12 +139,12 @@ Run once on 2026-11-27 (one module, one page query). Archwing and Necramech pola
 
 What players pay each other is in no data from DE. warframe.market publishes the finished trades of every tradeable item; Pantheon reads one address, `https://api.warframe.market/v1/items/<item>/statistics` (`payload.statistics_closed["90days"]`: one row a day with `volume`, `median`, `min_price`, `max_price`; checked live 2026-11-27 with `braton_prime_set`).
 
-- **Where**: `helper/Pantheon.Market.psm1`, `POST /api/market/price { name }`, used by Seshat's Selling tab (`seshatGetPrices` in `app/js/seshat.js`).
+- **Where**: `helper/Pantheon.Market.psm1`, `POST /api/market/price { name }`, used by Seshat's Selling tab (`seshatGetPrices` in `app/js/seshat.js`): spare Prime parts, and since wave F spare arcanes and a syndicate's tradeable standing wares (each asked only by its own button).
 - **The item's address** is its name in lower case with `_` for spaces ("Rhino Prime Neuroptics Blueprint" becomes `rhino_prime_neuroptics_blueprint`). When that is not listed, the same name with or without `_blueprint` at the end is tried once.
 - **The price kept**: over the last seven days with trades, the day's middle price weighted by how many sold, with the lowest and highest price and the number sold. A mod's or arcane's figures come once a rank: only rank 0 rows are read.
 - **Limits**: asked only when the player presses "Get prices", with the setting on (`marketPrices`); one item a request, 0.4 seconds apart; an answer kept six hours in `<data>\market\`, "no such item" a day; ten minutes of silence after a failure; an answer over 1 MB or of another shape is refused; every request is in `logs\requests.jsonl`.
 - **Tests** never reach the site: `PANTHEON_MARKET` points at a folder of made-up answers, or is `off`.
-- Its terms were not read in full by a person; the site's API is public and widely used by community tools. To check before Pantheon is ever shared.
+- **Its terms** (warframe.market/tos, section 11 "API", read 2026-12-18 in a browser; the page refuses plain programs): requests no faster than 3 a second for listings (Pantheon: 0.4 s apart, so 2.5 a second at most, one item at a time); API data may be used for personal use, or else only to provide features the site does not have; site staff should be contacted before an application using the API is made public; applications may be blocked at the developers' discretion. Pantheon sends no copy/paste trade message, so that rule does not apply. **Before Pantheon is shared publicly, the maintainer should contact warframe.market's staff** (their Discord, named in the terms).
 
 ## Considered and not used
 

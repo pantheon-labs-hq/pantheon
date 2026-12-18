@@ -221,7 +221,103 @@
     return { rows, low, high, unknown };
   }
 
-  const api = { costs, earmarks, flows, movers, daysToCover, tradeParts, tradeWorth, plainId, CURRENCIES, AYATAN, STAR_ENDO, ayatanKind, ayatanEndo, ayatanWorth };
+  // ---- (wave F [28]) Seshat's other income ways: Ducats, Endo and credits from spare mods, arcanes, syndicate wares ----
+  // Ducats: a Prime part's primeSellingPrice in DE's own export is what Baro's Void Trader kiosks give for it.
+  // rows: tradeParts' rows; ducatOf(id) -> Ducats for one (0 or null = none). Returns { rows (with ducats, ducatsAll), total }.
+  function withDucats(rows, ducatOf) {
+    let total = 0;
+    const out = (rows || []).map(r => {
+      const d = Math.max(0, Math.floor(Number(ducatOf && ducatOf(r.id)) || 0));
+      total += d * (Number(r.free) || 0);
+      return Object.assign({}, r, { ducats: d || null, ducatsAll: d ? d * (Number(r.free) || 0) : 0 });
+    });
+    return { rows: out, total };
+  }
+  // WARFRAME Wiki, Mod (Dissolution and Selling tables, wiki.warframe.com/w/Mod, read 2026-12-18) [V]: dissolving a mod
+  // gives 75% of the Endo put into it, selling it 75% of the credits; index = the mod's rank (0 to 10).
+  const DISSOLVE_ENDO = {
+    COMMON: [5, 13, 28, 58, 118, 238, 478, 958, 1918, 3838, 7678],
+    UNCOMMON: [10, 25, 55, 115, 235, 475, 955, 1915, 3835, 7675, 15355],
+    RARE: [15, 38, 83, 173, 353, 713, 1433, 2873, 5753, 11513, 23033],
+    LEGENDARY: [20, 50, 110, 230, 470, 950, 1910, 3830, 7670, 15350, 30710]
+  };
+  const SELL_CREDITS = {
+    COMMON: [200, 562, 1287, 2736, 5634, 11430, 23022, 46206, 92574, 185310, 370782],
+    UNCOMMON: [500, 1225, 2674, 5572, 11368, 22960, 46144, 92512, 185248, 370720, 741664],
+    RARE: [1000, 2087, 4260, 8607, 17301, 34689, 69465, 139017, 278121, 556329, 1112745],
+    LEGENDARY: [3000, 4449, 7347, 13143, 24735, 47919, 94287, 187023, 372495, 743439, 1485327]
+  };
+  const RARITY_KEY = r => { const k = String(r || '').toUpperCase(); return k === 'PECULIAR' ? 'UNCOMMON' : k === 'AMALGAM' ? 'RARE' : k; };
+  function modEndo(rarity, rank) { const t = DISSOLVE_ENDO[RARITY_KEY(rarity)]; const k = Math.max(0, Math.floor(Number(rank) || 0)); return t ? (t[Math.min(k, t.length - 1)] || null) : null; }
+  function modCredits(rarity, rank) { const t = SELL_CREDITS[RARITY_KEY(rarity)]; const k = Math.max(0, Math.floor(Number(rank) || 0)); return t ? (t[Math.min(k, t.length - 1)] || null) : null; }
+  // The copies of a mod that no build uses and that are not the one copy kept (the best rank is kept, unless a fitted
+  // copy already stands for the mod). mods: account.mods ({ type, name, kind, groups: [{ rank, count, installed }] });
+  // rarityOf(type) -> 'COMMON' | ...; keep: the keep list (a name or its start). Rivens and arcanes are left out (a
+  // Riven's Endo needs its rerolls and mastery, which the wiki's own formula takes; arcanes are priced in platinum).
+  // Returns { rows: [{ type, name, rarity, spare, ranks: { rank: count }, endo, credits }] most Endo first, endo, credits, unknown: [names] }.
+  function spareMods(mods, rarityOf, keep) {
+    const kept = name => { const n = String(name || '').toLowerCase(); return (Array.isArray(keep) ? keep : []).some(k => { const w = String(k || '').trim().toLowerCase(); return !!w && (n === w || n.startsWith(w + ' ')); }); };
+    const rows = [], unknown = [];
+    let endo = 0, credits = 0;
+    for (const m of mods || []) {
+      if (!m || m.kind !== 'Mod' || kept(m.name) || /\/Randomized\//.test(m.type || '')) continue;
+      const groups = (m.groups || []).filter(g => g && !g.installed && Number(g.count) > 0).map(g => ({ rank: Number(g.rank) || 0, count: Number(g.count) || 0 })).sort((a, b) => b.rank - a.rank);
+      if (!groups.length) continue;
+      if (!(m.groups || []).some(g => g && g.installed)) groups[0].count -= 1;
+      const ranks = {};
+      let spare = 0;
+      for (const g of groups) if (g.count > 0) { ranks[g.rank] = (ranks[g.rank] || 0) + g.count; spare += g.count; }
+      if (!spare) continue;
+      const rarity = rarityOf ? rarityOf(m.type) : null;
+      if (!DISSOLVE_ENDO[RARITY_KEY(rarity)]) { unknown.push(m.name); continue; }
+      let e = 0, c = 0;
+      for (const [rk, n] of Object.entries(ranks)) { e += modEndo(rarity, rk) * n; c += modCredits(rarity, rk) * n; }
+      rows.push({ type: m.type, name: m.name, rarity: RARITY_KEY(rarity), spare, ranks, endo: e, credits: c });
+      endo += e; credits += c;
+    }
+    rows.sort((a, b) => b.endo - a.endo || a.name.localeCompare(b.name));
+    return { rows, endo, credits, unknown };
+  }
+  // Arcanes no build uses, to sell to other players. Ranked copies are counted one each and priced as rank 0 (the
+  // trading site's statistics used here are for the unranked arcane). Returns [{ type, name, count, ranked }] A to Z.
+  function spareArcanes(mods, keep) {
+    const kept = name => { const n = String(name || '').toLowerCase(); return (Array.isArray(keep) ? keep : []).some(k => { const w = String(k || '').trim().toLowerCase(); return !!w && (n === w || n.startsWith(w + ' ')); }); };
+    const out = [];
+    for (const m of mods || []) {
+      if (!m || m.kind !== 'Arcane' || kept(m.name) || /^\//.test(String(m.name || ''))) continue;
+      let count = 0, ranked = 0;
+      for (const g of m.groups || []) if (g && !g.installed && Number(g.count) > 0) { count += Number(g.count); if (Number(g.rank) > 0) ranked += Number(g.count); }
+      if (count > 0) out.push({ type: m.type, id: m.type, name: m.name, count, free: count, ranked });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  // The name a trader lists a syndicate ware under: the ware's name without the shop's "(Weapon)" note.
+  function marketName(name) { return String(name || '').replace(/\s*\([^)]*\)\s*$/, '').trim(); }
+  // A syndicate's wares that cost standing and can be traded (shops.json, the wiki's shop table): [{ name, ware, cost, rank }].
+  function standingWares(shop) {
+    const out = [], seen = new Set();
+    for (const w of (shop && shop.wares) || []) {
+      if (!w || !w.trade || w.currency !== 'standing' || !(Number(w.cost) > 0)) continue;
+      const name = marketName(w.name);
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      out.push({ name, ware: w.name, cost: Number(w.cost), rank: w.rank != null ? Number(w.rank) : null, id: (w.types && w.types[0]) || null });
+    }
+    return out;
+  }
+  // The wares priced (prices as in tradeWorth): platinum for each 1,000 standing spent. Returns rows best first, then
+  // the unpriced A to Z: [{ ...row, each, asked, perThousand }].
+  function standingWorth(rows, prices) {
+    const out = (rows || []).map(r => {
+      const has = !!prices && Object.prototype.hasOwnProperty.call(prices, r.name), p = has ? prices[r.name] : null;
+      const each = p && Number(p.median) > 0 ? Number(p.median) : null;
+      return Object.assign({}, r, { each, asked: has, perThousand: each != null ? Math.round(each / r.cost * 1000 * 100) / 100 : null });
+    });
+    return out.sort((a, b) => (b.perThousand == null ? -1 : b.perThousand) - (a.perThousand == null ? -1 : a.perThousand) || a.name.localeCompare(b.name));
+  }
+
+  const api = { costs, earmarks, flows, movers, daysToCover, tradeParts, tradeWorth, plainId, CURRENCIES, AYATAN, STAR_ENDO, ayatanKind, ayatanEndo, ayatanWorth,
+    withDucats, DISSOLVE_ENDO, SELL_CREDITS, modEndo, modCredits, spareMods, spareArcanes, marketName, standingWares, standingWorth };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonSeshat = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -12,6 +12,8 @@ let seshatShowAll = false;     // the earmarks table: every row, or the first 40
 let seshatPrices = {};         // trade prices asked this visit: name -> { median, low, high, volume, days } or null
 let seshatPriceRun = null;     // { done, of, stop, note } while prices are being asked, else null
 let seshatSellAll = false;     // the selling table: every row, or the first 40
+let seshatShops = null;        // (wave F [28]) the wiki's shop table for syndicate wares; null = not read, false = being read or unreadable
+let seshatShopTag = '';        // the syndicate whose wares are shown for platinum
 
 const SESHAT_SPANS = [{ id: 'day', name: 'Last 24 hours', ms: 86400000 }, { id: 'week', name: 'Last 7 days', ms: 7 * 86400000 }, { id: 'month', name: 'Last 30 days', ms: 30 * 86400000 }, { id: 'all', name: 'Everything recorded', ms: 0 }];
 const SESHAT_STATE = { have: 'You have it', coming: 'In the Foundry', ready: 'Ready to build', short: 'Things missing' };
@@ -238,6 +240,10 @@ function renderSeshat() {
   const tradeName = id => { const recipe = index.byId.get(id); const made = recipe ? ganeshaName(recipe.resultType) : ''; return /\bPrime\b/.test(made) ? made : ganeshaName(id); };
   const keepNames = typeof userSettings !== 'undefined' && userSettings ? userSettings.keep : [];
   const spare = account ? S.tradeParts(account, tradeName, reservedOf, keepNames) : [];
+  // (wave F [28]) Ducats: the game data's primeSellingPrice for the part, or for what its blueprint makes.
+  const ducatOf = id => { const e = catalogueById && catalogueById.get(id); const r = index.byId.get(id); const m = r && catalogueById && catalogueById.get(r.resultType);
+    return Number((e && e.entry && e.entry.primeSellingPrice) || (m && m.entry && m.entry.primeSellingPrice)) || 0; };
+  const ducats = S.withDucats(spare, ducatOf), ducatByName = new Map(ducats.rows.map(r => [r.name, r.ducats]));
   const worth = S.tradeWorth(spare, seshatPrices);
   const sellParts = [el('h2', {}, 'What you could sell')];
   const pricesOff = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';
@@ -248,15 +254,17 @@ function renderSeshat() {
     sellParts.push(el('p', {}, spare.length + (spare.length === 1 ? ' kind' : ' kinds') + ' of Prime part that no goal needs and your keep list does not name.'
       + (worth.priced ? ' The ' + worth.priced + ' with a price are worth about ' + ganeshaNumber(worth.total) + ' platinum together.' : '')
       // (s58, plan 39 B) each trade can carry up to six items; the inventory says how many trades are left today
+      + (ducats.total ? ' At Baro Ki\'Teer\'s Void Trader kiosks in a relay they come to ' + ganeshaNumber(ducats.total) + ' Ducats.' : '')
       + (account.summary && account.summary.tradesLeft != null ? ' Trades left today: ' + ganeshaNumber(account.summary.tradesLeft) + ' (as of the last inventory read; the game refills them at 00:00 UTC).' : '')));
     sellParts.push(el('div', { class: 'row-actions' },
       running ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { run.stop = true; } }, 'Stop')
         : el('button', { class: 'btn btn-main', type: 'button', 'data-sell-prices': '1', disabled: pricesOff || !worth.unasked ? '' : null, onclick: () => seshatGetPrices(spare) }, worth.unasked === spare.length || !worth.unasked ? 'Get prices' : 'Get the other ' + worth.unasked + (worth.unasked === 1 ? ' price' : ' prices')),
       el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : (run && run.note) || (pricesOff ? 'Trade prices are switched off in Settings.' : !worth.unasked ? 'Every price is in.' : ''))));
-    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Traded in the last week')));
+    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week')));
     const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
     for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
       el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
+      el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
       el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },
         p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''))); }
     // (Redesign, s57) What the spare parts are worth: the total large, the most valuable as bars; the table under a box.
@@ -291,6 +299,8 @@ function renderSeshat() {
         + (aya.unknown.length ? ' Not known to Pantheon: ' + aya.unknown.join(', ') + '.' : '')));
   }
   tabsOf.sell.push(el('section', { class: 'section', 'data-seshat-endo': '' }, ...endoParts));
+  // (wave F [28]) The other income ways: spare arcanes and syndicate wares for platinum, spare mods for Endo.
+  if (account) tabsOf.sell.push(...seshatOtherIncome(S, account, keepNames));
   const list3 = [
     { id: 'costs', label: 'Costs', count: active.length || null, draw: () => tabsOf.costs },
     { id: 'aside', label: 'Set aside', draw: () => tabsOf.aside },
@@ -307,4 +317,69 @@ function renderSeshat() {
     el('p', { class: 'dim' }, 'Selling: Prime parts and Prime blueprints you own, less what your goals have set aside, less anything your keep list in Settings names (a name there also keeps its parts). Only Prime parts are listed; mods, arcanes and whole sets are not priced yet.'),
     el('p', { class: 'dim' }, 'Not counted yet: how long gathering takes, and what is safe to dissolve.')));
   return parts;
+}
+
+// (wave F [28]) The other income ways on the Selling tab. Prices come from warframe.market only when the player presses a
+// button (its terms, section 11, read 2026-12-18: at most 3 requests a second; the helper keeps 400 ms between them).
+// Endo and credits come from the wiki's tables (PantheonSeshat.DISSOLVE_ENDO / SELL_CREDITS); no site is asked for them.
+function seshatOtherIncome(S, account, keepNames) {
+  const out = [];
+  const pricesOff = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';
+  const run = seshatPriceRun, running = run && !run.over;
+  const priceButton = (rows, what) => {
+    const left = rows.filter(r => !Object.prototype.hasOwnProperty.call(seshatPrices, r.name)).length;
+    return el('div', { class: 'row-actions' },
+      running ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { run.stop = true; } }, 'Stop')
+        : el('button', { class: 'btn btn-secondary', type: 'button', disabled: pricesOff || !left ? '' : null, onclick: () => seshatGetPrices(rows) }, left === rows.length ? 'Get prices of ' + what : left ? 'Get the other ' + left : 'Every price is in'),
+      el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : pricesOff ? 'Trade prices are switched off in Settings.' : ''));
+  };
+  const plat = n => (Math.round(n * 10) / 10).toLocaleString('en-US') + ' platinum';
+  // Arcanes no build uses.
+  const arc = S.spareArcanes(account.mods, keepNames), arcW = S.tradeWorth(arc, seshatPrices);
+  const a = [el('h2', {}, 'Spare arcanes')];
+  if (!arc.length) a.push(el('p', { class: 'dim' }, 'Every arcane you hold is fitted, or none is held.'));
+  else {
+    a.push(el('p', { 'data-seshat-arcanes': String(arc.length) }, arc.length + (arc.length === 1 ? ' kind' : ' kinds') + ' of arcane that no build uses and your keep list does not name.' + (arcW.priced ? ' The ' + arcW.priced + ' with a price are worth about ' + ganeshaNumber(arcW.total) + ' platinum together.' : '')),
+      priceButton(arc, 'arcanes'),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Arcane'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together')),
+        ...arcW.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, ganeshaNumber(r.free) + (r.ranked ? ' (' + r.ranked + ' ranked up)' : '')),
+          el('td', {}, r.each != null ? plat(r.each) : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'))))),
+      el('p', { class: 'dim' }, 'Each copy is priced as an unranked arcane: a ranked-up one is several copies fused, and traders price each rank apart.'));
+  }
+  out.push(el('section', { class: 'section', 'data-seshat-arcane-section': '' }, ...a));
+  // Syndicate wares: standing into platinum.
+  const w = [el('h2', {}, 'Standing into platinum')];
+  if (seshatShops === null) { seshatShops = false; fetch('/data/wiki/shops.json').then(r => r.ok ? r.json() : null).then(t => { seshatShops = (t && t.shops) || {}; seshatRedraw(); }).catch(() => { seshatShops = {}; seshatRedraw(); }); }
+  const shops = seshatShops || {};
+  const tags = Object.keys(shops).filter(t => S.standingWares(shops[t]).length);
+  if (!tags.length) w.push(el('p', { class: 'dim' }, seshatShops === false ? 'Reading the shop table…' : 'No syndicate sells wares that can be traded.'));
+  else {
+    if (!seshatShopTag || tags.indexOf(seshatShopTag) < 0) seshatShopTag = (account.syndicates || []).find(t => tags.indexOf(t) >= 0) || tags[0];
+    const rows = S.standingWares(shops[seshatShopTag]), sw = S.standingWorth(rows, seshatPrices);
+    w.push(el('p', {}, 'What a syndicate\'s tradeable wares sell for to other players, for each 1,000 standing they cost you. Standing spent this way is standing not spent on the syndicate\'s other offerings.'),
+      el('div', { class: 'row-actions' }, el('label', {}, 'Syndicate ', el('select', { onchange: e => { seshatShopTag = e.target.value; seshatRedraw(); } },
+        ...tags.map(t => el('option', { value: t, selected: t === seshatShopTag ? '' : null }, (shops[t] && shops[t].name) || t))))),
+      priceButton(rows, 'these wares'),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'data', 'data-seshat-wares': String(rows.length) }, el('tr', {}, el('th', {}, 'Ware'), el('th', {}, 'Rank'), el('th', {}, 'Standing'), el('th', {}, 'Sells for'), el('th', {}, 'Platinum per 1,000 standing')),
+        ...sw.map(r => el('tr', {}, el('td', {}, r.ware), el('td', {}, r.rank != null ? String(r.rank) : '—'), el('td', {}, ganeshaNumber(r.cost)),
+          el('td', {}, r.each != null ? plat(r.each) : r.asked ? 'no trades found' : '—'), el('td', {}, r.perThousand != null ? String(r.perThousand) : '—'))))),
+      el('p', { class: 'dim' }, 'Wares and their standing cost are the WARFRAME Wiki\'s shop table that ships with Pantheon; a ware is listed when the table marks it tradeable. Prices are warframe.market\'s, as above.'));
+  }
+  out.push(el('section', { class: 'section', 'data-seshat-standing-section': '' }, ...w));
+  // Spare mods for Endo (and credits).
+  const rarityOf = t => { const e = catalogueById && catalogueById.get(t); return e && e.entry ? e.entry.rarity : null; };
+  const sm = S.spareMods(account.mods, rarityOf, keepNames);
+  const m = [el('h2', {}, 'Endo from spare mods')];
+  if (!sm.rows.length) m.push(el('p', { class: 'dim' }, 'You hold no spare copies of a mod: one copy of each is kept, and fitted copies are never counted.'));
+  else {
+    m.push(el('p', { role: 'status', 'data-seshat-mod-endo': String(sm.endo) }, el('b', {}, ganeshaNumber(sm.endo) + ' Endo'), ' if you dissolve every spare copy, or ' + ganeshaNumber(sm.credits) + ' credits if you sell them instead.'),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Mod'), el('th', {}, 'Rarity'), el('th', {}, 'Spare'), el('th', {}, 'Endo'), el('th', {}, 'Credits')),
+        ...sm.rows.slice(0, 60).map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, r.rarity.charAt(0) + r.rarity.slice(1).toLowerCase()),
+          el('td', {}, ganeshaNumber(r.spare) + (Object.keys(r.ranks).some(k => Number(k) > 0) ? ' (ranks ' + Object.keys(r.ranks).sort((x, y) => y - x).join(', ') + ')' : '')),
+          el('td', {}, ganeshaNumber(r.endo)), el('td', {}, ganeshaNumber(r.credits)))))),
+      el('p', { class: 'dim' }, 'A spare copy is one no build uses, past the one copy kept (the best rank) and not on your keep list. Dissolving gives 75% of the Endo put into the mod and selling 75% of the credits, by the WARFRAME Wiki\'s tables (Mod, read 2026-12-18). Rivens are left out: their Endo depends on their rerolls.'
+        + (sm.rows.length > 60 ? ' The 60 worth the most are shown.' : '') + (sm.unknown.length ? ' No rarity known for: ' + sm.unknown.slice(0, 8).join(', ') + (sm.unknown.length > 8 ? '…' : '') + '.' : '')));
+  }
+  out.push(el('section', { class: 'section', 'data-seshat-mods-section': '' }, ...m));
+  return out;
 }
