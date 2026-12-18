@@ -865,7 +865,7 @@ function forgeFormaSection(idx) {
     kids.push(el('p', {}, sel, ' ', typeof clearSelection === 'function' ? clearSelection('forma-plan') : null));
     const g = many.find(x => x.w.uniqueName === P.weapon);
     if (!g) { box.replaceChildren(...kids); return; }
-    if (typeof guardContext === 'function' && !g.exalted) { const gc = guardContext(draw), fw = PantheonGuard.formaCheck({ name: g.w.name, usedBy: gc.usedUp.get(PantheonGoals.plainId(g.w.uniqueName)) || [] }); if (fw) kids.push(el('p', { class: 'lo-message guard-note', role: 'note' }, '⚠ ' + fw)); }
+    if (typeof guardContext === 'function' && !g.exalted) { const gc = guardContext(draw), fw = PantheonGuard.formaCheck({ name: g.w.name, usedBy: gc.usedUp.get(PantheonGoals.plainId(g.w.uniqueName)) || [], subsumeFor: PantheonGuard.subsumeFor(gc.subsume, g.w.name) }); if (fw) kids.push(el('p', { class: 'lo-message guard-note', role: 'note' }, '⚠ ' + fw)); }
     const every = all(g), picked = every.filter(b => !P.off[b.id]);
     kids.push(el('p', {}, 'Builds to fit: ', ...every.map(b => { const cb = el('input', { type: 'checkbox' }); cb.checked = !P.off[b.id]; cb.addEventListener('change', () => { if (cb.checked) delete P.off[b.id]; else P.off[b.id] = true; P.tryKey = ''; draw(); }); return el('label', {}, cb, ' ' + b.name + ' '); })));
     if (!picked.length) { kids.push(el('p', { role: 'status' }, 'Tick at least one build.')); box.replaceChildren(...kids); return; }

@@ -21,16 +21,18 @@ function guardLoadBuilds(redraw) {
 function guardForget() { guardBuilds = null; guardCache = null; }
 
 // What the guard knows now: { reserved: Map id -> { held, reserved, goals: [names] }, usedUp: Map id -> [goal names
-// that use it up as a part], modsInUse: { id: [build names] }, keep, ready (goals and builds read) }.
+// that use it up as a part], modsInUse: { id: [build names] }, subsume: { Warframe name: [build names whose Helminth
+// ability would subsume it] }, keep, ready (goals and builds read) }.
 function guardContext(redraw) {
   const builds = guardLoadBuilds(redraw);
   const goalsReady = typeof ganeshaGoals !== 'undefined' && Array.isArray(ganeshaGoals);
   if (!goalsReady && typeof loadGaneshaGoals === 'function' && typeof ganeshaGoals !== 'undefined' && ganeshaGoals === null) loadGaneshaGoals().then(() => { guardCache = null; if (redraw) redraw(); });
   const keep = typeof userSettings !== 'undefined' && userSettings ? userSettings.keep || [] : [];
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  const sig = [goalsReady ? JSON.stringify(ganeshaGoals) : '-', builds.length, typeof catalogueBuild !== 'undefined' ? catalogueBuild : '', meta ? meta.key + '|' + meta.importedAt : '', JSON.stringify(keep)].join('#');
+  const subsumed = guardSubsumed(), table = guardHelminthTable();
+  const sig = [goalsReady ? JSON.stringify(ganeshaGoals) : '-', builds.length, JSON.stringify(subsumed), table.length, typeof catalogueBuild !== 'undefined' ? catalogueBuild : '', meta ? meta.key + '|' + meta.importedAt : '', JSON.stringify(keep)].join('#');
   if (guardCache && guardCache.sig === sig) return guardCache.ctx;
-  const ctx = { reserved: new Map(), usedUp: new Map(), modsInUse: PantheonGuard.modsInUse(builds), keep, ready: goalsReady && Array.isArray(guardBuilds) };
+  const ctx = { reserved: new Map(), usedUp: new Map(), modsInUse: PantheonGuard.modsInUse(builds), subsume: PantheonGuard.subsumeWanted(builds, table, subsumed), keep, ready: goalsReady && Array.isArray(guardBuilds) };
   if (goalsReady && typeof gameFiles !== 'undefined' && gameFiles && gameFiles.ExportRecipes) {
     const index = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []);
     const acct = typeof account !== 'undefined' ? account : null;
@@ -47,6 +49,24 @@ function guardContext(redraw) {
   }
   guardCache = { sig, ctx };
   return ctx;
+}
+// The Warframes already subsumed, and the Helminth abilities with the Warframe each comes from ([] before they load).
+function guardSubsumed() { return (typeof account !== 'undefined' && account && account.summary && account.summary.helminth && account.summary.helminth.subsumed) || []; }
+function guardHelminthTable() {
+  try { return typeof PantheonAbilities !== 'undefined' && typeof wiki !== 'undefined' && wiki && wiki.abilities ? PantheonAbilities.helminth(wiki.abilities) : []; } catch (e) { return []; }
+}
+// Choosing a Helminth ability that comes from another Warframe: what subsuming it uses up, Forma on it included
+// (PantheonGuard.subsumeCheck). null when nothing needs subsuming.
+function guardSubsumeNote(ability) {
+  if (typeof PantheonGuard === 'undefined' || !ability) return null;
+  const a = guardHelminthTable().find(x => x.name === ability);
+  if (!a) return null;
+  const acct = typeof account !== 'undefined' ? account : null;
+  const owned = acct && Array.isArray(acct.arsenal) ? acct.arsenal.filter(x => x && x.source === 'Suits')
+    .map(x => ({ name: x.name, builds: (x.builds || []).filter(c => (c.mods || []).some(Boolean)).length, forma: Number(x.forma) || 0 })) : null;
+  const keep = typeof userSettings !== 'undefined' && userSettings ? userSettings.keep || [] : [];
+  const c = PantheonGuard.subsumeCheck({ ability: a.name, frame: a.frame, subsumed: guardSubsumed(), owned, keep });
+  return c.needed ? guardNote(c, { 'data-guard-subsume': a.frame }) : null;
 }
 // One check's sentences as a note: a warning, or quiet information.
 function guardNote(check, attrs) {

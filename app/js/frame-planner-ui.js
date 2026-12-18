@@ -396,7 +396,7 @@ function framePlannerGuardLine(r) {
   if (h && h.ability) {
     const a = PantheonAbilities.helminth(wiki.abilities).find(x => x.name === h.ability);
     if (a) {
-      const mine = account ? framePlannerMine().map(x => ({ name: x.name, builds: (x.builds || []).filter(c => (c.mods || []).some(Boolean)).length })) : null;
+      const mine = account ? framePlannerMine().map(x => ({ name: x.name, builds: (x.builds || []).filter(c => (c.mods || []).some(Boolean)).length, forma: Number(x.forma) || 0 })) : null;
       const c = PantheonGuard.subsumeCheck({ ability: a.name, frame: a.frame, subsumed: (account && account.summary && account.summary.helminth && account.summary.helminth.subsumed) || [], owned: mine, keep: (typeof userSettings !== 'undefined' && userSettings && userSettings.keep) || [] });
       if (c.text) out.push(el('p', { class: c.level === 'warn' ? 'inv-warning' : 'dim', role: c.level === 'warn' ? 'alert' : null }, el('b', {}, c.needed ? 'Cannot be undone: ' : 'Helminth: '), c.text));
     }

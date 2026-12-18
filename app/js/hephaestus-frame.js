@@ -775,6 +775,7 @@ function frameForgeDraw() {
     el('div', { class: 'row-actions' }, el('label', { title: account ? 'On: the lists offer only the mods and arcanes you own, at your highest rank, and the Helminth abilities yours has. Off: everything, and what you lack is marked.' : 'Import your account (Muninn) to use this.' }, ownTick, ' Only what I own'),
       arrange, forma ? el('span', { class: 'dim' }, 'Giving every mod a slot of its own polarity would take ' + forma + ' Forma.') : el('span', { class: 'dim' }, 'Every mod sits on a slot of its own polarity.')),
     el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Helminth'), helmSel, slotSel),
+    frameForge.helminth && typeof guardSubsumeNote === 'function' ? guardSubsumeNote(frameForge.helminth.ability) : null,
     el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'This week\'s Helminth invigoration, if this Warframe has one.' }, 'Invigorations'), invSel('offense'), invSel('utility')),
     el('div', { class: 'row-actions' }, el('span', {}, 'Slot polarities: ' + fromText + '. If they differ from the game, click the name under a slot to set its polarity, then remember them. '),
       ...(mine && sameAsSaved ? [] : [remember]), ...(mine ? [forget] : [])),

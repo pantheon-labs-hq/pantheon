@@ -36,9 +36,41 @@
     const base = o.owned.filter(a => a && a.name === frame), variant = o.owned.some(a => a && a.name !== frame && plain(a.name) === frame);
     if (!base.length) return { needed: true, level: 'info', text: ability + ' comes from ' + frame + ', which you would have to build first (the plain ' + frame + ', not a Prime). ' + lose };
     const withBuild = base.some(a => Number(a.builds) > 0);
-    if (base.length === 1 && !variant && withBuild) return { needed: true, level: 'warn', text: 'Keep in mind: ' + frame + ' is the only one you have and it carries a build. ' + ability + ' comes from subsuming it. ' + lose };
-    if (base.length === 1 && !variant) return { needed: true, level: 'warn', text: ability + ' comes from subsuming ' + frame + ', the only one you have. ' + lose };
-    return { needed: true, level: 'info', text: ability + ' comes from subsuming ' + frame + (variant ? ' (you also have its Prime or Umbra, which stays)' : ' (you have ' + base.length + ')') + '. ' + lose };
+    // Forma on the copy that would go (wave G follow-up): owned entries may carry forma (how many it has).
+    const forma = base.map(a => Math.max(0, Number(a.forma) || 0)), bare = forma.filter(n => !n).length;
+    const formaWords = base.length === 1 ? (forma[0] ? ' It carries ' + forma[0] + ' Forma, lost with it.' : '')
+      : !forma.some(Boolean) ? '' : bare ? ' Of yours, subsume the one with no Forma.' : ' Mind that each of yours carries Forma (the fewest: ' + Math.min(...forma) + '), lost with whichever you subsume.';
+    const formaWarn = forma.some(Boolean) && !bare;
+    if (base.length === 1 && !variant && withBuild) return { needed: true, level: 'warn', text: 'Keep in mind: ' + frame + ' is the only one you have and it carries a build. ' + ability + ' comes from subsuming it. ' + lose + formaWords };
+    if (base.length === 1 && !variant) return { needed: true, level: 'warn', text: ability + ' comes from subsuming ' + frame + ', the only one you have. ' + lose + formaWords };
+    return { needed: true, level: formaWarn ? 'warn' : 'info', text: ability + ' comes from subsuming ' + frame + (variant ? ' (you also have its Prime or Umbra, which stays)' : ' (you have ' + base.length + ')') + '. ' + lose + formaWords };
+  }
+
+  // Which Warframes the saved builds would subsume (wave G follow-up): { frame name: [build names] }. builds: the
+  // saved shapes, whose helminth (and each brother's in extras) is { ability }; table: [{ name, frame }] as
+  // PantheonAbilities.helminth gives it; subsumed: the Warframes already subsumed. The Helminth's own abilities and
+  // a Warframe already subsumed are left out.
+  function subsumeWanted(builds, table, subsumed) {
+    const out = {}, plain = n => String(n || '').replace(/ (Prime|Umbra)$/, '');
+    const done = new Set((subsumed || []).map(plain)), from = new Map();
+    for (const a of table || []) if (a && a.name && a.frame) from.set(String(a.name).toLowerCase(), String(a.frame));
+    const take = (h, name) => {
+      const frame = h && h.ability ? from.get(String(h.ability).toLowerCase()) : null;
+      if (!frame || frame === 'Helminth' || done.has(frame)) return;
+      (out[frame] = out[frame] || []); if (out[frame].indexOf(name) < 0) out[frame].push(name);
+    };
+    for (const b of builds || []) {
+      if (!b || typeof b !== 'object') continue;
+      const name = String(b.name || 'a build');
+      take(b.helminth, name);
+      if (b.extras && typeof b.extras === 'object') for (const x of Object.values(b.extras)) take(x && x.helminth, name);
+    }
+    return out;
+  }
+  // The builds that would subsume this Warframe: only its plain name matches (a Prime or Umbra is never subsumed).
+  function subsumeFor(wanted, name) {
+    const n = String(name || '');
+    return wanted && !/ (Prime|Umbra)$/.test(n) && Array.isArray(wanted[n]) ? wanted[n].slice() : [];
   }
 
   // Which saved builds use a mod: { mod id: [build names] }. builds: the saved shapes ({ name, mods: [{ id }],
@@ -134,7 +166,7 @@
     if (c.sell) why.push('it is on your list to sell');
     return why.length ? 'Before you add a Forma to ' + name + ': ' + why.join('; ') + '. A Forma on it is lost with it.' : '';
   }
-  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepList, useUpCheck, sellAdvice, formaCheck };
+  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepList, useUpCheck, sellAdvice, formaCheck, subsumeWanted, subsumeFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGuard = api;
 })(typeof window !== 'undefined' ? window : globalThis);

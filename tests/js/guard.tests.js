@@ -66,4 +66,23 @@
     return /^Before you add a Forma to Test Kama: your goal Test Dual Kamas uses it up as a part\. A Forma on it is lost with it\.$/.test(used) &&
       /build "Roar build" needs it subsumed/.test(sub) && G.formaCheck({ name: 'X' }) === '' && G.formaCheck(null) === '';
   });
+  // (wave G follow-up) Which Warframes the saved builds would subsume, and Forma on the one that would go.
+  T('guard: saved builds name the Warframes their Helminth abilities would subsume: not the Helminth\'s own, not one already subsumed, a brother\'s own ability too; Prime and Umbra names never match', () => {
+    const table = [{ name: 'Test Roar', frame: 'Test Rhino' }, { name: 'Test Empower', frame: 'Helminth' }, { name: 'Test Eclipse', frame: 'Test Mirage' }, { name: 'Test Pull', frame: 'Test Mag' }];
+    const builds = [{ name: 'Tank', helminth: { ability: 'Test Roar', slot: 2 } }, { name: 'Own', helminth: { ability: 'Test Empower' } }, { name: 'Two', helminth: { ability: 'test roar' } },
+      { name: 'Done', helminth: { ability: 'Test Eclipse' } }, { name: 'Pair', extras: { '/b': { helminth: { ability: 'Test Pull' } } } }, { name: 'Bare', mods: [] }, null];
+    const w = G.subsumeWanted(builds, table, ['Test Mirage Prime']);
+    return w['Test Rhino'].join() === 'Tank,Two' && w['Test Mag'].join() === 'Pair' && !w['Helminth'] && !w['Test Mirage'] && Object.keys(w).length === 2 &&
+      G.subsumeFor(w, 'Test Rhino').join() === 'Tank,Two' && G.subsumeFor(w, 'Test Rhino Prime').length === 0 && G.subsumeFor(w, 'Nobody').length === 0 && G.subsumeFor(null, 'Test Rhino').length === 0 &&
+      Object.keys(G.subsumeWanted(null, null, null)).length === 0;
+  });
+  T('guard: choosing a Helminth ability says when the Warframe it uses up carries Forma: the only copy warns; with a bare spare, subsume that one', () => {
+    const roar = { ability: 'Test Roar', frame: 'Test Rhino', subsumed: [] };
+    const only = G.subsumeCheck(Object.assign({ owned: [{ name: 'Test Rhino', builds: 0, forma: 3 }] }, roar));
+    const spare = G.subsumeCheck(Object.assign({ owned: [{ name: 'Test Rhino', builds: 1, forma: 2 }, { name: 'Test Rhino', builds: 0, forma: 0 }] }, roar));
+    const both = G.subsumeCheck(Object.assign({ owned: [{ name: 'Test Rhino', builds: 0, forma: 1 }, { name: 'Test Rhino', builds: 0, forma: 4 }] }, roar));
+    const bare = G.subsumeCheck(Object.assign({ owned: [{ name: 'Test Rhino', builds: 0 }, { name: 'Test Rhino', builds: 0 }] }, roar));
+    return only.level === 'warn' && /It carries 3 Forma, lost with it\./.test(only.text) && spare.level === 'info' && /subsume the one with no Forma/.test(spare.text) &&
+      both.level === 'warn' && /each of yours carries Forma \(the fewest: 1\)/.test(both.text) && !/Forma/.test(bare.text.replace(G.STEPS.subsume.loses, ''));
+  });
 })(window.PantheonTest);
