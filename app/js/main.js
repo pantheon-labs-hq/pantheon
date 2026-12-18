@@ -1290,14 +1290,27 @@ async function refreshAccounts() {
   else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
 }
 
+// (Bug hunt 2, BH2-008) A file that is not JSON is said so plainly, before it is sent; a problem the helper words as
+// a program error is said plainly too, with its own words kept for a hover.
+function importProblemText(problem) {
+  const p = String(problem || '');
+  if (!p) return 'Not imported: unknown reason.';
+  return /Exception|DeserializeObject|JSON primitive|at line \d|\bat \w+\.\w+\(/i.test(p) ? 'Not imported: Pantheon couldn\'t read that file as an inventory.' : 'Not imported: ' + p;
+}
 async function importInventoryFile(file, statusNode) {
   statusNode.textContent = 'Importing ' + file.name + '…';
+  statusNode.title = '';
   try {
     const text = await file.text();
+    let parsed = true;
+    try { JSON.parse(text); } catch (e) { parsed = false; }
+    if (!parsed) { statusNode.textContent = 'Not imported: that file is not an inventory (it is not JSON).'; return; }
     const answer = await fetch('/api/account/import', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
     const result = await answer.json();
-    statusNode.textContent = result.ok ? 'Imported.' : 'Not imported: ' + (result.problem || result.error || 'unknown reason');
-  } catch (e) { statusNode.textContent = 'Not imported: ' + e.message; }
+    const problem = result.problem || result.error || '';
+    statusNode.textContent = result.ok ? 'Imported.' : importProblemText(problem);
+    if (!result.ok && problem && statusNode.textContent.indexOf(problem) < 0) statusNode.title = 'Details: ' + problem;
+  } catch (e) { statusNode.textContent = importProblemText(e.message); statusNode.title = 'Details: ' + e.message; }
   refreshAccounts();
 }
 
