@@ -259,6 +259,9 @@ function ganeshaHeadline(g) {
   if (g.tree && g.tree.market) bits.push('Buy it built from the Market: ' + ganeshaNumber(g.tree.market.credits) + ' credits');
   else if (g.ready) bits.push('Ready to build: you have every part');
   else if (g.missing.length && (g.tree.recipe || g.tree.via)) bits.push(g.missing.length + (g.missing.length === 1 ? ' thing' : ' things') + ' to get');
+  // (BH3-004) Parts the Market sells built are bought before the build: said, since they are not in hand.
+  const toBuy = g.tree && !g.tree.market ? PantheonGoals.nextSteps(g.tree).buy || [] : [];
+  if (toBuy.length) bits.push('Buy ' + toBuy.map(n => (n.missing > 1 ? ganeshaNumber(n.missing) + ' × ' : '') + ganeshaName(n.id)).join(', ') + ' built from the Market first');
   if (g.creditsShort) bits.push(ganeshaNumber(g.creditsShort) + ' credits short');
   if (g.seconds) bits.push(PantheonGoals.duration(g.seconds) + ' to build');
   return bits.join(' · ');

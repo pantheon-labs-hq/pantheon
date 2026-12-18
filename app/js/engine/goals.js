@@ -76,7 +76,9 @@
     if (bought && bought.each > 0) {
       node.market = { each: bought.each, credits: bought.each * rest, text: bought.text || '' };
       ctx.credits += node.market.credits;
-      node.ready = true;
+      // (BH3-004) Ready to buy when it is the goal itself; inside a recipe it is still to buy, not in hand, so the build
+      // above it waits for it (an Aklex is "buy 2 Lex, then build", not "ready to build").
+      node.ready = depth === 0;
       return node;
     }
     // ("Any item can be a goal", 2026-12-18) Nothing makes it, but it comes with other gear (Artax with Taxon, Vulklok with
