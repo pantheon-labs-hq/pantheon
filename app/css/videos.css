@@ -26,6 +26,8 @@
 /* Channel pictures: YouTube's, round, or the creator's initials in a circle when there is none. */
 .vid-icon { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; align-self: center; }
 .vid-icon-letters { display: inline-flex; align-items: center; justify-content: center; background: var(--panel-2, var(--panel)); border: 1px solid var(--line); color: var(--text); font-weight: 700; font-size: var(--fs-0); letter-spacing: .02em; }
+/* A form's problem, beside it (BH3-011). */
+.vid-form-problem { margin: 4px 0; color: var(--wait, var(--text)); }
 /* Creators to browse. */
 .vid-creators { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .vid-creator { display: grid; gap: 6px; align-content: start; margin: 0; }

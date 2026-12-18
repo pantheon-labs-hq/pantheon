@@ -11,7 +11,7 @@
 // Pure rules: engine/videos.js. Uses the page's shared helpers from main.js (el, api, postJson, show, current).
 'use strict';
 
-const vids = { data: null, loading: null, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
+const vids = { data: null, loading: null, posting: null, forms: {}, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
   filter: { tag: '', creator: '', days: 0, q: '', unwatched: false },
   creators: null,   // app/data/creators.json; null = not asked yet, false = being read or not there
   cfilter: { tag: '', q: '', program: false, hidden: false } };
@@ -42,20 +42,50 @@ function videosRedraw() {
   body.replaceChildren(...videosBodyParts());
 }
 
-async function videosPost(path, data, done) {
-  if (vids.busy) return null;
-  vids.busy = true; vids.message = '';
-  let r = null;
-  try {
-    const answer = await fetch(path, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-    r = await answer.json().catch(() => ({ ok: false, problem: 'HTTP ' + answer.status }));
-    if (!r.ok) vids.message = r.problem || r.error || 'That did not work. Try again.';
-    else if (done) vids.message = done;
-  } catch (e) { vids.message = 'The helper did not answer. Try again.'; }
-  vids.busy = false;
-  await videosLoad();
-  videosRedraw();
-  return r;
+// Posts one change. form (optional): the form it came from (BH3-011): on a refusal the form keeps what was typed and
+// shows the problem beside it; when it worked the form is emptied. vids.posting is the request in flight.
+function videosPost(path, data, done, form) {
+  if (vids.busy) return Promise.resolve(null);
+  vids.posting = (async () => {
+    vids.busy = true; vids.message = '';
+    let r = null, problem = '';
+    try {
+      const answer = await fetch(path, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      r = await answer.json().catch(() => ({ ok: false, problem: 'HTTP ' + answer.status }));
+      if (!r.ok) problem = r.problem || r.error || 'That did not work. Try again.';
+    } catch (e) { problem = 'The helper did not answer. Try again.'; }
+    if (form) { if (problem) { const f = videosForm(form); f.problem = problem; f.open = true; } else delete vids.forms[form]; }
+    vids.message = problem && !form ? problem : !problem && done ? done : '';
+    vids.busy = false;
+    await videosLoad();
+    videosRedraw();
+    return r;
+  })();
+  return vids.posting;
+}
+
+// ---------- Forms that survive a redraw (BH3-011) ----------
+function videosForm(id) { return vids.forms[id] || (vids.forms[id] = { values: {}, open: false, problem: '' }); }
+// An input whose value (or checked state) is kept in the form's record while the player types.
+function videosInput(form, name, attrs, initial) {
+  const f = videosForm(form), box = attrs.type === 'checkbox';
+  const input = el('input', attrs);
+  const v = Object.prototype.hasOwnProperty.call(f.values, name) ? f.values[name] : initial;
+  if (v != null) { if (box) input.checked = !!v; else input.value = v; }
+  input.addEventListener(box ? 'change' : 'input', () => { f.values[name] = box ? input.checked : input.value; });
+  return input;
+}
+// The form's problem, beside it.
+function videosFormProblem(form) {
+  const f = vids.forms[form];
+  return f && f.problem ? el('p', { class: 'vid-form-problem', role: 'alert' }, el('strong', {}, f.problem)) : null;
+}
+// A <details> that stays open (or shut) as the player left it.
+function videosDetails(form, attrs, ...children) {
+  const d = el('details', attrs, ...children);
+  if (videosForm(form).open) d.open = true;
+  d.addEventListener('toggle', () => { videosForm(form).open = d.open; });
+  return d;
 }
 
 // (BH3-009) Read the list again on every visit (the last one stays shown meanwhile), one read at a time.
@@ -214,22 +244,22 @@ function videosDecline(v, tag) {
 
 // The tags box of a channel or a video: a box per tag, and a field for a tag of the player's own.
 function videosTagEditor(kind, id, have, own) {
-  const V = PantheonVideos;
+  const V = PantheonVideos, form = 'tags-' + kind + '-' + id;
   const boxes = V.allTags(own).map(t => {
-    const c = el('input', { type: 'checkbox', value: t.id }); c.checked = have.indexOf(t.id) >= 0;
+    const c = videosInput(form, 'tag-' + t.id, { type: 'checkbox', value: t.id }, have.indexOf(t.id) >= 0);
     return el('label', { class: 'vid-tagpick' }, c, ' ' + t.label);
   });
-  const extra = el('input', { class: 'field field-small', type: 'text', maxlength: '24', placeholder: 'A tag of your own', 'aria-label': 'A tag of your own' });
+  const extra = videosInput(form, 'extra', { class: 'field field-small', type: 'text', maxlength: '24', placeholder: 'A tag of your own', 'aria-label': 'A tag of your own' });
   const save = () => {
     // (BH3-007) Tags the box has no checkbox for are kept, not dropped.
     const offered = boxes.map(b => b.querySelector('input').value);
     const tags = have.filter(t => offered.indexOf(t) < 0).concat(boxes.map(b => b.querySelector('input')).filter(c => c.checked).map(c => c.value));
     if (extra.value.trim()) tags.push(extra.value);
-    videosPost('/api/videos/tags', { kind, id, tags }, 'Tags saved.');
+    videosPost('/api/videos/tags', { kind, id, tags }, 'Tags saved.', form);
   };
-  return el('details', { class: 'vid-tagbox' }, el('summary', {}, kind === 'channel' ? 'Tags for this channel' : 'Tags'),
+  return videosDetails(form, { class: 'vid-tagbox' }, el('summary', {}, kind === 'channel' ? 'Tags for this channel' : 'Tags'),
     el('div', { class: 'vid-tagpicks' }, ...boxes), el('div', { class: 'chip-row' }, extra,
-      el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: save }, 'Save tags')),
+      el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: save }, 'Save tags')), videosFormProblem(form),
     el('p', { class: 'dim' }, kind === 'channel' ? 'A channel\'s tags apply to all of its videos.' : 'Your tags say what kind of video this is; they sort it under its creator.'));
 }
 
@@ -306,15 +336,16 @@ function videosCreatorCards(all, following) {
 }
 function videosCreatorAddSection() {
   const V = PantheonVideos;
-  const link = el('input', { class: 'field', type: 'text', placeholder: 'Channel link or id (UC...), or @name with your key', 'aria-label': 'Creator\'s channel link or id' });
-  const name = el('input', { class: 'field field-small', type: 'text', maxlength: '80', placeholder: 'Name', 'aria-label': 'Creator\'s name' });
-  const about = el('input', { class: 'field', type: 'text', maxlength: '200', placeholder: 'A short note (optional)', 'aria-label': 'Note about the creator' });
-  const boxes = V.CREATOR_TAGS.filter(t => t.id !== 'official').map(t => { const b = el('input', { type: 'checkbox', value: t.id }); return { b, label: el('label', {}, b, ' ' + t.label) }; });
-  const add = () => videosPost('/api/videos/creator-add', { link: link.value, name: name.value, about: about.value, tags: boxes.filter(x => x.b.checked).map(x => x.b.value) }, 'Added to the list of creators.');
-  return el('details', { class: 'card section' }, el('summary', {}, el('strong', {}, 'Add a creator of your own')),
+  const F = 'creator-add';
+  const link = videosInput(F, 'link', { class: 'field', type: 'text', placeholder: 'Channel link or id (UC...), or @name with your key', 'aria-label': 'Creator\'s channel link or id' });
+  const name = videosInput(F, 'name', { class: 'field field-small', type: 'text', maxlength: '80', placeholder: 'Name', 'aria-label': 'Creator\'s name' });
+  const about = videosInput(F, 'about', { class: 'field', type: 'text', maxlength: '200', placeholder: 'A short note (optional)', 'aria-label': 'Note about the creator' });
+  const boxes = V.CREATOR_TAGS.filter(t => t.id !== 'official').map(t => { const b = videosInput(F, 'tag-' + t.id, { type: 'checkbox', value: t.id }); return { b, label: el('label', {}, b, ' ' + t.label) }; });
+  const add = () => videosPost('/api/videos/creator-add', { link: link.value, name: name.value, about: about.value, tags: boxes.filter(x => x.b.checked).map(x => x.b.value) }, 'Added to the list of creators.', F);
+  return videosDetails(F, { class: 'card section' }, el('summary', {}, el('strong', {}, 'Add a creator of your own')),
     el('div', { class: 'chip-row' }, link, name), el('div', { class: 'chip-row' }, about),
     el('div', { class: 'vid-tagpicks' }, ...boxes.map(x => x.label)),
-    el('div', { class: 'chip-row' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')),
+    el('div', { class: 'chip-row' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem(F),
     el('p', { class: 'dim' }, 'Without your YouTube key, give the channel\'s id (it starts with UC; "Where do I find a channel id?" on Follow and add says how) and a name.'));
 }
 
@@ -357,9 +388,9 @@ function videosChecksSwitch() {
 // PC and sent only to YouTube's data service; the page is told only whether one is there.
 function videosKeySection() {
   const d = vids.data;
-  const box = el('input', { class: 'field', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: d.keySet ? 'A key is saved. Paste a new one to change it' : 'Paste your key here', 'aria-label': 'Your YouTube key' });
-  const save = () => videosPost('/api/videos/key', { key: box.value }, 'Key saved. Pantheon reads your channels now.');
-  const remove = () => videosPost('/api/videos/key', { key: '' }, 'Key removed. Channels are no longer read.');
+  const box = videosInput('key', 'key', { class: 'field', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: d.keySet ? 'A key is saved. Paste a new one to change it' : 'Paste your key here', 'aria-label': 'Your YouTube key' });
+  const save = () => videosPost('/api/videos/key', { key: box.value }, 'Key saved. Pantheon reads your channels now.', 'key');
+  const remove = () => videosPost('/api/videos/key', { key: '' }, 'Key removed. Channels are no longer read.', 'key');
   const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
   const sec = el('details', { class: 'card section vid-key' + (d.keySet ? '' : ' vid-key-missing') },
     el('summary', {}, el('strong', {}, 'Your YouTube key'), el('span', { class: 'dim' }, d.keySet ? ' \u00b7 saved' : ' \u00b7 needed to read channels')),
@@ -372,18 +403,19 @@ function videosKeySection() {
       el('li', {}, 'Paste it below and click Save.')),
     el('p', { class: 'dim' }, 'It costs nothing: a key gets 10,000 units a day, and Pantheon uses one or two per channel per hour (100 channels is about 2,400 a day). The key stays on this PC and is sent only to YouTube\'s data service. Using it, you agree to ', link('https://developers.google.com/youtube/terms/api-services-terms-of-service', 'YouTube\'s API Services Terms'), '.'),
     el('div', { class: 'chip-row' }, box, el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
-      d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null));
-  if (!d.keySet) sec.open = true;
+      d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null), videosFormProblem('key'));
+  if (!d.keySet || (vids.forms.key && vids.forms.key.problem)) sec.open = true;
   return sec;
 }
 
 // ---------- Following channels and adding videos ----------
 function videosFollowTab() {
   const d = vids.data, own = d.ownTags || [];
-  const link = el('input', { class: 'field', type: 'text', placeholder: 'A channel link (youtube.com/@name or /channel/UC...), its @name or its id', 'aria-label': 'Channel link, @name or id' });
-  const follow = () => videosPost('/api/videos/follow', { link: link.value }, vids.data.keySet ? 'Followed. Pantheon reads its latest videos now.' : 'Followed. Its videos are read once you give your YouTube key.').then(r => { if (r && r.needId) vids.message += ' See "Your YouTube key" or "Where do I find a channel id?".'; videosRedraw(); });
-  const vlink = el('input', { class: 'field', type: 'text', placeholder: 'A video link (youtube.com/watch?v=... or youtu.be/...)', 'aria-label': 'Video link' });
-  const add = () => videosPost('/api/videos/add', { link: vlink.value }, 'Added to your list.');
+  const link = videosInput('follow', 'link', { class: 'field', type: 'text', placeholder: 'A channel link (youtube.com/@name or /channel/UC...), its @name or its id', 'aria-label': 'Channel link, @name or id' });
+  const follow = () => videosPost('/api/videos/follow', { link: link.value }, vids.data.keySet ? 'Followed. Pantheon reads its latest videos now.' : 'Followed. Its videos are read once you give your YouTube key.', 'follow')
+    .then(r => { if (r && r.needId && vids.forms.follow) { vids.forms.follow.problem += ' See "Your YouTube key" or "Where do I find a channel id?".'; videosRedraw(); } });
+  const vlink = videosInput('add', 'link', { class: 'field', type: 'text', placeholder: 'A video link (youtube.com/watch?v=... or youtu.be/...)', 'aria-label': 'Video link' });
+  const add = () => videosPost('/api/videos/add', { link: vlink.value }, 'Added to your list.', 'add');
   const rows = (d.channels || []).map(c => el('li', { class: 'vid-chan' },
     el('span', { class: 'vid-creator-head' }, videosIcon(c.id, c.title || ''), el('strong', {}, c.title || 'Not read yet')), c.starter ? el('span', { class: 'dim' }, ' · Digital Extremes\' own channel') : null,
     el('div', { class: 'dim' }, c.problem ? 'Last check failed: ' + c.problem + (c.backoffUntil ? ' (tries again ' + new Date(c.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')' : '')
@@ -393,7 +425,7 @@ function videosFollowTab() {
   return [
     videosKeySection(),
     el('section', { class: 'card section' }, el('h2', {}, 'Follow a channel'),
-      el('div', { class: 'chip-row' }, link, el('button', { class: 'btn btn-secondary', type: 'button', onclick: follow }, 'Follow')),
+      el('div', { class: 'chip-row' }, link, el('button', { class: 'btn btn-secondary', type: 'button', onclick: follow }, 'Follow')), videosFormProblem('follow'),
       el('details', { class: 'diff' }, el('summary', {}, 'Where do I find a channel id?'),
         el('p', {}, 'With your YouTube key, a channel\'s @name or its link is enough. Without the key, Pantheon needs the channel\'s id, which starts with UC and is 24 letters and digits long: an @name link does not hold it, and Pantheon does not read YouTube\'s pages to find it (YouTube\'s terms do not allow that).'),
         el('ol', {}, el('li', {}, 'Open the channel on YouTube in your browser.'),
@@ -403,7 +435,7 @@ function videosFollowTab() {
         el('p', { class: 'dim' }, 'A link of the form youtube.com/channel/UC… works as it is.'))),
     el('section', { class: 'card section' }, el('h2', {}, 'Add one video'),
       el('p', { class: 'dim' }, 'For a video from a channel you don\'t follow, or one older than a channel\'s latest. Pantheon asks YouTube once for its title and creator.'),
-      el('div', { class: 'chip-row' }, vlink, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add'))),
+      el('div', { class: 'chip-row' }, vlink, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem('add')),
     el('section', { class: 'section' }, el('h2', {}, 'Channels you follow (' + (d.channels || []).length + ')'),
       el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, 'Checking the channels now.') }, 'Check now')),
       videosChecksLine(),

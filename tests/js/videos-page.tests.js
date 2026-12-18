@@ -14,12 +14,18 @@
   let answer = null;
   const stub = async () => { if (answer instanceof Error) throw answer; return JSON.parse(JSON.stringify(answer)); };
   // Runs one test with the helper's answers stubbed, putting back what was there.
-  const withStub = fn => async () => {
-    const had = window.api; window.api = stub;
-    try { return await fn(); } finally { window.api = had; reset(); }
+  // The page's state is shared, so these tests run one after another (each waits for the one before).
+  let queue = Promise.resolve();
+  const withStub = fn => () => {
+    const run = queue.then(async () => {
+      const had = window.api; window.api = stub;
+      try { return await fn(); } finally { window.api = had; reset(); }
+    });
+    queue = run.catch(() => null);
+    return run;
   };
-  function mount() {
-    if (typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberTab) PantheonBlocks.rememberTab('videos', 'all');
+  function mount(tab) {
+    if (typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberTab) PantheonBlocks.rememberTab('videos', tab || 'all');
     const box = document.getElementById('videosTestBox') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'videosTestBox', hidden: true }));
     box.replaceChildren(...renderVideos());
     return box;
@@ -40,4 +46,26 @@
     eq([vids.data.ownTags, vids.problem], [['third'], '']);
     return true;
   }));
+
+  // Draws the page on one tab.
+  const mountTab = tab => mount(tab);
+  // fetch stubbed for the page's changes: every POST answers `posted`.
+  const withPost = (posted, fn) => async () => {
+    const had = window.fetch; window.fetch = async () => ({ status: posted.ok ? 200 : 400, json: async () => posted });
+    try { return await fn(); } finally { window.fetch = had; vids.forms = {}; }
+  };
+  const typeInto = (input, text) => { input.value = text; input.dispatchEvent(new Event('input')); };
+
+  T('Videos BH3-011: a refused change keeps what was typed and shows the problem beside its form; one that worked empties it', withStub(withPost({ ok: false, problem: 'Made-up refusal' }, async () => {
+    answer = list();
+    let box = mountTab('follow'); await vids.loading;
+    box = mountTab('follow'); await vids.loading;
+    typeInto(box.querySelector('input[aria-label="Channel link, @name or id"]'), 'made-up link');
+    Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Follow').click();
+    await vids.posting;
+    const input = box.querySelector('input[aria-label="Channel link, @name or id"]');
+    const problem = box.querySelector('.vid-form-problem');
+    eq([input.value, problem && problem.textContent, vids.message], ['made-up link', 'Made-up refusal', '']);
+    return true;
+  })));
 })(window.PantheonTest);
