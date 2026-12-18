@@ -1076,7 +1076,12 @@ async function loadWiki() {
     // (s57) The quests and what they ask and give, and each planet's resources (--unlocks): Ganesha's path; optional.
     let unlocks = null;
     try { unlocks = (await get('unlocks.json')).data || null; } catch (e) { unlocks = null; }
-    wiki = { changes, weaponMelee, weaponTraits, railjack, unlocks, damage: damage.data, enemies: PantheonDrops.applyEnemyCorrections(enemies.data, corrections), weaponAttacks, weaponSlots, frameSlots, gear, modular, weaponExtras, stances, corrections, sources, abilities, incarnonIcons, acquisition };
+    // (roadmap 29) The Junctions, hubs, syndicates, systems and Mastery Rank locks, and the quest keys the wiki lacks
+    // (tools/data/update_unlock_gates.py): Kairos's Guided path; optional. Ganesha's paths get the keys too.
+    let unlockGates = null;
+    try { unlockGates = await get('unlock-gates.json'); } catch (e) { unlockGates = null; }
+    if (unlocks && unlockGates && typeof PantheonUnlocks !== 'undefined') { try { unlocks = PantheonUnlocks.withKeys(unlocks, unlockGates); } catch (e) { /* the wiki's own keys only */ } }
+    wiki = { changes, weaponMelee, weaponTraits, railjack, unlocks, unlockGates, damage: damage.data, enemies: PantheonDrops.applyEnemyCorrections(enemies.data, corrections), weaponAttacks, weaponSlots, frameSlots, gear, modular, weaponExtras, stances, corrections, sources, abilities, incarnonIcons, acquisition };
   } catch (e) { wiki = { damage: {}, enemies: {}, sources: { sources: [], warnings: [] }, failed: true }; }
   // Weapons the wiki files under another internal name get their rows (hephaestus.js).
   try { if (typeof forgeWikiAlias === 'function') forgeWikiAlias(); } catch (e) { /* those few weapons go without */ }

@@ -101,6 +101,7 @@
       { id: 'week', label: 'This week', words: 'week weekly reset' },
       { id: 'ahead', label: 'Coming up', words: 'coming upcoming baro events' },
       { id: 'calendar', label: '1999 calendar', words: 'calendar 1999 hex' },
+      { id: 'path', label: 'Guided path', words: 'guided path unlocks junctions what opens next' },
       { id: 'spiral', label: 'Spiral Forecast', words: 'spiral forecast descendia' },
       { id: 'alerts', label: 'Phone alerts', words: 'phone alerts notifications' }
     ],

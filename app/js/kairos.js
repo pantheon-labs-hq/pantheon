@@ -544,11 +544,13 @@ function renderKairos() {
   if (typeof calendarWindow === 'function' && world) { try { const cal = calendarWindow(world, now); if (cal) parts.push(cal); } catch (e) { /* the calendar is left out */ } }
   // Plan 47: the Spiral Forecast (app/js/spiral-forecast.js), the Cave's offers for three months, on its own sub-tab.
   if (typeof spiralForecastWindow === 'function') { try { const sf = spiralForecastWindow(world, now); if (sf) parts.push(sf); } catch (e) { if (typeof console !== 'undefined') console.error(e); } }
+  // (roadmap 29) The Guided path: what opens next for the account (app/js/guided-path.js), on its own sub-tab.
+  if (typeof guidedPathSection === 'function') { try { parts.push(guidedPathSection()); } catch (e) { if (typeof console !== 'undefined') console.error(e); } }
   // Plan 22 (s48): the page's sections under five sub-tabs (the open one is remembered); what is above them (the
   // title and the notices) stays above.
   if (typeof subTabs === 'function') {
-    const TAB = { 'Next': 'now', 'For your goals': 'now', 'In progress': 'now', 'Checklist': 'checklist', 'Your week': 'week', 'Clocks': 'week', 'This week in the world': 'week', 'Coming up': 'ahead', 'Spiral Forecast': 'spiral', 'From the news': 'ahead', 'Phone alerts': 'alerts', '1999 calendar': 'calendar' };
-    const head = [], groups = { now: [], checklist: [], week: [], ahead: [], calendar: [], spiral: [], alerts: [] };
+    const TAB = { 'Next': 'now', 'For your goals': 'now', 'In progress': 'now', 'Checklist': 'checklist', 'Your week': 'week', 'Clocks': 'week', 'This week in the world': 'week', 'Coming up': 'ahead', 'Spiral Forecast': 'spiral', 'From the news': 'ahead', 'Phone alerts': 'alerts', '1999 calendar': 'calendar', 'Guided path': 'path' };
+    const head = [], groups = { now: [], checklist: [], week: [], ahead: [], calendar: [], spiral: [], alerts: [], path: [] };
     for (const p of parts) { const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) groups[g].push(p); else head.push(p); }
     const or = (g, text) => () => (groups[g].length ? groups[g] : [el('p', { class: 'dim' }, text)]);
     head.push(subTabs('kairos', [
@@ -557,6 +559,7 @@ function renderKairos() {
       { id: 'week', label: 'This week', draw: or('week', 'The clocks need live game info.') },
       { id: 'ahead', label: 'Coming up', draw: or('ahead', 'Nothing is known about the weeks ahead without live game info.') },
       { id: 'calendar', label: '1999 calendar', draw: or('calendar', 'The 1999 calendar needs live game info.') },
+      { id: 'path', label: 'Guided path', draw: or('path', 'The unlock table could not be read.') },
       { id: 'spiral', label: 'Spiral Forecast', draw: or('spiral', 'The Spiral Forecast needs your account (an AlecaFrame copy) and the game data.') },
       { id: 'alerts', label: 'Phone alerts', draw: or('alerts', 'Phone alerts are being read.') }]));
     parts.length = 0;

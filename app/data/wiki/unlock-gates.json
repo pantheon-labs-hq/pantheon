@@ -1,0 +1,2136 @@
+{
+ "_licence": "WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0, and DE's Public Export. Written by tools/data/update_unlock_gates.py.",
+ "readAt": 1797592803274,
+ "data": {
+  "junctions": [
+   {
+    "name": "Mercury Junction",
+    "on": "Venus",
+    "opens": "Mercury",
+    "tag": "VenusToMercuryJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: Vox Solaris",
+      "hint": "To begin the Vox Solaris quest, Speak to Eudico in Fortuna.",
+      "rewards": [
+       "Incubator Power Core"
+      ],
+      "quest": "Vox Solaris"
+     },
+     {
+      "text": "Purchase a Rhino Blueprint from the Market for Credits",
+      "hint": "Purchase Warframe Blueprints in the Market for Credits. Each Warframe in the Market offers Blueprints or directs players where to obtain them in-game. Blueprints are used to craft equipment in your Foundry.",
+      "rewards": [
+       "Fast Deflection (unranked)"
+      ]
+     },
+     {
+      "text": "Defeat Jackal at Fossa (Venus)",
+      "hint": "",
+      "rewards": [
+       "North Wind (unranked)"
+      ]
+     },
+     {
+      "text": "Start building a Rhino Component in the Foundry",
+      "hint": "Rhino's Component Blueprints are obtained from Jackal on Fossa (Venus). Warframes require multiple components to be crafted. Hover over the required Blueprint resources to learn where to find them.",
+      "rewards": [
+       "1 Warframe Slot"
+      ]
+     }
+    ],
+    "rewards": [
+     "20,000",
+     "Boltor",
+     "Quests: Howl of the Kubrow and Once Awake"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mercury_Junction",
+     "rev": "2026-10-14T05:18:09Z",
+     "sha256": "a370f22b9d6efdee509ccf449d9f717b7ebb9579fae9f9590fb07a6150c52f09",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Venus Junction",
+    "on": "Earth",
+    "opens": "Venus",
+    "tag": "EarthToVenusJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: The Teacher",
+      "hint": "Activate new quests using the Codex in your Orbiter.",
+      "rewards": [
+       "Dreamer's Bond (unranked)"
+      ],
+      "quest": "The Teacher"
+     },
+     {
+      "text": "Equip Dreamer's Bond in your Warframe's Aura Slot",
+      "hint": "Dreamer's Bond is a Warframe Aura Mod. Mods are equipped in the Arsenal using the Upgrade option.",
+      "rewards": [
+       "Chilling Grasp (unranked)"
+      ]
+     },
+     {
+      "text": "Upgrade Dreamer's Bond Mod",
+      "hint": "Mods can be upgraded from the Mod Interface and directly from the equipment upgrade screen in the Arsenal.",
+      "rewards": [
+       "Taxon blueprint"
+      ]
+     },
+     {
+      "text": "Start building a Taxon Sentinel in the Foundry",
+      "hint": "View all available blueprints in the Foundry. Hover over the required resources to learn where to find them. Multiple items can be built at one time.",
+      "rewards": [
+       "Orokin Reactor"
+      ]
+     }
+    ],
+    "rewards": [
+     "15,000",
+     "Furis"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Venus_Junction",
+     "rev": "2026-10-14T05:17:53Z",
+     "sha256": "23899b061030a5644cf293522fb89c2e92778a288cf082faeda5565cc945619b",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Mars Junction",
+    "on": "Earth",
+    "opens": "Mars",
+    "tag": "EarthToMarsJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: Once Awake",
+      "hint": "Complete Mercury Junction and visit the Codex in your Orbiter.",
+      "rewards": [
+       "Void Relic Segment"
+      ],
+      "quest": "Once Awake"
+     },
+     {
+      "text": "Visit the Side Quest section of the Codex in the Orbiter",
+      "hint": "Side Quests are optional content that is not part of the Main Story, but can unlock new equipment or Warframes.",
+      "rewards": [
+       "25 Codex Scanners"
+      ]
+     },
+     {
+      "text": "Complete a mission with the Boltor primary weapon equipped",
+      "hint": "Swap equipment in your Arsenal. Primary weapons are the first weapon category below your Warframe.",
+      "rewards": [
+       "Lith C7 Relic"
+      ]
+     },
+     {
+      "text": "Purchase a MK1 Weapon from the Market",
+      "hint": "Fully-built MK1 weapons can be acquired in the Market for Credits. Fully-built items appear directly in your Arsenal upon purchase.",
+      "rewards": [
+       "Streamline (unranked)"
+      ]
+     }
+    ],
+    "rewards": [
+     "25,000",
+     "Fragor",
+     "Quests: The Archwing, Heart of Deimos"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mars_Junction",
+     "rev": "2026-10-14T05:18:28Z",
+     "sha256": "452da7e4ed3015f48973de07321f683a3270142dc810bce47823910266c81e39",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Ceres Junction",
+    "on": "Mars",
+    "opens": "Ceres",
+    "tag": "MarsToCeresJunction",
+    "tasks": [
+     {
+      "text": "Complete Maroo's Weekly Ayatan Treasure Hunt",
+      "hint": "Complete the Stolen Dreams quest to access Maroo's Weekly Ayatan Treasure Hunt. Visit Maroo in Maroo's Bazaar on Mars and select \"I'm looking for Ayatan Treasures\".",
+      "rewards": [
+       "Ayatan Amber Star"
+      ]
+     },
+     {
+      "text": "Fill an Ayatan Sculpture with Ayatan Stars",
+      "hint": "Ayatan Sculptures can be found from Maroo's Weekly Ayatan Treasure Hunt or as rare pick-ups in-mission. Pick up Ayatan Stars when they drop from storage containers and lockers. Insert Ayatan Stars into Sculptures via the Ayatan Treasures option in your Mod Menu.",
+      "rewards": [
+       "Fever Strike (unranked)"
+      ]
+     },
+     {
+      "text": "Trade an Ayatan Sculpture in with Maroo for Endo",
+      "hint": "Maroo will trade your Ayatan Sculptures for Endo at Maroo's Bazaar on Mars. Increase the Endo yield by installing Ayatan Stars into the Sculptures before trading them in.",
+      "rewards": [
+       "Swirling Tiger (unranked)"
+      ]
+     },
+     {
+      "text": "Pledge to a Syndicate",
+      "hint": "Unlock Syndicates upon reaching Mastery Rank 3. Pledge to Syndicates using the Syndicates Menu in the Orbiter to earn Standing which can be exchanged for rewards.",
+      "rewards": [
+       "Universal Medallion"
+      ]
+     }
+    ],
+    "rewards": [
+     "20,000",
+     "Vulkar Blueprint"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Ceres_Junction",
+     "rev": "2026-10-14T05:19:28Z",
+     "sha256": "01788c3130ba411c6610f8ecfba8c560a7f94c21137f49aead64098f5454be5d",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Phobos Junction",
+    "on": "Mars",
+    "opens": "Phobos",
+    "tag": "MarsToPhobosJunction",
+    "tasks": [
+     {
+      "text": "Refine a Void Relic at the console in the Orbiter",
+      "hint": "Using Void Traces from Void Fissures, Relics can be refined in the orbiter to increase the chances of receiving rarer rewards.",
+      "rewards": [
+       "1,000 Salvage"
+      ]
+     },
+     {
+      "text": "Open 3 Lith Void Relics",
+      "hint": "Look for the 30pxicon at the top of the Star Chart for Void Fissure missions.",
+      "rewards": [
+       "Cipher Blueprint"
+      ]
+     },
+     {
+      "text": "Kill 10 enemies with Headshots",
+      "hint": "Weak Points deal bonus damage when hit. Headshots are the most common type of Weak Point but some enemies have other vulnerable areas.",
+      "rewards": [
+       "Flow (unranked)"
+      ]
+     },
+     {
+      "text": "Talk to Maroo in Maroo's Bazaar Relay on Mars.",
+      "hint": "Maroo's Bazaar is a trading hub and is the home of Maroo and Varzia.",
+      "rewards": [
+       "Intensify (unranked)"
+      ]
+     }
+    ],
+    "rewards": [
+     "20,000",
+     "Kraken Blueprint",
+     "Quest: Stolen Dreams"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Phobos_Junction",
+     "rev": "2026-10-14T05:19:15Z",
+     "sha256": "7054a30f44b8931fe7802b5f6787faa788bc6f393a87142cd0c1447d78064cb1",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Jupiter Junction",
+    "on": "Ceres",
+    "opens": "Jupiter",
+    "tag": "CeresToJupiterJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: Heart of Deimos",
+      "hint": "Activate new quests using the Codex in your Orbiter.",
+      "rewards": [
+       "Rubedo-Lined Barrel (unranked)"
+      ],
+      "quest": "Heart of Deimos"
+     },
+     {
+      "text": "Get 1 Kill while Wall Latching",
+      "hint": "Aim RMB while touching a wall to Wall Latch.",
+      "rewards": [
+       "Clashing Forest (unranked)"
+      ]
+     },
+     {
+      "text": "Complete the Advanced Movement Tutorial in the Codex",
+      "hint": "The Advanced Movement tutorial can be found in the Codex's Training tab. Once in the Advanced Movement Codex page, press the Play Tutorial button to begin.",
+      "rewards": [
+       "500 Endo"
+      ]
+     },
+     {
+      "text": "Upgrade a Redirection Mod to Rank 5",
+      "hint": "Redirection is a Warframe Mod that can be Enhanced in the Mod Menu or a Warframe's Upgrade screen. Enhancing Mods increases their Stats, but also increases their required Mod Capacity, at the cost of Endo and Credits.",
+      "rewards": [
+       "Crushing Ruin (unranked)"
+      ]
+     }
+    ],
+    "rewards": [
+     "30,000",
+     "Amphis Blueprint"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Jupiter_Junction",
+     "rev": "2026-10-14T05:18:49Z",
+     "sha256": "70b22e29f51d22c43ca5b4c123bb3fe3c4133f0ac1c4b59cbbbf6a2ff1fd651f",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Europa Junction",
+    "on": "Jupiter",
+    "opens": "Europa",
+    "tag": "JupiterToEuropaJunction",
+    "tasks": [
+     {
+      "text": "Learn how to perform Synthesis from Cephalon Simaris",
+      "hint": "Find Cephalon Simaris on any Relay. Use the Fast Travel menu to find him quickly.",
+      "rewards": [
+       "Physique (unranked)"
+      ]
+     },
+     {
+      "text": "Visit a Dojo",
+      "hint": "Dojos are found in the bottom-left corner of the Starchart. Visit a Featured Dojo, or join a Clan to visit their Dojo. Clans over access to new blueprints and equipment.",
+      "rewards": [
+       "15,000"
+      ]
+     },
+     {
+      "text": "Start building 1 Forma in the Foundry",
+      "hint": "Forma Blueprints can be acquired by openings Relics in Void Fissure missions.",
+      "rewards": [
+       "10,000"
+      ]
+     },
+     {
+      "text": "Complete a Nightmare mission",
+      "hint": "Nightmare Missions appear once all nodes on a planet are completed. View available Nightmare Missions in the Alerts tab of the Navigation Menu.",
+      "rewards": [
+       "Animal Instinct (unranked)"
+      ]
+     }
+    ],
+    "rewards": [
+     "30,000",
+     "Cestra Blueprint"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Europa_Junction",
+     "rev": "2026-10-14T05:19:56Z",
+     "sha256": "2a5a3d3194faa19379963efdb0b50691508e3a496c144fa8c994f4bb51063c8b",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Saturn Junction",
+    "on": "Jupiter",
+    "opens": "Saturn",
+    "tag": "JupiterToSaturnJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: The Archwing",
+      "hint": "To begin The Archwing quest, visit the Codex in the Orbiter.",
+      "rewards": [
+       "Enhanced Durability (unranked)"
+      ],
+      "quest": "The Archwing"
+     },
+     {
+      "text": "Equip a Codex Scanner to your Gear Wheel",
+      "hint": "Equip the Codex Scanner to the Gear Wheel via the third tab in the Arsenal. Use equipped Gear in-mission by using the Gear Wheel.",
+      "rewards": [
+       "Cutting Edge (unranked)"
+      ]
+     },
+     {
+      "text": "Fully scan the same enemy type to add it to your Codex",
+      "hint": "Access the Gear Wheel Q in-mission and select the Codex Scanner. Once equipped, aim RMB at an enemy and hold LMB to scan them. Check the scan count by going to Factions in the Codex's Universe tab.",
+      "rewards": [
+       "3 Neural Sensors"
+      ]
+     },
+     {
+      "text": "Dissolve 5 Mods",
+      "hint": "Mods can be Dissolved in the Mod Menu (under Equipment). Dissolve extra copies of mods to earn additional Endo.",
+      "rewards": [
+       "500 Rubedo"
+      ]
+     }
+    ],
+    "rewards": [
+     "40,000",
+     "Penta Blueprint",
+     "Quest: The Deadlock Protocol"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Saturn_Junction",
+     "rev": "2026-10-14T05:19:45Z",
+     "sha256": "5c9170deb8825a7cc9c871265256b362f13ff2e3422b8be7879e9422ea18dd0a",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Uranus Junction",
+    "on": "Saturn",
+    "opens": "Uranus",
+    "tag": "SaturnToUranusJunction",
+    "tasks": [
+     {
+      "text": "Defeat Sargas Ruk at Tethys (Saturn)",
+      "hint": "",
+      "rewards": [
+       "Chroma Neuroptics Blueprint"
+      ]
+     },
+     {
+      "text": "Kill 10 enemies with Heavy Melee attacks",
+      "hint": "Heavy Melee attacks are performed by pressing MMB with a Melee weapon equipped. Heavy Melee attacks deal increased damage based on Melee Combo, and consume all Combo when performed.",
+      "rewards": [
+       "Focus Energy (unranked)"
+      ]
+     },
+     {
+      "text": "Complete 20 minutes of Survival at Titan (Saturn)",
+      "hint": "*Survival is an endless mission type that increases both difficulty and rewards over time. Earn rewards every 5 minutes on a rotating drop table, with every 20 minutes offering a chance of the best rewards. *Security Bypasses speed up the clock, reducing the time needed to complete this task.",
+      "rewards": [
+       "10 Orokin Cells"
+      ]
+     },
+     {
+      "text": "Transmute a Mod",
+      "hint": "Mod Transmutation allows players to combine 4 unranked mods for a chance at a Rare Mod. Transmute mods via the Mod Menu in the Orbiter.",
+      "rewards": [
+       "20,000"
+      ]
+     }
+    ],
+    "rewards": [
+     "40,000",
+     "Lecta Blueprint",
+     "Quest: The Duviri Paradox"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Uranus_Junction",
+     "rev": "2026-10-14T05:20:10Z",
+     "sha256": "a47dc0967a720568e5a992c9ad64f3b2fa384d3b80db225a4437713f205b4e7e",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Neptune Junction",
+    "on": "Uranus",
+    "opens": "Neptune",
+    "tag": "UranusToNeptuneJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: Natah",
+      "hint": "Complete Uranus missions until strange drones are encountered to unlock this quest.",
+      "rewards": [
+       "1,000 Endo"
+      ],
+      "quest": "Natah"
+     },
+     {
+      "text": "Defeat Tyl Regor at Titania (Uranus)",
+      "hint": "",
+      "rewards": [
+       "Chroma Chassis Blueprint"
+      ]
+     },
+     {
+      "text": "Complete a mission on Uranus with only your Melee Weapon equipped",
+      "hint": "",
+      "rewards": [
+       "3 Tellurium"
+      ]
+     },
+     {
+      "text": "Complete a Rescue Mission at Caliban (Uranus)",
+      "hint": "Completing rescue missions requires covertly freeing a hostage. Upon doing so, the hostage mush be escorted to the Orbiter.",
+      "rewards": [
+       "5 Detonite Injector"
+      ]
+     }
+    ],
+    "rewards": [
+     "80,000",
+     "Gammacor Blueprint",
+     "Quest: The Second Dream"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Neptune_Junction",
+     "rev": "2026-10-14T05:20:25Z",
+     "sha256": "37691d978d927060f62966c2d5d4bc604cf0698eb2d6cd601e8988afdbae311a",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Pluto Junction",
+    "on": "Neptune",
+    "opens": "Pluto",
+    "tag": "NeptuneToPlutoJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: The Second Dream",
+      "hint": "To begin The Second Dream Quest, visit the Codex in the Orbiter.",
+      "rewards": [
+       "2,500 Endo"
+      ],
+      "quest": "The Second Dream"
+     },
+     {
+      "text": "Defeat the Hyena Pack at Psamathe (Neptune)",
+      "hint": "",
+      "rewards": [
+       "Chroma Systems Blueprint"
+      ]
+     },
+     {
+      "text": "Equip the Archwing Launcher in the Gear Wheel",
+      "hint": "Customize the Gear Wheel via the third tab in the Arsenal. Use equipped Gear in-mission by using the Gear Wheel. Archwing Launchers allow the use of Archwing in Open Landscape missions.",
+      "rewards": [
+       "750 Endo"
+      ]
+     },
+     {
+      "text": "Play the same Invasion mission 3 times in support of a single Faction",
+      "hint": "Invasion missions are found in the Invasions tab of the Navigation Menu. Play three missions in support of the same Faction to earn Battle Pay, which differs per Faction.",
+      "rewards": [
+       "10 Fieldron"
+      ]
+     }
+    ],
+    "rewards": [
+     "80,000",
+     "Drakgoon Blueprint",
+     "Quest: The War Within"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Pluto_Junction",
+     "rev": "2026-10-14T05:20:37Z",
+     "sha256": "36b5e7928210a8f23b3a7590ca7a061a208f1929a5150d47b57a415a4fcf529c",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Eris Junction",
+    "on": "Pluto",
+    "opens": "Eris",
+    "tag": "PlutoToErisJunction",
+    "tasks": [
+     {
+      "text": "Complete 6 waves of Defense at St\u00f6fler (Lua) in a single mission",
+      "hint": "",
+      "rewards": [
+       "Orokin Catalyst"
+      ]
+     },
+     {
+      "text": "Equip a Focus Lens",
+      "hint": "Focus Lenses are installed via the \"Actions\" menu in the Upgrade screen. Focus Lenses convert a percentage of earned Affinity on max-rank equipment into Focus Points. They are best installed on frequently-used equipment to maximize Focus Point gains.",
+      "rewards": [
+       "Unlock Arbitrations"
+      ]
+     },
+     {
+      "text": "Find a locked Orokin Vault at Phlegyas (Deimos)",
+      "hint": "Orokin Vaults spawn in Deimos missions are unlocked by using a random Dragon Key. Dragon Keys can be equipped on the Gear Wheel, but offer negative effects in-mission. Multiple Keys can be equipped at once to guarantee an unlocked Vault, at higher risk to the player.",
+      "rewards": [
+       "1 Dragon Key Pack"
+      ]
+     },
+     {
+      "text": "Complete Quest: The War Within",
+      "hint": "To begin The War Within quest, visit the Codex in the Orbiter.",
+      "rewards": [
+       "15 Carbides"
+      ],
+      "quest": "The War Within"
+     }
+    ],
+    "rewards": [
+     "100,000",
+     "Mire Blueprint",
+     "Quest: Patient Zero"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Eris_Junction",
+     "rev": "2026-10-14T05:21:23Z",
+     "sha256": "3b948932dcd0f3b197cb5cc66e1d61ce7ef217baa2b6babcda7cced89d2ce8af",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   },
+   {
+    "name": "Sedna Junction",
+    "on": "Eris",
+    "opens": "Sedna",
+    "tag": "ErisToSednaJunction",
+    "tasks": [
+     {
+      "text": "Complete Quest: The Rising Tide",
+      "hint": "To begin The Rising Tide quest, visit the Codex in the Orbiter.",
+      "rewards": [
+       "Zekti Apoc MK I"
+      ],
+      "quest": "Rising Tide"
+     },
+     {
+      "text": "Complete the Railjack mission Sover Strait (Earth Proxima)",
+      "hint": "Railjacks are obtained from The Rising Tide quest. Access Railjack missions via the Railjack icon under the Alerts Tab in the Navigation screen.",
+      "rewards": [
+       "Vidar Plating MK I"
+      ]
+     },
+     {
+      "text": "Defeat 5 Vomvalysts on the Plains of Eidolon (Earth)",
+      "hint": "Eidolon Vomvalysts roam the Plains of Eidolon at Night. Unlock the Plains of Eidolon on Earth by completing Saya's Vigil.",
+      "rewards": [
+       "25 Intact Sentient Cores"
+      ]
+     },
+     {
+      "text": "Defeat Ambulas at Hades (Pluto)",
+      "hint": "Challenging the Ambulas requires Animo Nav Beacons. These beacons are obtained through defeating and hacking Ambulas proxies that are deployed by Corpus Dropships on Pluto.",
+      "rewards": [
+       "1,500 Cryotic"
+      ]
+     }
+    ],
+    "rewards": [
+     "100,000",
+     "Fang Blueprint",
+     "Quest: Hidden Messages"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sedna_Junction",
+     "rev": "2026-10-14T05:21:03Z",
+     "sha256": "716465a53bdade9ae27121abd912c22e42421637c425bbf02317bfb2bd1da456",
+     "readAt": 1797592803274,
+     "module": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+     "tag": "V"
+    }
+   }
+  ],
+  "gates": [
+   {
+    "id": "nightwave",
+    "group": "system",
+    "name": "Nightwave",
+    "gives": "Nightwave acts and Nora's shop",
+    "needs": [
+     {
+      "quest": "The Teacher"
+     }
+    ],
+    "how": "Do The Teacher (it follows Vor's Prize).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Nightwave",
+     "rev": "2026-10-26T14:46:06Z",
+     "sha256": "30e7d81f83c1b5f70812b47ca2322c60f8dfb751672048d8eb207ccbff013531",
+     "readAt": 1797592803274,
+     "quote": "Nightwave is available after completion of [[The Teacher]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "cetus",
+    "group": "hub",
+    "name": "Cetus and the Plains of Eidolon",
+    "gives": "The Ostron and the Quills, Plains bounties, Eidolon hunts",
+    "needs": [
+     {
+      "quest": "The Teacher"
+     }
+    ],
+    "how": "Do The Teacher, then go to Cetus from Earth on the Star Chart.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Cetus",
+     "rev": "2026-10-14T19:59:03Z",
+     "sha256": "83896c737c391d71800abcfe2a3b4f333c9cccd852a2586662112649ec7ddae3",
+     "readAt": 1797592803274,
+     "quote": "Entering Cetus requires completion of [[The Teacher]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "relic-refining",
+    "group": "system",
+    "name": "Refining Void Relics",
+    "gives": "The Void Relic Segment: refine relics with Void Traces",
+    "needs": [
+     {
+      "junction": "Mars"
+     }
+    ],
+    "how": "Clear the Mars Junction on Earth and install the segment it gives in the Orbiter.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Void_Relic",
+     "rev": "2026-12-18T09:24:40Z",
+     "sha256": "d7a7bafce7eb563cb211fe4254e3d31178e82a46976ab9d22ae0c3b4f3226aaf",
+     "readAt": 1797592803274,
+     "quote": "To perform refinement themselves, players must complete the Mars [[Junction]] mission on Earth",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "trading",
+    "group": "mastery",
+    "name": "Trading with players",
+    "gives": "Trades at Maroo's Bazaar and in a dojo (as many a day as your Mastery Rank)",
+    "needs": [
+     {
+      "mr": 2
+     },
+     {
+      "ask": "Is two-factor authentication on for your Warframe account?"
+     }
+    ],
+    "how": "Reach Mastery Rank 2 and turn on two-factor authentication on warframe.com.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Trading",
+     "rev": "2026-10-11T19:49:39Z",
+     "sha256": "88a3cfebdceffefe4d23000be57a4e39c8a8ebeedfc871f6f19461ed9fd93baa",
+     "readAt": 1797592803274,
+     "quote": "You must have a Mastery Rank of 2 or higher and Two-Factor Authentication enabled in order to trade.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "faction-syndicates",
+    "group": "mastery",
+    "name": "The six faction syndicates",
+    "gives": "Steel Meridian, Arbiters of Hexis, Cephalon Suda, The Perrin Sequence, Red Veil, New Loka",
+    "needs": [
+     {
+      "mr": 3
+     }
+    ],
+    "how": "Reach Mastery Rank 3, then pledge to a syndicate at the Orbiter's syndicate console.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks access to faction [[Syndicate]]s.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "tyana-pass",
+    "group": "mastery",
+    "name": "Mirror Defense at Tyana Pass (Mars)",
+    "gives": "Citrine's blueprints",
+    "needs": [
+     {
+      "mr": 3
+     },
+     {
+      "junction": "Mars"
+     }
+    ],
+    "how": "Reach Mastery Rank 3 and open Mars.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks [[Mirror Defense]] on [[Tyana Pass]], [[Mars]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "fortuna",
+    "group": "hub",
+    "name": "Fortuna and the Orb Vallis",
+    "gives": "Vox Solaris quest, the Solaris, Orb Vallis",
+    "needs": [
+     {
+      "junction": "Venus"
+     }
+    ],
+    "how": "Open Venus on the Star Chart; Fortuna is reached from there.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Orb_Vallis",
+     "rev": "2026-10-14T19:59:52Z",
+     "sha256": "fff838ae071ba26ceb436b40d2b334ee1c195fcb5d930b542949ecb9f8c82528",
+     "readAt": 1797592803274,
+     "quote": "Orb Vallis is accessible through two different mission nodes on the [[Star Chart]] on [[Venus]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "solaris-united",
+    "group": "syndicate",
+    "name": "Solaris United",
+    "gives": "Orb Vallis bounties, Modular K-Drive and Kitgun parts",
+    "needs": [
+     {
+      "quest": "Vox Solaris"
+     }
+    ],
+    "how": "Do Vox Solaris (talk to Eudico in Fortuna).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Solaris_United",
+     "rev": "2026-10-14T19:47:19Z",
+     "sha256": "de0767418d687028caf8d8d3bdb65c1b27383b8bcbbc2cac11bc3196f321e724",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[Vox Solaris (Quest)",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "ventkids",
+    "group": "syndicate",
+    "name": "Ventkids",
+    "gives": "K-Drive parts and races",
+    "needs": [
+     {
+      "quest": "Vox Solaris"
+     }
+    ],
+    "how": "Do Vox Solaris.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Ventkids",
+     "rev": "2026-12-05T00:59:12Z",
+     "sha256": "3b7285e9e9078e01597debb584bd2806b228e53f0b17c050a5e66ca959c11743",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[Vox Solaris (Quest)",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "vox-solaris",
+    "group": "syndicate",
+    "name": "Vox Solaris (Little Duck)",
+    "gives": "Operator arcanes and Amp gilding at Fortuna",
+    "needs": [
+     {
+      "quest": "Vox Solaris"
+     },
+     {
+      "quest": "The War Within"
+     },
+     {
+      "ask": "Have you talked to Onkko in Cetus at least once?"
+     }
+    ],
+    "how": "Do Vox Solaris and The War Within, and talk to Onkko once.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Vox_Solaris_(Syndicate)",
+     "rev": "2026-09-03T06:54:03Z",
+     "sha256": "331acde20088a5bb1b0bd631af48522ed7a73dc8e9aa924b601514365020a878",
+     "readAt": 1797592803274,
+     "quote": "To access this Syndicate, the player must complete the [[Vox Solaris (Quest)|Vox Solaris]] quest, [[The War Within]] quest, and must have talked to [[Onkko]] at least once",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "cambion-drift",
+    "group": "hub",
+    "name": "The Necralisk and the Cambion Drift",
+    "gives": "Deimos bounties, Isolation Vaults",
+    "needs": [
+     {
+      "quest": "Heart of Deimos",
+      "started": true
+     }
+    ],
+    "how": "Start Heart of Deimos from the Codex (it needs the Mars Junction).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Cambion_Drift",
+     "rev": "2026-11-23T14:44:28Z",
+     "sha256": "3a2f11c369728816ca2e4a1213fca9a08cb64b798cfd10abc0f82f3f01107fc3",
+     "readAt": 1797592803274,
+     "quote": "Cambion Drift is available after initiating the [[Heart of Deimos]] quest in the [[Codex]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "entrati",
+    "group": "syndicate",
+    "name": "The Entrati",
+    "gives": "Deimos wares, Necramech parts, the Helminth Segment at rank 3",
+    "needs": [
+     {
+      "quest": "Heart of Deimos"
+     }
+    ],
+    "how": "Finish Heart of Deimos.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Entrati",
+     "rev": "2026-09-01T13:05:19Z",
+     "sha256": "c49a084ef724dd344626db56497ba5b1199859e9f67d8f91688f7460c677e20d",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[Heart of Deimos]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "necraloid",
+    "group": "syndicate",
+    "name": "Necraloid",
+    "gives": "Voidrig and Bonewidow, Necramech mods",
+    "needs": [
+     {
+      "quest": "Heart of Deimos"
+     },
+     {
+      "quest": "The War Within"
+     }
+    ],
+    "how": "Finish Heart of Deimos and The War Within.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Necraloid",
+     "rev": "2026-09-01T13:00:51Z",
+     "sha256": "d27255de7261d281ac79e839e8b133c98613c7c7c051168921557114d99aecae",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[Heart of Deimos]] quest and [[The War Within]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "necramech",
+    "group": "system",
+    "name": "Your own Necramech",
+    "gives": "Necramech part blueprints from Father; flown through Transference",
+    "needs": [
+     {
+      "quest": "Heart of Deimos"
+     },
+     {
+      "quest": "The War Within"
+     }
+    ],
+    "how": "Finish Heart of Deimos (Father gives the blueprints) and The War Within (the Operator pilots it).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Necramech",
+     "rev": "2026-10-16T14:08:36Z",
+     "sha256": "d87a35ffb11312e949fd451e0b8216f61deed0803df10cdfccfff4e393cbb455",
+     "readAt": 1797592803274,
+     "quote": "Players will be given blueprints for the Necramech Casing, Engine ,Capsule and Weapon Pod by father upon completing the Heart Of Deimos quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "archwing",
+    "group": "system",
+    "name": "Archwing",
+    "gives": "Odonata and Archwing missions",
+    "needs": [
+     {
+      "quest": "The Archwing"
+     }
+    ],
+    "how": "Do The Archwing (it needs the Mars Junction).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Archwing",
+     "rev": "2026-10-11T09:52:12Z",
+     "sha256": "1368086103b3d343e80c651ed77b2508048e9a41b5eb0dea2ac17c5871e9c444",
+     "readAt": 1797592803274,
+     "quote": "Players can acquire their first Archwing, the [[Odonata]], during [[The Archwing]] [[quest]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "focus",
+    "group": "system",
+    "name": "Focus (first ways)",
+    "gives": "The Operator and two passive ways of each school",
+    "needs": [
+     {
+      "quest": "The Second Dream"
+     }
+    ],
+    "how": "Do The Second Dream.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Focus",
+     "rev": "2026-12-07T02:56:46Z",
+     "sha256": "4aa6b761ef2a0ec9630a4d5bbbcdac1955b926db098d8a9eff856fa628b6db2f",
+     "readAt": 1797592803274,
+     "quote": "Players unlock their first Focus abilities after completing [[The Second Dream]] [[quest]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "focus-all",
+    "group": "system",
+    "name": "Focus (every way)",
+    "gives": "The rest of each school's ways",
+    "needs": [
+     {
+      "quest": "The War Within"
+     },
+     {
+      "quest": "Saya's Vigil"
+     }
+    ],
+    "how": "Do The War Within and Saya's Vigil.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Focus",
+     "rev": "2026-12-07T02:56:46Z",
+     "sha256": "4aa6b761ef2a0ec9630a4d5bbbcdac1955b926db098d8a9eff856fa628b6db2f",
+     "readAt": 1797592803274,
+     "quote": "gain access to all remaining abilities after [[The War Within]] and [[Saya's Vigil]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "lua",
+    "group": "hub",
+    "name": "Lua",
+    "gives": "Lua's nodes, Orokin puzzle rooms, Sentients",
+    "needs": [
+     {
+      "quest": "The Second Dream"
+     }
+    ],
+    "how": "Do The Second Dream.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Lua",
+     "rev": "2026-12-07T22:05:12Z",
+     "sha256": "5859552a221f132e4a7315ddd3b4e3c268e32a65d1bf31ef8a21a941a5048d70",
+     "readAt": 1797592803274,
+     "quote": "Lua can only be unlocked after a player completes [[The Second Dream]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "kuva-fortress",
+    "group": "hub",
+    "name": "The Kuva Fortress",
+    "gives": "Kuva Fortress nodes",
+    "needs": [
+     {
+      "quest": "The War Within"
+     }
+    ],
+    "how": "Do The War Within.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Kuva_Fortress",
+     "rev": "2026-12-07T22:05:26Z",
+     "sha256": "621807652025f487d769b82d89d0058881ff7c5b5833d289d59bbf49e77e596d",
+     "readAt": 1797592803274,
+     "quote": "Permanent access to Kuva Fortress is gained after completion of [[The War Within]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "vay-hek",
+    "group": "mastery",
+    "name": "Councilor Vay Hek at Oro (Earth)",
+    "gives": "Hydroid's blueprints",
+    "needs": [
+     {
+      "mr": 5
+     }
+    ],
+    "how": "Reach Mastery Rank 5.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks [[Councilor Vay Hek]] [[Assassination]] mission on Oro, [[Earth]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "kuva-siphon",
+    "group": "mastery",
+    "name": "Kuva Siphon missions",
+    "gives": "Kuva",
+    "needs": [
+     {
+      "mr": 5
+     }
+    ],
+    "how": "Reach Mastery Rank 5.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks [[Kuva Siphon]] missions.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "sortie",
+    "group": "system",
+    "name": "Sorties",
+    "gives": "A daily set of three hard missions",
+    "needs": [
+     {
+      "mr": 5
+     },
+     {
+      "quest": "The War Within"
+     },
+     {
+      "node": "SolNode24",
+      "name": "Oro (Earth)"
+     }
+    ],
+    "how": "Reach Mastery Rank 5, do The War Within and beat Vay Hek at Oro. Bring a rank 30 Warframe.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sortie",
+     "rev": "2026-11-30T18:04:52Z",
+     "sha256": "1418a75f77ce35b97c2775aa7a8e2effa445b71e485e4975662853f33d17db1a",
+     "readAt": 1797592803274,
+     "quote": "Access to Sorties requires [[Mastery Rank]] 5, completion of [[The War Within]] and completion of [[Oro (Node)|Oro]], Earth.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "kuva-lich",
+    "group": "system",
+    "name": "Kuva Liches",
+    "gives": "Kuva weapons, Ephemeras",
+    "needs": [
+     {
+      "quest": "The War Within"
+     },
+     {
+      "mr": 5
+     },
+     {
+      "quest": "Rising Tide"
+     }
+    ],
+    "how": "Do The War Within, reach Mastery Rank 5 and get a Railjack (Rising Tide); a Larvling then appears in level 20+ Grineer missions.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Kuva_Lich/Main",
+     "rev": "2026-11-03T03:40:33Z",
+     "sha256": "20f44c42c5f36f98c49f8a45b613e195d87f18b7c6e53d361af7f14ed052f4cf",
+     "readAt": 1797592803274,
+     "quote": "After the completion of [[The War Within]] quest, obtaining [[Mastery Rank]] 5, and acquiring a [[Railjack]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "lich-confrontation",
+    "group": "system",
+    "name": "Fighting your Lich in the Saturn Proxima",
+    "gives": "The Kuva Lich Confrontation node",
+    "needs": [
+     {
+      "gate": "kuva-lich"
+     },
+     {
+      "intrinsic": "Railjack",
+      "rank": 5
+     }
+    ],
+    "how": "Raise one Railjack intrinsic class to rank 5.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Kuva_Lich/Main",
+     "rev": "2026-11-03T03:40:33Z",
+     "sha256": "20f44c42c5f36f98c49f8a45b613e195d87f18b7c6e53d361af7f14ed052f4cf",
+     "readAt": 1797592803274,
+     "quote": "requires one rank 5 [[Railjack]] [[Railjack/Intrinsics",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "sisters",
+    "group": "system",
+    "name": "Sisters of Parvos",
+    "gives": "Tenet weapons",
+    "needs": [
+     {
+      "quest": "The War Within"
+     },
+     {
+      "quest": "Call of the Tempestarii"
+     },
+     {
+      "mr": 5
+     }
+    ],
+    "how": "Do The War Within and Call of the Tempestarii and reach Mastery Rank 5; a Candidate then appears after a Granum Void.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sisters_of_Parvos/Main",
+     "rev": "2026-12-04T07:30:03Z",
+     "sha256": "a2cfdc2bc79fd9c13acce05907b2eeb4140f2e937911f7c5e4ec651ebb9557fe",
+     "readAt": 1797592803274,
+     "quote": "After the completion of [[The War Within]] and [[Call of the Tempestarii]] quests, as well as obtaining [[Mastery Rank]] 5",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "sister-confrontation",
+    "group": "system",
+    "name": "Fighting your Sister in the Neptune Proxima",
+    "gives": "The Sister Confrontation node",
+    "needs": [
+     {
+      "gate": "sisters"
+     },
+     {
+      "intrinsic": "Railjack",
+      "rank": 3
+     }
+    ],
+    "how": "Raise one Railjack intrinsic class to rank 3.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sisters_of_Parvos/Main",
+     "rev": "2026-12-04T07:30:03Z",
+     "sha256": "a2cfdc2bc79fd9c13acce05907b2eeb4140f2e937911f7c5e4ec651ebb9557fe",
+     "readAt": 1797592803274,
+     "quote": "requires one rank 3 [[Railjack]] [[Railjack/Intrinsics",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "railjack",
+    "group": "system",
+    "name": "Railjack",
+    "gives": "Your own Railjack and its missions",
+    "needs": [
+     {
+      "quest": "Rising Tide"
+     }
+    ],
+    "how": "Do Rising Tide after The War Within (or buy the Starter Railjack bundle).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Railjack/Main",
+     "rev": "2026-12-05T18:53:53Z",
+     "sha256": "b997c6d5cb3c7bcf315625d185d4c14924017c29168cabc95bb74e7e1aad7d5a",
+     "readAt": 1797592803274,
+     "quote": "A Railjack is constructed during the [[Rising Tide]] quest, which requires completion of [[The War Within]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "helminth",
+    "group": "system",
+    "name": "The Helminth",
+    "gives": "Subsuming Warframes, infusing abilities, invigorations",
+    "needs": [
+     {
+      "mr": 8
+     },
+     {
+      "standing": "Entrati",
+      "rank": 3
+     }
+    ],
+    "done": {
+     "flag": "helminth"
+    },
+    "how": "Reach Mastery Rank 8 and rank 3 (Associate) with the Entrati, buy the Helminth Segment blueprint from Son for 15,000 standing, build and install it.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Helminth",
+     "rev": "2026-12-12T00:43:35Z",
+     "sha256": "c369aa34055d2e696db8be60a3fcdde0d7432753378e3dc3a4897d14a0d63f63",
+     "readAt": 1797592803274,
+     "quote": "(requires [[Mastery Rank]] 8 and '''Rank 3 - Associate''' with the {{Faction|Entrati}})",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "riven",
+    "group": "mastery",
+    "name": "Riven mods",
+    "gives": "Using and trading Rivens (each Riven asks MR 8 to 16)",
+    "needs": [
+     {
+      "mr": 8
+     }
+    ],
+    "how": "Reach Mastery Rank 8.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Minimium rank required to use and trade [[Riven Mods]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "relays",
+    "group": "mastery",
+    "name": "Every Relay",
+    "gives": "All Relays open",
+    "needs": [
+     {
+      "mr": 8
+     }
+    ],
+    "how": "Reach Mastery Rank 8.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks access to all [[Relay]]s.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "iron-wake",
+    "group": "hub",
+    "name": "Iron Wake (Palladino)",
+    "gives": "Riven Slivers into Rivens, Palladino's shop",
+    "needs": [
+     {
+      "quest": "Chains of Harrow"
+     }
+    ],
+    "how": "Do Chains of Harrow.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Riven_Mods",
+     "rev": "2026-12-14T05:26:04Z",
+     "sha256": "bc3332d740118f25096f52ed1be828ca07b6c6662ce7dfb7d7d1f0a9d7415f19",
+     "readAt": 1797592803274,
+     "quote": "Iron Wake is only accessible after completion of the [[Chains of Harrow]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "sanctuary-onslaught",
+    "group": "system",
+    "name": "Sanctuary Onslaught",
+    "gives": "Simaris' endless mode (Elite needs a rank 30 Warframe)",
+    "needs": [
+     {
+      "quest": "The New Strange"
+     }
+    ],
+    "how": "Do The New Strange.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sanctuary_Onslaught",
+     "rev": "2026-12-07T02:48:33Z",
+     "sha256": "6c29f1a5f6769e5ae262eaa4a723a83b2185078ea9c0f7f7ac82f29ee2bb41a2",
+     "readAt": 1797592803274,
+     "quote": "Players must complete [[The New Strange]] to access this game mode.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "arbitrations",
+    "group": "system",
+    "name": "Arbitrations",
+    "gives": "Arbiters' daily missions, Vitus Essence",
+    "needs": [
+     {
+      "junction": "Pluto"
+     },
+     {
+      "ask": "Have you done the Eris Junction task that unlocks Arbitrations (equip a Focus Lens)?",
+      "unless": {
+       "junction": "Eris"
+      }
+     }
+    ],
+    "note": "The Eris Junction sits on Pluto, so Pluto comes first [S].",
+    "how": "Do the Eris Junction task that unlocks them (on Pluto: equip a Focus Lens). Bring a rank 30 Warframe.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Arbitrations",
+     "rev": "2026-11-20T21:43:10Z",
+     "sha256": "d1a0d81238c5ea0d91affc0b870af23afec60f6bb828bf1324794eeddcb8779f",
+     "readAt": 1797592803274,
+     "quote": "Arbitrations are now unlocked upon completion of a Task in the Pluto > Eris Junction.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "mr10-extractors",
+    "group": "mastery",
+    "name": "Three Resource Extractors",
+    "gives": "A third extractor at once, Ayatan auto-fill, more config slots",
+    "needs": [
+     {
+      "mr": 10
+     }
+    ],
+    "how": "Reach Mastery Rank 10.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks the ability to deploy 3 [[Extractor|Resource Extractors]] simultaneously.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "mr11-arcanes",
+    "group": "mastery",
+    "name": "Trading Legendary arcanes",
+    "gives": "Legendary arcanes can be traded",
+    "needs": [
+     {
+      "mr": 11
+     }
+    ],
+    "how": "Reach Mastery Rank 11.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks [[Trading]] Legendary [[Arcane Enhancement]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "mr15-weapons",
+    "group": "mastery",
+    "name": "Every Market, syndicate and dojo weapon",
+    "gives": "No more Mastery locks on those weapons",
+    "needs": [
+     {
+      "mr": 15
+     }
+    ],
+    "how": "Reach Mastery Rank 15.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks all [[Market]], [[Syndicate]], and clan [[Research]] weapons.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "mr16-tenet",
+    "group": "mastery",
+    "name": "Every Tenet weapon",
+    "gives": "All Tenet weapons",
+    "needs": [
+     {
+      "mr": 16
+     }
+    ],
+    "how": "Reach Mastery Rank 16.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks all [[Tenet]] weapons.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "mr17-coda",
+    "group": "mastery",
+    "name": "Every Coda weapon",
+    "gives": "All Coda weapons",
+    "needs": [
+     {
+      "mr": 17
+     }
+    ],
+    "how": "Reach Mastery Rank 17.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mastery_Rank",
+     "rev": "2026-12-12T21:57:46Z",
+     "sha256": "ac155aa4e3045045e31e73aa5f91c446183221f4bdb05c6a0137c1a40e07f2ea",
+     "readAt": 1797592803274,
+     "quote": "*Unlocks all [[Coda]] weapons.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "zariman",
+    "group": "hub",
+    "name": "The Zariman Ten Zero",
+    "gives": "The Holdfasts, Zariman missions and Incarnon weapons",
+    "needs": [
+     {
+      "quest": "Angels of the Zariman"
+     }
+    ],
+    "how": "Do Angels of the Zariman (after The New War).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Zariman_Ten_Zero",
+     "rev": "2026-12-07T22:05:49Z",
+     "sha256": "810bfcef613ca319a741137ab61b7aadc15da059d3488474f44d8d998ac29a84",
+     "readAt": 1797592803274,
+     "quote": "Permanent access to the Zariman Ten Zero is gained after completion of the [[Angels of the Zariman]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "zariman-incarnon",
+    "group": "system",
+    "name": "Zariman Incarnon weapons",
+    "gives": "Incarnon weapon blueprints from Cavalero",
+    "needs": [
+     {
+      "quest": "Angels of the Zariman"
+     },
+     {
+      "mr": 14
+     }
+    ],
+    "how": "Do Angels of the Zariman, reach Mastery Rank 14 and buy with Holdfasts standing.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Incarnon",
+     "rev": "2026-11-20T14:34:37Z",
+     "sha256": "d3125bbf1fb63c87ee87ddcea7f51455b4b62d35ef2729f59cb269192c238507",
+     "readAt": 1797592803274,
+     "quote": "Additionally, these blueprints require the player to be at least [[Mastery Rank|Mastery Rank 14]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "kahls-garrison",
+    "group": "syndicate",
+    "name": "Kahl's Garrison",
+    "gives": "Kahl's weekly mission and shop",
+    "needs": [
+     {
+      "quest": "Veilbreaker"
+     }
+    ],
+    "how": "Do Veilbreaker (after The New War).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Kahl's_Garrison",
+     "rev": "2026-09-01T12:15:22Z",
+     "sha256": "efa937ca79ae44f2387b1c3ea7f1e72343dcc2a70126f90764f98ed0bb24daba",
+     "readAt": 1797592803274,
+     "quote": "To fully access this [[Syndicate]], the player must complete the [[Veilbreaker]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "archon-hunt",
+    "group": "system",
+    "name": "Archon Hunts",
+    "gives": "A weekly Archon Shard",
+    "needs": [
+     {
+      "quest": "Veilbreaker"
+     }
+    ],
+    "how": "Do Veilbreaker. Bring a rank 30 Warframe.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Archon_Hunt",
+     "rev": "2026-10-08T20:39:02Z",
+     "sha256": "7cf508909d076c1b02885a91ddda095f68e9ef9ec779d521f215743c572efd90",
+     "readAt": 1797592803274,
+     "quote": "Access to Archon Hunts requires completion of [[Veilbreaker]].",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "steel-path",
+    "group": "system",
+    "name": "The Steel Path",
+    "gives": "Harder enemies, Steel Essence, Teshin's Steel Path shop",
+    "needs": [
+     {
+      "junction": "Sedna"
+     },
+     {
+      "junction": "Eris"
+     },
+     {
+      "quest": "The Second Dream"
+     },
+     {
+      "quest": "The War Within"
+     },
+     {
+      "ask": "Have you completed every Origin System node that is open before The New War (Lua and the Kuva Fortress included)?"
+     }
+    ],
+    "done": {
+     "flag": "steelPath"
+    },
+    "note": "Sedna, Eris, The Second Dream (Lua) and The War Within (the Kuva Fortress) follow from 'all nodes', so they are checked first [S].",
+    "how": "Clear every Origin System node open before The New War (not Mutalist Alad V, Jordas Golem or Brutus), then ask Teshin in a Relay about the Steel Path.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Steel_Path",
+     "rev": "2026-12-16T07:29:18Z",
+     "sha256": "b0506af69b78f019c1590e3116c8f08d5cd4f9c2c53f96c6edd6f39c565171a8",
+     "readAt": 1797592803274,
+     "quote": "In order to access The Steel Path, players must have '''completed all nodes''' accessible prior to [[The New War]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "circuit",
+    "group": "system",
+    "name": "The Circuit",
+    "gives": "Weekly Warframe parts in the normal Circuit",
+    "needs": [
+     {
+      "quest": "The Duviri Paradox"
+     }
+    ],
+    "how": "Do The Duviri Paradox (it needs the Uranus Junction).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Circuit",
+     "rev": "2026-12-16T03:11:16Z",
+     "sha256": "b47c7b97a9ba3c1e7440878937672f09af66dceefc54126323270e6183866745",
+     "readAt": 1797592803274,
+     "quote": "It can be accessed after completing [[The Duviri Paradox]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "steel-path-duviri",
+    "group": "system",
+    "name": "The Steel Path in Duviri",
+    "gives": "Steel Path Circuit and Duviri modes",
+    "needs": [
+     {
+      "gate": "steel-path"
+     },
+     {
+      "quest": "The Duviri Paradox"
+     },
+     {
+      "ask": "Have you played The Duviri Experience, The Lone Story and The Circuit once each on normal?"
+     }
+    ],
+    "how": "Unlock the Steel Path, do The Duviri Paradox and play the three Duviri modes once each.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Steel_Path",
+     "rev": "2026-12-16T07:29:18Z",
+     "sha256": "b0506af69b78f019c1590e3116c8f08d5cd4f9c2c53f96c6edd6f39c565171a8",
+     "readAt": 1797592803274,
+     "quote": "To unlock The Steel Path also in [[Duviri]], the player must have additionally completed [[The Duviri Paradox]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "incarnon-genesis",
+    "group": "system",
+    "name": "Incarnon Genesis adapters",
+    "gives": "Two Incarnon Genesis a week from the Steel Path Circuit",
+    "needs": [
+     {
+      "quest": "The Duviri Paradox"
+     },
+     {
+      "gate": "steel-path"
+     }
+    ],
+    "how": "Do The Duviri Paradox and unlock the Steel Path, then run the Steel Path Circuit.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Incarnon",
+     "rev": "2026-11-20T14:34:37Z",
+     "sha256": "d3125bbf1fb63c87ee87ddcea7f51455b4b62d35ef2729f59cb269192c238507",
+     "readAt": 1797592803274,
+     "quote": "Completing [[The Duviri Paradox]] and unlocking [[The Steel Path]], and then running [[The Circuit]] with the Steel Path modifier enabled",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "cavia",
+    "group": "syndicate",
+    "name": "Cavia (Sanctum Anatomica)",
+    "gives": "Sanctum Anatomica bounties and wares",
+    "needs": [
+     {
+      "quest": "Whispers in the Walls"
+     }
+    ],
+    "how": "Do Whispers in the Walls (after Heart of Deimos and The New War).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Cavia",
+     "rev": "2026-11-10T23:21:10Z",
+     "sha256": "082c5e6889949f8a2f325d419f616e583d70e6a2e95db57ba6db11cfd468a833",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[Whispers in the Walls]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "netracells",
+    "group": "system",
+    "name": "Netracells",
+    "gives": "Weekly Archon Shard chances and arcanes",
+    "needs": [
+     {
+      "quest": "Whispers in the Walls"
+     }
+    ],
+    "how": "Do Whispers in the Walls.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Netracells",
+     "rev": "2026-10-08T20:38:41Z",
+     "sha256": "3091b50cb7d8b12a68e766ae8128e062fa853bb8e511e1f6d4d1251e08957da3",
+     "readAt": 1797592803274,
+     "quote": "Access to this mission requires completion of the [[Whispers in the Walls]] quest",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "sanctum-incarnon",
+    "group": "system",
+    "name": "Sanctum Anatomica Incarnon weapons",
+    "gives": "Incarnon weapons from the Sanctum",
+    "needs": [
+     {
+      "quest": "Whispers in the Walls"
+     },
+     {
+      "quest": "The Deadlock Protocol"
+     }
+    ],
+    "how": "Do Whispers in the Walls and The Deadlock Protocol.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Incarnon",
+     "rev": "2026-11-20T14:34:37Z",
+     "sha256": "d3125bbf1fb63c87ee87ddcea7f51455b4b62d35ef2729f59cb269192c238507",
+     "readAt": 1797592803274,
+     "quote": "Sanctum Anatomica Incarnon weapons are accessible by completing [[Whispers in the Walls]] and [[The Deadlock Protocol]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "deep-archimedea",
+    "group": "system",
+    "name": "Deep Archimedea",
+    "gives": "Weekly Deep Archimedea runs",
+    "needs": [
+     {
+      "quest": "Whispers in the Walls"
+     },
+     {
+      "ask": "Have you completed a Netracell mission?"
+     },
+     {
+      "standing": "Cavia",
+      "rank": 5
+     }
+    ],
+    "done": {
+     "flag": "deepArchimedea"
+    },
+    "how": "Do one Netracell and reach rank 5 (Illuminate) with Cavia, then talk to the Necraloid in the Sanctum.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Deep_Archimedea",
+     "rev": "2026-10-28T08:15:09Z",
+     "sha256": "4bcce6544b5a1d1b7536bea63ee75b2a48b2ac787dcd9add300df0c3b371add4",
+     "readAt": 1797592803274,
+     "quote": "Access to this mission requires completion of the [[Whispers in the Walls]] quest, having completed one Netracell mission and being '''Rank 5 - Illuminate''' with the {{Faction|Cavia}}",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "hollvania",
+    "group": "hub",
+    "name": "H\u00f6llvania (1999)",
+    "gives": "The Hex, 1999 missions and the calendar",
+    "needs": [
+     {
+      "quest": "The Hex"
+     }
+    ],
+    "how": "Do The Hex (after The Lotus Eaters and The Duviri Paradox).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/H%C3%B6llvania",
+     "rev": "2026-12-05T23:11:04Z",
+     "sha256": "d5839a16ae01244eb3e99cb6fdedb2659a6656615a9673e7c1317b1756d97240",
+     "readAt": 1797592803274,
+     "quote": "It is available after completing [[The Hex (Quest)|The Hex]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "hex-syndicate",
+    "group": "syndicate",
+    "name": "The Hex",
+    "gives": "The Hex's wares; Temporal Archimedea at rank 5",
+    "needs": [
+     {
+      "quest": "The Hex"
+     }
+    ],
+    "how": "Do The Hex.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Hex_(Syndicate)",
+     "rev": "2026-10-14T20:40:02Z",
+     "sha256": "5b1ff166d57760f2672a5c94cee888c85590e20bc99036267bcbc482b76e42fb",
+     "readAt": 1797592803274,
+     "quote": "To fully access this Syndicate, the player must complete the [[The Hex (Quest)",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "temporal-archimedea",
+    "group": "system",
+    "name": "Temporal Archimedea",
+    "gives": "Kaya's weekly missions",
+    "needs": [
+     {
+      "gate": "hex-syndicate"
+     },
+     {
+      "standing": "The Hex",
+      "rank": 5
+     }
+    ],
+    "done": {
+     "flag": "temporalArchimedea"
+    },
+    "how": "Reach rank 5 with The Hex.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Hex_(Syndicate)",
+     "rev": "2026-10-14T20:40:02Z",
+     "sha256": "5b1ff166d57760f2672a5c94cee888c85590e20bc99036267bcbc482b76e42fb",
+     "readAt": 1797592803274,
+     "quote": "Unlocks access to [[Kaya]]'s [[Temporal Archimedea]] missions",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "isleweaver",
+    "group": "system",
+    "name": "Isleweaver",
+    "gives": "The Lone Story with Warframes",
+    "needs": [
+     {
+      "quest": "The Hex"
+     }
+    ],
+    "how": "Do The Hex.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Duviri",
+     "rev": "2026-11-15T16:45:00Z",
+     "sha256": "71d35afd7e288985c6d0f80cd6bc0df8a31bd0c61f8a17b362e4d8ca78e0e0a3",
+     "readAt": 1797592803274,
+     "quote": "Access to Isleweaver requires completion of [[The Hex (Quest)|The Hex]] quest.",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "la-cathedrale",
+    "group": "hub",
+    "name": "La Cath\u00e9drale (the Devil's Triad)",
+    "gives": "Lyon, Marie and Roathe in the Sanctum",
+    "needs": [
+     {
+      "quest": "The Old Peace"
+     }
+    ],
+    "how": "Do The Old Peace; the portal is in the Sanctum Anatomica (go as the Drifter).",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Sanctum_Anatomica",
+     "rev": "2026-10-22T20:17:04Z",
+     "sha256": "71723ab8ee090f43535e510f19160679f91c97a287dfa38da1a7ab190be8959a",
+     "readAt": 1797592803274,
+     "quote": "After completion of [[The Old Peace]] quest, a time portal appears to [[La Cath\u00e9drale]]",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "fornax",
+    "group": "hub",
+    "name": "Fornax (Tau System)",
+    "gives": "The Tau Star Chart's ring city",
+    "needs": [
+     {
+      "quest": "Tau"
+     }
+    ],
+    "how": "Do Prologue to Tau and Rising Tide, install the Reliquary Key, then do the Tau quest.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Fornax",
+     "rev": "2026-12-18T10:23:03Z",
+     "sha256": "3681a4f9b5173a11da19ef6c2e0f3ee0551014c17e067e851adbc6cb66ab97bd",
+     "readAt": 1797592803274,
+     "quote": "Access to Fornax requires completion of the [[Tau (Quest)",
+     "tag": "V"
+    }
+   },
+   {
+    "id": "perita",
+    "group": "hub",
+    "name": "Perita (Tau System)",
+    "gives": "Present-day Perita",
+    "needs": [
+     {
+      "quest": "Tau"
+     }
+    ],
+    "how": "Do the Tau quest.",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Perita",
+     "rev": "2026-12-18T10:17:34Z",
+     "sha256": "a7c5186fba3f37da68093550f68ecd01e90835735187b47807b9c2a313b7cb07",
+     "readAt": 1797592803274,
+     "quote": "Access to present-day Perita requires completion of the [[Tau (Quest)",
+     "tag": "V"
+    }
+   }
+  ],
+  "quests": {
+   "Tau": {
+    "key": "/Lotus/Types/Keys/TauFornaxQuest/TauFornaxQuestKeyChain",
+    "quests": [
+     "Prologue to Tau",
+     "Rising Tide"
+    ],
+    "junctions": [],
+    "mr": 0,
+    "requirement": "Prologue to Tau and Rising Tide done, and the Reliquary Key installed in the Railjack",
+    "gives": [],
+    "asks": [
+     "Is the Reliquary Key installed in your Railjack?"
+    ],
+    "src": {
+     "url": "https://wiki.warframe.com/w/Tau_(Quest)",
+     "rev": "2026-12-18T09:45:14Z",
+     "readAt": 1797592803274,
+     "quote": "The player must have completed [[Prologue to Tau]]",
+     "tag": "V"
+    }
+   }
+  },
+  "questNeeds": {
+   "Prelude to War": {
+    "needs": [
+     {
+      "quest": "The Sacrifice"
+     }
+    ],
+    "note": "",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Prelude_to_War",
+     "rev": "2026-10-15T17:57:51Z",
+     "readAt": 1797592803274,
+     "quote": "(Sacrifice Quest completion required)",
+     "tag": "V"
+    }
+   },
+   "Mask of the Revenant": {
+    "needs": [
+     {
+      "standing": "The Quills",
+      "rank": 1
+     }
+    ],
+    "note": "Observer is taken as the Quills' rank 1 (Neutral is 0) [S].",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Mask_of_the_Revenant",
+     "rev": "2026-11-24T11:47:59Z",
+     "readAt": 1797592803274,
+     "quote": "requirement = Observer rank with [[The Quills]]",
+     "tag": "V"
+    }
+   },
+   "Patient Zero": {
+    "needs": [
+     {
+      "junction": "Eris"
+     }
+    ],
+    "note": "",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Patient_Zero",
+     "rev": "2026-03-06T22:11:27Z",
+     "readAt": 1797592803274,
+     "quote": "Unlocked [[Eris]]",
+     "tag": "V"
+    }
+   },
+   "Saya's Vigil": {
+    "needs": [
+     {
+      "ask": "Have you completed at least one bounty (Cetus, Fortuna or the Necralisk)?"
+     }
+    ],
+    "note": "",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Saya's_Vigil",
+     "rev": "2026-07-10T23:25:15Z",
+     "readAt": 1797592803274,
+     "quote": "At least 1 [[Bounties|bounty]] completed",
+     "tag": "V"
+    }
+   },
+   "The New War": {
+    "needs": [
+     {
+      "quest": "Rising Tide"
+     },
+     {
+      "ask": "Do you own an Amp?"
+     }
+    ],
+    "note": "",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_New_War",
+     "rev": "2026-12-15T21:48:08Z",
+     "readAt": 1797592803274,
+     "quote": "*Own an [[Amp]]",
+     "tag": "V"
+    }
+   },
+   "Call of the Tempestarii": {
+    "needs": [
+     {
+      "quest": "Rising Tide"
+     },
+     {
+      "ask": "Have you retrieved the Reliquary Key for your Railjack?"
+     }
+    ],
+    "note": "",
+    "src": {
+     "url": "https://wiki.warframe.com/w/Call_of_the_Tempestarii",
+     "rev": "2026-12-16T23:39:03Z",
+     "readAt": 1797592803274,
+     "quote": "Own a [[Railjack]] and retrieved Reliquary Key",
+     "tag": "V"
+    }
+   },
+   "The Limbo Theorem": {
+    "needs": [
+     {
+      "quest": "The Archwing"
+     }
+    ],
+    "note": "Obtaining an Archwing is taken as The Archwing quest done (it gives Odonata) [S].",
+    "src": {
+     "url": "https://wiki.warframe.com/w/The_Limbo_Theorem",
+     "rev": "2026-03-07T01:36:29Z",
+     "readAt": 1797592803274,
+     "quote": "requirement = Obtain an [[Archwing]]",
+     "tag": "V"
+    }
+   }
+  },
+  "questKeys": {
+   "Prelude to War": {
+    "key": "/Lotus/Types/Keys/NewWarIntroQuest/NewWarIntroKeyChain",
+    "tag": "S",
+    "note": "DE's export names this key 'Erra'; the wiki lists Chimera Prologue, Erra and a third part under Prelude to War. Taken as done when Erra is done.",
+    "source": "hand (tools/data/unlock-gates-hand.json)"
+   },
+   "Prologue to Tau": {
+    "key": "/Lotus/Types/Keys/TauPrologue/TauPrologueKeyChainC",
+    "tag": "S",
+    "note": "Three keys in DE's export (Lua, Vessel, Eris Mortem), the wiki's three parts in the same order. Taken as done when the last, Eris Mortem, is done.",
+    "source": "hand (tools/data/unlock-gates-hand.json)"
+   },
+   "The Teacher": {
+    "key": "/Lotus/Types/Keys/ModQuest/ModQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "The Duviri Paradox": {
+    "key": "/Lotus/Types/Keys/DuviriQuest/DuviriQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "Whispers in the Walls": {
+    "key": "/Lotus/Types/Keys/EntratiLab/EntratiQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "The Lotus Eaters": {
+    "key": "/Lotus/Types/Keys/1999PrologueQuest/1999PrologueQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "The Hex": {
+    "key": "/Lotus/Types/Keys/1999Quest/1999QuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "The Old Peace": {
+    "key": "/Lotus/Types/Keys/TauPrequel/TauPrequelQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "Jade Shadows": {
+    "key": "/Lotus/Types/Keys/JadeShadows/JadeShadowQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "Jade Shadows: Constellations": {
+    "key": "/Lotus/Types/Keys/JadeShadowsPart2Constellations/JadeShadowsPart2QuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "Angels of the Zariman": {
+    "key": "/Lotus/Types/Keys/ZarimanQuest/ZarimanQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   },
+   "Veilbreaker": {
+    "key": "/Lotus/Types/Keys/KahlQuest/KahlQuestKeyChain",
+    "tag": "V",
+    "note": "DE's export has a quest key of this name",
+    "source": "DE Public Export, ExportKeys"
+   }
+  },
+  "questsWithoutKey": [],
+  "unknown": [
+   "The Tau hubs (Lastbloom Lounge, Manifold 90-BF, Elder Rustgarden, World-Seeder Oasis): no wiki page read says what opens each beyond the Tau quest.",
+   "Fornax Alliance and the Cleaving Glaive: the wiki pages read give no access requirement (the Fornax Informer needs Fornax Alliance rank 3, per the update's announcements, not checked).",
+   "The Quills: needs not stated on its wiki page; the game asks for The War Within to talk to Onkko as the Operator (not read from a page).",
+   "Ostron, Arbiters and other syndicate rank-ups: the account gives each syndicate's rank, but the table does not hold what each rank needs.",
+   "Prelude to War and Prologue to Tau are several keys in DE's data; each is taken as done when its last part is (see questKeys).",
+   "Junction tasks other than quests (visit the Codex, equip a weapon, buy a MK1 weapon and the like) are not in the account data: the Guided path lists them but cannot tick them; the Junction itself is ticked once the account has done it.",
+   "Owning a Railjack is read from Rising Tide being done; the Starter Railjack bundle skips the quest.",
+   "The Steel Path's star-chart rule (every node before The New War) is asked, not worked out; the account says only whether the Steel Path is already open.",
+   "Bring-a-rank-30-Warframe rules (Sorties, Arbitrations, Archon Hunts, Elite Onslaught) are said in words, not checked.",
+   "Quests in DE's export that the wiki's Quest page does not list (Chimera Prologue, The Hex Finale) are left out."
+  ]
+ },
+ "checks": {
+  "quotesNotFound": [],
+  "deadLinks": [],
+  "keysNotInGameData": [],
+  "junctionTasksUnread": []
+ },
+ "warnings": [
+  "unlock-gates: Module:Missions/data puts Jupiter Junction on Deimos; DE's tag CeresToJupiterJunction says Ceres"
+ ]
+}
