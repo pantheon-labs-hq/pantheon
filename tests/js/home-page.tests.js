@@ -40,4 +40,24 @@
     return true;
   });
 
+  T('Home (BH3-006, BH3-074): Lifetime stats reads Janus\'s records again for another account or import, and waits with one timer while Janus reads', () => {
+    const calls = [], timers = [], realTimeout = window.setTimeout;
+    const back = stub({ account: { arsenal: [] }, currentAccountMeta: () => ({ key: 'made-up-2', importedAt: 200 }), janusData: { for: 'made-up-1|100|', busy: false },
+      janusLoad: meta => { calls.push(meta.key); return Promise.resolve(); }, janusStatsFor: () => ({}), PantheonStats: { headline: () => [] } });
+    try {
+      const card = TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
+      ok(calls.join() === 'made-up-2', 'read again for the new account');
+      ok(/Reading your records/.test(card.textContent), 'says it is reading');
+      window.janusData.busy = true;
+      window.setTimeout = (f, ms) => { timers.push(ms); return timers.length; };
+      todayJanus.timer = null;
+      for (let i = 0; i < 3; i++) TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
+      ok(timers.length === 1, 'one wait, not ' + timers.length);
+      window.janusData = { for: 'made-up-2|200|', busy: false };
+      const shown = TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
+      ok(calls.length === 1 && !/Reading/.test(shown.textContent), 'kept once read');
+    } finally { window.setTimeout = realTimeout; todayJanus.timer = null; back(); }
+    return true;
+  });
+
 })(window.PantheonTest);

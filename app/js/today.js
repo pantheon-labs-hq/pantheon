@@ -44,6 +44,8 @@ function todayParts(tree) {
 // ---------- The layout (plan 57) ----------
 const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
 let todayBuilds = null;      // the saved builds for the build of the day: null = not asked, false = being read, [..]
+// (BH3-006, BH3-074) Janus's records: one wait at a time while Janus reads them.
+const todayJanus = { timer: null };
 // (BH3-002) Home's drag carries its own type, so the desktop's icons and taskbar never take a widget for a page.
 const TODAY_DRAG_TYPE = 'application/x-pantheon-home-widget';
 let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
@@ -282,9 +284,11 @@ const TODAY_WIDGETS = {
   lifetime: (d, again) => {
     const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
     if (!account || !meta || typeof janusLoad !== 'function' || typeof PantheonStats === 'undefined') return null;
-    if (janusData.for === null) {
-      // (Janus may be reading them already: then Home looks again shortly instead of asking twice.)
-      if (janusData.busy) setTimeout(again, 1500); else janusLoad(meta).then(again, () => {});
+    // (BH3-006) The records of the account in hand, by Janus's own stamp: read again after a switch or a new import.
+    if (janusData.for !== meta.key + '|' + meta.importedAt + '|' + (meta.profileAt || '')) {
+      // (Janus may be reading them already: then Home looks again shortly instead of asking twice; BH3-074: one wait.)
+      if (janusData.busy) { if (!todayJanus.timer) todayJanus.timer = setTimeout(() => { todayJanus.timer = null; again(); }, 1500); }
+      else janusLoad(meta).then(again, () => {});
       return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'), el('div', { class: 'hero-sub' }, 'Reading your records…')); }
     let figures = [];
     try { figures = PantheonStats.headline(janusStatsFor('all', 0)); } catch (e) { figures = []; }
