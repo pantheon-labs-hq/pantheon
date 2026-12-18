@@ -3318,6 +3318,8 @@ function Invoke-PantheonApi {
             # (Plan 58) The player's changes: follow / unfollow a channel, add / remove a video by its link, tags,
             # watched, "Check now", the player's own YouTube Data API key (kept, never sent back), and the list of
             # creators to browse (hide or show one, add or remove one of the player's own). All POST with a small JSON object.
+            # (BH3-071) An unknown request is 404 whatever its method; a known one asked with GET is 405.
+            if (@('follow', 'unfollow', 'add', 'remove', 'tags', 'watched', 'check', 'key', 'creator-hide', 'creator-add', 'creator-remove', 'reset-list') -notcontains $Path.Substring('/api/videos/'.Length)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $bn = @(if ($null -ne $body) { $body.PSObject.Properties | ForEach-Object { $_.Name } })   # (an empty '{}' has no names)
@@ -3518,8 +3520,8 @@ function Invoke-PantheonVideoView {
     if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
     $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
     $id = [string]$query['v']; $listId = [string]$query['list']
-    if ($id -cmatch '^[A-Za-z0-9_-]{11}$') { $src = 'https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0' }
-    elseif ($listId -cmatch '^UU[A-Za-z0-9_-]{22}$') { $src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + $listId + '&amp;rel=0&amp;autoplay=0' }
+    if ($id -cmatch '^[A-Za-z0-9_-]{11}\z') { $src = 'https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0' }
+    elseif ($listId -cmatch '^UU[A-Za-z0-9_-]{22}\z') { $src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + $listId + '&amp;rel=0&amp;autoplay=0' }
     else { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such video' }; return }
     $page = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>YouTube player</title>' +
         '<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head><body>' +

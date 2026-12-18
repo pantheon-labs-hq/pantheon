@@ -1092,6 +1092,21 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             (ConvertFrom-PantheonVideosLink -Text 'https://www.youtube.com/playlist?list=UUzzzzzzzzzzzzzzzzzzzz01').id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' -and
             -not $b69C.ok -and $b69C.problem -match 'not a YouTube channel link'
     }
+    # BH3-071: ids with a trailing newline are refused; a renamed channel is named anew by the weekly picture read; kept
+    # files of channels no longer followed go at the next run.
+    $b71Nl = Set-PantheonVideosCreatorHidden -Settings $b67Set -Id "UCzzzzzzzzzzzzzzzzzzzz01`n" -Hidden $true
+    $b71File = Get-PantheonVideosChannelFile -Settings $b67Set -Id 'UCzzzzzzzzzzzzzzzzzzzz01'
+    $b71K = Get-Content -LiteralPath $b71File -Raw | ConvertFrom-Json; $b71K.title = 'Old made-up name'
+    [IO.File]::WriteAllText($b71File, ($b71K | ConvertTo-Json -Depth 6 -Compress))
+    $b71Before = @((Get-PantheonVideosList -Settings $b67Set -NowMs $vNow).channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' })[0].title
+    [void](Update-PantheonVideosIcons -Settings $b67Set -NowMs $vNow -Ids @('UCBIdHvSAyoud-CNZOVKW2-w', 'UCzzzzzzzzzzzzzzzzzzzz01', 'UCzzzzzzzzzzzzzzzzzzzz02'))
+    $b71After = @((Get-PantheonVideosList -Settings $b67Set -NowMs $vNow).channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' })[0].title
+    $b71Orphan = Get-PantheonVideosChannelFile -Settings $b67Set -Id 'UCzzzzzzzzzzzzzzzzzzzz08'
+    [IO.File]::WriteAllText($b71Orphan, '{"id":"UCzzzzzzzzzzzzzzzzzzzz08","entries":[]}')
+    [void](Invoke-PantheonVideosStep -Settings $b67Set -NowMs ($vNow + 2 * 3600000))
+    Test-Check 'videos BH3-071: an id with a trailing newline is refused; a renamed channel takes its new name from the weekly picture read; a kept file of a channel not followed goes at the next run' {
+        -not $b71Nl.ok -and $b71Before -eq 'Old made-up name' -and $b71After -eq 'Made-up Builds Channel' -and -not (Test-Path -LiteralPath $b71Orphan) -and (Test-Path -LiteralPath $b71File)
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).
@@ -1138,6 +1153,9 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             (@($va2j.mine.Fixture0003.tags) -join ',') -eq 'guides' -and $va2j.mine.Fixture0003.watched -eq $true -and @($va2j.videos).Count -eq 6 -and $va2.Body -notmatch [regex]::Escape($vKey) -and
             (Test-Path -LiteralPath (Join-Path $env:PANTHEON_CONFIG 'videos.json')) -and (Test-Path -LiteralPath (Join-Path $env:PANTHEON_HOME 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz01.json'))
     }
+    $b71G = Invoke-TestRequest -Path '/api/videos/nothing' -Headers $auth
+    $b71Gk = Invoke-TestRequest -Path '/api/videos/follow' -Headers $auth
+    Test-Check 'videos BH3-071: an unknown Videos request is 404 whatever its method; a known one asked with GET is 405' { $b71G.Status -eq 404 -and $b71Gk.Status -eq 405 }
     $vs1 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videos":"off"}'
     $vs2 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videos":"maybe"}'
     $vs3 = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
