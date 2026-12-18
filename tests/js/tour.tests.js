@@ -262,6 +262,46 @@
     } finally { await S.done(); }
   }));
 
+  T('Tour (BH3-015, 054): End takes Home out of Arrange mode if the tour left it there, and the keyboard goes to the Start button when what had it is hidden', inTurn(async () => {
+    const shows = [];
+    const S = standIn({ current: 'home', todayArrange: { on: false }, show: id => { shows.push(id); window.current = id; } });
+    try {
+      const menuButton = S.add(el('button', { type: 'button', id: 'menuButton' }, 'All pages'));
+      const menu = S.add(el('div', { id: 'tourTestMenu' }));
+      const entry = el('button', { type: 'button' }, 'Take the tour'); menu.append(entry); entry.focus();
+      const run = await tourStart({ stops: three, speech: S.voice(true) });
+      menu.hidden = true;            // the Start menu closes as the tour starts
+      todayArrange.on = true;        // "Press Arrange", as the stop says
+      await run.end();
+      ok(todayArrange.on === false && shows.indexOf('home') >= 0, 'Home is back out of Arrange mode, drawn again');
+      ok(document.activeElement === menuButton, 'the keyboard is on the Start button, not lost on the page');
+      return true;
+    } finally { await S.done(); }
+  }));
+
+  T('Tour (BH3-019): on the desktop, End minimises again the windows the tour brought up, closes those it opened, and puts the stacking order back', inTurn(async () => {
+    // desktop.js is on this page: its own desk object is set to a stand-in desktop for the test, and put back after.
+    const D = desk, keep = { on: D.on, wins: D.wins, d: D.d };
+    Object.assign(D, { on: true, wins: { a: {}, b: {} }, d: { stack: ['a', 'b'], windows: { a: { min: true }, b: { min: false } } } });
+    const front = () => { const s = D.d.stack.filter(id => !D.d.windows[id].min); return s[s.length - 1] || null; };
+    const raise = (id, quiet) => { D.d.stack = D.d.stack.filter(x => x !== id).concat(id); if (!quiet) window.current = id; };
+    const S = standIn({ current: 'b', deskActive: () => true, deskFront: front, deskRaise: raise,
+      deskMinimise: id => { D.d.windows[id].min = true; window.current = front(); },
+      deskClose: id => { delete D.wins[id]; delete D.d.windows[id]; D.d.stack = D.d.stack.filter(x => x !== id); },
+      show: id => { if (!D.wins[id]) { D.wins[id] = {}; D.d.windows[id] = { min: false }; } D.d.windows[id].min = false; raise(id); } });
+    try {
+      const stops = [{ id: 'p', title: 'P', text: 'x', page: 'a' }, { id: 'q', title: 'Q', text: 'y', page: 'c' }];
+      const run = await tourStart({ stops, speech: S.voice(true) });
+      ok(!D.d.windows.a.min && front() === 'a', 'the tour brought the minimised window up');
+      await run.next(); ok(D.wins.c && front() === 'c');
+      await run.end();
+      ok(!D.wins.c, 'the window the tour opened is closed');
+      ok(D.d.windows.a.min === true, 'the window that was minimised is minimised again');
+      eq(D.d.stack, ['a', 'b']); eq(front(), 'b'); eq(window.current, 'b');
+      return true;
+    } finally { await S.done(); Object.assign(D, keep); }
+  }));
+
   T('Tour (BH3-018): a part scrolled out of its box is scrolled into view and shown, not skipped; a stop skipped for a missing part is not counted', inTurn(async () => {
     const S = standIn();
     try {

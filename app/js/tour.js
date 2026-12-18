@@ -232,11 +232,17 @@ async function tourStart(opts) {
   tourOfferClose();
   if (o.speech !== undefined) tourUi.speech = o.speech;
   tourUi.noVoiceSaid = false;
-  // What to put back afterwards: the page in front, the windows open, the focus.
+  // What to put back afterwards: the page in front, the windows open (and which were minimised), their order, the
+  // focus, and Home's Arrange mode (bug hunt 3, BH3-015 and BH3-019).
+  const deskOn = typeof desk !== 'undefined' && desk && desk.on && desk.d;
+  const windows = {};
+  if (deskOn) for (const id of Object.keys(desk.wins)) windows[id] = !!(desk.d.windows[id] && desk.d.windows[id].min);
   tourUi.before = {
     page: typeof current !== 'undefined' ? current : null,
-    windows: typeof desk !== 'undefined' && desk.on ? Object.keys(desk.wins) : null,
-    front: typeof deskFront === 'function' && typeof desk !== 'undefined' && desk.on ? deskFront() : null,
+    windows: deskOn ? windows : null,
+    stack: deskOn ? desk.d.stack.slice() : null,
+    front: deskOn && typeof deskFront === 'function' ? deskFront() : null,
+    arrange: typeof todayArrange !== 'undefined' && todayArrange ? !!todayArrange.on : null,
     focus: document.activeElement
   };
   tourBuild();
@@ -260,24 +266,45 @@ async function tourStart(opts) {
   return tourUi.run;
 }
 
+// A place the keyboard can be put back on: on the page, shown, and able to take it.
+function tourCanFocus(node) {
+  return !!(node && node !== document.body && node.isConnected && typeof node.focus === 'function' && !node.closest('[hidden]') && node.getClientRects().length);
+}
+
 function tourFinish() {
   document.removeEventListener('keydown', tourUi.onKey, true);
   window.removeEventListener('resize', tourUi.onMove);
   window.removeEventListener('scroll', tourUi.onMove, true);
   cancelAnimationFrame(tourUi.frame);
   if (tourUi.nodes) tourUi.nodes.root.remove();
-  tourUi.nodes = null; tourUi.stop = null; tourUi.info = null;
+  tourUi.nodes = null; tourUi.stop = null; tourUi.target = null; tourUi.info = null;
   delete document.documentElement.dataset.tour;
   tourMenu(false);
-  // Things are put back as they were: the windows the tour opened close, and the page that was in front comes back.
+  // Things are put back as they were: the windows the tour opened close, those it brought up are minimised again,
+  // the order of the windows comes back, and so does the page that was in front, and Home's Arrange mode.
   const b = tourUi.before || {}; tourUi.before = null;
+  let arranged = false;
+  if (b.arrange !== null && b.arrange !== undefined && typeof todayArrange !== 'undefined' && todayArrange && !!todayArrange.on !== b.arrange) { todayArrange.on = b.arrange; arranged = true; }
   try {
-    if (b.windows && typeof desk !== 'undefined' && desk.on) {
-      for (const id of Object.keys(desk.wins)) if (b.windows.indexOf(id) < 0 && typeof deskClose === 'function') deskClose(id);
-      if (b.front && desk.wins[b.front] && deskFront() !== b.front && typeof deskRaise === 'function') deskRaise(b.front);
-    } else if (!b.windows && b.page && typeof current !== 'undefined' && current !== b.page && typeof show === 'function') show(b.page);
+    if (b.windows && typeof desk !== 'undefined' && desk && desk.on && desk.d) {
+      for (const id of Object.keys(desk.wins)) if (!(id in b.windows) && typeof deskClose === 'function') deskClose(id);
+      if (arranged && desk.wins.home && typeof show === 'function') show('home');
+      if (typeof deskRaise === 'function') for (const id of b.stack || []) if (desk.wins[id] && !b.windows[id]) deskRaise(id, true);
+      if (typeof deskMinimise === 'function') for (const id of Object.keys(b.windows)) if (b.windows[id] && desk.wins[id] && desk.d.windows[id] && !desk.d.windows[id].min) deskMinimise(id);
+      if (b.front && desk.wins[b.front] && typeof deskRaise === 'function') deskRaise(b.front);
+    } else if (!b.windows && typeof show === 'function') {
+      if (b.page && typeof current !== 'undefined' && current !== b.page) show(b.page);
+      else if (arranged && typeof current !== 'undefined' && current === 'home') show('home');
+    }
   } catch (e) { /* the page stays where the tour left it */ }
-  if (b.focus && b.focus.isConnected && typeof b.focus.focus === 'function') b.focus.focus({ preventScroll: true });
+  // The keyboard goes back where it was; when that is gone or hidden (the Start menu's entry), to the Start button,
+  // or the page (it was left on the page body; bug hunt 3, BH3-054).
+  let to = tourCanFocus(b.focus) ? b.focus : null;
+  if (!to) { const button = document.getElementById('menuButton'); to = tourCanFocus(button) ? button : document.getElementById('main'); }
+  if (to && typeof to.focus === 'function') {
+    if (to.id === 'main' && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
 }
 
 // ---- The Start menu's entry and the first-run offer ----
