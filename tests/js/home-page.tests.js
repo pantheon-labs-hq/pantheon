@@ -42,21 +42,26 @@
 
   T('Home (BH3-006, BH3-074): Lifetime stats reads Janus\'s records again for another account or import, and waits with one timer while Janus reads', () => {
     const calls = [], timers = [], realTimeout = window.setTimeout;
-    const back = stub({ account: { arsenal: [] }, currentAccountMeta: () => ({ key: 'made-up-2', importedAt: 200 }), janusData: { for: 'made-up-1|100|', busy: false },
+    // janus.js (on the page for the assistant's tests) declares janusData as a const: its fields are set, not window's.
+    const lex = typeof janusData !== 'undefined' && !Object.prototype.hasOwnProperty.call(window, 'janusData');
+    const jdKept = lex ? Object.assign({}, janusData) : null;
+    const setJ = v => { if (lex) { for (const k of Object.keys(janusData)) delete janusData[k]; Object.assign(janusData, v); } else window.janusData = v; };
+    setJ({ for: 'made-up-1|100|', busy: false });
+    const back = stub({ account: { arsenal: [] }, currentAccountMeta: () => ({ key: 'made-up-2', importedAt: 200 }),
       janusLoad: meta => { calls.push(meta.key); return Promise.resolve(); }, janusStatsFor: () => ({}), PantheonStats: { headline: () => [] } });
     try {
       const card = TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
       ok(calls.join() === 'made-up-2', 'read again for the new account');
       ok(/Reading your records/.test(card.textContent), 'says it is reading');
-      window.janusData.busy = true;
+      (lex ? janusData : window.janusData).busy = true;
       window.setTimeout = (f, ms) => { timers.push(ms); return timers.length; };
       todayJanus.timer = null;
       for (let i = 0; i < 3; i++) TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
       ok(timers.length === 1, 'one wait, not ' + timers.length);
-      window.janusData = { for: 'made-up-2|200|', busy: false };
+      setJ({ for: 'made-up-2|200|', busy: false });
       const shown = TODAY_WIDGETS.lifetime({ facts: {}, now: Date.now() }, () => {});
       ok(calls.length === 1 && !/Reading/.test(shown.textContent), 'kept once read');
-    } finally { window.setTimeout = realTimeout; todayJanus.timer = null; back(); }
+    } finally { window.setTimeout = realTimeout; todayJanus.timer = null; back(); if (lex) setJ(jdKept); else delete window.janusData; }
     return true;
   });
 
