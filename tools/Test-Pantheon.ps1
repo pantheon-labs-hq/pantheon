@@ -1003,6 +1003,26 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vAfter.Count -eq 5 -and $vAfter -contains 'Fixture0008' -and $vAfter -notcontains 'Fixture0009' -and $vGone -and
             -not (Test-Path -LiteralPath (Join-Path $vSet.DataRoot 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz02.json')) -and -not (Remove-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02')
     }
+    # Bug hunt 3 (Bragi). BH3-001: a list file that is there but unreadable is kept aside, reported and never saved over.
+    $bSet = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh3'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh3') }
+    New-Item -ItemType Directory -Force -Path $bSet.DataRoot, $bSet.ConfigRoot | Out-Null
+    [void](Add-PantheonVideosChannel -Settings $bSet -Link 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow)
+    $bListFile = Join-Path $bSet.ConfigRoot 'videos.json'
+    $bGood = [IO.File]::ReadAllText($bListFile)
+    [IO.File]::WriteAllText($bListFile, $bGood.Substring(0, 40))
+    $b1L = Get-PantheonVideosList -Settings $bSet -NowMs $vNow
+    $b1E = ''; try { [void](Add-PantheonVideosChannel -Settings $bSet -Link 'UCzzzzzzzzzzzzzzzzzzzz02' -NowMs $vNow) } catch { $b1E = $_.Exception.Message }
+    [void](Get-PantheonVideosList -Settings $bSet -NowMs $vNow)
+    $b1Copies = @(Get-ChildItem -LiteralPath $bSet.ConfigRoot -Filter 'videos.json.bad-*' -File)
+    $b1Still = [IO.File]::ReadAllText($bListFile)
+    $b1R = Reset-PantheonVideosStore -Settings $bSet
+    $b1R2 = Reset-PantheonVideosStore -Settings $bSet
+    $b1After = Get-PantheonVideosList -Settings $bSet -NowMs $vNow
+    Test-Check 'videos BH3-001: a damaged list file is kept aside once and said on the page; nothing is saved over it until the player starts a fresh list (the copy stays)' {
+        $b1L.damaged -like 'videos.json.bad-*' -and $b1E -like 'PANTHEON-VIDEOS-DAMAGED:*' -and $b1Still -eq $bGood.Substring(0, 40) -and $b1Copies.Count -eq 1 -and
+            [IO.File]::ReadAllText($b1Copies[0].FullName) -eq $bGood.Substring(0, 40) -and $b1R.ok -and $b1R.kept -eq $b1Copies[0].Name -and -not $b1R2.ok -and
+            $b1After.damaged -eq '' -and @($b1After.channels).Count -eq 1 -and (Test-Path -LiteralPath $b1Copies[0].FullName)
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).

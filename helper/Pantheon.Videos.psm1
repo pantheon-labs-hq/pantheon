@@ -161,8 +161,14 @@ function Get-PantheonVideosStore {
     # The player's list as kept, cleaned on read. First use: the starter channel, followed.
     param($Settings)
     $path = Join-Path $Settings.ConfigRoot 'videos.json'
-    $raw = Read-PantheonVideosJson -Path $path
+    $read = Get-PantheonVideosStoreState -Settings $Settings
+    $raw = $read.data
     $store = [ordered]@{ channels = @(); videos = [ordered]@{}; ownTags = @(); creatorsHidden = @(); creatorsOwn = @() }
+    if ($read.state -eq 'bad') {
+        # (BH3-001) Kept aside once (a copy named for the time it was found), the starter list shown meanwhile; saves are
+        # refused until the player starts a fresh list.
+        $store.damaged = (Copy-PantheonVideosDamaged -Path $path)
+    }
     if (-not $raw) {
         $store.channels = @($script:VidStarter | ForEach-Object { [ordered]@{ id = $_.id; title = $_.title; tags = @($_.tags); addedAt = 0; starter = $true } })
         return $store
@@ -214,8 +220,54 @@ function Get-PantheonVideosStore {
     return $store
 }
 
+function Copy-PantheonVideosDamaged {
+    # A copy of an unreadable list file beside it (videos.json.bad-<yyyyMMdd-HHmmss>), made once per damaged content.
+    # Returns the copy's file name.
+    param([string]$Path)
+    $dir = Split-Path -Parent $Path
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter 'videos.json.bad-*' -File -ErrorAction SilentlyContinue)) {
+        $s2 = [System.Security.Cryptography.SHA256]::Create()
+        try { if ([BitConverter]::ToString($s2.ComputeHash([IO.File]::ReadAllBytes($f.FullName))) -eq $hash) { return $f.Name } } finally { $s2.Dispose() }
+    }
+    $name = 'videos.json.bad-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss')
+    $n = 1; while (Test-Path -LiteralPath (Join-Path $dir $name)) { $n++; $name = 'videos.json.bad-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + $n }
+    [IO.File]::WriteAllBytes((Join-Path $dir $name), $bytes)
+    return $name
+}
+
+function Reset-PantheonVideosStore {
+    # (BH3-001) The player's choice after a damaged list: keep the damaged file aside (copied already) and start a
+    # fresh list (Digital Extremes' channel followed). Nothing happens when the list is readable.
+    param($Settings)
+    $path = Join-Path $Settings.ConfigRoot 'videos.json'
+    if ((Get-PantheonVideosStoreState -Settings $Settings).state -ne 'bad') { return [ordered]@{ ok = $false; problem = 'Your video list is fine: nothing to start again' } }
+    $kept = Copy-PantheonVideosDamaged -Path $path
+    Remove-Item -LiteralPath $path -Force
+    $store = Get-PantheonVideosStore -Settings $Settings
+    Save-PantheonVideosStore -Settings $Settings -Store $store
+    return [ordered]@{ ok = $true; kept = $kept }
+}
+
+function Get-PantheonVideosStoreState {
+    # (BH3-001) Whether the player's list file is missing, readable, or there but unreadable (cut short, a disk error,
+    # edited by hand): @{ state = 'missing' | 'ok' | 'bad'; data }. An unreadable file must never be taken for a first run.
+    param($Settings)
+    $path = Join-Path $Settings.ConfigRoot 'videos.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @{ state = 'missing'; data = $null } }
+    $data = $null
+    try { $text = [IO.File]::ReadAllText($path, $script:VidUtf8); if ($text.Trim()) { $data = $text | ConvertFrom-Json } } catch { $data = $null }
+    if ($data -isnot [System.Management.Automation.PSCustomObject]) { return @{ state = 'bad'; data = $null } }
+    return @{ state = 'ok'; data = $data }
+}
+
 function Save-PantheonVideosStore {
+    # (BH3-001) Refuses to write over a list file that is there but unreadable: the player first chooses to start a
+    # fresh list (Reset-PantheonVideosStore), and the damaged file is kept beside it.
     param($Settings, $Store)
+    if ((Get-PantheonVideosStoreState -Settings $Settings).state -eq 'bad') { throw 'PANTHEON-VIDEOS-DAMAGED: Your video list file could not be read, so nothing was saved over it. Start a fresh list on Bragi to go on (the damaged file is kept).' }
     Save-PantheonVideosJson -Path (Join-Path $Settings.ConfigRoot 'videos.json') -Data $Store -Depth 8
 }
 
@@ -753,10 +805,10 @@ function Get-PantheonVideosList {
     foreach ($k in @($kept.Keys | Sort-Object)) { if ($kept[$k].url) { $iconMap[$k] = $kept[$k].url } }
     $mine = [ordered]@{}
     foreach ($id in @($store.videos.Keys)) { $e = $store.videos[$id]; $mine[$id] = [ordered]@{ tags = @($e.tags); declined = @($e.declined); watched = [bool]$e.watched } }
-    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); icons = $iconMap; nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
+    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); icons = $iconMap; damaged = $(if ($store.Contains('damaged')) { [string]$store.damaged } else { '' }); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
 }
 
 Export-ModuleMember -Function Get-PantheonVideosFixtureName, Invoke-PantheonVideosGet, Get-PantheonVideosTags, Get-PantheonVideosStore, Save-PantheonVideosStore,
     Set-PantheonVideosTags, Set-PantheonVideosWatched, ConvertFrom-PantheonVideosLink, Add-PantheonVideosVideo, Remove-PantheonVideosVideo,
     ConvertFrom-PantheonVideosApiItems, ConvertFrom-PantheonVideosApiChannel, Get-PantheonVideosKey, Set-PantheonVideosKey, Get-PantheonVideosChannelKept, Update-PantheonVideosChannel, Get-PantheonVideosDue, Invoke-PantheonVideosStep,
-    Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, ConvertFrom-PantheonVideosApiIcons, Get-PantheonVideosIconsKept, Get-PantheonVideosIconIds, Update-PantheonVideosIcons, Remove-PantheonVideosCreator, Get-PantheonVideosList
+    Get-PantheonVideosStoreState, Reset-PantheonVideosStore, Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, ConvertFrom-PantheonVideosApiIcons, Get-PantheonVideosIconsKept, Get-PantheonVideosIconIds, Update-PantheonVideosIcons, Remove-PantheonVideosCreator, Get-PantheonVideosList

@@ -71,6 +71,10 @@ function renderVideos() {
 
 function videosStatusParts() {
   const parts = [];
+  // (BH3-001) A list file that could not be read is kept, never saved over: the player chooses to start afresh.
+  if (vids.data && vids.data.damaged) parts.push(el('div', { class: 'card section', role: 'alert' },
+    el('p', {}, el('strong', {}, 'Your saved video list could not be read.'), ' Pantheon kept it as ' + vids.data.damaged + ' in its settings folder and saves nothing over it, so your follows, tags and creators are not lost. Until you choose, the list below is the one Pantheon starts with.'),
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosPost('/api/videos/reset-list', {}, 'A fresh list is started. The damaged one is kept as ' + vids.data.damaged + '.') }, 'Start a fresh list')));
   if (vids.problem) parts.push(el('p', {}, el('strong', {}, vids.problem)));
   if (vids.message) parts.push(el('p', { role: 'status' }, vids.message));
   return parts;

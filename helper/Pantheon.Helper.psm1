@@ -3324,6 +3324,7 @@ function Invoke-PantheonApi {
             $str = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { [string]$body.$n } else { '' } }
             $list = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { @($body.$n) } else { @() } }
             $r = $null
+            try {
             switch ($Path) {
                 '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags') -Title (& $str 'title'); if ($r.ok) { [void](Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/unfollow' { $r = [ordered]@{ ok = (Remove-PantheonVideosChannel -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'That channel is not followed' } }
@@ -3341,7 +3342,13 @@ function Invoke-PantheonApi {
                 '/api/videos/creator-hide' { $r = Set-PantheonVideosCreatorHidden -Settings $State.Settings -Id (& $str 'id') -Hidden ($bn -contains 'hidden' -and $body.hidden -eq $true) }
                 '/api/videos/creator-add' { $r = Add-PantheonVideosCreator -Settings $State.Settings -Link (& $str 'link') -Name (& $str 'name') -About (& $str 'about') -Tags (& $list 'tags') }
                 '/api/videos/creator-remove' { $r = Remove-PantheonVideosCreator -Settings $State.Settings -Id (& $str 'id') }
+                '/api/videos/reset-list' { $r = Reset-PantheonVideosStore -Settings $State.Settings }
                 default { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
+            }
+            } catch {
+                # (BH3-001) A damaged list file is never written over: the page is told plainly, with the way on.
+                if ($_.Exception.Message -notlike 'PANTHEON-VIDEOS-DAMAGED:*') { throw }
+                Send-PantheonJson -Response $response -Status 409 -Data ([ordered]@{ ok = $false; damaged = $true; problem = ($_.Exception.Message -replace '^PANTHEON-VIDEOS-DAMAGED: ', '') }); return
             }
             Send-PantheonJson -Response $response -Status $(if ($r.ok) { 200 } else { 400 }) -Data $r
         }
