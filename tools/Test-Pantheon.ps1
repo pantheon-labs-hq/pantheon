@@ -10199,7 +10199,8 @@ info={
         $engProfile = Join-Path $scratch 'engine-browser'
         $engOut = Join-Path $scratch 'engine-tests-dom.html'
         $engUrl = 'file:///' + ($engPage -replace '\\', '/')
-        $engArgs = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
+        # --virtual-time-budget: the browser keeps the page until the WebCrypto tests (social step 1) have settled.
+        $engArgs = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files', '--virtual-time-budget=60000',
             "--user-data-dir=`"$engProfile`"", '--dump-dom', "`"$engUrl`"")
         $engProc = Start-Process -FilePath $engBrowser.exe -ArgumentList $engArgs -RedirectStandardOutput $engOut -RedirectStandardError (Join-Path $scratch 'engine-tests-err.txt') -PassThru -NoNewWindow
         if (-not $engProc.WaitForExit(120000)) { try { $engProc.Kill() } catch { } }
