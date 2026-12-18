@@ -44,7 +44,7 @@
     return !r.newer && by('mr')[0].kind === 'older' && by('standing', 'SyndB')[0].kind === 'older' && by('standing', 'SyndD')[0].kind === 'older'
       && by('standing', 'SyndA')[0].kind === 'disagree' && by('loadout')[0].kind === 'older' && by('loadout')[0].note === 'DE\'s reading is older than Pantheon\'s copy.'
       && by('xp', '/Made/Up/GunA')[0].kind === 'disagree' && by('node', 'Node1')[0].kind === 'disagree' && by('name', '/Made/Up/Strange')[0].kind === 'disagree'
-      && r.counts.older === 4 && r.counts.disagree === r.lines.filter(l => l.kind === 'disagree').length && r.counts.disagree === 6
+      && r.counts.older === 4 && r.counts.disagree === r.lines.filter(l => l.kind === 'disagree').length && r.counts.disagree === 5
       && mrUp.kind === 'disagree' && higher.lines.filter(l => l.field === 'loadout').length === 0 && D.compare(base(2000, 1000)).counts.older === 0;
   });
 
@@ -91,6 +91,16 @@
     const neutral = older(0, -1, 500, -2000);
     return older(4, 2, 100, 9000).kind === 'disagree' && /rank/.test(older(4, 2, 100, 9000).note) && older(2, 3, 100, 9000).kind === 'older'
       && down.kind === 'disagree' && kept.filled === 0 && kept.inv.Affiliations[0].Title === 3 && up.kind === 'behind' && neutral.kind === 'older';
+  });
+
+  // (Bug hunt 3, BH3-058) "Unknown Thing" was under Disagreements and under Behind DE, and its XP was filled.
+  T('DE check (BH3-058): an item or node the game data does not know is one disagreement only, and is not filled when fill is told what is known', () => {
+    const b = base(2000, 1000); b.knownNode = t => t !== 'Node3';
+    const r = D.compare(b), of = id => r.lines.filter(l => l.id === id);
+    const f = D.fill(b.inventory, b.profile, 1000, { knownItem: known, knownNode: b.knownNode }).inv, plain = D.fill(b.inventory, b.profile, 1000).inv;
+    return of('/Made/Up/Strange').length === 1 && of('/Made/Up/Strange')[0].field === 'name' && of('Node3').length === 1 && of('Node3')[0].field === 'name'
+      && !f.XPInfo.some(x => x.ItemType === '/Made/Up/Strange') && !f.Missions.some(m => m.Tag === 'Node3') && f.XPInfo.some(x => x.ItemType === '/Made/Up/GunNew')
+      && plain.XPInfo.some(x => x.ItemType === '/Made/Up/Strange');
   });
 
   T('DE check (plan 52): more missions counted by DE between two readings than Pantheon recorded is a disagreement; the text to copy for a fix has no id of the account', () => {

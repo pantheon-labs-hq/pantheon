@@ -55,7 +55,8 @@
     const ours = new Map(list(inv.XPInfo).filter(x => x && x.ItemType).map(x => [String(x.ItemType), num(x.XP)]));
     const theirs = new Map(list(p.mastered).filter(x => x && x.item).map(x => [String(x.item), num(x.xp)]));
     for (const [id, xp] of theirs) {
-      if (s.knownItem && !s.knownItem(id)) add('name', 'disagree', id, name(id), null, xp, 'DE lists mastery XP on an item Pantheon\'s game data does not know.');
+      // An item the game data does not know is that one disagreement only (bug hunt 3, BH3-058: it was also "behind").
+      if (s.knownItem && !s.knownItem(id)) { add('name', 'disagree', id, name(id), null, xp, 'DE lists mastery XP on an item Pantheon\'s game data does not know.'); continue; }
       if (!ours.has(id)) add('xp', newer ? 'behind' : 'disagree', id, name(id), null, xp, newer ? aged : 'Pantheon\'s newer copy has no mastery XP on it.');
       else if (xp > ours.get(id)) add('xp', newer ? 'behind' : 'disagree', id, name(id), ours.get(id), xp, newer ? aged : 'Pantheon\'s newer copy has less XP than DE.');
       else if (xp < ours.get(id) && newer) add('xp', 'disagree', id, name(id), ours.get(id), xp, 'DE\'s newer reading has less XP than Pantheon\'s copy.');
@@ -76,7 +77,7 @@
     for (const m of list(p.missions)) {
       if (!m || !m.tag) continue;
       const o = nodes.get(String(m.tag)), label = (s.nodeName && s.nodeName(m.tag)) || m.tag;
-      if (s.knownNode && !s.knownNode(m.tag)) add('name', 'disagree', m.tag, label, null, null, 'DE lists a node Pantheon\'s game data does not know.');
+      if (s.knownNode && !s.knownNode(m.tag)) { add('name', 'disagree', m.tag, label, null, null, 'DE lists a node Pantheon\'s game data does not know.'); continue; }
       if (!o) { add('node', newer ? 'behind' : 'gap', m.tag, label, null, num(m.completes), newer ? aged : 'Pantheon\'s copy does not have it.'); continue; }
       if (num(m.completes) > num(o.Completes)) add('node', newer ? 'behind' : 'disagree', m.tag, label, num(o.Completes), num(m.completes), newer ? aged : 'Pantheon\'s newer copy has fewer completions.');
       if (num(m.tier) > num(o.Tier)) add('node', newer ? 'behind' : 'gap', m.tag, label + ' (Steel Path)', num(o.Tier), num(m.tier), newer ? aged : 'Pantheon\'s copy has no Steel Path on it.');
@@ -100,15 +101,18 @@
   }
 
   // DE's values laid over a copy of the inventory: for behind (DE newer) and gap lines only. Returns { inv, filled }.
-  function fill(inventory, profile, snapshotAt) {
-    const inv = JSON.parse(JSON.stringify(inventory || {})), p = profile || {}, newer = num(p.fetchedAt) > num(snapshotAt);
+  // opts: { knownItem: id -> bool, knownNode: tag -> bool }, as compare() is given them: what the game data does not
+  // know is a disagreement there, so it is not filled (bug hunt 3, BH3-058).
+  function fill(inventory, profile, snapshotAt, opts) {
+    const inv = JSON.parse(JSON.stringify(inventory || {})), p = profile || {}, newer = num(p.fetchedAt) > num(snapshotAt), o = opts || {};
+    const knownItem = id => !o.knownItem || o.knownItem(id), knownNode = tag => !o.knownNode || o.knownNode(tag);
     let filled = 0;
     if (newer && p.masteryRank != null && num(p.masteryRank) > num(inv.PlayerLevel)) { inv.PlayerLevel = num(p.masteryRank); filled++; }
     if (newer && list(p.mastered).length) {
       inv.XPInfo = list(inv.XPInfo).slice();
       const at = new Map(inv.XPInfo.map((x, i) => [x && x.ItemType, i]));
       for (const x of list(p.mastered)) {
-        if (!x || !x.item) continue;
+        if (!x || !x.item || !knownItem(x.item)) continue;
         if (!at.has(x.item)) { inv.XPInfo.push({ ItemType: x.item, XP: num(x.xp) }); filled++; }
         else { const o = inv.XPInfo[at.get(x.item)]; if (num(x.xp) > num(o.XP)) { inv.XPInfo[at.get(x.item)] = Object.assign({}, o, { XP: num(x.xp) }); filled++; } }
       }
@@ -130,7 +134,7 @@
       inv.Missions = list(inv.Missions).slice();
       const at = new Map(inv.Missions.map((m, i) => [m && m.Tag, i]));
       for (const m of list(p.missions)) {
-        if (!m || !m.tag) continue;
+        if (!m || !m.tag || !knownNode(m.tag)) continue;
         if (!at.has(m.tag)) { inv.Missions.push(Object.assign({ Tag: m.tag, Completes: num(m.completes) }, m.tier ? { Tier: num(m.tier) } : {})); filled++; continue; }
         const o = inv.Missions[at.get(m.tag)], more = newer && num(m.completes) > num(o.Completes), tier = num(m.tier) > num(o.Tier);
         if (more || tier) { inv.Missions[at.get(m.tag)] = Object.assign({}, o, more ? { Completes: num(m.completes) } : {}, tier ? { Tier: num(m.tier) } : {}); filled++; }

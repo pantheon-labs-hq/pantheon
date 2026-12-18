@@ -28,15 +28,16 @@ async function deCheckRun(meta, inv) {
   const snapshotAt = Number(meta.sourceTime) || Number(meta.importedAt) || 0;
   const byId = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById : null;
   const A = typeof PantheonAccount !== 'undefined' ? PantheonAccount : null;
+  const knownItem = byId ? id => byId.has(id) : null;
   const report = PantheonDeCheck.compare({
     profile, inventory: inv, snapshotAt, copies,
     ledger: typeof accountMissions !== 'undefined' ? accountMissions : [],
     names: id => (byId && byId.get(id) ? byId.get(id).name : null),
-    knownItem: byId ? id => byId.has(id) : null,
+    knownItem,
     syndicate: A && A.syndicateName ? A.syndicateName : null,
     activeFrame: deCheckActiveFrame(inv)
   });
-  const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt);
+  const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
   Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, filled: laid.filled, problem: '' });
   if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled, kept);
   return laid.inv;
