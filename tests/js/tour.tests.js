@@ -14,7 +14,7 @@
     const ids = P.STOPS.map(s => s.id);
     eq(ids.length, new Set(ids).size);
     eq(ids[0], 'welcome'); eq(ids[ids.length - 1], 'bye');
-    const order = ['desktop', 'taskbar', 'start', 'search', 'groups', 'live', 'boosters', 'home', 'hephaestus', 'athena', 'ganesha', 'kairos', 'ebisu', 'lachesis', 'muninn', 'mimir', 'settings'];
+    const order = ['desktop', 'taskbar', 'start', 'search', 'groups', 'live', 'boosters', 'home', 'arrange', 'hephaestus', 'athena', 'ganesha', 'ask', 'kairos', 'ebisu', 'lachesis', 'muninn', 'mimir', 'settings'];
     let last = -1;
     for (const id of order) { const i = ids.indexOf(id); ok(i > last, id + ' out of order'); last = i; }
     for (const s of P.STOPS) {
@@ -22,7 +22,9 @@
       ok(!/\bJSON\b|selector|\bDOM\b|\bCSS\b/.test(s.text), s.id + ' uses a technical word');
       for (const sel of s.targets || []) document.querySelector(sel);   // every selector is valid (a bad one throws)
     }
-    ok(P.STOPS.filter(s => s.page).every(s => s.targets.indexOf('#main') >= 0), 'a page stop falls back to the page itself');
+    ok(P.STOPS.filter(s => s.page && s.id !== 'arrange' && !s.ai).every(s => s.targets.indexOf('#main') >= 0), 'a page stop falls back to the page itself');
+    ok(P.STOPS.filter(s => s.ai).map(s => s.id).join() === 'ask', 'only "Ask about this" needs the local AI');
+    ok(P.STOPS.find(s => s.id === 'ask').targets.indexOf('#main') < 0, '"Ask about this" never lights the whole page in its place');
     return true;
   });
 
@@ -34,6 +36,10 @@
     eq(P.step(stops, 3, -1, 'pages', here), 0);
     eq(P.step(stops, 4, 1, 'pages', here), -1);
     eq(P.step(stops, 0, -1, 'pages', here), -1);
+    const withAi = [{ id: 'a' }, { id: 'ask', ai: true, targets: ['#q'] }, { id: 'b' }];
+    eq(P.step(withAi, 0, 1, 'pages', () => true, false), 2);   // the local AI off: "Ask about this" is skipped
+    eq(P.step(withAi, 0, 1, 'pages', () => true, true), 1);
+    eq(P.step(withAi, 2, -1, 'desktop', () => true), 0);
     eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'pages').indexOf('All pages'), 0);
     eq(P.textFor(P.STOPS.find(s => s.id === 'start'), 'desktop').indexOf('Start'), 0);
     return true;
@@ -66,6 +72,13 @@
         ok(!R.on && R.at === -1);
         return true;
       });
+  });
+
+  T('Tour (plan 59): "Ask about this" is a stop only while the local AI is on, and is counted only then', () => {
+    const stops = [{ id: 'a', title: 'A', text: 'x' }, { id: 'ask', ai: true, title: 'Ask', text: 'y', targets: ['#q'] }, { id: 'c', title: 'C', text: 'z' }];
+    const go = aiOn => { const drawn = []; const R = P.run(stops, { layout: () => 'pages', ai: () => aiOn, prepare: () => {}, here: () => true, draw: (s, i, info) => drawn.push(s.id + ':' + info.number + '/' + info.count), speak: () => {}, hush: () => {}, finish: () => {} });
+      return R.start().then(() => R.next()).then(() => R.next()).then(() => drawn); };
+    return go(false).then(off => { eq(off, ['a:1/2', 'c:2/2']); return go(true); }).then(on => { eq(on, ['a:1/3', 'ask:2/3', 'c:3/3']); return true; });
   });
 
   T('Tour (plan 59): a hook that fails or a page that never shows its part does not stop the tour; End from the keys works', () => {

@@ -213,7 +213,7 @@ async function tourStart(opts) {
   const voices = await tourVoices();
   tourUi.voice = PantheonTour.pickVoice(voices, (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
   tourUi.run = PantheonTour.run(o.stops || PantheonTour.STOPS, {
-    layout: tourLayout, prepare: tourPrepare, here: tourWaitFor, draw: tourDraw, speak: tourSay, hush: tourHush, finish: tourFinish
+    layout: tourLayout, ai: () => typeof cephalonOn === 'function' && cephalonOn(), prepare: tourPrepare, here: tourWaitFor, draw: tourDraw, speak: tourSay, hush: tourHush, finish: tourFinish
   });
   await tourUi.run.start();
   return tourUi.run;

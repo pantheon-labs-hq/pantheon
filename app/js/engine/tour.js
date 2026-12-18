@@ -8,7 +8,8 @@
 (function (global) {
   // Each stop: id, title, text (what the guide says), targets (selectors, the first one on screen is lit up; none =
   // a stop with nothing to light, always shown), page (opened first), menu (the Start menu is opened first), only
-  // ('desktop' or 'pages': the layout it belongs to), pagesText (the words in the Pages layout, when they differ).
+  // ('desktop' or 'pages': the layout it belongs to), pagesText (the words in the Pages layout, when they differ), ai
+  // (shown only while the local AI is on).
   const STOPS = [
     { id: 'welcome', title: 'Welcome', text: 'Hi. I\'ll show you the main parts of Pantheon. It takes about two minutes. Use Next and Back, or the arrow keys, and Esc to stop. The button in the corner turns my voice off and on.' },
     { id: 'desktop', only: 'desktop', targets: ['#deskArea'], title: 'Your desktop', text: 'This is your desktop. Every page opens in a window of its own. Drag a window by its title bar, size it from its corner, and drop it on an edge of the screen to fill half of it.' },
@@ -21,10 +22,12 @@
     { id: 'row', only: 'pages', targets: ['#tabs'], title: 'The page row', text: 'The pages you use most sit in this row at the top. The one you are on is marked.' },
     { id: 'live', targets: ['#worldTabs'], title: 'What is on now', text: 'These live chips show what is on in the game right now: events, alerts, invasions, fissures, the sortie and more, each with a count. Point at one or click it to see the list.' },
     { id: 'boosters', targets: ['#boosterButton'], title: 'Boosters', text: 'This shows your active boosters and how long each has left. Click it for the whole list.' },
-    { id: 'home', page: 'home', targets: ['#main'], title: 'Home', text: 'Home is your summary: what is done today and this week, the resets coming up, and your goals. Click a part of it to open the page behind it.' },
+    { id: 'home', page: 'home', targets: ['#main .home-grid', '#main'], title: 'Home', text: 'Home is your summary: what is done today and this week, the resets coming up, your goals and more. Click a part of it to open the page behind it.' },
+    { id: 'arrange', page: 'home', targets: ['#main [data-ctl="arrange"]', '#main [data-ctl="done"]'], title: 'Arrange Home', text: 'Home is yours to arrange. Press Arrange, then drag a part, or move it with its handle and the arrow keys. Make it small, wide or tall, hide it, or add it back. Press Done when it looks right.' },
     { id: 'hephaestus', page: 'hephaestus', targets: ['#main .subtabs-wrap', '#main'], title: 'Build', text: 'Build, called Hephaestus, is where you build a weapon, a Warframe, a companion and more. These tabs switch between them, and the numbers change as you place mods.' },
     { id: 'athena', page: 'athena', targets: ['#main .subtabs-wrap', '#main'], title: 'Enemies', text: 'Enemies, called Athena, puts your builds against each enemy, to show which of them kills fastest.' },
     { id: 'ganesha', page: 'ganesha', targets: ['#main .subtabs-wrap', '#main'], title: 'Goals', text: 'Goals, called Ganesha: pick something you want, and it shows every part it takes, what it costs and where to get it.' },
+    { id: 'ask', ai: true, page: 'ganesha', targets: ['#main .ask-about'], title: 'Ask about this', text: 'With the local AI on, cards like this one have an Ask about this button. It opens Cephalon Metis with the card\'s details, ready for your question.' },
     { id: 'kairos', page: 'kairos', targets: ['#main .subtabs-wrap', '#main'], title: 'World', text: 'World, called Kairos, shows what is on in the game now: fissures, the sortie, invasions, Baro and the open worlds\' day and night.' },
     { id: 'ebisu', page: 'ebisu', targets: ['#main .subtabs-wrap', '#main'], title: 'Shops', text: 'Shops, called Ebisu, lists what each vendor and syndicate sells, and your standing with each.' },
     { id: 'lachesis', page: 'lachesis', targets: ['#main .subtabs-wrap', '#main'], title: 'Missions', text: 'Missions, called Lachesis, keeps the missions you played and what each one gave you.' },
@@ -36,18 +39,18 @@
 
   const KEYS = { muted: 'pantheon.tour.muted', offer: 'pantheon.tour.offer' };
 
-  // Whether a stop belongs to this layout ('desktop' or 'pages').
-  function fits(stop, layout) { return !stop.only || stop.only === (layout === 'desktop' ? 'desktop' : 'pages'); }
+  // Whether a stop belongs to this layout ('desktop' or 'pages'), and to this state of the local AI (on or off).
+  function fits(stop, layout, aiOn) { return (!stop.only || stop.only === (layout === 'desktop' ? 'desktop' : 'pages')) && (!stop.ai || !!aiOn); }
 
   // The words for a stop in this layout.
   function textFor(stop, layout) { return layout !== 'desktop' && stop.pagesText ? stop.pagesText : stop.text; }
 
-  // From the stop at index from, the next one in direction dir (1 or -1) that fits the layout and whose target is on
-  // screen (here(stop) is true; a stop with no targets always is). Returns its index, or -1 when there is none.
-  function step(stops, from, dir, layout, here) {
+  // From the stop at index from, the next one in direction dir (1 or -1) that fits the layout and the local AI's state
+  // and whose target is on screen (here(stop) is true; a stop with no targets always is). Returns its index, or -1.
+  function step(stops, from, dir, layout, here, aiOn) {
     for (let i = from + dir; i >= 0 && i < stops.length; i += dir) {
       const s = stops[i];
-      if (!fits(s, layout)) continue;
+      if (!fits(s, layout, aiOn)) continue;
       if (!s.targets || !s.targets.length || here(s)) return i;
     }
     return -1;
@@ -57,19 +60,20 @@
   function keyAction(key) { return key === 'ArrowRight' ? 'next' : key === 'ArrowLeft' ? 'back' : key === 'Escape' || key === 'Esc' ? 'end' : null; }
 
   // The tour's run: the stops, where it is, and what it calls. hooks: layout() -> 'desktop' | 'pages';
-  // prepare(stop) -> promise (opens the stop's page or the Start menu); here(stop) -> promise of true when its target is
+  // ai() -> true while the local AI is on (optional); prepare(stop) -> promise (opens the stop's page or the Start menu); here(stop) -> promise of true when its target is
   // on screen; draw(stop, index, info) where info = { first, last, number, count }; speak(text); hush(); finish().
   // Every call is guarded: a hook that throws ends nothing but its own step.
   function run(stops, hooks) {
     const R = { stops, at: -1, on: false, busy: null };
     const safe = async (fn, ...a) => { try { return await fn(...a); } catch (e) { return undefined; } };
     // The stops shown in this layout, counted for "3 of 18" (those skipped for a missing target are still counted).
-    const counted = () => stops.filter(s => fits(s, hooks.layout()));
+    const aiNow = () => { try { return !!(hooks.ai && hooks.ai()); } catch (e) { return false; } };
+    const counted = () => stops.filter(s => fits(s, hooks.layout(), aiNow()));
     async function land(dir) {
-      const layout = hooks.layout();
+      const layout = hooks.layout(), ai = aiNow();
       let from = R.at;
       for (;;) {
-        const i = step(stops, from, dir, layout, () => true);
+        const i = step(stops, from, dir, layout, () => true, ai);
         if (i < 0) return false;
         const s = stops[i];
         if (s.page || s.menu) await safe(hooks.prepare, s);
@@ -78,7 +82,7 @@
         if (ok) {
           R.at = i;
           const list = counted();
-          const info = { first: step(stops, i, -1, layout, () => true) < 0, last: step(stops, i, 1, layout, () => true) < 0, number: list.indexOf(s) + 1, count: list.length };
+          const info = { first: step(stops, i, -1, layout, () => true, ai) < 0, last: step(stops, i, 1, layout, () => true, ai) < 0, number: list.indexOf(s) + 1, count: list.length };
           await safe(hooks.draw, s, i, info);
           await safe(hooks.hush);
           await safe(hooks.speak, s.title + '. ' + textFor(s, layout));
