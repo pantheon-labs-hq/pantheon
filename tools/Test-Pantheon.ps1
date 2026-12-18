@@ -1069,6 +1069,29 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     [void](Set-PantheonVideosKey -Settings $b29Set -Key $vKey)
     $b29Next = (Get-PantheonVideosList -Settings $b29Set -NowMs $vNow).nextAt
     Test-Check 'videos BH3-029: a channel never read makes the next check now, not an hour after 1970' { $b29Next -eq $vNow }
+    # BH3-067, 068, 069: with the key a channel id YouTube does not have is not followed (one it cannot be asked about
+    # is); a video already added is not added again, one already in a followed list is only tagged (no request);
+    # links: embed/videoseries is no video, an uploads playlist is its channel, a bare 11-letter word is no channel.
+    $b67Set = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh67'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh67') }
+    New-Item -ItemType Directory -Force -Path $b67Set.DataRoot, $b67Set.ConfigRoot | Out-Null
+    [void](Set-PantheonVideosKey -Settings $b67Set -Key $vKey)
+    $b67No = Add-PantheonVideosChannel -Settings $b67Set -Link 'UCzzzzzzzzzzzzzzzzzzzz02' -NowMs $vNow
+    $b67Yes = Add-PantheonVideosChannel -Settings $b67Set -Link 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow
+    $b67Away = Add-PantheonVideosChannel -Settings $b67Set -Link 'UCzzzzzzzzzzzzzzzzzzzz07' -NowMs $vNow
+    [void](Update-PantheonVideosChannel -Settings $b67Set -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow)
+    $b68A = Add-PantheonVideosVideo -Settings $b67Set -Id 'Fixture0201' -NowMs $vNow
+    $b68B = Add-PantheonVideosVideo -Settings $b67Set -Id 'Fixture0201' -NowMs $vNow
+    $b68L = Add-PantheonVideosVideo -Settings $b67Set -Id 'Fixture0001' -Tags @('guides') -NowMs $vNow
+    $b68S = Get-PantheonVideosStore -Settings $b67Set
+    $b69C = Resolve-PantheonVideosChannel -Settings $b67Set -Link 'madeupuser1'
+    Test-Check 'videos BH3-067/068/069: a channel id YouTube does not have is refused with the key (one not answered for is followed); a video added twice is "already on your list"; one in a followed list is only tagged; embed/videoseries and uploads-playlist links; a bare word is no channel' {
+        -not $b67No.ok -and $b67No.problem -match 'no channel' -and $b67Yes.ok -and $b67Yes.title -eq 'Made-up Builds Channel' -and $b67Away.ok -and
+            $b68A.ok -and -not $b68B.ok -and $b68B.problem -match 'already on your list' -and $b68L.ok -and $b68L.listed -and -not $b68S.videos['Fixture0001'].Contains('added') -and
+            (@($b68S.videos['Fixture0001'].tags) -join ',') -eq 'guides' -and
+            $null -eq (ConvertFrom-PantheonVideosLink -Text 'https://www.youtube.com/embed/videoseries?list=PLzzzzzzzz') -and
+            (ConvertFrom-PantheonVideosLink -Text 'https://www.youtube.com/playlist?list=UUzzzzzzzzzzzzzzzzzzzz01').id -eq 'UCzzzzzzzzzzzzzzzzzzzz01' -and
+            -not $b69C.ok -and $b69C.problem -match 'not a YouTube channel link'
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).

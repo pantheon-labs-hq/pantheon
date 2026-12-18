@@ -26,7 +26,7 @@
     eq(V.parseLink('youtu.be/Fixture0001?si=abc'), { kind: 'video', id: 'Fixture0001' });
     eq(V.parseLink('https://m.youtube.com/shorts/Fixture0001'), { kind: 'video', id: 'Fixture0001' });
     eq(V.parseLink('https://www.youtube-nocookie.com/embed/Fixture0001'), { kind: 'video', id: 'Fixture0001' });
-    eq(V.parseLink('Fixture0001'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('Fixture0001'), { kind: 'video', id: 'Fixture0001', bare: true });
     eq(V.parseLink(CH1), { kind: 'channel', id: CH1 });
     eq(V.parseLink('https://www.youtube.com/channel/' + CH1 + '/videos'), { kind: 'channel', id: CH1 });
     eq(V.parseLink('https://www.youtube.com/feeds/videos.xml?channel_id=' + CH1), { kind: 'channel', id: CH1 });
@@ -199,6 +199,15 @@
 
   T('Videos BH3-029: a next check that is due or past reads "within a few minutes"; none reads nothing; a later one is left to the time', () => {
     eq([V.nextCheckSoon(NOW - DAY, NOW), V.nextCheckSoon(NOW + 60000, NOW), V.nextCheckSoon(0, NOW), V.nextCheckSoon(NOW + 3600000, NOW)], ['within a few minutes', 'within a few minutes', '', null]);
+    return true;
+  });
+
+  T('Videos BH3-069: links read as the helper reads them: embed/videoseries is no video, a channel\'s uploads playlist is its channel, path words in any case, a bare id marked bare', () => {
+    eq(V.parseLink('https://www.youtube.com/embed/videoseries?list=PLzzzzzzzz'), null);
+    eq(V.parseLink('https://www.youtube-nocookie.com/embed/videoseries?list=UUzzzzzzzzzzzzzzzzzzzz01'), { kind: 'channel', id: CH1 });
+    eq(V.parseLink('https://www.youtube.com/playlist?list=UUzzzzzzzzzzzzzzzzzzzz01'), { kind: 'channel', id: CH1 });
+    eq(V.parseLink('https://www.youtube.com/WATCH?v=Fixture0001'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('madeupuser1').bare, true);
     return true;
   });
 })(window.PantheonTest);

@@ -361,7 +361,7 @@ function ConvertFrom-PantheonVideosLink {
     $s = ([string]$Text).Trim()
     if (-not $s) { return $null }
     if ($s -cmatch $script:VidChannelId) { return @{ kind = 'channel'; id = $s } }
-    if ($s -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $s } }
+    if ($s -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $s; bare = $true } }   # a bare id: a video only where a video is asked for
     if ($s -match '^@([A-Za-z0-9._-]{3,30})$') { return @{ kind = 'handle'; name = $Matches[1] } }
     if ($s -notmatch '^[a-z]+://') { $s = 'https://' + $s }
     $u = $null
@@ -373,7 +373,9 @@ function ConvertFrom-PantheonVideosLink {
     if ($host_ -eq 'youtu.be') { if ($parts.Count -and $parts[0] -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $parts[0] } }; return $null }
     if ($host_ -ne 'youtube.com' -and $host_ -ne 'youtube-nocookie.com') { return $null }
     if ($parts.Count -ge 1 -and $parts[0] -eq 'watch' -and $query.ContainsKey('v') -and $query['v'] -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $query['v'] } }
-    if ($parts.Count -ge 2 -and @('shorts', 'live', 'embed', 'v') -contains $parts[0] -and $parts[1] -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $parts[1] } }
+    if ($parts.Count -ge 2 -and @('shorts', 'live', 'embed', 'v') -contains $parts[0] -and $parts[1] -ne 'videoseries' -and $parts[1] -cmatch $script:VidVideoId) { return @{ kind = 'video'; id = $parts[1] } }
+    # (BH3-069) A channel's uploads playlist (UU...) is that channel (UC...).
+    if ($parts.Count -ge 1 -and @('playlist', 'embed') -contains $parts[0] -and $query.ContainsKey('list') -and $query['list'] -cmatch '^UU[A-Za-z0-9_-]{22}\z') { return @{ kind = 'channel'; id = ('UC' + $query['list'].Substring(2)) } }
     if ($parts.Count -ge 1 -and $parts[0] -eq 'feeds' -and $query.ContainsKey('channel_id') -and $query['channel_id'] -cmatch $script:VidChannelId) { return @{ kind = 'channel'; id = $query['channel_id'] } }
     if ($parts.Count -ge 2 -and $parts[0] -eq 'channel' -and $parts[1] -cmatch $script:VidChannelId) { return @{ kind = 'channel'; id = $parts[1] } }
     if ($parts.Count -ge 1) { $first = [Uri]::UnescapeDataString($parts[0]); if ($first -match '^@([A-Za-z0-9._-]{3,30})$') { return @{ kind = 'handle'; name = $Matches[1] } } }
@@ -389,6 +391,17 @@ function Add-PantheonVideosVideo {
     if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
     if (-not ($Id -cmatch $script:VidVideoId)) { return [ordered]@{ ok = $false; problem = 'That is not a YouTube video link' } }
     $store = Get-PantheonVideosStore -Settings $Settings
+    # (BH3-068) A video already added is not asked about again; one already in a followed channel's list is only tagged.
+    if ($store.videos.Contains($Id) -and $store.videos[$Id].Contains('added') -and $store.videos[$Id].added) { return [ordered]@{ ok = $false; problem = 'That video is already on your list' } }
+    foreach ($c in @($store.channels)) {
+        if (@((Get-PantheonVideosChannelKept -Settings $Settings -Id $c.id).entries | Where-Object { [string]$_.id -ceq $Id }).Count) {
+            if (@($Tags).Count) {
+                $have = @(); if ($store.videos.Contains($Id)) { $have = @($store.videos[$Id].tags) }
+                [void](Set-PantheonVideosTags -Settings $Settings -Kind 'video' -Id $Id -Tags (@($have) + @($Tags)))
+            }
+            return [ordered]@{ ok = $true; id = $Id; listed = $true; channelId = $c.id }
+        }
+    }
     if (-not $store.videos.Contains($Id) -and -not (Limit-PantheonVideosRecords -Settings $Settings -Store $store)) { return [ordered]@{ ok = $false; problem = $script:VidFullProblem } }
     $watch = 'https://www.youtube.com/watch?v=' + $Id
     $answer = Invoke-PantheonVideosGet -Settings $Settings -Url ('https://www.youtube.com/oembed?format=json&url=' + [Uri]::EscapeDataString($watch))
@@ -650,9 +663,10 @@ function Resolve-PantheonVideosChannel {
     param($Settings, [string]$Link)
     $p = ConvertFrom-PantheonVideosLink -Text $Link
     if (-not $p) { return [ordered]@{ ok = $false; problem = 'That is not a YouTube channel link or id' } }
-    if ($p.kind -eq 'video') { return [ordered]@{ ok = $false; problem = 'That is a video link: use "Add one video" for it' } }
+    if ($p.kind -eq 'video' -and $p.ContainsKey('bare')) { return [ordered]@{ ok = $false; problem = 'That is not a YouTube channel link, @name or id (a channel id starts with UC; an @name starts with @)' } }
+    if ($p.kind -eq 'video') { return [ordered]@{ ok = $false; problem = 'That is a link to a video, not to a channel' } }
     if ($p.kind -eq 'custom') { return [ordered]@{ ok = $false; needId = $true; problem = 'Links of the form youtube.com/c/name cannot be looked up: paste the channel''s @handle or its id instead' } }
-    $id = ''; $title = ''
+    $id = ''; $title = ''; $uploads = ''
     if ($p.kind -eq 'channel') { $id = $p.id }
     else {
         $key = Get-PantheonVideosKey -Settings $Settings
@@ -662,12 +676,10 @@ function Resolve-PantheonVideosChannel {
         if ($ch.problem) { return [ordered]@{ ok = $false; problem = $ch.problem } }
         $info = ConvertFrom-PantheonVideosApiChannel -Data $ch.data
         if (-not $info) { return [ordered]@{ ok = $false; problem = 'YouTube has no channel with that name' } }
-        $id = $info.id; $title = $info.title
-        $kept = Get-PantheonVideosChannelKept -Settings $Settings -Id $id
-        $kept.uploads = $info.uploads; $kept.title = $info.title
-        Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $id) -Data $kept -Depth 6
+        $id = $info.id; $title = $info.title; $uploads = $info.uploads
     }
-    return [ordered]@{ ok = $true; id = $id; title = $title }
+    # (BH3-071) Nothing is kept here: only a channel that is followed gets a kept file (Add-PantheonVideosChannel).
+    return [ordered]@{ ok = $true; id = $id; title = $title; uploads = $uploads }
 }
 
 function Add-PantheonVideosChannel {
@@ -679,10 +691,26 @@ function Add-PantheonVideosChannel {
     if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
     $found = Resolve-PantheonVideosChannel -Settings $Settings -Link $Link
     if (-not $found.ok) { return $found }
-    $id = $found.id; $title = $(if ($found.title) { $found.title } else { (Get-PantheonVideosShort -Text $Title -Max 120) })
+    $id = $found.id; $title = $(if ($found.title) { $found.title } else { (Get-PantheonVideosShort -Text $Title -Max 120) }); $uploads = [string]$found.uploads
     $store = Get-PantheonVideosStore -Settings $Settings
     if (@($store.channels | Where-Object { $_.id -ceq $id }).Count) { return [ordered]@{ ok = $false; problem = 'You already follow this channel' } }
     if (@($store.channels).Count -ge $script:VidMaxChannels) { return [ordered]@{ ok = $false; problem = 'You follow 100 channels, the most Pantheon keeps' } }
+    # (BH3-067) With the key, a channel id is checked first (1 unit): one YouTube does not have is not followed. When
+    # YouTube cannot be asked (no answer, the allowance used up), the channel is followed and checked at its first read.
+    $key = Get-PantheonVideosKey -Settings $Settings
+    if ($key -and -not $uploads) {
+        $ch = Invoke-PantheonVideosApi -Settings $Settings -Key $key -Call 'channels' -Query @{ part = 'snippet,contentDetails'; id = $id }
+        if (-not $ch.problem) {
+            $info = ConvertFrom-PantheonVideosApiChannel -Data $ch.data
+            if (-not $info) { return [ordered]@{ ok = $false; problem = 'YouTube has no channel with that id' } }
+            $title = $info.title; $uploads = $info.uploads
+        }
+    }
+    if ($uploads) {
+        $kept = Get-PantheonVideosChannelKept -Settings $Settings -Id $id
+        $kept.uploads = $uploads; $kept.title = $title
+        Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $id) -Data $kept -Depth 6
+    }
     $store.channels = @($store.channels) + @([ordered]@{ id = $id; title = $title; tags = (Get-PantheonVideosTags -List $Tags); addedAt = $NowMs; starter = $false })
     Save-PantheonVideosStore -Settings $Settings -Store $store
     return [ordered]@{ ok = $true; id = $id; title = $title }

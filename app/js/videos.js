@@ -55,7 +55,7 @@ function videosPost(path, data, done, form) {
       if (!r.ok) problem = r.problem || r.error || 'That did not work. Try again.';
     } catch (e) { problem = 'The helper did not answer. Try again.'; }
     if (form) { if (problem) { const f = videosForm(form); f.problem = problem; f.open = true; } else delete vids.forms[form]; }
-    vids.message = problem && !form ? problem : !problem && done ? done : '';
+    vids.message = problem && !form ? problem : !problem && done ? (typeof done === 'function' ? done(r) : done) : '';
     vids.busy = false;
     await videosLoad();
     videosRedraw();
@@ -68,6 +68,15 @@ function videosPost(path, data, done, form) {
 function videosOnEnter(input, fn) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fn(); } });
   return input;
+}
+
+// (BH3-067) What a follow or "Check now" did, from the helper's answer, not a promise of a read.
+function videosFollowDone(name) {
+  return r => (name ? 'Following ' + name + '. ' : 'Followed. ') + (!r.keySet ? 'Its videos are read once you give your YouTube key (Follow and add).'
+    : r.started ? 'Pantheon reads its latest videos now.' : 'Pantheon reads it within a few minutes, after the check that is running.');
+}
+function videosCheckDone(r) {
+  return !r.keySet ? 'Channels are read only with your YouTube key: give it under "Your YouTube key".' : r.started ? 'Checking the channels now.' : 'A check is already running.';
 }
 
 // ---------- Forms that survive a redraw (BH3-011) ----------
@@ -347,7 +356,7 @@ function videosCreatorCards(all, following) {
       el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(c.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open channel on YouTube'),
       following.has(c.id) ? el('span', { class: 'dim' }, 'Following')
         : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/follow', { link: c.id, title: c.name },
-          vids.data.keySet ? 'Following ' + c.name + '. Pantheon reads their latest videos now.' : 'Following ' + c.name + '. Their videos are read once you give your YouTube key (Follow and add).') }, 'Follow'),
+          videosFollowDone(c.name)) }, 'Follow'),
       c.hidden ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: false }, c.name + ' is shown again.') }, 'Show again')
         : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: true }, c.name + ' is hidden. "Hidden" shows them again.') }, 'Hide'),
       c.own || c.alsoOwn ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', title: c.alsoOwn ? 'Remove the copy you added (the listed creator stays)' : null, onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.alsoOwn ? 'Your copy of ' + c.name + ' is removed.' : c.name + ' is off your list.') }, c.alsoOwn ? 'Remove your copy' : 'Remove') : null)));
@@ -433,10 +442,10 @@ function videosKeySection() {
 function videosFollowTab() {
   const d = vids.data, own = d.ownTags || [];
   const link = videosInput('follow', 'link', { class: 'field', type: 'text', placeholder: 'A channel link (youtube.com/@name or /channel/UC...), its @name or its id', 'aria-label': 'Channel link, @name or id' });
-  const follow = () => videosPost('/api/videos/follow', { link: link.value }, vids.data.keySet ? 'Followed. Pantheon reads its latest videos now.' : 'Followed. Its videos are read once you give your YouTube key.', 'follow')
+  const follow = () => videosPost('/api/videos/follow', { link: link.value }, videosFollowDone(''), 'follow')
     .then(r => { if (r && r.needId && vids.forms.follow) { vids.forms.follow.problem += ' See "Your YouTube key" or "Where do I find a channel id?".'; videosRedraw(); } });
   const vlink = videosInput('add', 'link', { class: 'field', type: 'text', placeholder: 'A video link (youtube.com/watch?v=... or youtu.be/...)', 'aria-label': 'Video link' });
-  const add = () => videosPost('/api/videos/add', { link: vlink.value }, 'Added to your list.', 'add');
+  const add = () => videosPost('/api/videos/add', { link: vlink.value }, r => r.listed ? 'That video is already in a followed channel\'s list.' : 'Added to your list.', 'add');
   const rows = (d.channels || []).map(c => el('li', { class: 'vid-chan' },
     el('span', { class: 'vid-creator-head' }, videosIcon(c.id, c.title || ''), el('strong', {}, c.title || 'Not read yet')), c.starter ? el('span', { class: 'dim' }, ' · Digital Extremes\' own channel') : null,
     el('div', { class: 'dim' }, c.problem ? 'Last check failed: ' + c.problem + (c.backoffUntil ? ' (tries again ' + new Date(c.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')' : '')
@@ -458,7 +467,7 @@ function videosFollowTab() {
       el('p', { class: 'dim' }, 'For a video from a channel you don\'t follow, or one older than a channel\'s latest. Pantheon asks YouTube once for its title and creator.'),
       el('div', { class: 'chip-row' }, videosOnEnter(vlink, add), el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem('add')),
     el('section', { class: 'section' }, el('h2', {}, 'Channels you follow (' + (d.channels || []).length + ')'),
-      el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, 'Checking the channels now.') }, 'Check now')),
+      el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, videosCheckDone) }, 'Check now')),
       videosChecksLine(),
       el('ul', { class: 'plain' }, ...rows)),
     el('p', { class: 'dim' }, 'Pantheon reads each channel at most once an hour, one channel at a time, and keeps its list on this PC. It never downloads videos: they play in YouTube\'s own player, which YouTube may count and show ads in as on its site.'),

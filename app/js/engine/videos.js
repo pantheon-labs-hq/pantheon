@@ -41,25 +41,28 @@
   function parseLink(text) {
     let s = String(text == null ? '' : text).trim();
     if (!s) return null;
-    if (VIDEO_ID.test(s) && !/^@/.test(s)) return { kind: 'video', id: s };
+    if (VIDEO_ID.test(s) && !/^@/.test(s)) return { kind: 'video', id: s, bare: true };
     if (CHANNEL_ID.test(s)) return { kind: 'channel', id: s };
     if (/^@[A-Za-z0-9._-]{3,30}$/.test(s)) return { kind: 'handle', handle: s.slice(1) };
     if (!/^[a-z]+:\/\//i.test(s)) s = 'https://' + s;
     let u;
     try { u = new URL(s); } catch (e) { return null; }
     const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
-    const parts = u.pathname.split('/').filter(Boolean);
+    const parts = u.pathname.split('/').filter(Boolean), first = (parts[0] || '').toLowerCase();
     if (host === 'youtu.be') return parts[0] && VIDEO_ID.test(parts[0]) ? { kind: 'video', id: parts[0] } : null;
     if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
     const v = u.searchParams.get('v');
-    if (parts[0] === 'watch' && v && VIDEO_ID.test(v)) return { kind: 'video', id: v };
-    if (['shorts', 'live', 'embed', 'v'].indexOf(parts[0]) >= 0 && parts[1] && VIDEO_ID.test(parts[1])) return { kind: 'video', id: parts[1] };
+    if (first === 'watch' && v && VIDEO_ID.test(v)) return { kind: 'video', id: v };
+    if (['shorts', 'live', 'embed', 'v'].indexOf(first) >= 0 && parts[1] && parts[1] !== 'videoseries' && VIDEO_ID.test(parts[1])) return { kind: 'video', id: parts[1] };
+    // (BH3-069) A channel's uploads playlist (UU...) is that channel (UC...), as the helper reads it.
+    const list = u.searchParams.get('list');
+    if ((first === 'playlist' || first === 'embed') && list && /^UU[A-Za-z0-9_-]{22}$/.test(list)) return { kind: 'channel', id: 'UC' + list.slice(2) };
     const ch = u.searchParams.get('channel_id');
-    if (parts[0] === 'feeds' && ch && CHANNEL_ID.test(ch)) return { kind: 'channel', id: ch };
-    if (parts[0] === 'channel' && parts[1] && CHANNEL_ID.test(parts[1])) return { kind: 'channel', id: parts[1] };
+    if (first === 'feeds' && ch && CHANNEL_ID.test(ch)) return { kind: 'channel', id: ch };
+    if (first === 'channel' && parts[1] && CHANNEL_ID.test(parts[1])) return { kind: 'channel', id: parts[1] };
     if (parts[0] && /^@[A-Za-z0-9._-]{3,30}$/.test(decodeURIComponent(parts[0]))) return { kind: 'handle', handle: decodeURIComponent(parts[0]).slice(1) };
-    if (parts[0] === 'user' && parts[1] && /^[A-Za-z0-9._-]{1,60}$/.test(parts[1])) return { kind: 'user', name: parts[1] };
-    if (parts[0] === 'c' && parts[1]) return { kind: 'custom', name: decodeURIComponent(parts[1]) };
+    if (first === 'user' && parts[1] && /^[A-Za-z0-9._-]{1,60}$/.test(parts[1])) return { kind: 'user', name: parts[1] };
+    if (first === 'c' && parts[1]) return { kind: 'custom', name: decodeURIComponent(parts[1]) };
     return null;
   }
 

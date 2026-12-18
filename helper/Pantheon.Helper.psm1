@@ -3326,7 +3326,7 @@ function Invoke-PantheonApi {
             $r = $null
             try {
             switch ($Path) {
-                '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags') -Title (& $str 'title'); if ($r.ok) { [void](Start-PantheonVideosJob -State $State -Force) } }
+                '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags') -Title (& $str 'title'); if ($r.ok) { $r.keySet = [bool](Get-PantheonVideosKey -Settings $State.Settings); $r.started = $(if ($r.keySet) { [bool](Start-PantheonVideosJob -State $State -Force) } else { $false }) } }
                 '/api/videos/unfollow' { $r = [ordered]@{ ok = (Remove-PantheonVideosChannel -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'That channel is not followed' } }
                 '/api/videos/add' {
                     $p = ConvertFrom-PantheonVideosLink -Text (& $str 'link')
@@ -3337,7 +3337,7 @@ function Invoke-PantheonApi {
                 '/api/videos/remove' { $r = [ordered]@{ ok = (Remove-PantheonVideosVideo -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'No such video on your list' } }
                 '/api/videos/tags' { $r = Set-PantheonVideosTags -Settings $State.Settings -Kind (& $str 'kind') -Id (& $str 'id') -Tags (& $list 'tags') -Declined $(if ($bn -contains 'declined') { @($body.declined) } else { $null }) }
                 '/api/videos/watched' { $r = Set-PantheonVideosWatched -Settings $State.Settings -Id (& $str 'id') -Watched ($bn -contains 'watched' -and $body.watched -eq $true) }
-                '/api/videos/check' { $r = [ordered]@{ ok = $true; started = (Start-PantheonVideosJob -State $State -Force) } }
+                '/api/videos/check' { $ks = [bool](Get-PantheonVideosKey -Settings $State.Settings); $r = [ordered]@{ ok = $true; keySet = $ks; started = $(if ($ks) { [bool](Start-PantheonVideosJob -State $State -Force) } else { $false }) } }
                 '/api/videos/key' { $r = Set-PantheonVideosKey -Settings $State.Settings -Key (& $str 'key'); if ($r.ok -and $r.keySet) { [void](Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/creator-hide' { $r = Set-PantheonVideosCreatorHidden -Settings $State.Settings -Id (& $str 'id') -Hidden ($bn -contains 'hidden' -and $body.hidden -eq $true) }
                 '/api/videos/creator-add' { $r = Add-PantheonVideosCreator -Settings $State.Settings -Link (& $str 'link') -Name (& $str 'name') -About (& $str 'about') -Tags (& $list 'tags') }
