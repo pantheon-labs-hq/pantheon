@@ -5269,6 +5269,19 @@ info={
         ($edEv -contains 'The engineer moves on: follow it') -and ($edEv -contains 'The engineer stopped: defend it (point 1)') -and ($edEv -contains 'Point 1 defended') -and
         ($edEv -contains 'Engineer Defense complete (1 point)') -and ($edEv -contains 'Elite squad 1 spawned: Sump Captor') -and
         ($edEv -contains 'Rare Specimens marked on the map: collect 2 for the bonus') -and ($edEv -contains 'The engineer got stuck: the game moved it on') }
+    # (2026-12-18, the play watch: a joined squad of four told as three) The host's Warframe line comes a moment before the
+    # line that starts the joined mission: counted. The log's order, the players' names made up.
+    $jq = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $jq -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
+        '20.564 Net [Info]: AddSquadMember: TestSelf, mm=0, squadCount=1', '20.585 Net [Info]: AddSquadMember: TestHost, mm=1, squadCount=2',
+        '34.634 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TestNode1_Hard"} with MissionInfo:', '    "missionType" : "MT_MOBILE_DEFENSE",', '    "faction" : "FC_TAU_SENTIENT",',
+        '34.882 Sys [Info]: TennoAvatar30 with ID 30 [0x0] has new player: TestHost',
+        '34.933 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TestNode1',
+        '43.222 Sys [Info]: TennoAvatar58 with ID 58 [0x0] has new player: TestSelf',
+        '108.610 Sys [Info]: TennoAvatar171 with ID 171 [0x0] has new player: TestThird')
+    Test-Check 'Live (2026-12-18): a joined squad counts its host, whose Warframe comes a moment before the mission starts (three here, not two)' {
+        if ([int]$jq.activity.squad -ne 3) { Write-Host "    squad $($jq.activity.squad): $(@($jq.activity.players) -join ', ')" }
+        [int]$jq.activity.squad -eq 3 -and ($jq.activity.players -contains 'TestHost') }
     # (2026-12-18, the play watch: a Steel Path Lephantis, the log's own lines) Its intro names it ("Golem", the game's
     # word for Lephantis): the ring is titled Lephantis and the fight told.
     $lph = New-PantheonLiveState -Path 'none'

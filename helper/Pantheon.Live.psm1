@@ -524,6 +524,12 @@ function Use-PantheonLiveClientInfo {
     if (-not $A -or -not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($At - [long]$Live.clientInfo.at) -gt 120000) { return }
     $ci = $Live.clientInfo; $Live['clientInfo'] = $null
     $A['client'] = $true   # only a client's log has its MissionInfo in JSON
+    # (2026-12-18) The players whose Warframes came just before the start (the host's, a moment before): in the squad.
+    if ($Live.Contains('preAvatars') -and $A.Contains('players')) {
+        foreach ($pa in @($Live['preAvatars'])) { if (($At - [long]$pa.at) -le 30000 -and -not ($A.players -contains $pa.who)) { [void]$A.players.Add($pa.who) } }
+        $A.squad = $A.players.Count
+    }
+    if ($Live.Contains('preAvatars')) { $Live['preAvatars'] = @() }
     # (2026-12-18) The Steel Path's level aura in it: named as the star chart names it ("Silica (Perita) - THE STEEL PATH").
     if ($ci.Contains('sp') -and $ci['sp']) {
         $A.steelPath = $true
@@ -2157,9 +2163,9 @@ function Add-PantheonLiveLines {
             $fm = [regex]::Match($line, '(?<av>TennoAvatar\d+) - changing anim controller to (?<k>\w+?)AnimController\b')
             if ($fm.Success -and $fm.Groups['k'].Value -ne 'Tenno' -and $Live.activity.Contains('frames')) { $Live.activity.frames[$fm.Groups['av'].Value] = $fm.Groups['k'].Value }
         }
-        if ($line.Contains(' has new player: ') -and $Live.activity) {
+        if ($line.Contains(' has new player: ')) {
             $am = [regex]::Match($line, '(?<av>TennoAvatar\d+) with ID \d+ \[[^\]]*\] has new player: (?<who>\S+)')
-            if ($am.Success) { $Live.activity.avatars[$am.Groups['av'].Value] = $am.Groups['who'].Value }
+            if ($am.Success -and $Live.activity) { $Live.activity.avatars[$am.Groups['av'].Value] = $am.Groups['who'].Value }
             # (2026-12-13, the owner joined a Racket as a client) Only the host writes CreatePlayerForClient: a client's squad
             # is the players its mission makes Warframes for (TennoAvatar, not the hub's TennoAvatarHubTown). Those already
             # there when the mission is joined come together in its first 20 s and are not announced.
@@ -2171,6 +2177,14 @@ function Add-PantheonLiveLines {
                     $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
                     if ($ga.players.Count -gt 1 -and $pat -and $ga.startedAt -and ($pat - [long]$ga.startedAt) -gt 20000) { Add-PantheonLiveEvent -Live $Live -At $pat -Kind 'squad' -Text "$who joined" }
                 }
+            }
+            # (2026-12-18, the play watch: a joined squad of four told as three) The host's Warframe comes a moment before the
+            # line that starts a joined mission, while the place is still the ship: kept, and counted when the mission starts
+            # (Use-PantheonLiveClientInfo).
+            elseif ($am.Success -and $am.Groups['av'].Value -match '^TennoAvatar\d+$' -and -not ($ga -and $ga.kind -eq 'mission')) {
+                $who = ($am.Groups['who'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), '').Trim()
+                $pat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $pat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                if ($who -and $pat) { $pv = @(@($(if ($Live.Contains('preAvatars')) { $Live['preAvatars'] } else { @() })) + @(@{ who = $who; at = $pat })); $Live['preAvatars'] = @($pv | Select-Object -Last 8) }
             }
         }
         # (2026-12-12) An Acolyte's real name and level: the spawn line's level is the mission's ("Spawning Stalker, Max
