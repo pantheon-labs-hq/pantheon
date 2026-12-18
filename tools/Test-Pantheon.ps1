@@ -2192,6 +2192,35 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $norm = ConvertFrom-PantheonProfile -Text $withEnemies -ExpectedId 'aaaaaaaaaaaaaaaaaaaa0016'
         $lines.Count -eq 2 -and $lines[0].stats.MissionsCompleted -eq 2 -and $lines[1].stats.MissionsCompleted -eq 3 -and $lines[0].at -lt $lines[1].at -and $norm.stats.KillsTotal -eq 12
     }
+    # Plan 52: the daily check against DE's profile: on by default, its reports kept per day, the accounts due.
+    Test-Check 'DE check: on by default (and filling), each can be turned off; a report is kept with only known kinds and fields, read back, and refused for an unknown account' {
+        $set = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $off = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"deFill":"off"}'
+        $now2 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"deFill":"on"}')
+        $bad = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"deCheck":"maybe"}'
+        $none = (Invoke-TestRequest -Path "/api/account/de-check?key=$key1" -Headers $auth).Body | ConvertFrom-Json
+        $rep = '{"key":"' + $key1 + '","report":{"profileAt":5,"newer":true,"filled":3,"lines":[{"field":"xp","kind":"behind","id":"/Made/Up/GunA","label":"Gun A","ours":1,"theirs":2,"note":"x"},{"field":"xp","kind":"evil","id":"x"},{"field":"wallet","kind":"gap"},{"field":"standing","kind":"disagree","id":"SyndA","label":"<b>A</b>","ours":"rank 2","theirs":"rank 3","note":"n"}]}}'
+        $saved = Invoke-TestRequest -Path '/api/account/de-check/save' -Method 'POST' -Headers $auth -Body $rep
+        $got = (Invoke-TestRequest -Path "/api/account/de-check?key=$key1" -Headers $auth).Body | ConvertFrom-Json
+        $unknown = Invoke-TestRequest -Path '/api/account/de-check/save' -Method 'POST' -Headers $auth -Body ($rep -replace $key1, ('0' * 64))
+        $set.deCheck -eq 'on' -and $set.deFill -eq 'on' -and $off.Status -eq 200 -and $now2.deFill -eq 'off' -and $bad.Status -eq 400 -and @($none.days).Count -eq 0 -and
+            $saved.Status -eq 200 -and @($got.days).Count -eq 1 -and @($got.report.lines).Count -eq 2 -and $got.report.counts.behind -eq 1 -and $got.report.counts.disagree -eq 1 -and $got.report.filled -eq 3 -and
+            $got.report.lines[1].label -eq 'bA/b' -and $unknown.Status -eq 400 -and (Invoke-TestRequest -Path '/api/account/de-check/save' -Headers $auth).Status -eq 405
+    }
+    Test-Check 'DE check: an account is due once a local day, only with a linked profile, and not again the day it was tried' {
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.DeCheck.psm1') -Force
+        $dSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'de-due') }
+        $aRoot = Join-Path $dSet.DataRoot 'accounts'; [void](New-Item -ItemType Directory -Path $aRoot -Force)
+        $nowD = [DateTimeOffset]::new((Get-Date).Date.AddHours(12)).ToUnixTimeMilliseconds()
+        $ka = 'a' * 64; $kb = 'b' * 64; $kc = 'c' * 64
+        $acc = '{"accounts":[{"key":"' + $kc + '"},{"key":"' + $kb + '","profileAt":' + $nowD + '},{"key":"' + $ka + '","profileAt":' + ($nowD - 86400000) + '}]}'
+        [IO.File]::WriteAllText((Join-Path $aRoot 'accounts.json'), $acc)
+        $first = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried @{}
+        $tried = @{}; $tried[$ka] = (Get-PantheonLocalDay -Ms $nowD)
+        $again = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried $tried
+        $first -eq $ka -and $null -eq $again
+    }
     # --- Connect account by login (throwaway browser; cookies come from the override, no real browser) ---
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Connect.psm1') -Force
     Test-Check 'likely account id: a real-looking ObjectId is accepted, a year-2061 or non-hex one is not' { (Test-PantheonLikelyAccountId -Id '5a5a5a5aaaaaaaaaaaaa0002') -and -not (Test-PantheonLikelyAccountId -Id 'acbc7f58e5b27fb1d2fffff1') -and -not (Test-PantheonLikelyAccountId -Id 'nothex') }

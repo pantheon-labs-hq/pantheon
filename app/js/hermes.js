@@ -169,6 +169,8 @@ function renderHermes() {
   row(t3, 'Labelled pictures (the trainer)', 'Numbers read from your screenshots of the Arsenal, the upgrade screen and the Simulacrum (Kata and the hit check in Hephaestus).', 'see the trainer', 'when you take them');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Your own data'), t3,
     el('p', { class: 'dim' }, 'Your account can come from several places (AlecaFrame\'s saved file, Digital Extremes\' public profile, the game\'s log, a file you import); Muninn shows which one each value came from. Nothing of yours leaves this PC.')));
+  // (Plan 52) The daily check against DE's public profile: what differs, filled, and disagrees.
+  if (typeof deCheckBox === 'function') parts.push(deCheckBox());
 
   // (Redesign, s57) The sources at a glance, at the top: how many are read, off or elsewhere, and not read.
   const all = tally.good + tally.bad + tally.quiet;
@@ -181,7 +183,7 @@ function renderHermes() {
   parts.push(el('p', { class: 'dim', title: 'The full index, with which part of Pantheon reads each source and how they are joined, is docs/reference/data-sources.md.' }, 'Pantheon never reads the game\'s memory or touches the game.'));
   // Plan 22 (s48): the three kinds of source under sub-tabs (the open one is remembered); the rest stays as it was.
   if (typeof subTabs === 'function') {
-    const TAB = { 'The game\'s own data': 'game', 'Possibly out of date': 'wiki', 'Tables from the WARFRAME Wiki': 'wiki', 'Your own data': 'yours' };
+    const TAB = { 'The game\'s own data': 'game', 'Possibly out of date': 'wiki', 'Tables from the WARFRAME Wiki': 'wiki', 'Your own data': 'yours', 'Checked against DE\'s profile': 'yours' };
     const head = [], tail = [], groups = { game: [], wiki: [], yours: [] };
     let seen = false;
     for (const x of parts) { const h = x && x.tagName === 'SECTION' ? x.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) { groups[g].push(x); seen = true; } else (seen ? tail : head).push(x); }

@@ -42,6 +42,8 @@ function renderToday() {
   const again = () => { if (current === 'home') show('home'); };
   const pic = (id, label) => (typeof itemPicture === 'function' && id ? itemPicture(id, 'm', label || '') : null);
   const out = [el('h1', {}, 'Pantheon')];
+  // (Plan 52) Disagreements with DE's profile found by the daily check: one line, only when there are any.
+  if (typeof deCheckLine === 'function') { const dl = deCheckLine(true); if (dl) out.push(dl); }
 
   // ---- What is done today and this week (Kairos), and the daily standing limit (Ebisu) ----
   let list = null, timeline = [];

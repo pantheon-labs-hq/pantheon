@@ -18,6 +18,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Data.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Pictures.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Profile.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.DeCheck.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Merge.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Connect.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -Force
@@ -563,6 +564,7 @@ function Get-PantheonUserSettings {
         boosters = @()
         invigorationLookup = 'off'; invigorationName = ''   # s47: asking browse.wf for the next invigorations is opt-in
         liveExtras = 'off'   # s48: invasion mission types and bounties from browse.wf's live service are opt-in
+        deCheck = 'on'; deFill = 'on'   # (plan 52, asked: "On by default. Filled from DE's data, opt-out.") the daily DE profile check; DE's values filled in
         liveOverlay = 'on'   # s59, plan 46 C6 (owner: overlay only for mission notifications): short toasts over the game
         liveScreen = 'on'   # s59, plan 46: while a boss fights, the game window is looked at for its health bar (plan 15 Q2: screen reading on by default; frames are never kept)
         # Plan 25: Pantheon in its own window (the browser where that cannot be had); closing the window quits
@@ -601,6 +603,7 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
             if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
+            foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
             foreach ($k in @('news', 'newsAlerts', 'newsBrowser')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
@@ -672,6 +675,36 @@ function Start-PantheonAccountJob {
     [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Account.psm1')).AddArgument($State.Settings).AddArgument($box).AddArgument((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1'))
     $State.AccountJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
     return $true
+}
+
+function Update-PantheonDeWatch {
+    # (Plan 52) Once a local day, each linked account's public profile is read again (the same lookup Muninn's profile
+    # button makes, within Pantheon.Profile.psm1's limits), in a background runspace; the page compares it with its
+    # own copy when it next loads the account (engine/de-check.js). One account at a time, checked once a minute,
+    # the first a minute after start. Off with the deCheck setting.
+    param($State)
+    $now = Get-PantheonNowMs
+    $w = $State.DeWatch
+    if (($now - $w.checkedAt) -lt 60000) { return }
+    $w.checkedAt = $now
+    if ($w.job) {
+        if (-not $w.job.Handle.IsCompleted) { return }
+        $w.lastResult = $w.job.Box.result
+        try { $w.job.Shell.Dispose() } catch { }
+        $w.job = $null
+    }
+    if ((Get-PantheonUserSettings -Settings $State.Settings).deCheck -ne 'on') { return }
+    $key = Get-PantheonDeCheckDue -Settings $State.Settings -NowMs $now -Tried $w.tried
+    if (-not $key) { return }
+    $w.tried[$key] = Get-PantheonLocalDay -Ms $now
+    $box = [hashtable]::Synchronized(@{ result = $null })
+    $shell = [powershell]::Create()
+    $job = {
+        param($ModulePath, $Settings, $Key, $Box)
+        try { Import-Module $ModulePath -Force; $Box.result = Import-PantheonProfile -Settings $Settings -Key $Key } catch { $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
+    }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Profile.psm1')).AddArgument($State.Settings).AddArgument($key).AddArgument($box)
+    $w.job = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
 }
 
 function Update-PantheonAlecaWatch {
@@ -2219,6 +2252,7 @@ function Invoke-PantheonApi {
                     'stageScale' { if ($script:StageScales -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown screen scaling' }; return }; $changes.stageScale = [string]$p.Value }
                     'alecaframe' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.alecaframe = [string]$p.Value }
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }
+                    { $_ -eq 'deCheck' -or $_ -eq 'deFill' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     'icon' { if ((Get-PantheonIconStyles) -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown icon' }; return }; $changes.icon = [string]$p.Value }
                     { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     { $_ -eq 'newsBackfillMonths' -or $_ -eq 'newsRegularHours' -or $_ -eq 'newsAnticipationMinutes' } {
@@ -2310,6 +2344,18 @@ function Invoke-PantheonApi {
             $limit = 50
             if ($query.ContainsKey('limit') -and [string]$query['limit'] -match '^[0-9]{1,4}$') { $limit = [Math]::Max(1, [Math]::Min(2000, [int]$query['limit'])) }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ history = @(Get-PantheonAccountHistory -Settings $State.Settings -Key ([string]$query['key']) -Limit $limit) })
+        }
+        '/api/account/de-check' {
+            # (Plan 52) The newest report of the daily check against DE's profile (or ?day=), and the days kept.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonDeCheck -Settings $State.Settings -Key ([string]$query['key']) -Day ([string]$query['day']))
+        }
+        '/api/account/de-check/save' {
+            # The page's report for the day ({ key, report }); the page compares (it has the game data and the rules).
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 2MB } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a JSON object' }; return }
+            $result = Save-PantheonDeCheckReport -Settings $State.Settings -Value $body -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/account/profile-stats' {
             # (Plan 51) The daily copies of DE's lifetime numbers (Pantheon.Profile.psm1), oldest first, for Janus.
@@ -3248,6 +3294,7 @@ function Start-PantheonHelper {
         NewsJob    = $null
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         AppUpdateWatch = [pscustomobject]@{ checkedAt = 0 }
+        DeWatch    = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs); job = $null; tried = @{}; lastResult = $null }   # (plan 52) Update-PantheonDeWatch
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step
@@ -3340,6 +3387,7 @@ function Start-PantheonHelper {
                 $sw = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-15) each step timed: /api/perf
                 try { Update-PantheonAlecaWatch -State $state } catch { Write-Host "AlecaFrame watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'AlecaFrame watch' -Watch $sw
+                try { Update-PantheonDeWatch -State $state } catch { Write-Host "DE check: $($_.Exception.Message)" }
                 try { Update-PantheonEeLogWatch -State $state } catch { Write-Host "EE.log watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'EE.log watch' -Watch $sw
                 try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }

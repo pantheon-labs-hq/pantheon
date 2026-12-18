@@ -225,7 +225,7 @@ function renderSettings() {
       perfSection(),
       renderIconAndShortcuts()] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
-    { id: 'data', label: 'Data and sites', draw: () => [renderKeepRules(), renderWikiData(), renderOutsideSites()] },
+    { id: 'data', label: 'Data and sites', draw: () => [renderKeepRules(), renderWikiData(), renderOutsideSites(), renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
     { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
@@ -439,6 +439,22 @@ function renderOutsideSites() {
     onOff('marketPrices', 'Let Seshat ask warframe.market for trade prices', [
       'On at first, and nothing is asked until you press "Get prices" in Seshat. Then Pantheon downloads WFCD\'s daily list of Prime prices (kept for twelve hours) and asks warframe.market by name, one at a time, only about parts the list doesn\'t have (kept for six hours).',
       'Nothing about you or your account is sent: a request only names the item. Off: the button is greyed out.']));
+}
+// (Plan 52) Settings > Data and sites: the daily check against DE's profile, and filling from it. Both on at first
+// (asked: "On by default. Filled from DE's data, opt-out.").
+function renderDeCheckSettings() {
+  const onOff = (key, label, about) => {
+    const box = el('input', { type: 'checkbox', role: 'switch' });
+    box.checked = userSettings[key] !== 'off';
+    box.addEventListener('change', async () => { await saveSettings({ [key]: box.checked ? 'on' : 'off' }); accountLoadedFor = null; loadAccounts(); });
+    return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, label)), ...about.map(t => el('p', { class: 'dim' }, t)));
+  };
+  return el('section', { class: 'section' }, el('h2', {}, 'Checked against DE\'s profile'),
+    onOff('deCheck', 'Check against DE\'s profile once a day', [
+      'Once a day Pantheon reads the public profile of each account you linked in Muninn (the same single request Muninn\'s profile button sends) and compares it with its own copy: Mastery Rank, mastery XP item by item, standing, the star chart and the Warframe you have on. The result is on Hermes\'s "Your data" tab.',
+      'Nothing is sent but the account\'s id, as for the profile button. Off: the profile is read only when you ask.']),
+    onOff('deFill', 'Use DE\'s values where Pantheon has none or an older one', [
+      'Where DE\'s reading is newer than Pantheon\'s copy, or Pantheon has no value, DE\'s is used across Pantheon. Values the two disagree on for another reason are never changed, only reported.']));
 }
 // Settings > Things to keep (s52; the owner: keep-rules are the player's to set). Names of Warframes, weapons or mods
 // Pantheon must never call safe to use up or sell: a step that would use one up gets a warning (today: subsuming a
@@ -1076,6 +1092,7 @@ let accountProblem = '';   // why the account on file could not be read into the
 // The mission ledger is asked for again only when the log reading says something changed (its setting, a new read),
 // when the account changes, or once a minute (s48 audit: it was fetched whole every 10 seconds).
 let accountMissionsFor = null, accountMissionsAt = 0;
+async function loadAccounts() { accountsSignature = ''; return refreshAccounts(); }   // (plan 52) load again now, whatever changed
 async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
@@ -1096,12 +1113,14 @@ async function refreshAccounts() {
   if (meta && dataStatus && dataStatus.current) {
     // (s59, plan 43) What EE.log saw since the copy (the baseline's eelogSince) is laid over it: rebuilt when it grows.
     const ee = accountBaseline && accountBaseline.eelogSince ? accountBaseline.eelogSince : null;
-    const stamp = meta.key + '|' + meta.importedAt + '|' + dataStatus.current.build + '|' + (ee ? ee.lastAt + ':' + ee.missions : '');
+    const stamp = meta.key + '|' + meta.importedAt + '|' + dataStatus.current.build + '|' + (ee ? ee.lastAt + ':' + ee.missions : '') + '|' + (meta.profileAt || 0) + '|' + userSettings.deCheck + userSettings.deFill;
     if (stamp !== accountLoadedFor) {
       try {
         const cat = await loadCatalogue();
         const inv = await api('/api/account/file?key=' + meta.key + '&name=inventory.json');
-        const laid = PantheonAccount.withEeLog(inv, ee);
+        // (Plan 52) Checked against DE's public profile, and DE's newer or missing values laid over it unless switched off.
+        const checked = typeof deCheckRun === 'function' ? await deCheckRun(meta, inv) : inv;
+        const laid = PantheonAccount.withEeLog(checked, ee);
         account = PantheonAccount.buildAccount(laid.inv, cat, { guess: guessedName, eelog: ee });
         accountEeApplied = ee ? Object.assign({ since: ee.since, missions: ee.missions, xpItems: account.arsenal.filter(a => a.xpFromLog > 0).length, purchases: Array.isArray(ee.purchases) ? ee.purchases : [] }, laid.applied) : null;
         accountInventory = inv;
@@ -1418,7 +1437,8 @@ function helminthPanel(h) {
 }
 
 function renderMuninn() {
-  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar()];
+  const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar(),
+    typeof deCheckLine === 'function' ? deCheckLine(false) : null];   // (plan 52) the daily check against DE's profile
   if (!dataStatus || !dataStatus.current) { parts.push(gameDataWaiting()); return parts; }
   if (!account) {
     const b = accountBaseline;

@@ -2332,3 +2332,10 @@ button.gh-btn:hover { color: #fff; }
 .janus-gear { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .janus-gear span { display: grid; }
 .janus-items li { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+
+/* (Plan 52) The daily check against DE's profile (Hermes, "Your data"). */
+.de-check-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip-warn { border-color: var(--wait); color: var(--wait); }
+.de-check-kind { margin: 8px 0; }
+.de-check-kind table td.num { text-align: right; white-space: nowrap; }
+.de-check-line a { margin-left: 4px; }

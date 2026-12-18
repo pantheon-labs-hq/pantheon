@@ -1,0 +1,102 @@
+// The daily check against DE's public profile, on the page (plan 52). Asked: "run a daily check against what DE's
+// player profile looks like against what Pantheon has so we can correct any discrepancies, fill any gaps, and
+// improve Pantheon's accuracy", then "On by default. Filled from DE's data, opt-out."
+// The helper reads the profile once a local day (Update-PantheonDeWatch); when the account is loaded, this compares
+// it with the inventory (engine/de-check.js), lays DE's values over it unless that is switched off, and sends the
+// report to the helper once for each reading. Hermes's "Your data" tab shows the report; Settings has both switches.
+'use strict';
+
+let deCheckState = { key: null, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '' };
+
+// Called by loadAccounts with the inventory as the helper keeps it; returns the inventory to build the account from.
+async function deCheckRun(meta, inv) {
+  if (typeof PantheonDeCheck === 'undefined' || !meta || !inv) return inv;
+  if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '' };
+  if (userSettings.deCheck === 'off') { deCheckState.report = null; return inv; }
+  let profile = null;
+  try { profile = await api('/api/account/file?key=' + meta.key + '&name=source-de-profile.json'); } catch (e) { profile = null; }
+  if (!profile || !profile.fetchedAt) { deCheckState.report = null; return inv; }
+  let copies = [];
+  try { copies = (await api('/api/account/profile-stats?key=' + meta.key)).copies || []; } catch (e) { copies = []; }
+  const snapshotAt = Number(meta.sourceTime) || Number(meta.importedAt) || 0;
+  const byId = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById : null;
+  const A = typeof PantheonAccount !== 'undefined' ? PantheonAccount : null;
+  const report = PantheonDeCheck.compare({
+    profile, inventory: inv, snapshotAt, copies,
+    ledger: typeof accountMissions !== 'undefined' ? accountMissions : [],
+    names: id => (byId && byId.get(id) ? byId.get(id).name : null),
+    knownItem: byId ? id => byId.has(id) : null,
+    syndicate: A && A.syndicateName ? A.syndicateName : null,
+    activeFrame: deCheckActiveFrame(inv)
+  });
+  const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt);
+  Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, filled: laid.filled, problem: '' });
+  if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled);
+  return laid.inv;
+}
+
+// The Warframe of the loadout the game has on (the inventory's current preset), or null.
+function deCheckActiveFrame(inv) {
+  try {
+    const cur = inv.CurrentLoadOutIds && inv.CurrentLoadOutIds[0], id = cur && (cur.$oid || cur);
+    const presets = inv.LoadOutPresets && inv.LoadOutPresets.NORMAL;
+    const p = Array.isArray(presets) ? presets.find(x => x && x.ItemId && (x.ItemId.$oid || x.ItemId) === id) : null;
+    const sid = p && p.s && p.s.ItemId && (p.s.ItemId.$oid || p.s.ItemId);
+    const suit = sid && Array.isArray(inv.Suits) ? inv.Suits.find(x => x && x.ItemId && (x.ItemId.$oid || x.ItemId) === sid) : null;
+    return suit ? suit.ItemType : null;
+  } catch (e) { return null; }
+}
+
+async function deCheckSave(key, report, filled) {
+  // Once for each reading of the profile: the helper's report for today already for it is left as it is.
+  try {
+    const kept = await api('/api/account/de-check?key=' + key);
+    deCheckState.days = kept.days || [];
+    if (kept.report && Number(kept.report.profileAt) === Number(report.at)) { deCheckState.savedFor = report.at; return; }
+    const r = await fetch('/api/account/de-check/save', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, report: { profileAt: report.at, newer: report.newer, filled, lines: report.lines } }) });
+    if (r.ok) { deCheckState.savedFor = report.at; const d = await r.json(); if (d.day && deCheckState.days.indexOf(d.day) < 0) deCheckState.days.unshift(d.day); }
+    else deCheckState.problem = 'The report was not kept (' + r.status + ').';
+  } catch (e) { deCheckState.problem = 'The report was not kept.'; }
+}
+
+// One line for Muninn's account bar and Home: null when there is nothing to say.
+function deCheckLine(forHome) {
+  const r = deCheckState.report;
+  if (!r || userSettings.deCheck === 'off') return null;
+  const today = new Date().toDateString() === new Date(r.at).toDateString();
+  if (forHome && !r.counts.disagree) return null;
+  const said = r.counts.disagree ? r.counts.disagree + ' disagreement' + (r.counts.disagree === 1 ? '' : 's') + ' with DE\'s profile' : 'no disagreements';
+  return el('p', { class: 'dim de-check-line no-names' }, (today ? 'Checked against DE\'s profile today: ' : 'Last checked against DE\'s profile ' + new Date(r.at).toLocaleDateString() + ': ') + said + '. ',
+    el('a', { href: '#', onclick: e => { e.preventDefault(); PantheonBlocks.rememberTab('hermes', 'yours'); show('hermes'); } }, 'See the check'));
+}
+
+// Hermes, "Your data": the last check, its counts and its lines, disagreements first.
+function deCheckBox() {
+  const r = deCheckState.report, kinds = { disagree: 'Disagreements', gap: 'Filled gaps', behind: 'Behind DE' };
+  const parts = [el('h2', {}, 'Checked against DE\'s profile')];
+  if (userSettings.deCheck === 'off') return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Off (Settings, Data and sites).'));
+  if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn), and the check runs once a day after that.'));
+  parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + (r.newer ? ', newer than Pantheon\'s copy. ' : ', older than Pantheon\'s copy. ') +
+    (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + (deCheckState.filled === 1 ? '' : 's') + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
+  parts.push(el('div', { class: 'de-check-counts' }, ...['disagree', 'gap', 'behind'].map(k => el('span', { class: 'chip ' + (k === 'disagree' && r.counts[k] ? 'chip-warn' : '') }, kinds[k] + ': ' + r.counts[k]))));
+  for (const k of ['disagree', 'gap', 'behind']) {
+    const lines = r.lines.filter(l => l.kind === k);
+    if (!lines.length) continue;
+    const shown = lines.slice(0, 200);
+    const rows = shown.map(l => el('tr', {}, el('td', {}, l.label), el('td', { class: 'num' }, deCheckValue(l.ours)), el('td', { class: 'num' }, deCheckValue(l.theirs)), el('td', { class: 'dim' }, l.note),
+      el('td', {}, k === 'disagree' ? el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', onclick: ev => deCheckCopy(l, ev.currentTarget) }, 'Copy for a fix') : '')));
+    parts.push(el('details', { class: 'de-check-kind', open: k === 'disagree' ? '' : null }, el('summary', {}, kinds[k] + ' (' + lines.length + ')'),
+      el('table', { class: 'table no-names' }, el('thead', {}, el('tr', {}, el('th', {}, 'What'), el('th', {}, 'Pantheon'), el('th', {}, 'DE'), el('th', {}, 'Why'), el('th', {}, ''))), el('tbody', {}, ...rows)),
+      lines.length > shown.length ? el('p', { class: 'dim' }, (lines.length - shown.length) + ' more not shown.') : ''));
+  }
+  if (!r.lines.length) parts.push(el('p', {}, 'Pantheon and DE\'s profile agree on everything compared.'));
+  return el('section', { class: 'section de-check' }, ...parts);
+}
+
+function deCheckValue(v) { return v == null ? '-' : typeof v === 'number' ? v.toLocaleString() : String(v); }
+
+async function deCheckCopy(line, button) {
+  const ver = typeof dataStatus !== 'undefined' && dataStatus && dataStatus.current ? dataStatus.current.build : '';
+  try { await navigator.clipboard.writeText(PantheonDeCheck.fixText(line, ver)); button.textContent = 'Copied'; } catch (e) { button.textContent = 'Not copied'; }
+}
