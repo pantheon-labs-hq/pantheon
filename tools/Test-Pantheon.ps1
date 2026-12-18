@@ -4493,6 +4493,20 @@ info={
     Test-Check 'EE.log: sessions are stored under the data folder, without chat or other players'' names (a trade partner''s name is kept, 2026-12-12)' { $sf = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json'); $raw = $(if ($sf.Count) { Get-Content $sf[0].FullName -Raw } else { '' }); $sf.Count -eq 1 -and $raw -notmatch 'SomeOtherPlayer|hello there' -and $raw -match 'SomeTrader' }
     Test-Check 'EE.log: another account (no matching display name) gets no sessions' { @(((Invoke-TestRequest -Path "/api/eelog?key=$key1" -Headers $auth).Body | ConvertFrom-Json).sessions).Count -eq 0 }
     Test-Check 'EE.log routes need the token' { (Invoke-TestRequest -Path '/api/eelog').Status -eq 401 -and (Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST').Status -eq 401 }
+    # (2026-12-18, perf pass) Answers that have not changed are not sent again: the kept play sessions carry a tag
+    # (ETag, a hash of their bytes) and stay out of the browser's cache; asked with the same tag they are "not changed"
+    # (304, no body); with another tag, the whole answer. The page's own files carry a tag and may be kept by the
+    # browser, which asks again each time; index.html (it carries the token) is never kept.
+    $tagA = Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth
+    $tagEt = [string]$tagA.Headers['ETag']
+    $tagB = Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers ($auth + @{ 'If-None-Match' = $tagEt })
+    $tagC = Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers ($auth + @{ 'If-None-Match' = '"kother"' })
+    Test-Check 'perf pass: the kept play sessions carry a tag; asked with it they are "not changed" (304, nothing sent), with another tag sent whole; never kept by the browser' { $tagEt -match '^"k[0-9a-f]{24}"$' -and $tagA.Headers['Cache-Control'] -eq 'no-store' -and $tagB.Status -eq 304 -and $tagB.Body -eq '' -and $tagB.Headers['ETag'] -ceq $tagEt -and $tagC.Status -eq 200 -and $tagC.Body -ceq $tagA.Body -and $tagA.Body.Length -gt 100 }
+    $stA = Invoke-TestRequest -Path '/js/main.js'
+    $stB = Invoke-TestRequest -Path '/js/main.js' -Headers @{ 'If-None-Match' = [string]$stA.Headers['ETag'] }
+    $stI = Invoke-TestRequest -Path '/'
+    $stI2 = Invoke-TestRequest -Path '/' -Headers @{ 'If-None-Match' = '*' }
+    Test-Check 'perf pass: the page''s own files carry a tag and are asked for again each time (304 when unchanged); index.html, with the token, is never kept or answered "not changed"' { $stA.Status -eq 200 -and $stA.Headers['Cache-Control'] -eq 'private, no-cache' -and [string]$stA.Headers['ETag'] -match '^"f[0-9a-f]+-[0-9a-f]+"$' -and $stB.Status -eq 304 -and $stB.Body -eq '' -and $stI.Headers['Cache-Control'] -eq 'no-store' -and -not $stI.Headers['ETag'] -and $stI2.Status -eq 200 -and $stI2.Body -match 'pantheon-token' }
     # (2026-12-18, update readiness 2) The kinds of line in the log are counted after the read, with names taken out.
     $kindsApi = Invoke-TestRequest -Path '/api/eelog/kinds' -Headers $auth
     $kindsBody = $kindsApi.Body | ConvertFrom-Json

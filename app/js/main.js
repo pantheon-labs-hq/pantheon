@@ -573,6 +573,32 @@ async function api(path, options) {
   return answer.json();
 }
 
+// (2026-12-18, perf pass) The answers the helper keeps (the play sessions, the mission ledger, the baseline) are asked
+// for with the tag of the copy the page holds; "not changed" (304) gives that copy back without taking or reading the
+// answer again. The play sessions were taken whole every ten seconds (25 MB with 25 kept sessions). The copies stay in
+// this page only, never in the browser's cache.
+const apiKeptCopies = new Map();
+const apiKeptAsking = new Map();   // a request on its way is shared (two refreshes at start asked for the same answer)
+function apiKept(path) {
+  if (apiKeptAsking.has(path)) return apiKeptAsking.get(path);
+  const p = apiKeptAsk(path).finally(() => apiKeptAsking.delete(path));
+  apiKeptAsking.set(path, p);
+  return p;
+}
+async function apiKeptAsk(path) {
+  const had = apiKeptCopies.get(path);
+  const headers = { 'X-Pantheon-Token': TOKEN };
+  if (had) headers['If-None-Match'] = had.tag;
+  const answer = await fetch(path, { headers, cache: 'no-store' });
+  if (answer.status === 304 && had) return had.value;
+  if (!answer.ok && answer.status !== 202) throw new Error('HTTP ' + answer.status);
+  const value = await answer.json();
+  const tag = answer.headers.get('ETag');
+  apiKeptCopies.delete(path);
+  if (tag) { apiKeptCopies.set(path, { tag, value }); if (apiKeptCopies.size > 12) apiKeptCopies.delete(apiKeptCopies.keys().next().value); }
+  return value;
+}
+
 // el(), the helper every page builds its nodes with, is in dom.js (loaded first), so the engine test page can load
 // the real one.
 
@@ -1278,11 +1304,11 @@ async function accountReadNow() { await api('/api/account/refresh', { method: 'P
 async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
-  try { accountPlay = await api('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
+  try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
   if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
   else if (missionsFor !== accountMissionsFor || Date.now() - accountMissionsAt > 60000) {
-    try { accountMissions = (await api('/api/missions?key=' + metaNow.key)).missions || []; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountMissionsFor = null; }
+    try { accountMissions = (await apiKept('/api/missions?key=' + metaNow.key)).missions || []; accountMissionsFor = missionsFor; accountMissionsAt = Date.now(); } catch (e) { accountMissions = []; accountMissionsFor = null; }
   }
   const playSig = (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : '') +
     ':' + accountMissions.length + ':' + (accountMissions[0] ? accountMissions[0].id + '/' + accountMissions[0].endedAt : '');
@@ -1290,7 +1316,7 @@ async function refreshAccounts() {
   if (signature === accountsSignature) return; // nothing changed: don't redraw (keeps open sections and scroll)
   accountsSignature = signature;
   const meta = currentAccountMeta();
-  if (meta) { try { accountBaseline = await api('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } }
+  if (meta) { try { accountBaseline = await apiKept('/api/account/baseline?key=' + meta.key); } catch (e) { accountBaseline = null; } }
   else { accountBaseline = null; }
   if (meta && dataStatus && dataStatus.current) {
     // (s59, plan 43) What EE.log saw since the copy (the baseline's eelogSince) is laid over it: rebuilt when it grows.

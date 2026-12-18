@@ -235,11 +235,15 @@ function Send-PantheonResponse {
     # -CacheSeconds: only for game pictures (/picture), which never change under one address.
     # -Policy: another content policy, only for /newsview (a forum post's markup in Huginn's frame).
     # -Referrer: another referrer policy, only for /videoview (YouTube's embedded player must be told the page it is on).
-    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0, [string]$Policy = '', [string]$Referrer = 'no-referrer')
+    # -Tag: the answer's ETag (Get-PantheonAnswerTag); -Revalidate: the browser may keep it but asks each time whether
+    # it changed (the page's own files and the game data; 2026-12-18 perf pass). Without -Revalidate nothing is kept by
+    # the browser, as before: the player's own answers stay out of its cache, and the page holds them itself.
+    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0, [string]$Policy = '', [string]$Referrer = 'no-referrer', [string]$Tag = '', [switch]$Revalidate)
     $Response.StatusCode = $Status
     $Response.ContentType = $ContentType
     $Response.Headers['X-Content-Type-Options'] = 'nosniff'
-    $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } else { 'no-store' })
+    $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } elseif ($Revalidate) { 'private, no-cache' } else { 'no-store' })
+    if ($Tag) { $Response.Headers['ETag'] = $Tag }
     $Response.Headers['Referrer-Policy'] = $Referrer
     $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
     if ($null -eq $Body) { $Body = [byte[]]@() }
@@ -292,6 +296,42 @@ function Send-PantheonJson {
     Send-PantheonResponse -Response $Response -Status $Status -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($json))
 }
 
+# (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") Answers that have not changed
+# are not sent again. The page polled its play sessions every ten seconds and took the whole answer each time (25 MB
+# with a player's 25 kept sessions, read and parsed again in the page every time). An answer now carries a tag (ETag):
+# a file's size and time of writing, or a hash of a kept answer's bytes. A request that names the same tag
+# (If-None-Match) gets "not changed" (304) and no body. The page's own files and the game data are kept by the
+# browser, which asks with the tag; the page keeps the player's answers itself (apiKept in main.js).
+function Get-PantheonFileTag {
+    param([string]$Path)
+    $f = [System.IO.FileInfo]::new($Path)
+    return ('"f' + $f.Length.ToString('x') + '-' + $f.LastWriteTimeUtc.Ticks.ToString('x') + '"')
+}
+
+function Get-PantheonAnswerTag {
+    param([byte[]]$Body)
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    try { return ('"k' + [System.BitConverter]::ToString($md5.ComputeHash($Body)).Replace('-', '').Substring(0, 24).ToLowerInvariant() + '"') } finally { $md5.Dispose() }
+}
+
+function Test-PantheonNotModified {
+    # Sends 304 and returns $true when the request names -Tag (If-None-Match, one tag or several, or *).
+    param($Request, $Response, [string]$Tag, [switch]$Revalidate)
+    if (-not $Request -or -not $Tag) { return $false }
+    $asked = [string]$Request.Headers['If-None-Match']
+    if (-not $asked) { return $false }
+    $hit = $false
+    foreach ($t in $asked.Split(',')) { $t = $t.Trim(); if ($t.StartsWith('W/')) { $t = $t.Substring(2) }; if ($t -ceq $Tag -or $t -eq '*') { $hit = $true; break } }
+    if (-not $hit) { return $false }
+    $Response.StatusCode = 304
+    $Response.Headers['X-Content-Type-Options'] = 'nosniff'
+    $Response.Headers['Cache-Control'] = $(if ($Revalidate) { 'private, no-cache' } else { 'no-store' })
+    $Response.Headers['ETag'] = $Tag
+    $Response.ContentLength64 = 0
+    $Response.Close()
+    return $true
+}
+
 function Send-PantheonKeptAnswer {
     # (2026-12-15, the owner: "more resilient to freezing") Some answers take the helper half a second to make (the
     # kept sessions, the mission ledger, the account's baseline), and the page asks for them over and over: one every
@@ -300,29 +340,35 @@ function Send-PantheonKeptAnswer {
     # under -Name, with -Stamp: what it was made from (its files' sizes and times of writing, the settings it goes
     # by). Sent again from here while the stamp is the same ($true); else $false, and the caller makes it and sends it
     # with Send-PantheonJsonKept.
-    param($State, $Response, [string]$Name, [string]$Stamp)
+    # -Request: when it names the kept answer's tag, "not changed" is sent (304) instead of the answer.
+    param($State, $Response, [string]$Name, [string]$Stamp, $Request = $null)
     if (-not $State.PSObject.Properties['Answers'] -or -not $State.Answers) { return $false }
     $a = $State.Answers[$Name]
     if (-not $a -or $a.stamp -cne $Stamp) { return $false }
     $a.kept++
-    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $a.body
+    if (-not $a.tag) { $a.tag = Get-PantheonAnswerTag -Body $a.body }
+    if (Test-PantheonNotModified -Request $Request -Response $Response -Tag $a.tag) { $a.same = 1 + [int]$a.same; return $true }
+    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $a.body -Tag $a.tag
     return $true
 }
 
 function Send-PantheonJsonKept {
     # Sends -Data as Send-PantheonJson does, and keeps what was sent under -Name with -Stamp (at most 24 answers and
     # 12 MB of them: past that all are let go, and made again when next asked for).
-    param($State, $Response, [string]$Name, [string]$Stamp, $Data)
+    param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null)
     $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10))
+    $tag = Get-PantheonAnswerTag -Body $body
     if ($State.PSObject.Properties['Answers']) {
         if (-not $State.Answers) { $State.Answers = @{} }
         $made = 1; $kept = 0
         if ($State.Answers.ContainsKey($Name)) { $made += [int]$State.Answers[$Name].made; $kept = [int]$State.Answers[$Name].kept }
         $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name) { $held += $State.Answers[$n].body.Length } }
         if ($State.Answers.Count -ge 24 -or $held + $body.Length -gt 12MB) { $State.Answers.Clear() }
-        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept }
+        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0 }
     }
-    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $body
+    # Made again (its files changed) but the same bytes as the page holds: "not changed".
+    if (Test-PantheonNotModified -Request $Request -Response $Response -Tag $tag) { return }
+    Send-PantheonResponse -Response $Response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $body -Tag $tag
 }
 
 function Get-PantheonContentType {
@@ -2663,10 +2709,10 @@ function Invoke-PantheonApi {
             # (2026-12-15) Kept while the files it is made from are the same (Send-PantheonKeptAnswer).
             $bKey = [string]$query['key']
             $bStamp = Get-PantheonAccountBaselineStamp -Settings $State.Settings -Key $bKey
-            if (-not ($bStamp -and (Send-PantheonKeptAnswer -State $State -Response $response -Name "baseline|$bKey" -Stamp $bStamp))) {
+            if (-not ($bStamp -and (Send-PantheonKeptAnswer -State $State -Response $response -Request $request -Name "baseline|$bKey" -Stamp $bStamp))) {
                 $base = Get-PantheonAccountBaseline -Settings $State.Settings -Key $bKey
                 if (-not $base) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such account' }; return }
-                Send-PantheonJsonKept -State $State -Response $response -Name "baseline|$bKey" -Stamp $bStamp -Data $base
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "baseline|$bKey" -Stamp $bStamp -Data $base
             }
         }
         '/api/account/refresh' {
@@ -2711,7 +2757,7 @@ function Invoke-PantheonApi {
             # (Send-PantheonKeptAnswer): the page asks every ten seconds.
             $eeReading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted)
             $eeStamp = (Get-PantheonEeSessionsStamp -Settings $State.Settings -Key $k) + "|$($user.eelog)|$([bool]$State.EeWatch.found)|$eeReading|" + [string]($State.EeWatch.lastResult | ConvertTo-Json -Compress -Depth 4)
-            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp)) {
+            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp)) {
                 # s58: the Archimedea setups (the game writes them once a week, when its screen is first opened) come from
                 # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
                 # (2026-12-18) The kept sessions are dictionaries now (Read-PantheonEeSessionFile): fields by Get-PantheonEeField.
@@ -2722,7 +2768,7 @@ function Invoke-PantheonApi {
                 $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
                 # (2026-12-12) trades with players, from every kept session, for Seshat
                 $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
-                Send-PantheonJsonKept -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp -Data ([ordered]@{
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Data ([ordered]@{
                     setting    = $user.eelog
                     found      = [bool]$State.EeWatch.found
                     reading    = $eeReading
@@ -2775,9 +2821,9 @@ function Invoke-PantheonApi {
             # (2026-12-15) Kept while the ledger's file is the same (Send-PantheonKeptAnswer).
             $mKey = [string]$query['key']
             $mStamp = (Get-PantheonMissionsStamp -Settings $State.Settings -Key $mKey) + "|$lim"
-            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Name "missions|$mKey|$lim" -Stamp $mStamp)) {
+            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Request $request -Name "missions|$mKey|$lim" -Stamp $mStamp)) {
                 $rows = @(Get-PantheonMissions -Settings $State.Settings -Key $mKey -Limit $lim)
-                Send-PantheonJsonKept -State $State -Response $response -Name "missions|$mKey|$lim" -Stamp $mStamp -Data ([ordered]@{ missions = @($rows) })
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "missions|$mKey|$lim" -Stamp $mStamp -Data ([ordered]@{ missions = @($rows) })
             }
         }
         '/api/eelog/kinds' {
@@ -3559,7 +3605,10 @@ function Invoke-PantheonApi {
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
             $path = Get-PantheonExportFilePath -Settings $State.Settings -Build ([string]$query['build']) -Key ([string]$query['key'])
             if (-not $path) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such game data file' }; return }
-            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($path))
+            # (2026-12-18) The browser keeps the game data and asks whether it changed (public data, one address a build).
+            $gTag = Get-PantheonFileTag -Path $path
+            if (Test-PantheonNotModified -Request $request -Response $response -Tag $gTag -Revalidate) { return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($path)) -Tag $gTag -Revalidate
         }
         '/api/appupdate' {
             # (s57) Pantheon's own updates: what is known, and the switches.
@@ -3614,7 +3663,11 @@ function Invoke-PantheonStatic {
         $html = [System.IO.File]::ReadAllText($full, $script:Utf8NoBom).Replace('{{PANTHEON_TOKEN}}', $State.Token)
         Send-PantheonResponse -Response $response -Status 200 -ContentType $type -Body ($script:Utf8NoBom.GetBytes($html))
     } else {
-        Send-PantheonResponse -Response $response -Status 200 -ContentType $type -Body ([System.IO.File]::ReadAllBytes($full))
+        # (2026-12-18) The page's own files: kept by the browser, which asks each time whether they changed (an update
+        # of Pantheon changes them). index.html above is never kept: it carries this run's token.
+        $sTag = Get-PantheonFileTag -Path $full
+        if (Test-PantheonNotModified -Request $Context.Request -Response $response -Tag $sTag -Revalidate) { return }
+        Send-PantheonResponse -Response $response -Status 200 -ContentType $type -Body ([System.IO.File]::ReadAllBytes($full)) -Tag $sTag -Revalidate
     }
 }
 
