@@ -89,7 +89,9 @@
     const market = r => !!r.market;
     for (const r of rows) if (r.stage === 'ready') say('ready', r.goal, market(r) ? 'Buy ' + label(r.goal) + ' built from the Market now' : 'Build ' + label(r.goal) + ' now',
       market(r) ? 'It costs ' + Math.round(r.credits).toLocaleString('en-US') + ' credits, which you hold; there is nothing to build.' : 'Every part and the credits are in hand' + (r.seconds ? '; the build takes ' + G().duration(r.seconds) + '.' : '.'));
-    for (const r of rows) if (r.stage === 'order') say('order', r.goal, label(r.goal) + ' could be built now if it came first', 'Goals above it in the list hold what it needs. Moving it up lets you build it today; those goals then wait for what it took.');
+    // (BH3-056) A goal the Market sells built is bought, not built.
+    for (const r of rows) if (r.stage === 'order') say('order', r.goal, label(r.goal) + (market(r) ? ' could be bought now if it came first' : ' could be built now if it came first'),
+      'Goals above it in the list hold what it needs. Moving it up lets you ' + (market(r) ? 'buy' : 'build') + ' it today; those goals then wait for what it took.');
     for (const r of rows) if (r.parts.length && r.stage !== 'ready' && r.stage !== 'have' && r.stage !== 'coming') {
       say('parts', r.goal, 'Start ' + (r.parts.length === 1 ? 'a part' : r.parts.length + ' parts') + ' of ' + label(r.goal) + ': ' + names(r.parts.map(n => n.id), name, 4),
         'Everything ' + (r.parts.length === 1 ? 'it needs' : 'they need') + ' is in hand, and the Foundry works while you play.' + (r.missingKinds ? ' The goal still needs ' + r.missingKinds + (r.missingKinds === 1 ? ' other thing.' : ' other things.') : ''));

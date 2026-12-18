@@ -136,4 +136,10 @@
     });
   }));
 
+  T('BH3-056 follow-up: Omoikane says a Lex goal waiting behind another "could be bought now if it came first", not built', () => {
+    const name = id => (id === LEX ? 'Lex' : String(id).split('/').pop());
+    const c = window.PantheonOmoikane.counsel([{ id: 'g1', item: LEX, count: 1 }, { id: 'g2', item: LEX, count: 1 }], index, account(60000), { name, bought });
+    const order = c.advice.find(a => a.kind === 'order');
+    return c.rows[1].stage === 'order' && !!order && order.title === 'Lex could be bought now if it came first' && /lets you buy it today/.test(order.why);
+  });
 })(window.PantheonTest);
