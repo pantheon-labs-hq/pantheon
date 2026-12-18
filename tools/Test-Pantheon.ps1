@@ -280,6 +280,13 @@ try {
         $tau = @($st.factions | Where-Object { @('TauFornaxSyndicate', 'HighMoonSyndicate') -contains $_.tag } | ForEach-Object { "$($_.tag)=$($_.daily)" }) -join ','
         $daily.Count -ge 10 -and $missing.Count -eq 0 -and $tau -eq 'TauFornaxSyndicate=DailyAffiliationTaufornax,HighMoonSyndicate=DailyAffiliationGlaive'
     }
+    Test-Check 'the Cleaving Glaive takes its six Rare Specimens (Perita''s insects) for standing at Catulast, at the wiki''s values' {
+        $st = Get-Content (Join-Path $repoRoot 'app\data\wiki\standing.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $cg = @($st.factions | Where-Object { $_.tag -eq 'HighMoonSyndicate' })[0]
+        $got = @($cg.items | ForEach-Object { ($_.type -replace '^.*/HMSyndicateMedallion', '') + '=' + $_.standing }) -join ','
+        $cg.tradeInVendor -eq 'Catulast' -and $got -eq 'A=500,B=1000,C=2000,D=2500,E=2500,F=5000' -and
+        @($cg.items | Where-Object { $_.type -notlike '/Lotus/Types/Gameplay/TauHighMoon/Pickups/HMSyndicateMedallion?' }).Count -eq 0
+    }
     Test-Check 'engine test pages are not served by the helper' { (Invoke-TestRequest -Path '/tests/js/engine-tests.html').Status -eq 404 }
 
     Test-Check 'status without token is refused (401)' { (Invoke-TestRequest -Path '/api/status').Status -eq 401 }
