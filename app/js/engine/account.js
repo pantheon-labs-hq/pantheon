@@ -315,8 +315,16 @@
     return groupKey === 'MechSuits' ? 40 : Math.min(40, 30 + 2 * (Number(item.Polarized) || 0));
   }
 
+  // The rank an item is mastered at: 40 for Necramechs and rank-40 weapons (Kuva, Tenet, Coda, Paracesis), however
+  // many Forma this copy has; 30 for everything else.
+  function masteryTop(groupKey, name, item) {
+    return groupKey === 'MechSuits' || /InnateDamageRandomMod/.test((item && item.UpgradeType) || '') ||
+      /^(Kuva|Tenet|Coda|Dual Coda) /.test(name || '') || /Paracesis/.test(name || '') ? 40 : 30;
+  }
+
+  // (Bug hunt 2026-12-17, BH-006) XP below 0, which only a damaged file holds, is rank 0, not NaN.
   function rankOf(xp, perRank, cap) {
-    return Math.min(cap || 30, Math.floor(Math.sqrt((Number(xp) || 0) / perRank)));
+    return Math.min(cap || 30, Math.floor(Math.sqrt(Math.max(0, Number(xp) || 0) / perRank)));
   }
 
   // Equipped builds: Configs[].Upgrades[] lists ItemIds that resolve through Upgrades (research log, round 4 notes).
@@ -386,7 +394,12 @@
   }
 
   function arsenal(inv, names, eeXp) {
-    const mastered = new Set((inv.XPInfo || []).map(x => x.ItemType));
+    // Mastery XP by item type. (Bug hunt 2026-12-17, BH-002) An item is mastered when that XP has reached its top
+    // rank, as Lugh counts it (engine/progress.js). Before, any entry here counted, and the file lists every item that
+    // ever gained XP, so items still levelling were called mastered. The file's own list is used rather than the
+    // item's XP, which a Forma sets back to 0.
+    const masteryXp = new Map();
+    for (const x of inv.XPInfo || []) if (x && typeof x.ItemType === 'string') masteryXp.set(x.ItemType, Math.max(masteryXp.get(x.ItemType) || 0, Number(x.XP) || 0));
     const incarnon = new Map((inv.EvolutionProgress || []).map(e => [e.ItemType, e.Rank]));
     const index = upgradeIndex(inv);
     const out = [];
@@ -421,7 +434,7 @@
           // (s59, plan 43) XP EE.log saw since the copy, up to the rank cap: an estimate (a Forma since the copy, which
           // the log never shows, would make it too high until the next copy).
           rank: rankOf(xpNow, g.xp, cap), xp: xpNow, xpFromLog: xpNow - xpBase,
-          mastered: mastered.has(item.ItemType),
+          mastered: Math.max(masteryXp.get(item.ItemType) || 0, xpNow) >= g.xp * masteryTop(g.key, itemName, item) * masteryTop(g.key, itemName, item),
           forma: Number(item.Polarized) || 0,
           // Slot polarities Forma set, as the file lists them ({ Slot, Value }); engine/capacity.js turns them into the game's slots.
           polarity: (Array.isArray(item.Polarity) ? item.Polarity : []).filter(p => p && Number.isInteger(p.Slot) && typeof p.Value === 'string').map(p => ({ Slot: p.Slot, Value: p.Value })),
@@ -650,7 +663,8 @@
       credits: Number(inv.RegularCredits) || 0,
       endo: Number(inv.FusionPoints) || 0,
       platinum: (Number(inv.PremiumCredits) || 0) + (Number(inv.PremiumCreditsFree) || 0),
-      mastered: (inv.XPInfo || []).length,
+      // (the number of things that ever gained mastery XP; how many are mastered needs the game data: Lugh's count)
+      levelled: (inv.XPInfo || []).length,
       questsDone: (inv.QuestKeys || []).filter(q => q.Completed).length,
       helminth: {
         xp: Number(foundry.XP) || 0,
@@ -1024,7 +1038,7 @@
       if (key === 'cur:FusionPoints') label = 'Endo';
       if (key === 'cur:PremiumCredits' || key === 'cur:PremiumCreditsFree') label = 'Platinum';
       if (key === 'cur:PlayerLevel') label = 'Mastery Rank';
-      if (key === 'count:mastered') label = 'Mastered items';
+      if (key === 'count:mastered') label = 'Items levelled';   // (bug hunt BH-002: every item that ever gained XP, not only mastered ones)
       // Helminth (session s32): secretions in percent of the tank (the count is tenths of a percent), and the
       // invigorations-applied counter.
       if (kind === 'helminth') {

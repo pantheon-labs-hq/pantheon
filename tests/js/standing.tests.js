@@ -82,17 +82,19 @@
     const rep = run(), m = row(rep, 'MeridianTag'), c = row(rep, 'CetusTag');
     // Meridian: 3 x 500 + 2 x 1,000 + 1 x 5,000 = 8,500; room 76,551, so all of it is usable. Not counted against the limit: days to use up 0.
     // Ostrons: 10 Azurite x 50 = 500; Mawfish 4 small x 25 + 2 large x 50 = 200; Glappid 1 medium x 1,500 = 1,500; the boot and the fish part are not fish. 2,200 in all.
-    // Ostrons: 60,000 at rank 3: room 372,000 - 60,000 = 312,000 = 11.6 days of 27,000 (11.56); the stash is 0.1 days (0.081).
+    // Ostrons: a made-up 60,000 at rank 3, which starts at 71,000 (5,000 + 22,000 + 44,000): read as 71,000 (bug hunt
+    // BH-007), so 0 in the rank; room 372,000 - 71,000 = 301,000 = 11.1 days of 27,000 (11.15); the stash is 0.1 days (0.081).
     return m.items.length === 3 && m.items[0].name === 'Steel Meridian Medallion' && m.items[1].name === 'Uncommon medallion' && m.stashValue === 8500 && m.usable === 8500 && m.wasted === 0 && !m.countsTowardLimit && m.daysToUseUp === 0 &&
       c.items.length === 4 && c.items.map(i => i.name + '=' + i.value).join() === 'Azurite=500,Mawfish (S)=100,Mawfish (L)=100,Glappid (M)=1500' && c.stashValue === 2200 && c.countsTowardLimit &&
-      c.daysToCap === 11.6 && c.daysToUseUp === 0.1 && c.timesOverMax === 0 && c.rankStanding === -11000 && c.rankLimit === 70000;   // (a made-up 60,000 at rank 3, which starts at 71,000)
+      c.daysToCap === 11.1 && c.daysToUseUp === 0.1 && c.timesOverMax === 0 && c.rankStanding === 0 && c.rankLimit === 70000 && c.standing === 71000;
   });
 
   T('Standing: Simaris has no ranks and tops out at 125,000; a faction with its own rank table uses it; a vendor-only shop has no standing', () => {
     const rep = run(), s = row(rep, 'LibrarySyndicate'), e = row(rep, 'EventTag'), b = row(rep, 'BaroTag'), h = row(rep, 'HexTag');
-    // Operational Supply: 2,500 at rank 2 of its own table 1,000 / 2,000 / 3,000 / 494,000: 2,500 - 3,000 = -500 in rank... the table sums ranks 0 and 1 = 3,000 below rank 2.
+    // Operational Supply: a made-up 2,500 at rank 2 of its own table 1,000 / 2,000 / 3,000 / 494,000; ranks 0 and 1 hold
+    // 3,000, so it is read as 3,000 (bug hunt BH-007): 0 in the rank, 500,000 - 3,000 = 497,000 to max.
     return s.maxRank === 0 && s.accountCap === 125000 && s.rankStanding === 125000 && s.rankLimit === 125000 && s.maxed && s.roomBeforeRankUp === null &&
-      e.accountCap === 500000 && e.rankStanding === -500 && e.rankLimit === 3000 && e.noDailyLimit && e.roomToCap === 497500 &&
+      e.accountCap === 500000 && e.rankStanding === 0 && e.rankLimit === 3000 && e.noDailyLimit && e.roomToCap === 497000 &&
       b.shopOnly && b.noStanding && b.rankStanding === null && b.currencies[0].count === 4200000 && b.currencies[0].type === null && b.maxed &&
       h.maxed && h.roomToCap === 0 && h.rankStanding === 132000 && h.tradeInVendor === 'Leticia' &&
       rep.tips.some(t => t.kind === 'maxed' && /Cephalon Simaris is at its 125,000 limit/.test(t.text) && /\+3,250 today/.test(t.text));

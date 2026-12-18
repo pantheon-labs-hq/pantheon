@@ -572,7 +572,8 @@ function renderHuginnSettings(d) {
     if (typeof userSettings !== 'undefined' && userSettings) userSettings = Object.assign({}, userSettings, { newsBrowser: v });   // the panel's watch
     save('newsBrowser', v);
   });
-  sec.append(
+  // (Bug hunt 2026-12-17, BH-004) append() writes a null out as the word "null": what is not there is left out first.
+  sec.append(...[
     el('p', {}, el('label', {}, on, ' Read Warframe news')),
     el('p', { class: 'dim' }, el('label', {}, alerts, ' Alerts for new updates and hotfixes'), ' (coming later)'),
     el('p', {}, el('label', {}, viaBrowser, ' Read the forum through your browser')),
@@ -581,7 +582,7 @@ function renderHuginnSettings(d) {
     plainDetails('huginn.advanced', 'Advanced settings',
       el('p', {}, 'Check every ', num('newsRegularHours', o.regularHours, 1, 48, 'hours')),
       el('p', {}, 'Around an announced update, check every ', num('newsAnticipationMinutes', o.anticipationMinutes, 10, 60, 'minutes')),
-      el('p', {}, 'Fetch older posts from the last ', num('newsBackfillMonths', o.backfillMonths, 0, 60, 'months'), el('span', { class: 'dim' }, ' (0 = none)'))));
+      el('p', {}, 'Fetch older posts from the last ', num('newsBackfillMonths', o.backfillMonths, 0, 60, 'months'), el('span', { class: 'dim' }, ' (0 = none)')))].filter(Boolean));
   return sec;
 }
 

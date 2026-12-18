@@ -2490,12 +2490,12 @@ function renderHephaestus() {
   let weaponViews = null, weaponShown, weaponOpen = null;
   weaponLayout = w => {
     if (w) {
-      weaponStrip.replaceChildren(
+      weaponStrip.replaceChildren(...[
         typeof itemPicture === 'function' ? itemPicture(w.uniqueName, 'm', w.name) : null,
         el('div', { class: 'weapon-strip-text' }, el('b', { class: 'weapon-strip-name' }, w.name),
           el('span', { class: 'dim' }, forge.name ? 'Build: ' + forge.name : 'Not saved as a build yet')),
         el('button', { class: 'btn btn-secondary', type: 'button', title: 'Pick another weapon',
-          onclick: () => { if (weaponViews) weaponViews.showTab('mods'); weaponBox.focus(); weaponBox.select(); } }, 'Change weapon'));
+          onclick: () => { if (weaponViews) weaponViews.showTab('mods'); weaponBox.focus(); weaponBox.select(); } }, 'Change weapon')].filter(Boolean));   // (no picture: left out, not "null")
     }
     if (weaponShown === !!w) return;
     weaponShown = !!w;

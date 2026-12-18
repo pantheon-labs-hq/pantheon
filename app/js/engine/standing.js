@@ -31,6 +31,12 @@
     for (let i = 0; i <= rank; i++) if (has(table, String(i))) sum += num(table[String(i)]);
     return sum;
   }
+  // (Bug hunt 2026-12-17, BH-007) The standing is read as at least the bottom of the rank the file gives. The game
+  // keeps the two in step; a damaged file that does not (rank 5 with 100,000) showed "-140,000 / 132,000 in this rank"
+  // and standing still to max at the top rank.
+  function atLeastRank(table, rank, standing) {
+    return rank > 0 ? Math.max(standing, cumulativeMax(table, rank - 1)) : standing;
+  }
   // Cumulative standing as the game shows it: standing within the current rank, and that rank's limit.
   // 295,449 at rank 5 -> 55,449 / 132,000; -71,000 at rank -2 -> -44,000 / -44,000.
   function rankStanding(config, table, rank, standing) {
@@ -79,8 +85,9 @@
     const rows = [];
     for (const f of C.factions || []) {
       const a = aff.get(f.tag);
-      const standing = a ? num(a.Standing) : 0, rank = a ? num(a.Title) : 0;
+      const rank = a ? num(a.Title) : 0;
       const table = f.rankMax || C.rankMaxStanding || {};
+      const standing = atLeastRank(table, rank, a ? num(a.Standing) : 0);
       const maxRank = num(f.maxRank), noStanding = !!f.noStanding;
       const accountCap = has(f, 'maxStanding') ? num(f.maxStanding) : noStanding ? 0 : cumulativeMax(table, maxRank);
       const room = noStanding ? 0 : Math.max(0, accountCap - standing);
@@ -149,7 +156,7 @@
     const keyOf = s => String(s).toLowerCase().replace(/\(.*?\)/g, '').replace(/^the /, '').replace(/syndicate/g, '').replace(/[^a-z0-9]/g, '');
     for (const tag of [...aff.keys()].sort()) {
       if (known.has(tag) || /^RadioLegion/.test(tag)) continue;
-      const a = aff.get(tag), standing = num(a.Standing), rank = num(a.Title), table = C.rankMaxStanding || {};
+      const a = aff.get(tag), rank = num(a.Title), table = C.rankMaxStanding || {}, standing = atLeastRank(table, rank, num(a.Standing));
       const maxRank = Math.max(5, rank), accountCap = cumulativeMax(table, maxRank), room = Math.max(0, accountCap - standing);
       const k = keyOf(tag);
       const daily = Object.keys(I).find(p => /^DailyAffiliation./.test(p) && !usedDaily.has(p) && keyOf(p.replace(/^DailyAffiliation/, '')).length >= 3 && k.includes(keyOf(p.replace(/^DailyAffiliation/, '')))) || null;

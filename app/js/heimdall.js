@@ -12,15 +12,26 @@ function heimdallStart() {
   if (typeof loadWiki === 'function' && (typeof wiki === 'undefined' || !wiki)) loadWiki().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
   // The drop tables, for what the mission's enemies can drop (loaded with the catalogue; main.js keeps them).
   if (typeof loadCatalogue === 'function' && (typeof communityDrops === 'undefined' || !communityDrops)) loadCatalogue().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
-  const tick = async () => {
-    if (current !== 'heimdall') { clearInterval(heimdallTimer); heimdallTimer = null; return; }
-    try { heimdallData = await api('/api/live'); heimdallProblem = null; }
-    catch (e) { heimdallProblem = 'Pantheon\'s helper did not answer.'; }
-    const sig = JSON.stringify(heimdallData) + '|' + heimdallProblem + '|' + Math.floor(Date.now() / 1000);
-    if (sig !== heimdallSig) { heimdallSig = sig; show('heimdall'); }
-  };
-  heimdallTimer = setInterval(tick, 1000);
-  tick();
+  heimdallTimer = setInterval(heimdallTick, 1000);
+  heimdallTick();
+}
+// One look at the live mission, once a second while Heimdall is open. (Bug hunt 2026-12-17, BH-001) A look waits for
+// the one before it, and an answer that comes back after Heimdall was left draws nothing. Before, looks piled up while
+// the helper was busy (it answers one request at a time), and each late answer put Heimdall back on the screen over
+// the page opened since. ask: the request (api by default; the tests give their own).
+let heimdallAsking = false;
+async function heimdallTick(ask) {
+  if (current !== 'heimdall') { clearInterval(heimdallTimer); heimdallTimer = null; return; }
+  if (heimdallAsking) return;
+  heimdallAsking = true;
+  let data = heimdallData, problem = null;
+  try { data = await (ask || api)('/api/live'); }
+  catch (e) { problem = 'Pantheon\'s helper did not answer.'; }
+  finally { heimdallAsking = false; }
+  if (current !== 'heimdall') return;
+  heimdallData = data; heimdallProblem = problem;
+  const sig = JSON.stringify(heimdallData) + '|' + heimdallProblem + '|' + Math.floor(Date.now() / 1000);
+  if (sig !== heimdallSig) { heimdallSig = sig; show('heimdall'); }
 }
 
 // (2026-12-12) The enemies the mission made (every creature, by type, from the host's log) and what they can drop,

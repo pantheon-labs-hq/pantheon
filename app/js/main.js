@@ -1197,7 +1197,7 @@ function baselinePanel() {
   const card = (t, v, n) => el('section', { class: 'card' }, el('h2', {}, t), el('div', { class: 'value' }, v), el('div', { class: 'note' }, n || ''));
   const cards = [];
   if (b.masteryRank) cards.push(card('Mastery Rank', String(b.masteryRank.value ?? '?'), provNote(b.masteryRank, 'masteryRank')));
-  if (b.masteredCount) cards.push(card('Items mastered', Number(b.masteredCount.value).toLocaleString(), provNote(b.masteredCount, 'masteredCount')));
+  if (b.masteredCount) cards.push(card('Items levelled', Number(b.masteredCount.value).toLocaleString(), provNote(b.masteredCount, 'masteredCount')));
   if (b.lifetimeStats && b.lifetimeStats.value) {
     const st = b.lifetimeStats.value;
     const bits = [];
@@ -1315,7 +1315,10 @@ function renderMuninn() {
   // the Arsenal list and everything else sat on every one of them. What each tab holds is gathered here.
   const tab = { overview: [], arsenal: [], mods: [], resources: [], helminth: [], standing: [] };
   const card = (t, v, n) => el('section', { class: 'card' }, el('h2', {}, t), el('div', { class: 'value' }, v), el('div', { class: 'note' }, n || ''));
-  const mrNote = s.mastered + ' items mastered · ' + s.questsDone + ' quests done' + (accountBaseline && accountBaseline.masteryRank ? ' · ' + provNote(accountBaseline.masteryRank, 'masteryRank') : '');
+  // (Bug hunt 2026-12-17, BH-002) Mastered as Lugh counts it, from the game data: every masterable thing at its top
+  // rank, owned or not. Before, this was every thing that had ever gained XP.
+  const masteredCount = typeof catalogue !== 'undefined' && catalogue && typeof PantheonProgress !== 'undefined' ? PantheonProgress.mastery(catalogue, account).mastered : null;
+  const mrNote = (masteredCount != null ? masteredCount.toLocaleString() + ' things mastered · ' : '') + s.questsDone + ' quests done' + (accountBaseline && accountBaseline.masteryRank ? ' · ' + provNote(accountBaseline.masteryRank, 'masteryRank') : '');
   // Platinum moved by trades after the snapshot (EE.log) wins over the snapshot's own number.
   const bp = accountBaseline && accountBaseline.platinum;
   const platNow = bp && bp.source === 'eelog' ? Number(bp.value) : s.platinum;
@@ -1566,11 +1569,12 @@ function renderNorns() {
       class: 'btn ' + (nornsView.show === k ? 'btn-main' : 'btn-secondary'), type: 'button', 'aria-pressed': String(nornsView.show === k), onclick: () => { nornsView.show = k; drawShow(); draw(); } }, label)));
     drawShow(); draw();
     // (Redesign, s57) The reads at a glance first: how many, and how many kinds of thing came in, went out and ranked up
-    // over them; came in against went out as one bar.
+    // over them; came in against went out as one bar. (Bug hunt 2026-12-17, BH-008) The reads count the first one too: it
+    // said 0 beside the first read listed below.
     const later = reads.filter(r => !r.first), tally = later.map(r => PantheonAccount.pickChanges(r.lines, 'all', ''));
     const sumOf = k => tally.reduce((n, p) => n + p[k].length, 0), inN = sumOf('gained'), outN = sumOf('lost'), xpN = sumOf('xp');
     const fig = (name, value, note) => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, name), el('div', { class: 'figure-value' }, value), note ? el('div', { class: 'figure-note' }, note) : null);
-    changed.push(el('div', { class: 'figures' }, fig('Inventory reads', String(later.length), reads.length ? 'since ' + formatLocal(reads[reads.length - 1].at) : ''),
+    changed.push(el('div', { class: 'figures' }, fig('Inventory reads', String(reads.length), reads.length ? 'since ' + formatLocal(reads[reads.length - 1].at) : ''),
       fig('Came in', String(inN), 'kinds of thing, read by read'), fig('Went out', String(outN), 'spent, used up or sold'), fig('Ranked up', String(xpN), 'items that gained XP')));
     if (typeof PantheonCharts !== 'undefined' && (inN || outN)) changed.push(PantheonCharts.stackedBar([{ label: 'Came in', value: inN, colour: 'var(--ok)' }, { label: 'Went out', value: outN, colour: 'var(--text-dim)' }], { label: 'What came in and went out over these reads' }));
     changed.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Find'), find, el('span', { class: 'dim' }, 'Show'), showRow));

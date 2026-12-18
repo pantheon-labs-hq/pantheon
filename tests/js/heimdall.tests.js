@@ -52,4 +52,28 @@
   });  T('Heimdall (s59): an attacker\'s weapon in words; an enemy\'s body (…Suit, …PowerSuit) is no weapon and gives none', () =>
     heimdallWeapon('TscSoldatoQuadPistols') === 'Soldato Quad Pistols' && heimdallWeapon('EsoptrolystDashTrigger') === 'Esoptrolyst Dash Trigger' &&
     heimdallWeapon('TscEsoptrolystSuitC') === '' && heimdallWeapon('TscVulchieUnclePowerSuit') === '' && heimdallWeapon('') === '' && heimdallWeapon(null) === '');
+  // (Bug hunt 2026-12-17, BH-001) The once-a-second look: one at a time, and a late answer after Heimdall was left
+  // draws nothing (it used to put Heimdall back over the page opened since).
+  const heimdallLook = async (leaveFirst) => {
+    const had = { cur: Object.prototype.hasOwnProperty.call(window, 'current'), show: window.show, data: heimdallData, sig: heimdallSig, problem: heimdallProblem };
+    let asked = 0, shown = 0, answer;
+    window.current = 'heimdall'; window.show = () => { shown++; };
+    try {
+      const ask = () => { asked++; return new Promise(r => { answer = r; }); };
+      const first = heimdallTick(ask); const second = heimdallTick(ask);   // the second finds the first still waiting
+      await second;
+      if (leaveFirst) window.current = 'muninn';
+      answer({ marker: 'late answer' }); await first;
+      return { asked, shown, kept: !!(heimdallData && heimdallData.marker === 'late answer') };
+    } finally {
+      if (had.cur) window.current = undefined; else delete window.current;
+      if (had.show) window.show = had.show; else delete window.show;
+      heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallAsking = false;
+    }
+  };
+  T('Heimdall (bug hunt BH-001): a look waits for the one before it; an answer after Heimdall was left draws nothing', async () => {
+    const left = await heimdallLook(true), stayed = await heimdallLook(false);
+    if (left.asked === 1 && left.shown === 0 && left.kept === false && stayed.asked === 1 && stayed.shown === 1 && stayed.kept === true) return true;
+    throw new Error('left ' + JSON.stringify(left) + ', stayed ' + JSON.stringify(stayed));
+  });
 })(window.PantheonTest);

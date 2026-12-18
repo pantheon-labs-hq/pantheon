@@ -239,9 +239,11 @@ function ebisuStandingTab(rep) {
   if (rep.capIsEstimated) parts.push(el('p', { class: 'dim', role: 'status' }, 'Your inventory was last read before today\'s reset, so "left today" assumes the full limit until the next read.'));
   // (s58, plan 39 B) The syndicate you are pledged to and the trades left today, from the inventory.
   const sumE = typeof account !== 'undefined' && account && account.summary ? account.summary : null;
+  // (Bug hunt 2026-12-17, BH-003) Each part spread into el(): a list given as one child was written out as
+  // "[object HTMLElement],18.".
   if (sumE && (sumE.pledged || sumE.tradesLeft != null)) parts.push(el('p', {},
-    sumE.pledged ? [el('b', {}, 'Pledged to: '), sumE.pledged + '. '] : null,
-    sumE.tradesLeft != null ? [el('b', {}, 'Trades left today: '), ebisuNumber(sumE.tradesLeft) + (rep.capIsEstimated ? ' as of the last read, before the reset; it has refilled since.' : '.')] : null));
+    ...(sumE.pledged ? [el('b', {}, 'Pledged to: '), sumE.pledged + '. '] : []),
+    ...(sumE.tradesLeft != null ? [el('b', {}, 'Trades left today: '), ebisuNumber(sumE.tradesLeft) + (rep.capIsEstimated ? ' as of the last read, before the reset; it has refilled since.' : '.')] : [])));
 
   // The tips, in the order the rules give them.
   if (rep.tips.length) {

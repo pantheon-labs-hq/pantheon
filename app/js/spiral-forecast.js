@@ -354,7 +354,8 @@ function sfSpiral(m, prefs, now, redraw) {
   };
   const strip = prefs.layout === 'strip';
   const fTop = strip ? 200 : 262, wTop = strip ? 400 : 560, fw = strip ? 92 : 118, fh = strip ? 120 : 160, ww = strip ? 70 : 84, wh = strip ? 92 : 112;
-  scene.append(el('div', { class: 'sf-mist', 'aria-hidden': 'true' }), el('div', { class: 'sf-ring', 'aria-hidden': 'true' }), sfThrax(md),
+  // (Bug hunt 2026-12-17, BH-005) What is not there (no seen note) is left out: append() writes a null as "null".
+  scene.append(...[el('div', { class: 'sf-mist', 'aria-hidden': 'true' }), el('div', { class: 'sf-ring', 'aria-hidden': 'true' }), sfThrax(md),
     el('button', { class: 'sf-dvs-back', type: 'button', onclick: () => { sfState.layer = 'day'; sfState.day = [date.getFullYear(), date.getMonth(), date.getDate()]; redraw(); } },
       '\u25c4 ' + date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()),
     el('div', { class: 'sf-banner' }, el('span', { class: 'sf-banner-mood' }, md.toUpperCase()), el('span', { class: 'sf-banner-sp' }, 'SPIRAL')),
@@ -365,7 +366,7 @@ function sfSpiral(m, prefs, now, redraw) {
       ...[['medallions', 'MEDALLIONS'], ['strip', 'STRIP']].map(([v, t]) => el('button', { class: 'sf-tog' + (prefs.layout === v ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(prefs.layout === v),
         onclick: () => { prefs.layout = v; sfSavePrefs(prefs); redraw(); } }, t))),
     el('div', { class: 'sf-group-name', style: 'left:50%;margin-left:-45px;top:' + (fTop - 26) + 'px' }, 'WARFRAMES'),
-    el('div', { class: 'sf-arches', style: 'top:' + fTop + 'px' }, ...roll.warframes.map(it => arch(it, fw, fh))));
+    el('div', { class: 'sf-arches', style: 'top:' + fTop + 'px' }, ...roll.warframes.map(it => arch(it, fw, fh)))].filter(Boolean));
   const wrow = el('div', { class: 'sf-arches', style: 'top:' + wTop + 'px' });
   for (const [c, t] of [[1, 'PRIMARY'], [0, 'SECONDARY'], [5, 'MELEE']]) {
     const items = roll.weapons.filter(i => i.category === c);

@@ -532,4 +532,22 @@
       && d.rewards.length === 1 && d.rewards[0].floor === 7 && d.rewards[0].items[0].count === 15
       && A.buildAccount({}, []).duviri === null && A.buildAccount({}, []).adversaries.length === 0;
   });
+  // (Bug hunt 2026-12-17, BH-002, BH-006) Mastered = the mastery XP the file lists (XPInfo) has reached the top rank, as
+  // Lugh counts it: 30 squared times 1,000 for a Warframe (900,000), 40 squared times 500 for a rank-40 weapon (800,000).
+  // An entry in the list alone is not enough: it holds everything that ever gained XP. XP below 0 is rank 0, not NaN.
+  T('account (bug hunt BH-002, BH-006): an item is mastered when its mastery XP reaches the top rank, not when it merely has some; negative XP is rank 0', () => {
+    const kuva = '/Lotus/Weapons/Grineer/KuvaLich/UpgradeTypes/InnateDamageRandomMod';
+    const a = A.buildAccount({
+      Suits: [{ ItemId: { $oid: 'x1' }, ItemType: '/Made/Up/FrameA', XP: 0 }, { ItemId: { $oid: 'x2' }, ItemType: '/Made/Up/FrameB', XP: 50000 },
+        { ItemId: { $oid: 'x3' }, ItemType: '/Made/Up/FrameC', XP: 900000 }, { ItemId: { $oid: 'x4' }, ItemType: '/Made/Up/FrameD', XP: -5 }],
+      LongGuns: [{ ItemId: { $oid: 'x5' }, ItemType: '/Made/Up/KuvaGunA', UpgradeType: kuva, XP: 0 }, { ItemId: { $oid: 'x6' }, ItemType: '/Made/Up/KuvaGunB', UpgradeType: kuva, XP: 0 }],
+      XPInfo: [{ ItemType: '/Made/Up/FrameA', XP: 900000 }, { ItemType: '/Made/Up/FrameB', XP: 50000 }, { ItemType: '/Made/Up/KuvaGunA', XP: 450000 }, { ItemType: '/Made/Up/KuvaGunB', XP: 800000 }]
+    }, []);
+    const m = t => (a.arsenal.find(x => x.type === t) || {}).mastered, r = t => (a.arsenal.find(x => x.type === t) || {}).rank;
+    // A: Forma'd back to 0 XP but its 900,000 is in the list: mastered. B: 50,000 (rank 7): levelling. C: not in the list
+    // yet, but its own 900,000 is rank 30: mastered. D: -5 XP: rank 0, not mastered. Kuva A: 450,000 is rank 30 of 40.
+    return m('/Made/Up/FrameA') === true && m('/Made/Up/FrameB') === false && r('/Made/Up/FrameB') === 7 && m('/Made/Up/FrameC') === true &&
+      m('/Made/Up/FrameD') === false && r('/Made/Up/FrameD') === 0 && m('/Made/Up/KuvaGunA') === false && m('/Made/Up/KuvaGunB') === true &&
+      a.summary.levelled === 4 && !('mastered' in a.summary);
+  });
 })(window.PantheonTest);
