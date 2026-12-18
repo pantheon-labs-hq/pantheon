@@ -4,7 +4,7 @@
   "sources": ["https://www.warframe.com/en/community/creators/list", "https://videos.feedspot.com/warframe_youtube_channels/"],
   "tags": ["builds", "guides", "news", "farming", "fun", "endgame", "official"],
   "creators": [
-    { "name": "PlayWarframe", "id": "UCBIdHvSAyoud-CNZOVKW2-w", "about": "Digital Extremes' own channel: trailers, Devstreams and update news.", "tags": ["official", "news"], "creatorProgram": false, "official": true },
+    { "name": "Warframe (Digital Extremes)", "id": "UCBIdHvSAyoud-CNZOVKW2-w", "about": "Digital Extremes' own channel: trailers, Devstreams and update news.", "tags": ["official", "news"], "creatorProgram": false, "official": true },
     { "name": "Tactical Potato", "id": "UCHAenboNPQJmNQmvQDQibQA", "about": "Long, careful build and mechanics videos that explain the reasons behind each choice.", "tags": ["builds", "guides", "endgame"], "creatorProgram": true },
     { "name": "iFlynn", "id": "UCjHhQ3k4zQ2Y8-CPM7KpGww", "about": "Gameplay and builds, with a relaxed, entertaining style.", "tags": ["builds", "fun"], "creatorProgram": true },
     { "name": "MHBlacky", "id": "UCWT_Apn0qHyy_f_RFYYOGdQ", "about": "Guides and high-level play, often about endgame content.", "tags": ["guides", "endgame"], "creatorProgram": true },

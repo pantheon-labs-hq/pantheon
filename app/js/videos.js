@@ -180,12 +180,13 @@ function videosBodyParts() {
   ])];
 }
 
-function videosChecksLine() {
+// onFollowTab: the line is drawn on "Follow and add" itself, so it points up to the key, not to the tab (BH3-070).
+function videosChecksLine(onFollowTab) {
   const d = vids.data, parts = [];
   if (d.checks === 'off') parts.push('Hourly checks are off (Follow and add), so the lists are as last read.');
   else if (d.job && d.job.running) parts.push('Checking the channels now…');
   else if (d.nextAt) parts.push('Next check of the channels: ' + (PantheonVideos.nextCheckSoon(d.nextAt, d.now) || new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '.');
-  if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" on Follow and add).');
+  if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" ' + (onFollowTab ? 'above' : 'on Follow and add') + ').');
   parts.push('Each channel shows its latest 25 uploads. Older videos can be added by their link.');
   return el('p', { class: 'dim' }, parts.join(' '));
 }
@@ -468,7 +469,7 @@ function videosFollowTab() {
       el('div', { class: 'chip-row' }, videosOnEnter(vlink, add), el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem('add')),
     el('section', { class: 'section' }, el('h2', {}, 'Channels you follow (' + (d.channels || []).length + ')'),
       el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, videosCheckDone) }, 'Check now')),
-      videosChecksLine(),
+      videosChecksLine(true),
       el('ul', { class: 'plain' }, ...rows)),
     el('p', { class: 'dim' }, 'Pantheon reads each channel at most once an hour, one channel at a time, and keeps its list on this PC. It never downloads videos: they play in YouTube\'s own player, which YouTube may count and show ads in as on its site.'),
     el('p', { class: 'dim' }, 'Videos, pictures and channel lists come from YouTube: ', el('a', { href: 'https://www.youtube.com/t/terms', target: '_blank', rel: 'noopener noreferrer' }, 'YouTube\'s Terms of Service'),

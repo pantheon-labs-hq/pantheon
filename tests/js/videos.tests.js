@@ -210,4 +210,10 @@
     eq(V.parseLink('madeupuser1').bare, true);
     return true;
   });
+
+  T('Videos BH3-070: Digital Extremes\' channel has one name everywhere: the list of creators names it as the channel followed at first', () => {
+    const x = new XMLHttpRequest(); x.open('GET', '../../app/data/creators.json', false); x.send();
+    eq(JSON.parse(x.responseText).creators.find(c => c.official).name, 'Warframe (Digital Extremes)');
+    return true;
+  });
 })(window.PantheonTest);

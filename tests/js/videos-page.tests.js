@@ -147,4 +147,12 @@
     eq(Array.from(box.querySelectorAll('.vid-sugg button')).map(b => b.textContent).filter(t => /^Tag as/.test(t)), []);
     return true;
   }));
+
+  T('Videos BH3-070: on "Follow and add" the line about the key points up to it, not to the tab it is on', withStub(async () => {
+    answer = list();
+    const box = mount('follow'); await vids.loading;
+    const t = box.textContent;
+    eq([/see "Your YouTube key" above/.test(t), /on Follow and add\)/.test(t)], [true, false]);
+    return true;
+  }));
 })(window.PantheonTest);
