@@ -11,7 +11,7 @@
 // Pure rules: engine/videos.js. Uses the page's shared helpers from main.js (el, api, postJson, show, current).
 'use strict';
 
-const vids = { data: null, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
+const vids = { data: null, loading: null, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
   filter: { tag: '', creator: '', days: 0, q: '', unwatched: false },
   creators: null,   // app/data/creators.json; null = not asked yet, false = being read or not there
   cfilter: { tag: '', q: '', program: false, hidden: false } };
@@ -28,7 +28,7 @@ function videosStore() { const d = vids.data || {}; return { channels: d.channel
 
 async function videosLoad() {
   try { vids.data = await api('/api/videos'); vids.problem = ''; }
-  catch (e) { vids.problem = 'Could not read your video list from the helper. Try again in a moment.'; if (!vids.data) vids.data = false; }
+  catch (e) { vids.problem = 'Could not read your video list from the helper.'; if (!vids.data) vids.data = false; }
   // While a check runs, look again every 3 s until it is done.
   clearTimeout(vids.poll);
   if (vids.data && vids.data.job && vids.data.job.running) vids.poll = setTimeout(() => videosLoad().then(videosRedraw), 3000);
@@ -58,8 +58,13 @@ async function videosPost(path, data, done) {
   return r;
 }
 
+// (BH3-009) Read the list again on every visit (the last one stays shown meanwhile), one read at a time.
+function videosRefresh() {
+  if (!vids.loading) vids.loading = videosLoad().then(videosRedraw).finally(() => { vids.loading = null; });
+  return vids.loading;
+}
 function renderVideos() {
-  if (vids.data === null) videosLoad().then(videosRedraw);
+  videosRefresh();
   return [
     el('h1', {}, 'Bragi'),
     el('p', { class: 'lead' }, 'YouTube videos about Warframe from the channels you follow, sorted by your own tags. Videos play in YouTube\'s own player.'),
@@ -75,7 +80,8 @@ function videosStatusParts() {
   if (vids.data && vids.data.damaged) parts.push(el('div', { class: 'card section', role: 'alert' },
     el('p', {}, el('strong', {}, 'Your saved video list could not be read.'), ' Pantheon kept it as ' + vids.data.damaged + ' in its settings folder and saves nothing over it, so your follows, tags and creators are not lost. Until you choose, the list below is the one Pantheon starts with.'),
     el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosPost('/api/videos/reset-list', {}, 'A fresh list is started. The damaged one is kept as ' + vids.data.damaged + '.') }, 'Start a fresh list')));
-  if (vids.problem) parts.push(el('p', {}, el('strong', {}, vids.problem)));
+  if (vids.problem) parts.push(el('p', {}, el('strong', {}, vids.problem), ' ',
+    el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosRefresh() }, 'Try again')));
   if (vids.message) parts.push(el('p', { role: 'status' }, vids.message));
   return parts;
 }
