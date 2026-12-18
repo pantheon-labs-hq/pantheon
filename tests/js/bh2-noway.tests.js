@@ -22,7 +22,7 @@
 
   T('No known way: the Lex is offered as gear and marked, while a thing with a recipe or a shop is not; nothing is decided before the shops are read', () => withGanesha(() => {
     const before = (() => { const v = ganeshaVendors; ganeshaVendors = null; try { return ganeshaNoWay(LEX); } finally { ganeshaVendors = v; } })();
-    return GANESHA_GEAR.test('Secondary') && !GANESHA_GEAR.test('Customs') && !GANESHA_GEAR.test('Resource') && GANESHA_NO_WAY === 'No known recipe or shop yet' &&
+    return GANESHA_GEAR.test('Secondary') && !GANESHA_GEAR.test('Customs') && !GANESHA_GEAR.test('Resource') && GANESHA_NO_WAY === 'No known way to get it yet' &&
       ganeshaNoWay(LEX) && !ganeshaNoWay(AKLEX) && !ganeshaNoWay('/Lotus/Types/StoreItems/AvatarImages/MadeUpGlyph') && before === false;
   }));
 
@@ -31,7 +31,7 @@
     const plan = G.plan(goals, ganeshaIndex, account(false), {}), g = plan.goals[0], known = ganeshaKnownMissing(plan);
     const have = G.plan(goals, ganeshaIndex, account(true), {}).goals[0];
     return g.credits === 0 && g.crafts === 0 && g.seconds === 0 && !g.tree.recipe && plan.credits.needed === 0 &&
-      ganeshaUnknownGoal(g) && ganeshaHeadline(g).indexOf('No known recipe or shop yet') === 0 && !/credit|to build/.test(ganeshaHeadline(g)) &&
+      ganeshaUnknownGoal(g) && ganeshaHeadline(g).indexOf('No known way to get it yet') === 0 && !/credit|to build/.test(ganeshaHeadline(g)) &&
       known.unknown === 1 && known.missing.length === 0 && ganeshaUnknownNote(1) === '1 goal with no known cost' && ganeshaUnknownNote(2) === '2 goals with no known cost' && ganeshaUnknownNote(0) === '' &&
       have.done && !ganeshaUnknownGoal(have);
   }));

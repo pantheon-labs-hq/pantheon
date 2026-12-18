@@ -131,7 +131,7 @@ function cephalonGoalNeeds() {
     const active = ganeshaGoals.filter(g => !g.done), index = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []);
     const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
     const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-    const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined }), costs = PantheonSeshat.costs(plan);
+    const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined }), costs = PantheonSeshat.costs(plan);
     // ("Offer marked, fill later") A goal with no known recipe or shop says so, with nothing listed as missing. Ganesha's
     // helpers (ganesha.js, loaded before this file) need its recipe index and shop list: read here if no page has yet.
     const helps = typeof ganeshaUnknownGoal === 'function';
@@ -140,7 +140,7 @@ function cephalonGoalNeeds() {
     if (helps && typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition();
     return costs.rows.map((r, i) => {
       const g = (plan.goals || [])[i], missing = new Map();
-      if (helps && ganeshaUnknownGoal(g)) return { goal: ganeshaName(r.goal.item) + (r.goal.count > 1 ? ' x' + r.goal.count : ''), state: (typeof ganeshaHowTo === 'function' && ganeshaHowTo(r.goal.item) ? (ganeshaHowTo(r.goal.item).gone ? 'can no longer be got (only Founders had it)' : 'got another way: ' + ganeshaHowTo(r.goal.item).text) : 'no known recipe or shop yet') + ', so Pantheon cannot say what it takes', creditsShort: 0, missing: [], unknown: true };
+      if (helps && ganeshaUnknownGoal(g)) return { goal: ganeshaName(r.goal.item) + (r.goal.count > 1 ? ' x' + r.goal.count : ''), state: (typeof ganeshaHowTo === 'function' && ganeshaHowTo(r.goal.item) ? (ganeshaHowTo(r.goal.item).gone ? 'can no longer be got (only Founders had it)' : 'got another way: ' + ganeshaHowTo(r.goal.item).text) : 'no known way to get it yet') + ', so Pantheon cannot say what it takes', creditsShort: 0, missing: [], unknown: true };
       // ("Read the wiki lines too") Gear the Market sells built is bought with credits, not missing.
       const walk = n => { if (!n || n.market) return; if (n.missing > 0 && !(n.children || []).length) missing.set(n.id, (missing.get(n.id) || 0) + n.missing); for (const c of n.children || []) walk(c); };
       walk(g && g.tree);

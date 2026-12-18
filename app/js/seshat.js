@@ -75,7 +75,7 @@ function renderSeshat() {
   const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
   const held = PantheonGoals.stockOf(account, index).counts;
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
   const history = Array.isArray(seshatHistory) ? seshatHistory : [];
   const flows = S.flows(history, now, SESHAT_SPANS);
   const week = flows.spans.find(s => s.id === 'week');

@@ -26,6 +26,7 @@
   //   found: what in the world serves a goal right now ([{ text, to }], PantheonKairos.alerts' result);
   //   creditsPerDay: the measured pace (PantheonSeshat.flows), or null;
   //   bought(id): { each, text } for gear the Market sells built (PantheonGoals.plan's opts.bought): its goal is a purchase;
+  //   comesWith(id): { ids } for gear that comes with other gear (PantheonGoals.plan's opts.comesWith): its path is that gear's.
   //   noWay(id): true for a thing with no known recipe or shop (the page's Ganesha says): its goal is 'unknown', ranked
   //   last, with nothing missing or to buy, and one line of advice names such goals.
   // Returns { rows, advice, order }.
@@ -38,7 +39,7 @@
   function counsel(goals, index, account, opts) {
     opts = opts || {};
     const name = opts.name || (id => String(id).split('/').pop());
-    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf, bought: opts.bought };
+    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf, bought: opts.bought, comesWith: opts.comesWith };
     const active = (goals || []).filter(g => g && g.item && !g.done);
     const plan = G().plan(active, index, account, planOpts);
     const rows = active.map((goal, i) => {

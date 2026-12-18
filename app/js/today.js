@@ -165,7 +165,7 @@ function todayData(again) {
           if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(again);
           const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
           // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
-          plan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
+          plan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
         } catch (e) { plan = null; }
       }
       return { loaded: !!ganeshaGoals, open: (ganeshaGoals || []).filter(g => !g.done), plan };

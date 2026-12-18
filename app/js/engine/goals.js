@@ -37,6 +37,8 @@
       for (const it of account.arsenal || []) put(it && it.type, 1);
       // (Mods and arcanes: every copy, whatever its rank.)
       for (const m of account.mods || []) put(m && m.type, m && m.copies);
+      // ("Any item can be a goal", 2026-12-18) Ciphers, restoratives and other gear items, as the Foundry counts them.
+      for (const c of account.consumables || []) put(c && c.type, c && c.count);
       for (const b of (account.progress && account.progress.building) || []) {
         const recipe = index && index.byId.get(b.type);
         if (recipe) { const key = plainId(recipe.resultType); building.set(key, (building.get(key) || 0) + Math.max(1, Number(recipe.num) || 1)); }
@@ -77,6 +79,24 @@
       node.ready = true;
       return node;
     }
+    // ("Any item can be a goal", 2026-12-18) Nothing makes it, but it comes with other gear (Artax with Taxon, Vulklok with
+    // Diriga, the Mausolon with any Necramech): the path is getting that, and owning it finishes this. What it comes with
+    // is not used up by this goal (the player keeps both).
+    const comes = !recipe && !isBlueprint && ctx.comesWith ? ctx.comesWith(id) : null;
+    const parents = comes && depth < MAX_DEPTH ? (comes.ids || []).map(plainId).filter(p => p && p !== id && !path.includes(p)) : [];
+    if (parents.length) {
+      node.via = parents[0];
+      node.viaAll = parents;
+      const owned = Math.min(rest, parents.reduce((s, p) => s + (stock.counts.get(p) || 0), 0));
+      if (owned) { node.have += owned; rest -= owned; node.missing = rest; }
+      if (rest <= 0) { node.ready = true; return node; }
+      const child = expand(parents[0], rest, index, stock, ctx, depth + 1, path.concat([id]), false);
+      node.children.push(child);
+      if (child.missing <= 0) { node.missing = 0; node.building = child.building; }
+      node.ready = child.ready && !child.building;
+      node.seconds = child.seconds;
+      return node;
+    }
     if (!recipe) {
       // Nothing makes it: it has to be found, bought or earned.
       ctx.missing.set(id, (ctx.missing.get(id) || 0) + rest);
@@ -110,6 +130,8 @@
   //   missing: [{ id, count, blueprint }] }
   //   opts.gathered(id): true for a thing that is gathered, not built, when it is an ingredient (see expand).
   //   opts.bought(id): { each, text } for a thing nothing makes that the Market sells built for credits (acquisitionIndex).
+  //   opts.comesWith(id): { ids, from } for a thing nothing makes that comes with other gear (comesWithIndex): its tree is
+  //   then the tree of the first of ids (node.via), and owning any of them finishes it.
   function plan(goals, index, account, opts) {
     const stock = stockOf(account, index);
     const mr = account && account.summary && account.summary.mr != null ? Number(account.summary.mr) : null;
@@ -118,7 +140,7 @@
     const out = [];
     for (const goal of goals || []) {
       if (!goal || !goal.item || goal.done) { if (goal) out.push({ goal, tree: null, done: true, coming: false, ready: false, credits: 0, creditsShort: 0, seconds: 0, crafts: 0, building: 0, mastery: { needed: 0, have: null, short: false }, missing: [] }); continue; }
-      const ctx = { missing: new Map(), blueprints: new Set(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered, bought: opts && opts.bought };
+      const ctx = { missing: new Map(), blueprints: new Set(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered, bought: opts && opts.bought, comesWith: opts && opts.comesWith };
       const tree = expand(goal.item, Math.max(1, Number(goal.count) || 1), index, stock, ctx, 0, [], false);
       const short = Math.max(0, ctx.credits - creditsLeft);
       creditsLeft = Math.max(0, creditsLeft - ctx.credits);
@@ -142,6 +164,7 @@
     const walk = n => {
       if (!n || n.missing <= 0) return;
       if (n.market) { buy.push(n); return; }
+      if (n.via) { n.children.forEach(walk); return; }
       if (!n.recipe) { gather.push(n); return; }
       n.children.forEach(walk);
       if (n.children.every(c => c.ready && !c.building)) build.push(n);
@@ -339,6 +362,8 @@
     const got = new Map();
     const walk = n => {
       if (!n) return;
+      // ("Any item can be a goal") It comes with other gear: that gear's path, then a closing step saying so.
+      if (n.via && n.children && n.children.length) { for (const c of n.children) walk(c); steps.push({ kind: 'with', id: n.id, from: n.via, also: (n.viaAll || []).slice(1) }); return; }
       if (n.missing <= 0) { if (n.building > 0) steps.push({ kind: 'wait', id: n.id, count: n.building }); return; }
       if (n.market) { steps.push({ kind: 'buy', id: n.id, count: n.missing, each: n.market.each, credits: n.market.credits }); return; }
       if (!n.recipe) {
@@ -391,7 +416,155 @@
     return { buy, how, licence: (file && file._licence) || '' };
   }
 
-  const api = { acquisitionIndex, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
+  // ---------- Every way a thing is got ("Any item can be a goal", 2026-12-18) ----------
+  // The owner: "Any item can be a goal, the path towards completing a goal just has to be true to how an item is acquired."
+  // Only what Pantheon's own data says is a way; where it says nothing, the wiki's line is shown and the path is unknown.
+
+  // What gear comes with other gear, from three readings, the game data's first:
+  //   1. a companion's description names its weapon ("... utilizing the Vulklok sniper rifle" on Diriga), longest name first
+  //      so "Burst Laser Prime" is not also read as "Burst Laser";
+  //   2. a weapon with no slot of its own and a companion's very name (a Predasite's or Vulpaphyla's claws);
+  //   3. the wiki's Acquisition line "automatically acquired upon obtaining Nautilus" (or claiming, purchasing, crafting):
+  //      the gear it names in that sentence, in the order named ("either the Voidrig or the Bonewidow").
+  // rows: the catalogue ({ id, name, category, file, entry }); acqFile: app/data/wiki/acquisition.json's data.
+  // Returns Map(item id -> { ids: [what it comes with], from: 'game' | 'wiki', text (the wiki's sentence) }).
+  const COMPANION = /^Companion$/;
+  const CARRIED = /^(Companion weapon|Primary|Secondary|Melee|Arch-gun|Arch-melee)$/;
+  const HOLDER = /^(Warframe|Companion|Archwing|Necramech|Amp|Primary|Secondary|Melee|Arch-gun|Arch-melee|Companion weapon)$/;
+  const COMES_LINE = /\bautomatically acquired upon (?:obtaining|claiming|purchasing|crafting|building)\b([^.]*)/i;
+  const escapeRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The names in text, longest first, each read once (its words are blanked once read): [{ name, at }] in text order.
+  function namesIn(text, names) {
+    let rest = ' ' + String(text || '') + ' ';
+    const found = [];
+    for (const n of names) {
+      const re = new RegExp('(^|[^A-Za-z0-9])' + escapeRe(n) + '(?![A-Za-z0-9])');
+      const m = re.exec(rest);
+      if (!m) continue;
+      const at = m.index + m[1].length;
+      found.push({ name: n, at });
+      rest = rest.slice(0, at) + ' '.repeat(n.length) + rest.slice(at + n.length);
+    }
+    return found.sort((a, b) => a.at - b.at);
+  }
+  function comesWithIndex(rows, acqFile) {
+    const out = new Map();
+    const list = (rows || []).filter(r => r && r.id && r.name);
+    const byName = new Map();
+    for (const r of list) if (HOLDER.test(r.category)) { const k = r.name; if (!byName.has(k)) byName.set(k, []); byName.get(k).push(r); }
+    const carried = [...new Set(list.filter(r => CARRIED.test(r.category) && r.entry && (r.entry.sentinel || r.category === 'Companion weapon')).map(r => r.name))].sort((a, b) => b.length - a.length);
+    const put = (id, ids, from, text) => { const key = plainId(id); if (!out.has(key) && ids.length) out.set(key, { ids: ids.map(plainId), from, text: text || '' }); };
+    // 1. Companions' descriptions.
+    for (const c of list) {
+      if (!COMPANION.test(c.category) || !c.entry || !c.entry.description) continue;
+      for (const hit of namesIn(c.entry.description, carried)) for (const w of byName.get(hit.name) || []) if (CARRIED.test(w.category)) put(w.id, [c.id], 'game');
+    }
+    // 2. A slotless weapon with a companion's name.
+    const companions = new Map();
+    for (const c of list) if (COMPANION.test(c.category) && !companions.has(c.name)) companions.set(c.name, c.id);
+    for (const w of list) if ((w.file === 'ExportWeapons' || w.list === 'ExportWeapons') && w.entry && w.entry.slot === undefined && companions.has(w.name)) put(w.id, [companions.get(w.name)], 'game');
+    // 3. The wiki's line.
+    const data = (acqFile && acqFile.data) || {};
+    const holders = [...byName.keys()].sort((a, b) => b.length - a.length);
+    for (const [name, lines] of Object.entries(data)) {
+      const own = byName.get(name);
+      if (!own) continue;
+      for (const line of Array.isArray(lines) ? lines : [lines]) {
+        const m = COMES_LINE.exec(String(line));
+        if (!m) continue;
+        const named = namesIn(m[1], holders.filter(h => h !== name)).map(h => (byName.get(h.name) || [])[0]).filter(Boolean);
+        if (named.length) for (const r of own) put(r.id, named.map(x => x.id), 'wiki', String(line));
+        break;
+      }
+    }
+    return out;
+  }
+
+  // The game's own shop list (app/data/game/vendor-prices.json's items: store item -> [{ at, credits, platinum, items,
+  // standing, rank, limit, weekly, random }]), for one item. A Nightwave intermission's shop, an event's and Baro's come
+  // and go ('timed'); the rest are always there.
+  const gameKey = id => vendorKey(id);
+  function gameShopOffers(items, id) {
+    if (!items) return [];
+    const list = items[gameKey(id)] || items[plainId(id)] || items[String(id)] || [];
+    return list.filter(o => o && o.at && !o.random).map(o => Object.assign({}, o, {
+      when: /^RadioLegion/.test(o.at) ? 'nightwave' : /VoidTrader|BaroKiTeer/i.test(o.at) ? 'baro' : /Event|Halloween|Valentines|WaterFight|Anniversary/i.test(o.at) ? 'event' : '' }));
+  }
+  // A game shop's tag in plain words: the wiki's name for it when there is one ("CetusSyndicate" -> "Ostrons"), else its
+  // tag's words ("PetVendorManifest" -> "Pet Vendor").
+  function gameShopName(tag, shopNames) {
+    if (shopNames && shopNames[tag]) return shopNames[tag];
+    if (/^RadioLegion/.test(tag)) return 'Nightwave Cred Offerings';
+    return String(tag).replace(/(Manifest|Syndicate)$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
+  }
+  // One game-shop offer in plain words: "Sold by Ostrons, rank 3, for 5,000 standing".
+  function gameShopText(o, shopNames, nameOf) {
+    const num = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+    const price = [];
+    if (o.standing && o.standing.cost > 0) price.push(num(o.standing.cost) + ' standing');
+    if (o.credits > 0) price.push(num(o.credits) + ' credits');
+    if (o.platinum > 0) price.push(num(o.platinum) + ' platinum');
+    for (const it of o.items || []) if (it && it.type) price.push(num(typeof it.count === 'object' ? it.count.max : it.count) + ' × ' + ((nameOf && nameOf(it.type)) || String(it.type).split('/').pop()));
+    const when = o.when === 'nightwave' ? ', while that Nightwave offering is up' : o.when === 'event' ? ', during its event' : o.when === 'baro' ? ', when Baro brings it' : '';
+    return 'Sold by ' + gameShopName(o.at, shopNames) + (o.rank > 0 ? ', rank ' + o.rank + (price.length ? ',' : '') : '') + (price.length ? ' for ' + price.join(' and ') : '') + (o.weekly ? ' (once a week)' : '') + when;
+  }
+
+  // Every way one thing is got, from what Pantheon holds. src: { name (the thing's name), index (recipeIndex), vendors
+  // (vendorIndex), gameShops (vendor-prices.json's items), comesWith(id), bought(id), how(id) (acquisitionIndex),
+  // drops(name) -> [source] (PantheonDrops.sourcesFor), quests (unlocks.json's quests), market (market.json's data),
+  // trade(name) -> { median } or null (a price asked from the trade site this visit) }.
+  // Returns [way], each { kind, ... }:
+  //   'build' (a Foundry recipe makes it), 'buy' (the Market sells it built for credits: each), 'with' (it comes with
+  //   ids), 'shop' (always sold: offer from the wiki's shops, or game from the game's list), 'baro' / 'timed' (sold only
+  //   when Baro visits, during an event or a Nightwave offering), 'drop' (sources) or 'vaulted' (only vaulted relics hold
+  //   it), 'quest' (a quest's reward: quest), 'plat' (the Market for platinum), 'trade' (other players: platinum),
+  //   'gone' (the wiki says it can no longer be got: text) and 'how' (the wiki's line, with no path Pantheon can follow).
+  // Only research a blueprint needs is not here: that is the blueprint's (researchText).
+  const REACH = new Set(['build', 'buy', 'with', 'shop', 'baro', 'timed', 'drop', 'vaulted', 'quest', 'plat', 'trade']);
+  function waysOf(id, src) {
+    const s = src || {}, ways = [], name = String(s.name || '');
+    id = plainId(id);
+    const made = s.index && s.index.byResult.get(id);
+    if (made && made.length) ways.push({ kind: 'build', recipe: made[0].uniqueName });
+    const bought = s.bought ? s.bought(id) : null;
+    if (bought && bought.each > 0) ways.push({ kind: 'buy', each: bought.each, text: bought.text || '' });
+    const comes = s.comesWith ? s.comesWith(id) : null;
+    if (comes && comes.ids && comes.ids.length) ways.push({ kind: 'with', ids: comes.ids.slice(), from: comes.from, text: comes.text || '' });
+    const offers = s.vendors ? offersFor(s.vendors, id) : [];
+    for (const o of offers) ways.push({ kind: !o.when ? 'shop' : o.when === 'baro' ? 'baro' : 'timed', offer: o });
+    // (The game's own list stands in where the wiki's shop pages sell nothing.)
+    if (!offers.length) for (const o of gameShopOffers(s.gameShops, id)) ways.push({ kind: !o.when ? 'shop' : o.when === 'baro' ? 'baro' : 'timed', game: o });
+    const sources = name && s.drops ? s.drops(name) || [] : [];
+    if (sources.length) ways.push({ kind: sources.every(x => x && x.vaulted) ? 'vaulted' : 'drop', sources });
+    const lower = name.toLowerCase();
+    if (lower) for (const [quest, q] of Object.entries(s.quests || {})) if ((q && q.reward || []).some(r => String(r).toLowerCase() === lower)) ways.push({ kind: 'quest', quest });
+    const m = s.market && name ? s.market[name] : null;
+    if (m && m.plat > 0) ways.push({ kind: 'plat', platinum: m.plat });
+    const t = s.trade && name ? s.trade(name) : null;
+    if (t && t.median > 0) ways.push({ kind: 'trade', platinum: t.median });
+    const h = s.how ? s.how(id) : null;
+    if (h && h.text) ways.push({ kind: h.gone ? 'gone' : 'how', text: h.text });
+    return ways;
+  }
+  // A way Pantheon can follow: anything but 'gone' and 'how'.
+  function reachable(ways) { return (ways || []).some(w => REACH.has(w.kind)); }
+  // A way in plain words, for the kinds the page does not word itself (it words the wiki's shop offers and the drops).
+  // nameOf(id) -> name; shopNames: the wiki's shop names by tag.
+  function wayText(w, nameOf, shopNames) {
+    const nm = id => (nameOf && nameOf(id)) || String(id).split('/').pop();
+    const num = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+    switch (w && w.kind) {
+      case 'with': return 'Comes with ' + w.ids.map(nm).join(' or ') + ': owning ' + (w.ids.length > 1 ? 'any of them' : 'it') + ' finishes this';
+      case 'quest': return 'A reward of the quest ' + w.quest;
+      case 'plat': return 'The Market sells it for ' + num(w.platinum) + ' platinum';
+      case 'trade': return 'Trade with players: about ' + num(w.platinum) + ' platinum (the trade site\'s median)';
+      case 'gone': return 'Can no longer be got';
+      case 'shop': case 'baro': case 'timed': return w.game ? gameShopText(w.game, shopNames, nameOf) : '';
+      default: return '';
+    }
+  }
+
+  const api = { acquisitionIndex, comesWithIndex, waysOf, reachable, wayText, gameShopOffers, gameShopText, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGoals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

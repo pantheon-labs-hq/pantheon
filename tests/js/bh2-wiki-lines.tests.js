@@ -70,7 +70,7 @@
       ganeshaUnknownGoal(gift) && /^Got another way: how is below\./.test(ganeshaHeadline(gift)) && ganeshaHowTo(GIFT).text === wiki.data['Made Up Gift Sword'][0] &&
       ganeshaUnknownGoal(old) && /^It can no longer be got: the wiki says only Founders had it\./.test(ganeshaHeadline(old)) &&
       ganeshaUnknownGoal(none) && ganeshaHeadline(none).indexOf(GANESHA_NO_WAY) === 0 && known.unknown === 3 && plan.credits.needed === 50000 &&
-      ganeshaWayText(GIFT) === 'Got another way (the wiki says how)' && ganeshaWayText(OLD) === 'Can no longer be got' && ganeshaWayText(NONE) === GANESHA_NO_WAY;
+      ganeshaWayText(GIFT) === 'Got another way (the wiki says how); the path is unknown' && ganeshaWayText(OLD) === 'Can no longer be got' && ganeshaWayText(NONE) === GANESHA_NO_WAY;
   }));
 
   T('Wiki lines on Ganesha: a modular part (no slot) and a sentinel\'s own weapon are parts that come with other gear; the Lex and a rifle are not', () =>

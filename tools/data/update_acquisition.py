@@ -1,14 +1,15 @@
-"""Developer tool: reads how a weapon is got from its page on the WARFRAME Wiki, for the weapons Pantheon's own data
+"""Developer tool: reads how gear is got from its page on the WARFRAME Wiki, for the gear Pantheon's own data
 (shops, labs, drop tables, the Market table) says nothing about, into app/data/wiki/acquisition.json.
 
     py -3 -I tools/data/update_acquisition.py
 
-Reads:  https://wiki.warframe.com/api.php : the wikitext of one page a weapon in NAMES (about 30 requests, a third of
+Reads:  https://wiki.warframe.com/api.php : the wikitext of one page an item in NAMES (about 60 requests, a third of
         a second apart; no personal data; client name "PantheonDataTool").
 Writes: app/data/wiki/acquisition.json
         { _licence, readAt, data: { "<weapon>": ["<line>", ...] } }
         The first lines of the page's Acquisition section (at most 3, each at most 320 characters), as plain text.
-Refuses: nothing is written when fewer than 20 weapons give a line (the wiki answered with something else).
+Refuses: nothing is written when fewer than 20 items give a line (the wiki answered with something else). A page that
+        gives no line keeps the line the file had for it.
 
 NAMES is the list the weapon planner's "Getting it" line had nothing for on the 2026-10-28 game data (session s50:
 every primary, secondary and melee weapon a Warframe can carry, less the ones a shop, lab, drop table or the Market
@@ -29,7 +30,14 @@ AGENT = "PantheonDataTool/1.0"
 NAMES = ["Strun Wraith", "Strun", "Snipetron Vandal", "MK1-Braton", "Braton", "Dex Furis", "Lato", "Lato Prime", "Lex", "Sicarus",
          "Skiajati", "War", "Dex Nikana", "Dex Dakra", "Dark Split-Sword", "Skana Prime", "Latron Wraith", "Thornbak", "Dex Sybaris",
          "Aklato", "Haalvu", "Paracesis", "MK1-Strun", "MK1-Paris", "MK1-Kunai", "MK1-Furis", "MK1-Furax", "MK1-Bo",
-         "Twin Vipers Wraith", "Karak Wraith", "Dera Vandal"]
+         "Twin Vipers Wraith", "Karak Wraith", "Dera Vandal",
+         # ("Any item can be a goal", 2026-12-18) gear Ganesha's goals found no way to get on the 2026-12-17 game data:
+         # companion weapons no sentinel's description names, the Kubrows, Kavats, Predasites and Vulpaphylas, and the rest.
+         "Akaten", "Batoten", "Lacerten", "Burst Laser", "Laser Rifle", "Prime Laser Rifle", "Prisma Burst Laser", "Stinger",
+         "Sweeper", "Sweeper Prime", "Verglas", "Adarza Kavat", "Smeeta Kavat", "Vasca Kavat", "Chesa Kubrow", "Huras Kubrow",
+         "Raksa Kubrow", "Sahasa Kubrow", "Sunika Kubrow", "Helminth Charger", "Medjay Predasite", "Pharaoh Predasite",
+         "Vizier Predasite", "Crescent Vulpaphyla", "Panzer Vulpaphyla", "Sly Vulpaphyla", "Excalibur Prime", "Mausolon",
+         "War Prime"]
 # The game data's name where the wiki's page has another.
 PAGE = {"MK1-Braton": "Mk1-Braton", "MK1-Strun": "Mk1-Strun", "MK1-Paris": "Mk1-Paris", "MK1-Kunai": "Mk1-Kunai", "MK1-Furis": "Mk1-Furis",
         "MK1-Furax": "Mk1-Furax", "MK1-Bo": "Mk1-Bo"}
@@ -86,6 +94,12 @@ def lines_of(wikitext):
 
 def main():
     found, missing = {}, []
+    # A page that gives no line this time (moved, or the wiki answered with something else) keeps the line read before.
+    try:
+        with open(OUT, encoding="utf-8") as f:
+            before = json.load(f).get("data", {})
+    except (OSError, ValueError):
+        before = {}
     for name in NAMES:
         try:
             text = get({"action": "parse", "page": PAGE.get(name, name), "prop": "wikitext", "redirects": 1}).get("parse", {}).get("wikitext", {}).get("*", "")
@@ -95,14 +109,17 @@ def main():
         got = lines_of(text)
         if got:
             found[name] = got
+        elif before.get(name):
+            found[name] = before[name]
+            missing.append(name + " (kept the earlier line)")
         else:
             missing.append(name)
         time.sleep(0.3)
-    print(len(found), "weapons with lines; nothing found on:", missing or "none")
+    print(len(found), "items with lines; nothing found on:", missing or "none")
     if len(found) < 20:
         print("Too few: nothing written.")
         return 1
-    doc = {"_licence": "WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0: the first lines of each weapon page's Acquisition section.",
+    doc = {"_licence": "WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0: the first lines of each item page's Acquisition section.",
            "readAt": int(time.time() * 1000), "data": found}
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)

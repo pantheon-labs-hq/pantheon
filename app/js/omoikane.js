@@ -384,7 +384,7 @@ function renderOmoikane() {
   if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(omoikaneRedraw);
   const c = PantheonOmoikane.counsel(active, index, account, { gathered, masteryOf, name: ganeshaName, offers: ganeshaOffers, found, creditsPerDay: pace,
     noWay: typeof ganeshaNoWay === 'function' ? ganeshaNoWay : undefined,   // ("Offer marked, fill later") goals with no known recipe or shop
-    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
+    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined, comesWith: typeof ganeshaComesWith === 'function' ? ganeshaComesWith : undefined });
 
   // ---------- Do next ----------
   const open = page => el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => show(page) }, 'Open ' + OMOIKANE_PAGE_NAME[page]);

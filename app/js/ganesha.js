@@ -8,6 +8,7 @@ let ganeshaOpen = {};         // goal id -> its "what it takes" table is open
 let ganeshaMessage = '';
 let ganeshaIndexFor = null, ganeshaIndex = null;   // the recipe index of the loaded game data
 let ganeshaVendors = null;    // where things are sold (app/data/wiki/vendors.json); null = not asked yet, false = being read or not there
+let ganeshaVendorsFile = null; // that file's data (its shops' names)
 let ganeshaMarket = null;     // the Market's prices by name (app/data/wiki/market.json); null = not asked yet, false = being read or not there
 let ganeshaBaro = null;       // Baro's visit from the world state (/api/traders); null = not asked yet, false = none
 let ganeshaResearch = null;   // clan dojo research by name (app/data/wiki/research.json); null = not asked yet, false = being read or not there
@@ -32,8 +33,47 @@ async function loadGaneshaAcquisition() {
 }
 function ganeshaAcquisition() {
   if (!ganeshaAcqFile || typeof catalogue === 'undefined' || !catalogue) return null;
-  if (ganeshaAcqFor !== catalogue) { ganeshaAcq = PantheonGoals.acquisitionIndex(ganeshaAcqFile, catalogue.filter(r => GANESHA_GEAR.test(r.category) && !ganeshaPartOnly(r))); ganeshaAcqFor = catalogue; }
+  // ("Any item can be a goal") Every piece of gear, companion weapons too: their lines say what they come with.
+  if (ganeshaAcqFor !== catalogue) { ganeshaAcq = PantheonGoals.acquisitionIndex(ganeshaAcqFile, catalogue.filter(r => GANESHA_GEAR.test(r.category))); ganeshaAcqFor = catalogue; }
   return ganeshaAcq;
+}
+// ("Any item can be a goal", 2026-12-18) What gear comes with other gear (Artax with Taxon): PantheonGoals.comesWithIndex
+// over the catalogue and the wiki's lines; PantheonGoals.plan's opts.comesWith.
+let ganeshaWithIdx = null, ganeshaWithFor = null;
+function ganeshaComesWith(id) {
+  if (typeof catalogue === 'undefined' || !catalogue) return null;
+  const key = ganeshaAcqFile ? 'wiki' : 'game';
+  if (!ganeshaWithFor || ganeshaWithFor.cat !== catalogue || ganeshaWithFor.key !== key) { ganeshaWithIdx = PantheonGoals.comesWithIndex(catalogue, ganeshaAcqFile || null); ganeshaWithFor = { cat: catalogue, key }; }
+  return ganeshaWithIdx.get(PantheonGoals.plainId(id)) || null;
+}
+// The game's own shop list (app/data/game/vendor-prices.json's items), shared with main.js's purchaseGameData; null = not
+// asked yet, false = being read or not there.
+let ganeshaGameShops = null;
+async function loadGaneshaGameShops() {
+  ganeshaGameShops = false;
+  try {
+    if (typeof purchaseGameData !== 'undefined' && purchaseGameData) ganeshaGameShops = purchaseGameData.items || false;
+    else { const a = await fetch('/data/game/vendor-prices.json'); if (a.ok) ganeshaGameShops = ((await a.json()) || {}).items || false; }
+  } catch (e) { ganeshaGameShops = false; }
+  return ganeshaGameShops;
+}
+// The wiki's shop names by tag, for the game list's offers.
+function ganeshaShopNames() { return ganeshaVendorsFile && ganeshaVendorsFile.shops ? Object.fromEntries(Object.entries(ganeshaVendorsFile.shops).map(([k, v]) => [k, v && v.name])) : null; }
+// Every way a thing is got (PantheonGoals.waysOf), from every table the page has read.
+function ganeshaWays(id) {
+  const plain = PantheonGoals.plainId(id);
+  const drops = typeof dropIndex !== 'undefined' && dropIndex ? n => PantheonDrops.sourcesFor(dropIndex, n) : null;
+  // A trade price only when Seshat's "Get prices" asked one this visit: Ganesha never asks the trade site itself.
+  const trade = typeof seshatPrices !== 'undefined' && seshatPrices ? n => seshatPrices[n] || null : null;
+  return PantheonGoals.waysOf(plain, { name: ganeshaName(plain), index: ganeshaIndex, vendors: ganeshaVendors || null, gameShops: ganeshaGameShops || null,
+    comesWith: ganeshaComesWith, bought: ganeshaBought, how: ganeshaHowTo, drops, quests: typeof wiki !== 'undefined' && wiki && wiki.unlocks ? wiki.unlocks.quests : null,
+    market: ganeshaMarket || null, trade });
+}
+// The ways the page does not word elsewhere (what it comes with, quests, the game's shop list, platinum, trading), as text.
+function ganeshaOtherWays(id, ways) {
+  const shown = new Set(['build', 'buy', 'drop', 'vaulted', 'how']);
+  return (ways || ganeshaWays(id)).filter(w => !shown.has(w.kind) && !(w.offer)).map(w => PantheonGoals.wayText(w, ganeshaName, ganeshaShopNames())).filter(Boolean)
+    .filter((t, i, a) => a.indexOf(t) === i).slice(0, 4).join('; ');
 }
 // Gear nothing makes that the Market sells built for credits: { each, text } (PantheonGoals.plan's opts.bought).
 function ganeshaBought(id) { const a = ganeshaAcquisition(); return (a && a.buy.get(PantheonGoals.plainId(id))) || null; }
@@ -73,7 +113,7 @@ function ganeshaOfferText(o, id) {
 }
 async function loadGaneshaVendors() {
   ganeshaVendors = false;
-  try { const a = await fetch('/data/wiki/vendors.json'); if (a.ok) ganeshaVendors = PantheonGoals.vendorIndex((await a.json()).data); } catch (e) { ganeshaVendors = false; }
+  try { const a = await fetch('/data/wiki/vendors.json'); if (a.ok) { ganeshaVendorsFile = (await a.json()).data; ganeshaVendors = PantheonGoals.vendorIndex(ganeshaVendorsFile); } } catch (e) { ganeshaVendors = false; }
   return ganeshaVendors;
 }
 
@@ -90,15 +130,69 @@ function ganeshaGathered(id) { const row = catalogueById && catalogueById.get(id
 // makes it and no shop in vendors.json sells it (the Market's credit blueprints, MK1 weapons, quest rewards, some
 // companions). It can be a goal, marked so, with no cost Pantheon would have to invent; owning it finishes it.
 const GANESHA_GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
-const GANESHA_NO_WAY = 'No known recipe or shop yet';
+const GANESHA_NO_WAY = 'No known way to get it yet';
+// ("Any item can be a goal") Kinds of things that are never goals: places, tables, abilities and other things no one
+// holds. Blueprints are left out too: a goal is the thing a blueprint builds.
+const GANESHA_NOT_ITEM = /^(Blueprint|Star chart node|Reward table|Helminth ability|Mod set|Focus way|Nightwave act|Endo)$/;
+// Kinds offered as goals even with no way Pantheon knows (marked so): what a player holds and counts. Others (cosmetics,
+// relic refinements, quest keys) are offered only with a way to get them.
+const GANESHA_HELD = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp|Mod|Arcane|Resource|Component|Gear|Railjack weapon|Railjack avionic)$/;
+// ("Any item can be a goal", 2026-12-18) Known now means any way Pantheon can follow (PantheonGoals.reachable): built,
+// bought, sold (always or when Baro, an event or Nightwave has it), dropped, a quest's reward, with other gear, the
+// Market's platinum or a trade price. What only the wiki's line describes, or what can no longer be got, stays unknown.
 function ganeshaNoWay(id) {
   if (!ganeshaIndex || ganeshaVendors === null || ganeshaAcqFile === null) return false;   // not known until the recipes, shops and wiki lines are read
-  return !ganeshaIndex.byResult.has(PantheonGoals.plainId(id)) && !(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, id).length) && !ganeshaBought(id);
+  return !PantheonGoals.reachable(ganeshaWays(id));
 }
-// How such gear is got, in a few words: the wiki's line says how (or that it can no longer be got), or nothing is known.
-function ganeshaWayText(id) { const h = ganeshaHowTo(id); return h ? (h.gone ? 'Can no longer be got' : 'Got another way (the wiki says how)') : GANESHA_NO_WAY; }
+// How a thing is got, in a few words, for the "add a goal" list.
+function ganeshaWayText(id) {
+  const ways = ganeshaWays(id), has = k => ways.find(w => w.kind === k);
+  if (has('build')) return '';
+  if (has('buy')) return 'bought built from the Market';
+  if (has('with')) return 'comes with ' + ganeshaOr(has('with').ids.map(ganeshaName));
+  if (has('shop')) return 'sold, not built';
+  if (has('quest')) return 'a quest reward (' + has('quest').quest + ')';
+  if (has('drop')) return 'drops';
+  if (has('vaulted')) return 'only in vaulted relics';
+  if (has('baro')) return 'Baro Ki’Teer brings it';
+  if (has('timed')) return 'sold only now and then (events, Nightwave)';
+  if (has('plat')) return 'the Market, for platinum';
+  if (has('trade')) return 'traded by players';
+  const h = ways.find(w => w.kind === 'gone' || w.kind === 'how');
+  return h ? (h.kind === 'gone' ? 'Can no longer be got' : 'Got another way (the wiki says how); the path is unknown') : GANESHA_NO_WAY;
+}
+// Whether a catalogue row is offered in "Add a goal".
+// ("Offer marked, fill later") Gear with no recipe and no shop is offered too, marked.
+// ("Read the wiki lines too") Gear the Market sells built counts as known.
+// ("Any item can be a goal", 2026-12-18) Any thing a player can hold: every kind with a way Pantheon knows (dropped, a
+// quest's reward, with other gear, Baro, Nightwave and the rest), and gear, mods, resources and the like without one,
+// marked. Not offered: a part that only comes with a companion of its own name (a Predasite's claws) or goes into other
+// gear (a Zaw's strike); a copy of something offered under the same name and kind with no way of its own (a Conclave
+// copy, a second Grimoire); and, without a way, an orbiter decoration or display (offered like cosmetics, with a way).
+let ganeshaTwins = null, ganeshaTwinsFor = null;
+function ganeshaOffered(r) {
+  if (!r || r.category === 'Blueprint') return false;
+  const plain = PantheonGoals.plainId(r.id);
+  // (What the Foundry builds is offered whatever its kind, as before: the Tauron Strikes are Focus ways.)
+  if (ganeshaIndex && ganeshaIndex.byResult.has(plain)) return true;
+  const ways = ganeshaWays(r.id);
+  // (Kinds no one holds, such as reward tables or nodes, only when a shop sells something by that name, as before.)
+  if (GANESHA_NOT_ITEM.test(r.category)) return ways.some(w => w.offer || w.kind === 'buy');
+  // (A part a shop sells, or the Market sells built, is offered as before.)
+  if (ganeshaPartOnly(r) && !ways.some(w => w.offer || w.kind === 'buy')) { const w = ways.find(x => x.kind === 'with'); if (!(w && w.ids.some(p => ganeshaName(p) !== r.name))) return false; }
+  if (PantheonGoals.reachable(ways)) return true;
+  if (!GANESHA_HELD.test(r.category) || /\/(ShipDecos|PhotoBooth)\//.test(r.id)) return false;
+  // A copy: another row of this name and kind has a recipe or a way.
+  if (typeof catalogue !== 'undefined' && catalogue && ganeshaTwinsFor !== catalogue) {
+    ganeshaTwins = new Map();
+    for (const x of catalogue) { const k = x.category + '|' + x.name; ganeshaTwins.set(k, (ganeshaTwins.get(k) || []).concat([x])); }
+    ganeshaTwinsFor = catalogue;
+  }
+  const twins = ganeshaTwins && ganeshaTwinsFor === catalogue ? (ganeshaTwins.get(r.category + '|' + r.name) || []).filter(x => x !== r) : [];
+  return !twins.some(x => (ganeshaIndex && ganeshaIndex.byResult.has(PantheonGoals.plainId(x.id))) || PantheonGoals.reachable(ganeshaWays(x.id)));
+}
 // A goal of a plan (PantheonGoals.plan) that is still open and has no known way to get it.
-function ganeshaUnknownGoal(g) { return !!(g && g.goal && g.tree && !g.done && !g.coming && !g.tree.recipe && ganeshaNoWay(g.goal.item)); }
+function ganeshaUnknownGoal(g) { return !!(g && g.goal && g.tree && !g.done && !g.coming && !g.tree.recipe && !g.tree.via && !g.tree.market && ganeshaNoWay(g.goal.item)); }
 // A plan's "still to get" without what only the unknown goals ask for (their item has no known way or cost), and how
 // many such goals there are. The goals' credits need no change: a goal with no recipe adds none.
 function ganeshaKnownMissing(plan) {
@@ -115,7 +209,7 @@ function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefg
 function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
 function ganeshaName(id) {
-  const row = catalogueById && (catalogueById.get(id) || catalogueById.get(String(id).replace('/Lotus/', '/Lotus/StoreItems/')));
+  const row = typeof catalogueById !== 'undefined' && catalogueById && (catalogueById.get(id) || catalogueById.get(String(id).replace('/Lotus/', '/Lotus/StoreItems/')));
   return row ? row.name : ((typeof guessedName === 'function' && guessedName(id)) || String(id).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'));
 }
 // Where a missing thing is sold: the first two offers (always-sold and cheapest first), as short text.
@@ -132,7 +226,9 @@ function ganeshaSold(id) {
 function ganeshaSources(id) {
   const sold = ganeshaSold(id);
   const dropped = ganeshaDrops(id);
-  return [sold, dropped].filter(Boolean).join('. Drops: ');
+  // ("Any item can be a goal") Then the other ways: what it comes with, a quest, the game's shop list, platinum, trading.
+  const other = ganeshaIndex ? ganeshaOtherWays(id) : '';
+  return [[sold, dropped].filter(Boolean).join('. Drops: '), other].filter(Boolean).join('. ');
 }
 function ganeshaDrops(id) {
   if (!dropIndex) return '';
@@ -154,11 +250,15 @@ function ganeshaHeadline(g) {
     return (h ? 'Got another way: how is below' : GANESHA_NO_WAY) + mr + '. Pantheon shows no cost it cannot know; owning it finishes the goal.';
   }
   const bits = [];
+  // ("Any item can be a goal") It comes with other gear: that gear is the path.
+  if (g.tree && g.tree.via) bits.push('Comes with ' + ganeshaOr((g.tree.viaAll || [g.tree.via]).map(ganeshaName)) + ': owning ' + ((g.tree.viaAll || []).length > 1 ? 'one' : 'it') + ' finishes this goal');
+  // Nothing builds it: it is got as it is (dropped, sold, a quest's reward); where from is on the path below.
+  else if (g.tree && !g.tree.recipe && !g.tree.market && g.missing.length) bits.push('Get it as it is: ' + (ganeshaWayText(g.goal.item) || 'see the path below'));
   if (g.mastery.short) bits.push('Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')');
   // ("Read the wiki lines too") Gear the Market sells built: a purchase, with no build.
   if (g.tree && g.tree.market) bits.push('Buy it built from the Market: ' + ganeshaNumber(g.tree.market.credits) + ' credits');
   else if (g.ready) bits.push('Ready to build: you have every part');
-  else if (g.missing.length) bits.push(g.missing.length + (g.missing.length === 1 ? ' thing' : ' things') + ' to get');
+  else if (g.missing.length && (g.tree.recipe || g.tree.via)) bits.push(g.missing.length + (g.missing.length === 1 ? ' thing' : ' things') + ' to get');
   if (g.creditsShort) bits.push(ganeshaNumber(g.creditsShort) + ' credits short');
   if (g.seconds) bits.push(PantheonGoals.duration(g.seconds) + ' to build');
   return bits.join(' · ');
@@ -177,6 +277,7 @@ function renderGanesha() {
   if (ganeshaAcqFile === null) loadGaneshaAcquisition().then(ganeshaRedraw);
   if (ganeshaBaro === null) loadGaneshaBaro().then(ganeshaRedraw);
   if (ganeshaResearch === null) loadGaneshaResearch().then(ganeshaRedraw);
+  if (ganeshaGameShops === null) loadGaneshaGameShops().then(ganeshaRedraw);
   if (ganeshaGoals === null) { loadGaneshaGoals().then(ganeshaRedraw); parts.push(el('p', { class: 'dim' }, 'Reading your goals…')); return parts; }
 
   if (!account) parts.push(el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
@@ -185,20 +286,16 @@ function renderGanesha() {
   // Plan 22 (s48): the page is picture-led. A thing's picture by its game id (a quiet blank when the game has none).
   const pic = (id, size, label) => (typeof itemPicture === 'function' ? itemPicture(id, size, label) : null);
   // ---------- Add a goal ----------
-  const box = el('input', { class: 'field', type: 'search', placeholder: 'A Warframe, weapon or anything else the Foundry builds', 'aria-label': 'Find something to set as a goal', value: ganeshaSearch });
+  const box = el('input', { class: 'field', type: 'search', placeholder: 'Any item: a Warframe, a weapon, a mod, a resource…', 'aria-label': 'Find something to set as a goal', value: ganeshaSearch });
   const results = el('div', {});
   const drawResults = () => {
     const text = box.value.trim();
     if (text.length < 2) { results.replaceChildren(); return; }
-    const sold = r => !!(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, r.id).length);
     // (BH2-002) Every match, ranked as "Go to" ranks (the name itself, then names that start with the text), before the
     // first 12 are kept: in name order "Lex" never reached the list behind Aklex and its skins.
-    // ("Offer marked, fill later") Gear with no recipe and no shop is offered too, marked.
-    // ("Read the wiki lines too") Gear the Market sells built counts as known; parts that come with other gear are left out.
-    const known = r => index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r) || !!ganeshaBought(r.id);
-    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (known(r) || (GANESHA_GEAR.test(r.category) && !ganeshaPartOnly(r)))), text).slice(0, 12);
-    if (!hits.length) { results.replaceChildren(el('p', { class: 'dim' }, 'Nothing the Foundry builds or a shop sells matches "' + text + '". Things that only drop have neither a recipe nor a shop, so they cannot be a goal yet.')); return; }
-    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : ganeshaBought(r.id) ? ' · bought built from the Market' : known(r) ? ' · sold, not built' : ' · ' + ganeshaWayText(r.id)) + ' ',
+    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(ganeshaOffered), text).slice(0, 12);
+    if (!hits.length) { results.replaceChildren(el('p', { class: 'dim' }, 'Nothing you can hold matches "' + text + '", or Pantheon knows no way to get it.')); return; }
+    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : ' · ' + ganeshaWayText(r.id)) + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + r.name + ' as a goal', onclick: async () => {
         try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: PantheonGoals.plainId(r.id), count: 1 }); ganeshaSearch = ''; ganeshaMessage = r.name + ' is now a goal.'; await loadGaneshaGoals(); }
         catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
@@ -226,7 +323,7 @@ function renderGanesha() {
   const gathered = ganeshaGathered;
   // The mastery rank a thing asks for, from the game data.
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: ganeshaBought });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: ganeshaBought, comesWith: ganeshaComesWith });
   const save = async (goal, change) => {
     try { await postJson('/api/goals/save', Object.assign({}, goal, change)); await loadGaneshaGoals(); ganeshaMessage = ''; } catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
     ganeshaRedraw();
@@ -267,7 +364,7 @@ function renderGanesha() {
       table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'What it takes'), el('th', {}, 'Need'), el('th', {}, 'Have'), el('th', {}, 'Missing'), el('th', {}, 'Where from')));
       for (const row of PantheonGoals.rows(g.tree)) {
         const n = row.node;
-        const where = n.missing <= 0 ? '' : n.market ? 'Buy it built from the Market: ' + ganeshaNumber(n.market.credits) + ' credits' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
+        const where = n.missing <= 0 ? '' : n.via ? 'Comes with ' + ganeshaOr((n.viaAll || [n.via]).map(ganeshaName)) + ': get ' + ganeshaName(n.via) : n.market ? 'Buy it built from the Market: ' + ganeshaNumber(n.market.credits) + ' credits' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
           : (ganeshaSources(n.id) || (n.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : 'No drop listed')) + (n.alsoBuildable ? ' (the Foundry can also build it)' : '');
         table.append(el('tr', {}, el('td', {}, '   '.repeat(row.depth), pic(n.id, 's', ''), ' ' + ganeshaName(n.id)), el('td', {}, ganeshaNumber(n.need)), el('td', {}, ganeshaNumber(n.have)),
           el('td', {}, n.missing > 0 ? ganeshaNumber(n.missing) : n.building ? 'in the Foundry' : '✓'), el('td', { class: 'dim' }, where)));
@@ -285,6 +382,7 @@ function renderGanesha() {
         : s.kind === 'junction' ? (s.resource ? 'Reach ' + ganeshaOr(s.planets) + ' on the Star Chart: ' + ganeshaName(s.resource) + ' drops only on planets you have not reached'
           : 'Open the ' + s.planets[0] + ' Junction on the Star Chart' + (s.quest ? ' (' + s.quest + ' asks it)' : ''))
         : s.kind === 'credits' ? 'Earn ' + ganeshaNumber(s.count) + ' more credits'
+        : s.kind === 'with' ? ganeshaName(s.id) + ' comes with ' + ganeshaOr([s.from].concat(s.also || []).map(ganeshaName)) + ': owning ' + (s.also && s.also.length ? 'one' : 'it') + ' finishes this goal'
         : s.kind === 'wait' ? 'Wait for ' + ganeshaName(s.id) + ': it is in the Foundry'
         : s.kind === 'buy' ? 'Buy ' + (s.count > 1 ? ganeshaNumber(s.count) + ' \u00d7 ' : '') + ganeshaName(s.id) + ' built from the Market for ' + ganeshaNumber(s.credits) + ' credits'
         : s.kind === 'get' ? 'Get ' + (s.count > 1 ? ganeshaNumber(s.count) + ' \u00d7 ' : '') + ganeshaName(s.id) + (s.blueprint && !/blueprint/i.test(ganeshaName(s.id)) ? ' (blueprint)' : '')
@@ -453,7 +551,9 @@ function renderGanesha() {
     el('p', { class: 'dim' }, 'What Ganesha counts: the game\'s own recipes (blueprint, parts, credits, build time), what your account holds, and the drop tables and the wiki\'s shop pages for where a missing thing drops or is sold.'),
     el('p', { class: 'dim' }, 'Goals are served in order: the first takes what it needs from what you own, the next takes from what is left, so nothing is counted twice. Build time is the longest chain of builds, since a part has to finish before what it goes into.'),
     el('p', { class: 'dim' }, 'Buying: each thing still missing that a shop always sells is priced at its cheapest always-sold offer. Offers that come and go (Baro, events, rotations) are shown but left out of the sums.'),
-    el('p', { class: 'dim' }, 'Not counted yet: how long gathering takes, trading with players, things that only drop (no recipe and no shop), and what a quest has to unlock first.')));
+    el('p', { class: 'dim' }, 'Any item can be a goal, by the way it is really got: built, bought from the Market, sold in a shop (Baro, events and Nightwave only when they have it), dropped (where is shown), a quest\'s reward, or with other gear (a sentinel\'s weapon comes with the sentinel: owning that finishes the goal). Platinum and trade prices are shown, not added up.'),
+    el('p', { class: 'dim' }, 'Where Pantheon\'s data says nothing, the wiki\'s own line is shown and the path is unknown: such a goal adds nothing to the sums. Gear that can no longer be got (Founders) says so.'),
+    el('p', { class: 'dim' }, 'Not counted yet: how long gathering takes, and what a quest has to unlock first.')));
   return parts;
 }
 
