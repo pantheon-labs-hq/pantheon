@@ -124,6 +124,12 @@ async function cephalonBuilds() {
   } catch (e) { /* no builds to tell of */ }
   return out;
 }
+// (BH3-012) Cephalon plans once per question: it waits until Ganesha's shop list and wiki lines are read, so a goal
+// is not called "no known way" only because they were still being read.
+async function cephalonGoalNeedsRead() {
+  if (typeof ganeshaTablesRead === 'function') { try { await ganeshaTablesRead(); } catch (e) { /* planned with what is there */ } }
+  return cephalonGoalNeeds();
+}
 // (s52) What each open goal still needs, from the same plan Ganesha and Seshat show.
 function cephalonGoalNeeds() {
   try {
@@ -336,7 +342,7 @@ async function cephalonContext() {
     cycles: live ? K.cycles(world, now).map(c => ({ name: c.name, state: c.state, next: c.next, changes: kairosIn(c.to, now) })) : [],
     page: cephalonPage(),
     dropsFor: name => (typeof dropIndex !== 'undefined' && dropIndex ? PantheonDrops.sourcesFor(dropIndex, name) : []),
-    builds: await cephalonBuilds(), goalNeeds: cephalonGoalNeeds(),
+    builds: await cephalonBuilds(), goalNeeds: await cephalonGoalNeedsRead(),
     // (s57) The player's own things.
     gear: cephalonGear, modValues: cephalonModValues, helminth: await cephalonHelminth(), foundry: cephalonFoundry()
   };

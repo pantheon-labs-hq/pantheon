@@ -126,4 +126,14 @@
     try { const ids = kairosWanted().map(w => w.id); return !ids.includes(LEX) && ids.includes(AKLEX); } finally { ganeshaGoals = saved; }
   }));
 
+  // (After the two reads above, which use the real ganeshaTablesRead.)
+  T('BH3-012 follow-up: Cephalon reads the goals\' needs only once the shop list and the wiki lines are read', () => tablesRead.then(() => true, () => true).then(() => {
+    let release, asked = 0, readFirst = null;
+    const tables = new Promise(r => { release = r; });
+    return withGlobals({ ganeshaTablesRead: () => { asked++; return tables; }, cephalonGoalNeeds: () => { if (readFirst === null) readFirst = false; return ['needs']; } }, () => {
+      const p = cephalonGoalNeedsRead();
+      return Promise.resolve().then(() => { const early = readFirst; readFirst = readFirst === null ? true : readFirst; release(true); return p.then(v => asked === 1 && early === null && v[0] === 'needs'); });
+    });
+  }));
+
 })(window.PantheonTest);
