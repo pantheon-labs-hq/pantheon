@@ -241,6 +241,27 @@
     } finally { await S.done(); }
   }));
 
+  T('Tour (BH3-014, 022): the box is drawn and works before the voices arrive, the words are said once they do, and a second start (or the offer) while one is starting adds nothing', inTurn(async () => {
+    const S = standIn();
+    try {
+      const v = S.voice(false);
+      const p1 = tourStart({ stops: three, speech: v });
+      const p2 = tourStart({ stops: three, speech: v });
+      tourOffer();
+      ok(!document.getElementById('tourOffer'), 'no offer over a tour that is starting');
+      await ticks(40);
+      eq(title(), 'One');
+      ok(tourUi.run && tourUi.run.on, 'Next, End and the keys work at once');
+      eq(v.spoken, []);
+      v.ready = true; v.heard.slice().forEach(f => f());
+      await Promise.all([p1, p2]); await ticks(10);
+      eq(v.spoken, ['One. First.']);
+      key(document.body, 'ArrowRight'); await tourUi.run.busy;
+      eq(title(), 'Two');   // one key listener: one stop on
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-018): a part scrolled out of its box is scrolled into view and shown, not skipped; a stop skipped for a missing part is not counted', inTurn(async () => {
     const S = standIn();
     try {

@@ -172,9 +172,25 @@ function tourVoices() {
     setTimeout(finish, 1500);
   });
 }
+// The voice is looked up beside the tour, not before it: the box, its buttons and the keys work at once, and the
+// first words are said when the voices come (the box was empty and dead for up to 1.5 s; bug hunt 3, BH3-022).
+function tourVoiceLookup() {
+  const lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+  tourUi.voice = undefined;
+  const s = tourSpeech();
+  const now = s && typeof s.getVoices === 'function' ? (s.getVoices() || []) : [];
+  if (now.length || !s) { tourUi.voice = PantheonTour.pickVoice(now, lang); tourUi.voiceReady = Promise.resolve(); return; }
+  tourUi.voiceReady = tourVoices().then(list => { tourUi.voice = PantheonTour.pickVoice(list, lang); });
+}
 function tourSay(text) {
   const s = tourSpeech();
   if (PantheonTour.isMuted(tourStore())) return;
+  if (tourUi.voice === undefined && tourUi.voiceReady) {
+    // Not known yet: said when the voices come, if the same stop is still shown.
+    const stop = tourUi.stop;
+    tourUi.voiceReady.then(() => { if (tourUi.voice !== undefined && tourUi.stop === stop && tourUi.run && tourUi.run.on) tourSay(text); });
+    return;
+  }
   if (!s || !tourUi.voice || typeof SpeechSynthesisUtterance === 'undefined') { tourNoVoice(); return; }
   try {
     const u = new SpeechSynthesisUtterance(text);
@@ -210,7 +226,9 @@ function tourOwnsKey(target) {
 // opts (for the tests): stops, the speech to use.
 async function tourStart(opts) {
   const o = opts || {};
-  if (tourUi.run && tourUi.run.on) return tourUi.run;
+  // One tour at a time, from the moment it starts (two quick starts left two key listeners; bug hunt 3, BH3-014).
+  if (document.documentElement.dataset.tour === 'on') return tourUi.run;
+  document.documentElement.dataset.tour = 'on';
   tourOfferClose();
   if (o.speech !== undefined) tourUi.speech = o.speech;
   tourUi.noVoiceSaid = false;
@@ -221,7 +239,6 @@ async function tourStart(opts) {
     front: typeof deskFront === 'function' && typeof desk !== 'undefined' && desk.on ? deskFront() : null,
     focus: document.activeElement
   };
-  document.documentElement.dataset.tour = 'on';
   tourBuild();
   tourUi.onKey = e => {
     if (!tourUi.run || !tourUi.run.on) return;
@@ -235,8 +252,7 @@ async function tourStart(opts) {
   tourUi.onMove = () => { cancelAnimationFrame(tourUi.frame); tourUi.frame = requestAnimationFrame(tourPlace); };
   window.addEventListener('resize', tourUi.onMove);
   window.addEventListener('scroll', tourUi.onMove, true);
-  const voices = await tourVoices();
-  tourUi.voice = PantheonTour.pickVoice(voices, (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+  tourVoiceLookup();
   tourUi.run = PantheonTour.run(o.stops || PantheonTour.STOPS, {
     layout: tourLayout, ai: () => typeof cephalonOn === 'function' && cephalonOn(), prepare: tourPrepare, here: tourWaitFor, draw: tourDraw, speak: tourSay, hush: tourHush, finish: tourFinish
   });
@@ -279,7 +295,7 @@ function tourEntryMount() {
 
 function tourOfferClose() { const o = document.getElementById('tourOffer'); if (o) o.remove(); }
 function tourOffer() {
-  if (PantheonTour.offerAnswered(tourStore()) || document.getElementById('tourOffer') || (tourUi.run && tourUi.run.on)) return;
+  if (PantheonTour.offerAnswered(tourStore()) || document.getElementById('tourOffer') || document.documentElement.dataset.tour === 'on') return;   // not over a tour, nor one starting (BH3-014)
   const side = tourSide();
   const answer = took => { PantheonTour.answerOffer(tourStore(), took ? 'took' : 'declined'); tourOfferClose(); if (took) tourStart(); };
   const offer = el('div', { class: 'tour-offer tour-' + side, id: 'tourOffer' },
