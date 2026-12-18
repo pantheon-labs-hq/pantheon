@@ -129,4 +129,24 @@
     s.step();
     return /Could not load game data: HTTP 500/.test(s.note.textContent) && s.pending() === 0 && s.redraws === 0;
   });
+
+  // (Bug hunt 2, same files) BH2-007: the weapon strip's build line goes by the saved build, not the name being typed.
+  T('hephaestus strip (BH2-007): not saved until saved, then the name as saved, and redrawn after a save', () => {
+    const at = src.indexOf('function forgeStripBuildLine()'), end = src.indexOf('function renderHephaestus()');
+    if (at < 0 || end < at) return false;
+    const s = { forge: { buildId: null, name: 'Typed only' }, forgeBuilds: [{ id: 'b1', name: 'Saved name' }] };
+    const line = new Function('S', 'with (S) { ' + src.slice(at, end) + '\nreturn forgeStripBuildLine; }')(new Proxy(s, { has: (t, k) => k in t }));
+    const unsaved = line();
+    s.forge.buildId = 'b1';
+    const saved = line();
+    s.forgeBuilds = [];
+    return unsaved === 'Not saved as a build yet' && saved === 'Build: Saved name' && line() === 'Build: Typed only' && /if \(stripHook\.draw\) stripHook\.draw\(\);/.test(src);
+  });
+
+  // BH2-014 and BH2-015, read as text in the three bench files.
+  T('hephaestus saved builds (BH2-014, BH2-015): one mod is "1 mod", and a nameless Warframe build is refused', () => {
+    const frame = read('/js/hephaestus-frame.js') || '', companion = read('/js/hephaestus-companion.js') || '';
+    const plural = [src, frame, companion].every(t => !/\.length \+ ' mods'\)|\bmods \+ ' mods'\)|: 0\) \+ ' mods'\)/.test(t) && /=== 1 \? ' mod' : ' mods'/.test(t));
+    return plural && !/' build';/.test(frame) && /Give the build a name\./.test(frame) && /Give the build a name\./.test(companion) && /Give the build a name\./.test(src);
+  });
 })(window.PantheonTest);

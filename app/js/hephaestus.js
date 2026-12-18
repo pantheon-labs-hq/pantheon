@@ -1283,6 +1283,14 @@ function forgeWaitForData(node) {
   forgeWait.timer = setTimeout(tick, FORGE_WAIT_MS);
 }
 
+// (BH2-007) The weapon strip's line about the build: the saved build's name (as saved, not as being typed), or that it
+// is not saved. Goes by forge.buildId, which a save sets and a delete or "New build" clears.
+function forgeStripBuildLine() {
+  if (!forge.buildId) return 'Not saved as a build yet';
+  const saved = (forgeBuilds || []).find(b => b.id === forge.buildId);
+  return 'Build: ' + ((saved && saved.name) || forge.name);
+}
+
 function renderHephaestus() {
   const parts = [el('h1', {}, 'Hephaestus'), el('p', { class: 'lead' }, 'Try a weapon or Warframe build and see what it does: damage and time to kill for a weapon, survival and ability uptime for a Warframe.')];
   // (s53, audit N8) Said once at the top: without an account nothing here is marked as yours.
@@ -1307,6 +1315,9 @@ function renderHephaestus() {
   nameBox.addEventListener('input', () => { forge.name = nameBox.value; });
   notesBox.addEventListener('input', () => { forge.notes = notesBox.value; });
   const saveMsg = el('span', { class: 'dim', role: 'status' });
+  // (BH2-007) The weapon strip's "Build: <name>" line follows a save, a rename and a delete: drawLibrary calls this
+  // once the strip exists (set where the strip is made, below).
+  const stripHook = { draw: null };
   const save = async asNew => {
     if (!forge.weaponId) { saveMsg.textContent = 'Pick a weapon first.'; return; }
     if (!forge.name.trim()) { saveMsg.textContent = 'Give the build a name.'; nameBox.focus(); return; }
@@ -1354,6 +1365,7 @@ function renderHephaestus() {
     const btn = document.getElementById('forgeSaveBtn');
     if (btn) btn.textContent = forge.buildId ? 'Saved build: rename, describe' : 'Save build: name, describe';
     if (forgeShare.redraw) forgeShare.redraw();   // the share box lists the saved builds too
+    if (stripHook.draw) stripHook.draw();
     forgeFormaRedraw();
   }
   if (forgeBuilds === null) loadForgeBuilds().then(drawLibrary);
@@ -2574,12 +2586,13 @@ function renderHephaestus() {
   const weaponStrip = el('div', { class: 'weapon-strip no-names' });
   const weaponArea = el('div', { class: 'weapon-area' });
   let weaponViews = null, weaponShown, weaponOpen = null;
+  stripHook.draw = () => { const w = forge.weaponId && idx.byId.get(forge.weaponId); if (w && weaponShown) weaponLayout(w); };
   weaponLayout = w => {
     if (w) {
       weaponStrip.replaceChildren(...[
         typeof itemPicture === 'function' ? itemPicture(w.uniqueName, 'm', w.name) : null,
         el('div', { class: 'weapon-strip-text' }, el('b', { class: 'weapon-strip-name' }, w.name),
-          el('span', { class: 'dim' }, forge.name ? 'Build: ' + forge.name : 'Not saved as a build yet')),
+          el('span', { class: 'dim' }, forgeStripBuildLine())),
         el('button', { class: 'btn btn-secondary', type: 'button', title: 'Pick another weapon',
           onclick: () => { if (weaponViews) weaponViews.showTab('mods'); weaponBox.focus(); weaponBox.select(); } }, 'Change weapon')].filter(Boolean));   // (no picture: left out, not "null")
     }
