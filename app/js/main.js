@@ -1790,8 +1790,8 @@ function renderMuninn() {
 }
 
 // ---------- Play log (S3, EE.log) ----------
-const KIND_LABEL = { orbiter: 'Orbiter', hub: 'Hub', dojo: 'Dojo', railjack: 'Railjack', 'open world': 'Open world', duviri: 'Duviri', quest: 'Quest', mission: 'Mission', other: 'Other' };
-const MISSION_KINDS = ['mission', 'open world', 'railjack', 'duviri', 'quest'];
+const KIND_LABEL = { orbiter: 'Orbiter', hub: 'Hub', dojo: 'Dojo', railjack: 'Railjack', 'open world': 'Open world', duviri: 'Duviri', quest: 'Quest', nightwalk: 'Nightwalk', mission: 'Mission', other: 'Other' };
+const MISSION_KINDS = ['mission', 'open world', 'railjack', 'duviri', 'quest', 'nightwalk'];
 // DE's internal mission type names as the game shows them: one list for every page (PantheonKairos.missionType, s57;
 // MT_ARTIFACT confirmed on the owner's Disruption alert, 2026-11-23).
 function missionTypeLabel(t) {

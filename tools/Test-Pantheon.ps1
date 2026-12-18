@@ -3089,6 +3089,56 @@ info={
         $m = @($hubOld.missions)
         $hubOldLog -notmatch 'entering plains' -and $same -and $m.Count -eq 5 -and -not ($m | Where-Object { $null -ne $_.steelPath -or $_.faction -or $null -ne $_.minEnemyLevel -or $_.info })
     }
+    # (2026-12-18, parser 22, the owner: a Nightwalk is "Not Steel Path") A Nightwalk picked in a hub on the Steel Path
+    # star chart: the game names it " - THE STEEL PATH", its settings have no level aura and a normal mission's levels.
+    # The shape of the owner's Nightwalks of 2026-12-14 and 16 (the node and seed made up).
+    $nwLog = @'
+0.400 Sys [Diag]: Current time: Tue Nov 24 08:00:00 2026 [UTC: Tue Nov 24 15:00:00 2026]
+5.000 Sys [Info]: Logged in MadeUpTenno
+20.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF (FORNAX) (FornaxDocksHub1)
+20.100 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF (FORNAX)
+20.200 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp(4294967295) finished loading resources, connect mode=0
+23.000 Game [Info]: Init town game rules - hub level name: FornaxDocksHub1_HUB
+23.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+24.000 Sys [Info]: LotusHub HMSG_JOIN: channel=FORNAXDOCKSHUB1_AS_EN_4, hubIndex=4, localId=256, location=FornaxDocksHub1
+50.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH (TestNode116)
+55.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH
+60.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1
+71.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/MadeUp.lp(255) finished loading resources (client)
+71.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/MadeUp.lp(255) finished loading resources, connect mode=1
+72.900 Sys [Info]: Loading game rules: LotusTauMafiaNightwalkGameRules
+73.000 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo:
+info={
+    missionType=MT_NIGHT_WALK
+    faction=FC_TAU_SENTIENT
+    gameRules=/Lotus/Types/GameRules/LotusTauMafiaNightwalkGameRules
+    levelOverride=/Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk
+    difficulty=1
+    location=TestNode116
+    minEnemyLevel=70
+    maxEnemyLevel=75
+    tier=1
+}
+
+73.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_NIGHT_WALK with location TestNode116
+80.000 Script [Info]: EndOfMatch.lua: Mission Succeeded
+350.000 Game [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources (client)
+350.001 Sys [Info]: /Lotus/Levels/Proc/TauFornax/CasinoHub/MadeUp.lp(255) finished loading resources, connect mode=0
+352.000 Game [Info]: Init town game rules - hub level name: FornaxCasinoHub_HUB
+352.010 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub
+'@
+    $nwSets = @((ConvertFrom-PantheonEeLog -Text $nwLog), (ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $nwLog)))
+    Test-Check 'EE.log (2026-12-18, parser 22): a Nightwalk is a kind of its own, a mission for the ledger, and not Steel Path though the game names it " - THE STEEL PATH"' {
+        $ok = $true
+        foreach ($set in $nwSets) {
+            $n = @($set.missions | Where-Object { $_.missionType -eq 'MT_NIGHT_WALK' })
+            if ($n.Count -ne 1) { Write-Host "    Nightwalk missions: $($n.Count); kinds $(@($set.activities | ForEach-Object { "$($_.kind)/$($_.missionType)" }) -join ',')"; $ok = $false; continue }
+            if (-not ($n[0].kind -eq 'nightwalk' -and $n[0].steelPath -eq $false -and @($n[0].steelPathEvidence).Count -eq 0 -and $null -eq $n[0].mode)) { Write-Host "    kind $($n[0].kind) sp $($n[0].steelPath) ev $(@($n[0].steelPathEvidence) -join '+') mode $($n[0].mode)" }
+            $ok = $ok -and $n[0].kind -eq 'nightwalk' -and $n[0].steelPath -eq $false -and @($n[0].steelPathEvidence).Count -eq 0 -and $null -eq $n[0].mode -and
+                $n[0].minEnemyLevel -eq 70 -and $n[0].outcome -eq 'succeeded' -and $n[0].node -eq 'TestNode116'
+        }
+        $ok
+    }
     # The same kind of log for what has NOT been seen and is only kept from doing harm: a drive that comes out in
     # the hub it left, a road whose level is not named after its hubs, and a squad member's line ("Client entering
     # plains" [?]), which may give settings to a mission that is there and never begins one.
@@ -5329,6 +5379,26 @@ info={
     Test-Check 'Live (2026-12-18): a joined squad counts its host, whose Warframe comes a moment before the mission starts (three here, not two)' {
         if ([int]$jq.activity.squad -ne 3) { Write-Host "    squad $($jq.activity.squad): $(@($jq.activity.players) -join ', ')" }
         [int]$jq.activity.squad -eq 3 -and ($jq.activity.players -contains 'TestHost') }
+    # (2026-12-18, the owner: a Nightwalk is "Not Steel Path") A Nightwalk picked on the Steel Path star chart, the log's
+    # own lines (times shortened): not Steel Path, named without " - THE STEEL PATH"; its level (written only as
+    # "...lp(255) finished loading resources") is one load, its own; the watcher raises no Steel Path flag.
+    $nwl = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $nwl -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '24.245 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH (TauNode116)',
+        '29.145 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH',
+        '34.574 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
+        '45.268 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/CBBuDSCEJmBARSL0BGi5ZMU1LyCAEAAgAEAg.lp(255) finished loading resources (client)',
+        '45.269 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/CBBuDSCEJmBARSL0BGi5ZMU1LyCAEAAgAEAg.lp(255) finished loading resources, connect mode=1',
+        '47.187 Sys [Info]: Loading game rules: LotusTauMafiaNightwalkGameRules',
+        '47.188 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo: ', '    missionType=MT_NIGHT_WALK', '    faction=FC_TAU_SENTIENT', '    minEnemyLevel=70', '    maxEnemyLevel=75',
+        '47.201 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_NIGHT_WALK with location TauNode116')
+    $nwSnap = (Get-PantheonLiveView -Live $nwl -NowMs ([long]$nwl.lastLineMs + 1000)).activity
+    Test-Check 'Live (2026-12-18): a Nightwalk on the Steel Path star chart is a Nightwalk, not Steel Path, named without "- THE STEEL PATH"; its level counted once' {
+        if (-not ($nwSnap.steelPath -eq $false -and $nwSnap.nightwalk)) { Write-Host "    sp $($nwSnap.steelPath) nw $($nwSnap.nightwalk) name $($nwSnap.name)" }
+        $nwSnap.steelPath -eq $false -and $nwSnap.nightwalk -and $nwSnap.name -eq 'Manifold 90-BF to Lastbloom Lounge (Fornax)' -and $nwSnap.missionType -eq 'MT_NIGHT_WALK' -and
+            [int]$nwl.level.seq -eq 1 -and $nwl.level.name -eq 'Docks To Casino Night Walk' -and @($nwl.activity['levels']).Count -eq 1 -and
+            -not (@(Get-PantheonLogWatchFlags -Live $nwl -NowMs ([long]$nwl.lastLineMs + 600000)) | Where-Object { $_.key -like 'nightwalkSp*' }) }
     # (2026-12-18, asked for the movement trail: a new map page per level) Each level load is $Live.level with a seq that
     # only goes up, and the place's own list: a joined mission whose start comes just after its level's load takes that
     # load; the ship's; a mission named before its load. The log's own lines, in its order (times shortened).

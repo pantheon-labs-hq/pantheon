@@ -37,7 +37,7 @@
   // record's own fields (an invasion id, a quest name, the activity kind), then words in its name, mode or rule
   // set. Seen on real EE.logs: invasions (2026-11-24). Quests, Liches/Sisters, junctions, events: words or the
   // expected "quest" field only, not yet seen.
-  const KIND_LABEL = { invasion: 'invasion', quest: 'quest', lich: 'Lich or Sister mission', railjack: 'Railjack mission', junction: 'junction', event: 'event' };
+  const KIND_LABEL = { invasion: 'invasion', quest: 'quest', lich: 'Lich or Sister mission', railjack: 'Railjack mission', nightwalk: 'Nightwalk', junction: 'junction', event: 'event' };
   const KIND_WORDS = [
     ['invasion', /invasion/i],
     ['lich', /\blich|\bsister\b|sistersof|kuvalich|thrall|larvling|nemesis/i],
@@ -49,6 +49,8 @@
     if (m.invasion) return { kind: 'invasion', label: KIND_LABEL.invasion, from: 'log' };
     if (m.quest) return { kind: 'quest', label: 'quest (' + m.quest + ')', from: 'log' };
     if (m.kind === 'quest') return { kind: 'quest', label: KIND_LABEL.quest, from: 'log' };
+    // (2026-12-18) A Nightwalk, the walk between two Fornax hubs (parser 22 gives it this kind of its own).
+    if (m.kind === 'nightwalk') return { kind: 'nightwalk', label: KIND_LABEL.nightwalk, from: 'log' };
     if (m.kind === 'railjack' || /^CrewBattleNode/i.test(m.node || '')) return { kind: 'railjack', label: KIND_LABEL.railjack, from: 'log' };
     const words = [m.name, m.mode, m.variant, m.rewardDeck, m.node].filter(Boolean).join(' ');
     for (const [k, re] of KIND_WORDS) if (re.test(words)) return { kind: k, label: KIND_LABEL[k], from: 'words' };

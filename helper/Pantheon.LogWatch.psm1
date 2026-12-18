@@ -196,6 +196,9 @@ function Add-PantheonLogWatchLines {
             if (-not $e.known -and $Watch.caughtUp -and $e.status -in 'unknown', 'miss') {
                 [void]$Watch.newInWindow.Add($t)
                 $what = $(if ($e.status -eq 'miss') { "A line with the key of rule $($rule.Substring(5)) that its pattern does not read" } else { 'A new kind of line nothing reads' })
+                # (2026-12-18) A Nightwalk's Newspaper Clippings write no line known yet (none in the two Nightwalks kept): a
+                # new kind of line in one is said to be maybe one, so its situation file is looked at.
+                if ($Watch.Contains('live') -and $Watch.live -and $Watch.live.activity -and $Watch.live.activity.Contains('nightwalk') -and $Watch.live.activity['nightwalk']) { $what += ' (in a Nightwalk: maybe a Newspaper Clipping)' }
                 [void]$newTypes.Add(@{ kind = $e.status; text = $what; type = $t; example = $e.example })
                 if ($Watch.Contains('live') -and $Watch.live) { Start-PantheonLogWatchSituation -Watch $Watch -Live $Watch.live -Kind "new-$($e.status)" -Text "$what`: $t" -NowMs $NowMs }
             }
@@ -333,6 +336,8 @@ function Get-PantheonLogWatchFlags {
     }
     if (-not $a -or $a['kind'] -ne 'mission') { return $out }
     $mk = "$($a['startedAt'])"
+    # (2026-12-18, the owner: a Nightwalk is "Not Steel Path") A Nightwalk the live state still holds as Steel Path.
+    if ($a.Contains('nightwalk') -and $a['nightwalk'] -and $a['steelPath']) { $out += @{ key = "nightwalkSp|$mk"; text = 'A Nightwalk is held as Steel Path (a Nightwalk is never one)' } }
     foreach ($b in @($(if ($a.Contains('bosses')) { $a['bosses'] } else { @() }))) {
         # Raised when the boss is killed (or has been up 3 minutes) with no level: an Acolyte's own level is only in the
         # log when it damages something, and other bosses' not at all yet.

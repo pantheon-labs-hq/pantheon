@@ -1080,8 +1080,11 @@ $script:LiveRules = @(
     # (2026-12-18, asked for the movement trail: a new map page per level) A level loaded: "Client finished loading
     # /Lotus/Levels/Proc/<region>/<tileset>/<seed>.lp. Sending CMSG_LOAD_COMPLETE to server." comes once per load, for
     # the ship, a hub and a mission alike, the host's game and a client's ("...lp(255) finished loading resources" is
-    # beside it each time and is not needed). See 'levelLoaded' below for what it keeps.
+    # beside it each time). A level a hub's map loads into (a Nightwalk) writes only "<level>.lp(255) finished loading
+    # resources (client)" and "..., connect mode=1": those are read too, and a load already read is not counted again.
+    # See 'levelLoaded' below for what it keeps.
     @{ key = 'Client finished loading /Lotus/Levels/'; rx = 'Client finished loading (?<p>/Lotus/Levels/\S+?)\.lp\b'; name = 'levelLoaded' }
+    @{ key = '.lp(255) finished loading resources'; rx = '(?<p>/Lotus/Levels/\S+?)\.lp\(\d+\) finished loading resources'; name = 'levelLoaded' }
     # (2026-12-14, the owner: "make the boss ring show for assassination missions when the boss is activated") An
     # Assassination's boss comes in with its intro cutscene (a "...Boss...Intro..._cin" scene).
     @{ key = '_cin.fbx'; rx = 'Cinematic \S+ Start, .*first: \S*Boss\S*Intro\S*_cin\.fbx'; name = 'assassinIntro' }
@@ -2337,6 +2340,11 @@ function Add-PantheonLiveLines {
                     }
                     $a.missionType = $mt; $a.node = $loc; $a.state = 'playing'; $a.startedAt = $at
                     Use-PantheonLiveClientInfo -Live $Live -A $a -At $at
+                    # (2026-12-18, the owner: a Nightwalk is "Not Steel Path") The road between two Fornax hubs walked with
+                    # Laika, no combat, is a kind of its own: the game names it " - THE STEEL PATH" when the star chart is on
+                    # the Steel Path, but it has no level aura and its enemies' levels are a normal mission's. Not Steel
+                    # Path, and named without those words.
+                    if ($mt -eq 'MT_NIGHT_WALK') { $a['nightwalk'] = $true; $a.steelPath = $false; $a.name = ([string]$a.name -replace ' - THE STEEL PATH$', '') }
                     $a.objective.mode = Get-PantheonLiveObjectiveMode -MissionType $mt
                     # (2026-12-13, the owner) A highway leg between hubs is a drive, not a mission: told as the Ringway.
                     $started = $(if ($mt -eq 'MT_HIGHWAY' -and ([string]$a.name).StartsWith('Highway from ')) { 'On the Ringway from ' + ([string]$a.name).Substring(13) } else { "Mission started: $($a.name)" })
@@ -2899,13 +2907,15 @@ function Add-PantheonLiveLines {
                 # also lists its own loads in .levels (@{ seq; at; path; name }): a mission that loads a second level
                 # (one on the Ringway, Railjack's) has two. No event is told: nothing for the player to read.
                 $lp = $m.Groups['p'].Value
+                # The same load written two or three ways (above): once, by its level's code with its seed, within 30 s.
+                if ($Live.Contains('level') -and $Live.level -and $Live.level['lp'] -eq $lp -and ([long]$at - [long]$Live.level.at) -le 30000) { break }
                 $code = ($lp -replace '/[^/]+$', '')
                 $parts = @($code -split '/' | Where-Object { $_ })
                 $region = $(if ($parts.Count -ge 4) { $parts[3] } else { $null })
                 $tile = $(if ($parts.Count -ge 5) { $parts[$parts.Count - 1] } else { $null })
                 $lname = $(if ($code -match '/PlayerShip$') { 'Your ship' } elseif ($tile) { ConvertTo-PantheonLiveWords -Code ($tile -creplace '^HM(?=[A-Z][a-z])', '') } else { $null })
                 $seq = $(if ($Live.Contains('level') -and $Live.level) { [int]$Live.level.seq + 1 } else { 1 })
-                $Live['level'] = @{ seq = $seq; at = [long]$at; path = $code; region = $region; name = $lname; activity = $(if ($a) { [string]$a.kind } else { $null }) }
+                $Live['level'] = @{ seq = $seq; at = [long]$at; lp = $lp; path = $code; region = $region; name = $lname; activity = $(if ($a) { [string]$a.kind } else { $null }) }
                 if ($a) {
                     if (-not $a.Contains('levels')) { $a['levels'] = New-Object System.Collections.ArrayList }
                     [void]$a['levels'].Add(@{ seq = $seq; at = [long]$at; path = $code; name = $lname })
@@ -3785,7 +3795,7 @@ function Get-PantheonLiveView {
         param($a)
         if (-not $a) { return $null }
         [ordered]@{
-            kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = [bool]$a.steelPath; fissure = [bool]$a.fissure
+            kind = $a.kind; name = $a.name; node = $a.node; missionType = $a.missionType; steelPath = ([bool]$a.steelPath -and -not ($a.Contains('nightwalk') -and $a['nightwalk'])); nightwalk = [bool]($a.Contains('nightwalk') -and $a['nightwalk']); fissure = [bool]$a.fissure
             state = $a.state; outcome = $a.outcome; startedAt = $a.startedAt; endedAt = $a.endedAt; squad = $a.squad; players = @($a.players); frames = (Get-PantheonLiveSquadFrames -Activity $a)
             faction = $(if ($a.Contains('faction')) { $a.faction } else { $null }); enemyLevels = $(if ($a.Contains('enemyLevels') -and $a.enemyLevels) { [ordered]@{ min = $a.enemyLevels.min; max = $a.enemyLevels.max } } else { $null })
             objective = [ordered]@{ mode = $a.objective.mode; wave = $a.objective.wave; waveTotal = $a.objective.waveTotal; tier = $a.objective.tier; tierAt = $a.objective.tierAt; clockAt = $a.objective.clockAt; capsules = $a.objective.capsules; capsuleAt = $a.objective.capsuleAt; stage = $a.objective.stage; stages = $a.objective.stages; stageSeconds = $a.objective.stageSeconds; stageAt = $a.objective.stageAt; stageDone = $a.objective.stageDone; targetHealth = $a.objective.targetHealth; targetHealthFirst = $a.objective.targetHealthFirst; pillars = $a.objective.pillars; detail = $a.objective.detail
