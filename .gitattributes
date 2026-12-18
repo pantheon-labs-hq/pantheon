@@ -7,3 +7,5 @@ tests/fixtures/export*/** -text
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf
+# (Social step 1) The vendored QR libraries stay byte-exact: their SHA-256 is in app/js/vendor/LICENSES.txt.
+app/js/vendor/*.js -text

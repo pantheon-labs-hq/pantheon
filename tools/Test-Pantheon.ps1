@@ -9430,6 +9430,16 @@ info={
         $ok.ok -and $ok.kept -eq 5 -and @(Get-ChildItem -LiteralPath $outDir -Filter '*.pnv').Count -eq 3 -and
             @($wrong, $extra, $future | Where-Object { (Invoke-TestRequest -Path '/api/social/out' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
     }
+    Test-Check 'social (step 1): the two vendored QR libraries are the files named in LICENSES.txt (same SHA-256), and the page loads them, social.js and the You tab' {
+        $lic = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\vendor\LICENSES.txt'))
+        $page = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html'))
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $same = @('qrcodegen.js', 'jsqr.js' | Where-Object {
+            $hash = (($sha.ComputeHash([System.IO.File]::ReadAllBytes((Join-Path $repoRoot ('app\js\vendor\' + $_)))) | ForEach-Object { $_.ToString('x2') }) -join '')
+            $lic -match ('(?m)^' + [regex]::Escape($_) + '\s*$[^\n]*\n(?:[^\n]*\n){0,4}?\s*SHA-256: ' + $hash) }).Count
+        $sha.Dispose()
+        $same -eq 2 -and @('/js/vendor/qrcodegen.js', '/js/vendor/jsqr.js', '/js/social.js', '/js/friends-you.js', '/js/engine/social-crypto.js' | Where-Object { $page -notmatch [regex]::Escape('<script src="' + $_ + '"></script>') }).Count -eq 0
+    }
     # Plan 50: friends' account files for the Friends page (Pantheon.Friends.psm1). Made-up files; the page checks the sum.
     $friendFile = { param($name, $picks) '{"format":"PANACCT1","name":"' + $name + '","madeAt":1765972800000,"game":"v1","picks":[' + $picks + '],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
     Test-Check 'friends'' files: none at first; one is kept with its name and parts, read back as it came, listed, and deleted' {
@@ -11215,11 +11225,11 @@ info={
         Remove-Item -LiteralPath (Join-Path $ws.ConfigRoot 'window.json') -Confirm:$false
         $place.width -eq 1000 -and $size -eq 110 -and $box.ZoomUser -eq 0 -and $stillRunning -and $asked -eq 'window' -and $box.Show -eq $true -and $fake.WindowShows -eq 1 -and -not $fake.Running
     }
-    Test-Check 'Plan 25: the release ships the two Microsoft files with their licence and notice, and (2026-12-12) the game prices source''s MIT notice; no other .dll or .txt' {
+    Test-Check 'Plan 25: the release ships the two Microsoft files with their licence and notice, and (2026-12-12) the game prices source''s MIT notice, and (social step 1) the QR libraries'' licences; no other .dll or .txt' {
         Import-Module (Join-Path $PSScriptRoot 'Pantheon.Release.psm1') -Force
         $ship = @(Get-PantheonShippingFiles -RepoRoot $repoRoot)
         $odd = @($ship | Where-Object { $_ -match '\.(dll|txt|exe)$' } | Sort-Object)
-        ($odd -join '|') -eq 'app/data/game/LICENSE-public-export-plus.txt|helper/webview2/LICENSE.txt|helper/webview2/Microsoft.Web.WebView2.Core.dll|helper/webview2/NOTICE.txt|helper/webview2/WebView2Loader.dll' -and $ship -contains 'helper/Pantheon.Window.psm1'
+        ($odd -join '|') -eq 'app/data/game/LICENSE-public-export-plus.txt|app/js/vendor/LICENSES.txt|helper/webview2/LICENSE.txt|helper/webview2/Microsoft.Web.WebView2.Core.dll|helper/webview2/NOTICE.txt|helper/webview2/WebView2Loader.dll' -and $ship -contains 'helper/Pantheon.Window.psm1'
     }
     Test-Check 'every file kept under app\ ships (the Focus tree backgrounds and other .jpg pictures included)' {
         Import-Module (Join-Path $PSScriptRoot 'Pantheon.Release.psm1') -Force

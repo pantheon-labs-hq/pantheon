@@ -178,6 +178,9 @@
       { id: 'yours', label: 'Your data', words: 'your data' }
     ],
     friends: [
+      // (Social step 1) Mitra's own top tabs (key 'mitra'); the rest are a friend's account, open on its own.
+      { id: 'friends', label: 'Friends', words: 'friends list add friend link qr picture share file', key: 'mitra' },
+      { id: 'you', label: 'You', words: 'identity friend code my link my qr recovery kit restore devices key backup', key: 'mitra' },
       { id: 'overview', label: 'Overview', words: 'friend summary mastery rank' },
       { id: 'arsenal', label: 'Arsenal', words: 'friend arsenal weapons warframes' },
       { id: 'mods', label: 'Mods', words: 'friend mods arcanes' },

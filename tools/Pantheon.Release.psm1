@@ -12,7 +12,8 @@ $script:ShipExtensions = @('.cmd', '.ps1', '.psm1', '.cs', '.html', '.css', '.js
 # Plan 25: the two Microsoft files Pantheon's own window needs, with their licence and notice. Named one by one, so no
 # other .dll or .txt can ever ship by accident.
 $script:ShipExact = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/webview2/LICENSE.txt', 'helper/webview2/NOTICE.txt',
-    'app/data/game/LICENSE-public-export-plus.txt')   # (2026-12-12) the MIT notice of the game prices' source
+    'app/data/game/LICENSE-public-export-plus.txt',   # (2026-12-12) the MIT notice of the game prices' source
+    'app/js/vendor/LICENSES.txt')   # (social step 1) the licences of the two QR libraries (qrcodegen MIT, jsQR Apache-2.0)
 
 function Get-PantheonShippingFiles {
     # Returns repo-relative paths with forward slashes, sorted, for every file that ships.

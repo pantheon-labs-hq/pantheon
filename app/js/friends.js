@@ -433,11 +433,19 @@ function friendsAccountView(o) {
 
 function formatFriendDate(ms) { return new Date(Number(ms) || 0).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
 
+// (Social step 1) Mitra's top tabs: Friends (the list) and You (your identity, friends-you.js). A friend's account,
+// when one is open, takes the whole page as before.
 function renderFriends() {
   const parts = [el('h1', {}, 'Mitra'), el('p', { class: 'lead' }, 'Your friends\' accounts, from the files they share with you. Every other page stays on your own account.')];
   if (friendView.message) parts.push(plainStatus(friendView.message));
   if (friendView.list === null) { friendsLoadList(); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your friends\' files\u2026')); return parts; }
   if (friendView.open) { parts.push(...friendsAccountView(friendView.open)); return parts; }
+  parts.push(subTabs('mitra', [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }]));
+  return parts;
+}
+
+function friendsListTab() {
+  const parts = [];
   const input = el('input', { type: 'file', accept: '.pantheon-account,application/json', class: 'field', 'aria-label': 'A friend\'s Pantheon account file' });
   input.addEventListener('change', () => friendsImport(input.files && input.files[0]));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Open a friend\'s file'),
