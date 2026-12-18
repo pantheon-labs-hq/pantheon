@@ -1337,7 +1337,7 @@ function renderHephaestus() {
           : el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this build on the Weapon tab', onclick: () => { forgeFromSaved(b); forgeOpenTab = 'build'; redrawForge(); } }, b.name)),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, w ? w.name : 'Unknown weapon (not in this game data)'),
-        el('td', {}, mods + ' mods'),
+        el('td', {}, mods + (mods === 1 ? ' mod' : ' mods')),
         el('td', {}, formatLocal(b.savedAt)),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + b.name, onclick: del }, 'Delete'))));
     }

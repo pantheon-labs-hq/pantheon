@@ -489,7 +489,7 @@ function gearSavedSection(onOpen) {
       rows.push(el('tr', {},
         el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-row': b.id, title: 'Open this build on its own tab', onclick: () => { bench.openSaved(b); if (onOpen) onOpen(bench.def.id); } }, b.name)),
         el('td', { class: 'no-names' }, item ? bench.nameOf(item) : 'Not in this game data'), el('td', {}, b.kind === 'vehicle' ? 'Archwing or Necramech' : 'Companion'),
-        el('td', {}, (b.mods || []).filter(Boolean).length + ' mods'), el('td', {}, formatLocal(b.savedAt))));
+        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocal(b.savedAt))));
     }
     box.replaceChildren(el('h2', {}, 'Companion and vehicle builds (' + rows.length + ')'), rows.length
       ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Build'), el('th', {}, 'For'), el('th', {}, 'Kind'), el('th', {}, 'Mods'), el('th', {}, 'Saved')), ...rows))

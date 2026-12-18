@@ -239,7 +239,7 @@ function frameSavedBuildsSection(onOpen) {
         el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this build on the Warframe tab', onclick: () => { frameForgeOpenSaved(b); if (onOpen) onOpen(b); } }, b.name || 'Build')),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, el('span', { class: 'saved-frame' }, itemPicture(b.frame, 's', ''), fr ? fr.name : 'Unknown Warframe (not in this game data)')),
-        el('td', {}, (Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0) + ' mods'),
+        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))(Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0)),
         el('td', {}, b.savedAt && typeof formatLocal === 'function' ? formatLocal(b.savedAt) : ''),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + (b.name || 'build'), onclick: async () => {
           if (!confirm('Delete the build "' + (b.name || 'Build') + '"? This cannot be undone.')) return;
