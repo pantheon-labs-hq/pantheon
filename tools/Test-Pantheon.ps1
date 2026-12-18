@@ -9431,6 +9431,12 @@ info={
         $ok.ok -and $ok.kept -eq 5 -and @(Get-ChildItem -LiteralPath $outDir -Filter '*.pnv').Count -eq 3 -and
             @($wrong, $extra, $future | Where-Object { (Invoke-TestRequest -Path '/api/social/out' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
     }
+    Test-Check 'social (step 1): no identity, kit, card, share file, envelope or social document is among the shipping files (the release scan)' {
+        Import-Module (Join-Path $PSScriptRoot 'Pantheon.Release.psm1') -Force
+        $ship = @(Get-PantheonShippingFiles -RepoRoot $repoRoot)
+        $bad = @($ship | Where-Object { $_ -match '(^|/)(vault\.bin|me\.json|contacts\.json|seen\.json|folder\.json|incoming\.link)$|\.(pnv|pantheon-identity|pantheon-share|pantheon-card|pantheon-account|prev)$|(^|/)social/' })
+        $ship.Count -gt 100 -and $bad.Count -eq 0 -and $ship -contains 'helper/Open-PantheonLink.ps1'
+    }
     Test-Check 'social (step 1): the two vendored QR libraries are the files named in LICENSES.txt (same SHA-256), and the page loads them, social.js and the You tab' {
         $lic = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\vendor\LICENSES.txt'))
         $page = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html'))

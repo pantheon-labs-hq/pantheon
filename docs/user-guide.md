@@ -384,6 +384,25 @@ Needs EE.log reading turned on in Muninn. Heimdall follows the game's log as it 
 - **Reading the screen** (**Read the game's screen**, on at first): while Warframe is in front, Pantheon looks at a boss's health bar, the mission panel's numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.
 - These come from the game's log on missions you host; a squad member's log may not carry them all.
 
+## Mitra (friends)
+Open **All pages**, then **Mitra**. Mitra holds your friends' accounts, from the files they share with you; every other page stays on your own account. Nothing in Mitra goes over the internet: you send files to friends yourself (in any chat, by mail, on a USB stick, or through a shared folder).
+
+Mitra has three tabs (four while someone waits on **Requests**):
+- **You:** your identity. **Make my identity** makes your keys on this PC; they are kept in a file only your Windows user can open. You get a **friend code** (PNTH-XXXX-XXXX-XXXX-XXXX), a **friend link** (pantheon://friend/1/...) and its QR picture, to give to friends.
+  - **Recovery kit:** a file and a code you write down. With both, a new PC (or this one after a reinstall) becomes you again, with the same friend code. Pantheon asks you to save one when you make your identity, and asks every 90 days whether you still have it. Without it, a lost PC means a new identity, and every friend has to add you again.
+  - **Your devices:** the PCs that are you. After a restore, removing a device waits 72 hours, so someone who took your kit cannot lock you out at once.
+  - **Friend links:** a switch, off at first. On, a pantheon:// link you click in Discord, a browser or a message opens in Pantheon (Windows asks Pantheon to open it). Off, you paste links into **Add a friend** instead.
+- **Friends:** your friends, and **Add a friend**: paste their link, open their QR picture (or paste a screenshot of it), or open a file they sent. Before anyone is added, Pantheon shows the name they claim and their friend code: ask them to read you their code, and add them only if it matches. A link that was changed on the way, or a card whose signature does not check, is refused.
+  - A friend whose file came from their Pantheon has a green **signed** mark; their page says **from their Pantheon**. A signature proves who sent the file, not that its numbers are true.
+  - Files from an older Pantheon (.pantheon-account) still open, with a grey **unsigned file** mark. When the name matches a friend you added, **Link to <name>'s key** joins them.
+  - **Remove friend** deletes their files and what they sent.
+- **Sharing:** who reads which part of your account (Arsenal, Mods, Quests, Standing, Resources, Helminth and Focus, Credits, Stats): **Nobody**, **Chosen friends** or **All friends**. Each part has its own key. Taking a friend off a part gives it a new key: they keep what they already had, but not what you share next.
+  - **Make a share file** (.pantheon-share) for all your friends, some of them, anyone with the file (signed, not sealed), or in the old format for an older Pantheon. Each friend reads only the parts the table gives them; the rest of the file stays sealed to them. Your account id, clan, trades, gifts, mail and log-in times are never in any file.
+  - **Shared folder (optional):** a folder you sync with friends yourself (Syncthing, OneDrive, Dropbox, a LAN share). Pantheon keeps your share files in its own sub-folder there (pantheon-social) and reads your friends' sub-folders when you press **Read my friends' shares now**. It deletes its own files there after 60 days.
+- **Requests:** a share file from someone who is not your friend yet waits here: **Add as a friend** (with the code check), **Open once** (look without keeping it), **Ignore**, or **Block this key** (their files are left out from then on; **Unblock** under Blocked).
+
+A friend's page has **Sharing with them**: the parts you give that friend, with a tick to stop each one. Muninn's **Share my account** window has **Pantheon file for friends...**, which opens Mitra's Sharing tab.
+
 ## Settings
 Open **All pages**, then **Settings**.
 - **Theme**: one look for every page. Choose **Vitruvian Blueprint** (the default), **Pantheon**, **Nocturne**, **Dune**, **Tide**, **Watercolour** (the light theme) or **Quiet** (plain, no decoration or motion). The change shows at once and is remembered.
