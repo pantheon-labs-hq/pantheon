@@ -215,6 +215,15 @@ function ganeshaKnownMissing(plan) {
   for (const u of unk.values()) unknown += u.goals;
   return { missing, unknown };
 }
+// (BH3-033) The figures of one Omoikane counsel row (PantheonOmoikane.counsel's rows) in words: a goal with no known way
+// shows "—" for what is still to get and its credits, and never the done look (it is not done, only not known).
+// Returns { unknown, count ('—', '✓' or the number), word (after count), still (the table's cell), credits, full (the done look) }.
+function ganeshaCounselFigures(r) {
+  const unknown = !!(r && r.stage === 'unknown'), n = (r && r.missingKinds) || 0;
+  return { unknown, count: unknown ? '—' : n ? String(n) : '✓', word: unknown ? ' no known cost' : n ? (n === 1 ? ' thing to get' : ' things to get') : ' nothing to get',
+    still: unknown ? '—' : n ? n + (n === 1 ? ' thing' : ' things') : 'nothing',
+    credits: unknown ? '—' : ganeshaNumber(r && r.credits) + (r && r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : ''), full: !unknown && !n };
+}
 // Said once wherever goals are summed: "1 goal with no known cost" (no recipe or shop Pantheon knows; the wiki may say how).
 function ganeshaUnknownNote(n) { return n ? n + (n === 1 ? ' goal' : ' goals') + ' with no known cost' : ''; }
 function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }

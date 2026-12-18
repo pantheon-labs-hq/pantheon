@@ -404,18 +404,19 @@ function renderOmoikane() {
   const place = new Map(active.map((g, i) => [g.id, i + 1]));
   for (const r of c.rows.slice().sort((a, b) => a.rank - b.rank)) {
     t.append(el('tr', {}, el('td', {}, String(r.rank)), el('td', {}, ganeshaName(r.goal.item) + (r.goal.count > 1 ? ' ×' + r.goal.count : '')), el('td', {}, r.stageText),
-      el('td', {}, r.missingKinds ? r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') : 'nothing'),
-      el('td', {}, ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '')), el('td', {}, r.seconds ? PantheonGoals.duration(r.seconds) : '—'), el('td', { class: 'dim' }, String(place.get(r.goal.id)))));
+      // (BH3-033) A goal with no known way shows "—", not "nothing" and 0 credits (ganeshaCounselFigures).
+      el('td', {}, ganeshaCounselFigures(r).still),
+      el('td', {}, ganeshaCounselFigures(r).credits), el('td', {}, r.seconds ? PantheonGoals.duration(r.seconds) : '—'), el('td', { class: 'dim' }, String(place.get(r.goal.id)))));
   }
   // (Redesign, s57) A card per goal in chase order: its place, picture and name, where it stands as a pill, and what
   // is still to get, the credits and the build time as figures. The table stays under a box.
-  const goalCards = el('div', { class: 'cov-cards' }, ...c.rows.slice().sort((a, b) => a.rank - b.rank).map(r => el('section', { class: 'figure cov-card' + (r.missingKinds ? '' : ' lugh-full') },
+  const goalCards = el('div', { class: 'cov-cards' }, ...c.rows.slice().sort((a, b) => a.rank - b.rank).map(r => el('section', { class: 'figure cov-card' + (ganeshaCounselFigures(r).full ? ' lugh-full' : '') },
     el('div', { class: 'cov-build' }, el('span', { class: 'om-num om-num-s' }, String(r.rank)), typeof itemPicture === 'function' ? itemPicture(r.goal.item, 's', '') : null,
       el('span', {}, ganeshaName(r.goal.item) + (r.goal.count > 1 ? ' ×' + r.goal.count : ''))),
-    el('div', { class: 'world-chips' }, el('span', { class: 'world-task' + (r.missingKinds ? '' : ' lugh-started') }, r.stageText), el('span', { class: 'world-task dim' }, 'your #' + place.get(r.goal.id))),
+    el('div', { class: 'world-chips' }, el('span', { class: 'world-task' + (ganeshaCounselFigures(r).full ? ' lugh-started' : '') }, r.stageText), el('span', { class: 'world-task dim' }, 'your #' + place.get(r.goal.id))),
     el('div', { class: 'om-figs' },
-      el('div', {}, el('b', {}, r.missingKinds ? String(r.missingKinds) : '✓'), el('span', { class: 'dim' }, r.missingKinds ? (r.missingKinds === 1 ? ' thing to get' : ' things to get') : ' nothing to get')),
-      el('div', {}, el('b', { class: r.creditsShort ? 'bad' : '' }, ganeshaNumber(r.credits)), el('span', { class: 'dim' }, ' credits' + (r.creditsShort ? ', ' + ganeshaNumber(r.creditsShort) + ' short' : ''))),
+      el('div', {}, el('b', {}, ganeshaCounselFigures(r).count), el('span', { class: 'dim' }, ganeshaCounselFigures(r).word)),
+      el('div', {}, el('b', { class: r.creditsShort ? 'bad' : '' }, r.stage === 'unknown' ? '—' : ganeshaNumber(r.credits)), el('span', { class: 'dim' }, ' credits' + (r.creditsShort ? ', ' + ganeshaNumber(r.creditsShort) + ' short' : ''))),
       r.seconds ? el('div', {}, el('b', {}, PantheonGoals.duration(r.seconds)), el('span', { class: 'dim' }, ' to build')) : null))));
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Your goals compared'), goalCards, plainDetails('omoikane.goalTable', 'As a table', el('div', { class: 'table-wrap' }, t)),
     el('p', { class: 'dim' }, '"Chase" puts the goal nearest to done first. Your own order in Ganesha still decides.')));

@@ -64,6 +64,15 @@
     } catch (e) { put(); throw e; }
   }));
 
+  T('BH3-033: Omoikane\'s figures for a goal with no known way are "—" and never the done look; a goal with nothing to get still is', () => {
+    const unknown = ganeshaCounselFigures({ stage: 'unknown', missingKinds: 0, credits: 0, creditsShort: 0 });
+    const ready = ganeshaCounselFigures({ stage: 'ready', missingKinds: 0, credits: 15000, creditsShort: 0 });
+    const two = ganeshaCounselFigures({ stage: 'gather', missingKinds: 2, credits: 15000, creditsShort: 5000 });
+    return unknown.unknown && unknown.count === '—' && unknown.still === '—' && unknown.credits === '—' && !unknown.full && unknown.word === ' no known cost' &&
+      ready.full && ready.count === '✓' && ready.still === 'nothing' && ready.credits === '15,000' &&
+      !two.full && two.count === '2' && two.word === ' things to get' && two.still === '2 things' && two.credits === '15,000 (5,000 short)';
+  });
+
   T('BH3-004: a Lex goal on its own is still ready to buy when the credits are held', () => {
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;
