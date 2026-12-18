@@ -158,4 +158,31 @@
       && c.numbers.length === 1 && c.numbers[0].value === 'Made-up Prime; Made-up Rifle' && button[0] === null && !!button[1];
   });
 
+  // The panel's own state, as cephalon.js keeps it, for the "Ask about this" tests.
+  function asking(fn) {
+    const C = cephalonChat, Pn = cephalonPanel, was = { q: C.q, about: C.about, open: Pn.open };
+    let mounted = 0;
+    try { return withGlobals({ cephalonOn: () => true, cephalonMount: () => { mounted++; } }, () => fn(C, Pn, () => mounted)); }
+    finally { C.q = was.q; C.about = was.about; Pn.open = was.open; }
+  }
+  T('BH3-043 "Ask about this" keeps a half-typed question; an empty box gets the starter question', () => asking((C, Pn) => {
+    C.q = 'half a quest'; C.about = null; pageContextAsk({ kind: 'goal', name: 'Made-up Prime' }, null);
+    const kept = C.q, about = C.about && C.about.name;
+    C.q = '  '; pageContextAsk({ kind: 'goal', name: 'Made-up Prime' }, null);
+    return kept === 'half a quest' && about === 'Made-up Prime' && C.q === 'What is the quickest way to finish Made-up Prime?' && Pn.open === true;
+  }));
+
+  T('BH3-044 "Ask about this" on a pop-up card (Ebisu\'s ware callout) closes the pop-up before the panel opens', () => asking((C, Pn, mounted) => {
+    const box = el('div', { class: 'ware-callout' }), inner = el('button', { type: 'button' }, 'x'), plain = el('button', { type: 'button' }, 'y');
+    box.append(inner); document.body.append(box);
+    const closed = [];
+    try {
+      return withGlobals({ ebisuCalloutClose: () => { closed.push(mounted()); box.remove(); } }, () => {
+        C.q = ''; pageContextAsk({ kind: 'ware', name: 'Made-up Ware' }, inner);
+        pageContextAsk({ kind: 'ware', name: 'Made-up Ware' }, plain);
+        return closed.length === 1 && closed[0] === 0 && mounted() === 2 && !box.isConnected;
+      });
+    } finally { box.remove(); }
+  }));
+
 })(window.PantheonTest);

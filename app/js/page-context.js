@@ -41,8 +41,11 @@ function pageContextAsk(about, button) {
     if (button) { button.textContent = 'The assistant is off (Settings)'; button.disabled = true; button.title = 'Cephalon Metis, the local AI, is switched off. Switch it on in Settings to ask about this.'; }
     return;
   }
+  // (BH3-044) A pop-up card the button sits on (Ebisu's ware callout) is closed first, so it does not stay over the panel.
+  if (button && button.closest && button.closest('.ware-callout') && typeof ebisuCalloutClose === 'function') ebisuCalloutClose();
   cephalonChat.about = a;
-  cephalonChat.q = P.starter(a);
+  // (BH3-043) The starter question goes only into an empty box: a half-typed question stays.
+  if (!String(cephalonChat.q || '').trim()) cephalonChat.q = P.starter(a);
   cephalonPanel.open = true;
   cephalonMount();
   const input = document.getElementById('cephalonInput');
