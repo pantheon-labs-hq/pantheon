@@ -610,6 +610,10 @@ function cephalonCheckPanel(root, P) {
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold away', title: 'Fold away', onclick: () => { P.open = false; redraw(); } }, '✕'))),
     cephalonCheckCard()));
 }
+// (Plan 56) The question box's hint names the page in front. When another window or page comes to the front while
+// the panel is open, only the hint changes (the event comes from page-context.js; what is typed stays).
+function cephalonHint() { return typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.hint(typeof pageContextNow === 'function' ? pageContextNow() : null) : 'Ask about your account, an item, or the game right now'; }
+if (typeof window !== 'undefined') window.addEventListener('pantheon:front', () => { const i = document.getElementById('cephalonInput'); if (i) i.placeholder = cephalonHint(); });
 function cephalonMount() {
   let root = document.getElementById('cephalonRoot');
   const checkOn = cephalonCheckActive();
@@ -623,8 +627,7 @@ function cephalonMount() {
     root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', title: 'Ask Cephalon Metis (your local AI)', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
     return;
   }
-  const front = typeof pageContextNow === 'function' ? pageContextNow() : null;
-  const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: front && front.title ? 'Ask about ' + front.title + ', your account or the game' : 'Ask about your account, an item, or the game right now', 'aria-label': 'Your question for Cephalon Metis', value: C.q });
+  const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: cephalonHint(), 'aria-label': 'Your question for Cephalon Metis', value: C.q });
   input.addEventListener('input', () => { C.q = input.value; });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') cephalonSend(C.q); else if (e.key === 'Escape') { P.open = false; redraw(); } });
   const ask = C.busy

@@ -638,6 +638,8 @@ function plainStatus(message) {
 // The top row (the pages used most, a few plain words under each name) and the "All pages" panel (every page in its
 // group, with a line for what it does). The page that is open is marked in both.
 function renderNav() {
+  // (Plan 56) The page in front may have changed: the assistant's panel is told (app/js/page-context.js).
+  if (typeof pageContextFrontChanged === 'function') pageContextFrontChanged();
   const myth = name => (typeof mythText === 'function' ? mythText(name) : '');
   const tabs = document.getElementById('tabs');
   // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page

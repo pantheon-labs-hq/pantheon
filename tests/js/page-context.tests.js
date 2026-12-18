@@ -75,4 +75,30 @@
     return r.found && /The page's card: Window in front: Ebisu \(standing and shops\)/.test(words) && /Open on it: Shop "Made-up Syndicate"/.test(words) && /rank 3, 12,000 standing/.test(words)
       && !/The page's card/.test((plain.inWords || []).join(' '));
   });
+  T('page context: the question box names the page in front, and a change of the front page is told once, not each time the page row is drawn', () => {
+    const named = P.hint({ page: 'ganesha', title: 'Ganesha (goals)' }), none = P.hint(null), untitled = P.hint({ page: 'x' });
+    const told = [P.frontChanged('test-front-a'), P.frontChanged('test-front-a'), P.frontChanged('test-front-b'), P.frontChanged(null), P.frontChanged(undefined), P.frontChanged('test-front-a')];
+    return named === 'Ask about Ganesha (goals), your account or the game' && none === 'Ask about your account, an item, or the game right now' && untitled === none
+      && told.join() === 'true,false,true,true,false,true';
+  });
+
+  T('page context: when another window comes to the front, the event "pantheon:front" goes out once with its page, and the hint follows it', () => {
+    if (typeof pageContextFrontChanged !== 'function') return false;
+    const had = Object.prototype.hasOwnProperty.call(window, 'current'), was = window.current, heard = [];
+    const listen = e => heard.push(e.detail.page);
+    P.register('test-window-one', () => ({ title: 'Made-up window one' }));
+    P.register('test-window-two', () => ({ title: 'Made-up window two' }));
+    window.addEventListener('pantheon:front', listen);
+    try {
+      window.current = 'test-window-one'; pageContextFrontChanged(); pageContextFrontChanged();
+      const first = P.hint(pageContextNow());
+      window.current = 'test-window-two'; pageContextFrontChanged();
+      const second = P.hint(pageContextNow());
+      window.current = null; pageContextFrontChanged();
+      return heard.join() === 'test-window-one,test-window-two,' && /Made-up window one/.test(first) && /Made-up window two/.test(second) && P.hint(pageContextNow()) === P.hint(null);
+    } finally {
+      window.removeEventListener('pantheon:front', listen);
+      if (had) window.current = was; else delete window.current;
+    }
+  });
 })(window.PantheonTest);

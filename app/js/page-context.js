@@ -12,6 +12,15 @@ function pageContextFront() { return typeof current !== 'undefined' && current ?
 // The card of the window in front, cleaned, or null.
 function pageContextNow() { return typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.read(pageContextFront()) : null; }
 
+// Called whenever the page row is drawn (renderNav in main.js), which follows every change of the page or window in
+// front (show(), a window raised, the last window closed): when the front page is another one, the event
+// "pantheon:front" ({ detail: { page } }) goes out once. The assistant's panel listens to it (cephalon.js).
+function pageContextFrontChanged() {
+  const page = pageContextFront();
+  if (typeof PantheonPageContext === 'undefined' || !PantheonPageContext.frontChanged(page)) return;
+  window.dispatchEvent(new CustomEvent('pantheon:front', { detail: { page } }));
+}
+
 // Opens the assistant about one card: the about card goes with the next question, the starter question is put in
 // the box. With the local AI off it says so and opens nothing.
 function pageContextAsk(about, button) {
