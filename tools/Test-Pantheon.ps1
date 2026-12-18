@@ -5496,15 +5496,15 @@ info={
         [int]$jq.activity.squad -eq 3 -and ($jq.activity.players -contains 'TestHost') }
     # (2026-12-18, the owner: a Nightwalk is "Not Steel Path") A Nightwalk picked on the Steel Path star chart, the log's
     # own lines (times shortened): not Steel Path, named without " - THE STEEL PATH"; its level (written only as
-    # "...lp(255) finished loading resources") is one load, its own; the watcher raises no Steel Path flag.
+    # "...lp(255) finished loading resources") is one load, its own (the watcher's flag: in its own section).
     $nwl = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $nwl -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
         '24.245 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH (TauNode116)',
         '29.145 Script [Info]: ThemedSquadOverlay.lua: Mission name: Manifold 90-BF to Lastbloom Lounge (Fornax) - THE STEEL PATH',
         '34.574 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxDocksHub1',
-        '45.268 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/CBBuDSCEJmBARSL0BGi5ZMU1LyCAEAAgAEAg.lp(255) finished loading resources (client)',
-        '45.269 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/CBBuDSCEJmBARSL0BGi5ZMU1LyCAEAAgAEAg.lp(255) finished loading resources, connect mode=1',
+        '45.268 Game [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/MadeUpNightwalkSeed.lp(255) finished loading resources (client)',
+        '45.269 Sys [Info]: /Lotus/Levels/Proc/TauFornax/DocksToCasinoNightWalk/MadeUpNightwalkSeed.lp(255) finished loading resources, connect mode=1',
         '47.187 Sys [Info]: Loading game rules: LotusTauMafiaNightwalkGameRules',
         '47.188 Script [Info]: EidolonMP.lua: Host entering plains with MissionInfo: ', '    missionType=MT_NIGHT_WALK', '    faction=FC_TAU_SENTIENT', '    minEnemyLevel=70', '    maxEnemyLevel=75',
         '47.201 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_NIGHT_WALK with location TauNode116')
@@ -5512,8 +5512,7 @@ info={
     Test-Check 'Live (2026-12-18): a Nightwalk on the Steel Path star chart is a Nightwalk, not Steel Path, named without "- THE STEEL PATH"; its level counted once' {
         if (-not ($nwSnap.steelPath -eq $false -and $nwSnap.nightwalk)) { Write-Host "    sp $($nwSnap.steelPath) nw $($nwSnap.nightwalk) name $($nwSnap.name)" }
         $nwSnap.steelPath -eq $false -and $nwSnap.nightwalk -and $nwSnap.name -eq 'Manifold 90-BF to Lastbloom Lounge (Fornax)' -and $nwSnap.missionType -eq 'MT_NIGHT_WALK' -and
-            [int]$nwl.level.seq -eq 1 -and $nwl.level.name -eq 'Docks To Casino Night Walk' -and @($nwl.activity['levels']).Count -eq 1 -and
-            -not (@(Get-PantheonLogWatchFlags -Live $nwl -NowMs ([long]$nwl.lastLineMs + 600000)) | Where-Object { $_.key -like 'nightwalkSp*' }) }
+            [int]$nwl.level.seq -eq 1 -and $nwl.level.name -eq 'Docks To Casino Night Walk' -and @($nwl.activity['levels']).Count -eq 1 }
     # (2026-12-18, asked for the movement trail: a new map page per level) Each level load is $Live.level with a seq that
     # only goes up, and the place's own list: a joined mission whose start comes just after its level's load takes that
     # load; the ship's; a mission named before its load. The log's own lines, in its order (times shortened).
@@ -5525,8 +5524,8 @@ info={
         '300.000 Sys [Info]: EOM missionLocationUnlocked=1', '310.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip',
         '318.722 Sys [Info]: Client finished loading /Lotus/Levels/Proc/PlayerShip/AeAw.lp. Sending CMSG_LOAD_COMPLETE to server.',
         '538.882 Script [Info]: ThemedSquadOverlay.lua: Mission name: Hell-Scrub: Techrot (Hollvania) - THE STEEL PATH',
-        '549.911 Sys [Info]: Client finished loading /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/R4IEcBOEII6JkckBU-Bt0ghf2Li5QJmEABCEMQhCAMA.lp. Sending CMSG_LOAD_COMPLETE to server.',
-        '549.911 Sys [Info]: /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/R4IEcBOEII6JkckBU-Bt0ghf2Li5QJmEABCEMQhCAMA.lp(255) finished loading resources, connect mode=0',
+        '549.911 Sys [Info]: Client finished loading /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/MadeUpVaniaSeed.lp. Sending CMSG_LOAD_COMPLETE to server.',
+        '549.911 Sys [Info]: /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/MadeUpVaniaSeed.lp(255) finished loading resources, connect mode=0',
         '550.548 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode852')) {
         Add-PantheonLiveLines -Live $lvl -Lines @($ln)
         if ($lvl.Contains('level') -and $lvl.level -and $ln -match 'SyncAutoPopulated|Client finished loading /Lotus/Levels/Proc/PlayerShip') {
@@ -6922,6 +6921,12 @@ info={
             @(Get-PantheonLogWatchFlags -Live $lwBad -NowMs 999999 | Where-Object { $_.key -like 'outcomePlaying*' }).Count -eq 1
     }
     $lwCat = Get-PantheonLogWatchCatalog -Path (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    # (2026-12-18) The watcher flags a Nightwalk still held as Steel Path (the live Nightwalk check's state above).
+    $nwFlag0 = @(Get-PantheonLogWatchFlags -Live $nwl -NowMs ([long]$nwl.lastLineMs + 600000) | Where-Object { $_.key -like 'nightwalkSp*' }).Count
+    $nwl.activity.steelPath = $true
+    $nwFlag1 = @(Get-PantheonLogWatchFlags -Live $nwl -NowMs ([long]$nwl.lastLineMs + 600000) | Where-Object { $_.key -like 'nightwalkSp*' }).Count
+    $nwl.activity.steelPath = $false
+    Test-Check 'Log watcher (2026-12-18): a Nightwalk held as Steel Path is flagged; one that is not, is not' { $nwFlag0 -eq 0 -and $nwFlag1 -eq 1 }
     Test-Check 'Log watcher (2026-12-15): the standing and Survival reward lines are kept to watch; the end-of-match script, navigation and loading lines are noise' {
             (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Script [Info]: EndOfMatch.lua: Initialize') -eq 'noise' -and
             (Get-PantheonLogWatchCatalogStatus -Catalog $lwCat -Type 'Sys [Info]: SyndicateXP post multiplier: #') -eq 'watch' -and

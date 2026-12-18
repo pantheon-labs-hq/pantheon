@@ -68,7 +68,7 @@ $script:EeInfoStartRx = [regex]'\G[^\r\n]*\r?\n\s*info=\{'
 # Every EE.log line the parser uses, one alternative per kind of line (shared with the evidence extract, layer 4).
 $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         '.*?(?<level>/Lotus/Levels/[^\s(]+)\(\d+\) finished loading resources' +
-        '|.*?Client finished loading (?<level>/Lotus/Levels/\S+?\.lp)\b' +
+        '|.*?Client finished loading (?<level>/Lotus/Levels/\S+?\.lp)\. ' +
         '|.*?Mission name: (?<mname>.+?) \((?<planet>[^)\r\n]+)\)(?: - (?<msuffix>[^\r\n]+?))?\s*$' +
         '|.*?(?:Host loading|(?<client>Client loaded)) \{[^}\r\n]*"name":"(?<host>[^"]+)"(?:[^}\r\n]*"quest":"(?<quest>[^"\r\n]*)")?' +
         '|.*?EidolonMP\.lua: (?:Host|(?<plainsclient>Client)) (?<plains>entering plains) with MissionInfo' +
