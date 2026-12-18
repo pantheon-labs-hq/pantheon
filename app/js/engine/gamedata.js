@@ -133,7 +133,12 @@
     ['/Lotus/Types/Sentinels/SentinelPrecepts/SwiftDeth', 'Swift Deth', 'Mod', 'Dethcube\'s old attack precept, replaced by Assault Mode in Update 24.0.'],
     ['/Lotus/Types/Sentinels/SentinelPrecepts/BoomStick', 'Striker', 'Mod', 'Carrier\'s old attack precept, replaced by Assault Mode in Update 24.0.'],
     ['/Lotus/Types/Sentinels/SentinelPrecepts/Warrior', 'Warrior', 'Mod', 'Wyrm\'s old attack precept, replaced by Assault Mode in Update 24.0.'],
-    ['/Lotus/Types/Sentinels/SentinelPrecepts/TnCrossAttack', 'Taxon\'s attack precept', 'Mod', 'Taxon\'s old attack precept (its name was not found).']
+    ['/Lotus/Types/Sentinels/SentinelPrecepts/TnCrossAttack', 'Taxon\'s attack precept', 'Mod', 'Taxon\'s old attack precept. Its name tag (Mods/TnCrossAttackName) has no English text in any export read.'],
+    // (wave F [23]) Read from the game's package files (calamity-inc/warframe-packages-bin-data, 2026-12-18): what picks each
+    // up or uses it. None has English text for its name tag in Public Export Plus's dictionary, so the names are Pantheon's.
+    ['/Lotus/Types/Items/MiscItems/BasicMiscItem', 'Mastery test pickup', 'Special', 'The item picked up in Mastery Rank tests that have you collect things (MasteryChallenge/CollectPickup). The game keeps a count with no name or picture of its own (tag Game/MasteryCollectPoints).'],
+    ['/Lotus/Types/Gameplay/InfestedMicroplanet/EncounterObjects/TestPartItem', 'Cambion Drift encounter part', 'Special', 'The parts picked up in the Cambion Drift\'s assassination encounters (Juggernaut, drone, femur, Ashen and Undazoa parts) and its half-digested truffle escort. The game keeps a count (tag InfestedMicroplanet/AssassinatePartName).'],
+    ['/Lotus/Types/Restoratives/Consumable/GuildGlyphConsumableNoCharges', 'Clan Glyph (Captura)', 'Special', 'The clan glyph the Captura scenes and Kahl\'s photo booth place without using up a charge (tag Glyphs/GuildGlyphName).']
   ];
 
   // The kinds a search can be narrowed to (Mimir's filter tabs, plan 22 step 3), in the order shown. Every catalogue

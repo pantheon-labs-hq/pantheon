@@ -551,3 +551,13 @@
       a.summary.levelled === 4 && !('mastered' in a.summary);
   });
 })(window.PantheonTest);
+
+(function (T) {
+  // (wave F [23]) The last unnamed account items get names from what the game's package files say picks them up.
+  const G = window.PantheonGameData;
+  T('game data: the Mastery test pickup, the Cambion Drift encounter part and the Captura clan glyph are named; Taxon\'s precept keeps its plain name', () => {
+    const rows = G.buildCatalogue({ ExportUpgrades: { ExportUpgrades: [] } }), by = id => rows.find(r => r.id === id) || {};
+    return by('/Lotus/Types/Items/MiscItems/BasicMiscItem').name === 'Mastery test pickup' && by('/Lotus/Types/Gameplay/InfestedMicroplanet/EncounterObjects/TestPartItem').name === 'Cambion Drift encounter part'
+      && by('/Lotus/Types/Restoratives/Consumable/GuildGlyphConsumableNoCharges').name === 'Clan Glyph (Captura)' && by('/Lotus/Types/Sentinels/SentinelPrecepts/TnCrossAttack').category === 'Mod';
+  });
+})(window.PantheonTest);
