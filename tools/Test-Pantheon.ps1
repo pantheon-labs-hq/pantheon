@@ -8404,6 +8404,207 @@ info={
     $lkC3 = & $lkCounts
     Test-Check 'Ledger kept, as in the rest of this run: a kept answer is not used but compared with what the whole way finds (the same); a record made wrong on purpose is caught' {
         $lkR43.same -and $lkR43.did -eq 'whole,whole' -and $lkC1[0] -ge ($lkC0[0] + 2) -and $lkC1[1] -eq $lkC0[1] -and $lkR44.same -and $lkC2[0] -ge ($lkC1[0] + 2) -and $lkC2[1] -eq ($lkC0[1] + 1) -and $lkC3[1] -eq $lkC0[1] }
+    # --- (2026-12-18) The reading after a mission. The ledger's working-out no longer redoes what it did before: what
+    # it takes from a kept session is made once for the file's bytes (its digest, New-PantheonEeSessionDigest), each
+    # window's count once, a stored line taken apart once, the fields kept laid on in one Add-Member, a check set by a
+    # loop. Each is checked here against the statements it replaced (copied below as they stood), on made-up data; then
+    # a made-up log grown in pieces is read by a kept reader (its digests and text kept between readings, as the
+    # helper's) and, at each step, by a reader made afresh: every file written must be the same to the byte. ---
+    $mrOldDigest = {
+        # the statements the digest replaced: the session's mark (Get-PantheonEeSessionMark before that day), each
+        # mission's id and record as JSON as the ledger made them, the ids and the hubs' starts the ledger looked for
+        param($Session)
+        if (-not $Session) { return [pscustomobject]@{ records = ''; ids = ''; hubs = ''; mark = 'none' } }
+        $sb = New-Object System.Text.StringBuilder; $parts = New-Object System.Collections.ArrayList; $recs = New-Object System.Collections.ArrayList
+        $nameIs = 'no name'; $nameText = ''
+        try { $nameIs = 'name ' + [string][bool]$Session.displayName; $nameText = [string]$Session.displayName } catch { $nameIs = 'no name'; $nameText = '' }
+        [void]$parts.Add($nameIs); [void]$parts.Add($nameText)
+        [void]$parts.Add([string]$Session.startedAt)
+        foreach ($a in @($Session.missions)) {
+            $rec = ConvertTo-PantheonMissionRecord -Session $Session -Activity $a
+            [void]$recs.Add([string]$rec.id + ' ' + ($rec | ConvertTo-Json -Depth 8 -Compress))
+            [void]$parts.Add([string]$rec.id)
+            [void]$parts.Add([string]($rec | ConvertTo-Json -Depth 8 -Compress))
+        }
+        foreach ($id in @(@($Session.missions) | ForEach-Object { [string]$Session.startedAt + '-' + [string]$_.startedAt })) { [void]$parts.Add([string]$id) }
+        foreach ($p in $parts) { [void]$sb.Append($p.Length).Append(':').Append($p) }
+        [pscustomobject]@{ records = (@($recs) -join "`n"); ids = (@(@($Session.missions) | ForEach-Object { [string]$Session.startedAt + '-' + [string]$_.startedAt }) -join ',')
+            hubs = (@(@(Get-PantheonEeField $Session 'activities') | Where-Object { $_ -and [string](Get-PantheonEeField $_ 'kind') -eq 'hub' } | ForEach-Object { [string](Get-PantheonEeField $_ 'startedAt') }) -join ',')
+            mark = (Get-PantheonEeTextMark -Text $sb.ToString()) }
+    }
+    $mrNewDigest = {
+        param($Session)
+        $d = New-PantheonEeSessionDigest -Session $Session
+        $markOf = Get-PantheonEeSessionMark -Session $Session
+        if (-not $d) { return [pscustomobject]@{ records = ''; ids = ''; hubs = ''; mark = $markOf } }
+        [pscustomobject]@{ records = (@($d.records | ForEach-Object { [string]$_.id + ' ' + $_.json }) -join "`n"); ids = (@($d.ids) -join ','); hubs = (@($d.hubStarts) -join ','); mark = $(if ($markOf -ceq $d.mark) { $d.mark } else { 'two marks' }) }
+    }
+    $mrSessions = [ordered]@{}
+    $mrSessions['as read'] = $lkSessionText | ConvertFrom-Json
+    $mrSessions['missions turned'] = $lkSessionText | ConvertFrom-Json; $mrSessions['missions turned'].missions = @($mrSessions['missions turned'].missions[1], $mrSessions['missions turned'].missions[0])
+    $mrSessions['no name field'] = $lkSessionText | ConvertFrom-Json; $mrSessions['no name field'].PSObject.Properties.Remove('displayName')
+    $mrSessions['a name of null'] = $lkSessionText.Replace('"displayName":"MadeUpTenno"', '"displayName":null') | ConvertFrom-Json
+    $mrSessions['an invasion'] = $lkSessionText.Replace('"invasion":null', '"invasion":{"id":"5f00000000000000000000aa","side":"attacker","reward":null}') | ConvertFrom-Json
+    $mrSessions['no missions'] = $lkSessionText | ConvertFrom-Json; $mrSessions['no missions'].missions = @()
+    $mrDictPath = Join-Path $scratch 'mr-dict.json'; [IO.File]::WriteAllText($mrDictPath, $lkSessionText, $lkUtf8)
+    $mrSessions['as dictionaries'] = & (& $lkModule) { param($p) Read-PantheonEeSessionFile -Path $p } $mrDictPath
+    $mrDigestBad = @(); $mrHubs = 0
+    foreach ($mrName in @($mrSessions.Keys)) {
+        $o = & (& $lkModule) $mrOldDigest $mrSessions[$mrName]; $n = & (& $lkModule) $mrNewDigest $mrSessions[$mrName]
+        if ($o.records -cne $n.records -or $o.ids -cne $n.ids -or $o.hubs -cne $n.hubs -or $o.mark -cne $n.mark) { $mrDigestBad += $mrName }
+        if ($n.hubs) { $mrHubs++ }
+    }
+    $mrNull = & (& $lkModule) $mrNewDigest $null
+    Test-Check 'The reading after a mission (2026-12-18): a session''s digest holds what the replaced statements made, letter for letter: each mission''s id and record as JSON, the ids and hubs the ledger looks for, and the session''s mark (read as objects and as dictionaries, missions turned, no name field, a name of null, an invasion, no missions, no session)' {
+        if ($mrDigestBad.Count) { throw ('not the same: ' + ($mrDigestBad -join ', ')) }
+        $mrHubs -ge 6 -and $mrNull.mark -ceq 'none' -and ($mrSessions['as read'].missions.Count -ge 2) }
+
+    # A digest is kept by the bytes of its file: the same bytes give the same digest (not made again); other bytes of the
+    # same size and time of writing give another; a file that cannot be taken apart is never kept.
+    $mrDigestDir = Join-Path $scratch 'mr-digest'; New-Item -ItemType Directory -Path $mrDigestDir -Force | Out-Null
+    $mrDigestFile = Join-Path $mrDigestDir '1.json'; [IO.File]::WriteAllText($mrDigestFile, $lkSessionText, $lkUtf8)
+    $mrOne = { param([string]$Path) & (& $lkModule) { param($p) $l = New-Object System.Collections.ArrayList; [void](Read-PantheonJsonFile -Path $p -Told $l -TellOnly); $l[0] } $Path }
+    $mrDigestOf = { param($One) & (& $lkModule) { param($x) Get-PantheonEeSessionDigest -One $x } $One }
+    $mrKept = { param($One) & (& $lkModule) { param($x) $script:EeSessionDigests.ContainsKey([string]$x.mark + '|' + [Globalization.CultureInfo]::CurrentCulture.Name) } $One }
+    $mrD1 = & $mrDigestOf (& $mrOne $mrDigestFile); $mrD2 = & $mrDigestOf (& $mrOne $mrDigestFile)
+    $mrAt = (Get-Item -LiteralPath $mrDigestFile).LastWriteTimeUtc
+    & $lkEdit $mrDigestFile '"creditsReward":9000' '"creditsReward":9001' '"missions":['
+    (Get-Item -LiteralPath $mrDigestFile).LastWriteTimeUtc = $mrAt
+    $mrD3 = & $mrDigestOf (& $mrOne $mrDigestFile)
+    [IO.File]::WriteAllText($mrDigestFile, '{ "displayName": ', $lkUtf8)
+    $mrBroken = & $mrOne $mrDigestFile; $mrD4 = & $mrDigestOf $mrBroken
+    Test-Check 'The reading after a mission (2026-12-18): a digest is kept by the bytes of its file: the same bytes give the very same digest; a change in a mission with the same size and time of writing gives a new one; a file that cannot be taken apart gives none and is not kept' {
+        $null -ne $mrD1 -and [object]::ReferenceEquals($mrD1, $mrD2) -and -not [object]::ReferenceEquals($mrD1, $mrD3) -and $mrD3.mark -cne $mrD1.mark -and
+        (@($mrD3.records | Where-Object { $_.json -match '"creditsReward":9001' }).Count -eq 1) -and $null -eq $mrD4 -and -not (& $mrKept $mrBroken) }
+
+    # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
+    # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.
+    $mrTimes = @(Get-PantheonSnapshotTimeline -Settings $lkBase -Key $lkKey -SinceMs 0 | ForEach-Object { [long]$_.t })
+    $mrJudge = {
+        $t0 = $mrTimes[0]; $t1 = $mrTimes[1]; $t2 = $mrTimes[2]
+        $one = {
+            param([string]$Id, [long]$Began, [long]$Ended, $Conf)
+            $o = [pscustomobject]@{ id = $Id; startedAt = $Began; endedAt = $Ended; outcomeAt = $Ended - 1000; used = @([pscustomobject]@{ slot = 'SUIT_SLOT'; itemId = 'aaaaaaaaaaaaaaaaaaaa1001' }) }
+            if ($Conf) { $o | Add-Member -NotePropertyName confidence -NotePropertyValue $Conf; $o | Add-Member -NotePropertyName loadout -NotePropertyValue $null }
+            $o | Add-Member -NotePropertyName note -NotePropertyValue 'made up'
+            $o
+        }
+        @((& $one 'a' ($t0 + 1000) ($t1 - 5000) 'full'), (& $one 'b' ($t0 + 2000) ($t1 - 4000) $null), (& $one 'c' ($t1 + 1000) ($t2 - 1000) $null),
+            (& $one 'd' ($t0 - 50000) ($t0 - 20000) $null), (& $one 'e' ($t1 + 500) ($t2 + 3600000) $null), (& $one 'f' ($t0 + 100) ($t2 - 100) $null), (& $one 'g' ($t1 + 2000) ($t2 - 2000) 'full'))
+    }
+    $mrMs = & $mrJudge
+    $mrNames = @{}; foreach ($m in $mrMs) { $mrNames[$m.id] = @($m.PSObject.Properties | ForEach-Object { $_.Name }) }
+    # judged: every mission without a confidence, and those that began after the second snapshot ('a' is not judged)
+    Set-PantheonMissionAttribution -Settings $lkBase -Key $lkKey -Missions $mrMs -NowMs ($mrTimes[1] + 3 * 86400000 + 1)
+    $mrEndOf = { param($m) $(if ($m.outcomeAt) { [long]$m.outcomeAt } elseif ($m.endedAt) { [long]$m.endedAt } else { [long]$m.startedAt }) }
+    $mrWindowBad = @(); $mrShared = 0; $mrOrderBad = @()
+    foreach ($m in $mrMs) {
+        if ($m.id -eq 'a') { if ($m.PSObject.Properties['snapshots']) { $mrWindowBad += 'a was judged' }; continue }
+        $b = $m.snapshots.before; $e = $m.snapshots.after
+        if ($null -ne $b -and $null -ne $e) {
+            $want = @($mrMs | Where-Object { [long]$_.startedAt -lt $e -and (& $mrEndOf $_) -gt $b }).Count
+            if ($m.windowMissions -ne $want) { $mrWindowBad += "$($m.id): $($m.windowMissions) not $want" }
+            if ($want -gt 1) { $mrShared++ }
+        } elseif ($m.confidence -ne 'no-snapshot') { $mrWindowBad += "$($m.id): $($m.confidence)" }
+        $setNames = @('snapshots', 'boosted', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout')
+        $wantNames = @(@($mrNames[$m.id] | Where-Object { $setNames -notcontains $_ }) + $setNames) -join ','
+        $names = @($m.PSObject.Properties | ForEach-Object { $_.Name }) -join ','
+        if ($names -cne $wantNames) { $mrOrderBad += "$($m.id): $names" }
+    }
+    Test-Check 'The reading after a mission (2026-12-18): each window''s count is the one the replaced statement made (every mission gone through for each mission judged), shared windows and missions not judged counted too; the fields a mission judged gets stand where one Add-Member for each put them' {
+        if ($mrWindowBad.Count -or $mrOrderBad.Count) { throw (($mrWindowBad + $mrOrderBad) -join '; ') }
+        $mrShared -ge 3 -and @($mrMs | Where-Object { $_.confidence -eq 'shared-window' }).Count -ge 3 -and @($mrMs | Where-Object { $_.confidence -eq 'no-snapshot' }).Count -ge 2 }
+
+    # The fields a stored mission keeps, laid on the one just made from its session in one Add-Member, against one
+    # Add-Member for each field (the replaced statements); and a check set by a loop against the replaced pipeline.
+    $mrRecord = '{"id":"1-2","startedAt":2,"invasion":null,"checks":[{"rule":"orphan","action":"doubt","text":"x"}],"used":[]}'
+    $mrStored = @('{"id":"1-2","snapshots":{"before":1,"after":3},"confidence":"full","windowMissions":2,"changes":{"cur:RegularCredits":[1,5],"MiscItems|/Test/Other":[null,3]},"xpGained":{"aaaaaaaaaaaaaaaaaaaa1001":5000},"loadout":{"preset":{"id":"b","name":"01. MADE UP"},"items":{"frame":"a"},"configs":null,"companion":null,"archwing":null,"snapshotAt":1,"matchesUsed":true},"boosted":{"known":true,"list":[{"source":"own","type":"credit","value":2,"whole":true}]},"loadoutLookedBack":true}',
+        '{"id":"1-2","confidence":"no-snapshot","windowMissions":0,"changes":{},"xpGained":{},"loadout":null,"boosted":{"known":false,"list":[]}}',
+        '{"id":"1-2","loadoutLookedBack":true,"snapshots":{"before":null,"after":null}}', '{"id":"1-2"}', '{"id":"1-2","changes":[],"xpGained":[[1,2],[]],"loadout":""}')
+    $mrCopyBad = @()
+    foreach ($s in $mrStored) {
+        $from = $s | ConvertFrom-Json
+        $old = $mrRecord | ConvertFrom-Json
+        foreach ($f in 'snapshots', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout', 'boosted', 'loadoutLookedBack') {
+            if ($from.PSObject.Properties[$f]) { $old | Add-Member -NotePropertyName $f -NotePropertyValue $from.$f -Force }
+        }
+        $new = ConvertFrom-Json -InputObject $mrRecord
+        & (& $lkModule) { param($a, $b) Copy-PantheonMissionKept -From $a -To $b } $from $new
+        if (($old | ConvertTo-Json -Depth 8 -Compress) -cne ($new | ConvertTo-Json -Depth 8 -Compress)) { $mrCopyBad += $s.Substring(0, 40) }
+    }
+    $mrCheckOld = {
+        param($Mission, [string]$Rule, [string]$Action = '', [string]$Text = '')
+        $list = @(@(Get-PantheonEeField $Mission 'checks') | Where-Object { $_ -and $_.rule -ne $Rule })
+        if ($Action) { $list += [pscustomobject]@{ rule = $Rule; action = $Action; text = $Text } }
+        $Mission | Add-Member -NotePropertyName checks -NotePropertyValue @($list) -Force
+    }
+    $mrChecks = @('{"id":"1"}', '{"id":"1","checks":null,"z":1}', '{"id":"1","checks":[],"z":1}', '{"id":"1","checks":[{"rule":"orphan","action":"doubt","text":"x"}],"z":1}',
+        '{"id":"1","checks":[{"rule":"credits","action":"doubt","text":"y"},{"rule":"orphan","action":"doubt","text":"x"},{"rule":"other","action":"corrected","text":"z"}],"z":1}', '{"id":"1","checks":[null,{"rule":"x","action":"doubt","text":"q"}]}')
+    $mrCheckBad = @()
+    foreach ($c in $mrChecks) {
+        foreach ($how in @(@('orphan', '', ''), @('credits', 'doubt', 'Made-up text.'), @('orphan', 'doubt', 'Again.'))) {
+            $old = $c | ConvertFrom-Json; $new = $c | ConvertFrom-Json
+            & $mrCheckOld $old $how[0] $how[1] $how[2]; Set-PantheonMissionCheck -Mission $new -Rule $how[0] -Action $how[1] -Text $how[2]
+            if (($old | ConvertTo-Json -Depth 8 -Compress) -cne ($new | ConvertTo-Json -Depth 8 -Compress)) { $mrCheckBad += ($c + ' ' + $how[0]) }
+        }
+    }
+    Test-Check 'The reading after a mission (2026-12-18): the fields a stored mission keeps are laid on in one Add-Member as one for each laid them (values of every kind, some fields or none); a check set or taken off by a loop gives what the replaced pipeline gave' {
+        if ($mrCopyBad.Count -or $mrCheckBad.Count) { throw (($mrCopyBad + $mrCheckBad) -join '; ') }
+        $true }
+
+    # A made-up log (the fixture played three times, its game started an hour and a half ago) grown in pieces, beside an older kept
+    # session: after each piece it is read by a kept reader (one runspace, the module imported once, as the helper's
+    # readings run) in folder A, and by a reader made afresh (a new runspace) in folder B. Every file the readings
+    # write (the sessions, their extracts, the ledger, the kinds of line) must be the same to the byte at every step,
+    # the older session's digest made once in A, and the ledger's lines in the order the replaced statement put them.
+    $mrRoot = Join-Path $scratch 'mr-grow'
+    $mrSetOf = { param([string]$Name) [pscustomobject]@{ DataRoot = (Join-Path $mrRoot ($Name + '\data')); ConfigRoot = (Join-Path $mrRoot ($Name + '\config')) } }
+    $mrA = & $mrSetOf 'a'; $mrB = & $mrSetOf 'b'
+    foreach ($set in $mrA, $mrB) { New-Item -ItemType Directory -Path (Split-Path $set.DataRoot) -Force | Out-Null; Copy-Item -LiteralPath $lkBase.DataRoot -Destination $set.DataRoot -Recurse; Copy-Item -LiteralPath $lkBase.ConfigRoot -Destination $set.ConfigRoot -Recurse }
+    $mrBegan = [DateTimeOffset]::FromUnixTimeMilliseconds([long][Math]::Floor(($lkNow - 5400000) / 1000) * 1000).UtcDateTime
+    $mrClock = $mrBegan.ToString('ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture)
+    $mrLines = $eeText -split "`n"
+    $mrHead = $mrLines[0] + "`n" + [regex]::Replace($mrLines[1], '\[UTC: [^\]]+\]', ('[UTC: ' + $mrClock + ']')) + "`n"
+    $mrBody = ($mrLines[2..($mrLines.Count - 1)] -join "`n").TrimEnd() + "`n"
+    $mrText = New-Object System.Text.StringBuilder; [void]$mrText.Append($mrHead)
+    for ($r = 0; $r -lt 3; $r++) { $off = $r * 1300; [void]$mrText.Append([regex]::Replace($mrBody, '(?m)^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $off).ToString() + '.' + $m.Groups[2].Value })) }
+    $mrBytes = $lkUtf8.GetBytes($mrText.ToString())
+    $mrInfo = $mrText.ToString().IndexOf('info={', [int]($mrBytes.Length * 0.5), [StringComparison]::Ordinal) + 20   # inside a mission's settings block (the text is all ASCII)
+    $mrCuts = @([int]($mrBytes.Length * 0.3), $mrInfo, ([array]::IndexOf($mrBytes, [byte]10, [int]($mrBytes.Length * 0.8)) + 1), $mrBytes.Length, $mrBytes.Length)
+    $mrLog = Join-Path $mrRoot 'EE.log'
+    $mrOlder = [IO.Path]::Combine($mrA.DataRoot, 'eelog', 'sessions', ([string]$lkStart + '.json'))
+    $mrOlderKey = [Convert]::ToBase64String(([System.Security.Cryptography.SHA256]::Create()).ComputeHash([IO.File]::ReadAllBytes($mrOlder)))
+    $mrFiles = { param($set) $root = $set.DataRoot; @(Get-ChildItem -LiteralPath $root -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($root.Length) + ' ' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }) -join "`n" }
+    $mrRead = {
+        param($Runspace, $set, [long]$NowMs)
+        $ps = [powershell]::Create()
+        if ($Runspace) { $ps.Runspace = $Runspace }
+        [void]$ps.AddScript('param($m, $s, $n, $k) if (-not (Get-Command Update-PantheonEeLogRead -ErrorAction SilentlyContinue)) { Import-Module $m -Force }; $r = Update-PantheonEeLogRead -Settings $s -NowMs $n; $d = @(& (Get-Module Pantheon.EeLog) { param($k) @($script:EeSessionDigests.Keys | Where-Object { $_.StartsWith($k + ''|'') } | ForEach-Object { $script:EeSessionDigests[$_] }) } $k); [pscustomobject]@{ ok = $r.ok; ledger = $r.ledgerMissions; digest = $(if ($d.Count) { $d[0] } else { $null }); stats = (Get-PantheonEeLogReadStats) }').AddArgument((Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1')).AddArgument($set).AddArgument($NowMs).AddArgument($mrOlderKey)
+        try { $out = @($ps.Invoke())[0]; if ($ps.Streams.Error.Count) { throw $ps.Streams.Error[0].Exception }; return $out } finally { $ps.Dispose() }
+    }
+    $mrWas = $env:PANTHEON_EELOG
+    $mrKeptReader = [runspacefactory]::CreateRunspace(); $mrKeptReader.Open()
+    $mrOut = [ordered]@{ steps = 0; same = 0; problems = (New-Object System.Collections.ArrayList); digests = (New-Object System.Collections.ArrayList); last = $null; ordered = $false; parts = 0 }
+    try {
+        New-Item -ItemType Directory -Path $mrRoot -Force | Out-Null
+        $env:PANTHEON_EELOG = $mrLog
+        $at = 0; $now = [long]$lkNow
+        foreach ($c in $mrCuts) {
+            $fs = [IO.File]::Open($mrLog, 'Append'); $fs.Write($mrBytes, $at, $c - $at); $fs.Close(); $at = $c; $now += 1000
+            $ra = & $mrRead $mrKeptReader $mrA $now
+            $rb = & $mrRead $null $mrB $now
+            $mrOut.steps++
+            if ($ra.ok -and $rb.ok -and $ra.ledger -eq $rb.ledger -and (& $mrFiles $mrA) -ceq (& $mrFiles $mrB)) { $mrOut.same++ } else { [void]$mrOut.problems.Add("step $($mrOut.steps) (to $c bytes)") }
+            [void]$mrOut.digests.Add($ra.digest); $mrOut.last = $ra
+        }
+        $mrOut.parts = [int]$mrOut.last.stats.part
+        $ledgerLines = @([IO.File]::ReadAllLines((& $lkLedgerOf $mrA), $lkUtf8) | Where-Object { $_ })
+        $mrOut.ordered = ($ledgerLines.Count -ge 8) -and ((@($ledgerLines | Sort-Object { [long](($_ | ConvertFrom-Json).startedAt) }) -join "`n") -ceq ($ledgerLines -join "`n")) -and (@($ledgerLines | Where-Object { $_ -match ('"sessionStartedAt":' + [string]$lkStart) }).Count -ge 2)
+    } finally { $env:PANTHEON_EELOG = $mrWas; $mrKeptReader.Dispose() }
+    Test-Check 'The reading after a mission (2026-12-18): a made-up log grown in five pieces (cut inside a mission''s settings block, at a line end, and by nothing) beside an older kept session: the kept reader writes every file the same to the byte as a reader made afresh, at every step; the older session''s digest is made once and kept; the ledger''s lines stand in the order the replaced statement put them' {
+        if ($mrOut.problems.Count) { throw ('not the same: ' + ($mrOut.problems -join '; ')) }
+        $d = @($mrOut.digests | Where-Object { $null -ne $_ })
+        $mrBytes.Length -eq $mrText.Length -and $mrOut.steps -eq 5 -and $mrOut.same -eq 5 -and $d.Count -eq 5 -and @($d | Where-Object { -not [object]::ReferenceEquals($_, $d[0]) }).Count -eq 0 -and $mrOut.parts -ge 3 -and $mrOut.ordered }
     # --- (2026-12-15) The ledger's file: replaced in one step, never taken for missing while it is there ---
     # (Read-PantheonMissionLedgerLines and Save-PantheonMissionLedgerText in Pantheon.EeLog.) That a reader finds the
     # old ledger or the new one at every moment of a save cannot be shown by one look and is not tried here; it was
