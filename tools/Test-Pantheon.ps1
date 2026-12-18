@@ -5329,6 +5329,29 @@ info={
     Test-Check 'Live (2026-12-18): a joined squad counts its host, whose Warframe comes a moment before the mission starts (three here, not two)' {
         if ([int]$jq.activity.squad -ne 3) { Write-Host "    squad $($jq.activity.squad): $(@($jq.activity.players) -join ', ')" }
         [int]$jq.activity.squad -eq 3 -and ($jq.activity.players -contains 'TestHost') }
+    # (2026-12-18, asked for the movement trail: a new map page per level) Each level load is $Live.level with a seq that
+    # only goes up, and the place's own list: a joined mission whose start comes just after its level's load takes that
+    # load; the ship's; a mission named before its load. The log's own lines, in its order (times shortened).
+    $lvl = New-PantheonLiveState -Path 'none'; $lvlSeen = New-Object System.Collections.ArrayList
+    foreach ($ln in @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.567 Script [Info]: ThemedSquadOverlay.lua: Joined squad.',
+        '34.344 Sys [Info]: Client finished loading /Lotus/Levels/Proc/TauHighMoon/HMMobileDefense/AdVD5gAA.lp. Sending CMSG_LOAD_COMPLETE to server.',
+        '34.634 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TauNode154_Hard"} with MissionInfo:',
+        '34.933 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TauNode154',
+        '300.000 Sys [Info]: EOM missionLocationUnlocked=1', '310.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Proc/PlayerShip',
+        '318.722 Sys [Info]: Client finished loading /Lotus/Levels/Proc/PlayerShip/AeAw.lp. Sending CMSG_LOAD_COMPLETE to server.',
+        '538.882 Script [Info]: ThemedSquadOverlay.lua: Mission name: Hell-Scrub: Techrot (Hollvania) - THE STEEL PATH',
+        '549.911 Sys [Info]: Client finished loading /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/R4IEcBOEII6JkckBU-Bt0ghf2Li5QJmEABCEMQhCAMA.lp. Sending CMSG_LOAD_COMPLETE to server.',
+        '549.911 Sys [Info]: /Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow/R4IEcBOEII6JkckBU-Bt0ghf2Li5QJmEABCEMQhCAMA.lp(255) finished loading resources, connect mode=0',
+        '550.548 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode852')) {
+        Add-PantheonLiveLines -Live $lvl -Lines @($ln)
+        if ($lvl.Contains('level') -and $lvl.level -and $ln -match 'SyncAutoPopulated|Client finished loading /Lotus/Levels/Proc/PlayerShip') {
+            [void]$lvlSeen.Add("$($lvl.level.seq) $($lvl.level.activity) $($lvl.level.region) $($lvl.level.name) [$(@($lvl.activity['levels'] | ForEach-Object { $_.seq }) -join ',')]")
+        }
+    }
+    Test-Check 'Live (2026-12-18): a level load is $Live.level (seq up by one, the place''s kind, region, name) and in its place''s own list, a joined mission''s too' {
+        $want = '1 mission TauHighMoon Mobile Defense [1]|2 hub PlayerShip Your ship [2]|3 mission Vania Vania Survival Techrot Winter Snow [3]'
+        if (($lvlSeen -join '|') -ne $want) { Write-Host "    $($lvlSeen -join '|')" }
+        ($lvlSeen -join '|') -eq $want -and $lvl.level.path -eq '/Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow' -and @($lvl.previous['levels']).Count -eq 1 }
     # (2026-12-18, the play watch: a Steel Path Lephantis, the log's own lines) Its intro names it ("Golem", the game's
     # word for Lephantis): the ring is titled Lephantis and the fight told.
     $lph = New-PantheonLiveState -Path 'none'

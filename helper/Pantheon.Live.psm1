@@ -511,6 +511,14 @@ function Start-PantheonLiveActivity {
     # left at 0-2 before a mission: the table was looked for and the panel shown through the whole mission).
     if ($Live.portau -and $Live.portau.on -and $At -gt [long]$Live.portau.startedAt) { $Live.portau.on = $false; $Live.portau.endedAt = $At; $Live.portau.outcome = 'left' }
     $Live.activity = New-PantheonLiveActivity -Kind $Kind -Name $Name -At $At
+    # (2026-12-18) A level that finished loading just before (a client's mission, a hub: the line that starts the place
+    # comes under a second after its level's) is this place's: it moves over, as its first level.
+    if ($Live.Contains('level') -and $Live.level -and $At -ge [long]$Live.level.at -and ($At - [long]$Live.level.at) -le 5000) {
+        $Live.level.activity = $Kind
+        $Live.activity['levels'] = New-Object System.Collections.ArrayList
+        [void]$Live.activity['levels'].Add(@{ seq = $Live.level.seq; at = [long]$Live.level.at; path = $Live.level.path; name = $Live.level.name })
+        if ($Live.previous -and $Live.previous.Contains('levels') -and $Live.previous['levels'].Count -and [int]$Live.previous['levels'][$Live.previous['levels'].Count - 1].seq -eq [int]$Live.level.seq) { $Live.previous['levels'].RemoveAt($Live.previous['levels'].Count - 1) }
+    }
     # (2026-12-15) A client's MissionInfo, read just before (its faction and enemy levels).
     if ($Kind -eq 'mission') { Use-PantheonLiveClientInfo -Live $Live -A $Live.activity -At $At }
     return $Live.activity
@@ -1069,6 +1077,11 @@ $script:LiveRules = @(
     # three control relays are charged (the game writes no line for a relay done).
     @{ key = 'HMPrimeThumperBossAgent'; rx = 'HMPrimeThumperBossAgent\d+ UsePowerSuitAbilitiesBehavior started child script behavior PlayAnimationBehavior'; name = 'thumperNova' }
     @{ key = 'Thumper/ThumperBossIntro'; rx = 'Cinematic \S+ Start, .*Thumper/ThumperBossIntro\w*_cin'; name = 'thumperIntro' }
+    # (2026-12-18, asked for the movement trail: a new map page per level) A level loaded: "Client finished loading
+    # /Lotus/Levels/Proc/<region>/<tileset>/<seed>.lp. Sending CMSG_LOAD_COMPLETE to server." comes once per load, for
+    # the ship, a hub and a mission alike, the host's game and a client's ("...lp(255) finished loading resources" is
+    # beside it each time and is not needed). See 'levelLoaded' below for what it keeps.
+    @{ key = 'Client finished loading /Lotus/Levels/'; rx = 'Client finished loading (?<p>/Lotus/Levels/\S+?)\.lp\b'; name = 'levelLoaded' }
     # (2026-12-14, the owner: "make the boss ring show for assassination missions when the boss is activated") An
     # Assassination's boss comes in with its intro cutscene (a "...Boss...Intro..._cin" scene).
     @{ key = '_cin.fbx'; rx = 'Cinematic \S+ Start, .*first: \S*Boss\S*Intro\S*_cin\.fbx'; name = 'assassinIntro' }
@@ -2874,6 +2887,28 @@ function Add-PantheonLiveLines {
                     $tn = $(if ($a.Contains('thumperNovaAt')) { [long]$a['thumperNovaAt'] } else { [long]-1 })
                     if ($tn -lt 0 -or ($at - $tn) -gt 8000) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'boss' -Text 'The Thumper charges its Supernova: get clear of it (about 10 s)' -Notify }
                     $a['thumperNovaAt'] = [long]$at
+                }
+            }
+            'levelLoaded' {
+                # (2026-12-18) The level event, for a reader that follows the player's map (the movement trail starts a
+                # new page per level). $Live.level is the latest load: @{ seq; at; path; region; name; activity } where
+                # seq goes up by one at each load and never back (a reader keeps the last seq it saw: a higher one is a
+                # new level), path is the level's code without its seed ("/Lotus/Levels/Proc/Vania/VaniaSurvivalTechrotWinterSnow"),
+                # region its folder ("Vania"), name the level in words ("Your ship" for the ship) and activity the kind of
+                # place being loaded into ('mission', 'hub', ... or $null when the log has not said yet). Each activity
+                # also lists its own loads in .levels (@{ seq; at; path; name }): a mission that loads a second level
+                # (one on the Ringway, Railjack's) has two. No event is told: nothing for the player to read.
+                $lp = $m.Groups['p'].Value
+                $code = ($lp -replace '/[^/]+$', '')
+                $parts = @($code -split '/' | Where-Object { $_ })
+                $region = $(if ($parts.Count -ge 4) { $parts[3] } else { $null })
+                $tile = $(if ($parts.Count -ge 5) { $parts[$parts.Count - 1] } else { $null })
+                $lname = $(if ($code -match '/PlayerShip$') { 'Your ship' } elseif ($tile) { ConvertTo-PantheonLiveWords -Code ($tile -creplace '^HM(?=[A-Z][a-z])', '') } else { $null })
+                $seq = $(if ($Live.Contains('level') -and $Live.level) { [int]$Live.level.seq + 1 } else { 1 })
+                $Live['level'] = @{ seq = $seq; at = [long]$at; path = $code; region = $region; name = $lname; activity = $(if ($a) { [string]$a.kind } else { $null }) }
+                if ($a) {
+                    if (-not $a.Contains('levels')) { $a['levels'] = New-Object System.Collections.ArrayList }
+                    [void]$a['levels'].Add(@{ seq = $seq; at = [long]$at; path = $code; name = $lname })
                 }
             }
             'thumperIntro' {
