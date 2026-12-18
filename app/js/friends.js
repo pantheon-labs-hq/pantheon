@@ -258,6 +258,11 @@ async function friendsImport(file) {
     friendView.list = null;
     await friendsLoadList();
     await friendsOpen(r.friend.id);
+    // One file per friend: a newer file of the same name replaces the one kept; an older one is not kept.
+    const who = r.friend.name || 'This friend';
+    if (r.kept) friendView.message = 'You already have a newer file of ' + who + ' (shared ' + formatFriendDate(r.friend.madeAt) + '): Pantheon kept that one and left the older file out.';
+    else if (r.replaced) friendView.message = 'This file of ' + who + ' (shared ' + formatFriendDate(r.friend.madeAt) + ') replaced the older one.';
+    if ((r.kept || r.replaced) && current === 'friends') show('friends');
   } catch (e) { friendView.message = String((e && e.message) || e); if (current === 'friends') show('friends'); }
 }
 
@@ -436,7 +441,7 @@ function renderFriends() {
   const input = el('input', { type: 'file', accept: '.pantheon-account,application/json', class: 'field', 'aria-label': 'A friend\'s Pantheon account file' });
   input.addEventListener('change', () => friendsImport(input.files && input.files[0]));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Open a friend\'s file'),
-    el('p', { class: 'dim' }, 'A .pantheon-account file a friend saved from Muninn\'s "Share my account". Pantheon keeps a copy here, so it is in this list next time. Nothing is sent anywhere.'),
+    el('p', { class: 'dim' }, 'A .pantheon-account file a friend saved from Muninn\'s "Share my account". Pantheon keeps a copy here, so it is in this list next time; a newer file of the same friend replaces the older one. Nothing is sent anywhere.'),
     el('div', { class: 'row-actions' }, input)));
   if (!friendView.list.length) { parts.push(el('p', { class: 'dim' }, 'No friends\' files yet.')); return parts; }
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Friends (' + friendView.list.length + ')'),

@@ -65,20 +65,33 @@ function Get-PantheonFriendHead {
 }
 
 function Save-PantheonFriendFile {
-    # Keeps a friend's file; returns @{ ok; friend } or @{ ok = $false; error }.
+    # Keeps a friend's file; returns @{ ok; friend; replaced; kept } or @{ ok = $false; error }. One file per friend
+    # (plan 50, "Left for later"): a file with the same in-game name (case ignored) as one kept replaces it when it was
+    # made at the same time or later (replaced = the old id), and is not kept when it is older (kept = $true, friend =
+    # the newer one already kept). A file with no name is always kept beside the others.
     param($Settings, [string]$Text, [double]$NowMs)
     $head = Get-PantheonFriendHead -Text $Text
     if (-not $head) { return [ordered]@{ ok = $false; error = $script:LastFriendProblem } }
     $list = @(Read-PantheonFriendsList -Settings $Settings)
-    if ($list.Count -ge $script:MaxFriends) { return [ordered]@{ ok = $false; error = 'Pantheon keeps at most 100 friends'' files: delete one first.' } }
+    $same = $null
+    if ($head.name) { $same = @($list | Where-Object { ([string]$_.name).Trim() -and ([string]$_.name).Trim().ToLowerInvariant() -eq $head.name.Trim().ToLowerInvariant() } | Sort-Object -Property @{ Expression = { [double]$_.madeAt }; Descending = $true }) | Select-Object -First 1 }
+    if ($same -and [double]$same.madeAt -gt [double]$head.madeAt) { return [ordered]@{ ok = $true; friend = $same; replaced = $null; kept = $true } }
+    $others = @($list | Where-Object { -not $same -or ([string]$_.name).Trim().ToLowerInvariant() -ne ([string]$same.name).Trim().ToLowerInvariant() })
+    if ($others.Count -ge $script:MaxFriends) { return [ordered]@{ ok = $false; error = 'Pantheon keeps at most 100 friends'' files: delete one first.' } }
     $bytes = $script:FriendsUtf8.GetBytes($Text)
     $id = 'f' + (([guid]::NewGuid().ToString('N')).Substring(0, 12))
     $root = Get-PantheonFriendsRoot -Settings $Settings
     if (-not (Test-Path -LiteralPath $root)) { [void](New-Item -ItemType Directory -Path $root -Force) }
     [System.IO.File]::WriteAllBytes((Join-Path $root ($id + '.pantheon-account')), $bytes)
     $friend = [ordered]@{ id = $id; name = $head.name; madeAt = $head.madeAt; game = $head.game; picks = @($head.picks); importedAt = $NowMs; bytes = $bytes.Length }
-    Write-PantheonFriendsList -Settings $Settings -List (@($list) + @([pscustomobject]$friend))
-    return [ordered]@{ ok = $true; friend = $friend }
+    Write-PantheonFriendsList -Settings $Settings -List (@($others) + @([pscustomobject]$friend))
+    $replaced = $null
+    foreach ($old in @($list | Where-Object { $others -notcontains $_ })) {
+        $oldPath = Join-Path $root ([string]$old.id + '.pantheon-account')
+        if (([string]$old.id) -match '^f[0-9a-f]{12}$' -and (Test-Path -LiteralPath $oldPath)) { Remove-Item -LiteralPath $oldPath -Force }
+        if (-not $replaced) { $replaced = [string]$old.id }
+    }
+    return [ordered]@{ ok = $true; friend = $friend; replaced = $replaced; kept = $false }
 }
 
 function Get-PantheonFriendFilePath {

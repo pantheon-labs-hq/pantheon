@@ -7853,6 +7853,20 @@ info={
             $list[0].importedAt -gt 0 -and $back.Status -eq 200 -and $back.Body -eq $text -and $gone.Status -eq 200 -and $again.Status -eq 404 -and $after.Status -eq 404 -and
             @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count -eq 0
     }
+    Test-Check 'friends'' files: a newer file of the same friend (case ignored) replaces the older one, an older file is not kept, another friend is kept beside' {
+        $made = { param($name, $at) '{"format":"PANACCT1","name":"' + $name + '","madeAt":' + $at + ',"game":"v1","picks":["arsenal"],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
+        $first = (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body (& $made 'Kestrel#123' 1765972800000)).Body | ConvertFrom-Json
+        $newer = (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body (& $made 'kestrel#123' 1766059200000)).Body | ConvertFrom-Json
+        $older = (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body (& $made 'Kestrel#123' 1765886400000)).Body | ConvertFrom-Json
+        $other = (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body (& $made 'Plover#7' 1765886400000)).Body | ConvertFrom-Json
+        $list = @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends)
+        $oldFile = (Invoke-TestRequest -Path ('/api/friends/file?id=' + $first.friend.id) -Headers $auth).Status
+        foreach ($f in $list) { [void](Invoke-TestRequest -Path '/api/friends/delete' -Method 'POST' -Headers $auth -Body ('{"id":"' + $f.id + '"}')) }
+        $first.ok -and -not $first.replaced -and $newer.ok -and $newer.replaced -eq $first.friend.id -and -not $newer.kept -and
+            $older.ok -and $older.kept -and $older.friend.id -eq $newer.friend.id -and $other.ok -and -not $other.replaced -and
+            $list.Count -eq 2 -and @($list | Where-Object { $_.id -eq $newer.friend.id -and [double]$_.madeAt -eq 1766059200000 }).Count -eq 1 -and $oldFile -eq 404 -and
+            @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count -eq 0
+    }
     Test-Check 'friends'' files: not a Pantheon file, a cut file, a part Pantheon does not know, a name with < >, a bad id and a GET import are refused' {
         $bad = @('{"format":"OTHER"}', ((& $friendFile 'A' '"arsenal"') -replace ',"sum":.*$', ''), (& $friendFile 'A' '"wallet"'), (& $friendFile '<b>A</b>' '"arsenal"'), 'not json')
         @($bad | Where-Object { (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0 -and
