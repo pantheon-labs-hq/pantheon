@@ -79,6 +79,17 @@
     return m.length === 1 && m[0].id === LEX && m[0].count === 3 && m[0].credits === 150000 && m[0].goals === 2 && none.length === 0 && ganeshaMarketBuys(null).length === 0;
   });
 
+  T('BH3-063: Kairos\'s watch list does not look in the world for a Lex the Market sells built (an Aklex goal), and still does without the wiki\'s lines', () => {
+    const files = { ExportRecipes: { ExportRecipes: recipes }, ExportWeapons: { ExportWeapons: [{ uniqueName: LEX, name: 'Lex', productCategory: 'Pistols', slot: 0 }, { uniqueName: AKLEX, name: 'Aklex', productCategory: 'Pistols', slot: 0 }] },
+      ExportResources: { ExportResources: [{ uniqueName: CELL, name: 'Orokin Cell' }] } };
+    const goals = [{ id: 'g1', item: AKLEX, count: 1 }];
+    const acquisition = { data: { Lex: ['A built Lex can be purchased from the Market for 50,000 credits.'] } };
+    const ids = l => l.wanted.map(w => w.id);
+    const withLines = window.PantheonWatch.watchList({ files, goals, acquisition }), without = window.PantheonWatch.watchList({ files, goals });
+    const byWanted = window.PantheonWatch.wanted(goals, { recipes, byId: new Map(), bought });
+    return !ids(withLines).includes(LEX) && ids(withLines).includes(CELL) && ids(withLines).includes(AKLEX) && ids(without).includes(LEX) && !byWanted.some(w => w.id === LEX);
+  });
+
   T('BH3-004: a Lex goal on its own is still ready to buy when the credits are held', () => {
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;

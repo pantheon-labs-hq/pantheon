@@ -31,7 +31,8 @@
 
   // The things the active goals still need, and the goals' own things: what Kairos looks for in the world.
   // ctx: { recipes (ExportRecipes' list), byId (catalogue row by id), account (PantheonAccount.buildAccount or
-  // null: then nothing counts as owned), dropIndex (PantheonDrops.buildDropIndex or null) }.
+  // null: then nothing counts as owned), dropIndex (PantheonDrops.buildDropIndex or null), bought(id) and comesWith(id)
+  // (optional, PantheonGoals.plan's: gear the Market sells built is bought, not looked for in the world; BH3-063) }.
   // Returns [{ id, name, goal, count? }].
   function wanted(goals, ctx) {
     const c = ctx || {};
@@ -42,7 +43,7 @@
       const row = c.byId.get(id);
       return !!(row && row.category === 'Resource' && c.dropIndex && global.PantheonDrops.sourcesFor(c.dropIndex, row.name).length);
     };
-    const plan = global.PantheonGoals.plan(active, index, c.account || null, { gathered });
+    const plan = global.PantheonGoals.plan(active, index, c.account || null, { gathered, bought: c.bought, comesWith: c.comesWith });
     const out = plan.missing.map(m => ({ id: m.id, name: itemName(c.byId, m.id), goal: false, count: m.count }));
     for (const g of plan.goals) if (!g.done && !g.coming && g.goal && g.goal.item) out.push({ id: g.goal.item, name: itemName(c.byId, g.goal.item), goal: true });
     return out;
@@ -50,7 +51,8 @@
 
   // The helper's side: everything the watch needs, worked out from the stored files in one go.
   // input: { files (export key -> parsed export file, as the page loads them), drops (WFCD drops or null),
-  // inventory (the current account's stored inventory or null), goals (the saved goals) }.
+  // inventory (the current account's stored inventory or null), goals (the saved goals), acquisition (optional: the
+  // wiki's acquisition.json, for gear the Market sells built and gear that comes with other gear; BH3-063) }.
   // Returns { wanted, relics: { relic id -> { name, rewards } } (only relics that can hold a wanted thing), nodes }.
   function watchList(input) {
     const i = input || {};
@@ -60,7 +62,10 @@
     const dropIndex = i.drops ? global.PantheonDrops.buildDropIndex(i.drops) : null;
     const account = i.inventory ? global.PantheonAccount.buildAccount(i.inventory, catalogue) : null;
     const recipes = files.ExportRecipes && files.ExportRecipes.ExportRecipes;
-    const list = wanted(i.goals || [], { recipes, byId, account, dropIndex });
+    const GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
+    const acq = i.acquisition ? global.PantheonGoals.acquisitionIndex(i.acquisition, catalogue.filter(r => GEAR.test(r.category))) : null;
+    const comes = global.PantheonGoals.comesWithIndex ? global.PantheonGoals.comesWithIndex(catalogue, i.acquisition || null) : null;
+    const list = wanted(i.goals || [], { recipes, byId, account, dropIndex, bought: acq ? id => acq.buy.get(id) || null : undefined, comesWith: comes ? id => comes.get(plainId(id)) || null : undefined });
     const keys = new Set(list.map(x => plainId(x.id)));
     const relics = {};
     if (keys.size) {
