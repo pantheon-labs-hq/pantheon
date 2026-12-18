@@ -35,6 +35,12 @@ function deskEnter() {
   document.documentElement.dataset.layout = 'desktop';
   desk.pagesMain = document.getElementById('main');
   desk.pagesMain.id = 'mainPages';
+  // (2026-12-17, the owner: "sometimes a window will become the Pantheon's desktop background") The Pages layout's
+  // page area stays hidden all the while the desktop is on, by its own attribute and class: it takes the id "main"
+  // whenever no window is in front (deskSetMain), and the rule that hid it by its id "mainPages" then let it show
+  // through the desktop's see-through wallpaper with the last page drawn into it.
+  desk.pagesMain.hidden = true;
+  desk.pagesMain.classList.add('desk-sink');
   const root = el('div', { id: 'desk', class: 'desk' },
     el('div', { id: 'deskArea', class: 'desk-area', oncontextmenu: e => { if (e.target.id === 'deskArea' || e.target.classList.contains('desk-icons')) deskBackMenu(e); } },
       el('div', { class: 'desk-icons', id: 'deskIcons', role: 'list', 'aria-label': 'Pages on the desktop' })),
@@ -59,17 +65,19 @@ function deskEnter() {
   deskIcons();
   for (const id of desk.d.stack) deskMake(id, desk.d.windows[id]);
   deskOptions();
+  deskTasks();   // the taskbar's pinned pages, also when no window is open
   // Each window shown is drawn, back to front, so the one in front is drawn last and stays in front.
   const shown = desk.d.stack.filter(id => !desk.d.windows[id].min);
   if (!desk.d.opened && !desk.d.stack.length) show(current || 'home');
   else if (shown.length) for (const id of shown) show(id);
-  else deskSetMain(null);
+  else { deskSetMain(null); current = null; }
   deskWatch();
   desk.tick = setInterval(deskWatch, 15000);
 }
 
 function deskLeave() {
   clearInterval(desk.tick);
+  if (desk.d) deskSaveNow();   // a change still waiting to be saved is kept (the layout may come back this run)
   deskPopClose();
   if (typeof toggleMenu === 'function') toggleMenu(false);
   for (const [node, parent, next] of desk.moved.reverse()) parent.insertBefore(node, next && next.parentNode === parent ? next : null);
@@ -84,6 +92,8 @@ function deskLeave() {
   desk.wins = {};
   desk.on = false;
   desk.pagesMain.id = 'main';
+  desk.pagesMain.hidden = false;
+  desk.pagesMain.classList.remove('desk-sink');
   delete document.documentElement.dataset.layout;
   delete document.documentElement.dataset.taskbar;
   show(current || 'home');
@@ -98,10 +108,28 @@ function deskOptions() {
   deskToDoDraw();
 }
 
-// The id "main" goes to the body of the window in front (or, with none, to the hidden page area of the Pages layout).
+// The id "main" goes to the body of the window in front (or, with none, to the hidden page area of the Pages layout,
+// emptied, so a page that draws itself again while no window is in front draws where nothing shows).
 function deskSetMain(body) {
   const had = document.getElementById('main'); if (had && had !== body) had.removeAttribute('id');
-  if (body) body.id = 'main'; else desk.pagesMain.id = 'main';
+  if (body) { body.id = 'main'; return; }
+  desk.pagesMain.hidden = true;
+  desk.pagesMain.replaceChildren();
+  desk.pagesMain.dataset.view = '';
+  desk.pagesMain.id = 'main';
+}
+
+// The check: while the desktop is on, a page is drawn only inside a window; the desktop's surface (its area, icons,
+// taskbar) never holds the id "main", and the hidden page area never shows. Returns the problems found ([] = none).
+function deskSurfaceProblems() {
+  if (!desk.on) return [];
+  const out = [], main = document.getElementById('main'), area = document.getElementById('deskArea');
+  if (main && main !== desk.pagesMain && !main.classList.contains('desk-body')) out.push('the id "main" is on ' + (main.id || main.className || main.tagName));
+  if (main && main.classList.contains('desk-body') && !main.closest('.desk-win')) out.push('a window body outside a window');
+  if (main === desk.pagesMain && deskFront()) out.push('a window is in front but pages draw into the hidden area');
+  if (desk.pagesMain && (!desk.pagesMain.hidden || desk.pagesMain.getClientRects().length)) out.push('the Pages layout\u2019s page area shows');
+  if (area) for (const n of area.children) if (!n.classList.contains('desk-win') && !n.classList.contains('desk-icons')) out.push('the desktop holds ' + (n.className || n.tagName));
+  return out;
 }
 
 // ---- Windows ----
@@ -175,7 +203,15 @@ function deskRaise(id, quiet) {
 
 function deskAfterGone(id) {
   if (deskFront()) { if (current !== deskFront()) deskRaise(deskFront()); else deskTasks(); }
-  else { for (const k of Object.keys(desk.wins)) desk.wins[k].win.classList.remove('desk-front'); deskSetMain(null); deskTasks(); }
+  else {
+    for (const k of Object.keys(desk.wins)) desk.wins[k].win.classList.remove('desk-front');
+    deskSetMain(null);
+    // No page is open now: the refreshes that draw the open page again (show(current)) must not bring a closed
+    // window back.
+    current = null;
+    if (typeof renderNav === 'function') renderNav();
+    deskTasks();
+  }
 }
 
 function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
@@ -215,13 +251,14 @@ function deskDrag(id, handle, sizing) {
 // ---- Saving the layout (in the helper's settings; not through saveSettings, which would draw Settings again) ----
 function deskSaveSoon() {
   clearTimeout(desk.saveTimer);
-  desk.saveTimer = setTimeout(async () => {
-    if (!desk.on) return;
-    const text = PantheonDesktop.save(desk.d);
-    if (text === userSettings.desktop) return;
-    userSettings.desktop = text;
-    try { await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ desktop: text }) }); } catch (e) { /* kept for this run */ }
-  }, 700);
+  desk.saveTimer = setTimeout(() => { if (desk.on) deskSaveNow(); }, 700);
+}
+async function deskSaveNow() {
+  clearTimeout(desk.saveTimer);
+  const text = PantheonDesktop.save(desk.d);
+  if (text === userSettings.desktop) return;
+  userSettings.desktop = text;
+  try { await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ desktop: text }) }); } catch (e) { /* kept for this run */ }
 }
 
 // A desktop option changed in Settings or a menu.
@@ -374,6 +411,8 @@ function deskBellOpen() {
 // What Pantheon already tells (on Home and in its pages), said once a run as a notification.
 function deskWatch() {
   if (!desk.on) return;
+  // Pages draw only inside windows: should anything have left the id "main" elsewhere, it goes back where it belongs.
+  if (deskSurfaceProblems().length) { const f = deskFront(); deskSetMain(f ? desk.wins[f].body : null); }
   deskClockDraw();
   deskToDoDraw();
   try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', 'janus'); } catch (e) { }

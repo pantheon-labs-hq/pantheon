@@ -2398,7 +2398,7 @@ button.gh-btn:hover { color: #fff; }
 
 /* ---------- The desktop (plan 54): windows, taskbar, Start menu, tray, icons, wallpapers ---------- */
 html[data-layout="desktop"] body { overflow: hidden; }
-html[data-layout="desktop"] .topbar, html[data-layout="desktop"] .status-strip, html[data-layout="desktop"] #mainPages { display: none; }
+html[data-layout="desktop"] .topbar, html[data-layout="desktop"] .status-strip, html[data-layout="desktop"] #mainPages, html[data-layout="desktop"] .desk-sink { display: none !important; }
 .desk { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; }
 html[data-taskbar="top"] .desk { flex-direction: column-reverse; }
 .desk-area { position: relative; flex: 1; overflow: hidden; }
