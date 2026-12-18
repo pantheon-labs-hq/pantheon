@@ -40,7 +40,7 @@ async function deCheckRun(meta, inv) {
   });
   const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
   Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, ranAt: Date.now(), filled: laid.filled, problem: '' });
-  if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled, kept);
+  if (deCheckState.savedFor !== profile.fetchedAt + '|' + snapshotAt) deCheckSave(meta.key, report, laid.filled, kept, snapshotAt);
   return laid.inv;
 }
 
@@ -56,15 +56,25 @@ function deCheckActiveFrame(inv) {
   } catch (e) { return null; }
 }
 
-async function deCheckSave(key, report, filled, kept) {
-  // Once for each reading of the profile: the helper's report for today already for it is left as it is.
+// (Bug hunt 3, BH3-062) Whether the report is to be saved: once for each reading of the profile and each copy of the
+// account. A kept report for the same reading is left as it is unless the copy was imported after it was kept (the
+// helper keeps when it saved, "at"); a newer import the same day had not been saved into the day's report.
+function deCheckSaveDue(kept, report, snapshotAt) {
+  const k = kept && kept.report;
+  if (!k || Number(k.profileAt) !== Number(report.at)) return true;
+  return Number(snapshotAt) > Number(k.at);
+}
+
+async function deCheckSave(key, report, filled, kept, snapshotAt) {
+  // Once for each reading of the profile and copy of the account (deCheckSaveDue).
+  const savedFor = report.at + '|' + (Number(snapshotAt) || 0);
   try {
     if (!kept) kept = await api('/api/account/de-check?key=' + key);
     deCheckState.days = kept.days || [];
-    if (kept.report && Number(kept.report.profileAt) === Number(report.at)) { deCheckState.savedFor = report.at; return; }
+    if (!deCheckSaveDue(kept, report, snapshotAt)) { deCheckState.savedFor = savedFor; return; }
     const r = await fetch('/api/account/de-check/save', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, report: { profileAt: report.at, newer: report.newer, filled, lines: report.lines } }) });
-    if (r.ok) { deCheckState.savedFor = report.at; const d = await r.json(); if (d.day && deCheckState.days.indexOf(d.day) < 0) deCheckState.days.unshift(d.day); }
+    if (r.ok) { deCheckState.savedFor = savedFor; const d = await r.json(); if (d.day && deCheckState.days.indexOf(d.day) < 0) deCheckState.days.unshift(d.day); }
     else deCheckState.problem = 'The report was not kept (' + r.status + ').';
   } catch (e) { deCheckState.problem = 'The report was not kept.'; }
 }

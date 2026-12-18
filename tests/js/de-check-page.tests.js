@@ -34,4 +34,11 @@
       && /^Checked against DE's profile today: no disagreements\./.test(fresh)
       && before.indexOf('Last checked against DE\'s profile ' + new Date(now - 3 * day).toLocaleDateString()) === 0;
   }));
+
+  // (Bug hunt 3, BH3-062) A newer import the same day was not checked into the day's report again.
+  T('DE check page (BH3-062): the day\'s report is saved again for the same reading of DE\'s when the copy was imported after it was kept; not again for the same reading and copy', () => {
+    const kept = { report: { profileAt: 5000, at: 6000 } };
+    return deCheckSaveDue(kept, { at: 5000 }, 7000) === true && deCheckSaveDue(kept, { at: 5000 }, 5500) === false && deCheckSaveDue(kept, { at: 5000 }, 6000) === false
+      && deCheckSaveDue(kept, { at: 8000 }, 5500) === true && deCheckSaveDue(null, { at: 5000 }, 5500) === true && deCheckSaveDue({ report: null }, { at: 5000 }, 0) === true;
+  });
 })(window.PantheonTest);
