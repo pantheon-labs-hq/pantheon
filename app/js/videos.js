@@ -452,3 +452,22 @@ function videosFollowTab() {
       ', ', el('a', { href: 'https://policies.google.com/privacy', target: '_blank', rel: 'noopener noreferrer' }, 'Google\'s Privacy Policy'), '.')
   ];
 }
+
+// (BH3-046) Bragi's card for the assistant (Cephalon Metis; plan 56): the tab, its filters and what it shows, from the
+// page's own state. Never the YouTube key (the page is not given it).
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('videos', () => {
+  const V = PantheonVideos, d = vids.data || {}, tab = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('videos') : '';
+  const f = vids.filter, cf = vids.cfilter, own = d.ownTags || [];
+  const filters = tab === 'creators'
+    ? [{ what: 'Tag', value: cf.tag === 'own' ? 'Yours' : cf.tag ? V.creatorTagLabel(cf.tag) : '' }, { what: 'Search', value: cf.q }, { what: 'Creator Program only', value: cf.program ? 'yes' : '' }, { what: 'Showing hidden', value: cf.hidden ? 'yes' : '' }]
+    : tab === 'all' || !tab
+      ? [{ what: 'Tag', value: f.tag ? V.tagLabel(f.tag, own) : '' }, { what: 'Creator', value: f.creator ? ((d.channels || []).find(c => c.id === f.creator) || {}).title || '' : '' },
+        { what: 'Published or added', value: f.days ? 'last ' + f.days + (f.days === 1 ? ' day' : ' days') : '' }, { what: 'Search', value: f.q }, { what: 'Not watched only', value: f.unwatched ? 'yes' : '' }]
+      : [];
+  const numbers = [{ what: 'Channels followed', value: String((d.channels || []).length) }, { what: 'Videos listed', value: String((d.videos || []).length) }];
+  if (tab === 'creators' && vids.creators) numbers.push({ what: 'Creators listed', value: String(V.filterCreators(V.creatorList(vids.creators.creators, d.creatorsOwn || [], d.creatorsHidden || []), cf).length) });
+  const notes = [];
+  if (vids.data) notes.push(d.keySet ? 'A YouTube key is saved, so followed channels are read hourly.' : 'No YouTube key yet: followed channels are not read; creators\' uploads still play.');
+  if (d.damaged) notes.push('The saved video list could not be read and is kept aside.');
+  return { title: 'Bragi (YouTube videos)', tab, open: vids.playing ? { kind: 'Playing', name: vids.playing.title || '' } : null, filters, numbers, notes };
+});

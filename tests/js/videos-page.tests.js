@@ -84,4 +84,16 @@
     eq([sec.open, /refused it/.test(sec.querySelector('summary').textContent), !!sec.querySelector('[role="alert"]')], [true, true, true]);
     return true;
   }));
+
+  T('Videos BH3-046: Bragi gives the assistant a card: its tab, filters, counts and whether a key is saved (never the key)', withStub(async () => {
+    answer = list({ keySet: true });
+    mount('all'); await vids.loading;
+    vids.filter.tag = 'builds';
+    const card = PantheonPageContext.read('videos');
+    if (!card) throw new Error('no card');
+    const text = JSON.stringify(card);
+    eq([card.title, card.tab, card.filters.some(x => x.value === 'Builds'), card.numbers.some(x => x.what === 'Channels followed' && x.value === '1'), /key is saved/.test(text)], ['Bragi (YouTube videos)', 'all', true, true, true]);
+    vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false };
+    return true;
+  }));
 })(window.PantheonTest);
