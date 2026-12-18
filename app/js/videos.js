@@ -215,7 +215,9 @@ function videosTagEditor(kind, id, have, own) {
   });
   const extra = el('input', { class: 'field field-small', type: 'text', maxlength: '24', placeholder: 'A tag of your own', 'aria-label': 'A tag of your own' });
   const save = () => {
-    const tags = boxes.map(b => b.querySelector('input')).filter(c => c.checked).map(c => c.value);
+    // (BH3-007) Tags the box has no checkbox for are kept, not dropped.
+    const offered = boxes.map(b => b.querySelector('input').value);
+    const tags = have.filter(t => offered.indexOf(t) < 0).concat(boxes.map(b => b.querySelector('input')).filter(c => c.checked).map(c => c.value));
     if (extra.value.trim()) tags.push(extra.value);
     videosPost('/api/videos/tags', { kind, id, tags }, 'Tags saved.');
   };

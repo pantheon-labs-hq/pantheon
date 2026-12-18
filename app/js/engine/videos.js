@@ -69,17 +69,17 @@
   function watchUrl(id) { return VIDEO_ID.test(id) ? 'https://www.youtube.com/watch?v=' + id : null; }
   function channelUrl(id) { return CHANNEL_ID.test(id) ? 'https://www.youtube.com/channel/' + id : null; }
 
-  // A tag list cleaned: ids only, each once, at most MAX_TAGS.
-  function cleanTags(list) {
-    const out = [];
-    for (const t of Array.isArray(list) ? list : []) { const id = tagId(t); if (okTag(id) && out.indexOf(id) < 0) out.push(id); if (out.length >= MAX_TAGS) break; }
+  // A tag list cleaned: ids only, each once, at most `most` (MAX_TAGS, the most on one channel or video).
+  function cleanTags(list, most) {
+    const out = [], max = most || MAX_TAGS;
+    for (const t of Array.isArray(list) ? list : []) { const id = tagId(t); if (okTag(id) && out.indexOf(id) < 0) out.push(id); if (out.length >= max) break; }
     return out;
   }
 
   // Every tag to offer: the starting ones, then the player's own (in the order they made them).
   function allTags(own) {
     const out = TAGS.slice();
-    for (const t of cleanTags(own).slice(0, MAX_OWN_TAGS)) if (!out.some(x => x.id === t)) out.push({ id: t, label: t.charAt(0).toUpperCase() + t.slice(1).replace(/-/g, ' '), own: true });
+    for (const t of cleanTags(own, MAX_OWN_TAGS)) if (!out.some(x => x.id === t)) out.push({ id: t, label: t.charAt(0).toUpperCase() + t.slice(1).replace(/-/g, ' '), own: true });
     return out;
   }
   function tagLabel(id, own) { const t = allTags(own).find(x => x.id === id); return t ? t.label : id; }
@@ -225,6 +225,6 @@
     return t.toUpperCase();
   }
 
-  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
+  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
     thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts };
 })(typeof window !== 'undefined' ? window : globalThis);

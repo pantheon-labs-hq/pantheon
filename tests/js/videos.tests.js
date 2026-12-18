@@ -160,4 +160,15 @@
     eq(['Tactical Potato', 'MHBlacky', 'kyaii', 'H3dsh0t', 'Made-up (Creator)', '', '***'].map(V.initials), ['TP', 'MH', 'KY', 'H3', 'MU', '?', '?']);
     return true;
   });
+
+  // ---------- Bug hunt 3 ----------
+  T('Videos BH3-007: every own tag the helper keeps (up to 40) is offered, not only the first 12', () => {
+    const own = Array.from({ length: 45 }, (_, i) => 'own-' + i);
+    const all = V.allTags(own);
+    eq(all.filter(t => t.own).length, 40);
+    eq(all.some(t => t.id === 'own-12'), true);
+    eq(V.cleanTags(own).length, 12);
+    eq(V.cleanTags(own, 40).length, 40);
+    return true;
+  });
 })(window.PantheonTest);
