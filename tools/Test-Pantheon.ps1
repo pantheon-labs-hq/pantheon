@@ -4513,6 +4513,17 @@ info={
     } $gsRoot
     Remove-Item -LiteralPath $gsRoot -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Live (2026-12-12): the boss gauge step does not throw on a Steel Path mission with no clock (a window without points)' { -not $gsErr }
+    # (2026-12-18, the play watch: the boss ring and the kill box still up in the extraction scene) Once the mission is
+    # over its rings and kill box are taken off the overlay at once, the log read up to now or not.
+    $geLeft = & (Get-Module Pantheon.Helper) {
+        $lv = New-PantheonLiveState -Path 'none'; $lv.offset = 5; $lv.fileLength = 10
+        $lv.activity = [ordered]@{ kind = 'mission'; state = 'ended'; name = 'Somewhere (Saturn) - THE STEEL PATH'; steelPath = $true }
+        $bx = [hashtable]::Synchronized(@{ Ended = $false; Gauge = @{ pct = 3 }; GaugeAt = [DateTime]::UtcNow; Rain = @{ pct = 1 }; RainAt = [DateTime]::UtcNow; Kills = @{ text = 'Kills ~842' }; KillsAt = [DateTime]::UtcNow })
+        $st = [pscustomobject]@{ Live = $lv; Settings = $null; GaugeCurve = $null; RainCurve = $null; Overlay = [pscustomobject]@{ Box = $bx } }
+        Update-PantheonBossGauge -State $st
+        @('Gauge', 'GaugeAt', 'Rain', 'RainAt', 'Kills', 'KillsAt' | Where-Object { $null -ne $bx[$_] })
+    }
+    Test-Check 'Live (2026-12-18): once a mission is over its boss and Black Rain rings and kill box leave the overlay at once (not kept the 2 minutes a busy helper''s pieces are)' { @($geLeft).Count -eq 0 }
     # Its ring: shields and health together over the highest seen of each; looks agree within 15% (its shields refill).
     $cy = New-PantheonLiveState -Path 'none'
     $cy.activity = [ordered]@{ kind = 'mission'; state = 'playing'; objective = [ordered]@{ mode = 'defense'; panel = $null } }
@@ -4775,9 +4786,9 @@ info={
     $brNone = Get-PantheonLiveBossRing -Activity $bn.activity -NowMs $b0
     # (2026-12-13, the owner: no boss meter outside the Steel Path) The same mission, not Steel Path: no ring at all.
     $br.activity.steelPath = $false; $brNoSp = Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 440000) -Chance @{ now = 0.12 }; $br.activity.steelPath = $true
-    Test-Check 'Live (2026-12-12): the boss ring all mission: a boss up and for how long, the chance after, the last kill time' {
+    Test-Check 'Live (2026-12-12): the boss ring all mission: a boss up and for how long, the chance after, the last kill time; until the likely minute, when it is likely (2026-12-18)' {
         $brUp.pct -eq 100 -and $brUp.title -eq 'Doppelganger' -and $brUp.sub -eq 'up for 0:25' -and $brUp.note -eq 'Last killed in 0:42' -and
-        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'in the next minute' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone -and $null -eq $brNoSp }
+        $brAfter.pct -eq 12 -and $brAfter.sub -eq 'likely in 4:32' -and @($brAfter.clocks)[0].to -eq ($b0 + 712000) -and (Get-PantheonLiveBossRing -Activity $br.activity -NowMs ($b0 + 720000) -Chance @{ now = 0.4 }).sub -eq 'chance in the next minute' -and $brAfter.note -eq 'Last killed in 0:30' -and $null -eq $brNone -and $null -eq $brNoSp }
     # Black Rain's ring: falling and for how long, then how long it lasted (first sign to last).
     $rr = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $rr -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: TEST', '21.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TestNode', '200.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent12', '230.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent13', '290.000 AI [Info]: OnAgentCreated /Npc/TscVulchieAgent14')
@@ -6183,6 +6194,22 @@ info={
         '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TestNode1')
     Test-Check 'Live (2026-12-18): a squad joined as a client on the Steel Path is told as Steel Path by its MissionInfo''s level aura (a client without it is not)' {
         $cs.activity.kind -eq 'mission' -and $cs.activity.steelPath -and ([string]$cs.activity.name) -like '* - THE STEEL PATH' -and -not $cj.activity.steelPath }
+    # (2026-12-18, the play watch: a squad Survival's kill box at many times its enemies) The host's count dips by a
+    # few within a mission; only a fall to under half is a start again (the kills before it kept). Lines as the log had them.
+    $kdip = New-PantheonLiveState -Path 'none'
+    $kdipAg = { param($t, $live, $sp) '{0} AI [Info]: OnAgentCreated /Npc/TscBrachiolystAgent{1} Live {2} Spawned {3} Ticking 40 Paused 0 IgnoredTicking 11 MonitoredTicking 29 AllyLive 9 AllyActive 9 NeutralActive 0' -f $t, $sp, $live, $sp }
+    Add-PantheonLiveLines -Live $kdip -Lines (@('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SURVIVAL (Fornax) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode1') +
+        @((& $kdipAg '30.000' 50 2000), (& $kdipAg '31.000' 51 2061), (& $kdipAg '32.000' 49 2059), (& $kdipAg '33.000' 44 2054), (& $kdipAg '34.000' 45 2055), (& $kdipAg '35.000' 46 2056)))
+    $kdipGone = [int]$kdip.activity.pop.gone
+    $krs = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $krs -Lines (@('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SURVIVAL (Fornax) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode1') +
+        @((& $kdipAg '30.000' 40 2000), (& $kdipAg '31.000' 41 2060), (& $kdipAg '40.000' 3 12), (& $kdipAg '41.000' 4 20)))
+    Test-Check 'Live (2026-12-18): the kills: a dip of a few in the host''s count is no start again (it had added the whole count again each time), a fall to under half is (the kills before it kept)' {
+        if ($kdipGone -ne 2026) { Write-Host "    dip: $kdipGone" }
+        if ([int]$krs.activity.pop.gone -ne 2048) { Write-Host "    restart: $($krs.activity.pop.gone)" }
+        $kdipGone -eq 2026 -and [int]$krs.activity.pop.gone -eq 2048 }
     # (2026-12-15) A joined bounty: its name line starts the mission before the client's MissionInfo is read.
     $cb = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $cb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',

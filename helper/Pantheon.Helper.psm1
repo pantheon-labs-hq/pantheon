@@ -1137,6 +1137,13 @@ function Update-PantheonBossGauge {
     # about twice a second; it goes when it stops being refreshed (a boss announced or alive, the mission over, Warframe
     # not in front). The curve is worked out once per last boss.
     param($State)
+    # (2026-12-18, the play watch: the boss ring "Boss in the next minute" and the kill box still up in the extraction
+    # scene) Once the log says the mission is over the rings and the kill box go at once: the overlay keeps a busy
+    # helper's pieces up to 2 minutes, and the end of a mission is when the helper is busiest.
+    $ea = $(if ($State.Live) { $State.Live.activity } else { $null })
+    if ($State.Overlay -and $State.Overlay.Box -and -not ($ea -and $ea.kind -eq 'mission' -and $ea.state -eq 'playing')) {
+        foreach ($k in 'Gauge', 'Rain', 'Kills') { if ($State.Overlay.Box[$k]) { $State.Overlay.Box[$k] = $null; $State.Overlay.Box[$k + 'At'] = $null } }
+    }
     if (-not $State.Live -or [long]$State.Live.offset -lt [long]$State.Live.fileLength) { return }
     # (2026-12-11, the owner's choice) Not over the Esc menu: the gauge sits where its items are. It comes back when the
     # log says the controls are the player's again (the log is a few seconds late both ways).

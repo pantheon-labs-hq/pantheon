@@ -355,7 +355,13 @@ function Get-PantheonLiveBossRing {
     $f = Get-PantheonLiveForecast -Activity $a
     if (-not $f.boss -and -not $a.bosses.Count) { return $null }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
-    return @{ pct = $pct; title = 'Boss'; sub = 'in the next minute'; note = $note }
+    # (2026-12-18, the play watch: "0% Boss / in the next minute" right after a kill, while the forecast still put it
+    # minutes away) Until the likely minute the ring says when it is ("likely in m:ss", counted by the overlay); from then on the
+    # ring's share is the chance in the next minute, and it says so.
+    if ($f.boss -and $f.boss['likelyFrom'] -and $NowMs -lt [long]$f.boss.likelyFrom) {
+        return @{ pct = $pct; title = 'Boss'; sub = "likely in $(& $mmss (([long]$f.boss.likelyFrom - $NowMs) / 1000))"; note = $note; clocks = @(@{ field = 'sub'; text = 'likely in {t}'; to = [long]$f.boss.likelyFrom; after = 'chance in the next minute' }) }
+    }
+    return @{ pct = $pct; title = 'Boss'; sub = 'chance in the next minute'; note = $note }
 }
 
 function Get-PantheonLiveRainRing {
@@ -381,7 +387,9 @@ function Get-PantheonLiveRainRing {
     if ($f.rain -and $NowMs -lt $f.rain.likely) { [void]$clocks.Add(@{ field = 'note'; text = 'Next in about {t}'; to = [long]$f.rain.likely; after = 'Next any moment' }) }
     if ($falling) { [void]$clocks.Add(@{ field = 'sub'; text = 'falling for {t}'; from = [long]$r.lastStart }); return @{ pct = 100; title = 'Black Rain'; sub = "falling for $(& $mmss (($NowMs - [long]$r.lastStart) / 1000))"; note = $note; clocks = @($clocks) } }
     $pct = $(if ($Chance) { [int][math]::Round(100 * $Chance.now) } else { 0 })
-    return @{ pct = $pct; title = 'Black Rain'; sub = 'in the next minute'; note = $note; clocks = @($clocks) }
+    # (2026-12-18, the play watch: "in the next minute" read as a time while the note said "Next in about m:ss") The
+    # share is a chance, and the line says so.
+    return @{ pct = $pct; title = 'Black Rain'; sub = 'chance in the next minute'; note = $note; clocks = @($clocks) }
 }
 
 # (2026-12-15) A chance curve goes by its gaps and their smoothing alone, not by the moment its window began: each is
@@ -682,8 +690,12 @@ function Add-PantheonLivePopulation {
     $alive = [Math]::Max(0, $LiveCount - $Allies)
     # (2026-12-16, review) The host's count can start again mid-mission (a host migration, a mission that loads a new
     # level): the kills before it are kept and the new count added to them.
-    if ($p.Contains('raw') -and $Spawned -lt [int]$p['raw']) { $p['base'] = [int]$p.gone }
-    $p['raw'] = $Spawned
+    # (2026-12-18, the play watch) Only a real start again: the count also dips by a few within a mission (its "Spawned"
+    # count falls back a little in a squad Survival) and each dip had been taken as one, adding the whole count so far
+    # again (many times the enemies there had been). A start again falls to under half the highest count; a dip keeps it.
+    if ($p.Contains('raw') -and $Spawned -lt ([int]$p['raw'] / 2)) { $p['base'] = [int]$p.gone; $p['raw'] = $Spawned }
+    elseif (-not $p.Contains('raw') -or $Spawned -gt [int]$p['raw']) { $p['raw'] = $Spawned }
+    $Spawned = [Math]::Max($Spawned, [int]$p['raw'])
     $base = $(if ($p.Contains('base')) { [int]$p['base'] } else { 0 })
     $p.alive = $alive; if ($base + $Spawned -gt $p.spawned) { $p.spawned = $base + $Spawned }
     $gone = $base + [Math]::Max(0, $Spawned - $alive)
