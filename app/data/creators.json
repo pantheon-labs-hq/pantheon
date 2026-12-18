@@ -1,0 +1,30 @@
+{
+  "about": "Warframe creators on YouTube that Bragi (the Videos app, plan 58) offers to browse. Asked: \"Yes, use the 22\". Names and channel ids from Digital Extremes' Creator Program roster (warframe.com/en/community/creators/list) and Feedspot's list of Warframe YouTubers, checked 2026-12-18; the descriptions are Pantheon's own short summaries. creatorProgram: listed on DE's Creator Program roster on that day. No subscriber counts (they go stale).",
+  "checked": "2026-12-18",
+  "sources": ["https://www.warframe.com/en/community/creators/list", "https://videos.feedspot.com/warframe_youtube_channels/"],
+  "tags": ["builds", "guides", "news", "farming", "fun", "endgame", "official"],
+  "creators": [
+    { "name": "PlayWarframe", "id": "UCBIdHvSAyoud-CNZOVKW2-w", "about": "Digital Extremes' own channel: trailers, Devstreams and update news.", "tags": ["official", "news"], "creatorProgram": false, "official": true },
+    { "name": "Tactical Potato", "id": "UCHAenboNPQJmNQmvQDQibQA", "about": "Long, careful build and mechanics videos that explain the reasons behind each choice.", "tags": ["builds", "guides", "endgame"], "creatorProgram": true },
+    { "name": "iFlynn", "id": "UCjHhQ3k4zQ2Y8-CPM7KpGww", "about": "Gameplay and builds, with a relaxed, entertaining style.", "tags": ["builds", "fun"], "creatorProgram": true },
+    { "name": "MHBlacky", "id": "UCWT_Apn0qHyy_f_RFYYOGdQ", "about": "Guides and high-level play, often about endgame content.", "tags": ["guides", "endgame"], "creatorProgram": true },
+    { "name": "KnightmareFrame", "id": "UC9BVPiqY_Dc3hbcmDKatazA", "about": "Builds and gameplay for frames and weapons.", "tags": ["builds"], "creatorProgram": false },
+    { "name": "MrWarframe Guy", "id": "UCT56QF_zSxOYP_fu2jmbnEw", "about": "Builds plus lighter, fun videos about the game.", "tags": ["builds", "fun"], "creatorProgram": false },
+    { "name": "Grind Hard Squad", "id": "UCTR7wxZ_91orxoOXiKr5GDw", "about": "Where and how to farm resources, parts and items.", "tags": ["farming", "guides"], "creatorProgram": false },
+    { "name": "WarframeFlo", "id": "UC2EycLGzdssyC2wfp-xBl6A", "about": "Builds and gameplay showcases.", "tags": ["builds"], "creatorProgram": true },
+    { "name": "MCGamerCZ", "id": "UCbv6z1qCD7-a6wLMQaddthA", "about": "Builds, guides and news about each update, plus streams.", "tags": ["builds", "guides", "news"], "creatorProgram": true },
+    { "name": "LeyzarGamingViews", "id": "UCXeubDV2dwI-V9FO9oiDu3A", "about": "Builds, guides and coverage of events.", "tags": ["builds", "guides", "news"], "creatorProgram": true },
+    { "name": "Brozime", "id": "UCJ6-So7ndDeeYdudPIbhCiA", "about": "Guides and gameplay, with clear explanations for newer players.", "tags": ["guides"], "creatorProgram": true },
+    { "name": "Triburos", "id": "UC6lNieRXj521f4F0SvMPdAw", "about": "Warframe videos alongside other games such as the Souls series.", "tags": ["fun"], "creatorProgram": false },
+    { "name": "OriginalWickedfun", "id": "UCP8e1KBXS5xxhf4Yy9j_geg", "about": "Warframe videos of many kinds, with community giveaways.", "tags": ["fun", "news"], "creatorProgram": true },
+    { "name": "TheKengineer", "id": "UCiED7CqmvQSsSHUiQ42EWbw", "about": "Guides and gameplay.", "tags": ["guides"], "creatorProgram": true },
+    { "name": "Sabuuchi", "id": "UC71VEEy4Y6JVtF6GhIJ_-PQ", "about": "General Warframe videos.", "tags": ["fun"], "creatorProgram": false },
+    { "name": "Ashisogi Tenno", "id": "UCMOvZM11t-dJaD-0gDbg4sg", "about": "How-to videos and reviews of frames and weapons.", "tags": ["guides", "builds"], "creatorProgram": false },
+    { "name": "kyaii", "id": "UCZy6dztKYlf3et6OcwU47EQ", "about": "Guides to single weapons and frames.", "tags": ["guides", "builds"], "creatorProgram": true },
+    { "name": "NeoNess007", "id": "UCL9Ov1yrxfzwxYfKSi2IxsA", "about": "Warframe videos, including ways to earn platinum.", "tags": ["farming"], "creatorProgram": false },
+    { "name": "H3dsh0t", "id": "UCo4fHIsEEW4TubX6rO8STYQ", "about": "Videos on frames and weapons.", "tags": ["builds"], "creatorProgram": true },
+    { "name": "QuadLyStop", "id": "UC9A9r8dpBWwnVce3l_lLPOA", "about": "Guides and builds.", "tags": ["guides", "builds"], "creatorProgram": true },
+    { "name": "GamingWeasel", "id": "UCUFlEf704uaQuWUwYa6stfw", "about": "Tutorials, guides and builds.", "tags": ["guides", "builds"], "creatorProgram": false },
+    { "name": "Doth", "id": "UCjCMAOhlr_A-ghUGksLkstQ", "about": "Farming routes and builds.", "tags": ["farming", "builds"], "creatorProgram": false }
+  ]
+}

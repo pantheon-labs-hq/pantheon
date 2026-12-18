@@ -2,7 +2,8 @@
 // multiple dimensions, such as builds, news, community, suggestions, videos from Digital Extremes, etc. Also, you can
 // organize videos by type under a single content creator."
 // Pure functions, no file or network access: reading a pasted YouTube link, the player's tags, tag suggestions from a
-// video's title words, the filters (tag, creator, date, words) and one creator's videos sorted by type.
+// video's title words, the filters (tag, creator, date, words), one creator's videos sorted by type, and the list of
+// creators to browse (app/data/creators.json) with their uploads playlists.
 // Sends nothing anywhere; the helper (Pantheon.Videos.psm1) keeps the lists and plays nothing itself.
 'use strict';
 
@@ -154,5 +155,61 @@
     return new Date(ms).toLocaleDateString();
   }
 
-  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age };
+  // ---------- The creators to browse (app/data/creators.json, asked: "Yes, use the 22") ----------
+  // Their own small set of tags (what a creator mostly makes), apart from the player's video tags above.
+  const CREATOR_TAGS = [
+    { id: 'builds', label: 'Builds' },
+    { id: 'guides', label: 'Guides' },
+    { id: 'news', label: 'News' },
+    { id: 'farming', label: 'Farming' },
+    { id: 'fun', label: 'Fun' },
+    { id: 'endgame', label: 'Endgame' },
+    { id: 'official', label: 'Official' }
+  ];
+  const creatorTagLabel = id => (CREATOR_TAGS.find(t => t.id === id) || { label: id }).label;
+
+  // A channel's uploads playlist: its id with the leading UC changed to UU (YouTube's rule). '' for anything else.
+  function uploadsPlaylist(channelId) {
+    const id = String(channelId == null ? '' : channelId);
+    return CHANNEL_ID.test(id) ? 'UU' + id.slice(2) : '';
+  }
+  // YouTube's embedded player for a whole playlist (privacy-enhanced; never starts by itself). '' for a bad id.
+  function playlistEmbedUrl(listId) {
+    return /^UU[A-Za-z0-9_-]{22}$/.test(String(listId || '')) ? 'https://www.youtube-nocookie.com/embed/videoseries?list=' + listId + '&rel=0&autoplay=0' : '';
+  }
+
+  // The shipped list joined with the player's own creators (own ones first marked own: true; a shipped id the player
+  // also added is listed once), each with hidden: true/false. Bad entries (no valid channel id) are left out.
+  function creatorList(shipped, own, hidden) {
+    const hide = new Set((hidden || []).map(String)), seen = new Set(), out = [];
+    const add = (c, isOwn) => {
+      if (!c || !CHANNEL_ID.test(String(c.id)) || seen.has(c.id)) return;
+      seen.add(c.id);
+      out.push({ id: c.id, name: String(c.name || c.id), about: String(c.about || ''), tags: (c.tags || []).filter(t => CREATOR_TAGS.some(x => x.id === t)),
+        creatorProgram: c.creatorProgram === true, official: c.official === true, own: isOwn, hidden: hide.has(c.id) });
+    };
+    (shipped || []).forEach(c => add(c, false));
+    (own || []).forEach(c => add(c, true));
+    return out;
+  }
+  // The creators shown for a filter: { tag, q (words in the name or description), program (only Creator Program),
+  // hidden (show the hidden ones instead) }. The official channel first, then by name.
+  function filterCreators(list, f) {
+    f = f || {};
+    const words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return (list || []).filter(c => (f.hidden ? c.hidden : !c.hidden)
+        && (!f.tag || (f.tag === 'own' ? c.own : c.tags.indexOf(f.tag) >= 0))
+        && (!f.program || c.creatorProgram)
+        && words.every(w => (c.name + ' ' + c.about).toLowerCase().indexOf(w) >= 0))
+      .sort((a, b) => (b.official - a.official) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }
+  // How many shown (not hidden) creators carry each tag, for the filter's labels.
+  function creatorTagCounts(list) {
+    const n = {};
+    (list || []).forEach(c => { if (!c.hidden) c.tags.forEach(t => { n[t] = (n[t] || 0) + 1; }); });
+    return n;
+  }
+
+  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
+    CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts };
 })(typeof window !== 'undefined' ? window : globalThis);

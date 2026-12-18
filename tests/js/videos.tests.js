@@ -98,4 +98,56 @@
   T('Videos (plan 58): a date reads as today, yesterday, days ago, then the date', () =>
     V.age(NOW - 3600000, NOW) === 'today' && V.age(NOW - DAY, NOW) === 'yesterday' && V.age(NOW - 5 * DAY, NOW) === '5 days ago'
     && V.age(NOW - 40 * DAY, NOW) === new Date(NOW - 40 * DAY).toLocaleDateString() && V.age(0, NOW) === '');
+
+  // ---------- The creators to browse (asked: "Yes, use the 22") ----------
+  T('Videos (plan 58): the shipped list of creators (app/data/creators.json) holds 22, each with a valid, unique channel id, a name, a short description, known tags and a Creator Program flag, and no subscriber counts', () => {
+    const x = new XMLHttpRequest(); x.open('GET', '../../app/data/creators.json', false); x.send();
+    const j = JSON.parse(x.responseText), list = j.creators, tags = V.CREATOR_TAGS.map(t => t.id);
+    eq(list.length, 22);
+    eq(new Set(list.map(c => c.id)).size, 22);
+    eq(new Set(list.map(c => c.name.toLowerCase())).size, 22);
+    eq(j.tags, tags);
+    for (const c of list) {
+      if (!/^UC[A-Za-z0-9_-]{22}$/.test(c.id)) throw new Error('bad channel id for ' + c.name);
+      if (!c.name || !c.about || c.about.length > 200) throw new Error('name or description missing or long: ' + c.id);
+      if (!c.tags.length || c.tags.some(t => tags.indexOf(t) < 0)) throw new Error('unknown or no tags: ' + c.name);
+      if (typeof c.creatorProgram !== 'boolean') throw new Error('creatorProgram not true/false: ' + c.name);
+      if (/subscri/i.test(Object.keys(c).join(' '))) throw new Error('subscriber count kept: ' + c.name);
+    }
+    eq(list.filter(c => c.official).map(c => c.id), ['UCBIdHvSAyoud-CNZOVKW2-w']);
+    if (!/2026-12-18/.test(j.checked) || !j.sources.length) throw new Error('source note missing');
+    return true;
+  });
+
+  T('Videos (plan 58): a creator\'s uploads playlist is the channel id with UC changed to UU, played in the privacy-enhanced player without autoplay; anything else gives none', () => {
+    eq(V.uploadsPlaylist(CH1), 'UUzzzzzzzzzzzzzzzzzzzz01');
+    eq(V.uploadsPlaylist('UCBIdHvSAyoud-CNZOVKW2-w'), 'UUBIdHvSAyoud-CNZOVKW2-w');
+    eq(V.playlistEmbedUrl('UUzzzzzzzzzzzzzzzzzzzz01'), 'https://www.youtube-nocookie.com/embed/videoseries?list=UUzzzzzzzzzzzzzzzzzzzz01&rel=0&autoplay=0');
+    eq([V.uploadsPlaylist('UUzzzzzzzzzzzzzzzzzzzz01'), V.uploadsPlaylist('UCshort'), V.uploadsPlaylist(null), V.uploadsPlaylist('UCzzzzzzzzzzzzzzzzzzzz01"><')], ['', '', '', '']);
+    eq([V.playlistEmbedUrl(CH1), V.playlistEmbedUrl('PLzzzz'), V.playlistEmbedUrl('')], ['', '', '']);
+    return true;
+  });
+
+  T('Videos (plan 58): creators are filtered by tag, words, Creator Program and hidden; the player\'s own are joined once and the official channel comes first', () => {
+    const shipped = [
+      { name: 'Zed Builds', id: CH1, about: 'Made-up build videos.', tags: ['builds', 'endgame'], creatorProgram: true },
+      { name: 'Studio', id: CH2, about: 'Made-up news.', tags: ['official', 'news'], creatorProgram: false, official: true },
+      { name: 'Alpha Farms', id: 'UCzzzzzzzzzzzzzzzzzzzz03', about: 'Made-up farming routes.', tags: ['farming', 'nonsense'], creatorProgram: false },
+      { name: 'Broken', id: 'not-an-id', tags: ['fun'] }
+    ];
+    const own = [{ id: 'UCzzzzzzzzzzzzzzzzzzzz04', name: 'My Pick', about: '', tags: ['fun'] }, { id: CH1, name: 'Again', tags: [] }];
+    const all = V.creatorList(shipped, own, ['UCzzzzzzzzzzzzzzzzzzzz03']);
+    eq(all.map(c => c.name), ['Zed Builds', 'Studio', 'Alpha Farms', 'My Pick']);
+    eq(all[2].tags, ['farming']);
+    eq(all.map(c => [c.own, c.hidden]), [[false, false], [false, false], [false, true], [true, false]]);
+    eq(V.filterCreators(all, {}).map(c => c.name), ['Studio', 'My Pick', 'Zed Builds']);
+    eq(V.filterCreators(all, { tag: 'builds' }).map(c => c.name), ['Zed Builds']);
+    eq(V.filterCreators(all, { tag: 'farming' }).map(c => c.name), []);
+    eq(V.filterCreators(all, { hidden: true }).map(c => c.name), ['Alpha Farms']);
+    eq(V.filterCreators(all, { tag: 'own' }).map(c => c.name), ['My Pick']);
+    eq(V.filterCreators(all, { program: true }).map(c => c.name), ['Zed Builds']);
+    eq(V.filterCreators(all, { q: 'made-up NEWS' }).map(c => c.name), ['Studio']);
+    eq(V.creatorTagCounts(all), { builds: 1, endgame: 1, official: 1, news: 1, fun: 1 });
+    return true;
+  });
 })(window.PantheonTest);

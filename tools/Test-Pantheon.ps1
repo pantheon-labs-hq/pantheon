@@ -1041,6 +1041,35 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://\*\.ytimg\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
             $page.Body.Contains('/js/engine/videos.js') -and $page.Body.Contains('/js/videos.js') -and $page.Body.Contains('/css/videos.css')
     }
+    # (Plan 58) The creators to browse (asked: "Yes, use the 22"): the shipped list, hiding one, adding and removing one of
+    # the player's own, following one with its name, and a creator's uploads playlist in the player page (HTML only).
+    $cr0 = Invoke-TestRequest -Path '/data/creators.json'
+    $crH = Invoke-TestRequest -Path '/api/videos/creator-hide' -Method 'POST' -Headers $auth -Body '{"id":"UCHAenboNPQJmNQmvQDQibQA","hidden":true}'
+    $crHb = Invoke-TestRequest -Path '/api/videos/creator-hide' -Method 'POST' -Headers $auth -Body '{"id":"nope","hidden":true}'
+    $crA0 = Invoke-TestRequest -Path '/api/videos/creator-add' -Method 'POST' -Headers $auth -Body '{"link":"UCzzzzzzzzzzzzzzzzzzzz05"}'
+    $crA = Invoke-TestRequest -Path '/api/videos/creator-add' -Method 'POST' -Headers $auth -Body '{"link":"https://www.youtube.com/channel/UCzzzzzzzzzzzzzzzzzzzz05","name":"Made-up Creator","about":"Made-up note","tags":["fun","nonsense"]}'
+    $crA2 = Invoke-TestRequest -Path '/api/videos/creator-add' -Method 'POST' -Headers $auth -Body '{"link":"UCzzzzzzzzzzzzzzzzzzzz05","name":"Again"}'
+    $crF = Invoke-TestRequest -Path '/api/videos/follow' -Method 'POST' -Headers $auth -Body '{"link":"UCzzzzzzzzzzzzzzzzzzzz06","title":"Made-up Followed Creator"}'
+    $crL = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
+    $crR = Invoke-TestRequest -Path '/api/videos/creator-remove' -Method 'POST' -Headers $auth -Body '{"id":"UCzzzzzzzzzzzzzzzzzzzz05"}'
+    $crR2 = Invoke-TestRequest -Path '/api/videos/creator-remove' -Method 'POST' -Headers $auth -Body '{"id":"UCzzzzzzzzzzzzzzzzzzzz05"}'
+    $crS = Invoke-TestRequest -Path '/api/videos/creator-hide' -Method 'POST' -Headers $auth -Body '{"id":"UCHAenboNPQJmNQmvQDQibQA","hidden":false}'
+    $crL2 = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
+    $vl1 = Invoke-TestRequest -Path '/videoview?list=UUBIdHvSAyoud-CNZOVKW2-w'
+    $vl2 = Invoke-TestRequest -Path '/videoview?list=PLzzzzzzzzzzzzzzzzzzzzzz'
+    $vl3 = Invoke-TestRequest -Path '/videoview?list=UUBIdHvSAyoud-CNZOVKW2-w%22%3E'
+    Test-Check 'video creators (plan 58): the shipped list of 22 creators is served; one is hidden and shown again; one of the player''s own is added (a name needed without a key, unknown tags dropped, no twice) and removed; following from the list keeps the name; a creator''s uploads play as YouTube''s playlist (UU id) in the player page, never by themselves; other lists refused' {
+        $cj = $cr0.Body | ConvertFrom-Json
+        $own = @($crL.creatorsOwn)
+        $cr0.Status -eq 200 -and @($cj.creators).Count -eq 22 -and
+            $crH.Status -eq 200 -and $crHb.Status -eq 400 -and @($crL.creatorsHidden) -contains 'UCHAenboNPQJmNQmvQDQibQA' -and
+            $crA0.Status -eq 400 -and $crA.Status -eq 200 -and $crA2.Status -eq 400 -and $own.Count -eq 1 -and $own[0].name -eq 'Made-up Creator' -and (@($own[0].tags) -join ',') -eq 'fun' -and
+            $crF.Status -eq 200 -and @($crL.channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz06' -and $_.title -eq 'Made-up Followed Creator' }).Count -eq 1 -and
+            $crR.Status -eq 200 -and $crR2.Status -eq 400 -and $crS.Status -eq 200 -and @($crL2.creatorsHidden).Count -eq 0 -and @($crL2.creatorsOwn).Count -eq 0 -and
+            $vl1.Status -eq 200 -and $vl1.Body.Contains('src="https://www.youtube-nocookie.com/embed/videoseries?list=UUBIdHvSAyoud-CNZOVKW2-w&amp;rel=0&amp;autoplay=0"') -and
+            $vl1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and [string]$vl1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and
+            $vl2.Status -eq 404 -and $vl3.Status -eq 404
+    }
     $nh0 = Invoke-TestRequest -Path '/api/news/human' -Headers $auth
     $nh1 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":0.5,"fy":0.5}'
     $nh2 = Invoke-TestRequest -Path '/api/news/human/click' -Method 'POST' -Headers $auth -Body '{"fx":"x"}'

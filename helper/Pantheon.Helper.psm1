@@ -3184,8 +3184,8 @@ function Invoke-PantheonApi {
         }
         { $_ -like '/api/videos/*' } {
             # (Plan 58) The player's changes: follow / unfollow a channel, add / remove a video by its link, tags,
-            # watched, "Check now" and the player's own YouTube Data API key (kept, never sent back). All POST with a
-            # small JSON object.
+            # watched, "Check now", the player's own YouTube Data API key (kept, never sent back), and the list of
+            # creators to browse (hide or show one, add or remove one of the player's own). All POST with a small JSON object.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $bn = @(if ($null -ne $body) { $body.PSObject.Properties | ForEach-Object { $_.Name } })   # (an empty '{}' has no names)
@@ -3193,7 +3193,7 @@ function Invoke-PantheonApi {
             $list = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { @($body.$n) } else { @() } }
             $r = $null
             switch ($Path) {
-                '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags'); if ($r.ok) { [void](Start-PantheonVideosJob -State $State -Force) } }
+                '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags') -Title (& $str 'title'); if ($r.ok) { [void](Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/unfollow' { $r = [ordered]@{ ok = (Remove-PantheonVideosChannel -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'That channel is not followed' } }
                 '/api/videos/add' {
                     $p = ConvertFrom-PantheonVideosLink -Text (& $str 'link')
@@ -3206,6 +3206,9 @@ function Invoke-PantheonApi {
                 '/api/videos/watched' { $r = [ordered]@{ ok = (Set-PantheonVideosWatched -Settings $State.Settings -Id (& $str 'id') -Watched ($bn -contains 'watched' -and $body.watched -eq $true)) } }
                 '/api/videos/check' { $r = [ordered]@{ ok = $true; started = (Start-PantheonVideosJob -State $State -Force) } }
                 '/api/videos/key' { $r = Set-PantheonVideosKey -Settings $State.Settings -Key (& $str 'key'); if ($r.ok -and $r.keySet) { [void](Start-PantheonVideosJob -State $State -Force) } }
+                '/api/videos/creator-hide' { $r = Set-PantheonVideosCreatorHidden -Settings $State.Settings -Id (& $str 'id') -Hidden ($bn -contains 'hidden' -and $body.hidden -eq $true) }
+                '/api/videos/creator-add' { $r = Add-PantheonVideosCreator -Settings $State.Settings -Link (& $str 'link') -Name (& $str 'name') -About (& $str 'about') -Tags (& $list 'tags') }
+                '/api/videos/creator-remove' { $r = Remove-PantheonVideosCreator -Settings $State.Settings -Id (& $str 'id') }
                 default { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
             }
             Send-PantheonJson -Response $response -Status $(if ($r.ok) { 200 } else { 400 }) -Data $r
@@ -3357,8 +3360,9 @@ function Invoke-PantheonNewsView {
 }
 
 function Invoke-PantheonVideoView {
-    # GET /videoview?v=<video id>: (plan 58) the Videos app's player: a page holding only YouTube's own embedded player
-    # (privacy-enhanced, youtube-nocookie.com) for one video. Not under /api/ because a frame cannot send the session
+    # GET /videoview?v=<video id> or ?list=<UU uploads playlist id>: (plan 58) the Videos app's player: a page holding
+    # only YouTube's own embedded player (privacy-enhanced, youtube-nocookie.com) for one video, or for a creator's
+    # uploads (the channel id with UC changed to UU; YouTube's player shows the list itself, nothing is read here). Not under /api/ because a frame cannot send the session
     # token; it holds nothing about the player. The video never starts by itself (autoplay=0, and the frame is not
     # allowed to autoplay): the player presses play. Its own content policy: no script, its frame from youtube-nocookie.com
     # only, framed by Pantheon's page only. Its referrer policy sends this page's origin (only "http://127.0.0.1:<port>")
@@ -3367,11 +3371,13 @@ function Invoke-PantheonVideoView {
     $response = $Context.Response
     if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
     $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
-    $id = [string]$query['v']
-    if ($id -cnotmatch '^[A-Za-z0-9_-]{11}$') { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such video' }; return }
+    $id = [string]$query['v']; $listId = [string]$query['list']
+    if ($id -cmatch '^[A-Za-z0-9_-]{11}$') { $src = 'https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0' }
+    elseif ($listId -cmatch '^UU[A-Za-z0-9_-]{22}$') { $src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + $listId + '&amp;rel=0&amp;autoplay=0' }
+    else { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such video' }; return }
     $page = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>YouTube player</title>' +
         '<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head><body>' +
-        '<iframe src="https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0" title="YouTube video player" referrerpolicy="strict-origin-when-cross-origin" ' +
+        '<iframe src="' + $src + '" title="YouTube video player" referrerpolicy="strict-origin-when-cross-origin" ' +
         'allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe></body></html>'
     Send-PantheonResponse -Response $response -Status 200 -ContentType 'text/html; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($page)) -Referrer 'strict-origin-when-cross-origin' `
         -Policy "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"

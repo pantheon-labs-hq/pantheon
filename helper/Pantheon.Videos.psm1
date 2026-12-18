@@ -27,6 +27,7 @@ $script:VidVideoId = '^[A-Za-z0-9_-]{11}$'
 $script:VidChannelId = '^UC[A-Za-z0-9_-]{22}$'
 $script:VidTag = '^[a-z0-9][a-z0-9-]{0,23}$'
 $script:VidMaxChannels = 100
+$script:VidCreatorTags = @('builds', 'guides', 'news', 'farming', 'fun', 'endgame', 'official')   # app/data/creators.json's tags
 $script:VidMaxVideos = 2000           # videos the player tagged or added
 $script:VidMaxTags = 12
 # The one channel followed at first: Digital Extremes' own (PlayWarframe), tagged DE and news.
@@ -156,7 +157,7 @@ function Get-PantheonVideosStore {
     param($Settings)
     $path = Join-Path $Settings.ConfigRoot 'videos.json'
     $raw = Read-PantheonVideosJson -Path $path
-    $store = [ordered]@{ channels = @(); videos = [ordered]@{}; ownTags = @() }
+    $store = [ordered]@{ channels = @(); videos = [ordered]@{}; ownTags = @(); creatorsHidden = @(); creatorsOwn = @() }
     if (-not $raw) {
         $store.channels = @($script:VidStarter | ForEach-Object { [ordered]@{ id = $_.id; title = $_.title; tags = @($_.tags); addedAt = 0; starter = $true } })
         return $store
@@ -190,6 +191,19 @@ function Get-PantheonVideosStore {
             $store.videos[$p.Name] = $entry
             if ($store.videos.Count -ge $script:VidMaxVideos) { break }
         }
+    }
+    if ($names -contains 'creatorsHidden') { $store.creatorsHidden = @(@($raw.creatorsHidden) | Where-Object { [string]$_ -cmatch $script:VidChannelId } | ForEach-Object { [string]$_ } | Select-Object -Unique -First $script:VidMaxChannels) }
+    if ($names -contains 'creatorsOwn') {
+        $seen = @{}
+        $store.creatorsOwn = @(foreach ($c in @($raw.creatorsOwn)) {
+            if ($null -eq $c -or -not ([string]$c.id -cmatch $script:VidChannelId) -or $seen.ContainsKey([string]$c.id)) { continue }
+            $seen[[string]$c.id] = $true
+            $cn = @((Get-PantheonVideosNames $c))
+            [ordered]@{ id = [string]$c.id; name = (Get-PantheonVideosShort -Text $(if ($cn -contains 'name') { [string]$c.name } else { '' }) -Max 80)
+                about = (Get-PantheonVideosShort -Text $(if ($cn -contains 'about') { [string]$c.about } else { '' }) -Max 200)
+                tags = @(@($(if ($cn -contains 'tags') { $c.tags } else { @() })) | Where-Object { $script:VidCreatorTags -ccontains [string]$_ } | ForEach-Object { [string]$_ } | Select-Object -Unique) }
+            if ($seen.Count -ge $script:VidMaxChannels) { break }
+        })
     }
     if ($names -contains 'ownTags') { $own = New-Object System.Collections.ArrayList; foreach ($t in @($raw.ownTags)) { foreach ($x in (Get-PantheonVideosTags -List @($t))) { if (-not $own.Contains($x)) { [void]$own.Add($x) } }; if ($own.Count -ge 40) { break } }; $store.ownTags = @($own) }
     return $store
@@ -324,10 +338,10 @@ function ConvertFrom-PantheonVideosIso {
 }
 
 function Get-PantheonVideosShort {
-    # A description cut to its first 400 characters, on one line.
-    param([string]$Text)
+    # A description cut to its first 400 (or -Max) characters, on one line.
+    param([string]$Text, [int]$Max = 400)
     $t = ([regex]::Replace([string]$Text, '\s+', ' ')).Trim()
-    if ($t.Length -gt 400) { $t = $t.Substring(0, 400).TrimEnd() + '...' }
+    if ($t.Length -gt $Max) { $t = $t.Substring(0, $Max).TrimEnd() + '...' }
     return $t
 }
 
@@ -529,12 +543,10 @@ function Get-PantheonVideosNextAt {
     return $(if ($next -eq [long]::MaxValue) { $null } else { $next })
 }
 
-function Add-PantheonVideosChannel {
-    # Follow a channel by a link to it, its id, or (with the player's key) its @handle or user name, which the Data
-    # API turns into the channel's id (1 unit). Without a key a handle cannot be turned into an id (Pantheon never
-    # reads YouTube's pages): the page asks for the key or the channel id.
-    param($Settings, [string]$Link, $Tags = @(), [long]$NowMs = 0)
-    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+function Resolve-PantheonVideosChannel {
+    # A pasted channel link, id, @handle or user name, turned into { ok, id, title } or { ok = $false, problem, needId }.
+    # An @handle or user name needs the player's key (channels.list, 1 unit); Pantheon never reads YouTube's pages.
+    param($Settings, [string]$Link)
     $p = ConvertFrom-PantheonVideosLink -Text $Link
     if (-not $p) { return [ordered]@{ ok = $false; problem = 'That is not a YouTube channel link or id' } }
     if ($p.kind -eq 'video') { return [ordered]@{ ok = $false; problem = 'That is a video link: use "Add one video" for it' } }
@@ -543,7 +555,7 @@ function Add-PantheonVideosChannel {
     if ($p.kind -eq 'channel') { $id = $p.id }
     else {
         $key = Get-PantheonVideosKey -Settings $Settings
-        if (-not $key) { return [ordered]@{ ok = $false; needId = $true; problem = 'To follow a channel by its @name, Pantheon needs your YouTube key (or paste the channel''s id, which starts with UC)' } }
+        if (-not $key) { return [ordered]@{ ok = $false; needId = $true; problem = 'To use a channel''s @name, Pantheon needs your YouTube key (or paste the channel''s id, which starts with UC)' } }
         $query = $(if ($p.kind -eq 'handle') { @{ part = 'snippet,contentDetails'; forHandle = '@' + $p.name } } else { @{ part = 'snippet,contentDetails'; forUsername = $p.name } })
         $ch = Invoke-PantheonVideosApi -Settings $Settings -Key $key -Call 'channels' -Query $query
         if ($ch.problem) { return [ordered]@{ ok = $false; problem = $ch.problem } }
@@ -554,6 +566,19 @@ function Add-PantheonVideosChannel {
         $kept.uploads = $info.uploads; $kept.title = $info.title
         Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $id) -Data $kept -Depth 6
     }
+    return [ordered]@{ ok = $true; id = $id; title = $title }
+}
+
+function Add-PantheonVideosChannel {
+    # Follow a channel by a link to it, its id, or (with the player's key) its @handle or user name, which the Data
+    # API turns into the channel's id (1 unit). Without a key a handle cannot be turned into an id (Pantheon never
+    # reads YouTube's pages): the page asks for the key or the channel id.
+    # -Title: the name to show until the channel is read (from Bragi's list of creators).
+    param($Settings, [string]$Link, $Tags = @(), [long]$NowMs = 0, [string]$Title = '')
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+    $found = Resolve-PantheonVideosChannel -Settings $Settings -Link $Link
+    if (-not $found.ok) { return $found }
+    $id = $found.id; $title = $(if ($found.title) { $found.title } else { (Get-PantheonVideosShort -Text $Title -Max 120) })
     $store = Get-PantheonVideosStore -Settings $Settings
     if (@($store.channels | Where-Object { $_.id -ceq $id }).Count) { return [ordered]@{ ok = $false; problem = 'You already follow this channel' } }
     if (@($store.channels).Count -ge $script:VidMaxChannels) { return [ordered]@{ ok = $false; problem = 'You follow 100 channels, the most Pantheon keeps' } }
@@ -572,6 +597,49 @@ function Remove-PantheonVideosChannel {
     $f = Get-PantheonVideosChannelFile -Settings $Settings -Id $Id
     if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
     return $true
+}
+
+function Set-PantheonVideosCreatorHidden {
+    # Hide a creator from Bragi's list of creators (or show it again). Any valid channel id; kept in videos.json.
+    param($Settings, [string]$Id, [bool]$Hidden)
+    if ($Id -cnotmatch $script:VidChannelId) { return [ordered]@{ ok = $false; problem = 'That is not a channel id' } }
+    $store = Get-PantheonVideosStore -Settings $Settings
+    $list = @(@($store.creatorsHidden) | Where-Object { $_ -cne $Id })
+    if ($Hidden) { if ($list.Count -ge $script:VidMaxChannels) { return [ordered]@{ ok = $false; problem = 'You hide 100 creators, the most Pantheon keeps' } }; $list += $Id }
+    $store.creatorsHidden = @($list)
+    Save-PantheonVideosStore -Settings $Settings -Store $store
+    return [ordered]@{ ok = $true }
+}
+
+function Add-PantheonVideosCreator {
+    # Add a creator of the player's own to Bragi's list of creators: a channel link or id (an @handle with the key),
+    # a name (else the channel's name as YouTube gives it with the key), a short note and the creator tags.
+    param($Settings, [string]$Link, [string]$Name = '', [string]$About = '', $Tags = @())
+    $found = Resolve-PantheonVideosChannel -Settings $Settings -Link $Link
+    if (-not $found.ok) { return $found }
+    $store = Get-PantheonVideosStore -Settings $Settings
+    if (@($store.creatorsOwn | Where-Object { $_.id -ceq $found.id }).Count) { return [ordered]@{ ok = $false; problem = 'That creator is already on your list' } }
+    if (@($store.creatorsOwn).Count -ge $script:VidMaxChannels) { return [ordered]@{ ok = $false; problem = 'You added 100 creators, the most Pantheon keeps' } }
+    $nm = Get-PantheonVideosShort -Text $Name -Max 80
+    if (-not $nm) { $nm = Get-PantheonVideosShort -Text $found.title -Max 80 }
+    if (-not $nm) { return [ordered]@{ ok = $false; problem = 'Give the creator a name (without your YouTube key Pantheon cannot look it up)' } }
+    $entry = [ordered]@{ id = $found.id; name = $nm; about = (Get-PantheonVideosShort -Text $About -Max 200)
+        tags = @(@($Tags) | Where-Object { $script:VidCreatorTags -ccontains [string]$_ } | ForEach-Object { [string]$_ } | Select-Object -Unique) }
+    $store.creatorsOwn = @($store.creatorsOwn) + @($entry)
+    $store.creatorsHidden = @(@($store.creatorsHidden) | Where-Object { $_ -cne $found.id })
+    Save-PantheonVideosStore -Settings $Settings -Store $store
+    return [ordered]@{ ok = $true; id = $found.id; name = $nm }
+}
+
+function Remove-PantheonVideosCreator {
+    # Take one of the player's own creators off Bragi's list of creators.
+    param($Settings, [string]$Id)
+    $store = Get-PantheonVideosStore -Settings $Settings
+    $before = @($store.creatorsOwn).Count
+    $store.creatorsOwn = @(@($store.creatorsOwn) | Where-Object { $_.id -cne $Id })
+    if (@($store.creatorsOwn).Count -eq $before) { return [ordered]@{ ok = $false; problem = 'That creator is not one you added' } }
+    Save-PantheonVideosStore -Settings $Settings -Store $store
+    return [ordered]@{ ok = $true }
 }
 
 function Get-PantheonVideosList {
@@ -597,10 +665,10 @@ function Get-PantheonVideosList {
     }
     $mine = [ordered]@{}
     foreach ($id in @($store.videos.Keys)) { $e = $store.videos[$id]; $mine[$id] = [ordered]@{ tags = @($e.tags); declined = @($e.declined); watched = [bool]$e.watched } }
-    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
+    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
 }
 
 Export-ModuleMember -Function Get-PantheonVideosFixtureName, Invoke-PantheonVideosGet, Get-PantheonVideosTags, Get-PantheonVideosStore, Save-PantheonVideosStore,
     Set-PantheonVideosTags, Set-PantheonVideosWatched, ConvertFrom-PantheonVideosLink, Add-PantheonVideosVideo, Remove-PantheonVideosVideo,
     ConvertFrom-PantheonVideosApiItems, ConvertFrom-PantheonVideosApiChannel, Get-PantheonVideosKey, Set-PantheonVideosKey, Get-PantheonVideosChannelKept, Update-PantheonVideosChannel, Get-PantheonVideosDue, Invoke-PantheonVideosStep,
-    Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Get-PantheonVideosList
+    Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, Remove-PantheonVideosCreator, Get-PantheonVideosList

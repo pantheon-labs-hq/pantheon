@@ -5,11 +5,23 @@
 // player's tags; this page lists them, filters them (tag, creator, date, words), sorts one creator's videos by type,
 // and plays a video in YouTube's own embedded player (/videoview, youtube-nocookie.com) inside this window. "Open on
 // YouTube" opens the video in the browser. Thumbnails load from YouTube's picture server (i.ytimg.com) while shown.
+// Creators: a list of Warframe creators to browse (app/data/creators.json, asked: "Yes, use the 22", plus the player's
+// own; any may be hidden); "Watch uploads" plays a creator's uploads playlist in the same embedded player, with no key
+// and nothing read from YouTube by Pantheon.
 // Pure rules: engine/videos.js. Uses the page's shared helpers from main.js (el, api, postJson, show, current).
 'use strict';
 
 const vids = { data: null, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
-  filter: { tag: '', creator: '', days: 0, q: '', unwatched: false } };
+  filter: { tag: '', creator: '', days: 0, q: '', unwatched: false },
+  creators: null,   // app/data/creators.json; null = not asked yet, false = being read or not there
+  cfilter: { tag: '', q: '', program: false, hidden: false } };
+
+// The shipped list of creators, read once.
+function videosCreatorsLoad() {
+  vids.creators = false;
+  fetch('/data/creators.json').then(r => (r.ok ? r.json() : null)).then(j => { vids.creators = j && Array.isArray(j.creators) ? j : { creators: [] }; videosRedraw(); })
+    .catch(() => { vids.creators = { creators: [], problem: true }; videosRedraw(); });
+}
 
 // The store the engine reads: the channels with their tags, and the player's records per video.
 function videosStore() { const d = vids.data || {}; return { channels: d.channels || [], videos: d.mine || {} }; }
@@ -76,16 +88,27 @@ function videosStop() {
   const box = document.getElementById('videosPlayer');
   if (box) box.replaceChildren();
 }
+// A creator's uploads (their channel's uploads playlist) in the same player; nothing is marked watched.
+function videosPlayList(c) {
+  const list = PantheonVideos.uploadsPlaylist(c.id);
+  if (!list) return;
+  vids.playing = { list, title: c.name + ': latest uploads', creator: '', channelId: c.id };
+  const box = document.getElementById('videosPlayer');
+  if (box) { box.replaceChildren(...videosPlayerParts()); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+}
 function videosPlayerParts() {
   const p = vids.playing, V = PantheonVideos;
   if (!p) return [];
+  const src = p.list ? '/videoview?list=' + encodeURIComponent(p.list) : '/videoview?v=' + encodeURIComponent(p.id);
+  const open = p.list ? el('a', { class: 'btn btn-quiet', href: V.channelUrl(p.channelId), target: '_blank', rel: 'noopener noreferrer' }, 'Open channel on YouTube')
+    : el('a', { class: 'btn btn-quiet', href: V.watchUrl(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube');
   // YouTube's player, untouched and with nothing over it (YouTube's rules for embedded players), at least 200 x 200 (videos.css).
   return [el('div', { class: 'vid-player-head' },
       el('strong', {}, p.title || 'Video'), p.creator ? el('span', { class: 'dim' }, ' · ' + p.creator) : null,
       el('span', { class: 'vid-player-actions' },
-        el('a', { class: 'btn btn-quiet', href: V.watchUrl(p.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube'),
+        open,
         el('button', { class: 'btn btn-quiet', type: 'button', onclick: videosStop }, 'Close the player'))),
-    el('div', { class: 'vid-frame' }, el('iframe', { src: '/videoview?v=' + encodeURIComponent(p.id), title: 'YouTube player: ' + (p.title || p.id),
+    el('div', { class: 'vid-frame' }, el('iframe', { src, title: 'YouTube player: ' + (p.title || p.id || p.list),
       allow: 'fullscreen; picture-in-picture; encrypted-media', allowfullscreen: '' }))];   // no autoplay: the player presses play
 }
 
@@ -96,7 +119,8 @@ function videosBodyParts() {
   if (!d) return [];
   return [subTabs('videos', [
     { id: 'all', label: 'All videos', draw: videosAllTab },
-    { id: 'creators', label: 'Creators', draw: videosCreatorsTab },
+    { id: 'creators', label: 'Creators', draw: videosBrowseTab },
+    { id: 'channels', label: 'Your channels', draw: videosCreatorsTab },
     { id: 'follow', label: 'Follow and add', draw: videosFollowTab }
   ])];
 }
@@ -195,6 +219,71 @@ function videosTagEditor(kind, id, have, own) {
     el('div', { class: 'vid-tagpicks' }, ...boxes), el('div', { class: 'chip-row' }, extra,
       el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: save }, 'Save tags')),
     el('p', { class: 'dim' }, kind === 'channel' ? 'A channel\'s tags apply to all of its videos.' : 'Your tags say what kind of video this is; they sort it under its creator.'));
+}
+
+// ---------- Creators to browse ----------
+function videosBrowseTab() {
+  const V = PantheonVideos, d = vids.data, f = vids.cfilter;
+  if (vids.creators === null) videosCreatorsLoad();
+  if (!vids.creators) return [el('p', { class: 'dim', role: 'status' }, 'Reading the list of creators…')];
+  const all = V.creatorList(vids.creators.creators, d.creatorsOwn || [], d.creatorsHidden || []);
+  const counts = V.creatorTagCounts(all), shown = all.filter(c => !c.hidden), hiddenN = all.length - shown.length;
+  const following = new Set((d.channels || []).map(c => c.id));
+  const chip = (id, label, n) => el('button', { class: 'btn btn-tiny ' + (f.tag === id && !f.hidden ? 'btn-secondary' : 'btn-quiet'), type: 'button', 'aria-pressed': String(f.tag === id && !f.hidden),
+    onclick: () => { f.tag = id; f.hidden = false; videosRedraw(); } }, label + (n != null ? ' (' + n + ')' : ''));
+  const chips = [chip('', 'All', shown.length), ...V.CREATOR_TAGS.filter(t => counts[t.id]).map(t => chip(t.id, t.label, counts[t.id]))];
+  const ownN = shown.filter(c => c.own).length;
+  if (ownN) chips.push(chip('own', 'Yours', ownN));
+  if (hiddenN || f.hidden) chips.push(el('button', { class: 'btn btn-tiny ' + (f.hidden ? 'btn-secondary' : 'btn-quiet'), type: 'button', 'aria-pressed': String(f.hidden), onclick: () => { f.hidden = !f.hidden; f.tag = ''; videosRedraw(); } }, 'Hidden (' + hiddenN + ')'));
+  const words = el('input', { class: 'field field-small', type: 'search', value: f.q, placeholder: 'Find a creator', 'aria-label': 'Find a creator by words in the name or description' });
+  words.addEventListener('input', () => { f.q = words.value; const list = document.getElementById('videosCreatorList'); if (list) list.replaceChildren(...videosCreatorCards(all, following)); });
+  const prog = el('input', { type: 'checkbox' }); prog.checked = f.program;
+  prog.addEventListener('change', () => { f.program = prog.checked; videosRedraw(); });
+  const src = vids.creators;
+  return [
+    el('p', {}, 'Warframe creators on YouTube. "Watch uploads" plays a creator\'s latest uploads here in YouTube\'s own player; no YouTube key is needed. "Follow" adds the channel to your lists, which are read with your key.'),
+    el('div', { class: 'chip-row', role: 'group', 'aria-label': 'Show creators by what they make' }, ...chips),
+    el('div', { class: 'chip-row' }, words, el('label', {}, prog, ' Only members of DE\'s Creator Program')),
+    el('ul', { id: 'videosCreatorList', class: 'plain vid-creators' }, ...videosCreatorCards(all, following)),
+    videosCreatorAddSection(),
+    el('p', { class: 'dim' }, src.problem ? 'The list of creators could not be read.' : 'The list was put together on ' + (src.checked || 'a past day') + ' from ',
+      el('a', { href: 'https://www.warframe.com/en/community/creators/list', target: '_blank', rel: 'noopener noreferrer' }, 'Digital Extremes\' Creator Program list'), ' and ',
+      el('a', { href: 'https://videos.feedspot.com/warframe_youtube_channels/', target: '_blank', rel: 'noopener noreferrer' }, 'Feedspot\'s list of Warframe YouTubers'),
+      '. The descriptions are Pantheon\'s own short summaries. Channels change: hide one you don\'t want, or add your own.')
+  ];
+}
+function videosCreatorCards(all, following) {
+  const V = PantheonVideos, list = V.filterCreators(all, vids.cfilter);
+  if (!list.length) return [el('li', { class: 'dim' }, vids.cfilter.hidden ? 'No hidden creators.' : 'No creator matches. Try another tag or fewer words.')];
+  return list.map(c => el('li', { class: 'card vid-creator' },
+    el('div', { class: 'vid-creator-head' }, el('strong', {}, c.name),
+      c.official ? el('span', { class: 'vid-tag' }, 'Digital Extremes') : null,
+      c.creatorProgram ? el('span', { class: 'vid-tag', title: 'Listed in Digital Extremes\' Creator Program' }, 'Creator Program') : null,
+      c.own ? el('span', { class: 'vid-tag' }, 'Added by you') : null),
+    c.about ? el('p', { class: 'dim' }, c.about) : null,
+    c.tags.length ? el('div', { class: 'chip-row' }, ...c.tags.map(t => el('span', { class: 'vid-tag' }, V.creatorTagLabel(t)))) : null,
+    el('div', { class: 'vid-actions' },
+      el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosPlayList(c) }, 'Watch uploads'),
+      el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(c.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open channel on YouTube'),
+      following.has(c.id) ? el('span', { class: 'dim' }, 'Following')
+        : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/follow', { link: c.id, title: c.name },
+          vids.data.keySet ? 'Following ' + c.name + '. Pantheon reads their latest videos now.' : 'Following ' + c.name + '. Their videos are read once you give your YouTube key (Follow and add).') }, 'Follow'),
+      c.hidden ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: false }, c.name + ' is shown again.') }, 'Show again')
+        : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: true }, c.name + ' is hidden. "Hidden" shows them again.') }, 'Hide'),
+      c.own ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.name + ' is off your list.') }, 'Remove') : null)));
+}
+function videosCreatorAddSection() {
+  const V = PantheonVideos;
+  const link = el('input', { class: 'field', type: 'text', placeholder: 'Channel link or id (UC...), or @name with your key', 'aria-label': 'Creator\'s channel link or id' });
+  const name = el('input', { class: 'field field-small', type: 'text', maxlength: '80', placeholder: 'Name', 'aria-label': 'Creator\'s name' });
+  const about = el('input', { class: 'field', type: 'text', maxlength: '200', placeholder: 'A short note (optional)', 'aria-label': 'Note about the creator' });
+  const boxes = V.CREATOR_TAGS.filter(t => t.id !== 'official').map(t => { const b = el('input', { type: 'checkbox', value: t.id }); return { b, label: el('label', {}, b, ' ' + t.label) }; });
+  const add = () => videosPost('/api/videos/creator-add', { link: link.value, name: name.value, about: about.value, tags: boxes.filter(x => x.b.checked).map(x => x.b.value) }, 'Added to the list of creators.');
+  return el('details', { class: 'card section' }, el('summary', {}, el('strong', {}, 'Add a creator of your own')),
+    el('div', { class: 'chip-row' }, link, name), el('div', { class: 'chip-row' }, about),
+    el('div', { class: 'vid-tagpicks' }, ...boxes.map(x => x.label)),
+    el('div', { class: 'chip-row' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')),
+    el('p', { class: 'dim' }, 'Without your YouTube key, give the channel\'s id (it starts with UC; "Where do I find a channel id?" on Follow and add says how) and a name.'));
 }
 
 // ---------- One creator's videos by type ----------

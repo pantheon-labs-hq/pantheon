@@ -113,7 +113,8 @@
     ],
     videos: [
       { id: 'all', label: 'All videos', words: 'videos list filter tag' },
-      { id: 'creators', label: 'Creators', words: 'creators channels by type' },
+      { id: 'creators', label: 'Creators', words: 'creators youtubers channels browse uploads creator program' },
+      { id: 'channels', label: 'Your channels', words: 'channels by creator by type' },
       { id: 'follow', label: 'Follow and add', words: 'follow channel add video link' }
     ],
     huginn: [
