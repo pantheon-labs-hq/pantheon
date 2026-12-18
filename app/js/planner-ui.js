@@ -407,7 +407,9 @@ function plannerStance(w, ownedOnly) {
     return (own && PantheonPlanner.stancesFor(wiki.stances, own.class).find(s => s.name === own.name)) || null;
   }
   const x = plannerExtras(w), cls = (x && x.class) || (wiki.weaponSlots && wiki.weaponSlots[w.uniqueName] && wiki.weaponSlots[w.uniqueName].class)
-    || (w.exalted && typeof PantheonCapacity !== 'undefined' && PantheonCapacity.exaltedStanceClass ? PantheonCapacity.exaltedStanceClass(w.name) : '') || '';
+    || (w.exalted && typeof PantheonCapacity !== 'undefined' && PantheonCapacity.exaltedStanceClass ? PantheonCapacity.exaltedStanceClass(w.name) : '')
+    // (wave F [26]) a Zaw is in no wiki class table: its strike's kind of weapon for the grip is its stance class
+    || (typeof PantheonModular !== 'undefined' && PantheonModular.stanceClass ? PantheonModular.stanceClass(w) : '') || '';
   let list = PantheonPlanner.stancesFor(wiki.stances, cls);
   if (ownedOnly == null ? planner.owned : ownedOnly) {
     const stanceMods = typeof forgeList === 'function' ? forgeList('ExportUpgrades').filter(m => m.type === 'STANCE') : [];

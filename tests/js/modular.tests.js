@@ -109,3 +109,21 @@
       names(hound) === 'Akaten' && names(kavat) === '' && !P.weaponFits(carrier, rifle);
   });
 })(window.PantheonTest);
+
+(function (T) {
+  // (wave F [26]) A Zaw's stance class is its strike's kind of weapon for the grip; the wiki's stance table has
+  // stances for each such class, so the planner can measure a Zaw with one.
+  const M = window.PantheonModular, P = window.PantheonPlanner;
+  let cache = null;
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', path, false); x.send(); return JSON.parse(x.responseText).data; };
+  const table = () => cache || (cache = read('../../app/data/wiki/modular.json'));
+  T('modular: a Zaw\'s stance class follows its grip (Balla: Dagger one-handed, Staff two-handed); every strike\'s class has stances; a Kitgun has none', () => {
+    const t = table(), stances = read('../../app/data/wiki/stances.json');
+    const one = Object.keys(t.zaw.grip).find(g => t.zaw.grip[g].Type !== 'TwoHanded'), two = Object.keys(t.zaw.grip).find(g => t.zaw.grip[g].Type === 'TwoHanded');
+    const link = Object.keys(t.zaw.link)[0];
+    const b1 = M.weapon(t, ['Balla', one, link]), b2 = M.weapon(t, ['Balla', two, link]);
+    const every = Object.keys(t.zaw.strike).every(s => [one, two].every(g => P.stancesFor(stances, M.stanceClass(M.weapon(t, [s, g, link]))).length > 0));
+    const kit = M.weapon(t, ['Catchmoon', Object.keys(t.kitgunSecondary.grip)[0], Object.keys(t.kitgunSecondary.loader)[0]]);
+    return M.stanceClass(b1) === 'Dagger' && M.stanceClass(b2) === 'Staff' && every && M.stanceClass(kit) === '' && M.stanceClass(null) === '';
+  });
+})(window.PantheonTest);

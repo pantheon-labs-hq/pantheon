@@ -122,7 +122,12 @@
     return w && w.uniqueName === id ? w : null;
   }
 
-  const api = { identify, weapon, fromId, PRIMARY_SHOTGUNS };
+  // (wave F [26]) A Zaw's stance class: its strike's kind of weapon for the grip (the wiki's Zaw page and Module:Modular/data:
+  // Balla a Dagger one-handed, a Staff two-handed, and so on), which is the class the wiki's stance table files stances under.
+  // '' for anything else (a Kitgun, a weapon not built from parts).
+  function stanceClass(w) { return w && w.modular && w.modular.kind === 'zaw' ? String(w.modular.type || '') : ''; }
+
+  const api = { identify, weapon, fromId, stanceClass, PRIMARY_SHOTGUNS };
   global.PantheonModular = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
