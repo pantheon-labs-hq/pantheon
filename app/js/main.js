@@ -3343,7 +3343,8 @@ function show(id) {
   const appName = typeof appUpdate !== 'undefined' && appUpdate && appUpdate.developer ? 'Pantheon (dev build)' : 'Pantheon';
   document.title = !titled || id === 'home' ? appName : titled.name + (titled.job ? ' · ' + titled.job : '') + ' — ' + appName;
   const main = document.getElementById('main');
-  if (id === 'home') { swapMain(main, renderHome(), id); return; }
+  // (Plan 57) Not drawn again under a Home widget being dragged (today.js).
+  if (id === 'home') { if (typeof todayHolding === 'function' && todayHolding()) return; swapMain(main, renderHome(), id); return; }
   if (id === 'settings') { swapMain(main, renderSettings(), id); return; }
   if (id === 'hephaestus') {
     // Built once per visit; its own controls update the results, so background refreshes don't redraw it.

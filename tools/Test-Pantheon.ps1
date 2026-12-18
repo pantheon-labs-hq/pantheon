@@ -2344,6 +2344,18 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $set.layout -eq 'desktop' -and $set.desktop -eq '' -and $saved.Status -eq 200 -and $now2.layout -eq 'pages' -and $now2.desktop -eq $layout -and
             $badLayout.Status -eq 400 -and $notJson.Status -eq 400 -and $notObject.Status -eq 400 -and $tooBig.Status -eq 400
     }
+    # Plan 57: Home's widgets are kept as JSON text in the settings, as sent; anything but a small JSON object is refused.
+    Test-Check 'Home widgets: none saved at first; a layout is kept as sent, and anything but a small JSON object is refused' {
+        $set = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $homeLayout = '{"v":1,"items":[{"id":"states","size":"tall"},{"id":"year","size":"wide","hidden":true}]}'
+        $saved = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ home = $homeLayout } | ConvertTo-Json -Compress)
+        $now2 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $notJson = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ home = '{not json' } | ConvertTo-Json -Compress)
+        $notObject = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ home = '[1,2]' } | ConvertTo-Json -Compress)
+        $tooBig = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ home = '{"x":"' + ('a' * 8100) + '"}' } | ConvertTo-Json -Compress)
+        $after = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $set.home -eq '' -and $saved.Status -eq 200 -and $now2.home -eq $homeLayout -and $notJson.Status -eq 400 -and $notObject.Status -eq 400 -and $tooBig.Status -eq 400 -and $after.home -eq $homeLayout
+    }
     Test-Check 'Desktop: the 1999 theme is one of the themes, and can be chosen' {
         $all = (Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json
         $pick = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"theme":"y1999"}'

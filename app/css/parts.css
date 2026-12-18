@@ -161,6 +161,47 @@
 .today-version::before { display: none; }
 .today-version { margin-left: auto; }
 @media (max-width: 760px) { .today-hero { grid-template-columns: 1fr; } }
+/* (Plan 57) Home as widgets: a grid that fills its gaps; wide takes two columns, tall two rows; in a narrow window
+   (or a narrow desktop window) a wide widget takes the whole row. Arranging shows a bar on each widget. */
+.home-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.home-head .lead { flex: 1 1 320px; }
+.home-head-tools { display: inline-flex; gap: 8px; }
+.home-hint { margin: 0 0 8px; }
+.home-grid { container-type: inline-size; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-flow: row dense; gap: 12px; margin: 4px 0 14px; align-items: stretch; }
+.home-w { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.home-w[data-size="wide"] { grid-column: span 2; }
+.home-w[data-size="tall"] { grid-row: span 2; }
+@container (max-width: 470px) { .home-w[data-size="wide"] { grid-column: 1 / -1; } }
+.home-w-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-w-body > * { flex: 1; margin: 0; }
+.home-w-body > .today-tile, .home-w-body > .hero-card { height: 100%; box-sizing: border-box; }
+.home-w-body > p.dim, .home-w-body > .today-states { flex: 0 0 auto; }
+.home-w-body > .today-states { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); align-content: center; }
+.home-w-empty { justify-content: center; border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 12px; }
+.today-closest h2 { margin-top: 0; }
+.home-editing .home-w { border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 6px; transition: border-color .15s ease, box-shadow .15s ease; }
+.home-editing .home-w-body { opacity: .8; pointer-events: none; }
+.home-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-0); }
+.home-bar-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-sizes { display: inline-flex; gap: 2px; }
+.home-sizes [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.home-handle { cursor: grab; background: var(--panel-2, var(--panel)); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 8px; font: inherit; }
+.home-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home-dragging { opacity: .45; }
+.home-drop-before { box-shadow: -4px 0 0 var(--accent); }
+.home-drop-after { box-shadow: 4px 0 0 var(--accent); }
+.home-add-list { display: grid; gap: 8px; }
+.home-add-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.today-cycle-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; margin: 0; }
+.today-cycle-list li { display: grid; gap: 1px; }
+.today-cycle-name { font-size: var(--fs-0); color: var(--text-dim); }
+.today-mastery-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.today-mastery-row .ch-ring { margin: 0; }
+.today-life-row { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.today-life { display: grid; }
+.today-life b { font-size: calc(24px * var(--scale)); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .home-editing .home-w { transition: none; } }
+html[data-motion="reduced"] .home-editing .home-w { transition: none; }
 
 /* World (Kairos) in the new style (redesign, s57). */
 .world-then { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }

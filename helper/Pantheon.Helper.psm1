@@ -594,7 +594,10 @@ function Get-PantheonUserSettings {
         appUpdateCheck = 'on'; appAutoUpdate = 'off'
         # (Plan 54) The layout, and the desktop's windows, icons and options as the page saves them (JSON text, cleaned
         # by the page on read).
-        layout = 'desktop'; desktop = '' }
+        layout = 'desktop'; desktop = ''
+        # (Plan 57) Home's widgets: their order, sizes and which are hidden, as the page saves them (JSON text, cleaned by
+        # the page on read).
+        home = '' }
     $path = Join-Path $Settings.ConfigRoot 'settings.json'
     if (Test-Path -LiteralPath $path) {
         try {
@@ -607,6 +610,7 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'stageScale' -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
             if ($saved.PSObject.Properties.Name -contains 'layout' -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
             if ($saved.PSObject.Properties.Name -contains 'desktop' -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
+            if ($saved.PSObject.Properties.Name -contains 'home' -and $saved.home -is [string] -and $saved.home.Length -le 8000) { $result.home = [string]$saved.home }
             if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
             if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
@@ -2284,6 +2288,13 @@ function Invoke-PantheonApi {
                         if ($okDesk) { try { $okDesk = (ConvertFrom-Json -InputObject $p.Value) -is [System.Management.Automation.PSCustomObject] } catch { $okDesk = $false } }
                         if (-not $okDesk) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Not a desktop layout' }; return }
                         $changes.desktop = [string]$p.Value
+                    }
+                    'home' {
+                        # (Plan 57) Home's widgets: a JSON object as text, 8000 characters at most.
+                        $okHome = $p.Value -is [string] -and $p.Value.Length -le 8000
+                        if ($okHome) { try { $okHome = (ConvertFrom-Json -InputObject $p.Value) -is [System.Management.Automation.PSCustomObject] } catch { $okHome = $false } }
+                        if (-not $okHome) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Not a Home layout' }; return }
+                        $changes.home = [string]$p.Value
                     }
                     'alecaframe' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.alecaframe = [string]$p.Value }
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }

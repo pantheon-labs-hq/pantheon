@@ -1,9 +1,13 @@
 // Pantheon's home page, Today (redesign, s57, 2026-12-02; draft 1's Today screen, approved with "Yes, Today page").
-// Pictures first: rings for what is done today and this week and how much of the daily standing limit is used, the
-// next reset as a countdown with the day's resets on a 24-hour line, a row of tiles that lead to their pages, the
-// goals closest to done as bars of their parts, and how Pantheon itself is doing in one quiet row. Reads only what the
-// other pages already worked out (Kairos's checklist and timeline, Ebisu's standing report, Ganesha's goal plan, the
-// mission log); sends nothing anywhere.
+// (Plan 57, 2026-12-18) Home as widgets the player arranges: asked "reformat the home page 'app' to have more useful
+// profile or gameplay information. Make the whole page modular and customizable." Each part of the page is a widget:
+// rings for what is done today and this week, the next reset on a 24-hour line, tiles that lead to their pages, the
+// goals closest to done, how Pantheon is doing, and newer ones (timers and cycles, Mastery, the Spiral Forecast's next
+// match, lifetime stats, a build of the day). "Arrange" lets the player drag them (or move them with the keys),
+// resize them (small, wide, tall), hide them and add them back; the layout is kept in the user settings (`home`, by
+// the helper on this PC) and cleaned on read by PantheonHomeLayout (app/js/engine/home-layout.js). A hidden widget
+// draws nothing and reads nothing. Reads only what the other pages already worked out (Kairos, Ebisu, Ganesha, Lugh,
+// Janus, the Spiral Forecast, the mission log, the saved builds); sends nothing anywhere but the layout to the helper.
 'use strict';
 
 // The highest Mastery Rank with an insignia in app/img/mastery (its sources.json says the same).
@@ -37,123 +41,372 @@ function todayParts(tree) {
     ...parts.map(p => el('i', { class: p.missing ? '' : p.building ? 'building' : 'have', title: (typeof ganeshaName === 'function' ? ganeshaName(p.id) : '') + (p.missing ? ': missing' : p.building ? ': in the Foundry' : ': in hand') })));
 }
 
-function renderToday() {
-  const s = lastStatus, now = Date.now();
-  const again = () => { if (current === 'home') show('home'); };
-  const pic = (id, label) => (typeof itemPicture === 'function' && id ? itemPicture(id, 'm', label || '') : null);
-  const out = [el('h1', {}, 'Pantheon')];
-  // (Plan 52) Disagreements with DE's profile found by the daily check: one line, only when there are any.
-  if (typeof deCheckLine === 'function') { const dl = deCheckLine(true); if (dl) out.push(dl); }
-  // (Plan 53) In late December and January: your year in review is ready.
-  if (typeof yearHomeLine === 'function') { const yl = yearHomeLine(); if (yl) out.push(yl); }
+// ---------- The layout (plan 57) ----------
+const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
+let todayBuilds = null;      // the saved builds for the build of the day: null = not asked, false = being read, [..]
+let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
 
-  // ---- What is done today and this week (Kairos), and the daily standing limit (Ebisu) ----
-  let list = null, timeline = [];
-  if (typeof PantheonKairos !== 'undefined' && typeof kairosState !== 'undefined') {
-    if (kairosState === null) loadKairosState().then(again);
-    if (kairosWorld === null) loadKairosWorld().then(again);
-    if (kairosState) {
-      const world = kairosWorld ? kairosWorld.world : null;
-      try { list = PantheonKairos.checklist(kairosState, now, world, kairosNightwave(world, now), kairosGame(world, now)); } catch (e) { list = null; }
-      try { timeline = PantheonKairos.timeline(world, now).filter(t => t.to > now && t.to - now <= 86400000).sort((a, b) => a.to - b.to); } catch (e) { timeline = []; }
-    }
-  }
-  let standing = null;
-  if (account && typeof ebisuReport === 'function') {
-    if (typeof ebisuConfig !== 'undefined' && ebisuConfig === null && typeof ebisuLoad === 'function') ebisuLoad().then(again);
-    try { const rep = ebisuReport(); if (rep && rep.dailyCap) standing = { cap: rep.dailyCap, left: Math.max(0, rep.relayLeftToday || 0), rep }; } catch (e) { standing = null; }
-  }
-  // The lead: one sentence on the day.
-  const next = timeline[0];
-  const lead = list ? (list.left.day ? list.left.day + (list.left.day === 1 ? ' thing' : ' things') + ' left today' : 'Everything on today’s list is done')
-    + (next ? '. ' + next.name + ' ' + kairosIn(next.to, now) + '.' : '.') : 'Your Warframe planner: what you own, what to do today, and builds that fit how you play.';
-  out.push(el('p', { class: 'lead' }, lead));
-  if (!account) out.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
+// The layout in use: the one being saved, else the settings' (cleaned once per text).
+function todayLayout() {
+  if (todayArrange.pending) return todayArrange.pending;
+  const text = typeof userSettings !== 'undefined' && userSettings && typeof userSettings.home === 'string' ? userSettings.home : '';
+  if (!todayArrange.cache || todayArrange.cache.text !== text) todayArrange.cache = { text, layout: PantheonHomeLayout.clean(text) };
+  return todayArrange.cache.layout;
+}
+// Home is not drawn again while a widget is being dragged (main.js's show asks).
+function todayHolding() { return !!todayArrange.drag; }
+function todayRedraw() { if (typeof current !== 'undefined' && current === 'home') show('home'); }
+// A change of layout: shown at once, then kept in the settings. focus: [widget id or '', control] to put the keyboard
+// back on after the page is drawn again.
+function todayChange(next, said, focus) {
+  todayArrange.pending = next; todayArrange.said = said || ''; todayArrange.focus = focus || null;
+  todayRedraw();
+  const text = PantheonHomeLayout.save(next);
+  saveSettings({ home: text }).then(() => {
+    if (todayArrange.pending !== next) return;
+    todayArrange.pending = null;
+    if (userSettings.home !== text) { todayArrange.said = 'The layout could not be saved: the helper did not answer. It is back as it was.'; todayRedraw(); }
+  });
+}
+const todayName = id => { const w = PantheonHomeLayout.widget(id); return w ? w.name : id; };
 
-  const C = PantheonCharts;
-  const ring = (done, total, label, colour, text) => C.scoreRing(done, total || 1, { label, size: 104, colour, digits: 0, text: text != null ? text : done + '/' + total });
-  const ringBox = el('section', { class: 'hero-card today-rings', role: 'group', 'aria-label': 'Done so far' }, el('div', { class: 'hero-kicker' }, 'Done so far'),
-    el('div', { class: 'today-ring-row' },
-      ...(list ? [ring(list.day.length - list.left.day, list.day.length, 'Done today', 'var(--ok)'),
-        ring(list.week.length - list.left.week, list.week.length, 'Done this week', 'var(--info)')] : [el('p', { class: 'dim' }, 'Reading your checklist…')]),
-      ...(standing ? [ring(Math.round((1 - standing.left / standing.cap) * 100), 100, 'Standing limit used', 'var(--accent)', Math.round((1 - standing.left / standing.cap) * 100) + '%')] : [])));
-  ringBox.addEventListener('click', () => show('kairos'));
-  ringBox.classList.add('today-click');
-  const resetBox = el('section', { class: 'hero-card today-next today-click', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Next up'),
-    next ? el('div', { class: 'hero-num' }, el('b', {}, PantheonKairos.span(next.to - now)), el('span', {}, next.name)) : el('div', { class: 'hero-num hero-none' }, el('b', {}, '—')),
-    next ? el('div', { class: 'hero-sub' }, next.detail || '') : el('div', { class: 'hero-sub' }, kairosWorld === false ? 'The world state could not be read.' : 'Reading what is on in the game…'),
-    timeline.length ? todayTimeline(timeline, now) : null);
-  out.push(el('div', { class: 'hero today-hero' }, ringBox, resetBox));
+// ---------- The data the widgets share, read only when a shown widget asks ----------
+function todayData(again) {
+  const memo = {}, once = (key, f) => (key in memo ? memo[key] : (memo[key] = f()));
+  const now = Date.now();
+  return {
+    now,
+    // Kairos's checklist and the resets of the next 24 hours.
+    kairos: () => once('kairos', () => {
+      let list = null, timeline = [], world = null;
+      if (typeof PantheonKairos !== 'undefined' && typeof kairosState !== 'undefined') {
+        if (kairosState === null) loadKairosState().then(again);
+        if (kairosWorld === null) loadKairosWorld().then(again);
+        world = kairosWorld ? kairosWorld.world : null;
+        if (kairosState) {
+          try { list = PantheonKairos.checklist(kairosState, now, world, kairosNightwave(world, now), kairosGame(world, now)); } catch (e) { list = null; }
+          try { timeline = PantheonKairos.timeline(world, now).filter(t => t.to > now && t.to - now <= 86400000).sort((a, b) => a.to - b.to); } catch (e) { timeline = []; }
+        }
+      }
+      return { list, timeline, world };
+    }),
+    // Ebisu's standing report: the daily limit and what is left of it.
+    standing: () => once('standing', () => {
+      if (!account || typeof ebisuReport !== 'function') return null;
+      if (typeof ebisuConfig !== 'undefined' && ebisuConfig === null && typeof ebisuLoad === 'function') ebisuLoad().then(again);
+      try { const rep = ebisuReport(); return rep && rep.dailyCap ? { cap: rep.dailyCap, left: Math.max(0, rep.relayLeftToday || 0), rep } : null; } catch (e) { return null; }
+    }),
+    // Ganesha's goals and plan, in its order.
+    goals: () => once('goals', () => {
+      let plan = null;
+      if (typeof ganeshaGoals === 'undefined') return null;
+      if (ganeshaGoals === null) { if (typeof loadGaneshaGoals === 'function' && dataStatus && dataStatus.current) loadGaneshaGoals().then(again); }
+      else if (gameFiles && gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined') {
+        try {
+          if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
+          // Which goals have no known recipe or shop needs Ganesha's shop list ("Offer marked, fill later").
+          if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(again);
+          // ("Read the wiki lines too") Gear the Market sells built is a purchase in credits: the wiki's lines say which.
+          if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(again);
+          const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
+          // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
+          plan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
+        } catch (e) { plan = null; }
+      }
+      return { loaded: !!ganeshaGoals, open: (ganeshaGoals || []).filter(g => !g.done), plan };
+    })
+  };
+}
 
-  // ---- At a glance: tiles that lead to their pages ----
-  // valuePic: a small picture before the value (the Mastery Rank insignia); the label stays the plain value.
-  const tile = (page, title, value, note, picture, valuePic) => el('button', { class: 'figure today-tile no-names', type: 'button', onclick: () => show(page), 'aria-label': title + ': ' + value + '. Open ' + page },
+// ---------- The widgets: each returns its nodes, or null when it has nothing to show ----------
+const todayPic = (id, label) => (typeof itemPicture === 'function' && id ? itemPicture(id, 'm', label || '') : null);
+// A tile that leads to its page. valuePic: a small picture before the value (the Mastery Rank insignia).
+function todayTile(page, title, value, note, picture, valuePic, open) {
+  return el('button', { class: 'figure today-tile no-names', type: 'button', onclick: open || (() => show(page)), 'aria-label': title + ': ' + value + '. Open ' + page },
     picture ? el('span', { class: 'today-tile-pic' }, picture) : null, el('span', { class: 'figure-name' }, title), el('span', { class: 'figure-value' }, valuePic || null, value), note ? el('span', { class: 'figure-note' }, note) : null);
-  const tiles = [];
-  if (account) {
+}
+
+const TODAY_WIDGETS = {
+  // (Plan 52) Disagreements with DE's profile found by the daily check: only when there are any.
+  'de-check': () => (typeof deCheckLine === 'function' ? deCheckLine(true) : null),
+  // (Plan 53) In late December and January: your year in review is ready.
+  year: () => (typeof yearHomeLine === 'function' ? yearHomeLine() : null),
+  done: d => {
+    const C = PantheonCharts, k = d.kairos(), list = k.list, standing = d.standing();
+    const ring = (done, total, label, colour, text) => C.scoreRing(done, total || 1, { label, size: 104, colour, digits: 0, text: text != null ? text : done + '/' + total });
+    const used = standing ? Math.round((1 - standing.left / standing.cap) * 100) : 0;
+    return el('section', { class: 'hero-card today-rings today-click', role: 'group', 'aria-label': 'Done so far', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Done so far'),
+      el('div', { class: 'today-ring-row' },
+        ...(list ? [ring(list.day.length - list.left.day, list.day.length, 'Done today', 'var(--ok)'),
+          ring(list.week.length - list.left.week, list.week.length, 'Done this week', 'var(--info)')] : [el('p', { class: 'dim' }, 'Reading your checklist…')]),
+        ...(standing ? [ring(used, 100, 'Standing limit used', 'var(--accent)', used + '%')] : [])));
+  },
+  next: d => {
+    const now = d.now, timeline = d.kairos().timeline, next = timeline[0];
+    return el('section', { class: 'hero-card today-next today-click', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Next up'),
+      next ? el('div', { class: 'hero-num' }, el('b', {}, PantheonKairos.span(next.to - now)), el('span', {}, next.name)) : el('div', { class: 'hero-num hero-none' }, el('b', {}, '—')),
+      next ? el('div', { class: 'hero-sub' }, next.detail || '') : el('div', { class: 'hero-sub' }, typeof kairosWorld !== 'undefined' && kairosWorld === false ? 'The world state could not be read.' : 'Reading what is on in the game…'),
+      timeline.length ? todayTimeline(timeline, now) : null);
+  },
+  account: () => {
+    if (!account) return todayTile('muninn', 'Your account', 'Not loaded', 'Load it in Muninn');
     // (s57, the owner's choice) The account card shows the glyph the player has chosen in the game, and the
     // Mastery Rank insignia beside the rank (app/img/mastery, from the wiki: tools/data/update_mastery_insignia.py).
     // Without a glyph (an account read before 0.1.22), the Warframe with the most affinity, named as such.
     const mr = account.summary.mr, glyph = account.summary.glyph;
     const frames = account.arsenal.filter(a => a.source === 'Suits').sort((a, b) => (b.xp || 0) - (a.xp || 0));
-    const corner = glyph ? pic(glyph, 'Your glyph') : frames[0] ? pic(frames[0].picture || frames[0].type, 'Most played: ' + frames[0].name) : null;
+    const corner = glyph ? todayPic(glyph, 'Your glyph') : frames[0] ? todayPic(frames[0].picture || frames[0].type, 'Most played: ' + frames[0].name) : null;
     const insignia = mr != null && mr >= 0 && mr <= TODAY_INSIGNIA_HIGHEST
       ? el('img', { class: 'today-mr', src: '/img/mastery/rank-' + mr + '.png', alt: '', title: 'Mastery Rank ' + mr + (mr > 30 ? ' (Legendary ' + (mr - 30) + ')' : '') }) : null;
-    tiles.push(tile('muninn', 'Your account', mr != null ? 'Mastery ' + mr : (currentAccountMeta() || {}).name || 'Imported', account.arsenal.length + ' items', corner, insignia));
-  } else tiles.push(tile('muninn', 'Your account', 'Not loaded', 'Load it in Muninn'));
-  if (standing) {
+    return todayTile('muninn', 'Your account', mr != null ? 'Mastery ' + mr : (currentAccountMeta() || {}).name || 'Imported', account.arsenal.length + ' items', corner, insignia);
+  },
+  standing: d => {
+    const standing = d.standing();
+    if (!standing) return null;
     const worth = standing.rep.factions.reduce((t, r) => t + r.stashValue, 0) + standing.rep.flexible.reduce((t, x) => t + x.value, 0);
-    tiles.push(tile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth)));
-  }
-  // Goals (Ganesha's plan, in its order).
-  let goalPlan = null;
-  if (typeof ganeshaGoals !== 'undefined') {
-    if (ganeshaGoals === null) { if (typeof loadGaneshaGoals === 'function' && dataStatus && dataStatus.current) loadGaneshaGoals().then(again); }
-    else if (gameFiles && gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined') {
-      try {
-        if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
-        // Which goals have no known recipe or shop needs Ganesha's shop list ("Offer marked, fill later").
-        if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(again);
-        // ("Read the wiki lines too") Gear the Market sells built is a purchase in credits: the wiki's lines say which.
-        if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(again);
-        const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-        // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
-        goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
-      } catch (e) { goalPlan = null; }
-    }
-    const open = (ganeshaGoals || []).filter(g => !g.done);
-    if (ganeshaGoals) tiles.push(tile('ganesha', 'Goals', open.length ? String(open.length) : 'None yet', open.length ? (goalPlan ? goalPlan.goals.filter(g => g.ready).length + ' ready to build or buy' : 'see what they take') : 'Set one to see what it takes'));
-  }
-  const last = accountMissions && accountMissions[0];
-  if (last) {
+    return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth));
+  },
+  goals: d => {
+    const g = d.goals();
+    if (!g || !g.loaded) return null;
+    return todayTile('ganesha', 'Goals', g.open.length ? String(g.open.length) : 'None yet', g.open.length ? (g.plan ? g.plan.goals.filter(x => x.ready).length + ' ready to build or buy' : 'see what they take') : 'Set one to see what it takes');
+  },
+  'last-mission': () => {
+    const last = accountMissions && accountMissions[0];
+    if (!last) return null;
     let place = '', kind = '';
     try { place = missionPlace(last) || ''; kind = missionTypeLabel(last.missionType) || ''; } catch (e) { /* the game data is not loaded yet */ }
-    tiles.push(tile('lachesis', 'Last mission', place || kind || 'A mission', [place ? kind : '', last.outcome || 'not finished', last.endedAt ? formatLocal(last.endedAt) : ''].filter(Boolean).join(' · ')));
-  }
-  out.push(el('h2', {}, 'At a glance'), el('div', { class: 'figures today-tiles' }, ...tiles));
-
-  // ---- The goals closest to done: fewest things left first ----
-  if (goalPlan && goalPlan.goals.length) {
+    return todayTile('lachesis', 'Last mission', place || kind || 'A mission', [place ? kind : '', last.outcome || 'not finished', last.endedAt ? formatLocal(last.endedAt) : ''].filter(Boolean).join(' · '));
+  },
+  // The goals closest to done: fewest things left first.
+  'closest-goals': d => {
+    const g = d.goals(), goalPlan = g && g.plan;
+    if (!goalPlan || !goalPlan.goals.length) return null;
     // A goal with no known recipe or shop is not "close": it has one thing to get but no known way. Said once instead.
-    const noWay = g => typeof ganeshaUnknownGoal === 'function' && ganeshaUnknownGoal(g);
+    const noWay = x => typeof ganeshaUnknownGoal === 'function' && ganeshaUnknownGoal(x);
     const unknownN = goalPlan.goals.filter(noWay).length;
-    const close = goalPlan.goals.filter(g => g.tree && !g.done && !noWay(g)).slice().sort((a, b) => (b.ready - a.ready) || (a.missing.length - b.missing.length)).slice(0, 4);
-    if (close.length) out.push(el('h2', {}, 'Closest goals'), el('div', { class: 'today-goals' }, ...close.map(g => el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(g.goal.item) : 'Goal') + ': ' + ganeshaHeadline(g) },
-      el('span', { class: 'today-tile-pic' }, pic(g.goal.item, '')), el('span', { class: 'today-goal-text' }, el('span', { class: 'figure-value' }, typeof ganeshaName === 'function' ? ganeshaName(g.goal.item) : 'Goal'),
-        el('span', { class: 'figure-note' }, ganeshaHeadline(g)), todayParts(g.tree))))));
-    if (unknownN) {
-      if (!close.length) out.push(el('h2', {}, 'Closest goals'));
-      out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
+    const close = goalPlan.goals.filter(x => x.tree && !x.done && !noWay(x)).slice().sort((a, b) => (b.ready - a.ready) || (a.missing.length - b.missing.length)).slice(0, 4);
+    if (!close.length && !unknownN) return null;
+    const out = [el('h2', {}, 'Closest goals')];
+    if (close.length) out.push(el('div', { class: 'today-goals' }, ...close.map(x => el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal') + ': ' + ganeshaHeadline(x) },
+      el('span', { class: 'today-tile-pic' }, todayPic(x.goal.item, '')), el('span', { class: 'today-goal-text' }, el('span', { class: 'figure-value' }, typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal'),
+        el('span', { class: 'figure-note' }, ganeshaHeadline(x)), todayParts(x.tree))))));
+    if (unknownN) out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
+    return el('div', { class: 'today-closest' }, ...out);
+  },
+  // How Pantheon is doing, in one quiet row.
+  states: () => {
+    const s = lastStatus;
+    const dot = (ok, words, title) => el('span', { class: 'today-state', 'data-ok': ok ? '1' : '0', title: title || '' }, words);
+    return el('div', { class: 'today-states', role: 'group', 'aria-label': 'How Pantheon is doing' },
+      dot(!!s, s ? 'Helper connected' : 'Helper not connected', s ? 'Started ' + formatLocal(s.startedAt) : 'Start Pantheon with Start-Pantheon.cmd'),
+      dot(!!(s && s.worldOk), s && s.worldOk ? 'World state read' : 'World state not read', s ? (s.worldOk ? 'From ' + formatLocal(s.worldAt) : (s.problem || 'no answer')) : ''),
+      dot(!!(dataStatus && dataStatus.current), 'Game data: ' + dataSummary().value, dataSummary().note),
+      dot(!!account, account ? 'Account read' : 'No account', account ? 'Imported ' + formatLocal((currentAccountMeta() || {}).importedAt) : 'Open Muninn'),
+      el('span', { class: 'today-state today-version' }, 'Pantheon ' + (s ? s.version : '-') + (s && s.gameBuild ? ' · game ' + s.gameBuild : '')));
+  },
+  // Kairos's own cycles: day and night on the open worlds, the Zariman's side, Duviri's mood.
+  cycles: d => {
+    const k = d.kairos(), now = d.now;
+    if (typeof PantheonKairos === 'undefined' || !PantheonKairos.cycles) return null;
+    let list = [];
+    try { list = PantheonKairos.cycles(k.world, now); } catch (e) { list = []; }
+    if (!list.length) return null;
+    return el('section', { class: 'hero-card today-click today-cycles', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Timers and cycles'),
+      el('ul', { class: 'plain today-cycle-list' }, ...list.map(c => el('li', {}, el('span', { class: 'today-cycle-name' }, c.name), el('b', {}, c.state), el('span', { class: 'dim' }, (c.next ? c.next + ' ' : '') + kairosIn(c.to, now))))));
+  },
+  // Lugh's Mastery: the share mastered, the rank, and what is levelling.
+  mastery: () => {
+    if (!account || typeof catalogue === 'undefined' || !catalogue || typeof PantheonProgress === 'undefined') return null;
+    if (!todayMastery || todayMastery.cat !== catalogue || todayMastery.acct !== account) {
+      let m = null;
+      try { m = PantheonProgress.mastery(catalogue, account); } catch (e) { m = null; }
+      todayMastery = { cat: catalogue, acct: account, m };
     }
+    const m = todayMastery.m;
+    if (!m || !m.total) return null;
+    const levelling = m.kinds.reduce((n, x) => n + x.levelling.length, 0), share = Math.round(100 * m.mastered / m.total) + '%';
+    const mr = account.summary && account.summary.mr != null ? account.summary.mr : null;
+    return el('section', { class: 'hero-card today-click today-mastery', onclick: () => show('lugh') }, el('div', { class: 'hero-kicker' }, 'Mastery progress'),
+      el('div', { class: 'today-mastery-row' }, PantheonCharts.scoreRing(m.mastered, m.total, { label: 'things mastered', size: 84, text: share, colour: 'var(--ok)' }),
+        el('div', {}, mr != null ? el('div', { class: 'hero-num' }, el('b', {}, String(mr)), el('span', {}, 'Mastery Rank')) : null,
+          el('div', { class: 'hero-sub' }, m.mastered.toLocaleString() + ' of about ' + m.total.toLocaleString() + ' mastered'),
+          el('div', { class: 'hero-sub' }, levelling ? levelling.toLocaleString() + ' you own are still levelling' : 'Nothing you own is waiting to be levelled'))));
+  },
+  // The Spiral Forecast's next Spiral that meets the player's saved filters (spiral-forecast.js's own match).
+  spiral: d => {
+    const open = (spiral, runs) => {
+      if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('kairos', 'spiral');
+      if (spiral != null && typeof sfState !== 'undefined') { sfState.layer = 'spiral'; sfState.spiral = spiral; sfState.runs = Math.max(0, runs || 0); }
+      show('kairos');
+    };
+    const card = (...kids) => el('section', { class: 'hero-card today-click today-spiral' }, el('div', { class: 'hero-kicker' }, 'Spiral Forecast'), ...kids);
+    const m = typeof sfContext === 'function' ? sfContext() : null;
+    if (!m) { const c = card(el('div', { class: 'hero-sub' }, 'Needs your account (an AlecaFrame copy) and the game data.')); c.addEventListener('click', () => open(null)); return c; }
+    const prefs = sfPrefs();
+    if (!m.C.filtering(prefs.filters)) { const c = card(el('div', { class: 'hero-sub' }, 'Choose what you are looking for in the Spiral Forecast\'s filters, and the next Spiral that has it shows here.')); c.addEventListener('click', () => open(null)); return c; }
+    const now = d.now, list = m.C.spiralsBetween(now - m.C.SPIRAL_MS, now + 3 * 86400000).filter(s => m.C.spiralStart(s + 1) > now);
+    let hit = null;
+    for (const s of list) { const r = sfSpiralMatch(m, s, prefs); if (r.runs >= 0) { hit = { s, r }; break; } }
+    if (!hit) { const c = card(el('div', { class: 'hero-num hero-none' }, el('b', {}, '—')), el('div', { class: 'hero-sub' }, 'Nothing in the next three days meets your filters.')); c.addEventListener('click', () => open(null)); return c; }
+    const from = m.C.spiralStart(hit.s), names = hit.r.hits.map(h => h.name).filter(Boolean);
+    const c = card(el('div', { class: 'hero-num' }, el('b', {}, from <= now ? 'Now' : PantheonKairos.span(from - now)), el('span', {}, m.C.mood(hit.s))),
+      el('div', { class: 'hero-sub' }, (names.slice(0, 3).join(', ') || 'A match') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '')),
+      el('div', { class: 'hero-sub' }, hit.r.runs ? 'after ' + hit.r.runs + (hit.r.runs === 1 ? ' run' : ' runs') : 'on the first run'));
+    c.addEventListener('click', () => open(hit.s, hit.r.runs));
+    return c;
+  },
+  // Janus's all-time numbers.
+  lifetime: (d, again) => {
+    const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+    if (!account || !meta || typeof janusLoad !== 'function' || typeof PantheonStats === 'undefined') return null;
+    if (janusData.for === null) {
+      // (Janus may be reading them already: then Home looks again shortly instead of asking twice.)
+      if (janusData.busy) setTimeout(again, 1500); else janusLoad(meta).then(again, () => {});
+      return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'), el('div', { class: 'hero-sub' }, 'Reading your records…')); }
+    let figures = [];
+    try { figures = PantheonStats.headline(janusStatsFor('all', 0)); } catch (e) { figures = []; }
+    const go = () => { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'all'); show('janus'); };
+    const c = el('section', { class: 'hero-card today-click today-lifetime' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'),
+      figures.length ? el('div', { class: 'today-life-row' }, ...figures.slice(0, 6).map(f => el('div', { class: 'today-life' }, el('b', {}, f.text), el('span', { class: 'dim' }, f.label))))
+        : el('div', { class: 'hero-sub' }, 'No lifetime numbers yet: Janus keeps them from your missions and DE\'s profile.'));
+    c.addEventListener('click', go);
+    return c;
+  },
+  // One of the player's saved builds, a different one each day.
+  'build-day': (d, again) => {
+    if (todayBuilds === null && typeof goToReadBuilds === 'function') { todayBuilds = false; goToReadBuilds().then(list => { todayBuilds = list.slice().sort((a, b) => (a.kind + a.id < b.kind + b.id ? -1 : 1)); again(); }, () => { todayBuilds = []; }); }
+    if (!todayBuilds) return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Build of the day'), el('div', { class: 'hero-sub' }, todayBuilds === false ? 'Reading your builds…' : ''));
+    const b = PantheonHomeLayout.ofTheDay(todayBuilds, d.now);
+    if (!b) return todayTile('hephaestus', 'Build of the day', 'No builds yet', 'Save one in Hephaestus');
+    return todayTile('hephaestus', 'Build of the day', b.name, b.kindName, null, null, () => goToOpenBuild(b));
   }
+};
 
-  // ---- How Pantheon is doing, in one quiet row ----
-  const dot = (ok, words, title) => el('span', { class: 'today-state', 'data-ok': ok ? '1' : '0', title: title || '' }, words);
-  out.push(el('div', { class: 'today-states', role: 'group', 'aria-label': 'How Pantheon is doing' },
-    dot(!!s, s ? 'Helper connected' : 'Helper not connected', s ? 'Started ' + formatLocal(s.startedAt) : 'Start Pantheon with Start-Pantheon.cmd'),
-    dot(!!(s && s.worldOk), s && s.worldOk ? 'World state read' : 'World state not read', s ? (s.worldOk ? 'From ' + formatLocal(s.worldAt) : (s.problem || 'no answer')) : ''),
-    dot(!!(dataStatus && dataStatus.current), 'Game data: ' + dataSummary().value, dataSummary().note),
-    dot(!!account, account ? 'Account read' : 'No account', account ? 'Imported ' + formatLocal((currentAccountMeta() || {}).importedAt) : 'Open Muninn'),
-    el('span', { class: 'today-state today-version' }, 'Pantheon ' + (s ? s.version : '-') + (s && s.gameBuild ? ' · game ' + s.gameBuild : ''))));
+// ---------- Arranging (plan 57): a bar on each widget, the list of hidden ones, reset ----------
+function todayBar(item, index, count) {
+  const H = PantheonHomeLayout, name = todayName(item.id);
+  const place = (next, word) => todayChange(next, name + ' ' + word + '.', [item.id, 'handle']);
+  const moveTo = delta => {
+    const next = H.step(todayLayout(), item.id, delta), at = H.shown(next).findIndex(i => i.id === item.id);
+    todayChange(next, name + ' is now ' + (at + 1) + ' of ' + count + '.', [item.id, 'handle']);
+  };
+  const keys = e => {
+    const vis = H.shown(todayLayout());
+    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); moveTo(-1); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); moveTo(1); }
+    else if (e.key === 'Home') { e.preventDefault(); place(H.move(todayLayout(), item.id, vis[0].id), 'is now first'); }
+    else if (e.key === 'End') { e.preventDefault(); place(H.move(todayLayout(), item.id, null), 'is now last'); }
+  };
+  const sizeButton = (size, word) => el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'size-' + size, 'aria-pressed': String(item.size === size), 'aria-label': word + ' size for ' + name,
+    onclick: () => { if (item.size !== size) todayChange(H.resize(todayLayout(), item.id, size), name + ' is now ' + word.toLowerCase() + '.', [item.id, 'size-' + size]); } }, word);
+  return el('div', { class: 'home-bar', role: 'group', 'aria-label': 'Arrange ' + name },
+    el('button', { class: 'home-handle', type: 'button', 'data-ctl': 'handle', title: 'Drag to move, or use the arrow keys', 'aria-label': 'Move ' + name + ', ' + (index + 1) + ' of ' + count + '. Drag it, or use the arrow keys', onkeydown: keys }, '☰'),
+    el('span', { class: 'home-bar-name' }, name),
+    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'earlier', 'aria-label': 'Move ' + name + ' earlier', disabled: index === 0 ? '' : null, onclick: () => moveTo(-1) }, '‹'),
+    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'later', 'aria-label': 'Move ' + name + ' later', disabled: index === count - 1 ? '' : null, onclick: () => moveTo(1) }, '›'),
+    el('span', { class: 'home-sizes', role: 'group', 'aria-label': 'Size' }, sizeButton('small', 'Small'), sizeButton('wide', 'Wide'), sizeButton('tall', 'Tall')),
+    el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-ctl': 'hide', 'aria-label': 'Hide ' + name, onclick: () => {
+      const vis = H.shown(todayLayout()), after = vis[index + 1] || vis[index - 1];
+      todayChange(H.hide(todayLayout(), item.id), name + ' is hidden. Add it back from the list below.', after ? [after.id, 'handle'] : ['', 'done']);
+    } }, 'Hide'));
+}
+
+// Drag and drop: dropped on a widget's first half it goes before it, on its second half after it.
+function todayDragWire(cell, item) {
+  const H = PantheonHomeLayout;
+  const side = e => { const r = cell.getBoundingClientRect(); return r.width > r.height * 1.5 ? (e.clientX < r.left + r.width / 2 ? 'before' : 'after') : (e.clientY < r.top + r.height / 2 ? 'before' : 'after'); };
+  cell.setAttribute('draggable', 'true');
+  cell.addEventListener('dragstart', e => {
+    todayArrange.drag = item.id; cell.classList.add('home-dragging');
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); } catch (err) { /* some browsers refuse */ }
+  });
+  cell.addEventListener('dragend', () => { const was = todayArrange.drag; todayArrange.drag = null; cell.classList.remove('home-dragging'); if (was) todayRedraw(); });
+  cell.addEventListener('dragover', e => {
+    if (!todayArrange.drag || todayArrange.drag === item.id) return;
+    e.preventDefault();
+    const s = side(e);
+    cell.classList.toggle('home-drop-before', s === 'before'); cell.classList.toggle('home-drop-after', s === 'after');
+  });
+  cell.addEventListener('dragleave', () => cell.classList.remove('home-drop-before', 'home-drop-after'));
+  cell.addEventListener('drop', e => {
+    const id = todayArrange.drag;
+    if (!id || id === item.id) return;
+    e.preventDefault();
+    const vis = H.shown(todayLayout()).map(i => i.id).filter(x => x !== id), at = vis.indexOf(item.id);
+    const before = side(e) === 'before' ? item.id : vis[at + 1] || null;
+    todayArrange.drag = null;
+    const next = H.move(todayLayout(), id, before), place = H.shown(next).findIndex(i => i.id === id);
+    todayChange(next, todayName(id) + ' is now ' + (place + 1) + ' of ' + (vis.length + 1) + '.', [id, 'handle']);
+  });
+}
+
+function renderToday() {
+  const H = PantheonHomeLayout, again = () => { if (current === 'home') show('home'); };
+  const layout = todayLayout(), shown = H.shown(layout), editing = todayArrange.on;
+  const d = todayData(again);
+  const out = [el('h1', {}, 'Pantheon')];
+
+  // The lead: one sentence on the day, from Kairos when a shown widget already reads it.
+  const usesKairos = shown.some(i => i.id === 'done' || i.id === 'next' || i.id === 'cycles');
+  const k = usesKairos ? d.kairos() : null, list = k && k.list, next = k && k.timeline[0];
+  const lead = list ? (list.left.day ? list.left.day + (list.left.day === 1 ? ' thing' : ' things') + ' left today' : 'Everything on today’s list is done')
+    + (next ? '. ' + next.name + ' ' + kairosIn(next.to, d.now) + '.' : '.') : 'Your Warframe planner: what you own, what to do today, and builds that fit how you play.';
+  out.push(el('div', { class: 'home-head' }, el('p', { class: 'lead' }, lead),
+    editing ? el('span', { class: 'home-head-tools' },
+      el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: () => todayChange(H.reset(), 'Home is back to its first layout.', ['', 'done']) }, 'Reset to default'),
+      el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrange.on = false; todayArrange.said = 'Arranging is off.'; todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
+      : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', title: 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
+  if (!account) out.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
+  if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
+
+  // The widgets shown, each drawn only now (a hidden one is never asked).
+  const grid = el('div', { class: 'home-grid' + (editing ? ' home-editing' : ''), role: editing ? 'list' : null, 'aria-label': editing ? 'Parts of Home' : null });
+  shown.forEach((item, index) => {
+    let body = null;
+    try { body = TODAY_WIDGETS[item.id] ? TODAY_WIDGETS[item.id](d, again) : null; } catch (e) { body = null; }
+    if (!body && !editing) return;
+    const cell = el('div', { class: 'home-w', 'data-widget': item.id, 'data-size': item.size, role: editing ? 'listitem' : null },
+      editing ? todayBar(item, index, shown.length) : null,
+      body ? el('div', { class: 'home-w-body' }, body) : el('div', { class: 'home-w-body home-w-empty' }, el('p', { class: 'dim' }, todayName(item.id) + ': nothing to show right now.')));
+    if (editing) { cell.querySelector('.home-w-body').setAttribute('inert', ''); todayDragWire(cell, item); }
+    grid.append(cell);
+  });
+  if (editing) {
+    grid.addEventListener('keydown', e => { if (e.key === 'Escape') { todayArrange.on = false; todayArrange.focus = ['', 'arrange']; todayArrange.said = 'Arranging is off.'; todayRedraw(); } });
+    // Dropped on the grid's empty space: to the end.
+    grid.addEventListener('dragover', e => { if (todayArrange.drag && e.target === grid) e.preventDefault(); });
+    grid.addEventListener('drop', e => {
+      if (!todayArrange.drag || e.target !== grid) return;
+      e.preventDefault();
+      const id = todayArrange.drag; todayArrange.drag = null;
+      todayChange(H.move(todayLayout(), id, null), todayName(id) + ' is now last.', [id, 'handle']);
+    });
+  }
+  out.push(grid);
+  if (!shown.length && !editing) out.push(el('p', { class: 'dim' }, 'Every part of Home is hidden. Press Arrange to add some back.'));
+
+  // The hidden ones, to add back.
+  if (editing) {
+    const hidden = H.hidden(layout);
+    out.push(el('section', { class: 'section home-add' }, el('h2', {}, 'Add a widget'),
+      hidden.length ? el('ul', { class: 'plain home-add-list' }, ...hidden.map(i => el('li', {}, el('div', {}, el('b', {}, todayName(i.id)), el('div', { class: 'dim' }, (H.widget(i.id) || {}).about || '')),
+        el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'add-' + i.id, 'aria-label': 'Add ' + todayName(i.id), onclick: () => todayChange(H.add(todayLayout(), i.id), todayName(i.id) + ' is added at the end.', [i.id, 'handle']) }, 'Add'))))
+        : el('p', { class: 'dim' }, 'Every widget is on Home. Hide one to see it here.')));
+  }
+  // What changed, said to a screen reader.
+  out.push(el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' }, todayArrange.said));
+  todayArrange.said = '';
+  // The keyboard back where it was after the page is drawn again.
+  if (todayArrange.focus) {
+    const [id, ctl] = todayArrange.focus;
+    todayArrange.focus = null;
+    requestAnimationFrame(() => {
+      const main = document.getElementById('main'), root = id ? main && main.querySelector('[data-widget="' + id + '"]') : main;
+      const target = root && root.querySelector('[data-ctl="' + ctl + '"]');
+      if (target && !target.disabled) target.focus({ preventScroll: false });
+      else { const h = root && root.querySelector('[data-ctl="handle"]'); if (h) h.focus(); }
+    });
+  }
   return out;
 }
