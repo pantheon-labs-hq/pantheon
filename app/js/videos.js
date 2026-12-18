@@ -440,7 +440,11 @@ function videosKeySection() {
       el('li', {}, 'Safer: on the key\'s page, under "API restrictions", allow only the YouTube Data API v3.'),
       el('li', {}, 'Paste it below and click Save.')),
     el('p', { class: 'dim' }, 'It costs nothing: a key gets 10,000 units a day, and Pantheon uses one or two per channel per hour (100 channels is about 2,400 a day). The key stays on this PC and is sent only to YouTube\'s data service. Using it, you agree to ', link('https://developers.google.com/youtube/terms/api-services-terms-of-service', 'YouTube\'s API Services Terms'), '.'),
-    el('div', { class: 'chip-row' }, videosOnEnter(box, save), el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
+    // (2026-12-18, perf) The key box sits in a form of its own. A password box outside any form makes Chromium (WebView2
+    // too) log "Password field is not contained in a form" with the box itself, and while the console is recorded (the
+    // developer tools, or a test driving the page) that message kept the whole tab drawn then: each visit to this tab
+    // left about 50 nodes behind that were never freed. The form is never sent: Enter and Save post the key as before.
+    el('form', { class: 'chip-row', onsubmit: e => e.preventDefault() }, videosOnEnter(box, save), el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
       d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null), videosFormProblem('key'));
   if (!d.keySet || refusal || (vids.forms.key && vids.forms.key.problem)) sec.open = true;
   return sec;

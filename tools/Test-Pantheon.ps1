@@ -1409,6 +1409,31 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://i\.ytimg\.com https://yt3\.ggpht\.com https://yt3\.googleusercontent\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
             $page.Body.Contains('/js/engine/videos.js') -and $page.Body.Contains('/js/videos.js') -and $page.Body.Contains('/css/videos.css')
     }
+    # (2026-12-18, perf: DOM soak) A password box outside any form makes Chromium (WebView2 too) log "Password field is
+    # not contained in a form" with the box itself; while the console is recorded (the developer tools, a driven test)
+    # that message kept the whole tab it was drawn in, and Bragi's "Follow and add" tab left about 50 nodes behind on
+    # every visit (a long soak grew by about 18 nodes a minute). Every password box in the page's scripts is kept in a
+    # const and placed in an el('form', ...); a made-up loose one is caught.
+    function Find-TestLoosePasswordBox {
+        param([string]$Text)
+        $loose = @()
+        $named = [regex]::Matches($Text, "const (\w+) = [^\r\n]*type: 'password'")
+        foreach ($pwbMatch in $named) {
+            if (-not [regex]::IsMatch($Text, "el\('form', [^\r\n]*\b" + $pwbMatch.Groups[1].Value + "\b")) { $loose += $pwbMatch.Groups[1].Value }
+        }
+        if ([regex]::Matches($Text, "type: 'password'").Count -ne $named.Count) { $loose += '(a password box not kept in a const)' }
+        return , $loose
+    }
+    $pwbLoose = @(); $pwbSeen = 0
+    foreach ($pwbFile in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'app\js') -Filter '*.js' -File -Recurse) {
+        $pwbText = [IO.File]::ReadAllText($pwbFile.FullName)
+        $pwbSeen += [regex]::Matches($pwbText, "type: 'password'").Count
+        foreach ($pwbName in (Find-TestLoosePasswordBox -Text $pwbText)) { $pwbLoose += ($pwbFile.Name + ': ' + $pwbName) }
+    }
+    $pwbMadeUp = Find-TestLoosePasswordBox -Text ("const box = el('input', { type: 'password' });`nconst row = el('div', { class: 'chip-row' }, box);`nlist.append(el('input', { type: 'password' }));")
+    Test-Check 'page scripts (2026-12-18, DOM soak): every password box is placed in a form (Bragi''s YouTube key among them), so Chromium logs no "not contained in a form" message that keeps the drawing; a made-up loose one is caught' {
+        $pwbSeen -ge 1 -and $pwbLoose.Count -eq 0 -and $pwbMadeUp.Count -eq 2 -and $pwbMadeUp[0] -eq 'box'
+    }
     # (Plan 58) The creators to browse (asked: "Yes, use the 22"): the shipped list, hiding one, adding and removing one of
     # the player's own, following one with its name, and a creator's uploads playlist in the player page (HTML only).
     $cr0 = Invoke-TestRequest -Path '/data/creators.json'
