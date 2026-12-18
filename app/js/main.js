@@ -1828,7 +1828,7 @@ function playLogParts() {
       el('div', { class: 'table-wrap' }, t)];
     const trades = sess.trades || [];
     if (trades.length) {
-      const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';
+      const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.of ? ' (' + i.of + ')' : '') + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';
       kids.push(el('h4', {}, 'Trades'), el('ul', {}, ...trades.map(tr => el('li', {}, formatLocal(tr.at) + (tr.with ? ' · with ' + tr.with : '') + ' · ' + tr.outcome + ' · gave ' + side(tr.gave, tr.platinumGave, tr.creditsGave) + ' · got ' + side(tr.got, tr.platinumGot, tr.creditsGot)))));
     }
     out.push(el('section', { class: 'card section' }, ...kids));

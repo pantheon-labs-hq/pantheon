@@ -3377,7 +3377,7 @@ function Update-PantheonLiveTrades {
     } catch { return }
     $side = {
         param($items, $plat, $credits)
-        $bits = @(@($items) | Where-Object { $_ } | ForEach-Object { $_.name + $(if ($_.count -gt 1) { ' x' + $_.count } else { '' }) })
+        $bits = @(@($items) | Where-Object { $_ } | ForEach-Object { $_.name + $(if ($_['of']) { ' (' + $_['of'] + ')' } else { '' }) + $(if ($_.count -gt 1) { ' x' + $_.count } else { '' }) })
         if ($plat) { $bits += "$plat platinum" }
         if ($credits) { $bits += ([long]$credits).ToString('N0', [Globalization.CultureInfo]::InvariantCulture) + ' credits' }
         if ($bits.Count) { $bits -join ', ' } else { 'nothing' }

@@ -675,6 +675,13 @@ function ConvertFrom-PantheonEeTradeItems {
         $line = ($line -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim().TrimEnd(',').Trim()
         if (-not $line -or $line -match '^:$') { continue }
         $name = $line; $count = [long]1; $rank = $null
+        # (2026-12-18) A companion imprint is written "Imprint of <the pet's name>" (QuantFrame's trade reader, read
+        # 2026-12-18; never on the owner's log [?]): one item each, named "Companion imprint", the pet's name kept
+        # apart (`of`) and read as written, no count or rank taken from it.
+        if ($line -match '^(?i)imprint of\s+(?<pet>.+)$') {
+            $item = [ordered]@{ name = 'Companion imprint'; count = [long]1; of = $Matches['pet'].Trim() }
+            [void]$items.Add($item); continue
+        }
         $m = [regex]::Match($line, '^(.*?)\s*[xX]\s*(\d+)$')
         if ($m.Success -and $m.Groups[1].Value.Trim()) { $name = $m.Groups[1].Value.Trim(); $count = [long]$m.Groups[2].Value }
         $r = [regex]::Match($name, '^(.*\S)\s*\(\D*?(\d+)\D*?\)$')

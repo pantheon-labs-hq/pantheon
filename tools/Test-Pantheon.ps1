@@ -2740,6 +2740,17 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         "35.000 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, title= leftItem=/Menu/Confirm_Item_Ok)`n"
     $rT = @((ConvertFrom-PantheonEeLog -Text $rLog).trades)
     Test-Check 'EE.log trades (2026-12-12): the real format is read, with who it was with' { $rT.Length -eq 1 -and $rT[0].outcome -eq 'done' -and $rT[0]['with'] -eq 'SomeTrader' -and $rT[0].platinumGave -eq 10 -and @($rT[0].gave).Length -eq 0 -and @($rT[0].got).Length -eq 1 -and $rT[0].got[0]['name'] -eq 'Sensate Strike' -and $rT[0].got[0]['rank'] -eq 0 }
+    # (2026-12-18) Companion imprints in a trade, written "Imprint of <the pet's name>" (QuantFrame's reader; the names
+    # made up): one item each, the pet's name kept apart, no rank or count read from it.
+    $iLog = "0.436 Sys [Diag]: Current time: Sun Nov 22 22:34:41 2026 [UTC: Mon Nov 23 05:34:41 2026]`n" +
+        "30.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:`n" +
+        "Imprint of Biscuit (2)`nImprint of Pebble`n`nand will receive from SomeTrader the following:`nPlatinum x 40, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)`n" +
+        "35.000 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, title= leftItem=/Menu/Confirm_Item_Ok)`n"
+    $iT = @((ConvertFrom-PantheonEeLog -Text $iLog).trades)
+    Test-Check 'EE.log trades (2026-12-18): a companion imprint is one item, "Companion imprint", the pet''s name kept apart and read as written' {
+        $g = @($iT[0].gave)
+        $iT.Length -eq 1 -and $g.Count -eq 2 -and -not ($g | Where-Object { $_.name -ne 'Companion imprint' -or $_.count -ne 1 -or $_.Contains('rank') }) -and
+            $g[0].of -eq 'Biscuit (2)' -and $g[1].of -eq 'Pebble' -and $iT[0].platinumGot -eq 40 }
     # s58: the menu's "Abort" ends a mission as aborted; leaving a hub the same way ("Abort: in hub", as on the
     # owner's log) does not; an outcome already written wins; the evidence extract keeps the line. A made-up log.
     $abLog = "0.436 Sys [Diag]: Current time: Sun Nov 22 22:34:41 2026 [UTC: Mon Nov 23 05:34:41 2026]`n" +

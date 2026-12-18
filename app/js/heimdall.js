@@ -566,7 +566,7 @@ function renderHeimdall() {
   // window does not name the price: that comes from the price tables, as in the mission records).
   const trades = (live.trades || []).filter(t => t.outcome !== 'open'), buys = (live.purchases || []);
   if (trades.length || buys.length) {
-    const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';
+    const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.of ? ' (' + i.of + ')' : '') + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';
     const done = trades.filter(t => t.outcome === 'done');
     const platIn = done.reduce((n, t) => n + (Number(t.platinumGot) || 0), 0), platOut = done.reduce((n, t) => n + (Number(t.platinumGave) || 0), 0);
     const rows = [];
