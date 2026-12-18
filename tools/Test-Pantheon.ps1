@@ -5430,6 +5430,13 @@ info={
             (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: SurvivalMissionBonusObjective.lua: ModeState = 2 (SurvivalBonusObjectiveState)') -notlike 'miss:*' -and
             (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: EntratiVoidVaults.lua: ModeState = 3 (ModeState)') -eq 'mode:state'
     }
+    # (2026-12-18, Wave B) While its level loads that hub is no mission: a hub, loading; its sync line makes it the stay.
+    $hubMid = "$($hubT.activity.kind)/$($hubT.activity.state)/$($hubT.activity.node)"
+    Add-PantheonLiveLines -Live $hubT -Lines @('32.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location PeritaHub')
+    Test-Check 'Live (2026-12-18): a hub from the star chart is a hub while it loads, not a mission, and one stay once it is there' {
+        if ($hubMid -ne 'hub/loading/PeritaHub') { Write-Host "    while loading: $hubMid" }
+        $hubMid -eq 'hub/loading/PeritaHub' -and $hubT.activity.kind -eq 'hub' -and $hubT.activity.state -eq 'playing' -and
+            @($hubT.events | Where-Object { $_.kind -eq 'hub' }).Count -eq 1 -and -not ($hubT.previous -and $hubT.previous.kind -eq 'mission') }
     $smt = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $smt -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
         '31.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location TauNode999')

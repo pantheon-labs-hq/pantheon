@@ -2341,6 +2341,19 @@ function Add-PantheonLiveLines {
                 # (2026-12-15) one space between words: a node named with a space at its end in the game's data
                 # ("Coral ") comes out as "Coral  (Perita)"
                 $name = (ConvertTo-PantheonLiveMissionName -Name $m.Groups['name'].Value) -replace '\s{2,}', ' '
+                # (2026-12-18, Wave B: "World-Seeder Oasis" was shown as a mission for 9 s) A hub chosen on the star chart
+                # writes "Confirm sector <hub>_HUB" a few seconds before its "Mission name" line, and its level loads after
+                # it: the hub starts here, loading, and its "for mission MT_PVP" line makes it a stay (see 'sync').
+                $hs = $(if ($Live.Contains('sector')) { $Live['sector'] } else { $null })
+                if ($hs -and $hs.name -match '^(?<n>\w+)_HUB$' -and ($at - [long]$hs.at) -lt 60000 -and $m.Groups['name'].Value -notmatch '\bRelay \(') {
+                    $hn = $Matches['n']
+                    $hubName = Get-PantheonLiveHubName -Location $hn
+                    if ($hubName -eq $hn) { $hubName = $name }
+                    $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name $hubName -At $at
+                    $act.node = $hn; $act.state = 'loading'
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Heading to $name"
+                    break
+                }
                 $fromNode = $(if ($a -and $a.kind -eq 'hub') { [string]$a.node } else { $null })
                 $act = Start-PantheonLiveActivity -Live $Live -Kind 'mission' -Name $name -At $at
                 $act.fromNode = $fromNode
