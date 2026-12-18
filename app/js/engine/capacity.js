@@ -251,7 +251,108 @@
     return { ok: true, forma: best.forma, umbra: changes.filter(c => c.to === 'AP_UMBRA').length, layout: best.layout, changes, builds: best.builds, partial };
   }
 
-  const api = { builtInStance, exaltedStanceClass, POLARITY, PICKABLE, polarityName, polarityMark, fit, drain, baseCapacity, capacity, slotPolarities, placeOwn, fitBuild, bestSlots, sharedLayout };
+  // (Wave G [56], plan 27 item 3, 2026-12-18) The Forma planner with mods free to move between the mod slots (m0, m1,
+  // ...): in the game a mod can go in any mod slot, so what counts there is how many slots carry each polarity, not
+  // which. The Exilus, stance and aura slots keep their mods, as in sharedLayout.
+  //   o: as sharedLayout's (base, start, builds), and o.slots: how many mod slots (8 by default).
+  // Searches by the number of Forma (0, 1, 2, ...): which polarities to give up on the mod slots and which to put on
+  // (each change one Forma), every build's mods then placed where they drain least (bestSlots); the first count at
+  // which every build fits wins, and among those the layout with the most room in its tightest build; the slots that
+  // change are the ones where the most builds already hold a mod of the new polarity, and each build's mods move as
+  // little as they can on that layout (bestSlots). Returns sharedLayout's answer plus, per build, `moves: [{ from, to }]` (slot ids) and
+  // `order` (for each mod slot, the slot its mod comes from, or null), and `moved` (all moves added up).
+  function sharedLayoutMoving(o) {
+    const base = Number(o && o.base) || 0, start = (o && o.start) || {}, builds = ((o && o.builds) || []).filter(b => b && Array.isArray(b.slots));
+    const isMod = id => /^m\d+$/.test(String(id)), idx = id => Number(String(id).slice(1));
+    let n = Math.max(1, Number(o && o.slots) || 8);
+    for (const b of builds) for (const s of b.slots) if (s && isMod(s.slot)) n = Math.max(n, idx(s.slot) + 1);
+    n = Math.min(n, 10);
+    const now = id => start[id] || '', clean = p => (p && p !== 'AP_UNIVERSAL' ? p : '');
+    const startMods = Array.from({ length: n }, (_, i) => clean(now('m' + i)));
+    // Each build: its mods in mod-slot order (null where empty) and its fixed slots.
+    const prep = builds.map(b => {
+      const mods = new Array(n).fill(null), fixed = [];
+      for (const s of b.slots) { if (!s || !s.mod || typeof s.mod.baseDrain !== 'number') continue; if (isMod(s.slot)) mods[idx(s.slot)] = { mod: s.mod, rank: s.rank }; else fixed.push(s); }
+      return { name: b.name || '', mods, fixed };
+    });
+    const fixedIds = [];
+    for (const b of prep) for (const s of b.fixed) if (fixedIds.indexOf(s.slot) < 0) fixedIds.push(s.slot);
+    const fixedChoices = fixedIds.map(id => {
+      const list = [now(id)];
+      for (const b of prep) for (const s of b.fixed) { const p = s.slot === id ? s.mod.polarity : ''; if (p && p !== 'AP_UNIVERSAL' && p !== 'AP_ANY' && list.indexOf(p) < 0) list.push(p); }
+      return list;
+    });
+    const fixedRoom = (b, layout) => { let used = 0, bonus = 0; for (const s of b.fixed) { const d = drain(s.mod, s.rank, layout[s.slot] == null ? now(s.slot) : layout[s.slot]); if (!d) continue; if (d.drain < 0) bonus -= d.drain; else used += d.drain; } return { used, bonus }; };
+    // The polarities the mod slots could take: those of the builds' mods there.
+    const wants = [];
+    for (const b of prep) for (const m of b.mods) { const p = m && m.mod.polarity; if (p && p !== 'AP_UNIVERSAL' && p !== 'AP_ANY' && wants.indexOf(p) < 0) wants.push(p); }
+    // The least a build's mods drain on a set of polarities (order does not matter): kept per build and set.
+    const kept = prep.map(() => new Map());
+    const least = (bi, pols) => { const key = pols.slice().sort().join(','); const k = kept[bi]; if (k.has(key)) return k.get(key); const v = bestSlots(pols, prep[bi].mods).after; k.set(key, v); return v; };
+    const counts = arr => { const m = new Map(); for (const p of arr) m.set(p, (m.get(p) || 0) + 1); return m; };
+    const startCount = counts(startMods), startVals = Array.from(startCount.keys());
+    // Every multiset of size k from vals with at most cap[v] of each (cap undefined: no limit).
+    const multisets = (vals, k, cap) => {
+      const out = [], cur = [];
+      const go = (i, left) => { if (left === 0) { out.push(cur.slice()); return; } if (i >= vals.length) return; const most = Math.min(left, cap ? cap.get(vals[i]) || 0 : left); for (let c = most; c >= 0; c--) { for (let j = 0; j < c; j++) cur.push(vals[i]); go(i + 1, left - c); cur.length -= c; } };
+      go(0, k); return out;
+    };
+    let evals = 0, partial = false, best = null;
+    const fixedLayouts = [];
+    const walkFixed = (i, layout, cost) => { if (i === fixedIds.length) { fixedLayouts.push({ layout: Object.assign({}, layout), cost }); return; } for (const p of fixedChoices[i]) { layout[fixedIds[i]] = p; walkFixed(i + 1, layout, cost + (p === now(fixedIds[i]) ? 0 : 1)); } };
+    walkFixed(0, {}, 0);
+    for (let total = 0; total <= n + fixedIds.length && !best; total++) {
+      for (const fl of fixedLayouts) {
+        const k = total - fl.cost;
+        if (k < 0 || k > n) continue;
+        const gives = multisets(startVals, k, startCount), adds = k ? multisets(wants, k) : [[]];
+        for (const give of gives) for (const add of adds) {
+          if (add.some(p => give.indexOf(p) >= 0)) continue;   // giving a polarity up only to put it back
+          if (++evals > 60000) { partial = true; break; }
+          const left = startMods.slice();
+          for (const p of give) left.splice(left.indexOf(p), 1);
+          const pols = left.concat(add);
+          let tight = Infinity;
+          const rooms = prep.map((b, bi) => { const f = fixedRoom(b, fl.layout), used = least(bi, pols) + f.used, total2 = base + f.bonus; tight = Math.min(tight, total2 - used); return { used, total: total2 }; });
+          if (tight < 0) continue;
+          if (!best || tight > best.tight) best = { forma: total, tight, give, add, fixed: fl.layout, rooms };
+        }
+        if (partial) break;
+      }
+      if (partial) break;
+    }
+    if (!best) {
+      const alone = prep.map(b => { const pols = b.mods.map(m => (m && m.mod.polarity && m.mod.polarity !== 'AP_ANY' ? clean(m.mod.polarity) : '')); const f = { used: 0, bonus: 0 };
+        for (const s of b.fixed) { const d = drain(s.mod, s.rank, clean(s.mod.polarity) && s.mod.polarity !== 'AP_ANY' ? s.mod.polarity : now(s.slot)); if (!d) continue; if (d.drain < 0) f.bonus -= d.drain; else f.used += d.drain; }
+        return { name: b.name, fits: bestSlots(pols, b.mods).after + f.used <= base + f.bonus }; });
+      return { ok: false, alone, partial, moving: true };
+    }
+    // Which slots change: for each polarity put on, a slot carrying one the plan gives up, where the most builds
+    // already hold a mod of the new polarity (so fewer mods move).
+    const layoutMods = startMods.slice(), free = best.give.slice(), changedAt = [];
+    for (const p of best.add) {
+      let pick = -1, score = -1;
+      for (let i = 0; i < n; i++) {
+        if (changedAt.indexOf(i) >= 0 || free.indexOf(startMods[i]) < 0) continue;
+        const sc = prep.filter(b => b.mods[i] && b.mods[i].mod.polarity === p).length;
+        if (sc > score) { score = sc; pick = i; }
+      }
+      free.splice(free.indexOf(startMods[pick]), 1); layoutMods[pick] = p; changedAt.push(pick);
+    }
+    const layout = Object.assign({}, best.fixed);
+    for (let i = 0; i < n; i++) layout['m' + i] = layoutMods[i];
+    const changes = Object.keys(layout).filter(id => layout[id] !== now(id)).map(id => ({ slot: id, from: now(id), to: layout[id] }));
+    let moved = 0;
+    const out = prep.map((b, bi) => {
+      const r = bestSlots(layoutMods, b.mods), moves = [], order = r.order.map(j => (b.mods[j] ? j : null));
+      r.order.forEach((j, i) => { if (j !== i && b.mods[j]) moves.push({ from: 'm' + j, to: 'm' + i }); });
+      moved += moves.length;
+      return { name: b.name, used: best.rooms[bi].used, total: best.rooms[bi].total, remaining: best.rooms[bi].total - best.rooms[bi].used, moves, order };
+    });
+    return { ok: true, forma: best.forma, umbra: changes.filter(c => c.to === 'AP_UMBRA').length, layout, changes, builds: out, moved, partial, moving: true };
+  }
+
+  const api = { builtInStance, exaltedStanceClass, POLARITY, PICKABLE, polarityName, polarityMark, fit, drain, baseCapacity, capacity, slotPolarities, placeOwn, fitBuild, bestSlots, sharedLayout, sharedLayoutMoving };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonCapacity = api;
 })();

@@ -789,10 +789,27 @@ function newBuildId() {
 }
 
 // The Forma planner (plan 27 item 3, s50; roadmap D1; Warframes too since s52): one weapon or Warframe that carries several of your saved builds. Which
-// slot polarities let every picked build fit, with the fewest Forma (PantheonCapacity.sharedLayout). The mods stay in
-// the slots each build has them in.
-const forgeFormaPlan = { weapon: '', off: {}, from: '' };
+// slot polarities let every picked build fit, with the fewest Forma (PantheonCapacity.sharedLayout).
+// (Wave G [56], 2026-12-18; plan 27: "moving mods between slots to save a Forma, and the configs on your own weapons
+// as builds to fit") Mods may move between the mod slots (PantheonCapacity.sharedLayoutMoving: the game lets any mod
+// sit in any mod slot, so only how many slots carry each polarity counts); "Mods stay where they are" keeps the old
+// question. The configs of your own copy (the account's, A to C and more) are builds too, and your copy's slots as
+// they are now can be the starting point. Under the answer, a table of the slots: change a slot's polarity or swap two
+// mods of a build, and each build's capacity is worked out again at once.
+const forgeFormaPlan = { weapon: '', off: {}, from: '', move: true, own: true, tryKey: '', tryPols: null, tryOrder: null, tryPick: null };
 function forgeFormaRedraw() { if (forgeFormaPlan.redraw) forgeFormaPlan.redraw(); }
+// Your in-game configs of an item as planner builds ({ id, name, mods: [{ id, rank }], exilus, stance, aura, aurab,
+// own: true }), the empty ones left out. a: the account's item; frame: whether it is a Warframe.
+function forgeFormaOwnBuilds(idx, a, frame) {
+  const ref = s => (s && s.type ? { id: s.type, rank: Number(s.rank) || 0 } : null);
+  return (a.builds || []).map(cfg => {
+    const mods = Array.from({ length: FORGE_SLOTS }, (_, i) => { const s = (cfg.mods || [])[i]; return s ? (s.riven ? { id: '', rank: 0, riven: true } : ref(s)) : null; });
+    const second = frame ? (cfg.extra || []).find(s => s && idx.auraById.get(s.type)) : null;
+    const b = { id: 'own:' + (a.id || a.type) + ':' + cfg.config, name: 'Your config ' + (CONFIG_LETTERS[cfg.config] || cfg.config + 1) + (cfg.name ? ' "' + cfg.name + '"' : ''), mods,
+      exilus: ref(cfg.exilus), stance: frame ? null : ref(cfg.stance), aura: frame ? ref(cfg.aura) : null, aurab: second ? ref(second) : null, own: true };
+    return mods.some(Boolean) || b.exilus || b.stance || b.aura ? b : null;
+  }).filter(Boolean);
+}
 function forgeFormaSection(idx) {
   const box = el('section', { class: 'section' });
   if (typeof PantheonCapacity === 'undefined' || !PantheonCapacity.sharedLayout) return box;
@@ -818,54 +835,87 @@ function forgeFormaSection(idx) {
         groups.get(key).builds.push({ id: b.id + '|' + x.item, name: b.name, mods: x.mods, exilus: x.exilus, stance: x.stance, polarities: x.polarities });
       }
     }
-    const many = [...groups.values()].filter(g => g.builds.length >= 2).sort((a, b) => a.w.name.localeCompare(b.w.name));
+    // (Wave G [56]) Your own copies: their in-game configs, and the copy itself (its slots as they are now).
+    const mine = typeof account !== 'undefined' && account && Array.isArray(account.arsenal) ? account.arsenal : [];
+    for (const a of mine) {
+      if (!a || !Array.isArray(a.builds) || !a.builds.length) continue;
+      const frame = a.source === 'Suits' ? frames.find(f => f.id === a.type || f.name === a.name) : null;
+      const w = frame ? null : idx.byId.get(typeof forgeRecordId === 'function' ? forgeRecordId(a) : a.type);
+      const key = frame ? frame.id : w && !w.claws ? w.uniqueName : '';
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, frame ? { w: { uniqueName: frame.id, name: frame.name }, frame: true, builds: [] } : { w, builds: [] });
+      const g = groups.get(key);
+      if (g.ownItem && (g.ownItem.xp || 0) >= (a.xp || 0)) continue;   // several copies: the one with the most affinity
+      g.ownItem = a; g.ownFrame = frame;
+      g.ownBuilds = forgeFormaOwnBuilds(idx, a, !!frame);
+    }
+    const all = g => g.builds.concat(P.own && g.ownBuilds ? g.ownBuilds : []);
+    const many = [...groups.values()].filter(g => all(g).length >= 2).sort((a, b) => a.w.name.localeCompare(b.w.name));
     const kids = [el('h2', {}, 'Forma for several builds on one weapon or Warframe'),
-      el('p', { class: 'dim' }, 'A weapon or Warframe that carries more than one of your builds: which slot polarities let all of them fit, with the fewest Forma. Each build keeps its mods in the slots it has them in.')];
-    if (!many.length) { kids.push(el('p', { class: 'dim' }, 'Save two or more builds for the same weapon or Warframe to use this.')); box.replaceChildren(...kids); return; }
+      el('p', { class: 'dim' }, 'A weapon or Warframe that carries more than one of your builds: which slot polarities let all of them fit, with the fewest Forma. Your in-game configs count as builds too.')];
+    const ownTick = el('input', { type: 'checkbox', id: 'forma-own' }); ownTick.checked = !!P.own; ownTick.addEventListener('change', () => { P.own = ownTick.checked; P.tryKey = ''; draw(); });
+    const moveTick = el('input', { type: 'checkbox', id: 'forma-move' }); moveTick.checked = !!P.move; moveTick.addEventListener('change', () => { P.move = moveTick.checked; P.tryKey = ''; draw(); });
+    kids.push(el('p', {}, ownTick, el('label', { for: 'forma-own' }, ' Use the configs of your own copies (A, B, C…) as builds'), '   ',
+      moveTick, el('label', { for: 'forma-move' }, ' Let mods move to other slots (fewer Forma)')));
+    if (!many.length) { kids.push(el('p', { class: 'dim' }, 'Save two or more builds for the same weapon or Warframe, or fill two configs of one of yours in the game, to use this.')); box.replaceChildren(...kids); return; }
     if (!many.some(g => g.w.uniqueName === P.weapon)) { P.weapon = ''; P.off = {}; P.from = ''; }
-    const sel = el('select', { class: 'field', 'aria-label': 'Weapon or Warframe to plan Forma for' }, el('option', { value: '' }, 'Pick a weapon or Warframe\u2026'), ...many.map(g => el('option', { value: g.w.uniqueName }, g.w.name + ' (' + g.builds.length + ' builds)')));
+    const sel = el('select', { class: 'field', 'aria-label': 'Weapon or Warframe to plan Forma for' }, el('option', { value: '' }, 'Pick a weapon or Warframe…'), ...many.map(g => el('option', { value: g.w.uniqueName }, g.w.name + ' (' + all(g).length + ' builds)')));
     sel.value = P.weapon;
-    sel.addEventListener('change', () => { P.weapon = sel.value; P.off = {}; P.from = ''; draw(); });
+    sel.addEventListener('change', () => { P.weapon = sel.value; P.off = {}; P.from = ''; P.tryKey = ''; draw(); });
     kids.push(el('p', {}, sel, ' ', typeof clearSelection === 'function' ? clearSelection('forma-plan') : null));
     const g = many.find(x => x.w.uniqueName === P.weapon);
     if (!g) { box.replaceChildren(...kids); return; }
-    const picked = g.builds.filter(b => !P.off[b.id]);
-    kids.push(el('p', {}, 'Builds to fit: ', ...g.builds.map(b => { const cb = el('input', { type: 'checkbox' }); cb.checked = !P.off[b.id]; cb.addEventListener('change', () => { if (cb.checked) delete P.off[b.id]; else P.off[b.id] = true; draw(); }); return el('label', {}, cb, ' ' + b.name + ' '); })));
+    const every = all(g), picked = every.filter(b => !P.off[b.id]);
+    kids.push(el('p', {}, 'Builds to fit: ', ...every.map(b => { const cb = el('input', { type: 'checkbox' }); cb.checked = !P.off[b.id]; cb.addEventListener('change', () => { if (cb.checked) delete P.off[b.id]; else P.off[b.id] = true; P.tryKey = ''; draw(); }); return el('label', {}, cb, ' ' + b.name + ' '); })));
     if (!picked.length) { kids.push(el('p', { role: 'status' }, 'Tick at least one build.')); box.replaceChildren(...kids); return; }
-    // The weapon's slots as they are now: the polarities one of the builds was saved with.
-    if (!picked.some(b => b.id === P.from)) P.from = picked[0].id;
-    const fromSel = el('select', { class: 'field', 'aria-label': 'The build whose slot polarities are the item as it is now' }, ...picked.map(b => el('option', { value: b.id }, b.name)));
+    // The item's slots as they are now: your own copy's (from your account) or the polarities a saved build has.
+    const modPolsOf = b => Array.from({ length: FORGE_SLOTS }, (_, i) => { const s = (b.mods || [])[i]; const m = s && s.id ? idx.modById.get(s.id) : null; return s ? (m && m.polarity) || '' : null; });
+    const fromList = (g.ownItem ? [{ id: 'own', name: 'your ' + g.w.name + ' (from your account)' }] : []).concat(picked.filter(b => !b.own).map(b => ({ id: b.id, name: 'as saved in ' + b.name })));
+    if (!fromList.length) fromList.push({ id: 'none', name: 'no polarities' });
+    if (!fromList.some(x => x.id === P.from)) P.from = fromList[0].id;
+    const fromSel = el('select', { class: 'field', 'aria-label': 'Where the item\'s slot polarities as they are now come from' }, ...fromList.map(x => el('option', { value: x.id }, x.name)));
     fromSel.value = P.from;
-    fromSel.addEventListener('change', () => { P.from = fromSel.value; draw(); });
-    kids.push(el('p', {}, (g.frame ? 'The Warframe\'s' : 'The weapon\'s') + ' slots as they are now: as saved in ', fromSel));
-    const fromBuild = picked.find(b => b.id === P.from), bp = (fromBuild && fromBuild.polarities) || {};
+    fromSel.addEventListener('change', () => { P.from = fromSel.value; P.tryKey = ''; draw(); });
+    kids.push(el('p', {}, (g.frame ? 'The Warframe\'s' : 'The weapon\'s') + ' slots as they are now: ', fromSel));
+    let bp = {};
+    if (P.from === 'own' && g.ownItem) {
+      const mp = modPolsOf(picked[0]);
+      const sp = g.frame ? (typeof frameSlotPolarities === 'function' ? frameSlotPolarities(g.w.uniqueName, g.ownItem, mp) : null) : (typeof weaponSlotPolarities === 'function' ? weaponSlotPolarities(g.w, mp) : null);
+      bp = sp ? { mods: sp.mods, exilus: sp.exilus, stance: sp.stance, aura: sp.aura } : {};
+    } else { const fromBuild = picked.find(b => b.id === P.from); bp = (fromBuild && fromBuild.polarities) || {}; }
     const start = { exilus: bp.exilus || '', stance: bp.stance || '', aura: bp.aura || '', aurab: bp.aurab || '' };
     for (let i = 0; i < FORGE_SLOTS; i++) start['m' + i] = (bp.mods && bp.mods[i]) || '';
     const left = [];
     const builds = picked.map(b => {
       const slots = [];
-      (b.mods || []).forEach((s, i) => { if (!s) return; const m = idx.modById.get(s.id); if (m) slots.push({ slot: 'm' + i, mod: m, rank: s.rank }); else left.push(b.name + ': the mod in slot ' + (i + 1) + ' (a riven, or not in this game data)'); });
+      (b.mods || []).forEach((s, i) => { if (!s) return; const m = s.id ? idx.modById.get(s.id) : null; if (m) slots.push({ slot: 'm' + i, mod: m, rank: s.rank }); else left.push(b.name + ': the mod in slot ' + (i + 1) + ' (a riven, or not in this game data)'); });
       if (b.exilus) { const m = idx.modById.get(b.exilus.id); if (m) slots.push({ slot: 'exilus', mod: m, rank: b.exilus.rank }); }
       if (b.stance) { const m = idx.stanceById.get(b.stance.id); if (m) slots.push({ slot: 'stance', mod: m, rank: b.stance.rank }); }
       if (g.frame && b.aura) { const m = idx.auraById.get(b.aura.id); if (m) slots.push({ slot: 'aura', mod: m, rank: b.aura.rank }); }
       // (s57) Jade's second aura slot.
       if (g.frame && b.aurab) { const m = idx.auraById.get(b.aurab.id); if (m) slots.push({ slot: 'aurab', mod: m, rank: b.aurab.rank }); }
-      return { name: b.name, slots };
+      return { id: b.id, name: b.name, slots };
     });
     const top = !g.frame && !g.exalted && typeof PantheonPlanner !== 'undefined' && PantheonPlanner.takesValence(g.w) ? 40 : 30, base = C.baseCapacity(top, 0, true);
-    const r = C.sharedLayout({ base, start, builds });
+    const r = P.move && C.sharedLayoutMoving ? C.sharedLayoutMoving({ base, start, builds, slots: FORGE_SLOTS }) : C.sharedLayout({ base, start, builds });
     if (r.ok) {
-      kids.push(el('p', { role: 'status' }, el('b', {}, r.forma === 0 ? 'No Forma needed: ' : r.forma + (r.forma === 1 ? ' Forma: ' : ' Forma: ')),
-        r.forma === 0 ? (picked.length > 1 ? 'all ' + picked.length + ' builds fit the slots as they are.' : 'the build fits the slots as they are.')
+      kids.push(el('p', { role: 'status', 'data-forma-count': String(r.forma) }, el('b', {}, r.forma === 0 ? 'No Forma needed: ' : r.forma + ' Forma: '),
+        r.forma === 0 ? (picked.length > 1 ? 'all ' + picked.length + ' builds fit the slots as they are' + (r.moved ? ', with some mods moved.' : '.') : 'the build fits the slots as they are' + (r.moved ? ', with mods moved.' : '.'))
           : r.changes.map(c => slotWords(c.slot) + ' to ' + polWords(c.to) + (c.from ? ' (it is ' + polWords(c.from) + ' now)' : '')).join('; ') + '.' + (r.umbra ? ' ' + r.umbra + ' of them ' + (r.umbra === 1 ? 'is an Umbra Forma.' : 'are Umbra Forma.') : '')));
-      kids.push(el('ul', { class: 'dim' }, ...r.builds.map(b => el('li', {}, b.name + ': ' + b.used + ' of ' + b.total + ' capacity used, ' + b.remaining + ' to spare.'))));
+      kids.push(el('ul', { class: 'dim' }, ...r.builds.map((b, bi) => {
+        const bs = builds[bi], nameAt = id => { const s = bs.slots.find(x => x.slot === id); return s ? s.mod.name : 'a mod'; };
+        return el('li', { 'data-forma-moves': String((b.moves || []).length) }, b.name + ': ' + b.used + ' of ' + b.total + ' capacity used, ' + b.remaining + ' to spare.'
+          + ((b.moves || []).length ? ' Move ' + b.moves.map(m => nameAt(m.from) + ' from ' + slotWords(m.from) + ' to ' + slotWords(m.to)).join(', ') + '.' : ''));
+      })));
     } else {
       const never = r.alone.filter(x => !x.fits).map(x => x.name);
-      kids.push(el('p', { role: 'status' }, el('b', {}, 'No layout fits ' + (picked.length > 1 ? 'all of them' : 'it') + '. '),
+      kids.push(el('p', { role: 'status', 'data-forma-count': 'none' }, el('b', {}, 'No layout fits ' + (picked.length > 1 ? 'all of them' : 'it') + '. '),
         never.length ? never.join(' and ') + (never.length === 1 ? ' does' : ' do') + ' not fit even with every slot matching its own mods: lower a mod\'s rank or take one out.'
-          : 'Each build fits by itself, but they want different polarities on the same slots. Untick a build, or move a mod to another slot in one of them.'));
+          : 'Each build fits by itself, but they want different polarities on the same slots. Untick a build' + (P.move ? '.' : ', or let mods move to other slots.')));
     }
-    kids.push(el('p', { class: 'dim' }, 'Worked out at rank ' + top + ' with an Orokin ' + (g.frame || g.exalted ? 'Reactor' : 'Catalyst') + ' (' + base + ' capacity)' + (top === 40 ? ', the top for a Kuva, Tenet or Coda weapon' : '') + '. Changing a slot\'s polarity resets the ' + (g.frame || g.exalted ? 'Warframe' : 'weapon') + ' to rank 0 each time, as any Forma does.'
+    kids.push(forgeFormaTry(C, g, builds, start, base, r, slotWords));
+    kids.push(el('p', { class: 'dim' }, 'Worked out at rank ' + top + ' with an Orokin ' + (g.frame || g.exalted ? 'Reactor' : 'Catalyst') + ' (' + base + ' capacity)' + (top === 40 ? ', the top for a Kuva, Tenet or Coda weapon' : '') + '. Changing a slot\'s polarity resets the ' + (g.frame || g.exalted ? 'Warframe' : 'weapon') + ' to rank 0.'
+      + (P.move ? ' Mods may move between the eight mod slots; the Exilus, stance and aura keep their own slots.' : ' Each build keeps its mods in the slots it has them in.')
       + (g.frame ? ' Its exalted weapons are listed as items of their own.' : g.exalted ? ' An exalted weapon has slots and capacity of its own, taken here as the Warframe\'s: rank 30 with its Reactor (not checked in the game).' : '')
       + (left.length ? ' Left out: ' + left.join('; ') + '.' : '') + (r.partial ? ' The search was cut short: there may be a layout with fewer Forma.' : '')));
     box.replaceChildren(...kids);
@@ -874,6 +924,67 @@ function forgeFormaSection(idx) {
   if (typeof loadFrameBuilds === 'function' && typeof frameBuilds !== 'undefined' && frameBuilds === null) loadFrameBuilds().then(draw);
   draw();
   return box;
+}
+// (Wave G [56]) The slots as a table to try things on: a row of polarities (one pick a slot, shared by every build, as
+// on the item), then a row a build with its mod in each slot and what it drains there, and its capacity at the end.
+// Click a mod, then another slot of the same build, to swap them; pick a polarity to change a slot. Every number is
+// worked out again at once (PantheonCapacity.drain). Starts from the planner's answer (or the slots as they are now
+// when nothing fits), and from it again whenever the question changes.
+function forgeFormaTry(C, g, builds, start, base, r, slotWords) {
+  const P = forgeFormaPlan, modIds = Array.from({ length: FORGE_SLOTS }, (_, i) => 'm' + i);
+  const fixedIds = ['exilus', g.frame ? 'aura' : 'stance'].concat(builds.some(b => b.slots.some(s => s.slot === 'aurab')) ? ['aurab'] : []);
+  const key = [P.weapon, P.from, P.move, P.own, builds.map(b => b.id).join(',')].join('|');
+  if (P.tryKey !== key) {
+    P.tryKey = key; P.tryPick = null;
+    P.tryPols = Object.assign({}, start, r.ok ? r.layout : {});
+    P.tryOrder = {};
+    builds.forEach((b, bi) => {
+      const rb = r.ok && r.builds[bi] && r.builds[bi].order ? r.builds[bi].order : null;
+      P.tryOrder[b.id] = modIds.map((id, i) => (rb ? (rb[i] == null ? null : 'm' + rb[i]) : (b.slots.some(s => s.slot === id) ? id : null)));
+      // A mod the moved order does not hold (none should be left): put it back in its own slot when that is free.
+      for (const s of b.slots) if (/^m\d+$/.test(s.slot) && !P.tryOrder[b.id].includes(s.slot)) { const i = P.tryOrder[b.id].indexOf(null); if (i >= 0) P.tryOrder[b.id][i] = s.slot; }
+    });
+  }
+  const redraw = () => forgeFormaRedraw();
+  const pols = ['', ...C.PICKABLE];
+  const polPick = id => {
+    const s = el('select', { class: 'field field-small', 'aria-label': 'Polarity of ' + slotWords(id) }, ...pols.map(p => el('option', { value: p }, p ? (C.polarityMark(p) || '') + ' ' + C.polarityName(p) : '— none')));
+    s.value = P.tryPols[id] || '';
+    s.addEventListener('change', () => { P.tryPols[id] = s.value; redraw(); });
+    return el('th', { class: (P.tryPols[id] || '') !== (start[id] || '') ? 'forma-changed' : '' }, s);
+  };
+  const changed = modIds.concat(fixedIds).filter(id => (P.tryPols[id] || '') !== (start[id] || '')).length;
+  const head = el('tr', {}, el('th', { scope: 'col' }, 'Build'), ...modIds.map(polPick), ...fixedIds.map(polPick), el('th', { scope: 'col' }, 'Capacity'));
+  const label = el('tr', { class: 'dim' }, el('th', {}, ''), ...modIds.map((id, i) => el('th', {}, String(i + 1))), ...fixedIds.map(id => el('th', {}, id === 'exilus' ? 'Exilus' : id === 'stance' ? 'Stance' : id === 'aurab' ? 'Aura 2' : 'Aura')), el('th', {}, ''));
+  let over = 0;
+  const rows = builds.map(b => {
+    const order = P.tryOrder[b.id] || modIds.map(() => null), at = id => b.slots.find(s => s.slot === id) || null;
+    let used = 0, bonus = 0;
+    const cell = (s, pol, slotId, movable) => {
+      const d = s ? C.drain(s.mod, s.rank, pol) : null;
+      if (d) { if (d.drain < 0) bonus -= d.drain; else used += d.drain; }
+      const picked = P.tryPick && P.tryPick.build === b.id && P.tryPick.slot === slotId;
+      const text = s ? [el('span', {}, s.mod.name), el('small', { class: d && d.fit === 'match' ? 'forma-match' : d && d.fit === 'mismatch' ? 'forma-mismatch' : 'dim' }, d ? String(Math.abs(d.drain)) + (d.drain < 0 ? '+' : '') : '')] : [el('span', { class: 'dim' }, '—')];
+      if (!movable) return el('td', { class: 'forma-cell' }, ...text);
+      return el('td', { class: 'forma-cell' }, el('button', { type: 'button', class: 'forma-mod' + (picked ? ' sel' : ''), 'aria-pressed': String(!!picked), 'aria-label': (s ? s.mod.name : 'Empty') + ' in ' + slotWords(slotId) + ' of ' + b.name + (picked ? ', picked: click another slot to swap' : ''),
+        onclick: () => {
+          if (P.tryPick && P.tryPick.build === b.id && P.tryPick.slot !== slotId) {
+            const o = P.tryOrder[b.id], i = modIds.indexOf(P.tryPick.slot), j = modIds.indexOf(slotId), t = o[i]; o[i] = o[j]; o[j] = t; P.tryPick = null;
+          } else P.tryPick = picked ? null : (s || P.tryPick ? { build: b.id, slot: slotId } : null);
+          redraw();
+        } }, ...text));
+    };
+    const cells = modIds.map((id, i) => cell(order[i] ? at(order[i]) : null, P.tryPols[id] || '', id, true)).concat(fixedIds.map(id => cell(at(id), P.tryPols[id] || '', id, false)));
+    const total = base + bonus, rest = total - used;
+    if (rest < 0) over++;
+    return el('tr', { 'data-forma-try': b.id }, el('th', { scope: 'row' }, b.name), ...cells, el('td', { class: rest < 0 ? 'forma-over' : '', 'data-forma-room': String(rest) }, used + ' / ' + total));
+  });
+  const reset = el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { P.tryKey = ''; redraw(); } }, r.ok ? 'Back to the plan' : 'Back to the slots as they are');
+  return el('div', { class: 'forma-try', 'data-forma-try-forma': String(changed) },
+    el('h3', {}, 'Try it on the slots'),
+    el('p', { class: 'dim' }, 'Pick a polarity over a slot to change it; click a mod and then another slot of the same build to swap them. The numbers are each mod\'s drain there (green halved, red raised).'),
+    el('div', { class: 'forma-scroll' }, el('table', { class: 'forma-table' }, head, label, ...rows)),
+    el('p', { role: 'status' }, el('b', {}, changed + (changed === 1 ? ' Forma' : ' Forma')), ' against the slots as they are now; ' + (over ? over + (over === 1 ? ' build does' : ' builds do') + ' not fit.' : 'every build fits.'), ' ', reset));
 }
 if (typeof clearPlace === 'function') clearPlace({
   id: 'forma-plan', page: 'hephaestus', label: 'Hephaestus: the weapon picked for the Forma plan',

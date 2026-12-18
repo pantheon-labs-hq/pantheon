@@ -140,3 +140,35 @@
       && umbra.ok && umbra.forma === 1 && umbra.umbra === 1;
   });
 })(window.PantheonTest);
+
+// (Wave G [56], 2026-12-18) The Forma planner with mods free to move between the mod slots (sharedLayoutMoving).
+(function (T) {
+  const C = window.PantheonCapacity;
+  const mod = (baseDrain, polarity) => ({ baseDrain, polarity });
+  const eight = (list) => list.map((m, i) => ({ slot: 'm' + i, mod: m, rank: 0 }));
+  T('Forma planner, mods moving: a build whose mods sit on other slots than the item\'s polarities needs no Forma once they move (the fixed planner needs two); the moves are listed', () => {
+    const M = p => ({ baseDrain: 4, polarity: p }), V = 'AP_ATTACK', D = 'AP_DEFENSE';
+    const A = { name: 'A', slots: [{ slot: 'm0', mod: M(V), rank: 10 }, { slot: 'm1', mod: M(D), rank: 10 }] }, B = { name: 'B', slots: [{ slot: 'm2', mod: M(V), rank: 10 }, { slot: 'm3', mod: M(D), rank: 10 }] };
+    const start = { m0: V, m1: D }, fixed = C.sharedLayout({ base: 20, start, builds: [A, B] }), moving = C.sharedLayoutMoving({ base: 20, start, builds: [A, B] });
+    return fixed.ok && fixed.forma === 2 && moving.ok && moving.forma === 0 && moving.changes.length === 0 && moving.moved === 2
+      && moving.builds[0].moves.length === 0 && JSON.stringify(moving.builds[1].moves) === JSON.stringify([{ from: 'm2', to: 'm0' }, { from: 'm3', to: 'm1' }])
+      && moving.builds.every(b => b.remaining === 6) && moving.builds[1].order[0] === 2 && moving.builds[1].order[2] === null;
+  });
+  T('Forma planner, mods moving: two builds that want different polarities on one slot both fit once one moves its mod (five Forma, where the fixed planner finds no layout); an aura keeps its own slot', () => {
+    const A = { name: 'A', slots: eight([mod(16, 'AP_ATTACK'), mod(14, 'AP_DEFENSE'), mod(14, 'AP_DEFENSE'), mod(14, 'AP_DEFENSE')]) };
+    const B = { name: 'B', slots: eight([mod(16, 'AP_TACTIC'), mod(14, 'AP_DEFENSE'), mod(14, 'AP_DEFENSE'), mod(14, 'AP_DEFENSE')]) };
+    // Attack, three defence and tactic slots: A 8 + 21 = 29, B 8 + 21 = 29 of 30.
+    const r = C.sharedLayoutMoving({ base: 30, start: {}, builds: [A, B] });
+    const pols = Object.values(r.layout).filter(Boolean).sort().join();
+    const aura = C.sharedLayoutMoving({ base: 30, start: {}, builds: [{ name: 'F', slots: [{ slot: 'aura', mod: mod(-7, 'AP_TACTIC'), rank: 0 }, { slot: 'm0', mod: mod(40, ''), rank: 0 }] }] });
+    return C.sharedLayout({ base: 30, start: {}, builds: [A, B] }).ok === false && r.ok && r.forma === 5 && pols === 'AP_ATTACK,AP_DEFENSE,AP_DEFENSE,AP_DEFENSE,AP_TACTIC'
+      && r.builds.every(b => b.used === 29) && r.moved === 1 && aura.ok && aura.forma === 1 && aura.layout.aura === 'AP_TACTIC' && aura.builds[0].total === 44;
+  });
+  T('Forma planner, mods moving: slots already of a polarity are kept and only the missing ones get a Forma; a build too heavy for any layout is named', () => {
+    const heavy = { name: 'Heavy', slots: eight([0, 1, 2, 3, 4, 5, 6, 7].map(() => mod(10, 'AP_ATTACK'))) };
+    const two = C.sharedLayoutMoving({ base: 60, start: { m0: 'AP_ATTACK', m5: 'AP_ATTACK' }, builds: [heavy] });
+    const tooMuch = C.sharedLayoutMoving({ base: 20, start: {}, builds: [heavy] });
+    return two.ok && two.forma === 2 && two.layout.m0 === 'AP_ATTACK' && two.layout.m5 === 'AP_ATTACK' && two.builds[0].remaining === 0
+      && tooMuch.ok === false && tooMuch.alone[0].fits === false && tooMuch.moving === true;
+  });
+})(window.PantheonTest);

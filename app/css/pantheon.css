@@ -1390,6 +1390,18 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ft-node.ft-planned .ft-icon { filter: drop-shadow(0 0 3px rgba(0, 0, 0, .65)) drop-shadow(0 0 4px #7fd3ff); }
 .ft-plan-pick .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .focus-plan-steps { margin: 4px 0 0 18px; padding: 0; columns: 2 280px; }
+/* (Wave G [56]) The Forma planner's slot table: a polarity pick over each slot, a build a row, its capacity at the end. */
+.forma-scroll { overflow-x: auto; }
+.forma-table { border-collapse: collapse; font-size: 12px; }
+.forma-table th, .forma-table td { border: 1px solid var(--line); padding: 3px 4px; text-align: center; vertical-align: top; }
+.forma-table th[scope="row"] { text-align: left; max-width: 160px; }
+.forma-table th.forma-changed { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.forma-mod { display: grid; gap: 1px; width: 100%; min-width: 74px; background: none; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; cursor: pointer; padding: 2px; }
+.forma-mod.sel { border-color: var(--accent); }
+.forma-cell span { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forma-match { color: #5fc46a; }
+.forma-mismatch { color: #e0644f; }
+.forma-over { color: #e0644f; font-weight: 700; }
 .ft-name { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; text-align: center; line-height: 1.15; text-shadow: 0 1px 2px #000; }
 .ft-side { flex: 0 0 170px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); background: var(--panel); padding: 8px; display: grid; gap: 6px; align-content: start; margin: 6px 0; }
 .ft-side-head { font-weight: 700; letter-spacing: .08em; color: var(--accent); text-align: center; }
