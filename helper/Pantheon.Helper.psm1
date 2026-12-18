@@ -2714,13 +2714,14 @@ function Invoke-PantheonApi {
             if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp)) {
                 # s58: the Archimedea setups (the game writes them once a week, when its screen is first opened) come from
                 # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
+                # (2026-12-18) The kept sessions are dictionaries now (Read-PantheonEeSessionFile): fields by Get-PantheonEeField.
                 $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
                 $sessions = @($kept | Select-Object -First 20)
-                $conquests = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'conquests') { @($_.conquests) } } | Where-Object { $_ })
+                $conquests = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'conquests') } | Where-Object { $_ })
                 # (s59) purchases from vendors, from every kept session (the page prices them from the shop table).
-                $purchases = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'purchases') { @($_.purchases) } } | Where-Object { $_ })
+                $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
                 # (2026-12-12) trades with players, from every kept session, for Seshat
-                $trades = @($kept | ForEach-Object { if ($_.PSObject.Properties.Name -contains 'trades') { @($_.trades) } } | Where-Object { $_ })
+                $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
                 Send-PantheonJsonKept -State $State -Response $response -Name "eelog|$k" -Stamp $eeStamp -Data ([ordered]@{
                     setting    = $user.eelog
                     found      = [bool]$State.EeWatch.found

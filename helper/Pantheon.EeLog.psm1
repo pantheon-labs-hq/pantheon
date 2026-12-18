@@ -379,6 +379,29 @@ function Get-PantheonEeWordLines {
     # line feed. Kept for the text last asked about: the two readers of one log (the session, the evidence) and their
     # patterns share the searches.
     param([string]$Text, [string]$Word)
+    # (2026-12-18, incremental reading) The log as just read (Read-PantheonEeLogTextKept): the lines of the part read
+    # before that were whole then are taken from that reading, and only the rest of the text is searched.
+    $log = $script:EeLogScan
+    if ($log -and [object]::ReferenceEquals($Text, $log.text)) {
+        if ($log.lines.ContainsKey($Word)) { return , $log.lines[$Word] }
+        $lf = [char]"`n"; $exact = [StringComparison]::Ordinal
+        $at = New-Object 'System.Collections.Generic.List[int]'
+        $p = 0
+        if ($log.base -and $log.base.lines.ContainsKey($Word)) {
+            $old = $log.base.lines[$Word]; $cut = [int]$log.base.settled
+            $k = [array]::BinarySearch($old, $cut); if ($k -lt 0) { $k = -bnot $k }
+            $seg = New-Object int[] $k; [array]::Copy($old, $seg, $k); $at.AddRange($seg)
+            $p = $cut
+        }
+        while ($p -lt $Text.Length -and ($p = $Text.IndexOf($Word, $p, $exact)) -ge 0) {
+            $at.Add($Text.LastIndexOf($lf, $p) + 1)
+            $p = $Text.IndexOf($lf, $p)
+            if ($p -lt 0) { break }
+        }
+        $lines = $at.ToArray()
+        $log.lines[$Word] = $lines
+        return , $lines
+    }
     $kept = $(if ($script:EeScanFor) { $script:EeScanFor.Target } else { $null })
     if ($null -eq $kept -or -not [string]::Equals($kept, $Text)) { $script:EeScanFor = [System.WeakReference]::new($Text); $script:EeScanLines = New-Object System.Collections.Hashtable }
     if ($script:EeScanLines.ContainsKey($Word)) { return , $script:EeScanLines[$Word] }
@@ -393,6 +416,150 @@ function Get-PantheonEeWordLines {
     $lines = $at.ToArray()
     $script:EeScanLines[$Word] = $lines
     return , $lines
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# (2026-12-18, the lead's roadmap: incremental EE.log reading) The game only adds to EE.log while it runs. A reading
+# took the whole log apart every time (13 MB, a second and 400 MB made, most of it searching lines read before). The
+# log as last read is kept (Read-PantheonEeLogTextKept): when the file still begins with the same bytes and still holds
+# the same bytes where the last reading's whole lines ended, only what came after is read from the file, and the
+# searches keep what they found in the part read before (Get-PantheonEeWordLines, Get-PantheonEeMatches). The record
+# made from it is the one a reading of the whole log makes, to the letter (the test suite reads logs both ways and
+# compares). The whole log is read again when the file is shorter, begins otherwise (a new game start), was changed
+# where it was read, cannot be decoded in parts, or the parser changed.
+$script:EeLogKept = $null   # @{ path; bytes (read up to the last line feed); head; tail (the bytes there); text; cut (characters up to the last line feed); version }
+$script:EeLogScan = $null   # @{ text; settled (where its whole lines end); lines (word -> line starts); matches (pattern -> what was found up to a cut); base (the same of the reading before) }
+$script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed
+$script:EeReach = New-Object System.Collections.Hashtable
+$script:EeReachWhy = New-Object System.Collections.Hashtable   # a pattern that keeps nothing -> why
+
+function Get-PantheonEeReach {
+    # How far a match of a line pattern tried on one line can read on, told from the pattern: @{ ws; stops }, or $null
+    # when it cannot be told (then nothing is kept for the pattern).
+    #   ws     how many white-space steps (\s) come after the time: such a step takes a match over line feeds only
+    #          through white space, to the next line that is not blank
+    #   stops  one text for each set that takes in a line feed and stops only at its own characters ("[^"]+" stops at
+    #          the next "): such a step reads on to the next of them
+    # Every other step stays on its line. $null for "." with the s option, a set holding a line feed otherwise (\s,
+    # \D, \W, a range), an escape not read, white space or such a set repeating inside a group, or a pattern not read.
+    param([string]$Pattern)
+    if ($script:EeReach.ContainsKey($Pattern)) { return $script:EeReach[$Pattern] }
+    $reach = $null
+    try {
+        $start = [regex]::Match($Pattern, '^\(\?(m|ms|sm)\)\^\\s\*\(\\d\+\\\.\\d\+\)')
+        if (-not $start.Success) { throw 'not a line pattern' }
+        $dotAll = $start.Groups[1].Value.Contains('s')
+        $toks = @($script:EeRuleStepRx.Matches($Pattern.Substring($start.Length)) | ForEach-Object { $_.Value })
+        $ws = 0; $stops = New-Object System.Collections.ArrayList
+        $open = New-Object System.Collections.Stack   # each group not yet closed: how many such steps it holds
+        $more = { if ($open.Count) { $open.Push([int]$open.Pop() + 1) } }
+        for ($i = 0; $i -lt $toks.Count; $i++) {
+            $v = $toks[$i]; $sign = $v.Substring(0, 1)
+            if ([int][char]$sign -lt 32) { throw 'a control character' }
+            if ($sign -ceq '\') {
+                if ($v.Length -ne 2) { throw 'a backslash at the end' }
+                $e = $v.Substring(1)
+                if ($e -ceq 's') { $ws++; & $more; continue }
+                if ($e -cmatch '^[dwS]$') { continue }
+                if ([char]::IsLetterOrDigit($e, 0)) { throw "the escape $v" }   # \D, \W, \r, \n and the rest
+                continue
+            }
+            if ($sign -ceq '[') {
+                if ($v.Length -lt 3) { throw 'a set not read' }
+                $body = $v.Substring(1, $v.Length - 2); $not = $body.StartsWith('^', [StringComparison]::Ordinal)
+                if ($not) { $body = $body.Substring(1) }
+                $items = @([regex]::Matches($body, '\\[\s\S]|[\s\S]') | ForEach-Object { $_.Value })
+                $nl = $false; $plain = $true; $sb = New-Object System.Text.StringBuilder
+                for ($n = 0; $n -lt $items.Count; $n++) {
+                    $it = $items[$n]
+                    if ($it.Length -eq 2) {
+                        $e = $it.Substring(1)
+                        if ($e -cmatch '^[snDW]$') { $nl = $true; if ($e -cmatch '^[DW]$') { $plain = $false }; continue }
+                        if ($e -ceq 'r') { [void]$sb.Append("`r"); continue }
+                        if ($e -ceq 't') { [void]$sb.Append("`t"); continue }
+                        if ($e -cmatch '^[dwS]$') { $plain = $false; continue }
+                        if ([char]::IsLetterOrDigit($e, 0)) { throw "the escape $it in a set" }
+                        [void]$sb.Append($e); continue
+                    }
+                    if ($it -ceq '-' -and $n -gt 0 -and $n -lt $items.Count - 1) { $plain = $false }   # a range
+                    [void]$sb.Append($it)
+                }
+                if (-not $not) { if ($nl) { throw 'a set that holds a line feed' }; continue }
+                if ($nl) { continue }   # "[^...\n...]": never a line feed
+                if (-not $plain -or $sb.Length -eq 0) { throw 'a set that holds a line feed' }
+                [void]$stops.Add($sb.ToString()); & $more
+                continue
+            }
+            if ($sign -ceq '.') { if ($dotAll) { throw '. takes in a line feed' }; continue }
+            if ($sign -ceq '(') { $open.Push(0); continue }
+            if ($sign -ceq ')') {
+                if ($open.Count -eq 0) { throw 'a group ends that never began' }
+                $inner = [int]$open.Pop()
+                $next = $(if ($i + 1 -lt $toks.Count) { $toks[$i + 1] } else { '' })
+                if ($inner -gt 0 -and ($next -match '^[*+]' -or $next -match '^\{\d+,')) { throw 'a step that crosses lines repeats in a group' }
+                if ($open.Count) { $open.Push([int]$open.Pop() + $inner) }
+                continue
+            }
+        }
+        if ($open.Count -ne 0) { throw 'a group that does not end' }
+        $reach = @{ ws = $ws; stops = @($stops) }
+    } catch { $reach = $null; $script:EeReachWhy[$Pattern] = $_.Exception.Message }
+    $script:EeReach[$Pattern] = $reach
+    return $reach
+}
+
+function Get-PantheonEeReadEnd {
+    # Where a match tried on the line at -From (a line's start) has read up to at most, by -Reach (Get-PantheonEeReach),
+    # in any order of its steps that cross lines: [int]::MaxValue when it could read to the end of the text.
+    param([string]$Text, [int]$From, $Reach)
+    $max = [int]::MaxValue; $lf = [char]"`n"
+    $lineEnd = { param([int]$x) if ($x -ge $Text.Length) { return $max }; $q = $Text.IndexOf($lf, $x); if ($q -lt 0) { return $max }; return ($q + 1) }
+    # white space: from a line's start on to the end of the next line that is not blank
+    $nb = { param([int]$x) if ($x -eq $max) { return $max }; $e = $x
+        while ($true) { $le = & $lineEnd $e; if ($le -eq $max) { return $max }; if (-not [string]::IsNullOrWhiteSpace($Text.Substring($e, $le - $e))) { return $le }; $e = $le } }
+    # a set: on to the end of the line of the next of its characters (any set, the farthest)
+    $st = { param([int]$x) if ($x -eq $max) { return $max }; $far = $x
+        foreach ($s in $Reach.stops) { $q = $Text.IndexOfAny($s.ToCharArray(), [Math]::Min($x, $Text.Length)); if ($q -lt 0) { return $max }; $le = & $lineEnd $q; if ($le -gt $far) { $far = $le } }
+        return $far }
+    $w = [int]$Reach.ws; $k = @($Reach.stops).Count
+    $b = New-Object 'int[,]' ($w + 1), ($k + 1)
+    for ($i = 0; $i -le $w; $i++) {
+        for ($j = 0; $j -le $k; $j++) {
+            $v = $(if ($i -eq 0 -and $j -eq 0) { & $lineEnd $From } else { 0 })
+            if ($i -gt 0) { $c = & $nb $b[($i - 1), $j]; if ($c -gt $v) { $v = $c } }
+            if ($j -gt 0) { $c = & $st $b[$i, ($j - 1)]; if ($c -gt $v) { $v = $c } }
+            $b[$i, $j] = $v
+        }
+    }
+    return $b[$w, $k]
+}
+
+function Get-PantheonEeSettledCut {
+    # A line's start before -Settled (where the text's whole lines end) from which no match tried before it can read
+    # past -Settled (Get-PantheonEeReadEnd): matches found before it stay what they are, whatever is added to the text.
+    # -1 when none is found close enough.
+    param([string]$Text, [int]$Settled, $Reach)
+    $lf = [char]"`n"
+    $back = { param([int]$end, [int]$lines)
+        $n = 0
+        while ($end -gt 0) {
+            $ls = $(if ($end -ge 2) { $Text.LastIndexOf($lf, $end - 2) + 1 } else { 0 })
+            if (-not [string]::IsNullOrWhiteSpace($Text.Substring($ls, $end - $ls))) { $n++ }
+            if ($n -ge $lines) { return $ls }
+            $end = $ls
+        }
+        return -1 }
+    $need = [int]$Reach.ws + @($Reach.stops).Count + 2
+    $c = & $back $Settled $need
+    for ($t = 0; $t -lt 64 -and $c -gt 0; $t++) {
+        if ((Get-PantheonEeReadEnd -Text $Text -From $c -Reach $Reach) -le $Settled) { return $c }
+        # back before the last character each set stops at, and the lines after it
+        $p = $c
+        foreach ($s in $Reach.stops) { $q = $Text.LastIndexOfAny($s.ToCharArray(), [Math]::Max(0, $c - 1)); if ($q -lt 0) { return -1 }; if ($q -lt $p) { $p = $q } }
+        $ls = $Text.LastIndexOf($lf, [Math]::Max(0, $p - 1)) + 1
+        $c = $(if ($p -eq $c) { & $back $c 1 } else { & $back $ls ($need - 1) })
+    }
+    return -1
 }
 
 function Get-PantheonEeMatches {
@@ -411,15 +578,55 @@ function Get-PantheonEeMatches {
     #    those that hold a word, and with a gap also the line of a number that only white space parts from such a line.
     #  - On a line, a rule whose word is not there cannot match, so leaving it out changes nothing: the first of the
     #    other rules that matches is the one that matched before, with the same text in the same groups.
+    # (2026-12-18, incremental reading) On the log as just read (Read-PantheonEeLogTextKept), a pattern whose matches
+    # cannot reach past a few lines (Get-PantheonEeReach) keeps what it found in the part read before: the matches up
+    # to a line well before where that reading's whole lines ended (Get-PantheonEeSettledCut), and where the search
+    # stood there. They are found again on the new text with the same rules at the same places (each one checked:
+    # where it starts and ends) and the search goes on from there, as it would have gone through the whole text: a
+    # match tried on a line before that point reads nothing past the lines it was kept for. Anything that does not
+    # agree: the whole text is searched again.
     param([string]$Text, [string]$Pattern, [switch]$EveryLine)
     $rules = $(if ($EveryLine) { $null } else { Get-PantheonEeRules -Pattern $Pattern })
     if ($rules) {
         try {
             $lf = [char]"`n"
+            $getRx = {
+                param([string]$key)
+                $rx = $rules.rx[$key]
+                if (-not $rx) {
+                    # the pattern with only the rules that have a word on this line, in their order
+                    $has = @{}; foreach ($w in ($key -split ',')) { $has[[int]$w] = $true }
+                    $some = New-Object System.Collections.ArrayList
+                    for ($n = 0; $n -lt $rules.alts.Count; $n++) { foreach ($w in $rules.altWords[$n]) { if ($has.ContainsKey($w)) { [void]$some.Add($rules.alts[$n]); break } } }
+                    $rx = New-Object regex ('\G(?:' + $rules.head + ($some -join '|') + $rules.tail + ')')
+                    $rules.rx[$key] = $rx
+                }
+                return $rx
+            }
+            $log = $script:EeLogScan; $inc = $false; $reach = $null
+            if ($log -and [object]::ReferenceEquals($Text, $log.text)) { $reach = Get-PantheonEeReach -Pattern $Pattern; $inc = ($null -ne $reach) }
+            $found = New-Object System.Collections.ArrayList
+            $desc = New-Object System.Collections.ArrayList   # where each match was tried from and with which rules
+            $fromCut = 0; $pos = 0
+            if ($inc -and $log.base -and $log.base.matches.ContainsKey($Pattern)) {
+                $was = $log.base.matches[$Pattern]; $ok = $true
+                foreach ($d in $was.found) {
+                    $rx = $rules.rx[$d.key]; if (-not $rx) { $rx = & $getRx $d.key }
+                    $m = $rx.Match($Text, $d.from)
+                    if (-not $m.Success -or $m.Index -ne $d.index -or $m.Length -ne $d.length) { $ok = $false; break }
+                    [void]$found.Add($m); [void]$desc.Add($d)
+                }
+                if ($ok) { $fromCut = [int]$was.cut; $pos = [int]$was.pos; $script:EeLogStats.kept++ }
+                else { $found.Clear(); $desc.Clear(); $script:EeLogStats.missed++ }
+            }
             # which words each line holds: the line's start -> the words' numbers, rising ("3,41")
             $keyOf = New-Object 'System.Collections.Generic.Dictionary[int,string]'
             for ($i = 0; $i -lt $rules.words.Count; $i++) {
-                foreach ($ls in (Get-PantheonEeWordLines -Text $Text -Word $rules.words[$i])) {
+                $wl = Get-PantheonEeWordLines -Text $Text -Word $rules.words[$i]
+                $j = 0
+                if ($fromCut -gt 0) { $j = [array]::BinarySearch($wl, $fromCut); if ($j -lt 0) { $j = -bnot $j } }
+                for (; $j -lt $wl.Length; $j++) {
+                    $ls = $wl[$j]
                     $k = $null
                     if ($keyOf.TryGetValue($ls, [ref]$k)) { $keyOf[$ls] = $k + ',' + $i } else { $keyOf[$ls] = [string]$i }
                 }
@@ -431,6 +638,7 @@ function Get-PantheonEeMatches {
                     if ($rules.gap -eq 'many') { while ($q -ge 0 -and [char]::IsWhiteSpace($Text[$q])) { $q-- } }
                     if ($q -lt 0 -or -not [char]::IsDigit($Text[$q])) { continue }
                     $numberLine = $Text.LastIndexOf($lf, $q) + 1
+                    if ($numberLine -lt $fromCut) { continue }   # tried in the part read before: kept above
                     $k = $null
                     if ($keyOf.TryGetValue($numberLine, [ref]$k)) { $keyOf[$numberLine] = (@(@($k -split ',') + @($keyOf[$ls] -split ',') | ForEach-Object { [int]$_ } | Sort-Object -Unique) -join ',') }
                     else { $keyOf[$numberLine] = $keyOf[$ls] }
@@ -439,27 +647,28 @@ function Get-PantheonEeMatches {
             $starts = New-Object int[] $keyOf.Count
             $keyOf.Keys.CopyTo($starts, 0)
             [array]::Sort($starts)
-            $found = New-Object System.Collections.ArrayList
-            $pos = 0
+            # Where the search will stand for the next reading: a line with enough lines after it that are whole now.
+            $newCut = $(if ($inc) { Get-PantheonEeSettledCut -Text $Text -Settled ([int]$log.settled) -Reach $reach } else { -1 })
+            $snap = $null
             foreach ($ls in $starts) {
+                if ($inc -and -not $snap -and $newCut -ge $fromCut -and $ls -ge $newCut) { $snap = @{ pos = $pos; n = $found.Count } }
                 if ($ls -lt $pos) { continue }   # inside the last match
                 $key = $keyOf[$ls]
-                $rx = $rules.rx[$key]
-                if (-not $rx) {
-                    # the pattern with only the rules that have a word on this line, in their order
-                    $has = @{}; foreach ($w in ($key -split ',')) { $has[[int]$w] = $true }
-                    $some = New-Object System.Collections.ArrayList
-                    for ($n = 0; $n -lt $rules.alts.Count; $n++) { foreach ($w in $rules.altWords[$n]) { if ($has.ContainsKey($w)) { [void]$some.Add($rules.alts[$n]); break } } }
-                    $rx = New-Object regex ('\G(?:' + $rules.head + ($some -join '|') + $rules.tail + ')')
-                    $rules.rx[$key] = $rx
-                }
+                $rx = $rules.rx[$key]; if (-not $rx) { $rx = & $getRx $key }   # (a script block called for every line costs more than the search)
                 # Lines of white space before this one belong to the match: it starts at the first of them that starts
                 # at or after the last match's end, as it does when every line is tried.
                 $from = $ls; $q = $ls - 1
                 while ($q -ge $pos -and [char]::IsWhiteSpace($Text[$q])) { $q-- }
                 if ($q + 1 -lt $ls) { $from = $(if ($q -lt 0 -or $Text[$q] -eq $lf) { $q + 1 } else { $Text.IndexOf($lf, $q + 1) + 1 }) }
                 $m = $rx.Match($Text, $from)
-                if ($m.Success) { [void]$found.Add($m); $pos = $m.Index + $m.Length }
+                if ($m.Success) {
+                    [void]$found.Add($m); $pos = $m.Index + $m.Length
+                    if ($inc) { [void]$desc.Add(@{ from = $from; key = $key; index = $m.Index; length = $m.Length }) }
+                }
+            }
+            if ($inc -and $newCut -ge $fromCut) {
+                if (-not $snap) { $snap = @{ pos = $pos; n = $found.Count } }
+                $log.matches[$Pattern] = @{ cut = $newCut; pos = $snap.pos; found = $desc.GetRange(0, $snap.n).ToArray() }
             }
             $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')   # only the test suite puts a table there
             if ($both) { Compare-PantheonEeBothWays -Store $both -Text $Text -Pattern $Pattern -Found $found }
@@ -665,6 +874,76 @@ function Read-PantheonEeLogText {
             return $sr.ReadToEnd()
         } finally { $fs.Dispose() }
     } catch { return $null }
+}
+
+function Read-PantheonEeBytes {
+    # -Count bytes of a stream from -At (all of them: a read may give fewer at a time).
+    param($Stream, [long]$At, [int]$Count)
+    $buf = New-Object byte[] $Count
+    [void]$Stream.Seek($At, [System.IO.SeekOrigin]::Begin)
+    $got = 0
+    while ($got -lt $Count) { $n = $Stream.Read($buf, $got, $Count - $got); if ($n -le 0) { throw 'the file ended early' }; $got += $n }
+    return , $buf
+}
+
+function Read-PantheonEeLogTextKept {
+    # (2026-12-18, incremental reading) EE.log as Read-PantheonEeLogText gives it, the same text, reading from the file
+    # only what was added since the last reading of the same log (see $script:EeLogKept). The searches of the text it
+    # gives keep what they found before (Get-PantheonEeMatches). $null when missing or unreadable.
+    param([string]$Path)
+    $k = $script:EeLogKept; $script:EeLogKept = $null
+    $prev = $script:EeLogScan; $script:EeLogScan = $null
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $text = $null; $same = $false; $keep = $null
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+        try {
+            $len = $fs.Length
+            if ($len -gt $script:EeMaxBytes) { return $null }
+            if ($k -and $k.path -ceq $Path -and $k.version -eq $script:EeParserVersion -and $k.bytes -gt 0 -and $len -ge $k.bytes) {
+                $same = ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At 0 -Count $k.head.Length)) -ceq [Convert]::ToBase64String($k.head)) -and
+                    ([Convert]::ToBase64String((Read-PantheonEeBytes -Stream $fs -At ($k.bytes - $k.tail.Length) -Count $k.tail.Length)) -ceq [Convert]::ToBase64String($k.tail))
+            }
+            if ($same) {
+                $more = Read-PantheonEeBytes -Stream $fs -At $k.bytes -Count ([int]($len - $k.bytes))
+                $rest = $script:EeUtf8.GetString($more)   # it begins after a line feed: on a character's first byte
+                $sb = New-Object System.Text.StringBuilder ($k.cut + $rest.Length)
+                $text = $sb.Append($k.text, 0, $k.cut).Append($rest).ToString()
+                $lastLf = [array]::LastIndexOf($more, [byte]10)
+                $bytes = $(if ($lastLf -ge 0) { $k.bytes + $lastLf + 1 } else { $k.bytes })
+                $keep = @{ bytes = $bytes; head = $k.head; tail = $(if ($bytes -eq $k.bytes) { $k.tail } else { Read-PantheonEeBytes -Stream $fs -At ($bytes - [Math]::Min(4096, $bytes)) -Count ([int][Math]::Min(4096, $bytes)) }) }
+                $script:EeLogStats.part++
+            } else {
+                $all = Read-PantheonEeBytes -Stream $fs -At 0 -Count ([int]$len)
+                $sr = New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $all)), $script:EeUtf8)   # as Read-PantheonEeLogText reads it
+                $text = $sr.ReadToEnd()
+                # Kept only for UTF-8 (a log in another encoding, by its byte order mark, is read whole each time).
+                if ($sr.CurrentEncoding.CodePage -eq 65001) {
+                    $bytes = [array]::LastIndexOf($all, [byte]10) + 1
+                    if ($bytes -gt 0) {
+                        $hl = [int][Math]::Min(4096, $bytes); $head = New-Object byte[] $hl; [array]::Copy($all, 0, $head, 0, $hl)
+                        $tail = New-Object byte[] $hl; [array]::Copy($all, $bytes - $hl, $tail, 0, $hl)
+                        $keep = @{ bytes = [long]$bytes; head = $head; tail = $tail }
+                    }
+                }
+                $script:EeLogStats.full++
+            }
+        } finally { $fs.Dispose() }
+    } catch { return $null }
+    $cut = $text.LastIndexOf([char]"`n") + 1
+    if ($keep) { $keep.path = $Path; $keep.text = $text; $keep.cut = $cut; $keep.version = $script:EeParserVersion; $script:EeLogKept = $keep }
+    $base = $null
+    if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches } }
+    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base }
+    return $text
+}
+
+function Get-PantheonEeLogReadStats {
+    # (2026-12-18) For the test suite: how the log was read so far in this runspace (see $script:EeLogStats). -Reset
+    # also forgets the log kept.
+    param([switch]$Reset)
+    if ($Reset) { $script:EeLogKept = $null; $script:EeLogScan = $null; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
+    return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
 }
 
 function ConvertFrom-PantheonEeTradeItems {
@@ -1969,6 +2248,32 @@ function Update-PantheonEeReread {
 # asked, and the helper does one thing at a time: the overlay's news waited. A file is now read again only when it has
 # changed. What is given out is shared between calls: its readers only read it.
 $script:EeSessionFiles = @{}
+# (2026-12-18, the lead's roadmap) The sessions kept here took about fifteen times their JSON in memory as
+# ConvertFrom-Json's objects, and more each time one was turned into JSON again (an answer to the page): 25 made-up
+# files of 14 MB held 210 MB, and each session sent took 13 MB more. They are now read by helper/PantheonJson.cs
+# (Read-PantheonEeSessionFile): dictionaries with names compared without case, in the same order, each name and text
+# kept once, that read and turn into JSON again as the objects did (the test suite compares). When it cannot be
+# compiled, the files are read as before.
+$script:EeSessionJson = $null   # $true: compiled; $false: could not be
+
+function Read-PantheonEeSessionFile {
+    # A kept session file as the light form above; as Read-PantheonJsonFile reads it when that cannot be had. $null
+    # when the file cannot be read.
+    param([string]$Path)
+    if ($null -eq $script:EeSessionJson) {
+        $script:EeSessionJson = $false
+        try {
+            if (-not ('Pantheon.SessionJson' -as [type])) {
+                $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonJson.cs'), $script:EeUtf8)
+                Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.Web.Extensions'
+            }
+            $script:EeSessionJson = $true
+        } catch { }
+    }
+    if (-not $script:EeSessionJson) { return (Read-PantheonJsonFile -Path $Path) }
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try { return [Pantheon.SessionJson]::Read([System.IO.File]::ReadAllText($Path, $script:EeUtf8)) } catch { return $null }
+}
 
 function Get-PantheonEeSessions {
     # (2026-12-15) -Told: a list that is told what was read (see Read-PantheonJsonFile), for the mission ledger's kept
@@ -1992,7 +2297,7 @@ function Get-PantheonEeSessions {
         $kept = $script:EeSessionFiles[$f.FullName]
         $data = $(if ($kept -and $kept.stamp -ceq $stamp) { $kept.data } else { $null })
         if (-not $data) {
-            $data = Read-PantheonJsonFile -Path $f.FullName
+            $data = Read-PantheonEeSessionFile -Path $f.FullName
             # A file that could not be read just now is not kept as such: it is tried again next time.
             if ($data) { $script:EeSessionFiles[$f.FullName] = @{ stamp = $stamp; data = $data } }
         }
@@ -2090,7 +2395,7 @@ function Update-PantheonEeLogRead {
     param($Settings, [long]$NowMs = 0)
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMsA })
     $path = Get-PantheonEeLogPath
-    $text = Read-PantheonEeLogText -Path $path
+    $text = Read-PantheonEeLogTextKept -Path $path   # (2026-12-18) only what was added since the last reading is read
     if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
     $session = ConvertFrom-PantheonEeLog -Text $text
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
@@ -2151,6 +2456,8 @@ function Get-PantheonEeField {
     # A field of an activity that may be missing: sessions saved before a field existed are read back without it.
     param($Object, [string]$Name)
     if ($null -eq $Object) { return $null }
+    # (2026-12-18) A kept session's dictionaries (Read-PantheonEeSessionFile) have ContainsKey, not Contains.
+    if ($Object -is [System.Collections.Generic.Dictionary[string, object]]) { if ($Object.ContainsKey($Name)) { return $Object[$Name] }; return $null }
     if ($Object -is [System.Collections.IDictionary]) { if ($Object.Contains($Name)) { return $Object[$Name] }; return $null }
     $p = $Object.PSObject.Properties[$Name]
     if ($p) { return $p.Value }
@@ -2993,4 +3300,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonEeKnownWords, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

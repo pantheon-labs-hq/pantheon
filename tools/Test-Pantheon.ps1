@@ -3031,6 +3031,82 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'EE.log read fast: the extract read back, and the same log with CR LF line ends, give the same session both ways' { $x = Get-PantheonEeEvidence -Text $eeText; $crlf = ($eeText -replace "`r`n", "`n") -replace "`n", "`r`n"; (& $elJson (ConvertFrom-PantheonEeLog -Text $x)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $x -EveryLine)) -and (& $elJson (ConvertFrom-PantheonEeLog -Text $crlf)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $crlf -EveryLine)) -and (Get-PantheonEeEvidence -Text $crlf) -ceq (Get-PantheonEeEvidence -Text $crlf -EveryLine) -and @((ConvertFrom-PantheonEeLog -Text $crlf).activities).Count -eq 7 }
     Test-Check 'EE.log read fast: the trades and the purchases read on their own (as the live companion does) are the same both ways' { $t1 = @(ConvertFrom-PantheonEeTrades -Text $eeText -StartMs 0); $t2 = @(ConvertFrom-PantheonEeTrades -Text $eeText -StartMs 0 -EveryLine); $t1.Count -eq 2 -and (& $elJson $t1) -ceq (& $elJson $t2) -and (& $elJson @(ConvertFrom-PantheonEePurchases -Text $eeText -StartMs 0)) -ceq (& $elJson @(ConvertFrom-PantheonEePurchases -Text $eeText -StartMs 0 -EveryLine)) }
     Test-Check 'EE.log read fast: every pattern the readers use could be taken apart into rules with a word each (none had to be tried on every line)' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ seen = @($script:EeRules.Keys).Count; unread = @($script:EeRules.Keys | Where-Object { $null -eq $script:EeRules[$_] }).Count; slow = $script:EeEveryLinePatterns.Count; why = @($script:EeEveryLineWhy.Keys | ForEach-Object { $script:EeEveryLineWhy[$_] + ' in ' + $_.Substring(0, [Math]::Min(60, $_.Length)) }); main = (Get-PantheonEeRules -Pattern $script:EeLineRx) } }; if ($r.slow -or $r.unread) { throw ('tried on every line: ' + ($r.why -join '; ')) }; $r.seen -ge 7 -and $r.main.alts.Count -gt 40 -and $r.main.altWords.Count -eq $r.main.alts.Count -and @($r.main.altWords | Where-Object { @($_).Count -lt 1 }).Count -eq 0 -and @($r.main.words) -ccontains 'OnAgentCreated /Npc/' -and @($r.main.words | Where-Object { $_.Length -lt 3 }).Count -eq 0 -and $r.main.gap -eq 'one' }
+    # (2026-12-18, incremental reading) The log read in parts, as the helper's readings read it (Read-PantheonEeLogTextKept:
+    # only what was added since the last reading is read, and the searches keep what they found before), against the
+    # same file read whole: the same text, session record and evidence extract at every step. A made-up log (the
+    # fixture played four times, a line with a two-byte character in it) grows in pieces cut in the middle of a line,
+    # inside the character and at a line's end; then a change where the last reading ended, a shorter file and a new
+    # game start are each read whole again.
+    $incRun = {
+        $mod = Get-Module Pantheon.EeLog
+        $lines = $eeText -split "`n"
+        $head = ($lines[0..1] -join "`n") + "`n"; $body = ($lines[2..($lines.Count - 1)] -join "`n").TrimEnd() + "`n"
+        $sb = New-Object System.Text.StringBuilder; [void]$sb.Append($head)
+        for ($r = 0; $r -lt 4; $r++) { $off = $r * 4000; [void]$sb.Append([regex]::Replace($body, '(?m)^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $off).ToString() + '.' + $m.Groups[2].Value })) }
+        $enc = New-Object System.Text.UTF8Encoding($false)
+        $all = New-Object 'System.Collections.Generic.List[byte]'
+        $all.AddRange($enc.GetBytes($sb.ToString()))
+        $mid = $all.IndexOf([byte]10, [int]($all.Count / 2)) + 1
+        $two = [byte[]]@(0xC3, 0xA9)   # one character in two bytes
+        $all.InsertRange($mid, [byte[]]($enc.GetBytes('4100.000 Sys [Info]: MadeUp place caf') + $two + $enc.GetBytes(" here`n")))
+        $bytes = $all.ToArray()
+        $inChar = [array]::IndexOf($bytes, [byte]0xC3) + 1
+        $atEnd = [array]::IndexOf($bytes, [byte]10, [int]($bytes.Length * 0.85)) + 1
+        $cuts = @([int]($bytes.Length * 0.45), $inChar, [int]($bytes.Length * 0.7), $atEnd, $atEnd, $bytes.Length)
+        $path = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-inc-' + [guid]::NewGuid().ToString('N') + '.log')
+        $out = [ordered]@{ steps = 0; same = 0; problems = (New-Object System.Collections.ArrayList); stats = $null; full = $null }
+        $compare = {
+            param([string]$what)
+            $t1 = Read-PantheonEeLogTextKept -Path $path
+            $t2 = & $mod { param($p) Read-PantheonEeLogText -Path $p } $path
+            $out.steps++
+            $ok = ($t1 -ceq $t2) -and ((& $elJson (ConvertFrom-PantheonEeLog -Text $t1)) -ceq (& $elJson (ConvertFrom-PantheonEeLog -Text $t2))) -and ((Get-PantheonEeEvidence -Text $t1) -ceq (Get-PantheonEeEvidence -Text $t2))
+            if ($ok) { $out.same++ } else { [void]$out.problems.Add($what) }
+        }
+        try {
+            [void](Get-PantheonEeLogReadStats -Reset)
+            $at = 0
+            foreach ($c in $cuts) { $fs = [IO.File]::Open($path, 'Append'); $fs.Write($bytes, $at, $c - $at); $fs.Close(); $at = $c; & $compare "grown to $c bytes" }
+            $out.stats = Get-PantheonEeLogReadStats
+            # a byte changed just before where the last reading's whole lines ended: read whole
+            $lastLf = [array]::LastIndexOf($bytes, [byte]10); $changed = [byte[]]$bytes.Clone(); $changed[$lastLf - 20] = [byte][char]'Q'
+            [IO.File]::WriteAllBytes($path, $changed); & $compare 'changed where it was read'
+            [IO.File]::WriteAllBytes($path, $bytes[0..([int]($bytes.Length * 0.3))]); & $compare 'shorter'
+            $secs = [regex]'(UTC: \w{3} \w{3} +\d{1,2} \d{2}:\d{2}:)(\d{2})'   # the game started a second later
+            $other = $enc.GetBytes($secs.Replace($enc.GetString($bytes), { param($m) $m.Groups[1].Value + (([int]$m.Groups[2].Value + 1) % 60).ToString('00') }, 1))
+            [IO.File]::WriteAllBytes($path, [byte[]]($other + $enc.GetBytes("4200.000 Sys [Info]: MadeUp more`n"))); & $compare 'a new game start'
+            $out.full = (Get-PantheonEeLogReadStats).full
+        } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [void](Get-PantheonEeLogReadStats -Reset) }
+        return [pscustomobject]$out
+    }
+    $incOut = & $incRun
+    Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 }
+    Test-Check 'EE.log read in parts (2026-12-18): a change where the last reading ended, a shorter file and a new game start are each read whole, and still give what a whole reading gives' { $incOut.full -eq 4 -and $incOut.same -eq 9 }
+    Test-Check 'EE.log read in parts (2026-12-18): the main line pattern keeps its matches (its reach is told: white space and the two name sets that stop at a quote); the trade pattern, whose "." takes in line feeds, keeps none' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ main = (Get-PantheonEeReach -Pattern $script:EeLineRx); trade = @($script:EeRules.Keys | Where-Object { $_ -like '(?ms)*accept this trade*' } | ForEach-Object { Get-PantheonEeReach -Pattern $_ }) } }; $null -ne $r.main -and @($r.main.stops).Count -eq 2 -and @($r.main.stops) -ccontains '"' -and $r.trade.Count -ge 1 -and @($r.trade | Where-Object { $null -ne $_ }).Count -eq 0 }
+    # (2026-12-18) The kept sessions as dictionaries (Read-PantheonEeSessionFile, helper/PantheonJson.cs) against
+    # ConvertFrom-Json's objects, on a session made from the fixture (its trades, purchases and conquests too): the
+    # same JSON when turned into JSON again (the page's answer), the same fields with names in any case, the same
+    # kinds of number, and less memory for twenty copies.
+    $sjOut = & {
+        $s = ConvertFrom-PantheonEeLog -Text $eeText
+        $path = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-session-' + [guid]::NewGuid().ToString('N') + '.json')
+        try {
+            [IO.File]::WriteAllText($path, ($s | ConvertTo-Json -Depth 30), (New-Object System.Text.UTF8Encoding($false)))
+            $a = Read-PantheonEeSessionFile -Path $path
+            $b = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+            $act = @(Get-PantheonEeField $a 'activities')
+            $held = { param($make) [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $h0 = [GC]::GetTotalMemory($true); $keep = @(1..20 | ForEach-Object { & $make }); [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $h1 = [GC]::GetTotalMemory($true); [void]$keep.Count; return ($h1 - $h0) }
+            [pscustomobject]@{
+                type = $a.GetType().FullName; compiled = [bool]('Pantheon.SessionJson' -as [type])
+                json10 = (($a | ConvertTo-Json -Depth 10 -Compress) -ceq ($b | ConvertTo-Json -Depth 10 -Compress)); json40 = (($a | ConvertTo-Json -Depth 40 -Compress) -ceq ($b | ConvertTo-Json -Depth 40 -Compress))
+                fields = ($a.displayName -ceq $b.displayName) -and ($a.STARTEDAT -eq $b.startedAt) -and ($act.Count -eq @($b.activities).Count) -and ($act.Count -gt 3) -and (@($a.trades).Count -eq @($b.trades).Count) -and ($null -eq $a.noSuchField)
+                kinds = (($a.startedAt.GetType().Name -ceq $b.startedAt.GetType().Name) -and ((Get-PantheonEeField $act[0] 'startedAt').GetType().Name -ceq $b.activities[0].startedAt.GetType().Name))
+                light = (& $held { Read-PantheonEeSessionFile -Path $path }); heavy = (& $held { [IO.File]::ReadAllText($path) | ConvertFrom-Json })
+                missing = (Read-PantheonEeSessionFile -Path ($path + '.none'))
+            }
+        } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+    }
+    Test-Check 'EE.log kept sessions (2026-12-18): read as dictionaries (helper/PantheonJson.cs) they give the JSON ConvertFrom-Json''s objects give, the same fields in any case and kinds of number, and take less memory' { $sjOut.compiled -and $sjOut.type -like 'System.Collections.Generic.Dictionary*' -and $sjOut.json10 -and $sjOut.json40 -and $sjOut.fields -and $sjOut.kinds -and $sjOut.light -lt $sjOut.heavy -and $null -eq $sjOut.missing }
     $elEdge = "`n   `n`n  20.000 Sys [Info]: squadCount=3`n" +                       # empty lines and white space before the time
         "30.000 Script [Info]: squadCount=2 EndOfMatch.lua: Mission Failed`n" +      # two rules' words on one line: the pattern's earlier rule wins
         "35.000 Sys [Info]: Mission name: squadCount=7 here`n" +                    # an earlier rule's word without that rule, a later rule matches
