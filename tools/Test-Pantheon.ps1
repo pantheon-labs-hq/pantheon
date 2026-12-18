@@ -5852,6 +5852,20 @@ info={
     Test-Check 'Live (2026-12-13): a relay is headed to; the Simulacrum is a place, not a mission' {
         ($simEv -contains 'Heading to Strata Relay (Earth)') -and -not ($simEv -like 'Mission chosen*') -and ($simEv -contains 'In the Simulacrum') -and
         $sim.activity.kind -eq 'hub' -and $sim.activity.name -eq 'Simulacrum' -and -not ($simEv -like 'Mission started*') }
+    # (plan 62, "Accept proposal") The enemy types the Simulacrum loads, kept once each for the hit check; none outside it.
+    Add-PantheonLiveLines -Live $sim -Lines @('41.000 Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/Grineer/MadeUp/MadeUpLancerAgent',
+        '42.000 Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/Corpus/MadeUp/MadeUpCrewmanAgent',
+        '43.000 Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/Grineer/MadeUp/MadeUpLancerAgent')
+    $simView = Get-PantheonLiveView -Live $sim
+    $simOut = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $simOut -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '15.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location EarthHUB',
+        '16.000 Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/Grineer/MadeUp/MadeUpLancerAgent')
+    Test-Check 'Live (plan 62): the Simulacrum keeps each enemy type it loads once, in order, for the hit check; a hub keeps none' {
+        $se = @($simView.activity.simEnemies)
+        $se.Count -eq 2 -and $se[0].path -eq '/Lotus/Types/Enemies/Grineer/MadeUp/MadeUpLancerAgent' -and $se[1].path -like '*MadeUpCrewmanAgent' -and [long]$se[1].at -gt [long]$se[0].at -and
+        $null -eq (Get-PantheonLiveView -Live $simOut).activity.simEnemies -and
+        (Get-PantheonLiveLineRule -Line '41.000 Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/Grineer/MadeUp/MadeUpLancerAgent') -eq 'simEnemy' }
     # (2026-12-13, the owner's banners) Nightwave acts by the game's own names and targets; one the table lacks; Air
     # Support's find.
     Test-Check 'Live (2026-12-13): Nightwave acts named as the banner names them (Energizing, Eximus Eliminator XIX, Rifle Offense), with targets' {
@@ -10627,6 +10641,7 @@ info={
     }
     # Numbers from labelled Arsenal pictures (made-up label files in the test's own data folder).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Arsenal.psm1') -Force
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Colosseum.psm1') -Force
     $arsDir = Join-Path (Join-Path $env:PANTHEON_HOME 'trainer') 'snapshots'
     [void](New-Item -ItemType Directory -Path $arsDir -Force)
     $arsField = { param($kind, $name, $says, $x, $y) '{"kind":"' + $kind + '","name":"' + $name + '","says":"' + $says + '","read":"","origin":"owner","fx":' + $x + ',"fy":' + $y + ',"fw":0.03,"fh":0.016}' }
@@ -10676,6 +10691,25 @@ info={
         $hr.Count -eq 1 -and $h.layout -eq 'Body hits' -and $h.confirmed -eq $true -and $ns.Count -eq 3 -and $ns[0].text -eq '1,437' -and $ns[0].colour -eq 'white' -and $ns[0].by -eq 'reader' -and
         $ns[1].text -eq '2.9K' -and $ns[1].colour -eq 'yellow' -and $ns[1].by -eq 'owner' -and $ns[2].text -eq '799' -and $ns[2].colour -eq 'cyan' -and $ns[2].by -eq 'owner' -and
         (Invoke-TestRequest -Path '/api/hits').Status -eq 401
+    }
+    # (plan 62, "Accept proposal") The Colosseum: the Trainer's lessons and each finished recording's counts, read-only.
+    $coloRoot = Join-Path $env:PANTHEON_HOME 'trainer'
+    foreach ($cn in '20261201-100000', '20261202-100000', '20261203-100000', 'not-a-recording') { [void](New-Item -ItemType Directory -Path (Join-Path $coloRoot $cn) -Force) }
+    & $arsWrite '..\20261201-100000\session.json' '{"session":"20261201-100000","startedAt":1764583200000,"stoppedAt":1764583800000,"coverage":{"kills":3,"barFrames":"40","colours":{"armour":4,"<x>":9},"dots":{"Toxin":1},"buckets":[1,2,3],"names":{"Made Up Lancer":5},"fightDps":[1]}}'
+    & $arsWrite '..\20261202-100000\session.json' '{ broken'
+    & $arsWrite '..\20261203-100000\session.json' '{"session":"20261203-100000","startedAt":1764756000000,"stoppedAt":1764756600000,"coverage":{"kills":2,"buckets":[0,0,5]}}'
+    & $arsWrite '..\not-a-recording\session.json' '{"coverage":{"kills":100}}'
+    Test-Check 'Colosseum: the lessons and each recording''s counts (newest first, no enemy names), a recording without a tally counted apart; needs the token' {
+        $co = (Invoke-TestRequest -Path '/api/colosseum' -Headers $auth).Body | ConvertFrom-Json
+        $rs = @($co.recordings)
+        $co.installed -eq $true -and @($co.lessons).Count -gt 5 -and $rs.Count -eq 2 -and $rs[0].session -eq '20261203-100000' -and $rs[0].counts.kills -eq 2 -and
+        $rs[1].counts.kills -eq 3 -and $rs[1].counts.barFrames -eq 40 -and $rs[1].counts.colours.armour -eq 4 -and -not $rs[1].counts.colours.PSObject.Properties['<x>'] -and
+        -not $rs[1].counts.PSObject.Properties['names'] -and -not $rs[1].counts.PSObject.Properties['fightDps'] -and $co.noTally -eq 1 -and
+        (Invoke-TestRequest -Path '/api/colosseum').Status -eq 401
+    }
+    Test-Check 'Colosseum: with no Trainer folder it says not installed, with the lessons' {
+        $none = Get-PantheonColosseum -Settings ([pscustomobject]@{ DataRoot = (Join-Path $env:PANTHEON_HOME 'no-such-folder'); RepoRoot = $repoRoot })
+        $none.installed -eq $false -and @($none.recordings).Count -eq 0 -and @($none.lessons).Count -gt 5
     }
     Test-Check 'arsenal pictures: the Punch Through row is read' {
         $rec = (& $arsRecord '1700000000031' 'Arsenal' 'true' @((& $arsField 'Value' 'Selected Item Name (Primary Weapon)' 'TEST BOW' 0.823 0.117), (& $arsField 'Label' 'h' 'PRIMARY' 0.823 0.5), (& $arsField 'Label' 'l' 'Punch Through' 0.823 0.52), (& $arsField 'Value' 'v' '2.2' 0.945 0.52))) | ConvertFrom-Json

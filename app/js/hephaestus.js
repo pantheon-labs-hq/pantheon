@@ -2460,10 +2460,33 @@ function renderHephaestus() {
     if (!w) return;   // (the caller writes the "pick a weapon" line)
     historyWrap.replaceChildren(...(typeof huginnItemHistory === 'function' ? [huginnItemHistory({ id, name: w.name, category: '' })] : []));
   };
+  // (plan 62, the owner's "Accept proposal" of 2026-12-18) The enemies the Simulacrum loaded, from the live reader
+  // (its simEnemies, with the EE.log setting on), named from the wiki's table: one click makes one the target.
+  // Asked again at most every 20 s while the hit check is drawn; nothing when the helper's live reader is off.
+  const hitSim = { at: 0, list: null };
+  function hitSimulacrum(redraw) {
+    if (typeof PantheonSimulacrum === 'undefined' || !wiki || !wiki.enemies) return null;
+    if (Date.now() - hitSim.at > 20000) {
+      hitSim.at = Date.now();
+      api('/api/live').then(d => {
+        const sim = [d && d.activity, d && d.previous].find(a => a && a.kind === 'hub' && a.name === 'Simulacrum' && Array.isArray(a.simEnemies) && a.simEnemies.length);
+        const list = sim ? PantheonSimulacrum.named(sim.simEnemies, PantheonSimulacrum.enemyIndex(wiki.enemies)) : null;
+        if (JSON.stringify(list) !== JSON.stringify(hitSim.list)) { hitSim.list = list; redraw(); }
+      }, () => {});
+    }
+    if (!hitSim.list || !hitSim.list.length) return null;
+    return el('div', {},
+      el('h3', {}, 'Spawned in the Simulacrum'),
+      el('p', { class: 'dim' }, 'The enemies the game loaded in the Simulacrum, from its log. Pick one to check against it.'),
+      el('div', { class: 'row-actions' }, ...hitSim.list.map(e => e.known
+        ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-pressed': String(forge.target.name === e.key), onclick: () => { targetBox.value = e.key; targetUpdate(); } }, e.name + (e.faction ? ' (' + e.faction + ')' : ''))
+        : el('span', { class: 'dim', title: e.path }, e.name + ' (not in the wiki\'s enemy table)'))));
+  }
   function drawHits(w, r) {
     const enemy = wiki && wiki.enemies && wiki.enemies[forge.target.name];
     const head = el('h2', {}, 'Hit check (Simulacrum)');
-    if (!enemy) { hitWrap.replaceChildren(head, el('p', { class: 'dim' }, 'Pick an enemy and its level under "Target and conditions" to compare the damage numbers you see on it.')); return; }
+    const simPick = hitSimulacrum(() => drawHits(w, r));
+    if (!enemy) { hitWrap.replaceChildren(head, ...(simPick ? [simPick] : []), el('p', { class: 'dim' }, 'Pick an enemy and its level under "Target and conditions" to compare the damage numbers you see on it.')); return; }
     const target = PantheonWeapon.scaleEnemy(enemy, forge.target.level, forge.target.steelPath);
     // One set of rows per attack of the mode (a weapon with several attacks shows a number for each).
     const parts = r.attacks ? r.attacks.map(a => ({ name: a.name, result: a.result })) : [{ name: '', result: r }];
@@ -2509,6 +2532,7 @@ function renderHephaestus() {
 
     hitWrap.replaceChildren(head,
       el('p', {}, 'Test the build in the Simulacrum and type the damage numbers you see. Pantheon says which hits it expected.'),
+      ...(simPick ? [simPick] : []),
       el('ol', {},
         // (s54) The level to spawn at is the target's own; the Simulacrum's limit is said when it is in the way.
         (() => {

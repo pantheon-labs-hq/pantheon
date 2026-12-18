@@ -1,14 +1,14 @@
-// Pantheon engine: the Simulacrum live mode's core (wave G [65]): which enemies the Simulacrum loaded, read from the
-// game's log, matched to the WARFRAME Wiki's enemy table so a hit check can be offered against what is on the floor.
-// Pure: it takes log lines the caller already has (EE.log is read-only, and only with the eelog setting on) and returns
-// names; nothing is captured, saved or sent. The owner paused the Simulacrum work on 2026-11-23; this part needs no
-// decision of his and is not shown on any page yet.
+// Pantheon engine: the Simulacrum's spawned enemies (wave G [65], plan 62): which enemies the Simulacrum loaded, read
+// from the game's log, matched to the WARFRAME Wiki's enemy table so the hit check can be offered against what is on
+// the floor. Pure: it takes log lines or paths the caller already has (EE.log is read-only, and only with the eelog
+// setting on) and returns names; nothing is captured, saved or sent. The owner lifted his pause of 2026-11-23 for this
+// light step only (2026-12-18, "Accept proposal"); reading the screen while he shoots stays paused.
 //
 // The log line (seen by the live watch in the owner's log, 2026-12-13, handoff note; made-up lines in the tests):
 //   "<seconds> Sys [Info]: Queueing enemy resource load for: /Lotus/Types/Enemies/<faction>/.../<Agent>"
-// Whether it is also written in other missions was not checked: only the lines after the Simulacrum was entered and before
-// the next place are taken as its spawns. Entering is told by the live reader ("In the Simulacrum": an MT_ASSASSINATION sync
-// with an empty location, entered from the Sanctuary); here the caller passes the stretch of lines inside it.
+// Whether it is also written in other missions was not checked: the live reader (helper/Pantheon.Live.psm1) keeps only
+// the ones that come while the place is the Simulacrum ("In the Simulacrum": an MT_ASSASSINATION sync with an empty
+// location, entered from the Sanctuary) and sends their paths as the activity's simEnemies.
 'use strict';
 
 (function (global) {
@@ -26,29 +26,37 @@
     return out;
   }
   // The wiki's enemy table (enemies.json's data: { <name>: { General: { Name, InternalName, Faction } } }) as
-  // path -> { name, faction }. A path some enemies share keeps the first name.
+  // path -> { key (the table's own key, as the hit check's enemy list uses it), name, faction }. A path some enemies
+  // share keeps the first name.
   function enemyIndex(table) {
     const map = new Map();
     for (const [key, row] of Object.entries((table && table.data) || table || {})) {
       const g = row && row.General;
       const path = g && typeof g.InternalName === 'string' ? g.InternalName : '';
-      if (path && !map.has(path)) map.set(path, { name: String(g.Name || key), faction: String(g.Faction || '') });
+      if (path && !map.has(path)) map.set(path, { key, name: String(g.Name || key), faction: String(g.Faction || '') });
     }
     return map;
   }
   // What the Simulacrum loaded, named: [{ path, at, name, faction, known }]. An unknown path gets its last part in words
   // ("CorpusEliteRifleman" -> "Corpus Elite Rifleman") and known false. Props, drones and specters the table lacks stay
   // unknown, never guessed.
-  function spawned(lines, index) {
-    return enemyLoads(lines).map(e => {
+  function spawned(lines, index) { return named(enemyLoads(lines), index); }
+  // The same for paths already picked out (the live reader's simEnemies: [{ path, at }] or bare paths), each once.
+  function named(loads, index) {
+    const seen = new Set(), out = [];
+    for (const raw of loads || []) {
+      const e = typeof raw === 'string' ? { path: raw, at: null } : raw && typeof raw.path === 'string' ? { path: raw.path, at: raw.at == null ? null : Number(raw.at) } : null;
+      if (!e || !/^\/Lotus\/Types\/Enemies\//.test(e.path) || seen.has(e.path)) continue;
+      seen.add(e.path);
       const hit = index && index.get(e.path);
-      if (hit) return Object.assign({}, e, hit, { known: true });
+      if (hit) { out.push(Object.assign({}, e, hit, { known: true })); continue; }
       const leaf = e.path.split('/').pop().replace(/Agent$|Avatar$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-      return Object.assign({}, e, { name: leaf, faction: '', known: false });
-    });
+      out.push(Object.assign({}, e, { key: '', name: leaf, faction: '', known: false }));
+    }
+    return out;
   }
 
-  const api = { LOAD, enemyLoads, enemyIndex, spawned };
+  const api = { LOAD, enemyLoads, enemyIndex, spawned, named };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonSimulacrum = api;
 })(typeof window !== 'undefined' ? window : globalThis);

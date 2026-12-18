@@ -32,6 +32,19 @@
     const cur = JSON.parse(x.responseText), l = C.lessons(cur, {}, null);
     return l.of === cur.tasks.length && l.of > 5 && cur.tasks.every(t => typeof t.metric === 'string' && Number(t.target) >= 0);
   });
+  T('colosseum (plan 62): the Thoth tab adds the recordings up field by field and counts the lessons over all of them and over the newest alone', () => {
+    const data = { installed: true, noTally: 2, lessons: curriculum.tasks, recordings: [
+      { session: 'b', startedAt: 2000, stoppedAt: 2500, counts: { barFrames: 30, kills: 4, colours: { armour: 6 }, dots: { Toxin: 3 }, buckets: [2, 0, 1] } },
+      { session: 'a', startedAt: 1000, stoppedAt: 1500, counts: { barFrames: 20, kills: 2, colours: { armour: 6, health: 1 }, buckets: [0, 2, 1, 2] } },
+      { session: 'bad' }] };
+    const v = C.view(data), all = id => v.all.tasks.find(t => t.id === id), last = id => v.last.tasks.find(t => t.id === id);
+    const s = C.sum([{ kills: 1, buckets: [1] }, { kills: '2', buckets: [0, 3], dots: { Heat: 2 } }, null, { kills: -5 }]);
+    return v.installed && v.recordings === 2 && v.noTally === 2 && v.lastAt === 2500 && all('see-bar').have === 50 && all('see-bar').done && !last('see-bar').done
+      && all('kill').have === 6 && all('kill').done && last('kill').have === 4 && !last('kill').done && all('armour').have === 12 && last('armour').have === 6
+      && all('toxin').have === 3 && all('toxin').done && all('fills').have === 4 && last('fills').have === 1 && v.all.current === null && v.last.current === 'see-bar'
+      && s.kills === 3 && s.buckets[0] === 1 && s.buckets[1] === 3 && s.dots.Heat === 2
+      && C.view(null).installed === false && C.view({ installed: true, lessons: curriculum.tasks }).last === null && C.view({ installed: true }).all.of === 0;
+  });
 })(window.PantheonTest);
 
 (function (T) {
@@ -51,5 +64,12 @@
     return got.length === 2 && got[0].name === 'Heavy Gunner' && got[0].faction === 'Grineer' && got[0].known && got[0].at === 120.511
       && got[1].name === 'Corpus Elite Rifleman' && !got[1].known && got[1].faction === '' && S.enemyIndex(table).size === 1
       && S.spawned(null, null).length === 0 && S.enemyLoads(['Queueing enemy resource load for: /Lotus/Types/Enemies/X/YAgent'])[0].at === null;
+  });
+  T('simulacrum (plan 62): the live reader\'s paths named for the hit check with the table\'s own key; each once; not an enemy path left out', () => {
+    const idx = S.enemyIndex({ 'Heavy Gunner (Grineer)': { General: { Name: 'Heavy Gunner', Faction: 'Grineer', InternalName: '/Lotus/Types/Enemies/Grineer/Desert/Avatars/MadeUpHeavyGunnerAgent' } } });
+    const got = S.named([{ path: '/Lotus/Types/Enemies/Grineer/Desert/Avatars/MadeUpHeavyGunnerAgent', at: 5 }, '/Lotus/Types/Enemies/Corpus/MadeUp/MadeUpCrewmanAgent',
+      { path: '/Lotus/Types/Enemies/Grineer/Desert/Avatars/MadeUpHeavyGunnerAgent', at: 9 }, { path: '/Lotus/Types/Props/Barrel' }, null, 7], idx);
+    return got.length === 2 && got[0].key === 'Heavy Gunner (Grineer)' && got[0].name === 'Heavy Gunner' && got[0].known && got[0].at === 5
+      && got[1].key === '' && got[1].name === 'Made Up Crewman' && !got[1].known && got[1].at === null && S.named(null, idx).length === 0;
   });
 })(window.PantheonTest);

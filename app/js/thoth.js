@@ -8,7 +8,7 @@
 // fitted thing needs and the config lacks, empty slots, low ranks): thothFrames. Uses main.js (el, account, wiki, loadWiki, gameDataWaiting,
 // plainDetails, swapMain), hephaestus.js (buildForgeIndex, forgeBuilds, loadForgeBuilds, forgeFromSaved,
 // forgeFromEquipped, redrawForge), ledger-ui.js (ledgerTools, ledgerEngineBuild) and omoikane.js (omoikaneBuildList,
-// omoikaneEquippedSaved).
+// omoikaneEquippedSaved). The Colosseum tab is thoth-colosseum.js's.
 'use strict';
 
 const thothState = { key: '', rows: null, running: null, target: 'Heavy Gunner', filter: '', show: 'all', sort: 'fix', asked: false, wikiAsked: false, open: {} };
@@ -274,7 +274,10 @@ function renderThoth() {
   if (typeof forgeBuilds !== 'undefined' && forgeBuilds === null && !thothState.asked) { thothState.asked = true; loadForgeBuilds().then(thothRedraw); }
   const idx = buildForgeIndex();
   if (typeof subTabs !== 'function') return parts.concat(thothWeapons(idx));
-  parts.push(subTabs('thoth', [{ id: 'weapons', label: 'Weapons', draw: () => thothWeapons(idx) }, { id: 'frames', label: 'Warframes', draw: () => thothFrames(idx) }]));
+  // (plan 62) The Colosseum tab (thoth-colosseum.js): the Trainer's lessons, only where the Trainer has been used.
+  const tabs = [{ id: 'weapons', label: 'Weapons', draw: () => thothWeapons(idx) }, { id: 'frames', label: 'Warframes', draw: () => thothFrames(idx) }];
+  if (typeof colosseumShown === 'function' && colosseumShown()) tabs.push({ id: 'colosseum', label: 'Colosseum', draw: () => thothColosseum() });
+  parts.push(subTabs('thoth', tabs));
   return parts;
 }
 

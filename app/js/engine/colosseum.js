@@ -3,8 +3,9 @@
 // Get-PantheonTaskCount, Get-PantheonTrainerTasks), so a slim view inside Pantheon can show the same progress.
 // Pure: no file, screen or network access. It reads the trainer's curriculum (trainer/curriculum.json: tasks with id,
 // title, how, metric, target, perBucket) and a session summary (the trainer's tally: kills, barFrames, colours.armour,
-// dots.Toxin, buckets [fill tenths], ...). Nothing here captures the screen: the owner pinned the Colosseum
-// (2026-11-23) and its scope is his to set; this is only the part every scope needs.
+// dots.Toxin, buckets [fill tenths], ...). Nothing here captures the screen. The owner set its scope on 2026-12-18
+// ("Accept proposal", plan 62): progress only, read-only from the Trainer's folder (the helper's /api/colosseum gives
+// the lessons and each finished recording's counts), in a tab of Thoth, shown only where the Trainer has been used.
 'use strict';
 
 (function (global) {
@@ -54,7 +55,33 @@
     return { tasks, done: tasks.filter(t => t.done).length, of: tasks.length, current: cur ? cur.id : null };
   }
 
-  const api = { valueAt, metric, taskCount, lessons };
+  // Recordings' counts added up (the trainer's Add-PantheonTrainerSummary, the counted fields only): numbers field by
+  // field, colours / dots / statuses name by name, buckets tenth by tenth.
+  function sum(list) {
+    const out = { colours: {}, dots: {}, statuses: {}, buckets: [] };
+    const n = v => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x > 0 ? x : 0; };
+    for (const c of list || []) {
+      if (!c || typeof c !== 'object') continue;
+      for (const [k, v] of Object.entries(c)) {
+        if (k === 'buckets') (Array.isArray(v) ? v : []).slice(0, 10).forEach((b, i) => { out.buckets[i] = (out.buckets[i] || 0) + n(b); });
+        else if (k === 'colours' || k === 'dots' || k === 'statuses') { for (const [g, x] of Object.entries(v || {})) out[k][g] = (out[k][g] || 0) + n(x); }
+        else if (typeof v !== 'object') out[k] = (out[k] || 0) + n(v);
+      }
+    }
+    return out;
+  }
+  // The Colosseum tab's figures from /api/colosseum ({ installed, lessons, recordings [{ session, startedAt, stoppedAt,
+  // counts }] newest first, noTally }): the lessons over every recording, and over the newest one alone.
+  // { installed, recordings, noTally, all, last (null with no recording), lastAt }.
+  function view(data) {
+    const d = data || {}, recs = Array.isArray(d.recordings) ? d.recordings.filter(r => r && r.counts) : [];
+    const cur = Array.isArray(d.lessons) ? d.lessons : [];
+    return { installed: !!d.installed, recordings: recs.length, noTally: Math.max(0, Number(d.noTally) || 0),
+      all: lessons(cur, sum(recs.map(r => r.counts)), null), last: recs.length ? lessons(cur, recs[0].counts, null) : null,
+      lastAt: recs.length ? Number(recs[0].stoppedAt || recs[0].startedAt) || null : null };
+  }
+
+  const api = { valueAt, metric, taskCount, lessons, sum, view };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonColosseum = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2149,6 +2149,7 @@ function Get-PantheonLiveLineRule {
     }
     if ($Line.Contains(' trade') -or $Line.Contains('Purchase') -or $Line.Contains('Conversation option') -or $Line.Contains('Vendor.swf') -or $Line.Contains('DialogWithCards') -or $Line.Contains('Manifest) starting')) { return 'trade' }
     if ($Line.Contains('OnAgentCreated /Npc/')) { return 'agent' }
+    if ($Line.Contains('Queueing enemy resource load for: /Lotus/Types/Enemies/')) { return 'simEnemy' }
     if ($Line.Contains(' has new player: ')) { return 'newPlayer' }
     if ($Line.Contains(' - changing anim controller to ')) { return 'frameKind' }
     if ($Line.Contains(' from a level ')) { return 'acolyteLevel' }
@@ -2231,6 +2232,22 @@ function Add-PantheonLiveLines {
                         $gi = $ag.enemyInfo[$kk]
                         if ($ns.eximus) { $gi.eximus++ }
                         if ($ns.level -lt $gi.levelMin) { $gi.levelMin = $ns.level }; if ($ns.level -gt $gi.levelMax) { $gi.levelMax = $ns.level }
+                    }
+                }
+            }
+        }
+        # (plan 62, the owner's "Accept proposal" of 2026-12-18) In the Simulacrum the game names each enemy type it loads
+        # ("Queueing enemy resource load for: /Lotus/Types/Enemies/..."): kept once each, for Hephaestus's hit check to offer.
+        if ($line.Contains('Queueing enemy resource load for: /Lotus/Types/Enemies/')) {
+            $sa = $Live.activity
+            if ($sa -and $sa.kind -eq 'hub' -and $sa.name -eq 'Simulacrum') {
+                $qm = [regex]::Match($line, 'Queueing enemy resource load for:\s*(?<p>/Lotus/Types/Enemies/[A-Za-z0-9_/]{3,200})')
+                if ($qm.Success) {
+                    if (-not $sa.Contains('simEnemies')) { $sa['simEnemies'] = New-Object System.Collections.ArrayList }
+                    $qp = $qm.Groups['p'].Value
+                    if ($sa['simEnemies'].Count -lt 200 -and -not @($sa['simEnemies'] | Where-Object { $_.path -eq $qp }).Count) {
+                        $qat = [long]0; $sm = [regex]::Match($line, '^[^\d\s]{0,3}\s*(\d+\.\d+)\s'); if ($sm.Success) { $qat = ConvertTo-PantheonLiveMs -Live $Live -Seconds ([double]::Parse($sm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)) }
+                        [void]$sa['simEnemies'].Add(@{ path = $qp; at = $qat })
                     }
                 }
             }
@@ -3913,6 +3930,8 @@ function Get-PantheonLiveView {
             enemies = @($a.enemies.Keys | Sort-Object { -$a.enemies[$_] }, { $_ } | ForEach-Object { [ordered]@{ kind = $_; count = $a.enemies[$_] } })
             # (2026-12-16) The kills and their rate (Get-PantheonLiveKillRate).
             kills = $(if ($a.Contains('pop')) { $kr = Get-PantheonLiveKillRate -Activity $a -NowMs $(if ($a.Contains('endedAt') -and $a['endedAt']) { [long]$a['endedAt'] } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }); if ($kr) { [ordered]@{ kills = $kr.kills; exact = $kr.exact; perMin = $kr.perMin; lastMin = $kr.lastMin; text = $kr.text } } else { $null } } else { $null })
+            # (plan 62) The enemy types the Simulacrum loaded, first first: [{ path; at }].
+            simEnemies = $(if ($a.Contains('simEnemies')) { @($a['simEnemies'] | ForEach-Object { [ordered]@{ path = $_.path; at = $_.at } }) } else { $null })
             enemyInfo = $(if ($a.enemyInfo -and $a.enemyInfo.Count) { $ei = [ordered]@{}; foreach ($k in ($a.enemyInfo.Keys | Sort-Object)) { $x = $a.enemyInfo[$k]; $ei[$k] = [ordered]@{ name = $x.name; eximus = $x.eximus; levelMin = $x.levelMin; levelMax = $x.levelMax } }; $ei } else { $null })
             siphons = $(if ($a.siphons -and $a.siphons.started) { [ordered]@{ started = $a.siphons.started; done = $a.siphons.done; lost = $a.siphons.lost } } else { $null })
             # The running siphons' health, oldest first (pct $null until read); larvlings: Kuva Larvlings seen.

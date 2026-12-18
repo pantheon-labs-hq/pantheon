@@ -72,7 +72,9 @@
     ],
     thoth: [
       { id: 'weapons', label: 'Weapons', words: 'weapon faults' },
-      { id: 'frames', label: 'Warframes', words: 'warframe faults' }
+      { id: 'frames', label: 'Warframes', words: 'warframe faults' },
+      // (plan 62) Only where the Pantheon Trainer has been used (thoth-colosseum.js); elsewhere Thoth opens on its first tab.
+      { id: 'colosseum', label: 'Colosseum', words: 'trainer lessons progress recordings' }
     ],
     ganesha: [
       { id: 'goals', label: 'Goals', words: 'goals targets' },

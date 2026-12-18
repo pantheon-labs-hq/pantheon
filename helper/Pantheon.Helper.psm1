@@ -27,6 +27,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Builds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Friends.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Colosseum.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overframe.psm1') -Force   # (2026-12-18) a build saved on Overframe, read from its page (before NewsBrowser: it loads that module again)
@@ -3376,6 +3377,10 @@ function Invoke-PantheonApi {
         '/api/hits' {
             # Damage numbers from the trainer's labelled Simulacrum pictures (labels only), for the hit check.
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ readings = @(Get-PantheonHitReadings -Settings $State.Settings) })
+        }
+        '/api/colosseum' {
+            # (plan 62) The Trainer's lessons and each recording's counts, read-only, for Thoth's Colosseum tab.
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonColosseum -Settings $State.Settings)
         }
         '/api/samples' {
             Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes((Get-PantheonSamplesJson -Settings $State.Settings)))
