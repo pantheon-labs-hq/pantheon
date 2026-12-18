@@ -39,3 +39,8 @@ html[data-tour="on"] #cephalonRoot { display: none; }
 .tour-offer.tour-right { right: 16px; align-items: flex-end; } .tour-offer.tour-left { left: 16px; align-items: flex-start; }
 .tour-offer .tour-box { position: static; }
 .tour-offer .tour-mark { position: static; transition: none; }
+/* With the assistant on, the offer sits beside its mark (44px and a gap), not on it; while its panel is open the offer
+   steps aside, so the question box and its Ask button can be used (bug hunt 3, BH3-017). */
+body:has(#cephalonRoot > .ceph-mark) .tour-offer.tour-right { right: 72px; }
+body:has(#cephalonRoot > .ceph-mark) .tour-offer.tour-left { left: 72px; }
+body:has(#cephalonRoot > .ceph-panel) .tour-offer { display: none; }

@@ -337,6 +337,28 @@
     } finally { await S.done(); }
   }));
 
+  T('Tour (BH3-017, 052): the offer has its own mute, says so in plain words, steps aside for the assistant (beside its mark, hidden under its panel), and stops coming after three showings', inTurn(async () => {
+    const S = standIn();
+    try {
+      const s = memStore();
+      ok(typeof P.offerShown === 'function', 'the showings are counted');
+      ok(!P.offerAnswered(s)); P.offerShown(s); P.offerShown(s); ok(!P.offerAnswered(s)); P.offerShown(s);
+      ok(P.offerAnswered(s), 'three showings count as offered');
+      tourOffer();
+      const offer = document.getElementById('tourOffer');
+      ok(offer, 'offered'); eq(localStorage.getItem('pantheon.tour.offerShown'), '1');
+      ok(!/button in the corner/.test(offer.textContent), 'no word of a button that is not there');
+      const mute = document.getElementById('tourOfferMute');
+      ok(mute, 'a mute button in the offer'); mute.click();
+      ok(P.isMuted(localStorage) && mute.getAttribute('aria-pressed') === 'true', 'muted before the tour speaks');
+      const ceph = S.add(el('div', { id: 'cephalonRoot', class: 'ceph-root ceph-right' }, el('button', { class: 'ceph-mark', type: 'button' }, 'M')));
+      ok(getComputedStyle(offer).right !== '16px', 'beside the assistant\'s mark, not on it (right is ' + getComputedStyle(offer).right + ')');
+      ceph.replaceChildren(el('section', { class: 'ceph-panel' }, 'panel'));
+      eq(getComputedStyle(offer).display, 'none');
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-021): the English script is read by an English voice on a computer in another language; the exact English locale first', () => {
     const v = (name, lang, def) => ({ name, lang, localService: true, default: !!def });
     eq(P.pickVoice([v('Hedda', 'de-DE', true), v('Zira', 'en-US')], 'de-DE').name, 'Zira');

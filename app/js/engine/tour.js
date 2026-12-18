@@ -37,7 +37,9 @@
     { id: 'bye', title: 'That\'s the tour', text: 'That\'s the tour. I\'ll put things back as they were. You can take it again any time from the bottom of the Start menu.' }
   ];
 
-  const KEYS = { muted: 'pantheon.tour.muted', offer: 'pantheon.tour.offer' };
+  const KEYS = { muted: 'pantheon.tour.muted', offer: 'pantheon.tour.offer', offerShown: 'pantheon.tour.offerShown' };
+  // The first-run offer left unanswered is shown this many times, then counts as offered (bug hunt 3, BH3-017).
+  const OFFER_TIMES = 3;
 
   // Whether a stop belongs to this layout ('desktop' or 'pages'), and to this state of the local AI (on or off).
   function fits(stop, layout, aiOn) { return (!stop.only || stop.only === (layout === 'desktop' ? 'desktop' : 'pages')) && (!stop.ai || !!aiOn); }
@@ -144,8 +146,10 @@
   function write(store, key, value) { try { if (store) store.setItem(key, value); return true; } catch (e) { return false; } }
   const isMuted = store => read(store, KEYS.muted) === '1';   // the voice is on unless muted
   const setMuted = (store, muted) => write(store, KEYS.muted, muted ? '1' : '0');
-  const offerAnswered = store => !!read(store, KEYS.offer);
+  const shownTimes = store => parseInt(read(store, KEYS.offerShown), 10) || 0;
+  const offerAnswered = store => !!read(store, KEYS.offer) || shownTimes(store) >= OFFER_TIMES;
+  const offerShown = store => write(store, KEYS.offerShown, String(shownTimes(store) + 1));
   const answerOffer = (store, answer) => write(store, KEYS.offer, answer === 'took' ? 'took' : 'declined');
 
-  global.PantheonTour = { STOPS, KEYS, fits, textFor, step, keyAction, run, place, pickVoice, isMuted, setMuted, offerAnswered, answerOffer };
+  global.PantheonTour = { STOPS, KEYS, fits, textFor, step, keyAction, run, place, pickVoice, isMuted, setMuted, offerAnswered, offerShown, answerOffer };
 })(typeof window !== 'undefined' ? window : globalThis);

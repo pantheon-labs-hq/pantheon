@@ -328,15 +328,29 @@ function tourEntryMount() {
 }
 
 function tourOfferClose() { const o = document.getElementById('tourOffer'); if (o) o.remove(); }
+// The offer's own mute button: the tour speaks from its first words, so the voice can be turned off before it starts
+// (the offer named "the button in the corner", which is not there until the tour runs; bug hunt 3, BH3-052).
+function tourOfferMuteDraw(button) {
+  const muted = PantheonTour.isMuted(tourStore());
+  button.replaceChildren(muted ? '\u{1F507} Voice off' : '\u{1F50A} Voice on');
+  button.setAttribute('aria-pressed', String(muted));
+  button.title = muted ? 'The tour will show its words without speaking. Click to hear it.' : 'The tour speaks aloud. Click to mute it.';
+}
+// The offer sits beside the assistant's mark, and steps aside while the assistant's panel is open (tour.css). Left
+// unanswered it comes back on the next starts, three times in all (bug hunt 3, BH3-017).
 function tourOffer() {
-  if (PantheonTour.offerAnswered(tourStore()) || document.getElementById('tourOffer') || document.documentElement.dataset.tour === 'on') return;   // not over a tour, nor one starting (BH3-014)
+  if (PantheonTour.offerAnswered(tourStore()) || document.getElementById('tourOffer') || document.documentElement.dataset.tour === 'on') return;
+  PantheonTour.offerShown(tourStore());
   const side = tourSide();
   const answer = took => { PantheonTour.answerOffer(tourStore(), took ? 'took' : 'declined'); tourOfferClose(); if (took) tourStart(); };
+  const mute = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourOfferMute', onclick: () => { PantheonTour.setMuted(tourStore(), !PantheonTour.isMuted(tourStore())); tourOfferMuteDraw(mute); } });
+  tourOfferMuteDraw(mute);
   const offer = el('div', { class: 'tour-offer tour-' + side, id: 'tourOffer' },
     el('section', { class: 'tour-box tour-offer-box', role: 'dialog', 'aria-labelledby': 'tourOfferTitle' },
       el('div', { class: 'tour-head' }, el('strong', { id: 'tourOfferTitle' }, 'New to Pantheon?')),
-      el('p', { class: 'tour-text' }, 'I can show you around its main parts in about two minutes. I speak aloud, and the button in the corner mutes me.'),
+      el('p', { class: 'tour-text' }, 'I can show you around its main parts in about two minutes. I speak aloud: turn my voice off here, or with the speaker button during the tour.'),
       el('div', { class: 'tour-buttons' },
+        mute,
         el('button', { class: 'btn btn-main', type: 'button', onclick: () => answer(true) }, 'Take the tour'),
         el('button', { class: 'btn btn-quiet', type: 'button', title: 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
     el('div', { class: 'tour-mark tour-mark-rest', 'aria-hidden': 'true' }, '\u25c8'));
