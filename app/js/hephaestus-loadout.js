@@ -531,7 +531,10 @@ function forgeLoadoutSide(idx) {
       forgeLoadoutFocusGives(),
       // (s57) The school's tree of ways, as in the game (focus-tree.js).
       (() => { const sc = own || (f && f.active) || ''; return sc && typeof focusTreeScreen === 'function' ? focusTreeScreen(sc, { compact: true }) : null; })(),
-      el('p', { class: 'dim' }, 'Pantheon has no screen for choosing ways yet. What each way does is in Mímir.'));
+      // (Wave G [55]) Choosing ways is the Operator tab's Focus plan.
+      (() => { const sc = own || (f && f.active) || ''; return sc && typeof focusPlanBox === 'function' && typeof operatorForge !== 'undefined' ? el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-quiet', type: 'button', 'data-lo-focus-plan': sc,
+        onclick: () => { operatorForge.school = sc; if (typeof operatorForgeKeep === 'function') operatorForgeKeep(); forgeOpenTab = 'operator'; forgeLoadout.back = true; forgeLoadoutKeep(); redrawForge(); } }, 'Plan ' + sc + '\'s ways on the Operator tab')) : null; })(),
+      el('p', { class: 'dim' }, 'The Operator tab plans which ways to unlock and what they cost. What each way does is in Mímir.'));
   }
   const thing = forgeLoadoutThing(slot);
   if (slot === 'parazon' && (!thing || !thing.own)) {
@@ -783,13 +786,16 @@ function forgeLoadoutOperator() {
   const amp = ampItem && Object.keys(amps).length ? A.fromOwned(amps, ampItem.parts || [], ampItem.name) : null;
   const ampWords = amp ? (amp.whole || [amp.prism, amp.scaffold].filter(Boolean).join(' + ')) + (amp.brace ? ', with the ' + amp.brace : '') : ampItem ? ampItem.name : 'none on';
   const up = (typeof gameFiles !== 'undefined' && gameFiles && gameFiles.ExportUpgrades) || {}, antiques = A.artifactMods(up.ExportUpgrades || []);
-  const focus = account.summary.focus || null, school = focus && A.SCHOOLS.includes(focus.active) ? focus.active : '';
+  // (Wave G, open-gaps "the Operator tab follows the account's active school, not a loadout's own") The loadout's own
+  // Focus school when it names one (each in-game loadout keeps its own), else the one the account has on.
+  const focus = account.summary.focus || null, loSchool = forgeLoadout && forgeLoadout.lo && A.SCHOOLS.includes(forgeLoadout.lo.focus) ? forgeLoadout.lo.focus : '';
+  const school = loSchool || (focus && A.SCHOOLS.includes(focus.active) ? focus.active : '');
   const art = school && antiques.length ? A.artifactFromAccount(op, antiques, school) : null;
   const opArcs = (op.arcanes || []).map(s => { const hit = A.arcanes(arcTable, 'Operator').find(x => x.id === s.type); return hit ? hit.name : ''; }).filter(Boolean);
   const row = (label, value) => el('p', {}, el('b', {}, label + ': '), value);
   const open = el('button', { class: 'btn btn-main', type: 'button', 'data-lo-operator': '1', onclick: () => {
     if (typeof operatorForge === 'undefined') return;
-    Object.assign(operatorForge, amp ? { prism: amp.prism || '', scaffold: amp.scaffold || '', whole: amp.whole || '', brace: amp.brace || '' } : {}, art ? { school: art.school, artifactMods: art.artifactMods, artifactArcane: art.artifactArcane } : {},
+    Object.assign(operatorForge, amp ? { prism: amp.prism || '', scaffold: amp.scaffold || '', whole: amp.whole || '', brace: amp.brace || '' } : {}, school ? { school } : {}, art ? { school: art.school, artifactMods: art.artifactMods, artifactArcane: art.artifactArcane } : {},
       opArcs.length ? { opArcanes: [opArcs[0] || '', opArcs[1] || ''] } : {}, { from: 'From your loadout screen: the Operator\'s gear as your account has it on.' });
     if (typeof operatorForgeKeep === 'function') operatorForgeKeep();
     forgeOpenTab = 'operator'; forgeLoadout.back = true; forgeLoadoutKeep(); redrawForge();
@@ -797,10 +803,11 @@ function forgeLoadoutOperator() {
   return [el('div', { class: 'lo-operator', 'data-lo-operator-tab': '1' },
     row(op.drifter ? 'Drifter' : 'Operator', op.drifter ? 'the Drifter is the one you play' : 'the Operator is the one you play'),
     row('Amp', ampWords),
+    row('Focus school', school ? school + (loSchool ? ' (this loadout\'s)' : ' (the one you have on)') : 'none in use'),
     row('Tektolyst Artifact', art ? school + ': ' + (art.artifactMods.filter(Boolean).join(', ') || 'no mods') + (art.artifactArcane ? '; ' + art.artifactArcane : '') : school ? 'none fitted for ' + school : 'no Focus school in use'),
     row('Arcanes', opArcs.length ? opArcs.join(', ') : 'none'),
     el('div', { class: 'row-actions' }, open),
-    el('p', { class: 'dim lo-tab-note' }, 'The game keeps one Operator set for every loadout, so this tab is the same whichever loadout is chosen.'))];
+    el('p', { class: 'dim lo-tab-note' }, 'The game keeps one Amp and one pair of Operator arcanes for every loadout; the Tektolyst Artifact shown is the one of this loadout\'s Focus school.'))];
 }
 
 function renderForgeLoadout() {

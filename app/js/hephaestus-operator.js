@@ -73,7 +73,11 @@ function renderOperatorForge() {
   const fAcc = (account && account.summary && account.summary.focus) || null, school = A.SCHOOLS.includes(S.school) ? S.school : (fAcc && A.SCHOOLS.includes(fAcc.active) ? fAcc.active : '');
   const gearAcc = (account && account.summary && account.summary.operator) || null;
   const fitted = S.artifactMods.map(n => antiques.find(x => x.name === n)).filter(Boolean).map(x => ({ mod: x.record, rank: A.artifactRank(gearAcc, x) }));
-  const hasWays = !!(fAcc && Array.isArray(fAcc.ways) && fAcc.ways.length), ways = hasWays && !S.focusOff && school ? A.focusWays(up.ExportFocusUpgrades || [], fAcc.ways, school) : [];
+  // (Wave G [55]) An account with an empty Focus list has nothing unlocked: nothing is counted (it no longer reads as
+  // "no account"). With "count my plans" on (focus-tree.js), the school's plan is counted as if done.
+  const knownWays = fAcc && Array.isArray(fAcc.ways) ? fAcc.ways : null, planOn = typeof focusPlanCounting === 'function' && focusPlanCounting(school);
+  const hasWays = !!knownWays || planOn, counted = typeof focusWaysCounted === 'function' ? focusWaysCounted(up.ExportFocusUpgrades || [], knownWays, school) : (knownWays || []);
+  const ways = hasWays && !S.focusOff && school ? A.focusWays(up.ExportFocusUpgrades || [], counted, school) : [];
   const O = A.operatorSum(fitted, ways), anySum = fitted.length > 0 || ways.length > 0;
   const b = A.build(amps, Object.assign({}, S, { sum: anySum ? O.sum : null }));
   if (!b.main && !b.alt) { parts.push(el('p', { class: 'dim' }, 'Pick a prism, a scaffold or a whole Amp to see its numbers.')); }
@@ -111,10 +115,10 @@ function renderOperatorForge() {
       S.artifactArcane && A.ARTIFACT_ARCANES[S.artifactArcane] ? el('p', { class: 'dim' }, S.artifactArcane + ' at rank 5: ' + A.ARTIFACT_ARCANES[S.artifactArcane] + ' It waits on something in a mission, so it is not in the numbers.') : null,
       el('p', { class: 'dim' }, 'The artifact\'s mods take no capacity and are counted at the rank you hold them at (their top rank when your account has none fitted). Each belongs to a school, shown in brackets; your five come from ' + O.unique + (O.unique === 1 ? ' school.' : ' schools.')));
     if (hasWays) { const tick = el('input', { type: 'checkbox', id: 'op-focus-on' }); tick.checked = !S.focusOff; tick.addEventListener('change', () => set({ focusOff: !tick.checked }));
-      parts.push(el('p', {}, tick, el('label', { for: 'op-focus-on' }, ' Count the Focus ways you have unlocked: ' + (school ? school + '\'s, and every waybound you have made universal (' + ways.length + ' on).' : 'pick a school first.')))); }
+      parts.push(el('p', {}, tick, el('label', { for: 'op-focus-on' }, (planOn ? ' Count the Focus ways of your plan (as if it were done): ' : ' Count the Focus ways you have unlocked: ') + (school ? school + '\'s, and every waybound you have made universal (' + ways.length + ' on).' : 'pick a school first.') + (knownWays && !knownWays.length && !planOn ? ' Your account has none unlocked yet.' : '')))); }
     else parts.push(el('p', { class: 'dim' }, 'Your Focus ways are read from your account data; there is none here yet, so no Focus way is counted.'));
     // (s57) The school's tree of ways as the game lays it out (focus-tree.js).
-    if (school && typeof focusTreeScreen === 'function') { const tree = focusTreeScreen(school); if (tree) parts.push(el('h3', {}, school + '\'s ways'), tree); }
+    if (school && typeof focusTreeScreen === 'function') { const tree = focusTreeScreen(school, { plan: true, redraw: operatorForgeRedraw }); if (tree) parts.push(el('h3', {}, school + '\'s ways'), tree, typeof focusPlanBox === 'function' ? focusPlanBox(school, operatorForgeRedraw) : null); }
     parts.push(el('div', { class: 'comp-cards', 'data-operator-cards': '4' },
       opCard('Operator health', num(st.health), 'its own ' + A.OPERATOR_BASE.health), opCard('Operator shields', num(st.shields), 'its own ' + A.OPERATOR_BASE.shields),
       opCard('Operator armour', num(st.armor), 'its own ' + A.OPERATOR_BASE.armor), opCard('Tauron Strike', pctOf(st.initialCharge), 'charge it starts a mission with')));

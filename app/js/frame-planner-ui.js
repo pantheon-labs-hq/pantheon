@@ -210,9 +210,11 @@ function frameFocus() {
   // (s57, the owner: "Focus with nothing unlocked should not count") Only the ways the account has unlocked count, at
   // their ranks. No way unlocked, or no account read (no Focus list known), counts nothing.
   const known = typeof account !== 'undefined' && account && account.summary && account.summary.focus && Array.isArray(account.summary.focus.ways) ? account.summary.focus.ways : null;
-  const ways = known || [];
-  const key = school + '|' + table.length + '|' + (known ? ways.length + ':' + ways.reduce((n, w) => n + (Number(w.level) || 0), 0) : 'none');
-  if (frameFocusKept.key !== key) { frameFocusKept.key = key; frameFocusKept.value = A && school && table.length ? Object.assign(A.focusForWarframe(table, ways, school), { fromAccount: !!known }) : { school: '', effects: [], words: [], fromAccount: false }; }
+  // (Wave G [55]) With "count my plans" on (the Operator tab's Focus plan, focus-tree.js), the school's plan as if done.
+  const plan = typeof focusPlanCounting === 'function' && focusPlanCounting(school);
+  const ways = typeof focusWaysCounted === 'function' ? focusWaysCounted(table, known, school) : (known || []);
+  const key = school + '|' + table.length + '|' + (known ? known.length + ':' + known.reduce((n, w) => n + (Number(w.level) || 0), 0) : 'none') + '|' + (plan ? focusPlanSig() : '');
+  if (frameFocusKept.key !== key) { frameFocusKept.key = key; frameFocusKept.value = A && school && table.length ? Object.assign(A.focusForWarframe(table, ways, school), { fromAccount: !!known, fromPlan: plan }) : { school: '', effects: [], words: [], fromAccount: false, fromPlan: false }; }
   return frameFocusKept.value;
 }
 function frameFocusPick(v) {
@@ -223,7 +225,8 @@ function frameFocusPick(v) {
 // What the school gives a weapon, as buffs to tick (off at first, as the game's Arsenal shows none): Naramon's melee
 // critical chance (a mod's percent), Madurai's Phoenix Talons (every physical type, like IPS mods).
 function frameFocusWeaponBuffs() {
-  return frameFocus().effects.filter(e => e.target === 'weapon').map(e => e.stat === 'critChance'
+  // (Wave G: Void Fuel's ammo efficiency is a weapon number with no buff to tick: given in words, not here.)
+  return frameFocus().effects.filter(e => e.target === 'weapon' && (e.stat === 'critChance' || e.stat === 'physical')).map(e => e.stat === 'critChance'
     ? { ability: e.name, kind: 'critChance', how: 'critMod', amount: e.value, only: e.only || '', on: false, words: 'Focus way' + (e.note ? ', ' + e.note : '') + ', added to the mods\' critical chance' }
     : { ability: e.name, kind: 'damage', how: 'physical', amount: e.value, only: e.only || '', on: false, words: 'Focus way, all mission long; added to the physical mods' });
 }
@@ -232,7 +235,12 @@ function frameFocusLine(e) {
   const pct = v => '+' + Math.round(v * 1000) / 10 + '%';
   const what = e.stat === 'armor' ? '+' + Math.round(e.value) + ' armour' : e.stat === 'energy' ? '+' + Math.round(e.value) + ' energy' : e.stat === 'energyRegen' ? '+' + e.value + ' energy a second'
     : e.stat === 'strength' ? pct(e.value) + ' Ability Strength' : e.stat === 'duration' ? pct(e.value) + ' Ability Duration' : e.stat === 'castSpeed' ? pct(e.value) + ' casting speed'
-    : e.stat === 'critChance' ? pct(e.value) + ' melee critical chance' : e.stat === 'physical' ? pct(e.value) + ' physical damage on its weapons (not abilities)' : pct(e.value) + ' ' + e.stat;
+    : e.stat === 'critChance' ? pct(e.value) + ' melee critical chance' : e.stat === 'physical' ? pct(e.value) + ' physical damage on its weapons (not abilities)'
+    // (Wave G [55]) The five ways that were words only.
+    : e.stat === 'shieldRegen' ? pct(e.value) + ' shield regeneration' : e.stat === 'shieldDelay' ? Math.round(e.value * 1000) / 10 + '% shield regeneration delay'
+    : e.stat === 'ammoEfficiency' ? pct(e.value) + ' ammo efficiency' : e.stat === 'firstAbilityDamage' ? pct(e.value) + ' damage on the first ability'
+    : e.stat === 'freeCast' ? 'an ability cast free every ' + e.value + ' s' : e.stat === 'energyPickup' ? pct(e.value) + ' energy from each energy pickup'
+    : pct(e.value) + ' ' + e.stat;
   return e.name + ': ' + what + (e.note ? ' (' + e.note + ')' : '') + (e.always ? ', all mission long' : ', while it is up');
 }
 // The Warframe tab's Focus row: the school chosen and what it gives, with the ways not turned into numbers in words.
@@ -249,7 +257,7 @@ function frameFocusBox(redraw) {
   return el('div', { class: 'bench-note focus-box', 'data-focus-school': school || 'none' }, el('div', { class: 'bench-heading' }, 'FOCUS SCHOOL'), el('div', { class: 'row-actions' }, pick),
     school ? (lines.length ? el('ul', { class: 'lo-extra' }, ...lines) : el('p', { class: 'dim' }, (fx.fromAccount ? 'None of ' + school + '\'s ways you have unlocked changes these numbers.' : 'Nothing is counted: no unlocked way is known.'))) : null,
     school && fx.words.length ? el('details', { class: 'dim' }, el('summary', {}, 'Also from ' + school + ', not in the numbers (' + fx.words.length + ')'), el('ul', { class: 'lo-extra' }, ...fx.words.map(w => el('li', {}, el('b', {}, w.name + ': '), w.text)))) : null,
-    school ? el('p', { class: 'dim' }, 'Counted in "All on", not in "Arsenal": the game\'s upgrade screen shows no Focus way. ' + (fx.fromAccount ? 'Only the ways you have unlocked, at their ranks.' : 'Pantheon has no list of your unlocked ways (the account read has none), so nothing is counted.')) : null);
+    school ? el('p', { class: 'dim' }, 'Counted in "All on", not in "Arsenal": the game\'s upgrade screen shows no Focus way. ' + (fx.fromPlan ? 'Your Focus plan for ' + school + ', as if it were done (the Operator tab\'s plan; untick "Count my plans" there to count only what you have).' : fx.fromAccount ? 'Only the ways you have unlocked, at their ranks.' : 'Pantheon has no list of your unlocked ways (the account read has none), so nothing is counted.')) : null);
 }
 // The search options for one frame. kind: 'best' (one spoke's own climb), 'pick' (a quick fit) or 'wide'.
 function framePlannerOpts(idx, f, ownedOnly, extra) {

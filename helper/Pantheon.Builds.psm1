@@ -636,7 +636,7 @@ $script:PlexusGroups = [ordered]@{ aura = 1; integrated = 8; battle = 3; tactica
 function Get-PantheonBenchesPath { param($Settings) return (Join-Path $Settings.ConfigRoot 'benches.json') }
 
 function ConvertTo-PantheonBench {
-    # Checks one bench ('operator' or 'railjack') and returns a clean copy, or $null with the reason in
+    # Checks one bench ('operator', 'railjack' or 'focus') and returns a clean copy, or $null with the reason in
     # $script:LastBuildProblem.
     param([string]$Bench, $Value)
     $script:LastBuildProblem = $null
@@ -699,6 +699,36 @@ function ConvertTo-PantheonBench {
         }
         return $out
     }
+    if ($Bench -eq 'focus') {
+        # (Wave G [55], 2026-12-18) The Focus plans: per school the rank to reach for each way (0-3, the game's Level)
+        # and the waybound ways to make universal, by name; and whether the plans are counted in the numbers.
+        $out = [ordered]@{ plans = [ordered]@{}; count = ((Get-PantheonProperty $Value 'count') -eq $true) }
+        $plans = Get-PantheonProperty $Value 'plans'
+        foreach ($school in @('Madurai', 'Vazarin', 'Naramon', 'Zenurik', 'Unairu')) {
+            $p = $(if ($null -ne $plans) { Get-PantheonProperty $plans $school } else { $null })
+            if ($null -eq $p) { continue }
+            $want = [ordered]@{}
+            $given = Get-PantheonProperty $p 'want'
+            if ($null -ne $given) {
+                $wayNames = @($given.PSObject.Properties | ForEach-Object { $_.Name })
+                if ($wayNames.Count -gt 20) { return (& $fail 'Twenty ways a school at most') }
+                foreach ($wayName in $wayNames) {
+                    if ($wayName.Length -lt 1 -or $wayName -notmatch $script:BenchNamePattern) { return (& $fail 'Way names are plain words of up to 60 characters') }
+                    $wayRank = $given.$wayName
+                    if (-not (Test-PantheonNumber $wayRank 0 3)) { return (& $fail 'Ranks are 0 to 3') }
+                    $want[$wayName] = [int]$wayRank
+                }
+            }
+            $unbind = @()
+            foreach ($wayName in @(Get-PantheonProperty $p 'unbind')) {
+                if ($null -eq $wayName) { continue }
+                if ([string]$wayName -notmatch $script:BenchNamePattern -or $unbind.Count -ge 4) { return (& $fail 'Bad list of waybound ways') }
+                $unbind += [string]$wayName
+            }
+            if ($want.Count -gt 0 -or $unbind.Count -gt 0) { $out.plans[$school] = [ordered]@{ want = $want; unbind = @($unbind) } }
+        }
+        return $out
+    }
     return (& $fail 'Bad bench')
 }
 
@@ -711,15 +741,15 @@ function Get-PantheonBenches {
         if (-not (Test-Path -LiteralPath $candidate)) { continue }
         try {
             $data = [System.IO.File]::ReadAllText($candidate, $script:Utf8NoBom) | ConvertFrom-Json
-            $out = [ordered]@{ operator = $null; railjack = $null }
-            foreach ($b in 'operator', 'railjack') {
+            $out = [ordered]@{ operator = $null; railjack = $null; focus = $null }
+            foreach ($b in 'operator', 'railjack', 'focus') {
                 $given = Get-PantheonProperty $data $b
                 if ($null -ne $given) { $out[$b] = ConvertTo-PantheonBench -Bench $b -Value $given }
             }
             return $out
         } catch { continue }
     }
-    return [ordered]@{ operator = $null; railjack = $null }
+    return [ordered]@{ operator = $null; railjack = $null; focus = $null }
 }
 
 function Save-PantheonBench {
@@ -731,7 +761,7 @@ function Save-PantheonBench {
     $all[$Bench] = $clean
     $path = Get-PantheonBenchesPath -Settings $Settings
     if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
-    $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; savedAt = $NowMs; operator = $all.operator; railjack = $all.railjack }) -Depth 10
+    $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; savedAt = $NowMs; operator = $all.operator; railjack = $all.railjack; focus = $all.focus }) -Depth 10
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
     if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination ($path + '.prev') -Force }

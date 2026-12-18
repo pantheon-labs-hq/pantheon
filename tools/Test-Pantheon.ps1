@@ -7800,6 +7800,18 @@ info={
             $both.railjack.integrated[1].rank -eq 10 -and @($both.railjack.battle).Count -eq 3 -and $refused -and $after.operator.prism -eq 'Raplak Prism' -and $after.railjack.aura[0].rank -eq 5 -and
             (Invoke-TestRequest -Path '/api/benches/save' -Headers $auth).Status -eq 405 -and (Test-Path -LiteralPath (Join-Path $env:PANTHEON_CONFIG 'benches.json'))
     }
+    # (Wave G [55], 2026-12-18) The Focus plans are a third bench: per school the rank to reach for each way and the
+    # waybound ways to make universal, and whether the plans are counted. Made-up plans.
+    Test-Check 'Wave G: the Focus plans bench keeps each school''s ways (ranks 0-3) and waybound list with the "count" switch, drops an unknown school, refuses a bad rank or name, and leaves the Operator bench alone' {
+        $fp = Invoke-TestRequest -Path '/api/benches/save' -Method 'POST' -Headers $auth -Body '{"bench":"focus","value":{"plans":{"Madurai":{"want":{"Void Fuel":3,"Phoenix Talons":1},"unbind":["Inner Gaze"]},"Atlantis":{"want":{"Sea":1}}},"count":true,"sneaky":1}}'
+        $kept = ((Invoke-TestRequest -Path '/api/benches' -Headers $auth).Body | ConvertFrom-Json).benches
+        $badFocus = @('{"bench":"focus","value":{"plans":{"Zenurik":{"want":{"Wellspring":4}}}}}', '{"bench":"focus","value":{"plans":{"Zenurik":{"want":{"<b>":1}}}}}',
+            '{"bench":"focus","value":{"plans":{"Zenurik":{"unbind":["a","b","c","d","e"]}}}}')
+        $focusRefused = @($badFocus | Where-Object { (Invoke-TestRequest -Path '/api/benches/save' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
+        $fp.Status -eq 200 -and $kept.focus.count -eq $true -and $kept.focus.plans.Madurai.want.'Void Fuel' -eq 3 -and $kept.focus.plans.Madurai.want.'Phoenix Talons' -eq 1 -and
+            @($kept.focus.plans.Madurai.unbind).Count -eq 1 -and -not $kept.focus.plans.PSObject.Properties['Atlantis'] -and -not $kept.focus.PSObject.Properties['sneaky'] -and
+            $focusRefused -and $kept.operator.prism -eq 'Raplak Prism'
+    }
     # Plan 28 (s52): loadouts made in Pantheon (loadouts.json).
     $ownLoadout = { param($id, $name, $more) '{"id":"' + $id + '","name":"' + $name + '","focus":"Zenurik","slots":{"frame":{"itemId":"aaaaaaaaaaaaaaaaaaaaaaaa","type":"","config":1},"primary":{"itemId":"","type":"/Lotus/Weapons/Tenno/Rifle/Rifle","config":null},"melee":{"itemId":"","type":""},"nonsense":{"itemId":"bbbbbbbbbbbbbbbbbbbbbbbb"}}' + $more + '}' }
     Test-Check 'Pantheon loadouts: none at first; one is saved with only its checked slots, replaced by id and deleted; bad ones are refused' {

@@ -233,8 +233,25 @@
   // (Phoenix Spirit is left out: its words in the game data have no number ("|PERCENT|%") and the wiki has no such way.)
   // (s57) Power Transfer's Warframe half: "50% Casting Speed on switching to Warframe" (20s at its top rank, the wiki).
   FOCUS_FRAME['Power Transfer'] = [new RegExp(N2 + '% Casting Speed on switching to Warframe', 'i'), m => [{ target: 'ability', stat: 'castSpeed', how: 'percent', value: +m[1] / 100, conditional: true, note: 'after switching to the Warframe' }]];
-  const FOCUS_WORDS = ['Void Fuel', 'Void Strike', 'Guardian Break', 'Protective Sling', 'Inner Might', 'Energy Pulse',
-    'Opening Slam', 'Power Spike', 'Lethal Levitation', 'Poise', 'Reinforced Return', 'Last Gasp'];
+  // (Wave G [55], 2026-12-18) Five ways that were words only are numbers now, from the same game data words at the rank
+  // held. None of them changes a figure the Warframe tab already shows (shield regeneration, ammo efficiency, a damage
+  // boost to one ability, a free cast, energy pickups), so each is a number of its own, given on the page and not
+  // added into another figure (the engines skip a stat they do not hold):
+  //   Guardian Break (Vazarin): shield regeneration +150% and its delay -80% for 12 s after the Guardian Shell breaks.
+  //   Void Fuel (Madurai): +40% ammo efficiency for the Warframe's and Operator's weapons while Void Strike is up.
+  //   Void Strike (Madurai): the first ability spends all energy for +10% damage per percent spent: +1,000% from a full
+  //     pool, for 8 s, every 40 s.
+  //   Inner Might (Zenurik): one ability cast with no energy every 60 s.
+  //   Energy Pulse (Zenurik): energy pickups give +50% more, over 5 s.
+  FOCUS_FRAME['Guardian Break'] = [new RegExp('Shield Regeneration rate is increased by ' + N2 + '% and Regeneration Delay is reduced by ' + N2 + '%, for ' + N2 + 's', 'i'),
+    m => [{ target: 'frame', stat: 'shieldRegen', how: 'percent', value: +m[1] / 100, conditional: true, note: 'for ' + m[3] + ' s after the Guardian Shell breaks' },
+      { target: 'frame', stat: 'shieldDelay', how: 'percent', value: -m[2] / 100, conditional: true, note: 'for ' + m[3] + ' s after the Guardian Shell breaks' }]];
+  FOCUS_FRAME['Void Fuel'] = [new RegExp(N2 + '% Weapon Efficiency for Operator and Warframe', 'i'), m => [{ target: 'weapon', stat: 'ammoEfficiency', how: 'percent', value: +m[1] / 100, conditional: true, note: 'while Void Strike is up' }]];
+  FOCUS_FRAME['Void Strike'] = [new RegExp('increase damage for ' + N2 + 's\\. Deal ' + N2 + '% additional damage for every percentage of energy consumed\\. ' + N2 + 's cooldown', 'i'),
+    m => [{ target: 'ability', stat: 'firstAbilityDamage', how: 'percent', value: +m[2], conditional: true, note: 'the first ability, all energy spent from a full pool, for ' + m[1] + ' s every ' + m[3] + ' s', every: +m[3], lasts: +m[1] }]];
+  FOCUS_FRAME['Inner Might'] = [new RegExp('requires ' + N2 + 's to recharge', 'i'), m => [{ target: 'ability', stat: 'freeCast', how: 'every', value: +m[1], conditional: true }]];
+  FOCUS_FRAME['Energy Pulse'] = [new RegExp('Energy pickups grant ' + N2 + '% additional Energy over ' + N2 + 's', 'i'), m => [{ target: 'frame', stat: 'energyPickup', how: 'percent', value: +m[1] / 100, conditional: true, note: 'over ' + m[2] + ' s' }]];
+  const FOCUS_WORDS = ['Protective Sling', 'Opening Slam', 'Power Spike', 'Lethal Levitation', 'Poise', 'Reinforced Return', 'Last Gasp'];
   function focusForWarframe(table, unlocked, school) {
     const list = Array.isArray(unlocked) ? focusWays(table, unlocked, school)
       : (table || []).filter(r => r && r.name && POLARITY_SCHOOL[r.polarity] === school).map(r => ({ id: r.uniqueName, name: r.name, school, universal: false, level: ((r.levelStats || []).length || 1) - 1, lines: levelLines(r, ((r.levelStats || []).length || 1) - 1) }));
