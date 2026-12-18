@@ -5430,6 +5430,20 @@ info={
             (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: SurvivalMissionBonusObjective.lua: ModeState = 2 (SurvivalBonusObjectiveState)') -notlike 'miss:*' -and
             (Get-PantheonLiveLineRule -Line '1.0 Script [Info]: EntratiVoidVaults.lua: ModeState = 3 (ModeState)') -eq 'mode:state'
     }
+    # (2026-12-18, Wave B) The hub-started job and Ringway drives of the saved records' check above, read live: each has
+    # the settings its "Host entering plains" block gave (Steel Path by the aura, faction, levels), and the drive that
+    # follows a pick left in its hub is a drive from that hub, not the pick.
+    $hpL = New-PantheonLiveState -Path 'none'
+    $hpRuns = New-Object System.Collections.ArrayList
+    foreach ($ln in ($hubLog -split "\r?\n")) {
+        Add-PantheonLiveLines -Live $hpL -Lines @($ln)
+        if ($ln -match 'SyncAutoPopulatedConsumables for mission (MT_INTEL|MT_HIGHWAY)') { $x = $hpL.activity; [void]$hpRuns.Add("$($x.node) $($x.steelPath) $($x.faction) $($x.enemyLevels.min) $([bool]$x['client']) $($x.name)") }
+    }
+    Test-Check 'Live (2026-12-18): a job or Ringway drive started in a hub has its settings (Steel Path, faction, levels); a drive after a pick left in the hub is named from the hub' {
+        $want = 'TestNode22 True Tau Sentient 200 False TestNode22 - THE STEEL PATH|TestNode7 True Tau Sentient 170 False Highway from Lastbloom Lounge - THE STEEL PATH|' +
+            'TestNode11 True Tau Sentient 170 False Highway from Elder Rustgarden - THE STEEL PATH|TestNode8 True Tau Sentient 170 False Highway from Manifold 90-BF - THE STEEL PATH'
+        if (($hpRuns -join '|') -ne $want) { Write-Host "    $($hpRuns -join ' | ')" }
+        ($hpRuns -join '|') -eq $want }
     # (2026-12-18, Wave B) While its level loads that hub is no mission: a hub, loading; its sync line makes it the stay.
     $hubMid = "$($hubT.activity.kind)/$($hubT.activity.state)/$($hubT.activity.node)"
     Add-PantheonLiveLines -Live $hubT -Lines @('32.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location PeritaHub')

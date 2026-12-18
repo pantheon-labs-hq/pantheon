@@ -531,7 +531,7 @@ function Use-PantheonLiveClientInfo {
     param($Live, $A, [long]$At)
     if (-not $A -or -not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($At - [long]$Live.clientInfo.at) -gt 120000) { return }
     $ci = $Live.clientInfo; $Live['clientInfo'] = $null
-    $A['client'] = $true   # only a client's log has its MissionInfo in JSON
+    $A['client'] = -not ($ci.Contains('host') -and $ci['host'])   # only a client's log has its MissionInfo in JSON (a hub start's is the host's own)
     # (2026-12-18) The players whose Warframes came just before the start (the host's, a moment before): in the squad.
     if ($Live.Contains('preAvatars') -and $A.Contains('players')) {
         foreach ($pa in @($Live['preAvatars'])) { if (($At - [long]$pa.at) -le 30000 -and -not ($A.players -contains $pa.who)) { [void]$A.players.Add($pa.who) } }
@@ -552,6 +552,14 @@ function Use-PantheonLiveClientInfo {
         try { $md = ([string]$ci.meta -replace '\\"', '"') | ConvertFrom-Json } catch { $md = $null }
         if ($md -and $md.PSObject.Properties['KuvaPath'] -and $md.KuvaPath) { Set-PantheonLiveIcebind -Live $Live -A $A -Md $md -Tiles ([string]$ci['kp']) -Type $(if ($A.missionType) { [string]$A.missionType } else { [string]$ci['mt'] }) -At $At }
     }
+}
+
+# (2026-12-18) Whether a settings line belongs to the settings of a job or drive started in a hub ('plainsInfo'), kept
+# for it: within 2 min of its "Host entering plains" line, while no mission is being played (a mission picked in the hub
+# and still loading may be a pick left for the drive; the drive's own start takes them).
+function Test-PantheonLiveHubStartInfo {
+    param($Live, $A, [long]$At)
+    return [bool]($Live.Contains('clientInfo') -and $Live.clientInfo -and $Live.clientInfo['host'] -and ($At - [long]$Live.clientInfo.at) -le 120000 -and -not ($A -and $A.kind -eq 'mission' -and $A.state -eq 'playing'))
 }
 
 # (2026-12-16) A code's words: "VoidEnergyOverload" "Void Energy Overload", "OrokinTowerDerelict" "Orokin Tower Derelict".
@@ -960,6 +968,8 @@ $script:LiveRules = @(
     # Missions often write no faction (hubs do): the enemy spec names it ("CorpusGasExterminateMixed"), as the saved
     # missions' reader does (Pantheon.EeLog.psm1).
     @{ key = 'nemySpec='; rx = '^\s+(?:extraE|e)nemySpec=\S*?(?<f>(?i:Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch))'; name = 'enemySpec' }
+    # (2026-12-18) A job's or drive's settings when it starts in a hub: the same block, after this line (see 'plainsInfo').
+    @{ key = 'EidolonMP.lua: Host entering plains with MissionInfo'; rx = 'EidolonMP\.lua: Host entering plains with MissionInfo'; name = 'plainsInfo' }
     @{ key = '    minEnemyLevel='; rx = '^\s+minEnemyLevel=(?<n>\d+)'; name = 'minEnemyLevel' }
     @{ key = '    maxEnemyLevel='; rx = '^\s+maxEnemyLevel=(?<n>\d+)'; name = 'maxEnemyLevel' }
     # (2026-12-15) A client's MissionInfo is written as JSON ("faction" : "FC_TAU_SENTIENT", "minEnemyLevel" : 170).
@@ -2280,7 +2290,8 @@ function Add-PantheonLiveLines {
         # that starts the mission, while the place is still the ship. Kept with the client's MissionInfo and given to the
         # mission when it starts (Use-PantheonLiveClientInfo); it had been read as a normal Silica on the Steel Path.
         if ($line.Contains('DirectorMods/HardModeLevelAura')) {
-            if ($Live.activity -and $Live.activity.kind -eq 'mission') { $Live.activity.steelPath = $true }
+            if (Test-PantheonLiveHubStartInfo -Live $Live -A $Live.activity -At $at) { $Live.clientInfo['sp'] = $true }   # (2026-12-18) a hub start's, see 'plainsInfo'
+            elseif ($Live.activity -and $Live.activity.kind -eq 'mission') { $Live.activity.steelPath = $true }
             elseif ($Live.Contains('clientInfo') -and $Live.clientInfo -and ($at - [long]$Live.clientInfo.at) -le 120000) { $Live.clientInfo['sp'] = $true }
         }
         if ($line.Contains(' from a level ')) {
@@ -2400,6 +2411,10 @@ function Add-PantheonLiveLines {
                     $act.node = $loc; $act.state = 'playing'
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $hub"
                 } else {
+                    # (2026-12-18, Wave B) A drive is never picked at a board: one that starts while a mission picked in its
+                    # hub is still loading is a drive from that hub, the pick left (the saved records' reader does the same).
+                    $dropPick = $mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and $Live.previous -and $Live.previous.kind -eq 'hub'
+                    if ($dropPick) { $a = $Live.previous }
                     if (-not $a -or $a.kind -ne 'mission' -or $a.state -ne 'loading') {
                         # (2026-12-13, the owner's Ringway drive) A highway leg driven on from a hub has no "Mission name"
                         # line: it is named from the hub it leaves.
@@ -2467,7 +2482,8 @@ function Add-PantheonLiveLines {
             }
             'syndicateXP' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.bonus = [int]$m.Groups['n'].Value } }
             'faction' {
-                if ($a -and $a.kind -eq 'mission') {
+                if (Test-PantheonLiveHubStartInfo -Live $Live -A $a -At $at) { $Live.clientInfo.faction = $m.Groups['f'].Value }   # (2026-12-18) a hub start's, see 'plainsInfo'
+                elseif ($a -and $a.kind -eq 'mission') {
                     $a.faction = ConvertTo-PantheonLiveFactionName -Code $m.Groups['f'].Value
                 }
             }
@@ -2540,8 +2556,21 @@ function Add-PantheonLiveLines {
                     if ($m.Groups['rest'].Value -match 'CamperHeistOrbFight') { Add-PantheonLiveProfitTaker -Live $Live -A $a -At $at }
                 }
             }
-            'minEnemyLevel' { if ($a -and $a.kind -eq 'mission') { $a.enemyLevels = @{ min = [int]$m.Groups['n'].Value; max = [int]$m.Groups['n'].Value } } }
-            'maxEnemyLevel' { if ($a -and $a.kind -eq 'mission' -and $a.Contains('enemyLevels') -and $a.enemyLevels) { $a.enemyLevels.max = [int]$m.Groups['n'].Value } }
+            'plainsInfo' {
+                # (2026-12-18, Wave B: the Ringway's drives had no Steel Path, faction or levels live) A job or drive started
+                # in a hub writes its settings after its level has loaded and before its "for mission" line, while the
+                # place is still the hub: kept as a client's MissionInfo is, and given to it when it starts. A block written
+                # again during the run (at each reward stop) goes to the mission itself, as a host's always did.
+                if (-not ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing')) { $Live['clientInfo'] = @{ at = $at; faction = $null; min = $null; max = $null; kp = $null; meta = $null; mt = $null; host = $true } }
+            }
+            'minEnemyLevel' {
+                if (Test-PantheonLiveHubStartInfo -Live $Live -A $a -At $at) { $Live.clientInfo.min = [int]$m.Groups['n'].Value }
+                elseif ($a -and $a.kind -eq 'mission') { $a.enemyLevels = @{ min = [int]$m.Groups['n'].Value; max = [int]$m.Groups['n'].Value } }
+            }
+            'maxEnemyLevel' {
+                if (Test-PantheonLiveHubStartInfo -Live $Live -A $a -At $at) { $Live.clientInfo.max = [int]$m.Groups['n'].Value }
+                elseif ($a -and $a.kind -eq 'mission' -and $a.Contains('enemyLevels') -and $a.enemyLevels) { $a.enemyLevels.max = [int]$m.Groups['n'].Value }
+            }
             'syndicateTitle' { if ($a -and $a.Contains('syndicate') -and $a.syndicate) { $a.syndicate.rank = [int]$m.Groups['r'].Value } }
             'standing' {
                 if ($a -and $a.kind -eq 'mission') {
