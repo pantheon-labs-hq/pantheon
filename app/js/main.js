@@ -1290,7 +1290,7 @@ async function refreshAccounts() {
         const laid = PantheonAccount.withEeLog(checked, ee);
         account = PantheonAccount.buildAccount(laid.inv, cat, { guess: guessedName, eelog: ee });
         accountEeApplied = ee ? Object.assign({ since: ee.since, missions: ee.missions, xpItems: account.arsenal.filter(a => a.xpFromLog > 0).length, purchases: Array.isArray(ee.purchases) ? ee.purchases : [] }, laid.applied) : null;
-        accountInventory = inv;
+        accountInventory = checked;   // (bug hunt 3, BH3-031) with DE's values filled in, as the account is built from
         accountProblem = '';
         accountHistory = (await api('/api/account/history?key=' + meta.key)).history || [];
         // The helper's infusion log (session s32): every import with a Helminth infusion, kept whole.

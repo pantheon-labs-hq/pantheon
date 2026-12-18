@@ -41,4 +41,14 @@
     return deCheckSaveDue(kept, { at: 5000 }, 7000) === true && deCheckSaveDue(kept, { at: 5000 }, 5500) === false && deCheckSaveDue(kept, { at: 5000 }, 6000) === false
       && deCheckSaveDue(kept, { at: 8000 }, 5500) === true && deCheckSaveDue(null, { at: 5000 }, 5500) === true && deCheckSaveDue({ report: null }, { at: 5000 }, 0) === true;
   });
+
+  // (Bug hunt 3, BH3-031) Ebisu showed New Loka at "0 / 5,000" after Hermes said DE's 1,500 was filled: the account was
+  // built from the filled copy, but accountInventory (read by Ebisu, Kairos, the Spiral Forecast, the Friends share and
+  // the update check) was the copy without DE's values. main.js is read as text (the test page does not load it).
+  T('DE check page (BH3-031): main.js keeps the copy with DE\'s values filled in as accountInventory, the one the account is built from', () => {
+    const x = new XMLHttpRequest(); x.open('GET', '../../app/js/main.js', false); x.send();
+    const src = x.responseText, from = src.indexOf('await deCheckRun(meta, inv)'), block = from < 0 ? '' : src.slice(from, src.indexOf('accountLoadedFor = stamp', from));
+    const set = block.match(/\baccountInventory = (\w+);/);
+    return from > 0 && !!set && set[1] === 'checked' && /const checked = [^;]*await deCheckRun\(meta, inv\)/.test(src);
+  });
 })(window.PantheonTest);
