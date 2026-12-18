@@ -516,6 +516,11 @@ function Use-PantheonLiveClientInfo {
     if (-not $A -or -not $Live.Contains('clientInfo') -or -not $Live.clientInfo -or ($At - [long]$Live.clientInfo.at) -gt 120000) { return }
     $ci = $Live.clientInfo; $Live['clientInfo'] = $null
     $A['client'] = $true   # only a client's log has its MissionInfo in JSON
+    # (2026-12-18) The Steel Path's level aura in it: named as the star chart names it ("Silica (Perita) - THE STEEL PATH").
+    if ($ci.Contains('sp') -and $ci['sp']) {
+        $A.steelPath = $true
+        if ($A.name -and ([string]$A.name) -notmatch 'STEEL PATH') { $A.name = "$($A.name) - THE STEEL PATH" }
+    }
     if ($ci.faction) { $A.faction = ConvertTo-PantheonLiveFactionName -Code $ci.faction }
     # (2026-12-16) Levels of 999 are no levels (Icebind's MissionInfo says 999 for every enemy).
     if ($null -ne $ci.min -and [int]$ci.min -lt 999) { $A.enemyLevels = @{ min = $ci.min; max = $(if ($null -ne $ci.max) { $ci.max } else { $ci.min }) } }
@@ -2170,7 +2175,13 @@ function Add-PantheonLiveLines {
         }
         # (2026-12-13, the owner: no boss ring on a Steel Path bounty) A bounty's name never says THE STEEL PATH; its
         # MissionInfo carries the Steel Path's level aura.
-        if ($line.Contains('DirectorMods/HardModeLevelAura') -and $Live.activity -and $Live.activity.kind -eq 'mission') { $Live.activity.steelPath = $true }
+        # (2026-12-18, the play watch) A squad joined as a client: its MissionInfo, aura included, comes before the line
+        # that starts the mission, while the place is still the ship. Kept with the client's MissionInfo and given to the
+        # mission when it starts (Use-PantheonLiveClientInfo); it had been read as a normal Silica on the Steel Path.
+        if ($line.Contains('DirectorMods/HardModeLevelAura')) {
+            if ($Live.activity -and $Live.activity.kind -eq 'mission') { $Live.activity.steelPath = $true }
+            elseif ($Live.Contains('clientInfo') -and $Live.clientInfo -and ($at - [long]$Live.clientInfo.at) -le 120000) { $Live.clientInfo['sp'] = $true }
+        }
         if ($line.Contains(' from a level ')) {
             $ag = $Live.activity
             $am = [regex]::Match($line, ' from a level (?<lv>\d+) (?<who>Angst|Malice|Mania|Misery|Torment|Violence) using ')

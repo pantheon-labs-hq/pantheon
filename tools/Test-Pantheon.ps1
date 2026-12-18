@@ -5871,6 +5871,15 @@ info={
         '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TestNode1')
     Test-Check 'Live (2026-12-15): a client''s MissionInfo in JSON gives the faction and the enemy levels (not the space ones)' {
         $cj.activity.faction -eq 'Tau Sentient' -and $cj.activity.enemyLevels.min -eq 170 -and $cj.activity.enemyLevels.max -eq 175 }
+    # (2026-12-18, the play watch) A squad joined as a client on the Steel Path: no "Mission name" line, and the level
+    # aura in its MissionInfo comes while the place is still the ship. It is kept and given to the mission at its start.
+    $cs = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $cs -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '20.000 Sys [Info]: Logged in TestTenno (made-up)',
+        '21.000 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TestNode1_Hard"} with MissionInfo:', '    "missionType" : "MT_MOBILE_DEFENSE",', '    "faction" : "FC_TAU_SENTIENT",',
+        '    "minEnemyLevel" : 170,', '    "maxEnemyLevel" : 175,', '    "levelAuras" : [', '        "/Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura",', '        "/Lotus/Upgrades/Mods/DirectorMods/HardModeEnemyLevelAura"', '    ],',
+        '21.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TestNode1')
+    Test-Check 'Live (2026-12-18): a squad joined as a client on the Steel Path is told as Steel Path by its MissionInfo''s level aura (a client without it is not)' {
+        $cs.activity.kind -eq 'mission' -and $cs.activity.steelPath -and ([string]$cs.activity.name) -like '* - THE STEEL PATH' -and -not $cj.activity.steelPath }
     # (2026-12-15) A joined bounty: its name line starts the mission before the client's MissionInfo is read.
     $cb = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $cb -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
