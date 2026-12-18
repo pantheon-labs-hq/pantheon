@@ -58,6 +58,11 @@ function renderSeshat() {
   }
   if (typeof ganeshaGoals === 'undefined' || ganeshaGoals === null) { loadGaneshaGoals().then(seshatRedraw); parts.push(el('p', { class: 'dim' }, 'Reading your goals…')); return parts; }
   if (seshatIndexFor !== catalogueBuild) { seshatIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); seshatIndexFor = catalogueBuild; }
+  // ("Offer marked, fill later") Which goals have no known recipe or shop is Ganesha's to say (ganesha.js, loaded
+  // before this file); it needs Ganesha's recipe index and shop list, read here if no page has yet.
+  const ganeshaHelps = typeof ganeshaUnknownGoal === 'function' && typeof ganeshaKnownMissing === 'function';
+  if (ganeshaHelps && ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
+  if (ganeshaHelps && ganeshaVendors === null) loadGaneshaVendors().then(seshatRedraw);
   const index = seshatIndex, now = Date.now();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (meta && seshatHistoryFor !== meta.key + '|' + meta.importedAt) loadSeshatHistory(meta).then(seshatRedraw);
@@ -79,6 +84,8 @@ function renderSeshat() {
   const tabsOf = { costs: [], aside: [], flows: [] };
   // ---------- What your goals cost ----------
   const costs = S.costs(plan);
+  // A goal with no known recipe or shop shows no cost (it has none Pantheon knows) and adds nothing to the totals.
+  const kn = ganeshaHelps ? ganeshaKnownMissing(plan) : { missing: plan.missing, unknown: 0 }, noWay = i => ganeshaHelps && ganeshaUnknownGoal(plan.goals[i]);
   if (!active.length) {
     tabsOf.costs.push(el('section', { class: 'section' }, el('h2', {}, 'What your goals cost'), el('p', { class: 'dim' }, 'You have no goals yet. Set one in Ganesha and its costs appear here.')));
   } else {
@@ -91,11 +98,12 @@ function renderSeshat() {
       if (earn == null) return 'when the credits are earned' + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) : '');
       const s = earn + (Number(r.seconds) || 0); return s ? PantheonGoals.duration(s) + (earn ? ' (' + seshatDays(d) + ' to earn the credits)' : '') : 'now'; };
     costs.rows.forEach((r, i) => t.append(el('tr', {}, el('td', {}, pic(r.goal.item), ' ' + (i + 1) + '. ' + seshatGoalName(r.goal)),
-      el('td', {}, SESHAT_STATE[r.state] + (r.masteryShort ? ' · Mastery Rank too low' : '')),
-      el('td', {}, ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '')), el('td', {}, String(r.crafts)),
+      el('td', {}, noWay(i) ? GANESHA_NO_WAY : SESHAT_STATE[r.state] + (r.masteryShort ? ' · Mastery Rank too low' : '')),
+      el('td', {}, noWay(i) ? '—' : ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '')), el('td', {}, noWay(i) ? '—' : String(r.crafts)),
       el('td', {}, r.seconds ? PantheonGoals.duration(r.seconds) : '—'), el('td', {}, r.rushPlat ? ganeshaNumber(r.rushPlat) + ' platinum' : '—'),
-      el('td', {}, r.missingKinds ? r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + (r.missingUnits > r.missingKinds ? ' (' + ganeshaNumber(r.missingUnits) + ' in all)' : '') : 'nothing'), el('td', { 'data-seshat-how-long': '' }, howLong(r)))));
+      el('td', {}, noWay(i) ? '—' : r.missingKinds ? r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + (r.missingUnits > r.missingKinds ? ' (' + ganeshaNumber(r.missingUnits) + ' in all)' : '') : 'nothing'), el('td', { 'data-seshat-how-long': '' }, noWay(i) ? '—' : howLong(r)))));
     const tot = costs.totals;
+    tot.missingKinds = kn.missing.length; tot.missingUnits = kn.missing.reduce((s, m) => s + m.count, 0);
     t.append(el('tr', {}, el('th', {}, costs.rows.length === 1 ? 'Total' : 'All ' + costs.rows.length + ' goals'), el('th', {}, ''), el('th', {}, ganeshaNumber(tot.credits)), el('th', {}, String(tot.crafts)),
       el('th', {}, tot.seconds ? PantheonGoals.duration(tot.seconds) : '—'), el('th', {}, tot.rushPlat ? ganeshaNumber(tot.rushPlat) + ' platinum' : '—'),
       el('th', {}, tot.missingKinds ? tot.missingKinds + (tot.missingKinds === 1 ? ' thing' : ' things') : 'nothing'), el('th', {}, '')));
@@ -105,6 +113,7 @@ function renderSeshat() {
     const C = typeof PantheonCharts !== 'undefined' ? PantheonCharts : null;
     const fig = (name, value, note) => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, name), el('div', { class: 'figure-value' }, value), note ? el('div', { class: 'figure-note' }, note) : null);
     tabsOf.costs.push(el('section', { class: 'section' }, el('h2', {}, 'What your goals cost'),
+      kn.unknown ? el('p', { class: 'dim', 'data-goal-unknown': String(kn.unknown) }, ganeshaUnknownNote(kn.unknown) + ': not counted in these sums.') : null,
       el('div', { class: 'hero' }, el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Credits'),
         el('div', { class: 'ebisu-left' }, C ? C.scoreRing(Math.min(tot.creditsHeld, tot.credits), Math.max(1, tot.credits), { size: 84, text: tot.credits ? Math.min(100, Math.round(tot.creditsHeld / tot.credits * 100)) + '%' : '✓', label: 'of the credits held', colour: tot.creditsShort ? 'var(--wait)' : 'var(--ok)' }) : null,
           el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, ganeshaNumber(tot.credits)), el('span', {}, 'credits needed')),

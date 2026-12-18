@@ -10,9 +10,10 @@
 (function (global) {
   const G = () => global.PantheonGoals;
   // Where a goal stands, nearest to done first.
-  const STAGES = ['have', 'coming', 'ready', 'order', 'credits', 'parts', 'gather', 'mastery'];
+  // ("Offer marked, fill later", 2026-12-18) 'unknown': no known recipe or shop (opts.noWay), so nothing to advise: last.
+  const STAGES = ['have', 'coming', 'ready', 'order', 'credits', 'parts', 'gather', 'mastery', 'unknown'];
   const STAGE_TEXT = { have: 'You have it', coming: 'In the Foundry', ready: 'Ready to build', order: 'Ready if served first', credits: 'Only credits short',
-    parts: 'Parts can be built now', gather: 'Things to get', mastery: 'Mastery rank too low' };
+    parts: 'Parts can be built now', gather: 'Things to get', mastery: 'Mastery rank too low', unknown: 'No known recipe or shop yet' };
 
   function names(list, name, max) {
     const shown = list.slice(0, max).map(name);
@@ -23,7 +24,9 @@
   // result or null. opts: { gathered(id), masteryOf(id) } as for PantheonGoals.plan, plus
   //   name(id): a thing's name; offers(id): where it is sold ([offer], as PantheonGoals.purchases takes);
   //   found: what in the world serves a goal right now ([{ text, to }], PantheonKairos.alerts' result);
-  //   creditsPerDay: the measured pace (PantheonSeshat.flows), or null.
+  //   creditsPerDay: the measured pace (PantheonSeshat.flows), or null;
+  //   noWay(id): true for a thing with no known recipe or shop (the page's Ganesha says): its goal is 'unknown', ranked
+  //   last, with nothing missing or to buy, and one line of advice names such goals.
   // Returns { rows, advice, order }.
   //   rows: per goal, in the list's order: { goal, stage, stageText, missingKinds, missingUnits, credits, creditsShort,
   //         seconds, parts: [node] (parts that can be built now), buy: [{ id, count, offer, cost }] (missing things
@@ -53,14 +56,17 @@
       let stage;
       if (g.done) stage = 'have';
       else if (g.coming) stage = 'coming';
+      else if (opts.noWay && g.tree && !g.tree.recipe && opts.noWay(goal.item)) stage = 'unknown';
       else if (g.mastery && g.mastery.short) stage = 'mastery';
       else if (g.ready) stage = 'ready';
       else if (alone.ready) stage = 'order';
       else if (!g.missing.length && g.creditsShort > 0) stage = 'credits';
       else if (parts.length) stage = 'parts';
       else stage = 'gather';
-      return { goal, stage, stageText: STAGE_TEXT[stage], missingKinds: g.missing.length, missingUnits: g.missing.reduce((s, m) => s + m.count, 0), missing: g.missing,
-        credits: g.credits, creditsShort: g.creditsShort, seconds: g.seconds, parts, buy, mastery: g.mastery, rank: 0 };
+      // (A goal with no known way lists nothing as missing or to buy: Pantheon cannot say what it takes.)
+      const miss = stage === 'unknown' ? [] : g.missing;
+      return { goal, stage, stageText: STAGE_TEXT[stage], missingKinds: miss.length, missingUnits: miss.reduce((s, m) => s + m.count, 0), missing: miss,
+        credits: g.credits, creditsShort: g.creditsShort, seconds: g.seconds, parts: stage === 'unknown' ? [] : parts, buy: stage === 'unknown' ? [] : buy, mastery: g.mastery, rank: 0 };
     });
 
     // Which to chase first: nearest to done, then fewest kinds missing, then the shortest build.
@@ -104,6 +110,9 @@
     }
     for (const r of rows) if (r.stage === 'mastery') say('mastery', r.goal, label(r.goal) + ' needs mastery rank ' + r.mastery.needed, 'You are rank ' + r.mastery.have + ', so it cannot be built or used yet whatever you gather. Lugh shows what raises your rank.');
     for (const r of rows) if (r.stage === 'coming') say('coming', r.goal, label(r.goal) + ' is in the Foundry', 'Nothing to do but claim it when it is done.');
+    const unknown = rows.filter(r => r.stage === 'unknown');
+    if (unknown.length) say('unknown', unknown.length === 1 ? unknown[0].goal : null, (unknown.length === 1 ? '1 goal' : unknown.length + ' goals') + ' with no known recipe or shop: ' + names(unknown.map(r => r.goal), label, 4),
+      'Pantheon does not know yet how ' + (unknown.length === 1 ? 'it is' : 'they are') + ' got, so ' + (unknown.length === 1 ? 'it is' : 'they are') + ' left out of this advice. Owning ' + (unknown.length === 1 ? 'it finishes the goal.' : 'one finishes its goal.'));
     return { rows, advice, order };
   }
 

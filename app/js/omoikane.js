@@ -380,7 +380,8 @@ function renderOmoikane() {
     const week = PantheonSeshat.flows(seshatHistory, now, [{ id: 'week', name: '', ms: 7 * 86400000 }]).spans[0];
     pace = week.lines.find(l => l.id === 'credits').perDay;
   }
-  const c = PantheonOmoikane.counsel(active, index, account, { gathered, masteryOf, name: ganeshaName, offers: ganeshaOffers, found, creditsPerDay: pace });
+  const c = PantheonOmoikane.counsel(active, index, account, { gathered, masteryOf, name: ganeshaName, offers: ganeshaOffers, found, creditsPerDay: pace,
+    noWay: typeof ganeshaNoWay === 'function' ? ganeshaNoWay : undefined });   // ("Offer marked, fill later") goals with no known recipe or shop
 
   // ---------- Do next ----------
   const open = page => el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => show(page) }, 'Open ' + OMOIKANE_PAGE_NAME[page]);
