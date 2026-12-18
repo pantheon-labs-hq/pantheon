@@ -58,6 +58,7 @@ $script:PantheonVersion = '0.1.86'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$script:BodyWaitSec = 15   # (2026-12-18) a request body that stops arriving is dropped after this (Start-PantheonHelper)
 
 function Get-PantheonNowMs {
     return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -3860,6 +3861,13 @@ function Start-PantheonHelper {
         Write-Host "Pantheon could not start: port $($settings.Port) is in use or blocked. ($($_.Exception.Message))"
         return 1
     }
+    # (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") A request whose body stops
+    # arriving is dropped after 15 s. The helper answers one request at a time, and it read the body until Windows'
+    # own limit of two minutes: one such request froze every answer to the page for 121 s (made-up client). A whole
+    # inventory (64 MB at most) comes in well within this from the page on the same PC.
+    # Tests: PANTHEON_BODY_WAIT_SEC (1 to 120) for a shorter wait.
+    $bodyWait = $script:BodyWaitSec; if ([string]$env:PANTHEON_BODY_WAIT_SEC -match '^\d{1,3}$' -and [int]$env:PANTHEON_BODY_WAIT_SEC -ge 1 -and [int]$env:PANTHEON_BODY_WAIT_SEC -le 120) { $bodyWait = [int]$env:PANTHEON_BODY_WAIT_SEC }
+    try { $listener.TimeoutManager.EntityBody = [TimeSpan]::FromSeconds($bodyWait) } catch { Write-Host "Request time limit not set: $($_.Exception.Message)" }
     $url = "$($state.Origin)/"
     Write-Host "Pantheon $($script:PantheonVersion) is running at $url"
     Write-Host 'Pantheon keeps running with an icon near the clock (Quit Pantheon there stops it). Closing this window also stops it.'

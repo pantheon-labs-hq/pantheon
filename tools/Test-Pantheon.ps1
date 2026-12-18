@@ -98,6 +98,7 @@ $env:PANTHEON_PORT = [string]$testPort
 $env:PANTHEON_NO_BROWSER = '1'
 $env:PANTHEON_DRYRUN = ''
 $env:PANTHEON_NO_AUTODATA = '1'
+$env:PANTHEON_BODY_WAIT_SEC = '3'   # (2026-12-18, perf pass) a request body that stops arriving is dropped after 3 s here (15 s at home)
 $env:PANTHEON_EXPORT_INDEX = Join-Path $repoRoot 'tests\fixtures\export\index_en.txt.lzma'
 $env:PANTHEON_EXPORT_BASE = Join-Path $repoRoot 'tests\fixtures\export'
 $env:PANTHEON_EXPORT_WANT = 'ExportWarframes,ExportUpgrades'
@@ -4523,6 +4524,15 @@ info={
     Test-Check 'EE.log: sessions are stored under the data folder, without chat or other players'' names (a trade partner''s name is kept, 2026-12-12)' { $sf = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json'); $raw = $(if ($sf.Count) { Get-Content $sf[0].FullName -Raw } else { '' }); $sf.Count -eq 1 -and $raw -notmatch 'SomeOtherPlayer|hello there' -and $raw -match 'SomeTrader' }
     Test-Check 'EE.log: another account (no matching display name) gets no sessions' { @(((Invoke-TestRequest -Path "/api/eelog?key=$key1" -Headers $auth).Body | ConvertFrom-Json).sessions).Count -eq 0 }
     Test-Check 'EE.log routes need the token' { (Invoke-TestRequest -Path '/api/eelog').Status -eq 401 -and (Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST').Status -eq 401 }
+    # (2026-12-18, perf pass) A request whose body stops arriving no longer holds the helper (which answers one
+    # request at a time) for Windows' own two minutes: it is dropped after PANTHEON_BODY_WAIT_SEC (3 s here).
+    $sbClient = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $testPort)
+    $sbHead = [System.Text.Encoding]::ASCII.GetBytes("POST /api/settings HTTP/1.1`r`nHost: 127.0.0.1:$testPort`r`nX-Pantheon-Token: $token`r`nContent-Type: application/json`r`nContent-Length: 100`r`n`r`n{`"theme`":`"x")
+    $sbClient.GetStream().Write($sbHead, 0, $sbHead.Length)
+    Start-Sleep -Milliseconds 500
+    $sbWatch = [System.Diagnostics.Stopwatch]::StartNew(); $sbStatus = Invoke-TestRequest -Path '/api/status' -Headers $auth; $sbMs = $sbWatch.ElapsedMilliseconds
+    $sbClient.Dispose()
+    Test-Check 'perf pass: a request whose body stops arriving is dropped after a short wait (3 s here), not two minutes; the next request is answered' { $sbStatus.Status -eq 200 -and $sbMs -lt 9000 }
     # (2026-12-18, perf pass) Answers that have not changed are not sent again: the kept play sessions carry a tag
     # (ETag, a hash of their bytes) and stay out of the browser's cache; asked with the same tag they are "not changed"
     # (304, no body); with another tag, the whole answer. The page's own files carry a tag and may be kept by the
