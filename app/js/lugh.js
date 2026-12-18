@@ -153,7 +153,9 @@ function renderLugh() {
     { id: 'quests', label: 'Quests', count: q.total ? q.total - q.done : null, draw: () => (tabsOf.quests.length ? tabsOf.quests : none('The game data lists no quests.')) },
     { id: 'chart', label: 'Star chart', draw: () => (tabsOf.chart.length ? tabsOf.chart : none('The game data lists no star chart.')) },
     { id: 'more', label: 'Syndicates and more', draw: () => (tabsOf.more.length ? tabsOf.more : none('Your account shows no syndicate standing, intrinsics or focus yet.')) },
-    { id: 'records', label: 'Records', draw: () => (tabsOf.records.length ? tabsOf.records : none('Your account shows no collections, research, bounties, crew or Specters yet.')) }];
+    { id: 'records', label: 'Records', draw: () => (tabsOf.records.length ? tabsOf.records : none('Your account shows no collections, research, bounties, crew or Specters yet.')) },
+    // (Roadmap item 65, E4) the systems not used yet and what each opens for builds: lugh-breadth.js
+    { id: 'breadth', label: 'Breadth', draw: () => (typeof lughBreadthSection === 'function' ? lughBreadthSection() : none('The breadth view could not be read.')) }];
   if (typeof subTabs === 'function') parts.push(subTabs('lugh', list));
   else for (const t of list) parts.push(...t.draw());
   return parts;

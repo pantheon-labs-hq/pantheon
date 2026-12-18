@@ -277,7 +277,7 @@ Open **All pages**, then **Thoth**. It checks every build you have at once: the 
 - Each Warframe config also shows a line of strength numbers: the damage it can take in a minute under fire, that against the same Warframe with nothing fitted, how much of the time its energy keeps its abilities up, and its Strength, Duration, Range and Efficiency. They are the Warframe planner's measures, with the planner's settings as they stand.
 
 ## Lugh (account progress)
-Your account measured against everything the game data lists. It needs an account loaded in Muninn. The page has five tabs: Mastery, Quests, Star chart, Syndicates and more, and Records.
+Your account measured against everything the game data lists. It needs an account loaded in Muninn. The page has six tabs: Mastery, Quests, Star chart, Syndicates and more, Records, and Breadth.
 - **Mastery**: for each kind of gear, how many you have mastered out of how many there are. *Show what is left* lists what you own and are still levelling, with its rank, and what you do not own yet, with the mastery rank it asks for. *Set as a goal* sends one to Ganesha.
 - A thing counts as mastered once its mastery XP has reached its top rank, even if you have sold it since. Zaws, Kitguns, amps, K-Drives and MOAs are not counted: the game data lists their parts, not the built things.
 - **Quests**: finished out of all, and which are not finished or only started.
@@ -285,6 +285,7 @@ Your account measured against everything the game data lists. It needs an accoun
 - **Syndicates**, intrinsics, focus and Helminth: your ranks and totals as the account has them.
 - **Intrinsic points unspent**, Railjack and Drifter: how many you have and which next ranks they pay for (raising a class to rank n costs n points). The inventory keeps them in thousandths; Pantheon shows whole points.
 - **Records**: collections you scan (with how many of each), Simaris' research targets, bounties finished by place and job chains, your Railjack crew (the syndicate each came from and the points in each skill), Duviri runs finished, and the gear each of your Specters carries. Crew and pet names are not kept.
+- **Breadth**: the game's systems your account has not used yet (the Helminth, Archon Shards, arcanes, Exilus slots, Umbra Forma, Catalysts, Incarnon weapons, Rivens, Kuva and Tenet weapons, Focus, Amps, companions, Archwing, Necramechs, Lenses, Railjack and Drifter intrinsics) and what each would open for your builds, counted on your own gear ("6 of your 8 Warframes have none"). Systems that change no build come last. "Open to you?" comes from Kairos's Guided path: what is still missing, or that the Guided path asks. Each line links the wiki line it is read from.
 
 ## Hermes (where the data comes from)
 A list of every source Pantheon uses: the game's public data, the drop tables, the live world state, the tables taken from the wiki, and your own account, log and pictures. For each it says what it gives, whether it was read, and how old it is. The wiki tables are snapshots shipped with Pantheon, so they are as old as their date. Nothing here can be changed; updates are in Mímir and Muninn.

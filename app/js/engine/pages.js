@@ -141,7 +141,8 @@
       { id: 'quests', label: 'Quests', words: 'quests' },
       { id: 'chart', label: 'Star chart', words: 'star chart nodes steel path' },
       { id: 'more', label: 'Syndicates and more', words: 'syndicates more' },
-      { id: 'records', label: 'Records', words: 'records' }
+      { id: 'records', label: 'Records', words: 'records' },
+      { id: 'breadth', label: 'Breadth', words: 'breadth systems not used helminth shards arcanes incarnon rivens what opens builds' }
     ],
     lachesis: [
       { id: 'last', label: 'Last mission', words: 'last mission' },
