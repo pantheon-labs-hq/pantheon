@@ -34,4 +34,9 @@
       && ids(F.actions('theme', acts)) === 'theme-dune,theme-tide' && ids(F.actions('switch tide', acts)) === 'theme-tide' && F.actions('zzqq', acts).length === 0
       && first('refresh account') && first('check for updates') && first('theme dune') && !first('settings') && !first('alecaframe') && !first('quests') && !F.actionFirst('', null, acts[0]);
   });
+  T('search (bug hunt 2, BH2-013): a tab found only inside one of its words is marked weak, so an item named exactly as typed can come first', () => {
+    const lex = F.places('lex').find(r => r.kind === 'tab' && r.tab === 'railjack'), rail = F.places('railjack')[0];
+    return !!lex && lex.weak === true && rail.kind === 'tab' && rail.weak === false && F.places('lugh quests')[0].weak === false
+      && F.isExact('lex', 'Lex') && F.isExact('  LEX ', 'lex') && !F.isExact('lex', 'Lex Prime') && F.isExact('braton prime', 'Braton <b>Prime') && !F.isExact('', '');
+  });
 })(window.PantheonTest);

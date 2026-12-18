@@ -698,6 +698,9 @@ function goToMore(text, more, places, pagesFound) {
   if (!more) { goToPending = null; box.replaceChildren(); box.hidden = true; none.hidden = pagesFound > 0; return; }
   const tabs = places.filter(p => p.kind === 'tab').slice(0, 6);
   if (places.length && places[0].kind === 'tab') goToFirst = () => goToOpenTab(places[0]);
+  // (Bug hunt 2, BH2-013) A tab found only inside one of its words ("lex" in "plexus") gives way to an item named
+  // exactly as typed, once the items are looked up.
+  const weakFirst = places.length && places[0].kind === 'tab' && places[0].weak ? goToFirst : null;
   const tabHits = tabs.map(t => {
     const b = goToHit(t.label, t.pageName + ' · ' + t.menu, () => goToOpenTab(t));
     if (t === places[0]) b.classList.add('side-item-first');
@@ -741,6 +744,12 @@ function goToMore(text, more, places, pagesFound) {
       const all = total > got.length ? el('button', { class: 'btn btn-quiet goto-all', type: 'button', onclick: () => { toggleMenu(false); goToOpenItem(null, text); } }, 'See all ' + total.toLocaleString() + ' in Mímir') : null;
       itemsHolder.replaceChildren(...[goToSection('Items', hits, all)].filter(Boolean));
       if (!goToFirst && got.length) goToFirst = () => goToOpenItem(got[0].row, '');
+      const exact = weakFirst && goToFirst === weakFirst ? got.findIndex(x => PantheonFinder.isExact(text, x.row.name)) : -1;
+      if (exact >= 0) {
+        goToFirst = () => goToOpenItem(got[exact].row, '');
+        for (const i of document.querySelectorAll('#sideNav .side-item-first, #goToMore .side-item-first')) i.classList.remove('side-item-first');
+        hits[exact].classList.add('side-item-first');
+      }
     }
     // Saved builds: read once each time the panel opens (so a build saved since is there).
     if (!goToBuildList) goToBuildList = await goToReadBuilds();

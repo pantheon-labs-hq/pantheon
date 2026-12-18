@@ -47,7 +47,11 @@
           if (a) mine = true;
           ts += Math.max(a, b);
         }
-        if (ts && mine) out.push({ kind: 'tab', page: p.id, pageName: p.name, menu: p.menu || p.name, tab: t.id, label: t.label, key: t.key || p.id, inside: t.inside || null, score: ts, order: order });
+        // (Bug hunt 2, BH2-013) weak: some word typed starts no word of the tab or its page, it is only inside one
+        // ("lex" inside "plexus"): an item named exactly as typed then comes first (main.js).
+        const starts = [t.label, t.words, p.name, p.menu, p.job, p.does].map(x => plain(x || '')).join(' ').split(/\s+/);
+        const weak = ws.some(w => !starts.some(x => x.startsWith(w)));
+        if (ts && mine) out.push({ kind: 'tab', page: p.id, pageName: p.name, menu: p.menu || p.name, tab: t.id, label: t.label, key: t.key || p.id, inside: t.inside || null, score: ts, weak, order: order });
         order++;
       }
     }
@@ -201,7 +205,13 @@
     return !place || place.score < 3 * ws.length;
   }
 
-  const api = { places, items, ownedMap, builds, settings, goals, quests, nodes, news, actions, actionFirst, SETTINGS, SETTINGS_TABS, wordScore };
+  // Whether a name is what was typed, letter for letter (case, accents, markup and extra spaces left out).
+  function isExact(query, name) {
+    const a = wordsOf(query).join(' ');
+    return !!a && a === wordsOf(String(name == null ? '' : name).replace(/<[^>]+>\s*/g, '')).join(' ');
+  }
+
+  const api = { places, isExact, items, ownedMap, builds, settings, goals, quests, nodes, news, actions, actionFirst, SETTINGS, SETTINGS_TABS, wordScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonFinder = api;
 })(typeof window !== 'undefined' ? window : globalThis);
