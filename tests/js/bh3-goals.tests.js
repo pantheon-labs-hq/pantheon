@@ -90,6 +90,14 @@
     return !ids(withLines).includes(LEX) && ids(withLines).includes(CELL) && ids(withLines).includes(AKLEX) && ids(without).includes(LEX) && !byWanted.some(w => w.id === LEX);
   });
 
+  // (BH3-057) The line copied, shortened, from the wiki snapshot (app/data/wiki/acquisition.json, refreshed with 739d76b).
+  T('BH3-057: Excalibur Prime\'s Founders line makes it "Can no longer be got", not a goal with no known way to follow', () => {
+    const EXP = '/Lotus/Powersuits/Excalibur/ExcaliburPrime';
+    const acq = G.acquisitionIndex({ data: { 'Excalibur Prime': ['Excalibur Prime was only obtainable by upgrading a Warframe account to Founders status of Hunter or greater, which is no longer available.'] } }, [{ id: EXP, name: 'Excalibur Prime', category: 'Warframe' }]);
+    const ways = G.waysOf(EXP, { name: 'Excalibur Prime', how: id => acq.how.get(id) || null });
+    return ways.length === 1 && ways[0].kind === 'gone' && !G.reachable(ways) && G.wayText(ways[0]) === 'Can no longer be got';
+  });
+
   T('BH3-004: a Lex goal on its own is still ready to buy when the credits are held', () => {
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;
