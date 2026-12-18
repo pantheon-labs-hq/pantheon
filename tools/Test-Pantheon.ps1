@@ -4180,6 +4180,39 @@ info={
     Test-Check 'EE.log: sessions are stored under the data folder, without chat or other players'' names (a trade partner''s name is kept, 2026-12-12)' { $sf = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json'); $raw = $(if ($sf.Count) { Get-Content $sf[0].FullName -Raw } else { '' }); $sf.Count -eq 1 -and $raw -notmatch 'SomeOtherPlayer|hello there' -and $raw -match 'SomeTrader' }
     Test-Check 'EE.log: another account (no matching display name) gets no sessions' { @(((Invoke-TestRequest -Path "/api/eelog?key=$key1" -Headers $auth).Body | ConvertFrom-Json).sessions).Count -eq 0 }
     Test-Check 'EE.log routes need the token' { (Invoke-TestRequest -Path '/api/eelog').Status -eq 401 -and (Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST').Status -eq 401 }
+    # (2026-12-18, update readiness 2) The kinds of line in the log are counted after the read, with names taken out.
+    $kindsApi = Invoke-TestRequest -Path '/api/eelog/kinds' -Headers $auth
+    $kindsBody = $kindsApi.Body | ConvertFrom-Json
+    $kindsFile = Join-Path $env:PANTHEON_HOME 'eelog\line-kinds.json'
+    Test-Check 'readiness 2: after the read the log''s kinds of line are counted and served; no player name, chat or long id is kept; GET with the token only' {
+        $raw = [IO.File]::ReadAllText($kindsFile)
+        $kNames = @($kindsBody.doc.kinds.PSObject.Properties.Name)
+        $kindsApi.Status -eq 200 -and $kindsBody.setting -eq 'on' -and $kNames.Count -ge 15 -and $kindsBody.doc.build -eq '2026.10.28.09.54' -and
+            $kNames -contains 'Sys [Info]: Logged in <name>' -and $kindsBody.doc.kinds.'Script [Info]: ThemedSquadOverlay.lua: Mission name:'.known -eq $true -and
+            $raw -notmatch 'MadeUpTenno|SomeOtherPlayer|SquadMateName|SomeTrader|AnotherTrader|hello there|4294967295' -and $raw -match 'a chat line: no sample is kept' -and
+            (Invoke-TestRequest -Path '/api/eelog/kinds').Status -eq 401 -and (Invoke-TestRequest -Path '/api/eelog/kinds' -Method 'POST' -Headers $auth).Status -eq 405 -and
+            (Invoke-TestRequest -Path '/api/eelog/kinds/clear' -Headers $auth).Status -eq 405
+    }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.LineKinds.psm1') -Force
+    $kSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'line-kinds') }
+    $kLog = "0.100 Sys [Diag]: Build Label: 2026.12.08.00.00 Retail Windows x64`n1.000 Sys [Info]: Logged in TestTennoName`n2.000 Script [Info]: OldScript.lua: Did a thing 12`n3.000 Script [Info]: OldScript.lua: Did a thing 13`ncontinuation without a time`n"
+    $k1 = Update-PantheonEeLineKinds -Settings $kSet -Text $kLog -Build '2026.12.08.00.00' -KnownWords @('Did a thing')
+    $k2 = Update-PantheonEeLineKinds -Settings $kSet -Text $kLog -Build '2026.12.08.00.00' -KnownWords @('Did a thing')
+    $kGrown = $kLog + "4.000 Script [Info]: OldScript.lua: Did a thing 14`n5.000 Script [Info]: TauVoice.lua: Queuing new transmission: DRankUp0020Someone for TestTennoName`n6.000 Script [Info]: TauVoice.lua: half a li"
+    $k3 = Update-PantheonEeLineKinds -Settings $kSet -Text $kGrown -Build '2026.12.20.00.00' -KnownWords @('Did a thing')
+    $kDoc = Get-PantheonEeLineKinds -Settings $kSet
+    Test-Check 'readiness 2: a log read again counts only its new whole lines; a kind first seen on a later build is marked with it; a reader''s words make a kind known' {
+        $k1.ok -and $k1.lines -eq 4 -and $k2.lines -eq 0 -and $k3.lines -eq 2 -and $k3.newKinds -eq 1 -and
+        $kDoc.kinds.'Script [Info]: OldScript.lua: Did a'.count -eq 3 -and $kDoc.kinds.'Script [Info]: OldScript.lua: Did a'.known -eq $true -and
+        $kDoc.kinds.'Script [Info]: TauVoice.lua: Queuing new'.firstBuild -eq '2026.12.20.00.00' -and $kDoc.kinds.'Script [Info]: TauVoice.lua: Queuing new'.known -eq $false -and
+        $kDoc.kinds.'Script [Info]: TauVoice.lua: Queuing new'.sample -match 'for <name>$' -and @($kDoc.builds).Count -eq 2 -and
+        ([IO.File]::ReadAllText((Join-Path $scratch 'line-kinds\eelog\line-kinds.json'))) -notmatch 'TestTennoName'
+    }
+    $k4 = Update-PantheonEeLineKinds -Settings $kSet -Text ("0.100 Sys [Diag]: Build Label: other`n" + $kGrown) -Build '2026.12.20.00.00'
+    Clear-PantheonEeLineKinds -Settings $kSet
+    Test-Check 'readiness 2: another log (its start differs) is read from its start; starting again forgets every kind' {
+        $k4.lines -eq 7 -and $k4.newKinds -eq 1 -and -not (Test-Path (Join-Path $scratch 'line-kinds\eelog\line-kinds.json')) -and (Get-PantheonEeLineKinds -Settings $kSet).updatedAt -eq 0
+    }
 
     # --- Plan 46 C1: the live companion follows a made-up log as it grows ---
     $liveRoute = (Invoke-TestRequest -Path '/api/live' -Headers $auth).Body | ConvertFrom-Json

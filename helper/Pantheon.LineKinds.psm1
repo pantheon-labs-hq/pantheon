@@ -1,0 +1,199 @@
+# Pantheon EE.log line kinds (update readiness 2, 2026-12-18). Windows PowerShell 5.1.
+#
+# What it is for: after a game update the log gains lines of new kinds (Tau brought new Lua scripts, rank-ups shown
+# only as voice lines, plain-word vendor options), and nothing told which ones. This counts every kind of line the
+# game writes, says which kinds no reader of Pantheon's looks for, and which first appeared on the newest game build.
+# A kind is the line's channel and its first words ("Script [Info]: ThemedSquadOverlay.lua: Active jobId"), with
+# numbers, ids and game paths taken out.
+# What it writes: <DataRoot>\eelog\line-kinds.json only: for each kind its count, the build it was first and last
+# seen on, whether a reader knows it, and one short sample line. Player names are taken out of keys and samples (the
+# names the log itself gives: the player's own login, squad members, trade partners, chat senders); chat lines keep no
+# sample; long hex ids and long numbers are replaced. It is read from the text the EE.log reader already read, so
+# it opens no file of the game's, sends nothing anywhere and keeps no raw log.
+# What it refuses: more than $script:KindCap kinds (the rarest and oldest go first), samples over 160 characters.
+
+Set-StrictMode -Version 2.0
+
+$script:KindUtf8 = New-Object System.Text.UTF8Encoding($false)
+$script:KindCap = 1500
+$script:KindSampleMax = 160
+$script:KindOpt = [System.Text.RegularExpressions.RegexOptions]::Multiline -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+# A line that starts a log entry: its time, then the channel.
+$script:KindNotEntry = New-Object regex('^(?![ \t]*\d+\.\d+[ \t]+\S)[^\n]*', $script:KindOpt)
+$script:KindTime = New-Object regex('^[ \t]*\d+\.\d+[ \t]+', $script:KindOpt)
+$script:KindPath = New-Object regex('/Lotus/[^\s,;)"''\]}]*', $script:KindOpt)
+$script:KindHex = New-Object regex('\b(?=[0-9A-Fa-f]*\d)[0-9A-Fa-f]{8,}\b', $script:KindOpt)
+$script:KindNumber = New-Object regex('[-+]?\d+(?:[.,:]\d+)*', $script:KindOpt)
+$script:KindQuoted = New-Object regex('"[^"\n]*"', $script:KindOpt)
+$script:KindHead = New-Object regex('^[ \t]*(\S+(?:[ \t]+\S+){0,4})[^\n]*', $script:KindOpt)
+# Where the log names a player (the names are gathered first, then taken out everywhere).
+$script:KindNameRx = @(
+    'Logged in (\S+)',
+    'AddSquadMember: (\S+)',
+    'RemoveSquadMember: (\S+)',
+    'will receive from (\S+) the following',
+    'Chat message from (\S+)'
+)
+$script:KindChat = New-Object regex('ChatRedux|Chat message|ChatMessage|\bwhisper', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+
+function Get-PantheonLineKindsPath { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'eelog') 'line-kinds.json') }
+
+function Get-PantheonEeLogNames {
+    # The player names the log gives (see $script:KindNameRx), and -Extra (the account's own name), longest first, so a
+    # name inside another is taken out after it. Only names of 3 to 24 letters, digits, '_', '-', '.'.
+    param([string]$Text, [string[]]$Extra = @())
+    $names = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($p in $script:KindNameRx) {
+        foreach ($m in [regex]::Matches($Text, $p)) {
+            $n = $m.Groups[1].Value.Trim('"', ',', ':', ';')
+            if ($n -match '^[A-Za-z0-9_\-\.]{3,24}$' -and $n -notmatch '^\d+$') { [void]$names.Add($n) }
+        }
+    }
+    foreach ($n in $Extra) { if ($n -and $n -match '^[A-Za-z0-9_\-\.]{3,24}$') { [void]$names.Add($n) } }
+    return @($names | Sort-Object -Property Length -Descending)
+}
+
+function ConvertTo-PantheonLineKindText {
+    # -Text with the names taken out (<name>) and, unless -KeepNumbers, ids and numbers too. Used for samples (paths kept)
+    # and, with -Key, for kinds (paths, quoted texts, numbers out, the first five words only).
+    param([string]$Text, [string[]]$Names = @(), [switch]$Key)
+    $t = $Text
+    if ($Names.Count) {
+        $alt = ($Names | ForEach-Object { [regex]::Escape($_) }) -join '|'
+        $t = [regex]::Replace($t, '(?<![A-Za-z0-9_])(?:' + $alt + ')(?![A-Za-z0-9_])', '<name>')
+    }
+    $t = $script:KindHex.Replace($t, '<id>')
+    if ($Key) {
+        $t = $script:KindPath.Replace($t, '<path>')
+        $t = $script:KindQuoted.Replace($t, '"<text>"')
+        $t = $script:KindNumber.Replace($t, 'N')
+        $t = $script:KindHead.Replace($t, '$1')
+    } else {
+        # Long numbers (a 9-digit id, a long count) are hidden; times and small counts stay readable.
+        $t = [regex]::Replace($t, '\d{6,}', 'N')
+    }
+    return $t
+}
+
+function Read-PantheonLineKinds {
+    # The kept document, or a new one: { version, updatedAt, builds: [{ build, firstAt }], log: { head, chars }, kinds: { key: {...} } }.
+    param($Settings)
+    $path = Get-PantheonLineKindsPath -Settings $Settings
+    $doc = $null
+    if (Test-Path -LiteralPath $path) { try { $doc = [System.IO.File]::ReadAllText($path, $script:KindUtf8) | ConvertFrom-Json } catch { $doc = $null } }
+    $kinds = New-Object System.Collections.Hashtable
+    $builds = New-Object System.Collections.ArrayList
+    $log = @{ head = ''; headLen = 0; chars = 0 }
+    if ($doc -and $doc.PSObject.Properties['kinds'] -and $doc.kinds) {
+        foreach ($p in $doc.kinds.PSObject.Properties) {
+            $v = $p.Value
+            $kinds[$p.Name] = @{ n = [long]$v.count; firstBuild = [string]$v.firstBuild; lastBuild = [string]$v.lastBuild; firstAt = [long]$v.firstAt; lastAt = [long]$v.lastAt
+                known = [bool]$v.known; sample = [string]$v.sample }
+        }
+    }
+    if ($doc -and $doc.PSObject.Properties['builds']) { foreach ($b in @($doc.builds)) { if ($b -and $b.build) { [void]$builds.Add(@{ build = [string]$b.build; firstAt = [long]$b.firstAt }) } } }
+    if ($doc -and $doc.PSObject.Properties['log'] -and $doc.log) { $log = @{ head = [string]$doc.log.head; headLen = $(if ($doc.log.PSObject.Properties['headLen']) { [int]$doc.log.headLen } else { 300 }); chars = [long]$doc.log.chars } }
+    return @{ kinds = $kinds; builds = $builds; log = $log }
+}
+
+function Update-PantheonEeLineKinds {
+    # Counts the kinds of line in -Text (the whole EE.log as just read) and keeps them. Only the part not counted before
+    # is read: the same log (its first 300 characters the same) grown since is read from where the last count ended; a
+    # new log from its start. -KnownWords: the fixed words of the log readers' patterns (Get-PantheonEeKnownWords); a
+    # kind whose first line holds one of them counts as known. -Names: names to take out besides those the log gives.
+    # Returns { ok, lines, kinds, newKinds, unknown, problem }.
+    param($Settings, [string]$Text, [string]$Build = '', [string[]]$KnownWords = @(), [string[]]$Names = @(), [long]$NowMs = 0)
+    $now = $(if ($NowMs -gt 0) { $NowMs } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
+    $result = [ordered]@{ ok = $false; lines = 0; kinds = 0; newKinds = 0; unknown = 0; problem = '' }
+    if (-not $Text) { $result.problem = 'No log text'; return [pscustomobject]$result }
+    $state = Read-PantheonLineKinds -Settings $Settings
+    $buildName = $(if ($Build) { ($Build -split '\s')[0] } else { 'unknown' })
+    # The log is the same one when its start is: the first 300 characters (fewer when the log was shorter last time).
+    $headOf = {
+        param([int]$len)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { return ((($sha.ComputeHash($script:KindUtf8.GetBytes($Text.Substring(0, $len)))) | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
+    }
+    $from = 0
+    if ($state.log.chars -gt 0 -and $state.log.chars -le $Text.Length -and $state.log.headLen -gt 0 -and $state.log.headLen -le $Text.Length -and (& $headOf $state.log.headLen) -eq $state.log.head) { $from = [int]$state.log.chars }
+    $headLen = [Math]::Min(300, $Text.Length)
+    $head = & $headOf $headLen
+    # Only whole lines: up to the last line feed (a line still being written is counted next time).
+    $end = $Text.LastIndexOf([char]"`n")
+    if ($end -lt $from) { $result.ok = $true; return [pscustomobject]$result }
+    $chunk = $Text.Substring($from, $end + 1 - $from).Replace("`r", '')
+    $names = Get-PantheonEeLogNames -Text $Text -Extra $Names
+    $rawLines = $chunk.Split([char]"`n")
+    $keyText = $script:KindNotEntry.Replace($chunk, '')
+    $keyText = $script:KindTime.Replace($keyText, '')
+    $keyText = ConvertTo-PantheonLineKindText -Text $keyText -Names $names -Key
+    $keyLines = $keyText.Split([char]"`n")
+    if ($keyLines.Count -ne $rawLines.Count) { $result.problem = 'Lines did not line up'; return [pscustomobject]$result }
+    $knownRx = $null
+    $words = @($KnownWords | Where-Object { $_ -and $_.Trim().Length -ge 3 } | Select-Object -Unique)
+    if ($words.Count) { $knownRx = New-Object regex((($words | ForEach-Object { [regex]::Escape($_) }) -join '|'), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) }
+    if (-not @($state.builds | Where-Object { $_.build -eq $buildName }).Count) { [void]$state.builds.Add(@{ build = $buildName; firstAt = $now }) }
+    $kinds = $state.kinds
+    $seen = @{}
+    $n = 0
+    for ($i = 0; $i -lt $keyLines.Count; $i++) {
+        $k = $keyLines[$i]
+        if ($k.Length -eq 0) { continue }
+        if ($k.Length -gt 120) { $k = $k.Substring(0, 120) }
+        $n++
+        $e = $kinds[$k]
+        if ($null -eq $e) {
+            $raw = $script:KindTime.Replace($rawLines[$i], '')
+            $sample = $(if ($script:KindChat.IsMatch($raw)) { '(a chat line: no sample is kept)' } else { ConvertTo-PantheonLineKindText -Text $raw -Names $names })
+            if ($sample.Length -gt $script:KindSampleMax) { $sample = $sample.Substring(0, $script:KindSampleMax - 3) + '...' }
+            $e = @{ n = 0; firstBuild = $buildName; lastBuild = $buildName; firstAt = $now; lastAt = $now; known = [bool]($knownRx -and $knownRx.IsMatch($raw)); sample = $sample }
+            $kinds[$k] = $e
+            $result.newKinds++
+        } elseif (-not $seen.ContainsKey($k)) {
+            $e.lastBuild = $buildName; $e.lastAt = $now
+            # A reader added since may know it now.
+            if (-not $e.known -and $knownRx) { $e.known = $knownRx.IsMatch($script:KindTime.Replace($rawLines[$i], '')) }
+        }
+        $seen[$k] = $true
+        $e.n++
+    }
+    # Over the cap: the rarest go first, the least lately seen among equals.
+    if ($kinds.Count -gt $script:KindCap) {
+        $drop = @($kinds.Keys | Sort-Object -Property @{ Expression = { $kinds[$_].n } }, @{ Expression = { $kinds[$_].lastAt } } | Select-Object -First ($kinds.Count - $script:KindCap))
+        foreach ($d in $drop) { $kinds.Remove($d) }
+    }
+    $out = [ordered]@{ version = 1; updatedAt = $now; build = $buildName
+        builds = @($state.builds | Sort-Object -Property @{ Expression = { $_.firstAt } } | Select-Object -Last 20 | ForEach-Object { [ordered]@{ build = $_.build; firstAt = $_.firstAt } })
+        log = [ordered]@{ head = $head; headLen = $headLen; chars = ($end + 1) }
+        kinds = [ordered]@{} }
+    foreach ($k in @($kinds.Keys | Sort-Object)) {
+        $v = $kinds[$k]
+        $out.kinds[$k] = [ordered]@{ count = $v.n; firstBuild = $v.firstBuild; lastBuild = $v.lastBuild; firstAt = $v.firstAt; lastAt = $v.lastAt; known = $v.known; sample = $v.sample }
+    }
+    $path = Get-PantheonLineKindsPath -Settings $Settings
+    $dir = Split-Path -Parent $path
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [System.IO.File]::WriteAllText($path + '.part', ($out | ConvertTo-Json -Depth 5 -Compress), $script:KindUtf8)
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    $result.ok = $true; $result.lines = $n; $result.kinds = $kinds.Count
+    $result.unknown = @($kinds.Values | Where-Object { -not $_.known }).Count
+    return [pscustomobject]$result
+}
+
+function Get-PantheonEeLineKinds {
+    # The kept document as the page gets it (the page sorts and words it: app/js/engine/linekinds.js), or an empty one.
+    param($Settings)
+    $path = Get-PantheonLineKindsPath -Settings $Settings
+    if (Test-Path -LiteralPath $path) { try { return ([System.IO.File]::ReadAllText($path, $script:KindUtf8) | ConvertFrom-Json) } catch { } }
+    return [pscustomobject]@{ version = 1; updatedAt = 0; build = ''; builds = @(); kinds = [pscustomobject]@{} }
+}
+
+function Clear-PantheonEeLineKinds {
+    # Forgets every kind counted (the page's "Start counting again", e.g. after Pantheon learned to read the new lines).
+    param($Settings)
+    $path = Get-PantheonLineKindsPath -Settings $Settings
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+}
+
+Export-ModuleMember -Function Update-PantheonEeLineKinds, Get-PantheonEeLineKinds, Clear-PantheonEeLineKinds, Get-PantheonEeLogNames, ConvertTo-PantheonLineKindText

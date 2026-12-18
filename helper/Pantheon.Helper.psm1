@@ -22,6 +22,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.DeCheck.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Merge.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Connect.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.LineKinds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Builds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Friends.psm1') -Force
@@ -2664,6 +2665,19 @@ function Invoke-PantheonApi {
                 $rows = @(Get-PantheonMissions -Settings $State.Settings -Key $mKey -Limit $lim)
                 Send-PantheonJsonKept -State $State -Response $response -Name "missions|$mKey|$lim" -Stamp $mStamp -Data ([ordered]@{ missions = @($rows) })
             }
+        }
+        '/api/eelog/kinds' {
+            # (2026-12-18, update readiness 2) The kinds of EE.log line counted (names, ids and long numbers taken out), for
+            # Hermes. GET only; nothing here reads the log.
+            if ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+            $kindsDoc = Get-PantheonEeLineKinds -Settings $State.Settings
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ setting = (Get-PantheonUserSettings -Settings $State.Settings).eelog; doc = $kindsDoc })
+        }
+        '/api/eelog/kinds/clear' {
+            # Start counting again (after Pantheon learned to read the new lines, say).
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            Clear-PantheonEeLineKinds -Settings $State.Settings
+            Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/eelog/read' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }

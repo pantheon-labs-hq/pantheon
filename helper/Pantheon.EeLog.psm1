@@ -55,6 +55,7 @@
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # Read/Write-PantheonJsonFile, accounts
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.LineKinds.psm1') -Force   # (2026-12-18, update readiness 2) the kinds of line counted after each read
 Add-Type -AssemblyName Microsoft.VisualBasic   # its FileSystem.MoveFile is Windows' replacing move (Save-PantheonMissionLedgerText)
 
 $script:EeUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -362,6 +363,15 @@ function Get-PantheonEeRules {
     if (-not $rules) { [void]$script:EeEveryLinePatterns.Add($Pattern) }
     $script:EeRules[$Pattern] = $rules
     return $rules
+}
+
+function Get-PantheonEeKnownWords {
+    # (2026-12-18, update readiness 2) The fixed words of every line pattern the readers have used in this process (their
+    # rules, Get-PantheonEeRules): a log line holding one of them is of a kind some reader looks for. Patterns that could
+    # not be taken apart give none, so a line only they read counts as not known.
+    $all = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($r in @($script:EeRules.Values)) { if ($r) { foreach ($w in @($r.words)) { if ($w -and $w.Trim().Length -ge 3) { [void]$all.Add($w) } } } }
+    return @($all)
 }
 
 function Get-PantheonEeWordLines {
@@ -2046,6 +2056,7 @@ function Update-PantheonEeLogRead {
     $session = ConvertFrom-PantheonEeLog -Text $text
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
+    try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
     $reread = Update-PantheonEeReread -Settings $Settings
     $ledger = Update-PantheonMissionLedger -Settings $Settings
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
@@ -2943,4 +2954,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Get-PantheonEeKnownWords, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

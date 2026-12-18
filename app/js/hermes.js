@@ -5,10 +5,33 @@
 
 let hermesWiki = null;     // /data/wiki/sources.json; null = not asked yet, false = being read or not there
 let hermesStatus = null;   // /api/status; null = not asked yet, false = being read or failed
+let hermesKinds = null;    // (update readiness 2) /api/eelog/kinds; null = not asked yet, false = failed
 async function loadHermes() {
   hermesWiki = false; hermesStatus = false;
   try { const a = await fetch('/data/wiki/sources.json'); if (a.ok) hermesWiki = await a.json(); } catch (e) { hermesWiki = false; }
   try { hermesStatus = await api('/api/status'); } catch (e) { hermesStatus = false; }
+  try { hermesKinds = await api('/api/eelog/kinds'); } catch (e) { hermesKinds = false; }
+}
+// (2026-12-18, update readiness 2) The kinds of line the game's log writes: those new on the newest game version and
+// those no reader of Pantheon's looks for (app/js/engine/linekinds.js). Counted each time Pantheon reads EE.log.
+function hermesKindsBox() {
+  const k = hermesKinds;
+  const body = [];
+  if (!k) body.push(el('p', { class: 'dim' }, k === false ? 'Could not ask the helper.' : 'Looking…'));
+  else if (k.setting !== 'on' && !(k.doc && k.doc.kinds && Object.keys(k.doc.kinds).length)) body.push(el('p', { class: 'dim' }, 'Reading the game\'s log is off (Muninn). When it is on, the kinds of line it holds are counted here.'));
+  else if (typeof PantheonLineKinds !== 'undefined') {
+    const s = PantheonLineKinds.summary(k.doc, { limit: 30 });
+    const row = x => el('li', { 'data-kind': x.key }, el('b', {}, x.key), ' ', el('span', { class: 'dim' }, '× ' + x.count.toLocaleString('en-US') + (x.known ? ', read by Pantheon' : ', not read')),
+      x.sample && x.sample !== x.key ? el('div', { class: 'dim' }, el('code', {}, x.sample)) : null);
+    body.push(el('p', { 'data-kinds-line': String(s.freshCount) }, s.line));
+    if (s.fresh.length) body.push(el('h4', {}, 'New on game version ' + s.build), el('ul', {}, ...s.fresh.map(row)));
+    if (s.unknownTop.length) body.push(plainDetails('hermes.kinds.unknown', 'Kinds no reader looks for (' + s.unknown + ')', el('ul', {}, ...s.unknownTop.map(row))));
+    const again = el('button', { class: 'btn btn-quiet', type: 'button' }, 'Start counting again');
+    again.addEventListener('click', async () => { again.disabled = true; try { await api('/api/eelog/kinds/clear', { method: 'POST' }); } catch (e) { /* the next look shows it */ } hermesKinds = null; loadHermes().then(hermesRedraw); });
+    if (s.total) body.push(el('div', { class: 'row-actions' }, again));
+  }
+  return el('section', { class: 'section', 'data-hermes-kinds': '' }, el('h2', {}, 'Log lines after an update'), ...body,
+    el('p', { class: 'dim' }, 'A kind is a line\'s first words with numbers, ids and game paths taken out. Player names are taken out too, and chat lines keep no example. "Read by Pantheon" means one of its readers looks for those words; a line read some other way can still show as not read. Kept on this PC only.'));
 }
 function hermesRedraw() { if (typeof current !== 'undefined' && current === 'hermes') { const main = document.getElementById('main'); swapMain(main, renderHermes(), 'hermes'); } }
 function hermesAge(ms) {
@@ -140,6 +163,7 @@ function renderHermes() {
     news && news.backfill ? 'older posts: ' + news.backfill.kept + ' saved' + (news.backfill.phase === 'done' ? '' : ' so far') : 'see Huginn', news && news.backfill && news.backfill.finishedAt ? hermesAge(news.backfill.finishedAt) : 'once');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'The game\'s own data'), t1,
     el('p', { class: 'dim' }, 'Downloaded by the helper from Digital Extremes\' public servers. Mímir shows each file and updates them.')));
+  parts.push(hermesKindsBox());
 
   // ---------- Wiki tables shipped with Pantheon ----------
   const t2 = head();
@@ -185,7 +209,7 @@ function renderHermes() {
   parts.push(el('p', { class: 'dim', title: 'The full index, with which part of Pantheon reads each source and how they are joined, is docs/reference/data-sources.md.' }, 'Pantheon never reads the game\'s memory or touches the game.'));
   // Plan 22 (s48): the three kinds of source under sub-tabs (the open one is remembered); the rest stays as it was.
   if (typeof subTabs === 'function') {
-    const TAB = { 'The game\'s own data': 'game', 'Possibly out of date': 'wiki', 'Tables from the WARFRAME Wiki': 'wiki', 'Your own data': 'yours', 'Checked against DE\'s profile': 'yours' };
+    const TAB = { 'The game\'s own data': 'game', 'Log lines after an update': 'game', 'Possibly out of date': 'wiki', 'Tables from the WARFRAME Wiki': 'wiki', 'Your own data': 'yours', 'Checked against DE\'s profile': 'yours' };
     const head = [], tail = [], groups = { game: [], wiki: [], yours: [] };
     let seen = false;
     for (const x of parts) { const h = x && x.tagName === 'SECTION' ? x.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) { groups[g].push(x); seen = true; } else (seen ? tail : head).push(x); }
