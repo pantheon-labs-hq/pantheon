@@ -23,7 +23,7 @@
     armorK: 300, shieldFactor: 2, overshieldCap: 1200, harrowOvershieldCap: 2400, overguardGate: 0.5,
     recharge: { base: 15, perMax: 0.05, delayPartial: 1, delayDepleted: 4, delayReductionCap: 0.8 },
     gate: { hildryn: 3.5, catalyzing: 1.33, max: 2.5, at: 1150 },
-    mesmerInvulnerable: 1, oberonCharges: 3
+    mesmerInvulnerable: 1, oberonCharges: 3, omamoriCharms: { own: 10.5, helminth: 15 }
   };
   const BASELINE = { hitsPerSecond: 2 };
 
@@ -162,6 +162,13 @@
       if (name === 'Mesmer Skin') {
         const c = rows.find(r => r.label === 'number of charges');
         if (c && c.value != null) out.blocks.push({ name, hits: Math.ceil(c.value - 1e-9), invulnerable: RULES.mesmerInvulnerable, note: 'per cast' });
+      }
+      // (Wave E round 4 [17]) Omamori: each charm has a 50% chance to turn an enemy hit into a heal. Assumed: the number of
+      // charms is three dice (3 to 18, 10.5 on average; the Helminth version 10 to 20, 15) and each charm is spent on the
+      // hit it acts on, so half the charms turn a hit.
+      if (name === 'Omamori') {
+        const c = rows.find(r => /block chance/i.test(r.label || '')), charms = o.helminth && o.helminth.ability === 'Omamori' && A.Omamori && A.Omamori.frame !== frame ? RULES.omamoriCharms.helminth : RULES.omamoriCharms.own;
+        if (c && c.value != null) out.blocks.push({ name, hits: charms * c.value / 100, invulnerable: 0, note: charms + ' charms on average, each ' + c.value + '% likely to turn a hit into a heal (assumed)' });
       }
     }
     if (/^Oberon( Prime)?$/.test(frame || '')) out.blocks.push({ name: 'Oberon passive', hits: RULES.oberonCharges, invulnerable: 0.25, note: 'per Health Orb picked up' });

@@ -98,7 +98,7 @@
     "Rakhali's Cavalry": { perCast: rows => rowVal(rows, /Viral damage per interval/i) * 2, enemies: 6, note: 'two 0.15 s intervals on each enemy a Kaithe passes, about six enemies (a judgement)' },
     // Five charges, each 5,000 Slash on its target and 1,000 a second for 4 s in a 10 m radius (about six enemies):
     // the total spread over those six.
-    "Ulfrun's Descent": { perCast: rows => (rowVal(rows, /Slash damage on target/i) / 6 + rowVal(rows, /Slash damage per second$/i) * 4) * 5, enemies: 6, note: 'five charges, each on a group of about six' },
+    "Ulfrun's Descent": { perCast: rows => (rowVal(rows, /Slash damage on target/i) / 6 + rowVal(rows, /Slash damage per second$/i) * 4) * 5, enemies: 6, note: 'five charges, each on a group of about six', weapon: { mult: 1 } },
     // 30 javelins, each 1,500 on its direct hit and 1,500 in a 6 m explosion (about 2.3 enemies): the total spread over them.
     'Final Stand': { perCast: rows => 30 * (rowVal(rows, /direct hit per javelin/i) / 2.3 + rowVal(rows, /explosion per javelin/i)), enemies: 2.3 },
     // A spore's damage a second starts at 10 and grows 2 a second for each infected enemy, up to 7 (wiki): with 7 for
@@ -138,7 +138,23 @@
     'Ballistic Battery': { perCast: rows => rowVal(rows, /max stored damage/i), enemies: 1, note: 'the stored damage at its cap, released on one shot' },
     'Sea Snares': { count: 5, dotSeconds: 12, enemies: 1, note: 'five globules, each on one enemy for its 12 s' },
     // The shadows' own health and shield bonuses are theirs, not Nekros's.
-    'Shadows of the Dead': { noBonus: true },
+    // (Wave E round 4 [17], 2026-12-18) Abilities that had no number. Allies that fight for you are counted as fighters
+    // times their damage multiplier, for the share of the time they are out (a measure of its own, "Allies that fight":
+    // their own damage depends on what they copy and is not known here):
+    //   Shadows of the Dead: 7 shadows at +150% damage (x2.5): 17.5; they lose 3% health a second, so last about 33 s.
+    //   Lethal Progeny: one type at a time, 3 Conculysts (the largest attacking group: 3 Ortholysts, 1 Summulyst, 6
+    //     Choralysts that do not attack) at x2.5 damage: 7.5 (assumed: the cast summons the group's maximum).
+    //   Celestial Twin: one twin at x0.5 damage (x3 on the target Wukong marks): 0.5.
+    // Teleport: a finisher on the enemy reached at +200% finisher damage (a weapon's finisher: x3 of it). Reunite: Sevagoth
+    // goes back to his Shadow's place (moving fast). Rift Surge: a surged enemy that leaves the Rift banishes the
+    // enemies within 5 m for 18 s, counted once a cast (a judgement). Omamori's blocks are in survival.js.
+    // Ulfrun's Descent: its "damage bonus on kill" (200%) is the lunge's own, not a weapon buff (it was read as x3).
+    'Shadows of the Dead': { noBonus: true, fighters: rows => ({ count: rowVal(rows, /shadow copies/i), mult: 1 + rowVal(rows, /damage bonus/i) / 100, seconds: 100 / Math.max(1, rowVal(rows, /health decay/i)), line: c => c.count + ' shadows fight for you at +' + Math.round((c.mult - 1) * 100) + '% damage' }) },
+    'Lethal Progeny': { fighters: rows => ({ count: rowVal(rows, /max Conculysts/i), mult: rowVal(rows, /^damage multiplier$/i), line: c => c.count + ' Sentients fight for you at x' + c.mult + ' damage' }), note: 'counted as its 3 Conculysts, the largest group that attacks' },
+    'Celestial Twin': { fighters: rows => ({ count: 1, mult: rowVal(rows, /^damage multiplier$/i), line: c => 'A twin fights for you at x' + c.mult + ' damage (x' + rowVal(rows, /mark damage multiplier/i) + ' on a marked target)' }) },
+    Teleport: { finisher: rows => 1 + rowVal(rows, /finisher damage/i) / 100 },
+    Reunite: { moves: 'Takes Sevagoth back to his Shadow' },
+    'Rift Surge': { banish: rows => ({ radius: rowVal(rows, /banish radius/i), seconds: rowVal(rows, /banish duration/i) }), note: 'a surged enemy leaving the Rift banishes the enemies within its 5 m, counted once a cast (a judgement)' },
     // Ability Strength given to allies (and Equinox's own Provoke, Nidus's Link).
     'Pacify & Provoke': { squadStrength: rows => rowVal(rows, /Ability Strength bonus/i) },
     'Parasitic Link': { squadStrength: rows => rowVal(rows, /strength bonus/i) },
@@ -146,6 +162,12 @@
     Brightbonnet: { squadStrength: rows => rowVal(rows, /^bonus$/i) }
   };
 
+  // (Wave E round 4 [18], 2026-12-18) Holding enemies still is no longer the same for every kind of hold: a sleep ends
+  // when the enemy is hit (counted at 0.75), a charm or mind control turns the enemy to fight on your side (1.25), a
+  // banish takes enemies out of the fight but leaves them able to hurt anyone in the Rift (0.75); every other hold (a
+  // stun, knockdown, freeze, lift, petrify...) counts 1. Judgements, said on the card.
+  const CC_WEIGHTS = [[/sleep|asleep/i, 0.75], [/charm|mind control/i, 1.25], [/banish/i, 0.75]];
+  const ccWeight = word => { const w = CC_WEIGHTS.find(([re]) => re.test(word || '')); return w ? w[1] : 1; };
   const Ab = () => global.PantheonAbilities;
   const pickRow = (rows, field, re) => rows.find(r => r.field === field && r.value != null && (!re ? !r.label : re.test(r.label || ''))) || null;
   const valueOf = r => (r == null ? null : Array.isArray(r.values) && r.values.length ? Math.max(...r.values) : r.value);
@@ -249,7 +271,7 @@
     if (isCC) {
       const secOf = re => { const r = rows.find(x => re.test(x.label || '') && x.unit === 's'); return r ? valueOf(r) : duration; };
       const held = s => enemies * Math.min(1, (s || 0) * perMinute / 60) * share;
-      if (holds) { const s = secOf(HARD); add('Crowd control', 'Holding enemies still', held(s || 2), 'enemies held at once', 'Holds up to ' + Math.round(enemies) + ' enemies still' + (s ? ' for ' + Math.round(s) + ' s' : '')); }
+      if (holds) { const s = secOf(HARD), w = ccWeight((desc.match(HARD) || rows.map(r => (r.label || '').match(HARD)).find(Boolean) || [''])[0]); add('Crowd control', 'Holding enemies still', held(s || 2) * w, 'enemies held at once', 'Holds up to ' + Math.round(enemies) + ' enemies still' + (s ? ' for ' + Math.round(s) + ' s' : '')); }
       const slowRow = rows.find(r => /slow/i.test(r.label || '') && r.unit === '%');
       if (slowRow || cats.includes('Slow')) { const pct = slowRow ? valueOf(slowRow) : null; add('Crowd control', 'Slows', (pct || 30) / 100 * enemies * (upShare || 1) * share, 'enemies slowed (weighted)', 'Slows enemies' + (pct ? ' by ' + Math.round(pct) + '%' : '') + (radius ? ' within ' + Math.round(radius) + ' m' : '')); }
       if (cats.includes('Grouping') || /\bpull|vortex|draws? enemies|gather/i.test(desc)) add('Crowd control', 'Grouping', enemies * share, 'enemies grouped a cast', 'Pulls enemies into one spot every ' + Math.round(60 / perMinute) + ' s');
@@ -275,6 +297,19 @@
         if (g.resource === 'energy') add('Support', 'Energy for the squad', ps * share, 'energy a second to allies', 'Gives allies ' + (Math.round(ps * 10) / 10) + ' energy a second');
       }
     }
+
+    // (Wave E round 4 [17]) The hand table's parts for abilities whose rows give no plain number.
+    const fighters = typeof hand.fighters === 'function' ? hand.fighters(rows) : null;
+    if (fighters && fighters.count > 0 && fighters.mult > 0) {
+      const up = fighters.seconds ? Math.min(1, fighters.seconds * perMinute / 60) : (upShare || 1);
+      add('Ability damage', 'Allies that fight', fighters.count * fighters.mult * up * share, 'fighters (x their damage)', fighters.line(fighters));
+    }
+    if (typeof hand.finisher === 'function') { const x = hand.finisher(rows); add('Weapon power', 'Weapon buffs', x, 'x finisher damage', 'Finishes the enemy it reaches at ×' + Math.round(x * 100) / 100 + ' finisher damage'); }
+    if (typeof hand.banish === 'function') {
+      const bn = hand.banish(rows), n = Math.min(B.crowdCap, Math.max(1, B.enemiesPerSquareMetre * Math.PI * bn.radius * bn.radius));
+      add('Crowd control', 'Holding enemies still', n * Math.min(1, bn.seconds * perMinute / 60) * share * ccWeight('banish'), 'enemies held at once', 'Banishes the enemies within ' + Math.round(bn.radius) + ' m for ' + Math.round(bn.seconds) + ' s when a surged enemy leaves the Rift');
+    }
+    if (hand.moves && !tags.includes('Mobility')) add('Utility', 'Moving fast', 1, 'yes', hand.moves);
 
     // ---- Utility ----
     if (LOOT[a.name]) add('Utility', 'Farming and loot', 1, 'yes', 'Extra loot: ' + LOOT[a.name]);
@@ -339,7 +374,7 @@
     'Direct and area damage': 'Strong ability damage', 'Holding up at high level': 'Keeps up on Steel Path', 'Weakening enemies': 'Strips armour',
     'Weapon buffs': 'Buffs your weapons', 'Holding enemies still': 'Locks down crowds', Slows: 'Slows enemies', Grouping: 'Pulls enemies together',
     'Blind and disarm': 'Blinds enemies', 'Buffs for the squad': 'Buffs the squad', 'Healing and shields for others': 'Heals the squad',
-    'Energy for the squad': 'Gives energy', 'Farming and loot': 'Extra loot', Stealth: 'Stealth', 'Moving fast': 'Moves fast', 'Seeing enemies and loot': 'Sees enemies and loot'
+    'Energy for the squad': 'Gives energy', 'Allies that fight': 'Fights beside you', 'Farming and loot': 'Extra loot', Stealth: 'Stealth', 'Moving fast': 'Moves fast', 'Seeing enemies and loot': 'Sees enemies and loot'
   };
   function card(kit) {
     const out = {};
@@ -350,13 +385,14 @@
     const B = Object.assign({}, BASELINE, kit.rates || {});
     out.how = ['Each ability counts as often as the build can keep it going on its own energy (' + Math.round((kit.share == null ? 1 : kit.share) * 100) + '% here) and for the share of the time it is up.',
       'Enemies reached assume ' + B.enemiesPerSquareMetre + ' enemies a square metre, at most ' + B.crowdCap + '; damage is before the target\'s armour and resistances.',
-      'Several abilities in one part: the best counts fully, the rest at ' + Math.round(B.restShare * 100) + '%.'];
+      'Several abilities in one part: the best counts fully, the rest at ' + Math.round(B.restShare * 100) + '%.',
+      'Holding enemies still: a sleep and a banish count 0.75 of a hold, a charm or mind control 1.25, any other hold 1 (a judgement).'];
     // (s57) What is assumed for an ability whose page gives no plain number (the hand table's notes).
     for (const m of kit.abilities || []) if (m.note) out.how.push(m.name + ': ' + m.note + '.');
     return out;
   }
 
-  const api = { BASELINE, LOOT, HAND, damageRows, measure, forKit, card };
+  const api = { BASELINE, LOOT, HAND, CC_WEIGHTS, ccWeight, damageRows, measure, forKit, card };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilityMeasures = api;
 })(typeof window !== 'undefined' ? window : globalThis);

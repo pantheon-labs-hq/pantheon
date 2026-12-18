@@ -386,7 +386,8 @@
         const gunblade = r.heavy && facts && facts.kind === 'Gunblade' && facts.heavy > 0 && r.baseTotal > 0;
         const arsenalHeavy = (x) => { const e = Math.max(0, x.preTotal / x.baseTotal - 1); return x.heavy.perHit * (5 + 4 * e) / (facts.heavy * (1 + e)); };
         if (gunblade) part('Heavy attack', arsenalHeavy(r) * k, rF.heavy ? arsenalHeavy(rF) * kF : 0, { shown: 'arsenal' });
-        else if (r.heavy) part('Heavy attack', r.heavy.perHit * k, rF.heavy ? rF.heavy.perHit * kF : 0);
+        // (Wave E round 4) A thrown weapon's heavy attack is its throw's recall explosion, listed below as the game lists it.
+        else if (r.heavy && !r.heavy.thrown) part('Heavy attack', r.heavy.perHit * k, rF.heavy ? rF.heavy.perHit * kF : 0);
         if (r.slam) {
           part('Slam', r.slam.hit * k, rF.slam ? rF.slam.hit * kF : 0, { area: true, radius: r.slam.radius, edge: r.slam.edge });
           part('Heavy slam', r.slam.heavyHit * k, rF.slam ? rF.slam.heavyHit * kF : 0, { area: true, radius: r.slam.heavyRadius, edge: r.slam.heavyEdge });

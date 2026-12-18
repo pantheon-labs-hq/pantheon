@@ -601,7 +601,27 @@
     }
     return { fit: (Number(main.fit) || 0) * (1 - s) + other * s, share: s * 100, below, ok: !below.length };
   }
-  const api = { SHARD_WORDS, SPOKES, SPOKE_LABEL, BASELINE, SHARDS, INVIGORATION, GUESSES, baseline, emptyBuild, normal, measure, allOn, partScores, spokeScores, fit, objective, spokeObjective, bests, raise, rate, weighBodies,
+  // (Wave E round 4, A14: the owner's rule, 2026-12-18: "real play time per body where the game says, else half and
+  // half".) Where the game sets how long the other body lasts, the share comes from that rule; elsewhere it is 50%.
+  //   Sevagoth: the Shadow is out until the Death Well is empty. The Exalted Shadow page (read 2026-12-18): it can be
+  //     released above 75%, drains 1% a second while out, and each enemy Sevagoth's abilities touch that is killed adds
+  //     5%. So with k kills a second: 75 / (5 k) s as Sevagoth to fill it, 75 / (1 - 5 k) s as the Shadow (for ever at
+  //     k >= 0.2). The kill rate is the one number the game does not give: BODY_KILLS_PER_SECOND (0.1, a judgement:
+  //     half the time as each), and assumed: kills as the Shadow fill the well at the same rate.
+  //   Sirius & Orion: the page gives no meter, duration or cooldown on either son: half and half.
+  // The player's own number in the box still wins.
+  const BODY_KILLS_PER_SECOND = 0.1;
+  const BODY_RULES = { Sevagoth: { body: "Sevagoth's Shadow", readyAt: 75, drainPerSecond: 1, fillPerKill: 5, source: 'WARFRAME Wiki: Exalted Shadow' } };
+  function bodyShare(frame, opts) {
+    const o = opts || {}, r = BODY_RULES[String(frame || '').replace(/ Prime$/, '')];
+    if (!r) return { share: 50, from: 'even', how: 'half and half: the game sets no time for either body' };
+    const k = o.killsPerSecond > 0 ? Number(o.killsPerSecond) : BODY_KILLS_PER_SECOND;
+    const fill = r.readyAt / (r.fillPerKill * k), net = r.drainPerSecond - r.fillPerKill * k, out = net > 0 ? r.readyAt / net : Infinity;
+    const share = out === Infinity ? 100 : out / (fill + out) * 100;
+    return { share, from: 'game', fillSeconds: fill, outSeconds: out, killsPerSecond: k, source: r.source,
+      how: 'the Death Well fills in ' + Math.round(fill) + ' s and the Shadow lasts ' + (out === Infinity ? 'as long as you keep killing' : Math.round(out) + ' s') + ' at ' + k + ' kills a second (the kill rate is a judgement)' };
+  }
+  const api = { SHARD_WORDS, SPOKES, SPOKE_LABEL, BASELINE, SHARDS, INVIGORATION, GUESSES, BODY_RULES, BODY_KILLS_PER_SECOND, bodyShare, baseline, emptyBuild, normal, measure, allOn, partScores, spokeScores, fit, objective, spokeObjective, bests, raise, rate, weighBodies,
     searchFrame, missing, buildLines, headline, cards, sourcesOf, sensitivityVariants, sensitivity };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonFramePlanner = api;

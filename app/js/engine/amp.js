@@ -375,7 +375,28 @@
     m => [{ target: 'ability', stat: 'firstAbilityDamage', how: 'percent', value: +m[2], conditional: true, note: 'the first ability, all energy spent from a full pool, for ' + m[1] + ' s every ' + m[3] + ' s', every: +m[3], lasts: +m[1] }]];
   FOCUS_FRAME['Inner Might'] = [new RegExp('requires ' + N2 + 's to recharge', 'i'), m => [{ target: 'ability', stat: 'freeCast', how: 'every', value: +m[1], conditional: true }]];
   FOCUS_FRAME['Energy Pulse'] = [new RegExp('Energy pickups grant ' + N2 + '% additional Energy over ' + N2 + 's', 'i'), m => [{ target: 'frame', stat: 'energyPickup', how: 'percent', value: +m[1] / 100, conditional: true, note: 'over ' + m[2] + ' s' }]];
-  const FOCUS_WORDS = ['Protective Sling', 'Opening Slam', 'Power Spike', 'Lethal Levitation', 'Poise', 'Reinforced Return', 'Last Gasp'];
+  // (Wave E round 4, 2026-12-18) The last seven ways that were words only, from the same game data words at the rank
+  // held (and the Focus/Naramon page for Lethal Levitation and Opening Slam, read 2026-12-18):
+  //   Lethal Levitation (Naramon): +50% weapon damage a lifted enemy the Operator hits, 4 stacks, 60 s, on every weapon
+  //     ("additive to mods like Serration", the page): a buff to tick, at its 4 stacks.
+  //   Opening Slam (Naramon): the base combo gain doubled for 20 s after an Operator slam (the page: "only doubles base
+  //     combo gain"). Power Spike (Naramon): the combo drops 5 at a time out of combat instead of all at once.
+  //   Poise (Vazarin): no slow, stagger or knockdown for 40 s after a transference. Reinforced Return (Vazarin): the
+  //     Warframe 4 s invulnerable after the Operator is downed. Last Gasp (Vazarin): 3 kills as the Operator within 15 s
+  //     revive the Warframe. Protective Sling (Vazarin): allies the Void Sling touches take no damage for 5 s and heal
+  //     60% over 5 s.
+  //   Each is a number of its own, given on the page and not added into another figure (only Lethal Levitation reaches a
+  //   weapon's numbers, as a buff to tick).
+  FOCUS_FRAME['Lethal Levitation'] = [new RegExp('Additional ' + N2 + '% Weapon Damage per Lifted enemy attacked by Operator\\. Lasts for ' + N2 + 's, stacks up to ' + N2 + 'x', 'i'),
+    m => [{ target: 'weapon', stat: 'damage', how: 'base', value: +m[1] / 100 * +m[3], conditional: true, note: m[3] + ' lifted enemies hit by the Operator, for ' + m[2] + ' s' }]];
+  FOCUS_FRAME['Opening Slam'] = [new RegExp('grants double Combo gain for ' + N2 + 's', 'i'), m => [{ target: 'weapon', stat: 'comboGain', how: 'percent', value: 1, conditional: true, only: 'melee', note: 'the base gain, for ' + m[1] + ' s after a slam as the Operator' }]];
+  FOCUS_FRAME['Power Spike'] = [new RegExp('decays while out of combat by ' + N2, 'i'), m => [{ target: 'weapon', stat: 'comboDecay', how: 'flat', value: +m[1], conditional: false, only: 'melee' }]];
+  FOCUS_FRAME['Poise'] = [new RegExp('immunity to slow, stagger, and knockdown effects for ' + N2 + 's', 'i'), m => [{ target: 'frame', stat: 'ccImmunity', how: 'seconds', value: +m[1], conditional: true, note: 'after a transference' }]];
+  FOCUS_FRAME['Reinforced Return'] = [new RegExp('invulnerable for ' + N2 + 's after Operator is downed', 'i'), m => [{ target: 'frame', stat: 'invulnerable', how: 'seconds', value: +m[1], conditional: true, note: 'after the Operator is downed' }]];
+  FOCUS_FRAME['Last Gasp'] = [new RegExp('killing ' + N2 + ' enemies before ' + N2 + 's elapse', 'i'), m => [{ target: 'frame', stat: 'revive', how: 'kills', value: +m[1], conditional: true, note: 'as the Operator within ' + m[2] + ' s' }]];
+  FOCUS_FRAME['PROTECTIVE SLING'] = FOCUS_FRAME['Protective Sling'] = [new RegExp('immunity from damage for ' + N2 + 's and healed ' + N2 + '% over ' + N2 + 's', 'i'),
+    m => [{ target: 'frame', stat: 'allyImmunity', how: 'seconds', value: +m[1], conditional: true, note: 'allies the Void Sling touches; healed ' + m[2] + '% over ' + m[3] + ' s' }]];
+  const FOCUS_WORDS = [];
   function focusForWarframe(table, unlocked, school) {
     const list = Array.isArray(unlocked) ? focusWays(table, unlocked, school)
       : (table || []).filter(r => r && r.name && POLARITY_SCHOOL[r.polarity] === school).map(r => ({ id: r.uniqueName, name: r.name, school, universal: false, level: ((r.levelStats || []).length || 1) - 1, lines: levelLines(r, ((r.levelStats || []).length || 1) - 1) }));

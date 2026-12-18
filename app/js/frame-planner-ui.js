@@ -10,7 +10,7 @@
 const FRAME_SENS_TOP = 4;
 const framePlanner = {
   frame: '', owned: false, squad: true, helminthOn: true, invigOn: true, shardsOn: true, forma: true, rankBy: 'game', focusOn: true,
-  bodyShare: (typeof plannerStore !== 'undefined' && plannerStore.get('frameBodyShare', 50)),   // percent of the time played as the other body (plan 23)
+  bodyShare: (typeof plannerStore !== 'undefined' && plannerStore.get('frameBodyShare', false)),   // percent of the time played as the other body (plan 23)
   anchorMods: [], anchorArcanes: [], anchorHelminth: '', keep: [],
   scoring: (typeof plannerStore !== 'undefined' && plannerStore.get('frameScoring', null)) || null,
   running: null, results: null, message: '', bests: {}, sens: null, sweep: null, showAdvanced: false
@@ -226,7 +226,10 @@ function frameFocusPick(v) {
 // critical chance (a mod's percent), Madurai's Phoenix Talons (every physical type, like IPS mods).
 function frameFocusWeaponBuffs() {
   // (Wave G: Void Fuel's ammo efficiency is a weapon number with no buff to tick: given in words, not here.)
-  return frameFocus().effects.filter(e => e.target === 'weapon' && (e.stat === 'critChance' || e.stat === 'physical')).map(e => e.stat === 'critChance'
+  // (Wave E round 4) Lethal Levitation: weapon damage beside the base damage mods (the wiki: "additive to mods like Serration").
+  return frameFocus().effects.filter(e => e.target === 'weapon' && (e.stat === 'critChance' || e.stat === 'physical' || e.stat === 'damage')).map(e => e.stat === 'damage'
+    ? { ability: e.name, kind: 'damage', how: 'base', amount: e.value, only: e.only || '', on: false, words: 'Focus way, ' + (e.note || 'while it is up') + '; added to the base damage mods' }
+    : e.stat === 'critChance'
     ? { ability: e.name, kind: 'critChance', how: 'critMod', amount: e.value, only: e.only || '', on: false, words: 'Focus way' + (e.note ? ', ' + e.note : '') + ', added to the mods\' critical chance' }
     : { ability: e.name, kind: 'damage', how: 'physical', amount: e.value, only: e.only || '', on: false, words: 'Focus way, all mission long; added to the physical mods' });
 }
@@ -240,6 +243,10 @@ function frameFocusLine(e) {
     : e.stat === 'shieldRegen' ? pct(e.value) + ' shield regeneration' : e.stat === 'shieldDelay' ? Math.round(e.value * 1000) / 10 + '% shield regeneration delay'
     : e.stat === 'ammoEfficiency' ? pct(e.value) + ' ammo efficiency' : e.stat === 'firstAbilityDamage' ? pct(e.value) + ' damage on the first ability'
     : e.stat === 'freeCast' ? 'an ability cast free every ' + e.value + ' s' : e.stat === 'energyPickup' ? pct(e.value) + ' energy from each energy pickup'
+    // (Wave E round 4) The last seven.
+    : e.stat === 'damage' ? pct(e.value) + ' damage on every weapon' : e.stat === 'comboGain' ? 'twice the combo gain' : e.stat === 'comboDecay' ? 'the combo drops ' + e.value + ' at a time out of combat, not all at once'
+    : e.stat === 'ccImmunity' ? 'no slow, stagger or knockdown for ' + e.value + ' s' : e.stat === 'invulnerable' ? 'the Warframe invulnerable for ' + e.value + ' s'
+    : e.stat === 'revive' ? 'the Warframe revived after ' + e.value + ' kills' : e.stat === 'allyImmunity' ? 'no damage taken for ' + e.value + ' s'
     : pct(e.value) + ' ' + e.stat;
   return e.name + ': ' + what + (e.note ? ' (' + e.note + ')' : '') + (e.always ? ', all mission long' : ', while it is up');
 }
@@ -300,6 +307,7 @@ function framePlannerDiff(a, b) {
 // build can keep the ability going, and scored against the best exalted weapon found in the game at 100% Strength
 // (and on the account, with its own mods): the pair is scored together.
 const FRAME_EXALTED_KEY = 'Exalted weapon \u00b7 damage a second to the target';
+const FRAME_EXALTED_ROUNDS = 3;   // (wave E round 4 [19]) Warframe and exalted weapon searched in turn, at most this often
 function framePlannerExaltedOf(f) {
   const A = PantheonAbilities;
   if (!A.exaltedWeapon || typeof plannerExaltedMake !== 'function' || !wiki.enemies || !wiki.enemies[planner.target]) return [];
@@ -413,12 +421,14 @@ function framePlannerGuardLine(r) {
 function framePlannerBodiesTogether(r) {
   if (!(r.bodies || []).length) return null;
   const side = b => (framePlanner.rankBy === 'account' ? b.fitAccount : b.fitGame), names = r.bodies.map(b => b.frame.name).join(' and ');
-  const share = Math.max(0, Math.min(100, Number(framePlanner.bodyShare) >= 0 && framePlanner.bodyShare !== false ? Number(framePlanner.bodyShare) : 50));
+  // (Wave E round 4, A14) Until the player sets a number: the game's rule where it has one (Sevagoth's Death Well), else half and half.
+  const set = framePlanner.bodyShare !== false && framePlanner.bodyShare != null && Number(framePlanner.bodyShare) >= 0, game = PantheonFramePlanner.bodyShare(r.frame.name);
+  const share = Math.max(0, Math.min(100, set ? Number(framePlanner.bodyShare) : Math.round(game.share)));
   const w = PantheonFramePlanner.weighBodies(side(r), r.bodies.map(b => ({ name: b.frame.name, fit: side(b) })), share);
   const box = el('input', { class: 'field field-small', type: 'number', min: '0', max: '100', step: '5', value: String(share), 'aria-label': 'Percent of the time played as ' + names });
   box.addEventListener('change', () => { framePlanner.bodyShare = Math.max(0, Math.min(100, Number(box.value) || 0)); plannerStore.set('frameBodyShare', framePlanner.bodyShare); framePlannerRedraw(); });
   const missed = w.below.filter(x => x.body).map(x => x.body + ': ' + (x.spoke === 'uptime' ? 'Energy and uptime' : PLANNER_PLAIN_SPOKE[x.spoke]) + ' ' + plannerScoreText(x.score) + ', you asked for ' + x.floor);
-  return el('p', {}, el('b', {}, 'Both together: '), plannerScoreText(w.fit) + ', with ', box, ' % of the time played as ' + names + ' (your own number; half and half until you set it).'
+  return el('p', {}, el('b', {}, 'Both together: '), plannerScoreText(w.fit) + ', with ', box, ' % of the time played as ' + names + (set ? ' (your own number).' : ' (' + game.how + '; set your own).')
     + (missed.length ? ' Below your minimum as ' + missed.join('; ') + '.' : '') + ' The list\'s order goes by ' + r.frame.name + ' alone.');
 }
 // What 10 means for the "Exalted weapon" part: the most damage any exalted weapon was found to do at 100% Strength.
@@ -592,7 +602,14 @@ function framePlannerRun() {
       phase = 'choosing each Warframe\'s mods with its exalted weapon counted'; done = 0; total = rjobs.length;
       const stepR = () => {
         const r = rjobs.shift();
-        try { framePlannerRefineWithExalted(idx, r, bests, xb, prof); } catch (e) { /* the first build stays */ }
+        // (Wave E round 4 [19]) Round after round until the build stops changing (at most FRAME_EXALTED_ROUNDS): each
+        // round's build fits the weapon again at its Strength, and the next round searches the Warframe with that
+        // weapon's new mods, so the two settle together instead of after one pass.
+        try {
+          let rounds = 0, from = null;
+          while (rounds < FRAME_EXALTED_ROUNDS && framePlannerRefineWithExalted(idx, r, bests, xb, prof)) { if (!from && r.together) from = r.together.from; rounds++; }
+          if (rounds && from && r.together) r.together = Object.assign({}, r.together, { from, rounds });
+        } catch (e) { /* the build found so far stays */ }
         done++;
         if (rjobs.length) { show(); setTimeout(stepR, 0); return; }
         // Two suggestions of a Warframe that became the same build are one; one change apart, the later is folded.
@@ -662,7 +679,7 @@ function framePlannerCard(r, i, prof) {
     r.exalted && r.exalted.length ? el('p', { class: 'dim' }, el('b', {}, 'Exalted weapons: '), 'each gets the mods that do the most damage against the weapon planner\'s target (' + planner.target + ' level ' + planner.level + (planner.steelPath ? ', Steel Path' : '')
       + '), worked out on the wiki\'s damage at the ability\'s top rank times this build\'s Ability Strength. The strongest counts in Ability damage as "Exalted weapon", for the share of the time the build can keep it going, against the best exalted weapon found in the game at 100% Strength. The Warframe\'s mods are chosen first without the weapon, then once more with it counted (its damage follows the build\'s Ability Strength); the build that fits better is shown. The close-call check does not count this part; the energy the weapon drains is in Energy and uptime.') : '',
     r.together ? el('p', { role: 'status' }, 'Chosen with the exalted weapon counted: Ability Strength ' + Math.round(r.together.from.strength * 100) + '% \u2192 ' + (r.together.to ? Math.round(r.together.to.strength * 100) + '%' : 'changed')
-      + (r.together.to ? ', the weapon\'s damage a second ' + Math.round(r.together.from.dps).toLocaleString('en') + ' \u2192 ' + Math.round(r.together.to.dps).toLocaleString('en') : '') + '.') : '',
+      + (r.together.to ? ', the weapon\'s damage a second ' + Math.round(r.together.from.dps).toLocaleString('en') + ' \u2192 ' + Math.round(r.together.to.dps).toLocaleString('en') : '') + (r.together.rounds > 1 ? ' (the Warframe and the weapon searched in turn, ' + r.together.rounds + ' rounds)' : '') + '.') : '',
     el('p', { class: 'dim' }, 'Capacity: ' + (r.forma ? r.forma + ' Forma (for the mods, aura or Exilus the Warframe has no slot of their polarity for).' : 'fits without Forma.') + ' Slot polarities: '
       + (r.polFrom === 'saved' ? 'your correction saved in Hephaestus.' : r.polFrom === 'account' ? 'your Forma from your account and the Warframe\'s own (wiki).' : r.polFrom === 'wiki' ? 'the Warframe\'s own (wiki).' : 'none known, every slot taken as blank.')),
     el('p', { class: 'dim' }, 'Match with what you asked for: ' + plannerScoreText(r.fitGame.fit) + ' against the best in the game, ' + plannerScoreText(r.fitAccount.fit) + ' against your own best. Per spoke against your own best: ' + scoreLine(r.account) + '.'),

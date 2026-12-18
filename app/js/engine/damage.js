@@ -29,14 +29,19 @@
   //                      weapon's own physical damage does not set it off
   //   needsBasePhysical  from the notes: "a weapon must have base physical damage to create the new damage types"
   //                      (the Haalvu and the Grimoire have none)
-  //   merge              assumed: the Tau damage the mods add is counted as the new type, as two elements become one
-  //   pick               assumed: with several physical mods fitted, the one in the earliest slot decides
-  //   innateTau          assumed: a weapon's own Tau damage stays Tau
-  // The notes say nothing of the last three, so the damage a combination deals stays an estimate (estimate: true).
-  const TAU_RULE = { needsMods: true, needsBasePhysical: true, merge: true, pick: 'first slot', innateTau: 'stays Tau', estimate: true,
-    assumed: ['merge', 'pick', 'innateTau'],
-    missing: 'The Tau update\'s notes do not say whether the Tau damage becomes the new type, which physical mod decides when several are fitted, or what happens to a weapon\'s own Tau damage.',
-    source: 'Update 45: Tau notes (warframe.com/en/patch-notes/pc/45-0-0), read 2026-12-11' };
+  //   merge              (wave E round 4, the wiki's Tau page, read 2026-12-18): "The resulting damage amount of a combined
+  //                      type is simply the sum of those 2 damage types": the Tau the mods add becomes the new type
+  //   pick               the wiki's Tau page: the physical type "in the correct position": its example (Rending Strike's
+  //                      Slash and Puncture, then a Sensate mod, then Heavy Trauma's Impact) makes Marrow, so the type
+  //                      listed just before the Tau mod decides. Assumed: with none before it, the first after it
+  //   innateTau          the wiki's Bind and Marrow pages: it "does not combine with a weapon's base damage types", and
+  //                      takes a Tau mod: a weapon's own Tau stays Tau (read so, not said of Tau in so many words)
+  //   typeNonZero        the wiki: the physical type must be non-zero on the weapon; a riven's negative one still counts
+  // Only the case with no physical type before the Tau mod is assumed now (estimate: true for it alone).
+  const TAU_RULE = { needsMods: true, needsBasePhysical: true, merge: true, pick: 'the type just before the Tau mod, else the first after it', innateTau: 'stays Tau', typeNonZero: true, estimate: false,
+    assumed: ['pick after'],
+    missing: 'Neither the Tau update\'s notes nor the wiki say which physical type decides when no physical mod is listed before the Tau mod: the first one after it is taken.',
+    source: 'Update 45: Tau notes (warframe.com/en/patch-notes/pc/45-0-0), read 2026-12-11; WARFRAME Wiki: Tau, Bind and Marrow damage pages, read 2026-12-18' };
 
   // What each status does, in plain words, for the types that deal no damage of their own, as Update 45's notes give it.
   // `estimate`: a part is not in the notes; `missing` says which.
@@ -67,11 +72,13 @@
   // Tau with physical mods: fitted = the physical types the build's mods raise, earliest slot first; basePhysical =
   // whether the weapon has physical damage of its own (false: none forms, by the notes; left out: not checked here).
   // Returns { type, from, others } or null when no combination forms.
-  function tauCombination(fitted, basePhysical) {
+  // fitted: the physical types of the fitted mods in the order the mods list them (slot by slot, a mod's own lines in
+  // order), the one that decides first; opts.after: true when it came after the Tau mod (the assumed case).
+  function tauCombination(fitted, basePhysical, opts) {
     if (basePhysical === false && TAU_RULE.needsBasePhysical) return null;
     const list = (fitted || []).filter(t => TAU_COMBINE[t]);
     if (!list.length) return null;
-    return { type: TAU_COMBINE[list[0]], from: list[0], others: list.slice(1).map(t => TAU_COMBINE[t]) };
+    return { type: TAU_COMBINE[list[0]], from: list[0], others: list.slice(1).map(t => TAU_COMBINE[t]), after: !!(opts && opts.after) };
   }
 
   const api = { SLOTS, PHYSICAL, PRIMARY, COMBINED, COMBINE, COMBINED_FROM, TAU_COMBINE, TAU_COMBINED, TAU_RULE, STATUS_WORDS, NAMED, STATUS,

@@ -42,8 +42,9 @@
     return m.estimate === true && /15%/.test(m.text) && /up to 8 stacks/.test(m.text) && /80% at most across all enemies/.test(m.text) && /each stack after the first/.test(m.missing);
   });
   T('damage (Tau notes): the combination rules from the notes and the ones still assumed are told apart', () =>
-    D.TAU_RULE.needsMods === true && D.TAU_RULE.needsBasePhysical === true && D.TAU_RULE.estimate === true &&
-    D.TAU_RULE.assumed.join() === 'merge,pick,innateTau' && /45-0-0/.test(D.TAU_RULE.source) && D.TAU_RULE.missing.length > 40);
+    // (Wave E round 4: the wiki's Tau page settled merge, the pick and a weapon's own Tau; one case is still assumed.)
+    D.TAU_RULE.needsMods === true && D.TAU_RULE.needsBasePhysical === true && D.TAU_RULE.estimate === false &&
+    D.TAU_RULE.assumed.join() === 'pick after' && /45-0-0/.test(D.TAU_RULE.source) && /Tau, Bind and Marrow/.test(D.TAU_RULE.source) && D.TAU_RULE.missing.length > 40);
   T('damage (Tau notes): no combination on a weapon with no physical damage of its own', () =>
     D.tauCombination(['Impact'], false) === null && D.tauCombination(['Impact'], true).type === 'Bind' && D.tauCombination(['Impact']).type === 'Bind');
   T('damage: the Tau combination follows the earliest physical mod', () => {
@@ -100,7 +101,7 @@
     const one = (phys, type) => { const r = W.computeWeapon(fit(gun(), [sensate, phys])); return near(r.perType[type], W.quantize(32 * 0.9, 32)) && !r.perType.Tau && r.tauCombo.type === type && r.tauCombo.estimate === true; };
     return one(rupture, 'Bind') && one(piercing, 'Marrow') && one(sawtooth, 'Rend');
   });
-  T('Tau with a physical mod: the physical mod still raises the weapon\'s own physical damage, and the result says the combination is an estimate', () => {
+  T('Tau with a physical mod after the Tau mod: the physical mod still raises the weapon\'s own physical damage, and the result says which mod decides is an estimate', () => {
     const r = W.computeWeapon(fit(gun(), [sensate, rupture]));
     return near(r.perType.Impact, W.quantize(16 * 1.9, 32)) && r.notModelled.some(x => /Bind.*estimate/.test(x));
   });

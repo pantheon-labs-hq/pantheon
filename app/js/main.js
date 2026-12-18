@@ -1053,6 +1053,7 @@ async function loadWiki() {
     // What gear each arcane goes on (Module:Arcane/data); without it the engine goes by the arcane's name.
     try { if (typeof PantheonWeapon !== 'undefined') PantheonWeapon.useArcaneTypes(await get('arcanes.json')); } catch (e) { /* name rules only */ }
     if (typeof PantheonAttacks !== 'undefined') weaponAttacks = PantheonAttacks.applyCorrections(weaponAttacks, corrections);
+    if (typeof PantheonWeapon !== 'undefined' && PantheonWeapon.useThrownHeavy) PantheonWeapon.useThrownHeavy(weaponAttacks);
     // Each primary's class (shotgun, sniper, bow, rifle) from the wiki's weapon table; without it the weapon's internal path decides.
     try { if (typeof PantheonWeapon !== 'undefined') PantheonWeapon.useWeaponClasses(weaponSlots, weaponExtras); } catch (e) { /* path rules only */ }
     // (s53) A melee weapon's heavy, slide and slam damage, reach and wind-up from the wiki's weapon table; without it

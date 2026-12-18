@@ -44,6 +44,13 @@
     if (!g || !g[k] || !(Number(c && c[BASE_KEY[k]]) > 0)) return 0;
     return k === 'health' && /^(<ARCHWING> )?Odonata$/.test(String(c.name || '')) ? 100 : g[k];
   }
+  // (Wave E round 4 [20], 2026-12-18) What the game adds to the Helminth Charger outside its mods, read on its Upgrades
+  // screen (open-gaps C3: 720/340/400 with no mods against the data's 710/330/300; 1,182/340/672 with a config of mods
+  // against 1,173/330/574 here, so it is added after the mods, not multiplied by them). The cause is not known (the wiki
+  // gives 710/330/300 and nothing more, and companions no longer gain health or shields by rank since Update 34); Helios
+  // gets nothing like it, and no other beast was read. `estimate`: read in the game, reason unknown.
+  const OUTSIDE_MODS = { 'Helminth Charger': { health: 10, shields: 10, armor: 100, estimate: true } };
+  function outsideMods(c, k) { const o = OUTSIDE_MODS[String((c && c.name) || '')]; return o && o[k] ? o[k] : 0; }
   // The words a mod's compatName may hold for this companion.
   function compats(c) {
     const kind = kindOf(c), name = String((c && c.name) || '').replace(/^<ARCHWING> /, '');
@@ -124,7 +131,9 @@
       const raw = (Number(c && c[BASE_KEY[k]]) || 0) + rankGain(c, k), base = raw * (1 + own), of = frame && Number(frame[k]) > 0 ? Number(frame[k]) : null;
       const linked = link[k] ? (of == null ? 0 : link[k] * of) : 0;
       if (link[k] && of == null) out.needsFrame = true;
-      out.stats[k] = { label: LABEL[k], base, percent: pct[k] || 0, linkShare: link[k] || 0, link: linked, value: raw * (1 + own + (pct[k] || 0)) + linked, lines: lines[k] };
+      const extra = outsideMods(c, k);
+      if (extra) lines[k].push('+' + extra + ' read in the game outside the mods (reason unknown)');
+      out.stats[k] = { label: LABEL[k], base: base + extra, percent: pct[k] || 0, linkShare: link[k] || 0, link: linked, value: raw * (1 + own + (pct[k] || 0)) + linked + extra, lines: lines[k], outsideMods: extra };
     }
     return out;
   }
@@ -254,7 +263,7 @@
   }
   function weaponsFor(c, weapons) { return (weapons || []).filter(w => weaponFits(c, w)).sort((a, b) => String(a.name).localeCompare(String(b.name))); }
 
-  const api = { slotsOf, vehicle, SLOTS, STATS, LABEL, kindOf, compats, modFits, modGives, evaluate, robots, moaStats, houndStats, fitCapacity, attacksOf, clawsRecord, precepts, weaponFits, weaponsFor };
+  const api = { slotsOf, vehicle, SLOTS, STATS, LABEL, OUTSIDE_MODS, kindOf, compats, modFits, modGives, evaluate, robots, moaStats, houndStats, fitCapacity, attacksOf, clawsRecord, precepts, weaponFits, weaponsFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonCompanion = api;
 })(typeof window !== 'undefined' ? window : globalThis);

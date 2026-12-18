@@ -431,7 +431,12 @@
     ['Galvanized Aptitude', 'Rifle Aptitude'], ['Galvanized Savvy', 'Shotgun Savvy'], ['Galvanized Shot', 'Sure Shot'],
     ['Galvanized Scope', 'Argon Scope'], ['Galvanized Crosshairs', 'Hydraulic Crosshairs'], ['Galvanized Acceleration', 'Fatal Acceleration'],
     ['Galvanized Steel', 'True Steel'], ['Galvanized Reflex', 'Reflex Coil'], ['Galvanized Elementalist', 'Melee Elementalist'],
-    ['Sacrificial Pressure', 'Pressure Point'], ['Sacrificial Steel', 'True Steel'], ['Umbral Fiber', 'Steel Fiber']
+    ['Sacrificial Pressure', 'Pressure Point'], ['Sacrificial Steel', 'True Steel'], ['Umbral Fiber', 'Steel Fiber'],
+    // (Wave E round 4, 2026-12-18) Checked pair by pair against the wiki's table (mod-incompatible.json): all fifteen above
+    // are in it. It has eight more that the name rules do not catch; added so they hold without the table too.
+    ['Galvanized Chamber', 'Split Flights'], ['Galvanized Steel', 'Sacrificial Steel'], ['Galvanized Steel', 'Amalgam Ripkas True Steel'],
+    ['Sacrificial Steel', 'Amalgam Ripkas True Steel'], ['Galvanized Diffusion', 'Amalgam Barrel Diffusion'], ['Sacrificial Pressure', 'Amanata Pressure'],
+    ['Umbral Vitality', 'Parasitic Vitality'], ['Umbral Intensify', 'Precision Intensify']
   ];
   let INCOMPATIBLE = null; // { ids: Map id -> Set ids, names: Map name -> Set names }
   function useIncompatible(table) {
@@ -656,7 +661,7 @@
     const physical = { Impact: 0, Puncture: 0, Slash: 0 };
     // (s54) The earliest slot in which a mod raises each physical type, and the Tau damage the mods add: a Tau mod
     // with a physical mod makes one of Tau's combinations (PantheonDamage.TAU_RULE).
-    const physicalSlot = {}; let tauFromMods = 0;
+    const physicalSlot = {}, physicalOrder = []; let tauFromMods = 0, tauAt = null, seq = 0;
     const elementOrder = [];
     const factions = {};
     const unknown = [], waiting = [], triggeredOn = [];
@@ -740,8 +745,8 @@
         if (e.stat === 'critChance' && flatCrit) { sum.critChanceFlat += v; return; }
         if (e.stat === 'critChance' && e.heavyFactor) sum.critChanceHeavyExtra += v * (e.heavyFactor - 1);
         if (e.stat === 'residualElement') { const type = PRIMARY.includes(slot.residual) ? slot.residual : 'Heat'; elementOrder.push({ type, amount: elementBase * v, slot: slot.index }); elementBonus[type] = (elementBonus[type] || 0) + v; return; }
-        if (e.stat === 'element') { elementOrder.push({ type: e.type, amount: elementBase * v, slot: slot.index }); elementBonus[e.type] = (elementBonus[e.type] || 0) + v; if (e.type === 'Tau' && slot.kind === 'mod') tauFromMods += elementBase * v; }
-        else if (e.stat === 'physical') { physical[e.type] += v; if (v > 0 && slot.kind === 'mod' && (physicalSlot[e.type] == null || slot.index < physicalSlot[e.type])) physicalSlot[e.type] = slot.index; }
+        if (e.stat === 'element') { elementOrder.push({ type: e.type, amount: elementBase * v, slot: slot.index }); elementBonus[e.type] = (elementBonus[e.type] || 0) + v; if (e.type === 'Tau' && slot.kind === 'mod') { tauFromMods += elementBase * v; if (!tauAt) tauAt = { slot: slot.index, seq: seq++ }; } }
+        else if (e.stat === 'physical') { physical[e.type] += v; if (v > 0 && slot.kind === 'mod' && (physicalSlot[e.type] == null || slot.index < physicalSlot[e.type])) physicalSlot[e.type] = slot.index; if (v !== 0 && slot.kind === 'mod') physicalOrder.push({ type: e.type, slot: slot.index, seq: seq++ }); }
         // Faction sources add inside one bracket: Bane x1.3 and a riven's x1.45 give x1.75 (wiki, Faction Damage Bonus).
         else if (e.stat === 'faction') factions[e.faction] = (factions[e.faction] || 1) + (e.value - 1) * (times || 1);
         else if (e.stat === 'damagePerStatusType') damagePerStatus += v;
@@ -862,14 +867,21 @@
     // Update 45's notes: it needs both mods, and a weapon with no physical damage of its own (the Haalvu, a Grimoire)
     // makes none. Still assumed (the notes are silent): the Tau damage the mods add is counted as the new type, the
     // weapon's own Tau stays Tau, and with several physical mods the one in the earliest slot decides.
+    // (Wave E round 4, the wiki's Tau page) The physical type listed just before the Tau mod decides (its Rending Strike
+    // example), one the weapon has itself; a riven's negative physical stat counts too. With none before, the first
+    // after (assumed).
     let tauCombo = null;
     if (tauFromMods > 0 && elements.Tau > 0) {
-      const made = D.tauCombination(Object.keys(physicalSlot).sort((a, b) => physicalSlot[a] - physicalSlot[b]), PHYSICAL.some((t, i) => (base[i] || 0) > 0));
+      const own = physicalOrder.filter(p => (base[PHYSICAL.indexOf(p.type)] || 0) > 0);
+      const before = own.filter(p => tauAt && (p.slot < tauAt.slot || (p.slot === tauAt.slot && p.seq < tauAt.seq)));
+      const pickP = before.length ? before[before.length - 1] : own[0];
+      const ordered = pickP ? [pickP.type].concat(own.map(p => p.type).filter((t, i, all) => t !== pickP.type && all.indexOf(t) === i)) : [];
+      const made = D.tauCombination(ordered, PHYSICAL.some((t, i) => (base[i] || 0) > 0), { after: !before.length });
       if (made && D.TAU_RULE.merge) {
         const moved = Math.min(elements.Tau, tauFromMods);
         elements[made.type] = (elements[made.type] || 0) + moved;
         elements.Tau -= moved; if (!(elements.Tau > 1e-9)) delete elements.Tau;
-        tauCombo = Object.assign({ estimate: !!D.TAU_RULE.estimate }, made);
+        tauCombo = Object.assign({ estimate: !!D.TAU_RULE.estimate || made.after }, made);
       }
     }
 
@@ -953,7 +965,7 @@
       const hits = combo >= 2 ? (combo - 1) * 20 : 0;
       const kept = Math.floor(hits * efficiency);
       heavy = {
-        multiplier: heavyMultiplier, combo, perHit, critChance: hcc, avgCrit: 1 + hcc * (critMultiplier - 1),
+        multiplier: heavyMultiplier, thrown: !!mf.heavyThrown, radius: mf.heavyThrown ? mf.heavyRadius : null, combo, perHit, critChance: hcc, avgCrit: 1 + hcc * (critMultiplier - 1),
         windUp: mf.windUp ? mf.windUp / (1 + sum.windUp) : null, efficiency, comboAfter: kept >= 20 ? 1 + Math.floor(kept / 20) : 1,
         initialCombo: sum.initialCombo
       };
@@ -1111,7 +1123,7 @@
         .concat(melee ? ['stance combo damage on normal attacks', 'forced procs of heavy attacks and slams', 'slam damage types (Impact / Blast base), weaknesses and armour for slams'] : [])
         .concat(unknown.length ? ['mod lines Pantheon cannot read yet (listed)'] : [])
         .concat(unknownTypes.length ? ['a damage type the game added after this version of Pantheon (counted in the hit, with no weakness or status effect)'] : [])
-        .concat(tauCombo ? [tauCombo.type + ' (Tau with ' + tauCombo.from + '): how much of the damage becomes ' + tauCombo.type + ' is an estimate (the Tau update\'s notes do not say)'] : [])
+        .concat(tauCombo && tauCombo.estimate ? [tauCombo.type + ' (Tau with ' + tauCombo.from + '): which physical mod decides is an estimate (none is listed before the Tau mod; the wiki does not say)'] : [])
     };
   }
 
@@ -1496,6 +1508,23 @@
     const v = s ? Number(s[column]) : NaN;
     return Number.isFinite(v) && v > 0 ? v : 1;
   }
+  // (Wave E round 4 [5], 2026-12-18) A thrown weapon's heavy attack: a heavy attack while it is in flight detonates it
+  // (the wiki's Glaive page: "The explosion is counted as a Heavy Attack and consumes the combo meter. It benefits from
+  // heavy attack mods and the combo multiplier"; a 4.8 m explosion with no falloff, the attack table's "Throw Recall
+  // Explosion"). The wiki's melee table gives such weapons no heavy attack (0), so it is taken from the attack table:
+  // the explosion's total over the normal attack's, by weapon id (useThrownHeavy, from weapon-attacks.json). Assumed:
+  // counted with the normal hit's damage types (the explosion is Blast or the weapon's element), as the other heavy
+  // attacks are.
+  let THROWN_HEAVY = new Map();
+  function useThrownHeavy(table) {
+    const t = table && (table.data || table), m = new Map(), sum = a => Object.values((a && a.damage) || {}).reduce((x, v) => x + (Number(v) || 0), 0);
+    for (const [id, row] of Object.entries(t && typeof t === 'object' ? t : {})) {
+      const at = (row && row.attacks) || [], normal = at[0], boom = at.find(a => a && /recall explosion/i.test(String(a.name || '')));
+      if (normal && boom && sum(normal) > 0 && sum(boom) > 0) m.set(id, { ratio: sum(boom) / sum(normal), radius: boom.falloff && Number(boom.falloff.EndRange) > 0 ? Number(boom.falloff.EndRange) : null });
+    }
+    THROWN_HEAVY = m;
+    return m.size;
+  }
   let MELEE_FACTS = new Map();
   function useMeleeFacts(table) {
     const t = table && (table.data || table), m = new Map();
@@ -1539,6 +1568,11 @@
     if (!f) return { heavy: de('heavyAttackDamage'), slide: de('slideAttack'), slam: de('slamRadialDamage'), heavySlam: de('heavySlamRadialDamage'),
       slamRadius: Number(w && w.slamRadius) || null, heavySlamRadius: Number(w && w.heavySlamRadius) || null, windUp: w && w.windUp ? Number(w.windUp) : null, reach: w && w.range != null ? Number(w.range) : null, from: 'game data' };
     const wk = k => (Number(f[k]) > 0 ? flat(Number(f[k]) / Number(f.base)) : null);
+    const thrown = !(Number(f.heavy) > 0) ? THROWN_HEAVY.get(w.uniqueName) : null;
+    if (thrown) return Object.assign(meleeFactsOf(f, w, de, wk), { heavy: flat(thrown.ratio), heavyThrown: true, heavyRadius: thrown.radius });
+    return meleeFactsOf(f, w, de, wk);
+  }
+  function meleeFactsOf(f, w, de, wk) {
     // (s54) The slide attack is the game data's where it has one: the game's Arsenal lists that number (read
     // 2026-11-30: a Skana 120 where the wiki's table has 75; a Prisma Skana 170 and a Glaive Prime 328, where the two
     // agree). The wiki's is used only when the game data has none.
@@ -2038,7 +2072,7 @@
     return { same: !onlyPicture.length && !onlyBuild.length, onlyPicture, onlyBuild, complete };
   }
 
-  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, useMeleeFacts, meleeFacts, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, useMeleeFacts, useThrownHeavy, meleeFacts, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);
