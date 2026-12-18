@@ -3,12 +3,18 @@
 // discrepancies, fill any gaps, and improve Pantheon's accuracy", then "On by default. Filled from DE's data, opt-out."
 // Pure functions.
 //
-// Each difference is one of three kinds:
+// Each difference is one of four kinds:
 // - behind: Pantheon's copy is older than DE's reading and the difference fits that (more XP, a node done since);
+// - older: DE's reading is older than Pantheon's copy and the difference fits that: standing (earned and spent, so it
+//   goes both ways), the Warframe equipped (changed since), a lower Mastery Rank. Expected, nothing to fix;
 // - gap: DE has a value Pantheon has none for (a syndicate, a node, a Steel Path tier);
-// - disagree: age does not explain it (Pantheon's copy is newer and still differs, DE lower than an older copy of
-//   ours, a name the game data does not know, more missions than Pantheon recorded): a rule or data to look at.
-// fill() lays DE's values over the inventory for behind and gap lines (never for disagreements).
+// - disagree: age does not explain it (DE's older reading has more XP, more completions or a higher Mastery Rank than
+//   Pantheon's newer copy, or XP on an item that copy lacks; DE's newer reading has less XP or a lower Mastery Rank;
+//   the same standing with another rank; a name the game data does not know; more missions than Pantheon recorded):
+//   a rule or data to look at.
+// fill() lays DE's values over the inventory for behind and gap lines (never for older lines or disagreements).
+// (2026-12-18) "older" added, asked: "Correct these issues": with an 11-day-old reading of DE's, every syndicate
+// whose standing had moved and the Warframe changed since were shown as disagreements.
 'use strict';
 
 (function (global) {
@@ -18,17 +24,18 @@
   // src: { profile (source-de-profile.json), inventory (Pantheon's), snapshotAt (when that copy was read, ms),
   //   names: id -> name or null, knownItem: id -> bool, knownNode: tag -> bool, activeFrame (item type or null),
   //   ledger (missions), copies (daily lifetime numbers) }.
-  // Returns { at, newer, lines: [{ field, kind, id, label, ours, theirs, note }], counts: { behind, gap, disagree } }.
+  // Returns { at, newer, lines: [{ field, kind, id, label, ours, theirs, note }], counts: { behind, older, gap, disagree } }.
   function compare(src) {
     const s = src || {}, p = s.profile || {}, inv = s.inventory || {}, at = num(p.fetchedAt), newer = at > num(s.snapshotAt);
     const lines = [], name = id => (s.names && s.names(id)) || String(id || '').split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
     const add = (field, kind, id, label, ours, theirs, note) => lines.push({ field, kind, id: id || null, label, ours: ours == null ? null : ours, theirs: theirs == null ? null : theirs, note: note || '' });
-    const aged = 'Pantheon\'s copy is older than DE\'s reading.';
+    const aged = 'Pantheon\'s copy is older than DE\'s reading.', dated = 'DE\'s reading is older than Pantheon\'s copy.';
 
     // Mastery Rank.
     if (p.masteryRank != null && inv.PlayerLevel != null && num(p.masteryRank) !== num(inv.PlayerLevel)) {
-      const up = num(p.masteryRank) > num(inv.PlayerLevel);
-      add('mr', newer && up ? 'behind' : 'disagree', null, 'Mastery Rank', num(inv.PlayerLevel), num(p.masteryRank), newer && up ? aged : 'DE says ' + p.masteryRank + ', Pantheon\'s ' + (newer ? 'older' : 'newer') + ' copy says ' + inv.PlayerLevel + '.');
+      // A rank only goes up: higher in the newer of the two fits the age; higher in the older one does not.
+      const up = num(p.masteryRank) > num(inv.PlayerLevel), kind = newer ? (up ? 'behind' : 'disagree') : (up ? 'disagree' : 'older');
+      add('mr', kind, null, 'Mastery Rank', num(inv.PlayerLevel), num(p.masteryRank), kind === 'behind' ? aged : kind === 'older' ? dated : 'DE says ' + p.masteryRank + ', Pantheon\'s ' + (newer ? 'older' : 'newer') + ' copy says ' + inv.PlayerLevel + '.');
     }
     // Mastery XP, item by item.
     const ours = new Map(list(inv.XPInfo).filter(x => x && x.ItemType).map(x => [String(x.ItemType), num(x.XP)]));
@@ -47,8 +54,9 @@
       const o = synd.get(String(a.tag)), label = (s.syndicate && s.syndicate(a.tag)) || a.tag;
       if (!o) { add('standing', 'gap', a.tag, label, null, num(a.standing), 'Pantheon\'s copy has no standing with it.'); continue; }
       const sameStanding = num(o.Standing) === num(a.standing), sameTitle = a.title == null || num(o.Title) === num(a.title);
+      // Standing is earned and spent (a rank up spends it too), so any other number fits the age, whichever is newer.
       if (sameStanding && !sameTitle) add('standing', 'disagree', a.tag, label, 'rank ' + num(o.Title), 'rank ' + num(a.title), 'The same standing, a different rank.');
-      else if (!sameStanding || !sameTitle) add('standing', newer ? 'behind' : 'disagree', a.tag, label, num(o.Standing), num(a.standing), newer ? aged : 'Pantheon\'s newer copy differs.');
+      else if (!sameStanding) add('standing', newer ? 'behind' : 'older', a.tag, label, num(o.Standing), num(a.standing), newer ? aged : dated);
     }
     // The star chart.
     const nodes = new Map(list(inv.Missions).filter(m => m && m.Tag).map(m => [String(m.Tag), m]));
@@ -62,7 +70,8 @@
     }
     // The Warframe equipped.
     const deFrame = p.loadout && list(p.loadout.suits)[0];
-    if (deFrame && s.activeFrame && deFrame !== s.activeFrame) add('loadout', newer ? 'behind' : 'disagree', deFrame, 'Warframe equipped', name(s.activeFrame), name(deFrame), newer ? aged : 'Pantheon\'s newer copy has another Warframe on.');
+    // Changed at will in the game: another one in the older of the two is what age gives, whichever is newer.
+    if (deFrame && s.activeFrame && deFrame !== s.activeFrame) add('loadout', newer ? 'behind' : 'older', deFrame, 'Warframe equipped', name(s.activeFrame), name(deFrame), newer ? aged : dated);
     // Lifetime missions against the missions Pantheon recorded, between the last two daily copies.
     const copies = list(s.copies).filter(c => c && c.stats && num(c.at) > 0).sort((a, b) => a.at - b.at);
     if (copies.length >= 2) {
@@ -72,7 +81,7 @@
       const done = inWindow.filter(m => m.outcome === 'succeeded').length;
       if (inWindow.length && deDone > done + 2) add('missions', 'disagree', null, 'Missions completed', done, deDone, 'DE counted ' + deDone + ' missions completed between its last two readings; Pantheon recorded ' + done + ' (mission tracking missed some).');
     }
-    const counts = { behind: 0, gap: 0, disagree: 0 };
+    const counts = { behind: 0, older: 0, gap: 0, disagree: 0 };
     for (const l of lines) counts[l.kind]++;
     return { at, newer, lines, counts };
   }
@@ -122,7 +131,19 @@
       line.note, gameVersion ? 'Game version: ' + gameVersion : ''].filter(Boolean).join('\n');
   }
 
-  const api = { compare, fill, fixText };
+  // (2026-12-18) A reading of DE's more than 2 days old, said plainly: how old, that the helper reads it again by
+  // itself once a day, and why its last try did not when it knows (watch: { triedAt, ok, problem, nextAt }, the
+  // helper's, from /api/account/de-check). null for a younger reading.
+  function stale(at, now, watch) {
+    const age = num(now) - num(at), w = watch || {};
+    if (!num(at) || age <= 2 * 86400000) return null;
+    let said = 'DE\'s profile is ' + Math.floor(age / 86400000) + ' days old; Pantheon reads it again by itself once a day';
+    if (w.triedAt && w.ok === false && w.problem) said += '. The last try (' + new Date(w.triedAt).toLocaleString() + ') did not read it: ' + String(w.problem).replace(/\.$/, '');
+    if (num(w.nextAt) > num(now)) said += '. Next try after ' + new Date(w.nextAt).toLocaleString();
+    return said + '.';
+  }
+
+  const api = { compare, fill, fixText, stale };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDeCheck = api;
 })(typeof window !== 'undefined' ? window : globalThis);

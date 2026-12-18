@@ -689,29 +689,49 @@ function Update-PantheonDeWatch {
     # button makes, within Pantheon.Profile.psm1's limits), in a background runspace; the page compares it with its
     # own copy when it next loads the account (engine/de-check.js). One account at a time, checked once a minute,
     # the first a minute after start. Off with the deCheck setting.
-    param($State)
-    $now = Get-PantheonNowMs
+    # (2026-12-18, asked: "Correct these issues") Due by the linked profile itself, a try the limits turned away made
+    # again when they allow (Get-PantheonDeCheckDue, Register-PantheonDeCheckTry), the lookup written to the request
+    # log as the button's is. -NowMs and -Sync (the read in this runspace) are for the tests.
+    param($State, [long]$NowMs = 0, [switch]$Sync)
+    $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMs })
     $w = $State.DeWatch
     if (($now - $w.checkedAt) -lt 60000) { return }
     $w.checkedAt = $now
     if ($w.job) {
         if (-not $w.job.Handle.IsCompleted) { return }
-        $w.lastResult = $w.job.Box.result
+        Complete-PantheonDeWatchTry -State $State -Key $w.job.Key -Result $w.job.Box.result -NowMs $now
         try { $w.job.Shell.Dispose() } catch { }
         $w.job = $null
     }
     if ((Get-PantheonUserSettings -Settings $State.Settings).deCheck -ne 'on') { return }
-    $key = Get-PantheonDeCheckDue -Settings $State.Settings -NowMs $now -Tried $w.tried
+    $key = Get-PantheonDeCheckDue -Settings $State.Settings -NowMs $now -Tried $w.tried -NotBefore $w.notBefore
     if (-not $key) { return }
-    $w.tried[$key] = Get-PantheonLocalDay -Ms $now
+    $w.tried[$key] = Get-PantheonLocalDay -Ms $now   # while the try runs; Register-PantheonDeCheckTry settles it
+    if ($Sync) {
+        $res = $null
+        try { $res = Import-PantheonProfile -Settings $State.Settings -Key $key -NowMs $now } catch { $res = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
+        Complete-PantheonDeWatchTry -State $State -Key $key -Result $res -NowMs $now
+        return
+    }
     $box = [hashtable]::Synchronized(@{ result = $null })
     $shell = [powershell]::Create()
     $job = {
-        param($ModulePath, $Settings, $Key, $Box)
-        try { Import-Module $ModulePath -Force; $Box.result = Import-PantheonProfile -Settings $Settings -Key $Key } catch { $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
+        param($ModulePath, $Settings, $Key, $Box, $NowMs)
+        try { Import-Module $ModulePath -Force; $Box.result = Import-PantheonProfile -Settings $Settings -Key $Key -NowMs $NowMs } catch { $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
     }
-    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Profile.psm1')).AddArgument($State.Settings).AddArgument($key).AddArgument($box)
-    $w.job = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Profile.psm1')).AddArgument($State.Settings).AddArgument($key).AddArgument($box).AddArgument($now)
+    $w.job = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box; Key = $key }
+}
+
+function Complete-PantheonDeWatchTry {
+    # (2026-12-18) A finished try of the daily read: kept for the page and the next try, and a lookup made written to
+    # the request log (the address without the id, as Muninn's button writes it).
+    param($State, [string]$Key, $Result, [long]$NowMs)
+    $State.DeWatch.lastResult = $Result
+    [void](Register-PantheonDeCheckTry -Watch $State.DeWatch -Key $Key -Result $Result -NowMs $NowMs)
+    if ($Result -and $Result.PSObject.Properties.Name -contains 'network' -and $Result.network -and $Result.url) {
+        try { Write-PantheonRequestLog -Settings $State.Settings -Url $Result.url -Ok $Result.ok -Bytes $Result.bytes -Problem $Result.problem } catch { }
+    }
 }
 
 function Update-PantheonAlecaWatch {
@@ -2363,7 +2383,12 @@ function Invoke-PantheonApi {
         '/api/account/de-check' {
             # (Plan 52) The newest report of the daily check against DE's profile (or ?day=), and the days kept.
             $query = Get-PantheonQuery -RawUrl $request.RawUrl
-            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonDeCheck -Settings $State.Settings -Key ([string]$query['key']) -Day ([string]$query['day']))
+            # (2026-12-18) With what the helper's last daily read of the profile gave (watch), so the page can say why
+            # a reading is old.
+            $dcKey = [string]$query['key']
+            $dc = Get-PantheonDeCheck -Settings $State.Settings -Key $dcKey -Day ([string]$query['day'])
+            $dc['watch'] = $(if ($dcKey -and $State.DeWatch.last.ContainsKey($dcKey)) { $State.DeWatch.last[$dcKey] } else { $null })
+            Send-PantheonJson -Response $response -Status 200 -Data $dc
         }
         '/api/account/de-check/save' {
             # The page's report for the day ({ key, report }); the page compares (it has the game data and the rules).
@@ -3309,7 +3334,7 @@ function Start-PantheonHelper {
         NewsJob    = $null
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         AppUpdateWatch = [pscustomobject]@{ checkedAt = 0 }
-        DeWatch    = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs); job = $null; tried = @{}; lastResult = $null }   # (plan 52) Update-PantheonDeWatch
+        DeWatch    = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs); job = $null; tried = @{}; notBefore = @{}; last = @{}; lastResult = $null }   # (plan 52) Update-PantheonDeWatch
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
         # R143: the background watch (world state, new game builds, phone alerts) and the tray icon.
         UpdaterClock = [pscustomobject]@{ at = 0L }   # plan 32: when the game updater last took a step

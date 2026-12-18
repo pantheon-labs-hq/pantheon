@@ -6,28 +6,75 @@
 # its limits; Update-PantheonDeWatch in the helper); the page compares it with its own copy (engine/de-check.js) and
 # sends the report here to keep: accounts/<key>/de-checks/<yyyy-mm-dd>.json, the newest 60 kept. A report holds item
 # paths, node tags, syndicate tags, numbers and plain notes; no account id or name.
+#
+# (2026-12-18, asked: "Correct these issues") The daily read had not happened for 11 days: an account was due only by
+# accounts.json's profileAt, which every AlecaFrame import dropped, and a try the lookup limits turned away counted
+# for the whole day. An account is now due by its linked profile (source-de-profile.json with its account id); a try
+# turned away by the limits is made again when they allow it, one lookup a day otherwise; and what the last try gave
+# is kept for the page (Register-PantheonDeCheckTry), so a reading more than 2 days old can say why.
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # accounts.json and the accounts folder
 
 $script:DeCheckUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:DeCheckKeep = 60
-$script:DeCheckKinds = @('behind', 'gap', 'disagree')
+$script:DeCheckKinds = @('behind', 'older', 'gap', 'disagree')   # (2026-12-18) older: DE's reading is older and that explains it
 $script:DeCheckFields = @('mr', 'xp', 'name', 'standing', 'node', 'loadout', 'missions')
 
 function Get-PantheonLocalDay { param([double]$Ms) return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$Ms).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
 
 function Get-PantheonDeCheckDue {
-    # The key of an account whose linked profile was not read today and was not tried today, or $null.
-    param($Settings, [double]$NowMs, $Tried)
+    # The key of an account with a linked public profile (source-de-profile.json with its account id) that was not
+    # read today, was not tried today ($Tried: key -> local day) and is not waiting for the lookup limits ($NotBefore:
+    # key -> ms), or $null.
+    param($Settings, [double]$NowMs, $Tried, $NotBefore)
     $today = Get-PantheonLocalDay -Ms $NowMs
+    $root = Get-PantheonAccountsRoot -Settings $Settings
     foreach ($a in @(Get-PantheonAccounts -Settings $Settings)) {
-        if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'profileAt') -or -not $a.profileAt) { continue }
-        if ((Get-PantheonLocalDay -Ms ([double]$a.profileAt)) -eq $today) { continue }
-        if ($Tried -and $Tried.ContainsKey([string]$a.key) -and $Tried[[string]$a.key] -eq $today) { continue }
-        return [string]$a.key
+        if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'key') -or [string]$a.key -notmatch '^[0-9a-f]{64}$') { continue }
+        $k = [string]$a.key
+        $rec = Read-PantheonJsonFile -Path (Join-Path (Join-Path $root $k) 'source-de-profile.json')
+        if (-not $rec -or -not ($rec.PSObject.Properties.Name -contains 'playerId') -or -not $rec.playerId) { continue }
+        $last = [double]0
+        if ($rec.PSObject.Properties.Name -contains 'fetchedAt' -and $rec.fetchedAt) { $last = [double]$rec.fetchedAt }
+        if ($a.PSObject.Properties.Name -contains 'profileAt' -and $a.profileAt -and [double]$a.profileAt -gt $last) { $last = [double]$a.profileAt }
+        if ($last -gt 0 -and (Get-PantheonLocalDay -Ms $last) -eq $today) { continue }
+        if ($Tried -and $Tried.ContainsKey($k) -and $Tried[$k] -eq $today) { continue }
+        if ($NotBefore -and $NotBefore.ContainsKey($k) -and [double]$NotBefore[$k] -gt $NowMs) { continue }
+        return $k
     }
     return $null
+}
+
+function Register-PantheonDeCheckTry {
+    # What a try of the daily read gave ($Result: Import-PantheonProfile's), kept in $Watch (tried, notBefore, last).
+    # A lookup made (an answer or none) counts for the day: one a day, the limits in Pantheon.Profile.psm1 besides.
+    # One turned away before asking (the hour, the 2-minute gap, the 6-hour pause after DE refused) or with no
+    # answer at all (offline) is tried again when the limits allow, at the latest in an hour. Returns the line kept
+    # for the page: { triedAt, ok (a new reading), problem, nextAt }.
+    param($Watch, [string]$Key, $Result, [double]$NowMs)
+    $now = [long]$NowMs
+    $names = $(if ($Result) { @($Result.PSObject.Properties.Name) } else { @() })
+    $fresh = [bool]($Result -and $Result.ok -and -not $Result.cached)
+    $asked = [bool]($names -contains 'url' -and $Result.url -and $names -contains 'status' -and [int]$Result.status -ne 0)
+    $next = $(if ($names -contains 'nextAllowedAt' -and [long]$Result.nextAllowedAt -gt $now) { [long]$Result.nextAllowedAt } else { $now + 3600000 })
+    if ($fresh -or $asked) {
+        $Watch.tried[$Key] = Get-PantheonLocalDay -Ms $now
+        if ($Watch.notBefore.ContainsKey($Key)) { $Watch.notBefore.Remove($Key) }
+        $tomorrow = [DateTimeOffset]::new([DateTimeOffset]::FromUnixTimeMilliseconds($now).LocalDateTime.Date.AddDays(1)).ToUnixTimeMilliseconds()
+        $nextAt = [long]$tomorrow
+    } else {
+        if ($Watch.tried.ContainsKey($Key)) { $Watch.tried.Remove($Key) }
+        $Watch.notBefore[$Key] = $next
+        $nextAt = $next
+    }
+    $problem = ''
+    if (-not $fresh) {
+        $problem = $(if ($names -contains 'problem' -and $Result.problem) { [string]$Result.problem } elseif ($Result -and $Result.cached) { 'Pantheon''s limits on lookups kept it waiting' } else { 'No answer' })
+    }
+    $line = [ordered]@{ triedAt = $now; ok = $fresh; problem = $problem; nextAt = $nextAt }
+    $Watch.last[$Key] = $line
+    return $line
 }
 
 function Get-PantheonDeChecksDir { param($Settings, [string]$Key) return (Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'de-checks') }
@@ -47,7 +94,7 @@ function Save-PantheonDeCheckReport {
         if (-not $l -or $script:DeCheckKinds -notcontains [string]$l.kind -or $script:DeCheckFields -notcontains [string]$l.field) { continue }
         [void]$lines.Add([ordered]@{ field = [string]$l.field; kind = [string]$l.kind; id = (& $text $l.id 200); label = (& $text $l.label 120); ours = (& $numOrText $l.ours); theirs = (& $numOrText $l.theirs); note = (& $text $l.note 200) })
     }
-    $counts = [ordered]@{ behind = 0; gap = 0; disagree = 0 }
+    $counts = [ordered]@{ behind = 0; older = 0; gap = 0; disagree = 0 }
     foreach ($l in $lines) { $counts[$l.kind]++ }
     $fill = 0; [void][int]::TryParse([string]$r.filled, [ref]$fill)
     $doc = [ordered]@{ day = (Get-PantheonLocalDay -Ms $NowMs); at = [long]$NowMs; profileAt = [long]([double]$r.profileAt); newer = [bool]$r.newer; filled = [Math]::Max(0, $fill); counts = $counts; lines = @($lines) }
@@ -74,4 +121,4 @@ function Get-PantheonDeCheck {
     return [ordered]@{ days = $days; report = $report }
 }
 
-Export-ModuleMember -Function Get-PantheonLocalDay, Get-PantheonDeCheckDue, Save-PantheonDeCheckReport, Get-PantheonDeCheck
+Export-ModuleMember -Function Get-PantheonLocalDay, Get-PantheonDeCheckDue, Register-PantheonDeCheckTry, Save-PantheonDeCheckReport, Get-PantheonDeCheck

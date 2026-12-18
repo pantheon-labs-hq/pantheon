@@ -4,18 +4,25 @@
 // The helper reads the profile once a local day (Update-PantheonDeWatch); when the account is loaded, this compares
 // it with the inventory (engine/de-check.js), lays DE's values over it unless that is switched off, and sends the
 // report to the helper once for each reading. Hermes's "Your data" tab shows the report; Settings has both switches.
+// (2026-12-18, asked: "Correct these issues") Differences an older reading of DE's explains (standing, the Warframe
+// equipped) are their own closed group, "Older in DE's reading", not disagreements; a reading more than 2 days old is
+// said plainly, with why the helper's own daily read did not happen when it knows (the "watch" of /api/account/de-check).
 'use strict';
 
-let deCheckState = { key: null, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '' };
+let deCheckState = { key: null, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '', watch: null };
 
 // Called by loadAccounts with the inventory as the helper keeps it; returns the inventory to build the account from.
 async function deCheckRun(meta, inv) {
   if (typeof PantheonDeCheck === 'undefined' || !meta || !inv) return inv;
-  if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '' };
+  if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '', watch: null };
   if (userSettings.deCheck === 'off') { deCheckState.report = null; return inv; }
   let profile = null;
   try { profile = await api('/api/account/file?key=' + meta.key + '&name=source-de-profile.json'); } catch (e) { profile = null; }
   if (!profile || !profile.fetchedAt) { deCheckState.report = null; return inv; }
+  let kept = null;
+  try { kept = await api('/api/account/de-check?key=' + meta.key); } catch (e) { kept = null; }
+  deCheckState.watch = (kept && kept.watch) || null;
+  if (kept && kept.days) deCheckState.days = kept.days;
   let copies = [];
   try { copies = (await api('/api/account/profile-stats?key=' + meta.key)).copies || []; } catch (e) { copies = []; }
   const snapshotAt = Number(meta.sourceTime) || Number(meta.importedAt) || 0;
@@ -31,7 +38,7 @@ async function deCheckRun(meta, inv) {
   });
   const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt);
   Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, filled: laid.filled, problem: '' });
-  if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled);
+  if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled, kept);
   return laid.inv;
 }
 
@@ -47,10 +54,10 @@ function deCheckActiveFrame(inv) {
   } catch (e) { return null; }
 }
 
-async function deCheckSave(key, report, filled) {
+async function deCheckSave(key, report, filled, kept) {
   // Once for each reading of the profile: the helper's report for today already for it is left as it is.
   try {
-    const kept = await api('/api/account/de-check?key=' + key);
+    if (!kept) kept = await api('/api/account/de-check?key=' + key);
     deCheckState.days = kept.days || [];
     if (kept.report && Number(kept.report.profileAt) === Number(report.at)) { deCheckState.savedFor = report.at; return; }
     const r = await fetch('/api/account/de-check/save', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' },
@@ -73,14 +80,16 @@ function deCheckLine(forHome) {
 
 // Hermes, "Your data": the last check, its counts and its lines, disagreements first.
 function deCheckBox() {
-  const r = deCheckState.report, kinds = { disagree: 'Disagreements', gap: 'Filled gaps', behind: 'Behind DE' };
+  const r = deCheckState.report, kinds = { disagree: 'Disagreements', gap: 'Filled gaps', behind: 'Behind DE', older: 'Older in DE\'s reading' }, order = ['disagree', 'gap', 'behind', 'older'];
   const parts = [el('h2', {}, 'Checked against DE\'s profile')];
   if (userSettings.deCheck === 'off') return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Off (Settings, Data and sites).'));
   if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn), and the check runs once a day after that.'));
   parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + (r.newer ? ', newer than Pantheon\'s copy. ' : ', older than Pantheon\'s copy. ') +
     (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + (deCheckState.filled === 1 ? '' : 's') + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
-  parts.push(el('div', { class: 'de-check-counts' }, ...['disagree', 'gap', 'behind'].map(k => el('span', { class: 'chip ' + (k === 'disagree' && r.counts[k] ? 'chip-warn' : '') }, kinds[k] + ': ' + r.counts[k]))));
-  for (const k of ['disagree', 'gap', 'behind']) {
+  const stale = PantheonDeCheck.stale ? PantheonDeCheck.stale(r.at, Date.now(), deCheckState.watch) : null;
+  if (stale) parts.push(el('p', { class: 'de-check-stale' }, stale));
+  parts.push(el('div', { class: 'de-check-counts' }, ...order.map(k => el('span', { class: 'chip ' + (k === 'disagree' && r.counts[k] ? 'chip-warn' : '') }, kinds[k] + ': ' + (r.counts[k] || 0)))));
+  for (const k of order) {
     const lines = r.lines.filter(l => l.kind === k);
     if (!lines.length) continue;
     const shown = lines.slice(0, 200);

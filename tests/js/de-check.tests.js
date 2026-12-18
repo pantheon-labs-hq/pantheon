@@ -1,5 +1,5 @@
 // Tests for the daily check against DE's profile (app/js/engine/de-check.js, plan 52), over made-up profiles and
-// inventories: behind, gap and disagreement, and DE's values filled in for the first two only.
+// inventories: behind, older, gap and disagreement, and DE's values filled in for behind and gap only.
 'use strict';
 
 (function (T) {
@@ -29,7 +29,40 @@
     const b = base(1000, 2000); b.profile.mastered[1].xp = 50000; b.activeFrame = '/Made/Up/FrameB';
     const r = D.compare(b), by = (f, id) => r.lines.filter(l => l.field === f && (id == null || l.id === id));
     return !r.newer && by('mr')[0].kind === 'disagree' && by('xp', '/Made/Up/GunA').length === 0 && by('xp', '/Made/Up/GunNew')[0].kind === 'disagree' && by('xp', '/Made/Up/GunGone').length === 0
-      && by('node', 'Node3')[0].kind === 'gap' && by('node', 'Node2')[0].kind === 'gap' && by('node', 'Node1')[0].kind === 'disagree' && by('loadout')[0].kind === 'disagree';
+      && by('node', 'Node3')[0].kind === 'gap' && by('node', 'Node2')[0].kind === 'gap' && by('node', 'Node1')[0].kind === 'disagree' && by('loadout')[0].kind === 'older';
+  });
+
+  // (2026-12-18, asked: "Correct these issues") An 11-day-old reading of DE's showed every syndicate whose standing had
+  // moved, and the Warframe changed since, as disagreements.
+  T('DE check (2026-12-18): when DE\'s reading is older, standing that moved either way, the Warframe changed since and a lower Mastery Rank are "older", counted apart; the same standing with another rank, a higher rank, more XP and more completions still disagree', () => {
+    const b = base(1000, 2000);
+    b.profile.masteryRank = 19; b.activeFrame = '/Made/Up/FrameB';
+    b.profile.standing = [{ tag: 'SyndA', standing: 1000, title: 3 }, { tag: 'SyndB', standing: 900, title: 1 }, { tag: 'SyndD', standing: 100, title: 2 }];
+    b.inventory.Affiliations.push({ Tag: 'SyndD', Standing: 4000, Title: 1 });
+    const r = D.compare(b), by = (f, id) => r.lines.filter(l => l.field === f && (id == null || l.id === id));
+    const higher = D.compare(Object.assign(base(1000, 2000), { activeFrame: '/Made/Up/FrameA' })), mrUp = higher.lines.find(l => l.field === 'mr');
+    return !r.newer && by('mr')[0].kind === 'older' && by('standing', 'SyndB')[0].kind === 'older' && by('standing', 'SyndD')[0].kind === 'older'
+      && by('standing', 'SyndA')[0].kind === 'disagree' && by('loadout')[0].kind === 'older' && by('loadout')[0].note === 'DE\'s reading is older than Pantheon\'s copy.'
+      && by('xp', '/Made/Up/GunA')[0].kind === 'disagree' && by('node', 'Node1')[0].kind === 'disagree' && by('name', '/Made/Up/Strange')[0].kind === 'disagree'
+      && r.counts.older === 4 && r.counts.disagree === r.lines.filter(l => l.kind === 'disagree').length && r.counts.disagree === 6
+      && mrUp.kind === 'disagree' && higher.lines.filter(l => l.field === 'loadout').length === 0 && D.compare(base(2000, 1000)).counts.older === 0;
+  });
+
+  T('DE check (2026-12-18): "older" lines are never filled: an older reading leaves standing that moved and the rank as Pantheon has them', () => {
+    const b = base(1000, 2000); b.profile.masteryRank = 19;
+    const f = D.fill(b.inventory, b.profile, 2000).inv, st = t => f.Affiliations.find(a => a.Tag === t);
+    return f.PlayerLevel === 20 && st('SyndB').Standing === 500 && st('SyndA').Title === 2 && st('SyndC').Standing === 50;
+  });
+
+  T('DE check (2026-12-18): a reading of DE\'s more than 2 days old is said plainly, with the helper\'s last try when it failed; younger ones say nothing', () => {
+    const day = 86400000, now = 100 * day;
+    const fresh = D.stale(now - 2 * day, now, null), none = D.stale(0, now, null);
+    const old = D.stale(now - 11 * day, now, null);
+    const why = D.stale(now - 11 * day, now, { triedAt: now - 3600000, ok: false, problem: 'DE is limiting requests from this network.', nextAt: now + 3600000 });
+    const fine = D.stale(now - 3 * day, now, { triedAt: now - 60000, ok: true, problem: '', nextAt: now - 1 });
+    return fresh === null && none === null && old === 'DE\'s profile is 11 days old; Pantheon reads it again by itself once a day.'
+      && /^DE's profile is 11 days old; Pantheon reads it again by itself once a day\. The last try \(.+\) did not read it: DE is limiting requests from this network\. Next try after .+\.$/.test(why)
+      && fine === 'DE\'s profile is 3 days old; Pantheon reads it again by itself once a day.';
   });
 
   T('DE check (plan 52): DE\'s values are laid over a copy of the inventory for behind and gap lines; an older DE reading only fills what Pantheon lacks; the inventory is not changed', () => {

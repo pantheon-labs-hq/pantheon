@@ -667,6 +667,9 @@ function Import-PantheonInventory {
     }
     $meta = [ordered]@{ key = $key; name = $name; source = $Source; importedAt = $now; sourceTime = $SourceTime; mr = $(if ($inventory.ContainsKey('PlayerLevel')) { [int]$inventory['PlayerLevel'] } else { $null }) }
     if ($chosen) { $meta.named = $true }
+    # (2026-12-18) When DE's public profile was last read (Pantheon.Profile.psm1) is kept: each import used to drop it,
+    # so the page never saw a new reading and the daily check went on comparing an old one (asked: "Correct these issues").
+    if ($existing.Count -gt 0 -and $existing[0].PSObject.Properties.Name -contains 'profileAt' -and $existing[0].profileAt) { $meta.profileAt = $existing[0].profileAt }
     $accounts = @($accounts | Where-Object { $_.key -ne $key }) + @([pscustomobject]$meta)
     Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     Write-PantheonJsonFile -Path (Join-Path $dir 'meta.json') -Json ($meta | ConvertTo-Json)

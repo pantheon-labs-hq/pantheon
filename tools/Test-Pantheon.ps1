@@ -2215,18 +2215,73 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $saved.Status -eq 200 -and @($got.days).Count -eq 1 -and @($got.report.lines).Count -eq 2 -and $got.report.counts.behind -eq 1 -and $got.report.counts.disagree -eq 1 -and $got.report.filled -eq 3 -and
             $got.report.lines[1].label -eq 'bA/b' -and $unknown.Status -eq 400 -and (Invoke-TestRequest -Path '/api/account/de-check/save' -Headers $auth).Status -eq 405
     }
-    Test-Check 'DE check: an account is due once a local day, only with a linked profile, and not again the day it was tried' {
+    # (2026-12-18) Due by the linked profile itself (source-de-profile.json with its account id): every AlecaFrame
+    # import used to drop accounts.json's profileAt, and with it the daily read, for 11 days.
+    Test-Check 'DE check: an account is due once a local day, only with a linked profile (whether or not accounts.json says when it was read), not again the day it was tried, nor before the limits allow' {
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.DeCheck.psm1') -Force
         $dSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'de-due') }
         $aRoot = Join-Path $dSet.DataRoot 'accounts'; [void](New-Item -ItemType Directory -Path $aRoot -Force)
         $nowD = [DateTimeOffset]::new((Get-Date).Date.AddHours(12)).ToUnixTimeMilliseconds()
-        $ka = 'a' * 64; $kb = 'b' * 64; $kc = 'c' * 64
-        $acc = '{"accounts":[{"key":"' + $kc + '"},{"key":"' + $kb + '","profileAt":' + $nowD + '},{"key":"' + $ka + '","profileAt":' + ($nowD - 86400000) + '}]}'
+        $ka = 'a' * 64; $kb = 'b' * 64; $kc = 'c' * 64; $kd = 'd' * 64
+        $acc = '{"accounts":[{"key":"' + $kc + '","profileAt":' + ($nowD - 86400000) + '},{"key":"' + $kb + '"},{"key":"' + $kd + '"},{"key":"' + $ka + '"}]}'
         [IO.File]::WriteAllText((Join-Path $aRoot 'accounts.json'), $acc)
+        foreach ($pair in @(@($kb, $nowD), @($kd, ($nowD - 86400000)), @($ka, ($nowD - 3 * 86400000)))) {
+            [void](New-Item -ItemType Directory -Path (Join-Path $aRoot $pair[0]) -Force)
+            $pid24 = $(if ($pair[0] -eq $kd) { '' } else { 'aaaaaaaaaaaaaaaaaaaa0016' })
+            [IO.File]::WriteAllText((Join-Path (Join-Path $aRoot $pair[0]) 'source-de-profile.json'), ('{"playerId":"' + $pid24 + '","platform":"pc","fetchedAt":' + $pair[1] + '}'))
+        }
         $first = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried @{}
         $tried = @{}; $tried[$ka] = (Get-PantheonLocalDay -Ms $nowD)
         $again = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried $tried
-        $first -eq $ka -and $null -eq $again
+        $wait = @{}; $wait[$ka] = $nowD + 60000
+        $waiting = Get-PantheonDeCheckDue -Settings $dSet -NowMs $nowD -Tried @{} -NotBefore $wait
+        $after = Get-PantheonDeCheckDue -Settings $dSet -NowMs ($nowD + 60000) -Tried @{} -NotBefore $wait
+        $first -eq $ka -and $null -eq $again -and $null -eq $waiting -and $after -eq $ka
+    }
+    Test-Check 'DE check (2026-12-18): the helper reads a linked profile again by itself once a day, after an AlecaFrame import too; a try the 6-hour pause turns away is made again when it ends, and says why; none with the check off' {
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force   # the import above reloaded it nested
+        $wRoot = Join-Path $scratch 'de-watch'
+        $wSet = [pscustomobject]@{ DataRoot = (Join-Path $wRoot 'data'); ConfigRoot = (Join-Path $wRoot 'config') }
+        [void](New-Item -ItemType Directory -Path $wSet.ConfigRoot -Force)
+        $wDay = [long]86400000
+        $w0 = [DateTimeOffset]::new((Get-Date).Date.AddDays(-20).AddHours(12)).ToUnixTimeMilliseconds()
+        $linked = Import-PantheonProfile -Settings $wSet -AccountId 'aaaaaaaaaaaaaaaaaaaa0016' -NowMs $w0
+        # A made-up AlecaFrame copy of the same account afterwards: the entry it writes keeps when the profile was read.
+        $inv = '{"Created":{"$date":{"$numberLong":"1700000000000"}},"PlayerLevel":16,"Suits":[{"ItemType":"/Made/Up/FrameA","ItemId":{"$oid":"aaaaaaaaaaaaaaaaaaaaaaa1"}}],"MiscItems":[{"ItemType":"/Made/Up/Thing","ItemCount":1}],"XPInfo":[{"ItemType":"/Made/Up/FrameA","XP":1}]}'
+        $imp = Import-PantheonInventory -Settings $wSet -Text $inv -Source 'aleca'
+        $kept = @(Get-PantheonAccounts -Settings $wSet | Where-Object { $_.key -eq $linked.key })[0]
+        # The entry as imports before that day left it (no profileAt): the linked profile itself still makes it due.
+        $list = @(Get-PantheonAccounts -Settings $wSet) | ForEach-Object { [pscustomobject]@{ key = $_.key; name = $_.name; source = 'aleca'; importedAt = $_.importedAt } }
+        Save-PantheonAccountList -Settings $wSet -Accounts $list
+        $wState = [pscustomobject]@{ Settings = $wSet; DeWatch = [pscustomobject]@{ checkedAt = [long]0; job = $null; tried = @{}; notBefore = @{}; last = @{}; lastResult = $null } }
+        $wHelper = Get-Module Pantheon.Helper
+        $wStep = { param($at) & $wHelper { param($s, $n) Update-PantheonDeWatch -State $s -NowMs $n -Sync } $wState $at }
+        $wRead = { (Read-PantheonJsonFile -Path (Join-Path $wSet.DataRoot "accounts\$($linked.key)\source-de-profile.json")).fetchedAt }
+        $t1 = $w0 + 11 * $wDay
+        & $wStep $t1
+        $read1 = & $wRead; $line1 = $wState.DeWatch.last[$linked.key]
+        & $wStep ($t1 + 2 * 60000)
+        $read2 = & $wRead
+        $t2 = $t1 + $wDay
+        [IO.File]::WriteAllText((Join-Path $wSet.DataRoot 'cache\profile-rate.json'), ('{"lastAnyAt":0,"backoffUntil":' + ($t2 + 3 * 3600000) + ',"ids":{}}'))
+        & $wStep $t2
+        $line2 = $wState.DeWatch.last[$linked.key]; $read3 = & $wRead
+        & $wStep ($t2 + 3600000)
+        $read4 = & $wRead
+        & $wStep ($t2 + 3 * 3600000 + 60000)
+        $read5 = & $wRead
+        [IO.File]::WriteAllText((Join-Path $wSet.ConfigRoot 'settings.json'), '{"deCheck":"off"}')
+        & $wStep ($t2 + 2 * $wDay)
+        $read6 = & $wRead
+        $linked.ok -and $imp.ok -and $kept.profileAt -eq $w0 -and $read1 -eq $t1 -and $line1.ok -and $line1.problem -eq '' -and $read2 -eq $t1 -and
+            -not $line2.ok -and $line2.problem -match 'limiting requests' -and $line2.nextAt -eq ($t2 + 3 * 3600000) -and $read3 -eq $t1 -and $read4 -eq $t1 -and
+            $read5 -eq ($t2 + 3 * 3600000 + 60000) -and $read6 -eq $read5 -and -not ((Get-Content (Join-Path $env:PANTHEON_HOME 'logs\requests.jsonl') -Raw) -match 'getProfileViewingData')
+    }
+    Test-Check 'DE check (2026-12-18): the kept report comes with what the helper''s last daily read gave (none yet here), and "older" lines are kept and counted' {
+        $rep = '{"key":"' + $key1 + '","report":{"profileAt":6,"newer":false,"filled":0,"lines":[{"field":"standing","kind":"older","id":"SyndA","label":"A","ours":1,"theirs":2,"note":"n"},{"field":"loadout","kind":"older","id":"/Made/Up/FrameA","label":"Warframe equipped","ours":"B","theirs":"A","note":"n"}]}}'
+        $saved = Invoke-TestRequest -Path '/api/account/de-check/save' -Method 'POST' -Headers $auth -Body $rep
+        $got = (Invoke-TestRequest -Path "/api/account/de-check?key=$key1" -Headers $auth).Body | ConvertFrom-Json
+        $saved.Status -eq 200 -and $got.PSObject.Properties.Name -contains 'watch' -and $null -eq $got.watch -and $got.report.counts.older -eq 2 -and $got.report.counts.disagree -eq 0 -and @($got.report.lines).Count -eq 2
     }
     # Plan 54: the desktop layout is the default; its saved layout is JSON text kept as sent; the 1999 theme is known.
     Test-Check 'Desktop: the layout is Desktop by default and can be Pages; the desktop layout is kept as sent, and anything but a small JSON object is refused' {
