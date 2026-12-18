@@ -9419,6 +9419,7 @@ info={
         $true }
 
     # ---------- Bug hunt 2 (2026-12-18): the account import's helper side (BH2-008, BH2-012) ----------
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force   # later -Force imports of other modules took it out of this scope
     Test-Check 'BH2-008: a file that is not JSON is refused in plain words, not with the serializer''s error' {
         $bhSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'bh2-notjson') }
         $bhBad = Import-PantheonInventory -Settings $bhSet -Text 'this is a made-up text file, not an inventory' -Source 'json'
