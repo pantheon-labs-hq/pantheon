@@ -2339,3 +2339,59 @@ button.gh-btn:hover { color: #fff; }
 .de-check-kind { margin: 8px 0; }
 .de-check-kind table td.num { text-align: right; white-space: nowrap; }
 .de-check-line a { margin-left: 4px; }
+
+/* (Plan 53) Janus's Year in review, laid out after Steam's yearly replay. */
+.yr-thin { border-left: 3px solid var(--wait); padding-left: 10px; }
+.yr-title { margin: 16px 0 8px; }
+.yr-who { color: var(--accent); font-size: 1.6rem; font-weight: 700; }
+.yr-big { font-size: 2.4rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1.1; }
+.yr-sentence { font-size: 1.15rem; margin: 6px 0 0; }
+.yr-headline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+.yr-head-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 12px; text-align: center; }
+.yr-head-value { font-size: 3rem; font-weight: 800; line-height: 1; color: var(--accent-hot); }
+.yr-head-label { font-weight: 600; margin-top: 6px; }
+.yr-note { color: var(--text-dim); font-size: 0.85rem; margin-top: 2px; }
+.yr-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.yr-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.yr-top-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center; }
+.yr-top-pic .pic { margin: 0 auto; }
+.yr-top-name { font-size: 1.3rem; font-weight: 700; margin-top: 6px; }
+.yr-top-nums, .yr-frame-nums { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+.yr-top-nums b, .yr-frame-nums b { font-size: 1.3rem; color: var(--accent-hot); }
+.yr-weapons, .yr-month-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.yr-weapon, .yr-month-item, .yr-grid-item { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 120px; text-align: center; }
+.yr-weapon-name { font-size: 0.85rem; }
+.yr-tag { background: #f2f2f2; color: #16181d; border-radius: 3px; padding: 1px 8px; font-weight: 600; font-size: 0.85rem; }
+.yr-new { color: var(--ok); font-size: 0.75rem; text-transform: uppercase; }
+.yr-compare { margin: 10px 0; }
+.yr-compare-row { display: grid; grid-template-columns: 160px 1fr 80px; gap: 8px; align-items: center; margin: 3px 0; }
+.yr-compare-track { background: var(--line); height: 10px; border-radius: 5px; overflow: hidden; }
+.yr-compare-track span { display: block; height: 100%; background: var(--ch-other); }
+.yr-me .yr-compare-track span { background: var(--accent); }
+.yr-play { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
+.yr-rings { display: grid; grid-template-columns: repeat(2, auto); gap: 12px 24px; }
+.yr-radar-ring { fill: none; stroke: var(--line); }
+.yr-radar-shape { fill: var(--accent); fill-opacity: 0.35; stroke: var(--accent); stroke-width: 2; }
+.yr-radar-label { fill: var(--text); font-size: 12px; }
+.yr-leaders { list-style: none; padding: 0; max-width: 520px; }
+.yr-leaders li { display: flex; align-items: baseline; gap: 6px; margin: 4px 0; }
+.yr-dots { flex: 1; border-bottom: 2px dotted var(--line); }
+.yr-cols { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; height: 180px; align-items: end; margin-top: 8px; }
+.yr-col { display: flex; flex-direction: column; height: 100%; }
+.yr-col-bar { flex: 1; display: flex; flex-direction: column-reverse; }
+.yr-col-bar span { display: block; width: 100%; }
+.yr-col-label { text-align: center; font-size: 0.8rem; color: var(--text-dim); margin-top: 4px; }
+.yr-col-none .yr-col-bar { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 6px); opacity: 0.5; }
+.yr-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+.yr-finished { list-style: none; padding: 0; columns: 2; }
+.yr-finished li { display: flex; align-items: center; gap: 8px; margin: 4px 0; break-inside: avoid; }
+.yr-rank-badge { display: inline-block; width: 32px; text-align: center; font-weight: 700; color: var(--accent); }
+.yr-ticks { display: flex; gap: 2px; height: 34px; margin-top: 10px; }
+.yr-ticks span { flex: 1; background: var(--accent); max-width: 8px; }
+.yr-tick-ends { display: flex; justify-content: space-between; color: var(--text-dim); font-size: 0.85rem; }
+.yr-frame-banner { display: flex; gap: 18px; align-items: center; }
+.yr-frame-banner > div { flex: 1; }
+.yr-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.yr-month { margin: 10px 0; }
+.yr-home-line { border-left: 3px solid var(--accent); padding-left: 10px; }
+@media (max-width: 760px) { .yr-headline, .yr-top { grid-template-columns: 1fr; } .yr-finished { columns: 1; } }

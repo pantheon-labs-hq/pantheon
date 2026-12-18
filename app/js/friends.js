@@ -183,8 +183,13 @@ async function openShareDialog() {
   const progress = friendsProgress(account);
   const picks = () => S.cleanPicks([...shareState.picks]);
   // (Plan 51) The span's stats, when one is picked: totals and names only (PantheonStats.shareable).
-  const stats = () => (shareState.stats !== 'none' && typeof janusStatsFor === 'function' ? PantheonStats.shareable(janusStatsFor(shareState.stats, 0)) : null);
-  const spanPick = el('select', { class: 'field', 'aria-label': 'Stats to share' }, ...[['none', 'None'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']]
+  const stats = () => {
+    if (shareState.stats === 'none' || typeof janusStatsFor !== 'function') return null;
+    // (Plan 53) "Year in review": this year's figures, with the whole review (totals, names and shares) for a friend's Pantheon.
+    if (shareState.stats === 'review') return Object.assign(PantheonStats.shareable(janusStatsFor('year', 0)), { review: PantheonYear.shareable(yearReviewFor(0)) });
+    return PantheonStats.shareable(janusStatsFor(shareState.stats, 0));
+  };
+  const spanPick = el('select', { class: 'field', 'aria-label': 'Stats to share' }, ...[['none', 'None'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['review', 'Year in review (this year)'], ['all', 'All time']]
     .map(([v, t]) => el('option', Object.assign({ value: v }, shareState.stats === v ? { selected: '' } : {}), t)));
   spanPick.addEventListener('change', () => { shareState.stats = spanPick.value; draw(); });
   const draw = () => {
@@ -354,7 +359,21 @@ function friendsStatsView(o) {
     friendsFigures(st.figures.map(f => ({ label: f.label, value: f.text }))),
     st.frames.length ? el('p', {}, el('b', {}, 'Warframes used most: '), st.frames.join(', ')) : null,
     st.weapons.length ? el('p', {}, el('b', {}, 'Weapons used most: '), st.weapons.join(', ')) : null,
-    st.types.length ? el('p', {}, el('b', {}, 'Mission types: '), st.types.map(t => friendsTypeLabel(t.type) + ' (' + t.count + ')').join(', ')) : null];
+    st.types.length ? el('p', {}, el('b', {}, 'Mission types: '), st.types.map(t => friendsTypeLabel(t.type) + ' (' + t.count + ')').join(', ')) : null,
+    st.review ? friendsYearView(st.review, o.file.name) : null];
+}
+// (Plan 53) A friend's year in review, as they shared it: the headline, their top Warframes and weapons, the months.
+function friendsYearView(rv, who) {
+  const n = v => (v == null ? '-' : Number(v) >= 10 ? Math.round(v).toLocaleString() : String(Math.round(v * 10) / 10)), pct = v => Math.round((v || 0) * 100) + '%';
+  const fam = rv.families.map(f => Object.assign({}, f, { label: (PantheonYear.FAMILIES.find(q => q.id === f.id) || {}).label || f.id }));
+  return el('section', { class: 'section no-names' }, el('h2', {}, (who || 'Your friend') + '\'s ' + rv.year + ' in review' + (rv.soFar ? ' (so far)' : '')),
+    rv.sentence ? el('p', { class: 'yr-sentence' }, rv.sentence) : null,
+    el('div', { class: 'yr-headline' }, ...[['Hours in Warframe', rv.hoursGame], ['Hours in missions', rv.hoursMissions], ['Missions', rv.missions]].map(([l, v]) => el('div', { class: 'yr-head-tile' }, el('div', { class: 'yr-head-value' }, n(v)), el('div', { class: 'yr-head-label' }, l)))),
+    friendsFigures([['Mastery Ranks gained', rv.mrGain], ['Items mastered', rv.maxed], ['New items', rv.newItems], ['Steel Path missions', rv.steelPath], ['Kills', rv.kills], ['Longest streak (days)', rv.streak]].filter(x => x[1] != null).map(([label, v]) => ({ label, value: n(v) }))),
+    rv.frames.length ? el('p', {}, el('b', {}, 'Most played Warframes: '), rv.frames.map(f => f.name + ' (' + pct(f.share) + ')').join(', ')) : null,
+    rv.weapons.length ? el('p', {}, el('b', {}, 'Weapons: '), rv.weapons.map(f => f.name + ' (' + pct(f.share) + ')').join(', ')) : null,
+    fam.some(f => f.share > 0) && typeof yearRadar === 'function' ? yearRadar(fam, 260) : null,
+    rv.months.some(v => v > 0) && typeof yearColumns === 'function' ? yearColumns(rv.months.map((v, i) => ({ label: PantheonYear.MONTHS[i].slice(0, 3), parts: [{ value: v, colour: 'var(--ch-2)' }] })), { unit: ' h', label: 'Hours by month' }) : null);
 }
 
 // One friend's account, on its tabs (only the parts they shared).

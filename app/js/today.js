@@ -44,6 +44,8 @@ function renderToday() {
   const out = [el('h1', {}, 'Pantheon')];
   // (Plan 52) Disagreements with DE's profile found by the daily check: one line, only when there are any.
   if (typeof deCheckLine === 'function') { const dl = deCheckLine(true); if (dl) out.push(dl); }
+  // (Plan 53) In late December and January: your year in review is ready.
+  if (typeof yearHomeLine === 'function') { const yl = yearHomeLine(); if (yl) out.push(yl); }
 
   // ---- What is done today and this week (Kairos), and the daily standing limit (Ebisu) ----
   let list = null, timeline = [];

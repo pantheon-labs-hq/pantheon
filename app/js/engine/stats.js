@@ -176,7 +176,9 @@
       figures: (Array.isArray(v.figures) ? v.figures : []).filter(f => f && keys.includes(f.key)).slice(0, 8).map(f => ({ key: f.key, label: str(f.label, 30), text: str(f.text, 20) })),
       frames: (Array.isArray(v.frames) ? v.frames : []).slice(0, 3).map(x => str(x, 60)),
       weapons: (Array.isArray(v.weapons) ? v.weapons : []).slice(0, 5).map(x => str(x, 60)),
-      types: (Array.isArray(v.types) ? v.types : []).slice(0, 5).filter(t => t && typeof t.type === 'string').map(t => ({ type: str(t.type, 60), count: Math.max(0, Math.floor(Number(t.count) || 0)) }))
+      types: (Array.isArray(v.types) ? v.types : []).slice(0, 5).filter(t => t && typeof t.type === 'string').map(t => ({ type: str(t.type, 60), count: Math.max(0, Math.floor(Number(t.count) || 0)) })),
+      // (Plan 53) A year in review, when shared (engine/year-review.js checks it).
+      review: v.review && global.PantheonYear ? global.PantheonYear.cleanShared(v.review) : null
     };
   }
 
