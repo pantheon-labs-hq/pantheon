@@ -399,6 +399,12 @@ function Update-PantheonLogWatch {
         $n = [math]::Min($Live.watchBuffer.Count, $script:LogWatchLinesPerLook)
         $lines = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n)
         Add-PantheonLogWatchLines -Watch $Watch -Lines $lines -NowMs $NowMs -Names $names
+        # (2026-12-16) The same lines to the Duviri Cave roll recorder (a dev tool's, given by the helper); each new roll
+        # is in the feed.
+        if ($Watch['onLines'] -and $Watch['duviri']) {
+            try { foreach ($t in @(& $Watch['onLines'] $Watch['duviri'] $lines $Live)) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'duviri' -Text ([string]$t) } }
+            catch { if ($Watch['duviriError'] -ne $_.Exception.Message) { $Watch['duviriError'] = $_.Exception.Message; Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'flag' -Text ("The Duviri roll recorder failed: " + $_.Exception.Message) -Data ([ordered]@{ key = 'duviri' }) } }
+        }
     }
     $caught = [long]$Live.offset -ge [long]$Live.fileLength -and [long]$Live.fileLength -gt 0 -and ($null -eq $Live.watchBuffer -or $Live.watchBuffer.Count -eq 0)
     if (-not $Watch.caughtUp) {

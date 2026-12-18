@@ -7600,6 +7600,153 @@ info={
     Test-Check 'Live (2026-12-16): the Arbitration''s bonus gear (the set followed by its node) and the Archon Hunt''s (the one before), named, told once until they change' {
         if (($eaTexts -join ' | ') -ne 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun') { Write-Host "    gear: $($eaTexts -join ' | ')" }
         ($eaTexts -join ' | ') -eq 'Arbitration bonus gear, Outer Terminus (Pluto): Vauban, Opticor, Skana | Archon Hunt bonus gear: Gyre, Crp Charge Gun' }
+    # (2026-12-16) The Duviri Cave roll recorder (a dev tool, tools\Pantheon.DuviriRolls.psm1): the Spiral and the seed
+    # formula; a roll read from made-up lines with its picks, weapons and the lines before it, kept once (again from
+    # the cached lines, again after a restart); the account copy's own Duviri seed kept whole, the owned items filed.
+    Import-Module (Join-Path $repoRoot 'tools\Pantheon.DuviriRolls.psm1') -Force -DisableNameChecking
+    $dvSp = Get-PantheonDuviriSpiral -AtMs ([DateTimeOffset]::Parse('2026-12-16T08:30:00Z').ToUnixTimeMilliseconds())
+    Test-Check 'Duviri (2026-12-16): the Spiral of a time, its mood and the seed the formula gives' { $dvSp.spiral -eq 249640 -and $dvSp.mood -eq 'Sorrow' -and $dvSp.seed -eq '6467123137618096269' }
+    $dvRoot = Join-Path $scratch 'duviri'
+    $dvAcc = Join-Path $scratch 'duviri-accounts'; $dvKey = 'a' * 64
+    New-Item -ItemType Directory -Path (Join-Path $dvAcc $dvKey) -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path (Join-Path $dvAcc $dvKey) 'inventory.json'), '{"DuviriInfo":{"Seed":7427346209833225837,"NumCompletions":2},"Suits":[{"ItemType":"/Lotus/Powersuits/Loki/LokiPrime","XP":1600000}],"LongGuns":[],"Pistols":[],"Melee":[{"ItemType":"/Lotus/Weapons/Tenno/Melee/Swords/PrimeGram/PrimeGram","XP":450000}],"XPInfo":[{"ItemType":"/Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun","XP":450000}],"EndlessXP":[{"Category":"EXC_NORMAL","Choices":["Loki"]}]}', (New-Object Text.UTF8Encoding $false))
+    $dvLines = @('1.000 Sys [Diag]: Current time: Wed Dec 16 08:30:00 2026 [UTC: Wed Dec 16 08:30:00 2026]',
+        '90.000 Sys [Info]: UIConsoleTrigger::Open() /Layer0/Layer36/UIConsoleTrigger1',
+        '100.000 Script [Info]: MapRedux.lua: Duviri: rolled mood Sorrow mood',
+        '100.001 Script [Info]: MapRedux.lua: RollDuviriOffers - Generating new Duviri offers',
+        '100.002 Script [Info]: MapRedux.lua: /Lotus/Powersuits/Loki/LokiPrime generated as an owned Cave selection for category: 3',
+        '100.003 Script [Info]: MapRedux.lua: /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun generated as an unowned Cave selection for category: 1',
+        '100.004 Script [Info]: MapRedux.lua: /Lotus/Weapons/Tenno/Melee/Swords/PrimeGram/PrimeGram generated as an owned Cave selection for category: 5',
+        '100.005 Script [Info]: MapRedux.lua: Found 0 overrides.',
+        '100.006 Script [Info]: MapRedux.lua: RollDuviriOffers - Duviri Seed: 6467123137618096269',
+        '100.007 Script [Info]: MapRedux.lua: Generated weapons:',
+        '100.008 Script [Info]: MapRedux.lua: 1> 1> /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun',
+        '100.009 Script [Info]: MapRedux.lua: 2> 5> /Lotus/Weapons/Tenno/Melee/Swords/PrimeGram/PrimeGram',
+        '100.100 Sys [Info]: Something else')
+    $dvCached = @('200.000 Script [Info]: MapRedux.lua: Duviri: rolled mood Sorrow mood',
+        '200.001 Script [Info]: MapRedux.lua: RollDuviriOffers - Using cached duviri offers',
+        '200.002 Script [Info]: MapRedux.lua: RollDuviriOffers - Duviri Seed: 6467123137618096269',
+        '200.003 Script [Info]: MapRedux.lua: Generated weapons:',
+        '200.004 Script [Info]: MapRedux.lua: 1> 1> /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun',
+        '200.005 Script [Info]: MapRedux.lua: 2> 5> /Lotus/Weapons/Tenno/Melee/Swords/PrimeGram/PrimeGram',
+        '200.100 Sys [Info]: Something else')
+    $dvRec = New-PantheonDuviriRecorder -Root $dvRoot -AccountsRoot $dvAcc
+    Set-PantheonDuviriNames -Rec $dvRec -Names @{ '/Lotus/Powersuits/Loki/LokiPrime' = 'Loki Prime'; '/Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun' = 'Boar'; '/Lotus/Weapons/Tenno/Melee/Swords/PrimeGram/PrimeGram' = 'Gram Prime' }
+    $dvMade = @(Add-PantheonDuviriRollLines -Rec $dvRec -Lines ($dvLines + $dvCached))
+    Complete-PantheonDuviriRollSaves -Rec $dvRec -Wait
+    $dvText = $(if ($dvMade.Count) { Format-PantheonDuviriRoll -Roll $dvMade[0] } else { '' })
+    $dvAgain = @(Add-PantheonDuviriRollLines -Rec (New-PantheonDuviriRecorder -Root $dvRoot) -Lines ($dvLines + $dvCached) -NoAccount)
+    $dvKept = @([IO.File]::ReadAllLines((Join-Path $dvRoot 'rolls.jsonl')) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+    $dvOwned = $(if ($dvKept.Count -and $dvKept[0].account) { Join-Path $dvRoot ([string]$dvKept[0].account.ownedFile) } else { '' })
+    Test-Check 'Duviri (2026-12-16): a Cave roll read with its picks, weapons, Spiral and lines before it, kept once' {
+        if ($dvText -ne 'Spiral 249640 (Sorrow): Warframe: Loki Prime; primary: Boar (not owned); melee: Gram Prime') { Write-Host "    roll: $dvText | made $($dvMade.Count) again $($dvAgain.Count) kept $($dvKept.Count) $($dvRec.lastError)" }
+        $dvMade.Count -eq 1 -and $dvAgain.Count -eq 0 -and $dvKept.Count -eq 1 -and $dvText -eq 'Spiral 249640 (Sorrow): Warframe: Loki Prime; primary: Boar (not owned); melee: Gram Prime' -and
+            $dvKept[0].seedMatchesFormula -eq $true -and $dvKept[0].generatedAnew -eq $true -and $dvKept[0].overrides -eq 0 -and @($dvKept[0].weapons).Count -eq 2 -and
+            $dvKept[0].weapons[1].category -eq 5 -and $dvKept[0].atUtc -eq '2026-12-16T08:31:39.000Z' -and @($dvKept[0].linesBefore).Count -eq 2 -and @($dvKept[0].lines).Count -eq 10 }
+    Test-Check 'Duviri (2026-12-16): the roll kept with the account copy: its own Duviri seed whole, runs done, The Circuit, the owned and ranked items filed' {
+        if (-not $dvKept.Count -or -not $dvKept[0].account) { Write-Host "    no account: $($dvRec.lastError)"; return $false }
+        $ac = $dvKept[0].account; $ow = $(if ($dvOwned -and (Test-Path -LiteralPath $dvOwned)) { Get-Content -LiteralPath $dvOwned -Raw | ConvertFrom-Json } else { $null })
+        if ($ac.duviriSeed -ne '7427346209833225837') { Write-Host "    seed: $($ac.duviriSeed)" }
+        $ac.duviriSeed -eq '7427346209833225837' -and $ac.numCompletions -eq 2 -and @($ac.endlessXP).Count -eq 1 -and $ac.counts.Suits -eq 1 -and $ac.counts.XPInfo -eq 1 -and
+            $ow -and $ow.Suits[0].t -eq '/Lotus/Powersuits/Loki/LokiPrime' -and $ow.Melee[0].xp -eq 450000 }
+    # (2026-12-16) The account's own Duviri seed kept each time the account copy changes: a line per different Spiral,
+    # seed or runs done, and a line for the feed saying whether it changed.
+    $dsAcc = Join-Path $scratch 'duviri-seed-accounts'; $dsDir = Join-Path $dsAcc ('b' * 64); $dsRoot = Join-Path $scratch 'duviri-seeds'
+    New-Item -ItemType Directory -Path $dsDir -Force | Out-Null; New-Item -ItemType Directory -Path $dsRoot -Force | Out-Null
+    $dsInv = Join-Path $dsDir 'inventory.json'; $dsMeta = Join-Path $dsDir 'meta.json'; $dsStart = [long]249640 * 7200000 + 52000
+    $dsWrite = {
+        param([string]$Seed, [int]$Runs, [long]$At, [int]$Minute)
+        [IO.File]::WriteAllText($dsInv, ('{"DuviriInfo":{"Seed":' + $Seed + ',"NumCompletions":' + $Runs + ',"StalkerChance":255},"Suits":[]}'))
+        [IO.File]::WriteAllText($dsMeta, ('{"importedAt": ' + $At + '}'))
+        (Get-Item -LiteralPath $dsInv).LastWriteTimeUtc = [DateTime]::new(2026, 12, 16, 0, $Minute, 0, [DateTimeKind]::Utc)
+    }
+    $dsRec = New-PantheonDuviriRecorder -Root $dsRoot -AccountsRoot $dsAcc
+    & $dsWrite '7427346209833225837' 0 ($dsStart + 600000) 1
+    $dsN1 = Update-PantheonDuviriAccountSeed -Rec $dsRec -Force
+    $dsN2 = Update-PantheonDuviriAccountSeed -Rec $dsRec -Force
+    & $dsWrite '7427346209833225837' 0 ($dsStart + 7800000) 2
+    $dsN3 = Update-PantheonDuviriAccountSeed -Rec $dsRec -Force
+    & $dsWrite '1234567890123456789' 1 ($dsStart + 8400000) 3
+    $dsN4 = Update-PantheonDuviriAccountSeed -Rec $dsRec -Force
+    $dsKept = @([IO.File]::ReadAllLines((Join-Path $dsRoot 'account-seeds.jsonl')) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+    $dsAgain = New-PantheonDuviriRecorder -Root $dsRoot -AccountsRoot $dsAcc
+    Test-Check 'Duviri (2026-12-16): the account''s own Duviri seed kept each time the account copy changes, a line per Spiral, seed or runs done, told when it changes' {
+        $dsOk = $dsN1 -eq 'Duviri account seed first kept (Spiral 249640, Sorrow; runs done 0)' -and $null -eq $dsN2 -and $dsN3 -eq 'Duviri account seed unchanged into Spiral 249641 (Fear)' -and
+            $dsN4 -eq 'Duviri account seed changed (Spiral 249641 to 249641; runs done 0 to 1)'
+        if (-not $dsOk) { Write-Host "    seeds: $dsN1 | $dsN2 | $dsN3 | $dsN4 | $($dsRec.lastError)" }
+        $dsOk -and $dsKept.Count -eq 3 -and $dsKept[0].duviriSeed -eq '7427346209833225837' -and $dsKept[2].duviriSeed -eq '1234567890123456789' -and $dsKept[2].seedChanged -eq $true -and
+            $dsKept[1].spiral -eq 249641 -and $dsKept[1].seedChanged -eq $false -and $dsAgain.seedKeys.Count -eq 3 -and [string]$dsAgain.seedLast.duviriSeed -eq '1234567890123456789' }
+    # Near a Spiral's turn the clock's Spiral can be the one before; the seed tells which (a roll at 04:00:19 UTC with
+    # the next Spiral's seed).
+    $dvEdge = New-PantheonDuviriRecorder -Root (Join-Path $scratch 'duviri-edge')
+    $dvEdgeMade = @(Add-PantheonDuviriRollLines -Rec $dvEdge -NoAccount -Lines @('1.000 Sys [Diag]: Current time: Wed Dec 16 04:00:00 2026 [UTC: Wed Dec 16 04:00:00 2026]',
+        '20.000 Script [Info]: MapRedux.lua: Duviri: rolled mood Anger mood', '20.001 Script [Info]: MapRedux.lua: RollDuviriOffers - Generating new Duviri offers',
+        '20.002 Script [Info]: MapRedux.lua: RollDuviriOffers - Duviri Seed: 6374349817572310605', '20.003 Script [Info]: MapRedux.lua: Generated weapons:',
+        '20.004 Script [Info]: MapRedux.lua: 1> 1> /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun', '20.100 Sys [Info]: Something else'))
+    Test-Check 'Duviri (2026-12-16): a roll just before the clock''s turn of the Spiral is put in the Spiral its seed is the formula''s for' {
+        $dvEdgeMade.Count -eq 1 -and $dvEdgeMade[0].spiral -eq 249638 -and $dvEdgeMade[0].clockSpiral -eq 249637 -and $dvEdgeMade[0].spiralBy -eq 'seed' -and $dvEdgeMade[0].seedMatchesFormula -eq $true -and $dvEdgeMade[0].moodBySpiral -eq 'Anger' }
+    # (2026-12-16) The offers as Duviri's game rules write them while the Cave is set up (no mood line before them): a
+    # new generation kept with its script, a cached one of a seed kept already not.
+    $dgRec = New-PantheonDuviriRecorder -Root (Join-Path $scratch 'duviri-gamerules')
+    $dgMade = @(Add-PantheonDuviriRollLines -Rec $dgRec -NoAccount -Lines @('1.000 Sys [Diag]: Current time: Wed Dec 16 04:10:00 2026 [UTC: Wed Dec 16 04:10:00 2026]',
+        '20.000 Script [Info]: LotusDuviriGameRules.lua: RollDuviriOffers - Generating new Duviri offers',
+        '20.001 Script [Info]: LotusDuviriGameRules.lua: /Lotus/Powersuits/Loki/LokiPrime generated as an owned Cave selection for category: 3',
+        '20.002 Script [Info]: LotusDuviriGameRules.lua: RollDuviriOffers - Duviri Seed: 6374349817572310605', '20.003 Script [Info]: LotusDuviriGameRules.lua: Generated weapons:',
+        '20.004 Script [Info]: LotusDuviriGameRules.lua: 1> 1> /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun',
+        '20.005 Script [Info]: LotusDuviriGameRules.lua: Generating Cave Selections took: 6.1ms',
+        '30.000 Script [Info]: LotusDuviriGameRules.lua: RollDuviriOffers - Using cached duviri offers', '30.001 Script [Info]: LotusDuviriGameRules.lua: RollDuviriOffers - Duviri Seed: 6374349817572310605',
+        '30.002 Script [Info]: LotusDuviriGameRules.lua: Generated weapons:', '30.003 Script [Info]: LotusDuviriGameRules.lua: 1> 1> /Lotus/Weapons/Tenno/Shotgun/FullAutoShotgun',
+        '30.004 Script [Info]: LotusDuviriGameRules.lua: Generating Cave Selections took: 6.1ms'))
+    Test-Check 'Duviri (2026-12-16): the offers Duviri''s game rules write as the Cave is set up are read too, a cached one of a kept seed not again' {
+        if ($dgMade.Count -ne 1) { Write-Host "    game rules: made $($dgMade.Count)" }
+        $dgMade.Count -eq 1 -and $dgMade[0].script -eq 'LotusDuviriGameRules.lua' -and $dgMade[0].generatedAnew -eq $true -and @($dgMade[0].picks).Count -eq 1 -and
+            @($dgMade[0].weapons).Count -eq 1 -and $dgMade[0].spiral -eq 249638 -and $dgMade[0].moodBySpiral -eq 'Anger' -and $null -eq $dgMade[0].mood }
+    # (2026-12-16, asked: "Yes, record them") The decree screens: names read off a picture's text lines (a title broken
+    # in two, a letter wrong), a screen kept with its mission, seed, place in the run and the decrees loaded while it was
+    # up; an old screen (read after the fact) asks for no pictures.
+    $dcNames = @(Find-PantheonDecreeNames -Lines @(@{ text = 'Fau1t Finder'; x = 300; y = 400; h = 30 }, @{ text = 'Bountiful'; x = 820; y = 400; h = 30 },
+        @{ text = 'Harvest'; x = 822; y = 440; h = 30 }, @{ text = 'Scornful Cast'; x = 1350; y = 400; h = 30 }, @{ text = 'Choose a decree'; x = 800; y = 100; h = 30 }) | ForEach-Object { $_.name })
+    $dcRoot = Join-Path $scratch 'duviri-decrees'
+    $dcRec = New-PantheonDuviriRecorder -Root $dcRoot
+    $dcLines = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: The Duviri Experience (Duviri)', '11.000 Script [Info]: LotusDuviriGameRules.lua: RollDuviriOffers - Duviri Seed: 123',
+        '12.000 Script [Info]: LotusDuviriGameRules.lua: Giving out 1 starting boons', '90.000 Sys [Info]: Created /Lotus/Interface/BoonSelection.swf', '91.000 Sys [Info]: Created /Lotus/Interface/BoonSelection.swf',
+        '94.000 Sys [Info]: ResourceLoader 0x2BC0 (/Lotus/Upgrades/Boons/Offensive/ArmorShred) Found 27 items to load (0ms)', '95.000 Sys [Info]: Created /Lotus/Interface/BoonNotification.swf')
+    $dcNotes = @(Add-PantheonDuviriDecreeLines -Rec $dcRec -NowMs ([long]1900000000000) -Lines $dcLines)
+    $dcKept = @([IO.File]::ReadAllLines((Join-Path $dcRoot 'decrees.jsonl')) | ForEach-Object { $_ | ConvertFrom-Json })
+    # (2026-12-16) The helper started again reads the same log: the screens kept are not written twice.
+    $dcAgain = New-PantheonDuviriRecorder -Root $dcRoot
+    $dcAgainNotes = @(Add-PantheonDuviriDecreeLines -Rec $dcAgain -NowMs ([long]1900000000000) -Lines $dcLines)
+    $dcAfter = @([IO.File]::ReadAllLines((Join-Path $dcRoot 'decrees.jsonl'))).Count
+    Test-Check 'Duviri (2026-12-16): decree names are read off a decree screen''s text, and each screen is kept with its mission, seed, place in the run and the decrees loaded' {
+        if (($dcNames -join ',') -ne 'Fault Finder,Bountiful Harvest,Scornful Cast') { Write-Host "    names: $($dcNames -join ',')" }
+        ($dcNames -join ',') -eq 'Fault Finder,Bountiful Harvest,Scornful Cast' -and $dcKept.Count -eq 2 -and $dcKept[1].screen -eq 2 -and $dcKept[1].seed -eq '123' -and
+            $dcKept[1].mission -eq 'The Duviri Experience (Duviri)' -and ($dcKept[1].loaded -join ',') -eq '/Lotus/Upgrades/Boons/Offensive/ArmorShred' -and
+            @($dcKept[0].loaded).Count -eq 0 -and $dcKept[1].spiral -eq 249573 -and $dcRec.decreeShots.Count -eq 0 -and $dcNotes.Count -eq 0 -and $dcAfter -eq 2 -and $dcAgainNotes.Count -eq 0 }
+    # (2026-12-16, asked: "you should be looking for data lines that indicate mission activity and context") Decree
+    # pictures follow the log: only while the menu has the controls and the game the focus (again 1.5 s after the
+    # focus comes back), one every 2 s, a missed one tried a second later; the screen closes when a decree is taken
+    # (its resource loaded in the menu, then the game's controls back) and keeps the decree taken.
+    $drRec = New-PantheonDuviriRecorder -Root (Join-Path $scratch 'duviri-decrees-retry')
+    $drNow = [long]1900000000000
+    $drUtc = [DateTimeOffset]::FromUnixTimeMilliseconds($drNow - 100000).UtcDateTime.ToString('ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture)
+    function Add-DrLines([long]$At, [string[]]$Lines) { [void](Add-PantheonDuviriDecreeLines -Rec $drRec -NowMs $At -Lines $Lines) }
+    Add-DrLines $drNow @("0.000 Sys [Diag]: Current time: x [UTC: $drUtc]", '99.900 Sys [Info]: Created /Lotus/Interface/BoonSelection.swf', '99.900 Input [Info]: ActivateActionSet: Menu')
+    $drEarly = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 500)
+    $drFirst = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 900)
+    Skip-PantheonDuviriDecreeShot -Rec $drRec -Shot $drFirst -NowMs ($drNow + 900)
+    $drAgain = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 2000)
+    Add-DrLines ($drNow + 2500) @('102.400 Sys [Info]: WM_ACTIVATEAPP 0')
+    $drAway = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 9000)
+    Add-DrLines ($drNow + 10000) @('109.900 Sys [Info]: WM_ACTIVATEAPP 1')
+    $drBackSoon = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 11000)
+    $drBack = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 11600)
+    Add-DrLines ($drNow + 12000) @('111.900 Sys [Info]: ResourceLoader 0x2BC0 (/Lotus/Upgrades/Boons/Offensive/FireAura) Found 29 items to load (0ms)', '111.901 Input [Info]: ActivateActionSet: Warframe')
+    $drAfter = Get-PantheonDuviriDecreeShotDue -Rec $drRec -NowMs ($drNow + 20000)
+    $drDone = @($drRec.decreeDone)
+    Test-Check 'Duviri (2026-12-16): decree pictures follow the log: only while the menu has the controls and the game the focus, and a screen closes with the decree taken' {
+        -not $drEarly -and $drFirst -and $drFirst.n -eq 1 -and $drAgain -and $drAgain.n -eq 1 -and -not $drAway -and -not $drBackSoon -and $drBack -and $drBack.n -eq 2 -and
+            -not $drAfter -and -not $drRec.decree -and $drDone.Count -eq 1 -and $drDone[0].taken -eq '/Lotus/Upgrades/Boons/Offensive/FireAura' -and $drDone[0].missed -eq 1 }
     # (2026-12-16, asked: "I'm also talking about log data that calls out what's happening in the mission") Duviri's Lone
     # Story in the timeline: the plan written at the start, each stage begun and done with its reward (a portal stage has
     # no end line, a chest's end comes before its reward), a revive, the Orowyrm, the last chest.

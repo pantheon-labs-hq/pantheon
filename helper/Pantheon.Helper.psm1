@@ -987,11 +987,15 @@ function Update-PantheonLiveWatch {
             }
         } catch { Write-Host "Warframe names: $($_.Exception.Message)" }
         # (2026-12-16) Weapon names from the game data, for the Arbitration's and the Archon Hunt's bonus gear.
+        $wnames = $null
         try {
             $wp = $(if ($cur) { Join-Path (Join-Path (Join-Path (Join-Path $State.Settings.DataRoot 'gamedata') $cur.build) 'raw') 'ExportWeapons.json' } else { $null })
             if ($wp -and (Test-Path -LiteralPath $wp)) {
                 $wnames = @{}
                 foreach ($w in @((Get-Content -LiteralPath $wp -Raw -Encoding UTF8 | ConvertFrom-Json).ExportWeapons)) { if ($w.uniqueName -and $w.name) { $wnames[[string]$w.uniqueName] = ([string]$w.name).Trim() } }
+                # (2026-12-16) With the Warframes by their whole path ("/Lotus/Powersuits/Cowgirl/MesaPrime" = "Mesa
+                # Prime"), for the Duviri Cave's picks.
+                if ($wf -and (Test-Path -LiteralPath $wf)) { foreach ($w in @((Get-Content -LiteralPath $wf -Raw -Encoding UTF8 | ConvertFrom-Json).ExportWarframes)) { if ($w.uniqueName -and $w.name) { $wnames[[string]$w.uniqueName] = ([string]$w.name).Trim() } } }
                 Set-PantheonLiveWeaponNames -Names $wnames
             }
         } catch { Write-Host "Weapon names: $($_.Exception.Message)" }
@@ -1008,11 +1012,47 @@ function Update-PantheonLiveWatch {
             }
         } catch { Write-Host "Node names: $($_.Exception.Message)" }
         # (2026-12-12, the owner's ask) The EE.log watcher, in dev builds only: it takes every line the live reader reads.
+        # (2026-12-16, review) A Duviri recorder from before is let go of (its saves finished, its thread closed).
+        if ($State.LogWatch -and $State.LogWatch['duviri'] -and (Get-Command Stop-PantheonDuviriRecorder -ErrorAction SilentlyContinue)) { try { Stop-PantheonDuviriRecorder -Rec $State.LogWatch['duviri'] } catch { } }
         $State.LogWatch = $null
         if (Test-PantheonDevBuild -Settings $State.Settings) {
             $State.Live.watchBuffer = New-Object System.Collections.Generic.List[string]
             try { $State.LogWatch = New-PantheonLogWatchState -Root (Join-Path $State.Settings.DataRoot 'dev-logwatch') -CatalogPath (Join-Path $PSScriptRoot 'logwatch-catalog.json') }
             catch { Write-Host "Log watcher: $($_.Exception.Message)"; $State.Live.watchBuffer = $null }
+            # (2026-12-16, asked: "the dev build needs a duviri roll recorder") The Duviri Cave roll recorder, from
+            # tools\ (never packed for players): it reads the lines the watcher takes, and each new roll is in the feed.
+            $dvModule = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\Pantheon.DuviriRolls.psm1'
+            if ($State.LogWatch -and (Test-Path -LiteralPath $dvModule)) {
+                try {
+                    Import-Module $dvModule -Force -DisableNameChecking
+                    $dvRec = New-PantheonDuviriRecorder -Root (Join-Path (Join-Path $State.Settings.DataRoot 'dev-logwatch') 'duviri') -AccountsRoot (Get-PantheonAccountsRoot -Settings $State.Settings)
+                    if ($wnames) { Set-PantheonDuviriNames -Rec $dvRec -Names $wnames }
+                    $State.LogWatch['duviri'] = $dvRec
+                    # Called by the watcher with each batch of lines; it runs here, where the recorder's commands are.
+                    $State.LogWatch['onLines'] = {
+                        param($Rec, [string[]]$Lines, $Live)
+                        Complete-PantheonDuviriRollSaves -Rec $Rec
+                        # (2026-12-16) The account's own Duviri seed, each time the account copy changes.
+                        $seedNote = $(try { Update-PantheonDuviriAccountSeed -Rec $Rec } catch { $null })
+                        $rolled = @(Add-PantheonDuviriRollLines -Rec $Rec -Lines $Lines -StartMs ([long]$Live.logStartMs) | ForEach-Object { 'Duviri Cave rolled, ' + (Format-PantheonDuviriRoll -Roll $_) })
+                        # (2026-12-16, asked: "Yes, record them") The decree screens: when each opens, pictures asked for.
+                        $decreeNotes = @(Add-PantheonDuviriDecreeLines -Rec $Rec -Lines $Lines -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()))
+                        return @($rolled + @($seedNote | Where-Object { $_ }) + $decreeNotes)
+                    }
+                    # (2026-12-16, asked) A decree screen's pictures, when one is due (Update-PantheonDuviriDecreeShots).
+                    $State.LogWatch['decreeShot'] = {
+                        param($Rec, [long]$NowMs)
+                        $notes = @(Complete-PantheonDuviriDecreeReads -Rec $Rec)
+                        $shot = Get-PantheonDuviriDecreeShotDue -Rec $Rec -NowMs $NowMs
+                        if ($shot) {
+                            $win = $(if (Import-PantheonLiveVision) { [Pantheon.Vision]::WarframeInFront() } else { [IntPtr]::Zero })
+                            $bmp = $(if ($win -ne [IntPtr]::Zero) { [Pantheon.Vision]::CaptureWindow($win) } else { $null })
+                            if ($bmp) { Start-PantheonDuviriDecreeRead -Rec $Rec -Shot $shot -Bitmap $bmp } else { Skip-PantheonDuviriDecreeShot -Rec $Rec -Shot $shot -NowMs $NowMs }
+                        }
+                        return $notes
+                    }
+                } catch { Write-Host "Duviri roll recorder: $($_.Exception.Message)" }
+            }
         }
     }
     $State.Live.checkedAt = $now
@@ -1045,6 +1085,8 @@ function Update-PantheonLiveWatch {
     Add-PantheonPerf -State $State -Name 'live: the kill rate' -Watch $sw
     Update-PantheonTrail -State $State
     Add-PantheonPerf -State $State -Name 'live: the movement trail' -Watch $sw
+    Update-PantheonDuviriDecreeShots -State $State
+    Add-PantheonPerf -State $State -Name 'live: the Duviri decree pictures' -Watch $sw
     Update-PantheonRelicScreen -State $State
     Add-PantheonPerf -State $State -Name 'live: the relic reward screen' -Watch $sw
     # (s59) The boss bar: only while the log says a boss is coming, alive or just killed, only with Warframe in
@@ -1487,6 +1529,19 @@ function Save-PantheonTrailNow {
     try { [void](Save-PantheonTrailRecord -Settings $State.Settings -Trip $trip -Name ([string]$b['MissionName']) -StartedAt ([long]$b['MissionAt'])) }
     catch { Write-Host "Movement trail: the mission's picture was not saved: $($_.Exception.Message)" }
     $b.SavedLooks = $trip.Looks
+}
+
+function Update-PantheonDuviriDecreeShots {
+    # (2026-12-16, asked: "Yes, record them") Dev builds: the Duviri recorder's decree screen pictures, taken when due
+    # (never with screen reading off), and the screens read and written told in the watcher's feed.
+    param($State)
+    $w = $State.LogWatch
+    if (-not $w -or -not $w['decreeShot'] -or -not $w['duviri']) { return }
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    if ($user.liveScreen -eq 'off' -or $env:PANTHEON_NO_SCREEN) { return }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    try { foreach ($t in @(& $w['decreeShot'] $w['duviri'] $now)) { if ($t) { Add-PantheonLogWatchFeed -Watch $w -At $now -Kind 'duviri' -Text ([string]$t) } } }
+    catch { Write-Host "Duviri decree pictures: $($_.Exception.Message)" }
 }
 
 function Update-PantheonKillRate {
@@ -4129,6 +4184,7 @@ function Start-PantheonHelper {
     } finally {
         $listener.Close()
         # (2026-12-15) The dev watcher's files are written every 10 minutes: what it has seen since is written now.
+        if ($state.LogWatch -and $state.LogWatch['duviri']) { try { Stop-PantheonDuviriRecorder -Rec $state.LogWatch['duviri'] } catch { } }
         if ($state.LogWatch) { try { [void](Save-PantheonLogWatchAtStop -Watch $state.LogWatch -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())) } catch { Write-Host "Log watcher: its files were not written at the stop: $($_.Exception.Message)" } }
         if ($state.DataJob) { try { if (-not $state.DataJob.Handle.IsCompleted) { $state.DataJob.Shell.Stop() }; $state.DataJob.Shell.Dispose() } catch { } }
         if ($state.AccountJob) { try { if (-not $state.AccountJob.Handle.IsCompleted) { $state.AccountJob.Shell.Stop() }; $state.AccountJob.Shell.Dispose() } catch { } }
