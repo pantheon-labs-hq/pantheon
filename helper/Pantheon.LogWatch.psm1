@@ -30,7 +30,7 @@ $script:LogWatchExampleChars = 300
 # (Save-PantheonLogWatchAtStop).
 $script:LogWatchSaveMs = 600000           # types.json and lexicon.json are written at most every 10 minutes
 $script:LogWatchCoverageMs = 600000       # a coverage line in the feed every 10 minutes while lines come
-$script:LogWatchLinesPerLook = 4000   # lines sorted a look (twice a second), so catching up never holds the helper long
+$script:LogWatchLinesPerLook = 1500   # lines sorted a look (twice a second), so catching up never holds the helper long. (2026-12-18, wave C) 4000 took 4 to 5 s a look while catching up on a 13 MB log (made-up): every request waited that long, for minutes after a start; with the catalog looked up once per type and 1500 lines, under a second
 $script:LogWatchFeedMaxBytes = 5MB        # then the feed is moved to feed.1.jsonl and a new one started
 $script:LogWatchSituationBefore = 40      # lines (not noise) kept before a moment
 $script:LogWatchSituationAfter = 20       # and after it
@@ -169,6 +169,11 @@ function Add-PantheonLogWatchLines {
     # a type the live rules only miss is sorted again from each new line until one is read.
     param($Watch, [string[]]$Lines, [long]$NowMs, [string[]]$Names)
     if (-not $Watch.Contains('names')) { $Watch.names = @{} }
+    # (2026-12-18, wave C) What the catalog says of each type, looked up once per type: the lookup goes through the whole
+    # catalog (600 entries, 0.9 ms), and a type nothing reads was looked up again at each of its lines, so catching up on
+    # a long log took 4 s a look. Kept for the catalog it was looked up in.
+    if (-not $Watch.Contains('catalogOf') -or -not [object]::ReferenceEquals($Watch['catalogFor'], $Watch.catalog)) { $Watch['catalogOf'] = @{}; $Watch['catalogFor'] = $Watch.catalog }
+    $catalogOf = $Watch['catalogOf']
     $newTypes = New-Object System.Collections.ArrayList
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
@@ -188,7 +193,8 @@ function Add-PantheonLogWatchLines {
         }
         if (-not $e.status -or $e.status -eq 'miss' -or $e.status -eq 'unknown') {
             $rule = Get-PantheonLiveLineRule -Line $line
-            $cat = Get-PantheonLogWatchCatalogStatus -Catalog $Watch.catalog -Type $t
+            $cat = $catalogOf[$t]
+            if ($null -eq $cat) { $cat = [string](Get-PantheonLogWatchCatalogStatus -Catalog $Watch.catalog -Type $t); $catalogOf[$t] = $cat }
             $old = $e.status
             $e.rule = $rule
             $e.status = $(if ($rule -and -not $rule.StartsWith('miss:')) { 'read' } elseif ($cat) { $cat } elseif ($rule) { 'miss' } else { 'unknown' })
