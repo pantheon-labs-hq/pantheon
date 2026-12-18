@@ -808,6 +808,14 @@ function Get-PantheonLiveKillRate {
     $from = $(if ($Activity.pop['killsFrom']) { [long]$Activity.pop['killsFrom'] } else { [long]0 })
     $last = $(if ($s.Count) { $s[-1] } else { $null })
     $avg = $null; $recent = $null
+    # (2026-12-18, the owner: "Yes, add it") The host's count moves only when an enemy is made (its "OnAgentCreated"
+    # line): the log writes no line for a death, so kills made while none spawn (a bounty's stage, a Spy vault) come in
+    # one step at the next spawn. With no count for 20 s in a mission still under way the box says so, in place of a
+    # last minute of 0, and the average runs to the last count.
+    $waiting = $false
+    if ($last -and -not $c.exact -and -not ($Activity.Contains('endedAt') -and $Activity['endedAt']) -and ([long]$NowMs - [long]$last.at) -ge 20000) {
+        $waiting = $true; $NowMs = [long]$last.at
+    }
     if ($last) {
         # (2026-12-16, review) The mission's average from the count's first sample, kept apart: the samples themselves
         # go after 5 minutes, and an average from them was the last 5 minutes'.
@@ -819,7 +827,7 @@ function Get-PantheonLiveKillRate {
         $back = @($s | Where-Object { [long]$_.at -le ($NowMs - 60000) } | Select-Object -Last 1)
         if (-not $back.Count) { $back = @($s | Select-Object -First 1) }
         $span = ([long]$NowMs - [long]$back[0].at) / 60000.0
-        if ($span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back[0].kills) / $span) }
+        if (-not $waiting -and $span -ge 0.33) { $recent = [int][Math]::Round(($c.kills - [int]$back[0].kills) / $span) }
     }
     $o = $Activity.objective
     # (2026-12-16, asked: "exterminate's target") Exterminate: the kills against the target.
@@ -830,6 +838,7 @@ function Get-PantheonLiveKillRate {
     $parts = @($head)
     if ($null -ne $avg) { $parts += "$avg/min" }
     if ($null -ne $recent) { $parts += "last min $recent" }
+    if ($waiting) { $parts += 'counts at the next spawn' }
     # (2026-12-16, asked: "Defense wave details") Defense: what the game's own screen does not show of the wave: how many
     # can be up at once and the eximus chance, the higher chance of its last part once that is being made.
     if ($c.exact -and $o) {

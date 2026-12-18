@@ -7674,6 +7674,19 @@ info={
     Test-Check 'Live (2026-12-16): the kills (enemies gone: spawned less alive, the companion left out) against Exterminate''s target, and their rate, the average and the last minute' {
         if (-not $krRate -or $krRate.text -ne 'Kills ~54 of 108 | 54/min | last min 54') { Write-Host "    rate: $(if ($krRate) { $krRate.text } else { 'none' }) | $($kr.activity.pop.gone) $($kr.activity.pop.alive)" }
         $krRate -and $krRate.text -eq 'Kills ~54 of 108 | 54/min | last min 54' -and @($kr.events | Where-Object { $_.text -eq 'Exterminate: 108 enemies to kill, a level about 1,225 m long' }).Count -eq 1 -and $krRate.exact -eq $false -and $kr.activity.pop.alive -eq 5 }
+    # (2026-12-18, the owner: "Yes, add it") No count for 20 s (no enemy made, so no count line) in a mission under way:
+    # the box says the count comes at the next spawn, not a last minute of 0; under 20 s, or once the mission has ended,
+    # as before.
+    $krLastAt = [long]$kr.logStartMs + 89000
+    $krWait = Get-PantheonLiveKillRate -Activity $kr.activity -NowMs ($krLastAt + 25000)
+    $krSoon = Get-PantheonLiveKillRate -Activity $kr.activity -NowMs ($krLastAt + 15000)
+    $kr.activity.endedAt = $krLastAt + 30000
+    $krEnded = Get-PantheonLiveKillRate -Activity $kr.activity -NowMs ($krLastAt + 30000)
+    $kr.activity.endedAt = [long]0
+    Test-Check 'Live (2026-12-18): with no kill count for 20 s in a mission under way, the box says the count comes at the next spawn (no last minute of 0)' {
+        if ($krWait.text -notmatch '\| counts at the next spawn$') { Write-Host "    waiting: $($krWait.text) | soon: $($krSoon.text) | ended: $($krEnded.text)" }
+        $krWait.text -match '^Kills ~54 of 108 \| \d+/min \| counts at the next spawn$' -and $null -eq $krWait.lastMin -and
+        $krSoon.text -match '\| last min \d+$' -and $krEnded.text -notmatch 'next spawn' }
     $kd = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $kd -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]', '1.000 Sys [Info]: Logged in TestSelf (0123)',
         '20.000 Sys [Info]: Client loaded  with MissionInfo:', '    "missionType" : "MT_DEFENSE",', '    "location" : "SolNode177",',
