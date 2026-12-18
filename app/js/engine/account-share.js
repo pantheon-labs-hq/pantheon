@@ -94,6 +94,36 @@
     return { ok: true, file: { name: cleanName(f.name), madeAt: Number(f.madeAt) || 0, game: String(f.game || '').slice(0, 200), picks, data, stats: cleanStats(f.stats) } };
   }
 
+  // ---- (Social step 1) the same file in parts, one per pick ----
+  // Asked: "Start step 1" (the owner). A pick's part is what goes into one sealed scope envelope:
+  // { pick, name, made, game, data } with only that pick's fields, by the same allow list and never-list.
+  function exportPart(inventory, pickId, name, now, game) {
+    const p = PICKS.find(x => x.id === pickId);
+    if (!p) return null;
+    const inv = inventory && typeof inventory === 'object' ? inventory : {}, data = {};
+    for (const f of p.fields) if (inv[f] !== undefined) { const c = copy(inv[f], 0); if (c !== undefined) data[f] = c; }
+    return { pick: p.id, name: cleanName(name), made: Number(now) || 0, game: String(game || '').slice(0, 200), data };
+  }
+  // A part read back (from a friend): the pick's own fields only, checked again; null for an unknown pick.
+  function readPart(part) {
+    const p = part && PICKS.find(x => x.id === part.pick);
+    if (!p) return null;
+    const data = {}, src = part.data && typeof part.data === 'object' ? part.data : {};
+    for (const f of p.fields) if (src[f] !== undefined) { const c = copy(src[f], 0); if (c !== undefined) data[f] = c; }
+    return { pick: p.id, name: cleanName(part.name), made: Number(part.made) || 0, game: String(part.game || '').slice(0, 200), data };
+  }
+  // A friend's parts put together into the object readAccountFile gives ({ ok, file }), so every view works the same.
+  // The newest part of each pick wins; the file's name and date are the newest part's.
+  function joinParts(parts, stats) {
+    const by = {};
+    for (const raw of Array.isArray(parts) ? parts : []) { const r = readPart(raw); if (r && (!by[r.pick] || r.made >= by[r.pick].made)) by[r.pick] = r; }
+    const list = Object.values(by);
+    if (!list.length) return { ok: false, error: 'Nothing was shared with you yet.' };
+    const newest = list.reduce((a, b) => (b.made > a.made ? b : a)), data = {};
+    for (const r of list) Object.assign(data, r.data);
+    return { ok: true, file: { name: newest.name, madeAt: newest.made, game: newest.game, picks: cleanPicks(list.map(r => r.pick)), data, stats: cleanStats(stats) } };
+  }
+
   // What a pick holds, counted, for the preview: "214 items, 1,032 mods, 61 quests".
   function counts(inventory, picks) {
     const inv = inventory || {}, ids = cleanPicks(picks), n = a => (Array.isArray(a) ? a.length : 0), out = [];
@@ -189,7 +219,7 @@
   // A file name from the in-game name: letters, digits and # - _ only.
   function fileStem(name) { return (cleanName(name).replace(/[^A-Za-z0-9#_-]+/g, '-').replace(/^-+|-+$/g, '') || 'account') + '-pantheon'; }
 
-  const api = { FORMAT, PICKS, cleanName, cleanPicks, exportAccount, exportText, readAccountFile, counts, readableAccount, fileStem, sum };
+  const api = { FORMAT, PICKS, cleanName, cleanPicks, exportAccount, exportText, readAccountFile, exportPart, readPart, joinParts, counts, readableAccount, fileStem, sum };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAccountShare = api;
 })(typeof window !== 'undefined' ? window : globalThis);

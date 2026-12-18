@@ -67,4 +67,19 @@
     return back.ok && back.file.stats.label === 'December 2026' && back.file.stats.figures.length === 1 && !('bestDay' in back.file.stats) && !('bestDay' in f.stats)
       && plain.ok && plain.file.stats === null && !S.readAccountFile(changed).ok && /Stats: December 2026/.test(text) && /Hours in missions +12/.test(text) && /Mission types: Survival \(3\)/.test(text);
   });
+  T('share (social step 1): each pick exported alone, then joined, equals the whole file read back; the never-list stays out of every part', () => {
+    const all = S.PICKS.map(p => p.id), whole = S.readAccountFile(S.exportText(inventory(), all, 'Kestrel#123', NOW, 'v1')).file;
+    const parts = all.map(id => S.exportPart(inventory(), id, 'Kestrel#123', NOW, 'v1')), joined = S.joinParts(parts);
+    const text = JSON.stringify(parts);
+    return joined.ok && Object.keys(whole.data).every(k => JSON.stringify(joined.file.data[k]) === JSON.stringify(whole.data[k])) && Object.keys(joined.file.data).length === Object.keys(whole.data).length
+      && joined.file.picks.join() === all.join() && joined.file.name === 'Kestrel#123' && !/AccountId|GuildId|TradesRemaining|PendingTrades|OwnerId|secret/.test(text);
+  });
+
+  T('share (social step 1): a part keeps only its own pick\'s fields; an unknown pick is refused; the newest part of a pick wins', () => {
+    const sneaky = Object.assign(S.exportPart(inventory(), 'quests', 'K', NOW, 'v1'), {}); sneaky.data.MiscItems = [{ ItemType: '/x', ItemCount: 1 }]; sneaky.data.AccountId = 'x';
+    const r = S.readPart(sneaky), older = S.exportPart(inventory(), 'arsenal', 'K', NOW - 5, 'v0'), newer = S.exportPart(Object.assign(inventory(), { PlayerLevel: 20 }), 'arsenal', 'K', NOW, 'v1');
+    const j = S.joinParts([newer, older]);
+    return r && !('MiscItems' in r.data) && !('AccountId' in r.data) && S.exportPart(inventory(), 'nope', 'K', NOW, '') === null && S.readPart({ pick: 'nope' }) === null
+      && j.ok && j.file.data.PlayerLevel === 20 && !S.joinParts([]).ok;
+  });
 })(window.PantheonTest);
