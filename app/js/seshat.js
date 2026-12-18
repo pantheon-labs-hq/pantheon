@@ -51,6 +51,84 @@ async function seshatGetPrices(rows) {
 }
 function seshatGoalName(goal) { return ganeshaName(goal.item) + (goal.count > 1 ? ' ×' + goal.count : ''); }
 
+// (Wave G [57], plan 27 item 2 "Comparing plans") Farming time for each goal (PantheonFarmTime): the drop sources
+// from the drop tables, your missions from the game's log (accountMissions, main.js), your pace of gathering from the
+// inventory history (the last 30 days, or as many as are recorded), and the boosters running now (boosters.js).
+// Returns Map goal -> PantheonFarmTime.farmGoal's result.
+function seshatFarms(plan, costs, history, flows, now) {
+  const out = new Map();
+  if (typeof PantheonFarmTime === 'undefined') return out;
+  const DAYMS = 86400000, days = Math.max(1, Math.min(30, flows && flows.since ? (now - flows.since) / DAYMS : 1));
+  const gained = new Map();
+  if (flows && flows.records) for (const m of PantheonSeshat.movers(history, now, 30 * DAYMS, 0).gained) { const id = PantheonGoals.plainId(m.id); gained.set(id, (gained.get(id) || 0) + m.amount / days); }
+  const ctx = { sources: n => (dropIndex ? PantheonDrops.sourcesFor(dropIndex, n) : []), missions: typeof accountMissions !== 'undefined' && Array.isArray(accountMissions) ? accountMissions : [],
+    pace: id => gained.get(PantheonGoals.plainId(id)) || null, boosters: typeof boosterRows === 'function' ? boosterRows() : [] };
+  for (const r of costs.rows) {
+    const g = plan.goals.find(x => x.goal === r.goal);
+    if (!g || !g.missing || !g.missing.length) continue;
+    out.set(r.goal, PantheonFarmTime.farmGoal(g.missing.map(m => ({ id: m.id, name: ganeshaName(m.id), count: m.count })), ctx));
+  }
+  return out;
+}
+// "about 3 hours of play (up to 7 hours), estimated" for a goal's farming.
+function seshatFarmWords(fm) {
+  const D = PantheonFarmTime.duration;
+  return 'about ' + D(fm.expectedMs) + ' of farming (up to ' + D(fm.pessimisticMs) + ')' + (fm.untimed.length ? ' + ' + fm.untimed.length + ' with no time' : '') + (fm.typical ? ', from typical values' : '');
+}
+const SESHAT_FROM = { yours: 'your missions', typical: 'typical (estimated)', daily: 'once a day', pace: 'your pace of gathering' };
+// The farming section: each goal's time side by side, then, goal by goal, what to farm where.
+function seshatFarmSection(costs, farms, noWay) {
+  const D = PantheonFarmTime.duration, C = typeof PantheonCharts !== 'undefined' ? PantheonCharts : null;
+  const rows = costs.rows.map((r, i) => ({ r, i, fm: farms.get(r.goal) })).filter(x => x.fm && !noWay(x.i));
+  const kids = [el('h2', {}, 'Farming time')];
+  if (!rows.length) { kids.push(el('p', { class: 'dim' }, 'Nothing is left to farm for your goals.')); return el('section', { class: 'section', 'data-seshat-farm': '0' }, ...kids); }
+  kids.push(el('p', {}, 'How long the farming of each goal takes, as far as Pantheon can tell: the expected time, and the time by which nine players in ten would be done. ',
+    el('b', {}, 'These are estimates'), ' from drop chances and mission lengths; where a time rests on typical mission lengths rather than your own, it says so.'));
+  const timed = rows.filter(x => x.fm.timed);
+  if (C && timed.length > 1) kids.push(el('h3', {}, 'Each goal side by side'), C.bars(timed.map(x => ({ label: (x.i + 1) + '. ' + seshatGoalName(x.r.goal), value: x.fm.expectedMs / 3600000, text: D(x.fm.expectedMs) + ' (up to ' + D(x.fm.pessimisticMs) + ')' + (x.fm.typical ? ', estimated' : '') })), { label: 'Farming time for each goal, in hours' }));
+  for (const x of rows) {
+    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'To get'), el('th', {}, 'Where'), el('th', {}, 'Chance'), el('th', {}, 'A try'), el('th', {}, 'Expected'), el('th', {}, 'Up to'), el('th', {}, 'Time from')));
+    for (const it of x.fm.items) {
+      const b = it.from === 'pace' ? null : it.best;
+      t.append(el('tr', {}, el('td', {}, ganeshaNumber(it.count) + ' × ' + it.name),
+        el('td', {}, b ? b.where + (b.rotation ? ' (rotation ' + b.rotation + ')' : '') + (b.amount > 1 ? ', ' + b.amount + ' a drop' : '') : it.from === 'pace' ? 'as you gather it now: ' + ganeshaNumber(Math.round(it.pace.perDay)) + ' a day' + (it.pace.boosted.length ? ' (boosted by ' + it.pace.boosted.join(', ') + ' while it runs)' : '') : el('span', { class: 'dim' }, 'no time: ' + it.why)),
+        el('td', {}, b ? (Math.round(b.chance * 100) / 100) + '%' : '—'), el('td', { class: 'dim' }, b ? b.note : '—'),
+        el('td', {}, it.expectedMs != null ? D(it.expectedMs) : '—'), el('td', {}, it.pessimisticMs != null ? D(it.pessimisticMs) : '—'),
+        el('td', { class: it.from === 'typical' ? 'dim' : null }, SESHAT_FROM[it.from] || '—')));
+    }
+    kids.push(plainDetails('seshat.farm.' + x.i, (x.i + 1) + '. ' + seshatGoalName(x.r.goal) + ': ' + (x.fm.timed ? seshatFarmWords(x.fm) : 'no time known'), el('div', { class: 'table-wrap' }, t)));
+  }
+  return el('section', { class: 'section', 'data-seshat-farm': String(rows.length) }, ...kids);
+}
+
+// (Wave G [58], plan 27 item 4) The selling check: anything you own (a Prime part, an item, a mod, a resource), and
+// whether a goal, a saved build or your keep list still needs it, before you sell it in the game.
+let seshatCheckWords = '';
+function seshatSellCheck() {
+  const owned = new Map();
+  const put = (id, count) => { if (!id) return; const name = ganeshaName(id); if (!name) return; const had = owned.get(name.toLowerCase()); owned.set(name.toLowerCase(), { id, name, count: (had ? had.count : 0) + (Number(count) || 0) }); };
+  for (const r of (account.resources || [])) put(r.type, r.count);
+  for (const r of (account.blueprints || [])) put(r.type, r.count);
+  for (const m of (account.mods || [])) put(m.type, m.copies);
+  for (const a of (account.arsenal || [])) put(a.type, 1);
+  const list = el('datalist', { id: 'seshat-sell-names' }, ...[...owned.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 4000).map(o => el('option', { value: o.name })));
+  const out = el('div', { role: 'status', 'data-sell-check-result': '' });
+  const check = () => {
+    seshatCheckWords = input.value;
+    const hit = owned.get(String(input.value || '').trim().toLowerCase());
+    if (!String(input.value || '').trim()) { out.replaceChildren(); return; }
+    if (!hit) { out.replaceChildren(el('p', { class: 'dim' }, 'Not something your account holds. Pick a name from the list.')); return; }
+    const a = guardSellAdvice(hit.id, hit.name, hit.count);
+    out.replaceChildren(el('p', {}, el('b', {}, { keep: 'Keep it. ', careful: 'Think twice. ', fine: 'Fine to sell. ' }[a.verdict]), 'You hold ' + ganeshaNumber(hit.count) + '.'), guardNote({ level: a.verdict === 'fine' ? 'info' : 'warn', text: a.text }));
+  };
+  const input = el('input', { class: 'field', type: 'search', list: 'seshat-sell-names', placeholder: 'A Prime part, item, mod or resource', 'aria-label': 'What you mean to sell', value: seshatCheckWords });
+  input.addEventListener('change', check); input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+  if (seshatCheckWords) setTimeout(check, 0);
+  return el('section', { class: 'section', 'data-seshat-sell-check': '' }, el('h2', {}, 'Check before you sell'),
+    el('p', { class: 'dim' }, 'Name anything you own and Pantheon says whether one of your goals, saved builds or your keep list still needs it, and for a Prime part whether you have built and mastered what it makes. Pantheon sells nothing: the game does.'),
+    el('p', {}, input, ' ', el('button', { class: 'btn btn-secondary', type: 'button', onclick: check }, 'Check'), list), out);
+}
+
 function renderSeshat() {
   const S = PantheonSeshat;
   const parts = [el('h1', {}, 'Seshat'), el('p', { class: 'lead' }, 'What your goals cost, what\'s set aside for them, and what you earn and spend.')];
@@ -94,11 +172,14 @@ function renderSeshat() {
     tabsOf.costs.push(el('section', { class: 'section' }, el('h2', {}, 'What your goals cost'), el('p', { class: 'dim' }, 'You have no goals yet. Set one in Ganesha and its costs appear here.')));
   } else {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Goal'), el('th', {}, 'Where it stands'), el('th', {}, 'Credits'), el('th', {}, 'Builds'), el('th', {}, 'Build time'), el('th', {}, 'Platinum to rush'), el('th', {}, 'Still to get'), el('th', {}, 'How long')));
+    const farms = seshatFarms(plan, costs, history, flows, now);
     // (s57, plan 27 item 2: comparing plans) How long each goal takes, as far as Pantheon can say: its build time, after
     // the days to earn the credits it is short at last week's pace. What is still to be farmed has no time (no run times
     // are known), so a goal that needs farming says so instead of a time.
     const howLong = r => { if (r.state === 'have') return 'done'; if (r.state === 'coming') return 'building now'; const d = S.daysToCover(r.creditsShort || 0, pace('credits')); const earn = r.creditsShort ? (d == null ? null : d * 86400) : 0;
-      if (r.missingKinds) return 'after farming ' + r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) + ' to build' : '');
+      const fm = farms.get(r.goal);
+      if (r.missingKinds && fm && fm.timed) return seshatFarmWords(fm) + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) + ' to build' : '');
+      if (r.missingKinds) return 'after farming ' + r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + ' (no time known)' + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) + ' to build' : '');
       if (earn == null) return 'when the credits are earned' + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) : '');
       const s = earn + (Number(r.seconds) || 0); return s ? PantheonGoals.duration(s) + (earn ? ' (' + seshatDays(d) + ' to earn the credits)' : '') : 'now'; };
     costs.rows.forEach((r, i) => t.append(el('tr', {}, el('td', {}, pic(r.goal.item), ' ' + (i + 1) + '. ' + seshatGoalName(r.goal)),
@@ -130,6 +211,7 @@ function renderSeshat() {
       C && costs.rows.length > 1 ? el('div', {}, el('h3', {}, 'Credits for each goal'), C.bars(costs.rows.map((r, i) => ({ label: (i + 1) + '. ' + seshatGoalName(r.goal), value: r.credits, text: noWay(i) ? 'no known cost' : ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '') + (r.seconds ? ' · ' + PantheonGoals.duration(r.seconds) : '') })), { label: 'Credits for each goal' })) : null,
       plainDetails('seshat.costTable', 'As a table, goal by goal', el('div', { class: 'table-wrap' }, t)),
       el('p', { class: 'dim' }, 'What\'s still to get, and where from, is in Ganesha.')));
+    tabsOf.costs.push(seshatFarmSection(costs, farms, noWay));
   }
 
   // ---------- Held for your goals ----------
@@ -260,13 +342,15 @@ function renderSeshat() {
       running ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { run.stop = true; } }, 'Stop')
         : el('button', { class: 'btn btn-main', type: 'button', 'data-sell-prices': '1', disabled: pricesOff || !worth.unasked ? '' : null, onclick: () => seshatGetPrices(spare) }, worth.unasked === spare.length || !worth.unasked ? 'Get prices' : 'Get the other ' + worth.unasked + (worth.unasked === 1 ? ' price' : ' prices')),
       el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : (run && run.note) || (pricesOff ? 'Trade prices are switched off in Settings.' : !worth.unasked ? 'Every price is in.' : ''))));
-    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week')));
+    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week'), el('th', {}, 'Before you sell')));
+    // (Wave G [58]) The selling check on each row: what the part builds, whether you hold it built and mastered.
+    const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
     const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
     for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
       el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
       el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
       el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },
-        p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''))); }
+        p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''), el('td', {}, sellNote(r)))); }
     // (Redesign, s57) What the spare parts are worth: the total large, the most valuable as bars; the table under a box.
     const priced = worth.rows.filter(r => r.each != null).sort((a, b) => b.worth - a.worth);
     if (priced.length && typeof PantheonCharts !== 'undefined') sellParts.push(
@@ -282,6 +366,7 @@ function renderSeshat() {
     sellParts.push(el('p', { class: 'dim' }, 'Prices are what players paid each other on warframe.market over the last week, the middle price of each day weighted by how many sold. Pressing "Get prices" asks that site about each part by name, one at a time; nothing about you is sent. A price is kept for six hours.'));
   }
   tabsOf.sell = [el('section', { class: 'section' }, ...sellParts)];
+  if (account && typeof guardSellAdvice === 'function') tabsOf.sell.push(seshatSellCheck());
   // (s57, plan 27 item 6) Endo from Ayatan treasures: what Maroo gives for the sculptures and loose stars you hold
   // (the wiki's formula; no price asked anywhere).
   const ayaList = ((account && account.ayatans) || []).concat(((account && account.resources) || []).filter(r => /Ayatan (Amber|Cyan) Star/i.test(r.name)));
@@ -315,7 +400,8 @@ function renderSeshat() {
     el('p', { class: 'dim' }, 'Set aside: goals are served in Ganesha\'s order. The first takes what it needs from what you own, the next takes from what is left, so nothing is set aside twice. "Free" is what no goal has claimed. The things your goals use most fully come first.'),
     el('p', { class: 'dim' }, 'Earnings: ' + (flows.records ? flows.records + (flows.records === 1 ? ' record' : ' records') : 'records') + ' of your inventory, one each time AlecaFrame\'s inventory file changes. Each record is the difference between two inventory checks, so what you earned and spent between the same two checks only shows as its difference: real earnings and spending are at least this much. "A day" is the net over the days the records cover, playing or not. "At last week\'s pace" divides the credits still needed by last week\'s net a day.'),
     el('p', { class: 'dim' }, 'Selling: Prime parts and Prime blueprints you own, less what your goals have set aside, less anything your keep list in Settings names (a name there also keeps its parts). Only Prime parts are listed; mods, arcanes and whole sets are not priced yet.'),
-    el('p', { class: 'dim' }, 'Not counted yet: how long gathering takes, and what is safe to dissolve.')));
+    el('p', { class: 'dim' }, 'Farming time: for each thing a goal still needs, the drop source that is quickest on average. A try lasts as long as your own successful runs of that node, else of that mission type (from the game\'s log, when mission tracking is on); without them, typical values, marked "typical". Expected is the average number of tries; "up to" is enough tries for nine players in ten. Things are farmed one after another, solo. Boosters do not change mission rewards or relics; a Resource Booster or Resource Drop Chance Booster running now shortens only what is timed from your own pace of gathering, for as long as it runs. Things that drop only from enemies, or are bought with standing, have no time.'),
+    el('p', { class: 'dim' }, 'Not counted yet: what is safe to dissolve (the Mods screen in Muninn lists the mods your builds use).')));
   return parts;
 }
 

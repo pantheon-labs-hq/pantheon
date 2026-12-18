@@ -239,6 +239,13 @@ function ghRingPlan(plan, x) {
 }
 // The feed planner under the game's FEED screen (Pantheon's own, not the game's): for each secretion, the resource
 // to feed and how many times, so that no feed can pass 100% (the excess is lost and the Helminth still tires of it).
+// (Wave G [58]) The guard on a feed: a warning when it eats into what your goals set aside or your keep list names.
+function ghGuard(pick, use, owned) {
+  if (typeof guardContext !== 'function' || !pick) return null;
+  const ctx = guardContext(() => { if (typeof current !== 'undefined' && typeof show === 'function') show(current); }), own = owned.get(PantheonScreens.feedKey(pick.name));
+  const r = own ? ctx.reserved.get(PantheonGoals.plainId(own.type)) : null;
+  return guardNote(PantheonGuard.useUpCheck({ what: 'feed', name: pick.name, use, held: pick.owned, reserved: r ? r.reserved : 0, goals: r ? r.goals : [], keep: ctx.keep }));
+}
 function ghFeedPlanner(redraw) {
   const f = ghFeedTable(redraw);
   const box = el('div', { class: 'gh-planner no-names' }, el('h3', {}, 'Feed planner'));
@@ -265,7 +272,7 @@ function ghFeedPlanner(redraw) {
         ' ' + n(p.pick.amount * p.feeds) + ' in all (' + n(p.pick.amount) + ' a feed; ' + n(p.pick.owned) + ' held). Each feed adds up to ' + p.pick.gain + '%.',
         ins ? el('div', {}, 'If the game shows no arrow on ' + p.pick.name + ': ', el('span', { class: 'gh-plan-pick' }, pic(ins), el('b', {}, ins.name + ' × ' + insFeeds)), want(ins),
           ' (' + n(ins.amount) + ' a feed; ' + n(ins.owned) + ' held).') : p.pick.appetite !== 'neutral' ? el('div', { class: 'dim' }, 'If the game shows no arrow on it, nothing else you hold fits; it still gives 15% a feed.') : null,
-        p.also.length ? el('div', { class: 'dim' }, 'Or: ' + p.also.map(o => feedText(o) + want(o)).join('; ') + '.') : null);
+        p.also.length ? el('div', { class: 'dim' }, 'Or: ' + p.also.map(o => feedText(o) + want(o)).join('; ') + '.') : null, ghGuard(p.pick, p.pick.amount * p.feeds, owned));
     }
     else if (p.room <= 0) what = el('td', { class: 'dim' }, 'Full.');
     else if (p.fitsIfNeutral) what = el('td', {}, 'Nearly full: any feed could pass 100% if the Helminth wants it. ', el('span', { class: 'dim' }, 'If the game shows no arrow on ' + p.fitsIfNeutral.name + ', one feed (' + n(p.fitsIfNeutral.amount) + ') adds ' + p.fitsIfNeutral.neutralGain + '% and fits.'));

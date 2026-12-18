@@ -102,6 +102,17 @@ const GM_VEILED = { LotusRifleRandomModRare: 'Rifle Riven Mod', LotusShotgunRand
 // stack, and the copies with their own ItemId at each rank, as in the game (a Canticle's unranked copies and one at
 // rank 3 are two cards). Stickers (DE's /Upgrades/Stickers/) are not on the game's Mods screen, though its TOTAL seems
 // to count them (Pantheon's TOTAL is much nearer the game's with them, 2026-12-06).
+// (Wave G [58]) Before selling or dissolving: the mods your saved builds use, the ones held once first.
+function gmGuard(mods) {
+  if (typeof guardContext !== 'function') return null;
+  const ctx = guardContext(() => { if (typeof current !== 'undefined' && typeof show === 'function') show(current); }), used = ctx.modsInUse;
+  const rows = mods.filter(m => used[m.type] && used[m.type].length).map(m => ({ m, name: (gameScreenRow(m.type) || {}).name || m.name || String(m.type).split('/').pop(), builds: used[m.type] }));
+  if (!rows.length) return null;
+  const last = rows.filter(x => x.m.copies <= 1).sort((a, b) => a.name.localeCompare(b.name));
+  return el('p', { class: last.length ? 'lo-message guard-note gm-guard' : 'dim guard-note gm-guard', role: 'note', 'data-guard-mods': String(last.length) },
+    (last.length ? '⚠ Before you sell or dissolve: ' + last.length + ' mod' + (last.length === 1 ? '' : 's') + ' your saved builds use ' + (last.length === 1 ? 'is' : 'are') + ' held only once (' + last.slice(0, 8).map(x => x.name).join(', ') + (last.length > 8 ? ' and more' : '') + '). ' : '')
+      + rows.length + (rows.length === 1 ? ' of your mods is' : ' of your mods are') + ' in saved builds; keep at least one copy of each. ' + PantheonGuard.step('dissolve').loses);
+}
 function gmItems() {
   const out = [];
   for (const m of (account && account.mods) || []) {
@@ -287,6 +298,7 @@ function modsScreen(redraw) {
     el('div', { class: 'gm-title' }, el('span', {}, 'INVENTORY/'), el('b', {}, 'MODS')),
     el('div', { class: 'gm-panels', 'aria-hidden': 'true' }, panel('FUSION', 'Select Only 1 Mod'), panel('TRANSMUTE', 'Select 4 More Mods'), panel('SELL', 'Select Mods to Preview Value'),
       panel('DISSOLVE', 'Select Mods to Preview Value'), panel('AYATAN TREASURES', 'Socket Stars into Treasures', true)),
+    gmGuard(mods),
     el('div', { class: 'gm-counts' }, 'TOTAL: ', el('b', {}, total.toLocaleString()), '   DUPLICATES: ', el('b', {}, dupes.toLocaleString()), '   ▼ ', ...(cap ? ['RIVEN CAPACITY: ', el('b', { title: 'Rivens held of the most the account may hold' }, held.toLocaleString() + '/' + cap.toLocaleString())] : ['RIVENS: ', el('b', {}, held.toLocaleString())])),
     el('div', { class: 'gm-tools' }, search, el('div', { class: 'gm-tabs-box' }, tabName, tabs), sort),
     grid, filter,

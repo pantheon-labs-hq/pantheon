@@ -78,7 +78,63 @@
     }
     return out.slice(0, 300);
   }
-  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepList };
+  // (wave G [58], plan 27 item 4) Steps that use a thing up on other pages: selling, feeding the Helminth,
+  // dissolving. o: { what: 'sell' | 'feed' | 'dissolve', name, use (how many go; default 1), held, reserved (what
+  // your goals set aside of it, Seshat's earmarks), goals: [goal names that set it aside], keep (the keep list),
+  // keepAlso: [other names whose keep-rule covers it, e.g. the Prime a part builds], builds: [saved build names that
+  // use it] }. Returns { level: 'none' | 'info' | 'warn', lines: [sentences], text }.
+  const VERB = { sell: 'Selling', feed: 'Feeding', dissolve: 'Dissolving' };
+  function useUpCheck(o) {
+    const c = o || {}, name = String(c.name || 'this'), use = Math.max(1, Number(c.use) || 1), held = Math.max(0, Number(c.held) || 0);
+    const reserved = Math.max(0, Number(c.reserved) || 0), after = held - use, verb = VERB[c.what] || 'Using up';
+    const lines = []; let level = 'none';
+    const warn = t => { lines.push(t); level = 'warn'; }, info = t => { lines.push(t); if (level === 'none') level = 'info'; };
+    const kept = [name].concat(Array.isArray(c.keepAlso) ? c.keepAlso : []).find(n => keepHit(n, c.keep));
+    if (kept) warn('Your keep list names ' + (kept === name ? name : kept + ', which covers ' + name) + '.');
+    const goals = Array.isArray(c.goals) ? c.goals.filter(Boolean) : [];
+    const goalWords = goals.length ? ' (' + goals.slice(0, 3).join(', ') + (goals.length > 3 ? ' and more' : '') + ')' : '';
+    if (reserved > 0 && after < reserved) warn(verb + ' ' + use + ' leaves ' + Math.max(0, after) + ' of the ' + reserved + ' your goals' + goalWords + ' set aside: you would have to get ' + (reserved - Math.max(0, after)) + ' again.');
+    else if (reserved > 0) info('Your goals' + goalWords + ' set aside ' + reserved + ' of your ' + held + '; ' + (held - reserved) + ' are spare.');
+    const builds = Array.isArray(c.builds) ? c.builds.filter(Boolean) : [];
+    if (builds.length && after < 1) warn(name + ' is used by ' + (builds.length === 1 ? 'your build "' + builds[0] + '"' : builds.length + ' of your builds ("' + builds.slice(0, 3).join('", "') + '"' + (builds.length > 3 ? ' and more' : '') + ')') + ', and this is your last copy.');
+    else if (builds.length) info(name + ' is used by ' + (builds.length === 1 ? 'your build "' + builds[0] + '"' : builds.length + ' of your builds') + '; you keep ' + after + ' after this.');
+    if (level === 'warn' && STEP_OF[c.what]) lines.push(STEPS[STEP_OF[c.what]].loses);
+    return { level, lines, text: lines.join(' ') };
+  }
+  const STEP_OF = { feed: 'helminthFeed', sell: 'sell', dissolve: 'dissolve' };
+  STEPS.sell = { name: 'Selling', loses: 'The game does not buy back what you sell: getting it again means farming or trading for it.' };
+  STEPS.dissolve = { name: 'Dissolving a mod', loses: 'Dissolving a mod gives Endo; the mod is gone.' };
+
+  // The selling check (wave G [58]): before selling a Prime part, an item or a mod, is it still needed? o is
+  // useUpCheck's, plus partOf: { name (what the part builds), owned (you hold one built), mastered } for a Prime
+  // part or blueprint (missing or null for anything else). Returns { verdict: 'keep' | 'careful' | 'fine', lines,
+  // text }: keep when a goal, a build or the keep list still needs it; careful when only mastery speaks against it.
+  function sellAdvice(o) {
+    const c = Object.assign({ what: 'sell' }, o || {});
+    const u = useUpCheck(c), lines = u.lines.slice();
+    let verdict = u.level === 'warn' ? 'keep' : 'fine';
+    const p = c.partOf;
+    if (p && p.name && !p.mastered) {
+      lines.unshift(p.owned ? 'You hold ' + p.name + ' but have not mastered it yet: you could sell this once it is built.' : 'You do not hold ' + p.name + ' built, and Pantheon sees no mastery of it (one you built, mastered and sold does not show): this part builds it.');
+      if (verdict === 'fine' && !p.owned) verdict = 'careful';
+    }
+    if (verdict === 'fine' && !lines.length) lines.push('No goal, saved build or keep-rule of yours needs ' + (c.name || 'it') + '.');
+    return { verdict, lines, text: lines.join(' ') };
+  }
+
+  // Forma on an item that is about to go (wave G [58]): a goal uses it up as a part of something else, or a saved
+  // build's Helminth ability would subsume it. o: { name, usedBy: [goal names that use it up], subsumeFor: [build
+  // names], sell: true when it is marked to sell }. Returns '' or the warning.
+  function formaCheck(o) {
+    const c = o || {}, name = String(c.name || 'This item');
+    const used = Array.isArray(c.usedBy) ? c.usedBy.filter(Boolean) : [], sub = Array.isArray(c.subsumeFor) ? c.subsumeFor.filter(Boolean) : [];
+    const why = [];
+    if (used.length) why.push('your goal' + (used.length > 1 ? 's ' : ' ') + used.slice(0, 3).join(', ') + (used.length > 1 ? ' use' : ' uses') + ' it up as a part');
+    if (sub.length) why.push('your build' + (sub.length > 1 ? 's ' : ' ') + '"' + sub.slice(0, 3).join('", "') + '" ' + (sub.length > 1 ? 'need' : 'needs') + ' it subsumed into the Helminth');
+    if (c.sell) why.push('it is on your list to sell');
+    return why.length ? 'Before you add a Forma to ' + name + ': ' + why.join('; ') + '. A Forma on it is lost with it.' : '';
+  }
+  const api = { STEPS, step, subsumeCheck, modsInUse, sellCheck, keepHit, keepList, useUpCheck, sellAdvice, formaCheck };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGuard = api;
 })(typeof window !== 'undefined' ? window : globalThis);
