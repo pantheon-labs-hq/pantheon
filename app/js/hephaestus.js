@@ -1220,14 +1220,78 @@ function fmt(n, digits) {
 }
 const pct = n => fmt(n * 100, 1) + '%';
 
+// (Speed, 2026-12-17) The page drawn before its data is in. The desktop draws the windows it restores as Pantheon opens,
+// before the helper has said which game data it has; the page then showed "still loading" and waited for something
+// else to draw it again, which only a press on its taskbar button or icon did (likely the 21 s a bug hunt run saw; on the
+// desktop it never filled in by itself). It now draws itself again once its data is in: the game data's status, the
+// catalogue, and an account on file that is still being read. Kept light, so it does no harm beside a general redraw
+// in main.js: a short timer (every FORGE_WAIT_MS) runs only while the waiting note is on the page, and for
+// FORGE_WAIT_MAX_MS at most; it waits for an account only while one is on file and being read (at most
+// FORGE_WAIT_ACCOUNT_MS), never when there is none. A window behind others is not pulled forward or kept on a timer:
+// it draws again when it is brought forward (one listener on its window, removed after use).
+const FORGE_WAIT_MS = 250, FORGE_WAIT_MAX_MS = 30000, FORGE_WAIT_ACCOUNT_MS = 20000;
+const forgeWait = { node: null, timer: 0, loading: false, since: 0, front: null };   // front: the note whose window has the listener
+function forgeAccountPending() {
+  if (typeof accountsStatus === 'undefined' || typeof account === 'undefined') return false;
+  if (accountsStatus === null) return true;   // the helper has not said yet whether there is one
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  return !!meta && !account && !(typeof accountProblem !== 'undefined' && accountProblem);
+}
+function forgeWaitInFront(node) {
+  const main = typeof document !== 'undefined' ? document.getElementById('main') : null;
+  return current === 'hephaestus' && !!main && main.contains(node);
+}
+// One look at the data: draws the page again when all is in (or waits for its window to come forward), asks for the
+// catalogue when nothing else will, and says whether it is worth looking again.
+function forgeWaitCheck() {
+  const n = forgeWait.node;
+  if (!n || !n.isConnected) { forgeWait.node = null; return false; }
+  const d = dataStatus;
+  if (!d || !d.current) return true;
+  const accountWait = forgeAccountPending() && Date.now() - forgeWait.since < FORGE_WAIT_ACCOUNT_MS;
+  if (!gameFiles || catalogueBuild !== d.current.build) {
+    // The account's own reading loads the catalogue too; it is asked for here only when no account is on the way.
+    if (!forgeWait.loading && !accountWait) {
+      forgeWait.loading = true;
+      loadCatalogue().then(() => { forgeWait.loading = false; forgeWaitCheck(); }, e => { forgeWait.loading = false; n.textContent = 'Could not load game data: ' + e.message; forgeWait.node = null; });
+    }
+    return true;
+  }
+  if (accountWait) return true;
+  if (forgeWaitInFront(n)) { forgeWait.node = null; redrawForge(); return false; }
+  // Ready, but its window is behind another: drawn again when it comes forward.
+  const win = n.closest ? n.closest('.desk-win') : null;
+  if (win && forgeWait.front !== n) {
+    forgeWait.front = n;
+    const raised = () => setTimeout(() => {
+      if (forgeWait.node !== n || !n.isConnected) { win.removeEventListener('pointerdown', raised, true); win.removeEventListener('focusin', raised, true); forgeWait.front = null; return; }
+      if (forgeWaitInFront(n)) { win.removeEventListener('pointerdown', raised, true); win.removeEventListener('focusin', raised, true); forgeWait.front = null; forgeWait.node = null; redrawForge(); }
+    }, 0);
+    win.addEventListener('pointerdown', raised, true);
+    win.addEventListener('focusin', raised, true);
+  }
+  return false;
+}
+function forgeWaitForData(node) {
+  if (!forgeWait.node) forgeWait.since = Date.now();
+  forgeWait.node = node;
+  if (forgeWait.timer || typeof setTimeout !== 'function') return;
+  const tick = () => {
+    forgeWait.timer = 0;
+    if (forgeWaitCheck() && Date.now() - forgeWait.since < FORGE_WAIT_MAX_MS) forgeWait.timer = setTimeout(tick, FORGE_WAIT_MS);
+  };
+  forgeWait.timer = setTimeout(tick, FORGE_WAIT_MS);
+}
+
 function renderHephaestus() {
   const parts = [el('h1', {}, 'Hephaestus'), el('p', { class: 'lead' }, 'Try a weapon or Warframe build and see what it does: damage and time to kill for a weapon, survival and ability uptime for a Warframe.')];
   // (s53, audit N8) Said once at the top: without an account nothing here is marked as yours.
-  if (typeof account !== 'undefined' && !account) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so nothing here is marked as yours and your own loadouts are missing. You can still build with anything in the game. Load your account in Muninn.'));
-  if (!dataStatus || !dataStatus.current) { parts.push(gameDataWaiting()); return parts; }
+  // (Not while an account on file is still being read: the page draws again when it is in.)
+  if (typeof account !== 'undefined' && !account && !forgeAccountPending()) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so nothing here is marked as yours and your own loadouts are missing. You can still build with anything in the game. Load your account in Muninn.'));
+  if (!dataStatus || !dataStatus.current) { const wait = gameDataWaiting(); forgeWaitForData(wait); parts.push(wait); return parts; }
   if (!gameFiles || catalogueBuild !== dataStatus.current.build) {
     const wait = el('p', { class: 'dim' }, 'Loading game data…');
-    loadCatalogue().then(() => { if (current === 'hephaestus') show('hephaestus'); }).catch(e => { wait.textContent = 'Could not load game data: ' + e.message; });
+    forgeWaitForData(wait);
     parts.push(wait);
     return parts;
   }
