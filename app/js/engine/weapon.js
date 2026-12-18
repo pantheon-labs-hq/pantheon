@@ -280,6 +280,33 @@
     [anyOf(['Discharge from Alt-Fire now has infinite', 'Heavy Attacks electrify nearby enemies', 'Converts ' + N + '% of Energy used to up to', 'The infested mass accumulates', 'Damage is accumulated up to', 'Blocking absorbs ' + N + '% of incoming damage',
       'Melee while Aim Gliding launches a projectile', 'After a Bullet Jump or Double Jump', 'Slam emits a shockwave', N + '% chance to deal ' + N + '% Weapon Damage to enemies within', N + ' projectiles burst from the target',
       N + '% chance to (?:spawn|create) (?:volatile hives|a frigid mist|an electrified spike|pool of toxic blood)']), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
+    // ---- (Wave E round 3, 2026-12-18) The companion claw mods and postures, each from its wiki page (read 2026-12-18) and
+    // Update 37's notes on the Helminth Charger page for the postures' numbers. ----
+    // Burning, Chilling, Shocking and Sepsis Claws: every primary element on the claws becomes theirs (Sepsis checked in
+    // the game in s54; the other three have the same words).
+    [/^Converts all elemental damage from these claws to (Heat|Cold|Electricity|Toxin) damage/, m => ['', 0, [{ stat: 'clawElement', type: m[1], value: 0 }]]],
+    // Brute, Disabling, Precision Conditioning: the claws' own physical damage all becomes one type (the Physical mods
+    // that follow work on the new type).
+    [/^Convert all base Physical Damage to (Impact|Puncture|Slash) Damage/, m => ['', 0, [{ stat: 'convertPhysical', type: m[1], value: 0 }]]],
+    // Bell Ringer, Protector Posture: that many statuses of one type with every attack (assumed: every attack, not only a
+    // knockdown; the page puts both in one clause).
+    [new RegExp('^Melee attacks knock down enemies and apply \\+' + N + ' (Impact|Puncture|Slash) Status Effects'), m => ['', 0, [{ stat: 'procOnHit', type: m[2], value: 1, stacks: Number(m[1]) }]]],
+    [new RegExp('^The companion will prioritize attacking enemies within ' + N + 'm of the Warframe\\. Attacks inflict \\+' + N + ' ?(Impact|Puncture|Slash) Status Effects'), m => ['', 0, [{ stat: 'procOnHit', type: m[3], value: 1, stacks: Number(m[2]) }]]],
+    // Magnetic Strike: a Magnetic status with each Impact status (wiki: a proc chance).
+    [new RegExp('^' + N + '% Chance to apply a (Magnetic) status effect when inflicting an (Impact) status effect'), m => ['', 0, [{ stat: 'procOnProc', from: m[3], type: m[2], value: Number(m[1]) / 100 }]]],
+    // Hunter Synergy, Mecha Overdrive: a share of your primary weapon's modded chance, added to the claws' (wiki:
+    // "additive"). Counted when the primary's numbers are given (build.primaryStats).
+    [new RegExp('^\\+' + N + '% Primary Weapon (Critical|Status) Chance added to Companion'), m => ['', 0, [{ stat: 'fromPrimary', of: m[2] === 'Critical' ? 'critChance' : 'statusChance', value: Number(m[1]) / 100 }]]],
+    // Strain Fever: +40% damage a cyst, up to 8 cysts with the whole Strain set (wiki); added with Maul (its page: "stacks
+    // additively with Maul").
+    [new RegExp('^Helminth Charger gains \\+' + N + '% Damage per Cyst'), m => ['Cysts on the Charger', 8, [{ stat: 'damage', value: Number(m[1]) / 100 }]]],
+    // Cull the Weak: hits that are not critical deal more (assumed: a factor on those hits only).
+    [new RegExp('^Non-Critical hits deal \\+' + N + '% damage'), m => ['', 0, [{ stat: 'nonCritDamage', value: Number(m[1]) / 100 }]]],
+    // Postures: how the beast picks its targets (handling) and a number of their own.
+    [new RegExp('^The companion will pick a target and then attack it relentlessly\\. \\+' + N + '% (Impact|Puncture|Slash) Damage'), m => ['', 0, [{ stat: 'physical', type: m[2], value: Number(m[1]) / 100 }]]],
+    [new RegExp('^The companion prefers to change its target after each attack\\. \\+' + N + '% Status Duration'), m => ['', 0, [{ stat: 'statusDuration', value: Number(m[1]) / 100 }]]],
+    [/^The companion will prioritize Eximus and other high-ranking enemies\. \+\d+% Overguard Damage/, () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
+    [/^The companion will avoid attacking\.|^The companion acts freely as they see fit\.|^\d+ health stolen each hit per stack of Slash/, () => ['', 0, [{ stat: 'utility', value: 0 }]]],
     // Understood, not counted: Eximus Advantage works only on Eximus enemies (the target's kind is not one Pantheon
     // knows); Deadly Maneuvers lasts two shots after a dodge; Tenacious Bond needs the companion's own critical chance.
     [new RegExp('^Headshots on Eximus enemies increase |^On Dodge, gain ' + N + '% Headshot Critical Chance for your next|^Headshot kills reduce Companion Recovery timer'), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
@@ -299,7 +326,7 @@
     // around the target, a companion's numbers (Pantheon has no companion builds), damage picked by the target.
     [new RegExp('^Secondary Fire will shoot with \\+' + N + '% Fire Rate until the magazine is empty|^On Consecutive throw \\(Max stacks ' + N + '\\): \\+' + N + '% Throw Damage|^Orbs that strike targets will explode immediately with ' + N + '% Bonus Damage'
       + '|^Rockets disperse napalm, inflicting ' + N + '% damage over ' + N + 's|^Enemies explode on death, dealing ' + N + ' Corrosive Damage|^\\+' + N + '% additional damage matching the target\'s weakness'
-      + '|^\\+' + N + '% Primary Weapon (?:Critical|Status) Chance added to Companion|^Converts all elemental damage from these claws to Toxin damage|^Helminth Charger gains \\+' + N + '% Damage per Cyst'), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
+      ), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
     // Understood, and bearing on a fight, but through something Pantheon has no model for (status effects spreading to
     // other enemies, damage to enemies around the one hit, Overguard): "not worked out", not "unknown". The owner's
     // most fitted of these, from his file (2026-11-26): Melee Influence, Primary Debilitate, Shivering Contagion,
@@ -440,7 +467,10 @@
   const SPECIAL_STATS = ['element', 'physical', 'faction', 'damagePerStatusType', 'procOnCrit', 'procOnProc', 'firstShotDamage', 'lastShotDamage', 'damageOnProc', 'procRandom', 'damageOnHit', 'procCombined',
     // (Wave E round 2) An explosion when an enemy dies (a figure per kill), a status of its own on a hit, random statuses on
     // a hit, Primary Compression, flat base damage.
-    'onDeath', 'onDeathHealth', 'onDeathRadius', 'procOnHit', 'procRandomHit', 'compression', 'baseFlat'];
+    'onDeath', 'onDeathHealth', 'onDeathRadius', 'procOnHit', 'procRandomHit', 'compression', 'baseFlat',
+    // (Wave E round 3) Claws: an element that takes the claws' other elements, physical damage made one type, a share of
+    // the primary weapon's chance.
+    'clawElement', 'convertPhysical', 'fromPrimary'];
   // One mod (or arcane: kind 'arcane') at its top rank, line by line. Each line: { how, stat, text, trigger } with how =
   //   'counted'       always part of the numbers
   //   'set'           part of the numbers when you set its condition (on-kill stacks for a mod, stacks for an arcane)
@@ -532,6 +562,17 @@
   // (1 + reload speed) (wiki Reload), so magazine mods lengthen it. A Strun Wraith in the game: magazine 16,
   // +60% reload speed: (0.5 + 0.45 x 16) / 1.6 = 4.8 s shown (Pantheon had 5 / 1.6 = 3.1 s). Each row gives the game
   // data's own reload time at the weapon's own magazine (Strun 0.75 + 0.5 x 6 = 3.75).
+  // (Wave E round 3, 2026-12-18) Weapons that spool up, from each weapon's WARFRAME Wiki page (read 2026-12-18): the
+  // shots to the full rate, the share of it the first shot leaves at, and the share added each shot (a share past 1
+  // is held at 1: the Gorgon's and Soma Prime's pages overshoot). A Kuva, Tenet or Coda form takes its plain one's
+  // where it has no row of its own. The Kohm's spool adds pellets, not speed, and the Deth Machine Rifle's page gives
+  // no numbers: neither is here.
+  const SPOOL = {
+    'Gorgon': { shots: 9, start: 0.2, step: 0.10667 }, 'Gorgon Wraith': { shots: 6, start: 0.2, step: 0.16 }, 'Prisma Gorgon': { shots: 7, start: 0.2, step: 0.1333 },
+    'Soma': { shots: 6, start: 0.25, step: 0.15 }, 'Soma Prime': { shots: 4, start: 0.25, step: 0.3 }, 'Supra': { shots: 5, start: 0.1, step: 0.225 },
+    'Supra Vandal': { shots: 4, start: 0.4, step: 0.2 }, 'Tenora': { shots: 9, start: 0.4, step: 0.075 }, 'Tenora Prime': { shots: 9, start: 0.4, step: 0.075 },
+    'Cestra': { shots: 6, start: 0.6, step: 0.08 }, 'Aksomati': { shots: 6, start: 0.25, step: 0.15 }, 'Coda Bubonico': { shots: 7, start: 0.3, step: 0.1167 }
+  };
   const SHELL_RELOAD = {
     'Strun': { each: 0.5, delay: 0.75 }, 'MK1-Strun': { each: 0.5, delay: 0.75 }, 'Strun Wraith': { each: 0.45, delay: 0.5 }, 'Strun Prime': { each: 0.4, delay: 0.6 },
     'Corinth': { each: 0.22, delay: 1.2 }, 'Felarx': { each: 0.4, delay: 1.3 }, 'Zarr': { each: 0.5, delay: 0.75 }, 'Kuva Zarr': { each: 0.75, delay: 1.05 }
@@ -585,7 +626,9 @@
     statusChanceFlat: 0, magazineFlat: 0, ammoEfficiency: 0,
     // (Wave E round 2) A multiplier on status damage (Burning Hate), and the elements and second hits of the Warframe
     // augments (Thermal Transfer's Blast, Gastroparesis's Gas ...).
-    statusDamageFinal: 0, elemBlast: 0, elemGas: 0, elemMagnetic: 0, extraGas: 0, extraBlast: 0, extraMagnetic: 0 };
+    statusDamageFinal: 0, elemBlast: 0, elemGas: 0, elemMagnetic: 0, extraGas: 0, extraBlast: 0, extraMagnetic: 0,
+    // (Wave E round 3) More damage on hits that are not critical (Cull the Weak).
+    nonCritDamage: 0 };
   const WEAK_STATS = ['weakPointDamage', 'weakPointCritChance', 'headshotMultiplier', 'headshotDamage', 'bodyshotDamage', 'multishotLocked'];
 
   // build: { weapon, mods: [{ mod, rank }] (8 slots; a riven is a mod made by PantheonRiven.toMod),
@@ -637,7 +680,8 @@
     if (build.aura2 && build.aura2.mod) slots.push({ mod: build.aura2.mod, rank: build.aura2.rank, index: 13, kind: 'aura' });
     const ruleProcs = []; let firstShot = 0; const lastShots = [];
     // (Wave E round 2) Explosions when an enemy dies, Primary Compression, flat base damage (Secondary Dauntless).
-    const deathBlasts = []; let compression = null, baseFlat = 0;
+    const deathBlasts = []; let compression = null, baseFlat = 0, clawElement = null, convertPhysical = null;
+    const needsPrimary = [], ps = build.primaryStats || null;
     const unmet = Array.isArray(build.unmet) && build.unmet.length ? new Set(build.unmet) : null, left = [];
     const fstats = build.frameStats || null, fromFrame = [];
     const myClass = weaponClass(w);
@@ -682,6 +726,14 @@
         if (e.stat === 'onDeathHealth' || e.stat === 'onDeathRadius') return;
         if (e.stat === 'compression') { compression = { name: slot.mod.name, value: e.value * (times || 1), keep: e.keep, efficiency: e.efficiency }; return; }
         if (e.stat === 'baseFlat') { baseFlat += v; return; }
+        if (e.stat === 'clawElement') { clawElement = e.type; return; }
+        if (e.stat === 'convertPhysical') { convertPhysical = e.type; return; }
+        if (e.stat === 'fromPrimary') {
+          const from = ps && Number.isFinite(Number(ps[e.of])) ? Number(ps[e.of]) : null;
+          if (from == null) { needsPrimary.push(slot.mod.name); return; }
+          if (e.of === 'critChance') sum.critChanceFlat += v * from; else sum.statusChanceFlat += v * from;
+          return;
+        }
         if (e.stat === 'procOnCrit' || e.stat === 'procOnProc' || e.stat === 'damageOnProc' || e.stat === 'procRandom' || e.stat === 'damageOnHit') { ruleProcs.push(Object.assign({}, e, { value: e.value * (times || 1) })); return; }
         if (e.stat === 'firstShotDamage') { firstShot += v; return; }
         if (e.stat === 'lastShotDamage') { lastShots.push({ value: v, minMagazine: e.minMagazine || 0 }); return; }
@@ -729,6 +781,8 @@
     // (Wave E round 2) Flat base damage (Secondary Dauntless: 36 a hit) is the weapon's own damage made larger, so every
     // part of the hit grows with it: a factor on the whole hit. Primary Compression: for each metre of explosion radius
     // lost (0.8 of it), its bonus, multiplying the rest (wiki), and its ammo efficiency.
+    // (Wave E round 3) A Conditioning mod: the claws' own physical damage, all of it, becomes one type before the mods.
+    if (convertPhysical) { const to = PHYSICAL.indexOf(convertPhysical); let all = 0; PHYSICAL.forEach((t, i) => { all += base[i] || 0; base[i] = 0; }); base[to] = all; }
     if (baseFlat > 0 && baseTotal > 0) sum.finalDamage = (1 + sum.finalDamage) * (1 + baseFlat / baseTotal) - 1;
     let compressed = null;
     if (compression) {
@@ -801,7 +855,8 @@
     // (s54) Sepsis Claws: "Converts all elemental damage from these claws to Toxin damage". Heat, Cold, Electricity
     // and Toxin all become Toxin; an element a mod adds already combined (Radon Claws' Radiation) stays. A Panzer
     // Vulpaphyla's claws in the game, 2026-11-30: Toxin 2,167.2 = 5.6 x 387, Radiation 232.2, Slash 193.5.
-    if ((build.mods || []).some(s => s && s.mod && (s.mod.levelStats || []).some(l => (l.stats || []).some(t => /Converts all elemental damage from these claws to Toxin/i.test(String(t).replace(/<[^>]+>/g, '')))))) for (const e of elementOrder) if (PRIMARY.includes(e.type)) e.type = 'Toxin';
+    // (Wave E round 3) Burning, Chilling and Shocking Claws the same, each with its element.
+    if (clawElement) for (const e of elementOrder) if (PRIMARY.includes(e.type)) e.type = clawElement;
     const elements = combineElements(elementOrder);
     // (s54) Tau from a mod with a physical mod on the same weapon: Bind, Marrow or Rend (PantheonDamage.TAU_RULE). From
     // Update 45's notes: it needs both mods, and a weapon with no physical damage of its own (the Haalvu, a Grimoire)
@@ -935,18 +990,38 @@
     // (s54) A charge rate mod shortens the charge only (Shell Rush +50%: a Velocitus in the game, 2026-11-30, charge
     // time 0.67 s = 1 / 1.5). With none fitted this is the line it was.
     const chargeFactor = !chargeTime ? 1 : sum.chargeRate ? (1 / (chargeTime / Math.max(0.05, 1 + sum.fireRate + sum.chargeRate) + 1 / ((Number(w.fireRate) || 1) * Math.max(0.05, 1 + sum.fireRate)))) / ((Number(w.fireRate) || 1) * Math.max(0.05, 1 + sum.fireRate)) : 1 / (1 + chargeTime * (Number(w.fireRate) || 1));
-    const fireRate = (Number(w.fireRate) || 1) * (1 + sum.fireRate) * chargeFactor;
     const ammoCost = rateFacts && Number(rateFacts.ammoCost) > 0 && w.productCategory !== 'SpecialItems' ? Number(rateFacts.ammoCost) : 1;
     const magazine = w.magazineSize ? Math.round(Number(w.magazineSize) * (1 + sum.magazine)) + sum.magazineFlat : null;
     // Ammo efficiency (wiki Ammo): each shot uses 1 - efficiency of a round, sources add, capped at 75%.
     const ammoEfficiency = Math.max(0, Math.min(0.75, sum.ammoEfficiency));
     const magazineShots = magazine ? magazine / ammoCost / (1 - ammoEfficiency) : null;
+    // (Wave E round 3, 2026-12-18) A burst weapon fires its shots at the wiki's rate (Fire Rate page): burst count /
+    // (1 / fire rate + (count - 1) x burst delay), where the fire rate is bursts a second and fire rate mods shorten
+    // both, the delay only by a net gain ("Burst Delay is not affected by net negative Fire Rate bonuses"). The game
+    // data's shots a second count one delay more (Burston: 7.83 against 9.32), so the wiki's is taken. Assumed, to check
+    // in the game by timing a magazine.
+    const burstRow = burst && BURST_ROWS[w.uniqueName] && Math.abs(BURST_ROWS[w.uniqueName].rate - burst) < 1e-6 ? BURST_ROWS[w.uniqueName] : null;
+    const burstShotRate = burstRow && !chargeTime ? burstRow.count / (1 / Math.max(0.05, burst * (1 + sum.fireRate)) + (burstRow.count - 1) * burstRow.delay / (1 + Math.max(0, sum.fireRate))) : 0;
+    // (Wave E round 3) A weapon that spools up (SPOOL, each weapon's wiki page): its first shots leave slower, from
+    // `start` of its rate, `step` more each shot, to the full rate. Fire rate mods speed the spool as they speed
+    // the rest (Fire Rate page: the bonus "also affects Spool-up Time"). Assumed: the trigger is held for a whole
+    // magazine, so the spool is paid once a magazine.
+    const sp = SPOOL[w.name] || SPOOL[String(w.name || '').replace(/^(Kuva|Tenet|Coda) /, '')] || null;
+    let spool = null;
+    if (sp && magazineShots > 0) {
+      const n = Math.min(sp.shots, Math.floor(magazineShots));
+      let slow = 0;
+      for (let i = 0; i < n; i++) slow += 1 / Math.min(1, sp.start + i * sp.step);
+      spool = { shots: sp.shots, start: sp.start, step: sp.step, factor: magazineShots / (slow + Math.max(0, magazineShots - n)) };
+    }
+    const fireRate = (burstShotRate || (Number(w.fireRate) || 1) * (1 + sum.fireRate) * chargeFactor) * (spool ? spool.factor : 1);
     // (s54) A weapon that loads one shell at a time takes longer with a larger magazine (SHELL_RELOAD).
     const shell = SHELL_RELOAD[w.name] || null;
     const reload = !w.reloadTime ? null : shell && magazine ? (shell.delay + shell.each * magazine) / (1 + sum.reloadSpeed) : Number(w.reloadTime) / (1 + sum.reloadSpeed);
     // Vigilante: on a crit, p chance of one tier more ("X% chance for +100% flat crit chance on crits", wiki Vigilante Set),
     // so the expected tier is CC + p x min(CC, 1).
-    const avgCrit = 1 + (critChance + vigilante * Math.min(critChance, 1)) * (critMultiplier - 1);
+    // (Wave E round 3) Cull the Weak: the hits that are not critical (1 - CC of them, none past 100%) deal more.
+    const avgCrit = 1 + (critChance + vigilante * Math.min(critChance, 1)) * (critMultiplier - 1) + sum.nonCritDamage * Math.max(0, 1 - critChance);
     // Melee Duplicate (wiki): a critical hit of the first tier strikes a second time, as a hit of its own. Taken at full
     // damage (the page does not say). Chance of exactly the first tier: CC below 100%, 2 - CC between 100% and 200%.
     const strikeFactor = 1 + (melee ? Math.min(1, sum.duplicateOnCrit) * Math.max(0, critChance <= 1 ? critChance : 2 - critChance) : 0);
@@ -1013,7 +1088,7 @@
 
     return {
       baseTotal, preTotal, preTypes: types, perType, perShot, multishot, critChance, critMultiplier, avgCrit, statusChance, fireRate, arsenalFireRate, chargeTime: chargeTime ? chargeTime / Math.max(0.05, 1 + sum.fireRate + sum.chargeRate) : 0, ammoCost,
-      magazine, reload, statusWeights, factions, damageBonus: sum.damage, damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, statusDamageFinal: sum.statusDamageFinal, statusModFactor: Math.max(0, 1 + sum.statusChance), deathBlasts, compression: compressed, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
+      magazine, reload, statusWeights, factions, damageBonus: sum.damage, damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, spool, burstShotRate: burstShotRate || null, statusDamageFinal: sum.statusDamageFinal, statusModFactor: Math.max(0, 1 + sum.statusChance), deathBlasts, needsPrimary, nonCritDamage: sum.nonCritDamage, convertPhysical, clawElement, compression: compressed, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
       // (The weapon's own punch through comes from the wiki table when the page has it: build.weaponPunchThrough.)
       punchThrough: (Number(build.weaponPunchThrough) || 0) + sum.punchThrough, punchThroughKnown: build.weaponPunchThrough != null,
       // (Statuses applied on every projectile whatever the status chance: Narin's Sangodae gives one Cold.)
@@ -1352,14 +1427,15 @@
   // (app/data/wiki/weapon-rates.json): chargeTime for a charged shot, ammoCost when a shot or tick uses more or less
   // than one round. The wiki: effective fire rate of a charge weapon = 1 / (charge time + 1 / fire rate), fire rate
   // mods shortening both; shots in a magazine = magazine / ammo cost.
-  let RATE_FACTS = new Map(), BURST_FACTS = {};
+  let RATE_FACTS = new Map(), BURST_FACTS = {}, BURST_ROWS = {};
   function useRateFacts(table) {
-    const t = table && (table.data || table), m = new Map(), bursts = {};
+    const t = table && (table.data || table), m = new Map(), bursts = {}, rows = {};
     for (const [id, row] of Object.entries(t && typeof t === 'object' ? t : {})) {
       if (row && (Number(row.chargeTime) > 0 || Number(row.ammoCost) > 0)) m.set(id, row);
       if (row && row.burst && Number(row.burst.rate) > 0) bursts[id] = Number(row.burst.rate);
+      if (row && row.burst && Number(row.burst.count) > 1 && Number(row.burst.delay) >= 0 && Number(row.burst.rate) > 0) rows[id] = { count: Number(row.burst.count), delay: Number(row.burst.delay), rate: Number(row.burst.rate) };
     }
-    RATE_FACTS = m; BURST_FACTS = bursts;
+    RATE_FACTS = m; BURST_FACTS = bursts; BURST_ROWS = rows;
   }
   // (s54) Bursts a second of each burst weapon in that table, by game id (PantheonAttacks.burstRates takes them for a
   // weapon with one attack, which the attacks table does not hold).
@@ -1962,7 +2038,7 @@
     return { same: !onlyPicture.length && !onlyBuild.length, onlyPicture, onlyBuild, complete };
   }
 
-  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, useMeleeFacts, meleeFacts, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, useMeleeFacts, meleeFacts, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

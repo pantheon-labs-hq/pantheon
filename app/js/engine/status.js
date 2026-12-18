@@ -191,7 +191,8 @@
             if (rule.stat === 'procOnCrit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * Math.min(1, Math.max(0, r.critChance || 0)) * rule.value;
             // (Wave E round 2) A status of its own on each projectile (Prototype Shock Coils: 20%, raised by status chance
             // mods), and random statuses on a hit (Melee Scourge: 15% for 7, drawn evenly from the 13 types).
-            else if (rule.stat === 'procOnHit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * Math.min(1, rule.value * (rule.scaled ? (r.statusModFactor || 1) : 1));
+            // (Wave E round 3) Bell Ringer, Protector Posture: `stacks` statuses with every attack, no roll.
+            else if (rule.stat === 'procOnHit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * (rule.stacks > 0 ? rule.stacks * Math.min(1, rule.value) : Math.min(1, rule.value * (rule.scaled ? (r.statusModFactor || 1) : 1)));
             else if (rule.stat === 'procRandomHit') { const each = projectiles * Math.min(1, rule.value) * (rule.count || 1) / RANDOM_TYPES.length; for (const type of RANDOM_TYPES) counts[type] = (counts[type] || 0) + each; }
             else if (rule.stat === 'procOnProc') counts[rule.type] = (counts[rule.type] || 0) + (counts[rule.from] || 0) * Math.min(1, rule.value * (rule.lowRate && (r.arsenalFireRate || r.fireRate || 0) < rule.lowRate ? rule.lowFactor : 1)) * (rule.times || 1);
           }

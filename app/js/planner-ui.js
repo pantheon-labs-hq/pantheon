@@ -1113,6 +1113,13 @@ function plannerSection() {
   const exalted = plannerExaltedList().filter(w => !planner.owned || mine.has(w.uniqueName) || w.uniqueName === planner.weaponId);
   if (exalted.length) wSel.append(el('optgroup', { label: 'Exalted weapons (each needs its Warframe)' },
     ...exalted.map(w => el('option', { value: w.uniqueName }, w.name + (w.exalted.frame ? ' · ' + w.exalted.frame : '') + (mine.has(w.uniqueName) ? ' (yours)' : '')))));
+  // (Wave G [53], 2026-12-18) A beast's claws, in the melee planner when chosen (like an exalted weapon: built only when
+  // picked, scored against the melee weapons' bests). Its own when you have the beast.
+  if (planner.slot === 'Melee' && typeof forgeClawsWeapons === 'function') {
+    const claws = forgeClawsWeapons().filter(w => !planner.owned || mine.has(w.claws.of) || w.uniqueName === planner.weaponId);
+    if (claws.length) wSel.append(el('optgroup', { label: 'Beast claws (each needs its beast)' },
+      ...claws.map(w => el('option', { value: w.uniqueName }, w.name + (mine.has(w.claws.of) ? ' (yours)' : '')))));
+  }
   wSel.value = planner.weaponId;
   wSel.addEventListener('change', () => { planner.weaponId = wSel.value; planner.exAttack = 0; planner.exRank = null; planner.anchorMods = []; planner.anchorArcane = ''; planner.start = null; planner.results = null; plannerRedraw(); });
   const tSel = el('select', { class: 'field', 'aria-label': 'Target' }, ...PLANNER_TARGETS.filter(t => wiki.enemies && wiki.enemies[t.name]).map(t => el('option', { value: t.name }, t.label)));
@@ -1484,6 +1491,10 @@ function plannerSection() {
           el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { r.editing = !r.editing; plannerRedraw(); } }, r.editing ? 'Done changing' : 'Change this build'), ' ',
             // An exalted weapon's build goes on its Warframe in Hephaestus's Warframe tab (it has no bench of its own).
             r.weapon.exalted ? (typeof frameForgePick === 'function' && r.weapon.exalted.frame ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { if (!plannerToFrameTab(r)) { planner.message = 'The game data has no ' + r.weapon.exalted.frame + ', so the build could not be opened.'; plannerRedraw(); } } }, 'Put it on ' + r.weapon.exalted.frame + ' in Hephaestus') : '')
+            // (Wave G [53]) A beast's claws go on the beast in Hephaestus's Companion tab (they are saved with its build).
+            : r.weapon.claws ? (typeof companionBench !== 'undefined' && companionBench.openClaws ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => {
+              if (companionBench.openClaws(r.weapon.uniqueName, r.build, 'A planner build of ' + r.weapon.name + '.')) { if (typeof forgeOpenTab !== 'undefined') forgeOpenTab = 'companion'; show('hephaestus'); }
+              else { planner.message = 'The beast is not in the game data, so the build could not be opened.'; plannerRedraw(); } } }, 'Put it on the beast in Hephaestus') : '')
             : typeof postJson === 'function' && typeof newBuildId === 'function' ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => plannerSave(r) }, 'Save in Hephaestus') : ''),
           r.editing ? plannerEditor(idx, r, i) : '',
           maths)));

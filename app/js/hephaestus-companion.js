@@ -160,6 +160,20 @@ function gearBench(def) {
     return useWeaponBuild(idx, b);
   };
 
+  // (Wave G [53], 2026-12-18) A planner build of a beast's claws ("<beast id>#claws") onto the bench: that beast, its
+  // claws' slots filled with the build's mods (those that fit). build: { mods: [{ mod, rank }] }.
+  const openClaws = (clawsId, build, from) => {
+    const idx = buildForgeIndex(), w = idx.byId.get(clawsId), beastId = String(clawsId || '').replace(/#claws$/, '');
+    const c = w && list().find(x => x.uniqueName === beastId);
+    if (!c) return false;
+    const cur = now();
+    if (!cur || cur.uniqueName !== c.uniqueName) Object.assign(state, { id: c.uniqueName, mods: empty(c), open: null, query: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' });
+    Object.assign(state, noWeapon(), { weaponId: w.uniqueName });
+    state.wmods = Array.from({ length: 8 }, (_, i) => { const s = (build.mods || [])[i]; return s && s.mod && PantheonWeapon.modFits(s.mod, w) ? { id: s.mod.uniqueName, rank: s.rank } : null; });
+    state.from = from || '';
+    return true;
+  };
+
   // The weapon's part of a companion's bench: for a robot, the weapons it can carry to pick from; then eight slots that
   // take the weapon's mods (PantheonWeapon.modFits), a tray, and its hit worked out with them (PantheonWeapon.computeWeapon).
   function weaponSection(idx, c) {
@@ -239,8 +253,16 @@ function gearBench(def) {
       removable: k => /^wpn\d+$/.test(k) || k === 'posture', onRemove: k => dropOn(null, { remove: k }),
       onRemoveAll: () => { state.wmods = state.wmods.map(() => null); state.wposture = null; redraw(); } });
     const mods = state.wmods.map(s => { const m = s && idx.modById.get(s.id); return m ? { mod: m, rank: s.rank } : null; });
-    let r = null;
-    try { r = W.computeWeapon({ weapon: rec, mods, conditions: {} }); } catch (e) { r = null; }
+    // (Wave E round 3) The posture's own number is counted with the mods (Persistent's Impact, Protector's Puncture,
+    // Frenzied's status duration); how it picks targets is not a number.
+    const pm = beast && state.wposture ? idx.modById.get(state.wposture.id) : null;
+    if (pm) mods.push({ mod: pm, rank: state.wposture.rank });
+    // Hunter Synergy and Mecha Overdrive add a share of your primary weapon's critical or status chance: typed here.
+    const pr = state.primary || {}, primaryStats = Number(pr.critChance) > 0 || Number(pr.statusChance) > 0 ? { critChance: (Number(pr.critChance) || 0) / 100, statusChance: (Number(pr.statusChance) || 0) / 100 } : null;
+    let r = null, rOn = null;
+    try { r = W.computeWeapon({ weapon: rec, mods, conditions: {}, primaryStats }); } catch (e) { r = null; }
+    // A mod with a condition (Strain Fever's cysts, a status on the target for Cull the Weak): the hit with it met too.
+    try { rOn = W.computeWeapon({ weapon: rec, mods, conditions: { triggered: true, statusTypes: 3 }, primaryStats }); } catch (e) { rOn = null; }
     const base = (() => { try { return W.computeWeapon({ weapon: rec, mods: [], conditions: {} }); } catch (e) { return null; } })();
     const card = (label, value, note) => el('div', { class: 'card' }, el('h2', {}, label), el('div', { class: 'value' }, value), note ? el('div', { class: 'note' }, note) : null);
     const pct = v => Math.round((Number(v) || 0) * 1000) / 10 + '%';
@@ -250,7 +272,7 @@ function gearBench(def) {
       card('A hit', num(r.perShot), base ? 'its own ' + num(base.perShot) : ''),
       card('Critical chance', pct(r.critChance), 'at ' + (Math.round((Number(r.critMultiplier) || 0) * 100) / 100) + '×'),
       card('Status chance', pct(r.statusChance != null ? r.statusChance : r.procChance)),
-      card('A hit, critical hits counted', num(avg))].concat(isFinite(dps) && dps > 0 ? [card('Damage a second', num(dps), W.weaponClass(rec) === 'Melee' ? 'at its attack speed' : 'as the weapon fires, magazine and reload counted')] : []) : [];
+      card('A hit, critical hits counted', num(avg))].concat(rOn && r && Math.abs(rOn.perShot - r.perShot) > 1e-6 ? [card('A hit, conditions met', num(rOn.perShot), 'Strain Fever\'s 8 cysts, three kinds of status on the target, and the like')] : []).concat(isFinite(dps) && dps > 0 ? [card('Damage a second', num(dps), W.weaponClass(rec) === 'Melee' ? 'at its attack speed' : 'as the weapon fires, magazine and reload counted')] : []) : [];
     // A robot's weapon can be saved on its own, as a weapon build (Saved builds tab, share codes), apart from this companion.
     let saveRow = null;
     if (!beast) {
@@ -261,9 +283,16 @@ function gearBench(def) {
         state.wbuildId ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => saveWeaponBuild(c, true) }, 'Save as new') : null,
         el('span', { class: 'dim', role: 'status' }, state.wmsg || ''));
     }
-    out.push(el('div', { class: 'comp-cards' }, ...cards), traitBox, postureRow, grid, tray, saveRow,
+    let primaryRow = null;
+    if (r && (r.needsPrimary.length || primaryStats)) {
+      const box = (key, label) => { const b = el('input', { class: 'field field-small', type: 'number', min: '0', max: '1000', step: '0.1', 'aria-label': 'Your primary weapon\'s ' + label + ' in percent', value: pr[key] ? String(pr[key]) : '' });
+        b.addEventListener('change', () => { state.primary = Object.assign({}, state.primary, { [key]: Math.max(0, Number(b.value) || 0) }); redraw(); }); return b; };
+      primaryRow = el('div', {}, r.needsPrimary.length ? el('p', { class: 'lo-message', role: 'status' }, r.needsPrimary.join(' and ') + ' add a share of your primary weapon\'s chance. Type its modded numbers (from its own page) and the share is counted.') : null,
+        el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Your primary weapon: critical chance %'), box('critChance', 'critical chance'), el('span', { class: 'dim' }, 'status chance %'), box('statusChance', 'status chance')));
+    }
+    out.push(el('div', { class: 'comp-cards' }, ...cards), traitBox, postureRow, grid, tray, primaryRow, saveRow,
       el('p', { class: 'dim' }, beast
-        ? 'The claws are the beast\'s own weapon, with slots of their own as in the game: a posture over eight mod slots (Claws mods and its kind\'s; no arcane). The posture changes how the beast fights and is not in these numbers. They are saved with this build. Worked out as a melee weapon from the wiki\'s first attack of this beast; how often it attacks is not in the data, so there is no damage a second.'
+        ? 'The claws are the beast\'s own weapon, with slots of their own as in the game: a posture over eight mod slots (Claws mods and its kind\'s; no arcane). The posture changes how the beast picks its targets; its own number (more Impact, Puncture statuses, status duration) is counted. They are saved with this build. Worked out as a melee weapon from the wiki\'s first attack of this beast; how often it attacks is not in the data, so there is no damage a second.'
         : 'The weapon and its mods are saved with this build. Its numbers are the weapon\'s own with these mods, as for any weapon; a Warframe\'s aura and arcanes are not counted on it.'));
     return out;
   }
@@ -474,7 +503,7 @@ function gearBench(def) {
       const main = document.getElementById('main'); main.dataset.view = ''; show('hephaestus');
     }
   });
-  return { state, list, now, redraw, clear, fromConfig, render, openSaved, openWeaponBuild, def, nameOf };
+  return { state, list, now, redraw, clear, fromConfig, render, openSaved, openWeaponBuild, openClaws, def, nameOf };
 }
 // On the Saved builds tab: every saved companion, Archwing and Necramech build, beside the weapon and Warframe ones.
 // A name opens the build on its own tab (onOpen(tabId) switches to it).
