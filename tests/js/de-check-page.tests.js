@@ -20,4 +20,18 @@
     return /at the same moment as Pantheon's copy/.test(said(now, now)) && /when Pantheon's copy was read is not known/.test(said(now, 0))
       && /newer than Pantheon's copy/.test(said(now, now - 1000)) && /older than Pantheon's copy/.test(said(now - 1000, now));
   }));
+
+  // (Bug hunt 3, BH3-061) A check run today against an 11-day-old reading said "Last checked ... 11 days ago".
+  T('DE check page (BH3-061): the account line goes by when the check ran, and names the reading\'s date when it is from another day', () => withPage(() => {
+    const now = Date.now(), r = report(now - 11 * day, now - 12 * day);
+    deCheckState = { key: 'k', report: r, ranAt: now, filled: 0, problem: '', watch: null, days: [] };
+    const old = deCheckLine(false).textContent;
+    deCheckState = { key: 'k', report: report(now, now - day), ranAt: now, filled: 0, problem: '', watch: null, days: [] };
+    const fresh = deCheckLine(false).textContent;
+    deCheckState = { key: 'k', report: r, ranAt: now - 3 * day, filled: 0, problem: '', watch: null, days: [] };
+    const before = deCheckLine(false).textContent;
+    return /^Checked against DE's profile today \(DE's profile read .+\): no disagreements\./.test(old)
+      && /^Checked against DE's profile today: no disagreements\./.test(fresh)
+      && before.indexOf('Last checked against DE\'s profile ' + new Date(now - 3 * day).toLocaleDateString()) === 0;
+  }));
 })(window.PantheonTest);

@@ -9,12 +9,13 @@
 // said plainly, with why the helper's own daily read did not happen when it knows (the "watch" of /api/account/de-check).
 'use strict';
 
-let deCheckState = { key: null, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '', watch: null };
+// ranAt: when this page last ran the check (the account line goes by it, not by when DE's profile was read).
+let deCheckState = { key: null, profileAt: 0, report: null, ranAt: 0, filled: 0, savedFor: null, days: [], problem: '', watch: null };
 
 // Called by loadAccounts with the inventory as the helper keeps it; returns the inventory to build the account from.
 async function deCheckRun(meta, inv) {
   if (typeof PantheonDeCheck === 'undefined' || !meta || !inv) return inv;
-  if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, filled: 0, savedFor: null, days: [], problem: '', watch: null };
+  if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, ranAt: 0, filled: 0, savedFor: null, days: [], problem: '', watch: null };
   if (userSettings.deCheck === 'off') { deCheckState.report = null; return inv; }
   let profile = null;
   try { profile = await api('/api/account/file?key=' + meta.key + '&name=source-de-profile.json'); } catch (e) { profile = null; }
@@ -38,7 +39,7 @@ async function deCheckRun(meta, inv) {
     activeFrame: deCheckActiveFrame(inv)
   });
   const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
-  Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, filled: laid.filled, problem: '' });
+  Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, ranAt: Date.now(), filled: laid.filled, problem: '' });
   if (deCheckState.savedFor !== profile.fetchedAt) deCheckSave(meta.key, report, laid.filled, kept);
   return laid.inv;
 }
@@ -72,10 +73,13 @@ async function deCheckSave(key, report, filled, kept) {
 function deCheckLine(forHome) {
   const r = deCheckState.report;
   if (!r || userSettings.deCheck === 'off') return null;
-  const today = new Date().toDateString() === new Date(r.at).toDateString();
+  // (Bug hunt 3, BH3-061) "Today" is when the check ran; the reading's own date is named when it is from another day
+  // (a check run today against an 11-day-old reading had said "Last checked" 11 days ago).
+  const ran = Number(deCheckState.ranAt) || Number(r.at), day = t => new Date(t).toDateString();
+  const today = day(Date.now()) === day(ran), read = day(r.at) === day(ran) ? '' : ' (DE\'s profile read ' + new Date(r.at).toLocaleDateString() + ')';
   if (forHome && !r.counts.disagree) return null;
   const said = r.counts.disagree ? r.counts.disagree + ' disagreement' + (r.counts.disagree === 1 ? '' : 's') + ' with DE\'s profile' : 'no disagreements';
-  return el('p', { class: 'dim de-check-line no-names' }, (today ? 'Checked against DE\'s profile today: ' : 'Last checked against DE\'s profile ' + new Date(r.at).toLocaleDateString() + ': ') + said + '. ',
+  return el('p', { class: 'dim de-check-line no-names' }, (today ? 'Checked against DE\'s profile today' : 'Last checked against DE\'s profile ' + new Date(ran).toLocaleDateString()) + read + ': ' + said + '. ',
     el('a', { href: '#', onclick: e => { e.preventDefault(); PantheonBlocks.rememberTab('hermes', 'yours'); show('hermes'); } }, 'See the check'));
 }
 
