@@ -253,7 +253,7 @@ namespace Pantheon {
         $trailF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $trailF.TransparencyKey = $trailF.BackColor
         $trailF.Size = New-Object System.Drawing.Size 10, 10
-        $trailBox = @{ key = ''; points = @(); band = $null; seconds = 10; k = 1.0 }
+        $trailBox = @{ key = ''; points = @(); band = $null; colour = 'cyan'; seconds = 10; k = 1.0 }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -438,11 +438,13 @@ namespace Pantheon {
                     }
                 }
                 $gapMax = $trailF.Width * 0.35
+                # The line's colour (the setting liveTrailColour; cyan by default), fading to a third of it.
+                $tc = switch ([string]$trailBox.colour) { 'green' { @(90, 240, 110) } 'yellow' { @(250, 225, 70) } 'magenta' { @(240, 90, 235) } default { @(80, 230, 255) } }
                 for ($i = 1; $i -lt $pts.Count; $i++) {
                     $a = $pts[$i - 1]; $b = $pts[$i]
                     if ([Math]::Sqrt(([double]$a[0] - [double]$b[0]) * ([double]$a[0] - [double]$b[0]) + ([double]$a[1] - [double]$b[1]) * ([double]$a[1] - [double]$b[1])) -gt $gapMax) { continue }
                     $fr = [Math]::Max(0.15, [Math]::Min(1.0, 1.0 - [double]$b[2] / $span))
-                    $col = [System.Drawing.Color]::FromArgb(255, [int](20 + 60 * $fr), [int](70 + 160 * $fr), [int](85 + 170 * $fr))
+                    $col = [System.Drawing.Color]::FromArgb(255, [int]($tc[0] * (0.3 + 0.7 * $fr)), [int]($tc[1] * (0.3 + 0.7 * $fr)), [int]($tc[2] * (0.3 + 0.7 * $fr)))
                     $pen = New-PantheonOverlayPen -Bag $trailBag -Color $col -Width ([single][Math]::Max(2, (1.5 + 2.5 * $fr) * $k))
                     $g.DrawLine($pen, [single]($half + [double]$a[0]), [single]($half + [double]$a[1]), [single]($half + [double]$b[0]), [single]($half + [double]$b[1]))
                 }
@@ -857,7 +859,7 @@ namespace Pantheon {
                         if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                         $tkey = "$($Box['TrailAt'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)"
                         if ($tkey -ne $trailBox.key) {
-                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
+                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.colour = [string]$td['colour']; $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
                             $tside = [int]($ta.Height * 0.6)
                             $trailF.Bounds = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
                             if (-not $trailF.Visible) { $trailF.Show() }

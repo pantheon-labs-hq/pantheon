@@ -551,6 +551,18 @@ namespace Pantheon
             return o.ToArray();
         }
 
+        // The whole band in the map's frame: x, y pairs, a NaN pair between pieces (for the saved picture, phase 3).
+        public float[] BandPoints()
+        {
+            var o = new List<float>(bandX.Count * 2 + 8);
+            for (int i = 0; i < bandX.Count; i++)
+            {
+                if (i > 0 && bandPiece[i] != bandPiece[i - 1]) { o.Add(float.NaN); o.Add(float.NaN); }
+                o.Add(bandX[i]); o.Add(bandY[i]);
+            }
+            return o.ToArray();
+        }
+
         static double Dist(double ax, double ay, double bx, double by) { return Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
 
         // The stitched map as a picture (grey: contrast; black: unknown), for looking at it and for the checks.
@@ -574,5 +586,25 @@ namespace Pantheon
             Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
             return bmp;
         }
+    }
+
+    // A mission's trail across its levels (plan 55, phase 2): one map (a TrailMatcher) per level, each with its own band.
+    // Page(mission) at each level load: a new map for the new level; the earlier levels' maps stay while the mission is
+    // the same, and all go when another mission starts. In memory only.
+    public class TrailMission
+    {
+        public string Mission { get; private set; }
+        public readonly List<TrailMatcher> Pages = new List<TrailMatcher>();
+        public TrailMatcher Current { get { return Pages.Count > 0 ? Pages[Pages.Count - 1] : null; } }
+
+        public TrailMatcher Page(string mission)
+        {
+            if (mission != Mission) { Pages.Clear(); Mission = mission; }
+            var m = new TrailMatcher();
+            Pages.Add(m);
+            return m;
+        }
+
+        public double Length { get { double s = 0; foreach (var p in Pages) s += p.BandLength; return s; } }
     }
 }

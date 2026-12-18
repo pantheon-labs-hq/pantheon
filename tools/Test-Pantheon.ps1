@@ -1397,6 +1397,21 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     foreach ($q in @(@(0, 0, $false), @(1, 0, $false), @(4, 0, $false), @(8, 0, $false), @(8, 10, $true), @(8, 14, $false), @(500, 0, $false))) { $trBd.AddBand($q[0], $q[1], $q[2]) }
     $trV0 = @($trBd.BandView(100)); $trBd.Yaw = 90; $trV90 = @($trBd.BandView(100))
     $trVs = ($trV0 | ForEach-Object { if ([single]::IsNaN($_)) { 'n' } else { [math]::Round($_) } }) -join ','
+    # (phase 2) A level load inside a mission (a made-up activity's levelLoads going 0 to 1) gives a new level key and
+    # the same mission key: a new map page, the first level's band kept; another mission drops them all.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Trail.psm1')
+    $trK0 = Get-PantheonTrailKeys -Activity @{ kind = 'mission'; startedAt = [long]1000; name = 'Survival' }
+    $trK1 = Get-PantheonTrailKeys -Activity @{ kind = 'mission'; startedAt = [long]1000; name = 'Survival'; levelLoads = 1 }
+    $trK2 = Get-PantheonTrailKeys -Activity @{ kind = 'mission'; startedAt = [long]2000; name = 'Defense' }
+    $trTrip = New-Object Pantheon.TrailMission
+    $trP1 = $trTrip.Page($trK0.mission); $trP1.AddBand(0, 0, $false); $trP1.AddBand(10, 0, $false); $trP1.AddBand(10, 20, $true)
+    $trP2 = $trTrip.Page($trK1.mission); $trP2.AddBand(0, 0, $false); $trP2.AddBand(5, 0, $false)
+    $trTwo = $trTrip.Pages.Count; $trLen = $trTrip.Length; $trBp = (@($trTrip.Pages[0].BandPoints()) | ForEach-Object { if ([single]::IsNaN($_)) { 'n' } else { [math]::Round($_) } }) -join ','
+    [void]$trTrip.Page($trK2.mission)
+    Test-Check 'movement trail (plan 55, phase 2): a level load in a mission starts a new map page and keeps the earlier level''s band; another mission drops them' {
+        if ($trBp -ne '0,0,10,0,n,n,10,20') { Write-Host "    first page: $trBp" }
+        $trK0.mission -eq $trK1.mission -and $trK0.level -ne $trK1.level -and $trK2.mission -ne $trK0.mission -and $trTwo -eq 2 -and $trLen -eq 15 -and
+            $trBp -eq '0,0,10,0,n,n,10,20' -and $trTrip.Pages.Count -eq 1 -and $trTrip.Current.BandCount -eq 0 -and $trTrip.Mission -eq $trK2.mission }
     Test-Check 'movement trail (plan 55, phase 2): the mission''s trail keeps a point each 3 map px in pieces, and gives the part in view turned with the map' {
         if ($trVs -ne '0,0,8,0,16,0,n,n,16,20,16,28,n,n') { Write-Host "    view: $trVs" }
         $trBd.BandCount -eq 6 -and [math]::Abs($trBd.BandLength - 504) -lt 0.5 -and $trVs -eq '0,0,8,0,16,0,n,n,16,20,16,28,n,n' -and [math]::Round($trV90[4]) -eq 0 -and [math]::Round($trV90[5]) -eq -16 }
@@ -4639,6 +4654,14 @@ info={
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveOverlay":"on"}')
     Test-Check 'Overlay setting (s59, C6): liveOverlay is on by default, can be turned off, and takes only on or off' {
         $olSet.Status -eq 200 -and $olBad.Status -eq 400 -and $olRead.settings.liveOverlay -eq 'off' }
+    # (plan 55, the owner's defaults) The movement trail is off by default, its line cyan; the colour takes only its four.
+    $mtFirst = (Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json
+    $mtSet = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailColour":"magenta"}'
+    $mtBad = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailColour":"pink"}'
+    $mtRead = (Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json
+    [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailColour":"cyan"}')
+    Test-Check 'Movement trail setting (plan 55): off by default with a cyan line; the line''s colour can be changed, only to cyan, green, yellow or magenta' {
+        $mtFirst.settings.liveTrail -eq 'off' -and $mtFirst.settings.liveTrailColour -eq 'cyan' -and $mtSet.Status -eq 200 -and $mtBad.Status -eq 400 -and $mtRead.settings.liveTrailColour -eq 'magenta' }
     # (s59) In 0.1.36 to 0.1.38 the screen reader's first load threw under strict mode (a flag read before it was set),
     # so no alert showed over the game and no boss bar, panel or reactant was read. This process has the reader
     # loaded already, so the first load is tried in a fresh one, as the helper meets it.
@@ -4697,6 +4720,13 @@ info={
     # numbers are read by their colour, and the health bar's end does not turn its 1 into a 5.
     $cryoW = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { [void](Import-PantheonLiveVision); `$c = [System.Drawing.Image]::FromFile('$(Join-Path $repoRoot 'tests\fixtures\pictures\panel-defense-cryopod-white.png')'); `$b = New-Object System.Drawing.Bitmap 1920, 1080; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.DrawImage(`$c, 30, 60, `$c.Width, `$c.Height); `$g.Dispose(); `$c.Dispose(); `$v = ConvertTo-PantheonPanelValues -Mode 'defense' -Tokens (Read-PantheonLivePanel -Bitmap `$b); 'shields=' + `$v.cryopodShields.value + ' health=' + `$v.cryopodHealth.value }") 2>&1 | ForEach-Object { "$_" }) -join ' '
     Test-Check 'Screen reader (2026-12-12): the cryopod read on a white background by its colours (shields 0, health 192,627)' { $cryoW -match 'shields=0 health=192627' }
+    # (plan 55) The helper's own way to the movement trail, under its strict mode: the map matcher loads, a reader runs,
+    # and with the setting off (the default) the helper stops it and lets the mission's trail go.
+    $mtDir = Join-Path $scratch 'trail-helper'
+    $mtOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { `$ok = (Import-PantheonLiveVision) -and (Import-PantheonTrail); `$r = Start-PantheonTrailReader; `$st = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = '$mtDir\data'; ConfigRoot = '$mtDir\config' }; Live = `$null; Trail = `$r; Overlay = `$null }; Update-PantheonTrail -State `$st; `$env:PANTHEON_TRAIL = 'on'; `$st.Live = @{ offset = 0; fileLength = 0; escMenuAt = `$null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Survival' } }; Update-PantheonTrail -State `$st; `$b = `$st.Trail.Box; `$l1 = `$b.Level; `$st.Live.activity.levelLoads = 1; Update-PantheonTrail -State `$st; `$on = `$b.On -and `$b.Mission -eq '1000|Survival' -and `$l1 -eq 1 -and `$b.Level -eq 2; Stop-PantheonTrailReader -Reader `$st.Trail; 'loaded=' + `$ok + ' ready=' + `$r.Box.Ready + ' trip=' + (`$null -ne `$r.Box.Trip) + ' dropped=' + (`$null -ne `$b -and `$b -ne `$r.Box) + ' ended=' + `$r.Box.Ended + ' on=' + `$on }") 2>&1 | ForEach-Object { "$_" }) -join ' '
+    Test-Check 'Movement trail (plan 55): in the helper the map matcher loads and a reader starts; with the setting off the helper stops it and drops the trail; with it on in a mission a new reader looks, and a level load gives it a new map of the same mission' {
+        if ($mtOut -notmatch 'loaded=True ready=True trip=True dropped=True ended=True on=True') { Write-Host "    $mtOut" }
+        $mtOut -match 'loaded=True ready=True trip=True dropped=True ended=True on=True' }
     # (2026-12-12, the owner's Steel Path defense on Helene) Before its first boss a Steel Path mission with no clock has
     # a boss window without the points for the chance: the gauge step threw on every live update (no cryopod ring).
     $gsRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-gauge-' + [guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $gsRoot)
