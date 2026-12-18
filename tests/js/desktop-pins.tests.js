@@ -21,6 +21,18 @@
     return many.length === D.BAR_MAX;
   });
 
+  T('Desktop (plan 54): a layout saved before taskbar pins (no "bar") loads as it was, with no pins, and saves with them', () => {
+    const pages = ['home', 'kairos', 'mimir'];
+    const old = JSON.stringify({ windows: { kairos: { x: 40, y: 30, w: 900, h: 600 } }, stack: ['kairos'], pinned: ['home', 'mimir'], wallpaper: 'hill', clock24: true, taskbarTop: false, toDo: true, opened: true });
+    const d = D.clean(old, pages);
+    eq(d.bar, []);
+    eq(d.windows.kairos, { x: 40, y: 30, w: 900, h: 600, min: false, max: false });
+    eq([d.stack, d.pinned, d.wallpaper, d.clock24, d.opened], [['kairos'], ['home', 'mimir'], 'hill', true, true]);
+    d.bar = D.barPin(d.bar, 'mimir', true);
+    eq(D.clean(D.save(d), pages).bar, ['mimir']);
+    return true;
+  });
+
   T('Desktop (plan 54): taskbar pins are saved with the layout and cleaned on read (unknown pages and repeats dropped); the fullest layout fits in 16 000 characters', () => {
     const pages = ['home', 'kairos', 'mimir', 'lugh'];
     const d = D.clean(JSON.stringify({ bar: ['mimir', 'nope', 'mimir', 'lugh', 7], pinned: ['home'] }), pages);
