@@ -155,4 +155,9 @@
     eq([/see "Your YouTube key" above/.test(t), /on Follow and add\)/.test(t)], [true, false]);
     return true;
   }));
+
+  T('Videos BH3-072: YouTube\'s 120-pixel grey stand-in for a removed or private video counts as no picture; the real thumbnail does not', () => {
+    eq([videosThumbIsStandIn({ naturalWidth: 120 }), videosThumbIsStandIn({ naturalWidth: 320 }), videosThumbIsStandIn({ naturalWidth: 0 })], [true, false, false]);
+    return true;
+  });
 })(window.PantheonTest);

@@ -296,7 +296,14 @@ function videosThumb(id) {
   if (!url) return box();
   const img = el('img', { src: url, alt: '', width: '160', height: '90', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
   img.addEventListener('error', () => img.replaceWith(box()), { once: true });
+  img.addEventListener('load', () => { if (videosThumbIsStandIn(img)) img.replaceWith(box()); }, { once: true });
   return img;
+}
+// (BH3-072) YouTube answers a removed or private video's thumbnail with its own grey 120 x 90 stand-in, which loads
+// fine; the real medium thumbnail is 320 wide.
+function videosThumbIsStandIn(img) {
+  const w = Number(img && img.naturalWidth) || 0;
+  return w > 0 && w <= 120;
 }
 // A channel's picture (from YouTube's data service with the player's key, kept at most 30 days), else its initials.
 function videosIcon(id, name) {
