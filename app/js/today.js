@@ -113,7 +113,8 @@ function renderToday() {
       try {
         if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
         const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-        goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { masteryOf });
+        // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
+        goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf });
       } catch (e) { goalPlan = null; }
     }
     const open = (ganeshaGoals || []).filter(g => !g.done);

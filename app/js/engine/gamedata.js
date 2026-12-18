@@ -34,6 +34,15 @@
     }
   }
 
+  // A mod set's name from its id: "/Lotus/Upgrades/Mods/Sets/Ashen/AshenSetMod" -> "Ashen set" (the folder, or the
+  // file name without "SetMod" when there is no folder), words split where a capital starts one.
+  function modSetName(id) {
+    const bits = String(id || '').split('/').filter(Boolean);
+    const file = bits[bits.length - 1] || '', folder = bits.length > 1 && bits[bits.length - 2] !== 'Sets' ? bits[bits.length - 2] : '';
+    const base = folder || file.replace(/Set(Mod)?$/, '');
+    const words = base.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+    return words ? words + ' set' : '';
+  }
   // Builds the catalogue: one row per entry that has a unique name.
   function tidyName(n) { return String(n == null ? '' : n).replace(/<[^>]+>\s*/g, '').trim(); }
   function buildCatalogue(files) {
@@ -58,7 +67,9 @@
           // the tag out, so it is left out here once for every page (the entry keeps DE's own text).
           // (s58, plan 39 A) DE gives Endo stacks no name, only their worth: they are named by it ("400 Endo").
           const endo = fileKey === 'ExportFusionBundles' && !entry.name && Number(entry.fusionPoints) > 0 ? Number(entry.fusionPoints).toLocaleString('en-US') + ' Endo' : '';
-          const name = tidyName(entry.name || entry.abilityName || endo || id.split('/').pop());
+          // (BH2-011) DE's mod set list carries no names either: a set is named after its folder ("Ashen set").
+          const set = listName === 'ExportModSet' && !entry.name ? modSetName(id) : '';
+          const name = tidyName(entry.name || entry.abilityName || endo || set || id.split('/').pop());
           rows.push({ id, name, category: categoryOf(fileKey, listName, entry), file: fileKey, list: listName, entry });
         }
       }
@@ -165,6 +176,22 @@
     }
     return out;
   }
+  // (BH2-002) Rows ranked by how well their name answers the text, as "Go to" ranks items: the name that is the text,
+  // then names that start with it, then names with a word that starts with it, then the rest (the text found inside a
+  // word, or only in the category or id); on a tie the shorter name, then the order given. Returns a new list.
+  function rankByName(rows, text) {
+    const want = String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const level = row => {
+      const name = String(row.name || '').toLowerCase();
+      if (!want) return 4;
+      if (name === want) return 0;
+      if (name.startsWith(want)) return 1;
+      if (name.split(/[\s\-]+/).some(w => w.startsWith(want)) || name.includes(' ' + want)) return 2;
+      return name.includes(want) ? 3 : 4;
+    };
+    return (rows || []).map((row, order) => ({ row, order, lv: level(row), len: String(row.name || '').length }))
+      .sort((a, b) => a.lv - b.lv || a.len - b.len || a.order - b.order).map(x => x.row);
+  }
   // How many rows a search finds in each group (not cut at a limit): { all, frames, weapons, ... }. With no words it
   // counts the whole catalogue, which is what browsing a group lists.
   function groupCounts(catalogue, text) {
@@ -234,7 +261,7 @@
   }];
   // The list with the missing ones added (each only when the list does not have it).
   function withMissingMods(list) { const have = new Set((list || []).map(m => m && m.uniqueName)); return (list || []).concat(MISSING_MODS.filter(m => !have.has(m.uniqueName))); }
-  const api = { MISSING_MODS, withMissingMods, buildCatalogue, search, countByCategory, diffFile, numberFields, categoryOf, GROUPS, groupOf, groupCounts, relicRefinement };
+  const api = { MISSING_MODS, withMissingMods, buildCatalogue, search, rankByName, modSetName, countByCategory, diffFile, numberFields, categoryOf, GROUPS, groupOf, groupCounts, relicRefinement };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGameData = api;
 })(typeof window !== 'undefined' ? window : globalThis);

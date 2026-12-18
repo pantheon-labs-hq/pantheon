@@ -56,6 +56,9 @@ async function loadGaneshaGoals() {
 }
 function ganeshaRedraw() { if (typeof current !== 'undefined' && current === 'ganesha') { const main = document.getElementById('main'); swapMain(main, renderGanesha(), 'ganesha'); } }
 const ganeshaShopAsked = { shops: false, list: '' };   // (s53) Ebisu's shop table and shopping list, asked for once from here
+// A plain resource that the drop tables list is gathered, not built from its Foundry recipe. (BH2-003) Shared with
+// Home's "Closest goals", so both pages count a goal the same way.
+function ganeshaGathered(id) { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); }
 function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
 function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
@@ -128,7 +131,9 @@ function renderGanesha() {
     const text = box.value.trim();
     if (text.length < 2) { results.replaceChildren(); return; }
     const sold = r => !!(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, r.id).length);
-    const hits = PantheonGameData.search(catalogue, text, 600).filter(r => r.category !== 'Blueprint' && (index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r))).slice(0, 12);
+    // (BH2-002) Every match, ranked as "Go to" ranks (the name itself, then names that start with the text), before the
+    // first 12 are kept: in name order "Lex" never reached the list behind Aklex and its skins.
+    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r))), text).slice(0, 12);
     if (!hits.length) { results.replaceChildren(el('p', { class: 'dim' }, 'Nothing the Foundry builds or a shop sells matches "' + text + '". Things that only drop have neither a recipe nor a shop, so they cannot be a goal yet.')); return; }
     results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : ' · sold, not built') + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + r.name + ' as a goal', onclick: async () => {
@@ -155,7 +160,7 @@ function renderGanesha() {
   // ---------- The goals ----------
   const active = ganeshaGoals.filter(g => !g.done), finished = ganeshaGoals.filter(g => g.done);
   // A plain resource that the drop tables list is gathered, not built from its Foundry recipe.
-  const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
+  const gathered = ganeshaGathered;
   // The mastery rank a thing asks for, from the game data.
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
   const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf });
@@ -276,8 +281,9 @@ function renderGanesha() {
       shopLine,
       ...(!g.done && ganeshaMarket && ganeshaMarket[name] && ganeshaMarket[name].plat ? [el('p', { class: 'dim' }, 'Or buy it ready-made in the Market: ' + ganeshaNumber(ganeshaMarket[name].plat * goal.count) + ' platinum.')] : []),
       el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'How many'), count, toggle,
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' up', onclick: () => move(goal, -1) }, 'Up'),
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' down', onclick: () => move(goal, 1) }, 'Down'),
+        // (BH2-016) The first goal cannot go up, nor the last down.
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' up', disabled: i === 0 ? '' : null, onclick: () => move(goal, -1) }, 'Up'),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' down', disabled: i >= active.length - 1 ? '' : null, onclick: () => move(goal, 1) }, 'Down'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Mark ' + name + ' finished', onclick: () => save(goal, { done: true }) }, 'Finished'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Remove the goal ' + name, onclick: () => remove(goal) }, 'Remove')),
       ...(table ? [el('div', { class: 'table-wrap' }, table)] : [])));
