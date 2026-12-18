@@ -273,7 +273,10 @@ function frameForgeAbilityBuffs(idx, f) {
       const kit = PantheonKitSynergy.kitOf(PantheonAbilities, wiki.abilities, f.name, b.helminth).filter(k => k.ability && !k.ability.missing);
       // (s57) Each ability with its own slot's bonuses (Precision Intensify: the 4th).
       list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth, ability: k.ability, stats: PantheonAbilities.statsForKey(built, k.key) })));
-      kitNames = kit.map(k => k.ability.name).filter(Boolean);
+      // (Wave E round 2) With the augment mods fitted that buff weapons.
+      const aug = typeof forgeAugmentBuffs === 'function' ? forgeAugmentBuffs(b, kit, built) : { list: [], names: [] };
+      list = list.concat(aug.list);
+      kitNames = kit.map(k => k.ability.name).filter(Boolean).concat(aug.names);
     } catch (e) { list = []; }
     frameForgeBuffCache.key = key; frameForgeBuffCache.list = list; frameForgeBuffCache.names = kitNames;
   }

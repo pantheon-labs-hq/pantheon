@@ -58,14 +58,14 @@
     // (s53) The wiki's Damage/Calculation: a tick is (the hit's seed + 1) x 0.5 or 0.35 x the remaining multipliers.
     // The fixed 1 is added to the seed (the modded base with its critical multiplier), once a stack for Slash and
     // Toxin; for Heat, Electricity and Gas once for all the stacks that tick together (dotTickOne below).
-    return rule.dot * (moddedBase * ctx.critMult + (ctx.noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * bleed * whole;
+    return rule.dot * (moddedBase * ctx.critMult + (ctx.noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * bleed * whole;
   }
   // What the fixed 1 alone adds to one tick: for the kinds whose stacks share it.
   function dotTickOne(type, ctx) {
     const rule = RULES[type];
     if (!rule || !rule.dot) return 0;
     const element = type === 'Slash' ? 0 : (ctx.elementBonus[type] || 0);
-    return rule.dot * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (ctx.finalMultiplier || 1) * (1 + (ctx.dotExtra || 0));
+    return rule.dot * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * (ctx.finalMultiplier || 1) * (1 + (ctx.dotExtra || 0));
   }
 
   // One Blast detonation (wiki Blast Damage, read 2026-11-24): 0.3 x ModdedBase x (1+Faction) x (1+StatusDamage) x
@@ -73,7 +73,7 @@
   // [I] A passive that multiplies the whole hit multiplies it too; the DoT-only extra (Vauban) does not.
   function blastBurst(ctx) {
     const moddedBase = ctx.baseTotal * (1 + ctx.damageBonus) * ctx.faction;
-    return RULES.Blast.burst * moddedBase * ctx.faction * (1 + ctx.statusDamage) * ctx.critMult * (ctx.finalMultiplier || 1);
+    return RULES.Blast.burst * moddedBase * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * ctx.critMult * (ctx.finalMultiplier || 1);
   }
 
   // parts: weapon results (one per attack: computeWeapon or computeMode's attacks). target: scaled enemy
@@ -180,7 +180,7 @@
           const tickCrit = wk && (wk.share > 0 || wk.bodyFactor !== 1)
             ? (1 - wk.share) * wk.bodyFactor * avgCrit + wk.share * wk.multiplier * (1 + cc((wk.critChance || 0) + punctureCrit(count('Puncture'))) * (critMult - 1))
             : avgCrit;
-          const ctx = { baseTotal: r.baseTotal || 0, damageBonus: r.damageBonus || 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: r.finalMultiplier || 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
+          const ctx = { baseTotal: r.baseTotal || 0, damageBonus: r.damageBonus || 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, statusDamageFinal: r.statusDamageFinal || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: r.finalMultiplier || 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
           const burstCtx = tickCrit === avgCrit ? ctx : Object.assign({}, ctx, { critMult: avgCrit });
           // (Forced statuses come on every projectile, on top of the ones the status chance gives.)
           const counts = {};
@@ -189,6 +189,10 @@
           // when another status lands (Internal Bleeding: more when the weapon fires slowly).)
           for (const rule of r.ruleProcs || []) {
             if (rule.stat === 'procOnCrit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * Math.min(1, Math.max(0, r.critChance || 0)) * rule.value;
+            // (Wave E round 2) A status of its own on each projectile (Prototype Shock Coils: 20%, raised by status chance
+            // mods), and random statuses on a hit (Melee Scourge: 15% for 7, drawn evenly from the 13 types).
+            else if (rule.stat === 'procOnHit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * Math.min(1, rule.value * (rule.scaled ? (r.statusModFactor || 1) : 1));
+            else if (rule.stat === 'procRandomHit') { const each = projectiles * Math.min(1, rule.value) * (rule.count || 1) / RANDOM_TYPES.length; for (const type of RANDOM_TYPES) counts[type] = (counts[type] || 0) + each; }
             else if (rule.stat === 'procOnProc') counts[rule.type] = (counts[rule.type] || 0) + (counts[rule.from] || 0) * Math.min(1, rule.value * (rule.lowRate && (r.arsenalFireRate || r.fireRate || 0) < rule.lowRate ? rule.lowFactor : 1)) * (rule.times || 1);
           }
           for (const [type, each] of Object.entries(r.forcedProcs || {})) counts[type] = (counts[type] || 0) + projectiles * each;

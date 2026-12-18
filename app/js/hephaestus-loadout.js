@@ -302,10 +302,25 @@ function forgeLoadoutAbilityBuffs(idx) {
     const kit = PantheonKitSynergy.kitOf(PantheonAbilities, wiki.abilities, fr.frame.name, b.helminth).filter(k => k.ability && !k.ability.missing);
     // (s57) Each ability with its own slot's bonuses (Precision Intensify: the 4th).
     list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth, ability: k.ability, stats: PantheonAbilities.statsForKey(built, k.key) })));
-    forgeLoadoutBuffCache.names = kit.map(k => k.name || (k.ability && k.ability.name) || '').filter(Boolean);
+    // (Wave E round 2) The Warframe's augment mods that buff weapons, with the Ability Strength of their own ability.
+    const aug = forgeAugmentBuffs(b, kit, built);
+    list = list.concat(aug.list);
+    forgeLoadoutBuffCache.names = kit.map(k => k.name || (k.ability && k.ability.name) || '').filter(Boolean).concat(aug.names);
   } catch (e) { list = []; }
   forgeLoadoutBuffCache.key = key; forgeLoadoutBuffCache.list = list;
   return list;
+}
+// (Wave E round 2) The augment mods fitted on a Warframe build (b.mods and b.exilus: [{ mod, rank }]) as weapon buffs
+// (PantheonLoadout.augmentBuffs), each with the Ability Strength of the ability it augments. -> { list, names } (names:
+// every augment fitted, for the notes said in words).
+function forgeAugmentBuffs(b, kit, built) {
+  if (typeof PantheonLoadout === 'undefined' || !PantheonLoadout.augmentBuffs || !b) return { list: [], names: [] };
+  const mods = [].concat(b.mods || [], [b.exilus]).filter(s => s && s.mod && Array.isArray(s.mod.levelStats) && s.mod.levelStats.length).map(s => {
+    const L = s.mod.levelStats, r = Math.max(0, Math.min(L.length - 1, Math.round(Number(s.rank) || 0)));
+    return { name: s.mod.name, text: (L[r].stats || []).join(' ') };
+  });
+  const strengthOf = n => { const k = (kit || []).find(x => x.ability && String(x.ability.name).toLowerCase() === String(n).toLowerCase()); const st = k && built ? PantheonAbilities.statsForKey(built, k.key) : null; return st && Number(st.strength) > 0 ? Number(st.strength) : (built && built.stats && Number(built.stats.strength) > 0 ? Number(built.stats.strength) : 1); };
+  return { list: PantheonLoadout.augmentBuffs(mods, { strengthOf }), names: mods.map(m => m.name) };
 }
 // (Wave E round 1) A buff in words, at the point chosen (Amp's loud or quiet fight ...), with what melee gets when that differs.
 function forgeLoadoutBuffText(b) {
@@ -316,7 +331,8 @@ function forgeLoadoutBuffText(b) {
     : b.kind === 'reload' ? pct + ' reload speed' : b.how === 'physical' ? pct + ' physical damage (Impact, Puncture and Slash)' : b.how === 'instance' || b.how === 'element' ? pct + ' ' + at.type + ' damage'
     : b.how === 'base' ? pct + ' damage' : b.how === 'headshot' ? pct + ' headshot damage' : b.how === 'weakPoint' ? pct + ' weak point damage' : b.how === 'vulnerable' ? 'enemies take ' + pct + ' damage' : '×' + (Math.round((1 + at.amount) * 100) / 100) + ' weapon damage';
   const melee = b.amountMelee > 0 && !b.points ? ' (' + Math.round(b.amountMelee * 100) + '% on melee)' : '';
-  return b.ability + (b.helminth ? ' (Helminth)' : '') + ': ' + what + melee + (b.words ? ' (' + (b.assumed ? 'assumed: ' : '') + b.words + (b.only === 'melee' ? '; melee only' : b.only === 'gun' ? '; guns only' : '') + ')' : '');
+  const only = b.only === 'melee' ? '; melee only' : b.only === 'gun' ? '; guns only' : b.only === 'primary' ? '; primary weapons only' : b.only === 'secondary' ? '; secondary weapons only' : '';
+  return b.ability + (b.helminth ? ' (Helminth)' : '') + (b.augment ? ' (augment' + (b.of && b.of !== 'Passive' ? ' of ' + b.of : '') + ')' : '') + ': ' + what + melee + (b.words ? ' (' + (b.assumed ? 'assumed: ' : '') + b.words + only + ')' : '');
 }
 // (Wave E round 1) The picker for a buff with a low and a high point; onpick(id) keeps the choice.
 function forgeBuffPointPick(b, onpick) {

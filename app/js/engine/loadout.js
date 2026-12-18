@@ -468,7 +468,99 @@
   // What the kit's abilities do that is not a weapon buff, in words: [{ ability, words }].
   function abilityNotes(names) {
     const out = [];
-    for (const n of names || []) if (ABILITY_NOTES[n] && !out.some(x => x.ability === n)) out.push({ ability: n, words: ABILITY_NOTES[n] });
+    for (const n of names || []) { const w = ABILITY_NOTES[n] || AUGMENT_NOTES[n]; if (w && !out.some(x => x.ability === n)) out.push({ ability: n, words: w }); }
+    return out;
+  }
+  // ---- (Wave E round 2, 2026-12-18) Warframe augment mods that buff weapons ----
+  // Each from its wiki page, read that day (sources and what is assumed: pantheon-notes developer\weapon-mods-r2.md).
+  // The number is read from the mod's own words at the rank fitted (re: its first group a percent; the second, when
+  // there is one, a stack count), times Ability Strength when the page says it scales (str). Off until ticked, like
+  // the ability buffs. points: as for abilities (x: how many stacks or enemies); cap: the most it gives (a share).
+  // only: 'gun', 'melee', 'primary' or 'secondary'.
+  const P = '(\\d+(?:\\.\\d+)?)';
+  const AUG_ELEM = (type, by) => [{ kind: 'damage', how: 'element', type, re: new RegExp('additional ' + P + '% ' + type + ' Damage', 'i'), str: true,
+    words: 'beside the weapon\'s own elements, never combining with them (Update 38); ' + by + ' and allies within 15 m, 40 s' }];
+  const AUGMENT_RULES = {
+    'Shock Trooper': AUG_ELEM('Electricity', 'Volt'), 'Venom Dose': AUG_ELEM('Corrosive', 'Saryn'), 'Smite Infusion': AUG_ELEM('Radiation', 'Oberon'),
+    'Freeze Force': AUG_ELEM('Cold', 'Frost'), 'Fireball Frenzy': AUG_ELEM('Heat', 'Ember'),
+    // (Thermal Transfer: a tap cast gives Cold, a held one Heat; both together a Blast buff worth their sum.)
+    'Thermal Transfer': [{ kind: 'damage', how: 'element', re: new RegExp('gain ' + P + '% bonus Elemental Damage', 'i'), str: true, words: 'beside the weapon\'s own elements; allies in range too, 30 s',
+      points: [{ id: 'cold', label: 'a tap cast (Cold)', type: 'Cold' }, { id: 'heat', label: 'a held cast (Heat)', type: 'Heat' }, { id: 'both', label: 'both (Blast, their sum)', type: 'Blast', x: 2 }] }],
+    'Valence Formation': [{ kind: 'damage', how: 'element', re: new RegExp('as a ' + P + '% bonus to your weapons', 'i'), assumed: true, words: 'the element of the ability cast, one at a time, 20 s; whether Ability Strength raises it is not said',
+      points: [{ id: 'heat', label: 'after a Heat ability', type: 'Heat' }, { id: 'cold', label: 'after a Cold ability', type: 'Cold' }, { id: 'elec', label: 'after an Electricity ability', type: 'Electricity' }, { id: 'toxin', label: 'after a Toxin ability', type: 'Toxin' }] }],
+    // (Gastroparesis: the wiki says an Extra Hit of Gas worth a share of each pellet's damage, which cannot crit.)
+    'Gastroparesis': [{ kind: 'damage', how: 'instance', type: 'Gas', only: 'gun', re: new RegExp('adds ' + P + '% Extra Gas Damage', 'i'), words: 'primary and secondary weapons, not Arch-guns',
+      points: [{ id: 'five', label: 'five enemies eaten (75%, its most)', x: 5 }, { id: 'one', label: 'one enemy eaten', x: 1 }] }],
+    'Thrall Pact': [{ kind: 'damage', how: 'base', only: 'primary', re: new RegExp('\\+' + P + '% Primary Weapon Damage for each active Thrall', 'i'), str: true, words: 'for each Thrall you have; how many at most is not said',
+      points: [{ id: 'one', label: 'one Thrall', x: 1 }, { id: 'three', label: 'three Thralls', x: 3 }] }],
+    'Teeming Virulence': [{ kind: 'critChance', how: 'critMod', only: 'primary', re: new RegExp('grants ' + P + '% Primary Weapon Critical Chance', 'i'), str: true, words: 'for 15 s after Virulence hits four enemies' }],
+    "Champion's Blessing": [{ kind: 'critChance', how: 'critMod', only: 'gun', re: new RegExp('up to ' + P + '%', 'i'), assumed: true, words: 'at its cap, primary and secondary; how much each percent healed gives is not said' }],
+    'Critical Surge': [{ kind: 'critChance', how: 'critMod', only: 'primary', re: new RegExp('Maximum ' + P + '% Critical Chance', 'i'), words: 'at its cap (10% a metre teleported, raised by Ability Strength), 9 s' }],
+    'Airburst Rounds': [{ kind: 'damage', how: 'base', only: 'secondary', re: new RegExp('increases secondary damage by ' + P + '%', 'i'), str: true, cap: 5, words: 'for each enemy Airburst hits, to +500%, 14 s',
+      points: [{ id: 'three', label: 'three enemies hit', x: 3 }, { id: 'one', label: 'one enemy hit', x: 1 }, { id: 'cap', label: 'its cap (+500%)', x: 1000 }] }],
+    'Merulina Guardian': [{ key: 'rate', kind: 'fireRate', how: 'speed', only: 'secondary', re: new RegExp('\\+' + P + '% Reload Speed and Fire Rate on Secondary', 'i'), assumed: true, words: '20 s after Merulina is healed' },
+      { key: 'reload', kind: 'reload', how: 'reload', only: 'secondary', re: new RegExp('\\+' + P + '% Reload Speed and Fire Rate on Secondary', 'i'), assumed: true, words: '20 s after Merulina is healed' }],
+    'Furious Javelin': [{ kind: 'damage', how: 'final', only: 'melee', re: new RegExp('Melee Damage by ' + P + '%', 'i'), str: true, words: 'for each enemy Radial Javelin hits, 16 s; a new cast replaces it',
+      points: [{ id: 'five', label: 'five enemies hit', x: 5 }, { id: 'one', label: 'one enemy hit', x: 1 }, { id: 'ten', label: 'ten enemies hit', x: 10 }] }],
+    'Undying Rampage': [{ kind: 'damage', how: 'base', only: 'melee', re: new RegExp('gain ' + P + '% Melee Damage', 'i'), assumed: true, cap: 8, words: 'for each melee kill, each costing 2% of Inaros\'s health, to 40 (the wiki\'s page is a stub)',
+      points: [{ id: 'ten', label: 'ten kills', x: 10 }, { id: 'one', label: 'one kill', x: 1 }, { id: 'cap', label: '40 kills (its most)', x: 40 }] }],
+    'Blazing Glory': [{ kind: 'damage', how: 'element', type: 'Heat', only: 'melee', re: new RegExp('add ' + P + '% Melee Heat Damage', 'i'), str: true, cap: 2.5, assumed: true, words: 'for each Glory on High kill, to 250%, 25 s after Glory ends; how it joins the mods is not said',
+      points: [{ id: 'ten', label: 'ten kills', x: 10 }, { id: 'one', label: 'one kill', x: 1 }, { id: 'cap', label: 'its cap (250%)', x: 1000 }] }],
+    'Tharros Lethality': [{ kind: 'critDamage', how: 'critDmgMod', enemy: true, re: new RegExp('Increases Critical Damage by ' + P + '%', 'i'), str: true, words: 'on enemies Tharros Strike hit; doubled for spearguns (not told apart here)' }],
+    'Shadow Haze': [{ kind: 'critChance', how: 'critFlat', enemy: true, re: new RegExp('Increase Critical Chance by ' + P + '%', 'i'), str: true, words: 'on enemies under Reap or Death\'s Harvest; not area attacks' }],
+    'Prey of Dynar': [{ kind: 'damage', how: 'vulnerable', enemy: true, re: new RegExp('Damage Vulnerability by ' + P + '%', 'i'), str: true, assumed: true, words: 'on the enemy under Shroud of Dynar; how it meets Shroud\'s own is not said' }],
+    'Beguiling Lantern': [{ kind: 'damage', how: 'vulnerable', enemy: true, re: new RegExp('take ' + P + '% more Weapon Damage', 'i'), str: true, words: 'on enemies Lantern draws in; every weapon since Update 32.2' }],
+    // (Biting Frost: the game's words give +100% critical damage, the wiki +200%; the words are used.)
+    'Biting Frost': [{ key: 'cc', kind: 'critChance', how: 'critMod', enemy: true, re: new RegExp('\\+' + P + '% Critical Chance', 'i'), words: 'against frozen enemies (10 Cold stacks); not raised by Ability Strength' },
+      { key: 'cd', kind: 'critDamage', how: 'critDmgMod', enemy: true, re: new RegExp('\\+' + P + '% Critical Damage', 'i'), words: 'against frozen enemies; the wiki says +200%, the game\'s words +100%' }],
+    'Smoke Shadow': [{ kind: 'critChance', how: 'critMod', re: new RegExp('grants ' + P + '% Critical Chance while invisible', 'i'), assumed: true, words: 'while invisible; whether Ability Strength raises it is not said' }],
+    'Elusive Retribution': [{ key: 'speed', kind: 'fireRate', how: 'speed', only: 'melee', re: new RegExp('by ' + P + '% up to ' + P + ' stacks', 'i'), str: true, words: 'for each attack Elude dodged, 6 s each',
+      points: [{ id: 'max', label: 'six stacks', x: 6 }, { id: 'one', label: 'one stack', x: 1 }] },
+      { key: 'cd', kind: 'critDamage', how: 'critDmgMod', only: 'melee', re: new RegExp('by ' + P + '% up to ' + P + ' stacks', 'i'), str: true, words: 'for each attack Elude dodged, 6 s each',
+        points: [{ id: 'max', label: 'six stacks', x: 6 }, { id: 'one', label: 'one stack', x: 1 }] }],
+    'Rift Torrent': [{ kind: 'damage', how: 'base', re: new RegExp('deals ' + P + '% Extra Damage for each enemy', 'i'), str: true, words: 'for each enemy under Rift Surge, while Limbo is in the rift',
+      points: [{ id: 'three', label: 'three enemies', x: 3 }, { id: 'one', label: 'one enemy', x: 1 }, { id: 'six', label: 'six enemies', x: 6 }] }],
+    'Conductive Sphere': [{ kind: 'damage', how: 'element', type: 'Electricity', only: 'gun', re: new RegExp('\\+' + P + '% Electricity Damage', 'i'), str: true, assumed: true, words: 'shots that pass through Arcsphere only; their sure Electricity status is not counted' }]
+  };
+  // Augments that change a weapon in some other way, in words.
+  const AUGMENT_NOTES = {
+    'Empowered Quiver': 'Empowered Quiver gives allies on Dashwire +100% critical damage; Ivara herself does not get it.',
+    'Piercing Navigator': 'Piercing Navigator: the projectile you steer gains +50% critical chance for each enemy it hits, to +250%; only that shot.',
+    'Rousing Plunder': 'Rousing Plunder: the wiki gives Plunder a flat +100% Corrosive with it, where the words say 50%; Plunder is counted without it.',
+    'Hall of Malevolence': 'Hall of Malevolence makes the doppelgangers stronger with each kill (to +50%); your own weapon is the same.',
+    'Radiant Finish': 'Radiant Finish: blinded enemies take +300% finisher damage (x4 at 100% Ability Strength), multiplying other finisher bonuses; not counted.',
+    'Savage Silence': 'Savage Silence: silenced enemies take +300% finisher damage, multiplying other finisher bonuses; not counted.',
+    'Spectral Spirit': 'Spectral Spirit lets weapons apply Doom, which stores part of each hit and lets it out later; the hit itself is not raised.',
+    'Ballistic Bullseye': 'Ballistic Bullseye adds final critical chance to Ballistic Battery\'s shot; not counted.',
+    'Primal Rage': 'Primal Rage is for the Iron Staff (an exalted weapon), counted with exalted weapons later.',
+    'Enraged': 'Enraged is for Hysteria\'s claws (an exalted weapon), counted with exalted weapons later.',
+    'Razorwing Blitz': 'Razorwing Blitz is for Razorwing\'s weapons (exalted), counted with exalted weapons later.',
+    'Chromatic Blade': 'Chromatic Blade is for Exalted Blade, counted with exalted weapons later.'
+  };
+  // mods: the Warframe's fitted mods, [{ name, text (its words at the rank fitted) }]; strengthOf(ability name) -> the
+  // build's Ability Strength for that ability (1 = 100%), or ctx.strength for all. -> buffs shaped as abilityBuffs's.
+  function augmentBuffs(mods, ctx) {
+    const out = [];
+    for (const md of mods || []) {
+      const name = md && String(md.name || ''), rules = AUGMENT_RULES[name];
+      if (!rules) continue;
+      const text = String(md.text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+      const of = /^\s*([A-Z][\w' ]+?) Augment\s*:/.exec(text);
+      const s0 = ctx && typeof ctx.strengthOf === 'function' && of ? Number(ctx.strengthOf(of[1])) : NaN;
+      const strength = s0 > 0 ? s0 : ctx && Number(ctx.strength) > 0 ? Number(ctx.strength) : 1;
+      for (const eff of rules) {
+        const m = eff.re.exec(text);
+        if (!m || !(Number(m[1]) > 0)) continue;
+        const one = Number(m[1]) / 100 * (eff.str ? strength : 1), clip = v => (eff.cap != null && v > eff.cap ? eff.cap : v);
+        const points = (eff.points || []).map(p => ({ id: p.id, label: p.label, amount: clip(one * (p.x != null ? p.x : 1)), type: p.type || eff.type || '' }));
+        const first = points[0];
+        const b = { id: 'aug|' + name + '|' + (eff.key || eff.kind), ability: name, augment: true, of: of ? of[1] : '', helminth: false, kind: eff.kind, how: eff.how,
+          amount: first ? first.amount : clip(one), type: first ? first.type : eff.type || '', only: eff.only || '', assumed: !!eff.assumed, enemy: !!eff.enemy,
+          words: HOW_WORDS[eff.how] + (eff.words ? '; ' + eff.words : '') + (eff.str ? '' : '; not raised by Ability Strength'), src: WIKI + encodeURIComponent(name.replace(/ /g, '_')).replace(/%27/g, "'") };
+        if (points.length > 1) { b.points = points; b.point = first.id; }
+        out.push(b);
+      }
+    }
     return out;
   }
   // A buff's amount and type at the point chosen, for melee or not.
@@ -481,13 +573,15 @@
   // melee alone is left out for a gun). Faction buffs add to one another, final ones and vulnerabilities multiply one
   // another, and all multiply; base ones add to the damage mods; speed, multishot and reload add up like their mods.
   function buffSum(buffs, opts) {
-    const melee = !!(opts && opts.melee);
+    const melee = !!(opts && opts.melee), slot = (opts && opts.slot) || '';
     let faction = 0, mult = 1, rate = 0, base = 0, crit = 0, critMod = 0, critDmg = 0, critDmgFinal = 1, physical = 0, multishot = 0, status = 0, reload = 0, critFlat = 0, head = 0, weak = 0;
     const extra = {};
     for (const b of buffs || []) {
       if (!b || !b.on) continue;
       if (b.only === 'melee' && !melee) continue;
       if (b.only === 'gun' && melee) continue;
+      // (Wave E round 2) An augment for one kind of gun: opts.slot 'primary' or 'secondary' (left out when not given).
+      if ((b.only === 'primary' || b.only === 'secondary') && (melee || slot !== b.only)) continue;
       const at = buffAt(b, melee), a = at.amount;
       if (!(a > 0)) continue;
       if (b.kind === 'fireRate') rate += a;
@@ -545,7 +639,7 @@
     return list.slice().sort(byName);
   }
 
-  const api = { cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  const api = { cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

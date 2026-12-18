@@ -43,7 +43,8 @@
       return flatName ? { stat: flatName, value: Number(m[1]), flat: true } : null;
     }
     const v = Number(m[1]) / 100;
-    if (element && /^(Heat|Cold|Electricity|Toxin|Impact|Puncture|Slash|Blast|Radiation|Gas|Magnetic|Viral|Corrosive|Tau)$/.test(rest)) {
+    // (Wave E round 2) The Sensate mods write "+90% <DT_SENTIENT_COLOR>Tau Damage": the word "Damage" after a tagged element.
+    if (element && /^(Heat|Cold|Electricity|Toxin|Impact|Puncture|Slash|Blast|Radiation|Gas|Magnetic|Viral|Corrosive|Tau)(?: Damage)?$/.test(rest)) {
       return { stat: PHYSICAL.includes(element) ? 'physical' : 'element', type: element, value: v };
     }
     // Bonuses bound to a kind of weapon (auras: "Squad receives +27% Rifle Damage"). Which weapons count as rifles for
@@ -155,6 +156,8 @@
   // has no setting for (armor, energy), so one stack stands for the cap.
   //   frac: the rank as a share of the top rank (for a rule whose text carries no number).
   const N = '(\\d+(?:\\.\\d+)?)';
+  // (Wave E round 2) Any of these openings, also after an "On ...:" trigger written in the same string.
+  const anyOf = list => new RegExp('^(?:On [^:]+: ?)?(?:' + list.join('|') + ')');
   const ARCANE_RULES = [
     [new RegExp('^On Melee Hit: Gain ' + N + '% Critical Chance on your next Heavy Attack, up to ' + N + '%'), m => ['Melee hits before a heavy attack', Math.round(m[2] / m[1]), [{ stat: 'critChanceHeavyExtra', value: m[1] / 100 }]]],
     [new RegExp('^Gain ' + N + '% Melee Damage for every 200 current Shields, up to ' + N + '%'), m => ['Shields, per 200', Math.round(m[2] / m[1]), [{ stat: 'damage', value: m[1] / 100 }]]],
@@ -217,6 +220,66 @@
     // whose text names headshots or weak points was read against this list on 2026-12-02. Combat Reload: a shotgun's
     // reload speed when enough of a shot's pellets are headshots (counted with weak point hits).
     [new RegExp('^If ' + N + ' pellets are headshots, increase reload speed by \\+' + N + '% for ' + N + 's'), m => ['Headshots with ' + m[1] + ' pellets of a shot', 1, [{ stat: 'reloadSpeed', value: m[2] / 100 }]]],
+    // ---- (Wave E round 2, 2026-12-18) Mods for one weapon and the arcanes left over, each from its wiki page (read
+    // that day; the sources and what is assumed: pantheon-notes developer\weapon-mods-r2.md). ----
+    // Enemies that explode on death (Acid Shells, Thermagnetic Shells, Vulcan Blitz; Combustion Beam; Entropy
+    // Detonation on a lethal ground finisher): a flat amount plus a share of the dead enemy's max health, around it, with
+    // falloff to nothing at the edge. Their damage goes to other enemies, so it is a figure per kill (onDeath), not part
+    // of a hit on one target. Thermagnetic Shells' health share is Blast by the wiki's table (its text says Magnetic).
+    // Combustion Beam: no type, a radius of 3 m a rank (18 m at the top), raised only by faction and vulnerability.
+    [new RegExp('^Enemies explode on death, dealing ' + N + ' (\\w+) Damage \\(\\+' + N + '% Enemy Max Health\\) in a ' + N + 'm radius'), m => ['', 0, [{ stat: 'onDeath', type: m[2], flat: Number(m[1]), health: m[3] / 100, healthType: m[2] === 'Magnetic' ? 'Blast' : m[2], radius: Number(m[4]), when: 'kill' }]]],
+    [new RegExp('^Enemies killed explode, dealing ' + N + ' Damage shortly after death'), (m, frac) => ['', 0, [{ stat: 'onDeath', type: '', flat: Number(m[1]), health: 0, radius: Math.round(18 * frac), when: 'kill' }]]],
+    [/^Lethal ground attacks cause enemies to explode dealing \+([\d,]+)/, m => ['', 0, [{ stat: 'onDeath', type: 'Blast', flat: Number(m[1].replace(/,/g, '')), health: 0, radius: 0, when: 'lethal ground finisher' }]]],
+    [new RegExp('^\\(\\+' + N + '% Enemy Max Health\\) Blast Damage$'), m => ['', 0, [{ stat: 'onDeathHealth', value: m[1] / 100 }]]],
+    [new RegExp('^in a ' + N + 'm radius\\.?$'), m => ['', 0, [{ stat: 'onDeathRadius', value: Number(m[1]) }]]],
+    // Death Sender, Exploitation, Final Mercy: weak point damage against an enemy open to a Mercy kill, taken as added
+    // to Weak Point Damage mods (the pages do not say).
+    [new RegExp('^\\+' + N + '% Weakpoint Damage to enemies open to Mercy Kills'), m => ['Target open to a Mercy kill', 1, [{ stat: 'weakPointDamage', value: m[1] / 100 }]]],
+    // Clip Delegation (wiki): each shot that lands adds a stack for the next magazine, at most 15 (+225%); pellets and
+    // punch through add none. Taken as added to the multishot and status chance mods.
+    [new RegExp('^On Reload: Next Magazine has Status Chance and Multishot increased by ' + N + '% per shot landed with current Magazine\\. Max ' + N + ' stacks'), m => ['Shots landed with the last magazine', Number(m[2]), [{ stat: 'statusChance', value: m[1] / 100 }, { stat: 'multishot', value: m[1] / 100 }]]],
+    // Prototype Shock Coils (wiki): Electricity like an elemental mod, and a 20% roll per shot for an Electricity
+    // status of its own that status chance mods raise (procOnHit, scaled).
+    [new RegExp('^Adds \\+' + N + '% Electric damage, and shots have a ' + N + '% base chance to apply extra Electric status'), m => ['', 0, [{ stat: 'element', type: 'Electricity', value: m[1] / 100 }, { stat: 'procOnHit', type: 'Electricity', value: m[2] / 100, scaled: true }]]],
+    // Burning Hate (wiki): status damage multiplied on an enemy with a Heat status ("multiplicative with Melee
+    // Elementalist and the faction bonus").
+    [new RegExp('^When Hate damages enemies inflicted with Heat Status, they become vulnerable to ' + N + '% more Status Damage'), m => ['Target has a Heat status', 1, [{ stat: 'statusDamageFinal', value: m[1] / 100 }]]],
+    // Precision Strike (wiki): reload = base / (1 + bonus), after a direct grenade hit.
+    [new RegExp('^Hitting an enemy directly with the grenade increases Reload Speed by ' + N + '%'), m => ['Direct grenade hit', 1, [{ stat: 'reloadSpeed', value: m[1] / 100 }]]],
+    // Volatile Variant: punch through counts; the barbs' explosion gets +50% status chance, which is the explosion's alone.
+    [new RegExp('^Shots have \\+' + N + ' Punch Through and barbs explode instantly'), m => ['', 0, [{ stat: 'punchThrough', value: Number(m[1]) }, { stat: 'notModelled', value: 0 }]]],
+    // Amalgam Argonak Metal Auger (wiki): armour off per hit, added to Shattering Impact's.
+    [new RegExp('^Damage from Daggers reduces Armor by ' + N), m => ['', 0, [{ stat: 'armorPerHit', value: Number(m[1]) }]]],
+    // Primary Compression (wiki): aiming shrinks the explosion to x0.2; for each metre of radius lost, +100% damage,
+    // multiplying the other bonuses ("multiplicative ... such as Serration"), and +5.5% ammo efficiency. The radius is
+    // the weapon's explosion's (the wiki's attack table), raised by radius mods (assumed: the page's Artemis Bow note).
+    [new RegExp('^On aim: x' + N + ' explosion radius, \\+' + N + '% damage and \\+' + N + '% ammo efficiency for every 1m radius lost'), m => ['Aiming', 1, [{ stat: 'compression', keep: Number(m[1]), value: m[2] / 100, efficiency: m[3] / 100 }]]],
+    // Shotgun Chipflip (wiki, reworked 2026-12-16): critical chance after a weak point hit, critical damage after a body
+    // hit, each with enough pellets; "additive to mods such as Blunderbuss and Ravage".
+    [new RegExp('^Weak Point hits with ' + N + ' pellets: \\+' + N + '% Critical Hit Chance'), m => ['Weak point hit with ' + m[1] + ' pellets', 1, [{ stat: 'critChance', value: m[2] / 100 }]]],
+    [new RegExp('^Non-Weak Point hits with ' + N + ' pellets: \\+' + N + '% Critical Hit Damage'), m => ['Body hit with ' + m[1] + ' pellets', 1, [{ stat: 'critDamage', value: m[2] / 100 }]]],
+    // Primary Darkshot: critical chance while invisible after damaging Overguard (taken as added to the mods'; the page
+    // does not say).
+    [new RegExp('^On Player Invisible upon damaging Overguard: \\+' + N + '% Critical Chance'), m => ['Invisible, after damaging Overguard', 1, [{ stat: 'critChance', value: m[1] / 100 }]]],
+    // Secondary Dauntless (wiki): each hit spends 18 of your Overguard for 2 x 18 = 36 base damage, spread over the
+    // weapon's own types (assumed).
+    [new RegExp('^Consume ' + N + ' Overguard per hit to increase weapon\'s base damage by ' + N + '% of consumed Overguard'), m => ['Overguard of yours to spend', 1, [{ stat: 'baseFlat', value: m[1] * m[2] / 100 }]]],
+    // Melee Scourge (wiki): each melee hit has the chance to land 7 random statuses while the combo is low (the page:
+    // 6x and over stops it, the text says 5x).
+    [new RegExp('^On Melee Hit: ' + N + '% chance to apply ' + N + ' random Status Effects as long as Combo Count is less than ' + N + 'x'), m => ['Combo under ' + m[3] + 'x', 1, [{ stat: 'procRandomHit', value: m[1] / 100, count: Number(m[2]) }]]],
+    // Akimbo Slip Shot: ammo efficiency while sliding or aim gliding (dual pistols, by the arcane's fit).
+    [new RegExp('^While sliding or aim gliding: Gain ' + N + '% ammo efficiency'), m => ['Sliding or aim gliding', 1, [{ stat: 'ammoEfficiency', value: m[1] / 100 }]]],
+    // How a weapon handles, or what another of your items gets, not what a hit deals.
+    [anyOf(['Rifle kills add ' + N + '% Falloff Distance', 'Flak now bounces', 'Weak Point hits apply Void Status effect', 'While blocking, redirect', 'Killing a flying enemy creates a lightning trap', 'Increase max stacks of Puncture Status',
+      'Melee kills apply\\s+Blast Status Effect and stagger', '\\+' + N + '% Status and Critical Chance for Secondary Weapon', 'For ' + N + 's, Weak Point kills restore', 'Battery Recharge Delay is reduced', '\\+' + N + '% Ability Efficiency and \\+' + N + '% Ability Strength on the next Ability',
+      '\\+' + N + 's Aim Glide/Wall Latch Duration', '\\+' + N + ' Energy Rate for', N + '% chance to pull enemies within']), () => ['', 0, [{ stat: 'utility', value: 0 }]]],
+    // Understood, with no model here: another attack or fire mode (Sentient Barrage's and Wild Frenzy's alt-fire,
+    // Static Discharge's heavy attack around you, Energy Channel's stored energy, Bursting Mass, Vile Discharge, Avenging
+    // Truth, Power Throw's throw, Exodia Contagion and Epidemic), damage to the enemies around (Exodia Force, Pax Seeker,
+    // the Residual zones), the target's own weakness (Sentient Incision). Said in words.
+    [anyOf(['Discharge from Alt-Fire now has infinite', 'Heavy Attacks electrify nearby enemies', 'Converts ' + N + '% of Energy used to up to', 'The infested mass accumulates', 'Damage is accumulated up to', 'Blocking absorbs ' + N + '% of incoming damage',
+      'Melee while Aim Gliding launches a projectile', 'After a Bullet Jump or Double Jump', 'Slam emits a shockwave', N + '% chance to deal ' + N + '% Weapon Damage to enemies within', N + ' projectiles burst from the target',
+      N + '% chance to (?:spawn|create) (?:volatile hives|a frigid mist|an electrified spike|pool of toxic blood)']), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
     // Understood, not counted: Eximus Advantage works only on Eximus enemies (the target's kind is not one Pantheon
     // knows); Deadly Maneuvers lasts two shots after a dodge; Tenacious Bond needs the companion's own critical chance.
     [new RegExp('^Headshots on Eximus enemies increase |^On Dodge, gain ' + N + '% Headshot Critical Chance for your next|^Headshot kills reduce Companion Recovery timer'), () => ['', 0, [{ stat: 'notModelled', value: 0 }]]],
@@ -303,6 +366,9 @@
         else out.unknown.push(line);
       }
     });
+    // (Wave E round 2) Entropy Detonation writes its explosion over three strings: the health share and the radius join it.
+    const blast = out.always.find(e => e.stat === 'onDeath');
+    if (blast) for (const e of out.always) { if (e.stat === 'onDeathHealth') { blast.health = e.value; blast.healthType = blast.type; } else if (e.stat === 'onDeathRadius') blast.radius = e.value; }
     return out;
   }
   // How many times a conditional's effects count under the build's conditions (0 = not at all).
@@ -371,7 +437,10 @@
     utility: 'handling', syndicateBurst: 'handling', lifeSteal: 'handling', energyRate: 'handling', energy: 'handling', bounce: 'handling', channelingDamage: 'handling',
     comboGainChance: 'not worked out', notModelled: 'not worked out'
   };
-  const SPECIAL_STATS = ['element', 'physical', 'faction', 'damagePerStatusType', 'procOnCrit', 'procOnProc', 'firstShotDamage', 'lastShotDamage', 'damageOnProc', 'procRandom', 'damageOnHit', 'procCombined'];
+  const SPECIAL_STATS = ['element', 'physical', 'faction', 'damagePerStatusType', 'procOnCrit', 'procOnProc', 'firstShotDamage', 'lastShotDamage', 'damageOnProc', 'procRandom', 'damageOnHit', 'procCombined',
+    // (Wave E round 2) An explosion when an enemy dies (a figure per kill), a status of its own on a hit, random statuses on
+    // a hit, Primary Compression, flat base damage.
+    'onDeath', 'onDeathHealth', 'onDeathRadius', 'procOnHit', 'procRandomHit', 'compression', 'baseFlat'];
   // One mod (or arcane: kind 'arcane') at its top rank, line by line. Each line: { how, stat, text, trigger } with how =
   //   'counted'       always part of the numbers
   //   'set'           part of the numbers when you set its condition (on-kill stacks for a mod, stacks for an arcane)
@@ -383,6 +452,12 @@
   // 'partly' (some lines counted, some not), 'not counted' (nothing reaches the numbers), 'empty' (no text).
   function auditMod(mod, kind) {
     const levels = (mod && mod.levelStats) || [];
+    // (Wave E round 2) An Amp's arcanes are read by the Amp's own maths (PantheonAmp.arcaneEffects, wave F): what it
+    // reads counts there when switched on.
+    if (kind === 'arcane' && levels.length && arcaneType(mod) === 'Amp' && typeof PantheonAmp !== 'undefined' && PantheonAmp.arcaneEffects) {
+      const fx = PantheonAmp.arcaneEffects((levels[levels.length - 1].stats || []).map(x => String(x).replace(/<[^>]+>/g, '')));
+      if (fx.effects.length || fx.convert.length) return { name: (mod && mod.name) || '', verdict: 'set', lines: fx.effects.map(e => ({ how: 'set', stat: e.key, trigger: fx.trigger })).concat(fx.convert.map(c => ({ how: 'set', stat: 'convert' + c.to, trigger: fx.trigger }))) };
+    }
     const fx = modEffects(mod, Math.max(0, levels.length - 1));
     const lines = [];
     const howOf = e => SPECIAL_STATS.includes(e.stat) || e.stat in SUM_ZERO ? 'counted' : (READ_ONLY[e.stat] || 'not worked out');
@@ -507,7 +582,10 @@
     slideCritChance: 0, finisherDamage: 0, extraComboChance: 0, comboOnBleed: 0, range: 0, armorPerHit: 0,
     tennokai: 0, tennokaiDamage: 0, tennokaiCritDamage: 0, tennokaiStatusChance: 0, tennokaiChance: 0, tennokaiEvery: 0,
     // (Flat status chance points and rounds; ammo used per shot.)
-    statusChanceFlat: 0, magazineFlat: 0, ammoEfficiency: 0 };
+    statusChanceFlat: 0, magazineFlat: 0, ammoEfficiency: 0,
+    // (Wave E round 2) A multiplier on status damage (Burning Hate), and the elements and second hits of the Warframe
+    // augments (Thermal Transfer's Blast, Gastroparesis's Gas ...).
+    statusDamageFinal: 0, elemBlast: 0, elemGas: 0, elemMagnetic: 0, extraGas: 0, extraBlast: 0, extraMagnetic: 0 };
   const WEAK_STATS = ['weakPointDamage', 'weakPointCritChance', 'headshotMultiplier', 'headshotDamage', 'bodyshotDamage', 'multishotLocked'];
 
   // build: { weapon, mods: [{ mod, rank }] (8 slots; a riven is a mod made by PantheonRiven.toMod),
@@ -558,6 +636,8 @@
     // (Jade carries two auras: build.aura2.)
     if (build.aura2 && build.aura2.mod) slots.push({ mod: build.aura2.mod, rank: build.aura2.rank, index: 13, kind: 'aura' });
     const ruleProcs = []; let firstShot = 0; const lastShots = [];
+    // (Wave E round 2) Explosions when an enemy dies, Primary Compression, flat base damage (Secondary Dauntless).
+    const deathBlasts = []; let compression = null, baseFlat = 0;
     const unmet = Array.isArray(build.unmet) && build.unmet.length ? new Set(build.unmet) : null, left = [];
     const fstats = build.frameStats || null, fromFrame = [];
     const myClass = weaponClass(w);
@@ -597,6 +677,11 @@
         if (e.ofEnergy != null && fstats && Number.isFinite(Number(fstats.energy))) { amount = Math.min(e.value, e.ofEnergy * Number(fstats.energy) / 100); fromFrame.push(slot.mod.name); }
         const v = amount * (times || 1) * (isBow && e.bowFactor ? e.bowFactor : 1);
         if (e.stat === 'procCombined') { ruleProcs.push(Object.assign({}, e, { value: Math.min(1, e.value) })); return; }
+        if (e.stat === 'procOnHit' || e.stat === 'procRandomHit') { ruleProcs.push(Object.assign({}, e, { value: e.value * (times || 1) })); return; }
+        if (e.stat === 'onDeath') { deathBlasts.push(Object.assign({ name: slot.mod.name }, e)); return; }
+        if (e.stat === 'onDeathHealth' || e.stat === 'onDeathRadius') return;
+        if (e.stat === 'compression') { compression = { name: slot.mod.name, value: e.value * (times || 1), keep: e.keep, efficiency: e.efficiency }; return; }
+        if (e.stat === 'baseFlat') { baseFlat += v; return; }
         if (e.stat === 'procOnCrit' || e.stat === 'procOnProc' || e.stat === 'damageOnProc' || e.stat === 'procRandom' || e.stat === 'damageOnHit') { ruleProcs.push(Object.assign({}, e, { value: e.value * (times || 1) })); return; }
         if (e.stat === 'firstShotDamage') { firstShot += v; return; }
         if (e.stat === 'lastShotDamage') { lastShots.push({ value: v, minMagazine: e.minMagazine || 0 }); return; }
@@ -632,7 +717,7 @@
         if (stacks > 0) c.effects.forEach(e => apply(e, stacks));
         // (s57, redesign) Every triggered part counted, with its trigger and stacks: the Build page names them under
         // each figure (the owner: each figure must say what it counts).
-        if (stacks > 0 && c.effects.length) triggeredOn.push({ name: slot.mod.name, trigger: c.trigger, stacks: Math.round(stacks * 100) / 100, of: c.stacks, fightOnly: c.effects.every(e => /^(procCombined|procOnCrit|procOnProc|procRandom|damageOnProc)$/.test(e.stat)) });
+        if (stacks > 0 && c.effects.length) triggeredOn.push({ name: slot.mod.name, trigger: c.trigger, stacks: Math.round(stacks * 100) / 100, of: c.stacks, fightOnly: c.effects.every(e => /^(procCombined|procOnCrit|procOnProc|procRandom|damageOnProc|procOnHit|procRandomHit|statusDamageFinal)$/.test(e.stat)) });
         (c.unknown || []).forEach(line => unknown.push(slot.mod.name + ': ' + line));
         // (s54) A mod's triggered part that is understood but left out because its setting is not ticked: named with
         // the setting that counts it. (It used to be listed with the lines Pantheon cannot read, as having "no
@@ -641,6 +726,17 @@
       }
       fx.unknown.forEach(line => unknown.push(slot.mod.name + ': ' + line));
     });
+    // (Wave E round 2) Flat base damage (Secondary Dauntless: 36 a hit) is the weapon's own damage made larger, so every
+    // part of the hit grows with it: a factor on the whole hit. Primary Compression: for each metre of explosion radius
+    // lost (0.8 of it), its bonus, multiplying the rest (wiki), and its ammo efficiency.
+    if (baseFlat > 0 && baseTotal > 0) sum.finalDamage = (1 + sum.finalDamage) * (1 + baseFlat / baseTotal) - 1;
+    let compressed = null;
+    if (compression) {
+      const radius = Number(w.aoeRadius) > 0 ? Number(w.aoeRadius) * (1 + Math.max(-0.9, sum.blastRadius || 0)) : 0;
+      const lost = radius * (1 - (compression.keep || 0));
+      compressed = { name: compression.name, radius, lost, bonus: compression.value * lost, efficiency: compression.efficiency * lost };
+      if (lost > 0) { sum.finalDamage = (1 + sum.finalDamage) * (1 + compressed.bonus) - 1; sum.ammoEfficiency += compressed.efficiency; }
+    }
     // Magazine edges, counted with the other triggers: the bonus of the first (or last) shot spread over the magazine.
     if (conds.triggered && w.magazineSize) {
       const mag = Math.max(1, Math.round(Number(w.magazineSize) * (1 + sum.magazine)));
@@ -746,11 +842,11 @@
     // (Narin's Sangodae: an extra hit of Cold worth a share of the whole hit.)
     // (s52) An ability's damage of one type: like an elemental mod (a share of the base damage, raised by the damage
     // mods and multipliers as the rest is), then a second hit as a share of the whole hit before any second hit.
-    for (const t of ['Viral', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Corrosive']) { const sh = sum['elem' + t]; if (sh > 0 && baseTotal > 0) perType[t] = (perType[t] || 0) + baseTotal * sh * mult * (1 + sum.finalDamage); }
+    for (const t of ['Viral', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Corrosive', 'Blast', 'Gas', 'Magnetic']) { const sh = sum['elem' + t]; if (sh > 0 && baseTotal > 0) perType[t] = (perType[t] || 0) + baseTotal * sh * mult * (1 + sum.finalDamage); }
     perShot = Object.values(perType).reduce((a, b) => a + b, 0);
     const hitBeforeExtras = perShot;
     if (sum.extraCold && perShot) { perType.Cold = (perType.Cold || 0) + perShot * sum.extraCold; perShot = Object.values(perType).reduce((a, b) => a + b, 0); }
-    for (const t of ['Void', 'Toxin', 'Viral', 'Heat', 'Electricity', 'Radiation', 'Corrosive']) { const sh = sum['extra' + t]; if (sh > 0 && hitBeforeExtras > 0) perType[t] = (perType[t] || 0) + hitBeforeExtras * sh; }
+    for (const t of ['Void', 'Toxin', 'Viral', 'Heat', 'Electricity', 'Radiation', 'Corrosive', 'Gas', 'Blast', 'Magnetic']) { const sh = sum['extra' + t]; if (sh > 0 && hitBeforeExtras > 0) perType[t] = (perType[t] || 0) + hitBeforeExtras * sh; }
     perShot = Object.values(perType).reduce((a, b) => a + b, 0);
 
     const multishot = (Number(w.multishot) || 1) * (1 + sum.multishot);
@@ -917,7 +1013,7 @@
 
     return {
       baseTotal, preTotal, preTypes: types, perType, perShot, multishot, critChance, critMultiplier, avgCrit, statusChance, fireRate, arsenalFireRate, chargeTime: chargeTime ? chargeTime / Math.max(0.05, 1 + sum.fireRate + sum.chargeRate) : 0, ammoCost,
-      magazine, reload, statusWeights, factions, damageBonus: sum.damage, damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
+      magazine, reload, statusWeights, factions, damageBonus: sum.damage, damageFactor: mult, conditionOverload: { bonus: coBonus, mode: coOn ? coRule.mode : 'none', share: coOn ? coShare : 0, fixed: coOn ? coRule.fixed : null, why: coRule.why }, statusDuration: sum.statusDuration, statusDamage: sum.statusDamage, statusDamageFinal: sum.statusDamageFinal, statusModFactor: Math.max(0, 1 + sum.statusChance), deathBlasts, compression: compressed, bleedDamage: sum.bleedDamage, bleedDuration: sum.bleedDuration, finalMultiplier: 1 + sum.finalDamage, dotExtra: sum.dotExtra, punchThroughAdded: sum.punchThrough, blastRadius: sum.blastRadius, fireRateLocked,
       // (The weapon's own punch through comes from the wiki table when the page has it: build.weaponPunchThrough.)
       punchThrough: (Number(build.weaponPunchThrough) || 0) + sum.punchThrough, punchThroughKnown: build.weaponPunchThrough != null,
       // (Statuses applied on every projectile whatever the status chance: Narin's Sangodae gives one Cold.)
@@ -928,7 +1024,7 @@
       weak, aimFactor, multishotLocked: !!sum.multishotLocked,
       // (strikeFactor: hits per attack, above 1 with Melee Duplicate. nextShotMultiplier: on one shot only, kept apart.)
       strikeFactor, nextShotMultiplier: sum.nextShotMultiplier,
-      slide, meleeExtra, armorPerHit: meleeExtra ? meleeExtra.armorPerHit : 0,
+      slide, meleeExtra, armorPerHit: meleeExtra ? meleeExtra.armorPerHit : (sum.armorPerHit || 0),
       // (magazineShots: shots a magazine lasts with ammo efficiency. conflicts: fitted mods the game does not allow together.)
       magazineShots, ammoEfficiency, conflicts: modConflicts(slots.filter(s => s && s.kind === 'mod').map(s => s.mod)),
       burstDps: perShot * multishot * avgCrit * fireRate * aimFactor * strikeFactor,
@@ -1616,6 +1712,12 @@
   // Nukor 16 -> 20.5). A bond mod's gift waits for something about the companion (`needs`): Pantheon counts it as
   // met and says so, as it cannot work out the companion's critical chance or Overshields.
   const GEAR_GIFTS = [
+    // (Wave E round 2) Mark of the Beast, on a glaive: after six melee kills in 6 s, critical and status chance for the
+    // secondary weapon, "additive with Primed Pistol Gambit and Sure Shot" (wiki). It waits on those kills: Pantheon
+    // cannot tell, so it is counted and the page says so.
+    { re: /On (\d+) Melee Kills within (\d+(?:\.\d+)?)s: \+(\d+(?:\.\d+)?)% Status and Critical Chance for Secondary Weapon for (\d+(?:\.\d+)?)s/i, fits: w => w.productCategory === 'Pistols',
+      sum: m => ({ critChance: Number(m[3]) / 100, statusChance: Number(m[3]) / 100 }), words: m => '+' + m[3] + '% critical and status chance on the secondary weapon',
+      needs: m => m[1] + ' melee kills within ' + m[2] + ' s (it lasts ' + m[4] + ' s)', met: () => null },
     { re: /\+(\d+(?:\.\d+)?)% Fire Rate for Secondary Weapons/i, fits: w => w.productCategory === 'Pistols', sum: m => ({ fireRate: Number(m[1]) / 100 }), words: m => '+' + m[1] + '% fire rate on secondary weapons' },
     { re: /\+(\d+(?:\.\d+)?)% Reload Speed on Shotguns/i, fits: (w, cls) => cls === 'Shotgun', sum: m => ({ reloadSpeed: Number(m[1]) / 100 }), words: m => '+' + m[1] + '% reload speed on shotguns' },
     { re: /If the Companion exceeds (\d+(?:\.\d+)?) Max Shields or Overshields then your fire rate is increased (\d+(?:\.\d+)?)%/i, fits: w => !isMelee(w), sum: m => ({ fireRate: Number(m[2]) / 100 }), words: m => '+' + m[2] + '% fire rate',

@@ -23,6 +23,12 @@
   // weapon: DE ExportWeapons record; entry: weapon-attacks.json record or undefined.
   // -> { modes: [{ name, fromDe, attacks: [{ name, weapon (a DE-shaped record for this attack), shotType, falloff }] }], notes: [] }
   // or null when the weapon has a single attack (or is not a gun).
+  // (Wave E round 2) The explosion radius of an attack group (the wiki's falloff EndRange of its area attack), for
+  // Primary Compression.
+  function aoeFacts(g) {
+    const r = Math.max(0, ...g.filter(x => x.src.shotType === 'AoE' && x.src.falloff && Number(x.src.falloff.EndRange) > 0).map(x => Number(x.src.falloff.EndRange)));
+    return r > 0 ? { aoeRadius: r } : {};
+  }
   function splitAttacks(weapon, entry) {
     // (s54) A Necramech's own gun (the Arquebex) is filed as a special item in the game data, and fires like a gun: the
     // game's Arsenal lists its direct hit and its Radial Attack apart (read in the game, 2026-11-30).
@@ -116,7 +122,7 @@
             criticalChance: pick('critChance', weapon.criticalChance), criticalMultiplier: pick('critMultiplier', weapon.criticalMultiplier),
             procChance: pick('statusChance', weapon.procChance), multishot: pick('multishot', weapon.multishot || 1),
             fireRate: fromDe ? weapon.fireRate : (g[0].src.fireRate != null ? Number(g[0].src.fireRate) : weapon.fireRate)
-          }, groundFacts(a.src), ownFacts(a.src), coFacts(a, ai, g))
+          }, groundFacts(a.src), ownFacts(a.src), coFacts(a, ai, g), aoeFacts(g))
         };
       });
       return { name: g[0].src.name || ('Mode ' + (gi + 1)), fromDe, attacks: out };

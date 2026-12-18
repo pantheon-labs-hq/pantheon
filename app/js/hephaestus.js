@@ -383,7 +383,7 @@ function forgeExtraSum(shardSum, buffs, w, gifts) {
   const out = Object.assign({}, shardSum || {});
   // (s54) What the loadout's other weapons and its companion give this weapon (PantheonWeapon.gearGifts).
   if (gifts && gifts.length) for (const [k, v] of Object.entries(PantheonWeapon.giftSum(gifts))) out[k] = (out[k] || 0) + v;
-  if (buffs && buffs.length && typeof PantheonLoadout !== 'undefined') for (const [k, v] of Object.entries(PantheonLoadout.buffSum(buffs, { melee: !!w && PantheonWeapon.isMelee(w) }))) out[k] = (out[k] || 0) + v;
+  if (buffs && buffs.length && typeof PantheonLoadout !== 'undefined') for (const [k, v] of Object.entries(PantheonLoadout.buffSum(buffs, { melee: !!w && PantheonWeapon.isMelee(w), slot: w && w.productCategory === 'LongGuns' ? 'primary' : w && w.productCategory === 'Pistols' ? 'secondary' : '' }))) out[k] = (out[k] || 0) + v;
   return out;
 }
 // (s52) What a weapon's Incarnon costs to install, against what the account holds, with a button that makes goals
@@ -2701,6 +2701,16 @@ function renderHephaestus() {
       maths.push(el('p', { class: 'dim' }, 'Slams: x' + fmt(r.slam.multiplier, 1) + ' weapon damage at the centre of a ' + (r.slam.radius || '?') + ' m area' + (r.slam.slamDamage ? ', slam damage +' + pct(r.slam.slamDamage) : '') + '. The heavy slam is before weaknesses and armour.'));
     }
 
+    // (Wave E round 2) Explosions when an enemy dies (Acid Shells, Vulcan Blitz ...), and Primary Compression.
+    if (r.deathBlasts && r.deathBlasts.length) {
+      out.push(el('h2', {}, 'When an enemy dies'), el('div', { class: 'figures' }, ...r.deathBlasts.map(d => card(d.name,
+        fmt(d.flat, 0) + (d.type ? ' ' + d.type : '') + (d.health ? ' + ' + pct(d.health) + ' of its max health' + (d.healthType && d.healthType !== d.type ? ' as ' + d.healthType : '') : ''),
+        (d.when === 'kill' ? 'on each kill' : 'on a ' + d.when) + (d.radius ? ' · to enemies within ' + fmt(d.radius, 0) + ' m, less toward the edge' : '')))));
+      maths.push(el('p', { class: 'dim' }, 'An explosion when an enemy dies hits the enemies around it, not the one you are fighting, so it is a figure per kill and not part of the damage a second. Faction mods and damage vulnerability raise it (the wiki); other mods and critical hits do not. Not checked in the game.'));
+    }
+    if (r.compression) maths.push(el('p', { class: 'dim' }, r.compression.lost > 0
+      ? r.compression.name + ': aiming shrinks the explosion from ' + fmt(r.compression.radius, 1) + ' m to ' + fmt(r.compression.radius - r.compression.lost, 1) + ' m, so ×' + fmt(1 + r.compression.bonus, 2) + ' damage and +' + pct(r.compression.efficiency) + ' ammo efficiency (counted).'
+      : r.compression.name + ': this attack has no explosion radius in the wiki\'s table, so it gives nothing here.'));
     if (split && (split.modes.length > 1 || split.notes.length)) {
       const bits = [];
       if (split.modes.length > 1) {
