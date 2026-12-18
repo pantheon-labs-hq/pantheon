@@ -1095,6 +1095,7 @@ function forgeShareSection(idx, onAdded) {
       el('h3', {}, 'Add a build from a code'),
       paste, el('div', { class: 'row-actions' }, add), note,
       ...(typeof PantheonImportText !== 'undefined' ? forgeTextSection(idx, draw, onAdded) : []),
+      ...(typeof PantheonOverframe !== 'undefined' ? forgeOverframePageSection(idx, draw, onAdded) : []),
       ...(typeof PantheonOverframe !== 'undefined' ? forgeOverframeSection(idx, draw, onAdded, all) : [])].filter(Boolean));   // replaceChildren writes the word "null" for a null
   };
   forgeShare.redraw = draw;
@@ -1169,6 +1170,7 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
   area.value = forgeShare.ofText;
   area.addEventListener('input', () => { forgeShare.ofText = area.value; });
   const read = el('button', { class: 'btn btn-secondary', type: 'button', 'data-overframe-read': '', onclick: () => {
+    if (forgeOfPageFrom(forgeShare.ofText, idx, draw)) { forgeShare.ofRead = null; forgeShare.ofNote = 'That is the address of a build saved on Overframe: Pantheon reads its page under "Add a build from an Overframe link" above.'; forgeShare.ofText = ''; draw(); return; }
     const r = O.toBuild(O.parseLink(forgeShare.ofText), tbl, forgeOverframeCtx(idx));
     forgeShare.ofRead = r.ok ? r : null; forgeShare.ofNote = r.ok ? '' : r.error; draw();
   } }, 'Read the link');
@@ -1195,11 +1197,152 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
   const note = el('p', { class: 'dim', role: 'status' }, forgeShare.ofNote);
   out.push(note);
   return out;
-}function forgeTextSection(idx, draw, onAdded) {
+}
+// (2026-12-18) A build saved on Overframe, read from its page (the owner: "I want Pantheon to be able to read an
+// Overframe URL to determine the build ... If a 'checking your browser' comes up, render the browser for the user to
+// address it if that happens, and then continue when the overframe page loads."). The helper opens the one page the
+// player names in their own browser (helper/Pantheon.Overframe.psm1); PantheonOverframe.fromPage reads what the page
+// holds. The player sees what was read, and what was not matched, before anything is saved.
+const forgeOfPage = { url: '', busy: false, poll: null, job: null, read: null, note: '', name: '', saved: null, started: 0 };
+function forgeOfPageCtx(idx) {
+  const base = forgeOverframeCtx(idx);
+  const ups = forgeList('ExportUpgrades'), byName = new Map(), nameById = new Map();
+  for (const m of ups.concat(idx.arcanes || [])) { if (!m || !m.name) continue; const k = String(m.name).toLowerCase(); if (!byName.has(k)) byName.set(k, m.uniqueName); nameById.set(m.uniqueName, m.name); }
+  return Object.assign({}, base, {
+    nameOf: path => base.nameOf(path) || nameById.get(path) || '',
+    pathByName: name => byName.get(String(name || '').toLowerCase()) || null,
+    shardStat: tail => (typeof PantheonAccount !== 'undefined' && PantheonAccount.SHARD_BUFFS ? PantheonAccount.SHARD_BUFFS[tail] : null) || null
+  });
+}
+// Starts reading the page (again: open it even when Pantheon read it in the last 24 hours).
+async function forgeOfPageStart(idx, draw, again) {
+  const S = forgeOfPage;
+  if (S.busy) return;
+  const link = PantheonOverframe.pageLink(S.url);
+  if (!link.ok) { S.note = link.link ? 'That link carries the build in it: paste it under Overframe links below; Pantheon reads it without opening anything.' : 'Paste the address of a build saved on Overframe (overframe.gg/build/<number>/...).'; draw(); return; }
+  S.busy = true; S.read = null; S.saved = null; S.job = null; S.note = 'Opening the build page on Overframe\u2026'; S.started = Date.now();
+  draw();
+  try { await postJson('/api/overframe/read', { url: link.url, again: !!again }); }
+  catch (e) { S.busy = false; S.note = 'Pantheon could not read that page: ' + e.message; draw(); return; }
+  const tick = async () => {
+    let job = null;
+    try { job = await api('/api/overframe/read?frame=1'); } catch (e) { job = null; }
+    S.job = job;
+    if (job && job.running) { S.poll = setTimeout(tick, 900); draw(); return; }
+    S.busy = false; S.poll = null;
+    const res = job && job.result;
+    if (!job || job.state === 'failed') S.note = 'Reading the page failed' + (job && job.problem ? ': ' + job.problem : '.');
+    else if (!res || !res.ok) S.note = (res && res.problem) || 'Overframe\'s page could not be read.';
+    else {
+      const tbl = forgeOverframeTable(draw);
+      if (!tbl) { S.busy = true; S.poll = setTimeout(tick, 300); return; }   // (Pantheon's list of Overframe's numbers is still loading)
+      const r = PantheonOverframe.fromPage(res.page, tbl, forgeOfPageCtx(idx));
+      if (r.ok) { S.read = r; S.name = r.build.name; S.note = res.cached ? 'Read from the copy Pantheon kept of this page (under a day old). "Read again" opens the page anew.' : ''; }
+      else S.note = r.error + (r.changed ? ' Pantheon\'s reading of Overframe needs an update; until then, select the build on Overframe\'s page, copy it and paste it under "Add a build from text".' : '');
+    }
+    draw();
+  };
+  tick();
+}
+function forgeOverframePageSection(idx, draw, onAdded) {
+  const S = forgeOfPage;
+  forgeOverframeTable(draw);
+  if (S.auto && !S.busy) { S.auto = false; setTimeout(() => forgeOfPageStart(idx, draw, false), 0); }
+  const box = el('input', { class: 'field', type: 'url', placeholder: 'https://overframe.gg/build/123456/...', 'aria-label': 'The address of a build on Overframe', 'data-overframe-page': '' });
+  box.value = S.url;
+  box.addEventListener('input', () => { S.url = box.value; });
+  box.addEventListener('keydown', e => { if (e.key === 'Enter') forgeOfPageStart(idx, draw, false); });
+  const read = el('button', { class: 'btn btn-secondary', type: 'button', 'data-overframe-page-read': '', disabled: S.busy ? 'disabled' : null, onclick: () => forgeOfPageStart(idx, draw, false) }, S.busy ? 'Reading\u2026' : 'Read from Overframe');
+  const again = S.read && !S.busy ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => forgeOfPageStart(idx, draw, true) }, 'Read again') : null;
+  const out = [el('h3', {}, 'Add a build from an Overframe link'),
+    el('p', { class: 'dim' }, 'Paste the address of a build saved on Overframe. Pantheon opens that one page in your own browser, off the screen, reads the build from it and shows it here before anything is saved. If Overframe checks the browser first ("Just a moment\u2026"), the browser window comes on screen: finish the check there, and Pantheon carries on when the build page loads. Pantheon never answers a check itself, and opens nothing else on Overframe.'),
+    el('div', { class: 'row-actions' }, box, read, again)];
+  // While Overframe checks the browser: the window is on screen; its picture here too, clicks passed on.
+  const job = S.job, ck = job && job.check;
+  if (S.busy && ck && ck.state === 'needed') {
+    const left = Math.max(0, Math.round(((ck.until || 0) - (job.now || 0)) / 1000));
+    out.push(el('div', { class: 'card', role: 'status', 'data-overframe-check': '' },
+      el('p', {}, 'Overframe is checking your browser. Its window is on your screen now: finish the check there (or click the picture below), and Pantheon carries on when the build page loads. ' + (left ? 'Waiting ' + left + ' s more.' : '')),
+      ck.frame ? el('img', { src: 'data:image/jpeg;base64,' + ck.frame, alt: 'Overframe\'s check, as the browser shows it', style: 'max-width:100%;cursor:pointer;border:1px solid var(--line,#444)', onclick: e => {
+        const rc = e.currentTarget.getBoundingClientRect();
+        postJson('/api/overframe/human/click', { fx: (e.clientX - rc.left) / rc.width, fy: (e.clientY - rc.top) / rc.height }).catch(() => {});
+      } }) : null,
+      el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => postJson('/api/overframe/human/cancel', {}).catch(() => {}) }, 'Not now'))));
+  } else if (S.busy) out.push(el('p', { class: 'dim', role: 'status' }, 'Reading the page\u2026 ' + Math.round((Date.now() - S.started) / 1000) + ' s'));
+  const r = S.read;
+  if (r) {
+    const ctx = forgeOfPageCtx(idx), b = r.build;
+    const nm = x => (x && x.id ? (ctx.nameOf(x.id) || x.id.split('/').pop()) + (x.rank != null ? ' (rank ' + x.rank + ')' : '') : null);
+    const what = { F: 'Warframe', W: 'weapon', G: b.kind === 'companion' ? 'companion' : 'Archwing or Necramech' }[r.kind];
+    const lines = [];
+    const mods = (b.mods || []).map(nm).filter(Boolean);
+    lines.push(['Mods', mods.length ? mods.join(', ') : 'none']);
+    if (b.aura) lines.push(['Aura', nm(b.aura)]);
+    if (b.stance) lines.push(['Stance', nm(b.stance)]);
+    if (b.exilus) lines.push(['Exilus', nm(b.exilus)]);
+    const arcs = (b.arcanes || (b.arcane ? [b.arcane] : [])).map(nm).filter(Boolean);
+    if (arcs.length) lines.push(['Arcanes', arcs.join(', ')]);
+    if (b.shards) lines.push(['Archon shards', b.shards.filter(Boolean).map(s => (s.tauforged ? 'Tauforged ' : '') + s.colour + ': ' + s.stat).join(', ')]);
+    if (b.helminth) lines.push(['Helminth', b.helminth.ability + ' in place of ability ' + b.helminth.slot]);
+    if (b.valence && b.valence.element) lines.push(['Valence bonus', b.valence.element + ' ' + b.valence.percent + '%']);
+    const pols = b.polarities ? (b.polarities.mods || []).concat([b.polarities.aura, b.polarities.exilus, b.polarities.stance]).filter(Boolean).length : 0;
+    lines.push(['Slot polarities', pols ? pols + ' set (' + (r.formas != null ? r.formas + ' Forma on Overframe' : 'as on Overframe') + ')' : 'none']);
+    const name = el('input', { class: 'field', type: 'text', maxlength: '60', 'aria-label': 'Name of the build', 'data-overframe-page-name': '' });
+    name.value = S.name;
+    name.addEventListener('input', () => { S.name = name.value; });
+    const add = el('button', { class: 'btn btn-main', type: 'button', 'data-overframe-page-add': '', onclick: async () => {
+      if (S.busy) return;
+      S.busy = true;
+      try {
+        const kept = (await postJson(r.save, Object.assign({}, b, { name: (S.name || '').replace(/[<>]/g, '').trim().slice(0, 60) || b.name }))).build;
+        if (r.kind === 'W') await loadForgeBuilds(); else if (r.kind === 'G') { if (typeof loadGearBuilds === 'function') await loadGearBuilds(); } else if (typeof loadFrameBuilds === 'function') await loadFrameBuilds();
+        S.saved = { kind: r.kind, build: kept }; S.note = 'Added "' + kept.name + '" to your saved builds.'; S.read = null; S.url = '';
+      } catch (e) { S.note = 'That build was not added: Pantheon\'s helper refused it (' + e.message + ').'; }
+      S.busy = false;
+      draw();
+    } }, 'Add this build');
+    out.push(el('div', { class: 'card', 'data-overframe-page-result': String(r.placed.length) },
+      el('p', {}, 'Read from Overframe: ' + (r.itemName || what) + ' (' + what + '), rank ' + r.rank + (r.reactor ? ' with its ' + (r.kind === 'F' ? 'Orokin Reactor' : 'Catalyst') : '') + '.'),
+      el('dl', { class: 'kv' }, ...lines.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+      r.byName.length ? el('p', { class: 'dim' }, 'Matched by the name Overframe shows (newer than Pantheon\'s list of Overframe\'s numbers): ' + r.byName.map(x => x.name).join(', ') + '.') : null,
+      r.unknown.length ? el('p', { role: 'alert', 'data-overframe-page-unknown': String(r.unknown.length) }, 'Not matched, left empty (fix them after adding the build): ' + r.unknown.map(x => x.name).join(', ') + '.') : null,
+      r.left.length ? el('p', { role: 'alert' }, 'Left out, as they do not fit where Overframe put them: ' + r.left.map(p => ctx.nameOf(p) || p.split('/').pop()).join(', ') + '.') : null,
+      r.notCarried.length ? el('p', { class: 'dim' }, 'On Overframe but not kept with this kind of build: ' + r.notCarried.join(', ') + '.') : null,
+      el('label', {}, 'Name ', name),
+      el('div', { class: 'row-actions' }, add)));
+  }
+  if (S.saved) out.push(el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
+    const s = S.saved; S.saved = null; S.note = '';
+    if (!(await forgeOpenSavedBuild(s.kind, s.build))) { S.note = 'Your game data does not have this item yet: update the game data in M\u00edmir.'; draw(); }
+  } }, 'Open it to check or change it')));
+  out.push(el('p', { class: 'dim', role: 'status', 'data-overframe-page-note': '' }, S.note));
+  return out;
+}
+// A pasted Overframe page address, wherever it is pasted ("Add a build from text", the Overframe links box, Go to):
+// read it here. Returns true when the text was such an address.
+function forgeOfPageFrom(text, idx, draw) {
+  if (typeof PantheonOverframe === 'undefined' || !PantheonOverframe.pageLink(text).ok) return false;
+  forgeOfPage.url = String(text).trim();
+  forgeOfPageStart(idx, draw, false);
+  return true;
+}
+// Go to: an Overframe build address typed or pasted there opens Saved builds and reads it.
+function forgeOfPageGoTo(text) {
+  const t = String(text).trim();
+  // (a "?bs=" link carries the build: it goes in the Overframe links box, read without opening anything)
+  if (PantheonOverframe.pageLink(t).link) { forgeShare.ofText = t; forgeShare.ofRead = null; forgeShare.ofNote = 'Pasted from Go to: press "Read the link".'; }
+  else { forgeOfPage.url = t; forgeOfPage.auto = true; }
+  forgeOpenTab = 'saved';
+  const main = document.getElementById('main'); main.dataset.view = '';
+  show('hephaestus'); window.scrollTo(0, 0);
+  setTimeout(() => { const b = document.querySelector('[data-overframe-page]'); if (b) b.scrollIntoView({ block: 'center' }); }, 300);
+}
+function forgeTextSection(idx, draw, onAdded) {
   const area = el('textarea', { class: 'field forge-notes', rows: '5', placeholder: 'Paste the text of a build here: the weapon or Warframe, and its mods', 'aria-label': 'The text of a build' });
   area.value = forgeShare.text;
   area.addEventListener('input', () => { forgeShare.text = area.value; });
   const read = el('button', { class: 'btn btn-secondary', type: 'button', 'data-text-read': '1', onclick: () => {
+    if (forgeOfPageFrom(forgeShare.text, idx, draw)) { forgeShare.read = null; forgeShare.textNote = 'That is the address of a build on Overframe: Pantheon reads its page under "Add a build from an Overframe link" below.'; forgeShare.text = ''; draw(); return; }
     const got = forgeTextRead(idx);
     forgeShare.read = got.ok ? got : null;
     forgeShare.textNote = got.ok ? '' : got.error;
@@ -1220,7 +1363,7 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
     draw();
   } }, 'Add this build') : null;
   return [el('h3', {}, 'Add a build from text'),
-    el('p', { class: 'dim' }, 'For a build from a website or a friend\'s message. Select the build on the page, copy it, and paste it here; or type the names. Pantheon takes the first weapon or Warframe named and every mod named, at its top rank unless a rank is written right after it ("Serration R8", "Rank 8", "(8)", "8/10"). A polarity named on a mod\'s line ("Madurai Serration") goes on its slot. Arcanes named go on too, and on a Warframe its Archon shards ("Tauforged Crimson: Ability Strength") and its exalted weapon with the mods that fit it. Build sites such as Overframe do not let a program read their pages, so Pantheon cannot fetch a link for you; an Overframe build link with the build in it can be pasted under Overframe links below.'),
+    el('p', { class: 'dim' }, 'For a build from a website or a friend\'s message. Select the build on the page, copy it, and paste it here; or type the names. Pantheon takes the first weapon or Warframe named and every mod named, at its top rank unless a rank is written right after it ("Serration R8", "Rank 8", "(8)", "8/10"). A polarity named on a mod\'s line ("Madurai Serration") goes on its slot. Arcanes named go on too, and on a Warframe its Archon shards ("Tauforged Crimson: Ability Strength") and its exalted weapon with the mods that fit it. The address of a build saved on Overframe can be pasted here too, or under "Add a build from an Overframe link" below: Pantheon then reads the build from its page.'),
     area, el('div', { class: 'row-actions' }, read, save),
     r ? el('p', { role: 'status' }, 'Read: ' + r.item.name + ' with ' + r.placed.length + (r.placed.length === 1 ? ' mod' : ' mods') + ' (' + r.placed.join(', ') + ').'
       + (r.left.length ? ' Left out, because they do not fit it or there was no slot left: ' + r.left.join(', ') + '.' : '')

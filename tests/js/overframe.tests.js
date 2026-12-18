@@ -176,4 +176,126 @@
       && JSON.stringify(back) === JSON.stringify(slot) && viaValue[3][0][1] === 0.25 && kept.riven.stats.length === 4 && kept.riven.polarity === 'AP_ATTACK'
       && O.RIVEN_STATS[2498][1] === 'MeleeDamage' && O.RIVEN_STATS[2498][165] === 'MeleeComboBonusOnHit' && O.RIVEN_STATS[2500][69] === 'FactionDamageInfested' && O.RIVEN_STATS[2504][161] === 'ZoomFov';
   });
+})(window.PantheonTest);// (2026-12-18) Builds saved on Overframe, read from their pages: tests/fixtures/overframe/pages.js holds eleven real pages
+// as helper/overframe-page.js reads them (titles and numbers made up), with the slice of Pantheon's id list and DE's
+// names they use. The answer is checked slot by slot against what each page showed.
+(function (T) {
+  const O = window.PantheonOverframe, F = window.PantheonOverframePages, A = window.PantheonAccount;
+  const tbl = O.table({ prefix: '/Lotus/', ids: F.ids, abilities: F.abilities });
+  const byName = new Map(Object.entries(F.names).map(([p, n]) => [n.toLowerCase(), p]));
+  const ctx = {
+    kindOf: p => F.kinds[p] || null, nameOf: p => F.names[p] || '', pathByName: n => byName.get(String(n).toLowerCase()) || null,
+    isAura: p => F.auras.indexOf(p) >= 0, isArcane: p => F.arcanes.indexOf(p) >= 0, topRank: p => (p in F.ranks ? F.ranks[p] : NaN),
+    shardStat: t => A.SHARD_BUFFS[t] || null, newId: 'abcdefgh01'
+  };
+  const read = (k, change) => { const p = JSON.parse(JSON.stringify(F.pages[k])); if (change) change(p); return O.fromPage(p, tbl, ctx); };
+  const nm = x => (x ? F.names[x.id] + ' ' + x.rank : '-');
+  const mods = r => r.build.mods.map(nm).join(', ');
+
+  T('overframe page: a saved build\'s address is opened as a page; a "?bs=" link is read as a link; other addresses are not taken', () => {
+    const a = O.pageLink('https://overframe.gg/build/638612/dante/infernal-symphony-general-use/'), b = O.pageLink('www.overframe.gg/build/9890'), c = O.pageLink('https://overframe.gg/build/1022/helios-prime/?utm=x#top');
+    return a.ok && a.id === 638612 && a.url === 'https://overframe.gg/build/638612/dante/' && b.ok && b.url === 'https://overframe.gg/build/9890/' && c.ok && c.id === 1022
+      && O.pageLink('https://overframe.gg/build/new/8025/narin/?bs=WzFd').link === true && !O.pageLink('https://overframe.gg/build/new/8025/narin/').ok
+      && !O.pageLink('https://example.com/build/1/').ok && !O.pageLink('https://overframe.gg.example.com/build/1/').ok && !O.pageLink('https://overframe.gg/user/5/').ok && !O.pageLink('').ok
+      && /saved on Overframe/.test(O.parseLink('https://overframe.gg/build/9890/nikana-prime/').error) && O.parseLink('https://overframe.gg/build/9890/nikana-prime/').page === true;
+  });
+
+  T('overframe page: a Warframe (Dante): eight mods in Pantheon\'s order, aura, Exilus, two arcanes, polarities and five Tauforged Archon shards, every name the page showed agreeing', () => {
+    const r = read('dante'), b = r.build;
+    return r.ok && r.kind === 'F' && r.save === '/api/framebuilds/save' && b.frame === '/Lotus/Powersuits/Pagemaster/Pagemaster' && b.name === 'Made-up Dante build (Warframe, shards)' && b.id === 'abcdefgh01'
+      && mods(r) === 'Archon Stretch 10, Augur Message 5, Primed Flow 10, Constitution 3, Blind Rage 10, Primed Continuity 10, Equilibrium 10, Umbral Intensify 10'
+      && nm(b.aura) === 'Corrosive Projection 5' && nm(b.exilus) === 'Preparation 7' && b.arcanes.map(nm).join() === 'Arcane Concentration 5,Arcane Impetus 5'
+      && b.polarities.mods.join() === 'AP_TACTIC,AP_TACTIC,AP_TACTIC,AP_TACTIC,AP_ATTACK,AP_ATTACK,AP_TACTIC,' && r.shards === 5
+      && b.shards.map(s => s.colour + ':' + s.stat + ':' + s.tauforged).join() === 'Amber:Casting Speed:true,Amber:Casting Speed:true,Amber:Casting Speed:true,Amber:Parkour Velocity:true,Amber:Parkour Velocity:true'
+      && r.checked === 12 && r.agree === 12 && !r.unknown.length && !r.left.length && b.notes === 'From Overframe: https://overframe.gg/build/900101/' && r.formas === 5 && r.rank === 30 && r.reactor;
+  });
+
+  T('overframe page: a Warframe with a Helminth ability (Mirage Prime: Omamori in place of ability 4) and shards of two colours', () => {
+    const r = read('mirage'), b = r.build;
+    return r.ok && b.helminth && b.helminth.ability === 'Omamori' && b.helminth.slot === 4 && nm(b.exilus) === 'Mobilize 3' && b.polarities.aura === 'AP_TACTIC'
+      && b.shards.map(s => s.colour + ':' + s.stat).join() === 'Amber:Casting Speed,Amber:Parkour Velocity,Amber:Parkour Velocity,Crimson:Ability Duration,Crimson:Ability Duration' && r.agree === 12;
+  });
+
+  T('overframe page: guns and a melee weapon: a primary with Exilus and arcane, a melee weapon with its stance (an older code with fewer slots), an Arch-gun', () => {
+    const t = read('torid'), n = read('nikana'), m = read('mausolon');
+    return t.ok && t.kind === 'W' && t.save === '/api/builds/save' && t.of === 'LongGuns' && t.build.weapon === '/Lotus/Weapons/ClanTech/Bio/BioWeapon' && nm(t.build.exilus) === 'Vigilante Supplies 0' && nm(t.build.arcane) === 'Primary Merciless 5' && t.build.polarities.exilus === 'AP_TACTIC'
+      && mods(t) === 'Galvanized Chamber 10, Vital Sense 5, Critical Delay 5, Amalgam Serration 10, Thermite Rounds 3, Primed Cryo Rounds 10, High Voltage 3, Vile Acceleration 5'
+      && n.ok && n.of === 'Melee' && nm(n.build.stance) === 'Blind Justice 3' && n.build.polarities.stance === 'AP_ATTACK' && !n.build.exilus && !n.build.arcane && n.agree === 9
+      && m.ok && m.of === 'HeavyWeapons' && m.kind === 'W' && m.build.mods.filter(Boolean).length === 8 && nm(m.build.mods[7]) === 'Primed Rubedo-Lined Barrel 10';
+  });
+
+  T('overframe page: a Kavat, a Sentinel, an Archwing and a Necramech are companion and vehicle builds, their slots in Pantheon\'s order', () => {
+    const k = read('smeeta'), s = read('helios'), a = read('itzal'), v = read('voidrig');
+    return k.ok && k.kind === 'G' && k.save === '/api/gearbuilds/save' && k.build.kind === 'companion' && k.build.item === '/Lotus/Types/Game/CatbrowPet/CheshireCatbrowPetPowerSuit' && k.build.mods.length === 10
+      && nm(k.build.mods[0]) === 'Charm 3' && nm(k.build.mods[9]) === 'Fetch 5' && s.ok && s.build.kind === 'companion' && nm(s.build.mods[9]) === 'Vacuum 5'
+      && a.ok && a.build.kind === 'vehicle' && a.of === 'SpaceSuits' && a.build.mods.length === 8 && nm(a.build.mods[7]) === 'System Reroute 10'
+      && v.ok && v.build.kind === 'vehicle' && v.of === 'MechSuits' && v.build.mods.length === 12 && v.rank === 40 && k.build.notes === undefined && [k, s, a, v].every(x => x.agree === x.checked && x.checked >= 8);
+  });
+
+  T('overframe page: a mod newer than Pantheon\'s list of Overframe\'s numbers (Focus Fire on a Phenmor) is matched by the name the page shows beside it; one no name matches is listed, its slot left empty', () => {
+    const r = read('phenmor');
+    const gone = read('phenmor', p => { p.slots[0].names[4] = 'A Mod Nobody Has Heard Of'; });
+    return r.ok && r.byName.length === 1 && r.byName[0].name === 'Focus Fire' && r.byName[0].path === '/Lotus/Upgrades/Mods/Rifle/WeaponRifleWeakpointDamageMod' && nm(r.build.mods[3]) === 'Focus Fire 5' && !r.unknown.length
+      && gone.ok && gone.unknown.length === 1 && gone.unknown[0].name === 'A Mod Nobody Has Heard Of' && gone.build.mods[3] === null && gone.placed.length === r.placed.length - 1;
+  });
+
+  T('overframe page: a Kitgun is read but not added (Pantheon does not build them), naming what the page shows', () => {
+    const r = read('catchmoon');
+    return !r.ok && !r.changed && /Kitgun build \(Catchmoon\)/.test(r.error) && /Pax Seeker/.test(r.error);
+  });
+
+  T('overframe page: a page Pantheon no longer understands says "Overframe changed its page", never a wrong build', () => {
+    const shuffled = read('dante', p => { p.slots[0].names.reverse(); });
+    const noData = O.fromPage({ v: 1, page: '', problem: 'no page data' }, tbl, ctx);
+    const route = read('torid', p => { p.page = '/builds/[slug]'; });
+    const noCode = read('torid', p => { delete p.build.buildstring; });
+    const other = read('torid', p => { p.build.item.id = 1177; });
+    const moved = read('torid', p => { p.build.item.path = '/Lotus/Weapons/Somewhere/Else'; });
+    const v2 = read('torid', p => { p.v = 2; });
+    const gone = O.fromPage({ v: 1, page: '/404', problem: 'not found' }, tbl, ctx);
+    const all = [shuffled, noData, route, noCode, other, moved, v2];
+    return all.every(r => !r.ok && r.changed && /^Overframe changed its page/.test(r.error)) && /no longer match/.test(shuffled.error)
+      && !gone.ok && !gone.changed && /no build at that address/.test(gone.error) && !O.fromPage(null, tbl, ctx).ok;
+  });
+
+  T('overframe page: the page\'s title becomes the name (no < or >, at most 60 letters); a page without a title is named after its item', () => {
+    const r = read('torid', p => { p.build.name = '<b>Torid</b> ' + 'x'.repeat(80); }), u = read('torid', p => { p.build.name = ''; });
+    return r.ok && r.build.name.indexOf('<') < 0 && r.build.name.length === 60 && /^bTorid\/b x/.test(r.build.name) && u.build.name === 'Torid (from Overframe)';
+  });
+
+  // The script the helper runs in Overframe's page (helper/overframe-page.js), on made-up pages in Overframe's markup.
+  const fakePage = (title, data, groups) => {
+    const doc = document.implementation.createHTMLDocument(title);
+    if (data) { const s = doc.createElement('script'); s.id = '__NEXT_DATA__'; s.type = 'application/json'; s.textContent = JSON.stringify(data); doc.body.appendChild(s); }
+    if (groups) {
+      const root = doc.createElement('div'); root.className = 'BuildCalculator_buildSlots__1a3fb';
+      for (const [cls, names] of groups) {
+        const g = doc.createElement('div'); g.className = cls;
+        for (const n of names) { const slot = doc.createElement('div'); if (n) { const c = doc.createElement('div'); c.className = 'Mod_container__eaocQ'; const p = doc.createElement('p'); p.className = 'wfic Mod_name__cGR4B'; p.textContent = ' ' + n + ' '; c.appendChild(p); slot.appendChild(c); } g.appendChild(slot); }
+        root.appendChild(g);
+      }
+      doc.body.appendChild(root);
+    }
+    return doc;
+  };
+  T('overframe page script: reads the page\'s data and each slot\'s name (empty slots kept, a Kitgun\'s parts apart), and never the author or guide', () => {
+    const data = { page: '/build/[id]/[[...slug]]', props: { pageProps: { data: { id: 7, title: 'Made-up', buildstring: 'WzEsOTA3LDMwLDEsW11d', slot_type: null, item_rank: 30, formas: 2,
+      author: { username: 'someone' }, description: 'a guide', shards: [{ slot_id: 0, shard_id: 9, tauforged: true }] }, item: { id: 907, name: 'Torid', path: '/Lotus/Weapons/ClanTech/Bio/BioWeapon', categories: ['weapon', 'primary'] }, guideMarkdown: 'text' } } };
+    const doc = fakePage('A build - Overframe', data, [['BuildCalculator_modularSlots__x', ['', '']], ['BuildCalculator_modSlots__boK7V BuildCalculator_eightSlots__pjZt4', ['Serration', '', 'Split Chamber']], ['BuildCalculator_arcaneSlots__q', ['Primary Merciless']]]);
+    const out = window.PantheonOverframeRead(doc), p = JSON.parse(out);
+    const r = O.fromPage(p, tbl, ctx);
+    return window.PantheonOverframeReady(doc) === 'ready' && p.v === 1 && p.page === '/build/[id]/[[...slug]]' && p.build.id === 7 && p.build.item.path === '/Lotus/Weapons/ClanTech/Bio/BioWeapon'
+      && p.build.shards[0].join() === '0,9,1' && p.slots.map(g => g.kind + ':' + g.names.join('|')).join(' ') === 'other:| mods:Serration||Split Chamber arcanes:Primary Merciless'
+      && !/someone|a guide|text/.test(out) && r.ok && r.build.mods.every(m => m === null);
+  });
+
+  T('overframe page script: tells a browser check, a page still loading, a page without build data and Overframe\'s "not found" apart', () => {
+    const check = fakePage('Just a moment...', null, null), turn = fakePage('overframe.gg', null, null);
+    const ts = turn.createElement('div'); ts.className = 'cf-turnstile'; turn.body.appendChild(ts);
+    const none = fakePage('Page Not Found - Overframe', null, null), lost = window.PantheonOverframeRead(none), other = window.PantheonOverframeRead(fakePage('Overframe', null, null));
+    const nf = window.PantheonOverframeRead(fakePage('Overframe', { page: '/404', props: { pageProps: {} } }, null));
+    return window.PantheonOverframeReady(check) === 'check' && window.PantheonOverframeReady(turn) === 'check' && ['other', 'wait'].indexOf(window.PantheonOverframeReady(none)) >= 0
+      && JSON.parse(lost).problem === 'not found' && JSON.parse(other).problem === 'no page data' && JSON.parse(nf).problem === 'not found'
+      && /no build at that address/.test(O.fromPage(JSON.parse(lost), tbl, ctx).error) && O.fromPage(JSON.parse(other), tbl, ctx).changed;
+  });
 })(window.PantheonTest);

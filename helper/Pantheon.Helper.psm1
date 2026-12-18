@@ -29,6 +29,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Friends.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overframe.psm1') -Force   # (2026-12-18) a build saved on Overframe, read from its page (before NewsBrowser: it loads that module again)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Videos.psm1') -Force   # (plan 58) the Videos app
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
@@ -1670,6 +1671,28 @@ function Start-PantheonNewsJob {
     return $true
 }
 
+function Start-PantheonOverframeJob {
+    # (2026-12-18) Reads one build page from Overframe in a background runspace (the browser takes seconds, longer when
+    # Overframe checks the browser and the player finishes the check). One read at a time.
+    param($State, [string]$Text, [switch]$Again)
+    if ($State.OverframeJob -and -not $State.OverframeJob.Handle.IsCompleted) { return $false }
+    if ($State.OverframeJob) { try { $State.OverframeJob.Shell.Dispose() } catch { } }
+    $box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = (Get-PantheonNowMs); result = $null; problem = ''; check = (New-PantheonNewsCheck) })
+    $shell = [powershell]::Create()
+    $job = {
+        param($ModulePath, $Settings, $Box, $Text, $Again)
+        try {
+            Import-Module $ModulePath -Force
+            $Box.result = Read-PantheonOverframePage -Settings $Settings -Text $Text -Check $Box.check -Again:$Again
+            $Box.state = 'done'
+        } catch { $Box.state = 'failed'; $Box.problem = $_.Exception.Message }
+        $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Overframe.psm1')).AddArgument($State.Settings).AddArgument($box).AddArgument($Text).AddArgument([bool]$Again)
+    $State.OverframeJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+    return $true
+}
+
 function Restart-PantheonInstalled {
     # Starts the installed Pantheon's launcher (the version current.txt names) and ends this one.
     param($State)
@@ -3294,6 +3317,55 @@ function Invoke-PantheonApi {
             if ($Path -eq '/api/news/human/show') { $check.show = $true } else { $check.cancel = $true }
             Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
         }
+        '/api/overframe/read' {
+            # (2026-12-18) A build saved on Overframe: POST { url, again } opens that one page in the player's browser
+            # (in the background); GET tells how the read stands, with the page's answer once it is in, and with
+            # ?frame=1 the latest picture while Overframe checks the browser.
+            if ($request.HttpMethod -eq 'POST') {
+                try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+                $names = @($body.PSObject.Properties.Name)
+                $text = $(if ($names -contains 'url') { [string]$body.url } else { '' })
+                $link = Get-PantheonOverframeLink -Text $text
+                if (-not $link.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $link.problem }; return }
+                $again = ($names -contains 'again') -and ($body.again -eq $true)
+                if (-not $env:PANTHEON_OVERFRAME_FAKE -and -not (Test-PantheonNewsBrowserAvailable) -and -not (Get-PantheonOverframeCached -Settings $State.Settings -Id $link.id)) {
+                    Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Pantheon opens Overframe''s page in Chrome, Edge, Chromium, Brave, Vivaldi or Opera, and none of them is installed' }; return
+                }
+                $started = Start-PantheonOverframeJob -State $State -Text $link.url -Again:$again
+                if (-not $started) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Pantheon is already reading an Overframe page' }; return }
+                Send-PantheonJson -Response $response -Status 202 -Data @{ started = $true; id = $link.id; url = $link.url }
+                return
+            }
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            if (-not $State.OverframeJob) { Send-PantheonJson -Response $response -Status 200 -Data @{ state = 'none' }; return }
+            $box = $State.OverframeJob.Box
+            $check = $box.check
+            $data = [ordered]@{ state = $box.state; running = (-not $State.OverframeJob.Handle.IsCompleted); startedAt = $box.startedAt; problem = $box.problem; now = (Get-PantheonNowMs)
+                check = [ordered]@{ state = $check.state; since = $check.since; until = $check.until; shown = $check.shown; clicked = $check.clicked } }
+            if ([string]$query['frame'] -eq '1' -and $check.state -eq 'needed') { $data.check.frame = $check.frame; $data.check.frameAt = $check.frameAt }
+            if ($box.state -eq 'done' -and $box.result) { $data.result = $box.result }
+            Send-PantheonJson -Response $response -Status 200 -Data $data
+        }
+        '/api/overframe/human/click' {
+            # The player's own click on the picture of Overframe's check, passed on once; Pantheon sends no click of its own.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $check = $(if ($State.OverframeJob) { $State.OverframeJob.Box.check } else { $null })
+            $fx = 0.0; $fy = 0.0
+            $names = @($body.PSObject.Properties.Name)
+            $fxs = $(if ($names -contains 'fx') { [string]$body.fx } else { '' }); $fys = $(if ($names -contains 'fy') { [string]$body.fy } else { '' })
+            if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
+            if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Overframe is not checking now' }; return }
+            Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
+        }
+        '/api/overframe/human/cancel' {
+            # Not now: stop waiting for Overframe's check (the browser is closed).
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $check = $(if ($State.OverframeJob) { $State.OverframeJob.Box.check } else { $null })
+            if (-not $check -or $check.state -ne 'needed') { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Overframe is not checking now' }; return }
+            $check.cancel = $true
+            Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
+        }
         '/api/news/relevance' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
@@ -3596,6 +3668,7 @@ function Start-PantheonHelper {
             endedAt = [long]0; tookMs = [long]0; lastMission = [long]0; momentDone = $null; momentSeen = $false; owed = $false }   # (2026-12-15) Update-PantheonEeLogWatch
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
+        OverframeJob = $null
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         VideosJob  = $null   # (plan 58) the Videos app's channel checks
         VideosWatchAt = [long](Get-PantheonNowMs) - 240000   # first look a minute after start

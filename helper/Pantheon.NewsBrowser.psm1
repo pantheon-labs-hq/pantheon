@@ -24,6 +24,12 @@
 #         once), check (the forum asks; a click queued by the panel lets it in) or closed (never lets in). Each
 #         feed's answer is the file the caller names (fixture), <fixture>.status an HTTP status instead.
 #         PANTHEON_NEWS_CHECK_WAIT_MS = how long to wait for a click (default 180000).
+#
+# Invoke-PantheonBrowserPageRead (2026-12-18, used by Pantheon.Overframe.psm1): the same off-screen browser, with
+# its own profile named by the caller and sound muted, opens ONE page the player named, waits for the caller's
+# "ready" script, and runs the caller's read script there once. If the site checks the browser, the window comes on
+# screen and the player answers the check there (or by clicking the panel's picture, as above); Pantheon never
+# answers it. It reads nothing else, follows no link, and closes only the process it started.
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # New-PantheonSerializer
@@ -302,5 +308,101 @@ function Invoke-PantheonNewsBrowserRead {
     }
 }
 
+function Invoke-PantheonBrowserPageRead {
+    # (2026-12-18) One page the player asked for, read in the same kind of browser: started off the screen with its own
+    # lasting profile <DataRoot>\<ProfileName>, pointed at Url only. Ready is a script that answers 'ready' (the page is
+    # there), 'check' (the site is checking the browser), 'other' (a page, but not the one wanted) or 'wait'. When the
+    # site checks and does not let the browser in within a few seconds, the window comes on screen at once (the player
+    # asked for this page and is waiting) and the panel gets pictures and clicks as for the forum; it waits until the
+    # page loads, the player says Not now, or the wait runs out. Then Extract (a script returning a string) runs once in
+    # the page. Only the process started here is closed. Returns @{ ok; asked; outcome; problem; browser; text }.
+    param($Settings, [string]$Url, [string]$ProfileName, [string]$Ready, [string]$Extract, $Check = $null, [int]$LoadSec = 25)
+    if (-not $Check) { $Check = New-PantheonNewsCheck }
+    $Check.state = 'starting'; $Check.frame = ''; $Check.shown = $false; $Check.clicked = 0; $Check.problem = ''
+    $out = [ordered]@{ ok = $false; asked = $false; outcome = ''; problem = ''; browser = ''; text = '' }
+    if ($Url -notmatch '^https://[a-z0-9.-]+/') { $Check.state = 'failed'; $out.problem = 'Not a web address'; return [pscustomobject]$out }
+    if ($ProfileName -notmatch '^[a-z][a-z-]{2,30}$') { $Check.state = 'failed'; $out.problem = 'Bad profile name'; return [pscustomobject]$out }
+    $browser = Find-PantheonBrowser
+    if (-not $browser) { $Check.state = 'failed'; $out.problem = 'No supported browser was found (Chrome, Edge, Chromium, Brave, Vivaldi or Opera)'; return [pscustomobject]$out }
+    $out.browser = $browser.name
+    $dir = Join-Path $Settings.DataRoot $ProfileName
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    try { $listener.Start(); $port = [int]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
+    $procArgs = @("--user-data-dir=`"$dir`"", "--remote-debugging-port=$port", '--remote-allow-origins=http://127.0.0.1',
+        '--no-first-run', '--no-default-browser-check', '--no-service-autorun', '--disable-sync',
+        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion',
+        '--mute-audio', '--window-size=900,700', "--window-position=$($script:NbHiddenAt),$($script:NbHiddenAt)", $Url)
+    $proc = $null
+    try {
+        try { $proc = Start-Process -FilePath $browser.exe -ArgumentList $procArgs -PassThru -ErrorAction Stop }
+        catch { $Check.state = 'failed'; $out.problem = 'The browser would not start: ' + $_.Exception.Message; return [pscustomobject]$out }
+        $serializer = New-PantheonSerializer
+        $page = $null
+        for ($i = 0; $i -lt 50 -and -not $page; $i++) {
+            Start-Sleep -Milliseconds 300
+            try {
+                $list = $serializer.DeserializeObject((Invoke-WebRequest -Uri "http://127.0.0.1:$port/json/list" -UseBasicParsing -TimeoutSec 2).Content)
+                foreach ($t in @($list)) { if ($t['type'] -eq 'page' -and -not $page) { $page = $t } }
+            } catch { }
+        }
+        if (-not $page) { $Check.state = 'failed'; $out.problem = 'The browser''s DevTools did not answer'; return [pscustomobject]$out }
+        $pageWs = [string]$page['webSocketDebuggerUrl']
+        $browserWs = [string]($serializer.DeserializeObject((Invoke-WebRequest -Uri "http://127.0.0.1:$port/json/version" -UseBasicParsing -TimeoutSec 5).Content))['webSocketDebuggerUrl']
+        $windowId = [int](Invoke-PantheonNewsCdp -WebSocketUrl $browserWs -Method 'Browser.getWindowForTarget' -Params @{ targetId = [string]$page['id'] })['windowId']
+        Set-PantheonNewsWindow -BrowserWs $browserWs -PageWs $pageWs -WindowId $windowId -Place hidden
+        $look = { try { Get-PantheonNewsPageValue -PageWs $pageWs -Expression $Ready -TimeoutSec 5 } catch { 'wait' } }
+        # The page loads, or the site checks the browser (a trusted profile is often let in within seconds).
+        $state = 'wait'; $checkSince = 0; $others = 0
+        $deadline = (Get-PantheonNewsBrowserNow) + $LoadSec * 1000
+        while ((Get-PantheonNewsBrowserNow) -lt $deadline) {
+            Start-Sleep -Milliseconds 700
+            $state = [string](& $look)
+            if ($state -eq 'ready') { break }
+            if ($state -eq 'other') { $others++; if ($others -ge 3) { break } ; continue }
+            $others = 0
+            if ($state -eq 'check') {
+                if (-not $checkSince) { $checkSince = Get-PantheonNewsBrowserNow }
+                if ((Get-PantheonNewsBrowserNow) - $checkSince -ge $script:NbAutoMs) { break }
+            }
+        }
+        if ($state -eq 'check' -or $state -eq 'wait') {
+            # The site is checking (or never finished loading): the player finishes it in the window, now on screen.
+            $out.asked = $true
+            $size = @{ w = 900; h = 700 }
+            Set-PantheonNewsWindow -BrowserWs $browserWs -PageWs $pageWs -WindowId $windowId -Place shown
+            $outcome = Wait-PantheonNewsCheck -Check $Check -WaitMs (Get-PantheonNewsCheckWait) `
+                -Look {
+                    $vp = Get-PantheonNewsPageValue -PageWs $pageWs -Expression 'innerWidth + "x" + innerHeight' -TimeoutSec 3
+                    if ($vp -match '^(\d+)x(\d+)$') { $size.w = [int]$Matches[1]; $size.h = [int]$Matches[2] }
+                    $shot = Invoke-PantheonNewsCdp -WebSocketUrl $pageWs -Method 'Page.captureScreenshot' -Params @{ format = 'jpeg'; quality = 60 } -TimeoutSec 4
+                    if ($shot -and $shot.ContainsKey('data')) { [string]$shot['data'] } else { '' }
+                } `
+                -Click { param($fx, $fy) Send-PantheonNewsClick -PageWs $pageWs -X ([Math]::Round($fx * $size.w, 1)) -Y ([Math]::Round($fy * $size.h, 1)) } `
+                -Passed { $s = [string](& $look); $s -eq 'ready' -or $s -eq 'other' } `
+                -Show { }
+            $Check.shown = $true
+            $out.outcome = $outcome
+            $Check.frame = ''
+            if ($outcome -ne 'passed') { $Check.state = $outcome; $out.problem = Get-PantheonNewsCheckProblem -Outcome $outcome; return [pscustomobject]$out }
+            Set-PantheonNewsWindow -BrowserWs $browserWs -PageWs $pageWs -WindowId $windowId -Place hidden
+            # (after the check the site loads the page itself; give it a moment to finish)
+            for ($i = 0; $i -lt 20; $i++) { if ([string](& $look) -eq 'ready') { break }; Start-Sleep -Milliseconds 500 }
+        }
+        $Check.state = 'passed'
+        Start-Sleep -Milliseconds 400
+        $out.text = Get-PantheonNewsPageValue -PageWs $pageWs -Expression $Extract -TimeoutSec 15
+        $out.ok = $true
+        return [pscustomobject]$out
+    } catch {
+        $Check.state = 'failed'; $Check.frame = ''
+        $out.problem = 'Reading the page through the browser failed: ' + $_.Exception.Message
+        return [pscustomobject]$out
+    } finally {
+        $Check.frame = ''
+        if ($proc) { try { if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } } catch { } }
+    }
+}
+
 Export-ModuleMember -Function New-PantheonNewsCheck, Add-PantheonNewsCheckClick, Test-PantheonNewsBrowserAvailable, Invoke-PantheonNewsBrowserRead,
-    Wait-PantheonNewsCheck, Get-PantheonNewsBrowserDir
+    Wait-PantheonNewsCheck, Get-PantheonNewsBrowserDir, Invoke-PantheonBrowserPageRead, Get-PantheonNewsCheckWait, Get-PantheonNewsCheckProblem

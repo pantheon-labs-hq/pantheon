@@ -714,6 +714,15 @@ function goToMore(text, more, places, pagesFound) {
   // Actions typed as commands ("refresh account", "theme dune"): each runs what its own button runs.
   const acts = PantheonFinder.actions(text, goToActions()).slice(0, GOTO_SHOW);
   const actHits = acts.map(a => goToHit(a.name, a.sub || 'Action', a.run));
+  // (2026-12-18) An Overframe build address: read it (Hephaestus > Saved builds opens and reads the page).
+  const ofLink = typeof PantheonOverframe !== 'undefined' && typeof forgeOfPageGoTo === 'function' ? PantheonOverframe.pageLink(text) : { ok: false };
+  if (ofLink.ok || ofLink.link) {
+    const ofHit = goToHit(ofLink.ok ? 'Read this build from Overframe' : 'Read this Overframe link', 'Hephaestus \u00b7 Saved builds', () => forgeOfPageGoTo(text));
+    actHits.unshift(ofHit);
+    goToFirst = () => forgeOfPageGoTo(text);
+    for (const i of document.querySelectorAll('#sideNav .side-item-first')) i.classList.remove('side-item-first');
+    ofHit.classList.add('side-item-first');
+  }
   const itemsHolder = el('div', {}), buildsHolder = el('div', {}), laterHolder = el('div', {});
   const draw = done => {   // done: the items and builds have been looked up (until then "Nothing matches" waits)
     const parts = [goToSection('Tabs', tabHits), goToSection('Actions', actHits), itemsHolder.firstChild ? itemsHolder : null, buildsHolder.firstChild ? buildsHolder : null,
@@ -725,9 +734,9 @@ function goToMore(text, more, places, pagesFound) {
   draw();
   // A setting comes before the Settings page itself ("theme" opens the Theme setting, not just the page).
   const bestSet = PantheonFinder.settings(text)[0];
-  if (bestSet && (!goToFirst || setFirst)) goToFirst = () => openSettingsSection(bestSet.tab, bestSet.section);
+  if (bestSet && !(ofLink.ok || ofLink.link) && (!goToFirst || setFirst)) goToFirst = () => openSettingsSection(bestSet.tab, bestSet.section);
   // An action comes first when its name holds every word typed and no page or tab or setting is named so.
-  if (acts.length && !bestSet && PantheonFinder.actionFirst(text, places[0], acts[0])) {
+  if (acts.length && !bestSet && !(ofLink.ok || ofLink.link) && PantheonFinder.actionFirst(text, places[0], acts[0])) {
     goToFirst = acts[0].run;
     actHits[0].classList.add('side-item-first');
     for (const i of document.querySelectorAll('#sideNav .side-item-first, #goToMore .side-item-first')) if (i !== actHits[0]) i.classList.remove('side-item-first');

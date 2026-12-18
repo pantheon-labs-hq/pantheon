@@ -126,6 +126,12 @@ $env:PANTHEON_VIDEOS_SOURCE = Join-Path $repoRoot 'tests\fixtures\videos'
 $env:PANTHEON_VIDEOS_AUTO = '0'
 $env:PANTHEON_NO_TRAY = '1'   # R143: no tray icon, and the console is never put away, in a test run
 $env:PANTHEON_WATCH = 'off'   # R143: the background watch is driven by hand below
+# (2026-12-18) Builds read from Overframe's pages: the stand-in browser only (made-up titles on pages read from overframe.gg);
+# no browser starts and nothing is asked of Overframe in a test run.
+$ofFake = Join-Path $scratch 'overframe-fake'
+New-Item -ItemType Directory -Path $ofFake -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'tests\fixtures\overframe\pages.js') -Destination $ofFake -Force
+$env:PANTHEON_OVERFRAME_FAKE = $ofFake
 # Session 6: shortcuts go to scratch folders (never the real Desktop, Start menu or taskbar); the helper makes them on start.
 $env:PANTHEON_SHORTCUT_DESKTOP = Join-Path $scratch 'shortcuts\desktop'
 $env:PANTHEON_SHORTCUT_STARTMENU = Join-Path $scratch 'shortcuts\startmenu'
@@ -1227,6 +1233,54 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $nh4 = Invoke-TestRequest -Path '/api/news/human' -Headers @{}
     Test-Check 'news check routes: no check asked now; a click, a bad click and Show are refused; the token is needed' {
         (($nh0.Body | ConvertFrom-Json).state -eq 'none') -and $nh1.Status -eq 409 -and $nh2.Status -eq 400 -and $nh3.Status -eq 409 -and $nh4.Status -eq 401
+    }
+    # (2026-12-18) A build saved on Overframe, read from its page through the helper (the stand-in browser).
+    $ofWait = {
+        for ($i = 0; $i -lt 60; $i++) { $g = Invoke-TestRequest -Path '/api/overframe/read' -Headers $auth; $j = $g.Body | ConvertFrom-Json; if (-not $j.running) { return $j }; Start-Sleep -Milliseconds 150 }
+        return $j
+    }
+    $of0 = Invoke-TestRequest -Path '/api/overframe/read' -Headers $auth
+    $ofBad = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://example.com/build/1/"}'
+    $ofBs = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://overframe.gg/build/new/907/torid/?bs=WzFd"}'
+    $ofNoTok = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Body '{"url":"https://overframe.gg/build/900101/"}'
+    $ofGo = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://www.overframe.gg/build/900101/dante/made-up-title/?ref=x"}'
+    $ofDone = & $ofWait
+    $ofGo2 = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://overframe.gg/build/900101/"}'
+    $ofKept = & $ofWait
+    $ofGo3 = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://overframe.gg/build/900101/","again":true}'
+    $ofAgain = & $ofWait
+    $ofGo4 = Invoke-TestRequest -Path '/api/overframe/read' -Method 'POST' -Headers $auth -Body '{"url":"https://overframe.gg/build/42/"}'
+    $ofGone = & $ofWait
+    $ofClick = Invoke-TestRequest -Path '/api/overframe/human/click' -Method 'POST' -Headers $auth -Body '{"fx":0.5,"fy":0.5}'
+    $ofCancel = Invoke-TestRequest -Path '/api/overframe/human/cancel' -Method 'POST' -Headers $auth
+    $ofFiles = @(Get-ChildItem -LiteralPath (Join-Path $env:PANTHEON_HOME 'overframe') -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    Test-Check 'Overframe page routes: a saved build''s address is read through the stand-in browser and kept a day; Read again opens it anew; a missing build is Overframe''s "not found"; other addresses, "?bs=" links and requests without the token are refused' {
+        (($of0.Body | ConvertFrom-Json).state -eq 'none') -and $ofBad.Status -eq 400 -and $ofBs.Status -eq 400 -and ($ofBs.Body -match 'carries the build') -and $ofNoTok.Status -eq 401 -and
+            $ofGo.Status -eq 202 -and (($ofGo.Body | ConvertFrom-Json).url -eq 'https://overframe.gg/build/900101/dante/') -and
+            $ofDone.state -eq 'done' -and $ofDone.result.ok -and -not $ofDone.result.cached -and $ofDone.result.page.build.item.name -eq 'Dante' -and $ofDone.result.page.build.buildstring.Length -gt 100 -and
+            $ofGo2.Status -eq 202 -and $ofKept.result.cached -and $ofKept.result.page.build.id -eq 900101 -and $ofGo3.Status -eq 202 -and -not $ofAgain.result.cached -and
+            $ofGo4.Status -eq 202 -and $ofGone.result.ok -and $ofGone.result.page.page -eq '/404' -and ($ofFiles -join ',') -eq '900101.json' -and
+            $ofClick.Status -eq 409 -and $ofCancel.Status -eq 409
+    }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overframe.psm1') -Force
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.NewsBrowser.psm1') -Force   # (the Overframe module loads it again inside itself)
+    $ofSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'overframe-check') }
+    $env:PANTHEON_NEWS_CHECK_WAIT_MS = '400'
+    [IO.File]::WriteAllText((Join-Path $ofFake 'mode.txt'), 'closed')
+    $ofClosed = Read-PantheonOverframePage -Settings $ofSet -Text 'https://overframe.gg/build/900102/'
+    [IO.File]::WriteAllText((Join-Path $ofFake 'mode.txt'), 'check')
+    $ofCk = New-PantheonNewsCheck; $ofCk.state = 'needed'
+    $ofQueued = Add-PantheonNewsCheckClick -Check $ofCk -Fx 0.4 -Fy 0.6
+    $ofAsked = Read-PantheonOverframePage -Settings $ofSet -Text 'https://overframe.gg/build/900102/' -Check $ofCk
+    [IO.File]::WriteAllText((Join-Path $ofFake 'mode.txt'), 'open')
+    $env:PANTHEON_NEWS_CHECK_WAIT_MS = $null
+    Test-Check 'Overframe page: when Overframe checks the browser, the window is shown and the read waits for the player (a click from the panel lets it in; nobody, and it gives up, keeping nothing)' {
+        -not $ofClosed.ok -and $ofClosed.asked -and ($ofClosed.problem -match '^Overframe asked') -and $ofQueued -and $ofAsked.ok -and $ofAsked.asked -and $ofCk.shown -and $ofCk.clicked -eq 1 -and
+            $ofAsked.page['build']['item']['name'] -eq 'Torid' -and @(Get-ChildItem -LiteralPath (Join-Path $ofSet.DataRoot 'overframe') -File).Count -eq 1
+    }
+    Test-Check 'Overframe page: the script run in the page is the file the engine tests run, and the helper never names an Overframe address but the one asked' {
+        $src = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overframe.psm1'))
+        ($src -match "overframe-page\.js") -and ((@([regex]::Matches($src, 'https://overframe\.gg/[a-z]+') | ForEach-Object { $_.Value } | Sort-Object -Unique)) -join ',') -eq 'https://overframe.gg/build'
     }
     # The helper's routes (its own data folder; automatic runs are off in tests, so "Check now" starts the run).
     $nl0 = Invoke-TestRequest -Path '/api/news' -Headers $auth

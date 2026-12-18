@@ -80,7 +80,7 @@
     let code = t;
     const m = /(?:^|[?&])bs=([A-Za-z0-9+/=_%-]+)/.exec(t);
     if (m) code = m[1];
-    else if (/overframe\.gg\/build\/\d+/i.test(t)) return { ok: false, error: 'That is a link to a build saved on Overframe. Pantheon can read the link Overframe\'s build page shows while you edit a build (it has "?bs=" in it): open the build, press Edit or copy it into a new build, and paste that link.' };
+    else if (/overframe\.gg\/build\/\d+/i.test(t)) return { ok: false, page: true, error: 'That is a link to a build saved on Overframe: Pantheon opens that page to read it (Read from Overframe).' };
     else if (/^https?:/i.test(t)) return { ok: false, error: 'That link has no build in it (no "?bs=").' };
     try { code = decodeURIComponent(code); } catch (e) { /* kept as it is */ }
     code = code.replace(/-/g, '+').replace(/_/g, '/');
@@ -351,7 +351,131 @@
     return { ok: true, url: 'https://overframe.gg/build/new/' + head[1] + '/' + slug + '/?' + q, items: codes.length, missing, skipped };
   }
 
-  const api = { POLARITY, LAYOUT, MAX_LINK, RIVEN_TYPES, RIVEN_STATS, rivenShort, SLOTS, table, parseLink, toBuild, toLink, parseLoadout, itemBuild, itemCode, toLoadoutLink };
+  // ---- A build saved on Overframe, read from its page (2026-12-18; the owner: "I want Pantheon to be able to read an
+  // Overframe URL to determine the build") ----
+  // The helper opens the page the player named in its own browser (Pantheon.NewsBrowser.psm1, Read-PantheonOverframePage)
+  // and hands back what the page itself holds (PAGE_CONTRACT below; worked out on live pages 2026-12-18: a Warframe, guns,
+  // a melee weapon, a Kavat, a Sentinel, an Archwing, an Arch-gun, a Necramech, a Kitgun):
+  //   { v: 1, page: '/build/[id]/[[...slug]]', build: { id, name, buildstring, slotType, itemRank, formas,
+  //     item: { id, name, path, categories }, shards: [[slot 0-4, shard number, tauforged 1|0]] },
+  //     slots: [{ kind: 'mods' | 'arcanes' | 'other', names: [the name the page shows in each slot, '' for empty] }] }
+  // buildstring is the same code as a "?bs=" link (parseLink); the page shows each slot's name in the code's own order
+  // (its mod slots, then aura or stance and Exilus, then its arcane slots), so a number Pantheon's list lacks is matched by
+  // the name the page shows beside it, and every number the list has is checked against that name. When the page's shape
+  // or the names stop agreeing, the answer is "Overframe changed its page", never a build guessed from a page we no
+  // longer understand.
+  const PAGE_ROUTE = '/build/[id]/[[...slug]]';
+  // Overframe's Archon shard numbers (its archonshards data: each of DE's 27 ArchonCrystalUpgrade buffs carries an id),
+  // as [colour, the buff's id tail without "ArchonCrystalUpgrade" and "Warframe"]. Read 2026-12-18.
+  const SHARDS = {
+    1: ['Crimson', 'AbilityStrength'], 2: ['Crimson', 'AbilityDuration'], 3: ['Crimson', 'MeleeCritDamage'], 4: ['Crimson', 'PrimaryStatusChance'], 5: ['Crimson', 'SecondaryCritChance'],
+    6: ['Amber', 'StartingEnergy'], 7: ['Amber', 'GlobeEffectHealth'], 8: ['Amber', 'GlobeEffectEnergy'], 9: ['Amber', 'CastingSpeed'], 10: ['Amber', 'ParkourVelocity'],
+    11: ['Azure', 'HealthMax'], 12: ['Azure', 'ShieldMax'], 13: ['Azure', 'EnergyMax'], 14: ['Azure', 'ArmourMax'], 15: ['Azure', 'Regen'],
+    16: ['Topaz', 'HPBoostFromImpact'], 17: ['Topaz', 'BlastProc'], 18: ['Topaz', 'WeaponCritBoostFromHeat'], 19: ['Topaz', 'RadiationDamageBoost'],
+    20: ['Violet', 'ElectricDamageBoost'], 21: ['Violet', 'ElectricDamage'], 22: ['Violet', 'CritDamageBoost'], 23: ['Violet', 'Equilibrium'],
+    24: ['Emerald', 'ToxinDamage'], 25: ['Emerald', 'ToxinHeal'], 26: ['Emerald', 'CorrosiveDamageBoost'], 27: ['Emerald', 'CorrosiveStack']
+  };
+  // An item's Overframe categories -> the loadout slot whose layout its code has (a build that is not in a loadout names
+  // no slot of its own). Kitguns and Zaws are read but Pantheon does not build them.
+  const CATEGORY_SLOT = [['warframe', 'Suits'], ['primary', 'LongGuns'], ['secondary', 'Pistols'], ['melee', 'Melee'], ['archgun', 'HeavyWeapons'],
+    ['archmelee', 'SpaceMelee'], ['archwing', 'SpaceSuits'], ['mech', 'MechSuits'], ['pet', 'Sentinels'], ['sentinel', 'Sentinels'], ['sentinelweapon', 'SentinelWeapons'], ['companionweapon', 'SentinelWeapons']];
+  const MODULAR = /^(kitgun|zaw|modular)/;
+  const CHANGED = 'Overframe changed its page, and Pantheon no longer reads it safely';
+
+  // A pasted text as an Overframe page to open: { ok, id, url } for a build saved on Overframe (overframe.gg/build/<n>/...),
+  // { ok: false, link: true } for a "?bs=" link (read without opening anything), { ok: false } otherwise.
+  function pageLink(text) {
+    const t = String(text == null ? '' : text).trim();
+    if (t.length > 600) return { ok: false };
+    if (/[?&]bs=/.test(t)) return { ok: false, link: true };
+    const m = /^(?:https?:\/\/)?(?:www\.)?overframe\.gg\/build\/(\d{1,9})(?:\/([A-Za-z0-9_-]{0,200}))?(?:\/[A-Za-z0-9_-]{0,300})?\/?(?:[?#].*)?$/i.exec(t);
+    if (!m || Number(m[1]) < 1) return { ok: false };
+    return { ok: true, id: Number(m[1]), url: 'https://overframe.gg/build/' + Number(m[1]) + '/' + (m[2] ? m[2].toLowerCase() + '/' : '') };
+  }
+
+  const fold = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const cleanName = s => String(s || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+
+  // The page's answer (above) as a build for Pantheon. tbl: table(); ctx: as for toBuild, plus pathByName(name, 'mod' |
+  // 'arcane') (Pantheon's id for a mod or arcane by its name) and shardStat(tail) (Pantheon's name for a shard buff).
+  // Returns { ok, kind ('F' a Warframe, 'W' a weapon, 'G' a companion, Archwing or Necramech), save (the helper's route that
+  // checks and keeps it), build, item, placed, unknown: [{ slot, name }], left, byName: [{ slot, name, path }], shards,
+  // notCarried: [what the page holds that the build does not] } or { ok: false, error, changed (the page's shape is not
+  // the one written down here) }.
+  function fromPage(page, tbl, ctx) {
+    const c = ctx || {}, fail = (error, changed) => ({ ok: false, error, changed: !!changed });
+    if (!page || typeof page !== 'object') return fail(CHANGED + ' (nothing came back from the page).', true);
+    if (page.problem === 'not found' || page.page === '/404' || page.page === '/_error') return fail('Overframe has no build at that address (it may have been deleted or made private).');
+    if (page.v !== 1 || page.page !== PAGE_ROUTE) return fail(CHANGED + ' (' + (page.problem || 'the page is not a build page as Pantheon knows it') + ').', true);
+    const b = page.build;
+    if (!b || typeof b.buildstring !== 'string' || !b.item || typeof b.item.path !== 'string' || !/^\/Lotus\/[A-Za-z0-9_/]{1,200}$/.test(b.item.path) || whole(b.item.id, 1, 1e7) == null)
+      return fail(CHANGED + ' (the build\'s data is not where it was).', true);
+    const parsed = parseLink(b.buildstring);
+    if (!parsed.ok) return fail(CHANGED + ' (the build\'s code: ' + parsed.error + ')', true);
+    if (parsed.itemId !== b.item.id) return fail(CHANGED + ' (the build\'s code names another item than the page).', true);
+    const cats = (Array.isArray(b.item.categories) ? b.item.categories : []).map(fold);
+    const itemName = cleanName(b.item.name).replace(/^<ARCHWING>\s*/i, '');
+    // The names the page shows, in the code's slot order.
+    const names = [];
+    for (const g of Array.isArray(page.slots) ? page.slots : []) if (g && (g.kind === 'mods' || g.kind === 'arcanes') && Array.isArray(g.names)) for (const n of g.names) names.push(cleanName(n));
+    if (cats.some(x => MODULAR.test(x))) {
+      const shown = names.filter(Boolean);
+      return fail('This is a ' + (cats.some(x => /zaw/.test(x)) ? 'Zaw' : 'Kitgun') + ' build (' + (itemName || 'a modular weapon') + '). Pantheon does not build Kitguns or Zaws yet, so it was not added.' + (shown.length ? ' On the page: ' + shown.join(', ') + '.' : ''));
+    }
+    // Pantheon's list, with the page's own item and the names it shows for numbers the list lacks.
+    const t = { byId: new Map(tbl.byId), byPath: tbl.byPath, size: tbl.size, abById: tbl.abById, abByName: tbl.abByName };
+    if (!t.byId.has(b.item.id)) t.byId.set(b.item.id, b.item.path);
+    else if (t.byId.get(b.item.id) !== b.item.path) return fail(CHANGED + ' (its item number ' + b.item.id + ' is another item in Pantheon\'s list).', true);
+    const byName = [], unknown = [];
+    let checked = 0, agree = 0;
+    parsed.slots.forEach((s, i) => {
+      const id = s[0], shown = names[i] || '';
+      if (!id || RIVEN_TYPES[id]) return;
+      const known = t.byId.get(id);
+      if (known) {
+        const ours = c.nameOf ? c.nameOf(known) : '';
+        if (shown && ours) { checked++; if (fold(ours) === fold(shown)) agree++; }
+        return;
+      }
+      const path = shown && c.pathByName ? c.pathByName(shown) : null;
+      if (path) { t.byId.set(id, path); byName.push({ slot: i, name: shown, path }); } else unknown.push({ slot: i, name: shown || ('Overframe number ' + id) });
+    });
+    // (Overframe's names and the game's differ now and then; most must agree, or the names are not in the code's order.)
+    if (checked >= 3 && agree < checked * 0.6) return fail(CHANGED + ' (the names it shows no longer match the build\'s code: ' + agree + ' of ' + checked + ').', true);
+    let of = typeof b.slotType === 'string' && slotByOf(b.slotType) ? b.slotType : '';
+    if (!of) { const hit = CATEGORY_SLOT.find(([cat]) => cats.indexOf(cat) >= 0); of = hit ? hit[1] : ''; }
+    if (!of && c.kindOf) { const k = c.kindOf(b.item.path); of = k === 'F' ? 'Suits' : k === 'M' ? 'Melee' : k === 'G' ? 'LongGuns' : ''; }
+    if (!of) return fail('Pantheon does not know what kind of item ' + (itemName || 'this') + ' is (Overframe\'s categories: ' + (cats.join(', ') || 'none') + ').');
+    const r = itemBuild(of, parsed, t, c);
+    if (!r.ok) return fail(r.error);
+    // Unknown slots already counted above are not counted twice.
+    const extra = r.unknown.filter(u => typeof u !== 'number');
+    const build = r.build, title = cleanName(b.name).slice(0, 60) || ((c.nameOf ? c.nameOf(b.item.path) : '') || itemName || 'Build') + ' (from Overframe)';
+    build.name = title;
+    const link = 'https://overframe.gg/build/' + (whole(b.id, 1, 1e10) || '') + '/';
+    if (r.kind !== 'C' && r.kind !== 'V') build.notes = 'From Overframe: ' + link;
+    if (c.newId) build.id = c.newId;
+    // Archon shards (a Warframe's), in the page's slot order.
+    let shards = 0;
+    const notCarried = [];
+    if (Array.isArray(b.shards) && b.shards.length) {
+      if (r.kind === 'F') {
+        const list = [null, null, null, null, null];
+        for (const sh of b.shards.slice(0, 5)) {
+          const at = whole(sh && sh[0], 0, 4), def = SHARDS[whole(sh && sh[1], 1, 99)];
+          if (at == null || !def) { extra.push('Archon shard ' + (sh && sh[1])); continue; }
+          const stat = (c.shardStat && c.shardStat(def[1])) || def[1].replace(/([a-z])([A-Z])/g, '$1 $2');
+          list[at] = { colour: def[0], stat, tauforged: !!(sh[2]) }; shards++;
+        }
+        if (shards) build.shards = list;
+      } else notCarried.push('Archon shards');
+    }
+    const kind = r.kind === 'F' ? 'F' : (r.kind === 'C' || r.kind === 'V') ? 'G' : 'W';
+    return { ok: true, kind, save: kind === 'W' ? '/api/builds/save' : kind === 'G' ? '/api/gearbuilds/save' : '/api/framebuilds/save', slot: r.slot, of, item: b.item.path, itemName: (c.nameOf && c.nameOf(b.item.path)) || itemName,
+      build, placed: r.placed, unknown: unknown.concat(extra.map(u => ({ slot: -1, name: String(u) }))), left: r.left, byName, shards, notCarried, rank: parsed.rank, reactor: parsed.reactor, formas: whole(b.formas, 0, 99), link, checked, agree };
+  }
+
+  const api = { POLARITY, LAYOUT, MAX_LINK, RIVEN_TYPES, RIVEN_STATS, rivenShort, SLOTS, SHARDS, PAGE_ROUTE, table, parseLink, toBuild, toLink, parseLoadout, itemBuild, itemCode, toLoadoutLink, pageLink, fromPage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonOverframe = api;
 })(typeof window !== 'undefined' ? window : globalThis);
