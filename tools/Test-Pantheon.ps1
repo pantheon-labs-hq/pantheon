@@ -3139,6 +3139,54 @@ info={
         }
         $ok
     }
+    # (2026-12-18, parser 23) A squad joined as a client: its mission level is written only as "Client finished
+    # loading <level>.lp", which parser 22 did not read (the mission was kept as time on the ship), and its settings
+    # are JSON, which parser 22 did not read either. The host's and a
+    # solo player's loads write that line and "<level>.lp(n) finished loading resources" both: one load. The dojo's
+    # skybox is written twice in a millisecond: one load, not a dojo stay of 1 ms. Shapes of the owner's log (the
+    # node and seeds made up).
+    $cjLog = @'
+0.400 Sys [Diag]: Current time: Tue Nov 24 08:00:00 2026 [UTC: Tue Nov 24 15:00:00 2026]
+5.000 Sys [Info]: Logged in MadeUpTenno
+10.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/PlayerShip/AeA1.lp. Sending CMSG_LOAD_COMPLETE to server.
+10.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeA1.lp(4294967295) finished loading resources, connect mode=0
+30.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Made Up (Perita)
+40.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/TauHighMoon/HMMobileDefense/MadeUp.lp. Sending CMSG_LOAD_COMPLETE to server.
+40.300 Sys [Info]: Client loaded {"difficulty":0.5,"name":"TestNode154_Hard"} with MissionInfo:
+{
+    "missionType" : "MT_MOBILE_DEFENSE",
+    "faction" : "FC_TAU_SENTIENT",
+    "minEnemyLevel" : 170,
+    "maxEnemyLevel" : 175,
+    "levelAuras" : [
+        "/Lotus/Upgrades/Mods/DirectorMods/HardModeLevelAura",
+        "/Lotus/Upgrades/Mods/DirectorMods/HardModeEnemyLevelAura"
+    ],
+    "levelKeyOwnerId" : "made-up-owner-id",
+    "tier" : 1
+}
+40.310 Net [Info]: GameRulesImpl - changing state from SS_INVALID to SS_STARTED
+40.600 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TestNode154
+300.000 Script [Info]: EndOfMatch.lua: Mission Succeeded
+330.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/PlayerShip/AeA2.lp. Sending CMSG_LOAD_COMPLETE to server.
+330.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeA2.lp(4294967295) finished loading resources, connect mode=0
+401.000 Sys [Info]: /Lotus/Levels/ClanDojo/DojoSkyboxes.level(0) finished loading resources
+401.001 Sys [Info]: /Lotus/Levels/ClanDojo/DojoSkyboxes.level(0) finished loading resources
+500.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/PlayerShip/AeA3.lp. Sending CMSG_LOAD_COMPLETE to server.
+500.000 Sys [Info]: /Lotus/Levels/Proc/PlayerShip/AeA3.lp(4294967295) finished loading resources, connect mode=0
+'@
+    $cjSets = @((ConvertFrom-PantheonEeLog -Text $cjLog), (ConvertFrom-PantheonEeLog -Text (Get-PantheonEeEvidence -Text $cjLog)))
+    Test-Check 'EE.log (2026-12-18, parser 23): a mission joined as a client (its load only "Client finished loading") is a mission, Steel Path by its level aura; each load is one place, the dojo''s doubled skybox too' {
+        $ok = $true
+        foreach ($set in $cjSets) {
+            $places = @($set.activities | ForEach-Object { "$($_.kind)" }) -join ','
+            $j = @($set.missions)
+            if ($places -ne 'orbiter,mission,orbiter,dojo,orbiter') { Write-Host "    places: $places" }
+            $ok = $ok -and $places -eq 'orbiter,mission,orbiter,dojo,orbiter' -and $j.Count -eq 1 -and $j[0].node -eq 'TestNode154' -and $j[0].missionType -eq 'MT_MOBILE_DEFENSE' -and
+                $j[0].steelPath -eq $true -and (@($j[0].steelPathEvidence) -contains 'level auras') -and $j[0].minEnemyLevel -eq 170 -and $j[0].outcome -eq 'succeeded'
+        }
+        $ok -and -not ((Get-PantheonEeEvidence -Text $cjLog) -match 'made-up-owner')   # only the settings the parser uses are kept
+    }
     # The same kind of log for what has NOT been seen and is only kept from doing harm: a drive that comes out in
     # the hub it left, a road whose level is not named after its hubs, and a squad member's line ("Client entering
     # plains" [?]), which may give settings to a mission that is there and never begins one.

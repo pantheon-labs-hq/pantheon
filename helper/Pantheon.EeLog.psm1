@@ -68,6 +68,7 @@ $script:EeInfoStartRx = [regex]'\G[^\r\n]*\r?\n\s*info=\{'
 # Every EE.log line the parser uses, one alternative per kind of line (shared with the evidence extract, layer 4).
 $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
         '.*?(?<level>/Lotus/Levels/[^\s(]+)\(\d+\) finished loading resources' +
+        '|.*?Client finished loading (?<level>/Lotus/Levels/\S+?\.lp)\b' +
         '|.*?Mission name: (?<mname>.+?) \((?<planet>[^)\r\n]+)\)(?: - (?<msuffix>[^\r\n]+?))?\s*$' +
         '|.*?(?:Host loading|(?<client>Client loaded)) \{[^}\r\n]*"name":"(?<host>[^"]+)"(?:[^}\r\n]*"quest":"(?<quest>[^"\r\n]*)")?' +
         '|.*?EidolonMP\.lua: (?:Host|(?<plainsclient>Client)) (?<plains>entering plains) with MissionInfo' +
@@ -506,13 +507,63 @@ function ConvertFrom-PantheonEeValue {
     return $v
 }
 
+# (parser 23, 2026-12-18) A squad member's settings after "Client loaded {...} with MissionInfo:" are a JSON object
+# ("{", then "    "missionType" : "MT_MOBILE_DEFENSE",", ..., "}"), not the host's "info={ ... }" (seen on the
+# owner's log: a Steel Path mission he joined). Read as JSON and written back in the host's form with only the keys
+# the parser uses, so the reader and the evidence extract take it as they take a host's (and nothing else of it,
+# such as a key's owner id, is kept). '' when the line is not followed by such an object.
+$script:EeJsonInfoStartRx = [regex]'\G[^\r\n]*with MissionInfo:[ \t]*\r?\n\{[ \t]*\r?\n'
+$script:EeJsonInfoKeys = @('missionType', 'faction', 'gameRules', 'difficulty', 'location', 'levelOverride', 'minEnemyLevel', 'maxEnemyLevel', 'maxWaveNum', 'tier', 'nightmare', 'levelAuras', 'invasionId', 'alertId', 'alertTag', 'enemySpec', 'extraEnemySpec', 'vipAgent')
+function ConvertFrom-PantheonEeJsonInfo {
+    param([string]$Text, [int]$From)
+    $s = $script:EeJsonInfoStartRx.Match($Text, $From)
+    if (-not $s.Success) { return '' }
+    $open = $s.Index + $s.Length - 1
+    while ($open -gt 0 -and $Text[$open] -ne '{') { $open-- }
+    $j = $open + 1; $depth = 1; $inStr = $false
+    while ($j -lt $Text.Length -and $depth -gt 0) {
+        $c = $Text[$j]
+        if ($inStr) { if ($c -eq '\') { $j++ } elseif ($c -eq '"') { $inStr = $false } }
+        elseif ($c -eq '"') { $inStr = $true } elseif ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }
+        $j++
+    }
+    if ($depth -ne 0) { return '' }
+    try { $o = $Text.Substring($open, $j - $open) | ConvertFrom-Json } catch { return '' }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append("info={`n")
+    $val = { param($v) if ($v -is [bool]) { $(if ($v) { 'true' } else { 'false' }) } else { [string]$v } }
+    foreach ($k in $script:EeJsonInfoKeys) {
+        $p = $o.PSObject.Properties[$k]
+        if (-not $p -or $null -eq $p.Value) { continue }
+        $v = $p.Value
+        if ($v -is [array]) {
+            $items = @($v | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { & $val $_ })
+            if (-not $items.Count) { continue }
+            [void]$sb.Append("    $k={`n")
+            for ($i = 0; $i -lt $items.Count; $i++) { [void]$sb.Append('        ').Append($items[$i]).Append($(if ($i -lt $items.Count - 1) { ',' } else { '' })).Append("`n") }
+            [void]$sb.Append("    }`n")
+        } elseif ($v -is [System.Management.Automation.PSCustomObject]) { continue }
+        elseif ("$v" -ne '') { [void]$sb.Append("    $k=").Append((& $val $v)).Append("`n") }
+    }
+    $mr = $o.PSObject.Properties['missionReward']
+    if ($mr -and $mr.Value -and $mr.Value.PSObject.Properties['randomizedItems'] -and [string]$mr.Value.randomizedItems) {
+        [void]$sb.Append("    missionReward={`n        randomizedItems=").Append([string]$mr.Value.randomizedItems).Append("`n    }`n")
+    }
+    [void]$sb.Append('}')
+    return $sb.ToString()
+}
+
 function Get-PantheonEeInfoBlock {
     # Reads the "info={ ... }" block that starts right after the line at -From. Returns an ordered dictionary
     # (nested blocks become dictionaries when they hold key=value lines, lists when they hold bare values), or
-    # $null when there is no block.
+    # $null when there is no block. (parser 23) A squad member's JSON settings are read in the same form.
     param([string]$Text, [int]$From)
     $s = $script:EeInfoStartRx.Match($Text, $From)
-    if (-not $s.Success) { return $null }
+    if (-not $s.Success) {
+        $conv = ConvertFrom-PantheonEeJsonInfo -Text $Text -From $From
+        if ($conv) { return (Get-PantheonEeInfoBlock -Text ("x`n" + $conv) -From 0) }
+        return $null
+    }
     $i = $s.Index + $s.Length; $depth = 1; $j = $i
     while ($j -lt $Text.Length -and $depth -gt 0) { $c = $Text[$j]; if ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }; $j++ }
     if ($depth -ne 0) { return $null }
@@ -743,7 +794,7 @@ function ConvertFrom-PantheonEeLog {
     $awaiting = $null; $awaitingUntil = [long]0   # the mission whose end-of-mission results may still come
     # (parser 21) For a drive, which begins in a hub: the mission level the stay loaded last (the drive's road), a
     # squad member's settings that wait for the drive's own line, the drive the player is on, and every drive of the log.
-    $road = $null; $held = $null; $drive = $null
+    $road = $null; $held = $null; $drive = $null; $lastLoad = $null
     $drives = New-Object System.Collections.ArrayList
     $noPick = @{ side = $null; alertNode = $false; hosted = $false }
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
@@ -867,6 +918,12 @@ function ConvertFrom-PantheonEeLog {
         $lastT = $t
         if ($m.Groups['level'].Success) {
             $lvl = $m.Groups['level'].Value
+            # (parser 23, 2026-12-18) A squad member who joins a mission writes its load only as "Client finished loading
+            # <level>.lp" (the owner's joined Steel Path runs were kept as time on his ship, with no mission). That line
+            # is read too; the host and a solo player write it just before "<level>.lp(n) finished loading resources", and
+            # some loads write the latter twice: the same level loaded again within 5 s is one load.
+            if ($lastLoad -and $lastLoad.lvl -eq $lvl -and ($t - [long]$lastLoad.t) -le 5000) { continue }
+            $lastLoad = @{ lvl = $lvl; t = $t }
             # A new activity only when the player goes somewhere: a load that carries a destination (mission
             # name or node written just before it), a return to the orbiter, or a dojo. Other loads (dioramas,
             # prefabs, a hub's or a mission's sub-levels, the Railjack interior) belong to the current place.
@@ -998,8 +1055,8 @@ function ConvertFrom-PantheonEeLog {
             $pending.info = Get-PantheonEeInfoBlock -Text $Text -From $m.Groups['host'].Index
             $pending.hosted = $true   # (parser 21) the mission's start was read: with no Steel Path sign it is a normal run
             # s58: a squad member (not the host) gets "Client loaded {...} with MissionInfo:" instead of "Host
-            # loading" (WFHelper's tests from real logs; never on the owner's log, who hosted every run so far
-            # [?]). When it comes after the mission's level has already loaded (a mission joined in progress), the
+            # loading" (WFHelper's tests from real logs; on the owner's log first on 2026-12-18, its settings JSON, see
+            # ConvertFrom-PantheonEeJsonInfo). When it comes after the mission's level has already loaded (a mission joined), the
             # settings go to that mission (started at most two minutes before, still running, settings not read)
             # instead of waiting for the next place.
             if ($m.Groups['client'].Success -and $cur -and @('mission', 'openworld') -contains $cur.family -and -not $cur.ended -and -not $cur.info -and ($t - $cur.startedAt) -le 120000) {
@@ -1483,7 +1540,7 @@ function ConvertFrom-PantheonEeLog {
 # and DE's ExportRegions has no Tau hubs, so a stay reached after a mission or a Ringway ride is named from here when
 # the log itself does not name it.
 $script:EeHubNames = @{ FornaxDocksHub1 = @('Manifold 90-BF', 'FORNAX'); FornaxJunkyardHub2 = @('Elder Rustgarden', 'FORNAX'); FornaxCasinoHub = @('Lastbloom Lounge', 'FORNAX'); PeritaHub = @('World-Seeder Oasis', 'Perita') }
-$script:EeParserVersion = 22         # 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
+$script:EeParserVersion = 23         # 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest', 'nightwalk')
 $script:EeHubLevelRx = '/Hub/|HUB|Hub\.level|LabHub|(?i)/[A-Za-z]*Hub/'
@@ -1619,7 +1676,7 @@ function Get-PantheonEeInfoBlockText {
     # The raw "info={ ... }" block right after the line at -From, as written ('' when there is none).
     param([string]$Text, [int]$From)
     $s = $script:EeInfoStartRx.Match($Text, $From)
-    if (-not $s.Success) { return '' }
+    if (-not $s.Success) { return (ConvertFrom-PantheonEeJsonInfo -Text $Text -From $From) }   # (parser 23) a squad member's JSON, in the host's form
     $open = $Text.LastIndexOf('info={', $s.Index + $s.Length)
     $j = $s.Index + $s.Length; $depth = 1
     while ($j -lt $Text.Length -and $depth -gt 0) { $c = $Text[$j]; if ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }; $j++ }
