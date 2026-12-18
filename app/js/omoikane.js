@@ -380,8 +380,11 @@ function renderOmoikane() {
     const week = PantheonSeshat.flows(seshatHistory, now, [{ id: 'week', name: '', ms: 7 * 86400000 }]).spans[0];
     pace = week.lines.find(l => l.id === 'credits').perDay;
   }
+  // ("Read the wiki lines too") Gear the Market sells built is a purchase in credits; Ganesha reads the wiki's lines.
+  if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(omoikaneRedraw);
   const c = PantheonOmoikane.counsel(active, index, account, { gathered, masteryOf, name: ganeshaName, offers: ganeshaOffers, found, creditsPerDay: pace,
-    noWay: typeof ganeshaNoWay === 'function' ? ganeshaNoWay : undefined });   // ("Offer marked, fill later") goals with no known recipe or shop
+    noWay: typeof ganeshaNoWay === 'function' ? ganeshaNoWay : undefined,   // ("Offer marked, fill later") goals with no known recipe or shop
+    bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
 
   // ---------- Do next ----------
   const open = page => el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => show(page) }, 'Open ' + OMOIKANE_PAGE_NAME[page]);

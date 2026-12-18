@@ -13,9 +13,11 @@
   const vendors = G.vendorIndex({ shops: { MadeUpTag: { name: 'Made Up Shop' } }, wares: [{ s: 'MadeUpTag', n: 'Made Up Glyph', ids: ['/Lotus/Types/StoreItems/AvatarImages/MadeUpGlyph'], c: 10, u: 'standing' }] });
   const account = owned => ({ summary: { credits: 1000, mr: 10 }, resources: [], blueprints: [], arsenal: owned ? [{ type: LEX }] : [] });
   // Ganesha's state, as the page holds it, for the length of one test; put back after.
+  // (No wiki lines here: the Lex stays a goal with no known way. bh2-wiki-lines.tests.js reads them.)
   const withGanesha = fn => {
-    const was = [ganeshaIndex, ganeshaVendors];
-    try { ganeshaIndex = G.recipeIndex(recipes); ganeshaVendors = vendors; return fn(); } finally { [ganeshaIndex, ganeshaVendors] = was; }
+    const was = [ganeshaIndex, ganeshaVendors, ganeshaAcqFile, ganeshaAcqFor];
+    try { ganeshaIndex = G.recipeIndex(recipes); ganeshaVendors = vendors; ganeshaAcqFile = { data: {} }; ganeshaAcqFor = null; return fn(); }
+    finally { [ganeshaIndex, ganeshaVendors, ganeshaAcqFile, ganeshaAcqFor] = was; }
   };
 
   T('No known way: the Lex is offered as gear and marked, while a thing with a recipe or a shop is not; nothing is decided before the shops are read', () => withGanesha(() => {
@@ -30,7 +32,7 @@
     const have = G.plan(goals, ganeshaIndex, account(true), {}).goals[0];
     return g.credits === 0 && g.crafts === 0 && g.seconds === 0 && !g.tree.recipe && plan.credits.needed === 0 &&
       ganeshaUnknownGoal(g) && ganeshaHeadline(g).indexOf('No known recipe or shop yet') === 0 && !/credit|to build/.test(ganeshaHeadline(g)) &&
-      known.unknown === 1 && known.missing.length === 0 && ganeshaUnknownNote(1) === '1 goal with no known recipe or shop' && ganeshaUnknownNote(2) === '2 goals with no known recipe or shop' && ganeshaUnknownNote(0) === '' &&
+      known.unknown === 1 && known.missing.length === 0 && ganeshaUnknownNote(1) === '1 goal with no known cost' && ganeshaUnknownNote(2) === '2 goals with no known cost' && ganeshaUnknownNote(0) === '' &&
       have.done && !ganeshaUnknownGoal(have);
   }));
 

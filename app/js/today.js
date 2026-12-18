@@ -114,13 +114,15 @@ function renderToday() {
         if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
         // Which goals have no known recipe or shop needs Ganesha's shop list ("Offer marked, fill later").
         if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(again);
+        // ("Read the wiki lines too") Gear the Market sells built is a purchase in credits: the wiki's lines say which.
+        if (typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(again);
         const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
         // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
-        goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf });
+        goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
       } catch (e) { goalPlan = null; }
     }
     const open = (ganeshaGoals || []).filter(g => !g.done);
-    if (ganeshaGoals) tiles.push(tile('ganesha', 'Goals', open.length ? String(open.length) : 'None yet', open.length ? (goalPlan ? goalPlan.goals.filter(g => g.ready).length + ' ready to build' : 'see what they take') : 'Set one to see what it takes'));
+    if (ganeshaGoals) tiles.push(tile('ganesha', 'Goals', open.length ? String(open.length) : 'None yet', open.length ? (goalPlan ? goalPlan.goals.filter(g => g.ready).length + ' ready to build or buy' : 'see what they take') : 'Set one to see what it takes'));
   }
   const last = accountMissions && accountMissions[0];
   if (last) {
@@ -141,7 +143,7 @@ function renderToday() {
         el('span', { class: 'figure-note' }, ganeshaHeadline(g)), todayParts(g.tree))))));
     if (unknownN) {
       if (!close.length) out.push(el('h2', {}, 'Closest goals'));
-      out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': no cost is known, so ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
+      out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
     }
   }
 

@@ -21,6 +21,33 @@ async function loadGaneshaMarket() {
   try { const a = await fetch('/data/wiki/market.json'); if (a.ok) ganeshaMarket = (await a.json()).data || false; } catch (e) { ganeshaMarket = false; }
   return ganeshaMarket;
 }
+// ("Read the wiki lines too", 2026-12-18) How gear nothing makes and no shop sells is got: the wiki's Acquisition
+// lines (app/data/wiki/acquisition.json); null = not asked yet, false = being read or not there. Indexed by
+// PantheonGoals.acquisitionIndex against the loaded catalogue's gear.
+let ganeshaAcqFile = null, ganeshaAcq = null, ganeshaAcqFor = null;
+async function loadGaneshaAcquisition() {
+  ganeshaAcqFile = false;
+  try { const a = await fetch('/data/wiki/acquisition.json'); if (a.ok) ganeshaAcqFile = (await a.json()) || false; } catch (e) { ganeshaAcqFile = false; }
+  return ganeshaAcqFile;
+}
+function ganeshaAcquisition() {
+  if (!ganeshaAcqFile || typeof catalogue === 'undefined' || !catalogue) return null;
+  if (ganeshaAcqFor !== catalogue) { ganeshaAcq = PantheonGoals.acquisitionIndex(ganeshaAcqFile, catalogue.filter(r => GANESHA_GEAR.test(r.category) && !ganeshaPartOnly(r))); ganeshaAcqFor = catalogue; }
+  return ganeshaAcq;
+}
+// Gear nothing makes that the Market sells built for credits: { each, text } (PantheonGoals.plan's opts.bought).
+function ganeshaBought(id) { const a = ganeshaAcquisition(); return (a && a.buy.get(PantheonGoals.plainId(id))) || null; }
+// Any other wiki line on how it is got: { text, gone (only Founders had it) }.
+function ganeshaHowTo(id) { const a = ganeshaAcquisition(); return (a && a.how.get(PantheonGoals.plainId(id))) || null; }
+// The wiki line itself, with where it is from and its licence.
+function ganeshaWikiLine(label, text) {
+  const licence = String((ganeshaAcqFile && ganeshaAcqFile._licence) || '').split(':')[0];
+  return el('p', { class: 'dim goal-how', 'data-goal-how': '' }, el('b', {}, label + ': '), '\u201c' + text + '\u201d' + (licence ? ' (' + licence + ')' : ''));
+}
+// A part that only comes with or goes into other gear, by the game data's own marks: a modular part (Zaw and Kitgun
+// pieces, amp parts, companion cores and heads: a weapon entry with no slot) or a weapon that comes with its sentinel or
+// companion (sentinel: true). With no recipe or shop of its own it is not offered as a goal.
+function ganeshaPartOnly(r) { return !!(r && (r.file === 'ExportWeapons' || r.list === 'ExportWeapons') && r.entry && (r.entry.slot === undefined || r.entry.sentinel)); }
 async function loadGaneshaBaro() {
   ganeshaBaro = false;
   try { const t = ((await api('/api/traders')).traders || [])[0]; ganeshaBaro = PantheonGoals.baroNow(t, Date.now()) || false; } catch (e) { ganeshaBaro = false; }
@@ -65,9 +92,11 @@ function ganeshaGathered(id) { const row = catalogueById && catalogueById.get(id
 const GANESHA_GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
 const GANESHA_NO_WAY = 'No known recipe or shop yet';
 function ganeshaNoWay(id) {
-  if (!ganeshaIndex || ganeshaVendors === null) return false;   // not known until the recipes and the shops are read
-  return !ganeshaIndex.byResult.has(PantheonGoals.plainId(id)) && !(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, id).length);
+  if (!ganeshaIndex || ganeshaVendors === null || ganeshaAcqFile === null) return false;   // not known until the recipes, shops and wiki lines are read
+  return !ganeshaIndex.byResult.has(PantheonGoals.plainId(id)) && !(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, id).length) && !ganeshaBought(id);
 }
+// How such gear is got, in a few words: the wiki's line says how (or that it can no longer be got), or nothing is known.
+function ganeshaWayText(id) { const h = ganeshaHowTo(id); return h ? (h.gone ? 'Can no longer be got' : 'Got another way (the wiki says how)') : GANESHA_NO_WAY; }
 // A goal of a plan (PantheonGoals.plan) that is still open and has no known way to get it.
 function ganeshaUnknownGoal(g) { return !!(g && g.goal && g.tree && !g.done && !g.coming && !g.tree.recipe && ganeshaNoWay(g.goal.item)); }
 // A plan's "still to get" without what only the unknown goals ask for (their item has no known way or cost), and how
@@ -80,8 +109,8 @@ function ganeshaKnownMissing(plan) {
   for (const u of unk.values()) unknown += u.goals;
   return { missing, unknown };
 }
-// Said once wherever goals are summed: "1 goal with no known recipe or shop".
-function ganeshaUnknownNote(n) { return n ? n + (n === 1 ? ' goal' : ' goals') + ' with no known recipe or shop' : ''; }
+// Said once wherever goals are summed: "1 goal with no known cost" (no recipe or shop Pantheon knows; the wiki may say how).
+function ganeshaUnknownNote(n) { return n ? n + (n === 1 ? ' goal' : ' goals') + ' with no known cost' : ''; }
 function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
 function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
@@ -119,10 +148,16 @@ function ganeshaDrops(id) {
 function ganeshaHeadline(g) {
   if (g.done) return 'You have it. Mark it finished, or raise the count.';
   if (g.coming) return 'Being built in the Foundry.';
-  if (ganeshaUnknownGoal(g)) return GANESHA_NO_WAY + (g.mastery.short ? ' · Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')' : '') + '. Pantheon shows no cost it cannot know; owning it finishes the goal.';
+  if (ganeshaUnknownGoal(g)) {
+    const h = ganeshaHowTo(g.goal.item), mr = g.mastery.short ? ' · Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')' : '';
+    if (h && h.gone) return 'It can no longer be got: the wiki says only Founders had it' + mr + '. Pantheon counts no cost for it; owning it finishes the goal.';
+    return (h ? 'Got another way: how is below' : GANESHA_NO_WAY) + mr + '. Pantheon shows no cost it cannot know; owning it finishes the goal.';
+  }
   const bits = [];
   if (g.mastery.short) bits.push('Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')');
-  if (g.ready) bits.push('Ready to build: you have every part');
+  // ("Read the wiki lines too") Gear the Market sells built: a purchase, with no build.
+  if (g.tree && g.tree.market) bits.push('Buy it built from the Market: ' + ganeshaNumber(g.tree.market.credits) + ' credits');
+  else if (g.ready) bits.push('Ready to build: you have every part');
   else if (g.missing.length) bits.push(g.missing.length + (g.missing.length === 1 ? ' thing' : ' things') + ' to get');
   if (g.creditsShort) bits.push(ganeshaNumber(g.creditsShort) + ' credits short');
   if (g.seconds) bits.push(PantheonGoals.duration(g.seconds) + ' to build');
@@ -139,6 +174,7 @@ function renderGanesha() {
   const index = ganeshaIndex;
   if (ganeshaVendors === null) loadGaneshaVendors().then(ganeshaRedraw);
   if (ganeshaMarket === null) loadGaneshaMarket().then(ganeshaRedraw);
+  if (ganeshaAcqFile === null) loadGaneshaAcquisition().then(ganeshaRedraw);
   if (ganeshaBaro === null) loadGaneshaBaro().then(ganeshaRedraw);
   if (ganeshaResearch === null) loadGaneshaResearch().then(ganeshaRedraw);
   if (ganeshaGoals === null) { loadGaneshaGoals().then(ganeshaRedraw); parts.push(el('p', { class: 'dim' }, 'Reading your goals…')); return parts; }
@@ -158,10 +194,11 @@ function renderGanesha() {
     // (BH2-002) Every match, ranked as "Go to" ranks (the name itself, then names that start with the text), before the
     // first 12 are kept: in name order "Lex" never reached the list behind Aklex and its skins.
     // ("Offer marked, fill later") Gear with no recipe and no shop is offered too, marked.
-    const known = r => index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r);
-    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (known(r) || GANESHA_GEAR.test(r.category))), text).slice(0, 12);
+    // ("Read the wiki lines too") Gear the Market sells built counts as known; parts that come with other gear are left out.
+    const known = r => index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r) || !!ganeshaBought(r.id);
+    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (known(r) || (GANESHA_GEAR.test(r.category) && !ganeshaPartOnly(r)))), text).slice(0, 12);
     if (!hits.length) { results.replaceChildren(el('p', { class: 'dim' }, 'Nothing the Foundry builds or a shop sells matches "' + text + '". Things that only drop have neither a recipe nor a shop, so they cannot be a goal yet.')); return; }
-    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : known(r) ? ' · sold, not built' : ' · ' + GANESHA_NO_WAY) + ' ',
+    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : ganeshaBought(r.id) ? ' · bought built from the Market' : known(r) ? ' · sold, not built' : ' · ' + ganeshaWayText(r.id)) + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + r.name + ' as a goal', onclick: async () => {
         try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: PantheonGoals.plainId(r.id), count: 1 }); ganeshaSearch = ''; ganeshaMessage = r.name + ' is now a goal.'; await loadGaneshaGoals(); }
         catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
@@ -189,7 +226,7 @@ function renderGanesha() {
   const gathered = ganeshaGathered;
   // The mastery rank a thing asks for, from the game data.
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: ganeshaBought });
   const save = async (goal, change) => {
     try { await postJson('/api/goals/save', Object.assign({}, goal, change)); await loadGaneshaGoals(); ganeshaMessage = ''; } catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
     ganeshaRedraw();
@@ -230,7 +267,7 @@ function renderGanesha() {
       table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'What it takes'), el('th', {}, 'Need'), el('th', {}, 'Have'), el('th', {}, 'Missing'), el('th', {}, 'Where from')));
       for (const row of PantheonGoals.rows(g.tree)) {
         const n = row.node;
-        const where = n.missing <= 0 ? '' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
+        const where = n.missing <= 0 ? '' : n.market ? 'Buy it built from the Market: ' + ganeshaNumber(n.market.credits) + ' credits' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
           : (ganeshaSources(n.id) || (n.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : 'No drop listed')) + (n.alsoBuildable ? ' (the Foundry can also build it)' : '');
         table.append(el('tr', {}, el('td', {}, '   '.repeat(row.depth), pic(n.id, 's', ''), ' ' + ganeshaName(n.id)), el('td', {}, ganeshaNumber(n.need)), el('td', {}, ganeshaNumber(n.have)),
           el('td', {}, n.missing > 0 ? ganeshaNumber(n.missing) : n.building ? 'in the Foundry' : '✓'), el('td', { class: 'dim' }, where)));
@@ -249,6 +286,7 @@ function renderGanesha() {
           : 'Open the ' + s.planets[0] + ' Junction on the Star Chart' + (s.quest ? ' (' + s.quest + ' asks it)' : ''))
         : s.kind === 'credits' ? 'Earn ' + ganeshaNumber(s.count) + ' more credits'
         : s.kind === 'wait' ? 'Wait for ' + ganeshaName(s.id) + ': it is in the Foundry'
+        : s.kind === 'buy' ? 'Buy ' + (s.count > 1 ? ganeshaNumber(s.count) + ' \u00d7 ' : '') + ganeshaName(s.id) + ' built from the Market for ' + ganeshaNumber(s.credits) + ' credits'
         : s.kind === 'get' ? 'Get ' + (s.count > 1 ? ganeshaNumber(s.count) + ' \u00d7 ' : '') + ganeshaName(s.id) + (s.blueprint && !/blueprint/i.test(ganeshaName(s.id)) ? ' (blueprint)' : '')
         : 'Build ' + ganeshaName(s.id) + (s.count > 1 ? ' \u00d7' + s.count : '') + ' in the Foundry (' + ganeshaNumber(s.credits) + ' credits, ' + PantheonGoals.duration(s.seconds) + ')');
       const from = s => (s.kind === 'get' ? (ganeshaSources(s.id) || (s.blueprint ? 'usually the Market, a dojo lab, a quest or a vendor' : '')) : '');
@@ -291,8 +329,8 @@ function renderGanesha() {
     // A goal with no known way shows only what is known of it (its mastery rank): no parts, credits or build time.
     const figs = noWay ? (g.mastery.needed > 0 ? el('div', { class: 'goal-figs' }, fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it')) : null)
       : g.tree && !g.done ? el('div', { class: 'goal-figs' },
-      fig('Still to get', String((g.missing || []).length), (g.missing || []).length ? 'things' : 'nothing'),
-      fig('Credits', ganeshaNumber(g.credits), g.creditsShort ? ganeshaNumber(g.creditsShort) + ' short' : 'over ' + g.crafts + (g.crafts === 1 ? ' build' : ' builds')),
+      g.tree.market ? null : fig('Still to get', String((g.missing || []).length), (g.missing || []).length ? 'things' : 'nothing'),
+      fig('Credits', ganeshaNumber(g.credits), g.creditsShort ? ganeshaNumber(g.creditsShort) + ' short' : g.tree.market && !g.crafts ? 'to buy it built' : 'over ' + g.crafts + (g.crafts === 1 ? ' build' : ' builds')),
       g.seconds ? fig('Build time', PantheonGoals.duration(g.seconds), 'the longest chain') : null,
       g.building ? fig('In the Foundry', String(g.building), g.building === 1 ? 'part' : 'parts') : null,
       g.mastery.needed > 0 ? fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it') : null) : null;
@@ -307,6 +345,9 @@ function renderGanesha() {
       chips,
       ...next,
       pathBox,
+      // ("Read the wiki lines too") Where Pantheon has it from: the wiki's own line.
+      !g.done && g.tree && g.tree.market && g.tree.market.text ? ganeshaWikiLine('From the wiki', g.tree.market.text) : null,
+      noWay && ganeshaHowTo(goal.item) ? ganeshaWikiLine('How to get it', ganeshaHowTo(goal.item).text) : null,
       shopLine,
       ...(!g.done && ganeshaMarket && ganeshaMarket[name] && ganeshaMarket[name].plat ? [el('p', { class: 'dim' }, 'Or buy it ready-made in the Market: ' + ganeshaNumber(ganeshaMarket[name].plat * goal.count) + ' platinum.')] : []),
       el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'How many'), count, toggle,
@@ -328,7 +369,7 @@ function renderGanesha() {
     const need = plan.credits.needed, held = plan.credits.held || 0, share = need > 0 ? Math.min(1, held / need) : 1;
     return el('div', { class: 'hero' },
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Your goals'),
-        el('div', { class: 'hero-num' }, el('b', {}, String(active.length)), el('span', {}, ready ? ready + ' ready to build' : 'none ready to build yet')),
+        el('div', { class: 'hero-num' }, el('b', {}, String(active.length)), el('span', {}, ready ? ready + ' ready to build or buy' : 'none ready to build yet')),
         el('div', { class: 'hero-sub' }, known.missing.length + (known.missing.length === 1 ? ' thing' : ' things') + ' still to get' + (longest ? ' \u00b7 the longest build ' + PantheonGoals.duration(longest) : '')),
         unknownNote ? el('div', { class: 'hero-sub', 'data-goal-unknown': String(known.unknown) }, unknownNote + ': ' + (known.unknown === 1 ? 'it adds' : 'they add') + ' nothing to these sums') : null),
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Credits for every build'),

@@ -15,8 +15,8 @@
     const c = O.counsel([goal('Lex'), goal('Gun')], index, acct(false), { name, noWay, offers: () => [{ shop: 'Made Up Shop', cost: 1, currency: 'credits' }] });
     const lex = c.rows.find(r => r.goal.item === '/Lotus/Test/Lex'), gun = c.rows.find(r => r.goal.item === '/Lotus/Test/Gun');
     const said = c.advice.filter(a => a.kind === 'unknown');
-    return lex.stage === 'unknown' && lex.stageText === 'No known recipe or shop yet' && lex.rank === 2 && gun.rank === 1 && lex.missingKinds === 0 && lex.missing.length === 0 && lex.buy.length === 0 &&
-      lex.credits === 0 && said.length === 1 && /^1 goal with no known recipe or shop: Lex/.test(said[0].title) && !c.advice.some(a => a.kind === 'closest' && a.goal && a.goal.item === '/Lotus/Test/Lex') &&
+    return lex.stage === 'unknown' && lex.stageText === 'No known cost' && lex.rank === 2 && gun.rank === 1 && lex.missingKinds === 0 && lex.missing.length === 0 && lex.buy.length === 0 &&
+      lex.credits === 0 && said.length === 1 && /^1 goal with no known cost: Lex/.test(said[0].title) && !c.advice.some(a => a.kind === 'closest' && a.goal && a.goal.item === '/Lotus/Test/Lex') &&
       O.STAGES[O.STAGES.length - 1] === 'unknown';
   });
 

@@ -49,7 +49,8 @@
   // (the blueprint itself, then each ingredient). ctx collects the goal's totals.
   //   node: { id, need, have, missing, blueprint (this line is a blueprint), recipe: { id, crafts, credits, seconds,
   //           rushPlat, makes } or null, children: [node], seconds (this build after its longest ingredient chain),
-  //           ready (nothing under it is missing: it can be built now, credits aside) }
+  //           ready (nothing under it is missing: it can be built now, credits aside),
+  //           market: { each, credits, text } when nothing makes it but the Market sells it built (ctx.bought) }
   function expand(id, need, index, stock, ctx, depth, path, isBlueprint) {
     id = plainId(id);
     const held = stock.counts.get(id) || 0;
@@ -67,6 +68,15 @@
     const gathered = !!(recipes && depth > 0 && ctx.gathered && ctx.gathered(id));
     if (gathered) node.alsoBuildable = true;
     const recipe = recipes && !gathered && depth < MAX_DEPTH && !path.includes(id) ? recipes[0] : null;
+    // ("Read the wiki lines too", 2026-12-18) Nothing makes it, but the Market sells it built for credits (the Lex, the
+    // MK1 weapons): a purchase. Its credits count like a build's, it takes no time, and it is ready to buy now.
+    const bought = !recipe && !isBlueprint && ctx.bought ? ctx.bought(id) : null;
+    if (bought && bought.each > 0) {
+      node.market = { each: bought.each, credits: bought.each * rest, text: bought.text || '' };
+      ctx.credits += node.market.credits;
+      node.ready = true;
+      return node;
+    }
     if (!recipe) {
       // Nothing makes it: it has to be found, bought or earned.
       ctx.missing.set(id, (ctx.missing.get(id) || 0) + rest);
@@ -99,6 +109,7 @@
   //   goals took theirs), seconds (longest chain of builds, one after another down each branch), crafts,
   //   missing: [{ id, count, blueprint }] }
   //   opts.gathered(id): true for a thing that is gathered, not built, when it is an ingredient (see expand).
+  //   opts.bought(id): { each, text } for a thing nothing makes that the Market sells built for credits (acquisitionIndex).
   function plan(goals, index, account, opts) {
     const stock = stockOf(account, index);
     const mr = account && account.summary && account.summary.mr != null ? Number(account.summary.mr) : null;
@@ -107,7 +118,7 @@
     const out = [];
     for (const goal of goals || []) {
       if (!goal || !goal.item || goal.done) { if (goal) out.push({ goal, tree: null, done: true, coming: false, ready: false, credits: 0, creditsShort: 0, seconds: 0, crafts: 0, building: 0, mastery: { needed: 0, have: null, short: false }, missing: [] }); continue; }
-      const ctx = { missing: new Map(), blueprints: new Set(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered };
+      const ctx = { missing: new Map(), blueprints: new Set(), credits: 0, crafts: 0, building: 0, gathered: opts && opts.gathered, bought: opts && opts.bought };
       const tree = expand(goal.item, Math.max(1, Number(goal.count) || 1), index, stock, ctx, 0, [], false);
       const short = Math.max(0, ctx.credits - creditsLeft);
       creditsLeft = Math.max(0, creditsLeft - ctx.credits);
@@ -127,15 +138,16 @@
   // What to do next for one goal's tree: builds whose every part is in hand (deepest first), then what to gather.
   // Returns { build: [node], gather: [node] }.
   function nextSteps(tree) {
-    const build = [], gather = [];
+    const build = [], gather = [], buy = [];
     const walk = n => {
       if (!n || n.missing <= 0) return;
+      if (n.market) { buy.push(n); return; }
       if (!n.recipe) { gather.push(n); return; }
       n.children.forEach(walk);
       if (n.children.every(c => c.ready && !c.building)) build.push(n);
     };
     walk(tree);
-    return { build, gather };
+    return { build, gather, buy };
   }
 
   // The tree as flat rows for a table: [{ node, depth }].
@@ -328,6 +340,7 @@
     const walk = n => {
       if (!n) return;
       if (n.missing <= 0) { if (n.building > 0) steps.push({ kind: 'wait', id: n.id, count: n.building }); return; }
+      if (n.market) { steps.push({ kind: 'buy', id: n.id, count: n.missing, each: n.market.each, credits: n.market.credits }); return; }
       if (!n.recipe) {
         const seen = got.get(n.id);
         if (seen) { seen.count += n.missing; return; }
@@ -347,14 +360,38 @@
     walk(g.tree);
     let here = -1;
     steps.forEach((s, i) => {
-      const can = ((s.kind === 'get' || s.kind === 'quest') && !s.blocked) || s.kind === 'mastery' || s.kind === 'credits' || s.kind === 'slot' || s.kind === 'junction' || (s.kind === 'build' && s.ready);
+      const can = ((s.kind === 'get' || s.kind === 'quest') && !s.blocked) || s.kind === 'mastery' || s.kind === 'credits' || s.kind === 'buy' || s.kind === 'slot' || s.kind === 'junction' || (s.kind === 'build' && s.ready);
       s.state = can ? (here < 0 ? 'here' : 'now') : 'later';
       if (can && here < 0) here = i;
     });
     return { steps, here };
   }
 
-  const api = { recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
+  // ("Read the wiki lines too", 2026-12-18) How gear is got, from the wiki's Acquisition lines
+  // (app/data/wiki/acquisition.json: { _licence, data: { name: [line] } }), for gear nothing makes and no shop sells.
+  // rows: [{ id, name }] the gear it may name. Returns { buy: Map(id -> { each, text }) for gear the Market sells built
+  // for credits ("A built Lex can be purchased from the Market for 50,000 credits."), how: Map(id -> { text, gone })
+  // for every other line (gone: only Founders ever had it), licence }.
+  const MARKET_LINE = /\b(?:purchased|bought)\s+(?:from|in)\s+the\s+Market\s+for\s+([0-9][0-9,]*)\s+credits\b/i;
+  function acquisitionIndex(file, rows) {
+    const buy = new Map(), how = new Map();
+    const data = (file && file.data) || {};
+    const byName = new Map();
+    for (const r of rows || []) if (r && r.id && r.name) { const k = String(r.name).toLowerCase(); if (!byName.has(k)) byName.set(k, []); byName.get(k).push(plainId(r.id)); }
+    for (const [name, lines] of Object.entries(data)) {
+      const ids = byName.get(String(name).toLowerCase());
+      const list = (Array.isArray(lines) ? lines : [lines]).map(String).filter(Boolean);
+      if (!ids || !list.length) continue;
+      const line = list.find(l => MARKET_LINE.test(l));
+      for (const id of ids) {
+        if (line) buy.set(id, { each: Number(line.match(MARKET_LINE)[1].replace(/,/g, '')), text: line });
+        else how.set(id, { text: list.join(' '), gone: list.some(l => /\bFounders?\b/.test(l)) });
+      }
+    }
+    return { buy, how, licence: (file && file._licence) || '' };
+  }
+
+  const api = { acquisitionIndex, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGoals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

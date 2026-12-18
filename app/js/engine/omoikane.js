@@ -13,7 +13,7 @@
   // ("Offer marked, fill later", 2026-12-18) 'unknown': no known recipe or shop (opts.noWay), so nothing to advise: last.
   const STAGES = ['have', 'coming', 'ready', 'order', 'credits', 'parts', 'gather', 'mastery', 'unknown'];
   const STAGE_TEXT = { have: 'You have it', coming: 'In the Foundry', ready: 'Ready to build', order: 'Ready if served first', credits: 'Only credits short',
-    parts: 'Parts can be built now', gather: 'Things to get', mastery: 'Mastery rank too low', unknown: 'No known recipe or shop yet' };
+    parts: 'Parts can be built now', gather: 'Things to get', mastery: 'Mastery rank too low', unknown: 'No known cost' };
 
   function names(list, name, max) {
     const shown = list.slice(0, max).map(name);
@@ -25,11 +25,12 @@
   //   name(id): a thing's name; offers(id): where it is sold ([offer], as PantheonGoals.purchases takes);
   //   found: what in the world serves a goal right now ([{ text, to }], PantheonKairos.alerts' result);
   //   creditsPerDay: the measured pace (PantheonSeshat.flows), or null;
+  //   bought(id): { each, text } for gear the Market sells built (PantheonGoals.plan's opts.bought): its goal is a purchase;
   //   noWay(id): true for a thing with no known recipe or shop (the page's Ganesha says): its goal is 'unknown', ranked
   //   last, with nothing missing or to buy, and one line of advice names such goals.
   // Returns { rows, advice, order }.
   //   rows: per goal, in the list's order: { goal, stage, stageText, missingKinds, missingUnits, credits, creditsShort,
-  //         seconds, parts: [node] (parts that can be built now), buy: [{ id, count, offer, cost }] (missing things
+  //         seconds, market (the Market sells it built: { each, credits, text }, or null), parts: [node] (parts that can be built now), buy: [{ id, count, offer, cost }] (missing things
   //         sold for something you can pay now), mastery: { needed, have }, rank (1 = chase first) }
   //   advice: [{ kind, goal (or null), title, why }] most useful first.
   //   order: { ids: [goal id] suggested, changed, readyNow, readyThen } (readyThen: goals that could be built at
@@ -37,7 +38,7 @@
   function counsel(goals, index, account, opts) {
     opts = opts || {};
     const name = opts.name || (id => String(id).split('/').pop());
-    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf };
+    const planOpts = { gathered: opts.gathered, masteryOf: opts.masteryOf, bought: opts.bought };
     const active = (goals || []).filter(g => g && g.item && !g.done);
     const plan = G().plan(active, index, account, planOpts);
     const rows = active.map((goal, i) => {
@@ -65,8 +66,8 @@
       else stage = 'gather';
       // (A goal with no known way lists nothing as missing or to buy: Pantheon cannot say what it takes.)
       const miss = stage === 'unknown' ? [] : g.missing;
-      return { goal, stage, stageText: STAGE_TEXT[stage], missingKinds: miss.length, missingUnits: miss.reduce((s, m) => s + m.count, 0), missing: miss,
-        credits: g.credits, creditsShort: g.creditsShort, seconds: g.seconds, parts: stage === 'unknown' ? [] : parts, buy: stage === 'unknown' ? [] : buy, mastery: g.mastery, rank: 0 };
+      return { goal, stage, stageText: stage === 'ready' && g.tree && g.tree.market ? 'Ready to buy' : STAGE_TEXT[stage], missingKinds: miss.length, missingUnits: miss.reduce((s, m) => s + m.count, 0), missing: miss,
+        credits: g.credits, creditsShort: g.creditsShort, seconds: g.seconds, market: (g.tree && g.tree.market) || null, parts: stage === 'unknown' ? [] : parts, buy: stage === 'unknown' ? [] : buy, mastery: g.mastery, rank: 0 };
     });
 
     // Which to chase first: nearest to done, then fewest kinds missing, then the shortest build.
@@ -83,7 +84,10 @@
     const say = (kind, goal, title, why) => advice.push({ kind, goal, title, why });
     const label = goal => name(goal.item) + (goal.count > 1 ? ' ×' + goal.count : '');
     for (const r of rows) if (r.stage === 'have') say('have', r.goal, 'Mark ' + label(r.goal) + ' finished', 'You already have it, so it only takes up a place in the list.');
-    for (const r of rows) if (r.stage === 'ready') say('ready', r.goal, 'Build ' + label(r.goal) + ' now', 'Every part and the credits are in hand' + (r.seconds ? '; the build takes ' + G().duration(r.seconds) + '.' : '.'));
+    // ("Read the wiki lines too") Gear the Market sells built is bought, not built.
+    const market = r => !!r.market;
+    for (const r of rows) if (r.stage === 'ready') say('ready', r.goal, market(r) ? 'Buy ' + label(r.goal) + ' built from the Market now' : 'Build ' + label(r.goal) + ' now',
+      market(r) ? 'It costs ' + Math.round(r.credits).toLocaleString('en-US') + ' credits, which you hold; there is nothing to build.' : 'Every part and the credits are in hand' + (r.seconds ? '; the build takes ' + G().duration(r.seconds) + '.' : '.'));
     for (const r of rows) if (r.stage === 'order') say('order', r.goal, label(r.goal) + ' could be built now if it came first', 'Goals above it in the list hold what it needs. Moving it up lets you build it today; those goals then wait for what it took.');
     for (const r of rows) if (r.parts.length && r.stage !== 'ready' && r.stage !== 'have' && r.stage !== 'coming') {
       say('parts', r.goal, 'Start ' + (r.parts.length === 1 ? 'a part' : r.parts.length + ' parts') + ' of ' + label(r.goal) + ': ' + names(r.parts.map(n => n.id), name, 4),
@@ -98,7 +102,7 @@
     for (const f of opts.found || []) if (f && f.text) say('world', null, f.text, 'It is in the world right now and serves a goal' + (f.to ? '; it ends, so it comes before things that can wait.' : '.'));
     for (const r of rows) if (r.stage === 'credits') {
       const days = opts.creditsPerDay > 0 ? Math.ceil((r.creditsShort / opts.creditsPerDay) * 10) / 10 : null;
-      say('credits', r.goal, label(r.goal) + ' needs ' + Math.round(r.creditsShort).toLocaleString('en-US') + ' more credits', 'Every part is in hand; only the credits are missing'
+      say('credits', r.goal, label(r.goal) + ' needs ' + Math.round(r.creditsShort).toLocaleString('en-US') + ' more credits', (market(r) ? 'The Market sells it built; only the credits are missing' : 'Every part is in hand; only the credits are missing')
         + (days != null ? ', about ' + (days < 1.5 ? 'a day' : days + ' days') + ' at your pace of the last 7 days.' : '.'));
     }
     const gather = rows.filter(r => r.stage === 'gather').sort((a, b) => a.missingKinds - b.missingKinds || a.seconds - b.seconds);
@@ -111,8 +115,8 @@
     for (const r of rows) if (r.stage === 'mastery') say('mastery', r.goal, label(r.goal) + ' needs mastery rank ' + r.mastery.needed, 'You are rank ' + r.mastery.have + ', so it cannot be built or used yet whatever you gather. Lugh shows what raises your rank.');
     for (const r of rows) if (r.stage === 'coming') say('coming', r.goal, label(r.goal) + ' is in the Foundry', 'Nothing to do but claim it when it is done.');
     const unknown = rows.filter(r => r.stage === 'unknown');
-    if (unknown.length) say('unknown', unknown.length === 1 ? unknown[0].goal : null, (unknown.length === 1 ? '1 goal' : unknown.length + ' goals') + ' with no known recipe or shop: ' + names(unknown.map(r => r.goal), label, 4),
-      'Pantheon does not know yet how ' + (unknown.length === 1 ? 'it is' : 'they are') + ' got, so ' + (unknown.length === 1 ? 'it is' : 'they are') + ' left out of this advice. Owning ' + (unknown.length === 1 ? 'it finishes the goal.' : 'one finishes its goal.'));
+    if (unknown.length) say('unknown', unknown.length === 1 ? unknown[0].goal : null, (unknown.length === 1 ? '1 goal' : unknown.length + ' goals') + ' with no known cost: ' + names(unknown.map(r => r.goal), label, 4),
+      'Pantheon has no cost for ' + (unknown.length === 1 ? 'it' : 'them') + ' (Ganesha shows what the wiki says), so ' + (unknown.length === 1 ? 'it is' : 'they are') + ' left out of this advice. Owning ' + (unknown.length === 1 ? 'it finishes the goal.' : 'one finishes its goal.'));
     return { rows, advice, order };
   }
 

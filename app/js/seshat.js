@@ -63,6 +63,8 @@ function renderSeshat() {
   const ganeshaHelps = typeof ganeshaUnknownGoal === 'function' && typeof ganeshaKnownMissing === 'function';
   if (ganeshaHelps && ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
   if (ganeshaHelps && ganeshaVendors === null) loadGaneshaVendors().then(seshatRedraw);
+  // ("Read the wiki lines too") Gear the Market sells built: its credits count in the sums.
+  if (ganeshaHelps && typeof ganeshaAcqFile !== 'undefined' && ganeshaAcqFile === null && typeof loadGaneshaAcquisition === 'function') loadGaneshaAcquisition().then(seshatRedraw);
   const index = seshatIndex, now = Date.now();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (meta && seshatHistoryFor !== meta.key + '|' + meta.importedAt) loadSeshatHistory(meta).then(seshatRedraw);
@@ -73,7 +75,7 @@ function renderSeshat() {
   const gathered = id => { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); };
   const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
   const held = PantheonGoals.stockOf(account, index).counts;
-  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf });
+  const plan = PantheonGoals.plan(active, index, account, { gathered, masteryOf, bought: typeof ganeshaBought === 'function' ? ganeshaBought : undefined });
   const history = Array.isArray(seshatHistory) ? seshatHistory : [];
   const flows = S.flows(history, now, SESHAT_SPANS);
   const week = flows.spans.find(s => s.id === 'week');
@@ -122,7 +124,7 @@ function renderSeshat() {
       el('div', { class: 'figures section' },
         fig('Builds', String(tot.crafts)), fig('Build time', tot.seconds ? PantheonGoals.duration(tot.seconds) : '—', 'the longest goal'),
         fig('Platinum to rush', tot.rushPlat ? ganeshaNumber(tot.rushPlat) : '—'), fig('Still to get', tot.missingKinds ? String(tot.missingKinds) : '✓', tot.missingKinds ? (tot.missingKinds === 1 ? 'thing' : 'things') : 'nothing')),
-      C && costs.rows.length > 1 ? el('div', {}, el('h3', {}, 'Credits for each goal'), C.bars(costs.rows.map((r, i) => ({ label: (i + 1) + '. ' + seshatGoalName(r.goal), value: r.credits, text: ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '') + (r.seconds ? ' · ' + PantheonGoals.duration(r.seconds) : '') })), { label: 'Credits for each goal' })) : null,
+      C && costs.rows.length > 1 ? el('div', {}, el('h3', {}, 'Credits for each goal'), C.bars(costs.rows.map((r, i) => ({ label: (i + 1) + '. ' + seshatGoalName(r.goal), value: r.credits, text: noWay(i) ? 'no known cost' : ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '') + (r.seconds ? ' · ' + PantheonGoals.duration(r.seconds) : '') })), { label: 'Credits for each goal' })) : null,
       plainDetails('seshat.costTable', 'As a table, goal by goal', el('div', { class: 'table-wrap' }, t)),
       el('p', { class: 'dim' }, 'What\'s still to get, and where from, is in Ganesha.')));
   }
