@@ -322,8 +322,10 @@ function cephalonFoundry() {
   });
 }
 
-// What the lookups read: a plain copy of what Pantheon holds right now.
-async function cephalonContext() {
+// What the lookups read: a plain copy of what Pantheon holds right now. page: the page as it was when Ask was pressed
+// (BH3-045: read before the slow look-ups below, so a window raised meanwhile is not the one described).
+async function cephalonContext(page) {
+  const shown = page || cephalonPage();
   const now = Date.now(), world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null, K = typeof PantheonKairos !== 'undefined' ? PantheonKairos : null;
   const s = (account && account.summary) || {};
   // (s52) Goals not read yet on this visit are read first, so the goal lookups do not say "no goals" wrongly.
@@ -340,7 +342,7 @@ async function cephalonContext() {
     whereFrom: name => { const it = byName.get(name); return it && it.kind === 'Weapon' && typeof plannerWhereFrom === 'function' ? plannerWhereFrom(it.entry) : ''; },
     events: live ? K.timeline(world, now).map(e => ({ name: e.name, detail: e.detail, when: e.from ? kairosIn(e.from, now) : 'ends ' + kairosIn(e.to, now) })) : [],
     cycles: live ? K.cycles(world, now).map(c => ({ name: c.name, state: c.state, next: c.next, changes: kairosIn(c.to, now) })) : [],
-    page: cephalonPage(),
+    page: shown,
     dropsFor: name => (typeof dropIndex !== 'undefined' && dropIndex ? PantheonDrops.sourcesFor(dropIndex, name) : []),
     builds: await cephalonBuilds(), goalNeeds: await cephalonGoalNeedsRead(),
     // (s57) The player's own things.
@@ -373,8 +375,8 @@ async function cephalonTurn(messages, tools) {
 // A question asked and answered: { question, answer, results: [{ name, args, result }], check, seconds, model }.
 // ctx: the lookups' context (made here when left out); onStep(text): what is happening, for the page.
 // about: the card "Ask about this" was pressed on ({ kind, name, facts }), or null.
-async function cephalonAsk(question, ctx, onStep, before, about) {
-  const T = PantheonCephalonTools, context = ctx || await cephalonContext();
+async function cephalonAsk(question, ctx, onStep, before, about, page) {
+  const T = PantheonCephalonTools, context = ctx || await cephalonContext(page);
   // The exchange before this one goes along, so that "and its Prime?" can be understood; lookups are made afresh.
   // (Plan 56) What is on screen now: the front window's card and the card asked about, as a second system message.
   const screen = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.prompt(context.page && context.page.card, about) : '';
@@ -432,18 +434,19 @@ async function cephalonSend(question) {
   const C = cephalonChat, q = String(question || '').trim();
   if (!q || C.busy) return;
   const entry = { q, answer: '', problem: '', result: null, about: C.about };
+  const page = cephalonPage();   // (BH3-045) the window in front when Ask is pressed
   C.about = null;   // the card asked about goes with this question only
   cephalonPanel.log.push(entry); cephalonPanel.log = cephalonPanel.log.slice(-20);
   C.busy = true; C.stop = false; C.q = ''; C.step = 'Thinking…'; cephalonPanel.note = '';
   cephalonMount();
   const before = cephalonPanel.log.length > 1 ? cephalonPanel.log[cephalonPanel.log.length - 2] : null;
   try {
-    entry.result = await cephalonAsk(q, null, text => { C.step = text; const s = document.getElementById('cephalon-step'); if (s) s.textContent = text; }, before && before.answer ? { q: before.q, answer: before.answer } : null, entry.about);
+    entry.result = await cephalonAsk(q, null, text => { C.step = text; const s = document.getElementById('cephalon-step'); if (s) s.textContent = text; }, before && before.answer ? { q: before.q, answer: before.answer } : null, entry.about, page);
     entry.answer = entry.result.answer;
   } catch (e) { entry.problem = cephalonProblemWords(String((e && e.message) || '')); }
   // The conversation trail: every exchange is kept on this PC, so answers can be looked over and improved later.
   try {
-    const kept = PantheonCephalonTools.trailEntry(entry.result || { question: q, problem: entry.problem, model: userSettings.cephalonModel, followsUp: !!(before && before.answer) }, cephalonPage());
+    const kept = PantheonCephalonTools.trailEntry(entry.result || { question: q, problem: entry.problem, model: userSettings.cephalonModel, followsUp: !!(before && before.answer) }, page);
     entry.id = (await postJson('/api/cephalon/trail', kept)).id || '';
     cephalonTrail.list = null;   // the viewer in Settings reads it afresh
   } catch (e) { entry.id = ''; }
@@ -621,6 +624,7 @@ function cephalonCheckPanel(root, P) {
 function cephalonHint() { return typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.hint(typeof pageContextNow === 'function' ? pageContextNow() : null) : 'Ask about your account, an item, or the game right now'; }
 if (typeof window !== 'undefined') window.addEventListener('pantheon:front', () => { const i = document.getElementById('cephalonInput'); if (i) i.placeholder = cephalonHint(); });
 function cephalonMount() {
+  if (typeof pageContextAiChanged === 'function') pageContextAiChanged();   // (BH3-036) the AI switched on or off: the windows drawn again
   let root = document.getElementById('cephalonRoot');
   const checkOn = cephalonCheckActive();
   if (!cephalonOn() && !checkOn) { if (root) root.replaceChildren(); return; }

@@ -144,6 +144,9 @@
   // window in front is announced once, however often the page row is drawn again.
   let lastFront;
   function frontChanged(page) { const p = page || null; if (p === lastFront) return false; lastFront = p; return true; }
+  // (BH3-036) Whether the local AI was switched on or off since last told: the first telling only records it.
+  let lastAi;
+  function aiChanged(on) { const v = !!on; if (lastAi === undefined) { lastAi = v; return false; } if (v === lastAi) return false; lastAi = v; return true; }
   // The question put in the box when "Ask about this" is pressed (the player can change it before asking).
   function starter(about) {
     const a = cleanAbout(about);
@@ -155,5 +158,5 @@
     return 'What should I know about ' + a.name + '?';
   }
 
-  global.PantheonPageContext = { LIMITS, clean, cleanAbout, register, remember, forget, has, read, lines, aboutLines, prompt, starter, hint, frontChanged };
+  global.PantheonPageContext = { LIMITS, clean, cleanAbout, register, remember, forget, has, read, lines, aboutLines, prompt, starter, hint, frontChanged, aiChanged };
 })(typeof window !== 'undefined' ? window : globalThis);

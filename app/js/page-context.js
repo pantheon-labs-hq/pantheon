@@ -32,6 +32,19 @@ function pageContextFrontChanged() {
   window.dispatchEvent(new CustomEvent('pantheon:front', { detail: { page } }));
 }
 
+// (BH3-036) Called each time the assistant's panel is drawn (cephalonMount, which follows every change of the settings):
+// when the local AI was switched on or off since, the open windows are drawn again, so their "Ask about this" buttons
+// come or go (the minimised ones when they come forward), and switched off, the card asked about is forgotten.
+function pageContextAiChanged() {
+  const on = typeof cephalonOn === 'function' && cephalonOn();
+  if (typeof PantheonPageContext === 'undefined' || !PantheonPageContext.aiChanged(on)) return;
+  if (!on && typeof cephalonChat !== 'undefined') cephalonChat.about = null;
+  if (typeof desk !== 'undefined' && desk.on && typeof deskDataChanged === 'function') {
+    for (const id of Object.keys(desk.wins || {})) if (desk.wins[id]) desk.wins[id].drawn = null;   // drawn before the switch
+    deskDataChanged(false);
+  }
+}
+
 // Opens the assistant about one card: the about card goes with the next question, the starter question is put in
 // the box. With the local AI off it says so and opens nothing.
 function pageContextAsk(about, button) {

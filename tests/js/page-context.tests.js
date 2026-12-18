@@ -185,4 +185,34 @@
     } finally { box.remove(); }
   }));
 
+  T('BH3-036 page context: switching the local AI on or off draws the open windows again, and off forgets the card asked about', () => {
+    const told = [P.aiChanged(true), P.aiChanged(true), P.aiChanged(false), P.aiChanged(false), P.aiChanged(true)];
+    const body = () => { const b = document.createElement('div'); b.append(document.createElement('p')); return b; };
+    if (typeof desk === 'undefined') return false;
+    const fakeDesk = desk, deskWas = { on: desk.on, wins: desk.wins };
+    desk.on = true; desk.wins = { mimir: { drawn: { data: true }, body: body() }, ganesha: { drawn: { data: true }, body: body() } };
+    let asked = 0, on = true;
+    const C = cephalonChat, was = C.about;
+    try {
+      return withGlobals({ deskDataChanged: () => { asked++; }, cephalonOn: () => on }, () => {
+        pageContextAiChanged();   // as it is now (on): nothing to do
+        const before = asked;
+        C.about = { kind: 'goal', name: 'Made-up Prime', facts: [] };
+        on = false; pageContextAiChanged();
+        return told.join() === 'false,false,true,false,true' && before === 0 && asked === 1 && C.about === null
+          && fakeDesk.wins.mimir.drawn === null && fakeDesk.wins.ganesha.drawn === null;
+      });
+    } finally { C.about = was; P.aiChanged(true); desk.on = deskWas.on; desk.wins = deskWas.wins; }
+  });
+
+  T('BH3-045 the assistant is told the window that was in front when Ask was pressed, not one raised while it looks things up', async () => {
+    const C = cephalonChat, Pn = cephalonPanel, was = { q: C.q, busy: C.busy, log: Pn.log.slice() };
+    let front = 'test-front-pressed', gotPage = 'none';
+    try {
+      return await withGlobals({ cephalonMount: () => {}, cephalonPage: () => ({ name: front }), postJson: async () => ({ id: '' }), userSettings: { cephalonModel: 'made-up' },
+        cephalonAsk: async (q, ctx, step, before, about, page) => { gotPage = page ? page.name : null; front = 'test-front-raised'; return { answer: 'ok' }; } },
+      async () => { await cephalonSend('What is on screen?'); return gotPage === 'test-front-pressed'; });
+    } finally { C.q = was.q; C.busy = was.busy; Pn.log = was.log; }
+  });
+
 })(window.PantheonTest);
