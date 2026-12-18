@@ -9,6 +9,10 @@
 # or shrink below half of the previous build's entry count. A refused update never replaces the
 # current data; the previous build is kept for the patch almanac, and so is one version the player
 # asked to keep to compare later ones with (kept.json).
+# (2026-12-18, update readiness 1) Snapshots: a game version that would be deleted (it is no longer the current, the
+# previous or the kept one) is moved aside as gamedata\snap-<UTC time>-<fingerprint>\ instead, with snapshot.json
+# saying which build it was, why and when; the newest PANTHEON_SNAPSHOT_KEEP of them stay (default 3, 0 = none).
+# Only the export, drop table files and the report go into one: the game data holds no account data.
 
 Set-StrictMode -Version 2.0
 
@@ -204,12 +208,20 @@ function Set-PantheonKeptData {
     # (s54) Keeps the current game version to compare with later (kept.json), or with -Clear stops keeping one. One
     # version at a time. With -Clear the folder itself goes at the next game update, unless it is the current or the
     # previous version. Returns { ok, kept, problem }.
-    param($Settings, [switch]$Clear)
+    # (2026-12-18) -Build <snapshot id>: keeps that snapshot instead, so the current version is compared with it.
+    param($Settings, [switch]$Clear, [string]$Build = '')
     $root = Join-Path $Settings.DataRoot 'gamedata'
     $file = Join-Path $root 'kept.json'
     if ($Clear) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
         return [pscustomobject]@{ ok = $true; kept = $null; problem = '' }
+    }
+    if ($Build) {
+        $snap = @(Get-PantheonDataSnapshots -Settings $Settings | Where-Object { $_.id -eq $Build }) | Select-Object -First 1
+        if (-not $snap) { return [pscustomobject]@{ ok = $false; kept = $null; problem = 'No such snapshot' } }
+        $kept = [ordered]@{ build = $snap.id; buildLabel = $snap.buildLabel; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); snapshot = $true }
+        [System.IO.File]::WriteAllText($file, ($kept | ConvertTo-Json), $script:DataUtf8)
+        return [pscustomobject]@{ ok = $true; kept = (Get-PantheonKeptData -Settings $Settings); problem = '' }
     }
     $current = Get-PantheonCurrentData -Settings $Settings
     if (-not $current) { return [pscustomobject]@{ ok = $false; kept = $null; problem = 'No game data yet' } }
@@ -223,6 +235,133 @@ function Get-PantheonDataReport {
     $path = Join-Path (Join-Path (Join-Path $Settings.DataRoot 'gamedata') $Build) 'report.json'
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     try { return ([System.IO.File]::ReadAllText($path, $script:DataUtf8) | ConvertFrom-Json) } catch { return $null }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# (2026-12-18, update readiness 1, asked: "Yes, start them") Snapshots of older game versions. On the Tau update the
+# first hotfix would have pushed the version from before the update out (only the current and the previous one were
+# kept) unless the player had pressed "Keep this version" in time. Now a version leaving gamedata\ is moved aside (a
+# rename, no copy), and a re-read of a build already read in full copies the files it is about to replace. Each
+# snapshot is a game version folder like any other (its name passes the same check), so the update check can compare
+# with it once it is kept (Set-PantheonKeptData -Build <snapshot id>).
+
+$script:SnapshotName = '^snap-\d{14}-[0-9a-f]{8}$'
+$script:SnapshotFiles = '^(Export[A-Za-z]{1,40}|Drops|DropsInfo|DeDrops|DeDrops\.prev)\.json$'
+
+function Get-PantheonSnapshotCap {
+    # How many snapshots stay: PANTHEON_SNAPSHOT_KEEP (0 to 20), else 3.
+    $n = 0
+    if ([int]::TryParse([string]$env:PANTHEON_SNAPSHOT_KEEP, [ref]$n) -and $n -ge 0 -and $n -le 20) { return $n }
+    return 3
+}
+
+function Get-PantheonDataSnapshots {
+    # The snapshots kept, newest first: { id, build, buildLabel, reason, at, bytes, files, fingerprint }. A folder
+    # without a readable snapshot.json, or not named as a snapshot, is not one.
+    param($Settings)
+    $root = Join-Path $Settings.DataRoot 'gamedata'
+    $out = New-Object System.Collections.ArrayList
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match $script:SnapshotName })) {
+        $meta = Join-Path $dir.FullName 'snapshot.json'
+        if (-not (Test-Path -LiteralPath $meta) -or -not (Test-Path -LiteralPath (Join-Path $dir.FullName 'raw') -PathType Container)) { continue }
+        try { $m = [System.IO.File]::ReadAllText($meta, $script:DataUtf8) | ConvertFrom-Json } catch { continue }
+        [void]$out.Add([pscustomobject][ordered]@{ id = $dir.Name; build = [string]$m.build; buildLabel = [string]$m.buildLabel; reason = [string]$m.reason
+            at = [long]$m.at; bytes = [long]$m.bytes; files = @($m.files); fingerprint = [string]$m.fingerprint })
+    }
+    return @($out | Sort-Object -Property @{ Expression = 'at'; Descending = $true }, @{ Expression = 'id'; Descending = $true })
+}
+
+function Get-PantheonSnapshotFingerprint {
+    # 16 hex of a SHA-256 over the game files' names and contents' hashes (from the report when it has them, else
+    # worked out here): two snapshots of the same data have the same fingerprint.
+    param([string]$RawDir, $Report)
+    $parts = New-Object System.Collections.ArrayList
+    foreach ($f in @(Get-ChildItem -LiteralPath $RawDir -File | Where-Object { $_.Name -match $script:SnapshotFiles } | Sort-Object Name)) {
+        $hash = ''
+        if ($Report -and $Report.PSObject.Properties['files']) {
+            $key = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
+            $e = @($Report.files | Where-Object { $_.key -eq $key -and $_.PSObject.Properties['sha256'] -and $_.sha256 }) | Select-Object -First 1
+            if ($e) { $hash = [string]$e.sha256 }
+        }
+        if (-not $hash) {
+            $one = [System.Security.Cryptography.SHA256]::Create()
+            try { $hash = (($one.ComputeHash([System.IO.File]::ReadAllBytes($f.FullName)) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $one.Dispose() }
+        }
+        [void]$parts.Add($f.Name + '=' + $hash)
+    }
+    if ($parts.Count -eq 0) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash($script:DataUtf8.GetBytes(($parts -join "`n"))) } finally { $sha.Dispose() }
+    return ((($digest | Select-Object -First 8) | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+function Save-PantheonDataSnapshot {
+    # Keeps game version -Build as a snapshot. -Move: the folder itself becomes the snapshot (it was going to be
+    # deleted); otherwise its game files are copied. Nothing is kept when snapshots are off (cap 0), when the version
+    # has no game files, or when a snapshot of the same data is there already (with -Move the folder then goes, as it
+    # would have). Then the oldest go beyond the cap (never the one kept to compare with). Returns
+    # { saved, id, reason, problem }.
+    param($Settings, [string]$Build, [string]$Reason, [switch]$Move, [long]$NowMs = 0)
+    $result = [ordered]@{ saved = $false; id = ''; reason = $Reason; problem = '' }
+    $root = Join-Path $Settings.DataRoot 'gamedata'
+    $dir = Join-Path $root $Build
+    $drop = { if ($Move -and (Test-Path -LiteralPath $dir)) { Remove-Item -LiteralPath $dir -Recurse -Force } }
+    if ($Build -notmatch '^[A-Za-z0-9._-]{1,80}$' -or $Build -match '^snap-') { $result.problem = 'Not a game version'; return [pscustomobject]$result }
+    $cap = Get-PantheonSnapshotCap
+    if ($cap -le 0) { & $drop; $result.problem = 'Snapshots are off'; return [pscustomobject]$result }
+    $raw = Join-Path $dir 'raw'
+    if (-not (Test-Path -LiteralPath $raw -PathType Container)) { & $drop; $result.problem = 'No such game version'; return [pscustomobject]$result }
+    $report = Get-PantheonDataReport -Settings $Settings -Build $Build
+    $print = Get-PantheonSnapshotFingerprint -RawDir $raw -Report $report
+    if (-not $print) { & $drop; $result.problem = 'No game files in it'; return [pscustomobject]$result }
+    $same = @(Get-PantheonDataSnapshots -Settings $Settings | Where-Object { $_.fingerprint -eq $print }) | Select-Object -First 1
+    if ($same) { & $drop; $result.id = $same.id; $result.problem = 'Already kept'; return [pscustomobject]$result }
+    $now = $(if ($NowMs -gt 0) { $NowMs } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
+    $id = 'snap-' + [DateTimeOffset]::FromUnixTimeMilliseconds($now).UtcDateTime.ToString('yyyyMMddHHmmss') + '-' + $print.Substring(0, 8)
+    $target = Join-Path $root $id
+    if (Test-Path -LiteralPath $target) { & $drop; $result.id = $id; $result.problem = 'Already kept'; return [pscustomobject]$result }
+    $part = $target + '.part'
+    if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Recurse -Force }
+    $files = @(Get-ChildItem -LiteralPath $raw -File | Where-Object { $_.Name -match $script:SnapshotFiles } | Sort-Object Name)
+    $bytes = [long]0; foreach ($f in $files) { $bytes += $f.Length }
+    if ($Move) {
+        # Anything that is not game data (a .part left by a broken download) is left out first.
+        foreach ($f in @(Get-ChildItem -LiteralPath $raw -File | Where-Object { $_.Name -notmatch $script:SnapshotFiles })) { Remove-Item -LiteralPath $f.FullName -Force }
+        foreach ($d in @(Get-ChildItem -LiteralPath $dir | Where-Object { $_.Name -ne 'raw' -and $_.Name -ne 'report.json' })) { Remove-Item -LiteralPath $d.FullName -Recurse -Force }
+        Move-Item -LiteralPath $dir -Destination $part
+    } else {
+        New-Item -ItemType Directory -Path (Join-Path $part 'raw') -Force | Out-Null
+        foreach ($f in $files) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path (Join-Path $part 'raw') $f.Name) }
+        if (Test-Path -LiteralPath (Join-Path $dir 'report.json')) { Copy-Item -LiteralPath (Join-Path $dir 'report.json') -Destination (Join-Path $part 'report.json') }
+    }
+    $meta = [ordered]@{ id = $id; build = $Build; buildLabel = $(if ($report -and $report.PSObject.Properties['buildLabel']) { [string]$report.buildLabel } else { $Build })
+        reason = $Reason; at = $now; bytes = $bytes; fingerprint = $print
+        files = @($files | ForEach-Object { [ordered]@{ key = [System.IO.Path]::GetFileNameWithoutExtension($_.Name); bytes = $_.Length } }) }
+    [System.IO.File]::WriteAllText((Join-Path $part 'snapshot.json'), ($meta | ConvertTo-Json -Depth 4), $script:DataUtf8)
+    Move-Item -LiteralPath $part -Destination $target
+    $result.saved = $true; $result.id = $id
+    [void](Remove-PantheonOldSnapshots -Settings $Settings -Keep $cap)
+    return [pscustomobject]$result
+}
+
+function Remove-PantheonOldSnapshots {
+    # Deletes the snapshots past the newest -Keep, and any half-made one (a .part folder). The one kept to compare
+    # with stays and is not counted. Returns the ids removed.
+    param($Settings, [int]$Keep)
+    $root = Join-Path $Settings.DataRoot 'gamedata'
+    $gone = New-Object System.Collections.ArrayList
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^snap-\d{14}-[0-9a-f]{8}\.part$' })) { Remove-Item -LiteralPath $d.FullName -Recurse -Force }
+    $keptNow = Get-PantheonKeptData -Settings $Settings
+    $keptId = $(if ($keptNow) { [string]$keptNow.build } else { '' })
+    $n = 0
+    foreach ($s in @(Get-PantheonDataSnapshots -Settings $Settings)) {
+        if ($s.id -eq $keptId) { continue }
+        $n++
+        if ($n -gt $Keep) { Remove-Item -LiteralPath (Join-Path $root $s.id) -Recurse -Force; [void]$gone.Add($s.id) }
+    }
+    return @($gone)
 }
 
 function Read-PantheonDeDropsInto {
@@ -329,6 +468,12 @@ function Update-PantheonGameData {
     $previous = Get-PantheonCurrentData -Settings $Settings
     $previousReport = $null
     if ($previous -and $previous.build -ne $build) { $previousReport = Get-PantheonDataReport -Settings $Settings -Build $previous.build }
+    # (2026-12-18, update readiness 1) The same build read again (the Tau hotfixes kept the build label while DE's files
+    # changed): the files it is about to replace are copied to a snapshot first, when the earlier read was whole.
+    $sameReport = $(if ($previous -and $previous.build -eq $build) { Get-PantheonDataReport -Settings $Settings -Build $build } else { $null })
+    if ($sameReport -and $sameReport.PSObject.Properties['ok'] -and $sameReport.ok) {
+        try { [void](Save-PantheonDataSnapshot -Settings $Settings -Build $build -Reason 'read again under the same game version') } catch { }
+    }
 
     $Progress.state = 'running'; $Progress.step = 'Reading the export index'; $Progress.done = 0; $Progress.total = $dataSettings.Wanted.Count
     $index = Read-PantheonExportIndex -DataSettings $dataSettings -Settings $Settings
@@ -449,8 +594,14 @@ function Update-PantheonGameData {
         # Keep only the current and the previous build folders, and (s54) the version the player asked to keep.
         $keptNow = Get-PantheonKeptData -Settings $Settings
         $keptBuild = $(if ($keptNow) { [string]$keptNow.build } else { '' })
+        # (2026-12-18, update readiness 1) A version leaving is kept as a snapshot (moved aside, up to the cap) rather
+        # than deleted; the snapshots themselves are left to Save-PantheonDataSnapshot's own cap.
         foreach ($dir in Get-ChildItem -LiteralPath $dataSettings.Root -Directory) {
-            if ($dir.Name -ne $build -and $dir.Name -ne $report.previousBuild -and $dir.Name -ne $keptBuild) { Remove-Item -LiteralPath $dir.FullName -Recurse -Force }
+            if ($dir.Name -match '^snap-') { continue }
+            if ($dir.Name -ne $build -and $dir.Name -ne $report.previousBuild -and $dir.Name -ne $keptBuild) {
+                try { [void](Save-PantheonDataSnapshot -Settings $Settings -Build $dir.Name -Reason 'replaced by a newer game version' -Move) } catch { }
+                if (Test-Path -LiteralPath $dir.FullName) { Remove-Item -LiteralPath $dir.FullName -Recurse -Force }
+            }
         }
     }
     $Progress.state = $(if ($allOk) { 'done' } else { 'failed' })
@@ -470,4 +621,4 @@ function Get-PantheonExportFilePath {
     return $null
 }
 
-Export-ModuleMember -Function Get-PantheonKeptData, Set-PantheonKeptData, Update-PantheonGameData, Update-PantheonDeDrops, Get-PantheonCurrentData, Get-PantheonDataReport, Get-PantheonExportFilePath, ConvertTo-PantheonSafeBuild, Initialize-PantheonLzma, ConvertFrom-PantheonDeDropTables
+Export-ModuleMember -Function Get-PantheonKeptData, Set-PantheonKeptData, Get-PantheonDataSnapshots, Save-PantheonDataSnapshot, Remove-PantheonOldSnapshots, Get-PantheonSnapshotCap, Update-PantheonGameData, Update-PantheonDeDrops, Get-PantheonCurrentData, Get-PantheonDataReport, Get-PantheonExportFilePath, ConvertTo-PantheonSafeBuild, Initialize-PantheonLzma, ConvertFrom-PantheonDeDropTables

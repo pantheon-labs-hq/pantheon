@@ -465,6 +465,15 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $keepSeen.kept.build -eq $gd.current.build -and $keepSeen.kept.at -gt 0 -and $keepOff.Status -eq 200 -and $null -eq $keepGone.kept -and
         (Invoke-TestRequest -Path '/api/gamedata/keep/clear' -Method 'POST').Status -eq 401
     }
+    # (2026-12-18, update readiness 1) The status lists the snapshots (none yet here) and their cap; keeping a snapshot
+    # by id takes only a snapshot's name.
+    Test-Check 'readiness 1: the game data status lists snapshots and the cap; keeping a made-up or odd snapshot id is refused' {
+        $snapBad = Invoke-TestRequest -Path '/api/gamedata/keep' -Method 'POST' -Headers $auth -Body '{"build":"..\\x"}'
+        $snapNone = Invoke-TestRequest -Path '/api/gamedata/keep' -Method 'POST' -Headers $auth -Body '{"build":"snap-20260101000000-deadbeef"}'
+        $snapJunk = Invoke-TestRequest -Path '/api/gamedata/keep' -Method 'POST' -Headers $auth -Body 'not json'
+        $keepSeen.PSObject.Properties.Name -contains 'snapshots' -and @($keepSeen.snapshots).Count -eq 0 -and $keepSeen.snapshotCap -eq 3 -and
+            $snapBad.Status -eq 400 -and $snapNone.Status -eq 409 -and $snapJunk.Status -eq 400 -and $null -eq ((Invoke-TestRequest -Path '/api/gamedata' -Headers $auth).Body | ConvertFrom-Json).kept
+    }
     Test-Check 'drop tables served' { $dr = Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $gd.current.build + '&key=Drops') -Headers $auth; $dr.Status -eq 200 -and ($dr.Body | ConvertFrom-Json).missionRewards }
     # P2.5: DE's own drop tables page, parsed with every table kept apart.
     $deRow = @($gd.files | Where-Object { $_.key -eq 'DeDrops' })[0]
@@ -1245,7 +1254,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $keepDone = Set-PantheonKeptData -Settings $keepSet
     [void](Update-PantheonGameData -Settings $keepSet -BuildLabel '2026.12.09.00.00/PantheonUpdate')
     [void](Update-PantheonGameData -Settings $keepSet -BuildLabel '2026.12.10.00.00/PantheonHotfix')
-    $keepDirs = @(Get-ChildItem -LiteralPath $keepRoot -Directory -Name | Sort-Object)
+    $keepDirs = @(Get-ChildItem -LiteralPath $keepRoot -Directory -Name | Where-Object { $_ -notmatch '^snap-' } | Sort-Object)
     $keepRead = Get-PantheonKeptData -Settings $keepSet
     Test-Check 'a kept game version stays through two later updates, beside the current and the previous one; its files are served' {
         -not $keepNone.ok -and $keepNone.problem -match 'No game data' -and $keepDone.ok -and $keepDone.kept.build -eq '2026.12.08.00.00_PantheonBefore' -and
@@ -1255,7 +1264,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     }
     [void](Set-PantheonKeptData -Settings $keepSet -Clear)
     [void](Update-PantheonGameData -Settings $keepSet -BuildLabel '2026.12.11.00.00/PantheonHotfixTwo')
-    $keepDirs2 = @(Get-ChildItem -LiteralPath $keepRoot -Directory -Name | Sort-Object)
+    $keepDirs2 = @(Get-ChildItem -LiteralPath $keepRoot -Directory -Name | Where-Object { $_ -notmatch '^snap-' } | Sort-Object)
     Test-Check 'once it is no longer kept, the next update leaves only the current and the previous version' {
         $null -eq (Get-PantheonKeptData -Settings $keepSet) -and ($keepDirs2 -join ',') -eq '2026.12.10.00.00_PantheonHotfix,2026.12.11.00.00_PantheonHotfixTwo'
     }
@@ -1263,6 +1272,55 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $keepOdd = Get-PantheonKeptData -Settings $keepSet
     [IO.File]::WriteAllText((Join-Path $keepRoot 'kept.json'), '{"build":"2026.01.01.00.00_NotThere","at":1}', (New-Object System.Text.UTF8Encoding($false)))
     Test-Check 'a kept-version file that names a path, or a version that is not there, counts as none kept' { $null -eq $keepOdd -and $null -eq (Get-PantheonKeptData -Settings $keepSet) }
+    # (2026-12-18, update readiness 1) A game version that leaves is kept as a snapshot, up to a cap; a re-read of the
+    # same build copies the files it replaces; the same data is kept once; a snapshot can be the version compared with.
+    # Two made-up exports: the fixture, and the fixture with a third frame.
+    $snapExB = Join-Path $scratch 'snap-export-b'; New-Item -ItemType Directory -Path $snapExB -Force | Out-Null
+    Copy-Item -Path (Join-Path $env:PANTHEON_EXPORT_BASE '*') -Destination $snapExB
+    $snapWf = @(Get-ChildItem -LiteralPath $snapExB -Filter 'ExportWarframes*')[0]
+    [IO.File]::WriteAllText($snapWf.FullName, ([IO.File]::ReadAllText($snapWf.FullName).Replace('{"ExportWarframes":[', '{"ExportWarframes":[{"uniqueName":"/Test/Powersuits/Gamma","name":"Testframe Gamma","health":100,"shield":100,"armor":100,"power":150,"productCategory":"Suits","description":"Made-up."},')), (New-Object System.Text.UTF8Encoding($false)))
+    $snapExA = $env:PANTHEON_EXPORT_BASE; $snapWas = $env:PANTHEON_SNAPSHOT_KEEP; $env:PANTHEON_SNAPSHOT_KEEP = '2'
+    $snapSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'snapshots') }
+    $snapRoot = Join-Path $scratch 'snapshots\gamedata'
+    try {
+        $env:PANTHEON_EXPORT_BASE = $snapExA; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.08.00.00/SnapA')
+        $env:PANTHEON_EXPORT_BASE = $snapExB; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.09.00.00/SnapB')
+        $env:PANTHEON_EXPORT_BASE = $snapExA; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.10.00.00/SnapC')
+        $snap3 = @(Get-PantheonDataSnapshots -Settings $snapSet)
+        $snapDirs3 = @(Get-ChildItem -LiteralPath $snapRoot -Directory -Name | Sort-Object)
+        $env:PANTHEON_EXPORT_BASE = $snapExB; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.11.00.00/SnapD')
+        $snap4 = @(Get-PantheonDataSnapshots -Settings $snapSet)
+        [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.11.00.00/SnapD')   # the same build read again
+        $snap5 = @(Get-PantheonDataSnapshots -Settings $snapSet)
+        $env:PANTHEON_EXPORT_BASE = $snapExA; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.12.00.00/SnapE')
+        $env:PANTHEON_EXPORT_BASE = $snapExB; [void](Update-PantheonGameData -Settings $snapSet -BuildLabel '2026.12.13.00.00/SnapF')
+        $snap6 = @(Get-PantheonDataSnapshots -Settings $snapSet)
+    } finally { $env:PANTHEON_EXPORT_BASE = $snapExA; $env:PANTHEON_SNAPSHOT_KEEP = $snapWas }
+    Test-Check 'readiness 1: a game version that leaves is moved into a snapshot that names its build, why and its size; only game files go in' {
+        $snap3.Count -eq 1 -and $snap3[0].build -eq '2026.12.08.00.00_SnapA' -and $snap3[0].buildLabel -eq '2026.12.08.00.00/SnapA' -and $snap3[0].reason -match 'newer game version' -and
+        $snap3[0].bytes -gt 0 -and $snap3[0].id -match '^snap-\d{14}-[0-9a-f]{8}$' -and ($snapDirs3 -join ',') -eq ('2026.12.09.00.00_SnapB,2026.12.10.00.00_SnapC,' + $snap3[0].id) -and
+        @(Get-ChildItem -LiteralPath (Join-Path $snapRoot ($snap3[0].id + '\raw')) -File | Where-Object { $_.Name -notmatch '^(Export[A-Za-z]+|Drops|DropsInfo|DeDrops)\.json$' }).Count -eq 0 -and
+        (Get-PantheonExportFilePath -Settings $snapSet -Build $snap3[0].id -Key 'ExportWarframes') -like '*ExportWarframes.json'
+    }
+    Test-Check 'readiness 1: the same data is kept once (a re-read of the same build, a version equal to one kept); the cap holds' {
+        $snap4.Count -eq 2 -and $snap5.Count -eq 2 -and (($snap4 | ForEach-Object { $_.id }) -join ',') -eq (($snap5 | ForEach-Object { $_.id }) -join ',') -and
+        $snap6.Count -eq 2 -and @($snap6 | Where-Object { $_.fingerprint -eq $snap3[0].fingerprint }).Count -le 1 -and
+        @(Get-ChildItem -LiteralPath $snapRoot -Directory -Name | Where-Object { $_ -match '^snap-' }).Count -eq 2
+    }
+    $snapKeep = Set-PantheonKeptData -Settings $snapSet -Build $snap6[-1].id
+    $snapNo = Set-PantheonKeptData -Settings $snapSet -Build 'snap-20260101000000-deadbeef'
+    $env:PANTHEON_SNAPSHOT_KEEP = '1'
+    try { $snapPruned = @(Remove-PantheonOldSnapshots -Settings $snapSet -Keep 1) } finally { $env:PANTHEON_SNAPSHOT_KEEP = $snapWas }
+    Test-Check 'readiness 1: a snapshot can be kept to compare with (served like any version) and outlives the cap; a made-up id is refused' {
+        $snapKeep.ok -and $snapKeep.kept.build -eq $snap6[-1].id -and $snapKeep.kept.snapshot -and (Get-PantheonKeptData -Settings $snapSet).build -eq $snap6[-1].id -and
+        -not $snapNo.ok -and $snapNo.problem -eq 'No such snapshot' -and $snapPruned.Count -eq 0 -and @(Get-PantheonDataSnapshots -Settings $snapSet).Count -eq 2
+    }
+    $env:PANTHEON_SNAPSHOT_KEEP = '0'
+    try { $snapOff = Save-PantheonDataSnapshot -Settings $snapSet -Build '2026.12.13.00.00_SnapF' -Reason 'test' } finally { $env:PANTHEON_SNAPSHOT_KEEP = $snapWas }
+    Test-Check 'readiness 1: with snapshots off nothing is kept; a snapshot is never snapshotted again, nor a name with a path' {
+        -not $snapOff.saved -and $snapOff.problem -eq 'Snapshots are off' -and
+        -not (Save-PantheonDataSnapshot -Settings $snapSet -Build $snap6[0].id -Reason 'test').saved -and -not (Save-PantheonDataSnapshot -Settings $snapSet -Build '..\..\x' -Reason 'test').saved
+    }
     # Developer data tool: the Lua reader that turns wiki modules into JSON (skipped without Python).
     $python = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($python) {

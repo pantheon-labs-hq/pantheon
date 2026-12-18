@@ -36,7 +36,7 @@ function updateBook() {
 function updateBase() {
   const d = typeof dataStatus !== 'undefined' ? dataStatus : null;
   if (!d || !d.current) return null;
-  if (d.kept && d.kept.build && d.kept.build !== d.current.build) return { build: d.kept.build, kept: true, at: Number(d.kept.at) || 0 };
+  if (d.kept && d.kept.build && d.kept.build !== d.current.build) return { build: d.kept.build, kept: true, at: Number(d.kept.at) || 0, label: d.kept.snapshot ? String(d.kept.buildLabel || d.kept.build).split('/')[0] : '' };
   return d.current.previousBuild ? { build: d.current.previousBuild, kept: false, at: 0 } : null;
 }
 function updatePair() {
@@ -264,7 +264,7 @@ async function renderUpdateCheck(container) {
     missions: typeof WORLD_TAB_MISSIONS !== 'undefined' ? Object.assign({}, WORLD_TAB_MISSIONS, typeof worldTabsLearned === 'function' ? worldTabsLearned().missions : {}) : null } });
   if (r.game) { updateState.game = r.game; updateState.stale = r.stale.concat(PantheonUpdate.stale(updateState.items || [], updateBook())); }
   const base = updateBase();
-  container.replaceChildren(...updateDraw(r, r.haveBefore && base ? { previous: base.build + (base.kept ? ' (the one you kept)' : ''), current: dataStatus.current.build } : null));
+  container.replaceChildren(...updateDraw(r, r.haveBefore && base ? { previous: (base.label ? base.label + ' (a snapshot)' : base.build) + (base.kept ? ' (the one you kept)' : ''), current: dataStatus.current.build } : null));
 }
 
 // The line and button for keeping a game version to compare later ones with. Without it Pantheon holds only the
@@ -278,13 +278,37 @@ function updateKeepLine() {
     const stop = el('button', { class: 'btn btn-quiet', type: 'button' }, 'Stop keeping it');
     stop.addEventListener('click', ask('/api/gamedata/keep/clear', stop));
     const same = d.kept.build === d.current.build;
-    return el('p', { 'data-update-kept': d.kept.build }, 'Kept to compare with: game version ' + d.kept.build + (d.kept.at && typeof formatLocal === 'function' ? ', since ' + formatLocal(d.kept.at) : '') + '. ' +
+    return el('p', { 'data-update-kept': d.kept.build }, 'Kept to compare with: game version ' + (d.kept.snapshot ? String(d.kept.buildLabel || d.kept.build).split('/')[0] + ' (a snapshot)' : d.kept.build) + (d.kept.at && typeof formatLocal === 'function' ? ', since ' + formatLocal(d.kept.at) : '') + '. ' +
       (same ? 'It is the version you have now, so there is nothing to compare yet. ' : 'Later versions are compared with it, however many updates follow. '), stop);
   }
   const keep = el('button', { class: 'btn btn-secondary', type: 'button' }, 'Keep this version to compare with later');
   keep.addEventListener('click', ask('/api/gamedata/keep', keep));
   return el('div', { 'data-update-kept': '' }, el('div', { class: 'row-actions' }, keep),
     el('p', { class: 'dim' }, 'Press this before a big update. Everything after it is then compared with the game as it is now, however many hotfixes follow. Without it Pantheon keeps only the version from just before the newest.'));
+}
+
+// (2026-12-18, update readiness 1) The older game versions the helper kept by itself when a newer one came (at most
+// dataStatus.snapshotCap of them), each with a button that makes it the one compared with.
+function updateSnapshotList() {
+  const d = typeof dataStatus !== 'undefined' ? dataStatus : null;
+  const snaps = d && Array.isArray(d.snapshots) ? d.snapshots : [];
+  if (!d || !d.current) return null;
+  if (!snaps.length) return el('p', { class: 'dim', 'data-update-snapshots': '0' }, Number(d.snapshotCap) === 0 ? 'Older game versions are not kept by themselves on this PC (switched off).' : 'When a newer game version comes, Pantheon keeps the older one by itself (the newest ' + (Number(d.snapshotCap) || 3) + '). None yet.');
+  const keptId = d.kept && d.kept.build;
+  const mb = b => (Number(b) / 1048576).toFixed(0) + ' MB';
+  return el('div', { 'data-update-snapshots': String(snaps.length) },
+    el('p', { class: 'dim' }, 'Older game versions kept by themselves (the newest ' + (Number(d.snapshotCap) || 3) + ' stay):'),
+    el('ul', {}, ...snaps.map(x => {
+      const label = String(x.buildLabel || x.build).split('/')[0];
+      const li = el('li', { 'data-snapshot': x.id }, 'Game version ' + label + (x.at && typeof formatLocal === 'function' ? ', kept ' + formatLocal(x.at) : '') + ' (' + (x.reason || 'kept') + ', ' + mb(x.bytes) + ') ');
+      if (x.id === keptId) li.append(el('b', {}, 'compared with now'));
+      else {
+        const b = el('button', { class: 'btn btn-quiet', type: 'button' }, 'Compare with this one');
+        b.addEventListener('click', async () => { b.disabled = true; try { await api('/api/gamedata/keep', { method: 'POST', body: JSON.stringify({ build: x.id }) }); } catch (e) { /* shown by the next refresh */ } if (typeof refreshData === 'function') refreshData(); });
+        li.append(b);
+      }
+      return li;
+    })));
 }
 
 // The section for Mímir's checks.
@@ -296,5 +320,5 @@ function updateCheckSection() {
     button.disabled = false;
   } }, 'Check the update');
   return el('section', { class: 'section' }, el('h3', {}, 'After a game update'),
-    el('p', { class: 'dim' }, 'What the last game update brought that Pantheon does not understand yet, and what may now be out of date.'), updateKeepLine(), button, box);
+    el('p', { class: 'dim' }, 'What the last game update brought that Pantheon does not understand yet, and what may now be out of date.'), updateKeepLine(), updateSnapshotList(), button, box);
 }

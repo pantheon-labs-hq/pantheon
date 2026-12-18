@@ -487,6 +487,9 @@ function Get-PantheonDataStatus {
         current     = $current
         # (s54) The version the player asked to keep, to compare later ones with ({ build, buildLabel, at }), or null.
         kept        = (Get-PantheonKeptData -Settings $State.Settings)
+        # (2026-12-18, update readiness 1) Older game versions kept by themselves when a newer one came, newest first.
+        snapshots   = @(Get-PantheonDataSnapshots -Settings $State.Settings | ForEach-Object { [ordered]@{ id = $_.id; build = $_.build; buildLabel = $_.buildLabel; reason = $_.reason; at = $_.at; bytes = $_.bytes } })
+        snapshotCap = (Get-PantheonSnapshotCap)
         # (@(...) around the choice: with no game data yet an empty list must stay a list, not turn into nothing.)
         files       = @(if ($report) { @($report.files | ForEach-Object { [ordered]@{ key = $_.key; ok = $_.ok; entries = $_.entries; bytes = $_.bytes; sourceModifiedAt = $(if ($_.PSObject.Properties.Name -contains 'sourceModifiedAt') { $_.sourceModifiedAt } else { $null }); lastUpdate = $(if ($_.PSObject.Properties.Name -contains 'lastUpdate') { $_.lastUpdate } else { $null }) } }) } else { @() })
         warnings    = @(if ($report -and $report.PSObject.Properties.Name -contains 'warnings') { @($report.warnings) } else { @() })
@@ -3339,8 +3342,15 @@ function Invoke-PantheonApi {
         '/api/gamedata/keep' {
             # (s54) Keep the current game version to compare later ones with, through any number of updates.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $keep = Set-PantheonKeptData -Settings $State.Settings
-            if (-not $keep.ok) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Download the game data first' }; return }
+            # (2026-12-18, update readiness 1) A body { "build": "<snapshot id>" } keeps that snapshot instead.
+            $keepBuild = ''
+            if ($request.ContentLength64 -gt 0) {
+                try { $keepBody = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+                if ($keepBody -and $keepBody.PSObject.Properties['build']) { $keepBuild = [string]$keepBody.build }
+                if ($keepBuild -and $keepBuild -notmatch '^snap-\d{14}-[0-9a-f]{8}$') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Not a snapshot' }; return }
+            }
+            $keep = $(if ($keepBuild) { Set-PantheonKeptData -Settings $State.Settings -Build $keepBuild } else { Set-PantheonKeptData -Settings $State.Settings })
+            if (-not $keep.ok) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = $(if ($keepBuild) { 'No such snapshot' } else { 'Download the game data first' }) }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ kept = $keep.kept }
         }
         '/api/gamedata/keep/clear' {
