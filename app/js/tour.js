@@ -308,6 +308,13 @@ function tourFinish() {
 }
 
 // ---- The Start menu's entry and the first-run offer ----
+// While "Go to" has words in it the list shows only what they find, and the entry steps aside. Called on each key
+// typed, and by the menu when it opens and empties the box (main.js toggleMenu; that fires no typing event, so the
+// entry stayed hidden; bug hunt 3, BH3-016).
+function tourEntrySync() {
+  const entry = document.getElementById('tourEntry'), box = document.getElementById('goTo');
+  if (entry) entry.hidden = !!(box && box.value.trim());
+}
 function tourEntryMount() {
   const nav = document.getElementById('sideNav');
   if (!nav || document.getElementById('tourEntry')) return;
@@ -315,9 +322,9 @@ function tourEntryMount() {
     el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { tourMenu(false); tourStart(); } }, '\u25c8 Take the tour'),
     el('span', { class: 'dim' }, ' A short guided walk through Pantheon\'s main parts, spoken aloud.'));
   nav.after(entry);
-  // While "Go to" has words in it the list shows only what they find, and the entry steps aside.
   const box = document.getElementById('goTo');
-  if (box) box.addEventListener('input', () => { entry.hidden = !!box.value.trim(); });
+  if (box) box.addEventListener('input', tourEntrySync);
+  tourEntrySync();
 }
 
 function tourOfferClose() { const o = document.getElementById('tourOffer'); if (o) o.remove(); }

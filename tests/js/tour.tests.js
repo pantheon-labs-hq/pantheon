@@ -321,6 +321,22 @@
     } finally { await S.done(); }
   }));
 
+  T('Tour (BH3-016): the Start menu\'s entry comes back when the menu empties its search box (no typing event)', inTurn(async () => {
+    const S = standIn();
+    try {
+      S.add(el('div', { id: 'sideNav' }));
+      const box = S.add(el('input', { id: 'goTo', type: 'text' }));
+      tourEntryMount();
+      box.value = 'mesa'; box.dispatchEvent(new Event('input'));
+      ok(document.getElementById('tourEntry').hidden, 'hidden while searching');
+      box.value = '';       // what opening the menu does (main.js toggleMenu)
+      ok(typeof tourEntrySync === 'function', 'the menu has a call to put the entry back');
+      tourEntrySync();
+      ok(!document.getElementById('tourEntry').hidden, 'shown again');
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-021): the English script is read by an English voice on a computer in another language; the exact English locale first', () => {
     const v = (name, lang, def) => ({ name, lang, localService: true, default: !!def });
     eq(P.pickVoice([v('Hedda', 'de-DE', true), v('Zira', 'en-US')], 'de-DE').name, 'Zira');

@@ -920,7 +920,8 @@ function toggleMenu(open, focusBox) {
   menu.hidden = !next;
   button.setAttribute('aria-expanded', String(next));
   const box = document.getElementById('goTo');
-  if (next && !was) { box.value = ''; goToBuildList = null; goToGoalList = null; goToNewsList = null; filterPages(); }
+  // (The tour's entry comes back with the box emptied: no typing event tells it; bug hunt 3, BH3-016.)
+  if (next && !was) { box.value = ''; goToBuildList = null; goToGoalList = null; goToNewsList = null; filterPages(); if (typeof tourEntrySync === 'function') tourEntrySync(); }
   if (next) placeMenu();
   if (next && (focusBox || !was)) box.focus();
   if (!next && was && menu.contains(document.activeElement)) button.focus();
