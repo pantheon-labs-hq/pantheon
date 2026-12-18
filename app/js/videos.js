@@ -173,7 +173,7 @@ function videosListParts() {
 // One video: its picture (a button that plays it), title, creator, date, tags, and its actions.
 function videosRow(v, own) {
   const V = PantheonVideos;
-  const thumb = v.thumb ? el('img', { src: v.thumb, alt: '', width: '160', height: '90', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('span', { class: 'vid-noimg' }, 'YouTube');
+  const thumb = videosThumb(v.id);
   const tags = v.tags.map(t => el('span', { class: 'vid-tag' + (v.own.indexOf(t) >= 0 ? ' vid-tag-own' : ''), title: v.own.indexOf(t) >= 0 ? 'Your tag on this video' : 'The channel\'s tag' }, V.tagLabel(t, own)));
   const sugg = V.suggest(v.title, v.own, (((vids.data.mine || {})[v.id]) || {}).declined).map(s => el('span', { class: 'vid-sugg' },
     'The title says "' + s.word + '": ',
@@ -221,6 +221,25 @@ function videosTagEditor(kind, id, have, own) {
     el('p', { class: 'dim' }, kind === 'channel' ? 'A channel\'s tags apply to all of its videos.' : 'Your tags say what kind of video this is; they sort it under its creator.'));
 }
 
+// ---------- Pictures (YouTube's own picture servers only; the page's content rules allow no others) ----------
+// A video's thumbnail, loaded only when it comes on screen; a plain box when it is missing or fails to load.
+function videosThumb(id) {
+  const url = PantheonVideos.thumbUrl(id), box = () => el('span', { class: 'vid-noimg' }, 'No picture');
+  if (!url) return box();
+  const img = el('img', { src: url, alt: '', width: '160', height: '90', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => img.replaceWith(box()), { once: true });
+  return img;
+}
+// A channel's picture (from YouTube's data service with the player's key, kept at most 30 days), else its initials.
+function videosIcon(id, name) {
+  const V = PantheonVideos, url = V.iconUrl(((vids.data && vids.data.icons) || {})[id]);
+  const letters = () => el('span', { class: 'vid-icon vid-icon-letters', 'aria-hidden': 'true' }, V.initials(name));
+  if (!url) return letters();
+  const img = el('img', { class: 'vid-icon', src: url, alt: '', width: '40', height: '40', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => img.replaceWith(letters()), { once: true });
+  return img;
+}
+
 // ---------- Creators to browse ----------
 function videosBrowseTab() {
   const V = PantheonVideos, d = vids.data, f = vids.cfilter;
@@ -249,14 +268,15 @@ function videosBrowseTab() {
     el('p', { class: 'dim' }, src.problem ? 'The list of creators could not be read.' : 'The list was put together on ' + (src.checked || 'a past day') + ' from ',
       el('a', { href: 'https://www.warframe.com/en/community/creators/list', target: '_blank', rel: 'noopener noreferrer' }, 'Digital Extremes\' Creator Program list'), ' and ',
       el('a', { href: 'https://videos.feedspot.com/warframe_youtube_channels/', target: '_blank', rel: 'noopener noreferrer' }, 'Feedspot\'s list of Warframe YouTubers'),
-      '. The descriptions are Pantheon\'s own short summaries. Channels change: hide one you don\'t want, or add your own.')
+      '. The descriptions are Pantheon\'s own short summaries. Channels change: hide one you don\'t want, or add your own.',
+      d.keySet ? '' : ' Channel pictures need your YouTube key; until then each creator shows their initials.')
   ];
 }
 function videosCreatorCards(all, following) {
   const V = PantheonVideos, list = V.filterCreators(all, vids.cfilter);
   if (!list.length) return [el('li', { class: 'dim' }, vids.cfilter.hidden ? 'No hidden creators.' : 'No creator matches. Try another tag or fewer words.')];
   return list.map(c => el('li', { class: 'card vid-creator' },
-    el('div', { class: 'vid-creator-head' }, el('strong', {}, c.name),
+    el('div', { class: 'vid-creator-head' }, videosIcon(c.id, c.name), el('strong', {}, c.name),
       c.official ? el('span', { class: 'vid-tag' }, 'Digital Extremes') : null,
       c.creatorProgram ? el('span', { class: 'vid-tag', title: 'Listed in Digital Extremes\' Creator Program' }, 'Creator Program') : null,
       c.own ? el('span', { class: 'vid-tag' }, 'Added by you') : null),
@@ -296,7 +316,7 @@ function videosCreatorsTab() {
     ...named.map(c => el('option', Object.assign({ value: c.id }, c.id === vids.creator ? { selected: '' } : {}), c.title)));
   const ch = (d.channels || []).find(c => c.id === vids.creator);
   const groups = V.byCreator(d.videos, videosStore(), vids.creator, own);
-  const parts = [el('p', {}, 'Creator ', pick),
+  const parts = [el('p', { class: 'vid-creator-head' }, videosIcon(ch.id, ch.title || ''), 'Creator ', pick),
     el('div', { class: 'chip-row' }, ...(ch.tags || []).map(t => el('span', { class: 'vid-tag' }, V.tagLabel(t, own))),
       el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(ch.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open the channel on YouTube')),
     videosTagEditor('channel', ch.id, ch.tags || [], own)];
@@ -353,7 +373,7 @@ function videosFollowTab() {
   const vlink = el('input', { class: 'field', type: 'text', placeholder: 'A video link (youtube.com/watch?v=... or youtu.be/...)', 'aria-label': 'Video link' });
   const add = () => videosPost('/api/videos/add', { link: vlink.value }, 'Added to your list.');
   const rows = (d.channels || []).map(c => el('li', { class: 'vid-chan' },
-    el('strong', {}, c.title || 'Not read yet'), c.starter ? el('span', { class: 'dim' }, ' · Digital Extremes\' own channel') : null,
+    el('span', { class: 'vid-creator-head' }, videosIcon(c.id, c.title || ''), el('strong', {}, c.title || 'Not read yet')), c.starter ? el('span', { class: 'dim' }, ' · Digital Extremes\' own channel') : null,
     el('div', { class: 'dim' }, c.problem ? 'Last check failed: ' + c.problem + (c.backoffUntil ? ' (tries again ' + new Date(c.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')' : '')
       : c.okAt ? c.count + (c.count === 1 ? ' video' : ' videos') + ', read ' + PantheonVideos.age(c.okAt) + ' at ' + new Date(c.okAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not read yet.'),
     el('div', { class: 'vid-actions' }, videosTagEditor('channel', c.id, c.tags || [], own),

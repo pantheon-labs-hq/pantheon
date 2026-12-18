@@ -994,6 +994,23 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vAfter.Count -eq 5 -and $vAfter -contains 'Fixture0008' -and $vAfter -notcontains 'Fixture0009' -and $vGone -and
             -not (Test-Path -LiteralPath (Join-Path $vSet.DataRoot 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz02.json')) -and -not (Remove-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02')
     }
+    # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
+    # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
+    # shown after 30 days; without a key nothing is asked (the page draws initials).
+    $vI1 = Update-PantheonVideosIcons -Settings $vSet -NowMs $vNow -Ids @('UCzzzzzzzzzzzzzzzzzzzz01', 'UCBIdHvSAyoud-CNZOVKW2-w', 'UCzzzzzzzzzzzzzzzzzzzz02', 'UCzzzzzzzzzzzzzzzzzzzz01', 'bad')
+    $vI2 = Update-PantheonVideosIcons -Settings $vSet -NowMs ($vNow + 3600000) -Ids @('UCzzzzzzzzzzzzzzzzzzzz01', 'UCBIdHvSAyoud-CNZOVKW2-w', 'UCzzzzzzzzzzzzzzzzzzzz02')
+    $vIL = (Get-PantheonVideosList -Settings $vSet -NowMs ($vNow + 3600000)).icons
+    $vIOld = (Get-PantheonVideosList -Settings $vSet -NowMs ($vNow + 31 * 86400000)).icons
+    $vISetN = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'nokey'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'nokey') }
+    New-Item -ItemType Directory -Force -Path $vISetN.DataRoot, $vISetN.ConfigRoot | Out-Null
+    $vIN = Update-PantheonVideosIcons -Settings $vISetN -NowMs $vNow -Ids @('UCzzzzzzzzzzzzzzzzzzzz01')
+    $vIApi = ConvertFrom-PantheonVideosApiIcons -Data ('{"items":[{"id":"UCzzzzzzzzzzzzzzzzzzzz01","snippet":{"thumbnails":{"default":{"url":"https://yt3.ggpht.com/x\"><script>"}}}},{"id":"nope","snippet":{"thumbnails":{"default":{"url":"https://yt3.ggpht.com/ok"}}}}]}' | ConvertFrom-Json)
+    Test-Check 'videos (plan 58): channel pictures come from the Data API with the key (one request for several channels), only from YouTube''s picture server, are asked again after a week and never shown after 30 days; without a key nothing is asked' {
+        $vI1.ok -and $vI1.asked -eq 3 -and $vI1.found -eq 1 -and $vI2.ok -and $vI2.asked -eq 0 -and
+            (@($vIL.Keys) -join ',') -eq 'UCzzzzzzzzzzzzzzzzzzzz01' -and $vIL['UCzzzzzzzzzzzzzzzzzzzz01'] -eq 'https://yt3.ggpht.com/made-up-picture-01=s240-c-k-c0x00ffffff-no-rj' -and
+            @($vIOld.Keys).Count -eq 0 -and -not $vIN.ok -and $vIN.asked -eq 0 -and $vIApi.Count -eq 0 -and
+            -not (Test-Path -LiteralPath (Join-Path $vISetN.DataRoot 'videos\icons.json'))
+    }
     # Through the helper (its own folders; automatic checks are off in tests, so the key, Follow or "Check now" starts
     # the run).
     $va0 = Invoke-TestRequest -Path '/api/videos' -Headers $auth
@@ -1038,7 +1055,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0"') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
             $csp.StartsWith("default-src 'none';") -and $csp -match 'frame-src https://www\.youtube-nocookie\.com;' -and $csp -match "frame-ancestors 'self'" -and $csp -notmatch 'script-src' -and
             [string]$vv1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and $vv2.Status -eq 404 -and $vv3.Status -eq 405 -and $vv4.Status -eq 403 -and
-            [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://\*\.ytimg\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
+            [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://i\.ytimg\.com https://yt3\.ggpht\.com https://yt3\.googleusercontent\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
             $page.Body.Contains('/js/engine/videos.js') -and $page.Body.Contains('/js/videos.js') -and $page.Body.Contains('/css/videos.css')
     }
     # (Plan 58) The creators to browse (asked: "Yes, use the 22"): the shipped list, hiding one, adding and removing one of

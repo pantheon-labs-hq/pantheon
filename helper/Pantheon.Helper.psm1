@@ -237,7 +237,7 @@ function Send-PantheonResponse {
     $Response.Headers['X-Content-Type-Options'] = 'nosniff'
     $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } else { 'no-store' })
     $Response.Headers['Referrer-Policy'] = $Referrer
-    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://*.ytimg.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
+    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
     if ($null -eq $Body) { $Body = [byte[]]@() }
     $Response.ContentLength64 = $Body.Length
     if ($Body.Length -gt 0) { $Response.OutputStream.Write($Body, 0, $Body.Length) }

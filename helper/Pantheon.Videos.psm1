@@ -5,10 +5,13 @@
 #         and per video the tags given, the tags turned down, "watched" and videos added by a pasted link.
 #         <data>\videos\channel-<id>.json: one followed channel's latest videos as last read (title, date, the
 #         thumbnail's address on YouTube, a short description), and its checks; <data>\videos\state.json.
+#         <data>\videos\icons.json: channel pictures' addresses (YouTube's yt3 picture server) from the Data API, for the
+#         followed channels and Bragi's creators, asked again after 7 days and never shown after 30 (YouTube's rule).
 # Reads:  only when the player adds a video by its link: YouTube's oEmbed answer for that one video (its title and
 #         channel name; https://www.youtube.com/oembed, the address YouTube publishes for embedding sites).
 #         A followed channel's latest uploads: the YouTube Data API (v3, https://www.googleapis.com/youtube/v3/) with
 #         the player's own key, at most once an hour per channel; nothing is read for channels without a key.
+#         Channel pictures: the same service (channels.list, 50 channels a request), once a week.
 #         YouTube's channel feeds (/feeds/videos.xml) are never read: robots.txt disallows them for every client and
 #         YouTube's terms forbid automated access to such pages (plan 58).
 # Sends:  plain GET requests with the client name "Pantheon" and nothing about the player. Every request goes to
@@ -27,6 +30,8 @@ $script:VidVideoId = '^[A-Za-z0-9_-]{11}$'
 $script:VidChannelId = '^UC[A-Za-z0-9_-]{22}$'
 $script:VidTag = '^[a-z0-9][a-z0-9-]{0,23}$'
 $script:VidMaxChannels = 100
+$script:VidIconShape = '^https://yt3\.(ggpht|googleusercontent)\.com/[A-Za-z0-9._~/=+-]{1,300}$'   # YouTube's channel picture server only
+$script:VidIconEveryMs = 7 * 86400000   # channel pictures asked again after a week (kept data is shown at most 30 days)
 $script:VidCreatorTags = @('builds', 'guides', 'news', 'farming', 'fun', 'endgame', 'official')   # app/data/creators.json's tags
 $script:VidMaxVideos = 2000           # videos the player tagged or added
 $script:VidMaxTags = 12
@@ -530,7 +535,12 @@ function Invoke-PantheonVideosStep {
         $results += $r
         if ($r.problem -match 'refused the key|allowance') { break }   # the same answer for every other channel: stop asking
     }
-    $state = [ordered]@{ lastRunAt = $NowMs; results = $results }
+    $icons = $null
+    if (-not @($results | Where-Object { $_.problem -match 'refused the key|allowance' }).Count -and (Get-PantheonVideosKey -Settings $Settings)) {
+        if ($Progress) { $Progress.step = 'Channel pictures' }
+        $icons = Update-PantheonVideosIcons -Settings $Settings -NowMs $NowMs -Ids (Get-PantheonVideosIconIds -Settings $Settings -Store $store)
+    }
+    $state = [ordered]@{ lastRunAt = $NowMs; results = $results; icons = $icons }
     Save-PantheonVideosJson -Path (Join-Path (Get-PantheonVideosDir -Settings $Settings) 'state.json') -Data $state -Depth 6
     return $state
 }
@@ -599,6 +609,81 @@ function Remove-PantheonVideosChannel {
     return $true
 }
 
+function ConvertFrom-PantheonVideosApiIcons {
+    # A channels.list answer for several channels: @{ <channel id> = <picture address> } for each channel with a
+    # picture on YouTube's own picture server (yt3.ggpht.com / yt3.googleusercontent.com); others left out.
+    param($Data)
+    $out = @{}
+    if (-not $Data -or -not ((Get-PantheonVideosNames $Data) -contains 'items')) { return $out }
+    foreach ($it in @($Data.items)) {
+        if ($null -eq $it -or -not ([string]$it.id -cmatch $script:VidChannelId)) { continue }
+        foreach ($size in 'medium', 'default', 'high') { try { $u = [string]$it.snippet.thumbnails.$size.url; if ($u -cmatch $script:VidIconShape) { $out[[string]$it.id] = $u; break } } catch { } }
+    }
+    return $out
+}
+
+function Get-PantheonVideosIconsKept {
+    # The kept channel pictures: @{ <id> = @{ url; at } }, without any older than 30 days (YouTube's rule for kept data).
+    param($Settings, [long]$NowMs = 0)
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+    $out = @{}
+    $raw = Read-PantheonVideosJson -Path (Join-Path (Get-PantheonVideosDir -Settings $Settings) 'icons.json')
+    if (-not $raw -or -not ((Get-PantheonVideosNames $raw) -contains 'icons') -or -not $raw.icons) { return $out }
+    foreach ($p in $raw.icons.PSObject.Properties) {
+        if ($p.Name -cnotmatch $script:VidChannelId) { continue }
+        $at = 0L; try { $at = [long]$p.Value.at } catch { $at = 0 }
+        $url = [string]$(try { $p.Value.url } catch { '' })
+        if ($NowMs - $at -ge $script:VidKeepDays * 86400000) { continue }
+        if ($url -and $url -cnotmatch $script:VidIconShape) { $url = '' }
+        $out[$p.Name] = [ordered]@{ url = $url; at = $at }
+    }
+    return $out
+}
+
+function Get-PantheonVideosIconIds {
+    # The channels whose pictures Bragi shows: the followed ones, the player's own creators and the shipped list
+    # (app\data\creators.json, when the settings name the app's folder). At most 150.
+    param($Settings, $Store)
+    if (-not $Store) { $Store = Get-PantheonVideosStore -Settings $Settings }
+    $ids = New-Object System.Collections.ArrayList
+    $add = { param($i) if ([string]$i -cmatch $script:VidChannelId -and -not $ids.Contains([string]$i)) { [void]$ids.Add([string]$i) } }
+    foreach ($c in @($Store.channels)) { & $add $c.id }
+    foreach ($c in @($Store.creatorsOwn)) { & $add $c.id }
+    $appRoot = ''; try { $appRoot = [string]$Settings.AppRoot } catch { $appRoot = '' }
+    if ($appRoot) {
+        $j = Read-PantheonVideosJson -Path (Join-Path $appRoot 'data\creators.json')
+        if ($j -and (Get-PantheonVideosNames $j) -contains 'creators') { foreach ($c in @($j.creators)) { & $add $c.id } }
+    }
+    return , @($ids | Select-Object -First 150)
+}
+
+function Update-PantheonVideosIcons {
+    # With the player's key: the channel pictures not asked for in the last 7 days, 50 channels a request (1 unit
+    # each). A channel without one is kept as '' so it is not asked again before the week is out. Returns
+    # { ok; asked; found; problem; reason }. Without a key nothing is asked: the page draws initials instead.
+    param($Settings, [long]$NowMs = 0, $Ids = $null)
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+    $result = [ordered]@{ ok = $true; asked = 0; found = 0; problem = ''; reason = '' }
+    $key = Get-PantheonVideosKey -Settings $Settings
+    if (-not $key) { $result.ok = $false; $result.problem = 'No YouTube key yet'; return $result }
+    if ($null -eq $Ids) { $Ids = Get-PantheonVideosIconIds -Settings $Settings }
+    $kept = Get-PantheonVideosIconsKept -Settings $Settings -NowMs $NowMs
+    $due = @(@($Ids) | Where-Object { [string]$_ -cmatch $script:VidChannelId -and (-not $kept.ContainsKey([string]$_) -or $NowMs - [long]$kept[[string]$_].at -ge $script:VidIconEveryMs) } | ForEach-Object { [string]$_ } | Sort-Object -Unique -CaseSensitive)
+    for ($i = 0; $i -lt $due.Count; $i += 50) {
+        $batch = @($due[$i..([Math]::Min($i + 49, $due.Count - 1))])
+        $ans = Invoke-PantheonVideosApi -Settings $Settings -Key $key -Call 'channels' -Query @{ part = 'snippet'; id = ($batch -join ','); maxResults = '50' }
+        if ($ans.problem) { $result.ok = $false; $result.problem = $ans.problem; $result.reason = $ans.reason; break }
+        $found = ConvertFrom-PantheonVideosApiIcons -Data $ans.data
+        foreach ($id in $batch) { $kept[$id] = [ordered]@{ url = $(if ($found.ContainsKey($id)) { $found[$id] } else { '' }); at = $NowMs } }
+        $result.asked += $batch.Count; $result.found += $found.Count
+    }
+    if ($result.asked) {
+        $icons = [ordered]@{}; foreach ($k in @($kept.Keys | Sort-Object)) { $icons[$k] = $kept[$k] }
+        Save-PantheonVideosJson -Path (Join-Path (Get-PantheonVideosDir -Settings $Settings) 'icons.json') -Data ([ordered]@{ icons = $icons }) -Depth 4
+    }
+    return $result
+}
+
 function Set-PantheonVideosCreatorHidden {
     # Hide a creator from Bragi's list of creators (or show it again). Any valid channel id; kept in videos.json.
     param($Settings, [string]$Id, [bool]$Hidden)
@@ -654,7 +739,7 @@ function Get-PantheonVideosList {
         $name = $(if ($k.title) { [string]$k.title } elseif ($c.title) { $c.title } else { '' })
         foreach ($e in @($k.entries)) {
             if ($videos.Contains([string]$e.id)) { continue }
-            $videos[[string]$e.id] = [ordered]@{ id = [string]$e.id; title = [string]$e.title; publishedAt = [long]$e.publishedAt; thumb = [string]$e.thumb; description = [string]$e.description; channelId = $c.id; author = $name; added = $false }
+            $videos[[string]$e.id] = [ordered]@{ id = [string]$e.id; title = [string]$e.title; publishedAt = [long]$e.publishedAt; thumb = ('https://i.ytimg.com/vi/' + [string]$e.id + '/mqdefault.jpg'); description = [string]$e.description; channelId = $c.id; author = $name; added = $false }
         }
         [ordered]@{ id = $c.id; title = $name; tags = @($c.tags); starter = [bool]$c.starter; checkedAt = [long]$k.checkedAt; okAt = [long]$k.okAt; problem = [string]$k.problem; backoffUntil = [long]$k.backoffUntil; count = @($k.entries).Count }
     })
@@ -663,12 +748,15 @@ function Get-PantheonVideosList {
         if (-not ($e.Contains('added') -and $e.added) -or $videos.Contains($id)) { continue }
         $videos[$id] = [ordered]@{ id = $id; title = $e.added.title; publishedAt = [long]$e.added.addedAt; thumb = ('https://i.ytimg.com/vi/' + $id + '/mqdefault.jpg'); description = ''; channelId = $e.added.channelId; author = $e.added.author; added = $true }
     }
+    $iconMap = [ordered]@{}
+    $kept = Get-PantheonVideosIconsKept -Settings $Settings -NowMs $NowMs
+    foreach ($k in @($kept.Keys | Sort-Object)) { if ($kept[$k].url) { $iconMap[$k] = $kept[$k].url } }
     $mine = [ordered]@{}
     foreach ($id in @($store.videos.Keys)) { $e = $store.videos[$id]; $mine[$id] = [ordered]@{ tags = @($e.tags); declined = @($e.declined); watched = [bool]$e.watched } }
-    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
+    return [ordered]@{ now = $NowMs; keySet = [bool](Get-PantheonVideosKey -Settings $Settings); channels = $channels; videos = @($videos.Values); mine = $mine; ownTags = @($store.ownTags); creatorsHidden = @($store.creatorsHidden); creatorsOwn = @($store.creatorsOwn); icons = $iconMap; nextAt = (Get-PantheonVideosNextAt -Settings $Settings -Store $store) }
 }
 
 Export-ModuleMember -Function Get-PantheonVideosFixtureName, Invoke-PantheonVideosGet, Get-PantheonVideosTags, Get-PantheonVideosStore, Save-PantheonVideosStore,
     Set-PantheonVideosTags, Set-PantheonVideosWatched, ConvertFrom-PantheonVideosLink, Add-PantheonVideosVideo, Remove-PantheonVideosVideo,
     ConvertFrom-PantheonVideosApiItems, ConvertFrom-PantheonVideosApiChannel, Get-PantheonVideosKey, Set-PantheonVideosKey, Get-PantheonVideosChannelKept, Update-PantheonVideosChannel, Get-PantheonVideosDue, Invoke-PantheonVideosStep,
-    Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, Remove-PantheonVideosCreator, Get-PantheonVideosList
+    Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, ConvertFrom-PantheonVideosApiIcons, Get-PantheonVideosIconsKept, Get-PantheonVideosIconIds, Update-PantheonVideosIcons, Remove-PantheonVideosCreator, Get-PantheonVideosList

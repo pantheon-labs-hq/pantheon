@@ -150,4 +150,14 @@
     eq(V.creatorTagCounts(all), { builds: 1, endgame: 1, official: 1, news: 1, fun: 1 });
     return true;
   });
+
+  T('Videos (plan 58): thumbnails are made from the video id on YouTube\'s picture server; channel pictures only from YouTube\'s channel picture server; initials when there is none', () => {
+    eq(V.thumbUrl('Fixture0001'), 'https://i.ytimg.com/vi/Fixture0001/mqdefault.jpg');
+    eq([V.thumbUrl('"><img'), V.thumbUrl(''), V.thumbUrl(null)], ['', '', '']);
+    eq(V.iconUrl('https://yt3.ggpht.com/made-up=s88-c-k-c0x00ffffff-no-rj'), 'https://yt3.ggpht.com/made-up=s88-c-k-c0x00ffffff-no-rj');
+    eq(V.iconUrl('https://yt3.googleusercontent.com/made-up=s88'), 'https://yt3.googleusercontent.com/made-up=s88');
+    eq([V.iconUrl('http://yt3.ggpht.com/x'), V.iconUrl('https://elsewhere.example/x.jpg'), V.iconUrl('https://yt3.ggpht.com/x"><script>'), V.iconUrl(undefined)], ['', '', '', '']);
+    eq(['Tactical Potato', 'MHBlacky', 'kyaii', 'H3dsh0t', 'Made-up (Creator)', '', '***'].map(V.initials), ['TP', 'MH', 'KY', 'H3', 'MU', '?', '?']);
+    return true;
+  });
 })(window.PantheonTest);

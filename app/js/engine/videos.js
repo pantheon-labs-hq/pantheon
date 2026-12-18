@@ -210,6 +210,21 @@
     return n;
   }
 
+  // ---------- Pictures ----------
+  // A video's thumbnail on YouTube's own picture server, made from its id (so only that server is ever asked).
+  function thumbUrl(videoId) { return VIDEO_ID.test(String(videoId || '')) ? 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg' : ''; }
+  // A channel picture's address if it is on YouTube's channel picture server, else ''.
+  function iconUrl(url) { return /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[A-Za-z0-9._~\/=+-]{1,300}$/.test(String(url || '')) ? String(url) : ''; }
+  // The initials drawn when there is no channel picture: the first letters of the first two words (or the first two
+  // letters of one word), upper case; '?' for nothing.
+  function initials(name) {
+    const words = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    const camel = words.length === 1 ? words[0].match(/^(\p{L})\p{Ll}*(\p{Lu})/u) : null;
+    const t = words.length > 1 ? words[0][0] + words[1][0] : camel ? camel[1] + camel[2] : words[0].slice(0, 2);
+    return t.toUpperCase();
+  }
+
   global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
-    CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts };
+    thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts };
 })(typeof window !== 'undefined' ? window : globalThis);
