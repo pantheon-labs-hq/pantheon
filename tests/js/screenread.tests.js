@@ -117,4 +117,21 @@
     return a.pick === 2 && a.why === 'platinum' && a.rows[0].plat === 8 && a.rows[0].ducats === 15 && a.rows[1].plat === null && a.rows[1].ducats === null && a.rows[2].conf === 0.9 &&
       b.pick === 3 && b.why === 'ducats' && c.pick === -1 && c.why === '' && tie.pick === 3;
   });
+
+  T('riven splices (2026-12-18, "proposal accepted"): the recipe table covers exactly the 18 spliced traits of DE\'s entries, every input is a trait DE has, and every Riven type that has a spliced trait can roll one of its pairs', () => {
+    const R = window.PantheonRiven, c = R.checkSplices(D.types);
+    return R.SPLICES.length === 18 && R.SPLICED_TAGS.length === 18 && !c.missing.length && !c.extra.length && !c.unknown.length && !Object.keys(c.noPair).length &&
+      R.checkSplices({ X: [{ tag: 'WeaponViralDamageMod' }] }).noPair.X[0] === 'WeaponViralDamageMod' && R.checkSplices({}).unknown.indexOf('ComboDurationMod') >= 0;
+  });
+
+  T('riven splices (2026-12-18): what a Riven can be spliced into, from two traits it holds (a curse counts), by its type; none once it holds a spliced trait; the values still to confirm are marked', () => {
+    const R = window.PantheonRiven, rifle = D.types.LotusRifleRandomModRare, melee = D.types.PlayerMeleeWeaponRandomModRare;
+    const a = R.splicesFor({ buffs: [{ tag: 'WeaponDamageAmountMod' }, { tag: 'WeaponToxinDamageMod' }, { tag: 'WeaponFreezeDamageMod' }], curses: [{ tag: 'WeaponZoomFovMod' }] }, rifle);
+    const m = R.splicesFor({ buffs: [{ tag: 'WeaponFireRateMod' }, { tag: 'WeaponMeleeRangeIncMod' }, { tag: 'WeaponMeleeFactionDamageCorpus' }], curses: [{ tag: 'WeaponMeleeFactionDamageGrineer' }] }, melee);
+    const done = R.splicesFor({ buffs: [{ tag: 'WeaponViralDamageMod' }, { tag: 'WeaponDamageAmountMod' }, { tag: 'WeaponZoomFovMod' }] }, rifle);
+    const arch = R.splicesFor({ buffs: [{ tag: 'WeaponAmmoMaxMod' }, { tag: 'WeaponReloadSpeedMod' }] }, D.types.LotusArchgunRandomModRare);
+    return a.map(x => x.tag).join() === 'WeaponWeakpointDamage,WeaponViralDamageMod' && a[0].from.join() === 'WeaponDamageAmountMod,WeaponZoomFovMod' &&
+      m.map(x => x.tag).join() === 'WeaponMeleeParryAngleMod,WeaponFactionDamageOrokin' && done.length === 0 && arch.length === 0 &&
+      /^To confirm/.test(R.toConfirm('WeaponAmmoEfficiency')) && /^To confirm/.test(R.toConfirm('WeaponViralDamageMod')) && R.toConfirm('WeaponCritChanceMod') === '';
+  });
 })(window.PantheonTest);

@@ -129,7 +129,77 @@
     return b ? b.tag : null;
   }
 
-  const api = { ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
+  // (2026-12-18, the owner: "proposal accepted") Which two traits make each spliced trait: DE's patch notes 44.1.0
+  // (2026-10-07, warframe.com) and the wiki's Riven Splicer page (read 2026-12-18) agree on every pair; DE's export
+  // (ExportUpgrades) settles where a trait can be: Reload While Holstered is on no Archgun Riven (the notes' heading says
+  // ranged, the wiki's grid leaves Archgun out). Any pair listed makes the trait; a Riven may hold one spliced trait.
+  // A curse can be one of the two (the random trait taking the freed place is then a curse too). Melee's "Attack Speed"
+  // is the trait DE's entries call WeaponFireRateMod (its card says Attack Speed on melee); melee faction damage has its
+  // own tags. The value of a spliced trait (the wiki: the higher roll of the two consumed, with the trait's own base) is
+  // TO CONFIRM with a spliced Riven seen in the game; nothing here works out a value.
+  const SPLICES = [
+    { tag: 'WeaponWeakpointDamage', from: [['WeaponDamageAmountMod', 'WeaponZoomFovMod'], ['WeaponDamageAmountMod', 'WeaponFireIterationsMod']] },
+    { tag: 'WeaponWeakpointCriticalChance', from: [['WeaponCritChanceMod', 'WeaponZoomFovMod'], ['WeaponCritChanceMod', 'WeaponFireIterationsMod']] },
+    { tag: 'WeaponAmmoEfficiency', from: [['WeaponClipMaxMod', 'WeaponReloadSpeedMod'], ['WeaponRecoilReductionMod', 'WeaponAmmoMaxMod']] },
+    { tag: 'WeaponMagazineReloadHolstered', from: [['WeaponAmmoMaxMod', 'WeaponReloadSpeedMod'], ['WeaponAmmoMaxMod', 'WeaponClipMaxMod']] },
+    { tag: 'WeaponStatusDamage', from: [['WeaponDamageAmountMod', 'WeaponStunChanceMod'], ['WeaponMeleeDamageMod', 'WeaponStunChanceMod']] },
+    { tag: 'WeaponMeleeHeavyAttackDamageMod', from: [['WeaponMeleeComboEfficiencyMod', 'WeaponMeleeComboBonusOnHitMod']] },
+    { tag: 'WeaponMeleeHeavyAttackChargeMod', from: [['WeaponMeleeComboEfficiencyMod', 'ComboDurationMod']] },
+    { tag: 'WeaponMeleeParryAngleMod', from: [['WeaponFireRateMod', 'WeaponMeleeRangeIncMod']] },
+    { tag: 'WeaponMeleeSlamDamageMod', from: [['WeaponMeleeDamageMod', 'WeaponFireRateMod']] },
+    { tag: 'WeaponGasDamageMod', from: [['WeaponToxinDamageMod', 'WeaponFireDamageMod']] },
+    { tag: 'WeaponCorrosiveDamageMod', from: [['WeaponToxinDamageMod', 'WeaponElectricityDamageMod']] },
+    { tag: 'WeaponViralDamageMod', from: [['WeaponToxinDamageMod', 'WeaponFreezeDamageMod']] },
+    { tag: 'WeaponRadiationDamageMod', from: [['WeaponFireDamageMod', 'WeaponElectricityDamageMod']] },
+    { tag: 'WeaponBlastDamageMod', from: [['WeaponFireDamageMod', 'WeaponFreezeDamageMod']] },
+    { tag: 'WeaponMagneticDamageMod', from: [['WeaponElectricityDamageMod', 'WeaponFreezeDamageMod']] },
+    { tag: 'WeaponFactionDamageOrokin', from: [['WeaponFactionDamageCorpus', 'WeaponFactionDamageGrineer'], ['WeaponMeleeFactionDamageCorpus', 'WeaponMeleeFactionDamageGrineer']] },
+    { tag: 'WeaponFactionDamageTechrot', from: [['WeaponFactionDamageCorpus', 'WeaponFactionDamageInfested'], ['WeaponMeleeFactionDamageCorpus', 'WeaponMeleeFactionDamageInfested']] },
+    { tag: 'WeaponFactionDamageScaldra', from: [['WeaponFactionDamageInfested', 'WeaponFactionDamageGrineer'], ['WeaponMeleeFactionDamageInfested', 'WeaponMeleeFactionDamageGrineer']] }
+  ];
+  // (2026-12-18) What a Riven (account.js record: buffs and curses with tags) can be spliced into, with its type's
+  // entries (DE's ExportUpgrades for that Riven type): [{ tag, from: [a, b] }], one per spliced trait (its first pair the
+  // Riven holds). None when it holds a spliced trait already. Locks are not kept (a lock lasts only while the game's
+  // Cycle menu is open), so none is asked for.
+  function splicesFor(riven, entries) {
+    if (splicedTag(riven)) return [];
+    const has = new Set([].concat((riven && riven.buffs) || [], (riven && riven.curses) || []).map(b => b && b.tag));
+    const can = new Set((entries || []).map(e => e && e.tag));
+    const out = [];
+    for (const r of SPLICES) {
+      if (!can.has(r.tag)) continue;
+      const pair = r.from.find(p => has.has(p[0]) && has.has(p[1]));
+      if (pair) out.push({ tag: r.tag, from: pair.slice() });
+    }
+    return out;
+  }
+  // (2026-12-18) The table against DE's entries (typesEntries: { <Riven type>: entries }): spliced traits of SPLICED_TAGS
+  // with no recipe or a recipe with none (missing, extra), and per type each spliced trait it has but no pair of whose
+  // traits it can roll (noPair) and each trait a recipe names that no type has (unknown). All empty when it matches.
+  function checkSplices(typesEntries) {
+    const recipeTags = SPLICES.map(r => r.tag);
+    const all = new Set();
+    Object.keys(typesEntries || {}).forEach(t => (typesEntries[t] || []).forEach(e => all.add(e.tag)));
+    const unknown = [];
+    SPLICES.forEach(r => r.from.forEach(p => p.forEach(x => { if (!all.has(x) && unknown.indexOf(x) < 0) unknown.push(x); })));
+    const noPair = {};
+    Object.keys(typesEntries || {}).forEach(t => {
+      const can = new Set((typesEntries[t] || []).map(e => e.tag));
+      const miss = SPLICES.filter(r => can.has(r.tag) && !r.from.some(p => can.has(p[0]) && can.has(p[1]))).map(r => r.tag);
+      if (miss.length) noPair[t] = miss;
+    });
+    return { missing: SPLICED_TAGS.filter(t => recipeTags.indexOf(t) < 0), extra: recipeTags.filter(t => SPLICED_TAGS.indexOf(t) < 0), unknown, noPair };
+  }
+  // (2026-12-18) Shown values the owner's screenshots are to confirm (one spliced Riven, one with Ammo Efficiency): a
+  // spliced trait's value rule, and Ammo Efficiency's sign (DE's base is negative, like recoil: a buff is shown "-").
+  // '' for a trait with nothing to confirm.
+  function toConfirm(tag) {
+    if (tag === 'WeaponAmmoEfficiency') return 'To confirm: DE gives Ammo Efficiency a negative base, so Pantheon shows a buff as "-"; how the game writes it is not checked yet.';
+    if (SPLICED_TAGS.indexOf(tag) >= 0) return 'To confirm: the value of a spliced trait (the wiki: the higher roll of the two it replaced, with its own base) is not checked against the game yet.';
+    return '';
+  }
+
+  const api = { SPLICES, splicesFor, checkSplices, toConfirm, ROLL_MAX, DISPOSITION, SPLICED_TAGS, typeFor, statValue, statRange, kindOf, label, display, fromShown, toShown, toMod, decode, name, splicedTag };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonRiven = api;
 })(typeof window !== 'undefined' ? window : globalThis);

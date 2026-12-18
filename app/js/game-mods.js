@@ -78,8 +78,18 @@ function gmRivenStats(r, entries) {
   return PantheonRiven.decode(r, entries, r.rank || 0).map(s => {
     const lt = by.get(s.tag) && by.get(s.tag).upgradeValues && by.get(s.tag).upgradeValues[0] ? by.get(s.tag).upgradeValues[0].locTag : '';
     // (s57) the spliced stat (one only splicing gives) is marked, and named so when pointed at
-    return { text: PantheonRiven.display(lt, s.value) + ' ' + PantheonRiven.label(lt), curse: s.curse, spliced: !s.curse && PantheonRiven.SPLICED_TAGS && PantheonRiven.SPLICED_TAGS.includes(s.tag) };
+    // (2026-12-18) what the owner's screenshots are still to confirm (a spliced trait's value, Ammo Efficiency's sign)
+    return { tag: s.tag, text: PantheonRiven.display(lt, s.value) + ' ' + PantheonRiven.label(lt), curse: s.curse, spliced: !s.curse && PantheonRiven.SPLICED_TAGS && PantheonRiven.SPLICED_TAGS.includes(s.tag),
+      confirm: PantheonRiven.toConfirm ? PantheonRiven.toConfirm(s.tag) : '' };
   });
+}
+// (2026-12-18, the owner: "proposal accepted") What a Riven could be spliced into with a Riven Splicer, from the two
+// traits it holds (PantheonRiven.splicesFor): "Viral (Toxin + Cold)". Empty when it holds a spliced trait.
+function gmRivenSplices(r, entries) {
+  if (typeof PantheonRiven === 'undefined' || !PantheonRiven.splicesFor) return [];
+  const by = new Map((entries || []).map(e => [e.tag, e]));
+  const name = t => { const e = by.get(t); return e && e.upgradeValues && e.upgradeValues[0] ? PantheonRiven.label(e.upgradeValues[0].locTag).trim() : t; };
+  return PantheonRiven.splicesFor(r, entries).map(x => name(x.tag) + ' (' + name(x.from[0]) + ' + ' + name(x.from[1]) + ')');
 }
 // The weapon tab a Riven is listed under too, by its type, as in the game (Rivens among the SECONDARY tab's mods, the
 // veiled "Archgun Riven Mod" under ARCHGUN, 2026-12-06). A companion weapon's is under RIVEN only (not seen).
@@ -151,7 +161,7 @@ function gmRivenCards(out) {
     const weapon = String(r.weapon || '').replace(/ \(guessed: [^)]*\)$/, '').replace(/ Base$/, '');
     const name = (weapon + ' ' + gmRivenName(r, entries)).trim();
     const kinds = gmRivenKinds(r.itemType, r.compat);
-    out.push({ key: 'riven:' + (r.id || name), kind: 'riven', name, entry: e, type: r.itemType, copies: 1, rank: r.rank || 0, max: 8, rarity: 'RIVEN', polarity: r.polarity || '', kinds, riven: r, stats: gmRivenStats(r, entries), added: r.added || 0 });
+    out.push({ key: 'riven:' + (r.id || name), kind: 'riven', name, entry: e, type: r.itemType, copies: 1, rank: r.rank || 0, max: 8, rarity: 'RIVEN', polarity: r.polarity || '', kinds, riven: r, stats: gmRivenStats(r, entries), splices: gmRivenSplices(r, entries), added: r.added || 0 });
   }
   // (the veiled Rivens no challenge has been taken on yet: stacks in the account, PantheonAccount's veiledRivens)
   for (const v of (account && account.veiledRivens) || []) {
@@ -224,13 +234,13 @@ function gmRivenCard(x, spliced, compact) {
   const art = typeof PantheonPictures !== 'undefined' && x.entry ? PantheonPictures.pictureUrl(x.entry.uniqueName) : null;
   const lines = veiled
     ? [el('div', { class: 'gm-rc-line' }, x.challenges.length ? 'Challenge: ' + (x.challenges[0].progress || 0) + ' / ' + (x.challenges[0].required || '?') + (x.challenges[0].progress >= x.challenges[0].required ? ' · ready to unveil' : '') : x.copies.toLocaleString() + ' veiled, no challenge taken on yet')]
-    : (x.stats || []).map(t => el('div', { class: 'gm-rc-line' + (t.curse ? ' curse' : '') + (t.spliced ? ' spliced' : ''), title: t.spliced ? 'Spliced: a stat only a Riven Splicer gives (locked)' : null },
+    : (x.stats || []).map(t => el('div', { class: 'gm-rc-line' + (t.curse ? ' curse' : '') + (t.spliced ? ' spliced' : ''), title: t.spliced ? 'Spliced: a stat only a Riven Splicer gives (locked)' + (t.confirm ? '. ' + t.confirm : '') : (t.confirm || null) },
       // (s57, the owner: "Add the padlock") the spliced stat with a padlock before it, as the wiki's spliced Riven shows it
       t.spliced ? el('span', { class: 'gm-stat-lock', 'aria-label': 'Locked, spliced: ' }) : null, t.text));
   const words = compact ? el('span', { class: 'gm-rc-name' }, x.name) : el('div', { class: 'gm-rc-words' }, el('div', { class: 'gm-rc-name' }, x.name), ...lines);
   const pic = art ? el('img', { class: 'gm-rc-art', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null;
   if (pic) pic.addEventListener('error', () => pic.remove(), { once: true });
-  return el('div', { class: 'gm-rc ' + (compact ? 'gm-rc-compact' : 'gm-rc-open') + (veiled ? ' veiled' : '') + (spliced ? ' spliced' : ''), title: veiled ? null : 'Rank ' + (x.rank || 0) + ' of 8' },
+  return el('div', { class: 'gm-rc ' + (compact ? 'gm-rc-compact' : 'gm-rc-open') + (veiled ? ' veiled' : '') + (spliced ? ' spliced' : ''), title: veiled ? null : 'Rank ' + (x.rank || 0) + ' of 8' + ((x.splices || []).length ? '\nA Riven Splicer could make: ' + x.splices.join(', ') : '') },
     el('div', { class: 'gm-rc-win' }, pic, words),
     img('gm-rc-frame', compact ? 'riven-card-compact.png' : 'riven-card-frame.png'),
     spliced ? img('gm-rc-ice', compact ? 'riven-ice-compact.png' : 'riven-ice.png') : null,
