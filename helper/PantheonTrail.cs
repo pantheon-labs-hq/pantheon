@@ -29,6 +29,7 @@ namespace Pantheon
         public double Lead;        // best score minus the best one clearly elsewhere
         public int Points;
         public double Ms;
+        public bool Wide;          // found by a whole-circle search (after a miss or a gap)
         public string Why = "";    // why not Ok
     }
 
@@ -54,6 +55,10 @@ namespace Pantheon
         public int Channel = 0;              // 0: brightness; 1: blueness x3 (the overlay: a navy fill and tan outlines over a warm scene)
         public int KeepCount = 16;          // the stitched map keeps about this many crops' worth per cell (older fade)
         public bool[] IgnoreMask;            // optional: crop pixels (row-major, crop size) to leave out (Pantheon's own trail)
+        // Mode 2: a match from a whole-circle search (after a miss) must clear a higher bar. Measured on a recorded
+        // mission (two 2-minute stretches): fewer jumps out and back and a sharper stitched map, for a few fixes less.
+        public bool Gate = true;
+        public double WideRatio = 2.0, WideLead = 0.05;
 
         float[] sum, cnt, mean;
         public double OriginX, OriginY;      // map pixel (0,0) in the level's frame (changes when the map is recentred)
@@ -473,9 +478,11 @@ namespace Pantheon
             double tX = ca * bsx - sa * bsy, tY = sa * bsx + ca * bsy;
             f.X = cx + OriginX - tX; f.Y = cy + OriginY - tY; f.Yaw = bYaw;
             f.Score = base0 > 0 ? best / base0 : 0; f.Coverage = bCov; f.Lead = top[0] > 0 ? (top[0] - second) / top[0] : 0;
+            f.Wide = yawRange >= 90;
             if (f.Score < MinRatio) f.Why = string.Format("weak match (ratio {0:F2})", f.Score);
             else if (bCov < MinCoverage) f.Why = string.Format("little known map ({0:F2})", bCov);
             else if (f.Lead < MinLead) f.Why = string.Format("two places match alike (lead {0:F3})", f.Lead);
+            else if (Gate && f.Wide && (f.Score < WideRatio || f.Lead < WideLead)) f.Why = string.Format("a far match, not sure enough (ratio {0:F2}, lead {1:F3})", f.Score, f.Lead);
             else
             {
                 f.Ok = true; X = f.X; Y = f.Y; Yaw = ((bYaw % 360) + 540) % 360 - 180; Fixes++;

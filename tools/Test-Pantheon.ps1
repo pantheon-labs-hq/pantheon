@@ -1373,8 +1373,19 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $trFix = $trM.Locate($trM.Prepare($trC, 80, 80), 0, 0, 0, $false); $trC.Dispose()
         if (-not $trFix.Ok) { $trAll = $false }
     }
-    $trWorld.Dispose()
     Test-Check 'movement trail (plan 55): a walk over the relay map is found from turned, shifted crops (every crop fixed, place within 1.5 map px, turn within 1 degree)' { $trAll -and [math]::Abs([math]::Sqrt($trFix.X * $trFix.X + $trFix.Y * $trFix.Y) - 22.36) -le 1.5 -and [math]::Abs($trFix.Yaw - 20) -le 1 }
+    # A match from a whole-circle search (after a miss) must clear a higher bar: with the bar out of reach the next
+    # crop is refused and the pose stays; with the usual bar the same clear match is taken.
+    $trC = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($trC); $g.Clear([System.Drawing.Color]::Black)
+    $g.TranslateTransform(80, 80); $g.RotateTransform(-22); $g.TranslateTransform(-194, -128); $g.DrawImage($trWorld, 0, 0, $trWorld.Width, $trWorld.Height); $g.Dispose()
+    $trPts = $trM.Prepare($trC, 80, 80); $trC.Dispose(); $trX0 = $trM.X
+    $trBar = $trM.WideRatio; $trM.WideRatio = 1000
+    $trFar1 = $trM.Locate($trPts, 0, 0, 0, $true); $trStay = ($trM.X -eq $trX0)
+    $trM.WideRatio = $trBar
+    $trFar2 = $trM.Locate($trPts, 0, 0, 0, $true)
+    $trWorld.Dispose()
+    Test-Check 'movement trail (2026-12-18): a whole-circle match under the far-match bar is refused and the pose kept; a clear one is taken' { -not $trFar1.Ok -and $trFar1.Wide -and $trFar1.Why -like 'a far match*' -and $trStay -and $trFar2.Ok -and $trFar2.Wide -and [math]::Abs($trFar2.Yaw - 22) -le 1.5 }
     # A crop with no map in it (the map hidden: a plain dark frame) gives no fix.
     $trM2 = New-Object Pantheon.TrailMatcher
     $trB = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($trB); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); $g.Dispose()

@@ -73,11 +73,12 @@ $script:TrailScript = {
                 if ($f.Ok) {
                     $Box.Fixes = $m.Fixes
                     # A jump faster than anyone moves (a teleport, a fall-out, a false match) or a long loss starts a new piece.
+                    # 300 map pixels a second: a recorded mission's fixes reached 260 (the fastest 1%) in bullet jumps.
                     $newPiece = -not $piece
                     if ($last) {
                         $dts = ($now - [long]$last.at) / 1000.0
                         $dd = [math]::Sqrt(($f.X - $last.x) * ($f.X - $last.x) + ($f.Y - $last.y) * ($f.Y - $last.y))
-                        if ($dd -gt 15 + 120 * $dts -or $dts -gt 2.5) { $newPiece = $true }
+                        if ($dd -gt 15 + 300 * $dts -or $dts -gt 2.5) { $newPiece = $true }
                     }
                     if ($newPiece) { $piece = New-Object System.Collections.ArrayList; [void]$pieces.Add($piece) }
                     [void]$piece.Add(@([double]$f.X, [double]$f.Y, [long]$now))
