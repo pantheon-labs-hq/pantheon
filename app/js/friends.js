@@ -440,23 +440,22 @@ function renderFriends() {
   if (friendView.message) parts.push(plainStatus(friendView.message));
   if (friendView.list === null) { friendsLoadList(); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your friends\' files\u2026')); return parts; }
   if (friendView.open) { parts.push(...friendsAccountView(friendView.open)); return parts; }
-  parts.push(subTabs('mitra', [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }]));
+  if (social.state === 'unread') socialLoad();
+  const asks = social.state === 'ready' ? socialPendingList().length + socialBlockedList().length : 0;
+  const tabs = [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }];
+  // The Requests tab is there when something is in it (a share file from someone not a friend yet, or a block).
+  if (asks) tabs.push({ id: 'requests', label: 'Requests', count: socialPendingList().length || null, draw: socialRequestsTab });
+  parts.push(subTabs('mitra', tabs));
   return parts;
 }
 
+// (Social step 1) The Add a friend box, then friends with keys (signed) and plan 50's file friends (unsigned files).
 function friendsListTab() {
-  const parts = [];
-  const input = el('input', { type: 'file', accept: '.pantheon-account,application/json', class: 'field', 'aria-label': 'A friend\'s Pantheon account file' });
-  input.addEventListener('change', () => friendsImport(input.files && input.files[0]));
-  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Open a friend\'s file'),
-    el('p', { class: 'dim' }, 'A .pantheon-account file a friend saved from Muninn\'s "Share my account". Pantheon keeps a copy here, so it is in this list next time; a newer file of the same friend replaces the older one. Nothing is sent anywhere.'),
-    el('div', { class: 'row-actions' }, input)));
-  if (!friendView.list.length) { parts.push(el('p', { class: 'dim' }, 'No friends\' files yet.')); return parts; }
-  parts.push(el('section', { class: 'section' }, el('h2', {}, 'Friends (' + friendView.list.length + ')'),
-    el('ul', { class: 'plain friends-list' }, ...friendView.list.map(f => el('li', { class: 'friend-row' },
-      el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: () => friendsOpen(f.id) }, 'Open'),
-      el('b', { class: 'no-names' }, f.name || 'A friend'),
-      el('span', { class: 'dim no-names' }, 'shared ' + formatFriendDate(f.madeAt) + ' \u00B7 ' + PantheonAccountShare.PICKS.filter(p => (f.picks || []).includes(p.id)).map(p => p.label).join(', ')),
-      el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => friendsDelete(f) }, 'Delete'))))));
+  const parts = [socialAddBox()];
+  const rows = socialFriendRows();
+  if (!rows.length) { parts.push(el('p', { class: 'dim' }, 'No friends yet.')); return parts; }
+  const list = el('ul', { class: 'plain friends-list' }, ...rows);
+  socialFillCodes(list);
+  parts.push(el('section', { class: 'section' }, el('h2', {}, 'Friends (' + rows.length + ')'), list));
   return parts;
 }

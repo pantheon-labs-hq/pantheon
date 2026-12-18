@@ -186,3 +186,78 @@ async function socialNewBoxKey() {
   await socialSaveVault();
   await socialSignCard({ box: b64(kp.pub), boxSince: now });
 }
+
+// ---- friends (commit 7: adding them, the Requests tab) ----
+// The helper's store folder of a sender: the first 16 hex of SHA-256 of their identity key.
+async function socialSenderFolder(id) { return PantheonSocialCrypto.hex(await PantheonSocialCrypto.fingerprint(id)).slice(0, 16); }
+// A friend card from a link, a QR picture or a card file, checked: { ok, card, code, own, contact, keyChanged } or
+// { ok: false, error }. Nothing is kept until the player presses Add.
+async function socialCheckCard(card) {
+  const X = PantheonSocialCrypto, v = await X.verifyCard(card);
+  if (!v.ok) return { ok: false, error: 'This friend card does not check (' + v.error + '). Ask your friend to copy their link again.' };
+  const code = PantheonSocialCodes.friendCode(await X.fingerprint(card.id));
+  const contact = PantheonContacts.find(social.contacts, card.id);
+  const sameName = card.name ? (social.contacts.list || []).find(c => c.id !== card.id && c.state === 'friend' && c.name && c.name.toLowerCase() === card.name.toLowerCase()) : null;
+  return { ok: true, card, code, own: !!(social.vault && social.vault.dl.id === card.id), contact, keyChanged: sameName ? sameName.id : '' };
+}
+// Reads what the player pasted or picked: a friend link, or a card file's text. { ok, card } or { ok: false, error }.
+function socialReadCardText(text) {
+  const t = String(text || '').trim();
+  if (t.startsWith(PantheonSocialCodes.LINK_PREFIX)) { const r = PantheonSocialCodes.readLink(t); return r.ok ? { ok: true, card: r.card } : r; }
+  if (/^PNTH-/i.test(t)) return { ok: false, error: 'That is a friend code. Codes are for checking a friend, not for adding one: ask them for their friend link or QR picture.' };
+  try { const o = JSON.parse(t); if (o && o.p === 'PNKC1') return { ok: true, card: o }; } catch (e) { }
+  return { ok: false, error: 'This is not a Pantheon friend link (they start with pantheon://friend/).' };
+}
+async function socialAddFriend(card, how) {
+  if (!social.vault) throw new Error('Make your identity first (the You tab).');
+  const r = PantheonContacts.add(social.contacts, card, how, Date.now());
+  if (r.status === 'blocked') throw new Error('You blocked this key. Unblock it on the Requests tab first.');
+  if (r.status === 'conflict') throw new Error('This card clashes with the one you have for this friend (two PCs claim the same identity). Ask them which is right.');
+  social.contacts = r.list;
+  await socialSaveContacts();
+  return r;
+}
+// A share file (PNB1): its card checked, its envelopes into the helper's store; a friend's card applied, someone
+// else's kept as a request. { ok, card, code, status: 'friend' | 'pending' | 'blocked' | 'own', added } or { ok: false, error }.
+async function socialImportBundle(text) {
+  const b = PantheonEnvelope.readBundle(text, Date.now());
+  if (!b.ok) return b;
+  const c = await socialCheckCard(b.card);
+  if (!c.ok) return c;
+  if (c.own) return { ok: false, error: 'This is your own share file.' };
+  if (c.contact && c.contact.state === 'blocked') return { ok: true, card: b.card, code: c.code, status: 'blocked', added: 0 };
+  const stored = await socialPost('/api/social/import', text);
+  let status;
+  if (c.contact && c.contact.state === 'friend') {
+    const r = PantheonContacts.applyCard(social.contacts, b.card, Date.now());
+    social.contacts = r.list;
+    status = r.status === 'conflict' ? 'conflict' : 'friend';
+  } else {
+    social.contacts = PantheonContacts.addPending(social.contacts, b.card, Date.now()).list;
+    status = 'pending';
+  }
+  await socialSaveContacts();
+  return { ok: true, card: b.card, code: c.code, status, added: stored.added || 0, bad: b.bad };
+}
+// The envelopes kept from one sender (ids), and dropping them.
+async function socialDropFrom(id) {
+  const folder = await socialSenderFolder(id), list = (await api('/api/social/store')).envelopes || [];
+  const ids = list.filter(e => e.sender === folder).map(e => e.id);
+  if (ids.length) await socialPost('/api/social/drop', { ids });
+  return ids.length;
+}
+async function socialIgnore(id) { social.contacts = PantheonContacts.remove(social.contacts, id); await socialSaveContacts(); await socialDropFrom(id); }
+async function socialBlock(id) { social.contacts = PantheonContacts.block(social.contacts, id, Date.now()); await socialSaveContacts(); await socialDropFrom(id); }
+async function socialUnblock(id) { social.contacts = PantheonContacts.remove(social.contacts, id); await socialSaveContacts(); }
+async function socialLinkFile(id, fileId) { social.contacts = PantheonContacts.link(social.contacts, id, fileId); await socialSaveContacts(); }
+const socialShortCode = code => String(code || '').slice(0, 9) + '…';
+// Remove a friend: they leave the list, their envelopes and their account file go. (From commit 8 the scopes they
+// read get new keys too: socialAfterRemove.)
+async function socialRemoveFriend(id) {
+  const c = PantheonContacts.find(social.contacts, id);
+  social.contacts = PantheonContacts.remove(social.contacts, id);
+  await socialSaveContacts();
+  await socialDropFrom(id);
+  if (c && c.linked) { try { await postJson('/api/friends/delete', { id: c.linked }); } catch (e) { } friendView.list = null; }
+  if (typeof socialAfterRemove === 'function') await socialAfterRemove(id);
+}

@@ -2359,6 +2359,7 @@ button.gh-btn:hover { color: #fff; }
 .social-qr { width: min(420px, 80vw); height: auto; image-rendering: pixelated; justify-self: center; border-radius: var(--radius); }
 .social-full { display: block; font-family: ui-monospace, Consolas, monospace; word-break: break-all; color: var(--text); }
 .social-window h3 { margin: 6px 0 0; }
+.social-link-field { flex: 1; min-width: 260px; font-family: ui-monospace, Consolas, monospace; }
 
 /* (Plan 51) Janus: your week, month, year and all time (app/js/janus.js). */
 .janus-picker { align-items: center; }
