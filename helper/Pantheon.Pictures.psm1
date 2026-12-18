@@ -19,6 +19,49 @@ $script:PicListMaxBytes = 32MB
 $script:PicRetryMs = 600000
 $script:PicList = @{ build = $null; map = $null; triedAt = 0 }
 $script:PicFailed = @{}
+# (2026-12-18, the owner: "a full performance, speed, efficiency, and stability pass") A picture source that does not
+# answer is left alone for a while. Pictures are fetched on the helper's own thread when the page asks for one, and
+# each fetch waits up to 20 s. With DE's picture host not answering, every new picture held the helper for that whole
+# wait, one after another: three pictures took 60 s, with no other answer to the page meanwhile.
+# These mark the source (its scheme and host) as not answering for ten minutes:
+#   a timeout, a refused or dropped connection, a failed name lookup, a 5xx.
+# Until then no picture is asked of it, and the page shows none, as for any picture it cannot have.
+# A 404 or a file that is not a picture counts against that file only, as before.
+$script:PicSourceDown = @{}
+
+function Get-PantheonPicSourceKey {
+    param([string]$Source)
+    if ($Source -match '^(https?://[^/]+)') { return $Matches[1].ToLowerInvariant() }
+    return ''
+}
+
+function Test-PantheonPicNoAnswer {
+    # True when the error says the source did not answer (not that it refused this one file).
+    param($Exception)
+    $e = $Exception
+    while ($e) {
+        if ($e -is [System.Net.WebException]) {
+            if ($e.Status -eq [System.Net.WebExceptionStatus]::ProtocolError) {
+                $code = 0; try { $code = [int]$e.Response.StatusCode } catch { $code = 0 }
+                return ($code -ge 500 -and $code -le 599)
+            }
+            return ($e.Status -in @([System.Net.WebExceptionStatus]::Timeout, [System.Net.WebExceptionStatus]::ConnectFailure, [System.Net.WebExceptionStatus]::NameResolutionFailure,
+                [System.Net.WebExceptionStatus]::ReceiveFailure, [System.Net.WebExceptionStatus]::SendFailure, [System.Net.WebExceptionStatus]::ConnectionClosed,
+                [System.Net.WebExceptionStatus]::KeepAliveFailure, [System.Net.WebExceptionStatus]::PipelineFailure, [System.Net.WebExceptionStatus]::ProxyNameResolutionFailure))
+        }
+        if ($e -is [System.TimeoutException]) { return $true }
+        if ($e -is [System.Net.Sockets.SocketException]) { return $true }
+        $e = $e.InnerException
+    }
+    return $false
+}
+
+function Test-PantheonPicSourceDown {
+    # True while -Source's host is marked as not answering.
+    param([string]$Source, [long]$NowMs)
+    $k = Get-PantheonPicSourceKey -Source $Source
+    return ($k -and $script:PicSourceDown.ContainsKey($k) -and ($NowMs - [long]$script:PicSourceDown[$k]) -lt $script:PicRetryMs)
+}
 
 function Get-PantheonPictureSettings {
     param($Settings)
@@ -178,13 +221,15 @@ function Get-PantheonPicture {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($script:PicFailed.ContainsKey($hash) -and ($now - $script:PicFailed[$hash]) -lt $script:PicRetryMs) { return $null }
     $source = Join-PantheonPictureSource -Base $ps.PictureSource -Name $location
-    $bytes = $null; $problem = ''; $kind = $null
+    if (Test-PantheonPicSourceDown -Source $source -NowMs $now) { return $null }
+    $bytes = $null; $problem = ''; $kind = $null; $noAnswer = $false
     try {
         $bytes = Get-PantheonPictureBytes -Source $source -Max $script:PicMaxBytes
         $kind = Get-PantheonPictureKind -Bytes $bytes
         if (-not $kind) { throw 'Not a PNG or JPEG picture' }
-    } catch { $problem = $_.Exception.Message }
+    } catch { $problem = $_.Exception.Message; $noAnswer = Test-PantheonPicNoAnswer -Exception $_.Exception }
     Write-PantheonPictureLog -Settings $Settings -Url $source -Ok (-not $problem) -Bytes $(if ($bytes) { $bytes.Length } else { 0 }) -Problem $problem
+    if ($problem -and $noAnswer) { $k = Get-PantheonPicSourceKey -Source $source; if ($k) { $script:PicSourceDown[$k] = $now }; return $null }
     if ($problem) { $script:PicFailed[$hash] = $now; return $null }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $final = Join-Path $dir ($hash + '.' + $kind)
@@ -240,7 +285,8 @@ function Get-PantheonWikiIcon {
     $failKey = 'wiki:' + $hash
     if ($script:PicFailed.ContainsKey($failKey) -and ($now - $script:PicFailed[$failKey]) -lt $script:PicRetryMs) { return $null }
     $source = $(if ($base) { Join-Path $base $File } else { $table[$File] })
-    $bytes = $null; $problem = ''
+    if (Test-PantheonPicSourceDown -Source $source -NowMs $now) { return $null }
+    $bytes = $null; $problem = ''; $noAnswer = $false
     try {
         if ($source -match '^https://') {
             $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon/1.0'
@@ -248,8 +294,9 @@ function Get-PantheonWikiIcon {
         } else { $bytes = [System.IO.File]::ReadAllBytes($source) }
         if ($bytes.Length -gt $script:WikiIconMaxBytes) { throw 'Larger than 2 MB' }
         if ((Get-PantheonPictureKind -Bytes $bytes) -ne 'png') { throw 'Not a PNG picture' }
-    } catch { $problem = $_.Exception.Message }
+    } catch { $problem = $_.Exception.Message; $noAnswer = Test-PantheonPicNoAnswer -Exception $_.Exception }
     Write-PantheonPictureLog -Settings $Settings -Url $source -Ok (-not $problem) -Bytes $(if ($bytes) { $bytes.Length } else { 0 }) -Problem $problem
+    if ($problem -and $noAnswer) { $k = Get-PantheonPicSourceKey -Source $source; if ($k) { $script:PicSourceDown[$k] = $now }; return $null }
     if ($problem) { $script:PicFailed[$failKey] = $now; return $null }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllBytes($kept + '.part', $bytes)
@@ -277,6 +324,7 @@ function Reset-PantheonPictureState {
     # Tests: forget what this run remembers (the list in memory, the failed pictures).
     $script:PicList = @{ build = $null; map = $null; triedAt = 0 }
     $script:PicFailed = @{}
+    $script:PicSourceDown = @{}
     $script:WikiIconTable = $null
 }
 

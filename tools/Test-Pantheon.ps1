@@ -283,6 +283,36 @@ if (-not $suiteLockHeld -or (Test-TestPortBusy -Port $testPort)) {
 # The run's clock starts once it has the PC to itself (the progress file's time left would count the wait).
 $script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
+# (2026-12-18, perf pass) A picture source that does not answer is left alone for ten minutes: before, each new
+# picture held the helper for its whole wait (20 s), one after another. Here the source refuses the connection (a port
+# just closed: it fails at once). Of three pictures only the first is tried; a picture missing from a source that does
+# answer (a 404, here a file the folder lacks) still counts against that file only. Run before the helper starts, in a
+# runspace of its own, as the picture source is read from the environment.
+$pdRun = [powershell]::Create()
+[void]$pdRun.AddScript({
+    param($repo, $root)
+    $was = $env:PANTHEON_PICTURE_BASE
+    try {
+        Import-Module (Join-Path $repo 'helper\Pantheon.Pictures.psm1') -Force
+        $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
+        $set = [pscustomobject]@{ DataRoot = $root; AppRoot = (Join-Path $repo 'app') }
+        $pd = Join-Path $root 'pictures'; New-Item -ItemType Directory -Path $pd -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $pd 'list.tsv'), ((0..3 | ForEach-Object { "/Lotus/Test/P$_`t/Lotus/Interface/Icons/Test/P$_.png!00_made$_" }) -join "`n") + "`n")
+        [IO.File]::WriteAllText((Join-Path $pd 'list.json'), '{"build":"b1","name":"x","at":1,"entries":4}')
+        $log = Join-Path $root 'logs\requests.jsonl'
+        $tries = { if (Test-Path -LiteralPath $log) { @([IO.File]::ReadAllLines($log)).Count } else { 0 } }
+        $env:PANTHEON_PICTURE_BASE = "http://127.0.0.1:$port"
+        $got = @(0..2 | ForEach-Object { Get-PantheonPicture -Settings $set -Id "/Lotus/Test/P$_" -Build 'b1' })
+        $downTries = & $tries
+        Reset-PantheonPictureState
+        $env:PANTHEON_PICTURE_BASE = Join-Path $root 'no-such-folder'
+        $missing = @(0..1 | ForEach-Object { Get-PantheonPicture -Settings $set -Id "/Lotus/Test/P$_" -Build 'b1' })
+        return [pscustomobject]@{ got = @($got | Where-Object { $_ }).Count; downTries = $downTries; missingTries = (& $tries) - $downTries; missingGot = @($missing | Where-Object { $_ }).Count }
+    } finally { $env:PANTHEON_PICTURE_BASE = $was }
+}).AddArgument($repoRoot).AddArgument((Join-Path $scratch 'pictures-down'))
+$pdOut = @($pdRun.Invoke())[0]; $pdRun.Dispose()
+Test-Check 'perf pass: a picture source that refuses the connection is tried once, then left alone (no picture, no wait); a picture a source lacks counts against that picture only' { $pdOut.got -eq 0 -and $pdOut.downTries -eq 1 -and $pdOut.missingGot -eq 0 -and $pdOut.missingTries -eq 2 }
+
 $modulePath = Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'
 $runner = [powershell]::Create()
 [void]$runner.AddScript("Import-Module '$modulePath' -Force; Start-PantheonHelper")
