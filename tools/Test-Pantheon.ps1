@@ -1391,6 +1391,15 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $trB = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($trB); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); $g.Dispose()
     $trBlank = $trM2.Locate($trM2.Prepare($trB, 80, 80), 0, 0, 0, $false); $trB.Dispose()
     Test-Check 'movement trail (plan 55): a crop with no map gives no fix' { -not $trBlank.Ok }
+    # (phase 2) The mission's trail on a map: a point each 3 map px (closer ones dropped), pieces kept apart, and the
+    # part in view given as screen offsets from the arrow, turned with the map (NaN pairs where it breaks).
+    $trBd = New-Object Pantheon.TrailMatcher; $trBd.Step = 2
+    foreach ($q in @(@(0, 0, $false), @(1, 0, $false), @(4, 0, $false), @(8, 0, $false), @(8, 10, $true), @(8, 14, $false), @(500, 0, $false))) { $trBd.AddBand($q[0], $q[1], $q[2]) }
+    $trV0 = @($trBd.BandView(100)); $trBd.Yaw = 90; $trV90 = @($trBd.BandView(100))
+    $trVs = ($trV0 | ForEach-Object { if ([single]::IsNaN($_)) { 'n' } else { [math]::Round($_) } }) -join ','
+    Test-Check 'movement trail (plan 55, phase 2): the mission''s trail keeps a point each 3 map px in pieces, and gives the part in view turned with the map' {
+        if ($trVs -ne '0,0,8,0,16,0,n,n,16,20,16,28,n,n') { Write-Host "    view: $trVs" }
+        $trBd.BandCount -eq 6 -and [math]::Abs($trBd.BandLength - 504) -lt 0.5 -and $trVs -eq '0,0,8,0,16,0,n,n,16,20,16,28,n,n' -and [math]::Round($trV90[4]) -eq 0 -and [math]::Round($trV90[5]) -eq -16 }
     # Damage numbers (drawn): found by colour and shape, read in one OCR call - a normal hit, a full-display number with
     # a thousands comma, a crit, a hit on shields.
     $nb = New-Object System.Drawing.Bitmap(1920, 1080, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
@@ -6101,6 +6110,35 @@ info={
     Test-Check 'Overlay (2026-12-17): twelve rows of boosters are drawn off the screen without a fault, the column cut to its band (rows 440 to 790)' {
         if ($ofzErrs.Count) { Write-Host ("    overlay faults: " + ($ofzErrs -join ' || ')) }
         $ofzErrs.Count -eq 0 -and $ofzPicH -gt 0 -and $ofzPicH -le 350 }
+    # (plan 55, phase 2) The movement trail's window off the screen: the mission's band (a white hatch, two runs and a
+    # lone point) under the short cyan line, drawn without a fault.
+    $otE = $null; $otErrs = @('not run'); $otWhite = 0; $otCyan = 0; $otKey = 0
+    $otDir = Join-Path $scratch 'overlay-pictures-trail'
+    New-Item -ItemType Directory -Path $otDir -Force | Out-Null
+    try {
+        $otE = Start-PantheonOverlay
+        $otB = $otE.Box
+        $otB.Area = New-Object System.Drawing.Rectangle -20000, -20000, 1920, 1080
+        $otB.Beat = [DateTime]::UtcNow
+        $otNaN = [single]::NaN
+        $otB.Trail = @{ points = @(@(-90.0, 30.0, 9000), @(-40.0, 10.0, 4000), @(0.0, 0.0, 0)); band = [single[]]@(-250, 60, -150, 60, -90, 30, 0, 0, $otNaN, $otNaN, 120, -150, $otNaN, $otNaN); arrow = @((-20000 + 1248), (-20000 + 540)); seconds = 10 }
+        $otB.TrailAt = [DateTime]::UtcNow
+        Start-Sleep -Milliseconds 800
+        $otB.TrailAt = [DateTime]::UtcNow; $otB.Snap = $otDir
+        $otUntil = [DateTime]::UtcNow.AddSeconds(4); while (-not $otB['Snapped'] -and [DateTime]::UtcNow -lt $otUntil) { Start-Sleep -Milliseconds 100 }
+        $otPic = Join-Path $otDir 'trail.png'
+        if (Test-Path -LiteralPath $otPic) {
+            $otImg = New-Object System.Drawing.Bitmap $otPic
+            try { for ($y = 0; $y -lt $otImg.Height; $y += 2) { for ($x = 0; $x -lt $otImg.Width; $x += 2) { $c = $otImg.GetPixel($x, $y)
+                if ($c.R -ge 225 -and $c.G -ge 230 -and $c.B -ge 235) { $otWhite++ } elseif ($c.B -ge 200 -and $c.R -le 120) { $otCyan++ } elseif ($c.R -eq 1 -and $c.G -eq 2 -and $c.B -eq 3) { $otKey++ } } } }
+            finally { $otImg.Dispose() }
+        }
+        $otErrs = @(Read-PantheonOverlayErrors -Overlay $otE)
+    } catch { $otErrs = @("could not run: $($_.Exception.Message)") }
+    finally { if ($otE) { Stop-PantheonOverlay -Overlay $otE } }
+    Test-Check 'Overlay (plan 55, phase 2): the trail window draws the mission''s band (a see-through white hatch) under the short cyan line, off the screen, without a fault' {
+        if ($otErrs.Count -or $otWhite -lt 100 -or $otCyan -lt 10) { Write-Host ("    faults: " + ($otErrs -join ' || ') + "; white $otWhite, cyan $otCyan, see-through $otKey") }
+        $otErrs.Count -eq 0 -and $otWhite -ge 100 -and $otCyan -ge 10 -and $otKey -gt $otWhite }
     # (2026-12-15) The time left carries when it runs out, for the overlay to count down by itself.
     $lsA = @{ kind = 'mission'; objective = @{ mode = 'survival'; panel = @{ lifeSupport = @{ at = [long]1040000; x = 115; y = 145 } }; lsSteps = @(@{ value = 90; at = [long]1000000 }, @{ value = 85; at = [long]1010000 }, @{ value = 80; at = [long]1020000 }, @{ value = 75; at = [long]1030000 }, @{ value = 70; at = [long]1040000 }) } }
     $lsL = Get-PantheonLiveLifeSupportLeft -Activity $lsA -NowMs 1045000

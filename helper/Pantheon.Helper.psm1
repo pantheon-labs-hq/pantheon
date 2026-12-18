@@ -1275,14 +1275,18 @@ function Update-PantheonTrail {
     # (plan 55, asked 2026-12-18) The movement trail: while a mission is played (and the setting liveTrail is
     # on, with screen reading and the overlay on), the trail reader (Pantheon.Trail.psm1) runs on its own thread, finds
     # the player on the game's map a few times a second and draws the last seconds of movement over it through the
-    # overlay (Box.Trail). Here: start it, tell it when a mission is on, and give it a new map for each mission.
+    # overlay (Box.Trail), with the whole mission's trail under it (phase 2). Here: start it, tell it when a mission is
+    # on, give it a new map for each mission, and stop it when the setting goes off.
     param($State)
     $user = Get-PantheonUserSettings -Settings $State.Settings
     $a = $(if ($State.Live) { $State.Live.activity } else { $null })
-    $on = ($user.liveTrail -eq 'on' -or $env:PANTHEON_TRAIL -eq 'on') -and $env:PANTHEON_TRAIL -ne 'off' -and
-        $user.liveScreen -ne 'off' -and -not $env:PANTHEON_NO_SCREEN -and $user.liveOverlay -ne 'off' -and $env:PANTHEON_OVERLAY -ne 'off' -and
-        [long]$State.Live.offset -ge [long]$State.Live.fileLength -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and -not $State.Live.escMenuAt
+    $wanted = ($user.liveTrail -eq 'on' -or $env:PANTHEON_TRAIL -eq 'on') -and $env:PANTHEON_TRAIL -ne 'off' -and
+        $user.liveScreen -ne 'off' -and -not $env:PANTHEON_NO_SCREEN -and $user.liveOverlay -ne 'off' -and $env:PANTHEON_OVERLAY -ne 'off'
+    $on = $wanted -and [long]$State.Live.offset -ge [long]$State.Live.fileLength -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and -not $State.Live.escMenuAt
     if ($State.Trail -and $State.Trail.Box.Ended) { if ($State.Trail.Box.Error) { Write-Host "Movement trail: $($State.Trail.Box.Error)" }; $State.Trail = $null }
+    # Switched off: the reader stops and the mission's trail (kept only in its memory) goes with it. A pause (the Esc
+    # menu, the ship between missions) only stops its looking.
+    if (-not $wanted -and $State.Trail) { try { Stop-PantheonTrailReader -Reader $State.Trail } catch { }; $State.Trail = $null }
     if (-not $on) { if ($State.Trail) { $State.Trail.Box.On = $false }; return }
     if (-not $State.Trail) {
         if (-not (Import-PantheonLiveVision) -or -not (Import-PantheonTrail)) { return }

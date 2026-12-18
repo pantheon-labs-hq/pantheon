@@ -71,6 +71,7 @@ namespace Pantheon
         public void Reset()
         {
             sum = null; cnt = null; mean = null; HasMap = false; OriginX = OriginY = 0; X = Y = Yaw = 0; Fixes = Misses = 0;
+            bandX.Clear(); bandY.Clear(); bandPiece.Clear(); pieceNo = 0; BandLength = 0;
         }
 
         // ---- the crop's points ------------------------------------------------------------------------------------
@@ -507,6 +508,50 @@ namespace Pantheon
             double dx = lx - X, dy = ly - Y;
             return new PointF((float)(arrowX + Step * (c * dx - s * dy)), (float)(arrowY + Step * (s * dx + c * dy)));
         }
+
+        // ---- the whole mission's trail on this map (plan 55, phase 2): the ground covered, as pieces of points -----------
+        // Points in the map's frame, one each BandStep map pixels (standing still adds nothing); a new piece after a jump
+        // or a long loss. Kept in memory only, with the map.
+        public double BandStep = 3;
+        readonly List<float> bandX = new List<float>(), bandY = new List<float>();
+        readonly List<int> bandPiece = new List<int>();
+        int pieceNo;
+        public int BandCount { get { return bandX.Count; } }
+        public double BandLength;            // map pixels walked (the sum of the steps kept)
+
+        public void AddBand(double x, double y, bool newPiece)
+        {
+            if (newPiece) pieceNo++;
+            int n = bandX.Count;
+            if (n > 0 && bandPiece[n - 1] == pieceNo)
+            {
+                double d = Dist(x, y, bandX[n - 1], bandY[n - 1]);
+                if (d < BandStep) return;
+                BandLength += d;
+            }
+            bandX.Add((float)x); bandY.Add((float)y); bandPiece.Add(pieceNo);
+        }
+
+        // The band as the map shows it now: offsets from the arrow in crop (screen) pixels, as x, y pairs; a pair of NaN
+        // where the line breaks (a new piece, or points out of view left out). Only points within radius (crop pixels).
+        public float[] BandView(double radius)
+        {
+            var o = new List<float>();
+            double a = -Yaw * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), r = radius / Step, r2 = r * r;
+            int lastPiece = -1; bool open = false;
+            for (int i = 0; i < bandX.Count; i++)
+            {
+                double dx = bandX[i] - X, dy = bandY[i] - Y;
+                bool inView = dx * dx + dy * dy <= r2;
+                if (!inView || bandPiece[i] != lastPiece) { if (open) { o.Add(float.NaN); o.Add(float.NaN); } open = false; }
+                lastPiece = bandPiece[i];
+                if (!inView) continue;
+                o.Add((float)(Step * (c * dx - s * dy))); o.Add((float)(Step * (s * dx + c * dy))); open = true;
+            }
+            return o.ToArray();
+        }
+
+        static double Dist(double ax, double ay, double bx, double by) { return Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
 
         // The stitched map as a picture (grey: contrast; black: unknown), for looking at it and for the checks.
         public Bitmap MapPicture(double gain)

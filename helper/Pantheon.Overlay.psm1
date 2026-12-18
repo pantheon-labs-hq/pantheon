@@ -241,8 +241,9 @@ namespace Pantheon {
         $killBox = @{ key = ''; text = ''; exact = $false; px = 0; font = $null }
         # (plan 55, asked 2026-12-18) The movement trail: the last seconds of movement drawn on the game's own
         # map, a square window centred on the map's player arrow (Box.Trail: @{ points = @(@(dx, dy, ageMs), ...), the
-        # offsets from the arrow in screen pixels as the map shows them now, oldest first; arrow = @(x, y) on the screen;
-        # seconds }, Box.TrailAt). It is a picture of where the player is, so it goes as soon as the reader stops sending
+        # offsets from the arrow in screen pixels as the map shows them now, oldest first; band = the mission's trail in
+        # view, x, y pairs of the same offsets, NaN pairs where it breaks; arrow = @(x, y) on the screen; seconds },
+        # Box.TrailAt). It is a picture of where the player is, so it goes as soon as the reader stops sending
         # (1 s), busy helper or not.
         $trailF = New-Object Pantheon.ToastForm
         $trailF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
@@ -252,7 +253,7 @@ namespace Pantheon {
         $trailF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $trailF.TransparencyKey = $trailF.BackColor
         $trailF.Size = New-Object System.Drawing.Size 10, 10
-        $trailBox = @{ key = ''; points = @(); seconds = 10; k = 1.0 }
+        $trailBox = @{ key = ''; points = @(); band = $null; seconds = 10; k = 1.0 }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -418,6 +419,24 @@ namespace Pantheon {
                 # (bright cyan to a dark teal) and width instead.
                 $g = $e.Graphics; $g.SmoothingMode = 'None'
                 $half = $trailF.Width / 2.0; $span = 1000.0 * [Math]::Max(1, [double]$trailBox.seconds); $k = [double]$trailBox.k
+                # (phase 2) Under it, the mission's trail on this map: a wide band of the ground covered, a white hatch
+                # with four dots in five left see-through so the game's map still shows under it.
+                $band = $trailBox.band
+                if ($band -and $band.Length -ge 4) {
+                    $hatch = New-Object System.Drawing.Drawing2D.HatchBrush ([System.Drawing.Drawing2D.HatchStyle]::Percent20), ([System.Drawing.Color]::FromArgb(255, 235, 240, 245)), $trailF.BackColor
+                    [void]$trailBag.Add($hatch)
+                    $bw = [single][Math]::Max(8, 26 * $k)
+                    $bpen = New-PantheonOverlayPen -Bag $trailBag -Color ([System.Drawing.Color]::White) -Width $bw
+                    $bpen.Brush = $hatch; $bpen.StartCap = 'Round'; $bpen.EndCap = 'Round'; $bpen.LineJoin = 'Round'
+                    $run = New-Object System.Collections.Generic.List[System.Drawing.PointF]
+                    for ($i = 0; $i -le $band.Length; $i += 2) {
+                        $brk = $i -ge $band.Length -or [single]::IsNaN($band[$i])
+                        if (-not $brk) { $run.Add((New-Object System.Drawing.PointF ([single]($half + $band[$i])), ([single]($half + $band[$i + 1])))); continue }
+                        if ($run.Count -ge 2) { $g.DrawLines($bpen, $run.ToArray()) }
+                        elseif ($run.Count -eq 1) { $g.FillEllipse($hatch, [single]($run[0].X - $bw / 2), [single]($run[0].Y - $bw / 2), $bw, $bw) }
+                        $run.Clear()
+                    }
+                }
                 $gapMax = $trailF.Width * 0.35
                 for ($i = 1; $i -lt $pts.Count; $i++) {
                     $a = $pts[$i - 1]; $b = $pts[$i]
@@ -838,7 +857,7 @@ namespace Pantheon {
                         if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
                         $tkey = "$($Box['TrailAt'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)"
                         if ($tkey -ne $trailBox.key) {
-                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
+                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
                             $tside = [int]($ta.Height * 0.6)
                             $trailF.Bounds = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
                             if (-not $trailF.Visible) { $trailF.Show() }

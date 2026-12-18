@@ -14,8 +14,11 @@
 #                       each level load: a new map), Seconds (the short trail's length), Stop.
 #   set here:           Ready, Ended, Error, Pose (@{ x; y; yaw; at; ok; score }), Recent (@(@(dx, dy, ageMs), ...):
 #                       the last Seconds of the current piece as offsets from the arrow in screen pixels, newest last),
-#                       RecentAt, Arrow (@(x, y) on the screen), Pieces (the level's pieces: lists of @(x, y, at) in
-#                       the level's map pixels), Fixes, Misses, Ms (the last look's time), Why (the last miss).
+#                       RecentAt, Arrow (@(x, y) on the screen), Pieces (the latest pieces: lists of @(x, y, at) in
+#                       the level's map pixels, the last seconds only), BandLength (map pixels walked on this map),
+#                       Fixes, Misses, Ms (the last look's time), Why (the last miss).
+#   to the overlay:     Trail = @{ points (the short trail); band (the mission's trail in view: x, y pairs, NaN pairs
+#                       where it breaks); arrow; seconds }, TrailAt.
 
 Set-StrictMode -Version 2.0
 
@@ -82,6 +85,12 @@ $script:TrailScript = {
                     }
                     if ($newPiece) { $piece = New-Object System.Collections.ArrayList; [void]$pieces.Add($piece) }
                     [void]$piece.Add(@([double]$f.X, [double]$f.Y, [long]$now))
+                    # (phase 2) The mission's whole trail on this map: the ground covered, kept in the matcher. The pieces
+                    # here keep only what the short trail needs (its seconds and a little more).
+                    $m.AddBand($f.X, $f.Y, [bool]$newPiece); $Box.BandLength = $m.BandLength
+                    $keepFrom = $now - 1000 * ([math]::Max(1, [int]$Box.Seconds) + 2)
+                    while ($piece.Count -gt 2 -and [long]$piece[0][2] -lt $keepFrom) { $piece.RemoveAt(0) }
+                    while ($pieces.Count -gt 3) { $pieces.RemoveAt(0) }
                     $prev = $(if ($newPiece) { $null } else { $last })
                     $last = @{ x = $f.X; y = $f.Y; yaw = $f.Yaw; at = $now }
                     $missSince = 0L
@@ -97,7 +106,8 @@ $script:TrailScript = {
                     $Box.Recent = $rec.ToArray(); $Box.RecentAt = $now
                     # Straight to the overlay (its Box, when the helper has given it): the helper's own loop is slower.
                     $out = $Box.Out
-                    if ($out -and $rec.Count -ge 2) { $out.Trail = @{ points = $Box.Recent; arrow = @($ax, $ay); seconds = [int]$Box.Seconds }; $out.TrailAt = [DateTime]::UtcNow }
+                    # band: the mission's trail within the trail window (0.3 of the height around the arrow), x, y pairs.
+                    if ($out -and $rec.Count -ge 2) { $out.Trail = @{ points = $Box.Recent; band = $m.BandView($area.Height * 0.3); arrow = @($ax, $ay); seconds = [int]$Box.Seconds }; $out.TrailAt = [DateTime]::UtcNow }
                 } else {
                     $Box.Misses = $m.Misses; $Box.Why = $f.Why
                     if ($missSince -eq 0) { $missSince = $now }
@@ -120,7 +130,7 @@ function Start-PantheonTrailReader {
     param([int]$Rate = 5, [int]$Seconds = 10)
     if (-not ('Pantheon.TrailMatcher' -as [type]) -or -not ('Pantheon.Vision' -as [type])) { throw 'The trail reader needs the map matcher and the screen reader loaded first.' }
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Seconds = $Seconds; Rate = $Rate
-        Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Pieces = $null; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
+        Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Pieces = $null; BandLength = 0; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()
     $shell = [powershell]::Create()
