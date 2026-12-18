@@ -58,4 +58,13 @@
     return c.join(', ') === '2 items, 4 mod and arcane copies, 2 quests' && S.fileStem('Kestrel#123') === 'Kestrel#123-pantheon' && S.fileStem('  ') === 'account-pantheon'
       && S.fileStem('A b/c') === 'A-b-c-pantheon' && S.PICKS.filter(p => p.on).map(p => p.id).join() === 'arsenal,mods,quests,standing';
   });
+  T('share (plan 51): a file may carry a span\'s stats (totals and names only), checked again when read; a file without them keeps its sum; the readable file lists them', () => {
+    const stats = { span: 'month', label: 'December 2026', figures: [{ key: 'hours', label: 'Hours in missions', text: '12' }, { key: 'evil', label: 'x', text: 'y' }], frames: ['Frame A'], weapons: [], types: [{ type: 'MT_SURVIVAL', count: 3 }], bestDay: '2026-12-15' };
+    const f = S.exportAccount(inventory(), ['arsenal'], 'Kestrel#123', NOW, 'v1', stats), back = S.readAccountFile(JSON.stringify(f));
+    const plain = S.readAccountFile(S.exportText(inventory(), ['arsenal'], 'Kestrel#123', NOW, 'v1'));
+    const changed = JSON.stringify(f).replace('"text":"12"', '"text":"99"');
+    const text = S.readableAccount(A.buildAccount(back.file.data, [], {}), { name: 'K', madeAt: NOW, picks: ['arsenal'], stats: back.file.stats, typeLabel: t => (t === 'MT_SURVIVAL' ? 'Survival' : t) });
+    return back.ok && back.file.stats.label === 'December 2026' && back.file.stats.figures.length === 1 && !('bestDay' in back.file.stats) && !('bestDay' in f.stats)
+      && plain.ok && plain.file.stats === null && !S.readAccountFile(changed).ok && /Stats: December 2026/.test(text) && /Hours in missions +12/.test(text) && /Mission types: Survival \(3\)/.test(text);
+  });
 })(window.PantheonTest);

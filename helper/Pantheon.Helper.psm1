@@ -2311,6 +2311,11 @@ function Invoke-PantheonApi {
             if ($query.ContainsKey('limit') -and [string]$query['limit'] -match '^[0-9]{1,4}$') { $limit = [Math]::Max(1, [Math]::Min(2000, [int]$query['limit'])) }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ history = @(Get-PantheonAccountHistory -Settings $State.Settings -Key ([string]$query['key']) -Limit $limit) })
         }
+        '/api/account/profile-stats' {
+            # (Plan 51) The daily copies of DE's lifetime numbers (Pantheon.Profile.psm1), oldest first, for Janus.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ copies = @(Get-PantheonProfileStatsCopies -Settings $State.Settings -Key ([string]$query['key'])) })
+        }
         '/api/account/baseline' {
             # The cross-source baseline: each value chosen by the merge rule (newest wins, shorter chain
             # breaks ties), with its source, time and any conflicts. Lets a profile-only account show, and

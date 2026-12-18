@@ -1121,7 +1121,7 @@ async function refreshAccounts() {
   // The header's tabs count what is left to do: drawn again when the account or the mission history has changed.
   if (typeof worldTabsDraw === 'function') worldTabsDraw();
   if (typeof boosterDraw === 'function') boosterDraw();   // (s57) the account's own boosters and blessings
-  if (current === 'home' || current === 'muninn' || current === 'norns' || current === 'ebisu') show(current);
+  if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
 }
 
 async function importInventoryFile(file, statusNode) {
@@ -1637,12 +1637,13 @@ function playLogParts() {
 
 // What Norns shows: every change, or one kind of it, and the text an item is looked for by.
 const nornsView = { show: 'all', words: '' };
-function renderNorns() {
+// (Plan 51) Asked: "Fold" (Norns into Janus). Norns is no longer a page: its two views are Janus's last tabs
+// (app/js/janus.js), and a page id 'norns' opens Janus on Changes (show()).
+function nornsTabs() {
   // Plain pages (s38): each inventory read as a card. Gains and losses first, in game words ("+300 Kuva"); the XP each
   // item gained folded into one line; Nightwave acts named once. The before → after numbers are on a hover.
   // (s54, the owner's pick of 2026-11-30) The glance list stays at the side and jumps to a read; "Find" leaves only
   // the reads an item is in, and the Show buttons leave one kind of change. "Where you played" is a tab of its own.
-  const parts = [el('h1', {}, 'Norns'), el('p', { class: 'lead' }, 'What changed in your account over time, and where you played.')];
   const changed = [];
   if (!account) changed.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.'));
   else if (!accountHistory.length) changed.push(el('p', { class: 'dim' }, 'No history yet. It starts with your next inventory read.'));
@@ -1706,11 +1707,8 @@ function renderNorns() {
         el('p', { class: 'dim' }, 'One row a read, newest first: what came in (gold) and went out (grey). A row jumps to its read.'), glanceWrap),
       cards));
   }
-  parts.push(subTabs('norns', [
-    { id: 'changed', label: 'What changed', draw: () => changed },
-    { id: 'played', label: 'Where you played', draw: () => playLogParts() }
-  ]));
-  return parts;
+  // (Janus lists the tabs: { changed, played } are what each draws.)
+  return { changed: () => changed, played: () => playLogParts() };
 }
 
 // ---------- Lachesis: play analytics over the mission ledger (P1, docs/planning/18-play-analytics.md) ----------
@@ -3148,6 +3146,8 @@ function mimirSignature() {
 }
 
 function show(id) {
+  // (Plan 51) Norns folded into Janus: its old page id opens Janus on the Changes tab.
+  if (id === 'norns') { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'changed'); id = 'janus'; }
   current = id;
   renderNav();
   // The browser tab names the open module (session 15.5): "Kairos · Timing — Pantheon"; home is just "Pantheon".
@@ -3165,10 +3165,10 @@ function show(id) {
     main.replaceChildren(...renderHephaestus());
     return;
   }
-  if (id === 'muninn' || id === 'norns' || id === 'lachesis') {
+  if (id === 'muninn' || id === 'janus' || id === 'lachesis') {
     // Keep a filter box being typed in: don't redraw under the user's cursor.
     if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && main.dataset.view === id) return;
-    swapMain(main, id === 'muninn' ? renderMuninn() : id === 'norns' ? renderNorns() : renderLachesis(), id);
+    swapMain(main, id === 'muninn' ? renderMuninn() : id === 'janus' ? renderJanus() : renderLachesis(), id);
     return;
   }
   if (id === 'friends' && typeof renderFriends === 'function') {

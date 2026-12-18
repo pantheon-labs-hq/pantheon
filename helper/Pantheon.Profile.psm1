@@ -150,6 +150,12 @@ function ConvertFrom-PantheonProfile {
             $v = $st[$k]
             if ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) { $stats[$k] = $v }
         }
+        # (Plan 51) Kills in all: the per-enemy list's kills added up (DE gives no single total), for Janus's spans.
+        if ($st.ContainsKey('Enemies') -and $st['Enemies'] -is [System.Collections.ICollection] -and -not $stats.Contains('KillsTotal')) {
+            [long]$kills = 0
+            foreach ($e in $st['Enemies']) { if ($e -is [System.Collections.IDictionary] -and $e.ContainsKey('kills')) { try { $kills += [long]$e['kills'] } catch { } } }
+            $stats['KillsTotal'] = $kills
+        }
     }
 
     $mr = $null
@@ -167,6 +173,37 @@ function ConvertFrom-PantheonProfile {
     }
 
     return [pscustomobject]@{ key = $key; masteryRank = $mr; displayName = $displayName; platformNames = $platformNames; clan = $clan; loadout = $loadout; mastered = $mastered; standing = $standing; missions = $missions; stats = $stats }
+}
+
+# (Plan 51) Asked: "I want a 'your month/year/all time' page with player stats". DE's profile has lifetime totals only,
+# so a copy of its numbers is kept once a day (accounts/<key>/profile-stats.jsonl, one JSON line a day, oldest first;
+# the day's later copy replaces its earlier one; at most 3660 lines). Only the numbers: no names, clan or loadout.
+$script:ProfileStatsKeep = 3660
+function Save-PantheonProfileStatsCopy {
+    param([string]$Dir, [double]$NowMs, $Stats)
+    if (-not $Stats -or @($Stats.Keys).Count -eq 0) { return }
+    $path = Join-Path $Dir 'profile-stats.jsonl'
+    $day = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$NowMs).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $path) {
+        foreach ($l in [IO.File]::ReadAllLines($path, $script:ProfileUtf8)) { if ($l -and $l -notmatch ('^\{"day":"' + $day + '"')) { $lines.Add($l) } }
+    }
+    $copy = [ordered]@{ day = $day; at = [long]$NowMs; stats = $Stats }
+    $lines.Add((New-PantheonSerializer).Serialize($copy))
+    $keep = @($lines | Select-Object -Last $script:ProfileStatsKeep)
+    $part = $path + '.part'
+    [IO.File]::WriteAllText($part, (($keep -join "`n") + "`n"), $script:ProfileUtf8)
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    Move-Item -LiteralPath $part -Destination $path
+}
+
+function Get-PantheonProfileStatsCopies {
+    # The daily copies of an account's lifetime numbers, oldest first ([] when there are none).
+    param($Settings, [string]$Key)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return @() }
+    $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'profile-stats.jsonl'
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    return @(foreach ($l in [IO.File]::ReadAllLines($path, $script:ProfileUtf8)) { if ($l) { try { $l | ConvertFrom-Json } catch { } } })
 }
 
 function Get-PantheonProfileRateState {
@@ -314,6 +351,8 @@ function Import-PantheonProfile {
 
     # 2) The main profile for quick reference (source-de-profile.json; the merge reads this one).
     Write-PantheonJsonFile -Path (Join-Path $dir 'source-de-profile.json') -Json ($serializer.Serialize($record))
+    # 3) (Plan 51) One copy a day of the lifetime numbers, for Janus's week, month and year.
+    Save-PantheonProfileStatsCopy -Dir $dir -NowMs $now -Stats $norm.stats
 
     # List the account even with no AlecaFrame snapshot.
     $accounts = @(Get-PantheonAccounts -Settings $Settings)
@@ -333,4 +372,4 @@ function Import-PantheonProfile {
     return (New-PantheonProfileResult -Ok $true -Problem '' -Key $key -MasteryRank $norm.masteryRank -FetchedAt $now -NextAllowedAt ($now + $minAge) -Url $fetched.url -Bytes $bytes -Status 200 -Network $network)
 }
 
-Export-ModuleMember -Function Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource
+Export-ModuleMember -Function Save-PantheonProfileStatsCopy, Get-PantheonProfileStatsCopies, Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource

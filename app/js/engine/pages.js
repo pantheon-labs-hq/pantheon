@@ -27,7 +27,9 @@
       { id: 'muninn', menu: 'Account', name: 'Muninn', job: 'What you own', does: 'What you own', words: 'memory account inventory arsenal import alecaframe resources rivens' },
       { id: 'lugh', menu: 'Mastery', name: 'Lugh', job: 'Mastery', does: 'Mastery and progress', words: 'mastery rank quests star chart syndicates progress' },
       { id: 'lachesis', menu: 'Missions', name: 'Lachesis', job: 'Your missions', does: 'Your missions', row: true, words: 'fortune missions log rewards history last mission' },
-      { id: 'norns', menu: 'Changes', name: 'Norns', job: 'What changed', does: 'What changed in your account', words: 'timeline changes history between imports' },
+      // (Plan 51) Asked: "I want a 'your month/year/all time' page with player stats", then "Fold": Norns (what changed)
+      // is Janus's Changes tab now.
+      { id: 'janus', menu: 'Your stats', name: 'Janus', job: 'Your stats', does: 'Your week, month, year and all time, and what changed', words: 'stats week month year all time recap hours played norns timeline changes history between imports' },
       // (Plan 50) Asked: "Friends page". Friends' accounts from the files they share; every other page stays on yours.
       { id: 'friends', menu: 'Friends', name: 'Mitra', job: 'Friends', does: 'Your friends\' accounts, from their files', words: 'friends share shared account file compare friend import' }
     ] },
@@ -142,8 +144,12 @@
       { id: 'bounties', label: 'Bounties', words: 'bounties' },
       { id: 'adversaries', label: 'Adversaries', words: 'adversaries lich sister technocyte coda' }
     ],
-    norns: [
-      { id: 'changed', label: 'What changed', words: 'changes came in went out' },
+    janus: [
+      { id: 'week', label: 'Week', words: 'week weekly this week' },
+      { id: 'month', label: 'Month', words: 'month monthly' },
+      { id: 'year', label: 'Year', words: 'year yearly annual' },
+      { id: 'all', label: 'All time', words: 'all time lifetime total' },
+      { id: 'changed', label: 'Changes (Norns)', words: 'norns changes came in went out timeline history' },
       { id: 'played', label: 'Where you played', words: 'played missions places' }
     ],
     mimir: [
@@ -165,6 +171,7 @@
       { id: 'quests', label: 'Quests and star chart', words: 'friend quests star chart' },
       { id: 'standing', label: 'Standing', words: 'friend standing syndicates' },
       { id: 'more', label: 'More', words: 'friend resources helminth focus credits platinum' },
+      { id: 'stats', label: 'Their stats', words: 'friend stats week month year hours missions' },
       { id: 'compare', label: 'Compare with mine', words: 'compare friend versus mine difference' }
     ],
     settings: [

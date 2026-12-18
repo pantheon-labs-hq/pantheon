@@ -6,7 +6,7 @@
 
   T('pages: every page is in exactly one group, has a name and a plain line for what it does, and the nineteen pages are all there (Heimdall, the live companion, added s59; Mitra, the Friends page, plan 50)', () => {
     const all = P.all(), ids = all.map(p => p.id);
-    const want = ['home', 'hephaestus', 'athena', 'thoth', 'ganesha', 'omoikane', 'seshat', 'kairos', 'ebisu', 'heimdall', 'huginn', 'muninn', 'lugh', 'lachesis', 'norns', 'friends', 'mimir', 'hermes', 'settings'];
+    const want = ['home', 'hephaestus', 'athena', 'thoth', 'ganesha', 'omoikane', 'seshat', 'kairos', 'ebisu', 'heimdall', 'huginn', 'muninn', 'lugh', 'lachesis', 'janus', 'friends', 'mimir', 'hermes', 'settings'];
     return all.length === 19 && new Set(ids).size === 19 && want.every(id => ids.includes(id))
       && all.every(p => p.name && p.does) && all.filter(p => p.id !== 'home').every(p => p.group)
       && P.GROUPS.map(g => g.name).join(',') === 'Build,Goals,Now,Account,Reference' && P.GROUPS.every(g => g.pages.length >= 3 && g.pages.length <= 5);

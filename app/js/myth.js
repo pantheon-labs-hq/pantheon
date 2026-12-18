@@ -29,6 +29,8 @@ const MYTH = {
     theme: 'Counsel: suggestions and comparisons: what to do next, and why.' },
   'Seshat': { from: 'Egyptian', origin: 'Goddess of writing, measuring and record keeping, who kept the royal accounts and marked out the ground for temples.',
     theme: 'The ledger: what things cost, what is held, and what comes in and goes out.' },
+  'Janus': { from: 'Roman', origin: 'The two-faced god of beginnings, endings, doorways and passages, who looks back and forward at once; January, the door of the year, is named for him.',
+    theme: 'Your stats: the week, month and year behind you, and all time.' },
   'Mitra': { from: 'Vedic (India)', origin: 'The god of friendship, of promises kept and of agreements between people; his name means "friend", and he keeps the bonds that hold people together.',
     theme: 'Friends: the accounts your friends share with you, and how yours compares.' },
   'Lugh': { from: 'Irish', origin: 'A hero-god of the Tuatha De Danann, called Samildanach, "skilled in every art"; he was let into Tara because no one else there had all the skills at once.',

@@ -56,7 +56,8 @@ function friendsFacts(acc, o) {
 
 // The account card: 1200 x 675, drawn on a canvas. o: { name, madeAt, picks, mastery, quests, chart }.
 function drawAccountCard(canvas, acc, o) {
-  const W = 1200, H = 675, c = friendsThemeColours(), x = canvas.getContext('2d'), picks = o.picks || [], s = (acc && acc.summary) || {};
+  const band = !!(o.stats && o.stats.figures && o.stats.figures.length), dy = band ? 150 : 0;
+  const W = 1200, H = 675 + dy, c = friendsThemeColours(), x = canvas.getContext('2d'), picks = o.picks || [], s = (acc && acc.summary) || {};
   canvas.width = W; canvas.height = H;
   const font = (px, weight) => (weight || '') + ' ' + px + 'px ' + c.font;
   const fit = (text, max) => { let t = String(text); if (x.measureText(t).width <= max) return t; while (t && x.measureText(t + '\u2026').width > max) t = t.slice(0, -1); return t + '\u2026'; };
@@ -79,6 +80,20 @@ function drawAccountCard(canvas, acc, o) {
     x.fillStyle = c.hot; x.font = font(f.small ? 26 : 44, '600'); x.fillText(fit(f.value, tw - 32), tx + 16, ty + (f.small ? 76 : 84));
     if (f.note) { x.fillStyle = c.dim; x.font = font(16); x.fillText(fit(f.note, tw - 32), tx + 16, ty + 108); }
   });
+  // (Plan 51) The span's stats, when shared: a band under the tiles, then the rest moves down.
+  if (band) {
+    const st = o.stats, figs = st.figures.slice(0, 6), fw = Math.floor((W - 80) / figs.length);
+    x.fillStyle = c.accent; x.fillRect(40, 286, 4, 120);
+    x.fillStyle = c.text; x.font = font(22, '600'); x.fillText(fit(st.label, 400), 60, 310);
+    figs.forEach((f, i) => {
+      const fx = 60 + i * fw;
+      x.fillStyle = c.hot; x.font = font(32, '600'); x.fillText(fit(f.text, fw - 20), fx, 356);
+      x.fillStyle = c.dim; x.font = font(15); x.fillText(fit(f.label, fw - 20), fx, 380);
+    });
+    const used = [].concat(st.frames || [], st.weapons || []).slice(0, 5);
+    if (used.length) { x.fillStyle = c.dim; x.font = font(16); x.fillText(fit('Most used: ' + used.join(', '), W - 120), 60, 406); }
+  }
+  x.save(); x.translate(0, dy);
   // Left: mastery by kind, as bars.
   const heading = (t, hx, hy) => { x.fillStyle = c.text; x.font = font(22, '600'); x.fillText(t, hx, hy); };
   const kinds = (o.mastery && o.mastery.kinds) || [];
@@ -117,6 +132,7 @@ function drawAccountCard(canvas, acc, o) {
       x.fillStyle = c.dim; x.font = font(16); x.fillText(k, rx, 350 + i * 32); x.fillStyle = c.text; x.textAlign = 'right'; x.fillText((Number(n) || 0).toLocaleString(), W - 40, 350 + i * 32); x.textAlign = 'left';
     });
   }
+  x.restore();
   // The foot: what was shared.
   x.strokeStyle = c.line; x.beginPath(); x.moveTo(40, H - 58); x.lineTo(W - 40, H - 58); x.stroke();
   x.fillStyle = c.dim; x.font = font(15);
@@ -137,7 +153,7 @@ function friendsProgress(acc) {
 }
 
 // ---------- Muninn: Share my account ----------
-const shareState = { name: null, picks: null };
+const shareState = { name: null, picks: null, stats: 'none' };   // stats: none, week, month, year or all (plan 51)
 
 function shareAccountSection() {
   return el('section', { class: 'card section share-account' },
@@ -157,6 +173,8 @@ async function openShareDialog() {
   const S = PantheonAccountShare;
   if (!shareState.picks) shareState.picks = new Set(S.PICKS.filter(p => p.on).map(p => p.id));
   if (shareState.name === null) shareState.name = await shareDefaultName();
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (meta && typeof janusLoad === 'function' && janusData.for === null) { try { await janusLoad(meta); } catch (e) { } }
   const dlg = el('dialog', { class: 'share-dialog', 'aria-label': 'Share my account' });
   const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
   const name = el('input', { class: 'field', type: 'text', maxlength: '40', value: shareState.name, 'aria-label': 'Your in-game name', placeholder: 'Your in-game name' });
@@ -164,10 +182,15 @@ async function openShareDialog() {
   const status = el('p', { class: 'share-status', role: 'status' });
   const progress = friendsProgress(account);
   const picks = () => S.cleanPicks([...shareState.picks]);
+  // (Plan 51) The span's stats, when one is picked: totals and names only (PantheonStats.shareable).
+  const stats = () => (shareState.stats !== 'none' && typeof janusStatsFor === 'function' ? PantheonStats.shareable(janusStatsFor(shareState.stats, 0)) : null);
+  const spanPick = el('select', { class: 'field', 'aria-label': 'Stats to share' }, ...[['none', 'None'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']]
+    .map(([v, t]) => el('option', Object.assign({ value: v }, shareState.stats === v ? { selected: '' } : {}), t)));
+  spanPick.addEventListener('change', () => { shareState.stats = spanPick.value; draw(); });
   const draw = () => {
     const p = picks();
     counts.textContent = p.length ? 'In the files: ' + S.counts(accountInventory, p).join(', ') + (p.includes('helminth') || p.includes('credits') ? ', and the other parts ticked' : '') + '.' : 'Tick at least one part.';
-    drawAccountCard(canvas, account, Object.assign({ name: shareState.name, madeAt: Date.now(), picks: p }, progress));
+    drawAccountCard(canvas, account, Object.assign({ name: shareState.name, madeAt: Date.now(), picks: p, stats: stats() }, progress));
     for (const b of dlg.querySelectorAll('.share-save')) b.disabled = !p.length;
   };
   name.addEventListener('input', () => { shareState.name = S.cleanName(name.value); draw(); });
@@ -182,11 +205,11 @@ async function openShareDialog() {
   const savePicture = () => new Promise(res => canvas.toBlob(res, 'image/png')).then(b => friendsSaveBlob(b, stem() + '.png', 'Picture', 'image/png', '.png')).then(h => saved('The picture', h));
   const saveText = () => {
     const now = Date.now(), p = picks();
-    const text = S.readableAccount(account, Object.assign({ name: shareState.name, madeAt: now, game: game(), picks: p }, progress));
+    const text = S.readableAccount(account, Object.assign({ name: shareState.name, madeAt: now, game: game(), picks: p, stats: stats(), typeLabel: friendsTypeLabel }, progress));
     return friendsSaveBlob(new Blob([text], { type: 'text/plain' }), stem() + '.txt', 'Text file', 'text/plain', '.txt').then(h => saved('The text file', h));
   };
   const saveFile = () => {
-    const text = S.exportText(accountInventory, picks(), shareState.name, Date.now(), game());
+    const text = S.exportText(accountInventory, picks(), shareState.name, Date.now(), game(), stats());
     return friendsSaveBlob(new Blob([text], { type: 'application/json' }), S.fileStem(shareState.name).replace(/-pantheon$/, '') + '.pantheon-account', 'Pantheon account file', 'application/json', '.pantheon-account')
       .then(h => saved('The Pantheon file', h));
   };
@@ -196,6 +219,8 @@ async function openShareDialog() {
     el('label', { class: 'share-name' }, el('span', {}, 'In-game name'), name),
     el('p', { class: 'dim' }, 'Your friend sees this name on the picture and in their Friends page. ' + (shareState.name ? 'Taken from your profile; change it if you like.' : 'Type it as it is in the game.')),
     el('div', { class: 'share-picks no-names' }, ...boxes),
+    el('label', { class: 'share-name' }, el('span', {}, 'Stats from Janus'), spanPick),
+    el('p', { class: 'dim' }, 'Totals and names only: hours, missions, Mastery Rank gained, items maxed, the gear you used most. Never the days or times you played.'),
     counts, canvas,
     el('div', { class: 'row-actions share-buttons' }, btn('Save picture', savePicture, true), btn('Save readable text', saveText), btn('Save Pantheon file', saveFile)),
     status,
@@ -292,6 +317,12 @@ function friendsCompare(o) {
   if (picks.includes('credits')) { row('Credits', (Number(them.summary.credits) || 0).toLocaleString(), (Number(mine.summary.credits) || 0).toLocaleString()); row('Platinum', (Number(them.summary.platinum) || 0).toLocaleString(), (Number(mine.summary.platinum) || 0).toLocaleString()); }
   out.push(el('section', { class: 'section' }, el('h2', {}, who + ' and you'), el('div', { class: 'table-wrap' }, el('table', { class: 'table' },
     el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', {}, who), el('th', {}, 'You'))), el('tbody', {}, ...rows)))));
+  if (o.file.stats && typeof janusStatsFor === 'function') {
+    const theirs = o.file.stats, mineNow = PantheonStats.shareable(janusStatsFor(theirs.span, 0)), byKey = new Map(mineNow.figures.map(f => [f.key, f]));
+    out.push(el('section', { class: 'section' }, el('h2', {}, theirs.label + ': ' + who + ' and you'), el('p', { class: 'dim' }, who + '\'s as of ' + formatFriendDate(o.file.madeAt) + '; yours as of now.'),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, el('thead', {}, el('tr', {}, el('th', {}, ''), el('th', {}, who), el('th', {}, 'You'))),
+        el('tbody', {}, ...theirs.figures.map(f => el('tr', {}, friendsTd(f.label), friendsTd(f.text), friendsTd((byKey.get(f.key) || {}).text))))))));
+  }
   if (picks.includes('arsenal') && o.mastery && me.mastery) {
     const mineKinds = new Map(me.mastery.kinds.map(k => [k.name, k]));
     out.push(friendsTable('Mastered, by kind', o.mastery.kinds, ['Kind', who, 'You', 'Of'], k => el('tr', {}, friendsTd(k.name), friendsTd(k.mastered), friendsTd((mineKinds.get(k.name) || {}).mastered || 0), friendsTd(k.total))));
@@ -315,10 +346,21 @@ function friendsCompare(o) {
   return out;
 }
 
+const friendsTypeLabel = t => (typeof missionTypeLabel === 'function' ? missionTypeLabel(t) : null) || t;
+// (Plan 51) A friend's stats for the span they shared, as of the day they shared it.
+function friendsStatsView(o) {
+  const st = o.file.stats;
+  return [el('p', { class: 'dim' }, (o.file.name || 'Your friend') + '\'s numbers for ' + st.label + ' (as they shared it, ' + formatFriendDate(o.file.madeAt) + ').'),
+    friendsFigures(st.figures.map(f => ({ label: f.label, value: f.text }))),
+    st.frames.length ? el('p', {}, el('b', {}, 'Warframes used most: '), st.frames.join(', ')) : null,
+    st.weapons.length ? el('p', {}, el('b', {}, 'Weapons used most: '), st.weapons.join(', ')) : null,
+    st.types.length ? el('p', {}, el('b', {}, 'Mission types: '), st.types.map(t => friendsTypeLabel(t.type) + ' (' + t.count + ')').join(', ')) : null];
+}
+
 // One friend's account, on its tabs (only the parts they shared).
 function friendsAccountView(o) {
   const a = o.account, s = a.summary || {}, picks = o.file.picks, who = o.file.name || 'Your friend';
-  const card = drawAccountCard(el('canvas', { class: 'share-preview', role: 'img', 'aria-label': who + '\'s account card' }), a, Object.assign({ name: o.file.name, madeAt: o.file.madeAt, picks }, o));
+  const card = drawAccountCard(el('canvas', { class: 'share-preview', role: 'img', 'aria-label': who + '\'s account card' }), a, Object.assign({ name: o.file.name, madeAt: o.file.madeAt, picks, stats: o.file.stats }, o));
   const saveCard = () => new Promise(res => card.toBlob(res, 'image/png')).then(b => friendsSaveBlob(b, PantheonAccountShare.fileStem(o.file.name) + '.png', 'Picture', 'image/png', '.png'));
   const overview = [
     el('p', { class: 'dim no-names' }, 'Shared ' + formatFriendDate(o.file.madeAt) + (o.file.game ? ', game version ' + o.file.game.split('/')[0] : '') + '. Shared: ' +
@@ -359,6 +401,7 @@ function friendsAccountView(o) {
       return out;
     } });
   }
+  if (o.file.stats) tabs.push({ id: 'stats', label: 'Their stats', draw: () => friendsStatsView(o) });
   tabs.push({ id: 'compare', label: 'Compare with mine', draw: () => friendsCompare(o) });
   return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
     subTabs('friends', tabs)];

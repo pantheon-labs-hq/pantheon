@@ -2323,3 +2323,12 @@ button.gh-btn:hover { color: #fff; }
 .friend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .friend-row .dim { flex: 1; min-width: 200px; }
 .friend-name { margin: 0; flex: 1; }
+
+/* (Plan 51) Janus: your week, month, year and all time (app/js/janus.js). */
+.janus-picker { align-items: center; }
+.janus-label { margin: 0 8px; min-width: 9em; text-align: center; }
+.janus-starts { font-size: 0.92em; }
+.janus-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; }
+.janus-gear { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+.janus-gear span { display: grid; }
+.janus-items li { display: flex; align-items: center; gap: 8px; margin: 2px 0; }

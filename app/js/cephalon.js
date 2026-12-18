@@ -69,7 +69,7 @@ cephalonDescribe('huginn', () => (typeof huginnFilter === 'undefined' ? [] : ['H
 cephalonDescribe('muninn', () => [account ? 'Muninn shows what your account owns, read from AlecaFrame. The "get_account" and "do_i_own" lookups hold the same facts.' : 'Muninn is where an account is loaded; none is loaded now, so no lookup knows what you own.']);
 cephalonDescribe('lugh', () => ['Lugh shows Mastery Rank progress: what you have mastered, what is left, and your quests, star chart and syndicate ranks. "get_account" holds your Mastery Rank and syndicate ranks.']);
 cephalonDescribe('lachesis', () => ['Lachesis lists your recent missions and what each gave you. No lookup holds them: only the page text.']);
-cephalonDescribe('norns', () => ['Norns shows what changed in your account between one reading and the next. No lookup holds it: only the page text.']);
+cephalonDescribe('janus', () => ['Janus shows your week, month, year and all time, and (on its Changes tab, once the Norns page) what changed in your account between one reading and the next. No lookup holds it: only the page text.']);
 cephalonDescribe('mimir', () => {
   const o = typeof mimirState !== 'undefined' && mimirState.open, name = o && (o.name || o.title);
   return ['Mímir looks up any item in the game data: stats, drops, the enemies and abilities.' + (name ? ' The item open now is ' + name + '; "get_item" and "get_drops" hold its facts.' : (typeof mimirState !== 'undefined' && mimirState.query ? ' The search box holds "' + mimirState.query + '".' : ''))];

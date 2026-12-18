@@ -2175,6 +2175,23 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $keptRaw = @(Get-ChildItem (Join-Path $pset.DataRoot "accounts\$($l10.key)\raw") -Filter 'de-profile-*.json' | ForEach-Object { [long]$_.BaseName.Substring(11) } | Sort-Object)
     Test-Check 'raw pulls: only the newest 3 are kept' { $l10.ok -and $keptRaw.Count -eq 3 -and ($keptRaw -join ',') -eq ((($t0 + $hr + 60000), ($t0 + 9 * $hr + 1), ($t0 + 11 * $hr)) -join ',') }
 
+    # Plan 51: a copy a day of DE's lifetime numbers (profile-stats.jsonl), for Janus's spans; kills added up.
+    Test-Check 'lifetime copies: the profile read keeps one copy of its numbers, served by its route; a bad key gives none' {
+        $pc = (Invoke-TestRequest -Path "/api/account/profile-stats?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json
+        $none = (Invoke-TestRequest -Path '/api/account/profile-stats?key=nope' -Headers $auth).Body | ConvertFrom-Json
+        @($pc.copies).Count -eq 1 -and $pc.copies[0].stats.MissionsCompleted -eq 4321 -and $pc.copies[0].day -match '^\d{4}-\d\d-\d\d$' -and -not $pc.copies[0].stats.PSObject.Properties['GuildName'] -and @($none.copies).Count -eq 0
+    }
+    Test-Check 'lifetime copies: one line a day (a later read that day replaces the earlier), oldest first; kills are the per-enemy list added up' {
+        $cDir = Join-Path $scratch 'profile-copies'; [void](New-Item -ItemType Directory -Path $cDir -Force)
+        $d0 = [DateTimeOffset]::new((Get-Date).Date.AddDays(-3)).ToUnixTimeMilliseconds()
+        Save-PantheonProfileStatsCopy -Dir $cDir -NowMs ($d0 + 10 * $hr) -Stats ([ordered]@{ MissionsCompleted = 1 })
+        Save-PantheonProfileStatsCopy -Dir $cDir -NowMs ($d0 + 20 * $hr) -Stats ([ordered]@{ MissionsCompleted = 2 })
+        Save-PantheonProfileStatsCopy -Dir $cDir -NowMs ($d0 + 30 * $hr) -Stats ([ordered]@{ MissionsCompleted = 3 })
+        $lines = @([IO.File]::ReadAllLines((Join-Path $cDir 'profile-stats.jsonl')) | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+        $withEnemies = ([IO.File]::ReadAllText((Join-Path $repoRoot 'tests\fixtures\profiles\aaaaaaaaaaaaaaaaaaaa0016.json'))) -replace '"MeleeKills"', '"Enemies":[{"type":"/Made/Up/A","kills":7},{"type":"/Made/Up/B","kills":5}],"MeleeKills"'
+        $norm = ConvertFrom-PantheonProfile -Text $withEnemies -ExpectedId 'aaaaaaaaaaaaaaaaaaaa0016'
+        $lines.Count -eq 2 -and $lines[0].stats.MissionsCompleted -eq 2 -and $lines[1].stats.MissionsCompleted -eq 3 -and $lines[0].at -lt $lines[1].at -and $norm.stats.KillsTotal -eq 12
+    }
     # --- Connect account by login (throwaway browser; cookies come from the override, no real browser) ---
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Connect.psm1') -Force
     Test-Check 'likely account id: a real-looking ObjectId is accepted, a year-2061 or non-hex one is not' { (Test-PantheonLikelyAccountId -Id '5a5a5a5aaaaaaaaaaaaa0002') -and -not (Test-PantheonLikelyAccountId -Id 'acbc7f58e5b27fb1d2fffff1') -and -not (Test-PantheonLikelyAccountId -Id 'nothex') }

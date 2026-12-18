@@ -49,7 +49,7 @@
   // The page code a page's tabs are written in.
   const FILES = { hephaestus: '/js/hephaestus.js', athena: '/js/athena.js', thoth: '/js/thoth.js', ganesha: '/js/ganesha.js', omoikane: '/js/omoikane.js', seshat: '/js/seshat.js',
     kairos: '/js/kairos.js', ebisu: '/js/ebisu.js', huginn: '/js/huginn.js', lugh: '/js/lugh.js', hermes: '/js/hermes.js', friends: '/js/friends.js',
-    muninn: '/js/main.js', lachesis: '/js/main.js', norns: '/js/main.js', mimir: '/js/main.js', settings: '/js/main.js' };
+    muninn: '/js/main.js', lachesis: '/js/main.js', janus: '/js/janus.js', mimir: '/js/main.js', settings: '/js/main.js' };
   const unq = s => s.replace(/\\'/g, '\'');
 
   T('search (plan 49): the list of tabs is the pages\' own: every tab the code makes is listed, and every listed tab is in the code', () => {

@@ -60,20 +60,25 @@
     for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8);
   }
-  const bodyText = f => JSON.stringify({ format: f.format, name: f.name, madeAt: f.madeAt, game: f.game, picks: f.picks, data: f.data });
+  // (Plan 51) A file may carry a span's stats (PantheonStats.shareable: totals and names only); they are in the sum
+  // only when there, so files made before keep their sum.
+  const bodyText = f => JSON.stringify(Object.assign({ format: f.format, name: f.name, madeAt: f.madeAt, game: f.game, picks: f.picks, data: f.data }, f.stats ? { stats: f.stats } : {}));
+  // (engine/stats.js checks them: known fields only, short strings)
+  const cleanStats = v => (v && global.PantheonStats ? global.PantheonStats.cleanShared(v) : null);
 
   // The picks as a clean list in PICKS order; unknown ones dropped.
   function cleanPicks(picks) { const want = new Set(Array.isArray(picks) ? picks : []); return PICK_IDS.filter(id => want.has(id)); }
 
   // The import file's object for an inventory: only the ticked parts' fields. game: the game version it was read in.
-  function exportAccount(inventory, picks, name, now, game) {
+  function exportAccount(inventory, picks, name, now, game, stats) {
     const inv = inventory && typeof inventory === 'object' ? inventory : {}, ids = cleanPicks(picks), data = {};
     for (const p of PICKS) if (ids.includes(p.id)) for (const f of p.fields) if (inv[f] !== undefined) { const c = copy(inv[f], 0); if (c !== undefined) data[f] = c; }
     const file = { format: FORMAT, name: cleanName(name), madeAt: Number(now) || 0, game: String(game || '').slice(0, 200), picks: ids, data };
+    const st = cleanStats(stats); if (st) file.stats = st;
     file.sum = sum(bodyText(file));
     return file;
   }
-  function exportText(inventory, picks, name, now, game) { return JSON.stringify(exportAccount(inventory, picks, name, now, game)); }
+  function exportText(inventory, picks, name, now, game, stats) { return JSON.stringify(exportAccount(inventory, picks, name, now, game, stats)); }
 
   // An import file read back: { ok: true, file: { name, madeAt, game, picks, data } } or { ok: false, error }.
   // Fields not belonging to the picks it names, and the never-list, are dropped.
@@ -86,7 +91,7 @@
     if (typeof f.sum !== 'string' || f.sum !== sum(bodyText(f))) return { ok: false, error: 'The file was changed or cut short on the way: ask your friend to send it again.' };
     const picks = cleanPicks(f.picks), allowed = new Set([].concat(...PICKS.filter(p => picks.includes(p.id)).map(p => p.fields))), data = {};
     for (const k of Object.keys(f.data && typeof f.data === 'object' ? f.data : {})) if (allowed.has(k)) { const c = copy(f.data[k], 0); if (c !== undefined) data[k] = c; }
-    return { ok: true, file: { name: cleanName(f.name), madeAt: Number(f.madeAt) || 0, game: String(f.game || '').slice(0, 200), picks, data } };
+    return { ok: true, file: { name: cleanName(f.name), madeAt: Number(f.madeAt) || 0, game: String(f.game || '').slice(0, 200), picks, data, stats: cleanStats(f.stats) } };
   }
 
   // What a pick holds, counted, for the preview: "214 items, 1,032 mods, 61 quests".
@@ -168,6 +173,14 @@
     if (picks.includes('credits')) {
       head('Credits and platinum');
       out.push('Credits: ' + num(s.credits), 'Platinum: ' + num(s.platinum));
+    }
+    const st = o && o.stats ? cleanStats(o.stats) : null;
+    if (st) {
+      head('Stats: ' + st.label);
+      out.push(...table(st.figures.map(x => ['  ' + x.label, x.text])));
+      if (st.frames.length) out.push('', 'Warframes used most: ' + st.frames.join(', '));
+      if (st.weapons.length) out.push('Weapons used most: ' + st.weapons.join(', '));
+      if (st.types.length) out.push('Mission types: ' + st.types.map(t => (o.typeLabel ? o.typeLabel(t.type) : t.type) + ' (' + t.count + ')').join(', '));
     }
     out.push('', 'Made by Pantheon, a Warframe build planner. Open the .pantheon-account file in Pantheon\'s Friends page to look around.');
     return out.join('\r\n') + '\r\n';
