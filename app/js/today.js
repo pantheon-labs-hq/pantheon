@@ -44,6 +44,8 @@ function todayParts(tree) {
 // ---------- The layout (plan 57) ----------
 const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
 let todayBuilds = null;      // the saved builds for the build of the day: null = not asked, false = being read, [..]
+// (BH3-002) Home's drag carries its own type, so the desktop's icons and taskbar never take a widget for a page.
+const TODAY_DRAG_TYPE = 'application/x-pantheon-home-widget';
 let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
 // (Plan 56) Home's context card for the local AI: the widgets drawn last and the figures they drew (no names, no
 // account details: PantheonHomeLayout.card says what goes in), told when the assistant asks.
@@ -340,7 +342,7 @@ function todayDragWire(cell, item) {
   cell.setAttribute('draggable', 'true');
   cell.addEventListener('dragstart', e => {
     todayArrange.drag = item.id; cell.classList.add('home-dragging');
-    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); } catch (err) { /* some browsers refuse */ }
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(TODAY_DRAG_TYPE, item.id); } catch (err) { /* some browsers refuse */ }
   });
   cell.addEventListener('dragend', () => { const was = todayArrange.drag; todayArrange.drag = null; cell.classList.remove('home-dragging'); if (was) todayRedraw(); });
   cell.addEventListener('dragover', e => {

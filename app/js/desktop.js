@@ -492,7 +492,8 @@ function deskIcons() {
     b.addEventListener('dragover', e => e.preventDefault());
     b.addEventListener('drop', e => {
       e.preventDefault();
-      const from = e.dataTransfer.getData('text/plain'); if (!from || from === id) return;
+      // (BH3-002) Only another icon of the desktop is moved here: anything else dropped (a Home widget, text) is not a page.
+      const from = e.dataTransfer.getData('text/plain'); if (!from || from === id || desk.d.pinned.indexOf(from) < 0) return;
       const list = desk.d.pinned.filter(x => x !== from); list.splice(list.indexOf(id), 0, from);
       desk.d.pinned = list; deskIcons(); deskSaveSoon();
     });
