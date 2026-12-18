@@ -118,7 +118,8 @@
       { slot: 'melee', name: 'Skana', sets: ['/S/Gladiator'] }, { slot: 'companionWeapon', name: 'Sweeper', sets: ['/S/Vigilante', null] }, { slot: 'archgun', name: 'Grattler', sets: ['/S/Vigilante'] }, null];
     const forPrimary = L.setPieces(gear, 'primary'), forMelee = L.setPieces(gear, 'melee'), whole = L.setPieces(gear, null);
     const measures = [{ name: 'Roar', helminth: true, parts: [{ part: 'Weapon buffs', unit: 'x weapon damage', value: 1.2, multiplier: 1.5 }, { part: 'Crowd control', unit: 'x weapon damage', value: 9, multiplier: 9 }] },
-      { name: 'Speed', helminth: false, parts: [{ part: 'Weapon buffs', unit: 'x fire rate', value: 1.25 }, { part: 'Weapon buffs', unit: 'critical chance added', value: 0.5 }] },
+      // (A made-up ability with no rule: Volt's Speed has its own since wave E, melee attack speed only.)
+      { name: 'Haste Test', helminth: false, parts: [{ part: 'Weapon buffs', unit: 'x fire rate', value: 1.25 }, { part: 'Weapon buffs', unit: 'critical chance added', value: 0.5 }] },
       { name: 'Eclipse', parts: [{ part: 'Weapon buffs', unit: 'x weapon damage', value: 2, multiplier: 2 }] }, { name: 'None', parts: [{ part: 'Weapon buffs', unit: 'x weapon damage', value: 1, multiplier: 1 }] }, null];
     const buffs = L.abilityBuffs(measures), on = buffs.map(b => Object.assign({ on: true }, b));
     const sum = L.buffSum(on), oneOn = L.buffSum(buffs.map((b, i) => Object.assign({ on: i === 0 }, b)));
@@ -127,7 +128,7 @@
     const bare = W.computeWeapon({ weapon: gun, mods: [], conditions: {} }), buffed = W.computeWeapon({ weapon: gun, mods: [], conditions: {}, extraSum: sum });
     return JSON.stringify(forPrimary.pieces) === '{"/S/Gladiator":3,"/S/Vigilante":2}' && forPrimary.from['/S/Vigilante'].map(x => x.name + x.n).join() === 'Excalibur1,Sweeper1' &&   // the Arch-gun is not part of a set
       forMelee.pieces['/S/Gladiator'] === 2 && forMelee.pieces['/S/Vigilante'] === 4 && whole.pieces['/S/Gladiator'] === 3 && whole.pieces['/S/Vigilante'] === 4 && Object.keys(L.setPieces([], 'primary').pieces).length === 0 &&
-      buffs.map(b => b.ability + ':' + b.kind + ':' + b.amount + ':' + b.helminth).join() === 'Roar:damage:0.5:true,Speed:fireRate:0.25:false,Eclipse:damage:1:false' &&
+      buffs.map(b => b.ability + ':' + b.kind + ':' + b.amount + ':' + b.helminth).join() === 'Roar:damage:0.5:true,Haste Test:fireRate:0.25:false,Eclipse:damage:1:false' &&
       Math.abs(sum.finalDamage - 2) < 1e-9 && Math.abs(sum.fireRate - 0.25) < 1e-9 && Math.abs(oneOn.finalDamage - 0.5) < 1e-9 && !('fireRate' in oneOn) &&
       Object.keys(L.buffSum(buffs)).length === 0 && Object.keys(L.buffSum(null)).length === 0 &&
       Math.abs(buffed.perShot - bare.perShot * 3) < 1e-6 && Math.abs(buffed.fireRate - bare.fireRate * 1.25) < 1e-9;

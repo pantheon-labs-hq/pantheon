@@ -245,44 +245,116 @@
     }
     return { pieces: pieces, from: from };
   }
-  // The buffs a Warframe's abilities give its weapons, from the ability measures of its kit (PantheonAbilityMeasures
-  // .measure per ability), each with the way the game applies it (s52, the owner: "worked out one ability at a time").
-  // BUFF_RULES, by ability name (WARFRAME Wiki, each ability's page and Damage/Calculation):
-  //   faction:  counts as a bonus against a faction, like a Bane mod: it multiplies the hit, and damage over time is
-  //             multiplied by it a second time (Roar).
-  //   base:     adds to the base damage mods, beside Serration and the like, so it is worth less on a weapon that has
-  //             those (Vex Armor's Fury, Octavia's Amp).
-  //   final:    a multiplier of its own on the whole hit (Eclipse).
-  //   instance: a second hit of one damage type worth a share of the whole hit (Xata's Whisper: Void; Toxic Lash: Toxin).
-  //   element:  more damage of one type as a share of the weapon's base damage, like an elemental mod, kept apart
-  //             from the weapon's own elements (Nourish: Viral).
-  //   critFlat: critical chance added after the mods, as flat points (Wrathful Advance on melee; Covenant; Overdrive's
-  //             "final Critical Chance Vulnerability" on the enemies it hits).
-  //   critMod:  critical chance added beside the mods, like Point Strike (Cathode Grace: "additive to the bonus from mods").
-  //   critDmgMod: critical damage added beside the mods, like Vital Sense (Grave Spirit: "stacks additively with critical
-  //             damage mods").
-  //   critDmgFinal: critical damage that multiplies every other source (Electric Shield: "multiplicative to all other
-  //             sources of critical damage"; only shots fired through it, so not melee).
-  //   (s57: the four from their WARFRAME Wiki pages, read 2026-12-03; the first nine checked against their pages
-  //   2026-12-05: all as written but Amp, which is a base damage bonus.)
-  // only: 'melee' when the buff acts on melee weapons alone; 'gun' when not on melee. An ability with no rule here is taken as `final` and
-  // marked assumed: the page says so beside it.
+  // The buffs a Warframe's abilities give its weapons (s52, the owner: "worked out one ability at a time"; wave E
+  // round 1, 2026-12-18: every ability that buffs weapons, as asked: "Cue up all the items you listed and do them in
+  // the most appropriate sequence").
+  // Each ability's numbers are read from the wiki snapshot (app/data/wiki/abilities.json, its rows by label) at rank 4
+  // and raised by Ability Strength when the row scales with it; the Helminth's own numbers when it is subsumed. How the
+  // game applies each one is from its WARFRAME Wiki page (https://wiki.warframe.com/w/<Ability>, read 2026-12-18;
+  // what each page says is in the notes folder, developer/ability-buffs.md). The ways (how):
+  //   faction:  a bonus like a Bane mod: it multiplies the hit, and damage over time a second time (Roar: "the bonus
+  //             is used twice in the calculation of status damage").
+  //   base:     beside the base damage mods, like Serration (Vex Armor, Amp, Symphony of Mercy, Shooting Gallery,
+  //             Metamorphosis, Metronome's Forte: "stacks additively with base damage mods").
+  //   final:    a multiplier of its own on the whole hit (Eclipse: "multiplicative with almost all other flat damage
+  //             buffs"; Parasitic Link: "multiplicative to other damage bonus sources").
+  //   instance: a second hit of one type, a share of the whole hit (Xata's Whisper: "a separate damage instance";
+  //             Toxic Lash, Silken Stride, Resupply, Demonium's runes).
+  //   element:  one type as a share of the base damage, like an elemental mod, kept apart from the weapon's own
+  //             elements (Nourish: "additive with existing elemental and IPS mods"; Electric Shield: "applied to the
+  //             weapon's base damage"; Ripper's Wail: "additive with mods", makes no Gas or Blast).
+  //   vulnerable: the enemies it touches take more damage from everything: a multiplier on hits against them.
+  //   headshot / weakPoint: more damage on headshots (Prowl, "stacks additively with other headshot bonuses") or on
+  //             weak points (Seek), worked out on the share of hits that land there.
+  //   critFlat: critical chance added after the mods (Wrathful Advance, Covenant: "a flat value applied after mods";
+  //             Overdrive: final critical chance on the enemies it hits).
+  //   critMod:  critical chance beside the mods (Cathode Grace: "additive to the bonus from mods such as Point Strike").
+  //   critDmgMod: critical damage beside the mods (Grave Spirit: "stacks additively with critical damage mods").
+  //   critDmgFinal: critical damage multiplying every other source (Electric Shield).
+  //   critMultFlat: points added to the critical multiplier after the mods (Shroud of Dynar's "flat" bonus).
+  //   speed / multishot / statusFlat / reload: fire rate and attack speed, multishot, flat status chance and reload
+  //             speed beside the mods of that kind.
+  // An effect's points: the moments a build can choose between where an ability has a low and a high value (Amp's
+  // quiet and loud fight, Grave Spirit on a Doomed enemy, Redline's battery); the first is taken until another is
+  // picked. assumed: the page does not say how it adds, so Pantheon's way is a guess (said beside it).
+  // only: 'melee' or 'gun'. enemy: it works on the enemies it touches, not on your weapon.
+  const WIKI = 'https://wiki.warframe.com/w/';
+  const firstRow = (field, unit) => rows => rows.find(r => r.scalesWith === field && r.unit === unit && !r.label);
   const BUFF_RULES = {
-    'Roar': { how: 'faction' },
-    'Vex Armor': { how: 'base' },
-    'Eclipse': { how: 'final' },
-    // (s57, checked on the WARFRAME Wiki's Amp page: "stacks additively with base damage mods like Serration"; on melee
-    // "additively with melee damage mods like Pressure Point") beside the base damage mods, not a multiplier of its own
-    'Amp': { how: 'base' },
-    "Xata's Whisper": { how: 'instance', type: 'Void' },
-    'Toxic Lash': { how: 'instance', type: 'Toxin' },
-    'Nourish': { how: 'element', type: 'Viral' },
-    'Wrathful Advance': { how: 'critFlat', only: 'melee' },
-    'Covenant': { how: 'critFlat' },
-    'Overdrive': { how: 'critFlat' },
-    'Cathode Grace': { how: 'critMod' },
-    'Grave Spirit': { how: 'critDmgMod' },
-    'Electric Shield': { how: 'critDmgFinal', only: 'gun' }
+    'Roar': [{ kind: 'damage', how: 'faction', row: firstRow('strength', '%'), hrow: /^damage bonus$/ }],
+    'Eclipse': [{ kind: 'damage', how: 'final', row: /weapon and melee damage bonus/, hrow: /^damage bonus$/ }],
+    'Vex Armor': [{ kind: 'damage', how: 'base', row: /Fury max damage bonus/, points: [{ id: 'max', label: 'Fury at its most' }, { id: 'half', label: 'Fury half built up', x: 0.5 }] }],
+    'Amp': [{ kind: 'damage', how: 'base', row: /max damage buff/, points: [{ id: 'max', label: 'a loud fight (its most)' }, { id: 'min', label: 'a quiet one (its least)', row: /min damage buff/ }] }],
+    "Xata's Whisper": [{ kind: 'damage', how: 'instance', type: 'Void', row: /Void damage bonus/ }],
+    // (The page: the extra hit is doubled for melee strikes, 30% guns and 60% melee at rank 4.)
+    'Toxic Lash': [{ kind: 'damage', how: 'instance', type: 'Toxin', row: /added gun damage/, melee: /added melee damage/ }],
+    'Nourish': [{ kind: 'damage', how: 'element', type: 'Viral', row: /Viral damage buff/, hrow: /Viral weapon bonus/ }],
+    'Wrathful Advance': [{ kind: 'critChance', how: 'critFlat', only: 'melee', row: /melee final critical chance/, hrow: /melee critical chance bonus/ }],
+    // (Covenant: 5% to begin with, 1.5% for every 100 damage it soaked up, to 50% on the body; weak points count it
+    // four times, to 200%, which is said and not worked out.)
+    'Covenant': [{ kind: 'critChance', how: 'critFlat', row: /^base critical chance/, points: [{ id: 'cap', label: 'after it soaks enough damage (its 50% cap)', row: /bodyshot critical chance cap/ }, { id: 'none', label: 'with nothing soaked up' }] }],
+    'Overdrive': [{ kind: 'critChance', how: 'critFlat', enemy: true, row: /^Critical Chance$/, points: [{ id: 'plain', label: 'cast off the beat' }, { id: 'beat', label: 'cast on the Backbeat (doubled)', x: 2 }] }],
+    'Cathode Grace': [{ kind: 'critChance', how: 'critMod', row: /weapon crit chance/ }],
+    'Grave Spirit': [{ kind: 'critDamage', how: 'critDmgMod', row: /^critical damage bonus/, points: [{ id: 'plain', label: 'on any enemy' }, { id: 'doom', label: 'on a Doomed enemy', row: /Doom critical damage bonus/ }] }],
+    // (Electric Shield's numbers do not change with Ability Strength; shots fired through it only.)
+    'Electric Shield': [{ key: 'elec', kind: 'damage', how: 'element', type: 'Electricity', only: 'gun', row: /Electricity Damage/ }, { key: 'crit', kind: 'critDamage', how: 'critDmgFinal', only: 'gun', row: /^Critical Damage$/ }],
+    'Symphony of Mercy': [{ kind: 'damage', how: 'base', row: /Deathbringer weapon damage bonus/, words: 'while Deathbringer is the song playing' }],
+    'Shooting Gallery': [{ kind: 'damage', how: 'base', row: /^damage bonus$/, words: 'on the one ally who has it at the time; it moves round the squad' }],
+    'Parasitic Link': [{ kind: 'damage', how: 'final', row: /^damage bonus$/, words: 'for Nidus and the ally linked to him' }],
+    'Metamorphosis': [{ kind: 'damage', how: 'base', only: 'gun', row: /^damage bonus$/, points: [{ id: 'avg', label: 'on average (it fades to nothing over its time)', x: 0.5 }, { id: 'peak', label: 'just cast' }], words: 'Day form' }],
+    'Metronome': [{ key: 'forte', kind: 'damage', how: 'base', only: 'melee', row: /melee damage bonus/, points: [{ id: 'full', label: 'in time with the beat' }, { id: 'half', label: 'half in time', x: 0.5 }], words: 'Forte' },
+      { key: 'opera', kind: 'multishot', how: 'multishot', only: 'gun', row: /multishot bonus/, points: [{ id: 'full', label: 'in time with the beat' }, { id: 'half', label: 'half in time', x: 0.5 }], words: 'Opera' }],
+    // (Hall of Mirrors: the holograms fire too, 40% of your gun's damage each from two of them, 20% of your melee from
+    // four; their critical and status chances are lower, which is not counted.)
+    'Hall of Mirrors': [{ kind: 'damage', how: 'final', row: /ranged weapon damage/, melee: /melee weapon damage/, times: true, assumed: true, words: 'the holograms\' hits on the same enemies, their lower critical and status chances not counted' }],
+    "Ripper's Wail": [{ kind: 'damage', how: 'element', type: 'Heat', row: /^Heat Damage$/, points: [{ id: 'cast', label: 'just cast' }, { id: 'cap', label: 'built up on the Backbeat to its cap', row: /Heat Damage Cap/ }] }],
+    'Silken Stride': [{ kind: 'damage', how: 'instance', type: 'Toxin', only: 'gun', row: /^Toxin Weapon Damage/, points: [{ id: 'plain', label: 'on the ground' }, { id: 'wall', label: 'latched to a wall', row: /Wall Latch Toxin Weapon Damage/ }] }],
+    // (Resupply: the extra hit is the element of the pack you took; twice as much on a sniper rifle. Which elements the
+    // packs offer is from the page's words, to be checked in the game.)
+    'Resupply': [{ kind: 'damage', how: 'instance', only: 'gun', row: /^weapon damage bonus/, points: ['Heat', 'Cold', 'Electricity', 'Toxin'].map(t => ({ id: t.toLowerCase(), label: t + ' pack', type: t }))
+      .concat(['Heat', 'Cold', 'Electricity', 'Toxin'].map(t => ({ id: 'sniper' + t, label: t + ' pack on a sniper rifle', type: t, row: /sniper damage bonus/ }))) }],
+    'Plunder': [{ kind: 'damage', how: 'element', type: 'Corrosive', assumed: true, row: /^Corrosive bonus damage per enemy$/, cap: /Corrosive bonus damage cap/, points: [{ id: 'five', label: 'five enemies in view', x: 5 }, { id: 'cap', label: 'at its cap', row: /Corrosive bonus damage cap/ }] }],
+    // (Absorb: the page's worked example takes the square root, (0.025% x Strength x damage absorbed) ^ 0.5, which its
+    // 400% cap at 64,000 damage agrees with; its formula line leaves the root out. Pantheon follows the example.)
+    'Absorb': [{ kind: 'damage', how: 'base', assumed: true, row: /damage converted to weapon damage bonus/, cap: /weapon damage bonus cap/, points: [
+      { id: 'd10', label: '10,000 damage soaked up', soak: 10000 }, { id: 'd20', label: '20,000 damage soaked up', soak: 20000 }, { id: 'cap', label: 'at its 400% cap', row: /weapon damage bonus cap/ }] }],
+    'Demonium': [{ key: 'vuln', kind: 'damage', how: 'vulnerable', enemy: true, assumed: true, row: /^Damage Vulnerability$/ }, { key: 'rate', kind: 'fireRate', how: 'speed', only: 'gun', row: /Vythelas Rune Fire Rate/, words: 'one Vythelas rune picked up' }, { key: 'heat', kind: 'damage', how: 'instance', type: 'Heat', row: /Vythelas Rune Bonus Heat Damage/, words: 'one Vythelas rune picked up' }],
+    'Reservoirs': [{ key: 'gun', kind: 'fireRate', how: 'speed', only: 'gun', assumed: true, row: /^fire rate$/, words: 'Haste mote' }, { key: 'melee', kind: 'fireRate', how: 'speed', only: 'melee', assumed: true, row: /^attack speed$/, words: 'Haste mote' }],
+    'Prowl': [{ kind: 'damage', how: 'headshot', row: /headshot bonus/, words: 'while invisible' }],
+    'Warcry': [{ kind: 'fireRate', how: 'speed', only: 'melee', row: /attack speed buff/, hrow: /attack speed bonus/ }],
+    'Penance': [{ key: 'rate', kind: 'fireRate', how: 'speed', assumed: true, row: /fire rate and attack speed bonus/ }, { key: 'reload', kind: 'reload', how: 'reload', assumed: true, row: /reload speed bonus/ }],
+    // (Redline: by the battery's charge, from the low number to the high one; not raised by Ability Strength.)
+    'Redline': [{ key: 'gun', kind: 'fireRate', how: 'speed', only: 'gun', assumed: true, row: /fire rate buff/, points: [{ id: 'full', label: 'a full battery', max: true }, { id: 'low', label: 'a low battery' }] },
+      { key: 'melee', kind: 'fireRate', how: 'speed', only: 'melee', assumed: true, row: /attack speed buff/, points: [{ id: 'full', label: 'a full battery', max: true }, { id: 'low', label: 'a low battery' }] },
+      { key: 'reload', kind: 'reload', how: 'reload', assumed: true, row: /reload speed buff/, points: [{ id: 'full', label: 'a full battery', max: true }, { id: 'low', label: 'a low battery' }] }],
+    'Speed': [{ key: 'melee', kind: 'fireRate', how: 'speed', only: 'melee', row: /^speed buff$/ }, { key: 'reload', kind: 'reload', how: 'reload', only: 'gun', row: /^reload speed buff$/ }],
+    'Elemental Ward': [{ kind: 'damage', how: 'base', row: /^Holster damage$/, words: 'Toxin ward: a weapon for 3 s after it is put away' }],
+    // (Shroud of Dynar: on melee for 3 s after the invisibility ends; how its flat numbers meet the mods is not said.)
+    'Shroud of Dynar': [{ key: 'cc', kind: 'critChance', how: 'critFlat', only: 'melee', assumed: true, row: /^flat critical chance$/, words: 'for 3 s after the invisibility ends' },
+      { key: 'cd', kind: 'critDamage', how: 'critMultFlat', only: 'melee', assumed: true, row: /flat melee critical damage bonus/, words: 'for 3 s after the invisibility ends' },
+      { key: 'sc', kind: 'status', how: 'statusFlat', only: 'melee', assumed: true, row: /^flat status chance$/, words: 'for 3 s after the invisibility ends' }],
+    // (Sonar: hits on a spot it shows are multiplied; the share of your hits that land on one is yours to pick.)
+    'Sonar': [{ kind: 'damage', how: 'vulnerable', enemy: true, assumed: true, row: firstRow('strength', 'x'), points: [{ id: 'quarter', label: 'a quarter of hits on a Sonar spot', share: 0.25 }, { id: 'all', label: 'every hit on a Sonar spot', share: 1 }] }],
+    'Seek': [{ kind: 'damage', how: 'weakPoint', enemy: true, assumed: true, row: /^weak point damage/ }]
+  };
+  // An ability with a damage vulnerability row and no rule above (Molecular Prime, Blazing Chakram, Mass Vitrify ...):
+  // the enemies it touches take that much more from everything, counted as a multiplier on hits against them; how
+  // two vulnerabilities from different abilities meet is not said on their pages (taken as multiplying, assumed).
+  const VULN_ROW = /damage vulnerability|non-Whipclaw/i, NOT_VULN = /finisher|cold|void|drone|operator|status/i, NOT_FRAMES = /^(Railjack|Atomicycle|Operator|Drifter|Bonewidow|Voidrig)$/;
+  // What an ability does that is not a buff to your weapon's own numbers, said in words (wave E round 1).
+  const ABILITY_NOTES = {
+    'Link': 'Link sends the damage Trinity takes to linked enemies; it does not change what her weapons deal.',
+    'Parasitic Link': 'Parasitic Link on an enemy sends part of the damage Nidus takes to it; only the link to an ally raises weapon damage (counted above when ticked).',
+    'Marked For Death': 'Marked For Death passes a share of your next hit on the marked enemy to the enemies around it; the hit itself is not raised.',
+    'Smite': 'Smite strips the target\'s armour and Overguard and deals its own damage; your weapon\'s numbers stay the same.',
+    'Mind Control': 'Mind Control stores the damage dealt to the controlled enemy and lets it out at the end; it does not raise your weapon\'s damage.',
+    'Gloom': 'Gloom slows enemies and gives life steal on hits; it adds no weapon damage.',
+    'Pillage': 'Pillage strips shields and armour; that helps every hit against armoured enemies, but your weapon\'s numbers stay the same.',
+    'Ballistic Battery': 'Ballistic Battery stores gun damage and adds it to one later shot; not counted.',
+    'Hakchum': 'Hakchum makes enemies take more Cold damage only; not counted.',
+    'The Vast Untime': 'The Vast Untime makes enemies take more Void damage only; not counted.',
+    'Paralysis': 'Paralysis makes enemies take more melee damage (counted for melee when ticked).',
+    'Molt': 'Molt Augmented is an arcane that raises Ability Strength, not a weapon buff.'
   };
   const HOW_WORDS = {
     faction: 'counts as faction damage: it multiplies the hit, and damage over time a second time',
@@ -290,53 +362,147 @@
     final: 'its own multiplier on the whole hit',
     instance: 'a second hit worth this share of the whole hit',
     element: 'added like an elemental mod, kept apart from the weapon\'s own elements',
+    vulnerable: 'the enemies it touches take this much more from every hit',
+    headshot: 'more damage on headshots, beside other headshot bonuses',
+    weakPoint: 'more damage on weak points, beside weak point damage mods',
     critFlat: 'critical chance added after the mods',
     critMod: 'critical chance added beside the mods, like Point Strike',
     critDmgMod: 'critical damage added beside the mods, like Vital Sense',
     critDmgFinal: 'critical damage multiplied on top of every other source',
-    speed: 'adds to fire rate and attack speed mods'
+    critMultFlat: 'added to the critical multiplier after the mods',
+    speed: 'adds to fire rate and attack speed mods',
+    multishot: 'adds to multishot mods',
+    statusFlat: 'status chance added after the mods',
+    reload: 'adds to reload speed mods'
   };
-  // [{ ability, helminth, kind ('damage' | 'fireRate' | 'critChance'), amount (0.5 = +50%), how, type, only, assumed, words }].
+  // A row of an ability (its wiki entry's stats, or its Helminth numbers) by a label pattern or a finder.
+  function rowOf(list, find) {
+    if (!find || !Array.isArray(list)) return null;
+    return typeof find === 'function' ? find(list) || null : list.find(r => r && find.test(String(r.label || ''))) || null;
+  }
+  // A row's number at rank 4 (the last given), raised by Ability Strength when it scales with it. % rows as a share.
+  function rowValue(row, strength, side, times) {
+    if (!row) return null;
+    const vals = side === 'max' && Array.isArray(row.maxValues) ? row.maxValues : row.values;
+    if (!Array.isArray(vals) || !vals.length || !Number.isFinite(Number(vals[vals.length - 1]))) return null;
+    let v = Number(vals[vals.length - 1]) * (row.scalesWith === 'strength' ? strength : 1);
+    if (times && Array.isArray(row.times) && row.times.length) v *= Number(row.times[row.times.length - 1]) || 1;
+    return row.unit === '%' ? v / 100 : v;
+  }
+  // One effect of a rule as a buff, from the ability's wiki entry and the build's Ability Strength. null: no number.
+  function ruleBuff(name, eff, m) {
+    const strength = m.stats && Number(m.stats.strength) > 0 ? Number(m.stats.strength) : 1;
+    const own = (m.ability && m.ability.stats) || [], helm = m.helminth && m.ability && m.ability.helminth && Array.isArray(m.ability.helminth.numbers) ? m.ability.helminth.numbers : null;
+    const hr = helm && eff.hrow ? rowOf(helm, eff.hrow) : null;
+    const main = hr || rowOf(own, eff.row);
+    let value = rowValue(main, strength, '', eff.times);
+    if (value == null || !(value > 0)) return null;
+    const capRow = eff.cap ? rowOf(own, eff.cap) : null, cap = capRow ? rowValue(capRow, strength) : null;
+    const clip = v => (cap != null && v > cap ? cap : v);
+    const meleeRow = eff.melee ? rowOf(own, eff.melee) : null, meleeValue = meleeRow ? rowValue(meleeRow, strength, '', eff.times) : null;
+    // (A Sonar-like multiplier row is a factor: x5 is 4 more.)
+    const asBonus = v => (eff.how === 'vulnerable' && main.unit === 'x' ? v - 1 : v);
+    const pointAmount = p => {
+      if (p.row) return clip(rowValue(rowOf(own, p.row), strength) || 0);
+      if (p.max) return clip(rowValue(main, strength, 'max') || 0);
+      if (p.soak) return clip(Math.sqrt(value * p.soak));   // (0.025% x Strength x damage soaked, its square root)
+      if (p.share != null) return asBonus(value) * p.share;
+      return clip(asBonus(value) * (p.x != null ? p.x : 1));
+    };
+    const points = (eff.points || []).map(p => ({ id: p.id, label: p.label, amount: pointAmount(p), type: p.type || eff.type || '' })).filter(p => p.amount > 0);
+    const first = points[0];
+    const out = { id: name + '|' + (eff.key || eff.kind), ability: name, helminth: !!m.helminth, kind: eff.kind, how: eff.how, amount: first ? first.amount : clip(asBonus(value)), type: first ? first.type : eff.type || '',
+      only: eff.only || '', assumed: !!eff.assumed, enemy: !!eff.enemy, words: HOW_WORDS[eff.how] + (eff.words ? '; ' + eff.words : ''), src: WIKI + encodeURIComponent(name.replace(/ /g, '_')).replace(/%27/g, "'") };
+    if (meleeValue > 0) out.amountMelee = clip(meleeValue);
+    if (points.length > 1) { out.points = points; out.point = first.id; }
+    return out;
+  }
+  // [{ id, ability, helminth, kind ('damage' | 'fireRate' | 'critChance' | 'critDamage' | 'multishot' | 'status' |
+  // 'reload'), amount (0.5 = +50%), amountMelee (when melee gets another), how, type, only, assumed, enemy, words,
+  // points [{ id, label, amount, type }] and point (the one chosen) }].
+  // measures: one per ability of the kit, PantheonAbilityMeasures.measure's result with { helminth, ability (its wiki
+  // entry), stats (the build's stats for it: strength ...) }. Without the wiki entry the measure's own numbers are used,
+  // by the rule's way when there is one.
   function abilityBuffs(measures) {
     const out = [];
     for (const m of measures || []) {
-      const name = String((m && m.name) || ''), rule = BUFF_RULES[name] || null;
-      for (const p of (m && m.parts) || []) {
+      if (!m) continue;
+      const name = String(m.name || ''), rule = BUFF_RULES[name] || null;
+      if (rule && m.ability && Array.isArray(m.ability.stats)) {
+        for (const eff of rule) { const b = ruleBuff(name, eff, m); if (b) out.push(b); }
+        continue;
+      }
+      if (!rule && m.ability && Array.isArray(m.ability.stats) && !NOT_FRAMES.test(String(m.ability.frame || ''))) {
+        // An enemy vulnerability without a rule of its own.
+        const strength = m.stats && Number(m.stats.strength) > 0 ? Number(m.stats.strength) : 1;
+        const row = m.ability.stats.find(r => r && r.unit === '%' && VULN_ROW.test(String(r.label || '')) && !NOT_VULN.test(String(r.label || '')));
+        const v = rowValue(row, strength);
+        if (v > 0) {
+          out.push({ id: name + '|vulnerable', ability: name, helminth: !!m.helminth, kind: 'damage', how: 'vulnerable', amount: v, type: '', only: /melee/i.test(row.label) ? 'melee' : '', assumed: true, enemy: true,
+            words: HOW_WORDS.vulnerable + '; how it meets another vulnerability is not said', src: WIKI + encodeURIComponent(name.replace(/ /g, '_')).replace(/%27/g, "'") });
+          continue;
+        }
+      }
+      // The measure's own numbers (no wiki entry given, or an ability without a rule).
+      const pick = kinds => (rule || []).find(e => kinds.indexOf(e.kind) >= 0) || null;
+      for (const p of m.parts || []) {
         if (!p || p.part !== 'Weapon buffs') continue;
         const base = { ability: name, helminth: !!m.helminth };
-        if (p.unit === 'x weapon damage' && Number(p.multiplier) > 1 && (!rule || rule.how !== 'critFlat')) {
-          const how = rule ? rule.how : 'final';
-          out.push(Object.assign(base, { kind: 'damage', amount: Number(p.multiplier) - 1, how: how, type: (rule && rule.type) || '', only: (rule && rule.only) || '', assumed: !rule, words: HOW_WORDS[how] }));
-        } else if (p.unit === 'x fire rate' && Number(p.value) > 1) out.push(Object.assign(base, { kind: 'fireRate', amount: Number(p.value) - 1, how: 'speed', type: '', only: (rule && rule.only) || '', assumed: false, words: HOW_WORDS.speed }));
-        // A critical chance buff is counted only for an ability whose rule says it is flat points; the others stay out
-        // (the measure does not say whether they add or multiply).
-        else if (p.unit === 'critical chance added' && rule && (rule.how === 'critFlat' || rule.how === 'critMod') && Number(p.value) > 0) out.push(Object.assign(base, { kind: 'critChance', amount: Number(p.value), how: rule.how, type: '', only: rule.only || '', assumed: false, words: HOW_WORDS[rule.how] }));
-        // (s57) Critical damage buffs, by the rule of how each adds (Grave Spirit, Electric Shield).
-        else if (p.unit === 'critical damage added' && rule && (rule.how === 'critDmgMod' || rule.how === 'critDmgFinal') && Number(p.value) > 0) out.push(Object.assign(base, { kind: 'critDamage', amount: Number(p.value), how: rule.how, type: '', only: rule.only || '', assumed: false, words: HOW_WORDS[rule.how] }));
+        if (p.unit === 'x weapon damage' && Number(p.multiplier) > 1) {
+          const e = pick(['damage']);
+          if (rule && !e) continue;
+          const how = e ? e.how : 'final';
+          out.push(Object.assign(base, { id: name + '|damage', kind: 'damage', amount: Number(p.multiplier) - 1, how: how, type: (e && e.type) || '', only: (e && e.only) || '', assumed: !e || !!e.assumed, enemy: !!(e && e.enemy), words: HOW_WORDS[how] }));
+        } else if (p.unit === 'x fire rate' && Number(p.value) > 1) {
+          const e = pick(['fireRate']);
+          if (rule && !e) continue;
+          out.push(Object.assign(base, { id: name + '|fireRate', kind: 'fireRate', amount: Number(p.value) - 1, how: 'speed', type: '', only: (e && e.only) || '', assumed: !!(e && e.assumed), enemy: false, words: HOW_WORDS.speed }));
+        }
+        // A critical buff is counted only for an ability whose rule says how it adds.
+        else if (p.unit === 'critical chance added' && Number(p.value) > 0) { const e = pick(['critChance']); if (e) out.push(Object.assign(base, { id: name + '|critChance', kind: 'critChance', amount: Number(p.value), how: e.how, type: '', only: e.only || '', assumed: !!e.assumed, enemy: !!e.enemy, words: HOW_WORDS[e.how] })); }
+        else if (p.unit === 'critical damage added' && Number(p.value) > 0) { const e = pick(['critDamage']); if (e) out.push(Object.assign(base, { id: name + '|critDamage', kind: 'critDamage', amount: Number(p.value), how: e.how, type: '', only: e.only || '', assumed: !!e.assumed, enemy: !!e.enemy, words: HOW_WORDS[e.how] })); }
       }
     }
     return out;
   }
+  // What the kit's abilities do that is not a weapon buff, in words: [{ ability, words }].
+  function abilityNotes(names) {
+    const out = [];
+    for (const n of names || []) if (ABILITY_NOTES[n] && !out.some(x => x.ability === n)) out.push({ ability: n, words: ABILITY_NOTES[n] });
+    return out;
+  }
+  // A buff's amount and type at the point chosen, for melee or not.
+  function buffAt(b, melee) {
+    const p = b && Array.isArray(b.points) ? b.points.find(x => x.id === b.point) || b.points[0] : null;
+    const amount = p ? p.amount : melee && b.amountMelee > 0 ? b.amountMelee : b.amount;
+    return { amount: Number(amount), type: (p && p.type) || b.type || '' };
+  }
   // The buffs that are switched on, as the weapon maths' outside sums. opts.melee: the weapon swings (a buff for
-  // melee alone is left out for a gun). Faction buffs add to one another, final ones multiply one another, and the
-  // two multiply; base ones add to the damage mods; fire rate buffs add up like fire rate mods.
+  // melee alone is left out for a gun). Faction buffs add to one another, final ones and vulnerabilities multiply one
+  // another, and all multiply; base ones add to the damage mods; speed, multishot and reload add up like their mods.
   function buffSum(buffs, opts) {
     const melee = !!(opts && opts.melee);
-    let faction = 0, mult = 1, rate = 0, base = 0, crit = 0, critMod = 0, critDmg = 0, critDmgFinal = 1, physical = 0;
+    let faction = 0, mult = 1, rate = 0, base = 0, crit = 0, critMod = 0, critDmg = 0, critDmgFinal = 1, physical = 0, multishot = 0, status = 0, reload = 0, critFlat = 0, head = 0, weak = 0;
     const extra = {};
     for (const b of buffs || []) {
-      if (!b || !b.on || !(Number(b.amount) > 0)) continue;
+      if (!b || !b.on) continue;
       if (b.only === 'melee' && !melee) continue;
       if (b.only === 'gun' && melee) continue;
-      const a = Number(b.amount);
+      const at = buffAt(b, melee), a = at.amount;
+      if (!(a > 0)) continue;
       if (b.kind === 'fireRate') rate += a;
+      else if (b.kind === 'multishot') multishot += a;
+      else if (b.kind === 'status') status += a;
+      else if (b.kind === 'reload') reload += a;
       else if (b.kind === 'critChance') { if (b.how === 'critMod') critMod += a; else crit += a; }
-      else if (b.kind === 'critDamage') { if (b.how === 'critDmgFinal') critDmgFinal *= 1 + a; else critDmg += a; }
+      else if (b.kind === 'critDamage') { if (b.how === 'critDmgFinal') critDmgFinal *= 1 + a; else if (b.how === 'critMultFlat') critFlat += a; else critDmg += a; }
       else if (b.kind === 'damage') {
         if (b.how === 'faction') faction += a;
         else if (b.how === 'physical') physical += a;   // (s57) every physical type, like IPS mods (Phoenix Talons)
         else if (b.how === 'base') base += a;
-        else if ((b.how === 'instance' || b.how === 'element') && b.type) { const k = (b.how === 'instance' ? 'extra' : 'elem') + b.type; extra[k] = (extra[k] || 0) + a; }
+        else if (b.how === 'headshot') head += a;
+        else if (b.how === 'weakPoint') weak += a;
+        else if ((b.how === 'instance' || b.how === 'element') && at.type) { const k = (b.how === 'instance' ? 'extra' : 'elem') + at.type; extra[k] = (extra[k] || 0) + a; }
         else mult *= 1 + a;
       }
     }
@@ -345,10 +511,16 @@
     if (faction > 0) out.dotExtra = faction;
     if (base > 0) out.damage = base;
     if (rate > 0) out.fireRate = rate;
+    if (multishot > 0) out.multishot = multishot;
+    if (status > 0) out.statusChanceFlat = status;
+    if (reload > 0) out.reloadSpeed = reload;
     if (crit > 0) out.critChanceFlat = crit;
     if (critMod > 0) out.critChance = critMod;
     if (critDmg > 0) out.critDamage = critDmg;
     if (critDmgFinal > 1) out.critDamageFinal = critDmgFinal - 1;
+    if (critFlat > 0) out.critMultiplierFlat = critFlat;
+    if (head > 0) out.headshotDamage = head;
+    if (weak > 0) out.weakPointDamage = weak;
     if (physical > 0) out.physicalAll = physical;
     for (const k of Object.keys(extra)) out[k] = extra[k];
     return out;
@@ -373,7 +545,7 @@
     return list.slice().sort(byName);
   }
 
-  const api = { cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, buffSum: buffSum, BUFF_RULES: BUFF_RULES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  const api = { cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

@@ -530,7 +530,16 @@
     // Mine, Shockwave Actuators, Anti-Grav Grenade). Cordon is named as one that does not. Null Audit is on the list
     // but only for a copied Eximus aura's damage, which depends on the enemy, so it does not carry it here.
     bondCarriers: ['Coolant Leak', 'Vaporize', 'Arc Coil', 'Electro Pulse', 'Fatal Attraction', 'Molecular Conversion', 'Crowd Dispersion', 'Aerial Prospectus', 'Equilibrium Audit',
-      'Focused Prospectus', 'Reflex Denial', 'Repo Audit', 'Synergized Prospectus', 'Whiplash Mine', 'Shockwave Actuators', 'Anti-Grav Grenade'] };
+      'Focused Prospectus', 'Reflex Denial', 'Repo Audit', 'Synergized Prospectus', 'Whiplash Mine', 'Shockwave Actuators', 'Anti-Grav Grenade'],
+    // (Wave E round 1) How often each carrier deals damage or applies a status, in seconds, from its own wiki page (read
+    // 2026-12-18), and what has to happen first. The stacks last 20 s, so a carrier that goes off at least every 20 s
+    // keeps the Manifold Bond kinds up the whole time, a slower one for 20 s of every turn (Equilibrium Audit: 20 of 30).
+    // Shockwave Actuators: 10 s at its top rank. Fatal Attraction gives no number (it grows with the enemies left alive):
+    // taken as 10 s, assumed.
+    bondEvery: { 'Coolant Leak': [10, 'two or more enemies within 10 m'], 'Vaporize': [10, ''], 'Arc Coil': [1, ''], 'Electro Pulse': [5, 'only while enemies attack you'],
+      'Fatal Attraction': [10, 'two or more enemies; its wait is not given, 10 s assumed'], 'Molecular Conversion': [20, ''], 'Crowd Dispersion': [15, 'two or more enemies in range'],
+      'Aerial Prospectus': [10, ''], 'Equilibrium Audit': [30, ''], 'Focused Prospectus': [15, ''], 'Reflex Denial': [10, 'enemies hitting the shield'], 'Repo Audit': [20, 'an enemy in sight'],
+      'Synergized Prospectus': [10, ''], 'Whiplash Mine': [20, 'you attack with enemies near'], 'Shockwave Actuators': [10, 'you attack with an enemy near'], 'Anti-Grav Grenade': [20, 'you attack with enemies near'] } };
   // The Syndicate radial effects: the kind of status each inflicts (null: none), and the weapon names that carry one.
   const SYNDICATE_EFFECTS = { Justice: null, Truth: 'Gas', Entropy: 'Magnetic', Sequence: 'Radiation', Blight: 'Viral', Purity: 'Corrosive' };
   const SYNDICATE_WEAPONS = { Vaykor: 'Justice', Telos: 'Truth', Synoid: 'Entropy', Secura: 'Sequence', Rakta: 'Blight', Sancti: 'Purity' };
@@ -603,6 +612,13 @@
       }
       else notes.push('Manifold Bond makes your companion\'s damaging precepts inflict every damage type on its weapon. Pantheon could not read that weapon\'s build here, so nothing is counted for it.');
     }
+    // (Wave E round 1) How long the Manifold Bond kinds are kept up: the quickest carrier against the 20 s the stacks last.
+    let bond = null;
+    if (pets.indexOf('Manifold Bond') >= 0 && carriers.length) {
+      const timed = carriers.map(n => ({ n, e: IMPETUS.bondEvery[n] || [20, 'not known, 20 s assumed'] })).sort((x, y) => x.e[0] - y.e[0]), best = timed[0];
+      bond = { carrier: best.n, every: best.e[0], when: best.e[1], uptime: Math.min(1, IMPETUS.seconds / best.e[0]) };
+      notes.push('Manifold Bond\'s stacks last ' + IMPETUS.seconds + ' s; ' + best.n + ' goes off every ' + best.e[0] + ' s' + (best.e[1] ? ' (' + best.e[1] + ')' : '') + ', so they are kept up ' + (bond.uptime >= 1 ? 'all the time' : Math.round(bond.uptime * 100) + '% of the time') + ' while it can go off.');
+    }
     if (pets.indexOf('Null Audit') >= 0) notes.push('Null Audit adds a stack only from a copied Blitz, Volatile or Jade Light Eximus aura, which depends on the enemy: not counted.');
     // Syndicate radial effects on the loadout's weapons.
     for (const s of o.syndicate || []) {
@@ -610,7 +626,10 @@
       else notes.push(s.effect + ' (' + s.from + ') deals Blast damage and stuns, but inflicts no Blast status, so it adds no stack.');
     }
     const kinds = ALL.filter(k => by[k]);
-    return { kinds, by, count: Math.min(IMPETUS.most, kinds.length), seconds: IMPETUS.seconds, notes };
+    // (The kinds only Manifold Bond gives count for the share of the time they are kept up.)
+    const bondOnly = kinds.filter(k => /^Manifold Bond/.test(by[k])).length;
+    const average = Math.min(IMPETUS.most, kinds.length - bondOnly + bondOnly * (bond ? bond.uptime : 1));
+    return { kinds, by, count: Math.min(IMPETUS.most, kinds.length), average: Math.round(average * 100) / 100, bond, seconds: IMPETUS.seconds, notes };
   }
   // The stats for one ability: the build's, plus what counts only for its key (Precision Intensify: the 4th ability).
   function statsForKey(built, key) {

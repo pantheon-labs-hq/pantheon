@@ -260,32 +260,38 @@ function frameSavedBuildsSection(onOpen) {
 
 // The buffs this Warframe's abilities give its own exalted weapons, on the build on the bench (plan 28, s52): worked
 // out once per build, each off until ticked (frameForge.buffsOn, by ability and kind). The same rule and the same
-// simplification as on a loadout's weapon: a damage buff is a multiplier on the whole hit.
+// rules as on a loadout's weapon (PantheonLoadout.BUFF_RULES); a buff with a low and a high point keeps the one picked
+// (frameForge.buffPoints, by the buff's id).
 const frameForgeBuffCache = { key: '', list: [] };
 function frameForgeAbilityBuffs(idx, f) {
   if (typeof PantheonLoadout === 'undefined' || typeof PantheonAbilityMeasures === 'undefined' || !wiki || !wiki.abilities || !f) return [];
   const key = JSON.stringify([f.id, frameForge.mods, frameForge.aura, frameForge.exilus, frameForge.arcanes, frameForge.shards, frameForge.helminth, frameForge.invigorations]);
   if (frameForgeBuffCache.key !== key) {
-    let list = [];
+    let list = [], kitNames = [];
     try {
       const b = frameForgeEngineBuild(idx), built = PantheonFramePlanner.measure(framePlannerCtx(f), b).detail.abilityStats;
       const kit = PantheonKitSynergy.kitOf(PantheonAbilities, wiki.abilities, f.name, b.helminth).filter(k => k.ability && !k.ability.missing);
       // (s57) Each ability with its own slot's bonuses (Precision Intensify: the 4th).
-      list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth })));
+      list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth, ability: k.ability, stats: PantheonAbilities.statsForKey(built, k.key) })));
+      kitNames = kit.map(k => k.ability.name).filter(Boolean);
     } catch (e) { list = []; }
-    frameForgeBuffCache.key = key; frameForgeBuffCache.list = list;
+    frameForgeBuffCache.key = key; frameForgeBuffCache.list = list; frameForgeBuffCache.names = kitNames;
   }
-  const on = frameForge.buffsOn || {};
+  const on = frameForge.buffsOn || {}, points = frameForge.buffPoints || {};
   // (s57) With what the Focus school gives the Warframe's own weapons (exalted ones): ticks like the ability buffs.
   const focus = typeof frameFocusWeaponBuffs === 'function' ? frameFocusWeaponBuffs() : [];
-  return frameForgeBuffCache.list.concat(focus).map(b => Object.assign({}, b, { on: !!on[b.ability + '|' + b.kind] }));
+  const keyOf = b => b.id || b.ability + '|' + b.kind;
+  return frameForgeBuffCache.list.concat(focus).map(b => Object.assign({}, b, { on: !!on[keyOf(b)] }, b.points && points[keyOf(b)] ? { point: points[keyOf(b)] } : {}));
 }
 function frameForgeBuffTicks(idx, f, redraw) {
   const buffs = frameForgeAbilityBuffs(idx, f);
   if (!buffs.length) return null;
-  return el('p', { class: 'dim bench-note' }, 'Ability buffs, counted only while ticked: ', ...buffs.map(b => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: b.on ? 'checked' : null, 'aria-label': 'Count ' + b.ability,
-    onchange: () => { const k = b.ability + '|' + b.kind; frameForge.buffsOn = Object.assign({}, frameForge.buffsOn || {}); frameForge.buffsOn[k] = !frameForge.buffsOn[k]; redraw(); } }),
-    ' ' + (typeof forgeLoadoutBuffText === 'function' ? forgeLoadoutBuffText(b) : b.ability))), ' Each is counted the way the game applies it; one marked "assumed" has no rule of its own yet and is taken as a multiplier on the whole hit.');
+  return el('div', { class: 'dim bench-note' }, 'Ability buffs, counted only while ticked: ', ...buffs.map(b => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: b.on ? 'checked' : null, 'aria-label': 'Count ' + b.ability,
+    onchange: () => { const k = b.id || b.ability + '|' + b.kind; frameForge.buffsOn = Object.assign({}, frameForge.buffsOn || {}); frameForge.buffsOn[k] = !frameForge.buffsOn[k]; redraw(); } }),
+    ' ' + (typeof forgeLoadoutBuffText === 'function' ? forgeLoadoutBuffText(b) : b.ability),
+    typeof forgeBuffPointPick === 'function' ? forgeBuffPointPick(b, id => { frameForge.buffPoints = Object.assign({}, frameForge.buffPoints || {}); frameForge.buffPoints[b.id] = id; redraw(); }) : null)),
+    ' Each is counted the way the game applies it; where an ability gives more at one moment than another, pick the moment. One marked "assumed" is counted in a way its wiki page does not spell out.',
+    typeof forgeBuffNotes === 'function' ? forgeBuffNotes(frameForgeBuffCache.names) : null);
 }
 
 function renderFrameForge() {

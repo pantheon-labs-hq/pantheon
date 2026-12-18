@@ -301,16 +301,35 @@ function forgeLoadoutAbilityBuffs(idx) {
     forgeLoadoutBuffCache.frame = { name: fr.name, health: Number(fsStats.health) || 0, shields: Number(fsStats.shields != null ? fsStats.shields : fsStats.shield) || 0, armor: Number(fsStats.armor) || 0, energy: Number(fsStats.energy) || 0 };
     const kit = PantheonKitSynergy.kitOf(PantheonAbilities, wiki.abilities, fr.frame.name, b.helminth).filter(k => k.ability && !k.ability.missing);
     // (s57) Each ability with its own slot's bonuses (Precision Intensify: the 4th).
-    list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth })));
+    list = PantheonLoadout.abilityBuffs(kit.map(k => Object.assign(PantheonAbilityMeasures.measure(k.ability, PantheonAbilities.statsForKey(built, k.key), { helminth: !!k.helminth, share: 1 }), { helminth: !!k.helminth, ability: k.ability, stats: PantheonAbilities.statsForKey(built, k.key) })));
+    forgeLoadoutBuffCache.names = kit.map(k => k.name || (k.ability && k.ability.name) || '').filter(Boolean);
   } catch (e) { list = []; }
   forgeLoadoutBuffCache.key = key; forgeLoadoutBuffCache.list = list;
   return list;
 }
+// (Wave E round 1) A buff in words, at the point chosen (Amp's loud or quiet fight ...), with what melee gets when that differs.
 function forgeLoadoutBuffText(b) {
-  const pct = '+' + Math.round(b.amount * 100) + '%';
-  const what = b.kind === 'fireRate' ? pct + ' fire rate and attack speed' : b.kind === 'critChance' ? pct + ' critical chance' : b.how === 'physical' ? pct + ' physical damage (Impact, Puncture and Slash)' : b.how === 'instance' || b.how === 'element' ? pct + ' ' + b.type + ' damage'
-    : b.how === 'base' ? pct + ' damage' : '×' + (Math.round((1 + b.amount) * 100) / 100) + ' weapon damage';
-  return b.ability + (b.helminth ? ' (Helminth)' : '') + ': ' + what + (b.words ? ' (' + (b.assumed ? 'assumed: ' : '') + b.words + (b.only === 'melee' ? '; melee only' : '') + ')' : '');
+  const at = typeof PantheonLoadout !== 'undefined' && PantheonLoadout.buffAt ? PantheonLoadout.buffAt(b, false) : { amount: b.amount, type: b.type };
+  const pct = '+' + Math.round(at.amount * 100) + '%';
+  const what = b.kind === 'fireRate' ? pct + (b.only === 'melee' ? ' attack speed' : b.only === 'gun' ? ' fire rate' : ' fire rate and attack speed') : b.kind === 'critChance' ? pct + ' critical chance'
+    : b.kind === 'critDamage' ? (b.how === 'critMultFlat' ? '+' + (Math.round(at.amount * 100) / 100) + 'x critical multiplier' : pct + ' critical damage') : b.kind === 'multishot' ? pct + ' multishot' : b.kind === 'status' ? pct + ' status chance'
+    : b.kind === 'reload' ? pct + ' reload speed' : b.how === 'physical' ? pct + ' physical damage (Impact, Puncture and Slash)' : b.how === 'instance' || b.how === 'element' ? pct + ' ' + at.type + ' damage'
+    : b.how === 'base' ? pct + ' damage' : b.how === 'headshot' ? pct + ' headshot damage' : b.how === 'weakPoint' ? pct + ' weak point damage' : b.how === 'vulnerable' ? 'enemies take ' + pct + ' damage' : '×' + (Math.round((1 + at.amount) * 100) / 100) + ' weapon damage';
+  const melee = b.amountMelee > 0 && !b.points ? ' (' + Math.round(b.amountMelee * 100) + '% on melee)' : '';
+  return b.ability + (b.helminth ? ' (Helminth)' : '') + ': ' + what + melee + (b.words ? ' (' + (b.assumed ? 'assumed: ' : '') + b.words + (b.only === 'melee' ? '; melee only' : b.only === 'gun' ? '; guns only' : '') + ')' : '');
+}
+// (Wave E round 1) The picker for a buff with a low and a high point; onpick(id) keeps the choice.
+function forgeBuffPointPick(b, onpick) {
+  if (!b || !Array.isArray(b.points) || b.points.length < 2) return null;
+  const s = el('select', { class: 'field lo-buff-point', 'aria-label': b.ability + ': which moment to count' }, ...b.points.map(p => el('option', { value: p.id }, p.label)));
+  s.value = b.point || b.points[0].id;
+  s.addEventListener('change', () => onpick(s.value));
+  return s;
+}
+// (Wave E round 1) What the Warframe's abilities do that is not a weapon buff (Link, Marked For Death ...), in words.
+function forgeBuffNotes(names) {
+  const n = typeof PantheonLoadout !== 'undefined' && PantheonLoadout.abilityNotes ? PantheonLoadout.abilityNotes(names) : [];
+  return n.length ? el('ul', { class: 'dim lo-buff-notes' }, ...n.map(x => el('li', {}, x.words))) : null;
 }
 // (s57) What the loadout's Focus school gives the Warframe, its abilities and its weapons (the ways you have unlocked),
 // for the Focus slot's side panel.
@@ -350,11 +369,13 @@ function forgeLoadoutGaveBox(idx) {
   if (!sets.length) lines.push(el('li', { class: 'dim' }, 'No set mods on the other gear of this loadout.'));
   const buffs = forge.abilityBuffs || [];
   const ticks = buffs.map((b, i) => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: b.on ? 'checked' : null, 'aria-label': 'Count ' + b.ability,
-    onchange: () => { forge.abilityBuffs = forge.abilityBuffs.map((x, j) => (j === i ? Object.assign({}, x, { on: !x.on }) : x)); forgeOpenTab = 'build'; redrawForge(); } }), ' ' + forgeLoadoutBuffText(b)));
+    onchange: () => { forge.abilityBuffs = forge.abilityBuffs.map((x, j) => (j === i ? Object.assign({}, x, { on: !x.on }) : x)); forgeOpenTab = 'build'; redrawForge(); } }), ' ' + forgeLoadoutBuffText(b),
+    forgeBuffPointPick(b, id => { forge.abilityBuffs = forge.abilityBuffs.map((x, j) => (j === i ? Object.assign({}, x, { point: id }) : x)); forgeOpenTab = 'build'; redrawForge(); })));
   return el('div', { class: 'lo-gave', role: 'note' },
     el('b', {}, 'Counted from ' + (g.loadout ? 'the loadout “' + g.loadout + '”' : 'the loadout') + ':'), el('ul', { class: 'lo-extra' }, ...lines),
     buffs.length ? el('div', {}, el('span', { class: 'dim' }, 'Ability buffs of its Warframe, counted only while ticked (the Arsenal\'s own numbers never include them): '), ...ticks,
-      el('p', { class: 'dim' }, 'Each buff is counted the way the game applies it, said in brackets. One marked "assumed" has no rule of its own in Pantheon yet and is taken as a multiplier on the whole hit: its real gain can be smaller.')) : null);
+      el('p', { class: 'dim' }, 'Each buff is counted the way the game applies it, said in brackets. Where an ability gives more at one moment than another, pick the moment to count. One marked "assumed" is counted in a way its wiki page does not spell out: its real gain can differ.'),
+      forgeBuffNotes(forgeLoadoutBuffCache.names)) : null);
 }
 // On the Loadout tab: what a weapon's mod screen will count from the rest of the loadout.
 function forgeLoadoutSummary(idx) {
