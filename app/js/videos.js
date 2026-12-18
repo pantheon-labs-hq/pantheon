@@ -64,6 +64,12 @@ function videosPost(path, data, done, form) {
   return vids.posting;
 }
 
+// (BH3-065) Enter in a box does what its button does.
+function videosOnEnter(input, fn) {
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fn(); } });
+  return input;
+}
+
 // ---------- Forms that survive a redraw (BH3-011) ----------
 function videosForm(id) { return vids.forms[id] || (vids.forms[id] = { values: {}, open: false, problem: '' }); }
 // An input whose value (or checked state) is kept in the form's record while the player types.
@@ -217,7 +223,8 @@ function videosRow(v, own) {
   const V = PantheonVideos;
   const thumb = videosThumb(v.id);
   const tags = v.tags.map(t => el('span', { class: 'vid-tag' + (v.own.indexOf(t) >= 0 ? ' vid-tag-own' : ''), title: v.own.indexOf(t) >= 0 ? 'Your tag on this video' : 'The channel\'s tag' }, V.tagLabel(t, own)));
-  const sugg = V.suggest(v.title, v.own, (((vids.data.mine || {})[v.id]) || {}).declined).map(s => el('span', { class: 'vid-sugg' },
+  // (BH3-066) No suggestion of a tag the video already shows (its own or its channel's).
+  const sugg = V.suggest(v.title, v.tags, (((vids.data.mine || {})[v.id]) || {}).declined).map(s => el('span', { class: 'vid-sugg' },
     'The title says "' + s.word + '": ',
     el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosSetVideoTags(v, v.own.concat([s.tag])) }, 'Tag as ' + V.tagLabel(s.tag, own)),
     ' ', el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', 'aria-label': 'Not ' + V.tagLabel(s.tag, own), onclick: () => videosDecline(v, s.tag) }, 'No')));
@@ -251,13 +258,20 @@ function videosTagEditor(kind, id, have, own) {
     const c = videosInput(form, 'tag-' + t.id, { type: 'checkbox', value: t.id }, have.indexOf(t.id) >= 0);
     return el('label', { class: 'vid-tagpick' }, c, ' ' + t.label);
   });
-  const extra = videosInput(form, 'extra', { class: 'field field-small', type: 'text', maxlength: '24', placeholder: 'A tag of your own', 'aria-label': 'A tag of your own' });
+  const extra = videosInput(form, 'extra', { class: 'field field-small', type: 'text', maxlength: '24', placeholder: 'Tags of your own (commas between)', 'aria-label': 'Tags of your own, with commas between' });
+  videosOnEnter(extra, () => save());   // (BH3-065)
   const save = () => {
     // (BH3-007) Tags the box has no checkbox for are kept, not dropped.
     const offered = boxes.map(b => b.querySelector('input').value);
     const tags = have.filter(t => offered.indexOf(t) < 0).concat(boxes.map(b => b.querySelector('input')).filter(c => c.checked).map(c => c.value));
-    if (extra.value.trim()) tags.push(extra.value);
-    videosPost('/api/videos/tags', { kind, id, tags }, 'Tags saved.', form);
+    // (BH3-064) Commas separate tags; one that cannot be a tag is said, and nothing is saved until it is fixed.
+    const typed = V.ownTagsFrom(extra.value);
+    if (typed.refused.length) {
+      const f = videosForm(form); f.problem = 'A tag can have letters, digits and "-" only (24 at most): ' + typed.refused.map(t => '"' + t + '"').join(', ') + '. Change it and save again.'; f.open = true;
+      videosRedraw();
+      return;
+    }
+    videosPost('/api/videos/tags', { kind, id, tags: tags.concat(typed.tags) }, 'Tags saved.', form);
   };
   return videosDetails(form, { class: 'vid-tagbox' }, el('summary', {}, kind === 'channel' ? 'Tags for this channel' : 'Tags'),
     el('div', { class: 'vid-tagpicks' }, ...boxes), el('div', { class: 'chip-row' }, extra,
@@ -347,7 +361,7 @@ function videosCreatorAddSection() {
   const boxes = V.CREATOR_TAGS.filter(t => t.id !== 'official').map(t => { const b = videosInput(F, 'tag-' + t.id, { type: 'checkbox', value: t.id }); return { b, label: el('label', {}, b, ' ' + t.label) }; });
   const add = () => videosPost('/api/videos/creator-add', { link: link.value, name: name.value, about: about.value, tags: boxes.filter(x => x.b.checked).map(x => x.b.value) }, 'Added to the list of creators.', F);
   return videosDetails(F, { class: 'card section' }, el('summary', {}, el('strong', {}, 'Add a creator of your own')),
-    el('div', { class: 'chip-row' }, link, name), el('div', { class: 'chip-row' }, about),
+    el('div', { class: 'chip-row' }, videosOnEnter(link, add), videosOnEnter(name, add)), el('div', { class: 'chip-row' }, videosOnEnter(about, add)),
     el('div', { class: 'vid-tagpicks' }, ...boxes.map(x => x.label)),
     el('div', { class: 'chip-row' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem(F),
     el('p', { class: 'dim' }, 'Without your YouTube key, give the channel\'s id (it starts with UC; "Where do I find a channel id?" on Follow and add says how) and a name.'));
@@ -409,7 +423,7 @@ function videosKeySection() {
       el('li', {}, 'Safer: on the key\'s page, under "API restrictions", allow only the YouTube Data API v3.'),
       el('li', {}, 'Paste it below and click Save.')),
     el('p', { class: 'dim' }, 'It costs nothing: a key gets 10,000 units a day, and Pantheon uses one or two per channel per hour (100 channels is about 2,400 a day). The key stays on this PC and is sent only to YouTube\'s data service. Using it, you agree to ', link('https://developers.google.com/youtube/terms/api-services-terms-of-service', 'YouTube\'s API Services Terms'), '.'),
-    el('div', { class: 'chip-row' }, box, el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
+    el('div', { class: 'chip-row' }, videosOnEnter(box, save), el('button', { class: 'btn btn-secondary', type: 'button', onclick: save }, 'Save'),
       d.keySet ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: remove }, 'Remove the key') : null), videosFormProblem('key'));
   if (!d.keySet || refusal || (vids.forms.key && vids.forms.key.problem)) sec.open = true;
   return sec;
@@ -432,7 +446,7 @@ function videosFollowTab() {
   return [
     videosKeySection(),
     el('section', { class: 'card section' }, el('h2', {}, 'Follow a channel'),
-      el('div', { class: 'chip-row' }, link, el('button', { class: 'btn btn-secondary', type: 'button', onclick: follow }, 'Follow')), videosFormProblem('follow'),
+      el('div', { class: 'chip-row' }, videosOnEnter(link, follow), el('button', { class: 'btn btn-secondary', type: 'button', onclick: follow }, 'Follow')), videosFormProblem('follow'),
       el('details', { class: 'diff' }, el('summary', {}, 'Where do I find a channel id?'),
         el('p', {}, 'With your YouTube key, a channel\'s @name or its link is enough. Without the key, Pantheon needs the channel\'s id, which starts with UC and is 24 letters and digits long: an @name link does not hold it, and Pantheon does not read YouTube\'s pages to find it (YouTube\'s terms do not allow that).'),
         el('ol', {}, el('li', {}, 'Open the channel on YouTube in your browser.'),
@@ -442,7 +456,7 @@ function videosFollowTab() {
         el('p', { class: 'dim' }, 'A link of the form youtube.com/channel/UC… works as it is.'))),
     el('section', { class: 'card section' }, el('h2', {}, 'Add one video'),
       el('p', { class: 'dim' }, 'For a video from a channel you don\'t follow, or one older than a channel\'s latest. Pantheon asks YouTube once for its title and creator.'),
-      el('div', { class: 'chip-row' }, vlink, el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem('add')),
+      el('div', { class: 'chip-row' }, videosOnEnter(vlink, add), el('button', { class: 'btn btn-secondary', type: 'button', onclick: add }, 'Add')), videosFormProblem('add')),
     el('section', { class: 'section' }, el('h2', {}, 'Channels you follow (' + (d.channels || []).length + ')'),
       el('p', {}, videosChecksSwitch(), ' ', el('button', { class: 'btn btn-quiet', type: 'button', disabled: d.job && d.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, 'Checking the channels now.') }, 'Check now')),
       videosChecksLine(),

@@ -96,4 +96,55 @@
     vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false };
     return true;
   }));
+
+  // fetch stubbed to record the page's posts and answer ok.
+  const withPosts = fn => async () => {
+    const had = window.fetch, posts = [];
+    window.fetch = async (path, o) => { posts.push({ path, body: JSON.parse(o.body) }); return { status: 200, json: async () => ({ ok: true }) }; };
+    try { return await fn(posts); } finally { window.fetch = had; vids.forms = {}; }
+  };
+  const video = { id: 'Fixture0101', title: 'Made-up Devstream 999', publishedAt: Date.UTC(2026, 11, 15), channelId: CH1, author: 'Made-up Builds Channel', added: false };
+
+  T('Videos BH3-064: tags of one\'s own are split on commas; one that cannot be a tag is said beside the box and nothing is saved', withStub(async () => {
+    let seen = null;
+    await withPosts(async posts => {
+      answer = list({ videos: [video] });
+      let box = mount('all'); await vids.loading;
+      const extra = box.querySelector('input[aria-label="Tags of your own, with commas between"]');
+      extra.value = 'boss fights!'; extra.dispatchEvent(new Event('input'));
+      Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Save tags').click();
+      const problem = box.querySelector('.vid-form-problem');
+      const before = posts.length;
+      box = document.getElementById('videosTestBox');
+      const extra2 = box.querySelector('input[aria-label="Tags of your own, with commas between"]');
+      extra2.value = 'Boss Fights, made-up'; extra2.dispatchEvent(new Event('input'));
+      Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Save tags').click();
+      await vids.posting;
+      seen = [before, !!problem && /boss fights!/.test(problem.textContent), posts.length && posts[0].body.tags];
+    })();
+    eq(seen, [0, true, ['boss-fights', 'made-up']]);
+    return true;
+  }));
+
+  T('Videos BH3-065: Enter in a box does what its button does (here: Follow)', withStub(async () => {
+    let seen = null;
+    await withPosts(async posts => {
+      answer = list();
+      const box = mount('follow'); await vids.loading;
+      const input = box.querySelector('input[aria-label="Channel link, @name or id"]');
+      input.value = 'UCzzzzzzzzzzzzzzzzzzzz09'; input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await vids.posting;
+      seen = posts.map(p => [p.path, p.body.link]);
+    })();
+    eq(seen, [['/api/videos/follow', 'UCzzzzzzzzzzzzzzzzzzzz09']]);
+    return true;
+  }));
+
+  T('Videos BH3-066: no "Tag as" suggestion for a tag the video already shows from its channel', withStub(async () => {
+    answer = list({ videos: [video], channels: [{ id: CH1, title: 'Made-up Builds Channel', tags: ['news'], starter: false, checkedAt: 1, okAt: 1, problem: '', backoffUntil: 0, count: 1 }] });
+    const box = mount('all'); await vids.loading;
+    eq(Array.from(box.querySelectorAll('.vid-sugg button')).map(b => b.textContent).filter(t => /^Tag as/.test(t)), []);
+    return true;
+  }));
 })(window.PantheonTest);

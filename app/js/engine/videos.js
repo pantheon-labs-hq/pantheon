@@ -82,6 +82,18 @@
     for (const t of cleanTags(own, MAX_OWN_TAGS)) if (!out.some(x => x.id === t)) out.push({ id: t, label: t.charAt(0).toUpperCase() + t.slice(1).replace(/-/g, ' '), own: true });
     return out;
   }
+  // (BH3-064) What the player typed as tags of their own: commas separate tags; each is made a tag id (lower case,
+  // spaces to '-'). { tags, refused }: refused holds what cannot be a tag (letters, digits and '-' only, 24 at most).
+  function ownTagsFrom(text) {
+    const tags = [], refused = [];
+    for (const part of String(text == null ? '' : text).split(',')) {
+      const raw = part.trim();
+      if (!raw) continue;
+      const id = tagId(raw);
+      if (okTag(id)) { if (tags.indexOf(id) < 0) tags.push(id); } else refused.push(raw);
+    }
+    return { tags, refused };
+  }
   function tagLabel(id, own) { const t = allTags(own).find(x => x.id === id); return t ? t.label : id; }
 
   // Tags a title suggests, each once, with the word that matched: [{ tag, word }]. Tags the video already has are left
@@ -255,6 +267,6 @@
     return t.toUpperCase();
   }
 
-  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
+  global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, ownTagsFrom, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
     thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts, settleCreatorFilter, settleVideoFilter, nextCheckSoon };
 })(typeof window !== 'undefined' ? window : globalThis);
