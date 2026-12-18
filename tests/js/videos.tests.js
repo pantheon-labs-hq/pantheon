@@ -1,0 +1,101 @@
+// Tests for the Videos app's rules (app/js/engine/videos.js, plan 58): reading a pasted YouTube link, tags in two
+// dimensions (the channel's and the video's own), title-word suggestions, the filters and one creator's videos by type.
+// Made-up channels and videos only.
+'use strict';
+
+(function (T) {
+  const V = window.PantheonVideos;
+  const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' is not ' + JSON.stringify(b)); };
+  const CH1 = 'UCzzzzzzzzzzzzzzzzzzzz01', CH2 = 'UCzzzzzzzzzzzzzzzzzzzz02';
+  const DAY = 86400000, NOW = Date.UTC(2026, 11, 18, 12);
+  const videos = [
+    { id: 'Fixture0001', title: 'Best Made-up Frame Build for Steel Path', publishedAt: NOW - 8 * DAY, channelId: CH1, author: 'Builds' },
+    { id: 'Fixture0002', title: 'Patch Notes Explained: Made-up Update 99', publishedAt: NOW - 6 * DAY, channelId: CH1, author: 'Builds' },
+    { id: 'Fixture0003', title: 'How to farm Made-up Resource (Beginner Guide)', publishedAt: NOW - 4 * DAY, channelId: CH1, author: 'Builds' },
+    { id: 'Fixture0004', title: 'Just Hanging Out', publishedAt: NOW - 2 * 3600000, channelId: CH1, author: 'Builds' },
+    { id: 'Fixture0101', title: 'Made-up Devstream 999', publishedAt: NOW - 3 * DAY, channelId: CH2, author: 'Studio' },
+    { id: 'Fixture0201', title: 'Made-up Fashion Frame Contest', publishedAt: NOW - 40 * DAY, channelId: '', author: 'Fashion', added: true }
+  ];
+  const store = {
+    channels: [{ id: CH1, title: 'Made-up Builds Channel', tags: ['builds'] }, { id: CH2, title: 'Made-up Studio Channel', tags: ['de', 'news'] }],
+    videos: { Fixture0001: { tags: ['builds', 'my-tag'] }, Fixture0002: { tags: ['news'], watched: true }, Fixture0003: { tags: [], declined: ['guides'] }, Fixture0201: { tags: ['community'] } }
+  };
+
+  T('Videos (plan 58): a pasted link is read as a video, a channel id, a handle or a user name; other sites and odd text are refused', () => {
+    eq(V.parseLink('https://www.youtube.com/watch?v=Fixture0001&t=30s'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('youtu.be/Fixture0001?si=abc'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('https://m.youtube.com/shorts/Fixture0001'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('https://www.youtube-nocookie.com/embed/Fixture0001'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink('Fixture0001'), { kind: 'video', id: 'Fixture0001' });
+    eq(V.parseLink(CH1), { kind: 'channel', id: CH1 });
+    eq(V.parseLink('https://www.youtube.com/channel/' + CH1 + '/videos'), { kind: 'channel', id: CH1 });
+    eq(V.parseLink('https://www.youtube.com/feeds/videos.xml?channel_id=' + CH1), { kind: 'channel', id: CH1 });
+    eq(V.parseLink('@madeupcreator'), { kind: 'handle', handle: 'madeupcreator' });
+    eq(V.parseLink('https://www.youtube.com/@madeupcreator/featured'), { kind: 'handle', handle: 'madeupcreator' });
+    eq(V.parseLink('https://www.youtube.com/user/madeupuser'), { kind: 'user', name: 'madeupuser' });
+    eq(V.parseLink('https://www.youtube.com/c/Made%20Up'), { kind: 'custom', name: 'Made Up' });
+    return V.parseLink('https://example.com/watch?v=Fixture0001') === null && V.parseLink('') === null && V.parseLink('not a link at all') === null
+      && V.parseLink('https://www.youtube.com/watch?v=short') === null && V.parseLink('https://www.youtube.com/channel/UCshort') === null;
+  });
+
+  T('Videos (plan 58): videos play only in YouTube\'s privacy-enhanced embedded player; "Open on YouTube" is its watch page', () =>
+    V.embedUrl('Fixture0001') === 'https://www.youtube-nocookie.com/embed/Fixture0001?rel=0' && V.watchUrl('Fixture0001') === 'https://www.youtube.com/watch?v=Fixture0001'
+    && V.channelUrl(CH1) === 'https://www.youtube.com/channel/' + CH1 && V.embedUrl('"><script>') === null && V.watchUrl('../x') === null);
+
+  T('Videos (plan 58): tags are cleaned (lower case, spaces as dashes, each once, at most 12); the starting six come first, then the player\'s own', () => {
+    eq(V.cleanTags(['Builds', 'builds', 'My Tag', '', '!!', 7]), ['builds', 'my-tag', '7']);
+    eq(V.cleanTags(Array.from({ length: 20 }, (_, i) => 't' + i)).length, V.MAX_TAGS);
+    const all = V.allTags(['my-tag', 'builds']);
+    eq(all.map(t => t.id), ['builds', 'guides', 'news', 'community', 'suggestions', 'de', 'my-tag']);
+    return V.tagLabel('de') === 'Digital Extremes' && V.tagLabel('my-tag', ['my-tag']) === 'My tag';
+  });
+
+  T('Videos (plan 58): title words suggest a type (builds, guides, news, community, suggestions) with the word that matched; tags the video has or the player turned down are not suggested', () => {
+    eq(V.suggest('Best Made-up Frame Build for Steel Path'), [{ tag: 'builds', word: 'build' }]);
+    eq(V.suggest('Patch Notes Explained: Made-up Update 99').map(s => s.tag), ['guides', 'news']);
+    eq(V.suggest('How to farm Made-up Resource (Beginner Guide)').map(s => s.tag), ['guides']);
+    eq(V.suggest('My rework concept and ideas for DE').map(s => s.tag), ['suggestions']);
+    eq(V.suggest('TennoCon Cosplay Contest').map(s => s.tag), ['community']);
+    eq(V.suggest('Just Hanging Out'), []);
+    eq(V.suggest('Build guide', ['builds']), [{ tag: 'guides', word: 'guide' }]);
+    eq(V.suggest('Build guide', [], ['guides', 'builds']), []);
+    return true;
+  });
+
+  T('Videos (plan 58): a video carries its own tags and its channel\'s (two dimensions); a video added by a link has its own only', () => {
+    const a = V.withTags(videos[0], store), b = V.withTags(videos[4], store), c = V.withTags(videos[5], store);
+    eq([a.own, a.channelTags, a.tags, a.creator], [['builds', 'my-tag'], ['builds'], ['builds', 'my-tag'], 'Made-up Builds Channel']);
+    eq([b.own, b.tags, b.creator], [[], ['de', 'news'], 'Made-up Studio Channel']);
+    eq([c.tags, c.creator], [['community'], 'Fashion']);
+    return V.withTags(videos[1], store).watched === true && a.watched === false;
+  });
+
+  T('Videos (plan 58): filters by tag (either dimension), creator, date, words and "not watched", newest first; counts per tag', () => {
+    const ids = f => V.filter(videos, store, Object.assign({ now: NOW }, f)).map(v => v.id);
+    eq(ids({}), ['Fixture0004', 'Fixture0101', 'Fixture0003', 'Fixture0002', 'Fixture0001', 'Fixture0201']);
+    eq(ids({ tag: 'news' }), ['Fixture0101', 'Fixture0002']);
+    eq(ids({ tag: 'de' }), ['Fixture0101']);
+    eq(ids({ tag: 'builds', unwatched: true }), ['Fixture0004', 'Fixture0003', 'Fixture0001']);
+    eq(ids({ creator: CH2 }), ['Fixture0101']);
+    eq(ids({ days: 1 }), ['Fixture0004']);
+    eq(ids({ days: 7 }), ['Fixture0004', 'Fixture0101', 'Fixture0003', 'Fixture0002']);
+    eq(ids({ q: 'studio devstream' }), ['Fixture0101']);
+    eq(ids({ q: 'FASHION' }), ['Fixture0201']);
+    const n = V.tagCounts(videos, store);
+    return n.builds === 4 && n.news === 2 && n.de === 1 && n['my-tag'] === 1 && n.community === 1 && !n.guides;
+  });
+
+  T('Videos (plan 58): one creator\'s videos sorted by type: a group per tag the player gave, in the tag list\'s order, then "Not sorted yet" with title suggestions', () => {
+    const g = V.byCreator(videos, store, CH1, ['my-tag']);
+    eq(g.map(x => [x.label, x.videos.map(v => v.id)]), [['Builds', ['Fixture0001']], ['News', ['Fixture0002']], ['My tag', ['Fixture0001']], ['Not sorted yet', ['Fixture0004', 'Fixture0003']]]);
+    const unsorted = g[3].videos;
+    // Fixture0003's title says "guide", but the player turned guides down for it: no suggestion.
+    eq(unsorted.map(v => v.suggestions), [[], []]);
+    eq(V.byCreator(videos, store, CH2).map(x => x.label), ['Not sorted yet']);
+    return V.byCreator(videos, store, 'UCnobodynobodynobody0000').length === 0;
+  });
+
+  T('Videos (plan 58): a date reads as today, yesterday, days ago, then the date', () =>
+    V.age(NOW - 3600000, NOW) === 'today' && V.age(NOW - DAY, NOW) === 'yesterday' && V.age(NOW - 5 * DAY, NOW) === '5 days ago'
+    && V.age(NOW - 40 * DAY, NOW) === new Date(NOW - 40 * DAY).toLocaleDateString() && V.age(0, NOW) === '');
+})(window.PantheonTest);

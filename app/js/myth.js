@@ -39,6 +39,8 @@ const MYTH = {
     theme: 'Knowledge: the game data everything else works from.' },
   'Huginn': { from: 'Norse', origin: 'Odin\'s other raven; the name means "thought". With Muninn it flies out each day and brings back the news.',
     theme: 'News: what Digital Extremes has announced and changed.' },
+  'Bragi': { from: 'Norse', origin: 'The god of poetry and of the skalds, who told the tales of gods and heroes in the halls of Asgard.',
+    theme: 'Videos: the YouTube channels and videos you follow, sorted your way.' },
   'Hermes': { from: 'Greek', origin: 'The messenger of the gods, who crosses every border and guides travellers between worlds.',
     theme: 'Connections: where Pantheon\'s data comes from and how it gets here.' },
   'Prometheus': { from: 'Greek', origin: 'The Titan whose name means "forethought", who stole fire for mankind; his brother Epimetheus, "afterthought", acted first and thought later.',

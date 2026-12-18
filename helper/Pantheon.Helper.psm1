@@ -29,6 +29,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.News.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Videos.psm1') -Force   # (plan 58) the Videos app
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Kairos.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
@@ -229,13 +230,14 @@ function Update-PantheonWorldState {
 function Send-PantheonResponse {
     # -CacheSeconds: only for game pictures (/picture), which never change under one address.
     # -Policy: another content policy, only for /newsview (a forum post's markup in Huginn's frame).
-    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0, [string]$Policy = '')
+    # -Referrer: another referrer policy, only for /videoview (YouTube's embedded player must be told the page it is on).
+    param($Response, [int]$Status, [string]$ContentType, [byte[]]$Body, [int]$CacheSeconds = 0, [string]$Policy = '', [string]$Referrer = 'no-referrer')
     $Response.StatusCode = $Status
     $Response.ContentType = $ContentType
     $Response.Headers['X-Content-Type-Options'] = 'nosniff'
     $Response.Headers['Cache-Control'] = $(if ($CacheSeconds -gt 0) { "private, max-age=$CacheSeconds" } else { 'no-store' })
-    $Response.Headers['Referrer-Policy'] = 'no-referrer'
-    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
+    $Response.Headers['Referrer-Policy'] = $Referrer
+    $Response.Headers['Content-Security-Policy'] = $(if ($Policy) { $Policy } else { "default-src 'self'; img-src 'self' data: https://*.ytimg.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'" })
     if ($null -eq $Body) { $Body = [byte[]]@() }
     $Response.ContentLength64 = $Body.Length
     if ($Body.Length -gt 0) { $Response.OutputStream.Write($Body, 0, $Body.Length) }
@@ -562,6 +564,7 @@ function Get-PantheonUserSettings {
     param($Settings)
     $result = [ordered]@{ theme = 'vitruvian'; motion = 'auto'; gameLook = 'game'; fxRate = 'full'; fxPause = 'off'; stageScale = 'zoom'; account = $null; alecaframe = 'on'; eelog = 'off'   # EE.log is opt-in (planning Q10)
         news = 'on'; newsBackfillMonths = 12; newsRegularHours = 6; newsAnticipationMinutes = 10; newsAlerts = 'off'; newsBrowser = 'off'
+        videos = 'on'   # (plan 58) the Videos app's hourly channel checks
         icon = 'tile'; shortcutsAt = $null   # Session 6: icon style; when the shortcuts were made (once, then by the Settings button)
         boosters = @()
         invigorationLookup = 'off'; invigorationName = ''   # s47: asking browse.wf for the next invigorations is opt-in
@@ -616,7 +619,7 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
             foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
-            foreach ($k in @('news', 'newsAlerts', 'newsBrowser')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
             if ($saved.PSObject.Properties.Name -contains 'icon' -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
             if ($saved.PSObject.Properties.Name -contains 'shortcutsAt' -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
@@ -1633,6 +1636,43 @@ function Update-PantheonNewsWatch {
     if (Start-PantheonNewsJob -State $State) { $w.handled = $false }
 }
 
+function Start-PantheonVideosJob {
+    # (Plan 58) The Videos app: reads the followed channels that are due, in a background runspace (each request takes
+    # a moment, and channels are read 20 s apart). One run at a time. Force = "Check now".
+    param($State, [switch]$Force)
+    if ($State.VideosJob -and -not $State.VideosJob.Handle.IsCompleted) { return $false }
+    if ($State.VideosJob) { try { $State.VideosJob.Shell.Dispose() } catch { } }
+    $box = [hashtable]::Synchronized(@{ state = 'running'; step = 'Starting'; startedAt = (Get-PantheonNowMs); result = $null; problem = '' })
+    $shell = [powershell]::Create()
+    $job = {
+        param($ModulePath, $Settings, $Box, $Force)
+        try {
+            Import-Module $ModulePath -Force
+            $Box.result = Invoke-PantheonVideosStep -Settings $Settings -Force:$Force -Progress $Box
+            $Box.state = 'done'
+        } catch { $Box.state = 'failed'; $Box.problem = $_.Exception.Message }
+        $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.Videos.psm1')).AddArgument($State.Settings).AddArgument($box).AddArgument([bool]$Force)
+    $State.VideosJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
+    return $true
+}
+
+function Update-PantheonVideosWatch {
+    # (Plan 58) Every 5 minutes: when a followed channel is due (read an hour or more ago, not waiting after a failure),
+    # start a run. Off when the player switched the Videos checks off (videos = 'off'); PANTHEON_VIDEOS_AUTO=0 (tests).
+    param($State)
+    $now = Get-PantheonNowMs
+    if (($now - $State.VideosWatchAt) -lt 300000) { return }
+    $State.VideosWatchAt = $now
+    if ($env:PANTHEON_VIDEOS_AUTO -eq '0') { return }
+    if ((Get-PantheonUserSettings -Settings $State.Settings).videos -eq 'off') { return }
+    if ($State.VideosJob -and -not $State.VideosJob.Handle.IsCompleted) { return }
+    $store = Get-PantheonVideosStore -Settings $State.Settings
+    if (-not @(Get-PantheonVideosDue -Settings $State.Settings -Store $store -NowMs $now).Count) { return }
+    [void](Start-PantheonVideosJob -State $State)
+}
+
 # ---------- The background watch (R143) ----------
 # While Pantheon runs, with the page open or closed: the world state is read every 5 minutes while phone alerts are
 # on (else every 20), a new game build brings its game data down, and, with phone alerts on, Kairos's matches for
@@ -2300,7 +2340,7 @@ function Invoke-PantheonApi {
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }
                     { $_ -eq 'deCheck' -or $_ -eq 'deFill' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     'icon' { if ((Get-PantheonIconStyles) -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown icon' }; return }; $changes.icon = [string]$p.Value }
-                    { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
+                    { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' -or $_ -eq 'videos' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     { $_ -eq 'newsBackfillMonths' -or $_ -eq 'newsRegularHours' -or $_ -eq 'newsAnticipationMinutes' } {
                         $limits = @{ newsBackfillMonths = @(0, 60); newsRegularHours = @(1, 48); newsAnticipationMinutes = @(10, 60) }[$p.Name]
                         if ([string]$p.Value -notmatch '^\d{1,3}$' -or [int]$p.Value -lt $limits[0] -or [int]$p.Value -gt $limits[1]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = "Use a whole number from $($limits[0]) to $($limits[1])" }; return }
@@ -3133,6 +3173,41 @@ function Invoke-PantheonApi {
             if (-not (Set-PantheonNewsRelevance -Settings $State.Settings -Id ([string]$body.id) -Relevant $value)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such post' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
+        '/api/videos' {
+            # (Plan 58) The Videos app: the followed channels, their latest videos, the player's tags and the checks.
+            $data = Get-PantheonVideosList -Settings $State.Settings
+            $job = $null
+            if ($State.VideosJob) { $job = [ordered]@{ running = (-not $State.VideosJob.Handle.IsCompleted); state = $State.VideosJob.Box.state; step = $State.VideosJob.Box.step; startedAt = $State.VideosJob.Box.startedAt; problem = $State.VideosJob.Box.problem } }
+            $data.job = $job
+            $data.checks = $(if ((Get-PantheonUserSettings -Settings $State.Settings).videos -eq 'off') { 'off' } else { 'on' })
+            Send-PantheonJson -Response $response -Status 200 -Data $data
+        }
+        { $_ -like '/api/videos/*' } {
+            # (Plan 58) The player's changes: follow / unfollow a channel, add / remove a video by its link, tags,
+            # watched, and "Check now". All POST with a small JSON object.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $bn = @($body.PSObject.Properties.Name)
+            $str = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { [string]$body.$n } else { '' } }
+            $list = { param($n) if ($bn -contains $n -and $null -ne $body.$n) { @($body.$n) } else { @() } }
+            $r = $null
+            switch ($Path) {
+                '/api/videos/follow' { $r = Add-PantheonVideosChannel -Settings $State.Settings -Link (& $str 'link') -Tags (& $list 'tags'); if ($r.ok) { [void](Start-PantheonVideosJob -State $State -Force) } }
+                '/api/videos/unfollow' { $r = [ordered]@{ ok = (Remove-PantheonVideosChannel -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'That channel is not followed' } }
+                '/api/videos/add' {
+                    $p = ConvertFrom-PantheonVideosLink -Text (& $str 'link')
+                    if ($p -and $p.kind -eq 'video') { $r = Add-PantheonVideosVideo -Settings $State.Settings -Id $p.id -Tags (& $list 'tags') }
+                    elseif ($p) { $r = [ordered]@{ ok = $false; problem = 'That is a channel link: use "Follow a channel" for it' } }
+                    else { $r = [ordered]@{ ok = $false; problem = 'That is not a YouTube video link' } }
+                }
+                '/api/videos/remove' { $r = [ordered]@{ ok = (Remove-PantheonVideosVideo -Settings $State.Settings -Id (& $str 'id')) }; if (-not $r.ok) { $r.problem = 'No such video on your list' } }
+                '/api/videos/tags' { $r = Set-PantheonVideosTags -Settings $State.Settings -Kind (& $str 'kind') -Id (& $str 'id') -Tags (& $list 'tags') -Declined $(if ($bn -contains 'declined') { @($body.declined) } else { $null }) }
+                '/api/videos/watched' { $r = [ordered]@{ ok = (Set-PantheonVideosWatched -Settings $State.Settings -Id (& $str 'id') -Watched ($bn -contains 'watched' -and $body.watched -eq $true)) } }
+                '/api/videos/check' { $r = [ordered]@{ ok = $true; started = (Start-PantheonVideosJob -State $State -Force) } }
+                default { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
+            }
+            Send-PantheonJson -Response $response -Status $(if ($r.ok) { 200 } else { 400 }) -Data $r
+        }
         '/api/pictures' {
             Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonPictureStatus -Settings $State.Settings)
         }
@@ -3279,6 +3354,26 @@ function Invoke-PantheonNewsView {
         -Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src https:; frame-src https://www.youtube-nocookie.com; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 }
 
+function Invoke-PantheonVideoView {
+    # GET /videoview?v=<video id>: (plan 58) the Videos app's player: a page holding only YouTube's own embedded player
+    # (privacy-enhanced, youtube-nocookie.com) for one video. Not under /api/ because a frame cannot send the session
+    # token; it holds nothing about the player. Its own content policy: no script, its frame from youtube-nocookie.com
+    # only, framed by Pantheon's page only. Its referrer policy sends this page's origin (only "http://127.0.0.1:<port>")
+    # to YouTube, because YouTube's embedded player refuses to play without it (its "error 153").
+    param($Context, $State)
+    $response = $Context.Response
+    if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+    $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
+    $id = [string]$query['v']
+    if ($id -cnotmatch '^[A-Za-z0-9_-]{11}$') { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such video' }; return }
+    $page = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>YouTube player</title>' +
+        '<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head><body>' +
+        '<iframe src="https://www.youtube-nocookie.com/embed/' + $id + '?rel=0" title="YouTube video player" referrerpolicy="strict-origin-when-cross-origin" ' +
+        'allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen></iframe></body></html>'
+    Send-PantheonResponse -Response $response -Status 200 -ContentType 'text/html; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($page)) -Referrer 'strict-origin-when-cross-origin' `
+        -Policy "default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+}
+
 function Invoke-PantheonForumStyle {
     # GET /forumstyle?file=<name>.css: one of the forum's theme stylesheets Huginn keeps (news\forum-style), for /newsview.
     param($Context, $State)
@@ -3318,6 +3413,7 @@ function Invoke-PantheonRequest {
     elseif ($path -eq '/wikipic') { Invoke-PantheonWikiPicture -Context $Context -State $State }
     elseif ($path -eq '/newsview') { Invoke-PantheonNewsView -Context $Context -State $State }
     elseif ($path -eq '/forumstyle') { Invoke-PantheonForumStyle -Context $Context -State $State }
+    elseif ($path -eq '/videoview') { Invoke-PantheonVideoView -Context $Context -State $State }
     else { Invoke-PantheonStatic -Context $Context -State $State -Path $path }
 }
 
@@ -3344,6 +3440,8 @@ function Start-PantheonHelper {
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
+        VideosJob  = $null   # (plan 58) the Videos app's channel checks
+        VideosWatchAt = [long](Get-PantheonNowMs) - 240000   # first look a minute after start
         AppUpdateWatch = [pscustomobject]@{ checkedAt = 0 }
         DeWatch    = [pscustomobject]@{ checkedAt = [long](Get-PantheonNowMs); job = $null; tried = @{}; notBefore = @{}; last = @{}; lastResult = $null }   # (plan 52) Update-PantheonDeWatch
         DeDropsCheckedAt = [long](Get-PantheonNowMs)   # first daily check 10 minutes after start (Huginn N-D)
@@ -3446,6 +3544,7 @@ function Start-PantheonHelper {
                 try { Update-PantheonNewsWatch -State $state } catch { Write-Host "News watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'news watch' -Watch $sw
                 try { Update-PantheonDeDropsWatch -State $state } catch { Write-Host "Drop tables watch: $($_.Exception.Message)" }
+                try { Update-PantheonVideosWatch -State $state } catch { Write-Host "Videos watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'drop tables watch' -Watch $sw
                 try { Update-PantheonBackgroundWatch -State $state } catch { Write-Host "Background watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'background watch' -Watch $sw
@@ -3488,6 +3587,7 @@ function Start-PantheonHelper {
         if ($state.Connect) { try { Stop-PantheonConnect -Settings $state.Settings -State $state } catch { } }  # close an open login, wipe its throwaway profile
         if ($state.EeJob) { try { if (-not $state.EeJob.Handle.IsCompleted) { $state.EeJob.Shell.Stop() }; $state.EeJob.Shell.Dispose() } catch { } }
         if ($state.NewsJob) { try { if (-not $state.NewsJob.Handle.IsCompleted) { $state.NewsJob.Shell.Stop() }; $state.NewsJob.Shell.Dispose() } catch { } }
+        if ($state.VideosJob) { try { if (-not $state.VideosJob.Handle.IsCompleted) { $state.VideosJob.Shell.Stop() }; $state.VideosJob.Shell.Dispose() } catch { } }
         if ($state.WatchJob) { try { if (-not $state.WatchJob.Handle.IsCompleted) { $state.WatchJob.Shell.Stop() }; $state.WatchJob.Shell.Dispose() } catch { } }
         if ($state.WorldJob) { try { if (-not $state.WorldJob.Handle.IsCompleted) { $state.WorldJob.Shell.Stop() }; $state.WorldJob.Shell.Dispose() } catch { } }
         if ($state.ShopJob) { try { if (-not $state.ShopJob.Handle.IsCompleted) { $state.ShopJob.Shell.Stop() }; $state.ShopJob.Shell.Dispose() } catch { } }

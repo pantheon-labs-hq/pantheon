@@ -21,7 +21,9 @@
       { id: 'kairos', menu: 'World', name: 'Kairos', job: 'What is on', does: 'What is on in the game now', row: true, words: 'timing today fissures sortie invasions alerts baro cycles events' },
       { id: 'ebisu', menu: 'Shops', name: 'Ebisu', job: 'Shops, standing', does: 'Shops and standing', row: true, words: 'trade vendor syndicate buy standing trade-in wares' },
       { id: 'heimdall', menu: 'Live', name: 'Heimdall', job: 'Live mission', does: 'The mission you are playing, live', words: 'live now companion squad objective boss black rain fissure relic second screen watch' },
-      { id: 'huginn', menu: 'News', name: 'Huginn', job: 'News', does: 'News and update notes', words: 'news patch notes hotfix update devstream workshop' }
+      { id: 'huginn', menu: 'News', name: 'Huginn', job: 'News', does: 'News and update notes', words: 'news patch notes hotfix update devstream workshop' },
+      // (Plan 58) Asked: "a YouTube 'app'", with categories in several dimensions and each creator's videos by type.
+      { id: 'videos', menu: 'Videos', name: 'Bragi', job: 'Videos', does: 'YouTube channels and videos, sorted your way', words: 'videos youtube channels creators builds guides watch tags' }
     ] },
     { id: 'account', name: 'Account', pages: [
       { id: 'muninn', menu: 'Account', name: 'Muninn', job: 'What you own', does: 'What you own', words: 'memory account inventory arsenal import alecaframe resources rivens' },
@@ -108,6 +110,11 @@
       { id: 'list', label: 'Shopping list', words: 'shopping list buy' },
       { id: 'nightwave', label: 'Nightwave', words: 'nightwave cred offerings' },
       { id: 'operations', label: 'Operations', words: 'operations events' }
+    ],
+    videos: [
+      { id: 'all', label: 'All videos', words: 'videos list filter tag' },
+      { id: 'creators', label: 'Creators', words: 'creators channels by type' },
+      { id: 'follow', label: 'Follow and add', words: 'follow channel add video link' }
     ],
     huginn: [
       { id: 'latest', label: 'Latest', words: 'latest news posts' },

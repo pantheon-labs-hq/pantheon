@@ -3370,6 +3370,13 @@ function show(id) {
     swapMain(main, renderHeimdall(), id);
     return;
   }
+  if (id === 'videos' && typeof renderVideos === 'function') {
+    // (Plan 58) Bragi, the Videos app (app/js/videos.js). Drawn once per visit: it redraws its own parts, so the video
+    // playing in its player is never reloaded by a background refresh.
+    if (main.dataset.view === 'videos' && main.childNodes.length) return;
+    swapMain(main, renderVideos(), id);
+    return;
+  }
   if (id === 'huginn') {
     // DE's news and patch notes (app/js/huginn.js); it redraws itself when its data arrives.
     swapMain(main, renderHuginn(), id);

@@ -48,7 +48,7 @@
 
   // The page code a page's tabs are written in.
   const FILES = { hephaestus: '/js/hephaestus.js', athena: '/js/athena.js', thoth: '/js/thoth.js', ganesha: '/js/ganesha.js', omoikane: '/js/omoikane.js', seshat: '/js/seshat.js',
-    kairos: '/js/kairos.js', ebisu: '/js/ebisu.js', huginn: '/js/huginn.js', lugh: '/js/lugh.js', hermes: '/js/hermes.js', friends: '/js/friends.js',
+    kairos: '/js/kairos.js', ebisu: '/js/ebisu.js', huginn: '/js/huginn.js', videos: '/js/videos.js', lugh: '/js/lugh.js', hermes: '/js/hermes.js', friends: '/js/friends.js',
     muninn: '/js/main.js', lachesis: '/js/main.js', janus: '/js/janus.js', mimir: '/js/main.js', settings: '/js/main.js' };
   const unq = s => s.replace(/\\'/g, '\'');
 
@@ -70,7 +70,7 @@
     }
     for (const [file, set] of Object.entries(inCode)) for (const k of set) if (!(listed[file] && listed[file].has(k))) problems.push(file + ': tab ' + k + ' is not listed in engine/pages.js');
     if (problems.length) throw new Error(problems.slice(0, 6).join('; '));
-    return Object.keys(P.TABS).length === 17 && P.all().filter(p => p.tabs && p.tabs.length).length === 17;
+    return Object.keys(P.TABS).length === 18 && P.all().filter(p => p.tabs && p.tabs.length).length === 18;
   });
 
   T('search (plan 49): every switch on the Settings page is in the search\'s list, and each listed setting\'s section and tab are on that page', () => {

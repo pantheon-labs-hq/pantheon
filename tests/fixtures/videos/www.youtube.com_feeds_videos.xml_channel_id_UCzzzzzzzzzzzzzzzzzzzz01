@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCzzzzzzzzzzzzzzzzzzzz01"/>
+ <id>yt:channel:zzzzzzzzzzzzzzzzzzzz01</id>
+ <yt:channelId>zzzzzzzzzzzzzzzzzzzz01</yt:channelId>
+ <title>Made-up Builds Channel</title>
+ <author><name>Made-up Builds Channel</name><uri>https://www.youtube.com/channel/UCzzzzzzzzzzzzzzzzzzzz01</uri></author>
+ <published>2020-01-01T00:00:00+00:00</published>
+ <entry>
+  <id>yt:video:Fixture0001</id>
+  <yt:videoId>Fixture0001</yt:videoId>
+  <yt:channelId>UCzzzzzzzzzzzzzzzzzzzz01</yt:channelId>
+  <title>Best Made-up Frame Build for Steel Path</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=Fixture0001"/>
+  <published>2026-12-10T15:00:00+00:00</published>
+  <updated>2026-12-10T15:00:00+00:00</updated>
+  <media:group>
+   <media:title>Best Made-up Frame Build for Steel Path</media:title>
+   <media:content url="https://www.youtube.com/v/Fixture0001?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/Fixture0001/hqdefault.jpg" width="480" height="360"/>
+   <media:description>A made-up build video for tests.</media:description>
+   <media:community><media:starRating count="10" average="5.00" min="1" max="5"/><media:statistics views="100"/></media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:Fixture0002</id>
+  <yt:videoId>Fixture0002</yt:videoId>
+  <yt:channelId>UCzzzzzzzzzzzzzzzzzzzz01</yt:channelId>
+  <title>Patch Notes Explained: Made-up Update 99</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=Fixture0002"/>
+  <published>2026-12-12T15:00:00+00:00</published>
+  <updated>2026-12-12T15:00:00+00:00</updated>
+  <media:group>
+   <media:title>Patch Notes Explained: Made-up Update 99</media:title>
+   <media:content url="https://www.youtube.com/v/Fixture0002?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/Fixture0002/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Made-up patch notes &amp; more.</media:description>
+   <media:community><media:starRating count="10" average="5.00" min="1" max="5"/><media:statistics views="100"/></media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:Fixture0003</id>
+  <yt:videoId>Fixture0003</yt:videoId>
+  <yt:channelId>UCzzzzzzzzzzzzzzzzzzzz01</yt:channelId>
+  <title>How to farm Made-up Resource (Beginner Guide)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=Fixture0003"/>
+  <published>2026-12-14T15:00:00+00:00</published>
+  <updated>2026-12-14T15:00:00+00:00</updated>
+  <media:group>
+   <media:title>How to farm Made-up Resource (Beginner Guide)</media:title>
+   <media:content url="https://www.youtube.com/v/Fixture0003?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/Fixture0003/hqdefault.jpg" width="480" height="360"/>
+   <media:description>A made-up guide.</media:description>
+   <media:community><media:starRating count="10" average="5.00" min="1" max="5"/><media:statistics views="100"/></media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:Fixture0004</id>
+  <yt:videoId>Fixture0004</yt:videoId>
+  <yt:channelId>UCzzzzzzzzzzzzzzzzzzzz01</yt:channelId>
+  <title>Just Hanging Out</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=Fixture0004"/>
+  <published>2026-12-16T15:00:00+00:00</published>
+  <updated>2026-12-16T15:00:00+00:00</updated>
+  <media:group>
+   <media:title>Just Hanging Out</media:title>
+   <media:content url="https://www.youtube.com/v/Fixture0004?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/Fixture0004/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Nothing to suggest here.</media:description>
+   <media:community><media:starRating count="10" average="5.00" min="1" max="5"/><media:statistics views="100"/></media:community>
+  </media:group>
+ </entry>
+</feed>
