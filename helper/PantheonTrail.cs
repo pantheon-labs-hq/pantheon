@@ -1,0 +1,526 @@
+// Pantheon movement trail (plan 55): where the player is on the game's own map, from pictures of the map only.
+// Compiled at run time (Add-Type), like PantheonVision.cs. It reads pixels it is given (a crop of the game's map that
+// the caller copied from the screen while Warframe was in front) and keeps, in memory only, a picture of this level's
+// map stitched from those crops. It never reads or hooks the game, never sends input, never writes files, never sends
+// anything anywhere.
+//
+// How: the game's map (the overlay or the corner minimap) turns with the camera and slides under the player's arrow,
+// which stays put. Each crop is turned into "map outline" points (local contrast: the picture minus its blur, with
+// enemy red, icons and the arrow left out), and the turn and shift that lay those points best onto the stitched map
+// is searched near the last pose (coarse first, then fine). The arrow's place on the stitched map is the position;
+// the turn is the camera's yaw. A good fix adds the crop to the stitched map, so returning to known ground pulls the
+// position back (no drift built up from crop to crop).
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Pantheon
+{
+    public class TrailFix
+    {
+        public bool Ok;            // a fix that cleared the thresholds (and was added to the stitched map)
+        public bool First;         // the level's first crop: it starts the map, the pose is the origin
+        public double X, Y;        // the arrow on the stitched map (map pixels: crop pixels / Step)
+        public double Yaw;         // degrees: how far the map is turned from the level's first crop
+        public double Score;       // correlation of the crop's points with the map there (-1..1)
+        public double Coverage;    // share of the crop's points that fell on known map
+        public double Lead;        // best score minus the best one clearly elsewhere
+        public int Points;
+        public double Ms;
+        public string Why = "";    // why not Ok
+    }
+
+    public class TrailMatcher
+    {
+        // Settings (public for the checks and the phase 0 measurements).
+        public int Step = 2;                 // crop pixels per map pixel (the crop is averaged down by this)
+        public int Size = 2048;              // the stitched map's side, in map pixels; recentred when the pose nears an edge
+        public double BlurRadius = 5;        // local contrast: picture minus a box blur this wide (map pixels)
+        public double PointMin = 3.0;        // a point's contrast at least this (grey levels)
+        public int Cell = 5;                 // at most one point per Cell x Cell map pixels (the strongest)
+        public double InnerRadius = 9;       // map pixels around the arrow left out (the arrow itself)
+        public double OuterRadius = 0;       // 0: the crop's inscribed circle
+        public double YawRange = 12, YawStep = 2;          // coarse search around the predicted yaw (degrees)
+        public double ShiftRange = 26, ShiftStep = 2;      // coarse search around the predicted place (map pixels)
+        public double WideYawRange = 180, WideShiftRange = 14;
+        public double MinScore = 0.30, MinCoverage = 0.30, MinLead = 0.02;
+        public int CoarsePoints = 250, FinePoints = 800;
+        public int Mode = 2;                 // 1: the crop's points laid on the map; 2: the map's outline points looked up in the crop (the lounge method)
+        public float HpCap = 60;             // mode 2: the high-pass is kept positive and capped
+        public double FeatMin = 14;          // mode 2: a map cell is an outline feature when its mean high-pass is at least this
+        public double MinRatio = 1.8;        // mode 2: mean high-pass under the features over the crop's mean, at least this
+        public int Channel = 0;              // 0: brightness; 1: blueness x3 (the overlay: a navy fill and tan outlines over a warm scene)
+        public int KeepCount = 16;          // the stitched map keeps about this many crops' worth per cell (older fade)
+        public bool[] IgnoreMask;            // optional: crop pixels (row-major, crop size) to leave out (Pantheon's own trail)
+
+        float[] sum, cnt, mean;
+        public double OriginX, OriginY;      // map pixel (0,0) in the level's frame (changes when the map is recentred)
+        public bool HasMap { get; private set; }
+        public double X, Y, Yaw;             // last accepted pose, in the level's frame
+        public int Fixes, Misses;
+        public double PicX0, PicY0;               // MapPicture: its top left in the level's frame
+        public double[] PhaseMs = new double[2];   // for measuring: ms at the end of the coarse and the fine search
+
+        public void Reset()
+        {
+            sum = null; cnt = null; mean = null; HasMap = false; OriginX = OriginY = 0; X = Y = Yaw = 0; Fixes = Misses = 0;
+        }
+
+        // ---- the crop's points ------------------------------------------------------------------------------------
+        public class Points { public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp; public bool[] Ok; public int W, H; public double Ax, Ay, R; }
+
+        // Grey picture at map scale, with a mask of what is not map (saturated colour: enemy red, yellow and blue icons;
+        // the IgnoreMask), from 24-bit pixels.
+        public Points Prepare(byte[] px, int stride, int cw, int ch, double arrowX, double arrowY)
+        {
+            int s = Step, w = cw / s, h = ch / s;
+            var grey = new float[w * h]; var ok = new bool[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                float g = 0; bool good = true;
+                for (int yy = 0; yy < s; yy++) for (int xx = 0; xx < s; xx++)
+                {
+                    int sx = x * s + xx, sy = y * s + yy, i = sy * stride + sx * 3;
+                    byte b = px[i], gg = px[i + 1], r = px[i + 2];
+                    int mn = Math.Min(r, Math.Min(gg, b)), mx = Math.Max(r, Math.Max(gg, b));
+                    if (mx - mn > 70) good = false;
+                    if (IgnoreMask != null && IgnoreMask[sy * cw + sx]) good = false;
+                    g += Channel == 1 ? 3f * (b - 0.5f * (r + gg)) : 0.299f * r + 0.587f * gg + 0.114f * b;
+                }
+                grey[y * w + x] = g / (s * s); ok[y * w + x] = good;
+            }
+            // Grow the mask by 2 map pixels (icon edges, anti-aliasing).
+            var ok2 = (bool[])ok.Clone();
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                if (ok[y * w + x]) continue;
+                for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++)
+                {
+                    int nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h) ok2[ny * w + nx] = false;
+                }
+            }
+            // Local contrast: grey minus its box blur (integral picture).
+            var integ = new double[(w + 1) * (h + 1)];
+            for (int y = 0; y < h; y++) { double row = 0; for (int x = 0; x < w; x++) { row += grey[y * w + x]; integ[(y + 1) * (w + 1) + x + 1] = integ[y * (w + 1) + x + 1] + row; } }
+            int br = (int)Math.Round(BlurRadius);
+            var lc = new float[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int x0 = Math.Max(0, x - br), x1 = Math.Min(w, x + br + 1), y0 = Math.Max(0, y - br), y1 = Math.Min(h, y + br + 1);
+                double a = integ[y1 * (w + 1) + x1] - integ[y0 * (w + 1) + x1] - integ[y1 * (w + 1) + x0] + integ[y0 * (w + 1) + x0];
+                lc[y * w + x] = (float)(grey[y * w + x] - a / ((x1 - x0) * (y1 - y0)));
+            }
+            double ax = arrowX / s, ay = arrowY / s;
+            double rOut = OuterRadius > 0 ? OuterRadius : Math.Min(Math.Min(ax, w - 1 - ax), Math.Min(ay, h - 1 - ay)) - 1;
+            var p = new Points { Lc = lc, Ok = ok2, W = w, H = h, Ax = ax, Ay = ay, R = rOut };
+            var dxs = new List<float>(); var dys = new List<float>(); var vs = new List<float>();
+            for (int cy = 0; cy < h; cy += Cell) for (int cx = 0; cx < w; cx += Cell)
+            {
+                int bi = -1; float bv = 0;
+                for (int y = cy; y < Math.Min(h, cy + Cell); y++) for (int x = cx; x < Math.Min(w, cx + Cell); x++)
+                {
+                    int i = y * w + x; if (!ok2[i]) continue;
+                    double dx = x - ax, dy = y - ay, d2 = dx * dx + dy * dy;
+                    if (d2 < InnerRadius * InnerRadius || d2 > rOut * rOut) continue;
+                    float v = Math.Abs(lc[i]); if (v > bv) { bv = v; bi = i; }
+                }
+                if (bi < 0 || bv < PointMin) continue;
+                dxs.Add((float)(bi % w - ax)); dys.Add((float)(bi / w - ay)); vs.Add(lc[bi]);
+            }
+            p.Dx = dxs.ToArray(); p.Dy = dys.ToArray(); p.V = vs.ToArray(); p.Count = p.V.Length;
+            // Mode 2: the positive high-pass, capped (the lounge method), and -1 where masked.
+            var hp = new float[w * h];
+            for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, Math.Max(0f, lc[i])) : -1f;
+            p.Hp = hp;
+            return p;
+        }
+
+        public Points Prepare(Bitmap crop, double arrowX, double arrowY)
+        {
+            int w = crop.Width, h = crop.Height;
+            BitmapData d = crop.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                var px = new byte[d.Stride * h];
+                Marshal.Copy(d.Scan0, px, 0, px.Length);
+                return Prepare(px, d.Stride, w, h, arrowX, arrowY);
+            }
+            finally { crop.UnlockBits(d); }
+        }
+
+        // ---- the overlay's tilt ------------------------------------------------------------------------------------
+        // The map overlay is drawn as a plane in 3D, tilted back with the camera's pitch: what lies ahead of the arrow
+        // is squashed and shrinks, what lies behind it grows. A plane point (u right, v ahead; crop pixels at the
+        // arrow's scale) shows at x = ax + u / (1 + t v), y = ay - c v / (1 + t v), c = cos(tilt), t = sin(tilt) / dist
+        // (dist: the camera's distance to the arrow in crop pixels). Unwarp makes the flat map back: an outSize square
+        // with the arrow in its middle; what the crop does not show is magenta (left out like icons).
+        public static byte[] Unwarp(byte[] px, int stride, int w, int h, double ax, double ay, double tiltDeg, double dist, int outSize, out int outStride)
+        {
+            double a = tiltDeg * Math.PI / 180, c = Math.Cos(a), t = dist > 0 ? Math.Sin(a) / dist : 0;
+            outStride = outSize * 3;
+            var o = new byte[outStride * outSize];
+            double half = outSize / 2.0;
+            for (int j = 0; j < outSize; j++)
+            {
+                double v = half - j;
+                double den = 1 + t * v;
+                for (int i = 0; i < outSize; i++)
+                {
+                    int k = j * outStride + i * 3;
+                    int sx = -1, sy = -1;
+                    if (den > 0.25)
+                    {
+                        double u = i - half;
+                        sx = (int)Math.Floor(ax + u / den + 0.5); sy = (int)Math.Floor(ay - c * v / den + 0.5);
+                    }
+                    if (sx < 0 || sy < 0 || sx >= w || sy >= h) { o[k] = 255; o[k + 1] = 0; o[k + 2] = 255; continue; }
+                    int s = sy * stride + sx * 3;
+                    o[k] = px[s]; o[k + 1] = px[s + 1]; o[k + 2] = px[s + 2];
+                }
+            }
+            return o;
+        }
+
+        // ---- the stitched map -------------------------------------------------------------------------------------
+        void StartMap()
+        {
+            sum = new float[Size * Size]; cnt = new float[Size * Size]; mean = NewMean();
+            OriginX = -Size / 2.0; OriginY = -Size / 2.0; HasMap = true;
+        }
+
+        // Moves the map's window so the pose sits in the middle again (what falls out is forgotten).
+        void Recentre()
+        {
+            int lx = (int)Math.Round(X - OriginX), ly = (int)Math.Round(Y - OriginY);
+            int margin = Size / 6;
+            if (lx > margin && ly > margin && lx < Size - margin && ly < Size - margin) return;
+            int sx = lx - Size / 2, sy = ly - Size / 2;
+            var ns = new float[Size * Size]; var nc = new float[Size * Size]; var nm = NewMean();
+            for (int y = 0; y < Size; y++)
+            {
+                int oy = y + sy; if (oy < 0 || oy >= Size) continue;
+                for (int x = 0; x < Size; x++)
+                {
+                    int ox = x + sx; if (ox < 0 || ox >= Size) continue;
+                    int a = y * Size + x, b = oy * Size + ox; ns[a] = sum[b]; nc[a] = cnt[b]; nm[a] = mean[b];
+                }
+            }
+            sum = ns; cnt = nc; mean = nm; OriginX += sx; OriginY += sy;
+        }
+
+        float[] NewMean() { var m = new float[Size * Size]; for (int i = 0; i < m.Length; i++) m[i] = float.NaN; return m; }
+
+        // Adds the crop's local contrast (every unmasked pixel in the ring) at a pose.
+        void Splat(Points p, double px0, double py0, double yawDeg)
+        {
+            double a = yawDeg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            float keep = (float)((KeepCount - 1.0) / KeepCount);
+            double r2o = p.R * p.R, r2i = InnerRadius * InnerRadius;
+            double bx = px0 - OriginX + 0.5, by = py0 - OriginY + 0.5;
+            for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++)
+            {
+                int i = y * p.W + x; if (!p.Ok[i]) continue;
+                double dx = x - p.Ax, dy = y - p.Ay, d2 = dx * dx + dy * dy; if (d2 < r2i || d2 > r2o) continue;
+                double fx = bx + c * dx - s * dy, fy = by + s * dx + c * dy;
+                if (fx < 0 || fy < 0) continue;
+                int mx = (int)fx, my = (int)fy;
+                if (mx >= Size || my >= Size) continue;
+                int j = my * Size + mx;
+                if (cnt[j] >= KeepCount) { sum[j] *= keep; cnt[j] *= keep; }
+                sum[j] += Mode == 2 ? p.Hp[i] : p.Lc[i]; cnt[j] += 1; mean[j] = sum[j] / cnt[j];
+            }
+        }
+
+        // Correlation of the points (every every-th) with the map, the arrow at map pixel (bx, by) of the window and
+        // the points' offsets already turned and rounded (ox, oy); coverage out.
+        double ScoreAt(float[] v, int count, int[] ox, int[] oy, int bx, int by, int every, out double coverage)
+        {
+            double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; int n = 0, tried = 0;
+            int size = Size; float[] mm = mean;
+            for (int k = 0; k < count; k += every)
+            {
+                tried++;
+                int x = bx + ox[k], y = by + oy[k];
+                if ((uint)x >= (uint)size || (uint)y >= (uint)size) continue;
+                float m = mm[y * size + x];
+                if (float.IsNaN(m)) continue;   // nothing known there
+                double va = v[k];
+                sa += va; sb += m; saa += va * va; sbb += m * m; sab += va * m; n++;
+            }
+            coverage = tried > 0 ? (double)n / tried : 0;
+            if (n < 12) return -1;
+            double cov = sab - sa * sb / n, da = saa - sa * sa / n, db = sbb - sb * sb / n;
+            if (da <= 1e-6 || db <= 1e-6) return -1;
+            return cov / Math.Sqrt(da * db);
+        }
+
+        void Rotate(Points p, double yawDeg, int[] ox, int[] oy)
+        {
+            double a = yawDeg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            for (int k = 0; k < p.Count; k++)
+            {
+                ox[k] = (int)Math.Floor(c * p.Dx[k] - s * p.Dy[k] + 0.5); oy[k] = (int)Math.Floor(s * p.Dx[k] + c * p.Dy[k] + 0.5);
+            }
+        }
+
+        // ---- one crop ----------------------------------------------------------------------------------------------
+        // predDx/predDy/predYaw: how far the pose is expected to have moved since the last fix (0 when unknown).
+        // wide: search a wider range (after a gap, a big turn, or a run of misses).
+        public TrailFix Locate(Points p, double predDx, double predDy, double predYaw, bool wide)
+        {
+            return Locate(p, predDx, predDy, predYaw, wide ? WideYawRange : YawRange, wide ? WideShiftRange : ShiftRange);
+        }
+
+        // yawRange 180 or more: the whole circle (a camera flick can turn the map any amount between two crops).
+        // Positions are whole map pixels (1 map pixel = Step crop pixels); yaw is found to a quarter of YawStep.
+        public TrailFix Locate(Points p, double predDx, double predDy, double predYaw, double yawRange, double shiftRange)
+        {
+            if (Mode == 2) return Locate2(p, predDx, predDy, predYaw, yawRange, shiftRange);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var f = new TrailFix { Points = p.Count };
+            if (p.Count < 30) { f.Why = "too few map points (map hidden?)"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            if (!HasMap)
+            {
+                StartMap(); X = 0; Y = 0; Yaw = 0;
+                Splat(p, X, Y, Yaw);
+                f.Ok = true; f.First = true; f.Score = 1; f.Coverage = 1; f.Lead = 1; Fixes++;
+                f.Ms = sw.Elapsed.TotalMilliseconds; return f;
+            }
+            double yr = Math.Min(180 - YawStep / 2, yawRange);
+            int sr = (int)Math.Round(shiftRange);
+            double cyaw = Yaw + predYaw;
+            int bx0 = (int)Math.Round(X + predDx - OriginX), by0 = (int)Math.Round(Y + predDy - OriginY);
+            var ox = new int[p.Count]; var oy = new int[p.Count];
+            int everyC = Math.Max(1, p.Count / CoarsePoints), everyF = Math.Max(1, p.Count / FinePoints);
+            int sstep = (int)Math.Max(ShiftStep, Math.Round(sr / 13.0));
+            // Coarse: about CoarsePoints of the points over the whole range.
+            var cand = new List<double[]>();   // score, yaw, bx, by, coverage
+            for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += YawStep)
+            {
+                Rotate(p, cyaw + dyaw, ox, oy);
+                for (int ty = -sr; ty <= sr; ty += sstep) for (int tx = -sr; tx <= sr; tx += sstep)
+                {
+                    double cov; double sc = ScoreAt(p.V, p.Count, ox, oy, bx0 + tx, by0 + ty, everyC, out cov);
+                    if (cov < MinCoverage * 0.8) continue;
+                    cand.Add(new double[] { sc, cyaw + dyaw, bx0 + tx, by0 + ty, cov });
+                }
+            }
+            PhaseMs[0] = sw.Elapsed.TotalMilliseconds;
+            if (cand.Count == 0) { f.Why = "no known map near the prediction"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            cand.Sort((a, b) => b[0].CompareTo(a[0]));
+            // The best one clearly elsewhere (for the lead).
+            var top = cand[0]; double second = -1;
+            foreach (var c in cand)
+            {
+                double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
+                if (dd > 3 * sstep || Math.Abs(c[1] - top[1]) > 3 * YawStep) { second = c[0]; break; }
+            }
+            // Fine: the best three coarse poses, about FinePoints of the points, one map pixel and a quarter step of yaw.
+            double best = -2, bYaw = 0, bCov = 0; int bX = 0, bY = 0;
+            for (int ci = 0; ci < Math.Min(3, cand.Count); ci++)
+            {
+                var c = cand[ci];
+                for (double dyaw = -YawStep; dyaw <= YawStep + 1e-9; dyaw += YawStep / 4)
+                {
+                    Rotate(p, c[1] + dyaw, ox, oy);
+                    for (int ty = -sstep; ty <= sstep; ty++) for (int tx = -sstep; tx <= sstep; tx++)
+                    {
+                        int px = (int)c[2] + tx, py = (int)c[3] + ty;
+                        double cov; double sc = ScoreAt(p.V, p.Count, ox, oy, px, py, everyF, out cov);
+                        if (cov < MinCoverage * 0.8) continue;
+                        if (sc > best) { best = sc; bYaw = c[1] + dyaw; bX = px; bY = py; bCov = cov; }
+                    }
+                }
+            }
+            PhaseMs[1] = sw.Elapsed.TotalMilliseconds;
+            f.Score = best; f.Coverage = bCov; f.Lead = second < -0.5 ? top[0] : top[0] - second;   // both coarse scores (same points)
+            f.X = bX + OriginX; f.Y = bY + OriginY; f.Yaw = bYaw;
+            if (best < MinScore) f.Why = string.Format("weak match ({0:F2})", best);
+            else if (bCov < MinCoverage) f.Why = string.Format("little known map ({0:F2})", bCov);
+            else if (f.Lead < MinLead) f.Why = string.Format("two places match alike (lead {0:F3})", f.Lead);
+            else
+            {
+                f.Ok = true; X = f.X; Y = f.Y; Yaw = ((bYaw % 360) + 540) % 360 - 180; Fixes++;
+                Recentre();
+                Splat(p, X, Y, Yaw);
+            }
+            if (!f.Ok) Misses++;
+            f.Ms = sw.Elapsed.TotalMilliseconds;
+            return f;
+        }
+
+
+        // ---- mode 2: the map's outline features looked up in the crop (the method that worked live in the lounge) ----
+        // Features: stitched-map cells near the predicted place whose mean high-pass is at least FeatMin (the strongest per
+        // Cell x Cell block). A pose (place, yaw) puts each feature at a crop pixel; its score is the mean high-pass of the
+        // crop there, over the crop's own mean high-pass in the ring (Ratio). The scene behind the overlay changes from
+        // crop to crop, so it averages out of the stitched map and only the map's outlines stay features.
+        int[] fx, fy;
+        int GatherFeatures(int cx, int cy, int radius, int minCount)
+        {
+            var lx = new List<int>(); var ly = new List<int>();
+            int c = Math.Max(1, Cell);
+            for (int by = cy - radius; by <= cy + radius; by += c) for (int bx = cx - radius; bx <= cx + radius; bx += c)
+            {
+                int bi = -1; float bv = (float)FeatMin;
+                for (int y = by; y < by + c; y++) for (int x = bx; x < bx + c; x++)
+                {
+                    if ((uint)x >= (uint)Size || (uint)y >= (uint)Size) continue;
+                    int j = y * Size + x; if (cnt[j] < minCount) continue;
+                    double ddx = x - cx, ddy = y - cy; if (ddx * ddx + ddy * ddy > (double)radius * radius) continue;
+                    if (mean[j] > bv) { bv = mean[j]; bi = j; }
+                }
+                if (bi >= 0) { lx.Add(bi % Size - cx); ly.Add(bi / Size - cy); }
+            }
+            fx = lx.ToArray(); fy = ly.ToArray();
+            return fx.Length;
+        }
+
+        // Mean crop high-pass under the features turned by yaw (offsets gx, gy from the arrow) shifted by (sx, sy).
+        static double ScoreHp(Points p, int[] gx, int[] gy, int n, int sx, int sy, int every, out double coverage)
+        {
+            double s = 0; int m = 0, tried = 0; int ax = (int)Math.Round(p.Ax) + sx, ay = (int)Math.Round(p.Ay) + sy;
+            float[] hp = p.Hp; int w = p.W, h = p.H;
+            for (int k = 0; k < n; k += every)
+            {
+                tried++;
+                int x = ax + gx[k], y = ay + gy[k];
+                if ((uint)x >= (uint)w || (uint)y >= (uint)h) continue;
+                float v = hp[y * w + x]; if (v < 0) continue;
+                s += v; m++;
+            }
+            coverage = tried > 0 ? (double)m / tried : 0;
+            return m >= 12 ? s / m : 0;
+        }
+
+        TrailFix Locate2(Points p, double predDx, double predDy, double predYaw, double yawRange, double shiftRange)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var f = new TrailFix { Points = p.Count };
+            // The crop's own mean high-pass in the ring (what a pose that lays the features on nothing would score).
+            double base0 = 0; int bn = 0;
+            {
+                double r2o = p.R * p.R, r2i = InnerRadius * InnerRadius;
+                for (int y = 0; y < p.H; y += 2) for (int x = 0; x < p.W; x += 2)
+                {
+                    float v = p.Hp[y * p.W + x]; if (v < 0) continue;
+                    double dx = x - p.Ax, dy = y - p.Ay, d2 = dx * dx + dy * dy; if (d2 < r2i || d2 > r2o) continue;
+                    base0 += v; bn++;
+                }
+                base0 = bn > 0 ? base0 / bn : 0;
+            }
+            if (bn < 200) { f.Why = "the crop is mostly covered (map hidden?)"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            if (p.Count < 30) { f.Why = "too few map points (map hidden?)"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            if (!HasMap)
+            {
+                StartMap(); X = 0; Y = 0; Yaw = 0;
+                Splat(p, X, Y, Yaw);
+                f.Ok = true; f.First = true; f.Score = 1; f.Coverage = 1; f.Lead = 1; Fixes++;
+                f.Ms = sw.Elapsed.TotalMilliseconds; return f;
+            }
+            double yr = Math.Min(180 - YawStep / 2, yawRange);
+            int sr = (int)Math.Round(shiftRange);
+            double cyaw = Yaw + predYaw;
+            int cx = (int)Math.Round(X + predDx - OriginX), cy = (int)Math.Round(Y + predDy - OriginY);
+            int nf = GatherFeatures(cx, cy, (int)Math.Round(p.R), Math.Min(3, Fixes));
+            if (nf < 25) { f.Why = "too few map outlines known here"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            int everyC = Math.Max(1, nf / CoarsePoints), everyF = Math.Max(1, nf / FinePoints);
+            int sstep = (int)Math.Max(ShiftStep, Math.Round(sr / 13.0));
+            var gx = new int[nf]; var gy = new int[nf];
+            // A feature at map offset q from the predicted place shows at crop offset R(-yaw)(q - t) from the arrow, t the
+            // place's shift; searched as a crop shift s = R(-yaw) t, then turned back.
+            var cand = new List<double[]>();   // score, yaw, sx, sy, coverage
+            for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += YawStep)
+            {
+                TurnFeatures(-(cyaw + dyaw), gx, gy);
+                for (int ty = -sr; ty <= sr; ty += sstep) for (int tx = -sr; tx <= sr; tx += sstep)
+                {
+                    double cov; double sc = ScoreHp(p, gx, gy, nf, tx, ty, everyC, out cov);
+                    if (cov < MinCoverage * 0.8) continue;
+                    cand.Add(new double[] { sc, cyaw + dyaw, tx, ty, cov });
+                }
+            }
+            PhaseMs[0] = sw.Elapsed.TotalMilliseconds;
+            if (cand.Count == 0) { f.Why = "no known map near the prediction"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
+            cand.Sort((a, b) => b[0].CompareTo(a[0]));
+            var top = cand[0]; double second = 0;
+            foreach (var c in cand)
+            {
+                double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
+                if (dd > 3 * sstep || Math.Abs(c[1] - top[1]) > 3 * YawStep) { second = c[0]; break; }
+            }
+            double best = -1, bYaw = 0, bCov = 0; int bsx = 0, bsy = 0;
+            for (int ci = 0; ci < Math.Min(3, cand.Count); ci++)
+            {
+                var c = cand[ci];
+                for (double dyaw = -YawStep; dyaw <= YawStep + 1e-9; dyaw += YawStep / 4)
+                {
+                    TurnFeatures(-(c[1] + dyaw), gx, gy);
+                    for (int ty = -sstep; ty <= sstep; ty++) for (int tx = -sstep; tx <= sstep; tx++)
+                    {
+                        int sx = (int)c[2] + tx, sy = (int)c[3] + ty;
+                        double cov; double sc = ScoreHp(p, gx, gy, nf, sx, sy, everyF, out cov);
+                        if (cov < MinCoverage * 0.8) continue;
+                        if (sc > best) { best = sc; bYaw = c[1] + dyaw; bsx = sx; bsy = sy; bCov = cov; }
+                    }
+                }
+            }
+            PhaseMs[1] = sw.Elapsed.TotalMilliseconds;
+            // The place: the crop shift turned back into the map's frame (the arrow moved by -t on the map).
+            double ang = bYaw * Math.PI / 180, ca = Math.Cos(ang), sa = Math.Sin(ang);
+            double tX = ca * bsx - sa * bsy, tY = sa * bsx + ca * bsy;
+            f.X = cx + OriginX - tX; f.Y = cy + OriginY - tY; f.Yaw = bYaw;
+            f.Score = base0 > 0 ? best / base0 : 0; f.Coverage = bCov; f.Lead = top[0] > 0 ? (top[0] - second) / top[0] : 0;
+            if (f.Score < MinRatio) f.Why = string.Format("weak match (ratio {0:F2})", f.Score);
+            else if (bCov < MinCoverage) f.Why = string.Format("little known map ({0:F2})", bCov);
+            else if (f.Lead < MinLead) f.Why = string.Format("two places match alike (lead {0:F3})", f.Lead);
+            else
+            {
+                f.Ok = true; X = f.X; Y = f.Y; Yaw = ((bYaw % 360) + 540) % 360 - 180; Fixes++;
+                Recentre();
+                Splat(p, X, Y, Yaw);
+            }
+            if (!f.Ok) Misses++;
+            f.Ms = sw.Elapsed.TotalMilliseconds;
+            return f;
+        }
+
+        void TurnFeatures(double yawDeg, int[] gx, int[] gy)
+        {
+            double a = yawDeg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            for (int k = 0; k < fx.Length; k++) { gx[k] = (int)Math.Floor(c * fx[k] - s * fy[k] + 0.5); gy[k] = (int)Math.Floor(s * fx[k] + c * fy[k] + 0.5); }
+        }
+
+        // Where a point of the level's frame shows in the crop now (crop pixels), for drawing the trail on the map.
+        public PointF ToCrop(double lx, double ly, double arrowX, double arrowY)
+        {
+            double a = -Yaw * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            double dx = lx - X, dy = ly - Y;
+            return new PointF((float)(arrowX + Step * (c * dx - s * dy)), (float)(arrowY + Step * (s * dx + c * dy)));
+        }
+
+        // The stitched map as a picture (grey: contrast; black: unknown), for looking at it and for the checks.
+        public Bitmap MapPicture(double gain)
+        {
+            if (!HasMap) return null;
+            int x0 = Size, y0 = Size, x1 = -1, y1 = -1;
+            for (int y = 0; y < Size; y++) for (int x = 0; x < Size; x++) if (cnt[y * Size + x] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            if (x1 < 0) return null;
+            PicX0 = x0 + OriginX; PicY0 = y0 + OriginY;
+            int w = x1 - x0 + 1, h = y1 - y0 + 1;
+            var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+            var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            var px = new byte[d.Stride * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int j = (y + y0) * Size + x + x0; if (cnt[j] <= 0) continue;
+                int v = (int)Math.Max(0, Math.Min(255, 128 + gain * sum[j] / cnt[j]));
+                int i = y * d.Stride + x * 3; px[i] = px[i + 1] = px[i + 2] = (byte)v;
+            }
+            Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
+            return bmp;
+        }
+    }
+}

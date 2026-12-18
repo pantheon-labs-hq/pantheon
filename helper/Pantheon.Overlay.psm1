@@ -239,6 +239,20 @@ namespace Pantheon {
         $killF.TransparencyKey = $killF.BackColor
         $killF.Size = New-Object System.Drawing.Size 10, 10
         $killBox = @{ key = ''; text = ''; exact = $false; px = 0; font = $null }
+        # (plan 55, asked 2026-12-18) The movement trail: the last seconds of movement drawn on the game's own
+        # map, a square window centred on the map's player arrow (Box.Trail: @{ points = @(@(dx, dy, ageMs), ...), the
+        # offsets from the arrow in screen pixels as the map shows them now, oldest first; arrow = @(x, y) on the screen;
+        # seconds }, Box.TrailAt). It is a picture of where the player is, so it goes as soon as the reader stops sending
+        # (1 s), busy helper or not.
+        $trailF = New-Object Pantheon.ToastForm
+        $trailF.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $trailF.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $trailF.ShowInTaskbar = $false
+        $trailF.TopMost = $true
+        $trailF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
+        $trailF.TransparencyKey = $trailF.BackColor
+        $trailF.Size = New-Object System.Drawing.Size 10, 10
+        $trailBox = @{ key = ''; points = @(); seconds = 10; k = 1.0 }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -394,6 +408,27 @@ namespace Pantheon {
                 $g.DrawString($killBox.text, $killBox.font, (New-PantheonOverlayBrush -Bag $killBag -Color $kc), [single](($w - $sz.Width) / 2), [single](($h - $sz.Height) / 2))
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate (drawing)' -Err $_ }
             finally { Clear-PantheonOverlayBag -Bag $killBag }
+        })
+        $trailF.add_Paint({
+            param($s, $e)
+            $trailBag = New-Object System.Collections.ArrayList
+            try {
+                $pts = @($trailBox.points); if ($pts.Count -lt 2) { return }
+                # No smoothing: the window's see-through colour would fringe a smoothed line. Older parts fade by colour
+                # (bright cyan to a dark teal) and width instead.
+                $g = $e.Graphics; $g.SmoothingMode = 'None'
+                $half = $trailF.Width / 2.0; $span = 1000.0 * [Math]::Max(1, [double]$trailBox.seconds); $k = [double]$trailBox.k
+                $gapMax = $trailF.Width * 0.35
+                for ($i = 1; $i -lt $pts.Count; $i++) {
+                    $a = $pts[$i - 1]; $b = $pts[$i]
+                    if ([Math]::Sqrt(([double]$a[0] - [double]$b[0]) * ([double]$a[0] - [double]$b[0]) + ([double]$a[1] - [double]$b[1]) * ([double]$a[1] - [double]$b[1])) -gt $gapMax) { continue }
+                    $fr = [Math]::Max(0.15, [Math]::Min(1.0, 1.0 - [double]$b[2] / $span))
+                    $col = [System.Drawing.Color]::FromArgb(255, [int](20 + 60 * $fr), [int](70 + 160 * $fr), [int](85 + 170 * $fr))
+                    $pen = New-PantheonOverlayPen -Bag $trailBag -Color $col -Width ([single][Math]::Max(2, (1.5 + 2.5 * $fr) * $k))
+                    $g.DrawLine($pen, [single]($half + [double]$a[0]), [single]($half + [double]$a[1]), [single]($half + [double]$b[0]), [single]($half + [double]$b[1]))
+                }
+            } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail (drawing)' -Err $_ }
+            finally { Clear-PantheonOverlayBag -Bag $trailBag }
         })
         $boostF.add_Paint({
             param($s, $e)
@@ -628,10 +663,10 @@ namespace Pantheon {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
-            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
+            try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF, $trailF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
             catch { Add-PantheonOverlayFault -Box $Box -Piece 'putting a minimized window back' -Err $_ }
             # (2026-12-15) Box.Snap (a folder): a picture of each window that shows is saved there once, drawn by its own
             # paint (for the checks, which run the overlay off the screen where nothing is painted, and to look at a
@@ -639,7 +674,7 @@ namespace Pantheon {
             if ($Box['Snap']) {
                 try {
                     $snapTo = [string]$Box['Snap']; $Box['Snap'] = $null
-                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF))) {
+                    foreach ($sp in @(@('toasts', $form), @('panel', $panel), @('boss', $gauge), @('rain', $rainG), @('rings', $rings), @('life', $life), @('joker', $joker), @('pop', $pop), @('boosts', $boostF), @('kills', $killF), @('trail', $trailF))) {
                         $sf = $sp[1]; if (-not $sf.Visible -or $sf.Width -lt 2 -or $sf.Height -lt 2) { continue }
                         $sb = New-Object System.Drawing.Bitmap $sf.Width, $sf.Height
                         try { $sf.DrawToBitmap($sb, (New-Object System.Drawing.Rectangle 0, 0, $sf.Width, $sf.Height)); $sb.Save((Join-Path $snapTo ($sp[0] + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $sb.Dispose() }
@@ -793,6 +828,24 @@ namespace Pantheon {
                     }
                 } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the kill rate' -Err $_ -Hide $killF; $killBox.key = '' }
                 $Box.KillsShown = [bool]$killF.Visible
+                # (plan 55) The movement trail: shown while the reader keeps it fresh (1 s), centred on the map's arrow.
+                try {
+                    $td = $Box['Trail']
+                    $tFresh = $td -and $Box['TrailAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['TrailAt']).TotalSeconds -lt 1.0 -and @($td.points).Count -ge 2 -and $td.arrow
+                    if (-not $tFresh) { if ($trailF.Visible) { $trailF.Hide() }; $trailBox.key = '' }
+                    else {
+                        $ta = $Box.Area
+                        if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+                        $tkey = "$($Box['TrailAt'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)"
+                        if ($tkey -ne $trailBox.key) {
+                            $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
+                            $tside = [int]($ta.Height * 0.6)
+                            $trailF.Bounds = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
+                            if (-not $trailF.Visible) { $trailF.Show() }
+                            $trailF.Invalidate()
+                        }
+                    }
+                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail' -Err $_ -Hide $trailF; $trailBox.key = '' }
                 # (2026-12-15, asked) The booster column: shown while the helper keeps it fresh; its times counted here.
                 $bd = @($Box.Boosts | Where-Object { $_ })
                 $bFresh = $bd.Count -gt 0 -and $Box.BoostsAt -and ([DateTime]::UtcNow - [DateTime]$Box.BoostsAt).TotalSeconds -lt $keepRead
@@ -966,7 +1019,7 @@ function Get-PantheonOverlayRects {
 function Start-PantheonOverlay {
     # Starts the toast window's thread (nothing shows until a toast is queued). Returns @{ Box; Shell; Runspace;
     # Handle } or throws when it did not come up.
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()

@@ -1359,6 +1359,27 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $jkRes = foreach ($c in @(@(140, 3), @(60, 3), @(140, 1), @(140, 0))) { $jb = & $jkDraw $c[0] $c[1]; $js = 0.0; $jr = [Pantheon.Joker]::Find($jb, [ref]$js); $jb.Dispose(); @{ ok = ($js -ge [Pantheon.Joker]::MinScore -and $jr.Width -gt 0); r = $jr; pw = $c[0] } }
     $jkRow = { param($t) $t.ok -and $t.r.X -le 960 - 2.1 * $t.pw -and $t.r.Right -ge 960 + 2.6 * $t.pw -and $t.r.Y -le 540 - 0.62 * $t.pw -and $t.r.Bottom -ge 540 + 0.62 * $t.pw }
     Test-Check 'Joker (2026-12-13): the code row of three framed symbols is found whole, near and far; one frame or none is no Joker' { (& $jkRow $jkRes[0]) -and (& $jkRow $jkRes[1]) -and -not $jkRes[2].ok -and -not $jkRes[3].ok }
+    # (plan 55) The movement trail's map matcher: crops of the relay map (tests/fixtures/maps/map-up.png) cut as the
+    # game shows its map, turned by the camera's yaw around the arrow and slid under it; a walk of 10 steps (4 px right
+    # and 2 px up each, 2 degrees of turn each) is found again from the crops alone: 22.4 map pixels (crop pixels / 2)
+    # and 20 degrees.
+    if (-not ('Pantheon.TrailMatcher' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonTrail.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing, System.Core }
+    $trWorld = New-Object System.Drawing.Bitmap((Join-Path $repoRoot 'tests\fixtures\maps\map-up.png'))
+    $trM = New-Object Pantheon.TrailMatcher; $trFix = $null; $trAll = $true
+    for ($i = 0; $i -le 10; $i++) {
+        $trC = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $g = [System.Drawing.Graphics]::FromImage($trC); $g.Clear([System.Drawing.Color]::Black)
+        $g.TranslateTransform(80, 80); $g.RotateTransform(-2 * $i); $g.TranslateTransform(-(150 + 4 * $i), -(150 - 2 * $i)); $g.DrawImage($trWorld, 0, 0, $trWorld.Width, $trWorld.Height); $g.Dispose()
+        $trFix = $trM.Locate($trM.Prepare($trC, 80, 80), 0, 0, 0, $false); $trC.Dispose()
+        if (-not $trFix.Ok) { $trAll = $false }
+    }
+    $trWorld.Dispose()
+    Test-Check 'movement trail (plan 55): a walk over the relay map is found from turned, shifted crops (every crop fixed, place within 1.5 map px, turn within 1 degree)' { $trAll -and [math]::Abs([math]::Sqrt($trFix.X * $trFix.X + $trFix.Y * $trFix.Y) - 22.36) -le 1.5 -and [math]::Abs($trFix.Yaw - 20) -le 1 }
+    # A crop with no map in it (the map hidden: a plain dark frame) gives no fix.
+    $trM2 = New-Object Pantheon.TrailMatcher
+    $trB = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($trB); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); $g.Dispose()
+    $trBlank = $trM2.Locate($trM2.Prepare($trB, 80, 80), 0, 0, 0, $false); $trB.Dispose()
+    Test-Check 'movement trail (plan 55): a crop with no map gives no fix' { -not $trBlank.Ok }
     # Damage numbers (drawn): found by colour and shape, read in one OCR call - a normal hit, a full-display number with
     # a thousands comma, a crit, a hit on shields.
     $nb = New-Object System.Drawing.Bitmap(1920, 1080, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
