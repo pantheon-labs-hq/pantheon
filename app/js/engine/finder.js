@@ -194,6 +194,12 @@
     return ranked(query, list, a => nameLevels(a.name).concat([[plain(a.words || '').split(SPLIT), 2, 1]]));
   }
 
+  // (Plan 49, left for later, 2026-12-18) Two actions every Pantheon has, in Go to and the Start menu's search alike;
+  // main.js gives each its run. Close asks first (the page says so where it runs it).
+  const COMMANDS = [
+    { id: 'news-check', name: 'Check the news now', words: 'huginn check now news posts forum update notes hotfix', sub: 'Action · Huginn' },
+    { id: 'quit', name: 'Close Pantheon', words: 'quit exit stop shut down end helper', sub: 'Action · asks first' }];
+
   // Whether Enter should run an action rather than open the best page or tab: every word typed is in the action's
   // name (not only its other words), and the best place was found by its words, not its name ("settings" opens the
   // page; "refresh account" runs the action).
@@ -211,7 +217,7 @@
     return !!a && a === wordsOf(String(name == null ? '' : name).replace(/<[^>]+>\s*/g, '')).join(' ');
   }
 
-  const api = { places, isExact, items, ownedMap, builds, settings, goals, quests, nodes, news, actions, actionFirst, SETTINGS, SETTINGS_TABS, wordScore };
+  const api = { places, isExact, items, ownedMap, builds, settings, goals, quests, nodes, news, actions, actionFirst, COMMANDS, SETTINGS, SETTINGS_TABS, wordScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonFinder = api;
 })(typeof window !== 'undefined' ? window : globalThis);

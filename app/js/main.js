@@ -856,12 +856,26 @@ function goToActions() {
     { id: 'account', name: 'Refresh the account', words: 'read alecaframe now reload inventory', sub: 'Action · Muninn', run: () => { accountReadNow(); show('muninn'); } },
     { id: 'gamedata', name: 'Update game data now', words: 'download refresh game data export', sub: 'Action · Mímir', run: () => { gameDataUpdateNow(); show('mimir'); } },
     { id: 'settings', name: 'Open Settings', words: 'preferences options', sub: 'Action', run: () => show('settings') }];
+  // (Plan 49, left for later) Check the news now and Close Pantheon: names and words in engine/finder.js.
+  const cmd = id => PantheonFinder.COMMANDS.find(c => c.id === id);
+  if (typeof huginnCheckNow === 'function') list.push(Object.assign({}, cmd('news-check'), { run: () => { show('huginn'); huginnCheckNow(); } }));
+  list.push(Object.assign({}, cmd('quit'), { run: () => pantheonClose() }));
   if (typeof appUpdateCheck === 'function') list.splice(2, 0, { id: 'appupdate', name: 'Check for Pantheon updates', words: 'look for updates new version', sub: 'Action · Settings', run: () => { PantheonBlocks.rememberTab('settings', 'update'); show('settings'); appUpdateCheck(); } });
   for (const t of THEMES) if (t.id !== userSettings.theme) list.push({ id: 'theme-' + t.id, name: 'Theme: ' + t.name, words: 'switch change colour color look', sub: 'Action · ' + t.about, run: () => saveSettings({ theme: t.id }) });
   const layout = userSettings.layout || 'desktop';
   if (layout !== 'desktop') list.push({ id: 'layout-desktop', name: 'Switch to the Desktop layout', words: 'windows taskbar start menu', sub: 'Action', run: () => saveSettings({ layout: 'desktop' }) });
   if (layout !== 'pages') list.push({ id: 'layout-pages', name: 'Switch to the Pages layout', words: 'one page at a time no windows', sub: 'Action', run: () => saveSettings({ layout: 'pages' }) });
   return list;
+}
+// Close Pantheon (Go to's action): asks first, then stops the helper (POST /api/stop) and says so on the page, as
+// nothing here works without it. The own window closes itself where the browser allows it.
+async function pantheonClose() {
+  const yes = typeof gameConfirm === 'function' ? await gameConfirm('Close Pantheon? Its pages stop working until you start it again from its icon.', 'CLOSE') : window.confirm('Close Pantheon?');
+  if (!yes) return false;
+  try { await postJson('/api/stop', {}); } catch (e) { return false; }
+  document.body.replaceChildren(el('main', { class: 'closed-note', role: 'status' }, el('h1', {}, 'Pantheon is closed'), el('p', {}, 'Start it again from its icon. You can close this window.')));
+  try { window.close(); } catch (e) { /* a tab the page did not open stays */ }
+  return true;
 }
 // Game id -> name, from the game data (kept while the game data is the same).
 function goToNames(cat) {

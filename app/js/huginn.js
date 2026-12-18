@@ -330,6 +330,13 @@ async function loadHuginn() {
   clearTimeout(huginnPoll);
   if (huginnData && huginnData.job && huginnData.job.running) huginnPoll = setTimeout(() => loadHuginn().then(huginnRedraw), 2000);
 }
+// "Check now": the button on Huginn's page and the action of the same name in Go to (plan 49).
+async function huginnCheckNow() {
+  let problem = '';
+  try { await postJson('/api/news/check', {}); } catch (e) { problem = 'Couldn\'t start a check. Is news reading switched on under Settings?'; }
+  await loadHuginn(); if (problem) huginnProblem = problem;   // (loadHuginn clears the line when the news reads fine)
+  huginnRedraw();
+}
 function huginnRedraw() {
   if (typeof current === 'undefined' || current !== 'huginn') return;
   const main = document.getElementById('main');
@@ -512,13 +519,7 @@ function renderHuginnStatus(d) {
   else sec.append(el('p', { class: 'dim' }, b.phase === 'done' ? 'Older posts: ' + b.kept + ' saved from the last ' + b.months + ' months.' : 'Fetching older posts… ' + b.kept + ' saved so far.' + (b.pausedUntil > now ? ' Paused for a while by the archive.' : '')));
   const btn = el('button', { class: 'btn btn-secondary' }, job && job.running ? 'Checking… (' + (job.step || '') + ')' : 'Check now');
   if (job && job.running) btn.disabled = true;
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    let problem = '';
-    try { await postJson('/api/news/check', {}); } catch (e) { problem = 'Couldn\'t start a check. Is news reading switched on under Settings?'; }
-    await loadHuginn(); if (problem) huginnProblem = problem;   // (loadHuginn clears the line when the news reads fine)
-    huginnRedraw();
-  });
+  btn.addEventListener('click', () => { btn.disabled = true; huginnCheckNow(); });
   sec.append(el('p', {}, btn));
   if (job && job.state === 'failed' && job.problem) sec.append(el('p', { role: 'status', title: 'Details: ' + job.problem }, 'The last check didn\'t work. Pantheon will try again by itself.'));
 

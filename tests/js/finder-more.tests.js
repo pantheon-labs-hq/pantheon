@@ -34,6 +34,20 @@
       && ids(F.actions('theme', acts)) === 'theme-dune,theme-tide' && ids(F.actions('switch tide', acts)) === 'theme-tide' && F.actions('zzqq', acts).length === 0
       && first('refresh account') && first('check for updates') && first('theme dune') && !first('settings') && !first('alecaframe') && !first('quests') && !F.actionFirst('', null, acts[0]);
   });
+  T('search (plan 49, left for later): "Check now" and "Close Pantheon" are actions; Enter runs them when typed by name, and the page\'s own code gives each its run', () => {
+    const acts = F.COMMANDS.concat([{ id: 'appupdate', name: 'Check for Pantheon updates', words: 'look for new version' }, { id: 'account', name: 'Refresh the account', words: 'read alecaframe now' }]);
+    const ids = l => l.map(a => a.id).join(','), first = q => F.actionFirst(q, F.places(q)[0], F.actions(q, acts)[0]);
+    const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText : ''; };
+    const main = read('/js/main.js'), huginn = read('/js/huginn.js');
+    return F.actions('check now', acts)[0].id === 'news-check' && F.actions('news', acts)[0].id === 'news-check' && F.actions('huginn', acts)[0].id === 'news-check'
+      && F.actions('close pantheon', acts)[0].id === 'quit' && ids(F.actions('quit', acts)) === 'quit' && ids(F.actions('exit', acts)) === 'quit'
+      && first('check now') && first('check the news') && first('close pantheon') && !first('huginn') && !first('news')
+      && F.COMMANDS.every(c => c.name && c.words && c.sub)
+      && /cmd\('news-check'\)[^\n]*huginnCheckNow\(\)/.test(main) && /cmd\('quit'\)[^\n]*pantheonClose\(\)/.test(main)
+      && /async function pantheonClose\(\)[\s\S]{0,200}gameConfirm\(/.test(main) && /if \(!yes\) return false;[\s\S]{0,80}'\/api\/stop'/.test(main)
+      && /async function huginnCheckNow\(\)[\s\S]{0,200}'\/api\/news\/check'/.test(huginn);
+  });
+
   T('search (bug hunt 2, BH2-013): a tab found only inside one of its words is marked weak, so an item named exactly as typed can come first', () => {
     const lex = F.places('lex').find(r => r.kind === 'tab' && r.tab === 'railjack'), rail = F.places('railjack')[0];
     return !!lex && lex.weak === true && rail.kind === 'tab' && rail.weak === false && F.places('lugh quests')[0].weak === false
