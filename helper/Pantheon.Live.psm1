@@ -2782,6 +2782,9 @@ function Add-PantheonLiveLines {
             'convoyElite' {
                 if ($a -and $a.kind -eq 'mission') {
                     $who = (($m.Groups['agent'].Value -replace '^Tau', '') -creplace '(?<=[a-z])(?=[A-Z])', ' ')
+                    # (2026-12-18, the play watch: the game's banner "Sump Captor Incoming" as "Abductor" spawned) The game's
+                    # name where the body's differs.
+                    if ($who -eq 'Abductor') { $who = 'Sump Captor' }
                     $le = $(if ($a.Contains('eliteEvent')) { $a['eliteEvent'] } else { $null })
                     if ($m.Groups['role'].Value -eq 'Leader' -or -not $le -or ($at - $le.at) -gt 20000) {
                         if (-not $a.Contains('elites')) { $a['elites'] = 0 }
@@ -2908,11 +2911,18 @@ function Add-PantheonLiveLines {
                 if ($a -and $a.kind -eq 'mission') {
                     if (-not $a.Contains('medalsMarked')) { $a['medalsMarked'] = 0 }
                     $a['medalsMarked']++
-                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text "Syndicate medallion marked on the map ($($a['medalsMarked']) so far): pick it up"
+                    # (2026-12-18, the play watch: Silica on the Steel Path) The marked pickups are the bonus objective's
+                    # Rare Specimens ("(BONUS OBJECTIVE) COLLECT THE RARE SPECIMEN: 0 / 2"), not syndicate medallions; a pair
+                    # comes with each defense point and the bonus stays two in all. Told once per point.
+                    $pt = $(if ($a.Contains('engPoints')) { [int]$a['engPoints'] } else { 0 })
+                    if (-not $a.Contains('medalsToldAt') -or [int]$a['medalsToldAt'] -ne $pt) {
+                        $a['medalsToldAt'] = $pt
+                        Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'Rare Specimens marked on the map: collect 2 for the bonus'
+                    }
                 }
             }
             'engineerStuck' {
-                if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'The engineer got stuck: the game moved it on' }
+                if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'objective' -Text 'The engineer got stuck: the game moved it on' }
             }
             'convoyDelivered' {
                 if ($a -and $a.kind -eq 'mission') {
@@ -3028,6 +3038,10 @@ function Add-PantheonLiveLines {
                     # (2026-12-14) A hazard of the level, named by its place in it ("/Layer2/Layer38/Prefab13/DamageTrigger1", with
                     # "Damage Trigger"): told as a hazard, its path and weapon dropped.
                     if ($by -match '^/\S*DamageTrigger\d*$') { $by = 'a hazard in the level'; $with = '' }
+                    # (2026-12-18, the play watch: "with Chemical Type AScript Damage Trigger", "with Toxin Eximus Fumes Damage
+                    # Trigger") A cloud's trigger in words: the Hell-Scrub's Techrot gas, a Toxic Eximus's fumes.
+                    $dtWords = @{ 'ChemicalTypeAScriptDamageTrigger' = 'Techrot gas'; 'ToxinEximusFumesDamageTrigger' = 'its toxic fumes' }
+                    if ($dtWords.ContainsKey($with.Trim())) { $with = ''; if ($by) { $by = "$by, $($dtWords[$m.Groups['with'].Value.Trim()])" } else { $by = $dtWords[$m.Groups['with'].Value.Trim()] } }
                     # (2026-12-13, Hell-Scrub) An enemy's own body ("Infested1999 Ancient Powersuit") is not a weapon: dropped.
                     # (2026-12-16, asked: "Disruption Nox Rifle" should read "Nox Rifle") A Disruption Demolyst's weapon is
                     # named by its mission ("DisruptionNoxRifle"): the mission's word taken off.
@@ -3051,9 +3065,13 @@ function Add-PantheonLiveLines {
                     $d = @{ who = $who; what = $what; how = $m.Groups['how'].Value; at = $at; by = $by; level = $(if ($m.Groups['lvl'].Success) { [int]$m.Groups['lvl'].Value } else { $null }); with = $with; revivedAt = [long]0 }
                     [void]$a.downs.Add($d)
                     $name = $(if ($what -eq 'player') { $(if ($Live.self -and $who -eq $Live.self) { 'You' } else { $who }) } elseif ($who -match 'Avatar\d+$') { 'A companion' } elseif ($a.squad -gt 1) { "A squad companion ($who)" } else { "A companion ($who)" })
+                    # (2026-12-18, the play watch: "A companion (Atomicycle) was downed" as he rode off from a Hell-Scrub) Hollvania's
+                    # motorbike has a body that is downed and killed too: told as the bike, not a companion.
+                    if ($what -eq 'companion' -and $who -eq 'Atomicycle') { $name = $(if ($a.squad -gt 1) { 'An Atomicycle' } else { 'Your Atomicycle' }) }
                     # (2026-12-15, the owner: "I don't have a Smeeta equipped") The line names a companion by its kind only, never whose:
                     # told as the squad's, not as the player's.
                     $verb = $(if ($d.how -eq 'killed') { $(if ($what -eq 'player') { $(if ($name -eq 'You') { 'were killed' } else { 'was killed' }) } else { 'died' }) } else { $(if ($name -eq 'You') { 'were downed' } else { 'was downed' }) })
+                    if ($name -like '*Atomicycle' -and $d.how -eq 'killed') { $verb = 'was wrecked' }
                     $src = New-Object System.Collections.ArrayList   # (a list built step by step: PS 5.1 drops an @() of empty $(if) parts)
                     if ($d.level) { [void]$src.Add("level $($d.level)") }; if ($by) { [void]$src.Add($by) }
                     $withText = ConvertTo-PantheonLiveWeaponText -With $with
@@ -3093,7 +3111,8 @@ function Add-PantheonLiveLines {
                     if ($d) {
                         $d.revivedAt = $at
                         $name = $(if ($d.what -eq 'player') { $(if ($Live.self -and $d.who -eq $Live.self) { 'You' } else { $d.who }) } elseif ($d.who -match 'Avatar\d+$') { 'A companion' } elseif ($a.squad -gt 1) { "A squad companion ($($d.who))" } else { "A companion ($($d.who))" })
-                        $rv = "$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived'
+                        if ($d.what -eq 'companion' -and $d.who -eq 'Atomicycle') { $name = $(if ($a.squad -gt 1) { 'An Atomicycle' } else { 'Your Atomicycle' }) }
+                        $rv ="$name " + $(if ($name -eq 'You') { 'were' } else { 'was' }) + ' revived'
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text $rv -Fold $rv -FoldKey "$($d.who)|revived"
                         $Live.lastRevive.event = $Live.events[$Live.events.Count - 1]
                     }
@@ -3530,6 +3549,11 @@ function Test-PantheonLivePanelAlert {
     if (-not $what) { return }
     # (2026-12-15, the owner's Convoy) Convoy's vehicle has the cryopod's health panel: "The cryopod at 70%" was the convoy.
     if ($Name -eq 'cryopodHealth' -and [string]$A['missionType'] -eq 'MT_CONVOY_DEFENSE') { $what = 'The convoy' }
+    # (2026-12-18, the play watch) A Hell-Scrub's gauge is "SURVIVABILITY" on its panel, and it rocks round 50% as the
+    # scrubbing refills it: "Life support at 50%" was told again and again. Its word, and a step is told
+    # again only once the gauge has climbed 15 points back over it (5 elsewhere).
+    $climb = 5
+    if ($Name -eq 'lifeSupport' -and ([string]$A['name']) -match 'Hell-Scrub') { $what = 'Survivability'; $climb = 15 }
     if ($Name -eq 'lifeSupport') { $pct = $Value }
     else {
         if (-not $o.panelMax[$Name] -or $Value -gt $o.panelMax[$Name]) { $o.panelMax[$Name] = $Value; $o.panelAlerted[$Name] = @{} }
@@ -3537,7 +3561,7 @@ function Test-PantheonLivePanelAlert {
     }
     if (-not $o.panelAlerted[$Name]) { $o.panelAlerted[$Name] = @{} }
     $done = $o.panelAlerted[$Name]
-    foreach ($k in @($done.Keys)) { if ($pct -gt [double]$k + 5) { $done.Remove($k) } }
+    foreach ($k in @($done.Keys)) { if ($pct -gt [double]$k + $climb) { $done.Remove($k) } }
     if ($Rearm) { return }
     $low = [string]$script:PanelAlertLow
     if ($pct -lt $script:PanelAlertLow) {

@@ -5210,6 +5210,18 @@ info={
     $cvPod = @{ missionType = 'MT_CONVOY_DEFENSE'; objective = @{ panelMax = @{}; panelAlerted = @{}; cryoFull = (New-Object System.Collections.ArrayList) } }
     $cvPodL = New-PantheonLiveState -Path 'none'
     & (Get-Module Pantheon.Live) { param($l, $a) Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 10000 -At 1000; Test-PantheonLivePanelAlert -Live $l -A $a -Name 'cryopodHealth' -Value 4000 -At 2000 } $cvPodL $cvPod
+    # (2026-12-18, the play watch: a Steel Path Hell-Scrub, the gauge rocking round 50% as it was scrubbed)
+    # Its panel's word, Survivability; 50% told once while the gauge rocks round it, and again once it climbs 15 back.
+    $hsA = @{ name = 'Hell-Scrub: Techrot (Hollvania) - THE STEEL PATH'; objective = @{ panelMax = @{}; panelAlerted = @{} } }
+    $hsL = New-PantheonLiveState -Path 'none'
+    & (Get-Module Pantheon.Live) { param($l, $a) $t = 1000; foreach ($v in 75, 50, 56, 50, 57, 49, 66, 50) { Test-PantheonLivePanelAlert -Live $l -A $a -Name 'lifeSupport' -Value $v -At $t; $t += 1000 } } $hsL $hsA
+    $hsEv = @($hsL.events | ForEach-Object { $_.text })
+    $lsA = @{ name = 'Selkie (Sedna)'; objective = @{ panelMax = @{}; panelAlerted = @{} } }
+    $lsL = New-PantheonLiveState -Path 'none'
+    & (Get-Module Pantheon.Live) { param($l, $a) Test-PantheonLivePanelAlert -Live $l -A $a -Name 'lifeSupport' -Value 70 -At 1000 } $lsL $lsA
+    Test-Check 'Live (2026-12-18): a Hell-Scrub''s gauge is told as Survivability, its 50% once while it rocks round it and again after it climbs 15 back; a Survival keeps "Life support"' {
+        if (($hsEv -join '|') -ne 'Survivability at 75%|Survivability at 50%|Survivability at 50%') { Write-Host "    $($hsEv -join ' | ')" }
+        ($hsEv -join '|') -eq 'Survivability at 75%|Survivability at 50%|Survivability at 50%' -and @($lsL.events | Where-Object { $_.text -eq 'Life support at 70%' }).Count -eq 1 }
     Test-Check 'Live (2026-12-15): in Convoy the cryopod''s health panel is the convoy''s' { @($cvPodL.events | Where-Object { $_.text -like 'The convoy *' }).Count -ge 1 -and @($cvPodL.events | Where-Object { $_.text -like '*cryopod*' }).Count -eq 0 }
     # (2026-12-15) Convoy out of fuel (state 100/110) and moving again (30); a hub picked from the star chart is a trip, not a
     # mission; another mode's ModeState line is no miss of the three modes' rule.
@@ -5255,8 +5267,8 @@ info={
     $edEv = @($ed.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-14): Engineer Defense: the engineer moving, stopping and each point defended, an elite squad, a medallion marked, a stuck engineer' {
         ($edEv -contains 'The engineer moves on: follow it') -and ($edEv -contains 'The engineer stopped: defend it (point 1)') -and ($edEv -contains 'Point 1 defended') -and
-        ($edEv -contains 'Engineer Defense complete (1 point)') -and ($edEv -contains 'Elite squad 1 spawned: Abductor') -and
-        ($edEv -contains 'Syndicate medallion marked on the map (1 so far): pick it up') -and ($edEv -contains 'The engineer got stuck: the game moved it on') }
+        ($edEv -contains 'Engineer Defense complete (1 point)') -and ($edEv -contains 'Elite squad 1 spawned: Sump Captor') -and
+        ($edEv -contains 'Rare Specimens marked on the map: collect 2 for the bonus') -and ($edEv -contains 'The engineer got stuck: the game moved it on') }
     # (2026-12-18, the play watch: a Steel Path Lephantis, the log's own lines) Its intro names it ("Golem", the game's
     # word for Lephantis): the ring is titled Lephantis and the fight told.
     $lph = New-PantheonLiveState -Path 'none'
@@ -5269,6 +5281,41 @@ info={
     $lphRing = Get-PantheonLiveAssassinRings -Activity $lph.activity -NowMs 0
     Test-Check 'Live (2026-12-18): Lephantis (the intro''s "Golem") is named: its Assassination ring is titled Lephantis and the fight told once' {
         $lphRing -and $lphRing.title -eq 'Lephantis' -and @($lph.events | Where-Object { $_.text -eq 'Lephantis: the fight begins' }).Count -eq 1 }
+    # (2026-12-18, the play watch: a Hell-Scrub, the log's own lines) Hollvania's motorbike, the Atomicycle, is downed and
+    # killed as a body of its own: told as his bike, not as a companion.
+    $atc = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $atc -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Hell-Scrub: Techrot (Hollvania) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_SURVIVAL with location SolNode1',
+        '65.038 Game [Info]: ZanukaPetAvatar5998 was downed by 4 / 3 damage using a ChemicalTypeAScriptDamageTrigger',
+        '65.468 Game [Info]: Atomicycle was downed by 18 / 17 damage using a ChemicalTypeAScriptDamageTrigger',
+        '65.492 Game [Info]: Atomicycle was killed by 19 / 466 damage using a ChemicalTypeAScriptDamageTrigger')
+    $atcEv = @($atc.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-18): the Atomicycle (Hollvania''s motorbike) downed and wrecked is told as his bike, not a companion; his hound still a companion' {
+        if (-not (@($atcEv | Where-Object { $_ -like 'Your Atomicycle was downed*' }).Count -eq 1 -and @($atcEv | Where-Object { $_ -like 'Your Atomicycle was wrecked*' }).Count -eq 1)) { Write-Host "    $($atcEv -join ' | ')" }
+        @($atcEv | Where-Object { $_ -like 'Your Atomicycle was downed*' }).Count -eq 1 -and @($atcEv | Where-Object { $_ -like 'Your Atomicycle was wrecked*' }).Count -eq 1 -and
+            @($atcEv | Where-Object { $_ -like '*companion (Atomicycle)*' }).Count -eq 0 -and @($atcEv | Where-Object { $_ -like 'A companion was downed*' }).Count -eq 1 }
+    # (2026-12-18, the play watch: Silica on the Steel Path, the log's own lines) A pair of Rare Specimens marked at each
+    # point is told once a point (not "Syndicate medallion ... (4 so far)"); the elite squad's leader by the game's
+    # banner, "Sump Captor"; the engineer warped on after the success (three times in the extraction) is not told.
+    $ed2 = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ed2 -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Silica (Perita) - THE STEEL PATH', '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_MOBILE_DEFENSE with location TauNode154',
+        '30.392 Script [Info]: EngineerDefense.lua: Mode State Changed: STARTED', '34.687 Script [Info]: EngineerDefense.lua: Mode State Changed: GO_TO_NEXT',
+        '49.159 Script [Info]: EngineerDefense.lua: Attach marker to HMSyndicateMedallionEPickup', '49.159 Script [Info]: EngineerDefense.lua: Attach marker to HMSyndicateMedallionAPickup',
+        '49.185 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND', '109.922 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND_COMPLETED',
+        '116.292 Script [Info]: EngineerDefense.lua: Mode State Changed: GO_TO_NEXT',
+        '131.978 Script [Info]: EngineerDefense.lua: Attach marker to HMSyndicateMedallionCPickup', '131.978 Script [Info]: EngineerDefense.lua: Attach marker to HMSyndicateMedallionCPickup',
+        '132.009 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND',
+        '149.996 Script [Info]: EngineerDefense.lua: SpawnEliteEnemy Leader: /Npc/HMAbductorAgent124 Spawned!',
+        '149.998 Script [Info]: EngineerDefense.lua: SpawnEliteEnemy Squad Memember: /Npc/HMTauDaxMountedRangedAgent125 Spawned!',
+        '192.709 Script [Info]: EngineerDefense.lua: Mode State Changed: DEFEND_COMPLETED', '200.000 Script [Info]: EngineerDefense.lua: Mode State Changed: COMPLETED')
+    $ed2.activity.outcome = 'succeeded'
+    Add-PantheonLiveLines -Live $ed2 -Lines @('205.000 Script [Info]: EngineerDefense.lua: EngineerDefense.lua engineer teleported. Stuck count - 1', '210.000 Script [Info]: EngineerDefense.lua: EngineerDefense.lua engineer teleported. Stuck count - 2')
+    $ed2Ev = @($ed2.events | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-18): Engineer Defense: the Rare Specimens told once a point, the elite leader as Sump Captor, no stuck engineer after the success' {
+        if (@($ed2Ev | Where-Object { $_ -like 'Rare Specimen*' }).Count -ne 2) { Write-Host "    $($ed2Ev -join ' | ')" }
+        @($ed2Ev | Where-Object { $_ -eq 'Rare Specimens marked on the map: collect 2 for the bonus' }).Count -eq 2 -and @($ed2Ev | Where-Object { $_ -like '*medallion*' }).Count -eq 0 -and
+            ($ed2Ev -contains 'Elite squad 1 spawned: Sump Captor, Dax Mounted Ranged') -and @($ed2Ev | Where-Object { $_ -like '*got stuck*' }).Count -eq 0 }
     $sx = New-PantheonLiveState -Path 'none'
     & (Get-Module Pantheon.Live) { $script:LiveFrameNames = @{ Inkblot = 'Follie' } }
     Add-PantheonLiveLines -Live $sx -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
