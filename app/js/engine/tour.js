@@ -64,11 +64,12 @@
   // on screen; draw(stop, index, info) where info = { first, last, number, count }; speak(text); hush(); finish().
   // Every call is guarded: a hook that throws ends nothing but its own step.
   function run(stops, hooks) {
-    const R = { stops, at: -1, on: false, busy: null };
+    const R = { stops, at: -1, on: false, busy: null, skipped: new Set() };
     const safe = async (fn, ...a) => { try { return await fn(...a); } catch (e) { return undefined; } };
-    // The stops shown in this layout, counted for "3 of 18" (those skipped for a missing target are still counted).
+    // The stops shown in this layout, counted for "3 of 18". One skipped because its part was not there leaves the count
+    // (it would jump from 11 to 13; bug hunt 3, BH3-018), and comes back into it if it is found later.
     const aiNow = () => { try { return !!(hooks.ai && hooks.ai()); } catch (e) { return false; } };
-    const counted = () => stops.filter(s => fits(s, hooks.layout(), aiNow()));
+    const counted = () => stops.filter(s => fits(s, hooks.layout(), aiNow()) && !R.skipped.has(s));
     async function land(dir) {
       const layout = hooks.layout(), ai = aiNow();
       let from = R.at;
@@ -80,6 +81,7 @@
         const ok = !s.targets || !s.targets.length || await safe(hooks.here, s);
         if (!R.on) return false;
         if (ok) {
+          R.skipped.delete(s);
           R.at = i;
           const list = counted();
           const info = { first: step(stops, i, -1, layout, () => true, ai) < 0, last: step(stops, i, 1, layout, () => true, ai) < 0, number: list.indexOf(s) + 1, count: list.length };
@@ -88,12 +90,13 @@
           await safe(hooks.speak, s.title + '. ' + textFor(s, layout));
           return true;
         }
+        R.skipped.add(s);
         from = i;   // its target is not on screen: on to the next one, quietly
       }
     }
     // One move at a time: a press while a page opens waits for it.
     const queue = fn => { const p = (R.busy || Promise.resolve()).then(fn, fn); R.busy = p; return p; };
-    R.start = () => queue(async () => { R.on = true; R.at = -1; if (!await land(1)) await R.endNow(); });
+    R.start = () => queue(async () => { R.on = true; R.at = -1; R.skipped.clear(); if (!await land(1)) await R.endNow(); });
     R.next = () => queue(async () => { if (!R.on) return; if (!await land(1) && R.on) await R.endNow(); });
     R.back = () => queue(async () => { if (!R.on) return; await land(-1); });
     R.endNow = async () => { if (!R.on && R.at < 0) return; R.on = false; R.at = -1; await safe(hooks.hush); await safe(hooks.finish); };

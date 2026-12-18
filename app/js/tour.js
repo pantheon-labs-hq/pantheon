@@ -9,7 +9,7 @@
 // are kept in the browser's storage. A part that is not on screen is skipped; the tour never stops a page working.
 'use strict';
 
-const tourUi = { run: null, nodes: null, stop: null, info: null, before: null, voice: undefined, noVoiceSaid: false, speech: undefined, onKey: null, onMove: null, frame: 0 };
+const tourUi = { run: null, nodes: null, stop: null, target: null, info: null, before: null, voice: undefined, voiceReady: null, noVoiceSaid: false, speech: undefined, onKey: null, onMove: null, frame: 0 };
 
 function tourStore() { try { return window.localStorage; } catch (e) { return null; } }
 function tourLayout() { return typeof deskActive === 'function' && deskActive() ? 'desktop' : 'pages'; }
@@ -23,14 +23,31 @@ function tourSide() { try { return localStorage.getItem('pantheon.cephalon.side'
 function tourSpeech() { return tourUi.speech !== undefined ? tourUi.speech : (typeof speechSynthesis !== 'undefined' ? speechSynthesis : null); }
 
 // ---- The parts on screen ----
-// A target is on screen when it is drawn, has a size, and some of it is inside the window.
-function tourVisible(node) {
+// A target is drawn when it is on the page, not hidden, and has a size; on screen when some of it is inside the window.
+function tourDrawn(node) {
   if (!node || !node.isConnected || node.closest('[hidden]') || !node.getClientRects().length) return false;
   const r = node.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  return r.width > 0 && r.height > 0;
 }
+function tourVisible(node) {
+  if (!tourDrawn(node)) return false;
+  const r = node.getBoundingClientRect();
+  return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+}
+// The stop's part: the first of its targets that is drawn, scrolled into view first (a button scrolled out of its
+// window was skipped before; bug hunt 3, BH3-018), then only if it is on screen.
+function tourFind(stop) {
+  for (const sel of stop.targets || []) {
+    let n = null; try { n = document.querySelector(sel); } catch (e) { /* a bad selector finds nothing */ }
+    if (!tourDrawn(n)) continue;
+    if (!tourVisible(n) && typeof n.scrollIntoView === 'function') { try { n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); } catch (e) { /* stays where it is */ } }
+    if (tourVisible(n)) return n;
+  }
+  return null;
+}
+// The part lit now (kept while it is drawn, so a resize or scroll moves the light with it).
 function tourTarget(stop) {
-  for (const sel of stop.targets || []) { let n = null; try { n = document.querySelector(sel); } catch (e) { /* a bad selector finds nothing */ } if (tourVisible(n)) return n; }
+  if (tourUi.target && tourUi.target.stop === stop && tourDrawn(tourUi.target.node)) return tourUi.target.node;
   return null;
 }
 // A page drawn just now may take a moment: its target is looked for a little while.
@@ -38,7 +55,7 @@ function tourWaitFor(stop) {
   const tries = stop.page || stop.menu ? 12 : 1;
   return new Promise(done => {
     let n = 0;
-    const look = () => { if (tourTarget(stop)) return done(true); if (++n >= tries) return done(false); setTimeout(look, 100); };
+    const look = () => { if (tourFind(stop)) return done(true); if (++n >= tries) return done(false); setTimeout(look, 100); };
     look();
   });
 }
@@ -103,8 +120,8 @@ function tourDraw(stop, index, info) {
   n.text.textContent = PantheonTour.textFor(stop, tourLayout());
   n.back.hidden = !!(info && info.first);
   n.next.textContent = info && info.last ? 'Finish' : 'Next';
-  const target = tourTarget(stop);
-  if (target && typeof target.scrollIntoView === 'function') { try { target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* stays where it is */ } }
+  const node = tourFind(stop);
+  tourUi.target = node ? { stop, node } : null;
   tourPlace();
   tourFocus();
 }

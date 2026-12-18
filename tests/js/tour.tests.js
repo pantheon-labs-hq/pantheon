@@ -9,6 +9,9 @@
   const eq = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a) + ' is not ' + JSON.stringify(b)); };
   const ok = (v, why) => { if (!v) throw new Error(why || 'not so'); };
   const memStore = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, m }; };
+  // The harness starts every test at once; the page tests share the one tour, so they take turns.
+  let turn = Promise.resolve();
+  const inTurn = fn => () => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
 
   T('Tour (plan 59): the stops run from the welcome through the desktop, Start, search, live chips, boosters, Home and the main pages to the goodbye; each has plain words and its own id', () => {
     const ids = P.STOPS.map(s => s.id);
@@ -63,7 +66,7 @@
       .then(() => R.next())          // past the last: the tour ends
       .then(() => R.end())           // a second End does nothing more
       .then(() => {
-        eq(drawn, ['a:1/4:first', 'c:3/4', 'd:4/4:last', 'c:3/4', 'd:4/4:last']);
+        eq(drawn, ['a:1/4:first', 'c:2/3', 'd:3/3:last', 'c:2/3', 'd:3/3:last']);   // b was skipped: it is not counted (BH3-018)
         eq(prepared, ['c', 'c']);
         eq(said[0], 'A. one');
         eq(said.length, 5);
@@ -137,7 +140,7 @@
     return true;
   });
 
-  T('Tour (plan 59, page): on a stand-in page the guide lights the part, speaks its words, mutes (kept) and unmutes, skips a missing part, and Esc ends it and takes everything away', () => {
+  T('Tour (plan 59, page): on a stand-in page the guide lights the part, speaks its words, mutes (kept) and unmutes, skips a missing part, and Esc ends it and takes everything away', inTurn(() => {
     if (typeof tourStart !== 'function') throw new Error('app/js/tour.js not loaded');
     const keep = localStorage.getItem('pantheon.tour.muted');
     localStorage.removeItem('pantheon.tour.muted');
@@ -179,7 +182,63 @@
         return true;
       });
     }).catch(e => { done(); throw e; });
-  });
+  }));
+
+  // ---- Bug hunt 3 (2026-12-18) ----
+  // A stand-in page for the page part: globals put in place for one test and put back after; a stand-in voice that
+  // only records (nothing is spoken); the kept choices put back; a tour left running is ended.
+  const TOUR_KEYS = ['pantheon.tour.muted', 'pantheon.tour.offer', 'pantheon.tour.offerShown'];
+  const ticks = n => (n > 0 ? Promise.resolve().then(() => ticks(n - 1)) : Promise.resolve());
+  function standIn(globals) {
+    const kept = {}, had = {};
+    for (const k of TOUR_KEYS) { kept[k] = localStorage.getItem(k); localStorage.removeItem(k); }
+    for (const k of Object.keys(globals || {})) { had[k] = Object.prototype.hasOwnProperty.call(window, k) ? { v: window[k] } : null; window[k] = globals[k]; }
+    const hadUtter = window.SpeechSynthesisUtterance;
+    window.SpeechSynthesisUtterance = function (text) { this.text = text; };
+    const made = [];
+    return {
+      add(node) { document.body.append(node); made.push(node); return node; },
+      voice(ready) {
+        const v = { spoken: [], heard: [], ready: !!ready, getVoices: () => (v.ready ? [{ name: 'Stand-in', lang: 'en-US', localService: true }] : []),
+          speak: u => v.spoken.push(u.text), cancel: () => {}, addEventListener: (t, f) => v.heard.push(f) };
+        return v;
+      },
+      async done() {
+        if (tourUi.run && tourUi.run.on) await tourUi.run.endNow();
+        if (document.documentElement.dataset.tour) delete document.documentElement.dataset.tour;
+        tourOfferClose();
+        for (const n of made) n.remove();
+        const entry = document.getElementById('tourEntry'); if (entry) entry.remove();
+        for (const k of Object.keys(had)) { if (had[k]) window[k] = had[k].v; else delete window[k]; }
+        for (const k of TOUR_KEYS) { if (kept[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, kept[k]); }
+        window.SpeechSynthesisUtterance = hadUtter;
+        tourUi.speech = undefined; tourUi.run = null;
+      }
+    };
+  }
+  const key = (target, k, extra) => { const e = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {})); target.dispatchEvent(e); return e; };
+  const title = () => (document.getElementById('tourTitle') || {}).textContent;
+  const three = [{ id: 'one', title: 'One', text: 'First.' }, { id: 'two', title: 'Two', text: 'Second.' }, { id: 'three', title: 'Three', text: 'Third.' }];
+
+  T('Tour (BH3-018): a part scrolled out of its box is scrolled into view and shown, not skipped; a stop skipped for a missing part is not counted', inTurn(async () => {
+    const S = standIn();
+    try {
+      const pane = S.add(el('div', { id: 'tourTestPane' }));
+      Object.assign(pane.style, { position: 'fixed', left: '10px', top: '10px', width: '200px', height: '100px', overflow: 'auto' });
+      const room = el('div'); Object.assign(room.style, { position: 'relative', height: '1200px' }); pane.append(room);
+      const deep = el('button', { type: 'button', id: 'tourTestDeep' }, 'far down'); Object.assign(deep.style, { position: 'absolute', top: '900px' });
+      room.append(deep);
+      const stops = [{ id: 'a', title: 'A', text: 'x' }, { id: 'gone', title: 'Gone', text: 'y', targets: ['#tourTestNowhere'] }, { id: 'deep', title: 'Deep', text: 'z', targets: ['#tourTestDeep'] }];
+      const run = await tourStart({ stops, speech: S.voice(true) });
+      eq(document.querySelector('.tour-count').textContent, ' 1 of 3');
+      await run.next();
+      eq(title(), 'Deep');
+      eq(document.querySelector('.tour-count').textContent, ' 2 of 2');
+      ok(pane.scrollTop > 0, 'its box was scrolled to it');
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-021): the English script is read by an English voice on a computer in another language; the exact English locale first', () => {
     const v = (name, lang, def) => ({ name, lang, localService: true, default: !!def });
     eq(P.pickVoice([v('Hedda', 'de-DE', true), v('Zira', 'en-US')], 'de-DE').name, 'Zira');
