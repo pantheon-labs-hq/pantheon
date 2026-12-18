@@ -1238,6 +1238,8 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ceph-looked summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-0); } .ceph-looked ul { margin: 2px 0 4px; padding-left: 18px; }
 .ceph-ask { display: flex; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); } .ceph-ask .field { flex: 1 1 auto; min-width: 0; max-width: none; }
 .ceph-foot, .ceph-note { font-size: var(--fs-0); margin: 4px 0 0; }
+.ceph-about { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; font-size: var(--fs-0); } .ceph-about .btn { padding: 0 6px; }
+.ask-about { white-space: nowrap; }
 
 /* The Cephalon's conversation trail: Right / Wrong under an answer, and the list in Settings (s50). */
 .ceph-mark-row { margin: 2px 0 0; font-size: var(--fs-0); }

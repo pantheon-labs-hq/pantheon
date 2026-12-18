@@ -1222,6 +1222,11 @@ if (typeof clearPlace === 'function') clearPlace({
   clear: lachesisClear,
   pick: async () => { lachesisView.period = '30'; lachesisView.squad = 'solo'; show('lachesis'); }
 });
+// (Plan 56) Lachesis's context card for the assistant (app/js/engine/page-context.js): the filters; the missions shown
+// and the last one are remembered as drawn (renderLachesis).
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('lachesis', () => ({ title: 'Lachesis (your missions)', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('lachesis') : '',
+  filters: [{ what: 'When', value: { all: '', 1: 'today', 7: 'last 7 days', 30: 'last 30 days' }[lachesisView.period] }, { what: 'Mode', value: lachesisView.steelPath === 'yes' ? 'Steel Path' : lachesisView.steelPath === 'no' ? 'normal' : '' },
+    { what: 'Squad', value: lachesisView.squad }, { what: 'Mission type', value: lachesisView.type && typeof missionTypeLabel === 'function' ? missionTypeLabel(lachesisView.type) || lachesisView.type : lachesisView.type }] }));
 let muninnView = { tab: 'Warframes', filter: '', look: 'grid' };   // look: the arsenal as pictures ('grid') or as a table ('list')
 
 function currentAccountMeta() {
@@ -2289,6 +2294,8 @@ function renderLachesis() {
 
   // Last mission
   const last = P.newest(all);
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('lachesis', { numbers: [{ what: 'Missions shown', value: ms.length }, { what: 'Missions recorded', value: all.length },
+    { what: 'Last mission', value: [missionPlace(last), missionTypeLabel(last.missionType) || '', last.outcome || 'not finished'].filter(Boolean).join(', ') }] });
   const invLedger = PantheonAudit.invasionLedger(raw);
   const lastRows = [
     ['Where', missionPlace(last)], ['Type', (missionTypeLabel(last.missionType) || '—') + ' · ' + spTag(last) + (last.invasion ? '' : ruleSetTag(last)) + (last.maxWaves ? ' · up to ' + last.maxWaves + ' rounds' : '') + (missionKindText(last, invLedger) ? ' · ' + missionKindText(last, invLedger) : '')],

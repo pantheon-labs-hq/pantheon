@@ -288,6 +288,8 @@ function renderEbisu() {
   const rep = ebisuReport();
   if (!rep) { parts.push(el('p', { class: 'dim' }, 'Nothing to show yet.')); return parts; }
   // New syndicate items since you last looked (plan 24 step 3).
+  // (Plan 56) The standing on screen, for the assistant's card of this page.
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ebisu', { numbers: rep.factions.filter(r => r.group !== 'New').slice(0, 10).map(r => ({ what: r.name, value: 'rank ' + r.rank + ', ' + ebisuNumber(r.standing) + ' standing' + (r.hasDailyLimit && !r.noDailyLimit ? ', ' + ebisuNumber(r.leftToday) + ' left today' : '') })) });
   const notice = ebisuNewItems(rep);
   if (notice) parts.push(notice);
   const tabs = [
@@ -580,6 +582,10 @@ function ebisuCalloutOpen(tileNode, t, tag) {
     el('div', { class: 'row-actions' },
       url ? el('a', { class: 'btn btn-quiet', href: url, target: '_blank', rel: 'noopener noreferrer', onclick: () => ebisuCalloutClose() }, ebisuGlyph('wiki', '', 'Wiki'), ' Wiki') : null,
       el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { ebisuCalloutClose(); ebisuToggleList(tag, w); } }, listed ? '\u2713 On your shopping list: take it off' : '+ Add to shopping list'),
+      // (Plan 56) Ask the local AI about this ware (no button while the AI is off).
+      typeof askAboutButton === 'function' ? askAboutButton({ kind: 'ware', name: String(w.name), facts: [{ what: 'Shop', value: ebisuShopName(tag) }, { what: 'Price', value: t.prices.options.length ? PantheonShops.priceText(t.prices) : String(w.extra || '') },
+        { what: 'Rank needed', value: w.rank != null ? String(w.rank) + (w.rankTitle ? ' (' + w.rankTitle + ')' : '') : '' }, { what: 'You can pay now', value: t.afford === true ? 'yes' : t.afford === false ? 'no' : '' },
+        { what: 'Your rank is high enough', value: w.rank != null ? (t.locked ? 'no' : 'yes') : '' }, { what: 'You own it', value: t.owned ? 'yes' : 'no' }].concat(c.lines.map(l => ({ what: l.label, value: l.value }))) }) : null,
       // (plan 33 step 4) Hide it everywhere: every shop, search and Can buy now.
       el('button', { class: 'btn btn-quiet', type: 'button', title: 'Hide ' + w.name + ' in every shop, in search and in Can buy now; Show again on the Shops tab, under Hidden', onclick: () => { ebisuCalloutClose(); ebisuHideItem(w.name, true); } }, 'Hide everywhere')));
   box.ebisuFrom = tileNode;
@@ -1273,3 +1279,10 @@ function ebisuRotationSection(redraw) {
       el('button', { class: 'btn btn-secondary syn-open', type: 'button', onclick: () => open(a.tag) }, 'Open shop →')))),
     el('p', { class: 'dim' }, 'Rotating stock that is known now: Baro and Varzia from the game\'s own list, Teshin\'s weekly offer and the other fixed loops, Acrithis\'s picks from the wiki\'s report, and event shops while their operation runs.'));
 }
+
+// (Plan 56) Ebisu's context card for the assistant (app/js/engine/page-context.js): the tab, the shop open, its filters.
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('ebisu', () => {
+  const S = ebisuState;
+  return { title: 'Ebisu (standing and shops)', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('ebisu') : '', open: S.shop ? { kind: 'Shop', name: ebisuShopName(S.shop) } : null,
+    filters: [{ what: 'Search', value: S.query }, { what: 'Vendor', value: S.vendor }, { what: 'Category', value: S.cat === 'all' ? '' : S.cat }, { what: 'Owned items hidden', value: S.hideOwned ? 'yes' : '' }] };
+});

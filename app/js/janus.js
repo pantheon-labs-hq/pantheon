@@ -60,6 +60,8 @@ function janusSpan(kind) {
   if (kind !== 'all' && (!st.covers.missions || !st.covers.history)) out.push(el('p', { class: 'dim' }, 'This ' + kind + ' starts before some of these records, so its numbers cover only part of it.'));
   // The figures, each with the span before.
   const h = P.headline(st), before = prev ? new Map(P.headline(prev).map(f => [f.key, f])) : new Map();
+  // (Plan 56) The figures on screen, for the assistant's card of this page.
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('janus', { filters: [{ what: 'Span', value: p.label }], numbers: h.map(f => ({ what: f.label, value: f.text })) });
   if (!h.length) { out.push(el('p', { class: 'dim' }, 'Nothing recorded in ' + (kind === 'all' ? 'Pantheon yet.' : 'this ' + kind + '.'))); return out; }
   out.push(el('div', { class: 'figures section' }, ...h.map(f => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, f.label), el('div', { class: 'figure-value' }, f.text),
     before.has(f.key) ? el('div', { class: 'figure-note' }, P.previous(p, now).label + ': ' + before.get(f.key).text) : null))));
@@ -129,3 +131,11 @@ function renderJanus() {
   ], { open: PantheonBlocks.rememberedTab('janus') ? null : 'month' }));   // (Month first, until a tab is picked)
   return parts;
 }
+
+// (Plan 56) Janus's context card for the assistant (app/js/engine/page-context.js): the tab; the span's figures are
+// remembered as drawn (and dropped on the tabs that are not a span).
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('janus', () => {
+  const tab = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('janus') : '' || 'month';
+  if (!/^(week|month|year|all)$/.test(tab)) PantheonPageContext.forget('janus');
+  return { title: 'Janus (your week, month, year and changes)', tab };
+});

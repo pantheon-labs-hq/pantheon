@@ -2391,7 +2391,14 @@ function renderHephaestus() {
         forgeShowShares(slotsWrap.querySelector('.build-grid'));
       }, 30);
     }
-    const out = [headline, el('h2', {}, 'More figures'), el('div', { class: 'figures' },
+    // (Plan 56) The build's figures, for the assistant's card of this page, and "Ask about this" for the build.
+    const buildFacts = [{ what: 'Build name', value: forge.name }, { what: 'Mod slots filled', value: forge.mods.filter(Boolean).length + ' of ' + forge.mods.length },
+      { what: 'Damage a second while firing, hits only', value: fmt(r.burstDps, 0) }, { what: 'With reloads', value: r.sustainedDps == null ? '' : fmt(r.sustainedDps, 0) },
+      { what: 'Critical hits', value: pct(r.critChance) + ' x ' + fmt(r.critMultiplier, 2) }, { what: 'Status chance', value: pct(r.statusChance) },
+      { what: 'Target', value: heroWho ? heroWho.name + ' at level ' + heroWho.level + (heroWho.steelPath ? ' on the Steel Path' : '') : '' }];
+    if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('hephaestus', { numbers: buildFacts.slice(2) });
+    const askBuild = typeof askAboutButton === 'function' ? askAboutButton({ kind: 'build', name: w.name, facts: buildFacts }) : null;
+    const out = [headline, el('div', { class: 'row-actions' }, askBuild), el('h2', {}, 'More figures'), el('div', { class: 'figures' },
       // (s54) A melee weapon has hits, no shots, projectiles or reloads: PantheonInfo.hitWords.
       ...(words => [card(words.hit[0], fmt(r.perShot), words.hit[1]), card('While firing, hits only', fmt(r.burstDps, 0), words.second)].concat(words.reloads
         ? [card('With reloads', r.sustainedDps == null ? '—' : fmt(r.sustainedDps, 0), r.magazine ? 'damage a second · magazine ' + r.magazine + (r.ammoEfficiency ? ' (lasts ' + fmt(r.magazineShots, 0) + ' shots)' : '') + ', reload ' + fmt(r.reload, 2) + ' s' : 'no magazine')] : []))(PantheonInfo.hitWords(PantheonWeapon.isMelee(w), r.multishot)),
@@ -2676,4 +2683,21 @@ if (typeof clearPlace === 'function') clearPlace({
     PantheonBlocks.rememberTab('hephaestus', 'build');
     const main = document.getElementById('main'); main.dataset.view = ''; show('hephaestus');
   }
+});
+
+// (Plan 56) Hephaestus's context card for the assistant (app/js/engine/page-context.js): the tab, the weapon or Warframe
+// on the bench and its build; a weapon build's figures are remembered as drawn (dropped on the other tabs).
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('hephaestus', () => {
+  const tab = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('hephaestus') : '';
+  if (tab !== 'build') PantheonPageContext.forget('hephaestus');
+  let open = null, filters = [], numbers = [];
+  if (tab === 'frame' && typeof frameForge !== 'undefined' && frameForge.frameId && typeof frameForgeFrame === 'function') {
+    const fr = frameForgeFrame();
+    if (fr) { open = { kind: 'Warframe', name: fr.name }; filters = [{ what: 'Build name', value: frameForge.name }]; numbers = [{ what: 'Mod slots filled', value: frameForge.mods.filter(Boolean).length + ' of 8' }]; }
+  } else if (tab === 'build' && forge.weaponId && typeof buildForgeIndex === 'function' && gameFiles) {
+    const wp = buildForgeIndex().byId.get(forge.weaponId);
+    if (wp) open = { kind: 'Weapon', name: wp.name };
+  }
+  if (typeof forgeLoadout !== 'undefined' && forgeLoadout && forgeLoadout.lo && forgeLoadout.lo.name && tab === 'loadout') filters.push({ what: 'Loadout', value: forgeLoadout.lo.name });
+  return { title: 'Hephaestus (builds)', tab, open, filters, numbers };
 });

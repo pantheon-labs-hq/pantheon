@@ -355,6 +355,11 @@ function renderGanesha() {
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' up', disabled: i === 0 ? '' : null, onclick: () => move(goal, -1) }, 'Up'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move ' + name + ' down', disabled: i >= active.length - 1 ? '' : null, onclick: () => move(goal, 1) }, 'Down'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Mark ' + name + ' finished', onclick: () => save(goal, { done: true }) }, 'Finished'),
+        // (Plan 56) Ask the local AI about this goal (no button while the AI is off).
+        typeof askAboutButton === 'function' ? askAboutButton({ kind: 'goal', name: name + (goal.count > 1 ? ' x' + goal.count : ''), facts: [{ what: 'State', value: state },
+          { what: 'Known way to get it', value: noWay ? 'none known yet' : '' }, { what: 'Things still to get', value: noWay ? '' : (g.missing || []).length },
+          { what: 'Missing', value: noWay ? '' : (g.missing || []).slice(0, 5).map(m => ganeshaName(m.id) + (m.count > 1 ? ' x' + m.count : '')).join(', ') },
+          { what: 'Credits', value: noWay ? '' : g.credits || 0 }, { what: 'Credits short', value: noWay ? '' : g.creditsShort || 0 }, { what: 'Build time', value: g.seconds && !noWay ? PantheonGoals.duration(g.seconds) : '' }] }) : null,
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Remove the goal ' + name, onclick: () => remove(goal) }, 'Remove')),
       ...(table ? [el('div', { class: 'table-wrap' }, table)] : [])));
     if (active.length > 1 && typeof dragSource === 'function') {
@@ -377,6 +382,9 @@ function renderGanesha() {
         el('div', { class: 'meter', role: 'img', 'aria-label': 'You have ' + Math.round(share * 100) + '% of the credits' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })),
         el('div', { class: 'hero-sub' }, 'You have ' + ganeshaNumber(held))));
   })() : null;
+  // (Plan 56) The numbers at the top, for the assistant's card of this page.
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('ganesha', { numbers: active.length ? [{ what: 'Ready to build or buy', value: plan.goals.filter(g => g.ready).length },
+    { what: 'Things still to get', value: known.missing.length }, { what: 'Credits for every build', value: plan.credits.needed }, { what: 'Credits short', value: plan.credits.short || 0 }] : [] });
   const goalsTab = [addSection, el('section', { class: 'section' }, el('h2', {}, 'Your goals'), summary,
     active.length ? el('p', { class: 'dim' }, 'The top goal gets your resources first. Drag a goal by its picture onto another to put it in that place, or use Up and Down.')
       : el('p', { class: 'dim' }, 'No goals yet. Find something above and set it as a goal.'),
@@ -462,4 +470,12 @@ if (typeof clearPlace === 'function') clearPlace({
     if (ganeshaGoals && ganeshaGoals.length) ganeshaOpen[ganeshaGoals[0].id] = true; else ganeshaSearch = 'braton';
     ganeshaRedraw();
   }
+});
+
+// (Plan 56) Ganesha's context card for the assistant (app/js/engine/page-context.js): the goals in order, the add box.
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('ganesha', () => {
+  const g = ganeshaGoals || [], open = g.filter(x => !x.done);
+  return { title: 'Ganesha (goals)', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('ganesha') : '', filters: [{ what: 'Add-a-goal box', value: ganeshaSearch }],
+    numbers: [{ what: 'Open goals', value: open.length }, { what: 'Finished goals', value: g.length - open.length }],
+    notes: open.length ? ['Open goals, first first: ' + open.slice(0, 8).map(x => ganeshaName(x.item) + (x.count > 1 ? ' x' + x.count : '')).join(', ') + '.'] : [] };
 });

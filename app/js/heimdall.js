@@ -540,6 +540,11 @@ function renderHeimdall() {
   parts.push(el('p', { class: 'dim' }, live.writing ? 'The game is running' + (live.build ? ' (build ' + live.build + ')' : '') + '.' : 'The game is not writing to its log: it is closed, or idle.',
     live.caughtUp ? '' : ' Still reading the log so far…'));
   const a = live.activity;
+  // (Plan 56) What is under way, for the assistant's card of this page (no player names: only counts).
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('heimdall', { open: a ? { kind: a.kind === 'hub' ? 'Place' : 'Mission', name: a.kind === 'hub' ? 'a hub' : (a.node && a.name === a.node ? heimdallWhere(a) : a.name) } : null,
+    numbers: a && a.kind === 'mission' ? [{ what: 'State', value: HEIMDALL_STATES[a.state] || a.state }, { what: 'Outcome', value: a.outcome || '' }, { what: 'Steel Path', value: !!a.steelPath },
+      { what: 'Running for', value: a.startedAt ? heimdallSpan((a.endedAt || now) - a.startedAt) : '' }, { what: 'Downs in the squad', value: (a.downs || []).filter(x => x.what === 'player' && x.how === 'downed').length }] : [],
+    notes: [live.writing ? 'The game is running.' : 'The game is not writing to its log (closed or idle).'] });
   if (a) parts.push(el('div', { class: 'cards' }, ...heimdallActivityCards(a, now, live)));
   if (a && a.kind === 'mission') parts.push(...heimdallEnemies(a));
   else parts.push(el('p', {}, 'Nothing under way yet in this game session.'));
@@ -595,3 +600,6 @@ function renderHeimdall() {
     sw('liveScreen', 'Read the game\'s screen', 'While Warframe is in front, Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
   return parts;
 }
+
+// (Plan 56) Heimdall's context card for the assistant (app/js/engine/page-context.js); the mission is remembered as drawn.
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('heimdall', () => ({ title: 'Heimdall (the game live, from its log)', notes: heimdallData && heimdallData.setting !== 'on' ? ['Mission tracking is off.'] : [] }));

@@ -174,6 +174,8 @@ function renderHermes() {
 
   // (Redesign, s57) The sources at a glance, at the top: how many are read, off or elsewhere, and not read.
   const all = tally.good + tally.bad + tally.quiet;
+  // (Plan 56) The sources at a glance, for the assistant's card of this page.
+  if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('hermes', { numbers: [{ what: 'Sources read', value: tally.good }, { what: 'Off, or shown elsewhere', value: tally.quiet }, { what: 'Not read', value: tally.bad }] });
   parts.splice(2, 0, el('div', { class: 'ebisu-left mm-data' },
     typeof PantheonCharts !== 'undefined' && all ? PantheonCharts.scoreRing(tally.good, all, { size: 72, text: tally.good + '/' + all, label: 'sources read', colour: tally.bad ? 'var(--wait)' : 'var(--ok)' }) : null,
     el('div', { class: 'figures' },
@@ -195,3 +197,9 @@ function renderHermes() {
   }
   return parts;
 }
+
+// (Plan 56) Hermes's context card for the assistant (app/js/engine/page-context.js).
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('hermes', () => {
+  const d = typeof dataStatus !== 'undefined' ? dataStatus : null;
+  return { title: 'Hermes (where the data comes from)', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('hermes') : '', numbers: d && d.current ? [{ what: 'Game version', value: String(d.current.buildLabel || d.current.build || '').split('/')[0] }] : [] };
+});

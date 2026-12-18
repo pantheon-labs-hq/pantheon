@@ -5,7 +5,7 @@
 // plainDetails), kairos.js (kairosIn), planner-ui.js (plannerWhereFrom), ganesha.js (ganeshaGoals), boosters.js.
 'use strict';
 
-const cephalonChat = { q: '', busy: false, stop: false, step: '', last: null, problem: '', itemsFor: null, items: null, shops: null, shopsAsked: false };
+const cephalonChat = { about: null, q: '', busy: false, stop: false, step: '', last: null, problem: '', itemsFor: null, items: null, shops: null, shopsAsked: false };
 const CEPHALON_ROUNDS = 7;
 const CEPHALON_KIND = { Warframe: 'Warframe', Mod: 'Mod', Resource: 'Resource', Primary: 'Weapon', Secondary: 'Weapon', Melee: 'Weapon', 'Arch-gun': 'Weapon', 'Arch-melee': 'Weapon', 'Companion weapon': 'Weapon', Arcane: 'Arcane', Companion: 'Companion', Archwing: 'Archwing', Necramech: 'Necramech' };
 
@@ -89,7 +89,9 @@ function cephalonPage() {
   }
   return { name: current === 'home' ? 'Home' : current === 'settings' ? 'Settings' : titled ? titled.name : current, job: titled && titled.job ? titled.job : '',
     says: (() => { try { return cephalonDescribers[current] ? (cephalonDescribers[current]() || []).slice(0, 8) : []; } catch (e) { return []; } })(),
-    tab: tab ? tab.textContent.replace(/\s*\(?\d+\)?\s*$/, '').trim() : '', picked, item: cephalonPageItem(), text: main ? String(main.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 1500) : '' };
+    tab: tab ? tab.textContent.replace(/\s*\(?\d+\)?\s*$/, '').trim() : '', picked, item: cephalonPageItem(),
+    // (Plan 56) The context card of the window in front (app/js/page-context.js), cleaned.
+    card: typeof pageContextNow === 'function' ? pageContextNow() : null, text: main ? String(main.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 1500) : '' };
 }
 // (s57) The Warframe or weapon open on the page ('' when none): what "this Warframe" means to get_gear.
 function cephalonPageItem() {
@@ -364,10 +366,13 @@ async function cephalonTurn(messages, tools) {
 }
 // A question asked and answered: { question, answer, results: [{ name, args, result }], check, seconds, model }.
 // ctx: the lookups' context (made here when left out); onStep(text): what is happening, for the page.
-async function cephalonAsk(question, ctx, onStep, before) {
+// about: the card "Ask about this" was pressed on ({ kind, name, facts }), or null.
+async function cephalonAsk(question, ctx, onStep, before, about) {
   const T = PantheonCephalonTools, context = ctx || await cephalonContext();
   // The exchange before this one goes along, so that "and its Prime?" can be understood; lookups are made afresh.
-  const messages = [{ role: 'system', content: T.SYSTEM }].concat(before ? [{ role: 'user', content: String(before.q).slice(0, 300) }, { role: 'assistant', content: String(before.answer).slice(0, 500) }] : [],
+  // (Plan 56) What is on screen now: the front window's card and the card asked about, as a second system message.
+  const screen = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.prompt(context.page && context.page.card, about) : '';
+  const messages = [{ role: 'system', content: T.SYSTEM }].concat(screen ? [{ role: 'system', content: screen }] : [], before ? [{ role: 'user', content: String(before.q).slice(0, 300) }, { role: 'assistant', content: String(before.answer).slice(0, 500) }] : [],
     [{ role: 'user', content: String(question).slice(0, 600) }]), results = [];
   let seconds = 0, model = '', answer = '', nudged = false, nudgedItem = false;
   const sentBack = [];
@@ -420,13 +425,14 @@ function cephalonOn() { return typeof userSettings !== 'undefined' && userSettin
 async function cephalonSend(question) {
   const C = cephalonChat, q = String(question || '').trim();
   if (!q || C.busy) return;
-  const entry = { q, answer: '', problem: '', result: null };
+  const entry = { q, answer: '', problem: '', result: null, about: C.about };
+  C.about = null;   // the card asked about goes with this question only
   cephalonPanel.log.push(entry); cephalonPanel.log = cephalonPanel.log.slice(-20);
   C.busy = true; C.stop = false; C.q = ''; C.step = 'Thinking…'; cephalonPanel.note = '';
   cephalonMount();
   const before = cephalonPanel.log.length > 1 ? cephalonPanel.log[cephalonPanel.log.length - 2] : null;
   try {
-    entry.result = await cephalonAsk(q, null, text => { C.step = text; const s = document.getElementById('cephalon-step'); if (s) s.textContent = text; }, before && before.answer ? { q: before.q, answer: before.answer } : null);
+    entry.result = await cephalonAsk(q, null, text => { C.step = text; const s = document.getElementById('cephalon-step'); if (s) s.textContent = text; }, before && before.answer ? { q: before.q, answer: before.answer } : null, entry.about);
     entry.answer = entry.result.answer;
   } catch (e) { entry.problem = cephalonProblemWords(String((e && e.message) || '')); }
   // The conversation trail: every exchange is kept on this PC, so answers can be looked over and improved later.
@@ -439,7 +445,7 @@ async function cephalonSend(question) {
   cephalonMount();
 }
 function cephalonEntry(e) {
-  const r = e.result, kids = [el('p', { class: 'ceph-q' }, el('b', {}, 'You: '), e.q)];
+  const r = e.result, kids = [el('p', { class: 'ceph-q' }, el('b', {}, 'You: '), e.q, e.about ? el('span', { class: 'dim' }, ' (about ' + e.about.name + ')') : null)];
   if (e.answer) kids.push(el('p', { class: 'ceph-a' }, e.answer));
   if (e.problem) kids.push(el('p', { class: 'ceph-a ' + (e.problem === 'Stopped.' ? 'dim' : 'inv-warning') }, e.problem));
   if (r && r.check.warning) kids.push(el('p', { class: 'inv-warning', role: 'note' }, r.check.warning));
@@ -617,7 +623,8 @@ function cephalonMount() {
     root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', title: 'Ask Cephalon Metis (your local AI)', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
     return;
   }
-  const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: 'Ask about your account, an item, or the game right now', 'aria-label': 'Your question for Cephalon Metis', value: C.q });
+  const front = typeof pageContextNow === 'function' ? pageContextNow() : null;
+  const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: front && front.title ? 'Ask about ' + front.title + ', your account or the game' : 'Ask about your account, an item, or the game right now', 'aria-label': 'Your question for Cephalon Metis', value: C.q });
   input.addEventListener('input', () => { C.q = input.value; });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') cephalonSend(C.q); else if (e.key === 'Escape') { P.open = false; redraw(); } });
   const ask = C.busy
@@ -640,6 +647,9 @@ function cephalonMount() {
     checkOn ? cephalonCheckCard() : null,
     log,
     P.note ? el('p', { class: 'dim ceph-note', role: 'status' }, P.note) : null,
+    // (Plan 56) The card "Ask about this" was pressed on: it goes with the next question; the cross drops it.
+    C.about ? el('p', { class: 'ceph-about', role: 'status' }, el('span', { class: 'dim' }, 'Asking about: '), C.about.name + ' ',
+      el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Ask without ' + C.about.name, title: 'Ask without this card', onclick: () => { C.about = null; redraw(); } }, '\u2715')) : null,
     el('div', { class: 'ceph-ask' }, input, ask),
     el('p', { class: 'dim ceph-foot' }, 'It answers from what Pantheon looks up and only reads. It can be wrong: open "What Pantheon looked up" to check. ', free)));
   log.scrollTop = log.scrollHeight;

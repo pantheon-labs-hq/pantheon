@@ -52,7 +52,9 @@ function itemHeader(row) {
   const name = String(row.name).replace(/<[^>]+>\s*/g, ''), stale = typeof updateItemWarning === 'function' ? updateItemWarning(name) : '';
   return el('div', { class: 'item-head' }, visual,
     el('div', { class: 'item-head-text' }, el('h3', {}, name), el('p', { class: 'dim', title: row.id }, row.category + (note ? ' · ' + note : '')),
-      stale ? el('p', { role: 'status', 'data-stale-item': name }, '⚠ ' + stale) : null));
+      stale ? el('p', { role: 'status', 'data-stale-item': name }, '⚠ ' + stale) : null,
+      // (Plan 56) Ask the local AI about this item (no button while the AI is off).
+      typeof askAboutButton === 'function' ? askAboutButton({ kind: 'item', name, facts: [{ what: 'Kind', value: row.category }].concat(mimirCardNumbers(row)) }) : null));
 }
 
 // Damage types as chips with their icons (a type the icon set lacks is written as text).
@@ -177,4 +179,22 @@ if (typeof clearPlace === 'function') clearPlace({
     PantheonBlocks.rememberTab('mimir', 'search');
     const main = document.getElementById('main'); main.dataset.mimir = ''; main.dataset.view = ''; show('mimir');
   }
+});
+
+// (Plan 56) Mimir's context card for the assistant (app/js/engine/page-context.js): the item open, the search and its
+// kind, and the open item's key numbers from the game data.
+function mimirCardNumbers(row) {
+  const e = (row && row.entry) || {}, out = [], pct = v => Math.round(Number(v) * 1000) / 10 + '%';
+  if (Number(e.masteryReq)) out.push({ what: 'Mastery Rank needed', value: Number(e.masteryReq) });
+  if (Number(e.totalDamage)) out.push({ what: 'Damage', value: Number(e.totalDamage) });
+  if (e.criticalChance != null) out.push({ what: 'Critical chance', value: pct(e.criticalChance) });
+  if (Number(e.criticalMultiplier)) out.push({ what: 'Critical multiplier', value: Number(e.criticalMultiplier) });
+  if (e.procChance != null) out.push({ what: 'Status chance', value: pct(e.procChance) });
+  for (const [k, label] of [['health', 'Health'], ['shield', 'Shields'], ['armor', 'Armor'], ['power', 'Energy']]) if (Number(e[k])) out.push({ what: label + ' (rank 0)', value: Number(e[k]) });
+  return out;
+}
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('mimir', () => {
+  const S = mimirState, row = S.open;
+  return { title: 'M\u00edmir (game data lookup)', tab: typeof PantheonBlocks !== 'undefined' ? PantheonBlocks.rememberedTab('mimir') : '', open: row ? { kind: row.category, name: mimirHitName(row) } : null,
+    filters: [{ what: 'Search', value: S.query }, { what: 'Kind of thing', value: S.group === 'all' ? '' : S.group }], numbers: row ? mimirCardNumbers(row) : [] };
 });
