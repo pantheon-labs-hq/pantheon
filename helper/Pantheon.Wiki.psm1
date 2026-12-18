@@ -13,7 +13,16 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+
 $script:WikiUtf8 = New-Object System.Text.UTF8Encoding($false)
+# (perf pass 3, 2026-12-18) The wiki is read on the helper's thread when the page asks. Each kind of read (the stock
+# report, the element bonus, the pictures) paused by itself after a failure, so with the wiki not answering one ask
+# of the Ebisu page waited 20 s for the stock report and 20 s more for the element bonus, and the first picture 20 s
+# more again. Now the wait is 10 s (the answers are under 1 MB, and the time limit is for the answer's beginning),
+# and a wiki that did not answer is asked nothing for ten minutes (Pantheon.SourceDown); the kept copies are given.
+$script:WikiDown = @{}
+$script:WikiTimeoutSec = 10
 $script:WikiBase = 'https://wiki.warframe.com'
 $script:WikiStockMaxAgeMs = 180 * 60 * 1000
 $script:WikiPauseMs = 30 * 60 * 1000
@@ -46,12 +55,20 @@ function Write-PantheonWikiLog {
 
 function Invoke-PantheonWikiRequest {
     # One paced request to the wiki; returns the bytes or throws. Never two within a second.
+    # A wiki that did not answer is not asked again for ten minutes (the call throws at once, saying so).
     param([string]$Url)
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $down = Get-PantheonSourceDownWords -Book $script:WikiDown -Source $Url -NowMs $now -Name 'The wiki'
+    if ($down) { throw $down }
     $wait = $script:WikiGapMs - ($now - $script:WikiLastRequestMs)
     if ($wait -gt 0 -and $wait -le $script:WikiGapMs) { Start-Sleep -Milliseconds $wait }
     $script:WikiLastRequestMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    $answer = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon/1.0'
+    try { $answer = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $script:WikiTimeoutSec -UserAgent 'Pantheon/1.0' }
+    catch {
+        if (Test-PantheonSourceNoAnswer -Exception $_.Exception) { Set-PantheonSourceDown -Book $script:WikiDown -Source $Url -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
+        throw
+    }
+    Clear-PantheonSourceDown -Book $script:WikiDown -Source $Url
     return , $answer.RawContentStream.ToArray()
 }
 
@@ -267,7 +284,7 @@ function Get-PantheonWikiPictureKind {
 
 function Reset-PantheonWikiState {
     # For tests: forget pauses, pacing and the allow-list.
-    $script:WikiFailedAt = @{}; $script:WikiMissing = @{}; $script:WikiPictureTimes.Clear(); $script:WikiFiles = $null; $script:WikiLastRequestMs = 0L
+    $script:WikiFailedAt = @{}; $script:WikiMissing = @{}; $script:WikiPictureTimes.Clear(); $script:WikiFiles = $null; $script:WikiLastRequestMs = 0L; $script:WikiDown = @{}
 }
 
 Export-ModuleMember -Function Get-PantheonWikiSource, ConvertFrom-PantheonAcrithisReport, Get-PantheonWikiStock, ConvertFrom-PantheonValenceTable, Get-PantheonWikiValence, Get-PantheonWikiFileList, Get-PantheonWikiPicture, Get-PantheonWikiPictureKind, Reset-PantheonWikiState

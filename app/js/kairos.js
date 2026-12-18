@@ -295,6 +295,8 @@ function renderKairos() {
   const world = kairosWorld ? kairosWorld.world : null;
   if (kairosWorld === false) parts.push(el('p', { role: 'status' }, 'Can\'t reach Warframe\'s live game info right now. Resets and your checklist still work.'));
   else if (kairosWorld === null) parts.push(el('p', { class: 'dim' }, 'Reading live game info…'));
+  // (perf pass 3) the game's server did not answer the last fetch: what is shown is the copy read before
+  else if (kairosWorld.problem && kairosWorld.kept && kairosWorld.fetchedAt) parts.push(el('p', { role: 'status' }, 'Warframe\'s live game info did not answer just now (' + kairosWorld.problem + '), so this is the copy read ' + K.span(now - kairosWorld.fetchedAt) + ' ago; Pantheon asks again in a few minutes.'));
   else if (kairosWorld.fetchedAt && now - kairosWorld.fetchedAt > 60 * 60000) parts.push(el('p', { role: 'status' }, 'Live game info is ' + K.span(now - kairosWorld.fetchedAt) + ' old, so some of this may be out of date.'));
   how.push(el('p', { class: 'dim' }, 'Live game info is the world state Digital Extremes publishes for the game (what Baro, Varzia, Darvo, invasions, alerts, fissures and the open-world cycles are doing). Pantheon\'s helper reads it every few minutes; its own state is on the Home page and in Hermes.'));
 

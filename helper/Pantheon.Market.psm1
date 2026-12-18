@@ -23,6 +23,12 @@ $script:MarketPauseMs = 600000L
 $script:MarketGapMs = 400
 $script:MarketFailedAt = 0L
 $script:MarketLastAt = 0L
+# (perf pass 3, 2026-12-18) The prices are asked on the helper's thread, one item a request. With the site not
+# answering, the first item waited 20 s for the daily list and 20 s more for warframe.market, and every other answer
+# to the page waited behind it. The wait for an answer to begin is now 10 s (each answer is a few KB to 70 KB). The
+# pause after a failure (ten minutes, above) and the gap between requests are as they were. While paused, a price
+# kept from before is given with kept = true and the reason, so the page can say it is an older one.
+$script:MarketTimeoutSec = 10
 $script:MarketName = "^[A-Za-z0-9][A-Za-z0-9 '&.\-]{1,79}$"
 
 function Get-PantheonMarketSource {
@@ -101,7 +107,7 @@ function Get-PantheonMarketAnswer {
             $since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $script:MarketLastAt
             if ($since -ge 0 -and $since -lt $script:MarketGapMs) { Start-Sleep -Milliseconds ($script:MarketGapMs - [int]$since) }
             $script:MarketLastAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-            try { $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon' }
+            try { $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon' }
             catch [System.Net.WebException] {
                 $resp = $_.Exception.Response
                 if ($resp -and [int]$resp.StatusCode -eq 404) { $none = $true } else { throw }
@@ -138,6 +144,8 @@ $script:PrimeKeepMs = 43200000L
 $script:PrimeMaxBytes = 2MB
 $script:PrimeList = $null
 $script:PrimeFailedAt = 0L
+# (perf pass 3) Why the list in use is an older one ('' when it is the current one), for the page.
+$script:PrimeListProblem = ''
 
 function Get-PantheonPrimeListSource {
     $own = $env:PANTHEON_PRIME_PRICES
@@ -171,6 +179,7 @@ function ConvertTo-PantheonPrimeList {
 function Get-PantheonPrimeList {
     # The daily list as a map (see ConvertTo-PantheonPrimeList), or $null when there is none to use.
     param($Settings, [long]$NowMs)
+    $script:PrimeListProblem = ''
     $source = Get-PantheonPrimeListSource
     if (-not $source) { return $null }
     if ($script:PrimeList -and ($NowMs - $script:PrimeList.fetchedAt) -ge 0 -and ($NowMs - $script:PrimeList.fetchedAt) -lt $script:PrimeKeepMs -and $script:PrimeList.source -eq $source) { return $script:PrimeList.map }
@@ -184,11 +193,17 @@ function Get-PantheonPrimeList {
     }
     if ($kept -and $kept.source -eq $source -and ($NowMs - $kept.fetchedAt) -ge 0 -and ($NowMs - $kept.fetchedAt) -lt $script:PrimeKeepMs) { $script:PrimeList = $kept; return $kept.map }
     $stale = $(if ($kept -and $kept.source -eq $source) { $kept.map } else { $null })
-    if ($script:PrimeFailedAt -gt 0 -and ($NowMs - $script:PrimeFailedAt) -lt $script:MarketPauseMs) { return $stale }
+    # (perf pass 3) An older list given in place of a new one is the one in use (its time is the answer's fetchedAt;
+    # before, a price from it failed for want of a list in memory), and why is said.
+    if ($stale) { $script:PrimeList = $kept }
+    if ($script:PrimeFailedAt -gt 0 -and ($NowMs - $script:PrimeFailedAt) -lt $script:MarketPauseMs) {
+        if ($stale) { $script:PrimeListProblem = 'The daily price list was not read just now; Pantheon asks again within ten minutes' }
+        return $stale
+    }
     $isWeb = ($source -match '^https?://')
     $problem = ''; $bytes = 0L; $rows = $null
     try {
-        if ($isWeb) { $raw = (Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon').RawContentStream.ToArray() }
+        if ($isWeb) { $raw = (Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:MarketTimeoutSec -UserAgent 'Pantheon').RawContentStream.ToArray() }
         else {
             if (-not (Test-Path -LiteralPath $source)) { return $stale }
             if ((Get-Item -LiteralPath $source).Length -gt $script:PrimeMaxBytes) { throw 'The price list is too large' }
@@ -201,7 +216,11 @@ function Get-PantheonPrimeList {
         if ($map.Count -eq 0) { throw 'The price list has no prices' }
     } catch { $problem = $_.Exception.Message }
     Write-PantheonMarketLog -Settings $Settings -Url $(if ($isWeb) { $source } else { 'file' }) -Ok (-not $problem) -Bytes $bytes -Problem $problem
-    if ($problem) { $script:PrimeFailedAt = $NowMs; return $stale }
+    if ($problem) {
+        $script:PrimeFailedAt = $NowMs
+        if ($stale) { $script:PrimeListProblem = ('The daily price list was not read just now (' + $problem + '); Pantheon asks again within ten minutes') }
+        return $stale
+    }
     $script:PrimeFailedAt = 0L
     # Only the numbers are kept: name, average and how many sold, one row each.
     $keepRows = @($map.GetEnumerator() | ForEach-Object { [ordered]@{ name = $_.Key; custom_avg = $_.Value.median; yesterday_vol = $_.Value.volume } })
@@ -228,9 +247,10 @@ function Find-PantheonPrimePrice {
 function Get-PantheonMarketPrice {
     # What the page gets for one item name:
     #   @{ ok; setting; name; price (@{ median; low; high; volume; days } or $null = nobody traded it or no such item);
-    #      known (the site has the item); fetchedAt; problem; credit }
+    #      known (the site has the item); fetchedAt; problem; credit; kept (perf pass 3: the price is one kept from before,
+    #      given because the source could not be asked now; problem says why) }
     param($Settings, [string]$Name, [long]$NowMs, [string]$Setting)
-    $out = [ordered]@{ ok = $true; setting = 'on'; name = ([string]$Name).Trim(); price = $null; known = $false; fetchedAt = 0L; problem = ''; credit = 'warframe.market' }
+    $out = [ordered]@{ ok = $true; setting = 'on'; name = ([string]$Name).Trim(); price = $null; known = $false; fetchedAt = 0L; problem = ''; credit = 'warframe.market'; kept = $false }
     if ($Setting -ne 'on') { $out.setting = 'off'; return $out }
     $url = Get-PantheonMarketUrlName -Name $Name
     if (-not $url) { $out.ok = $false; $out.problem = 'Send the plain name of one item'; return $out }
@@ -253,12 +273,13 @@ function Get-PantheonMarketPrice {
     if ($daily) {
         $out.known = $true; $out.fetchedAt = [long]$script:PrimeList.fetchedAt; $out.credit = 'warframe.market, daily list by WFCD'
         $out.price = [ordered]@{ median = [double]$daily.median; low = [double]$daily.median; high = [double]$daily.median; volume = [long]$daily.volume; days = 1; from = 'daily' }
+        if ($script:PrimeListProblem) { $out.problem = $script:PrimeListProblem; $out.kept = $true }
         return $out
     }
     $base = Get-PantheonMarketSource
     if (-not $base) { if ($kept) { & $fill $kept }; return $out }
     if ($script:MarketFailedAt -gt 0 -and ($NowMs - $script:MarketFailedAt) -lt $script:MarketPauseMs) {
-        if ($kept) { & $fill $kept }
+        if ($kept) { & $fill $kept; $out.kept = $true }
         $out.problem = 'The last try failed; trying again within ten minutes'; return $out
     }
     # A Warframe's part is listed with "blueprint" at the end and some things without: when the first name is not
@@ -268,7 +289,7 @@ function Get-PantheonMarketPrice {
     if ($got.state -eq 'none') { $got = Get-PantheonMarketAnswer -Settings $Settings -Base $base -Url $other -NowMs $NowMs }
     if ($got.state -eq 'failed') {
         $script:MarketFailedAt = $NowMs
-        if ($kept) { & $fill $kept }
+        if ($kept) { & $fill $kept; $out.kept = $true }
         $out.problem = [string]$got.problem; return $out
     }
     $script:MarketFailedAt = 0L

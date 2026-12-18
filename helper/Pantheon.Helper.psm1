@@ -3151,7 +3151,12 @@ function Invoke-PantheonApi {
             $meta = Update-PantheonWorldState -Settings $State.Settings
             $view = Get-PantheonWorldViewKept -State $State   # (2026-12-15) worked out once for each kept copy, not at every ask
             $fetchedAt = 0L; if ($meta -and $meta.PSObject.Properties['fetchedAt']) { $fetchedAt = [long]$meta.fetchedAt }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ world = $view; fetchedAt = $fetchedAt; now = (Get-PantheonNowMs) })
+            # (perf pass 3, 2026-12-18) why the last fetch failed, when it did: with a copy kept from before (kept =
+            # true) the page says it shows an older one; the server is left alone for a while (Get-PantheonWorldStateWait)
+            $problem = ''; $keptOk = $false
+            if ($meta -and $meta.PSObject.Properties['lastProblem'] -and $meta.lastProblem) { $problem = [string]$meta.lastProblem; $keptOk = [bool]$meta.ok }
+            elseif ($meta -and -not $meta.ok -and $meta.PSObject.Properties['problem']) { $problem = [string]$meta.problem }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ world = $view; fetchedAt = $fetchedAt; now = (Get-PantheonNowMs); problem = $problem; kept = $keptOk })
         }
         { $_ -eq '/api/invigorations' -or $_ -eq '/api/invigorations/lookup' } {
             # s47: what the account's invigoration offers were each week and what browse.wf predicted; '/lookup' asks

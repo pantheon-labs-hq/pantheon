@@ -94,7 +94,10 @@ function Invoke-PantheonProfileFetch {
     }
     $url = ($target -split '\?', 2)[0]
     try {
-        $answer = Invoke-WebRequest -Uri $target -UseBasicParsing -TimeoutSec 20
+        # (perf pass 3, 2026-12-18) A lookup the player asks for runs on the helper's thread: 15 s, not 20, for DE's
+        # answer to begin (the limit is for its beginning; the profile itself may take longer to come). A server that
+        # does not answer is not asked again before the retry's wait (Import-PantheonProfile), so only one press waits.
+        $answer = Invoke-WebRequest -Uri $target -UseBasicParsing -TimeoutSec 15
         $text = [string]$answer.Content
         if ($script:ProfileUtf8.GetByteCount($text) -gt $script:MaxProfileBytes) { return [pscustomobject]@{ status = 200; text = ''; url = $url; problem = 'The profile answer was unexpectedly large' } }
         return [pscustomobject]@{ status = [int]$answer.StatusCode; text = $text; url = $url; problem = '' }
@@ -303,7 +306,8 @@ function Import-PantheonProfile {
     # A retry's back-off (after no answer or a server error) is waited out like the hour.
     $retry = $(if ($rate.retries.ContainsKey($idHash)) { $rate.retries[$idHash] } else { $null })
     if ($retry -and $retry.at -gt $now) {
-        if ($stored) { return (& $storedResult '' $retry.at) }
+        # (perf pass 3) the page is told that what it gets is the copy stored before, and why
+        if ($stored) { return (& $storedResult 'DE''s server did not answer the last lookup; Pantheon tries again later' $retry.at) }
         return (New-PantheonProfileResult -Ok $false -Problem 'DE''s server did not answer the last lookup; Pantheon tries again later' -NextAllowedAt $retry.at -RetryAt $retry.at)
     }
     if ($lastForId -gt 0 -and ($now - $lastForId) -lt $minAge) {

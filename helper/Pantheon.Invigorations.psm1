@@ -19,6 +19,8 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+
 $script:InvUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:InvSuit = '^/Lotus/Powersuits/[A-Za-z0-9]{1,40}/[A-Za-z0-9]{1,60}$'
 $script:InvOffensive = '^/Lotus/Upgrades/Invigorations/Offensive/OffensiveInvigoration[A-Za-z]{1,40}$'
@@ -30,6 +32,12 @@ $script:InvKeepWeeks = 60
 $script:InvRetryMs = 3600000L
 $script:InvTried = @{}
 $script:InvCrcTable = $null
+# (perf pass 3, 2026-12-18) The lookup is made on the helper's thread when the player presses it. With browse.wf not
+# answering it waited 20 s, and every other answer to the page with it; a failed try was remembered for that one week
+# and set of offers only. Now the wait is 10 s (the answer is under 20 KB), and a host that did not answer is not asked
+# for ten minutes (Pantheon.SourceDown), whatever the offers; the predictions kept are shown meanwhile.
+$script:InvDown = @{}
+$script:InvTimeoutSec = 10
 
 function Get-PantheonInvigorationWeek { param([long]$NowMs) return [long][Math]::Floor(($NowMs - $script:InvWeekZeroMs) / $script:InvWeekMs) }
 
@@ -229,12 +237,15 @@ function Invoke-PantheonInvigorationLookup {
     if ($source -eq 'off') { return (& $fail 'Asking is switched off on this PC') }
     $tryKey = $Key + '|' + $forWeek + '|' + ($suits -join '|')
     if ($script:InvTried.ContainsKey($tryKey) -and ($NowMs - $script:InvTried[$tryKey]) -lt $script:InvRetryMs) { return (& $fail 'The last try failed; Pantheon asks again within the hour') }
-    $problem = ''; $answer = $null; $bytes = 0L
-    $isWeb = ($source -match '^https://')
+    $down = Get-PantheonSourceDownWords -Book $script:InvDown -Source $source -NowMs $NowMs -Name 'browse.wf'
+    if ($down) { return (& $fail $down) }
+    $problem = ''; $answer = $null; $bytes = 0L; $noAnswer = $false
+    # (perf pass 3) plain http only to this PC itself: a test's stand-in server; the name is never sent unencrypted
+    $isWeb = ($source -match '^https://' -or $source -match '^http://127\.0\.0\.1[:/]')
     try {
         if ($isWeb) {
             $query = ConvertTo-Json -Compress -InputObject ([ordered]@{ n = $name.name; s = @($suits); p = $peek })
-            $r = Invoke-WebRequest -Uri ($source + '?' + [Uri]::EscapeDataString($query)) -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon'
+            $r = Invoke-WebRequest -Uri ($source + '?' + [Uri]::EscapeDataString($query)) -UseBasicParsing -TimeoutSec $script:InvTimeoutSec -UserAgent 'Pantheon'
             $text = [string]$r.Content
         } else {
             $text = [System.IO.File]::ReadAllText($source, $script:InvUtf8)
@@ -243,14 +254,20 @@ function Invoke-PantheonInvigorationLookup {
         if ($bytes -gt 20000) { throw 'The answer is too large' }
         $answer = ConvertTo-PantheonInvigorationAnswer -Value ($text | ConvertFrom-Json)
         if (-not $answer) { throw 'The answer is not three Warframes with their invigorations' }
-    } catch { $problem = $_.Exception.Message }
+    } catch { $problem = $_.Exception.Message; $noAnswer = Test-PantheonSourceNoAnswer -Exception $_.Exception }
     try {
         $logDir = Join-Path $Settings.DataRoot 'logs'
         if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
         $entry = [ordered]@{ at = $NowMs; url = $(if ($isWeb) { $source + '?(your name and offers)' } else { 'file' }); ok = (-not $problem); bytes = $bytes; problem = $problem }
         [System.IO.File]::AppendAllText((Join-Path $logDir 'requests.jsonl'), (($entry | ConvertTo-Json -Compress) + "`n"), $script:InvUtf8)
     } catch { }
+    if ($problem -and $noAnswer) {
+        $script:InvTried[$tryKey] = $NowMs
+        Set-PantheonSourceDown -Book $script:InvDown -Source $source -NowMs $NowMs
+        return (& $fail ('browse.wf did not answer (' + $problem + '); Pantheon asks again in 10 minutes'))
+    }
     if ($problem) { $script:InvTried[$tryKey] = $NowMs; return (& $fail ('browse.wf could not be asked: ' + $problem)) }
+    Clear-PantheonSourceDown -Book $script:InvDown -Source $source
     $answer.askedAt = $NowMs; $answer.peek = $peek; $answer.from = @($suits)
     if (-not $weeks.Contains($forWeek)) { $weeks[$forWeek] = [ordered]@{ actual = $null; seenAt = 0L; predicted = $null; native = $null } }
     $weeks[$forWeek].predicted = $answer
@@ -259,4 +276,10 @@ function Invoke-PantheonInvigorationLookup {
     return $state
 }
 
-Export-ModuleMember -Function Get-PantheonCrc32, Get-PantheonInvigorations, Invoke-PantheonInvigorationLookup, ConvertTo-PantheonInvigorationName, ConvertTo-PantheonInvigorationAnswer, Get-PantheonInvigorationWeek
+function Reset-PantheonInvigorationState {
+    # Tests: forget what this run remembers (the failed tries, the hosts that did not answer).
+    $script:InvTried = @{}
+    $script:InvDown = @{}
+}
+
+Export-ModuleMember -Function Get-PantheonCrc32, Get-PantheonInvigorations, Invoke-PantheonInvigorationLookup, ConvertTo-PantheonInvigorationName, ConvertTo-PantheonInvigorationAnswer, Get-PantheonInvigorationWeek, Reset-PantheonInvigorationState

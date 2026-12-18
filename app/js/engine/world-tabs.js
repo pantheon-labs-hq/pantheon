@@ -142,6 +142,7 @@
     // a button for the other.
     out.alerts = [];
     const sched = o.schedule || {};
+    const schedDown = sched.problem ? ' Not read just now: ' + String(sched.problem) + '. The schedule kept on this PC is shown.' : '';
     const missionAt = code => [(o.nodeMission && o.nodeMission(code)) || '', faction(code)].filter(Boolean).join(' - ');
     const arbs = (sched.arbitrations || []).filter(a => a && a.node && Number(a.to) > now).slice(0, 2);
     // (s58, plan 40 phase 4) The bonus Warframe and weapons, from the game's log (o.arbitrationBonus: { at, node,
@@ -209,12 +210,15 @@
       else if (counted != null && found.size < counted) how = ' Your mission history shows ' + found.size + ' of the ' + counted + ' your account counts as done; the rest were played where Pantheon did not see them, so they are not marked.';
       else if (counted != null && found.size > counted) how = ' Your mission history shows ' + found.size + ' done, more than your account copy counts (' + counted + '): the copy is older.';
       else how = ' Ticked from your mission history' + (counted != null ? ', which agrees with your account\'s count.' : '.');
-      notes.incursions = 'Schedule from browse.wf.' + how;
+      notes.incursions = 'Schedule from browse.wf.' + how + schedDown;
       ends.incursions = Number(inc.to) || 0;
       if (tasks.incursions || found.size) ends.incursionsLeft = Math.max(0, nodes.length - done);
       else ends.incursionsLeft = nodes.length;
       if (tasks.incursions && found.size > counted) { const r0 = out.incursions[0]; r0.detail = found.size + ' of ' + nodes.length + ' done today (from your mission history)'; r0.bar = clamp01(found.size / nodes.length); r0.done = found.size >= nodes.length; }
-    } else if (tasks.incursions) notes.incursions = 'Which missions they are is not known right now.';
+    } else if (tasks.incursions) notes.incursions = 'Which missions they are is not known right now.' + (sched.problem ? ' Not read just now: ' + String(sched.problem) + '.' : '');
+    // (perf pass 3, 2026-12-18) browse.wf did not answer the last fetch of a schedule: the copy kept on this PC is
+    // shown (the schedules are worked out ahead, so an older copy still holds them), and the page says so.
+    if (schedDown && arbs.length) notes.alerts = schedDown.trim();
 
     // Live extras (s48, opt-in: o.extras is the helper's /api/oracle answer, browse.wf's live service): the two
     // missions each side of an invasion asks for, matched to a side by the reward it pays (else by its faction).

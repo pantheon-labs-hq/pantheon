@@ -41,12 +41,21 @@ async function seshatGetPrices(rows) {
     try {
       const got = await postJson('/api/market/price', { name: r.name });
       if (got.setting === 'off') { run.note = 'Trade prices are switched off in Settings.'; break; }
-      if (got.problem) { run.note = 'warframe.market did not answer (' + got.problem + '). Try again in ten minutes.'; break; }
+      // (perf pass 3) The source did not answer: a price kept from before still comes, said to be an older one, and
+      // the rest go on (while the source is left alone each answer comes at once, nothing is asked of it); a row
+      // with no kept price stays unasked for the next press.
+      if (got.problem) {
+        if (got.kept && got.price) { seshatPrices[r.name] = Object.assign({}, got.price, { fetchedAt: Number(got.fetchedAt) || 0, kept: true }); run.kept = (run.kept || 0) + 1; }
+        run.note = 'warframe.market did not answer (' + got.problem + '). Try again in ten minutes.';
+        run.done++;
+        continue;
+      }
       seshatPrices[r.name] = got.price ? Object.assign({}, got.price, { fetchedAt: Number(got.fetchedAt) || 0 }) : null;   // (roadmap 59) when it was read, for the assistant
     } catch (e) { run.note = 'The price of ' + r.name + ' could not be asked (' + ((e && e.message) || e) + ').'; break; }
     run.done++;
     if (run.done % 5 === 0) seshatRedraw();
   }
+  if (run.kept) run.note += ' ' + run.kept + (run.kept === 1 ? ' price kept from before is' : ' prices kept from before are') + ' shown, marked "older".';
   seshatPriceRun = run.note ? { done: run.done, of: run.of, stop: true, note: run.note, over: true } : null;
   seshatRedraw();
 }
@@ -349,7 +358,7 @@ function renderSeshat() {
     const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
     const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
     for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
-      el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
+      el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' + (p && p.kept ? ' (older: read ' + new Date(p.fetchedAt).toLocaleString() + ')' : '') : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
       el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
       el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },
         p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''), el('td', {}, sellNote(r)))); }

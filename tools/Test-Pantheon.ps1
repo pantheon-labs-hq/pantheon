@@ -314,6 +314,184 @@ $pdRun = [powershell]::Create()
 $pdOut = @($pdRun.Invoke())[0]; $pdRun.Dispose()
 Test-Check 'perf pass: a picture source that refuses the connection is tried once, then left alone (no picture, no wait); a picture a source lacks counts against that picture only' { $pdOut.got -eq 0 -and $pdOut.downTries -eq 1 -and $pdOut.missingGot -eq 0 -and $pdOut.missingTries -eq 2 }
 
+# (perf pass 3, 2026-12-18) A source that does not answer fails fast. The helper answers the page from one thread,
+# and browse.wf's schedules and live service, warframe.market and the wiki are read on it when the page asks. Made-up
+# sources only: a listener that takes the connection and never answers (hung), a port just closed (refused) and a
+# small server that answers (good), each counting what it was asked. The modules' own clocks (-NowMs) move time on.
+# Run before the helper starts, in a runspace of its own, as the sources are read from the environment.
+$sdRun = [powershell]::Create()
+[void]$sdRun.AddScript({
+    param($repo, $root)
+    $keepEnv = @{}; foreach ($n in 'PANTHEON_ORACLE', 'PANTHEON_SCHEDULES', 'PANTHEON_MARKET', 'PANTHEON_PRIME_PRICES', 'PANTHEON_WIKI', 'PANTHEON_RETRY_MS') { $keepEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $out = [ordered]@{}
+    # hung: takes every connection, reads nothing, answers nothing; counts the connections
+    $hungL = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $hungL.Start(); $hungPort = $hungL.LocalEndpoint.Port
+    $hungBox = [hashtable]::Synchronized(@{ n = 0; held = (New-Object System.Collections.ArrayList) })
+    $hungRun = [powershell]::Create()
+    [void]$hungRun.AddScript({ param($L, $Box) while ($true) { try { $c = $L.AcceptTcpClient() } catch { break }; $Box.n++; [void]$Box.held.Add($c) } }).AddArgument($hungL).AddArgument($hungBox)
+    $hungGo = $hungRun.BeginInvoke()
+    # ready once it has taken one call (its runspace can take a moment to start); then counted from nought
+    $probe = New-Object System.Net.Sockets.TcpClient; $probe.Connect([System.Net.IPAddress]::Loopback, $hungPort)
+    for ($i = 0; $i -lt 100 -and $hungBox.n -lt 1; $i++) { Start-Sleep -Milliseconds 50 }
+    $probe.Close(); $hungBox.n = 0
+    # refused: a port just closed
+    $refL = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $refL.Start(); $refPort = $refL.LocalEndpoint.Port; $refL.Stop()
+    # good: answers what its table holds by path, counts each path
+    $goodL = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $goodL.Start(); $goodPort = $goodL.LocalEndpoint.Port; $goodL.Stop()
+    $goodHits = [hashtable]::Synchronized(@{})
+    $goodTable = @{
+        '/invasions' = '{"activation":1,"expiry":1795778100,"invasions":[{"id":"6b07580a63b1d37e06142ec9","node":"SolNode68","ally":"FC_CORPUS","allyPay":[],"missions":["Spy","Rescue"]}]}'
+        '/bounty-cycle' = '{"expiry":0,"rot":"A","vaultRot":"B","zarimanFaction":"FC_CORPUS","bounties":{}}'
+        '/sp-incursions.txt' = "1800000000;SolNode1,SolNode2`n"
+        '/odd_prime_part/statistics' = '{"payload":{"statistics_closed":{"48hours":[],"90days":[{"volume":4,"median":9,"min_price":8,"max_price":10}]}}}'
+    }
+    $goodH = New-Object System.Net.HttpListener; $goodH.Prefixes.Add("http://127.0.0.1:$goodPort/"); $goodH.Start()
+    $goodRun = [powershell]::Create()
+    [void]$goodRun.AddScript({
+        param($H, $Hits, $Table)
+        while ($H.IsListening) {
+            try { $c = $H.GetContext() } catch { break }
+            $p = $c.Request.Url.AbsolutePath; $Hits[$p] = 1 + [int]$Hits[$p]
+            $code = $(if ($Table.ContainsKey($p)) { 200 } else { 404 }); $b = [Text.Encoding]::UTF8.GetBytes($(if ($Table.ContainsKey($p)) { $Table[$p] } else { 'none' }))
+            try { $c.Response.StatusCode = $code; $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close() } catch { }
+        }
+    }).AddArgument($goodH).AddArgument($goodHits).AddArgument($goodTable)
+    $goodGo = $goodRun.BeginInvoke()
+    $hung = "http://127.0.0.1:$hungPort"; $refused = "http://127.0.0.1:$refPort"; $good = "http://127.0.0.1:$goodPort"
+    $clock = { param($sb) $sw = [Diagnostics.Stopwatch]::StartNew(); $r = & $sb; [pscustomobject]@{ ms = $sw.ElapsedMilliseconds; r = $r } }
+    $lines = { param($p) if (Test-Path -LiteralPath $p) { @([IO.File]::ReadAllLines($p)).Count } else { 0 } }
+    $t0 = 1800000000000L; $later = $t0 + 11 * 60000
+    try {
+        Import-Module (Join-Path $repo 'helper\Pantheon.SourceDown.psm1') -Force
+        # 1. The shared rule: which errors mean "did not answer", and the ten minutes.
+        $bk = @{}
+        $e404 = $null; try { [void](Invoke-WebRequest -Uri "$good/nothing-here" -UseBasicParsing -TimeoutSec 5) } catch { $e404 = $_.Exception }
+        $eRef = $null; try { [void](Invoke-WebRequest -Uri "$refused/x" -UseBasicParsing -TimeoutSec 5) } catch { $eRef = $_.Exception }
+        Set-PantheonSourceDown -Book $bk -Source "$hung/a/b" -NowMs $t0
+        $out.rule = (-not (Test-PantheonSourceNoAnswer -Exception $e404)) -and (Test-PantheonSourceNoAnswer -Exception $eRef) -and (Test-PantheonSourceNoAnswer -Exception (New-Object System.TimeoutException)) -and
+            (Get-PantheonSourceDownUntil -Book $bk -Source "$hung/other" -NowMs ($t0 + 1000)) -eq ($t0 + 600000) -and (Get-PantheonSourceDownUntil -Book $bk -Source "$good/a" -NowMs ($t0 + 1000)) -eq 0 -and
+            (Get-PantheonSourceDownUntil -Book $bk -Source "$hung/a" -NowMs ($t0 + 600000)) -eq 0 -and (Get-PantheonSourceDownWords -Book $bk -Source "$hung/a" -NowMs ($t0 + 60000) -Name 'X') -eq 'X did not answer; Pantheon asks again in 9 minutes' -and
+            (Get-PantheonSourceKey -Source 'C:\made\up\folder') -eq ''
+
+        # 2. browse.wf's live service, hung: the first ask waits once (the bounties are not asked of the same host), the
+        #    next answers at once with the kept invasions and says why; ten minutes on, the host is asked again.
+        Import-Module (Join-Path $repo 'helper\Pantheon.Oracle.psm1') -Force
+        & (Get-Module Pantheon.Oracle) { $script:OracleTimeoutSec = 2 }
+        $oSet = [pscustomobject]@{ DataRoot = (Join-Path $root 'oracle') }
+        New-Item -ItemType Directory -Path (Join-Path $oSet.DataRoot 'oracle') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $oSet.DataRoot 'oracle\invasions.json'), ('{"fetchedAt":' + ($t0 - 11 * 60000) + ',"expiresAt":0,"data":[{"id":"6b07580a63b1d37e06142ec0","node":"SolNode67","ally":"FC_CORPUS","missions":["Capture"],"pay":[]}]}'), $utf8)
+        $oLog = Join-Path $oSet.DataRoot 'logs\requests.jsonl'
+        $env:PANTHEON_ORACLE = $hung
+        $o1 = & $clock { Get-PantheonOracle -Settings $oSet -NowMs $t0 -Setting 'on' }
+        $o2 = & $clock { Get-PantheonOracle -Settings $oSet -NowMs ($t0 + 1000) -Setting 'on' }
+        $oAsked = & $lines $oLog; $oHung = $hungBox.n
+        $o3 = Get-PantheonOracle -Settings $oSet -NowMs ($t0 + 2000) -Setting 'off'
+        $oOff = (& $lines $oLog) - $oAsked
+        $env:PANTHEON_ORACLE = $good
+        $o4 = Get-PantheonOracle -Settings $oSet -NowMs $later -Setting 'on'
+        $out.oracle = [pscustomobject]@{ firstMs = $o1.ms; secondMs = $o2.ms; asked = $oAsked; hungConns = $oHung; offAsked = $oOff
+            keptShown = @($o2.r.invasions).Count; problem1 = [string]$o1.r.problem; problem2 = [string]$o2.r.problem; againOk = ($o4.problem -eq '' -and @($o4.invasions).Count -eq 1 -and $o4.invasions[0].node -eq 'SolNode68'); goodInv = [int]$goodHits['/invasions'] }
+
+        # 3. browse.wf's schedules, refused: one file tried, the other not asked of the same host; the kept schedule is
+        #    used and the reason given; ten minutes on, the file not yet tried is fetched (the hour per file stays).
+        Import-Module (Join-Path $repo 'helper\Pantheon.Schedules.psm1') -Force
+        $sSet = [pscustomobject]@{ DataRoot = (Join-Path $root 'sched') }
+        $sDir = Join-Path $sSet.DataRoot 'schedules'; New-Item -ItemType Directory -Path $sDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $sDir 'arbys.txt'), "1800000000,SolNode1`n1800003600,SolNode2`n1800007200,SolNode3`n", $utf8)
+        [IO.File]::WriteAllText((Join-Path $sDir 'arbys.txt.json'), ('{"fetchedAt":' + ($t0 - 8 * 86400000) + ',"lines":3}'), $utf8)
+        $sLog = Join-Path $sSet.DataRoot 'logs\requests.jsonl'
+        $env:PANTHEON_SCHEDULES = $refused
+        $s1 = & $clock { Get-PantheonSchedules -Settings $sSet -NowMs $t0 }
+        $s2 = & $clock { Get-PantheonSchedules -Settings $sSet -NowMs ($t0 + 1000) }
+        $sAsked = & $lines $sLog
+        $env:PANTHEON_SCHEDULES = $good
+        $s3 = Get-PantheonSchedules -Settings $sSet -NowMs $later
+        $out.sched = [pscustomobject]@{ firstMs = $s1.ms; secondMs = $s2.ms; asked = $sAsked; keptArbs = @($s2.r.arbitrations).Count; problem2 = [string]$s2.r.problem
+            againAsked = (& $lines $sLog) - $sAsked; goodInc = [int]$goodHits['/sp-incursions.txt']; goodArb = [int]$goodHits['/arbys.txt'] }
+
+        # 4. warframe.market, hung: the first item waits once; the next answers at once with the price kept from
+        #    before (kept = true) and why; the gap between requests and the ten-minute pause are as they were.
+        Import-Module (Join-Path $repo 'helper\Pantheon.Market.psm1') -Force
+        & (Get-Module Pantheon.Market) { $script:MarketTimeoutSec = 2 }
+        $mSet = [pscustomobject]@{ DataRoot = (Join-Path $root 'market') }
+        $mDir = Join-Path $mSet.DataRoot 'market'; New-Item -ItemType Directory -Path $mDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $mDir 'made_up_prime_part.json'), ('{"fetchedAt":' + ($t0 - 7 * 3600000) + ',"known":true,"price":{"median":12,"low":10,"high":14,"volume":3,"days":2}}'), $utf8)
+        $mLog = Join-Path $mSet.DataRoot 'logs\requests.jsonl'
+        $env:PANTHEON_PRIME_PRICES = 'off'; $env:PANTHEON_MARKET = $hung
+        $hungBefore = $hungBox.n
+        $m1 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Other Prime Part' -NowMs $t0 -Setting 'on' }
+        $m2 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Part' -NowMs ($t0 + 1000) -Setting 'on' }
+        $mAsked = & $lines $mLog; $mHung = $hungBox.n - $hungBefore
+        $env:PANTHEON_MARKET = $good
+        $m3 = Get-PantheonMarketPrice -Settings $mSet -Name 'Odd Prime Part' -NowMs $later -Setting 'on'
+        # the daily Prime list, hung, with an older list kept: its price comes (before, the price failed for want of a
+        # list in memory), marked kept, with why; the next one at once
+        Import-Module (Join-Path $repo 'helper\Pantheon.Market.psm1') -Force
+        & (Get-Module Pantheon.Market) { $script:MarketTimeoutSec = 2 }
+        $env:PANTHEON_PRIME_PRICES = "$hung/wfinfo/prices"; $env:PANTHEON_MARKET = 'off'
+        [IO.File]::WriteAllText((Join-Path $mDir '_prime-list.json'), ('{"fetchedAt":' + ($t0 - 13 * 3600000) + ',"source":"' + $env:PANTHEON_PRIME_PRICES + '","rows":[{"name":"made up prime set","custom_avg":50,"yesterday_vol":5}]}'), $utf8)
+        $p1 = & $clock { try { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Set' -NowMs $t0 -Setting 'on' } catch { @{ price = $null; kept = $false; problem = ('failed: ' + $_.Exception.Message) } } }
+        $p2 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Set' -NowMs ($t0 + 1000) -Setting 'on' }
+        $out.prime = [pscustomobject]@{ firstMs = $p1.ms; secondMs = $p2.ms; price1 = $(if ($p1.r.price) { [double]$p1.r.price.median } else { 0 }); kept1 = [bool]$p1.r.kept
+            problem1 = [string]$p1.r.problem; price2 = $(if ($p2.r.price) { [double]$p2.r.price.median } else { 0 }); kept2 = [bool]$p2.r.kept; fetchedAt2 = [long]$p2.r.fetchedAt }
+        $mRules = & (Get-Module Pantheon.Market) { [pscustomobject]@{ gap = $script:MarketGapMs; pause = $script:MarketPauseMs } }
+        $out.market = [pscustomobject]@{ firstMs = $m1.ms; secondMs = $m2.ms; asked = $mAsked; hungConns = $mHung; kept = [bool]$m2.r.kept; keptPrice = $(if ($m2.r.price) { [double]$m2.r.price.median } else { 0 })
+            problem2 = [string]$m2.r.problem; againPrice = $(if ($m3.price) { [double]$m3.price.median } else { 0 }); againKept = [bool]$m3.kept; gap = $mRules.gap; pause = $mRules.pause }
+
+        # 5. The wiki, hung: the stock report waits once; the element bonus, asked in the same ask of the page, is not
+        #    asked of the same host; ten minutes on (its mark moved back), the wiki is asked again.
+        Import-Module (Join-Path $repo 'helper\Pantheon.Wiki.psm1') -Force
+        & (Get-Module Pantheon.Wiki) { param($b) $script:WikiBase = $b; $script:WikiTimeoutSec = 2; $script:WikiGapMs = 0 } $hung
+        $env:PANTHEON_WIKI = ''
+        $wSet = [pscustomobject]@{ DataRoot = (Join-Path $root 'wiki') }
+        New-Item -ItemType Directory -Path (Join-Path $wSet.DataRoot 'wiki') -Force | Out-Null
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        [IO.File]::WriteAllText((Join-Path $wSet.DataRoot 'wiki\acrithis.json'), ('{"fetchedAt":' + ($now - 4 * 3600000) + ',"observedAt":' + ($now - 5 * 86400000) + ',"items":["Made Up"]}'), $utf8)
+        $hungBefore = $hungBox.n
+        $w1 = & $clock { Get-PantheonWikiStock -Settings $wSet -NowMs $now }
+        $w2 = & $clock { Get-PantheonWikiValence -Settings $wSet -NowMs $now }
+        $wHung = $hungBox.n - $hungBefore
+        & (Get-Module Pantheon.Wiki) { foreach ($k in @($script:WikiDown.Keys)) { $script:WikiDown[$k] = [long]$script:WikiDown[$k] - 11 * 60000 }; $script:WikiFailedAt = @{} }
+        $w3 = & $clock { Get-PantheonWikiStock -Settings $wSet -NowMs ($now + 1000) }
+        $out.wiki = [pscustomobject]@{ firstMs = $w1.ms; secondMs = $w2.ms; hungConns = $wHung; keptShown = [bool]$w1.r.acrithis; problem2 = [string]$w2.r.problem; againConns = $hungBox.n - $hungBefore - $wHung; againMs = $w3.ms }
+
+        # 6. The world state, hung: a fetch that timed out is not tried again within the same read (it was: 2 x the
+        #    time limit); a refused connection, which fails at once, still gets its one quick retry.
+        Import-Module (Join-Path $repo 'helper\Pantheon.Watch.psm1') -Force
+        Remove-Item Env:PANTHEON_RETRY_MS -ErrorAction SilentlyContinue
+        $hungBefore = $hungBox.n
+        $g1 = Read-PantheonWorldSource -Source "$hung/worldState.php" -TimeoutSec 2
+        $gHung = $hungBox.n - $hungBefore
+        $g2 = Read-PantheonWorldSource -Source "$refused/worldState.php" -TimeoutSec 5
+        $out.world = [pscustomobject]@{ hungMs = $g1.tookMs; hungConns = $gHung; hungProblem = [string]$g1.problem; refusedMs = $g2.tookMs; refusedProblem = [string]$g2.problem }
+    } catch { $out.error = $_.Exception.Message + ' @ ' + $_.InvocationInfo.ScriptLineNumber }
+    finally {
+        foreach ($n in $keepEnv.Keys) { [Environment]::SetEnvironmentVariable($n, $keepEnv[$n]) }
+        try { $hungL.Stop() } catch { }; foreach ($c in @($hungBox.held)) { try { $c.Close() } catch { } }
+        try { $goodH.Stop(); $goodH.Close() } catch { }
+        try { [void]$hungRun.EndInvoke($hungGo) } catch { }; $hungRun.Dispose()
+        try { [void]$goodRun.EndInvoke($goodGo) } catch { }; $goodRun.Dispose()
+    }
+    return [pscustomobject]$out
+}).AddArgument($repoRoot).AddArgument((Join-Path $scratch 'source-down'))
+$sdOut = @($sdRun.Invoke())[0]; $sdRun.Dispose()
+Test-Check 'perf pass 3: the rule for a source that does not answer: a refused connection or a timeout counts, a 404 does not; it lasts ten minutes, for that host only; the page''s words say when it is asked again' { -not $sdOut.error -and $sdOut.rule }
+Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never answers is waited for once (not for the bounties too); the next ask answers in well under a second with the kept invasions and says why; nothing is asked with the setting off; ten minutes on it is asked again' {
+    $o = $sdOut.oracle; $o.firstMs -ge 1500 -and $o.firstMs -lt 4000 -and $o.hungConns -eq 1 -and $o.asked -eq 1 -and $o.secondMs -lt 500 -and $o.keptShown -eq 1 -and $o.problem1 -match 'did not answer' -and
+        $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1 }
+Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers in well under a second from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
+    $s = $sdOut.sched; $s.asked -eq 1 -and $s.secondMs -lt 500 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0 }
+Test-Check 'perf pass 3: warframe.market that never answers: the first item waits once; the next answers in well under a second with the price kept from before, marked kept, and why; ten minutes on it is asked again; 0.4 s between requests and the ten-minute pause are as they were' {
+    $m = $sdOut.market; $m.firstMs -ge 1500 -and $m.firstMs -lt 4000 -and $m.hungConns -eq 1 -and $m.asked -eq 1 -and $m.secondMs -lt 500 -and $m.kept -and $m.keptPrice -eq 12 -and $m.problem2 -match 'ten minutes' -and
+        $m.againPrice -eq 9 -and -not $m.againKept -and $m.gap -eq 400 -and $m.pause -eq 600000 }
+Test-Check 'perf pass 3: the daily Prime price list that never answers, with an older list kept: its price is given (it failed before), marked kept, with why; the next price comes in well under a second' {
+    $p = $sdOut.prime; $p.price1 -eq 50 -and $p.kept1 -and $p.problem1 -match 'daily price list was not read just now' -and $p.firstMs -lt 4000 -and $p.secondMs -lt 500 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000) }
+Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
+    $w = $sdOut.wiki; $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
+Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (the time limit once, not twice); a refused connection still gets its one quick retry' {
+    $g = $sdOut.world; $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 3500 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500 }
+
 $modulePath = Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'
 $runner = [powershell]::Create()
 [void]$runner.AddScript("Import-Module '$modulePath' -Force; Start-PantheonHelper")

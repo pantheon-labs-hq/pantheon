@@ -16,10 +16,18 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+
 $script:OracleUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:OracleMaxBytes = 256KB
 $script:OracleEveryMs = 600000L
 $script:OracleTried = @{}
+# (perf pass 3, 2026-12-18) Both answers come from one host, asked on the helper's thread when the page asks. With
+# browse.wf not answering the page waited 20 s for the invasions and 20 s more for the bounties, and every other
+# answer to the page waited behind it. Now the wait is 10 s (each answer is a few KB), and a host that did not answer
+# is asked for neither answer for ten minutes (Pantheon.SourceDown); the kept answers are given meanwhile.
+$script:OracleDown = @{}
+$script:OracleTimeoutSec = 10
 $script:OracleFiles = @{ invasions = 'invasions'; bounties = 'bounty-cycle' }
 $script:OracleNode = '^[A-Za-z]{3,20}Node\d{1,4}$'
 $script:OracleFaction = '^FC_[A-Z_]{2,24}$'
@@ -110,15 +118,17 @@ function Update-PantheonOracle {
         $due = $(if ($Key -eq 'bounties' -and [long]$kept.expiresAt -gt 0) { $NowMs -ge [long]$kept.expiresAt } else { $true })
         if ($age -lt $script:OracleEveryMs -or -not $due) { return @{ kept = $kept; problem = '' } }
     }
-    if ($script:OracleTried.ContainsKey($Key) -and ($NowMs - $script:OracleTried[$Key]) -lt $script:OracleEveryMs) { return @{ kept = $kept; problem = 'The last try failed; trying again within ten minutes' } }
-    $script:OracleTried[$Key] = $NowMs
     $isWeb = ($base -match '^https?://')
     $name = $script:OracleFiles[$Key]
     $source = $(if ($isWeb) { $base.TrimEnd('/') + '/' + $name } else { Join-Path $base ($name + '.json') })
-    $problem = ''; $bytes = 0L; $made = $null
+    $down = Get-PantheonSourceDownWords -Book $script:OracleDown -Source $source -NowMs $NowMs -Name 'browse.wf'
+    if ($down) { return @{ kept = $kept; problem = $down } }
+    if ($script:OracleTried.ContainsKey($Key) -and ($NowMs - $script:OracleTried[$Key]) -lt $script:OracleEveryMs) { return @{ kept = $kept; problem = 'The last try failed; trying again within ten minutes' } }
+    $script:OracleTried[$Key] = $NowMs
+    $problem = ''; $bytes = 0L; $made = $null; $noAnswer = $false
     try {
         if ($isWeb) {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 20 -UserAgent 'Pantheon'
+            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:OracleTimeoutSec -UserAgent 'Pantheon'
             $raw = $answer.RawContentStream.ToArray()
         } else {
             if ((Get-Item -LiteralPath $source).Length -gt $script:OracleMaxBytes) { throw 'The answer is too large' }
@@ -129,9 +139,14 @@ function Update-PantheonOracle {
         $parsed = $script:OracleUtf8.GetString($raw) | ConvertFrom-Json
         if ($Key -eq 'invasions') { $c = ConvertTo-PantheonOracleInvasions -Parsed $parsed; $made = [ordered]@{ fetchedAt = $NowMs; expiresAt = [long]$c.expiresAt; data = @($c.rows) } }
         else { $c = ConvertTo-PantheonOracleBounties -Parsed $parsed; $made = [ordered]@{ fetchedAt = $NowMs; expiresAt = [long]$c.expiresAt; data = $c.data } }
-    } catch { $problem = $_.Exception.Message }
+    } catch { $problem = $_.Exception.Message; $noAnswer = Test-PantheonSourceNoAnswer -Exception $_.Exception }
     Write-PantheonOracleLog -Settings $Settings -Url $(if ($isWeb) { $source } else { 'file' }) -Ok (-not $problem) -Bytes $bytes -Problem $problem
+    if ($problem -and $noAnswer) {
+        Set-PantheonSourceDown -Book $script:OracleDown -Source $source -NowMs $NowMs
+        return @{ kept = $kept; problem = ('browse.wf did not answer (' + $problem + '); Pantheon asks again in 10 minutes') }
+    }
     if ($problem) { return @{ kept = $kept; problem = $problem } }
+    Clear-PantheonSourceDown -Book $script:OracleDown -Source $source
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
     [System.IO.File]::WriteAllText($path + '.part', ($made | ConvertTo-Json -Depth 8 -Compress), $script:OracleUtf8)
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -159,4 +174,10 @@ function Get-PantheonOracle {
         problem = [string]$(if ($i.problem) { $i.problem } else { $b.problem }); credit = 'browse.wf' }
 }
 
-Export-ModuleMember -Function Get-PantheonOracle, Update-PantheonOracle
+function Reset-PantheonOracleState {
+    # Tests: forget what this run remembers (the failed tries, the hosts that did not answer).
+    $script:OracleTried = @{}
+    $script:OracleDown = @{}
+}
+
+Export-ModuleMember -Function Get-PantheonOracle, Update-PantheonOracle, Reset-PantheonOracleState

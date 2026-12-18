@@ -278,7 +278,9 @@ function worldTabsPanel(t, now, redraw) {
   // The switch for the live extras, under the two lists they add to.
   if ((t.id === 'invasions' || t.id === 'syndicates') && typeof saveSettings === 'function') {
     const on = worldTabsExtrasOn(), what = t.id === 'invasions' ? 'Which missions each side asks for' : 'Zariman, Cavia and Hex bounties';
-    const problem = on && worldTabsState.extras && worldTabsState.extras.problem ? ' Not read just now: ' + worldTabsState.extras.problem + '.' : '';
+    const ex = worldTabsState.extras;
+    // (perf pass 3) with an answer read earlier still shown, the page says so
+    const problem = on && ex && ex.problem ? ' Not read just now: ' + ex.problem + '.' + ((ex.invasions && ex.invasions.length) || ex.bounties ? ' What was read earlier is shown.' : '') : '';
     parts.push(el('p', { class: 'world-note' }, what + (on ? ': on, from browse.wf\'s live service.' + problem + ' ' : ': off. The game\'s own live info does not have them; browse.wf\'s live service does. Switching it on asks that service every ten minutes; nothing about you is sent. '),
       el('button', { class: 'world-pick', type: 'button', 'aria-pressed': String(on), onclick: e => { e.stopPropagation(); worldTabsSetExtras(!on); } }, on ? 'Switch off' : 'Switch on')));
   }

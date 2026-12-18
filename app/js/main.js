@@ -1414,7 +1414,7 @@ function accountBar() {
   function profileMessage(result) {
     profileStatus.title = (!result.ok || result.cached) && (result.problem || result.error) ? 'Details: ' + (result.problem || result.error) : '';
     if (!result.ok) return 'Couldn\'t read the profile.' + (result.nextAllowedAt ? ' You can try again after ' + formatLocal(result.nextAllowedAt) + '.' : ' Try again later.');
-    if (result.cached) return 'Showing the profile from ' + fmtAge(result.fetchedAt) + '. You can look up again after ' + formatLocal(result.nextAllowedAt) + '.';
+    if (result.cached) return (result.problem ? result.problem + '. ' : '') + 'Showing the profile from ' + fmtAge(result.fetchedAt) + '. You can look up again after ' + formatLocal(result.nextAllowedAt) + '.';
     return 'Public profile read: Mastery Rank ' + (result.masteryRank ?? '?') + '. You can look up again after ' + formatLocal(result.nextAllowedAt) + '.';
   }
   async function askProfile(body) {

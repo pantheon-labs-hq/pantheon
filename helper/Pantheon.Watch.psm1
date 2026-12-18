@@ -151,8 +151,12 @@ function Read-PantheonWorldSource {
             # (2026-12-18, update readiness 4) A 5xx or a dropped connection is tried once more after 1.5 s, only while
             # the whole read stays within the time limit plus 5 s (this may run on the helper's thread): a fetch that
             # timed out is not tried again here; Get-PantheonWorldStateWait spaces those out.
+            # (perf pass 3, 2026-12-18) The budget was the time limit plus 5 s, counted before the second try: a fetch
+            # that timed out after 15 s was still tried again (15 + 1.5 < 20), so a server that took the connection and
+            # said nothing held the helper's thread 31.5 s instead of 15. The budget is now the time limit itself: a
+            # quick 5xx or a refused connection is still tried once more, a fetch that timed out is not.
             $box = @{ answer = $null }
-            [void](Invoke-PantheonWithRetry -Kind 'world' -BudgetMs (([long]$TimeoutSec * 1000) + 5000) -Action { $box.answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec })
+            [void](Invoke-PantheonWithRetry -Kind 'world' -BudgetMs ([long]$TimeoutSec * 1000) -Action { $box.answer = Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec $TimeoutSec })
             $text = $box.answer.Content
         } else {
             $text = [System.IO.File]::ReadAllText($Source, $script:Utf8NoBom)

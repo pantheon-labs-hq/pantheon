@@ -14,11 +14,20 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.SourceDown.psm1') -Force   # (perf pass 3) a source that does not answer is left alone
+
 $script:SchedUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:SchedMaxBytes = 4MB
 $script:SchedKeepMs = 7L * 86400000
 $script:SchedRetryMs = 3600000L
 $script:SchedTried = @{}
+# (perf pass 3, 2026-12-18) Both files come from one host, fetched on the helper's thread when the page asks. With
+# browse.wf not answering the page waited 30 s for one file and 30 s more for the other, and every other answer to
+# the page waited behind it. Now the wait for the answer to begin is 15 s (the time limit is for the answer's
+# beginning; the file itself may take longer), and a host that did not answer is asked for neither file for ten
+# minutes (Pantheon.SourceDown); the kept files are used meanwhile, and the page is told.
+$script:SchedDown = @{}
+$script:SchedTimeoutSec = 15
 $script:SchedLines = @{}
 $script:SchedFiles = @{
     arbitrations = @{ name = 'arbys.txt'; pattern = '^\d{9,11},[A-Za-z]{3,20}Node\d{1,4}$'; step = 3600L }
@@ -56,14 +65,16 @@ function Update-PantheonSchedule {
     }
     $base = Get-PantheonScheduleSource
     if (-not $base -or ($at -gt 0 -and ($NowMs - $at) -lt $script:SchedKeepMs)) { return @{ at = $at; problem = '' } }
-    if ($script:SchedTried.ContainsKey($Key) -and ($NowMs - $script:SchedTried[$Key]) -lt $script:SchedRetryMs) { return @{ at = $at; problem = 'The last try failed; trying again within the hour' } }
-    $script:SchedTried[$Key] = $NowMs
     $isWeb = ($base -match '^https?://')
     $source = $(if ($isWeb) { $base.TrimEnd('/') + '/' + $def.name } else { Join-Path $base $def.name })
-    $problem = ''; $bytes = 0L; $kept = New-Object System.Collections.Generic.List[string]
+    $down = Get-PantheonSourceDownWords -Book $script:SchedDown -Source $source -NowMs $NowMs -Name 'browse.wf'
+    if ($down) { return @{ at = $at; problem = $down } }
+    if ($script:SchedTried.ContainsKey($Key) -and ($NowMs - $script:SchedTried[$Key]) -lt $script:SchedRetryMs) { return @{ at = $at; problem = 'The last try failed; trying again within the hour' } }
+    $script:SchedTried[$Key] = $NowMs
+    $problem = ''; $bytes = 0L; $kept = New-Object System.Collections.Generic.List[string]; $noAnswer = $false
     try {
         if ($isWeb) {
-            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec 30 -UserAgent 'Pantheon'
+            $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:SchedTimeoutSec -UserAgent 'Pantheon'
             $raw = $answer.RawContentStream.ToArray()
         } else {
             if ((Get-Item -LiteralPath $source).Length -gt $script:SchedMaxBytes) { throw 'The file is too large' }
@@ -77,9 +88,14 @@ function Update-PantheonSchedule {
             if ($t -and $pattern.IsMatch($t)) { $kept.Add($t) }
         }
         if ($kept.Count -lt 1) { throw 'No usable line in the file' }
-    } catch { $problem = $_.Exception.Message }
+    } catch { $problem = $_.Exception.Message; $noAnswer = Test-PantheonSourceNoAnswer -Exception $_.Exception }
     Write-PantheonScheduleLog -Settings $Settings -Url $(if ($isWeb) { $source } else { 'file' }) -Ok (-not $problem) -Bytes $bytes -Problem $problem
+    if ($problem -and $noAnswer) {
+        Set-PantheonSourceDown -Book $script:SchedDown -Source $source -NowMs $NowMs
+        return @{ at = $at; problem = ('browse.wf did not answer (' + $problem + '); Pantheon asks again within the hour') }
+    }
     if ($problem) { return @{ at = $at; problem = $problem } }
+    Clear-PantheonSourceDown -Book $script:SchedDown -Source $source
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
     [System.IO.File]::WriteAllText($path + '.part', (($kept -join "`n") + "`n"), $script:SchedUtf8)
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -140,4 +156,11 @@ function Get-PantheonSchedules {
         problem = [string]$(if ($a.problem) { $a.problem } else { $i.problem }); credit = 'browse.wf' }
 }
 
-Export-ModuleMember -Function Get-PantheonSchedules, Update-PantheonSchedule, Get-PantheonScheduleRows
+function Reset-PantheonScheduleState {
+    # Tests: forget what this run remembers (the failed tries, the hosts that did not answer, the lines read).
+    $script:SchedTried = @{}
+    $script:SchedDown = @{}
+    $script:SchedLines = @{}
+}
+
+Export-ModuleMember -Function Get-PantheonSchedules, Update-PantheonSchedule, Get-PantheonScheduleRows, Reset-PantheonScheduleState

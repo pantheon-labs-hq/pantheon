@@ -834,6 +834,8 @@ function ebisuShopScreen(rep, ctx, tag) {
   if (tag === 'Acrithis') facts.push([ctx.rot && ctx.rot.acrithis ? 'Her picks of the week are as players reported them on the wiki on ' + new Date(ctx.rot.acrithis.observedAt).toLocaleDateString() + '.'
     : ctx.rot && ctx.rot.acrithisStale ? 'Nobody has reported her picks of this week on the wiki yet (the last report is from ' + new Date(ctx.rot.acrithisStale).toLocaleDateString() + '), so they show a question mark.'
     : 'Her picks of the week come from a report on the wiki, which Pantheon could not read; they show a question mark.']);
+  // (perf pass 3) the wiki did not answer the last read: say so, and that what is shown is the copy kept here
+  if (tag === 'Acrithis' && ebisuStock && ebisuStock.problem && ctx.rot && ctx.rot.acrithis) facts.push(['The wiki was not read just now (' + ebisuStock.problem + '), so this is the report Pantheon kept from before.']);
   if (shop.seen) facts.push([(shop.note ? shop.note + ' ' : '') + 'The wiki does not list this shop yet, so it comes from the game\'s own screens' + (shop.seenAt ? ' as they were on ' + new Date(shop.seenAt).toLocaleDateString() : '') + '; a shop table built from the wiki that lists it takes its place.']);
   const cfgRow = (ebisuConfig.factions || []).find(f => f.tag === tag);
   if (cfgRow && cfgRow.eventMatch && ctx.rot && ctx.rot.operation) {
