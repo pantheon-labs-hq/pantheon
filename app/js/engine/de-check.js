@@ -10,7 +10,8 @@
 // - gap: DE has a value Pantheon has none for (a syndicate, a node, a Steel Path tier);
 // - disagree: age does not explain it (DE's older reading has more XP, more completions or a higher Mastery Rank than
 //   Pantheon's newer copy, or XP on an item that copy lacks; DE's newer reading has less XP or a lower Mastery Rank;
-//   the same standing with another rank; a name the game data does not know; more missions than Pantheon recorded):
+//   the same standing with another rank, or a rank above neutral lower in the newer of the two; a name the game data
+//   does not know; more missions than Pantheon recorded):
 //   a rule or data to look at.
 // fill() lays DE's values over the inventory for behind and gap lines (never for older lines or disagreements).
 // (2026-12-18) "older" added, asked: "Correct these issues": with an 11-day-old reading of DE's, every syndicate
@@ -20,6 +21,19 @@
 (function (global) {
   const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const list = v => (Array.isArray(v) ? v : []);
+
+  // One syndicate in both: { kind, note } (kind null when they agree), the one rule compare() files it by and fill()
+  // fills by. Standing is earned and spent (a rank up spends it too), so any other number fits the age, whichever is
+  // newer. A rank is never lost once above neutral, so a higher one in the older of the two is not age (bug hunt 3,
+  // BH3-059: it was looked at only with the same standing); nor is the same standing with another rank.
+  function standingKind(o, a, newer) {
+    const sameStanding = num(o.Standing) === num(a.standing), sameTitle = a.title == null || num(o.Title) === num(a.title);
+    const before = newer ? num(o.Title) : num(a.title), after = newer ? num(a.title) : num(o.Title);
+    if (sameStanding && !sameTitle) return { kind: 'disagree', note: 'The same standing, a different rank.' };
+    if (!sameTitle && before > 0 && after < before) return { kind: 'disagree', note: 'A rank above neutral is never lost, but the ' + (newer ? 'newer reading of DE\'s' : 'newer copy of Pantheon\'s') + ' has a lower one.' };
+    if (!sameStanding) return { kind: newer ? 'behind' : 'older', note: newer ? 'Pantheon\'s copy is older than DE\'s reading.' : 'DE\'s reading is older than Pantheon\'s copy.' };
+    return { kind: null, note: '' };
+  }
 
   // src: { profile (source-de-profile.json), inventory (Pantheon's), snapshotAt (when that copy was read, ms),
   //   names: id -> name or null, knownItem: id -> bool, knownNode: tag -> bool, activeFrame (item type or null),
@@ -53,10 +67,9 @@
       if (!a || !a.tag) continue;
       const o = synd.get(String(a.tag)), label = (s.syndicate && s.syndicate(a.tag)) || a.tag;
       if (!o) { add('standing', 'gap', a.tag, label, null, num(a.standing), 'Pantheon\'s copy has no standing with it.'); continue; }
-      const sameStanding = num(o.Standing) === num(a.standing), sameTitle = a.title == null || num(o.Title) === num(a.title);
-      // Standing is earned and spent (a rank up spends it too), so any other number fits the age, whichever is newer.
-      if (sameStanding && !sameTitle) add('standing', 'disagree', a.tag, label, 'rank ' + num(o.Title), 'rank ' + num(a.title), 'The same standing, a different rank.');
-      else if (!sameStanding) add('standing', newer ? 'behind' : 'older', a.tag, label, num(o.Standing), num(a.standing), newer ? aged : dated);
+      const k = standingKind(o, a, newer);
+      if (k.kind === 'disagree') add('standing', 'disagree', a.tag, label, 'rank ' + num(o.Title), 'rank ' + num(a.title), k.note);
+      else if (k.kind) add('standing', k.kind, a.tag, label, num(o.Standing), num(a.standing), k.note);
     }
     // The star chart.
     const nodes = new Map(list(inv.Missions).filter(m => m && m.Tag).map(m => [String(m.Tag), m]));
@@ -107,8 +120,9 @@
         if (!a || !a.tag) continue;
         if (!at.has(a.tag)) { inv.Affiliations.push({ Tag: a.tag, Standing: num(a.standing), Title: a.title == null ? 0 : num(a.title) }); filled++; }
         else if (newer) {
+          // Behind lines only: a disagreement (bug hunt 3, BH3-005: the same standing with another rank) stays as it is.
           const o = inv.Affiliations[at.get(a.tag)];
-          if (num(o.Standing) !== num(a.standing) || (a.title != null && num(o.Title) !== num(a.title))) { inv.Affiliations[at.get(a.tag)] = Object.assign({}, o, { Standing: num(a.standing) }, a.title != null ? { Title: num(a.title) } : {}); filled++; }
+          if (standingKind(o, a, newer).kind === 'behind') { inv.Affiliations[at.get(a.tag)] = Object.assign({}, o, { Standing: num(a.standing) }, a.title != null ? { Title: num(a.title) } : {}); filled++; }
         }
       }
     }

@@ -37,7 +37,7 @@
   T('DE check (2026-12-18): when DE\'s reading is older, standing that moved either way, the Warframe changed since and a lower Mastery Rank are "older", counted apart; the same standing with another rank, a higher rank, more XP and more completions still disagree', () => {
     const b = base(1000, 2000);
     b.profile.masteryRank = 19; b.activeFrame = '/Made/Up/FrameB';
-    b.profile.standing = [{ tag: 'SyndA', standing: 1000, title: 3 }, { tag: 'SyndB', standing: 900, title: 1 }, { tag: 'SyndD', standing: 100, title: 2 }];
+    b.profile.standing = [{ tag: 'SyndA', standing: 1000, title: 3 }, { tag: 'SyndB', standing: 900, title: 1 }, { tag: 'SyndD', standing: 100, title: 0 }];
     b.inventory.Affiliations.push({ Tag: 'SyndD', Standing: 4000, Title: 1 });
     const r = D.compare(b), by = (f, id) => r.lines.filter(l => l.field === f && (id == null || l.id === id));
     const higher = D.compare(Object.assign(base(1000, 2000), { activeFrame: '/Made/Up/FrameA' })), mrUp = higher.lines.find(l => l.field === 'mr');
@@ -68,10 +68,29 @@
   T('DE check (plan 52): DE\'s values are laid over a copy of the inventory for behind and gap lines; an older DE reading only fills what Pantheon lacks; the inventory is not changed', () => {
     const i = inv(), newer = D.fill(i, profile(2000), 1000).inv, older = D.fill(i, profile(1000), 2000).inv;
     const xp = (v, id) => (v.XPInfo.find(x => x.ItemType === id) || {}).XP, st = (v, t) => v.Affiliations.find(a => a.Tag === t), node = (v, t) => v.Missions.find(m => m.Tag === t);
-    return newer.PlayerLevel === 21 && xp(newer, '/Made/Up/GunA') === 450000 && xp(newer, '/Made/Up/GunNew') === 2000 && st(newer, 'SyndB').Standing === 900 && st(newer, 'SyndA').Title === 3
+    return newer.PlayerLevel === 21 && xp(newer, '/Made/Up/GunA') === 450000 && xp(newer, '/Made/Up/GunNew') === 2000 && st(newer, 'SyndB').Standing === 900 && st(newer, 'SyndA').Title === 2
       && node(newer, 'Node1').Completes === 5 && node(newer, 'Node2').Tier === 1 && node(newer, 'Node3').Completes === 1
       && older.PlayerLevel === 20 && xp(older, '/Made/Up/GunA') === 100000 && st(older, 'SyndB').Standing === 500 && st(older, 'SyndC').Standing === 50 && node(older, 'Node3') && node(older, 'Node2').Tier === 1 && node(older, 'Node1').Completes === 3
       && i.PlayerLevel === 20 && i.XPInfo.length === 3 && i.Missions.length === 2;
+  });
+
+  // (Bug hunt 3, BH3-005) A rank listed as a disagreement (the same standing, another rank) was filled all the same.
+  T('DE check (BH3-005): a disagreement is never filled: the same standing with another rank keeps Pantheon\'s rank, and the count of values filled leaves it out', () => {
+    const i = inv(), p = profile(2000);
+    p.mastered = []; p.missions = []; p.masteryRank = 20; p.standing = [{ tag: 'SyndA', standing: 1000, title: 3 }, { tag: 'SyndB', standing: 900, title: 1 }];
+    const r = D.compare({ profile: p, inventory: i, snapshotAt: 1000 }), f = D.fill(i, p, 1000), st = t => f.inv.Affiliations.find(a => a.Tag === t);
+    return r.lines.find(l => l.id === 'SyndA').kind === 'disagree' && st('SyndA').Title === 2 && st('SyndB').Standing === 900 && f.filled === 1;
+  });
+
+  // (Bug hunt 3, BH3-059) A rank above neutral is never lost, so a higher one in the older of the two cannot be age.
+  T('DE check (BH3-059): a higher rank above neutral in the older of the two disagrees whatever the standing; a newer reading with a lower rank is not filled; a rank that went up still fits the age', () => {
+    const older = (dTitle, oTitle, dSt, oSt) => D.compare({ profile: { fetchedAt: 1000, standing: [{ tag: 'S', standing: dSt, title: dTitle }] }, inventory: { Affiliations: [{ Tag: 'S', Standing: oSt, Title: oTitle }] }, snapshotAt: 2000 }).lines[0];
+    const newerP = { fetchedAt: 2000, standing: [{ tag: 'S', standing: 100, title: 1 }] }, newerI = { Affiliations: [{ Tag: 'S', Standing: 5000, Title: 3 }] };
+    const down = D.compare({ profile: newerP, inventory: newerI, snapshotAt: 1000 }).lines[0], kept = D.fill(newerI, newerP, 1000);
+    const up = D.compare({ profile: { fetchedAt: 2000, standing: [{ tag: 'S', standing: 100, title: 4 }] }, inventory: newerI, snapshotAt: 1000 }).lines[0];
+    const neutral = older(0, -1, 500, -2000);
+    return older(4, 2, 100, 9000).kind === 'disagree' && /rank/.test(older(4, 2, 100, 9000).note) && older(2, 3, 100, 9000).kind === 'older'
+      && down.kind === 'disagree' && kept.filled === 0 && kept.inv.Affiliations[0].Title === 3 && up.kind === 'behind' && neutral.kind === 'older';
   });
 
   T('DE check (plan 52): more missions counted by DE between two readings than Pantheon recorded is a disagreement; the text to copy for a fix has no id of the account', () => {
