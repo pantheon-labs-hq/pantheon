@@ -443,6 +443,7 @@ $sdRun = [powershell]::Create()
         #    asked of the same host; ten minutes on (its mark moved back), the wiki is asked again.
         Import-Module (Join-Path $repo 'helper\Pantheon.Wiki.psm1') -Force
         & (Get-Module Pantheon.Wiki) { param($b) $script:WikiBase = $b; $script:WikiTimeoutSec = 2; $script:WikiGapMs = 0 } $hung
+        if ((& (Get-Module Pantheon.Wiki) { $script:WikiBase }) -ne $hung) { throw 'The wiki address could not be pointed at the stand-in: nothing is asked' }
         $env:PANTHEON_WIKI = ''
         $wSet = [pscustomobject]@{ DataRoot = (Join-Path $root 'wiki') }
         New-Item -ItemType Directory -Path (Join-Path $wSet.DataRoot 'wiki') -Force | Out-Null
@@ -454,7 +455,9 @@ $sdRun = [powershell]::Create()
         $wHung = $hungBox.n - $hungBefore
         & (Get-Module Pantheon.Wiki) { foreach ($k in @($script:WikiDown.Keys)) { $script:WikiDown[$k] = [long]$script:WikiDown[$k] - 11 * 60000 }; $script:WikiFailedAt = @{} }
         $w3 = & $clock { Get-PantheonWikiStock -Settings $wSet -NowMs ($now + 1000) }
-        $out.wiki = [pscustomobject]@{ firstMs = $w1.ms; secondMs = $w2.ms; hungConns = $wHung; keptShown = [bool]$w1.r.acrithis; problem2 = [string]$w2.r.problem; againConns = $hungBox.n - $hungBefore - $wHung; againMs = $w3.ms }
+        $wLog = Join-Path $wSet.DataRoot 'logs\requests.jsonl'
+        $wOutside = @($(if (Test-Path -LiteralPath $wLog) { [IO.File]::ReadAllLines($wLog) }) | Where-Object { $_ -match 'wiki\.warframe\.com' }).Count
+        $out.wiki = [pscustomobject]@{ outside = $wOutside; firstMs = $w1.ms; secondMs = $w2.ms; hungConns = $wHung; keptShown = [bool]$w1.r.acrithis; problem2 = [string]$w2.r.problem; againConns = $hungBox.n - $hungBefore - $wHung; againMs = $w3.ms }
 
         # 6. The world state, hung: a fetch that timed out is not tried again within the same read (it was: 2 x the
         #    time limit); a refused connection, which fails at once, still gets its one quick retry.
@@ -488,7 +491,7 @@ Test-Check 'perf pass 3: warframe.market that never answers: the first item wait
 Test-Check 'perf pass 3: the daily Prime price list that never answers, with an older list kept: its price is given (it failed before), marked kept, with why; the next price comes in well under a second' {
     $p = $sdOut.prime; $p.price1 -eq 50 -and $p.kept1 -and $p.problem1 -match 'daily price list was not read just now' -and $p.firstMs -lt 4000 -and $p.secondMs -lt 500 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000) }
 Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
-    $w = $sdOut.wiki; $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
+    $w = $sdOut.wiki; $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
 Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (the time limit once, not twice); a refused connection still gets its one quick retry' {
     $g = $sdOut.world; $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 3500 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500 }
 
