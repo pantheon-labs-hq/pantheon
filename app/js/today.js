@@ -112,6 +112,8 @@ function renderToday() {
     else if (gameFiles && gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined') {
       try {
         if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
+        // Which goals have no known recipe or shop needs Ganesha's shop list ("Offer marked, fill later").
+        if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(again);
         const masteryOf = id => { const row = catalogueById && catalogueById.get(id); return row && row.entry ? Number(row.entry.masteryReq) || 0 : 0; };
         // (BH2-003) The same "gathered" as Ganesha, so Home and Ganesha count a goal alike.
         goalPlan = PantheonGoals.plan(ganeshaGoals.filter(g => !g.done), ganeshaIndex, account, { gathered: typeof ganeshaGathered === 'function' ? ganeshaGathered : undefined, masteryOf });
@@ -130,10 +132,17 @@ function renderToday() {
 
   // ---- The goals closest to done: fewest things left first ----
   if (goalPlan && goalPlan.goals.length) {
-    const close = goalPlan.goals.filter(g => g.tree && !g.done).slice().sort((a, b) => (b.ready - a.ready) || (a.missing.length - b.missing.length)).slice(0, 4);
+    // A goal with no known recipe or shop is not "close": it has one thing to get but no known way. Said once instead.
+    const noWay = g => typeof ganeshaUnknownGoal === 'function' && ganeshaUnknownGoal(g);
+    const unknownN = goalPlan.goals.filter(noWay).length;
+    const close = goalPlan.goals.filter(g => g.tree && !g.done && !noWay(g)).slice().sort((a, b) => (b.ready - a.ready) || (a.missing.length - b.missing.length)).slice(0, 4);
     if (close.length) out.push(el('h2', {}, 'Closest goals'), el('div', { class: 'today-goals' }, ...close.map(g => el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(g.goal.item) : 'Goal') + ': ' + ganeshaHeadline(g) },
       el('span', { class: 'today-tile-pic' }, pic(g.goal.item, '')), el('span', { class: 'today-goal-text' }, el('span', { class: 'figure-value' }, typeof ganeshaName === 'function' ? ganeshaName(g.goal.item) : 'Goal'),
         el('span', { class: 'figure-note' }, ganeshaHeadline(g)), todayParts(g.tree))))));
+    if (unknownN) {
+      if (!close.length) out.push(el('h2', {}, 'Closest goals'));
+      out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': no cost is known, so ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
+    }
   }
 
   // ---- How Pantheon is doing, in one quiet row ----

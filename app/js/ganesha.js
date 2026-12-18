@@ -59,6 +59,29 @@ const ganeshaShopAsked = { shops: false, list: '' };   // (s53) Ebisu's shop tab
 // A plain resource that the drop tables list is gathered, not built from its Foundry recipe. (BH2-003) Shared with
 // Home's "Closest goals", so both pages count a goal the same way.
 function ganeshaGathered(id) { const row = catalogueById && catalogueById.get(id); return !!(row && row.category === 'Resource' && dropIndex && PantheonDrops.sourcesFor(dropIndex, row.name).length); }
+// (2026-12-18, the owner: "Offer marked, fill later") Gear Pantheon knows no way to get: DE's export has no recipe that
+// makes it and no shop in vendors.json sells it (the Market's credit blueprints, MK1 weapons, quest rewards, some
+// companions). It can be a goal, marked so, with no cost Pantheon would have to invent; owning it finishes it.
+const GANESHA_GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
+const GANESHA_NO_WAY = 'No known recipe or shop yet';
+function ganeshaNoWay(id) {
+  if (!ganeshaIndex || ganeshaVendors === null) return false;   // not known until the recipes and the shops are read
+  return !ganeshaIndex.byResult.has(PantheonGoals.plainId(id)) && !(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, id).length);
+}
+// A goal of a plan (PantheonGoals.plan) that is still open and has no known way to get it.
+function ganeshaUnknownGoal(g) { return !!(g && g.goal && g.tree && !g.done && !g.coming && !g.tree.recipe && ganeshaNoWay(g.goal.item)); }
+// A plan's "still to get" without what only the unknown goals ask for (their item has no known way or cost), and how
+// many such goals there are. The goals' credits need no change: a goal with no recipe adds none.
+function ganeshaKnownMissing(plan) {
+  const unk = new Map();
+  for (const g of (plan && plan.goals) || []) if (ganeshaUnknownGoal(g)) { const u = unk.get(g.tree.id) || { count: 0, goals: 0 }; u.count += g.tree.missing; u.goals++; unk.set(g.tree.id, u); }
+  const missing = ((plan && plan.missing) || []).map(m => unk.has(m.id) ? Object.assign({}, m, { count: m.count - unk.get(m.id).count, goals: m.goals - unk.get(m.id).goals }) : m).filter(m => m.count > 0);
+  let unknown = 0;
+  for (const u of unk.values()) unknown += u.goals;
+  return { missing, unknown };
+}
+// Said once wherever goals are summed: "1 goal with no known recipe or shop".
+function ganeshaUnknownNote(n) { return n ? n + (n === 1 ? ' goal' : ' goals') + ' with no known recipe or shop' : ''; }
 function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
 function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
@@ -96,6 +119,7 @@ function ganeshaDrops(id) {
 function ganeshaHeadline(g) {
   if (g.done) return 'You have it. Mark it finished, or raise the count.';
   if (g.coming) return 'Being built in the Foundry.';
+  if (ganeshaUnknownGoal(g)) return GANESHA_NO_WAY + (g.mastery.short ? ' · Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')' : '') + '. Pantheon shows no cost it cannot know; owning it finishes the goal.';
   const bits = [];
   if (g.mastery.short) bits.push('Needs Mastery Rank ' + g.mastery.needed + ' (you are ' + g.mastery.have + ')');
   if (g.ready) bits.push('Ready to build: you have every part');
@@ -133,9 +157,11 @@ function renderGanesha() {
     const sold = r => !!(ganeshaVendors && PantheonGoals.offersFor(ganeshaVendors, r.id).length);
     // (BH2-002) Every match, ranked as "Go to" ranks (the name itself, then names that start with the text), before the
     // first 12 are kept: in name order "Lex" never reached the list behind Aklex and its skins.
-    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r))), text).slice(0, 12);
+    // ("Offer marked, fill later") Gear with no recipe and no shop is offered too, marked.
+    const known = r => index.byResult.has(PantheonGoals.plainId(r.id)) || sold(r);
+    const hits = PantheonGameData.rankByName(PantheonGameData.search(catalogue, text, 100000).filter(r => r.category !== 'Blueprint' && (known(r) || GANESHA_GEAR.test(r.category))), text).slice(0, 12);
     if (!hits.length) { results.replaceChildren(el('p', { class: 'dim' }, 'Nothing the Foundry builds or a shop sells matches "' + text + '". Things that only drop have neither a recipe nor a shop, so they cannot be a goal yet.')); return; }
-    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : ' · sold, not built') + ' ',
+    results.replaceChildren(el('ul', { class: 'goal-hits' }, ...hits.map(r => el('li', {}, pic(r.id, 's', r.name), ' ', r.name + ' · ' + r.category + (index.byResult.has(PantheonGoals.plainId(r.id)) ? '' : known(r) ? ' · sold, not built' : ' · ' + GANESHA_NO_WAY) + ' ',
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + r.name + ' as a goal', onclick: async () => {
         try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: PantheonGoals.plainId(r.id), count: 1 }); ganeshaSearch = ''; ganeshaMessage = r.name + ' is now a goal.'; await loadGaneshaGoals(); }
         catch (e) { ganeshaMessage = plainProblem('Couldn\'t save the goal.', e); }
@@ -188,8 +214,9 @@ function renderGanesha() {
     ganeshaRedraw();
   };
 
+  const known = ganeshaKnownMissing(plan);
   const cards = plan.goals.map((g, i) => {
-    const goal = g.goal, name = ganeshaName(goal.item);
+    const goal = g.goal, name = ganeshaName(goal.item), noWay = ganeshaUnknownGoal(g);
     const steps = g.tree ? PantheonGoals.nextSteps(g.tree) : { build: [], gather: [] };
     const state = ganeshaHeadline(g);
     const count = el('input', { class: 'field field-small', type: 'number', min: '1', max: '100000', value: String(goal.count), 'aria-label': 'How many of ' + name });
@@ -197,7 +224,7 @@ function renderGanesha() {
     const next = [];
     if (steps.build.length) next.push(el('p', {}, el('b', {}, 'You can build now: '), steps.build.map(n => ganeshaName(n.id) + (n.recipe.crafts > 1 ? ' ×' + n.recipe.crafts : '')).join(', ') + '.'));
     const open = !!ganeshaOpen[goal.id];
-    const toggle = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), onclick: () => { ganeshaOpen[goal.id] = !open; ganeshaRedraw(); } }, open ? 'Hide what it takes' : 'Show what it takes');
+    const toggle = noWay ? null : el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), onclick: () => { ganeshaOpen[goal.id] = !open; ganeshaRedraw(); } }, open ? 'Hide what it takes' : 'Show what it takes');
     let table = null;
     if (open && g.tree) {
       table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'What it takes'), el('th', {}, 'Need'), el('th', {}, 'Have'), el('th', {}, 'Missing'), el('th', {}, 'Where from')));
@@ -211,7 +238,7 @@ function renderGanesha() {
     }
     // (s52) The guided path: the goal as numbered steps, with where you are.
     let pathBox = null;
-    if (g.tree && !g.done && PantheonGoals.path) {
+    if (g.tree && !g.done && !noWay && PantheonGoals.path) {
       const lockCtx = { unlocks: wiki && wiki.unlocks, account, nameOf: ganeshaName, masteryRank: account && account.summary ? Number(account.summary.mr) : null,
         // (s58, plan 39 B) the slot the finished thing needs, from the account's slot bins
         slotFor: id => { const row = typeof catalogueById !== 'undefined' && catalogueById ? PantheonWatch.rowOf(catalogueById, id) : null; return row && account && account.summary ? PantheonAccount.slotFor(account.summary.slots, row.category) : null; } };
@@ -232,11 +259,11 @@ function renderGanesha() {
         el('p', { class: 'dim' }, 'Each part comes after what goes into it. Greyed steps wait for the steps above them. ' + (wiki && wiki.unlocks && account ? 'Quests and junctions on the way come from the wiki and your account; syndicate ranks and other locks are not shown.' : 'Without an account Pantheon cannot tell which quests and junctions you have done, so the path leaves them out.')));
     }
     // How far along: of the things under the goal (blueprints, parts, resources), how many are already in hand.
-    const under = g.tree ? PantheonGoals.rows(g.tree).filter(r => r.depth > 0) : [];
+    const under = g.tree && !noWay ? PantheonGoals.rows(g.tree).filter(r => r.depth > 0) : [];
     const inHand = under.filter(r => r.node.missing <= 0).length;
     const ring = typeof PantheonCharts !== 'undefined' && under.length ? PantheonCharts.scoreRing(inHand, under.length, { label: 'of ' + under.length + ' in hand', size: 64, digits: 0 }) : null;
     // What is still missing, as small pictures with counts (the first six; the table has them all).
-    const lack = (g.missing || []).slice().sort((a, b) => (a.blueprint ? 0 : 1) - (b.blueprint ? 0 : 1));
+    const lack = (noWay ? [] : g.missing || []).slice().sort((a, b) => (a.blueprint ? 0 : 1) - (b.blueprint ? 0 : 1));
     const chips = lack.length ? el('div', { class: 'need-chips', role: 'list', 'aria-label': 'Still to get for ' + name },
       ...lack.slice(0, 6).map(m => el('span', { class: 'need-chip', role: 'listitem', title: ganeshaName(m.id) }, pic(m.id, 's', ''), ganeshaName(m.id) + (m.count > 1 ? ' ×' + ganeshaNumber(m.count) : ''))),
       lack.length > 6 ? el('span', { class: 'dim' }, 'and ' + (lack.length - 6) + ' more') : null) : null;
@@ -261,7 +288,9 @@ function renderGanesha() {
     } catch (e) { shopLine = null; }
     // (Redesign, s57) The figures of a goal as small cards: what is left to get, credits, build time, Foundry, mastery.
     const fig = (title, value, note) => el('div', { class: 'figure goal-fig' }, el('div', { class: 'figure-name' }, title), el('div', { class: 'figure-value' }, value), note ? el('div', { class: 'figure-note' }, note) : null);
-    const figs = g.tree && !g.done ? el('div', { class: 'goal-figs' },
+    // A goal with no known way shows only what is known of it (its mastery rank): no parts, credits or build time.
+    const figs = noWay ? (g.mastery.needed > 0 ? el('div', { class: 'goal-figs' }, fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it')) : null)
+      : g.tree && !g.done ? el('div', { class: 'goal-figs' },
       fig('Still to get', String((g.missing || []).length), (g.missing || []).length ? 'things' : 'nothing'),
       fig('Credits', ganeshaNumber(g.credits), g.creditsShort ? ganeshaNumber(g.creditsShort) + ' short' : 'over ' + g.crafts + (g.crafts === 1 ? ' build' : ' builds')),
       g.seconds ? fig('Build time', PantheonGoals.duration(g.seconds), 'the longest chain') : null,
@@ -273,7 +302,7 @@ function renderGanesha() {
       el('div', { class: 'goal-body' },
       el('h3', {}, (i + 1) + '. ' + name + (goal.count > 1 ? ' ×' + goal.count : '')),
       el('p', { role: 'status', class: 'goal-state' }, state),
-      typeof todayParts === 'function' && g.tree && !g.done ? todayParts(g.tree) : null,
+      typeof todayParts === 'function' && g.tree && !g.done && !noWay ? todayParts(g.tree) : null,
       figs,
       chips,
       ...next,
@@ -295,12 +324,13 @@ function renderGanesha() {
   });
   // (Redesign, s57) The goals at a glance: how many, how many can be built now, credits needed against held.
   const summary = active.length ? (() => {
-    const ready = plan.goals.filter(g => g.ready).length, longest = Math.max(0, ...plan.goals.map(g => g.seconds || 0));
+    const ready = plan.goals.filter(g => g.ready).length, unknownNote = ganeshaUnknownNote(known.unknown), longest = Math.max(0, ...plan.goals.map(g => g.seconds || 0));
     const need = plan.credits.needed, held = plan.credits.held || 0, share = need > 0 ? Math.min(1, held / need) : 1;
     return el('div', { class: 'hero' },
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Your goals'),
         el('div', { class: 'hero-num' }, el('b', {}, String(active.length)), el('span', {}, ready ? ready + ' ready to build' : 'none ready to build yet')),
-        el('div', { class: 'hero-sub' }, plan.missing.length + (plan.missing.length === 1 ? ' thing' : ' things') + ' still to get' + (longest ? ' \u00b7 the longest build ' + PantheonGoals.duration(longest) : ''))),
+        el('div', { class: 'hero-sub' }, known.missing.length + (known.missing.length === 1 ? ' thing' : ' things') + ' still to get' + (longest ? ' \u00b7 the longest build ' + PantheonGoals.duration(longest) : '')),
+        unknownNote ? el('div', { class: 'hero-sub', 'data-goal-unknown': String(known.unknown) }, unknownNote + ': ' + (known.unknown === 1 ? 'it adds' : 'they add') + ' nothing to these sums') : null),
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Credits for every build'),
         el('div', { class: 'hero-num' }, el('b', {}, ganeshaNumber(need)), el('span', {}, plan.credits.short ? ganeshaNumber(plan.credits.short) + ' short' : 'you have enough')),
         el('div', { class: 'meter', role: 'img', 'aria-label': 'You have ' + Math.round(share * 100) + '% of the credits' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })),
@@ -315,23 +345,24 @@ function renderGanesha() {
   let finishedTab = [el('p', { class: 'dim' }, 'No finished goals yet. "Finished" on a goal moves it here.')];
 
   // ---------- Everything still missing ----------
-  if (plan.missing.length || plan.credits.needed) {
+  if (known.missing.length || plan.credits.needed) {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Still to get'), el('th', {}, 'How many'), el('th', {}, 'For'), el('th', {}, 'Where from')));
-    for (const m of plan.missing.slice(0, 200)) {
+    for (const m of known.missing.slice(0, 200)) {
       t.append(el('tr', {}, el('td', {}, pic(m.id, 's', ''), ' ' + ganeshaName(m.id)), el('td', {}, ganeshaNumber(m.count)), el('td', {}, m.goals + (m.goals === 1 ? ' goal' : ' goals')),
         el('td', { class: 'dim' }, ganeshaSources(m.id) || (m.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : 'No drop listed'))));
     }
     // (Redesign, s57) Each thing still to get as a card: its picture, how many, for how many goals, where from.
     const whereOf = m => (m.goals > 1 ? 'for ' + m.goals + ' goals · ' : '') + (ganeshaSources(m.id) || (m.blueprint ? 'usually the Market, a dojo lab, a quest or a vendor' : 'no drop listed'));
-    const missCards = el('div', { class: 'miss-cards no-names' }, ...plan.missing.slice(0, 120).map(m => el('div', { class: 'figure miss-card', title: ganeshaName(m.id) + ': ' + whereOf(m) },
+    const missCards = el('div', { class: 'miss-cards no-names' }, ...known.missing.slice(0, 120).map(m => el('div', { class: 'figure miss-card', title: ganeshaName(m.id) + ': ' + whereOf(m) },
       el('span', { class: 'miss-pic' }, pic(m.id, 'm', '')),
       el('div', { class: 'figure-name' }, ganeshaName(m.id)),
       el('div', { class: 'figure-value' }, '\u00d7' + ganeshaNumber(m.count)),
       el('div', { class: 'figure-note miss-where' }, whereOf(m)))));
     missingTab = [el('section', { class: 'section' }, el('h2', {}, 'Everything still missing'),
       el('p', {}, 'Credits: ' + ganeshaNumber(plan.credits.needed) + ' needed · you have ' + ganeshaNumber(plan.credits.held) + (plan.credits.short ? ' · ' + ganeshaNumber(plan.credits.short) + ' short' : ' · enough')),
-      plan.missing.length ? missCards : el('p', { class: 'dim' }, 'Nothing is missing: every goal can be built from what you own.'),
-      plan.missing.length ? plainDetails('ganesha.missingTable', 'As a table', el('div', { class: 'table-wrap' }, t)) : null)];
+      known.unknown ? el('p', { class: 'dim' }, ganeshaUnknownNote(known.unknown) + ': not listed here.') : null,
+      known.missing.length ? missCards : el('p', { class: 'dim' }, 'Nothing is missing: every goal can be built from what you own.'),
+      known.missing.length ? plainDetails('ganesha.missingTable', 'As a table', el('div', { class: 'table-wrap' }, t)) : null)];
   }
 
   // ---------- Buying what is sold ----------
@@ -365,7 +396,7 @@ function renderGanesha() {
   // The page's four sub-tabs (plan 22); the open one is remembered.
   if (typeof subTabs === 'function') parts.push(subTabs('ganesha', [
     { id: 'goals', label: 'Goals', count: active.length, draw: () => [clearSelection('ganesha')].filter(Boolean).concat(goalsTab) },
-    { id: 'missing', label: 'Missing', count: plan.missing.length, draw: () => missingTab },
+    { id: 'missing', label: 'Missing', count: known.missing.length, draw: () => missingTab },
     { id: 'buy', label: 'Buy', count: buy.lines.length, draw: () => buyTab },
     { id: 'finished', label: 'Finished', count: finished.length, draw: () => finishedTab }]));
   else parts.push(...goalsTab, ...missingTab, ...buyTab, ...finishedTab);
