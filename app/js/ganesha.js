@@ -224,6 +224,19 @@ function ganeshaCounselFigures(r) {
     still: unknown ? '—' : n ? n + (n === 1 ? ' thing' : ' things') : 'nothing',
     credits: unknown ? '—' : ganeshaNumber(r && r.credits) + (r && r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : ''), full: !unknown && !n };
 }
+// (BH3-056) What a plan buys built from the Market (the goal itself, or a part inside a recipe: the Aklex's Lex), summed
+// per thing: [{ id, count, credits, goals }] (most credits first). These are bought, not built, and are part of the
+// goals' credits.
+function ganeshaMarketBuys(plan) {
+  const out = new Map();
+  for (const g of (plan && plan.goals) || []) {
+    if (!g || !g.tree || g.done) continue;
+    const seen = new Set();
+    const walk = n => { if (!n) return; if (n.market && n.missing > 0) { const m = out.get(n.id) || { id: n.id, count: 0, credits: 0, goals: 0 }; m.count += n.missing; m.credits += n.market.credits; if (!seen.has(n.id)) { m.goals++; seen.add(n.id); } out.set(n.id, m); return; } (n.children || []).forEach(walk); };
+    walk(g.tree);
+  }
+  return [...out.values()].sort((a, b) => b.credits - a.credits);
+}
 // Said once wherever goals are summed: "1 goal with no known cost" (no recipe or shop Pantheon knows; the wiki may say how).
 function ganeshaUnknownNote(n) { return n ? n + (n === 1 ? ' goal' : ' goals') + ' with no known cost' : ''; }
 function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
@@ -496,10 +509,10 @@ function renderGanesha() {
     const need = plan.credits.needed, held = plan.credits.held || 0, share = need > 0 ? Math.min(1, held / need) : 1;
     return el('div', { class: 'hero' },
       el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Your goals'),
-        el('div', { class: 'hero-num' }, el('b', {}, String(active.length)), el('span', {}, ready ? ready + ' ready to build or buy' : 'none ready to build yet')),
+        el('div', { class: 'hero-num' }, el('b', {}, String(active.length)), el('span', {}, ready ? ready + ' ready to build or buy' : 'none ready to build or buy yet')),
         el('div', { class: 'hero-sub' }, known.missing.length + (known.missing.length === 1 ? ' thing' : ' things') + ' still to get' + (longest ? ' \u00b7 the longest build ' + PantheonGoals.duration(longest) : '')),
         unknownNote ? el('div', { class: 'hero-sub', 'data-goal-unknown': String(known.unknown) }, unknownNote + ': ' + (known.unknown === 1 ? 'it adds' : 'they add') + ' nothing to these sums') : null),
-      el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Credits for every build'),
+      el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Credits for every build and purchase'),
         el('div', { class: 'hero-num' }, el('b', {}, ganeshaNumber(need)), el('span', {}, plan.credits.short ? ganeshaNumber(plan.credits.short) + ' short' : 'you have enough')),
         el('div', { class: 'meter', role: 'img', 'aria-label': 'You have ' + Math.round(share * 100) + '% of the credits' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })),
         el('div', { class: 'hero-sub' }, 'You have ' + ganeshaNumber(held))));
@@ -511,7 +524,7 @@ function renderGanesha() {
     active.length ? el('p', { class: 'dim' }, 'The top goal gets your resources first. Drag a goal by its picture onto another to put it in that place, or use Up and Down.')
       : el('p', { class: 'dim' }, 'No goals yet. Find something above and set it as a goal.'),
     ...cards)];
-  let missingTab = [el('p', { class: 'dim' }, active.length ? 'Nothing is missing: every goal can be built from what you own.' : 'Nothing to get yet: set a goal first.')];
+  let missingTab = [el('p', { class: 'dim' }, active.length ? 'Nothing is missing: every goal can be built or bought with what you own.' : 'Nothing to get yet: set a goal first.')];
   let buyTab = [el('p', { class: 'dim' }, 'Nothing still missing is always for sale in a shop.')];
   let finishedTab = [el('p', { class: 'dim' }, 'No finished goals yet. "Finished" on a goal moves it here.')];
 
@@ -532,12 +545,18 @@ function renderGanesha() {
     missingTab = [el('section', { class: 'section' }, el('h2', {}, 'Everything still missing'),
       el('p', {}, 'Credits: ' + ganeshaNumber(plan.credits.needed) + ' needed · you have ' + ganeshaNumber(plan.credits.held) + (plan.credits.short ? ' · ' + ganeshaNumber(plan.credits.short) + ' short' : ' · enough')),
       known.unknown ? el('p', { class: 'dim' }, ganeshaUnknownNote(known.unknown) + ': not listed here.') : null,
-      known.missing.length ? missCards : el('p', { class: 'dim' }, 'Nothing is missing: every goal can be built from what you own.'),
+      known.missing.length ? missCards : el('p', { class: 'dim' }, 'Nothing is missing: every goal can be built or bought with what you own.'),
       known.missing.length ? plainDetails('ganesha.missingTable', 'As a table', el('div', { class: 'table-wrap' }, t)) : null)];
   }
 
   // ---------- Buying what is sold ----------
   const buy = PantheonGoals.purchases(plan, ganeshaOffers, account);
+  // (BH3-056) What the goals buy built from the Market: listed first, since it is part of the goals' credits.
+  const marketBuys = ganeshaMarketBuys(plan);
+  const marketSection = marketBuys.length ? el('section', { class: 'section', 'data-goal-market-buys': String(marketBuys.length) }, el('h2', {}, 'Bought built from the Market'),
+    el('p', { class: 'dim' }, 'Nothing builds these: the Market sells them for credits, and their credits are counted in your goals\' credits.'),
+    el('ul', { class: 'goal-hits' }, ...marketBuys.map(m => el('li', {}, pic(m.id, 's', ''), ' ', ganeshaName(m.id) + (m.count > 1 ? ' ×' + ganeshaNumber(m.count) : '') + ': ' + ganeshaNumber(m.credits) + ' credits' + (m.goals > 1 ? ' (for ' + m.goals + ' goals)' : ''))))) : null;
+  if (marketSection) buyTab = [marketSection];
   if (buy.lines.length) {
     const bt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Currency'), el('th', {}, 'Cost'), el('th', {}, 'You have'), el('th', {}, 'Rank')));
     for (const t of buy.totals) {
@@ -553,7 +572,7 @@ function renderGanesha() {
         share == null ? el('div', { class: 'figure-note' }, 'what you have is not known') : el('div', { class: 'meter', role: 'img', 'aria-label': 'You have ' + Math.round(share * 100) + '%' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })),
         el('div', { class: 'figure-note' }, (t.held == null ? '' : 'you have ' + ganeshaNumber(t.held) + (t.short ? ' \u00b7 ' + ganeshaNumber(t.short) + ' short' : '')) + (t.rank && t.rank.have < t.rank.needed ? ' \u00b7 needs rank ' + (t.rank.title || t.rank.needed) : '')));
     }));
-    buyTab = [el('section', { class: 'section' }, el('h2', {}, 'Or buy what\'s always for sale'),
+    buyTab = [marketSection, el('section', { class: 'section' }, el('h2', {}, 'Or buy what\'s always for sale'),
       el('p', { class: 'dim' }, 'Buying is optional: many of these also drop. Each is at its cheapest shop price.'),
       costCards, lt, plainDetails('ganesha.buyTable', 'Costs as a table', el('div', { class: 'table-wrap' }, bt)))];
   }
@@ -568,9 +587,9 @@ function renderGanesha() {
   if (typeof subTabs === 'function') parts.push(subTabs('ganesha', [
     { id: 'goals', label: 'Goals', count: active.length, draw: () => [clearSelection('ganesha')].filter(Boolean).concat(goalsTab) },
     { id: 'missing', label: 'Missing', count: known.missing.length, draw: () => missingTab },
-    { id: 'buy', label: 'Buy', count: buy.lines.length, draw: () => buyTab },
+    { id: 'buy', label: 'Buy', count: buy.lines.length + marketBuys.length, draw: () => buyTab.filter(Boolean) },
     { id: 'finished', label: 'Finished', count: finished.length, draw: () => finishedTab }]));
-  else parts.push(...goalsTab, ...missingTab, ...buyTab, ...finishedTab);
+  else parts.push(...goalsTab, ...missingTab, ...buyTab.filter(Boolean), ...finishedTab);
   parts.push(plainDetails('ganesha.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'What Ganesha counts: the game\'s own recipes (blueprint, parts, credits, build time), what your account holds, and the drop tables and the wiki\'s shop pages for where a missing thing drops or is sold.'),
     el('p', { class: 'dim' }, 'Goals are served in order: the first takes what it needs from what you own, the next takes from what is left, so nothing is counted twice. Build time is the longest chain of builds, since a part has to finish before what it goes into.'),

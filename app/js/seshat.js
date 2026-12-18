@@ -100,7 +100,8 @@ function renderSeshat() {
       if (earn == null) return 'when the credits are earned' + (r.seconds ? ', then ' + PantheonGoals.duration(r.seconds) : '');
       const s = earn + (Number(r.seconds) || 0); return s ? PantheonGoals.duration(s) + (earn ? ' (' + seshatDays(d) + ' to earn the credits)' : '') : 'now'; };
     costs.rows.forEach((r, i) => t.append(el('tr', {}, el('td', {}, pic(r.goal.item), ' ' + (i + 1) + '. ' + seshatGoalName(r.goal)),
-      el('td', {}, noWay(i) ? GANESHA_NO_WAY : SESHAT_STATE[r.state] + (r.masteryShort ? ' · Mastery Rank too low' : '')),
+      // (BH3-056) A goal the Market sells built is ready to buy, not to build.
+      el('td', {}, noWay(i) ? GANESHA_NO_WAY : (r.state === 'ready' && plan.goals[i] && plan.goals[i].tree && plan.goals[i].tree.market ? 'Ready to buy' : SESHAT_STATE[r.state]) + (r.masteryShort ? ' · Mastery Rank too low' : '')),
       el('td', {}, noWay(i) ? '—' : ganeshaNumber(r.credits) + (r.creditsShort ? ' (' + ganeshaNumber(r.creditsShort) + ' short)' : '')), el('td', {}, noWay(i) ? '—' : String(r.crafts)),
       el('td', {}, r.seconds ? PantheonGoals.duration(r.seconds) : '—'), el('td', {}, r.rushPlat ? ganeshaNumber(r.rushPlat) + ' platinum' : '—'),
       el('td', {}, noWay(i) ? '—' : r.missingKinds ? r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + (r.missingUnits > r.missingKinds ? ' (' + ganeshaNumber(r.missingUnits) + ' in all)' : '') : 'nothing'), el('td', { 'data-seshat-how-long': '' }, noWay(i) ? '—' : howLong(r)))));

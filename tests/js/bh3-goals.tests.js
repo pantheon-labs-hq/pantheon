@@ -73,6 +73,12 @@
       !two.full && two.count === '2' && two.word === ' things to get' && two.still === '2 things' && two.credits === '15,000 (5,000 short)';
   });
 
+  T('BH3-056: the Buy tab\'s Market purchases: a Lex goal (1) and an Aklex\'s two Lex sum to 3 Lex, 150,000 credits, for 2 goals; a held Lex or a goal with none adds nothing', () => {
+    const plan = G.plan([{ id: 'g1', item: LEX, count: 1 }, { id: 'g2', item: AKLEX, count: 1 }], index, account(0), { bought });
+    const m = ganeshaMarketBuys(plan), none = ganeshaMarketBuys(G.plan([{ id: 'g2', item: AKLEX, count: 1 }], index, account(0), {}));
+    return m.length === 1 && m[0].id === LEX && m[0].count === 3 && m[0].credits === 150000 && m[0].goals === 2 && none.length === 0 && ganeshaMarketBuys(null).length === 0;
+  });
+
   T('BH3-004: a Lex goal on its own is still ready to buy when the credits are held', () => {
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;
