@@ -222,3 +222,24 @@
       Object.keys(W.learnNames(null, () => null, {}).missions).length === 0 && Object.keys(W.learnNames(world, null, {}).factions).length === 0;
   });
 })(window.PantheonTest);
+
+(function (T) {
+  // (wave F [31]) A fissure's levels are its node's (made-up levels), 100 more on the Steel Path; an alert's own
+  // levels come first, else its node's; a Nightmare alert is said so.
+  const W = window.PantheonWorldTabs, NOW = Date.UTC(2026, 11, 18, 12), MIN = 60000;
+  const lv = { SolNode1: [30, 40], SolNode2: [5, 10] };
+  const world = {
+    fissureList: [{ tier: 'VoidT1', hard: true, node: 'SolNode1', type: 'MT_DEFENSE', from: NOW - MIN, to: NOW + 30 * MIN },
+      { tier: 'VoidT2', hard: false, node: 'SolNode2', type: 'MT_DEFENSE', from: NOW - MIN, to: NOW + 30 * MIN },
+      { tier: 'VoidT3', hard: false, node: 'SolNode9', type: 'MT_DEFENSE', from: NOW - MIN, to: NOW + 30 * MIN }],
+    alerts: [{ node: 'SolNode1', type: 'MT_DEFENSE', from: NOW - MIN, to: NOW + 30 * MIN, rewards: [], levels: [12, 17], nightmare: true },
+      { node: 'SolNode2', type: 'MT_DEFENSE', from: NOW - MIN, to: NOW + 30 * MIN, rewards: [] }]
+  };
+  T('fissures and alerts carry enemy levels: the node\'s, +100 on the Steel Path; an alert\'s own first; Nightmare named', () => {
+    const t = W.tabs(world, NOW, { nodeLevel: c => lv[c] || null }), fi = t.find(x => x.id === 'fissures').rows, al = t.find(x => x.id === 'alerts').rows;
+    const none = W.tabs(world, NOW, {}).find(x => x.id === 'fissures').rows;
+    return fi[0].levels.join() === '130,140' && / \(130-140\)$/.test(fi[0].text) && fi[1].levels.join() === '5,10' && fi[2].levels === null && !/\(/.test(fi[2].text)
+      && al[0].text.indexOf('Nightmare: ') === 0 && / \(12-17\)$/.test(al[0].text) && al[0].nightmare && al[1].levels.join() === '5,10' && !al[1].nightmare
+      && none.every(r => r.levels === null);
+  });
+})(window.PantheonTest);

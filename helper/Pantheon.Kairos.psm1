@@ -288,6 +288,13 @@ function Get-PantheonWorldView {
         $alerts += [ordered]@{ node = (Get-PantheonKairosCode (Get-PantheonKairosProp $info 'location')); type = (Get-PantheonKairosCode (Get-PantheonKairosProp $info 'missionType'))
             from = (Get-PantheonKairosMs (Get-PantheonKairosProp $al 'Activation'))
             to = (Get-PantheonKairosMs (Get-PantheonKairosProp $al 'Expiry')); rewards = @(Get-PantheonKairosRewards (Get-PantheonKairosProp $info 'missionReward')) }
+        # (wave F [31]) The alert's own enemy levels (MissionInfo minEnemyLevel / maxEnemyLevel, seen in DE's world state
+        # 2026-12-18) and a Nightmare alert's mark (MissionInfo nightmare: true; not seen live, the wiki says such alerts
+        # still occur). Only small whole numbers and a true flag are kept.
+        $lo = 0; $hi = 0
+        [void][int]::TryParse([string](Get-PantheonKairosProp $info 'minEnemyLevel'), [ref]$lo); [void][int]::TryParse([string](Get-PantheonKairosProp $info 'maxEnemyLevel'), [ref]$hi)
+        if ($lo -gt 0 -and $hi -ge $lo -and $hi -le 9999) { $alerts[-1].levels = @($lo, $hi) }
+        if ((Get-PantheonKairosProp $info 'nightmare') -eq $true) { $alerts[-1].nightmare = $true }
     }
     $view.alerts = @($alerts)
     # The Cetus bounties expire where a night ends: the anchor of the Plains and Cambion Drift clocks.

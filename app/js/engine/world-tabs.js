@@ -170,8 +170,10 @@
     const isAlert = m => !!m.alert || /alert/i.test(String(m.mode || ''));
     for (const a of (w.alerts || []).filter(a => a && running(a.from, a.to, now))) {
       const won = wonAt(a.node, a.from, a.to, isAlert);
-      out.alerts.push(row([missionType(a.type), faction(a.node)].filter(Boolean).join(' - ') || 'Alert', [node(a.node), rewards(a.rewards) || 'no reward listed'].filter(Boolean).join(' · '),
-        { to: Number(a.to) || 0, done: history ? won : null, counted: !won }));
+      // (wave F [31]) the alert's own levels from the world state, else its node's; a Nightmare alert is said so.
+      const lv = Array.isArray(a.levels) && a.levels.length === 2 ? a.levels : (o.nodeLevel ? o.nodeLevel(a.node) : null);
+      out.alerts.push(row((a.nightmare ? 'Nightmare: ' : '') + ([missionType(a.type), faction(a.node)].filter(Boolean).join(' - ') || 'Alert') + (lv ? ' (' + lv[0] + '-' + lv[1] + ')' : ''), [node(a.node), rewards(a.rewards) || 'no reward listed'].filter(Boolean).join(' · '),
+        { to: Number(a.to) || 0, done: history ? won : null, counted: !won, levels: lv || null, nightmare: !!a.nightmare }));
     }
 
     // Steel Path incursions: the world state does not list them. Today's six come from browse.wf's schedule (enemy
@@ -296,7 +298,11 @@
     // Void fissures one by one, Lith to Omnia, the ordinary ones and the Steel Path ones apart.
     out.fissures = (w.fissureList || []).filter(f => f && running(f.from, f.to, now)).slice()
       .sort((a, b) => String(a.tier).localeCompare(String(b.tier)) || (Number(a.to) || 0) - (Number(b.to) || 0))
-      .map(f => row([missionType(f.type) || 'Mission', faction(f.node)].filter(Boolean).join(' - '), [(TIERS[f.tier] || f.tier) + ' fissure', node(f.node)].filter(Boolean).join(' · '), { to: Number(f.to) || 0, hard: !!f.hard, tier: f.tier }));
+      // (wave F [31]) A fissure's enemy levels: its node's own (DE's ExportRegions minEnemyLevel / maxEnemyLevel), 100 more
+      // on the Steel Path, as for incursions. The world state gives a fissure no level, and the wiki's Void Fissure page
+      // gives none by tier [S]: each tier is placed on nodes of matching level, and the node's level is assumed to hold.
+      .map(f => { const lv0 = o.nodeLevel ? o.nodeLevel(f.node) : null, lv = lv0 ? (f.hard ? [lv0[0] + 100, lv0[1] + 100] : lv0) : null;
+        return row([missionType(f.type) || 'Mission', faction(f.node)].filter(Boolean).join(' - ') + (lv ? ' (' + lv[0] + '-' + lv[1] + ')' : ''), [(TIERS[f.tier] || f.tier) + ' fissure', node(f.node)].filter(Boolean).join(' · '), { to: Number(f.to) || 0, hard: !!f.hard, tier: f.tier, levels: lv }); });
     if (!out.fissures.length) {   // a helper from before the list: the counts per tier only
       out.fissures = Object.keys(w.fissures || {}).sort().filter(k => Number(w.fissures[k]) > 0).map(k => {
         const hard = /Hard$/.test(k), t = k.replace(/Hard$/, ''), n = Number(w.fissures[k]);

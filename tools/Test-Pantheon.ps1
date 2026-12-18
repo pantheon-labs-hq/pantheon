@@ -8733,7 +8733,7 @@ info={
             '{"_id":{"$oid":"001900160000000000000218"},"Daily":true,"Activation":' + (& $kDate 1699900000000) + ',"Expiry":' + (& $kDate 1700100000000) + ',"Challenge":"/Lotus/Types/Challenges/Seasons/Daily/SeasonDailyKillEnemiesWithGas"},' +
             '{"_id":{"$oid":"bad"},"Challenge":"<script>"}]},' +
         '"Invasions":[{"Node":"SolNode96","Completed":true,"AttackerReward":{"countedItems":[{"ItemType":"/Lotus/Types/Items/Research/Done","ItemCount":1}]}},{"Node":"SolNode97","Completed":false,"AttackerReward":[],"DefenderReward":{"countedItems":[{"ItemType":"/Lotus/Types/Items/Research/EnergyComponent","ItemCount":3},{"ItemType":"nope","ItemCount":1}]}}],' +
-        '"Alerts":[{"Expiry":' + (& $kDate 1700030000000) + ',"MissionInfo":{"location":"SolNode147","missionType":"MT_TERRITORY","missionReward":{"credits":10000,"items":["/Lotus/Types/Items/MiscItems/OneItem"],"countedItems":[{"ItemType":"/Lotus/Types/Items/MiscItems/UtilityUnlocker","ItemCount":1}]}}}],' +
+        '"Alerts":[{"Expiry":' + (& $kDate 1700030000000) + ',"MissionInfo":{"location":"SolNode147","missionType":"MT_TERRITORY","minEnemyLevel":15,"maxEnemyLevel":"20","nightmare":true,"missionReward":{"credits":10000,"items":["/Lotus/Types/Items/MiscItems/OneItem"],"countedItems":[{"ItemType":"/Lotus/Types/Items/MiscItems/UtilityUnlocker","ItemCount":1}]}}}],' +
         '"SyndicateMissions":[{"Tag":"EntratiSyndicate","Expiry":' + (& $kDate 1) + '},{"Tag":"CetusSyndicate","Expiry":' + (& $kDate 1700003000000) + '},{"Tag":"ZarimanSyndicate","Expiry":' + (& $kDate 1700004000000) + '},' +
             '{"Tag":"RedVeilSyndicate","Activation":' + (& $kDate 1699990000000) + ',"Expiry":' + (& $kDate 1700070000000) + ',"Nodes":["SolNode61","SolNode12","<bad>"]},{"Tag":"bad tag!","Nodes":["SolNode1"]}],' +
         '"ActiveMissions":[{"Modifier":"VoidT2","Hard":true,"Node":"SolNode64","MissionType":"MT_SURVIVAL","Activation":' + (& $kDate 1699999000000) + ',"Expiry":' + (& $kDate 1700005000000) + '},{"Modifier":"VoidT2","Hard":true},{"Modifier":"VoidT1","Node":"../x","MissionType":"<i>"},{"Modifier":"<b>"}]}'
@@ -8924,7 +8924,7 @@ info={
         $w = ((Invoke-TestRequest -Path '/api/world' -Headers $auth).Body | ConvertFrom-Json).world
         $w.sortie.missions[0].type -eq 'MT_INTEL' -and $w.sortie.missions[0].node -eq 'SolNode53' -and $w.sortie.missions[1].type -eq '' -and $w.sortie.missions[1].node -eq '' -and
         @($w.invasions).Count -eq 1 -and $w.invasions[0].node -eq 'SolNode97' -and @($w.invasions[0].rewards).Count -eq 1 -and $w.invasions[0].rewards[0].count -eq 3 -and
-        @($w.alerts).Count -eq 1 -and $w.alerts[0].node -eq 'SolNode147' -and @($w.alerts[0].rewards).Count -eq 2 -and $w.alerts[0].to -eq 1700030000000 -and
+        @($w.alerts).Count -eq 1 -and $w.alerts[0].node -eq 'SolNode147' -and @($w.alerts[0].rewards).Count -eq 2 -and $w.alerts[0].to -eq 1700030000000 -and (@($w.alerts[0].levels) -join ',') -eq '15,20' -and $w.alerts[0].nightmare -eq $true -and
         $w.fissures.VoidT2Hard -eq 2 -and $w.fissures.VoidT1 -eq 1 -and @($w.fissures.PSObject.Properties).Count -eq 2 -and (Invoke-TestRequest -Path '/api/world').Status -eq 401
     }
     # In progress (Kairos): invasions with both sides and Count/Goal, ended ones by id, events with milestones, construction.
