@@ -8,7 +8,10 @@
 #   me.json, contacts.json (+ .prev), seen.json   the player's own card and settings, the friend list, ids handled
 #   store\<sender 16 hex>\<id 32 hex>.pnv         envelopes received, as they came (ciphertext)
 #   out\<id 32 hex>.pnv                           envelopes this player made
-# It sends nothing anywhere and reads nothing outside <data>\social. It refuses: a vault, card or list that is not a
+#   folder.json, incoming.link                    the shared folder setting; a friend link left by Open-PantheonLink.ps1
+# (Commit 9) Outside <data>\social it writes only two things, both turned on by the player: its own key
+# HKCU\Software\Classes\pantheon (the link switch), and its own sub-folder of the shared folder the player picks.
+# It sends nothing anywhere and reads nothing outside <data>\social but the shared folder. It refuses: a vault, card or list that is not a
 # JSON object; anything over its size; envelopes whose fields have the wrong sizes for their class, unknown fields,
 # a time more than 10 minutes ahead, or bodies that are not a padding step; bundles of more than 2,000 envelopes.
 
@@ -18,7 +21,7 @@ Add-Type -AssemblyName System.Web.Extensions
 
 $script:SocialUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:VaultEntropy = [System.Text.Encoding]::ASCII.GetBytes('Pantheon social vault v1')
-$script:SocialDocs = @{ me = 262144; contacts = 2097152; seen = 1048576 }
+$script:SocialDocs = @{ me = 262144; contacts = 2097152; seen = 1048576; folder = 4096 }
 $script:EnvFields = @('p', 'id', 'from', 'dev', 'cls', 'to', 'fbox', 'eph', 'ep', 'sk', 'slot', 'prev', 't', 'exp', 'z', 'iv', 'bh', 'ct', 'sig')
 $script:EnvSizes = @{
     seal  = @{ dev = 0; to = 32; fbox = 32; eph = 32; sk = 0; iv = 12; bh = 0; sig = 0 }
@@ -241,6 +244,7 @@ function Save-PantheonSocialOut {
         $name = (Get-PantheonHex -Bytes (ConvertFrom-PantheonB64u -Text ([string]$one['id']))) + '.pnv'
         Write-PantheonSocialFile -Path (Join-Path $out $name) -Bytes ($script:SocialUtf8.GetBytes($js.Serialize($one)))
     }
+    try { [void](Sync-PantheonSocialFolderOut -Settings $Settings -NowMs $NowMs) } catch { }   # the shared folder, when one is set
     return [ordered]@{ ok = $true; kept = $list.Count }
 }
 
@@ -253,5 +257,143 @@ function Get-PantheonSocialState {
     return [ordered]@{ hasIdentity = (Test-Path -LiteralPath (Join-Path $root 'vault.bin')); friends = $friends; waiting = @(Get-PantheonSocialStore -Settings $Settings).Count }
 }
 
+# ---- (commit 9) the opt-in link switch: HKCU\Software\Classes\pantheon, this Windows user only ----
+# Asked by the owner on 2026-12-18: "Step 1, opt-in switch". On: Windows opens pantheon:// links with
+# helper\Open-PantheonLink.ps1 in Windows' own powershell.exe, in a visible window. Off: the key is deleted. Nothing
+# else is written outside Pantheon's folders. PANTHEON_LINK_KEY (tests) puts the key somewhere else under HKCU.
+$script:LinkPattern = '^pantheon://friend/1/[A-Za-z0-9_-]{1,3000}\z'
+function Get-PantheonLinkKeyPath {
+    if ($env:PANTHEON_LINK_KEY) { return [string]$env:PANTHEON_LINK_KEY }
+    return 'HKCU:\Software\Classes\pantheon'
+}
+function Get-PantheonLinkCommand {
+    param($Settings)
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $script = Join-Path $Settings.RepoRoot 'helper\Open-PantheonLink.ps1'
+    return '"' + $ps + '" -NoProfile -ExecutionPolicy Bypass -File "' + $script + '" "%1"'
+}
+function Get-PantheonLinkSwitch {
+    # @{ on; ours }: ours = the command is this Pantheon's (a moved Pantheon shows the switch on but not ours).
+    param($Settings)
+    $key = Get-PantheonLinkKeyPath
+    if (-not (Test-Path -LiteralPath $key)) { return [ordered]@{ on = $false; ours = $false } }
+    $command = ''
+    try { $command = [string](Get-Item -LiteralPath (Join-Path $key 'shell\open\command')).GetValue('') } catch { }
+    return [ordered]@{ on = $true; ours = ($command -eq (Get-PantheonLinkCommand -Settings $Settings)) }
+}
+function Set-PantheonLinkSwitch {
+    param($Settings, [bool]$On)
+    $key = Get-PantheonLinkKeyPath
+    if (-not $key.StartsWith('HKCU:\Software\')) { return [ordered]@{ ok = $false; error = 'The link key must be under HKCU\Software.' } }
+    if ($On) {
+        [void](New-Item -Path $key -Force)
+        Set-Item -LiteralPath $key -Value 'URL:Pantheon friend link'
+        [void](New-ItemProperty -LiteralPath $key -Name 'URL Protocol' -Value '' -PropertyType String -Force)
+        $commandKey = Join-Path $key 'shell\open\command'
+        [void](New-Item -Path $commandKey -Force)
+        Set-Item -LiteralPath $commandKey -Value (Get-PantheonLinkCommand -Settings $Settings)
+    } elseif (Test-Path -LiteralPath $key) {
+        Remove-Item -LiteralPath $key -Recurse -Force
+    }
+    $now = Get-PantheonLinkSwitch -Settings $Settings
+    return [ordered]@{ ok = $true; on = $now.on; ours = $now.ours }
+}
+function Read-PantheonIncomingLink {
+    # The newest link Open-PantheonLink.ps1 left, once (the file is deleted), or $null.
+    param($Settings)
+    $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'incoming.link'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $text = ''
+    try { if ((Get-Item -LiteralPath $path).Length -le 4096) { $text = [System.IO.File]::ReadAllText($path, $script:SocialUtf8).Trim() } } catch { }
+    Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if ($text -cmatch $script:LinkPattern) { return $text }
+    return $null
+}
+
+# ---- (commit 9) the shared folder (optional): a folder the player syncs with friends themselves ----
+# <picked>\pantheon-social\<my 16 hex>\card.json and <envelope id>.pnv: Pantheon writes only its own sub-folder, reads
+# every other one, never writes into others', and deletes its own files older than 60 days.
+$script:FolderMaxFile = 1MB
+$script:FolderKeepDays = 60
+function Get-PantheonSocialFolder {
+    param($Settings)
+    $text = Read-PantheonSocialDoc -Settings $Settings -Name 'folder'
+    if (-not $text) { return [ordered]@{ path = ''; me = ''; lastRead = 0 } }
+    $o = (New-PantheonSocialJsonReader).DeserializeObject($text)
+    return [ordered]@{ path = [string]$o['path']; me = [string]$o['me']; lastRead = [double]$o['lastRead'] }
+}
+function Get-PantheonSocialOwnFolder {
+    param($Folder)
+    if (-not $Folder.path -or $Folder.me -notmatch '^[0-9a-f]{16}$') { return $null }
+    return (Join-Path (Join-Path $Folder.path 'pantheon-social') $Folder.me)
+}
+function Set-PantheonSocialFolder {
+    # Turns the shared folder on (path, me, card) or off (an empty path). Returns @{ ok } or @{ ok = $false; error }.
+    param($Settings, [string]$Path, [string]$Me, [string]$CardText, [double]$NowMs)
+    if (-not $Path) { Save-PantheonSocialDoc -Settings $Settings -Name 'folder' -Text '{"path":"","me":"","lastRead":0}' | Out-Null; return [ordered]@{ ok = $true } }
+    if ($Path.Length -gt 400 -or -not [System.IO.Path]::IsPathRooted($Path) -or $Path -match '[\*\?"<>|]') { return [ordered]@{ ok = $false; error = 'Type the whole path of a folder, like D:\Shared\Pantheon.' } }
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return [ordered]@{ ok = $false; error = 'There is no such folder.' } }
+    if ($Me -notmatch '^[0-9a-f]{16}$') { return [ordered]@{ ok = $false; error = 'Make your identity first.' } }
+    if (-not $CardText -or $CardText.Length -gt 65536 -or -not (Test-PantheonSocialJsonObject -Text $CardText)) { return [ordered]@{ ok = $false; error = 'The friend card is missing.' } }
+    $full = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $js = New-PantheonSocialJsonReader
+    Save-PantheonSocialDoc -Settings $Settings -Name 'folder' -Text ($js.Serialize([ordered]@{ path = $full; me = $Me; lastRead = 0 })) | Out-Null
+    $own = Get-PantheonSocialOwnFolder -Folder (Get-PantheonSocialFolder -Settings $Settings)
+    if (-not (Test-Path -LiteralPath $own)) { [void](New-Item -ItemType Directory -Path $own -Force) }
+    [System.IO.File]::WriteAllText((Join-Path $own 'card.json'), $CardText, $script:SocialUtf8)
+    Sync-PantheonSocialFolderOut -Settings $Settings -NowMs $NowMs | Out-Null
+    return [ordered]@{ ok = $true; path = $full }
+}
+function Sync-PantheonSocialFolderOut {
+    # Copies out\*.pnv into this player's own sub-folder (those not there yet); deletes its own files older than 60 days.
+    param($Settings, [double]$NowMs)
+    $own = Get-PantheonSocialOwnFolder -Folder (Get-PantheonSocialFolder -Settings $Settings)
+    if (-not $own -or -not (Test-Path -LiteralPath $own)) { return 0 }
+    $out = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'out'
+    $n = 0
+    if (Test-Path -LiteralPath $out) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $out -File -Filter '*.pnv')) {
+            $to = Join-Path $own $f.Name
+            if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $f.FullName -Destination $to; $n++ }
+        }
+    }
+    $old = [DateTime]::UtcNow.AddDays(-$script:FolderKeepDays)
+    foreach ($f in @(Get-ChildItem -LiteralPath $own -File -Filter '*.pnv' | Where-Object { $_.LastWriteTimeUtc -lt $old })) { Remove-Item -LiteralPath $f.FullName -Force }
+    return $n
+}
+function Read-PantheonSocialFolder {
+    # Reads friends' sub-folders: each well-shaped envelope from that folder's own sender, not kept yet, into the store.
+    # Returns @{ ok; added; skipped; folders = @(@{ sender; files; newest }) }.
+    param($Settings, [double]$NowMs)
+    $set = Get-PantheonSocialFolder -Settings $Settings
+    if (-not $set.path) { return [ordered]@{ ok = $false; error = 'No shared folder is set.' } }
+    $base = Join-Path $set.path 'pantheon-social'
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { return [ordered]@{ ok = $false; error = 'The shared folder cannot be read (is it connected?).' } }
+    $js = New-PantheonSocialJsonReader
+    $store = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'store'
+    $added = 0; $skipped = 0; $folders = New-Object System.Collections.ArrayList
+    foreach ($dir in @(Get-ChildItem -LiteralPath $base -Directory | Where-Object { $_.Name -match '^[0-9a-f]{16}$' -and $_.Name -ne $set.me })) {
+        $files = @(Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*.pnv')
+        $newest = 0
+        foreach ($f in $files) {
+            if ($f.Length -gt $script:FolderMaxFile) { $skipped++; continue }
+            try { $one = $js.DeserializeObject([System.IO.File]::ReadAllText($f.FullName, $script:SocialUtf8)) } catch { $skipped++; continue }
+            if (-not ($one -is [System.Collections.Generic.Dictionary[string, object]]) -or (Test-PantheonEnvelopeShape -Envelope $one -NowMs $NowMs)) { $skipped++; continue }
+            if ((Get-PantheonSenderFolder -From ([string]$one['from'])) -ne $dir.Name) { $skipped++; continue }
+            $path = Join-Path (Join-Path $store $dir.Name) ((Get-PantheonHex -Bytes (ConvertFrom-PantheonB64u -Text ([string]$one['id']))) + '.pnv')
+            $at = [DateTimeOffset]::new($f.LastWriteTimeUtc).ToUnixTimeMilliseconds(); if ($at -gt $newest) { $newest = $at }
+            if (Test-Path -LiteralPath $path) { continue }
+            Write-PantheonSocialFile -Path $path -Bytes ($script:SocialUtf8.GetBytes($js.Serialize($one)))
+            $added++
+        }
+        [void]$folders.Add([ordered]@{ sender = $dir.Name; files = $files.Count; newest = $newest })
+    }
+    Limit-PantheonSocialStore -Settings $Settings
+    Save-PantheonSocialDoc -Settings $Settings -Name 'folder' -Text ($js.Serialize([ordered]@{ path = $set.path; me = $set.me; lastRead = $NowMs })) | Out-Null
+    return [ordered]@{ ok = $true; added = $added; skipped = $skipped; folders = @($folders) }
+}
+
+Export-ModuleMember -Function Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
+    Sync-PantheonSocialFolderOut, Read-PantheonSocialFolder
 Export-ModuleMember -Function Get-PantheonSocialRoot, Read-PantheonSocialVault, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
     Import-PantheonSocialBundle, Get-PantheonSocialStore, Get-PantheonSocialEnvelopePath, Remove-PantheonSocialEnvelopes, Save-PantheonSocialOut, Get-PantheonSocialState

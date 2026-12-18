@@ -233,6 +233,7 @@ function socialYouMade() {
     el('p', { class: 'dim' }, 'Friends see the name you claim; what makes you you is your code, not the name.')));
 
   const kitWhen = social.me.kitAt ? 'Kit saved on ' + formatFriendDate(social.me.kitAt) + (social.me.kitCheckedAt ? ', last checked ' + formatFriendDate(social.me.kitCheckedAt) : '') + '.' : 'No kit saved yet.';
+  parts.push(socialLinkSection());
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Recovery kit'), el('p', { class: 'dim' }, kitWhen),
     el('div', { class: 'row-actions' },
       el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialAnotherKitWindow }, socialPending() ? 'Save my recovery kit' : 'Save another recovery kit'),
@@ -257,4 +258,16 @@ function socialYouMade() {
 
   parts.push(el('p', { class: 'dim' }, 'What this protects: your keys are locked to your Windows account. Anyone who can sign in as you on this PC can use them. Your recovery kit can take them back.'));
   return parts;
+}
+
+// The opt-in link switch (decided 2026-12-18: "Step 1, opt-in switch").
+function socialLinkSection() {
+  const box = el('input', { type: 'checkbox', disabled: '' }), note = el('p', { class: 'dim', role: 'status' }, 'Reading\u2026');
+  const said = r => { box.checked = !!r.on; box.disabled = false; note.textContent = r.on ? (r.ours ? 'On: pantheon:// friend links you click in Discord, a browser or a message open here.' : 'On, but for a Pantheon in another folder: turn it off and on again.') : 'Off: paste friend links into Mitra\'s Add a friend box instead.'; };
+  api('/api/social/linkswitch').then(said).catch(e => { note.textContent = socialErr(e); });
+  box.addEventListener('change', async () => { box.disabled = true; try { said(await socialSetLinkSwitch(box.checked)); } catch (e) { note.textContent = 'Could not change it: ' + socialErr(e); box.disabled = false; } });
+  return el('section', { class: 'card section' }, el('h2', {}, 'Friend links'),
+    el('label', { class: 'share-pick' }, box, el('span', {}, el('b', {}, 'Open friend links in Pantheon'),
+      el('span', { class: 'dim' }, 'Windows opens pantheon:// links with Pantheon, for your Windows user only. This is the one thing Pantheon writes outside its own folders; turning it off removes it. Pantheon still asks before adding anyone.'))),
+    note);
 }

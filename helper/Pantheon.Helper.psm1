@@ -3137,6 +3137,36 @@ function Invoke-PantheonApi {
             $dropIds = @(); if ($body -and $body.PSObject.Properties['ids']) { $dropIds = @($body.ids) }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; dropped = (Remove-PantheonSocialEnvelopes -Settings $State.Settings -Ids $dropIds) })
         }
+        '/api/social/linkswitch' {
+            # (Social step 1, opt-in) pantheon:// links opened by Pantheon: HKCU\Software\Classes\pantheon, this Windows user only.
+            if ($request.HttpMethod -eq 'POST') {
+                try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+                $want = $false; if ($body -and $body.PSObject.Properties['on']) { $want = [bool]$body.on }
+                $result = Set-PantheonLinkSwitch -Settings $State.Settings -On $want
+                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
+            }
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonLinkSwitch -Settings $State.Settings)
+        }
+        '/api/social/incoming' {
+            # The newest friend link Open-PantheonLink.ps1 left, once; the page asks the player before adding anyone.
+            $incoming = Read-PantheonIncomingLink -Settings $State.Settings
+            if ($incoming) { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ link = $incoming }) } else { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{}) }
+        }
+        '/api/social/folder' {
+            # The shared folder (optional): { path, me, lastRead }; POST { path, me, card } turns it on, { path: '' } off.
+            if ($request.HttpMethod -eq 'POST') {
+                try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+                $get = { param($n) if ($body -and $body.PSObject.Properties[$n]) { [string]$body.$n } else { '' } }
+                $result = Set-PantheonSocialFolder -Settings $State.Settings -Path (& $get 'path') -Me (& $get 'me') -CardText (& $get 'card') -NowMs (Get-PantheonNowMs)
+                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
+            }
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonSocialFolder -Settings $State.Settings)
+        }
+        '/api/social/folder/read' {
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $result = Read-PantheonSocialFolder -Settings $State.Settings -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
+        }
         '/api/social/out' {
             # Envelopes this player made (for share files now; for a shared folder and, later, the relay).
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }

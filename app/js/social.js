@@ -400,6 +400,7 @@ async function socialReadStore() {
   }
   if (vaultChanged) await socialSaveVault();
   const names = [];
+  let kept = null;   // the friend files already kept: a joined file the same as the one kept is not imported again
   for (const from of new Set(Object.keys(parts).concat(Object.keys(stats)))) {
     const ps = parts[from] || [], c = PantheonContacts.find(social.contacts, from);
     // The newest part of each pick is kept in the store (until a newer one replaces it); older ones go.
@@ -409,6 +410,9 @@ async function socialReadStore() {
     const j = PantheonAccountShare.joinParts(Object.values(newest).map(p => p.part), stats[from] ? stats[from].data : null);
     if (!j.ok) continue;
     const f = j.file, text = PantheonAccountShare.exportText(f.data, f.picks, f.name, f.madeAt, f.game, f.stats);
+    if (!kept) { try { kept = (await api('/api/friends')).friends || []; } catch (e) { kept = []; } }
+    const same = c && c.linked && kept.find(k => k.id === c.linked && Number(k.madeAt) === Number(f.madeAt) && (k.picks || []).join() === f.picks.join());
+    if (same) continue;
     const answer = await fetch('/api/friends/import?signedBy=' + (await socialSenderFolder(from)), { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
     const res = await answer.json().catch(() => ({}));
     if (answer.ok && res.ok && res.friend && c && c.linked !== res.friend.id) { social.contacts = PantheonContacts.link(social.contacts, from, res.friend.id); contactsChanged = true; }
@@ -438,4 +442,45 @@ async function socialOpenOnce(c, status) {
     return;
   }
   status.textContent = 'This file holds nothing you can open without adding them: its parts are sealed to their friends.';
+}
+
+// ---- the link switch and the shared folder (commit 9) ----
+// A friend link clicked in another app (when the player turned the switch on) waits in the helper; the page looks for
+// it every few seconds while it is in front, and opens the "Add a friend" check window with it. Nothing is added
+// until the player presses Add.
+let socialIncomingTimer = null;
+function socialWatchIncoming(on) {
+  if (on && !socialIncomingTimer) socialIncomingTimer = setInterval(socialCheckIncoming, 3000);
+  if (!on && socialIncomingTimer) { clearInterval(socialIncomingTimer); socialIncomingTimer = null; }
+}
+async function socialCheckIncoming() {
+  if (document.visibilityState !== 'visible') return;
+  let r;
+  try { r = await api('/api/social/incoming'); } catch (e) { return; }
+  if (!r || !r.link) return;
+  if (social.state !== 'ready') await socialLoad();
+  PantheonBlocks.rememberTab('mitra', 'friends');
+  friendView.open = null;
+  if (current !== 'friends') show('friends');
+  const status = document.querySelector('#main .share-status') || el('p');
+  await socialAddFromText(r.link, status, 'link');
+}
+async function socialSetLinkSwitch(on) {
+  const r = await socialPost('/api/social/linkswitch', { on: !!on });
+  socialWatchIncoming(!!r.on);
+  return r;
+}
+// At start: watch for links only when the switch is on (one small request to this PC's helper).
+setTimeout(() => { if (typeof api === 'function') api('/api/social/linkswitch').then(r => socialWatchIncoming(!!(r && r.on))).catch(() => { }); }, 4000);
+
+// The shared folder: { path, me, lastRead }; set with this identity's card; read into the store.
+async function socialSetFolder(path) {
+  if (!path) return socialPost('/api/social/folder', { path: '' });
+  if (!social.vault || !social.me.card) throw new Error('Make your identity first.');
+  return socialPost('/api/social/folder', { path, me: await socialSenderFolder(social.vault.dl.id), card: JSON.stringify(social.me.card) });
+}
+async function socialReadFolder() {
+  const r = await socialPost('/api/social/folder/read', {});
+  const s = await socialReadStore();
+  return Object.assign({}, r, { friends: s.friends });
 }

@@ -34,7 +34,7 @@ function socialSharingTab() {
     el('section', { class: 'section' }, el('h2', {}, 'Who reads what'),
       el('p', { class: 'dim' }, 'Each part has its own key. Taking a friend off a part gives it a new key; they keep what they already have.'),
       el('table', { class: 'data social-scopes' }, el('thead', {}, el('tr', {}, el('th', {}, 'Part'), ...PantheonScopes.AUDIENCES.map(a => el('th', {}, SOCIAL_AUDIENCE_WORDS[a])))), el('tbody', {}, ...rows.flat().filter(Boolean)))),
-    socialShareFileBox(status)];
+    socialShareFileBox(status), socialFolderBox()];
 }
 
 function socialShareFileBox(status) {
@@ -107,4 +107,25 @@ function socialSharingWithTab(contact) {
       box.addEventListener('change', async () => { await socialSetReader(l.label, contact.id, box.checked); socialRedraw(); });
       return el('label', { class: 'share-pick' }, box, el('span', {}, el('b', {}, l.name), el('span', { class: 'dim' }, l.holds)));
     })));
+}
+
+// The shared folder (optional): a folder the player syncs with friends themselves (Syncthing, OneDrive, a LAN share).
+function socialFolderBox() {
+  const status = el('p', { class: 'share-status', role: 'status' }), info = el('p', { class: 'dim' }, 'Reading\u2026');
+  const path = el('input', { class: 'field social-link-field', type: 'text', placeholder: 'D:\\Shared\\Pantheon', 'aria-label': 'The shared folder', spellcheck: 'false' });
+  const readNow = el('button', { class: 'btn btn-secondary', type: 'button' }, 'Read my friends\' shares now');
+  const draw = f => { path.value = f.path || ''; readNow.disabled = !f.path; info.textContent = f.path ? 'On. Last read: ' + (f.lastRead ? new Date(f.lastRead).toLocaleString() : 'not yet') + '.' : 'Off.'; };
+  api('/api/social/folder').then(draw).catch(e => { info.textContent = socialErr(e); });
+  const act = fn => async () => { status.textContent = ''; try { await fn(); } catch (e) { status.textContent = socialErr(e); } };
+  readNow.onclick = act(async () => {
+    const r = await socialReadFolder();
+    status.textContent = r.added + ' new piece' + (r.added === 1 ? '' : 's') + ' from ' + r.folders.length + ' folder' + (r.folders.length === 1 ? '' : 's') + (r.skipped ? ' (' + r.skipped + ' skipped: not Pantheon envelopes)' : '') + '.' + (r.friends.length ? ' New from ' + r.friends.join(', ') + '.' : '');
+    draw(await api('/api/social/folder'));
+  });
+  return el('section', { class: 'card section' }, el('h2', {}, 'Shared folder (optional)'),
+    el('p', { class: 'dim' }, 'Keep your shares in a folder you sync with friends yourself (Syncthing, OneDrive, Dropbox, a LAN share). Pantheon writes only its own sub-folder there (pantheon-social), reads your friends\' sub-folders, and sends nothing itself.'),
+    el('div', { class: 'row-actions' }, path,
+      el('button', { class: 'btn btn-main', type: 'button', onclick: act(async () => { await socialSetFolder(path.value.trim()); draw(await api('/api/social/folder')); status.textContent = 'Your shares are kept in that folder from now on.'; }) }, 'Use this folder'),
+      el('button', { class: 'btn btn-secondary', type: 'button', onclick: act(async () => { await socialSetFolder(''); draw(await api('/api/social/folder')); status.textContent = 'Off. Files already in the folder stay there.'; }) }, 'Turn off')),
+    info, el('div', { class: 'row-actions' }, readNow), status);
 }

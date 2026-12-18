@@ -95,6 +95,7 @@ Copy-Item -LiteralPath (Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tests\f
 [System.IO.File]::WriteAllText((Join-Path $env:PANTHEON_WIKI 'tenet.txt'), "<tr><td>{{Weapon|Tenet Madeup}}</td><td>{{D|Heat}}</td><td>{{ValenceBonusPercentageColor|40.5}}</td></tr>`n<tr><td>{{Weapon|Tenet Other}}</td><td>{{D|Fire}}</td><td>{{ValenceBonusPercentageColor|30}}</td></tr>`n<tr><td><script>x</script></td><td>{{D|Cold}}</td><td>{{ValenceBonusPercentageColor|30}}</td></tr>", (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText((Join-Path $env:PANTHEON_WIKI 'coda.txt'), "<th>Weapon (Batch A)</th>`n<tr><td>Coda Madeup</td><td>{{D|Cold}}</td><td>{{ValenceBonusPercentageColor|31.4}}</td></tr>`n<th>Weapon (Batch B)</th>`n<tr><td>Coda Second</td><td>{{D|Toxin}}</td><td>{{ValenceBonusPercentageColor|27.0}}</td></tr>`n<tr><td>Coda Third</td><td>{{D|Magnetic}}</td><td>{{ValenceBonusPercentageColor|25.3}}</td></tr>", (New-Object System.Text.UTF8Encoding($false)))
 $env:PANTHEON_PORT = [string]$testPort
+$env:PANTHEON_LINK_KEY = 'HKCU:\Software\PantheonTest-' + $testPort + '\pantheon'   # (social step 1) the link switch writes here in a test run, never Classes\pantheon
 $env:PANTHEON_NO_BROWSER = '1'
 $env:PANTHEON_DRYRUN = ''
 $env:PANTHEON_NO_AUTODATA = '1'
@@ -9440,6 +9441,58 @@ info={
         $sha.Dispose()
         $same -eq 2 -and @('/js/vendor/qrcodegen.js', '/js/vendor/jsqr.js', '/js/social.js', '/js/friends-you.js', '/js/engine/social-crypto.js' | Where-Object { $page -notmatch [regex]::Escape('<script src="' + $_ + '"></script>') }).Count -eq 0
     }
+    Test-Check 'social (step 1): the link switch writes only its own key under HKCU (a test key here), run by Windows'' own powershell.exe with Open-PantheonLink.ps1, never cmd.exe; off deletes it' {
+        $key = $env:PANTHEON_LINK_KEY
+        $first = (Invoke-TestRequest -Path '/api/social/linkswitch' -Headers $auth).Body | ConvertFrom-Json
+        $on = (Invoke-TestRequest -Path '/api/social/linkswitch' -Method 'POST' -Headers $auth -Body '{"on":true}').Body | ConvertFrom-Json
+        $command = ''; $protocol = $null
+        try { $command = [string](Get-Item -LiteralPath (Join-Path $key 'shell\open\command')).GetValue(''); $protocol = (Get-Item -LiteralPath $key).GetValue('URL Protocol') } catch { }
+        $state = (Invoke-TestRequest -Path '/api/social/linkswitch' -Headers $auth).Body | ConvertFrom-Json
+        $off = (Invoke-TestRequest -Path '/api/social/linkswitch' -Method 'POST' -Headers $auth -Body '{"on":false}').Body | ConvertFrom-Json
+        -not $first.on -and $on.on -and $on.ours -and $command -match '\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile -ExecutionPolicy Bypass -File "[^"]+\\helper\\Open-PantheonLink\.ps1" "%1"$' -and
+            $command -notmatch 'cmd\.exe' -and $null -ne $protocol -and $state.on -and $state.ours -and -not $off.on -and -not (Test-Path -LiteralPath $key)
+    }
+    Test-Check 'social (step 1): Open-PantheonLink.ps1 refuses &, quotes, spaces, capitals in the scheme, another scheme and an over-long link, and hands a good link to /api/social/incoming once' {
+        $linkScript = Join-Path $repoRoot 'helper\Open-PantheonLink.ps1'
+        $env:PANTHEON_LINK_NO_START = '1'
+        $good = 'pantheon://friend/1/' + ('Ab_-' * 10)
+        $bad = @('pantheon://friend/1/AAA&calc', 'pantheon://friend/1/AA"AA', 'pantheon://friend/1/AA AA', 'PANTHEON://friend/1/AAAA', 'https://friend/1/AAAA', ('pantheon://friend/1/' + ('A' * 3001)), 'pantheon://friend/1/', "pantheon://friend/1/AAAA`n")
+        $let = @($bad | Where-Object { & $linkScript -Link $_ *> $null; $LASTEXITCODE -ne 2 }).Count
+        $none = (Invoke-TestRequest -Path '/api/social/incoming' -Headers $auth).Body | ConvertFrom-Json
+        & $linkScript -Link $good *> $null; $code = $LASTEXITCODE
+        $once = (Invoke-TestRequest -Path '/api/social/incoming' -Headers $auth).Body | ConvertFrom-Json
+        $twice = (Invoke-TestRequest -Path '/api/social/incoming' -Headers $auth).Body | ConvertFrom-Json
+        Remove-Item Env:PANTHEON_LINK_NO_START
+        $text = [System.IO.File]::ReadAllText($linkScript)
+        $let -eq 0 -and -not $none.PSObject.Properties['link'] -and $code -eq 0 -and $once.link -eq $good -and -not $twice.PSObject.Properties['link'] -and
+            $text -notmatch 'cmd\.exe /c|-WindowStyle Hidden|-EncodedCommand|Invoke-Expression'
+    }
+    Test-Check 'social (step 1): the shared folder: Pantheon keeps its card and envelopes only in its own sub-folder, reads a made-up friend''s two envelopes once, skips a broken file and one from another sender, and refuses a folder that is not there' {
+        $shared = Join-Path $scratch 'shared-folder'
+        $friendDir = Join-Path $shared 'pantheon-social\21fe31dfa154a261'   # the vectors' sender: SHA-256 of its key, 16 hex
+        $otherDir = Join-Path $shared 'pantheon-social\bbbbbbbbbbbbbbbb'
+        New-Item -ItemType Directory -Path $friendDir, $otherDir -Force | Out-Null
+        [void](Invoke-TestRequest -Path '/api/social/drop' -Method 'POST' -Headers $auth -Body '{"ids":["55555555555555555555555555555555","879f669eafbc29275c89a0af723769a6"]}')
+        [System.IO.File]::WriteAllText((Join-Path $friendDir '55555555555555555555555555555555.pnv'), $socialEnvs[3])
+        [System.IO.File]::WriteAllText((Join-Path $friendDir '879f669eafbc29275c89a0af723769a6.pnv'), $socialEnvs[4])
+        [System.IO.File]::WriteAllText((Join-Path $friendDir 'broken.pnv'), 'not an envelope')
+        [System.IO.File]::WriteAllText((Join-Path $otherDir '11111111111111111111111111111111.pnv'), $socialEnvs[0])
+        $card = ($socialVectors.card1.json | ConvertTo-Json -Compress -Depth 6)
+        $missing = (Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ((Join-Path $scratch 'no-such-folder') | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')).Status
+        $set = Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ($shared | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')
+        $read = (Invoke-TestRequest -Path '/api/social/folder/read' -Method 'POST' -Headers $auth -Body '{}').Body | ConvertFrom-Json
+        $again = (Invoke-TestRequest -Path '/api/social/folder/read' -Method 'POST' -Headers $auth -Body '{}').Body | ConvertFrom-Json
+        $own = Join-Path $shared 'pantheon-social\aaaaaaaaaaaaaaaa'
+        $ownFiles = @(Get-ChildItem -LiteralPath $own -File | ForEach-Object { $_.Name })
+        $outCount = @(Get-ChildItem -LiteralPath (Join-Path $env:PANTHEON_HOME 'social\out') -File -Filter '*.pnv').Count
+        $setting = (Invoke-TestRequest -Path '/api/social/folder' -Headers $auth).Body | ConvertFrom-Json
+        [void](Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body '{"path":""}')
+        $offNow = ((Invoke-TestRequest -Path '/api/social/folder' -Headers $auth).Body | ConvertFrom-Json).path
+        $missing -eq 400 -and $set.Status -eq 200 -and $read.ok -and $read.added -eq 2 -and $read.skipped -eq 2 -and $again.added -eq 0 -and
+            $ownFiles -contains 'card.json' -and @($ownFiles | Where-Object { $_ -like '*.pnv' }).Count -eq $outCount -and $outCount -gt 0 -and
+            @(Get-ChildItem -LiteralPath $friendDir -File).Count -eq 3 -and @(Get-ChildItem -LiteralPath $otherDir -File).Count -eq 1 -and
+            @(Get-ChildItem -LiteralPath (Join-Path $shared 'pantheon-social') -Directory).Count -eq 3 -and $setting.lastRead -gt 0 -and -not $offNow
+    }
     # Plan 50: friends' account files for the Friends page (Pantheon.Friends.psm1). Made-up files; the page checks the sum.
     $friendFile = { param($name, $picks) '{"format":"PANACCT1","name":"' + $name + '","madeAt":1765972800000,"game":"v1","picks":[' + $picks + '],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
     Test-Check 'friends'' files: none at first; one is kept with its name and parts, read back as it came, listed, and deleted' {
@@ -11630,7 +11683,9 @@ info={
     $runner.Dispose()
     try { $suiteLock.ReleaseMutex() } catch { }
     $suiteLock.Dispose()
-    foreach ($name in 'PANTHEON_HOME', 'PANTHEON_CONFIG', 'PANTHEON_WORLDSTATE', 'PANTHEON_NTFY', 'PANTHEON_PORT', 'PANTHEON_NO_BROWSER', 'PANTHEON_DRYRUN', 'PANTHEON_NO_AUTODATA', 'PANTHEON_PICTURE_BASE', 'PANTHEON_WIKIICON_BASE', 'PANTHEON_EXPORT_INDEX', 'PANTHEON_EXPORT_BASE', 'PANTHEON_EXPORT_WANT', 'PANTHEON_DROPS_BASE', 'PANTHEON_ALECA_FILE', 'PANTHEON_PROFILE_SOURCE', 'PANTHEON_PROFILE_GAP_MS', 'PANTHEON_CONNECT_COOKIES', 'PANTHEON_EELOG', 'PANTHEON_EELOG_EVERY_MS', 'PANTHEON_WARFRAME_LOGS', 'PANTHEON_UPDATER', 'PANTHEON_NO_SCREEN', 'PANTHEON_APPUPDATE', 'PANTHEON_DE_DROPS', 'PANTHEON_NEWS_SOURCE', 'PANTHEON_NEWS_GAP_MS', 'PANTHEON_NEWS_AUTO', 'PANTHEON_NO_TRAY', 'PANTHEON_WATCH', 'PANTHEON_SHORTCUT_DESKTOP', 'PANTHEON_SHORTCUT_STARTMENU', 'PANTHEON_SHORTCUT_TASKBAR', 'PANTHEON_WIKI') {
+    $linkTestRoot = 'HKCU:\Software\PantheonTest-' + $testPort
+    if (Test-Path -LiteralPath $linkTestRoot) { Remove-Item -LiteralPath $linkTestRoot -Recurse -Force }   # (social step 1) the link switch's test key
+    foreach ($name in 'PANTHEON_LINK_KEY', 'PANTHEON_HOME', 'PANTHEON_CONFIG', 'PANTHEON_WORLDSTATE', 'PANTHEON_NTFY', 'PANTHEON_PORT', 'PANTHEON_NO_BROWSER', 'PANTHEON_DRYRUN', 'PANTHEON_NO_AUTODATA', 'PANTHEON_PICTURE_BASE', 'PANTHEON_WIKIICON_BASE', 'PANTHEON_EXPORT_INDEX', 'PANTHEON_EXPORT_BASE', 'PANTHEON_EXPORT_WANT', 'PANTHEON_DROPS_BASE', 'PANTHEON_ALECA_FILE', 'PANTHEON_PROFILE_SOURCE', 'PANTHEON_PROFILE_GAP_MS', 'PANTHEON_CONNECT_COOKIES', 'PANTHEON_EELOG', 'PANTHEON_EELOG_EVERY_MS', 'PANTHEON_WARFRAME_LOGS', 'PANTHEON_UPDATER', 'PANTHEON_NO_SCREEN', 'PANTHEON_APPUPDATE', 'PANTHEON_DE_DROPS', 'PANTHEON_NEWS_SOURCE', 'PANTHEON_NEWS_GAP_MS', 'PANTHEON_NEWS_AUTO', 'PANTHEON_NO_TRAY', 'PANTHEON_WATCH', 'PANTHEON_SHORTCUT_DESKTOP', 'PANTHEON_SHORTCUT_STARTMENU', 'PANTHEON_SHORTCUT_TASKBAR', 'PANTHEON_WIKI') {
         Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue
     }
 }
