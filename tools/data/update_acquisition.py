@@ -70,18 +70,49 @@ def clean(text):
     return t
 
 
+def template_text(wikitext):
+    """(wave F [30]) The prose of a page's {{Acquisition|...}} template: its first unnamed parameter, braces and links
+    inside it kept whole ({{Acquisition|The War's blueprint is dropped by ... {{pc|516}} ...}}; Template:Acquisition
+    prints that text under an Acquisition heading, then a table of where the parts drop). '' when there is none."""
+    m = re.search(r"\{\{\s*Acquisition\s*\|", wikitext)
+    if not m:
+        return ""
+    i, depth, start, params = m.end(), 2, m.end(), []
+    while i < len(wikitext):
+        two = wikitext[i:i + 2]
+        if two in ("{{", "[["):
+            depth += 2; i += 2; continue
+        if two in ("}}", "]]"):
+            depth -= 2
+            if depth == 0:
+                params.append(wikitext[start:i]); break
+            i += 2; continue
+        if wikitext[i] == "|" and depth == 2:
+            params.append(wikitext[start:i]); start = i + 1
+        i += 1
+    for p in params:
+        if not re.match(r"^\s*[A-Za-z_]+\s*=", p):
+            return p
+    return ""
+
+
 def lines_of(wikitext):
     m = re.search(r"\n==\s*Acquisition\s*==\s*\n(.*?)(?=\n==[^=]|\Z)", wikitext, flags=re.S)
-    if not m:
+    body = m.group(1) if m else ""
+    # (wave F [30]) A page that writes its acquisition with the template has no section of its own; its text is read
+    # from the template, also when a section holds only the template.
+    if not m or not re.sub(r"\{\{[^{}]*\}\}", "", clean(body)).strip():
+        body = template_text(wikitext) or body
+    if not body:
         return []
     out = []
-    for raw in clean(m.group(1)).split("\n"):
+    for raw in clean(body).split("\n"):
         if raw.startswith(("{|", "|", "!", "=")):
             continue
         ln = re.sub(r"\s+", " ", re.sub(r"^[*:#]+\s*", "", raw)).strip()
         if len(ln) < 12 or not re.search(r"[a-z]", ln):
             continue
-        if re.match(r"^\w+\s*=", ln) or re.search(r"can be sold for", ln):   # a template's leftover; a selling price
+        if re.match(r"^\w+\s*=", ln) or re.search(r"\bcan be sold for\b", ln):   # a template's leftover; a selling price
             continue
         if len(ln) > 320:
             cut = ln[:320]
