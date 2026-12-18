@@ -655,10 +655,28 @@ function Get-PantheonLiveNightwaveAct {
     if ($script:LiveNightwaveExtra.ContainsKey($k)) { return $script:LiveNightwaveExtra[$k] }
     return $null
 }
+# (2026-12-18) A 1999 calendar challenge ("CalendarDestroyPropsEasy") by the game's own name and task ("Starve the beast",
+# "Destroy 75 Containers"; its banner reads "STARVE THE BEAST - Destroy n/75 Containers"), from the calendar table the
+# app ships. The banner's count is the challenge's own so far; the feed counts this mission's steps.
+$script:LiveCalendar = $null
+function Get-PantheonLiveCalendarChallenge {
+    param([string]$Key)
+    if ($null -eq $script:LiveCalendar) {
+        $script:LiveCalendar = @{}
+        try {
+            $j = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\app\data\wiki\calendar.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in $j.data.challenges.PSObject.Properties) { $script:LiveCalendar[$p.Name.ToLowerInvariant()] = @{ name = [string]$p.Value.name; task = [string]$p.Value.task } }
+        } catch { }
+    }
+    $k = $Key.ToLowerInvariant()
+    if ($script:LiveCalendar.ContainsKey($k)) { return $script:LiveCalendar[$k] }
+    return $null
+}
 function Get-PantheonLiveChallengeTarget {
     param([string]$Key)
     if ($script:LiveAnteTasks.ContainsKey($Key)) { return [long]$script:LiveAnteTasks[$Key][1] }
     if ($Key -cmatch '^Season') { $act = Get-PantheonLiveNightwaveAct -Key $Key; if ($act -and $act.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
+    if ($Key -cmatch '^Calendar') { $cc = Get-PantheonLiveCalendarChallenge -Key $Key; if ($cc -and $cc.task -match '(\d[\d,]*)') { return [long]($Matches[1] -replace ',', '') } }
     return $null
 }
 function ConvertTo-PantheonLiveItemName {
@@ -871,6 +889,7 @@ function ConvertTo-PantheonLiveChallengeName {
         $act = Get-PantheonLiveNightwaveAct -Key $Key
         return "Nightwave ${when}: $(if ($act) { $act.name } else { & $words $Matches.rest })"
     }
+    if ($Key -cmatch '^Calendar') { $cc = Get-PantheonLiveCalendarChallenge -Key $Key; if ($cc) { return "Calendar: $($cc.name) ($($cc.task))" } }
     $k = $Key -creplace '^Tau(?=[A-Z])', '' -creplace 'Challenge$', ''
     if ($k -cmatch '^(?<rest>\w+?)(?<level>VeryHard|Hard|Medium|Easy)$') { return "$(& $words $Matches.rest) ($((& $words $Matches.level).ToLower()))" }
     return (& $words $k)
@@ -1951,7 +1970,18 @@ function Add-PantheonLiveModeLine {
         'ownMech' { $A.mechReadyAt = $At + [long]$M.Groups['s'].Value * 1000; & $ev 'extra' ('Your Necramech is coming; the console is ready again in ' + [math]::Round([int]$M.Groups['s'].Value / 60) + ' min') }
         'bossLeft' {
             # The Acolyte got away (it wins when it is not killed in time; owner's Alchemy, 2026-12-10).
-            for ($i = $A.bosses.Count - 1; $i -ge 0; $i--) { $b = $A.bosses[$i]; if (-not $b.killedAt) { $b.killedAt = $At; $b.escaped = $true; & $ev 'boss' ($b.name + ' got away'); break } }
+            # (2026-12-18, the play watch) It also wins by downing the player: "<you> was downed by ... from a level n Mania"
+            # a moment before "persistent enemy wins! leaving.": told as "Mania downed you and left".
+            for ($i = $A.bosses.Count - 1; $i -ge 0; $i--) {
+                $b = $A.bosses[$i]; if ($b.killedAt) { continue }
+                $b.killedAt = $At; $b.escaped = $true
+                $dn = $(if ($A.downs -and $A.downs.Count) { $A.downs[$A.downs.Count - 1] } else { $null })
+                $byIt = $dn -and $dn.what -eq 'player' -and $dn.how -eq 'downed' -and ($At - [long]$dn.at) -le 3000 -and $dn.by -eq $b.name
+                if ($byIt) { $b['downedPlayer'] = $true }
+                $whom = $(if ($byIt -and $Live.self -and $dn.who -eq $Live.self) { 'you' } elseif ($byIt) { $dn.who } else { $null })
+                & $ev 'boss' $(if ($whom) { "$($b.name) downed $whom and left" } else { $b.name + ' got away' })
+                break
+            }
         }
         'focus' { $A.focus = [long]$A.focus + $n; & $ev 'extra' ("Focus orb: +$n Focus") }
     }

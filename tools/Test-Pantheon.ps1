@@ -5055,6 +5055,25 @@ info={
     $wgEv = @($wg.events | ForEach-Object { $_.text })
     Test-Check 'Live (2026-12-13): a Defense wave''s resource is named, with the total this mission' {
         ($wgEv -contains 'Wave reward: 9 Beating Heartstrings (9 this mission)') -and ($wgEv -contains 'Wave reward: 11 Beating Heartstrings (20 this mission)') }
+    # (2026-12-18, the play watch) An Acolyte that downs the player and leaves at once (the log's two lines 14 ms apart)
+    # is told as such; one that leaves with no down got away. A 1999 calendar challenge is named as its banner does.
+    $mdTxt = {
+        param([bool]$Down)
+        $x = New-PantheonLiveState -Path 'none'
+        Add-PantheonLiveLines -Live $x -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+            '5.000 Sys [Info]: Logged in MadeUpTenno_', '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Somewhere (Somewhere)',
+            '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ARTIFACT with location SolNode1',
+            '40.000 Script [Info]: LotusGameRules.lua: Spawning Stalker, Max Enemy Level: 170, ActiveJob: true, Recalculated Level: 170',
+            '52.000 AI [Info]: OnAgentCreated /Npc/RogueAcolyteAgent169 Live 19 Spawned 117 Ignored Ticking 17 Paused 2', '52.200 Script [Info]: LotusGameRules.lua: spawned persistent enemy!',
+            '60.000 Sys [Info]: Display Progress: CalendarDestroyPropsEasy', '60.010 Sys [Info]: Display Progress: CalendarDestroyPropsEasy')
+        if ($Down) { Add-PantheonLiveLines -Live $x -Lines @('97.324 Game [Info]: MadeUpTenno_ was downed by 320 / 319 damage from a level 180 Mania using a RogueAcolyteMios') }
+        Add-PantheonLiveLines -Live $x -Lines @('97.338 Script [Info]: LotusGameRules.lua: persistent enemy wins! leaving.')
+        , @($x.events | ForEach-Object { $_.text })
+    }
+    $mdYes = & $mdTxt $true; $mdNo = & $mdTxt $false
+    Test-Check 'Live (2026-12-18): an Acolyte that downs you and leaves is "Mania downed you and left"; one that just leaves "got away"; the calendar challenge by its banner''s name' {
+        ($mdYes -contains 'Mania downed you and left') -and -not ($mdYes -contains 'Mania got away') -and ($mdNo -contains 'Mania got away') -and
+            ($mdNo -contains 'Challenge step: Calendar: Starve the beast (Destroy 75 Containers) (1 this mission)') }
     # (2026-12-13, the owner's Disruption) An Acolyte killed before it hurt anything is named from its body.
     $an = New-PantheonLiveState -Path 'none'
     Add-PantheonLiveLines -Live $an -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
