@@ -825,6 +825,16 @@ function forgeLoadoutOperator() {
     row(op.drifter ? 'Drifter' : 'Operator', op.drifter ? 'the Drifter is the one you play' : 'the Operator is the one you play'),
     row('Amp', ampWords),
     row('Focus school', school ? school + (loSchool ? ' (this loadout\'s)' : ' (the one you have on)') : 'none in use'),
+    // (s58, roadmap [25]) The Amp's numbers with its brace and the artifact's mods (no Focus, no arcanes: the Operator
+    // tab counts those), and the Operator's own health, shields and armour under the artifact.
+    (() => { if (!amp) return null;
+      const fitted = art ? art.artifactMods.map(n => antiques.find(x => x.name === n)).filter(Boolean).map(x => ({ mod: x.record, rank: A.artifactRank(op, x) })) : [];
+      const O = A.operatorSum(fitted, []), sum = fitted.length ? O.sum : null, b = A.build(amps, Object.assign({}, amp, { sum })), best = b.best, st = A.operatorStats(sum), n = v => Math.round(v).toLocaleString('en-US');
+      const e = b.main || b.alt;
+      return el('div', { 'data-lo-amp-numbers': '1' },
+        best ? row('Amp numbers', 'best attack ' + best.name + ' ' + n(best.dps) + ' a second' + (best.sustainedDps != null ? ' (about ' + n(best.sustainedDps) + ' counting the wait to refill)' : '') + (e && e.energy != null ? ', ' + n(e.energy) + ' energy' : '')) : null,
+        row('Operator', n(st.health) + ' health, ' + n(st.shields) + ' shields, ' + n(st.armor) + ' armour' + (fitted.length ? ' with the artifact\'s mods' : '')));
+    })(),
     row('Tektolyst Artifact', art ? school + ': ' + (art.artifactMods.filter(Boolean).join(', ') || 'no mods') + (art.artifactArcane ? '; ' + art.artifactArcane : '') : school ? 'none fitted for ' + school : 'no Focus school in use'),
     row('Arcanes', opArcs.length ? opArcs.join(', ') : 'none'),
     el('div', { class: 'row-actions' }, open),

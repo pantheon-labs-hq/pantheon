@@ -5,8 +5,11 @@
 // Sirocco) is one entry with its attacks.
 // (s54) The brace is counted: what each of the seven gives is in BRACES below (the wiki's Amp page), checked on five
 // Amps in the game, 2026-11-30.
-// What is NOT here, and so not counted: Amp arcanes (Virtuos, Eternal), Operator arcanes (Magus, Emergence), Focus
-// (Void Strike and the rest) and the enemy. An Amp takes no mods.
+// (s58, roadmap [25]) Amp and Operator arcanes are numbers now (arcaneSum: each waits on something in a mission, so
+// they count only when switched on), each shot's energy (the wiki's AmmoCost) gives how long an Amp fires before it
+// runs dry and its damage a second over a whole cycle (sustained), and versusEnemy puts an attack through the weapon
+// engine's armour and weakness maths. Still not counted: Focus ways that wait on a mission (Void Strike and the rest),
+// ammo efficiency, the Operator's own abilities. An Amp takes no mods.
 'use strict';
 
 (function (global) {
@@ -17,8 +20,11 @@
     const per = types.reduce((n, t) => n + t.value, 0), multishot = Number(a && a.multishot) > 0 ? Number(a.multishot) : 1;
     const cc = Number(a && a.critChance) || 0, cm = Number(a && a.critMultiplier) || 1, rate = Number(a && a.fireRate) || 0;
     const hit = per * multishot, average = hit * (1 + cc * (cm - 1));
+    // (s58) ammoCost: the energy one shot takes (the wiki's AmmoCost); an explosion or fragments that come with a shot
+    // list none (the shot's own cost pays for them). burstCount: shots in one burst, shown only.
+    const cost = Number(a && a.ammoCost) > 0 ? Number(a.ammoCost) : null;
     return { name: (a && a.name) || 'Attack', types, perShot: per, multishot, hit, critChance: cc, critMultiplier: cm, statusChance: Number(a && a.statusChance) || 0, fireRate: rate, average, dps: average * rate,
-      area: (a && a.shotType) === 'AoE', shotType: (a && a.shotType) || '' };
+      area: (a && a.shotType) === 'AoE', shotType: (a && a.shotType) || '', ammoCost: cost, burstCount: Number(a && a.burstCount) || null, range: a && a.range != null ? Number(a.range) : null };
   }
   // (s54) What a brace gives the Amp (the wiki's Amp page). Energy and recharge go to the whole Amp. Critical and
   // status chance are added, as points, to the attacks that are not an explosion: in the game a Klamora Prism with a
@@ -62,11 +68,129 @@
     const b = (p.part === 'prism' || p.part === 'scaffold') && brace ? braceOf(brace) : null, s = sum || {}, of = k => Number(s[k]) || 0;
     const plus = (v, k, pct) => (v == null ? null : Math.max(0, (Number(v) + ((b && b[k]) || 0)) * (1 + (pct ? of(pct) : 0))));
     const raised = a => (b && (b.critChance || b.statusChance) && a && a.shotType !== 'AoE' ? Object.assign({}, a, { critChance: (Number(a.critChance) || 0) + (b.critChance || 0), statusChance: (Number(a.statusChance) || 0) + (b.statusChance || 0) }) : a);
-    const tuned = a => { if (!sum || !a) return a; const dmg = {}; for (const [t, v] of Object.entries(a.damage || {})) dmg[t] = (Number(v) || 0) * (1 + of('ampDamage'));
+    const tuned = a => { if (!sum || !a) return a; const dmg = {}; for (const [t, v] of Object.entries(convert(a.damage, s.convert))) dmg[t] = (Number(v) || 0) * (1 + of('ampDamage'));
       return Object.assign({}, a, { damage: dmg, critChance: (Number(a.critChance) || 0) * (1 + of('ampCrit')), critMultiplier: (Number(a.critMultiplier) || 1) * (1 + of('ampCritDamage')),
         statusChance: (Number(a.statusChance) || 0) * (1 + of('ampStatus')), multishot: (Number(a.multishot) > 0 ? Number(a.multishot) : 1) * (1 + of('ampMultishot')), fireRate: (Number(a.fireRate) || 0) * (1 + of('ampFireRate')) }); };
-    return { name, part: p.part || 'whole', id: p.id || '', attacks: p.attacks.map(a => attack(tuned(raised(a)))), energy: plus(p.energy, 'energy', 'ampEnergy'), rechargeDelay: plus(p.rechargeDelay, 'rechargeDelay'),
+    const out = { name, part: p.part || 'whole', id: p.id || '', attacks: p.attacks.map(a => attack(tuned(raised(a)))), energy: plus(p.energy, 'energy', 'ampEnergy'), rechargeDelay: plus(p.rechargeDelay, 'rechargeDelay'),
       rechargeRate: plus(p.rechargeRate, 'rechargeRate', 'ampRegen'), trigger: p.trigger || '' };
+    // (s58) An attack with no cost of its own comes with the shot before it that has one (a scaffold's explosion with
+    // its direct hit), so it shares that shot's cost; then how long the Amp fires from full and its damage a second
+    // over a whole cycle (empty it, wait, fill it again).
+    let cost = null;
+    for (const a of out.attacks) { if (a.ammoCost != null) cost = a.ammoCost; a.shotCost = cost; Object.assign(a, sustained(a, out)); }
+    return out;
+  }
+  // (s58) Void damage turned into another type (Virtuos Forge, Spike, Surge, Trojan: "Converts 98% Void Damage to Heat
+  // Damage"). list: [{ from, to, share }]. Two at once from the same type share what there is (never more than all of
+  // it); how the game splits two is not known, so it is shared in proportion.
+  function convert(damage, list) {
+    const out = Object.assign({}, damage || {});
+    const by = {};
+    for (const c of list || []) if (c && c.from && c.to && c.share > 0) (by[c.from] = by[c.from] || []).push(c);
+    for (const [from, cs] of Object.entries(by)) {
+      const have = Number(out[from]) || 0;
+      if (!have) continue;
+      const total = cs.reduce((n, c) => n + c.share, 0), scale = total > 1 ? 1 / total : 1;
+      for (const c of cs) out[c.to] = (Number(out[c.to]) || 0) + have * c.share * scale;
+      out[from] = have * (1 - Math.min(1, total));
+      if (out[from] <= 1e-9) delete out[from];
+    }
+    return out;
+  }
+  // (s58) How long an attack fires from full energy and what it does a second over a cycle: fire until empty, wait the
+  // recharge delay, fill again at the recharge rate. Pantheon's estimate: the game may start refilling as soon as the
+  // delay passes even while energy is left, and how a burst Amp spends its energy (per shot or per burst) is not read
+  // in the game. Returns { secondsFiring, cycle, sustainedDps } (nulls when the shot's cost or the energy is unknown).
+  function sustained(a, p) {
+    const cost = Number(a && a.shotCost) || 0, rate = Number(a && a.fireRate) || 0, energy = Number(p && p.energy) || 0, regen = Number(p && p.rechargeRate) || 0;
+    if (!(cost > 0 && rate > 0 && energy > 0)) return { secondsFiring: null, cycle: null, sustainedDps: null };
+    const firing = energy / (cost * rate);
+    const refill = regen > 0 ? (Number(p.rechargeDelay) || 0) + energy / regen : Infinity;
+    const cycle = firing + refill;
+    return { secondsFiring: firing, cycle: isFinite(cycle) ? cycle : null, sustainedDps: isFinite(cycle) ? a.dps * firing / cycle : null };
+  }
+
+  // ---- (s58, roadmap [25]) The Amp and Operator arcanes as numbers ----
+  // Each arcane waits on something in a mission ("On Headshot", "On Void Sling", "On Energy Depleted"), so none is in
+  // the game's Arsenal numbers: they count only when switched on, as if each had just triggered (a chance to trigger
+  // is taken as having triggered: it says so). Read from the arcane's own words at the rank given: DE's game data
+  // (levelStats) when it has the arcane, else the wiki's top-rank description (Module:Arcane/data).
+  // A percent on the Amp is taken like the Tektolyst Artifact's mods (added to theirs, then multiplying the Amp's own);
+  // that is how the artifact was read in the game, and the arcanes were not read there.
+  const AN = '(\\d+(?:\\.\\d+)?)';
+  const ARCANE_LINES = [
+    [new RegExp('\\+' + AN + '% Damage to Amps', 'i'), 'ampDamage', 'pct'], [new RegExp('\\+' + AN + '% Damage', 'i'), 'ampDamage', 'pct'],
+    [new RegExp('\\+?' + AN + '% (?:Amp )?Critical Chance', 'i'), 'ampCrit', 'pct'],
+    [new RegExp('\\+' + AN + '% (?:Amp )?Critical Damage', 'i'), 'ampCritDamage', 'pct'],
+    [new RegExp('\\+' + AN + '% (?:Amp )?Status Chance', 'i'), 'ampStatus', 'pct'],
+    [new RegExp('\\+' + AN + '% (?:Amp )?Fire Rate', 'i'), 'ampFireRate', 'pct'],
+    [new RegExp('\\+' + AN + '% Amp Energy Regeneration', 'i'), 'ampRegen', 'pct'],
+    [new RegExp('\\+' + AN + '% Sprint Speed', 'i'), 'opSprint', 'pct'],
+    [new RegExp('\\+' + AN + ' Health$', 'i'), 'opHealthFlat', 'flat'],
+    [new RegExp('\\+' + AN + ' Armor$', 'i'), 'opArmorFlat', 'flat']
+  ];
+  const CONVERTS = new RegExp('Converts ' + AN + '% Void Damage to (\\w+) Damage', 'i');
+  // One arcane's words (a string or lines) into { effects: [{ key, value, kind, words }], convert: [{ from, to, share }],
+  // chance (the share of the time it triggers, when it says "N% chance"), trigger ("On Headshot"), words (left over) }.
+  function arcaneEffects(text) {
+    const all = plainLine([].concat(text || []).join(' ')), out = { effects: [], convert: [], chance: null, trigger: '', words: [] };
+    const t = /^((?:On|While) [^:]+):\s*/i.exec(all);
+    if (t) out.trigger = t[1];
+    const body = t ? all.slice(t[0].length) : all;
+    const ch = new RegExp(N + '% chance (?:for|to)', 'i').exec(body);
+    if (ch) out.chance = Math.min(1, Number(ch[1]) / 100);
+    const c = CONVERTS.exec(body);
+    if (c) { out.convert.push({ from: 'Void', to: c[2][0].toUpperCase() + c[2].slice(1).toLowerCase(), share: Number(c[1]) / 100 }); return out; }
+    // Only the first stat named is taken, and only when the rest of the line is a time ("for 8s"): a line that goes on
+    // (stacks, a heal, a cooldown that matters) is kept in words.
+    const lead = body.replace(new RegExp('^' + AN + '% chance (?:for|to)\\s*', 'i'), '').replace(/\.?\s*(?:Cooldown:?\s*\d+(?:\.\d+)?s\.?)?$/i, '').replace(/\s+for \d+(?:\.\d+)?s$/i, '');
+    for (const [rx, key, kind] of ARCANE_LINES) {
+      const anchored = new RegExp('^' + rx.source + '$', 'i'), m = anchored.exec(lead);
+      if (m) { out.effects.push({ key, value: Number(m[1]) / (kind === 'pct' ? 100 : 1), kind, words: body }); return out; }
+    }
+    out.words.push(body);
+    return out;
+  }
+  // The arcanes fitted, added up. picks: [{ name, lines (its words at the rank fitted), rank }]. on: count what waits on
+  // a trigger (else it is listed with the words). A conversion "On Hit" acts on every hit, so it always counts.
+  // Returns { sum (the keys part() and operatorStats() read, plus convert), counted: [{ from, words, what }],
+  //   words: [{ from, words }], waiting (how many were left out for not being switched on) } as operatorSum does.
+  const ARCANE_KEY_WORDS = { ampDamage: 'Amp damage', ampCrit: 'Amp critical chance', ampCritDamage: 'Amp critical damage', ampStatus: 'Amp status chance', ampFireRate: 'Amp fire rate',
+    ampRegen: 'Amp energy coming back', opSprint: 'Operator sprint speed', opHealthFlat: 'Operator health', opArmorFlat: 'Operator armour' };
+  function arcaneSum(picks, on) {
+    const sum = {}, counted = [], words = [];
+    let waiting = 0;
+    const said = e => '+' + (Math.round(e.value * (e.kind === 'pct' ? 10000 : 100)) / 100) + (e.kind === 'pct' ? '%' : '') + (ARCANE_KEY_WORDS[e.key] ? ' ' + ARCANE_KEY_WORDS[e.key] : '');
+    for (const p of picks || []) {
+      if (!p || !p.name) continue;
+      const e = arcaneEffects(p.lines);
+      const trig = e.trigger ? e.trigger.toLowerCase() : '';
+      const when = trig === 'on hit' ? 'on every hit' : (trig + (e.chance != null && e.chance < 1 ? (trig ? ', ' : '') + 'a ' + Math.round(e.chance * 100) + '% chance, taken as triggered' : '')).trim();
+      if (!on && e.effects.length) { waiting += e.effects.length; for (const x of e.effects) words.push({ from: p.name, words: x.words + ' (counted when the arcanes are switched on)' }); e.effects = []; }
+      for (const x of e.effects) { sum[x.key] = (sum[x.key] || 0) + x.value; counted.push({ from: p.name, words: x.words, what: said(x) + (when ? ' (' + when + ')' : '') }); }
+      for (const x of e.convert) { (sum.convert = sum.convert || []).push(x); counted.push({ from: p.name, words: 'Converts ' + Math.round(x.share * 100) + '% Void Damage to ' + x.to + ' Damage', what: Math.round(x.share * 100) + '% of Void as ' + x.to + (when ? ' (' + when + ')' : '') }); }
+      for (const w of e.words) words.push({ from: p.name, words: w });
+    }
+    return { sum, counted, words, waiting };
+  }
+  // Two sums added together (the artifact's and Focus's, and the arcanes'): shares and flat amounts add; conversions join.
+  function addSums(...sums) {
+    const out = {};
+    for (const s of sums) for (const [k, v] of Object.entries(s || {})) {
+      if (k === 'convert') out.convert = (out.convert || []).concat(v || []); else out[k] = (out[k] || 0) + (Number(v) || 0);
+    }
+    return out;
+  }
+  // (s58) One worked-out attack against an enemy, through the weapon engine's own maths (PantheonWeapon.versusTarget:
+  // weaknesses from the wiki's damage-type table, armour, shields first). W: PantheonWeapon; target: scaleEnemy();
+  // damageTypes: the wiki's table. Returns versusTarget's { healthDps, shieldDps, ttk, perShotToHealth, armorFactor }.
+  // No status damage, no headshots, no falloff; an explosion is taken as hitting the one enemy.
+  function versusEnemy(a, target, damageTypes, W, strip) {
+    if (!a || !target || !W || typeof W.versusTarget !== 'function') return null;
+    const perType = {};
+    for (const t of a.types || []) perType[t.type] = t.value;
+    const result = { perType, multishot: a.multishot || 1, avgCrit: 1 + (a.critChance || 0) * ((a.critMultiplier || 1) - 1), fireRate: a.fireRate || 0, factions: {} };
+    return W.versusTarget(result, target, damageTypes, strip || 0);
   }
 
   // ---- (s54) The Tektolyst Artifact's mods and the Focus ways ----
@@ -308,7 +432,7 @@
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  const api = { attack, parts, part, build, fromOwned, arcanes, braces, operatorSum, operatorStats, focusWays, focusForWarframe, artifactMods, artifactFromAccount, artifactRank, SCHOOLS, SCHOOL_OF, ARTIFACT_ARCANES, ARTIFACT_ARCANE_ID, OPERATOR_BASE };
+  const api = { attack, parts, part, build, convert, sustained, arcaneEffects, arcaneSum, addSums, versusEnemy, fromOwned, arcanes, braces, operatorSum, operatorStats, focusWays, focusForWarframe, artifactMods, artifactFromAccount, artifactRank, SCHOOLS, SCHOOL_OF, ARTIFACT_ARCANES, ARTIFACT_ARCANE_ID, OPERATOR_BASE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAmp = api;
 })(typeof window !== 'undefined' ? window : globalThis);

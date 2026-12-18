@@ -17,6 +17,8 @@
     if (listName === 'ExportModSet') return 'Mod set';
     if (listName === 'ExportAvionics') return 'Railjack avionic';
     if (listName === 'ExportFocusUpgrades') return 'Focus way';
+    // (s58, roadmap [25]) An Amp's prism, scaffold and brace: DE files them as Pistols, so they read as Secondary weapons.
+    if (/\/OperatorAmplifiers\//.test(entry.uniqueName || '')) return 'Amp';
     if (entry.productCategory && CATEGORY_BY_PRODUCT[entry.productCategory]) return CATEGORY_BY_PRODUCT[entry.productCategory];
     switch (fileKey) {
       case 'ExportUpgrades': return 'Mod';

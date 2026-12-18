@@ -1,7 +1,32 @@
 {
  "_about": "What the wiki changed since Pantheon's hand-written maths was last gone over. Written by tools/data/compare_wiki_tables.py; an ability stays listed until a person has gone over its maths (--reviewed). Times are unix milliseconds.",
- "comparedAt": 1795897694816,
+ "comparedAt": 1797592040731,
  "base": "git HEAD",
  "abilities": {},
- "tables": {}
+ "tables": {
+  "abilities": {
+   "added": 1,
+   "removed": 0,
+   "changed": 16,
+   "names": [
+    "amps: Cantic Prism",
+    "amps: Dissic Scaffold",
+    "amps: Exard Scaffold",
+    "amps: Granmu Prism",
+    "amps: Klamora Prism",
+    "amps: Klebrik Scaffold",
+    "amps: Lega Prism",
+    "amps: Mote Amp",
+    "amps: Pencha Scaffold",
+    "amps: Phahd Scaffold",
+    "amps: Propa Scaffold",
+    "amps: Rahn Prism",
+    "amps: Raplak Prism",
+    "amps: Shraksun Scaffold",
+    "amps: Shwaak Prism",
+    "amps: Sirocco",
+    "operatorArcanes: Magus Phase"
+   ]
+  }
+ }
 }

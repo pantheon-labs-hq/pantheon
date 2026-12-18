@@ -1,16 +1,19 @@
 // Hephaestus's Operator and Amp tab (session s52, the large gaps): put an Amp together from a prism and a scaffold,
 // see each attack's numbers, and choose the two Amp arcanes and the two Operator arcanes to read what they do.
 // The working out is PantheonAmp (app/js/engine/amp.js) over the wiki's Amp table (wiki.abilities.amps) and arcane
-// table (wiki.abilities.operatorArcanes). A first version: no braces (not in the table), arcanes and Focus in words
-// only, no enemy. The choice is kept by the helper (s53; see benchesLoad below), with a copy in this browser.
+// table (wiki.abilities.operatorArcanes). Braces since s54, the Tektolyst Artifact and Focus since s54/s57; since s58
+// (roadmap [25]) the arcanes are numbers too (counted when switched on: each waits on a trigger), each shot's energy
+// gives how long the Amp fires and its damage a second over a cycle, and every attack is put against the enemy chosen
+// on the Weapon tab (forge.target) through the weapon engine. The choice is kept by the helper (s53; see benchesLoad
+// below), with a copy in this browser.
 'use strict';
 
 const OPERATOR_KEY = 'pantheon.operator';
 const operatorForge = (() => {
   // (s54) school, artifactMods, artifactArcane: the Tektolyst Artifact; focusOff: leave the Focus ways out.
-  const blank = { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, from: '', wrap: null, wikiAsked: false };
+  const blank = { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '', wrap: null, wikiAsked: false };
   try { const kept = JSON.parse(localStorage.getItem(OPERATOR_KEY) || 'null'); if (kept && typeof kept === 'object') for (const k of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) if (typeof kept[k] === 'string') blank[k] = kept[k].slice(0, 60);
-    if (kept && Array.isArray(kept.artifactMods)) blank.artifactMods = [0, 1, 2, 3, 4].map(i => String(kept.artifactMods[i] || '').slice(0, 60)); if (kept) blank.focusOff = kept.focusOff === true;
+    if (kept && Array.isArray(kept.artifactMods)) blank.artifactMods = [0, 1, 2, 3, 4].map(i => String(kept.artifactMods[i] || '').slice(0, 60)); if (kept) { blank.focusOff = kept.focusOff === true; blank.arcanesOn = kept.arcanesOn === true; }
     if (kept && Array.isArray(kept.ampArcanes)) blank.ampArcanes = [0, 1].map(i => String(kept.ampArcanes[i] || '').slice(0, 60)); if (kept && Array.isArray(kept.opArcanes)) blank.opArcanes = [0, 1].map(i => String(kept.opArcanes[i] || '').slice(0, 60)); } catch (e) { /* a fresh bench */ }
   return blank;
 })();
@@ -21,7 +24,7 @@ const operatorForge = (() => {
 let benchesAsked = null;
 function benchesLoad() { if (!benchesAsked) benchesAsked = api('/api/benches').then(r => (r && r.benches) || {}).catch(() => ({})); return benchesAsked; }
 function benchKeep(bench, value) { try { postJson('/api/benches/save', { bench, value }).catch(() => {}); } catch (e) { /* no helper: the browser's copy is all there is */ } }
-function operatorForgeValue() { const s = operatorForge; return { prism: s.prism, scaffold: s.scaffold, whole: s.whole, brace: s.brace, ampArcanes: s.ampArcanes, opArcanes: s.opArcanes, school: s.school, artifactMods: s.artifactMods, artifactArcane: s.artifactArcane, focusOff: !!s.focusOff }; }
+function operatorForgeValue() { const s = operatorForge; return { prism: s.prism, scaffold: s.scaffold, whole: s.whole, brace: s.brace, ampArcanes: s.ampArcanes, opArcanes: s.opArcanes, school: s.school, artifactMods: s.artifactMods, artifactArcane: s.artifactArcane, focusOff: !!s.focusOff, arcanesOn: !!s.arcanesOn }; }
 function operatorForgePicked() { const s = operatorForge; return !!(s.prism || s.scaffold || s.whole || s.ampArcanes.some(Boolean) || s.opArcanes.some(Boolean) || s.artifactMods.some(Boolean) || s.artifactArcane); }
 function operatorForgeKeep() { operatorForge.touched = true; try { localStorage.setItem(OPERATOR_KEY, JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ } benchKeep('operator', operatorForgeValue()); }
 function operatorForgeFromHelper() {
@@ -33,13 +36,13 @@ function operatorForgeFromHelper() {
     if (s.touched) return;   // changed while the answer was on its way: what the player just set stays
     for (const f of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) s[f] = typeof k[f] === 'string' ? k[f].slice(0, 60) : '';
     for (const f of ['ampArcanes', 'opArcanes']) s[f] = [0, 1].map(i => String((Array.isArray(k[f]) && k[f][i]) || '').slice(0, 60));
-    s.artifactMods = [0, 1, 2, 3, 4].map(i => String((Array.isArray(k.artifactMods) && k.artifactMods[i]) || '').slice(0, 60)); s.focusOff = k.focusOff === true;
+    s.artifactMods = [0, 1, 2, 3, 4].map(i => String((Array.isArray(k.artifactMods) && k.artifactMods[i]) || '').slice(0, 60)); s.focusOff = k.focusOff === true; s.arcanesOn = k.arcanesOn === true;
     try { localStorage.setItem(OPERATOR_KEY, JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ }
     operatorForgeRedraw();
   });
 }
 function operatorForgeRedraw() { if (operatorForge.wrap && operatorForge.wrap.isConnected) operatorForge.wrap.replaceWith(renderOperatorForge()); }
-function operatorForgeClear() { Object.assign(operatorForge, { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, from: '' }); operatorForgeKeep(); operatorForgeRedraw(); }
+function operatorForgeClear() { Object.assign(operatorForge, { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '' }); operatorForgeKeep(); operatorForgeRedraw(); }
 
 function renderOperatorForge() {
   const S = operatorForge, A = typeof PantheonAmp !== 'undefined' ? PantheonAmp : null, parts = [];
@@ -78,22 +81,39 @@ function renderOperatorForge() {
   const knownWays = fAcc && Array.isArray(fAcc.ways) ? fAcc.ways : null, planOn = typeof focusPlanCounting === 'function' && focusPlanCounting(school);
   const hasWays = !!knownWays || planOn, counted = typeof focusWaysCounted === 'function' ? focusWaysCounted(up.ExportFocusUpgrades || [], knownWays, school) : (knownWays || []);
   const ways = hasWays && !S.focusOff && school ? A.focusWays(up.ExportFocusUpgrades || [], counted, school) : [];
-  const O = A.operatorSum(fitted, ways), anySum = fitted.length > 0 || ways.length > 0;
-  const b = A.build(amps, Object.assign({}, S, { sum: anySum ? O.sum : null }));
+  const O = A.operatorSum(fitted, ways);
+  // (s58) The four arcanes in numbers: their words at the top rank, DE's (levelStats) when the game data has the arcane,
+  // else the wiki's. A conversion on every hit always counts; the rest wait on a trigger and count when switched on.
+  const idxA = typeof buildForgeIndex === 'function' ? buildForgeIndex() : null, arcAll = A.arcanes(arcTable, 'Amp').concat(A.arcanes(arcTable, 'Operator'));
+  const arcLines = x => { const r = x && idxA && idxA.arcaneById ? idxA.arcaneById.get(x.id) : null, ls = r && Array.isArray(r.levelStats) ? r.levelStats : null;
+    return ls && ls.length ? ((ls[ls.length - 1] || {}).stats || []) : (x ? x.description : ''); };
+  const arcPicks = S.ampArcanes.concat(S.opArcanes).filter(Boolean).map(n => arcAll.find(x => x.name === n)).filter(Boolean).map(x => ({ name: x.name, lines: arcLines(x) }));
+  const R = A.arcaneSum(arcPicks, !!S.arcanesOn), arcCounts = Object.keys(R.sum).length > 0;
+  const anySum = fitted.length > 0 || ways.length > 0 || arcCounts, total = anySum ? A.addSums(O.sum, R.sum) : null;
+  const b = A.build(amps, Object.assign({}, S, { sum: total }));
+  // (s58) The enemy chosen on the Weapon tab, scaled to its level there.
+  const tgt = typeof forge !== 'undefined' && forge && forge.target ? forge.target : null, enemyRec = tgt && wiki.enemies ? wiki.enemies[tgt.name] : null;
+  const enemy = enemyRec && typeof PantheonWeapon !== 'undefined' ? PantheonWeapon.scaleEnemy(enemyRec, tgt.level, tgt.steelPath) : null;
+  const secs = v => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + ' s';
   if (!b.main && !b.alt) { parts.push(el('p', { class: 'dim' }, 'Pick a prism, a scaffold or a whole Amp to see its numbers.')); }
   else {
     const card = (a, of) => el('div', { class: 'card' }, el('h2', {}, of + ': ' + a.name), el('div', { class: 'value' }, num(a.dps) + ' a second'),
       el('div', { class: 'note' }, a.types.map(t => num(t.value) + ' ' + t.type).join(', ') + (a.multishot > 1 ? ' × ' + a.multishot + ' at once' : '') + ' · critical ' + (Math.round(a.critChance * 1000) / 10) + '% at ' + (Math.round(a.critMultiplier * 100) / 100) + '× · status ' + (Math.round(a.statusChance * 1000) / 10) + '% · '
-        + (Math.round(a.fireRate * 100) / 100) + ' a second · about ' + num(a.average) + ' a hit with critical hits counted' + (a.area ? ' · an explosion' : '')));
+        + (Math.round(a.fireRate * 100) / 100) + ' a second · about ' + num(a.average) + ' a hit with critical hits counted' + (a.area ? ' · an explosion' : '')),
+      a.shotCost != null ? el('div', { class: 'note', 'data-amp-energy': String(a.shotCost) }, (a.ammoCost != null ? a.shotCost + ' energy a shot' : 'comes with the shot before it (' + a.shotCost + ' energy)')
+        + (a.secondsFiring != null ? ' · fires for ' + secs(a.secondsFiring) + ' from full' : '') + (a.sustainedDps != null ? ' · about ' + num(a.sustainedDps) + ' a second counting the wait to refill' : '')) : null,
+      (() => { const v = enemy ? A.versusEnemy(a, enemy, wiki.damage, PantheonWeapon, tgt.strip) : null;
+        return v ? el('div', { class: 'note', 'data-amp-enemy': '1' }, 'On a level ' + enemy.level + ' ' + tgt.name + (tgt.steelPath ? ' (Steel Path)' : '') + ': ' + num(v.healthDps) + ' a second to health' + (enemy.shield ? ', ' + num(v.shieldDps) + ' to shields' : '') + ', down in about ' + secs(v.ttk) + ' while it fires') : null; })());
     const cards = [].concat(b.main ? b.main.attacks.map(a => card(a, b.whole ? b.main.name : 'Main fire')) : [], b.alt ? b.alt.attacks.map(a => card(a, 'Alt fire')) : []);
     parts.push(el('div', { class: 'comp-cards', 'data-amp-cards': String(cards.length) }, ...cards));
     const e = b.main || b.alt;
-    if (e && e.energy != null) parts.push(el('p', { class: 'dim' }, 'Amp energy ' + num(e.energy) + (e.rechargeRate != null ? ', coming back at ' + num(e.rechargeRate) + ' a second' : '') + (e.rechargeDelay != null ? ' after ' + e.rechargeDelay + ' s without firing' : '') + '.' + (b.brace ? ' The ' + b.brace + ' is counted in these.' : '') + (anySum ? ' So are the artifact\'s mods and the Focus ways listed below.' : '')));
+    if (e && e.energy != null) parts.push(el('p', { class: 'dim' }, 'Amp energy ' + num(e.energy) + (e.rechargeRate != null ? ', coming back at ' + num(e.rechargeRate) + ' a second' : '') + (e.rechargeDelay != null ? ' after ' + e.rechargeDelay + ' s without firing' : '') + '.' + (b.brace ? ' The ' + b.brace + ' is counted in these.' : '') + (anySum ? ' So are the artifact\'s mods, the Focus ways and the arcanes listed below as in the numbers.' : '')));
+    parts.push(el('p', { class: 'dim' }, enemy ? 'Against the enemy chosen on the Weapon tab (' + tgt.name + ', level ' + enemy.level + '): its weaknesses and armour as for a gun; no status damage, no headshots.' : 'Choose an enemy on the Weapon tab\'s "Target and conditions" to see each attack against it.'));
   }
   // ---- (s54) The Tektolyst Artifact ----
   if (antiques.length) {
     const schoolSel = sel('Focus school', A.SCHOOLS, school, v => set({ school: v }), '— school —');
-    const st = A.operatorStats(anySum ? O.sum : null), pctOf = v => (Math.round(v * 1000) / 10) + '%';
+    const st = A.operatorStats(total), pctOf = v => (Math.round(v * 1000) / 10) + '%';
     const opCard = (title, value, note) => el('div', { class: 'card' }, el('h2', {}, title), el('div', { class: 'value' }, value), el('div', { class: 'note' }, note));
     const lineList = rows => el('ul', { class: 'needs-list' }, ...rows.map(r => el('li', {}, el('b', {}, r.from + ': '), r.words + (r.what ? ' — counted as ' + r.what : ''))));
     const mineRow = [];
@@ -122,14 +142,14 @@ function renderOperatorForge() {
     parts.push(el('div', { class: 'comp-cards', 'data-operator-cards': '4' },
       opCard('Operator health', num(st.health), 'its own ' + A.OPERATOR_BASE.health), opCard('Operator shields', num(st.shields), 'its own ' + A.OPERATOR_BASE.shields),
       opCard('Operator armour', num(st.armor), 'its own ' + A.OPERATOR_BASE.armor), opCard('Tauron Strike', pctOf(st.initialCharge), 'charge it starts a mission with')));
-    if (O.counted.length) parts.push(plainDetails('operator.counted', 'In the numbers (' + O.counted.length + ')', lineList(O.counted)));
-    if (O.words.length) parts.push(plainDetails('operator.words', 'On, but not in the numbers (' + O.words.length + ')', el('p', { class: 'dim' }, 'These wait on something in a mission, or act on something that has no number here.'), lineList(O.words)));
+    const inNumbers = O.counted.concat(R.counted), notIn = O.words.concat(R.words);
+    if (inNumbers.length) parts.push(plainDetails('operator.counted', 'In the numbers (' + inNumbers.length + ')', lineList(inNumbers)));
+    if (notIn.length) parts.push(plainDetails('operator.words', 'On, but not in the numbers (' + notIn.length + ')', el('p', { class: 'dim' }, 'These wait on something in a mission, or act on something that has no number here.'), lineList(notIn)));
   }
   // The arcanes: two on the Amp, two on the Operator. Their words at the top rank.
   // (s57) As the game's Drifter Equipment screen shows them: two arcane tiles for each, filled from a tray of the
   // arcanes that fit by drag and drop or a click, moved or swapped between the two, dragged back to the tray (or
   // clicked) to come off. Their words at the top rank under each.
-  const idxA = typeof buildForgeIndex === 'function' ? buildForgeIndex() : null;
   const arcBox = (kind, key, title) => {
     const list = A.arcanes(arcTable, kind);
     if (!list.length) return null;
@@ -163,9 +183,15 @@ function renderOperatorForge() {
   };
   // In the game's order (its Drifter Equipment screen, s57): the Operator's two, then the Amp's two.
   parts.push(arcBox('Operator', 'opArcanes', 'Operator'), arcBox('Amp', 'ampArcanes', 'Amp'));
+  // (s58) Arcanes wait on a trigger: switched on, each counts as if it had just triggered.
+  if (arcPicks.length) { const tickA = el('input', { type: 'checkbox', id: 'op-arcanes-on', 'data-op-arcanes-on': '1' }); tickA.checked = !!S.arcanesOn; tickA.addEventListener('change', () => set({ arcanesOn: tickA.checked }));
+    parts.push(el('p', {}, tickA, el('label', { for: 'op-arcanes-on' }, ' Count the arcanes as if each has just triggered (' + (S.arcanesOn ? R.counted.length + ' counted' : R.waiting + ' waiting') + '). A conversion on every hit counts either way.'))); }
   parts.push(plainDetails('operator.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'Each card is one attack of the part, as the WARFRAME Wiki lists it: its damage, times how many it fires at once, times one plus critical chance times (critical multiplier less one), times its fire rate. That is damage a second while it fires, against nothing in particular.'),
-    el('p', { class: 'dim' }, 'The brace is counted: its energy and recharge on the Amp, and its critical and status chance on the attacks that are not an explosion, as the game lists them. Not counted: the arcanes you pick here (shown in their own words), Focus (Void Strike and the rest), the enemy\'s health and resistances, and the Amp running out of energy. An Amp takes no mods.'),
+    el('p', { class: 'dim' }, 'The brace is counted: its energy and recharge on the Amp, and its critical and status chance on the attacks that are not an explosion, as the game lists them. An Amp takes no mods.'),
+    el('p', { class: 'dim' }, 'Arcanes: read from their words at the top rank (the game\'s own data when it has the arcane, else the WARFRAME Wiki). A conversion of Void damage on every hit always counts. A bonus that waits on something (a headshot, a kill, a Void Sling) counts only with "Count the arcanes" ticked, as if it had just triggered, a chance to trigger included; a percent is taken like the artifact\'s (added to them, then multiplying the Amp\'s own). That way of adding arcanes was not read in the game. Arcanes that heal, pull, stun or stack are listed in their words.'),
+    el('p', { class: 'dim' }, 'Energy: each shot takes the energy the wiki lists for it (an explosion comes with its shot). "Fires for" is the Amp\'s energy over that cost and the fire rate; "counting the wait" spreads the damage over firing until empty, the wait before it recharges and filling up again. That is Pantheon\'s estimate: the game may start refilling sooner, and whether a burst Amp pays for each shot of the burst is not read in the game. Ammo efficiency is not counted.'),
+    el('p', { class: 'dim' }, 'Against an enemy: each attack goes through the same maths as a gun on the Weapon tab (the wiki\'s weaknesses, armour, shields first), at its damage a second while firing. Not counted: status damage, headshots, falloff, an explosion hitting more than one enemy. Not counted at all: Focus ways that wait on a mission (Void Strike and the rest) and the Operator\'s own abilities.'),
     el('p', { class: 'dim' }, 'The Tektolyst Artifact: Amp damage is the Amp\'s own times one plus the percents added together; critical chance and critical damage are each multiplied, after the brace. That much was read on the artifact\'s upgrade screen in the game. Status chance, multishot, fire rate, energy and recharge are taken the same way and were not read there, nor was where a flat amount of health, shields or armour goes.'),
     el('p', { class: 'dim' }, 'Focus: a way is on when you have unlocked it and either its school is the one chosen here or it is a waybound you have made universal. Its words are the game data\'s at your rank. The game\'s own screens leave Focus out of these numbers, so this part is not checked against the game. The game\'s artifact screen also shows a quarter more Amp damage than the Amp\'s own with nothing fitted; where that comes from is not known, and it is not counted here.'),
     el('p', { class: 'dim' }, 'The Operator\'s own health, shields and armour are the ones the game shows with nothing fitted (350, 350 and 75). Your picks are kept with your saved builds.')));

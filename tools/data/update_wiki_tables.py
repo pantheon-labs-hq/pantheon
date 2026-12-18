@@ -1522,6 +1522,9 @@ def unlock_table():
     return {"quests": quests, "regionResources": regions, "names": quests}, sources, now_ms
 
 
+AMP_ATTACK_FIELDS = {"AmmoCost": "ammoCost", "BurstCount": "burstCount", "Range": "range", "PunchThrough": "punchThrough"}
+
+
 def operator_gear():
     """The Operator's Amp parts (Class "Amp" in Module:Weapons/data/modular: prisms, scaffolds, the Mote Amp, the Sirocco)
     with their attacks, and the Operator (Magus) and Amp (Virtuos) arcanes from Module:Arcane/data, as the wiki lists
@@ -1541,6 +1544,10 @@ def operator_gear():
                    "damage": {k: v for k, v in a["Damage"].items() if isinstance(v, (int, float))}}
             for src, dst in ATTACK_FIELDS.items():
                 if src in a and dst != "parent":
+                    row[dst] = a[src]
+            # (s58, roadmap [25]) What one shot takes from the Amp's energy, shots in a burst, reach and punch through.
+            for src, dst in AMP_ATTACK_FIELDS.items():
+                if isinstance(a.get(src), (int, float)):
                     row[dst] = a[src]
             rows.append(row)
         title = w.get("Name") or name
@@ -2104,7 +2111,7 @@ def main_abilities():
             "every Focus way (school, focus: first|second|tauron|passive|way, waybound, warframe, operator, distance, tauron) "
             "with 4-rank rows from Focus/<school>; the Drifter's frame entry also lists riding (Kaithe) and newWar; an "
             "entry keyed apart from its in-game name carries shownAs (\"Smoke Screen (Duviri)\"); amps by name: the "
-            "Operator's Amp parts (part prism|scaffold|whole, attacks as weapons, energy, recharge, trigger) from "
+            "Operator's Amp parts (part prism|scaffold|whole, attacks as weapons plus ammoCost, burstCount, range, punchThrough, energy, recharge, trigger) from "
             "Module:Weapons/data/modular; operatorArcanes by name: Magus (type Operator) and Virtuos (type Amp) arcanes "
             "with maxRank, rarity and the top rank's description from Module:Arcane/data; railjack: reactors (per Mk and "
             "House, the Duration / Range / Strength percent a reactor rolls within, [low, high], from the Reactor page) and "
@@ -2125,6 +2132,27 @@ def main_abilities():
                    "warnings": old.get("warnings", [])}, f, ensure_ascii=False, indent=1)
     print("abilities: %d (%d with numbers), %d frames, %d pages; missing %d, no infobox %d"
           % (len(abilities), with_numbers, len(frames), report["pages"], len(report["missing"]), len(report["noInfobox"])))
+
+
+def main_operator():
+    """--operator (s58, roadmap [25]): refresh only the Amp parts and the Operator and Amp arcanes in abilities.json
+    (two wiki modules, two calls), keeping every other key of the file and every other sources entry."""
+    amps, arcanes, gear_sources = operator_gear()
+    path = os.path.join(OUT, "abilities.json")
+    with open(path, encoding="utf-8") as f:
+        table = json.load(f)
+    table["amps"], table["operatorArcanes"] = amps, arcanes
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(table, f, ensure_ascii=False, separators=(",", ":"))
+    spath = os.path.join(OUT, "sources.json")
+    with open(spath, encoding="utf-8") as f:
+        old = json.load(f)
+    mods = set(s["module"] for s in gear_sources)
+    sources = [s for s in old.get("sources", []) if s.get("module") not in mods] + gear_sources
+    with open(spath, "w", encoding="utf-8") as f:
+        json.dump({"_licence": old.get("_licence"), "readAt": old.get("readAt"), "sources": sources,
+                   "warnings": old.get("warnings", [])}, f, ensure_ascii=False, indent=1)
+    print("operator gear: %d Amp parts, %d arcanes" % (len(amps), len(arcanes)))
 
 
 def main_weapons():
@@ -2198,6 +2226,9 @@ if __name__ == "__main__":
             sys.exit(0)
         if "--abilities" in sys.argv[1:]:
             main_abilities()
+            sys.exit(0)
+        if "--operator" in sys.argv[1:]:
+            main_operator()
             sys.exit(0)
         if "--extras" in sys.argv[1:]:
             main_table("weapon-extras", weapon_extras, 300)

@@ -118,6 +118,50 @@
       && mine.prism === 'Raplak Prism' && mine.scaffold === 'Propa Scaffold' && mine.brace === 'Certus Brace' && mote.whole === 'Mote Amp'
       && A.arcanes(arc, 'Amp').map(x => x.name).join() === 'Eternal Onslaught,Virtuos Shadow' && A.arcanes(arc, 'Operator').length === 1 && A.arcanes(null, 'Amp').length === 0;
   });
+  // (s58, roadmap [25]) Made-up arcane words in the wiki's and the game's way of writing them.
+  T('amp arcanes as numbers: a percent waiting on a trigger is read (critical chance, damage, fire rate, critical damage, Operator health and armour) and counts only when switched on; a conversion on every hit always counts; what goes on past a time stays in words', () => {
+    const e1 = A.arcaneEffects('On Headshot:\r\n40% chance for +60% Critical Chance for 12s'), e2 = A.arcaneEffects('On Operator Ability: +60% Damage to Amps for 8s');
+    const e3 = A.arcaneEffects(['On Hit:', 'Converts 98% <DT_RADIANT_COLOR>Void Damage to <DT_FIRE_COLOR>Heat Damage.']), e4 = A.arcaneEffects('On Transference Out: +600 Health');
+    const e5 = A.arcaneEffects('On Void Sling: Increase Heat Damage in Operator Mode by 30% for 15s, stacking up to 7x.'), e6 = A.arcaneEffects('On Status Effect: 20% chance for +30% Damage for 4s');
+    const e7 = A.arcaneEffects('On Energy Depleted: Increase Energy Regeneration by 300% over 5s. Cooldown: 30s');
+    const ok1 = e1.trigger === 'On Headshot' && e1.chance === 0.4 && e1.effects.length === 1 && e1.effects[0].key === 'ampCrit' && Math.abs(e1.effects[0].value - 0.6) < 1e-9
+      && e2.effects[0].key === 'ampDamage' && Math.abs(e2.effects[0].value - 0.6) < 1e-9 && e3.convert.length === 1 && e3.convert[0].to === 'Heat' && e3.convert[0].share === 0.98
+      && e4.effects[0].key === 'opHealthFlat' && e4.effects[0].value === 600 && e5.effects.length === 0 && e5.words.length === 1 && e6.effects[0].key === 'ampDamage' && e6.chance === 0.2
+      && e7.effects.length === 0;
+    const picks = [{ name: 'Forge', lines: 'On Hit: Converts 98% Void Damage to Heat Damage.' }, { name: 'Shadow', lines: 'On Headshot: 40% chance for +60% Critical Chance for 12s' }];
+    const off = A.arcaneSum(picks, false), on = A.arcaneSum(picks, true);
+    const ok2 = off.sum.convert.length === 1 && off.sum.ampCrit == null && off.waiting === 1 && off.words.length === 1 && on.sum.ampCrit === 0.6 && on.counted.length === 2 && on.waiting === 0
+      && /a 40% chance, taken as triggered/.test(on.counted[1].what) && /on every hit/.test(on.counted[0].what);
+    const both = A.addSums({ ampCrit: 0.6, convert: [{ from: 'Void', to: 'Heat', share: 0.98 }] }, { ampCrit: 0.5, ampDamage: 0.1 });
+    return ok1 && ok2 && Math.abs(both.ampCrit - 1.1) < 1e-9 && both.ampDamage === 0.1 && both.convert.length === 1;
+  });
+  T('amp: Void turned to Heat by an arcane, a part with the arcanes\' sum (3,000 Void, +30% damage, 98% to Heat: 78 Void and 3,822 Heat; 38% critical chance x 1.6 = 60.8%); two conversions from Void share it', () => {
+    const amps = { 'Raplak Prism': { part: 'prism', energy: 100, rechargeRate: 30, rechargeDelay: 2, attacks: [{ name: 'Normal Attack', damage: { Void: 3000 }, critChance: 0.38, critMultiplier: 2.6, statusChance: 0, fireRate: 2, multishot: 1, ammoCost: 10 }] } };
+    const b = A.build(amps, { prism: 'Raplak Prism', sum: { ampDamage: 0.3, ampCrit: 0.6, convert: [{ from: 'Void', to: 'Heat', share: 0.98 }] } }), a = b.main.attacks[0];
+    const v = t => (a.types.find(x => x.type === t) || {}).value || 0, close = (x, y) => Math.abs(x - y) < 1e-6;
+    const two = A.convert({ Void: 100, Impact: 5 }, [{ from: 'Void', to: 'Heat', share: 0.98 }, { from: 'Void', to: 'Viral', share: 0.98 }]);
+    return close(v('Void'), 78) && close(v('Heat'), 3822) && close(a.critChance, 0.608) && close(two.Heat, 50) && close(two.Viral, 50) && two.Void == null && two.Impact === 5
+      && close(A.convert({ Void: 100 }, []).Void, 100);
+  });
+  T('amp energy: a shot\'s cost gives how long the Amp fires (100 energy, 10 a shot, 2 a second: 5 s) and its damage a second over a whole cycle (5 s firing, 2 s wait, 100 / 30 s filling); an explosion shares its direct hit\'s cost; no cost known, no estimate', () => {
+    const amps = { 'Raplak Prism': { part: 'prism', energy: 100, rechargeRate: 30, rechargeDelay: 2, attacks: [{ name: 'Normal Attack', damage: { Void: 1000 }, fireRate: 2, ammoCost: 10 }] },
+      'Propa Scaffold': { part: 'scaffold', energy: 100, rechargeRate: 30, rechargeDelay: 2, attacks: [{ name: 'Direct Hit', damage: { Impact: 10 }, fireRate: 1, ammoCost: 50 }, { name: 'Explosion', damage: { Void: 900 }, fireRate: 1, shotType: 'AoE' }] },
+      'Mote Amp': { part: 'whole', energy: 100, attacks: [{ name: 'Normal Attack', damage: { Void: 100 }, fireRate: 10 }] } };
+    const b = A.build(amps, { prism: 'Raplak Prism', scaffold: 'Propa Scaffold' }), p = b.main.attacks[0], boom = b.alt.attacks[1], mote = A.build(amps, { whole: 'Mote Amp' }).main.attacks[0];
+    const cycle = 5 + 2 + 100 / 30, close = (x, y) => Math.abs(x - y) < 1e-6;
+    return p.ammoCost === 10 && close(p.secondsFiring, 5) && close(p.cycle, cycle) && close(p.sustainedDps, 2000 * 5 / cycle) && boom.ammoCost === null && boom.shotCost === 50 && close(boom.secondsFiring, 2)
+      && mote.sustainedDps === null && mote.secondsFiring === null;
+  });
+  T('amp against an enemy goes through the weapon engine (versusTarget): 1,000 Void at 1 a second on a made-up enemy with 100 health, no armour or shields, takes 0.1 s; armour cuts it as for a gun', () => {
+    const a = A.attack({ name: 'Shot', damage: { Void: 1000 }, critChance: 0, critMultiplier: 1, fireRate: 1 });
+    const bare = A.versusEnemy(a, { faction: 'Made-up', health: 100, shield: 0, armor: 0 }, { Types: {} }, W, 0), armoured = A.versusEnemy(a, { faction: 'Made-up', health: 100, shield: 0, armor: 300 }, { Types: {} }, W, 0);
+    return Math.abs(bare.ttk - 0.1) < 1e-9 && Math.abs(bare.healthDps - 1000) < 1e-6 && armoured.healthDps < bare.healthDps && A.versusEnemy(a, null, {}, W) === null && A.versusEnemy(a, { health: 1 }, {}, null) === null;
+  });
+  T('an Amp\'s prism and brace are filed as Amp, not as Secondary weapons, though DE lists them as Pistols; a pistol stays Secondary', () => {
+    const G = window.PantheonGameData;
+    return G.categoryOf('ExportWeapons', 'ExportWeapons', { uniqueName: '/Lotus/Weapons/Sentients/OperatorAmplifiers/Set1/Grip/MadeUpGrip', productCategory: 'Pistols' }) === 'Amp'
+      && G.categoryOf('ExportWeapons', 'ExportWeapons', { uniqueName: '/Lotus/Weapons/Tenno/Pistol/MadeUpPistol', productCategory: 'Pistols' }) === 'Secondary';
+  });
   T('a Necramech\'s own weapons: the Arquebex takes Arch-gun mods, the Ironbride Arch-melee mods and swings; a Warframe\'s exalted weapon is not taken for one', () => {
     const arq = { productCategory: 'SpecialItems', uniqueName: '/Lotus/Types/Enemies/Orokin/Entrati/EntratiTech/NechroTech/ExaltedArtilleryWeapon' };
     const iron = { productCategory: 'SpecialItems', uniqueName: '/Lotus/Types/Enemies/Orokin/Entrati/EntratiTech/NechroTech/AbilitySword/NechroTechSwordWeapon' };

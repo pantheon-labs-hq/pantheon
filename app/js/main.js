@@ -2601,11 +2601,21 @@ function renderItemDetail(row) {
   }
   const frame = wiki && wiki.abilities ? PantheonAbilities.frameOf(wiki.abilities, row) : null;
   if (frame) parts.push(renderAbilities(frame));
-  else if (wiki && wiki.abilities && wiki.abilities.amps && row.category === 'Amp') {
+  else if (wiki && wiki.abilities && wiki.abilities.amps && (row.category === 'Amp' || /\/OperatorAmplifiers\//.test(row.id || ''))) {
     // An Amp part: its attacks as the wiki lists them (by game id, else by name).
     const amps = wiki.abilities.amps;
     const name = Object.keys(amps).find(n => row.id && amps[n].id === row.id) || Object.keys(amps).find(n => n.toLowerCase() === String(row.name || '').toLowerCase());
     if (name) parts.push(el('h3', {}, 'As an Amp part'), ampTable([name]));
+    // (s58, roadmap [25]) A brace: what it gives the Amp (engine/amp.js BRACES, the wiki's Amp page).
+    const brace = !name && typeof PantheonAmp !== 'undefined' ? PantheonAmp.braces().find(x => x.name.toLowerCase() === String(row.name || '').toLowerCase()) : null;
+    if (brace) parts.push(el('h3', {}, 'As an Amp brace'), el('p', {}, brace.words + '.'), el('p', { class: 'dim' }, 'Energy and recharge go to the whole Amp; critical and status chance to its attacks that are not an explosion.'));
+  }
+  else if (row.category === 'Arcane' && typeof PantheonAmp !== 'undefined' && wiki && wiki.abilities && wiki.abilities.operatorArcanes) {
+    // (s58, roadmap [25]) An Amp or Operator arcane: what Pantheon's Operator tab counts it as.
+    const hit = PantheonAmp.arcanes(wiki.abilities.operatorArcanes, 'Amp').concat(PantheonAmp.arcanes(wiki.abilities.operatorArcanes, 'Operator')).find(x => (row.id && x.id === row.id) || x.name === row.name);
+    const ls = row.entry && Array.isArray(row.entry.levelStats) && row.entry.levelStats.length ? row.entry.levelStats[row.entry.levelStats.length - 1].stats : null;
+    const got = hit ? PantheonAmp.arcaneSum([{ name: hit.name, lines: ls || hit.description }], true) : null;
+    if (got) parts.push(el('p', { 'data-mimir-op-arcane': '1' }, el('strong', {}, 'On the Operator tab: '), got.counted.length ? got.counted.map(x => x.what).join('; ') + (got.counted.some(x => /triggered|on (?!every)/.test(x.what)) ? ', counted when its arcanes are switched on' : '') + '.' : 'in its words only (nothing it does has a number there).'));
   }
   else if (wiki && wiki.abilities && /^(Railjack avionic|Focus way)$/.test(row.category)) {
     // A Railjack battle avionic or a Focus way: the one ability it is, by game id, else by name.
@@ -2655,10 +2665,11 @@ function ampTable(names) {
   for (const name of names || Object.keys(amps).sort((x, y) => (amps[x].part || '').localeCompare(amps[y].part || '') || x.localeCompare(y))) {
     const w = amps[name];
     if (!w) continue;
-    for (const x of PantheonAbilities.exaltedRows(w, {})) {
+    for (const [i, x] of PantheonAbilities.exaltedRows(w, {}).entries()) {
+      const cost = (w.attacks || [])[i] && w.attacks[i].ammoCost;   // (s58) the energy one shot takes
       t.append(el('tr', {}, el('td', {}, name + ' · ' + (PART[w.part] || w.part)), el('td', {}, x.name + (x.shotType ? ' (' + x.shotType + ')' : '')),
         el('td', {}, fmt(x.total) + (x.types.length ? ' · ' + x.types.join(', ') : '')), el('td', {}, x.critChance != null ? fmt(x.critChance) + '% ×' + fmt(x.critMultiplier) : ''),
-        el('td', {}, x.statusChance != null ? fmt(x.statusChance) + '%' : ''), el('td', {}, x.fireRate != null ? fmt(x.fireRate) + '/s' + (x.multishot > 1 ? ' ×' + fmt(x.multishot) : '') : ''),
+        el('td', {}, x.statusChance != null ? fmt(x.statusChance) + '%' : ''), el('td', {}, (x.fireRate != null ? fmt(x.fireRate) + '/s' + (x.multishot > 1 ? ' ×' + fmt(x.multishot) : '') : '') + (cost ? ' · ' + fmt(cost) + ' energy a shot' : '')),
         el('td', {}, w.energy != null ? fmt(w.energy) + (w.rechargeRate != null ? ' (+' + fmt(w.rechargeRate) + '/s after ' + fmt(w.rechargeDelay) + ' s)' : '') : '')));
     }
   }

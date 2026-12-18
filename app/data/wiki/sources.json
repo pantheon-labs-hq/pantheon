@@ -252,22 +252,6 @@
   },
   {
    "table": "abilities",
-   "module": "Module:Weapons/data/modular (Amp parts)",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Weapons/data/modular&action=raw",
-   "readAt": 1795595826241,
-   "sha256": "00e43434f9f0e2d6b11d44d701714680e9428007327b10be86133bf32f511fcb",
-   "entries": 16
-  },
-  {
-   "table": "abilities",
-   "module": "Module:Arcane/data (Operator and Amp arcanes)",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Arcane/data&action=raw",
-   "readAt": 1795595826241,
-   "sha256": "fe6393df436db1f988c4fccacf3a63b9df42253e3baaa7679932bff5ef3da663",
-   "entries": 35
-  },
-  {
-   "table": "abilities",
    "module": "Reactor and Railjack/Intrinsics/Tactical pages (Railjack battle stats)",
    "url": "https://wiki.warframe.com/api.php",
    "readAt": 1795595816394,
@@ -924,6 +908,22 @@
    "readAt": 1796785022001,
    "sha256": "0ab6bd8f4b6298df9b430bf172562532f877c5ddde98286aba692b4d8ad5ab9f",
    "entries": 48
+  },
+  {
+   "table": "abilities",
+   "module": "Module:Weapons/data/modular (Amp parts)",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Weapons/data/modular&action=raw",
+   "readAt": 1797592029173,
+   "sha256": "00e43434f9f0e2d6b11d44d701714680e9428007327b10be86133bf32f511fcb",
+   "entries": 16
+  },
+  {
+   "table": "abilities",
+   "module": "Module:Arcane/data (Operator and Amp arcanes)",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Arcane/data&action=raw",
+   "readAt": 1797592029173,
+   "sha256": "07609132f8d6bfb0ff92ed975ac42229e5ac1bdc30ef5b7a06a0cdb38516f37b",
+   "entries": 36
   }
  ],
  "warnings": [
