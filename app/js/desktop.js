@@ -22,7 +22,11 @@ function deskMonogram(id) { const p = deskPage(id); return el('span', { class: '
 // Called by applyTheme (main.js) whenever the settings change: the desktop goes on or off, and follows its options.
 function deskApply() {
   if (typeof document === 'undefined' || typeof settingsLoaded === 'undefined' || !settingsLoaded) return;
-  if (deskWanted() && !desk.on) deskEnter();
+  // (Bug hunt 2, BH2-020) Switched to the desktop from the Pages layout (not Pantheon starting): the page the player
+  // was on comes to the front of the windows brought back.
+  const fromPages = desk.started && !desk.on ? current : null;
+  desk.started = true;
+  if (deskWanted() && !desk.on) { deskEnter(); if (fromPages && deskFront() !== fromPages) show(fromPages); }
   else if (!deskWanted() && desk.on) deskLeave();
   else if (desk.on) deskOptions();
 }
@@ -142,6 +146,7 @@ function deskMake(id, rect) {
   const title = el('div', { class: 'desk-title', tabindex: '0', title: 'Drag to move. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it.' },
     deskMonogram(id), el('span', { class: 'desk-title-text' }, deskTitle(id)),
     btn('Minimise', 'desk-min', () => deskMinimise(id)), btn('Maximise', 'desk-max-btn', () => deskMaxToggle(id)), btn('Close', 'desk-close', () => deskClose(id)));
+  const maxBtn = title.querySelector('.desk-max-btn');
   const grip = el('div', { class: 'desk-grip', 'aria-hidden': 'true' });
   const win = el('section', { class: 'desk-win', 'data-page': id, 'aria-label': deskTitle(id) }, title, body, grip);
   win.addEventListener('pointerdown', () => { if (deskFront() !== id) deskRaise(id); }, true);
@@ -159,7 +164,7 @@ function deskMake(id, rect) {
     deskPlace(id); deskSaveSoon();
   });
   document.getElementById('deskArea').append(win);
-  desk.wins[id] = { win, body, title };
+  desk.wins[id] = { win, body, title, maxBtn };
   deskPlace(id);
   deskTasks();
   return desk.wins[id];
@@ -169,6 +174,8 @@ function deskPlace(id) {
   const w = desk.d.windows[id], n = desk.wins[id]; if (!w || !n) return;
   n.win.style.left = w.x + 'px'; n.win.style.top = w.y + 'px'; n.win.style.width = w.w + 'px'; n.win.style.height = w.h + 'px';
   n.win.classList.toggle('desk-maxed', !!w.max);
+  // (Bug hunt 2, BH2-019) The middle button says what it does: Maximise, or Restore on a maximised window.
+  if (n.maxBtn) { const label = w.max ? 'Restore' : 'Maximise'; n.maxBtn.title = label; n.maxBtn.setAttribute('aria-label', label); }
   n.win.hidden = !!w.min;
   n.win.style.zIndex = String(10 + desk.d.stack.indexOf(id));
 }
@@ -331,7 +338,7 @@ function deskTasks() {
     const open = !!desk.wins[id], w = desk.d.windows[id];
     const b = el('button', {
       class: 'desk-task' + (pinned ? ' desk-task-pin' : '') + (open ? ' desk-task-open' : '') + (id === front ? ' desk-task-front' : '') + (open && w && w.min ? ' desk-task-min' : ''), type: 'button',
-      title: deskTitle(id) + (pinned && !open ? ' (pinned)' : ''), 'data-page': id, 'aria-pressed': String(id === front),
+      title: deskTitle(id) + (pinned && !open ? ' (pinned)' : ''), 'aria-label': deskTitle(id) + (pinned ? ', pinned' : '') + (open && w && w.min ? ', minimised' : ''), 'data-page': id, 'aria-pressed': String(id === front),
       onclick: () => { if (id === front) deskMinimise(id); else show(id); },
       oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); }
     }, deskMonogram(id), el('span', {}, id === 'home' ? 'Home' : deskPage(id).name));
@@ -421,6 +428,8 @@ function deskCalendarOpen(offset) {
 }
 
 // ---- Notifications: a toast above the tray, and the bell's list (this run only, newest first) ----
+// page: the page a notification opens, or a function that opens it (the year in review opens on its own tab).
+function deskOpenNote(page) { if (typeof page === 'function') page(); else if (page) show(page); }
 function deskNotify(key, text, page) {
   if (!desk.on || desk.seen[key]) return;
   desk.seen[key] = true;
@@ -428,7 +437,7 @@ function deskNotify(key, text, page) {
   desk.notes.unshift(note);
   desk.notes = desk.notes.slice(0, 50);
   deskBellCount();
-  const toast = el('button', { class: 'desk-toast', type: 'button', onclick: () => { note.read = true; deskBellCount(); toast.remove(); if (page) show(page); } }, el('strong', {}, 'Pantheon'), el('span', {}, text));
+  const toast = el('button', { class: 'desk-toast', type: 'button', onclick: () => { note.read = true; deskBellCount(); toast.remove(); deskOpenNote(page); } }, el('strong', {}, 'Pantheon'), el('span', {}, text));
   const box = document.getElementById('deskToasts'); if (!box) return;
   box.append(toast);
   setTimeout(() => toast.remove(), 7000);
@@ -443,10 +452,17 @@ function deskBellOpen() {
   const pop = el('div', { class: 'desk-notes', role: 'dialog', 'aria-label': 'Notifications' },
     el('div', { class: 'desk-cal-head' }, el('strong', {}, 'Notifications'),
       desk.notes.length ? el('button', { class: 'button button-quiet', type: 'button', onclick: () => { desk.notes = []; deskBellOpen(); } }, 'Clear all') : null),
-    desk.notes.length ? el('div', { class: 'desk-note-list' }, ...desk.notes.map(n => el('button', { class: 'desk-note', type: 'button', onclick: () => { deskPopClose(); if (n.page) show(n.page); } },
+    desk.notes.length ? el('div', { class: 'desk-note-list' }, ...desk.notes.map(n => el('button', { class: 'desk-note', type: 'button', onclick: () => { deskPopClose(); deskOpenNote(n.page); } },
       el('span', {}, n.text), el('span', { class: 'dim' }, PantheonDesktop.clockText(n.at, desk.d.clock24)))))
       : el('p', { class: 'dim' }, 'Nothing new. What Pantheon has to tell you shows here.'));
   deskPopOpen(pop, document.getElementById('deskBell'));
+}
+
+// (Bug hunt 2, BH2-006) The year in review opens as Home's own line opens it: on Janus's review tab, for that year
+// (which also marks it seen, so it is not announced again).
+function deskOpenYear() {
+  const line = typeof yearHomeLine === 'function' ? yearHomeLine() : null, link = line && line.querySelector('a');
+  if (link) link.click(); else { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'review'); show('janus'); }
 }
 
 // What Pantheon already tells (on Home and in its pages), said once a run as a notification.
@@ -456,7 +472,7 @@ function deskWatch() {
   if (deskSurfaceProblems().length) { const f = deskFront(); deskSetMain(f ? desk.wins[f].body : null); }
   deskClockDraw();
   deskToDoDraw();
-  try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', 'janus'); } catch (e) { }
+  try { if (typeof yearHomeLine === 'function' && yearHomeLine()) deskNotify('year', 'Your year in review is ready.', deskOpenYear); } catch (e) { }
   try { if (typeof deCheckLine === 'function' && deCheckLine(true) && deCheckState.report) deskNotify('decheck-' + deCheckState.report.at, deCheckLine(true).textContent, 'hermes'); } catch (e) { }
   try { if (typeof appUpdateAvailable === 'function' && appUpdateAvailable()) deskNotify('update-' + appUpdate.latest, 'Pantheon ' + appUpdate.latest + ' is available.', 'settings'); } catch (e) { }
 }
@@ -466,7 +482,9 @@ function deskIcons() {
   const box = document.getElementById('deskIcons'); if (!box) return;
   box.replaceChildren(...desk.d.pinned.map(id => {
     const p = deskPage(id);
-    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, title: deskTitle(id) + (p.does ? ': ' + p.does : ''),
+    // (Bug hunt 2, BH2-010) Named by an aria-label: the tip and a screen reader read the name, not the monogram's
+    // letter run into it ("HHephaestusBuild").
+    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, title: deskTitle(id) + (p.does ? ': ' + p.does : ''), 'aria-label': deskTitle(id),
       ondblclick: () => show(id), onkeydown: e => { if (e.key === 'Enter') show(id); },
       oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); } },
       deskMonogram(id), el('span', { class: 'desk-icon-name' }, id === 'home' ? 'Home' : p.name), el('span', { class: 'desk-icon-job' }, id === 'home' ? '' : (p.menu || '')));

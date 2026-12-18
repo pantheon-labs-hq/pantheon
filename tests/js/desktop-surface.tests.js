@@ -83,6 +83,7 @@
     try {
       window.current = 'home'; window.settingsLoaded = true; window.TOKEN = 'made-up'; window.api = () => Promise.resolve({});
       window.catalogue = null; window.account = null;
+      window.current = null;   // Pantheon starting, not a switch from the Pages layout
       window.userSettings = { layout: 'desktop', desktop: JSON.stringify({ windows: { ganesha: { x: 10, y: 10, w: 600, h: 400 }, lugh: { x: 40, y: 40, w: 600, h: 400 }, muninn: { x: 70, y: 70, w: 600, h: 400, min: true } }, stack: ['muninn', 'ganesha', 'lugh'], opened: true }) };
       window.show = id => { if (typeof deskFocus === 'function') deskFocus(id); window.current = id; draws.push(id); document.getElementById('main').replaceChildren(el('p', {}, (window.catalogue ? 'DATA ' : 'WAITING ') + (window.account ? 'ACCOUNT ' : 'NO ACCOUNT ') + id)); };
       deskApply();
@@ -111,6 +112,52 @@
       if (deskActive()) { window.userSettings.layout = 'pages'; try { deskApply(); } catch (e) { /* cleaned below */ } }
       shell.remove();
       const left = document.getElementById('desk'); if (left) left.remove();
+      for (const n of names) { if (had[n]) window[n] = had[n].v; else delete window[n]; }
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+  // (Bug hunt 2: BH2-006, BH2-010, BH2-019, BH2-020)
+  T('Desktop (plan 54): the year in review opens on its tab; icons and taskbar buttons are named; a maximised window\'s button says Restore; back from Pages, the page you were on is in front', () => {
+    const had = {}, names = ['current', 'show', 'userSettings', 'settingsLoaded', 'api', 'TOKEN'];
+    for (const n of names) had[n] = Object.prototype.hasOwnProperty.call(window, n) ? { v: window[n] } : null;
+    const tabWas = PantheonBlocks.rememberedTab('janus');
+    const shell = el('div', { id: 'surfaceShell3' },
+      el('header', { class: 'topbar' }, el('button', { id: 'menuButton', type: 'button' }, 'All pages'), el('div', { class: 'topbar-right' }), el('span', { id: 'helperStatus' })),
+      el('div', { id: 'sideMenu', hidden: true }, el('div', { id: 'textSize' }), el('div', { id: 'versionInfo' })),
+      el('main', { id: 'main', class: 'main' }));
+    document.body.append(shell);
+    const problems = [], check = (when, ok) => { if (!ok) problems.push(when); };
+    try {
+      window.current = null; window.settingsLoaded = true; window.TOKEN = 'made-up'; window.api = () => Promise.resolve({});
+      window.userSettings = { layout: 'desktop', desktop: JSON.stringify({ windows: { muninn: { x: 10, y: 10, w: 600, h: 400 }, kairos: { x: 40, y: 40, w: 600, h: 400 } }, stack: ['kairos', 'muninn'], bar: ['mimir'], opened: true }) };
+      window.show = id => { if (typeof deskFocus === 'function') deskFocus(id); window.current = id; document.getElementById('main').replaceChildren(el('p', {}, 'PAGE ' + id)); };
+      deskApply();
+      // BH2-010: named by the page, not the monogram's letter run into it.
+      const icon = document.querySelector('#deskIcons .desk-icon[data-page="kairos"]'), task = document.querySelector('#deskTasks .desk-task[data-page="kairos"]'), pin = document.querySelector('#deskBar .desk-task[data-page="mimir"]');
+      check('an icon is named', icon && /^Kairos/.test(icon.getAttribute('aria-label')));
+      check('a taskbar button is named', task && /^Kairos/.test(task.getAttribute('aria-label')) && pin && /pinned$/.test(pin.getAttribute('aria-label')));
+      // BH2-019
+      const maxBtn = desk.wins.muninn.title.querySelector('.desk-max-btn');
+      deskMaxToggle('muninn');
+      check('maximised: the button says Restore', maxBtn.getAttribute('aria-label') === 'Restore' && maxBtn.title === 'Restore');
+      deskMaxToggle('muninn');
+      check('restored: the button says Maximise', maxBtn.getAttribute('aria-label') === 'Maximise');
+      // BH2-006: with no Home line to follow, Janus opens on its review tab.
+      PantheonBlocks.rememberTab('janus', 'month');
+      deskOpenNote(deskOpenYear);
+      check('the year in review opens on its tab', deskFront() === 'janus' && PantheonBlocks.rememberedTab('janus') === 'review');
+      // BH2-020: to Pages, on Settings there, and back: Settings is in front.
+      window.userSettings.layout = 'pages'; deskApply();
+      window.current = 'settings';
+      window.userSettings.layout = 'desktop'; deskApply();
+      check('back from Pages: the page you were on is in front', deskFront() === 'settings' && window.current === 'settings' && !!desk.wins.muninn);
+      window.userSettings.layout = 'pages'; deskApply();
+    } finally {
+      if (deskActive()) { window.userSettings.layout = 'pages'; try { deskApply(); } catch (e) { /* cleaned below */ } }
+      shell.remove();
+      const left = document.getElementById('desk'); if (left) left.remove();
+      if (tabWas) PantheonBlocks.rememberTab('janus', tabWas);
       for (const n of names) { if (had[n]) window[n] = had[n].v; else delete window[n]; }
     }
     if (problems.length) throw new Error(problems.join('; '));
