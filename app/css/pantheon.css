@@ -152,8 +152,11 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 .world-hostile-list { margin: 5px 0 0 14px; }
 .world-count-done { color: var(--accent); }
 .ware-hideable { display: grid; align-content: start; justify-items: start; gap: 2px; }
-/* The syndicates' own emblems are white on clear in DE's pictures: on the light theme they are turned dark so they show. */
-[data-theme="wash"] img.pic[src*="SyndicateSigil"] { filter: invert(1); }
+/* The syndicates' own emblems are white on clear in DE's pictures: on the light themes (Watercolour, 1999) they are turned
+   dark so they show (BH2-005). So are the two all-white emblems among Ebisu's own pictures (Conclave, events). */
+[data-theme="wash"] img.pic[src*="SyndicateSigil"], [data-theme="y1999"] img.pic[src*="SyndicateSigil"],
+[data-theme="wash"] img.pic[src*="/syndicates/ConclaveSyndicate."], [data-theme="y1999"] img.pic[src*="/syndicates/ConclaveSyndicate."],
+[data-theme="wash"] img.pic[src*="/syndicates/EventSyndicate."], [data-theme="y1999"] img.pic[src*="/syndicates/EventSyndicate."] { filter: invert(1); }
 /* The two construction projects on one line: a ring each, the Fomorian left, the Razorback Armada right. */
 .world-projects { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; }
 .world-project { display: flex; align-items: center; gap: 8px; min-width: 0; }
