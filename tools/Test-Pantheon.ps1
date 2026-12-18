@@ -9377,6 +9377,59 @@ info={
             $b.extras[0].polarities.mods[0] -eq 'AP_ATTACK' -and $b.extras[0].polarities.exilus -eq 'AP_TACTIC' -and $b.extras[0].arcane.rank -eq 5 -and $null -eq $b.extras[1].arcane -and -not $b.extras[0].PSObject.Properties['sneaky'] -and $b.extras[1].aura.rank -eq 5 -and
             @($dupe, $badId, $badPol | Where-Object { (Invoke-TestRequest -Path '/api/framebuilds/save' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
     }
+    # Social step 1 (Pantheon.Social.psm1): the DPAPI vault, the small documents, share bundles into the store, envelopes
+    # made. Made-up data: the envelopes are the independent vectors' (tests\fixtures\social-vectors.json, RFC test keys).
+    $socialVectors = [IO.File]::ReadAllText((Join-Path $repoRoot 'tests\fixtures\social-vectors.json')) | ConvertFrom-Json
+    $socialEnvs = @('seal1', 'seal2a', 'seal2b', 'scope1', 'open1') | ForEach-Object { $socialVectors.$_.env | ConvertTo-Json -Compress -Depth 4 }
+    $socialBundle = { param($envs) '{"p":"PNB1","card":' + ($socialVectors.card1.json | ConvertTo-Json -Compress -Depth 6) + ',"envs":[' + ($envs -join ',') + ']}' }
+    Test-Check 'social (step 1): no identity at first; the vault is kept DPAPI-protected (not readable JSON on disk, the last copy kept) and read back as sent' {
+        $vaultFile = Join-Path $env:PANTHEON_HOME 'social\vault.bin'
+        $before = (Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Status
+        $state0 = (Invoke-TestRequest -Path '/api/social/state' -Headers $auth).Body | ConvertFrom-Json
+        $v1 = '{"v":1,"marker":"made-up-vault-text-1","dev":{"pub":"AAAA"}}'; $v2 = '{"v":1,"marker":"made-up-vault-text-2"}'
+        $s1 = Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $v1
+        $s2 = Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $v2
+        $back = (Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Body | ConvertFrom-Json
+        $disk = [IO.File]::ReadAllBytes($vaultFile); $diskText = [Text.Encoding]::UTF8.GetString($disk)
+        $state1 = (Invoke-TestRequest -Path '/api/social/state' -Headers $auth).Body | ConvertFrom-Json
+        $before -eq 404 -and -not $state0.hasIdentity -and $s1.Status -eq 200 -and $s2.Status -eq 200 -and $back.vault.marker -eq 'made-up-vault-text-2' -and $state1.hasIdentity -and
+            $diskText -notmatch 'made-up-vault-text' -and $diskText -notmatch '^\s*\{' -and (Test-Path -LiteralPath ($vaultFile + '.prev')) -and
+            (Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body '[1,2]').Status -eq 400 -and (Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body 'nope').Status -eq 400 -and
+            (Invoke-TestRequest -Path '/api/social/vault').Status -eq 401 -and (Invoke-TestRequest -Path '/api/social/vault' -Headers ($auth + @{ Origin = 'http://evil.example' })).Status -eq 403
+    }
+    Test-Check 'social (step 1): me, contacts and seen are kept as sent; not an object, too large or another name is refused' {
+        $me = '{"card":{"name":"Kai#123"},"tick13":1766000000000}'
+        $ok1 = Invoke-TestRequest -Path '/api/social/me' -Method 'POST' -Headers $auth -Body $me
+        $ok2 = Invoke-TestRequest -Path '/api/social/contacts' -Method 'POST' -Headers $auth -Body '{"v":1,"list":[{"id":"x","state":"friend"}]}'
+        $big = '{"x":"' + ('a' * 300000) + '"}'
+        $ok1.Status -eq 200 -and $ok2.Status -eq 200 -and (Invoke-TestRequest -Path '/api/social/me' -Headers $auth).Body -eq $me -and
+            ((Invoke-TestRequest -Path '/api/social/state' -Headers $auth).Body | ConvertFrom-Json).friends -eq 1 -and ((Invoke-TestRequest -Path '/api/social/seen' -Headers $auth).Body) -eq '{}' -and
+            (Invoke-TestRequest -Path '/api/social/me' -Method 'POST' -Headers $auth -Body '"text"').Status -eq 400 -and (Invoke-TestRequest -Path '/api/social/me' -Method 'POST' -Headers $auth -Body $big).Status -eq 400 -and
+            (Invoke-TestRequest -Path '/api/social/wallet' -Headers $auth).Status -eq 404
+    }
+    Test-Check 'social (step 1): a share bundle puts its well-shaped envelopes in the store once; listed, read back, dropped; bad bundles and a GET are refused' {
+        $badEnv = ($socialEnvs[0] -replace '"cls":"seal"', '"cls":"chat"')
+        $r1 = (Invoke-TestRequest -Path '/api/social/import' -Method 'POST' -Headers $auth -Body (& $socialBundle (@($socialEnvs) + @($badEnv)))).Body | ConvertFrom-Json
+        $r2 = (Invoke-TestRequest -Path '/api/social/import' -Method 'POST' -Headers $auth -Body (& $socialBundle $socialEnvs)).Body | ConvertFrom-Json
+        $list = @(((Invoke-TestRequest -Path '/api/social/store' -Headers $auth).Body | ConvertFrom-Json).envelopes)
+        $sealId = '11111111111111111111111111111111'
+        $one = (Invoke-TestRequest -Path ('/api/social/envelope?id=' + $sealId) -Headers $auth).Body | ConvertFrom-Json
+        $gone = (Invoke-TestRequest -Path '/api/social/drop' -Method 'POST' -Headers $auth -Body ('{"ids":["' + $sealId + '","nothex"]}')).Body | ConvertFrom-Json
+        $many = & $socialBundle (@(1..2001 | ForEach-Object { $socialEnvs[4] }))
+        $r1.ok -and $r1.added -eq 3 -and $r1.bad -eq 1 -and @($r1.from).Count -eq 1 -and $r2.added -eq 0 -and $r2.known -eq 5 -and $list.Count -eq 3 -and $one.cls -eq 'seal' -and $gone.dropped -eq 1 -and
+            (Invoke-TestRequest -Path ('/api/social/envelope?id=' + $sealId) -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path '/api/social/envelope?id=../vault' -Headers $auth).Status -ge 400 -and
+            (Invoke-TestRequest -Path '/api/social/import' -Method 'POST' -Headers $auth -Body '{"p":"PANACCT1"}').Status -eq 400 -and (Invoke-TestRequest -Path '/api/social/import' -Method 'POST' -Headers $auth -Body $many).Status -eq 400 -and
+            (Invoke-TestRequest -Path '/api/social/import' -Headers $auth).Status -eq 405
+    }
+    Test-Check 'social (step 1): envelopes made are kept in out; one with a wrong size, an unknown field or a time far ahead refuses the lot' {
+        $ok = (Invoke-TestRequest -Path '/api/social/out' -Method 'POST' -Headers $auth -Body ('[' + ($socialEnvs -join ',') + ']')).Body | ConvertFrom-Json
+        $outDir = Join-Path $env:PANTHEON_HOME 'social\out'
+        $wrong = '[' + ($socialEnvs[3] -replace '"sk":"[^"]*"', '"sk":"AAAA"') + ']'
+        $extra = '[' + ($socialEnvs[0] -replace '^\{', '{"note":"x",') + ']'
+        $future = '[' + ($socialEnvs[0] -replace '"t":\d+', ('"t":' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 3600000))) + ']'
+        $ok.ok -and $ok.kept -eq 5 -and @(Get-ChildItem -LiteralPath $outDir -Filter '*.pnv').Count -eq 3 -and
+            @($wrong, $extra, $future | Where-Object { (Invoke-TestRequest -Path '/api/social/out' -Method 'POST' -Headers $auth -Body $_).Status -ne 400 }).Count -eq 0
+    }
     # Plan 50: friends' account files for the Friends page (Pantheon.Friends.psm1). Made-up files; the page checks the sum.
     $friendFile = { param($name, $picks) '{"format":"PANACCT1","name":"' + $name + '","madeAt":1765972800000,"game":"v1","picks":[' + $picks + '],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
     Test-Check 'friends'' files: none at first; one is kept with its name and parts, read back as it came, listed, and deleted' {

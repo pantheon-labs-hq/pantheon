@@ -26,6 +26,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.LineKinds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Live.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Builds.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Friends.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Social.psm1') -Force   # (social step 1) keys in a DPAPI vault, envelopes as files
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Arsenal.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Colosseum.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Views.psm1') -Force
@@ -404,6 +405,7 @@ function Test-PantheonRequestAllowed {
     $rawPath = ($Request.RawUrl -split '\?', 2)[0]
     $limit = $script:MaxBodyBytes
     if ($rawPath -eq '/api/account/import') { $limit = 64MB }  # a whole inventory JSON
+    if (@('/api/social/import', '/api/social/out') -contains $rawPath) { $limit = 32MB }  # (social step 1) a share bundle, or the envelopes made for one
     if ($Request.ContentLength64 -gt $limit) { return @(413, 'Request body too large') }
     if ($rawPath -notmatch '^/[A-Za-z0-9_\-./]*$' -or $rawPath -match '\.\.') { return @(400, 'Bad path') }
     $rawQuery = ($Request.RawUrl -split '\?', 2)
@@ -3081,6 +3083,66 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             if (-not (Remove-PantheonFriendFile -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such friend' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
+        }
+        '/api/social/state' {
+            # (Social step 1, Pantheon.Social.psm1) Whether an identity exists, how many friends, how many envelopes kept.
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonSocialState -Settings $State.Settings)
+        }
+        '/api/social/vault' {
+            # The page's secret keys: read back (DPAPI-unprotected for this Windows user) or kept (DPAPI-protected).
+            if ($request.HttpMethod -eq 'POST') {
+                $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
+                try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                $result = Save-PantheonSocialVault -Settings $State.Settings -Text $text
+                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
+            }
+            $vault = Read-PantheonSocialVault -Settings $State.Settings
+            if (-not $vault) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No identity on this PC yet' }; return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"vault":' + $vault + '}'))
+        }
+        { @('/api/social/me', '/api/social/contacts', '/api/social/seen') -contains $_ } {
+            # The player's own card and settings, the friend list, and the ids already handled: JSON objects kept as sent.
+            $docName = $path.Substring('/api/social/'.Length)
+            if ($request.HttpMethod -eq 'POST') {
+                $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
+                try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                $result = Save-PantheonSocialDoc -Settings $State.Settings -Name $docName -Text $text
+                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
+            }
+            $doc = Read-PantheonSocialDoc -Settings $State.Settings -Name $docName
+            if (-not $doc) { $doc = '{}' }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes($doc))
+        }
+        '/api/social/import' {
+            # A share bundle's text (up to 32 MB): well-shaped envelopes into the store; the page checks and opens them.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
+            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $result = Import-PantheonSocialBundle -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
+        }
+        '/api/social/store' {
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ envelopes = @(Get-PantheonSocialStore -Settings $State.Settings) })
+        }
+        '/api/social/envelope' {
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $envPath = Get-PantheonSocialEnvelopePath -Settings $State.Settings -Id ([string]$query['id'])
+            if (-not $envPath) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such envelope' }; return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($envPath))
+        }
+        '/api/social/drop' {
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $dropIds = @(); if ($body -and $body.PSObject.Properties['ids']) { $dropIds = @($body.ids) }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; dropped = (Remove-PantheonSocialEnvelopes -Settings $State.Settings -Ids $dropIds) })
+        }
+        '/api/social/out' {
+            # Envelopes this player made (for share files now; for a shared folder and, later, the relay).
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
+            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $result = Save-PantheonSocialOut -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/benches' {
             # (s53) What is set on the Operator and Amp tab and the Railjack tab: benches.json in the config folder.
