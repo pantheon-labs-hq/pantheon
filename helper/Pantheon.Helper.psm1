@@ -781,23 +781,57 @@ function Update-PantheonAlecaWatch {
     }
 }
 
+function Get-PantheonModuleFilesStamp {
+    # (2026-12-18, wave C [67]) The helper's module files by name, size and time of writing: the same text, the same
+    # code. The kept EE.log reader imports its module again when this changes, as every reading did before.
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($f in @((New-Object IO.DirectoryInfo $PSScriptRoot).GetFiles('*.psm1') | Sort-Object Name)) { [void]$sb.Append("$($f.Name):$($f.Length):$($f.LastWriteTimeUtc.Ticks)|") }
+    return $sb.ToString()
+}
+
+function Get-PantheonEeReader {
+    # (2026-12-18, wave C [67]) The runspace the EE.log readings run in, made once and kept while it is open. Until
+    # that day each reading made a shell and runspace of its own (PowerShell's whole default set of commands, types
+    # and formats loaded again) and imported Pantheon.EeLog.psm1 and the modules it uses into it, every time the log
+    # changed (measured on a made-up 13 MB log: about 80 MB made and thrown away a reading, besides the reading's own). A
+    # runspace that is not open any more (a reading stopped, say) is let go and a new one made.
+    param($State)
+    if (-not $State.PSObject.Properties['EeRunspace']) { $State | Add-Member -NotePropertyName 'EeRunspace' -NotePropertyValue $null }
+    $rs = $State.EeRunspace
+    if ($rs -and $rs.RunspaceStateInfo.State -eq [System.Management.Automation.Runspaces.RunspaceState]::Opened) { return $rs }
+    if ($rs) { try { $rs.Dispose() } catch { } }
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
+    $rs.Open()
+    $State.EeRunspace = $rs
+    return $rs
+}
+
 function Start-PantheonEeJob {
     # Reads EE.log in a background runspace (a long log takes seconds to parse). One read at a time.
+    # (2026-12-18, wave C [67]) In the kept runspace (Get-PantheonEeReader); the module is imported there once, and
+    # again only when a module file changed (Get-PantheonModuleFilesStamp), so a change to the code still counts
+    # from the next reading on, with no restart.
     param($State)
     if ($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) { return $false }
     if ($State.EeJob) { try { $State.EeJob.Shell.Dispose() } catch { } }
     $box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = (Get-PantheonNowMs); result = $null })
     $shell = [powershell]::Create()
+    $shell.Runspace = Get-PantheonEeReader -State $State
     $job = {
-        param($ModulePath, $Settings, $Box)
+        param($ModulePath, $Settings, $Box, $Stamp)
         try {
-            Import-Module $ModulePath -Force
+            if ($global:PantheonEeReaderStamp -cne $Stamp -or -not (Get-Command 'Update-PantheonEeLogRead' -ErrorAction SilentlyContinue)) {
+                $global:PantheonEeReaderStamp = $null
+                Import-Module $ModulePath -Force
+                $global:PantheonEeReaderStamp = $Stamp
+            }
             $Box.result = Update-PantheonEeLogRead -Settings $Settings
             $Box.state = $(if ($Box.result.ok) { 'done' } else { 'refused' })
         } catch { $Box.state = 'failed'; $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
         $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()   # (2026-12-15) what the reading took sets how long the next one waits
     }
-    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')).AddArgument($State.Settings).AddArgument($box)
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')).AddArgument($State.Settings).AddArgument($box).AddArgument((Get-PantheonModuleFilesStamp))
     $State.EeJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box }
     return $true
 }
@@ -1203,6 +1237,19 @@ function Update-PantheonBossGauge {
     if ($rring) { $State.Overlay.Box.Rain = @{ pct = $rring.pct; title = $rring.title; sub = $rring.sub; note = $rring['note']; colour = $rring['colour']; segments = $rring['segments']; label = $rring['label']; clocks = $rring['clocks'] }; $State.Overlay.Box.RainAt = [DateTime]::UtcNow }
 }
 
+function Remove-PantheonJokerPictures {
+    # (2026-12-18, wave C [71]) A Joker code's pictures (the code shown and the shots taken for it), when it ends or a
+    # new vault's code takes its place: handed to the overlay to free (Add-PantheonOverlayRetired), each once.
+    param($State, $Joker)
+    $seen = New-Object System.Collections.ArrayList
+    $all = @($Joker['img']) + @(@($Joker['shots']) | Where-Object { $_ } | ForEach-Object { $_['img'] })
+    foreach ($im in $all) {
+        if (-not $im -or @($seen | Where-Object { [object]::ReferenceEquals($_, $im) }).Count) { continue }
+        [void]$seen.Add($im)
+        Add-PantheonOverlayRetired -Overlay $State.Overlay -Image $im
+    }
+}
+
 function Update-PantheonJoker {
     # (2026-12-13, the owner's ask: "Heimdall needs to be able to listen for this audio cue and start looking for the
     # joker") In a Fornax Spy mission: listen for a vault Joker's chime (Pantheon.Chime, what the PC plays); while it
@@ -1218,6 +1265,7 @@ function Update-PantheonJoker {
         if ('Pantheon.Chime' -as [type]) { [Pantheon.Chime]::Stop() }
         # (2026-12-15) The code box goes at once (the overlay would keep it for 2 minutes after its last update).
         if ($State.Joker -and $State.Overlay -and $State.Overlay.Box.Joker) { $State.Overlay.Box.Joker = $null }
+        if ($State.Joker) { Remove-PantheonJokerPictures -State $State -Joker $State.Joker }   # (2026-12-18, wave C [71])
         $State.Joker = $null
         return
     }
@@ -1228,6 +1276,7 @@ function Update-PantheonJoker {
     # "Replace on next code") A code shown is replaced by the next vault's: when the chime is heard again 20 s or more
     # after it was shown, three more shots are taken, the old code staying until the best of them is shown.
     $cracked = $(if ($a.Contains('spy')) { [int]$a['spy'].cracked } else { 0 })
+    if ($State.Joker -and $State.Joker.cracked -ne $cracked) { Remove-PantheonJokerPictures -State $State -Joker $State.Joker }   # (2026-12-18, wave C [71])
     if (-not $State.Joker -or $State.Joker.cracked -ne $cracked) { $State.Joker = @{ cracked = $cracked; lookedAt = 0; key = 0; img = $null; shots = New-Object System.Collections.ArrayList; shotsFrom = $null; shotsUntil = $null; renew = $false; imgAt = 0 } }
     $j = $State.Joker
     if ($State.Live.escMenuAt) { return }
@@ -1262,7 +1311,9 @@ function Update-PantheonJoker {
     if ($want -and $j.shots.Count -and ($j.shots.Count -ge 3 -or $elapsed -ge 3000)) {
         $best = @($j.shots | Sort-Object { -[double]$_.score })[0]
         foreach ($sh in $j.shots) { if (-not [object]::ReferenceEquals($sh, $best)) { $sh.img.Dispose() } }
-        # The code it replaces is let go, not disposed: the overlay may be drawing it (as when a vault cracked ends one).
+        # The code it replaces is not disposed here: the overlay may be drawing it (as when a vault cracked ends one).
+        # (2026-12-18, wave C [71]) It is handed to the overlay, which frees it once it shows the new one.
+        if ($j.img -and -not [object]::ReferenceEquals($j.img, $best.img)) { Add-PantheonOverlayRetired -Overlay $State.Overlay -Image $j.img }
         $j.img = $best.img; $j.key++; $j.shots.Clear(); $j.shots.Add($best) | Out-Null
         $j.renew = $false; $j.imgAt = $now; $j.shotsFrom = $null; $j.shotsUntil = $null
     }
@@ -1620,6 +1671,42 @@ function Set-PantheonEeLogReadStarted {
     if ($Moment) { $Watch.momentDone = $Moment }
 }
 
+function Get-PantheonEeReadMaxMs {
+    # (2026-12-18, wave C [68]) How long (ms) a reading of EE.log for the session records may run before it is taken
+    # as hung: 10 minutes (a long evening's 13 MB log takes seconds). PANTHEON_EELOG_MAX_MS sets it for the checks.
+    $v = [long]0
+    if ([long]::TryParse([string]$env:PANTHEON_EELOG_MAX_MS, [ref]$v) -and $v -gt 0) { return $v }
+    return [long]600000
+}
+
+function Test-PantheonEeJobHung {
+    # (2026-12-18, wave C [68]) Until that day a reading that never ended stopped every later one (one reading at a
+    # time) and held the helper's own stop (Stop() waits for it). One that has run longer than Get-PantheonEeReadMaxMs
+    # is told to stop without waiting for it; its shell and runspace are set aside (EeHung) and let go once it has
+    # ended, the next reading starts in a new runspace, and the watch notes the problem. Shells set aside that have
+    # ended are let go here too. Returns $true when it stopped one.
+    param($State, [long]$NowMs)
+    if (-not $State.PSObject.Properties['EeHung']) { $State | Add-Member -NotePropertyName 'EeHung' -NotePropertyValue (New-Object System.Collections.ArrayList) }
+    foreach ($h in @($State.EeHung)) {
+        if ($h.Handle.IsCompleted) { try { $h.Shell.Dispose() } catch { }; try { if ($h.Runspace) { $h.Runspace.Dispose() } } catch { }; $State.EeHung.Remove($h) }
+    }
+    $job = $State.EeJob
+    if (-not $job -or $job.Handle.IsCompleted) { return $false }
+    $max = Get-PantheonEeReadMaxMs
+    $ran = $NowMs - [long]$job.Box['startedAt']
+    if ($ran -le $max) { return $false }
+    try { [void]$job.Shell.BeginStop($null, $null) } catch { }
+    $rs = $null
+    if ($State.PSObject.Properties['EeRunspace']) { $rs = $State.EeRunspace; $State.EeRunspace = $null }
+    [void]$State.EeHung.Add([pscustomobject]@{ Shell = $job.Shell; Handle = $job.Handle; Runspace = $rs })
+    $State.EeJob = $null
+    $w = $State.EeWatch
+    $w.handled = $true; $w.endedAt = $NowMs; $w.tookMs = [long]$ran
+    $w.lastResult = [pscustomobject]@{ ok = $false; problem = ('The reading of EE.log ran for {0} s without ending and was stopped; the next one starts afresh.' -f [int]($ran / 1000)) }
+    Write-Host "EE.log: $($w.lastResult.problem)"
+    return $true
+}
+
 function Update-PantheonEeLogWatch {
     # When EE.log reading is on and the log changed, reads it again for the session records: at once at the moments
     # that must not wait (Get-PantheonEeLogReadMoment), otherwise once the wait is over (Get-PantheonEeLogReadEvery).
@@ -1637,6 +1724,8 @@ function Update-PantheonEeLogWatch {
         # (2026-12-15) The reading's shell and runspace are let go now, not when the next reading starts.
         try { $State.EeJob.Shell.Dispose() } catch { }
     }
+    # (2026-12-18, wave C [68]) A reading that does not end is stopped after Get-PantheonEeReadMaxMs (Test-PantheonEeJobHung).
+    [void](Test-PantheonEeJobHung -State $State -NowMs $now)
     if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { return }
     $path = Get-PantheonEeLogPath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $w.found = $false; return }
@@ -3662,6 +3751,8 @@ function Start-PantheonHelper {
         AccountJob = $null
         Connect    = $null
         EeJob      = $null
+        EeRunspace = $null   # (2026-12-18, wave C [67]) the kept runspace the EE.log readings run in (Get-PantheonEeReader)
+        EeHung     = (New-Object System.Collections.ArrayList)   # (2026-12-18, wave C [68]) readings stopped as hung, let go once they end
         Live       = $null
         LogWatch   = $null   # (2026-12-12) the EE.log watcher, dev builds only (Pantheon.LogWatch.psm1)
         EeWatch    = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null
@@ -3815,7 +3906,15 @@ function Start-PantheonHelper {
         if ($state.DataJob) { try { if (-not $state.DataJob.Handle.IsCompleted) { $state.DataJob.Shell.Stop() }; $state.DataJob.Shell.Dispose() } catch { } }
         if ($state.AccountJob) { try { if (-not $state.AccountJob.Handle.IsCompleted) { $state.AccountJob.Shell.Stop() }; $state.AccountJob.Shell.Dispose() } catch { } }
         if ($state.Connect) { try { Stop-PantheonConnect -Settings $state.Settings -State $state } catch { } }  # close an open login, wipe its throwaway profile
-        if ($state.EeJob) { try { if (-not $state.EeJob.Handle.IsCompleted) { $state.EeJob.Shell.Stop() }; $state.EeJob.Shell.Dispose() } catch { } }
+        # (2026-12-18, wave C [68]) A reading still running is told to stop and given 3 s; one that does not end then
+        # (a hung one) is left behind rather than holding the helper's stop, which Stop() would.
+        if ($state.EeJob) {
+            try {
+                if (-not $state.EeJob.Handle.IsCompleted) { [void]$state.EeJob.Shell.BeginStop($null, $null); [void]$state.EeJob.Handle.AsyncWaitHandle.WaitOne(3000) }
+                if ($state.EeJob.Handle.IsCompleted) { $state.EeJob.Shell.Dispose(); if ($state.PSObject.Properties['EeRunspace'] -and $state.EeRunspace) { $state.EeRunspace.Dispose() } }
+            } catch { }
+        } elseif ($state.PSObject.Properties['EeRunspace'] -and $state.EeRunspace) { try { $state.EeRunspace.Dispose() } catch { } }
+        if ($state.PSObject.Properties['EeHung']) { foreach ($h in @($state.EeHung)) { try { if ($h.Handle.IsCompleted) { $h.Shell.Dispose(); if ($h.Runspace) { $h.Runspace.Dispose() } } } catch { } } }
         if ($state.NewsJob) { try { if (-not $state.NewsJob.Handle.IsCompleted) { $state.NewsJob.Shell.Stop() }; $state.NewsJob.Shell.Dispose() } catch { } }
         if ($state.VideosJob) { try { if (-not $state.VideosJob.Handle.IsCompleted) { $state.VideosJob.Shell.Stop() }; $state.VideosJob.Shell.Dispose() } catch { } }
         if ($state.WatchJob) { try { if (-not $state.WatchJob.Handle.IsCompleted) { $state.WatchJob.Shell.Stop() }; $state.WatchJob.Shell.Dispose() } catch { } }
@@ -3832,4 +3931,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Save-PantheonDuviriSeen, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Save-PantheonDuviriSeen, Start-PantheonEeJob, Test-PantheonEeJobHung, Get-PantheonEeReadMaxMs, Get-PantheonEeReader, Get-PantheonModuleFilesStamp, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

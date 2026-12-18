@@ -681,10 +681,32 @@ namespace Pantheon {
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the siphon rings (drawing)' -Err $_ }
             finally { Clear-PantheonOverlayBag -Bag $ringBag }
         })
+        # (2026-12-18, wave C [71]) What the overlay holds besides its windows is freed when it stops (the fonts, the
+        # booster icons, pictures the helper is done with), not left to the GC. A picture the helper is done with
+        # (Box.Retired, Add-PantheonOverlayRetired) is freed here, on the overlay's own thread, once neither the Joker
+        # box nor the helper's latest Box.Joker shows it.
+        $freeHeld = {
+            foreach ($fb in @($fontBox, $gaugeBox, $rainBox, $ringBox, $lifeBox, $jokerBox, $boostBox, $killBox, $popBox)) {
+                foreach ($fk in 'font', 'small', 'big') { if ($fb -and $fb.Contains($fk) -and $fb[$fk]) { try { $fb[$fk].Dispose() } catch { }; $fb[$fk] = $null } }
+            }
+            foreach ($im in @($boostBox.imgs.Values)) { if ($im) { try { $im.Dispose() } catch { } } }
+            $boostBox.imgs.Clear()
+            foreach ($im in @($Box.Retired.ToArray())) { try { $im.Dispose() } catch { } }
+            $Box.Retired.Clear()
+        }
+        $freeRetired = {
+            $shown = $Box.Joker
+            foreach ($im in @($Box.Retired.ToArray())) {
+                if ([object]::ReferenceEquals($im, $jokerBox.img) -or ($shown -and [object]::ReferenceEquals($im, $shown['img']))) { continue }
+                try { $im.Dispose() } catch { }
+                $Box.Retired.Remove($im)
+            }
+        }
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); $popTimer.Stop(); $pop.Close(); $pop.Dispose(); $rainG.Close(); $rainG.Dispose(); $life.Close(); $life.Dispose(); $boostF.Close(); $boostF.Dispose(); $killF.Close(); $killF.Dispose(); $trailF.Close(); $trailF.Dispose(); $rings.Close(); $rings.Dispose(); $gauge.Close(); $gauge.Dispose(); $joker.Close(); $joker.Dispose(); $panel.Close(); $panel.Dispose(); $form.Close(); $form.Dispose(); & $freeHeld; [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Retired.Count) { try { & $freeRetired } catch { } }
             # (2026-12-12) A window of the overlay minimized (show desktop, minimize all) stays minimized when shown again:
             # the owner saw two blank bars at the bottom left of the game and no cryopod ring. Put each back at once.
             try { foreach ($of in @($form, $panel, $gauge, $rainG, $rings, $life, $joker, $pop, $boostF, $killF, $trailF)) { if ($of -and $of.WindowState -ne [System.Windows.Forms.FormWindowState]::Normal) { $of.WindowState = [System.Windows.Forms.FormWindowState]::Normal } } }
@@ -905,7 +927,13 @@ namespace Pantheon {
                             if ($ip -and -not $boostBox.imgs.ContainsKey($ip)) {
                                 # Read once into memory (the file is not held open); none when it cannot be read: the two letters instead.
                                 $boostBox.imgs[$ip] = $null
-                                try { if ([System.IO.File]::Exists($ip)) { $ms = New-Object System.IO.MemoryStream (, [System.IO.File]::ReadAllBytes($ip)); $boostBox.imgs[$ip] = New-Object System.Drawing.Bitmap $ms } } catch { }
+                                # (2026-12-18, wave C [71]) A copy of its own, so the stream it was read from is closed at once.
+                                try {
+                                    if ([System.IO.File]::Exists($ip)) {
+                                        $ms = New-Object System.IO.MemoryStream (, [System.IO.File]::ReadAllBytes($ip))
+                                        try { $tmp = New-Object System.Drawing.Bitmap $ms; try { $boostBox.imgs[$ip] = New-Object System.Drawing.Bitmap $tmp } finally { $tmp.Dispose() } } finally { $ms.Dispose() }
+                                    }
+                                } catch { }
                             }
                         }
                         # At the right edge from row 440, one circle and its time every 76 (fitted) rows.
@@ -1042,6 +1070,7 @@ function Start-PantheonOverlay {
     # Handle } or throws when it did not come up.
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Showing = 0; Area = $null; Panel = @(); PanelAt = $null; Gauge = $null; GaugeAt = $null; Rain = $null; RainAt = $null; Siphons = @(); SiphonsAt = $null; LifeLeft = $null; LifeLeftAt = $null; Kills = $null; KillsAt = $null; KillsShown = $false; Trail = $null; TrailAt = $null; Joker = $null; JokerAt = $null; JokerRect = $null; Boosts = @(); BoostsAt = $null; Beat = $null; RingsShown = $false; LifeShown = $false; Told = $null; FaultSeen = @{}; Snap = $null; Snapped = $null
         Faults = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
+        Retired = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))   # (2026-12-18, wave C [71]) pictures the helper is done with
         Queue = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
@@ -1075,6 +1104,19 @@ function Stop-PantheonOverlay {
     while (-not $Overlay.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     try { if (-not $Overlay.Handle.IsCompleted) { $Overlay.Shell.Stop() } } catch { }
     try { $Overlay.Shell.Dispose(); $Overlay.Runspace.Dispose() } catch { }
+}
+
+function Add-PantheonOverlayRetired {
+    # (2026-12-18, wave C [71]) A picture the helper is done with (a Joker code replaced or ended): handed to the
+    # overlay's thread, which frees it once it no longer shows it; with no overlay running, freed at once. Freeing it
+    # here could pull it from under a drawing on the overlay's thread.
+    param($Overlay, $Image)
+    if (-not $Image) { return }
+    if ($Overlay -and -not $Overlay.Box.Ended -and -not $Overlay.Box.Stop -and $Overlay.Box.Contains('Retired')) {
+        if (-not $Overlay.Box.Retired.Contains($Image)) { [void]$Overlay.Box.Retired.Add($Image) }
+        return
+    }
+    try { $Image.Dispose() } catch { }
 }
 
 function Read-PantheonOverlayErrors {
@@ -1124,4 +1166,4 @@ function Get-PantheonOverlayToasts {
     return $out
 }
 
-Export-ModuleMember -Function Start-PantheonOverlay, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey
+Export-ModuleMember -Function Start-PantheonOverlay, Add-PantheonOverlayRetired, Format-PantheonOverlayBoostTime, Get-PantheonOverlayBoostFit, New-PantheonOverlayBrush, New-PantheonOverlayPen, New-PantheonOverlayFormat, Clear-PantheonOverlayBag, Stop-PantheonOverlay, Get-PantheonOverlayToasts, Get-PantheonOverlayRects, Read-PantheonOverlayErrors, Resolve-PantheonOverlayClocks, Get-PantheonOverlayGaugeKey

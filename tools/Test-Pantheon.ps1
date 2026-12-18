@@ -6617,6 +6617,68 @@ info={
         (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 0 -EndedAt 0 -EveryMs 600000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and
         (Test-PantheonEeLogReadNow -NowMs 125000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 90000 -EndedAt 0 -EveryMs 30000) -and
         (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 600000 -Due $true) }
+    # (2026-12-18, wave C [67] [68] [71]) The readings of EE.log for the session records run in one kept runspace, the
+    # module imported there once (and again only when a module file changes); a reading that does not end is stopped
+    # after a time without waiting for it, and the next one starts in a new runspace. A picture the helper is done with
+    # goes to the overlay's thread to be freed, or is freed at once with no overlay.
+    $wcSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'wavec-reader'); ConfigRoot = (Join-Path $scratch 'wavec-reader-config') }
+    $wcState = [pscustomobject]@{ Settings = $wcSet; EeJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList)
+        EeWatch = [pscustomobject]@{ handled = $true; endedAt = [long]0; tookMs = [long]0; lastResult = $null } }
+    $wcRuns = @()
+    for ($wcI = 0; $wcI -lt 2; $wcI++) {
+        [void](Start-PantheonEeJob -State $wcState)
+        [void]$wcState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
+        $wcRuns += [pscustomobject]@{ rs = $wcState.EeRunspace; state = [string]$wcState.EeJob.Box.state; problem = [string]$wcState.EeJob.Box.result.problem }
+        try { $wcState.EeJob.Shell.Dispose() } catch { }
+    }
+    $wcAsk = [powershell]::Create(); $wcAsk.Runspace = $wcState.EeRunspace
+    $wcStamp = @($wcAsk.AddScript('$global:PantheonEeReaderStamp').Invoke())[0]; $wcAsk.Dispose()
+    Test-Check 'Helper (2026-12-18, wave C): two readings of EE.log run in the same kept runspace, the module imported there once for the module files as they are' {
+        $wcRuns.Count -eq 2 -and $wcRuns[0].state -eq 'done' -and $wcRuns[1].state -eq 'done' -and [object]::ReferenceEquals($wcRuns[0].rs, $wcRuns[1].rs) -and
+            $wcRuns[0].rs.RunspaceStateInfo.State -eq 'Opened' -and $wcStamp -and $wcStamp -ceq (Get-PantheonModuleFilesStamp)
+    }
+    $wcNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $wcRs = $wcState.EeRunspace
+    $wcShell = [powershell]::Create(); $wcShell.Runspace = $wcRs; [void]$wcShell.AddScript('Start-Sleep -Seconds 60')
+    $wcState.EeJob = [pscustomobject]@{ Shell = $wcShell; Handle = $wcShell.BeginInvoke(); Box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = ($wcNow - 1000); result = $null }) }
+    $wcYoung = Test-PantheonEeJobHung -State $wcState -NowMs $wcNow
+    $wcState.EeJob.Box.startedAt = $wcNow - 700000
+    $wcSw = [Diagnostics.Stopwatch]::StartNew()
+    $wcStopped = Test-PantheonEeJobHung -State $wcState -NowMs $wcNow
+    $wcAskMs = $wcSw.ElapsedMilliseconds
+    $wcSetAside = @($wcState.EeHung).Count
+    $wcEnded = $wcShell.InvocationStateInfo.State -in 'Stopped', 'Stopping' -or $wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
+    [void]$wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
+    [void](Test-PantheonEeJobHung -State $wcState -NowMs $wcNow)
+    [void](Start-PantheonEeJob -State $wcState); [void]$wcState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
+    $wcAfter = [string]$wcState.EeJob.Box.state
+    Test-Check 'Helper (2026-12-18, wave C): a reading of EE.log that runs past its time is stopped without waiting for it, set aside and let go once it ends; the next one runs in a new runspace' {
+        -not $wcYoung -and $wcStopped -and $wcAskMs -lt 2000 -and $wcSetAside -eq 1 -and $wcEnded -and @($wcState.EeHung).Count -eq 0 -and
+            $wcState.EeWatch.lastResult.ok -eq $false -and [string]$wcState.EeWatch.lastResult.problem -match 'without ending' -and $wcState.EeWatch.handled -and
+            $wcAfter -eq 'done' -and -not [object]::ReferenceEquals($wcState.EeRunspace, $wcRs) -and $wcRs.RunspaceStateInfo.State -ne 'Opened'
+    }
+    try { $wcState.EeJob.Shell.Dispose(); $wcState.EeRunspace.Dispose() } catch { }
+    $wcWas = $env:PANTHEON_EELOG_MAX_MS
+    $env:PANTHEON_EELOG_MAX_MS = ''; $wcMax0 = Get-PantheonEeReadMaxMs
+    $env:PANTHEON_EELOG_MAX_MS = '5000'; $wcMax1 = Get-PantheonEeReadMaxMs
+    $env:PANTHEON_EELOG_MAX_MS = 'soon'; $wcMax2 = Get-PantheonEeReadMaxMs
+    $env:PANTHEON_EELOG_MAX_MS = $wcWas
+    Test-Check 'Helper (2026-12-18, wave C): a reading may run 10 minutes; PANTHEON_EELOG_MAX_MS sets another time, a word is not one' { $wcMax0 -eq 600000 -and $wcMax1 -eq 5000 -and $wcMax2 -eq 600000 }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
+    $wcBmp = New-Object System.Drawing.Bitmap 4, 4
+    Add-PantheonOverlayRetired -Overlay $null -Image $wcBmp
+    $wcFreed = $false; try { [void]$wcBmp.GetPixel(0, 0) } catch { $wcFreed = $true }
+    $wcOv = [pscustomobject]@{ Box = [hashtable]::Synchronized(@{ Ended = $false; Stop = $false; Retired = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) }) }
+    $wcBmp2 = New-Object System.Drawing.Bitmap 4, 4
+    Add-PantheonOverlayRetired -Overlay $wcOv -Image $wcBmp2; Add-PantheonOverlayRetired -Overlay $wcOv -Image $wcBmp2
+    $wcHanded = $wcOv.Box.Retired.Count -eq 1 -and $wcBmp2.Width -eq 4
+    $wcOv.Box.Ended = $true; $wcBmp3 = New-Object System.Drawing.Bitmap 4, 4; Add-PantheonOverlayRetired -Overlay $wcOv -Image $wcBmp3
+    $wcFreed3 = $false; try { [void]$wcBmp3.GetPixel(0, 0) } catch { $wcFreed3 = $true }
+    $wcBmp2.Dispose()   # (a freed picture's properties read as empty in PowerShell, so the checks call a method of it)
+    $wcOvText = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1'))
+    Test-Check 'Overlay (2026-12-18, wave C): a picture the helper is done with is handed to a running overlay once, and freed at once with none or one that ended; the overlay frees its fonts, icons and those pictures when it stops' {
+        $wcFreed -and $wcHanded -and $wcFreed3 -and $wcOvText.Contains('& $freeHeld; [System.Windows.Forms.Application]::ExitThread()') -and $wcOvText.Contains('if ($Box.Retired.Count) { try { & $freeRetired } catch { } }')
+    }
     Test-Check 'Helper (2026-12-15): the records are wanted at once when a mission has its outcome, and again at the first place after it; not while one is played, nor with no mission yet' {
         $null -eq (Get-PantheonEeLogReadMoment -Activity @{ kind = 'mission'; startedAt = 5000; outcome = $null }) -and
         (Get-PantheonEeLogReadMoment -Activity @{ kind = 'mission'; startedAt = 5000; outcome = 'succeeded' } -LastMission 5000) -eq 'outcome|5000' -and
@@ -7306,6 +7368,14 @@ info={
         (Get-PantheonLiveLineRule -Line '1.0 Game [Info]: something was downed by nothing today') -eq 'miss:down' -and
         (Get-PantheonLiveLineRule -Line '1.0 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!') -eq 'mode:ptVuln' -and
         $null -eq (Get-PantheonLiveLineRule -Line '1.0 Sys [Info]: nothing reads this')
+    }
+    Test-Check 'Log watcher (2026-12-18, wave C): what the catalog says of a type is looked up once and kept; the lines are sorted as before' {
+        $cw = New-PantheonLogWatchState -Root (Join-Path $scratch 'wavec-logwatch') -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+        $cl = @('1.0 Sys [Info]: a made-up line nothing reads 1', '2.0 Sys [Info]: a made-up line nothing reads 2')
+        Add-PantheonLogWatchLines -Watch $cw -Lines $cl -NowMs 1 -Names @()
+        $ct = ConvertTo-PantheonLogWatchType -Line $cl[0] -Names @()
+        $cw['catalogOf'].ContainsKey($ct) -and $cw['catalogOf'][$ct] -ceq [string](Get-PantheonLogWatchCatalogStatus -Catalog $cw.catalog -Type $ct) -and
+            $cw.types[$ct].count -eq 2 -and $cw.types[$ct].status -eq 'unknown' -and [object]::ReferenceEquals($cw['catalogFor'], $cw.catalog)
     }
     $lwRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-logwatch-' + [guid]::NewGuid().ToString('N'))
     $lwLive = New-PantheonLiveState -Path 'none'; $lwLive.watchBuffer = New-Object System.Collections.Generic.List[string]

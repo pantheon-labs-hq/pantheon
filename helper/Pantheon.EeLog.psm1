@@ -1870,7 +1870,11 @@ function Save-PantheonEeSession {
         bounties = @(Get-PantheonEeField $Session 'bounties' | Where-Object { $_ }) }   # s59: the bounties' stages (also on their missions as `jobs`)
     # ConvertTo-Json, not the .NET serializer: pipeline output here is wrapped in PSObject, which that one cannot write.
     # (s59) Depth 10: a Recall's finale rounds and their bosses sit eight levels down (record, activities, tau, finale, rounds).
-    Write-PantheonJsonFile -Path (Join-Path $dir ([string]$Session.startedAt + '.json')) -Json ($record | ConvertTo-Json -Depth 10 -Compress)
+    $sessionPath = Join-Path $dir ([string]$Session.startedAt + '.json')
+    Write-PantheonJsonFile -Path $sessionPath -Json ($record | ConvertTo-Json -Depth 10 -Compress)
+    # (2026-12-18, wave C) A session read by today's parser is not taken apart again to see so (Update-PantheonEeReread).
+    $pv = Get-PantheonEeField $Session 'parserVersion'
+    if ($null -ne $pv -and [int]$pv -ge $script:EeParserVersion) { Set-PantheonEeSessionCurrent -Path $sessionPath }
     $evDir = Get-PantheonEeEvidenceDir -Settings $Settings
     if ($Evidence) {
         if (-not (Test-Path -LiteralPath $evDir)) { New-Item -ItemType Directory -Path $evDir -Force | Out-Null }
@@ -1888,6 +1892,30 @@ function Save-PantheonEeSession {
     }
 }
 
+# (2026-12-18, wave C) Session files known to be read by today's parser: path -> the mark of their bytes as they were then
+# (Get-PantheonEeFileMark). Kept in this runspace (the helper's EE.log readings run in one kept runspace since that day).
+$script:EeSessionCurrent = @{}
+
+function Get-PantheonEeFileMark {
+    # A file's bytes as a mark (SHA-256), read through a stream so that no large buffer is made; $null when it cannot be
+    # read. The same mark, the same bytes, whatever its size and time of writing say.
+    param([string]$Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { return [Convert]::ToBase64String($sha.ComputeHash($fs)) } finally { $fs.Dispose() }
+    } catch { return $null } finally { $sha.Dispose() }
+}
+
+function Set-PantheonEeSessionCurrent {
+    # Notes a session file as read by today's parser, as its bytes are now (-Mark, or Get-PantheonEeFileMark).
+    param([string]$Path, [string]$Mark = '')
+    if (-not $Mark) { $Mark = Get-PantheonEeFileMark -Path $Path }
+    if (-not $Mark) { return }
+    if ($script:EeSessionCurrent.Count -ge 500) { $script:EeSessionCurrent.Clear() }
+    $script:EeSessionCurrent[$Path] = $Mark
+}
+
 function Update-PantheonEeReread {
     # Layer 4: every kept session read by an older parser is read again from its evidence extract with today's
     # rules (the game overwrites EE.log at each start, so the extract is all that is left of it). What the extract
@@ -1896,6 +1924,20 @@ function Update-PantheonEeReread {
     $dir = Get-PantheonEeSessionsDir -Settings $Settings; $evDir = Get-PantheonEeEvidenceDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir) -or -not (Test-Path -LiteralPath $evDir)) { return 0 }
     $n = 0
+    # (2026-12-18, wave C) Which sessions an older parser read, first: a file known to be read by today's parser (by the
+    # mark of its bytes, Set-PantheonEeSessionCurrent) is not taken apart again. Until that day every reading of the log
+    # took every kept session file apart twice (fifty files, about 16 MB) to find none to read again.
+    $todo = New-Object System.Collections.ArrayList
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })) {
+        $mark = Get-PantheonEeFileMark -Path $f.FullName
+        if ($mark -and $script:EeSessionCurrent[$f.FullName] -ceq $mark) { continue }
+        $old = Read-PantheonJsonFile -Path $f.FullName
+        if (-not $old) { continue }
+        $ver = 1; $v = Get-PantheonEeField $old 'parserVersion'; if ($null -ne $v) { $ver = [int]$v }
+        if ($ver -ge $script:EeParserVersion) { if ($mark) { Set-PantheonEeSessionCurrent -Path $f.FullName -Mark $mark }; continue }
+        [void]$todo.Add([pscustomobject]@{ f = $f; old = $old })
+    }
+    if ($todo.Count -eq 0) { return 0 }
     # (s59) 0.1.32 saved a session with a Recall under the name of the last Prime met in it (the Primes overwrote the
     # player's name, fixed in parser 12), so it matched no account. Such a name (one of the session's own Primes) is
     # replaced by the name every other session agrees on; when they do not agree (more than one player on the PC),
@@ -1906,11 +1948,8 @@ function Update-PantheonEeReread {
     $named = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | ForEach-Object { Read-PantheonJsonFile -Path $_.FullName } | Where-Object { $_ } |
         Where-Object { $nm = [string](Get-PantheonEeField $_ 'displayName'); $nm -and (@(& $primeNames $_) -notcontains $nm) } | ForEach-Object { [string](Get-PantheonEeField $_ 'displayName') } | Sort-Object -Unique)
     if ($named.Count -eq 1) { $agreed = $named[0] }
-    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })) {
-        $old = Read-PantheonJsonFile -Path $f.FullName
-        if (-not $old) { continue }
-        $ver = 1; $v = Get-PantheonEeField $old 'parserVersion'; if ($null -ne $v) { $ver = [int]$v }
-        if ($ver -ge $script:EeParserVersion) { continue }
+    foreach ($t in $todo) {
+        $f = $t.f; $old = $t.old
         $evPath = Join-Path $evDir ($f.BaseName + '.txt')
         if (-not (Test-Path -LiteralPath $evPath)) { continue }
         $s = ConvertFrom-PantheonEeLog -Text ([IO.File]::ReadAllText($evPath, $script:EeUtf8))
