@@ -4723,7 +4723,7 @@ info={
     # (plan 55) The helper's own way to the movement trail, under its strict mode: the map matcher loads, a reader runs,
     # and with the setting off (the default) the helper stops it and lets the mission's trail go.
     $mtDir = Join-Path $scratch 'trail-helper'
-    $mtOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { `$ok = (Import-PantheonLiveVision) -and (Import-PantheonTrail); `$r = Start-PantheonTrailReader; `$st = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = '$mtDir\data'; ConfigRoot = '$mtDir\config' }; Live = `$null; Trail = `$r; Overlay = `$null }; Update-PantheonTrail -State `$st; `$env:PANTHEON_TRAIL = 'on'; `$st.Live = @{ offset = 0; fileLength = 0; escMenuAt = `$null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Survival' } }; Update-PantheonTrail -State `$st; `$b = `$st.Trail.Box; `$l1 = `$b.Level; `$st.Live.activity.levelLoads = 1; Update-PantheonTrail -State `$st; `$on = `$b.On -and `$b.Mission -eq '1000|Survival' -and `$l1 -eq 1 -and `$b.Level -eq 2; Stop-PantheonTrailReader -Reader `$st.Trail; 'loaded=' + `$ok + ' ready=' + `$r.Box.Ready + ' trip=' + (`$null -ne `$r.Box.Trip) + ' dropped=' + (`$null -ne `$b -and `$b -ne `$r.Box) + ' ended=' + `$r.Box.Ended + ' on=' + `$on }") 2>&1 | ForEach-Object { "$_" }) -join ' '
+    $mtOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { `$ok = (Import-PantheonLiveVision) -and (Import-PantheonTrail); `$r = Start-PantheonTrailReader; `$st = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = '$mtDir\data'; ConfigRoot = '$mtDir\config' }; Live = `$null; Trail = `$r; Overlay = `$null }; Update-PantheonTrail -State `$st; `$env:PANTHEON_TRAIL = 'on'; `$env:PANTHEON_NO_SCREEN = `$null; `$env:PANTHEON_TRAIL_BLIND = '1'; `$st.Overlay = [pscustomobject]@{ Box = [hashtable]::Synchronized(@{ Ended = `$false }) }; `$st.Live = @{ offset = 0; fileLength = 0; escMenuAt = `$null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Survival' } }; Update-PantheonTrail -State `$st; `$b = `$st.Trail.Box; `$l1 = `$b.Level; `$st.Live.activity.levelLoads = 1; Update-PantheonTrail -State `$st; `$on = `$b.On -and `$b.Mission -eq '1000|Survival' -and `$l1 -eq 1 -and `$b.Level -eq 2; Stop-PantheonTrailReader -Reader `$st.Trail; 'loaded=' + `$ok + ' ready=' + `$r.Box.Ready + ' trip=' + (`$null -ne `$r.Box.Trip) + ' dropped=' + (`$null -ne `$b -and `$b -ne `$r.Box) + ' ended=' + `$r.Box.Ended + ' on=' + `$on }") 2>&1 | ForEach-Object { "$_" }) -join ' '
     Test-Check 'Movement trail (plan 55): in the helper the map matcher loads and a reader starts; with the setting off the helper stops it and drops the trail; with it on in a mission a new reader looks, and a level load gives it a new map of the same mission' {
         if ($mtOut -notmatch 'loaded=True ready=True trip=True dropped=True ended=True on=True') { Write-Host "    $mtOut" }
         $mtOut -match 'loaded=True ready=True trip=True dropped=True ended=True on=True' }
@@ -7095,6 +7095,39 @@ info={
         (Invoke-TestRequest -Path '/api/views/delete' -Method 'POST' -Headers $auth -Body '{"id":"view00000001"}').Status -eq 404 -and
         (Invoke-TestRequest -Path '/api/views').Status -eq 401 -and (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Body (& $viewJson 'view00000003' 'x' '')).Status -eq 401
     }
+    # (plan 55, phase 3) Each mission's movement trail kept for Lachesis: three made-up missions of two levels saved with
+    # room for two (the oldest picture goes); the picture's path, start and end; the numbers; the pairing by start.
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Trail.psm1')
+    if (-not ('Pantheon.TrailMission' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonTrail.cs'))) -Language CSharp -ReferencedAssemblies System.Drawing, System.Core }
+    $tsSet = [pscustomobject]@{ DataRoot = $env:PANTHEON_HOME; ConfigRoot = $env:PANTHEON_CONFIG }
+    $tsMake = {
+        $t = New-Object Pantheon.TrailMission
+        $p = $t.Page('m'); foreach ($q in @(@(0, 0), @(40, 0), @(40, 30), @(80, 30))) { $p.AddBand($q[0], $q[1], $false) }
+        $p2 = $t.Page('m'); $p2.AddBand(0, 0, $false); $p2.AddBand(0, 50, $false)
+        $t.Look($true, 0, 0, 0, $false); $t.Look($true, 10, 0, 1000, $false); $t.Look($true, 10, 1, 1000, $false); $t.Look($false, 0, 0, 1500, $false)
+        , $t }
+    $tsAt = [long]1797000000000
+    $tsRows = foreach ($i in 0..2) { Save-PantheonTrailRecord -Settings $tsSet -Trip (& $tsMake) -Name 'Survival' -StartedAt ($tsAt + 100000 * $i) -Keep 2 }
+    $tsDir = Join-Path $env:PANTHEON_HOME 'trails'
+    $tsKept = @(Get-PantheonTrailRecords -Settings $tsSet)
+    $tsGone = -not (Test-Path -LiteralPath (Join-Path $tsDir "$tsAt.png")) -and (Test-Path -LiteralPath (Join-Path $tsDir "$($tsAt + 200000).png"))
+    $tsW = 0; $tsG = 0; $tsR = 0; $tsSize = 0
+    $tsImg = New-Object System.Drawing.Bitmap (Join-Path $tsDir "$($tsAt + 200000).png")
+    try { $tsSize = [math]::Max($tsImg.Width, $tsImg.Height); for ($y = 0; $y -lt $tsImg.Height; $y++) { for ($x = 0; $x -lt $tsImg.Width; $x++) { $c = $tsImg.GetPixel($x, $y)
+        if ($c.R -ge 225 -and $c.G -ge 225 -and $c.B -ge 225) { $tsW++ } elseif ($c.G -ge 180 -and $c.R -le 120) { $tsG++ } elseif ($c.R -ge 200 -and $c.G -le 110) { $tsR++ } } } }
+    finally { $tsImg.Dispose() }
+    $tsNear = (Invoke-TestRequest -Path "/api/trails?near=$($tsAt + 200000 + 60000)" -Headers $auth).Body | ConvertFrom-Json
+    $tsFar = (Invoke-TestRequest -Path "/api/trails?near=$($tsAt + 200000 + 600000)" -Headers $auth).Body | ConvertFrom-Json
+    $tsAll = (Invoke-TestRequest -Path '/api/trails' -Headers $auth).Body | ConvertFrom-Json
+    $tsPic = (Invoke-TestRequest -Path "/api/trails/picture?at=$($tsAt + 200000)" -Headers $auth).Body | ConvertFrom-Json
+    $tsCodes = @((Invoke-TestRequest -Path '/api/trails/picture?at=x' -Headers $auth).Status, (Invoke-TestRequest -Path "/api/trails/picture?at=$tsAt" -Headers $auth).Status, (Invoke-TestRequest -Path '/api/trails').Status) -join ','
+    $tsR0 = $tsKept[0]
+    Remove-Item -LiteralPath $tsDir -Recurse -Force -ErrorAction SilentlyContinue
+    Test-Check 'Movement trail (plan 55, phase 3): a mission''s trail is kept as a picture (each level a panel: the path, a green start, a red end) and its numbers; the last missions only; asked by a mission''s start, the nearest within 5 minutes' {
+        if ($tsW -lt 20 -or $tsG -lt 5 -or $tsR -lt 5 -or $tsCodes -ne '400,404,401') { Write-Host "    white $tsW, green $tsG, red $tsR, size $tsSize, codes $tsCodes" }
+        $tsKept.Count -eq 2 -and [long]$tsR0.startedAt -eq $tsAt + 200000 -and $tsGone -and $tsR0.levels -eq 2 -and $tsR0.distance -eq 160 -and $tsR0.movingS -eq 1 -and $tsR0.stillS -eq 1 -and $tsR0.lostS -eq 1 -and
+            $tsR0.looks -eq 4 -and $tsR0.fixed -eq 3 -and $tsSize -gt 0 -and $tsSize -le 480 -and $tsW -ge 20 -and $tsG -ge 5 -and $tsR -ge 5 -and
+            [long]$tsNear.trail.startedAt -eq $tsAt + 200000 -and $null -eq $tsFar.trail -and @($tsAll.trails).Count -eq 2 -and $tsPic.picture -like 'data:image/png;base64,*' -and $tsCodes -eq '400,404,401' }
     $realUsed = @([pscustomobject]@{ slot = 'SUIT_SLOT'; itemId = 'f'; xp = 6048 }, [pscustomobject]@{ slot = 'LONG_GUN_SLOT'; itemId = 'l'; xp = 2052 }, [pscustomobject]@{ slot = 'PISTOL_SLOT'; itemId = 'p'; xp = 2052 }, [pscustomobject]@{ slot = 'MELEE_SLOT'; itemId = 'm'; xp = 4266 })
     $ru = Get-PantheonMissionUsage -Used $realUsed
     Test-Check 'Usage: three weapons with an even split: pool 2052, melee kills 2214, the rest from abilities; the split is checked' { $ru.pool -eq 2052 -and $ru.weaponKills['m'] -eq 2214 -and $ru.weaponKills['l'] -eq 0 -and $ru.abilityOnly -eq 1782 -and $ru.checks.evenSplit -eq $true -and $ru.sharedPool -eq (2052 + 3 * 2052) }

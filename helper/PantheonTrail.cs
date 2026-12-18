@@ -13,6 +13,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
@@ -551,6 +552,15 @@ namespace Pantheon
             return o.ToArray();
         }
 
+        // The stitched map's mean high-pass at a point of the level's frame (NaN where nothing is known).
+        public float MeanAt(double lx, double ly)
+        {
+            if (!HasMap) return float.NaN;
+            int x = (int)Math.Floor(lx - OriginX), y = (int)Math.Floor(ly - OriginY);
+            if ((uint)x >= (uint)Size || (uint)y >= (uint)Size) return float.NaN;
+            return mean[y * Size + x];
+        }
+
         // The whole band in the map's frame: x, y pairs, a NaN pair between pieces (for the saved picture, phase 3).
         public float[] BandPoints()
         {
@@ -599,12 +609,101 @@ namespace Pantheon
 
         public TrailMatcher Page(string mission)
         {
-            if (mission != Mission) { Pages.Clear(); Mission = mission; }
+            if (mission != Mission) { Pages.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; }
             var m = new TrailMatcher();
             Pages.Add(m);
+            hasLast = false;
             return m;
         }
 
         public double Length { get { double s = 0; foreach (var p in Pages) s += p.BandLength; return s; } }
+
+        // ---- the mission's numbers (phase 3): each look counted with the time since the one before (at most 1 s) ----
+        public double MovingSpeed = 3;       // map pixels a second: slower is standing still
+        public double MovingMs, StillMs, LostMs;
+        public int Looks, Fixed;
+        double lastX, lastY; bool hasLast;
+
+        public void Look(bool ok, double x, double y, double dtMs, bool newPiece)
+        {
+            Looks++;
+            dtMs = Math.Max(0, Math.Min(1000, dtMs));
+            if (!ok) { LostMs += dtMs; return; }
+            Fixed++;
+            if (hasLast && !newPiece && dtMs > 0)
+            {
+                double v = Math.Sqrt((x - lastX) * (x - lastX) + (y - lastY) * (y - lastY)) * 1000.0 / dtMs;
+                if (v >= MovingSpeed) MovingMs += dtMs; else StillMs += dtMs;
+            }
+            else LostMs += dtMs;
+            lastX = x; lastY = y; hasLast = true;
+        }
+
+        // ---- the mission's picture (phase 3): each level a panel, side by side: its stitched map as dim outlines, the
+        // path over it in white, a green dot where it starts and a red one where it ends. At most maxSide pixels. ----
+        public Bitmap Picture(int maxSide)
+        {
+            var used = new List<TrailMatcher>(); var boxes = new List<double[]>();
+            const double margin = 30;
+            foreach (var p in Pages)
+            {
+                var pts = p.BandPoints(); double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+                for (int i = 0; i + 1 < pts.Length; i += 2) { if (float.IsNaN(pts[i])) continue; x0 = Math.Min(x0, pts[i]); x1 = Math.Max(x1, pts[i]); y0 = Math.Min(y0, pts[i + 1]); y1 = Math.Max(y1, pts[i + 1]); }
+                if (x1 < x0) continue;
+                used.Add(p); boxes.Add(new[] { x0 - margin, y0 - margin, x1 + margin, y1 + margin });
+            }
+            if (used.Count == 0) return null;
+            const double gap = 8;
+            double totalW = -gap, maxH = 0;
+            foreach (var b in boxes) { totalW += (b[2] - b[0]) + gap; maxH = Math.Max(maxH, b[3] - b[1]); }
+            double k = Math.Min(2.0, Math.Max(1, maxSide) / Math.Max(totalW, maxH));
+            int w = Math.Max(1, (int)Math.Ceiling(totalW * k)), h = Math.Max(1, (int)Math.Ceiling(maxH * k));
+            var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+            var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            var px = new byte[d.Stride * h];
+            for (int i = 0; i < px.Length; i += 3) { px[i] = 24; px[i + 1] = 20; px[i + 2] = 18; }
+            double left = 0;
+            for (int j = 0; j < used.Count; j++)
+            {
+                var b = boxes[j]; int pw = (int)Math.Ceiling((b[2] - b[0]) * k), ph = (int)Math.Ceiling((b[3] - b[1]) * k), ox = (int)(left * k);
+                for (int y = 0; y < Math.Min(h, ph); y++) for (int x = 0; x < pw && ox + x < w; x++)
+                {
+                    float m = used[j].MeanAt(b[0] + x / k, b[1] + y / k); if (float.IsNaN(m)) continue;
+                    int v = (int)Math.Max(30, Math.Min(150, 34 + 3.5 * m));
+                    int i = y * d.Stride + (ox + x) * 3; px[i] = (byte)v; px[i + 1] = (byte)v; px[i + 2] = (byte)v;
+                }
+                left += (b[2] - b[0]) + gap;
+            }
+            Marshal.Copy(px, 0, d.Scan0, px.Length); bmp.UnlockBits(d);
+            using (var g = Graphics.FromImage(bmp))
+            using (var pen = new Pen(Color.FromArgb(240, 244, 248), (float)Math.Max(2, 3 * k)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var start = new SolidBrush(Color.FromArgb(70, 210, 110)))
+            using (var end = new SolidBrush(Color.FromArgb(235, 70, 70)))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                left = 0;
+                for (int j = 0; j < used.Count; j++)
+                {
+                    var b = boxes[j]; var pts = used[j].BandPoints(); var run = new List<PointF>();
+                    PointF? first = null, lastP = null;
+                    for (int i = 0; i <= pts.Length; i += 2)
+                    {
+                        bool brk = i >= pts.Length || float.IsNaN(pts[i]);
+                        if (!brk)
+                        {
+                            var q = new PointF((float)((left + pts[i] - b[0]) * k), (float)((pts[i + 1] - b[1]) * k));
+                            run.Add(q); if (first == null) first = q; lastP = q; continue;
+                        }
+                        if (run.Count >= 2) g.DrawLines(pen, run.ToArray());
+                        run.Clear();
+                    }
+                    float r = (float)Math.Max(3, 4 * k);
+                    if (first != null) g.FillEllipse(start, first.Value.X - r, first.Value.Y - r, 2 * r, 2 * r);
+                    if (lastP != null) g.FillEllipse(end, lastP.Value.X - r, lastP.Value.Y - r, 2 * r, 2 * r);
+                    left += (b[2] - b[0]) + gap;
+                }
+            }
+            return bmp;
+        }
     }
 }

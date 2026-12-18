@@ -276,6 +276,8 @@ td.cov-heat.cov-best { box-shadow: inset 0 0 0 2px var(--accent-hot); font-weigh
 
 /* Missions (Lachesis) in the new style (redesign, s57). */
 .lach-fact { font-size: var(--fs-1); }
+/* (plan 55, phase 3) The last mission's movement trail: its picture, at most its own size. */
+.lach-trail-picture { display: block; max-width: 100%; height: auto; margin-bottom: 4px; border-radius: 4px; image-rendering: auto; }
 .card.section .hero { margin-top: 6px; }
 .card.section .ch-bars, .card.section .ch-stack { max-width: none; }
 

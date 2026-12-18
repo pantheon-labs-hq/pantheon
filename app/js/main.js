@@ -2327,6 +2327,8 @@ function renderLachesis() {
   const lastCh = changeLines(last.changes, 20);
   const lastBoost = missionBoostCell(last, 'full');   // (s57) whether the haul was boosted, and by what
   if (lastBoost) lastRows.push(['Boosted', lastBoost]);
+  const lastTrail = typeof lachesisTrailRow === 'function' ? lachesisTrailRow(last) : null;   // (plan 55) where you went
+  if (lastTrail) lastRows.push(lastTrail);
   if (last.confidence && last.confidence !== 'no-snapshot') {
     lastRows.push([last.confidence === 'shared-window' ? 'Earned (together with the missions next to it)' : 'Earned', lastCh.gained.length ? changeChips(lastCh.gained, 20) : 'nothing']);
     if (last.notFromMission) lastRows.push(['Probably not from this mission', el('div', {}, el('ul', { class: 'plain' }, ...last.notFromMission.map(i => rewardCallItem(last, i, 'moved'))),

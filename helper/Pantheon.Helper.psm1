@@ -1290,7 +1290,8 @@ function Update-PantheonTrail {
     # Switched off: the reader stops and the mission's trail (kept only in its memory) goes with it. A pause (the Esc
     # menu, the ship between missions) only stops its looking.
     if (-not $wanted -and $State.Trail) { try { Stop-PantheonTrailReader -Reader $State.Trail } catch { }; $State.Trail = $null }
-    if (-not $on) { if ($State.Trail) { $State.Trail.Box.On = $false }; return }
+    # (phase 3) Not looking (the mission ended, a pause): what the mission's trail has new is saved for Lachesis.
+    if (-not $on) { if ($State.Trail) { $State.Trail.Box.On = $false; Save-PantheonTrailNow -State $State }; return }
     if (-not $State.Trail) {
         if (-not (Import-PantheonLiveVision) -or -not (Import-PantheonTrail)) { return }
         try { $State.Trail = Start-PantheonTrailReader } catch { Write-Host "Movement trail: $($_.Exception.Message)"; return }
@@ -1306,9 +1307,25 @@ function Update-PantheonTrail {
     # A new mission or a level load in it: a new map (the reader starts one when Level changes; the mission's earlier
     # levels keep theirs until another mission).
     $keys = Get-PantheonTrailKeys -Activity $a
-    if ($b['LevelKey'] -ne $keys.level) { $b.LevelKey = $keys.level; $b.Mission = $keys.mission; $b.Level = [int]$b.Level + 1 }
+    if ($b['LevelKey'] -ne $keys.level) {
+        # Another mission: the last one's trail is saved first (the reader drops it at the new one).
+        if ($b['Mission'] -and $b['Mission'] -ne $keys.mission) { Save-PantheonTrailNow -State $State; $b.SavedLooks = 0 }
+        $b.LevelKey = $keys.level; $b.Mission = $keys.mission; $b.MissionName = [string]$a['name']; $b.MissionAt = [long]$a['startedAt']; $b.Level = [int]$b.Level + 1
+    }
     $b.Colour = [string]$user.liveTrailColour
     $b.On = $true
+}
+
+function Save-PantheonTrailNow {
+    # (plan 55, phase 3) The mission's picture and numbers saved for Lachesis, when the trail has looks it has not
+    # saved yet (once at a pause or a mission's end, again if it goes on).
+    param($State)
+    $b = $State.Trail.Box
+    $trip = $b['Trip']
+    if (-not $trip -or $trip.Looks -le [int]$b['SavedLooks'] -or -not $b['MissionAt']) { return }
+    try { [void](Save-PantheonTrailRecord -Settings $State.Settings -Trip $trip -Name ([string]$b['MissionName']) -StartedAt ([long]$b['MissionAt'])) }
+    catch { Write-Host "Movement trail: the mission's picture was not saved: $($_.Exception.Message)" }
+    $b.SavedLooks = $trip.Looks
 }
 
 function Update-PantheonKillRate {
@@ -2700,6 +2717,24 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $result = Set-PantheonMissionCheckOk -Settings $State.Settings -Key ([string]$body.key) -Id ([string]$body.id) -Rule ([string]$body.rule) -Ok ($body.PSObject.Properties.Name -contains 'ok' -and $body.ok -eq $true) -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.error -eq 'Unknown account') { 404 } else { 400 }) -Data $result
+        }
+        '/api/trails' {
+            # (plan 55, phase 3) The missions' movement trails kept on this PC (their numbers), newest first; with
+            # ?near= (a mission's start, ms) only the trail of that mission (or none).
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $near = [long]0
+            if ($query['near'] -and [long]::TryParse([string]$query['near'], [ref]$near)) {
+                Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ trail = (Get-PantheonTrailRecordNear -Settings $State.Settings -At $near) })
+            } else { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ trails = @(Get-PantheonTrailRecords -Settings $State.Settings) }) }
+        }
+        '/api/trails/picture' {
+            # One kept mission's picture (?at= its start, ms), as a data: address for the page's image.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $at = [long]0
+            if (-not [long]::TryParse([string]$query['at'], [ref]$at) -or $at -le 0) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Give the mission''s start as at=' }; return }
+            $pic = Get-PantheonTrailPicture -Settings $State.Settings -StartedAt $at
+            if (-not $pic) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No picture kept for that mission' }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ at = $at; picture = $pic })
         }
         '/api/views' {
             # P3: the Lachesis explorer's saved views (views.json beside builds.json).
