@@ -107,7 +107,10 @@ function Invoke-PantheonVideosGet {
     if ($source) {
         $name = Get-PantheonVideosFixtureName -Url $Url
         $file = Join-Path $source $name
-        if (Test-Path -LiteralPath ($file + '.status')) { $result.status = [int]([IO.File]::ReadAllText($file + '.status').Trim()); $result.problem = 'refused' }
+        if (Test-Path -LiteralPath ($file + '.status')) {
+            $result.status = [int]([IO.File]::ReadAllText($file + '.status').Trim()); $result.problem = 'refused'
+            if (Test-Path -LiteralPath $file -PathType Leaf) { $result.text = [IO.File]::ReadAllText($file, $script:VidUtf8) }   # an error answer's body
+        }
         elseif (Test-Path -LiteralPath $file -PathType Leaf) { $result.status = 200; $result.text = [IO.File]::ReadAllText($file, $script:VidUtf8) }
         else { $result.status = 404; $result.problem = 'not found' }
         Write-PantheonVideosLog -Settings $Settings -Url ('file:' + $name) -Ok ($result.status -eq 200) -Bytes $result.text.Length -Problem $result.problem
@@ -134,7 +137,16 @@ function Invoke-PantheonVideosGet {
         } finally { $resp.Close() }
     } catch [System.Net.WebException] {
         $r = $_.Exception.Response
-        if ($r) { try { $result.status = [int]$r.StatusCode } catch { }; try { $r.Close() } catch { } }
+        if ($r) {
+            try { $result.status = [int]$r.StatusCode } catch { }
+            # (BH3-008) The error answer's body says why (a used-up quota, the API not switched on): read it, capped.
+            try {
+                $es = $r.GetResponseStream(); $eb = New-Object IO.MemoryStream; $ec = New-Object byte[] 16384
+                while (($en = $es.Read($ec, 0, $ec.Length)) -gt 0) { $eb.Write($ec, 0, $en); if ($eb.Length -gt 65536) { break } }
+                $result.text = $script:VidUtf8.GetString($eb.ToArray())
+            } catch { }
+            try { $r.Close() } catch { }
+        }
         $result.problem = $_.Exception.Message
     } catch { $result.problem = [string]$_.Exception.Message }
     Write-PantheonVideosLog -Settings $Settings -Url $logged -Ok ($result.status -eq 200) -Bytes $result.text.Length -Problem $result.problem
@@ -440,12 +452,17 @@ function Invoke-PantheonVideosApi {
     if ($answer.text) { try { $data = $answer.text | ConvertFrom-Json } catch { $data = $null } }
     $problem = ''
     if ($answer.status -ne 200) {
+        # (BH3-008) The reason from the error body: the classic errors[].reason and the newer details[].reason.
         $reason = ''
-        try { $reason = [string]@($data.error.errors)[0].reason } catch { $reason = '' }
+        $parts = @()
+        foreach ($f in 'errors', 'details') { try { $parts += @(@($data.error.$f) | ForEach-Object { [string]$_.reason }) } catch { } }
+        $reason = $parts -join ' '
         $problem = switch -Regex ($reason) {
-            'keyInvalid|badRequest' { 'YouTube refused the key: check it in "Your YouTube key"'; break }
-            'quotaExceeded|dailyLimitExceeded' { 'Your key''s daily allowance at YouTube is used up; Pantheon tries again tomorrow'; break }
-            'accessNotConfigured|forbidden|ipRefererBlocked|keyExpired' { 'YouTube refused the key (is the YouTube Data API v3 switched on for it?)'; break }
+            'quotaExceeded|dailyLimitExceeded|RATE_LIMIT_EXCEEDED|rateLimitExceeded' { 'Your key''s daily allowance at YouTube is used up; Pantheon tries again tomorrow'; break }
+            'accessNotConfigured|SERVICE_DISABLED' { 'YouTube refused the key because the YouTube Data API v3 is not switched on for it: switch it on in Google Cloud (see "Your YouTube key")'; break }
+            'keyInvalid|API_KEY_INVALID|keyExpired|API_KEY_EXPIRED' { 'YouTube refused the key: check it in "Your YouTube key"'; break }
+            'ipRefererBlocked|API_KEY_.*_BLOCKED|forbidden' { 'YouTube refused the key because of its restrictions: in Google Cloud, allow it for the YouTube Data API v3 with no website or app limit'; break }
+            'badRequest' { 'YouTube refused the key: check it in "Your YouTube key"'; break }
             default { if ($answer.status -eq 400 -or $answer.status -eq 403) { 'YouTube refused the key: check it in "Your YouTube key"' } elseif ($answer.problem) { $answer.problem } else { 'HTTP ' + $answer.status } }
         }
     } elseif (-not $data) { $problem = 'YouTube''s answer was not understood' }

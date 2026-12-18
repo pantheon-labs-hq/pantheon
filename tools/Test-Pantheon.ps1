@@ -1023,6 +1023,16 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             [IO.File]::ReadAllText($b1Copies[0].FullName) -eq $bGood.Substring(0, 40) -and $b1R.ok -and $b1R.kept -eq $b1Copies[0].Name -and -not $b1R2.ok -and
             $b1After.damaged -eq '' -and @($b1After.channels).Count -eq 1 -and (Test-Path -LiteralPath $b1Copies[0].FullName)
     }
+    # BH3-008: the reason in an error answer's body is told (a used-up quota waits a day; the API not switched on).
+    [void](Set-PantheonVideosKey -Settings $vSet -Key 'AIzaFAKE-made-up-quota-key-00000000000')
+    $b8Q = Update-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs ($vNow + 5 * 3600000)
+    $b8QWait = (Get-PantheonVideosChannelKept -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01').backoffUntil - ($vNow + 5 * 3600000)
+    [void](Set-PantheonVideosKey -Settings $vSet -Key 'AIzaFAKE-made-up-noapi-key-00000000000')
+    $b8N = Update-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs ($vNow + 5 * 3600000)
+    [void](Set-PantheonVideosKey -Settings $vSet -Key $vKey)
+    Test-Check 'videos BH3-008: an error answer''s reason is read: a used-up quota says so and waits 24 hours; a key without the YouTube Data API switched on says to switch it on' {
+        $b8Q.problem -match 'allowance' -and $b8Q.problem -notmatch 'refused' -and $b8QWait -eq 24 * 3600000 -and $b8N.problem -match 'not switched on' -and $b8N.problem -match 'refused the key'
+    }
     # Channel pictures (asked: "I want the youtube app to display channel icons and youtube video thumbnails"): from the
     # Data API with the key, 50 channels a request, YouTube's picture server only, asked again after a week, never
     # shown after 30 days; without a key nothing is asked (the page draws initials).
