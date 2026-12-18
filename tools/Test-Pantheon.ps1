@@ -232,6 +232,48 @@ function Test-Check {
     Write-TestProgress -State 'running' -Last $Name
 }
 
+# (2026-12-18) One run at a time on this PC. Every run serves its helper on the same port, and a helper that finds the
+# port taken opens the Pantheon already there and stops (a shortcut clicked twice). A second run started during a first
+# one then read the first run's token from its page and tested the first run's helper: its settings, kept game version
+# and profile lookups came between the first run's own (checks 39, 50 and 230 failed in runs that changed none of
+# them), and its last step stopped that helper. So a run waits here for any other run of this script to end, then for
+# the port to be free (a run of an older copy of this script, or anything else, may hold it); it never tests a helper
+# it did not start.
+function Test-TestPortBusy {
+    param([int]$Port)
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $attempt = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        if (-not $attempt.AsyncWaitHandle.WaitOne(1000)) { return $false }
+        $client.EndConnect($attempt)
+        return $true
+    } catch { return $false } finally { $client.Close() }
+}
+$suiteLock = New-Object System.Threading.Mutex($false, "Local\Pantheon.TestSuite.$testPort")
+$suiteLockHeld = $false
+try { $suiteLockHeld = $suiteLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true }
+if (-not $suiteLockHeld) {
+    Write-Output 'Another Pantheon test run is going on this PC: waiting for it to end (up to an hour).'
+    Write-TestProgress -State 'running' -Last 'waiting for another test run on this PC to end'
+    try { $suiteLockHeld = $suiteLock.WaitOne(3600000) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true }
+}
+$portWaitUntil = [DateTimeOffset]::UtcNow.AddMinutes(15)
+$portSaid = $false
+while ($suiteLockHeld -and (Test-TestPortBusy -Port $testPort) -and [DateTimeOffset]::UtcNow -lt $portWaitUntil) {
+    if (-not $portSaid) { Write-Output "Port $testPort is in use (another test run, or a helper left running): waiting for it to be free (up to 15 minutes)."; $portSaid = $true }
+    Start-Sleep -Seconds 2
+}
+if (-not $suiteLockHeld -or (Test-TestPortBusy -Port $testPort)) {
+    $why = $(if (-not $suiteLockHeld) { 'another test run on this PC did not end within an hour' } else { "port $testPort stayed in use" })
+    Write-TestProgress -State 'stopped' -Last "not run: $why"
+    Write-Output "Not run: $why. No check was made."
+    if ($suiteLockHeld) { $suiteLock.ReleaseMutex() }
+    $suiteLock.Dispose()
+    exit 1
+}
+# The run's clock starts once it has the PC to itself (the progress file's time left would count the wait).
+$script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+
 $modulePath = Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'
 $runner = [powershell]::Create()
 [void]$runner.AddScript("Import-Module '$modulePath' -Force; Start-PantheonHelper")
@@ -243,7 +285,12 @@ try {
         Start-Sleep -Milliseconds 100
         try { $up = ((Invoke-TestRequest -Path '/').Status -eq 200) } catch { }
     }
-    Test-Check 'helper starts and serves the page' { $up }
+    # The page that answers is this run's own helper only while that helper still runs (one that found the port taken
+    # has already returned). Anything else ends the run here rather than testing another run's helper.
+    Start-Sleep -Milliseconds 300
+    $ownHelper = $up -and -not $handle.IsCompleted
+    Test-Check 'helper starts and serves the page (this run''s own helper, not one already on the port)' { $ownHelper }
+    if (-not $ownHelper) { throw "The page on port $testPort is not this run's helper; no further check was made." }
 
     $page = Invoke-TestRequest -Path '/'
     $tokenMatch = [regex]::Match($page.Body, 'name="pantheon-token" content="([0-9a-f]{64})"')
@@ -9528,6 +9575,8 @@ info={
 } finally {
     if (-not $handle.IsCompleted) { $runner.Stop() }
     $runner.Dispose()
+    try { $suiteLock.ReleaseMutex() } catch { }
+    $suiteLock.Dispose()
     foreach ($name in 'PANTHEON_HOME', 'PANTHEON_CONFIG', 'PANTHEON_WORLDSTATE', 'PANTHEON_NTFY', 'PANTHEON_PORT', 'PANTHEON_NO_BROWSER', 'PANTHEON_DRYRUN', 'PANTHEON_NO_AUTODATA', 'PANTHEON_PICTURE_BASE', 'PANTHEON_WIKIICON_BASE', 'PANTHEON_EXPORT_INDEX', 'PANTHEON_EXPORT_BASE', 'PANTHEON_EXPORT_WANT', 'PANTHEON_DROPS_BASE', 'PANTHEON_ALECA_FILE', 'PANTHEON_PROFILE_SOURCE', 'PANTHEON_PROFILE_GAP_MS', 'PANTHEON_CONNECT_COOKIES', 'PANTHEON_EELOG', 'PANTHEON_EELOG_EVERY_MS', 'PANTHEON_WARFRAME_LOGS', 'PANTHEON_UPDATER', 'PANTHEON_NO_SCREEN', 'PANTHEON_APPUPDATE', 'PANTHEON_DE_DROPS', 'PANTHEON_NEWS_SOURCE', 'PANTHEON_NEWS_GAP_MS', 'PANTHEON_NEWS_AUTO', 'PANTHEON_NO_TRAY', 'PANTHEON_WATCH', 'PANTHEON_SHORTCUT_DESKTOP', 'PANTHEON_SHORTCUT_STARTMENU', 'PANTHEON_SHORTCUT_TASKBAR', 'PANTHEON_WIKI') {
         Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue
     }
