@@ -1651,6 +1651,26 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $trFar1 = $trM.Locate($trPts, 0, 0, 0, $true); $trStay = ($trM.X -eq $trX0)
     $trM.WideRatio = $trBar
     $trFar2 = $trM.Locate($trPts, 0, 0, 0, $true)
+    # (2026-12-18, the owner: "The map trail isn't working.") A map begun from a mission's arrival scene (a made-up
+    # sky with one dark shape, no map in it) is never matched by the real map's crops after it; a fresh map (TrailMission.Reseed,
+    # which the reader asks for after 3 s lost) finds them all. A page that never got going is replaced, a real one kept.
+    $trRsCrop = { param([int]$i) $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::Black)
+        $g.TranslateTransform(80, 80); $g.RotateTransform(-2 * $i); $g.TranslateTransform(-(150 + 4 * $i), -(150 - 2 * $i)); $g.DrawImage($trWorld, 0, 0, $trWorld.Width, $trWorld.Height); $g.Dispose(); $c }
+    $trNoise = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($trNoise)
+    $sky = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.Rectangle 0, 0, 160, 160), [System.Drawing.Color]::FromArgb(120, 160, 210), [System.Drawing.Color]::FromArgb(190, 210, 235), 90.0)
+    $g.FillRectangle($sky, 0, 0, 160, 160); $sky.Dispose(); $g.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(40, 40, 50))), 10, 40, 60, 40)
+    $g.Dispose()
+    $trRs = New-Object Pantheon.TrailMission; $trRm = $trRs.Page('made-up mission')
+    $trSeed = $trRm.Locate($trRm.Prepare($trNoise, 80, 80), 0, 0, 0, $true); $trNoise.Dispose()
+    $trStuck = 0; for ($i = 0; $i -le 5; $i++) { $c = & $trRsCrop $i; if ($trRm.Locate($trRm.Prepare($c, 80, 80), 0, 0, 0, $true).Ok) { $trStuck++ }; $c.Dispose() }
+    $trRm = $trRs.Reseed(10); $trAfter = $trRs.Pages.Count
+    $trFound = 0; for ($i = 0; $i -le 11; $i++) { $c = & $trRsCrop $i; if ($trRm.Locate($trRm.Prepare($c, 80, 80), 0, 0, 0, ($i -eq 0)).Ok) { $trFound++ }; $c.Dispose() }
+    [void]$trRs.Reseed(10)
+    Test-Check 'movement trail (2026-12-18): a map begun from the arrival scene is left after a loss for a fresh one, which finds the walk; a page that never got going is replaced, a real one kept' {
+        if (-not ($trStuck -eq 0 -and $trFound -eq 12)) { Write-Host "    seeded $($trSeed.Ok), stuck fixes $trStuck, after a fresh map $trFound of 12" }
+        $trSeed.Ok -and $trStuck -eq 0 -and $trAfter -eq 1 -and $trFound -eq 12 -and $trRs.Pages.Count -eq 2 -and $trRs.Reseeds -eq 2 }
     $trWorld.Dispose()
     Test-Check 'movement trail (2026-12-18): a whole-circle match under the far-match bar is refused and the pose kept; a clear one is taken' { -not $trFar1.Ok -and $trFar1.Wide -and $trFar1.Why -like 'a far match*' -and $trStay -and $trFar2.Ok -and $trFar2.Wide -and [math]::Abs($trFar2.Yaw - 22) -le 1.5 }
     # A crop with no map in it (the map hidden: a plain dark frame) gives no fix.

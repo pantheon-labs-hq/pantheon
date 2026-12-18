@@ -12,13 +12,13 @@
 #   set by the helper:  On (a mission is being played and the setting is on), Out (the overlay's Box: the short
 #                       trail is written there as Trail and TrailAt), Mission (the mission's key), Level (a number
 #                       the helper changes at each level load: a new map), Seconds (the short trail's length), Colour
-#                       (its line's), Stop. Get-PantheonTrailKeys makes Mission and the level's key from the activity.
+#                       (its line's), ReseedMs (lost this long: a fresh map), Stop. Get-PantheonTrailKeys makes Mission and the level's key from the activity.
 #   set here:           Ready, Ended, Error, Trip (a Pantheon.TrailMission: the mission's maps, one per level, each
 #                       with its band), Pose (@{ x; y; yaw; at; ok; score }), Recent (@(@(dx, dy, ageMs), ...):
 #                       the last Seconds of the current piece as offsets from the arrow in screen pixels, newest last),
 #                       RecentAt, Arrow (@(x, y) on the screen), Pieces (the latest pieces: lists of @(x, y, at) in
 #                       the level's map pixels, the last seconds only), BandLength (map pixels walked on this map),
-#                       Fixes, Misses, Ms (the last look's time), Why (the last miss).
+#                       Fixes, Misses, Ms (the last look's time), Why (the last miss), Reseeds (fresh maps begun after a loss).
 #   to the overlay:     Trail = @{ points (the short trail); band (the mission's trail in view: x, y pairs, NaN pairs
 #                       where it breaks); arrow; seconds }, TrailAt.
 
@@ -123,6 +123,13 @@ $script:TrailScript = {
                     if ($missSince -eq 0) { $missSince = $now }
                     # Lost for more than a moment: nothing drawn (the map may be hidden, or the place is unknown).
                     if ($now - $missSince -gt 600) { $Box.Recent = @() }
+                    # (2026-12-18) Lost for 3 s: a fresh map (TrailMission.Reseed; the map begun from a mission's arrival
+                    # scene was never left, and the trail stayed lost for whole missions).
+                    if ($now - $missSince -gt [int]$Box.ReseedMs) {
+                        $m = $trip.Reseed(10); $Box.Reseeds = $trip.Reseeds
+                        $pieces = New-Object System.Collections.ArrayList; $piece = $null; $last = $null; $prev = $null; $missSince = 0L
+                        $Box.Pieces = $pieces
+                    }
                 }
             } catch { $Box.Error = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
             $spent = [Environment]::TickCount - $t0
@@ -139,7 +146,7 @@ function Start-PantheonTrailReader {
     # Handle } or throws.
     param([int]$Rate = 5, [int]$Seconds = 10)
     if (-not ('Pantheon.TrailMatcher' -as [type]) -or -not ('Pantheon.Vision' -as [type])) { throw 'The trail reader needs the map matcher and the screen reader loaded first.' }
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Mission = ''; MissionName = ''; MissionAt = 0; SavedLooks = 0; Trip = $null; Seconds = $Seconds; Colour = 'cyan'; Rate = $Rate
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; ReseedMs = 3000; Reseeds = 0; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Mission = ''; MissionName = ''; MissionAt = 0; SavedLooks = 0; Trip = $null; Seconds = $Seconds; Colour = 'cyan'; Rate = $Rate
         Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Pieces = $null; BandLength = 0; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()

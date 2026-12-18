@@ -2860,8 +2860,12 @@ function Invoke-PantheonApi {
             $me.Dispose()
             # (2026-12-15) The reading of EE.log for the session records runs beside the helper's own steps: how long the
             # last one took, how long the next one waits by that, and whether one runs now.
+            # (2026-12-18) The movement trail reader, while it runs: how this mission's looks went (it was lost for whole
+            # missions and nothing showed it).
+            $trailNow = $null
+            if ($State.PSObject.Properties['Trail'] -and $State.Trail) { $tb = $State.Trail.Box; $tt = $tb['Trip']; $trailNow = [ordered]@{ on = [bool]$tb.On; looks = $(if ($tt) { $tt.Looks } else { 0 }); fixed = $(if ($tt) { $tt.Fixed } else { 0 }); reseeds = [int]$tb['Reseeds']; why = [string]$tb.Why; ms = $tb.Ms; error = [string]$tb.Error } }
             $records = [ordered]@{ tookMs = [long]$State.EeWatch.tookMs; everyMs = [long](Get-PantheonEeLogReadEvery -Live $State.Live -LastTookMs ([long]$State.EeWatch.tookMs)); reading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records })
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
         '/api/relic-reads' {

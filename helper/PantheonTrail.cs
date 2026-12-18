@@ -609,12 +609,28 @@ namespace Pantheon
 
         public TrailMatcher Page(string mission)
         {
-            if (mission != Mission) { Pages.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; }
+            if (mission != Mission) { Pages.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; Reseeds = 0; }
             var m = new TrailMatcher();
             Pages.Add(m);
             hasLast = false;
             return m;
         }
+
+        // (2026-12-18, the owner: "The map trail isn't working.") Lost for long on this map: a fresh map. A mission's
+        // first look comes while its arrival scene still shows (no map on the screen); a map begun from that never
+        // matches the real one, and every look after it missed for the whole mission (one fix in each of his missions).
+        // A page that never got going (fewer than junkFixes fixes) is replaced; a real one is kept (its band) and a new
+        // page follows it, as at a level load.
+        public TrailMatcher Reseed(int junkFixes)
+        {
+            if (Pages.Count > 0 && Current.Fixes < junkFixes) Pages.RemoveAt(Pages.Count - 1);
+            var m = new TrailMatcher();
+            Pages.Add(m);
+            hasLast = false;
+            Reseeds++;
+            return m;
+        }
+        public int Reseeds;
 
         public double Length { get { double s = 0; foreach (var p in Pages) s += p.BandLength; return s; } }
 
