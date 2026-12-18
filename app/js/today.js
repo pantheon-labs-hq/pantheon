@@ -45,6 +45,10 @@ function todayParts(tree) {
 const todayArrange = { on: false, drag: null, focus: null, said: '', pending: null, cache: null };
 let todayBuilds = null;      // the saved builds for the build of the day: null = not asked, false = being read, [..]
 let todayMastery = null;     // { cat, acct, m }: PantheonProgress.mastery, worked out once per catalogue and account
+// (Plan 56) Home's context card for the local AI: the widgets drawn last and the figures they drew (no names, no
+// account details: PantheonHomeLayout.card says what goes in), told when the assistant asks.
+const todayCard = { ids: [], facts: {}, arranging: false };
+if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('home', () => PantheonHomeLayout.card(todayCard.ids, todayCard.facts, todayCard.arranging));
 
 // The layout in use: the one being saved, else the settings' (cleaned once per text).
 function todayLayout() {
@@ -75,7 +79,7 @@ function todayData(again) {
   const memo = {}, once = (key, f) => (key in memo ? memo[key] : (memo[key] = f()));
   const now = Date.now();
   return {
-    now,
+    now, facts: {},
     // Kairos's checklist and the resets of the next 24 hours.
     kairos: () => once('kairos', () => {
       let list = null, timeline = [], world = null;
@@ -128,13 +132,14 @@ function todayTile(page, title, value, note, picture, valuePic, open) {
 
 const TODAY_WIDGETS = {
   // (Plan 52) Disagreements with DE's profile found by the daily check: only when there are any.
-  'de-check': () => (typeof deCheckLine === 'function' ? deCheckLine(true) : null),
+  'de-check': d => { const line = typeof deCheckLine === 'function' ? deCheckLine(true) : null; d.facts.deCheck = !!line; return line; },
   // (Plan 53) In late December and January: your year in review is ready.
   year: () => (typeof yearHomeLine === 'function' ? yearHomeLine() : null),
   done: d => {
     const C = PantheonCharts, k = d.kairos(), list = k.list, standing = d.standing();
     const ring = (done, total, label, colour, text) => C.scoreRing(done, total || 1, { label, size: 104, colour, digits: 0, text: text != null ? text : done + '/' + total });
     const used = standing ? Math.round((1 - standing.left / standing.cap) * 100) : 0;
+    if (list) { d.facts.done = [list.day.length - list.left.day, list.day.length]; d.facts.week = [list.week.length - list.left.week, list.week.length]; }
     return el('section', { class: 'hero-card today-rings today-click', role: 'group', 'aria-label': 'Done so far', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Done so far'),
       el('div', { class: 'today-ring-row' },
         ...(list ? [ring(list.day.length - list.left.day, list.day.length, 'Done today', 'var(--ok)'),
@@ -143,6 +148,7 @@ const TODAY_WIDGETS = {
   },
   next: d => {
     const now = d.now, timeline = d.kairos().timeline, next = timeline[0];
+    if (next) d.facts.next = { name: next.name, in: kairosIn(next.to, now) };
     return el('section', { class: 'hero-card today-next today-click', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Next up'),
       next ? el('div', { class: 'hero-num' }, el('b', {}, PantheonKairos.span(next.to - now)), el('span', {}, next.name)) : el('div', { class: 'hero-num hero-none' }, el('b', {}, '—')),
       next ? el('div', { class: 'hero-sub' }, next.detail || '') : el('div', { class: 'hero-sub' }, typeof kairosWorld !== 'undefined' && kairosWorld === false ? 'The world state could not be read.' : 'Reading what is on in the game…'),
@@ -163,19 +169,23 @@ const TODAY_WIDGETS = {
   standing: d => {
     const standing = d.standing();
     if (!standing) return null;
+    d.facts.standingLeft = standing.left;
     const worth = standing.rep.factions.reduce((t, r) => t + r.stashValue, 0) + standing.rep.flexible.reduce((t, x) => t + x.value, 0);
     return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth));
   },
   goals: d => {
     const g = d.goals();
     if (!g || !g.loaded) return null;
+    d.facts.goalsOpen = g.open.length;
+    if (g.plan) d.facts.goalsReady = g.plan.goals.filter(x => x.ready).length;
     return todayTile('ganesha', 'Goals', g.open.length ? String(g.open.length) : 'None yet', g.open.length ? (g.plan ? g.plan.goals.filter(x => x.ready).length + ' ready to build or buy' : 'see what they take') : 'Set one to see what it takes');
   },
-  'last-mission': () => {
+  'last-mission': d => {
     const last = accountMissions && accountMissions[0];
     if (!last) return null;
     let place = '', kind = '';
     try { place = missionPlace(last) || ''; kind = missionTypeLabel(last.missionType) || ''; } catch (e) { /* the game data is not loaded yet */ }
+    d.facts.lastMission = { kind, outcome: last.outcome || 'not finished' };
     return todayTile('lachesis', 'Last mission', place || kind || 'A mission', [place ? kind : '', last.outcome || 'not finished', last.endedAt ? formatLocal(last.endedAt) : ''].filter(Boolean).join(' · '));
   },
   // The goals closest to done: fewest things left first.
@@ -188,15 +198,22 @@ const TODAY_WIDGETS = {
     const close = goalPlan.goals.filter(x => x.tree && !x.done && !noWay(x)).slice().sort((a, b) => (b.ready - a.ready) || (a.missing.length - b.missing.length)).slice(0, 4);
     if (!close.length && !unknownN) return null;
     const out = [el('h2', {}, 'Closest goals')];
-    if (close.length) out.push(el('div', { class: 'today-goals' }, ...close.map(x => el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal') + ': ' + ganeshaHeadline(x) },
+    d.facts.closest = close.length;
+    // (Plan 56) "Ask about this" beside each goal (a button may not sit inside the goal's own button); none while the
+    // local AI is off.
+    const ask = x => (typeof askAboutButton === 'function' ? askAboutButton({ kind: 'goal', name: typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : '',
+      facts: [{ what: 'State', value: ganeshaHeadline(x) }, { what: 'Things still missing', value: (x.missing || []).length }, { what: 'Ready to build or buy', value: !!x.ready }] }) : null);
+    if (close.length) out.push(el('div', { class: 'today-goals' }, ...close.map(x => el('div', { class: 'today-goal-wrap' }, el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal') + ': ' + ganeshaHeadline(x) },
       el('span', { class: 'today-tile-pic' }, todayPic(x.goal.item, '')), el('span', { class: 'today-goal-text' }, el('span', { class: 'figure-value' }, typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal'),
-        el('span', { class: 'figure-note' }, ganeshaHeadline(x)), todayParts(x.tree))))));
+        el('span', { class: 'figure-note' }, ganeshaHeadline(x)), todayParts(x.tree))), ask(x)))));
     if (unknownN) out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
     return el('div', { class: 'today-closest' }, ...out);
   },
   // How Pantheon is doing, in one quiet row.
-  states: () => {
+  states: d => {
     const s = lastStatus;
+    const oks = [!!s, !!(s && s.worldOk), !!(dataStatus && dataStatus.current), !!account];
+    d.facts.states = { ok: oks.filter(Boolean).length, of: oks.length };
     const dot = (ok, words, title) => el('span', { class: 'today-state', 'data-ok': ok ? '1' : '0', title: title || '' }, words);
     return el('div', { class: 'today-states', role: 'group', 'aria-label': 'How Pantheon is doing' },
       dot(!!s, s ? 'Helper connected' : 'Helper not connected', s ? 'Started ' + formatLocal(s.startedAt) : 'Start Pantheon with Start-Pantheon.cmd'),
@@ -212,11 +229,12 @@ const TODAY_WIDGETS = {
     let list = [];
     try { list = PantheonKairos.cycles(k.world, now); } catch (e) { list = []; }
     if (!list.length) return null;
+    d.facts.cycles = list.map(c => ({ name: c.name, state: c.state }));
     return el('section', { class: 'hero-card today-click today-cycles', onclick: () => show('kairos') }, el('div', { class: 'hero-kicker' }, 'Timers and cycles'),
       el('ul', { class: 'plain today-cycle-list' }, ...list.map(c => el('li', {}, el('span', { class: 'today-cycle-name' }, c.name), el('b', {}, c.state), el('span', { class: 'dim' }, (c.next ? c.next + ' ' : '') + kairosIn(c.to, now))))));
   },
   // Lugh's Mastery: the share mastered, the rank, and what is levelling.
-  mastery: () => {
+  mastery: d => {
     if (!account || typeof catalogue === 'undefined' || !catalogue || typeof PantheonProgress === 'undefined') return null;
     if (!todayMastery || todayMastery.cat !== catalogue || todayMastery.acct !== account) {
       let m = null;
@@ -226,6 +244,7 @@ const TODAY_WIDGETS = {
     const m = todayMastery.m;
     if (!m || !m.total) return null;
     const levelling = m.kinds.reduce((n, x) => n + x.levelling.length, 0), share = Math.round(100 * m.mastered / m.total) + '%';
+    d.facts.mastered = m.mastered / m.total; d.facts.levelling = levelling;
     const mr = account.summary && account.summary.mr != null ? account.summary.mr : null;
     return el('section', { class: 'hero-card today-click today-mastery', onclick: () => show('lugh') }, el('div', { class: 'hero-kicker' }, 'Mastery progress'),
       el('div', { class: 'today-mastery-row' }, PantheonCharts.scoreRing(m.mastered, m.total, { label: 'things mastered', size: 84, text: share, colour: 'var(--ok)' }),
@@ -250,6 +269,7 @@ const TODAY_WIDGETS = {
     for (const s of list) { const r = sfSpiralMatch(m, s, prefs); if (r.runs >= 0) { hit = { s, r }; break; } }
     if (!hit) { const c = card(el('div', { class: 'hero-num hero-none' }, el('b', {}, '—')), el('div', { class: 'hero-sub' }, 'Nothing in the next three days meets your filters.')); c.addEventListener('click', () => open(null)); return c; }
     const from = m.C.spiralStart(hit.s), names = hit.r.hits.map(h => h.name).filter(Boolean);
+    d.facts.spiral = { in: from <= now ? 'now' : 'in ' + PantheonKairos.span(from - now), mood: m.C.mood(hit.s) };
     const c = card(el('div', { class: 'hero-num' }, el('b', {}, from <= now ? 'Now' : PantheonKairos.span(from - now)), el('span', {}, m.C.mood(hit.s))),
       el('div', { class: 'hero-sub' }, (names.slice(0, 3).join(', ') || 'A match') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '')),
       el('div', { class: 'hero-sub' }, hit.r.runs ? 'after ' + hit.r.runs + (hit.r.runs === 1 ? ' run' : ' runs') : 'on the first run'));
@@ -266,6 +286,7 @@ const TODAY_WIDGETS = {
       return el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'), el('div', { class: 'hero-sub' }, 'Reading your records…')); }
     let figures = [];
     try { figures = PantheonStats.headline(janusStatsFor('all', 0)); } catch (e) { figures = []; }
+    d.facts.lifetime = figures.filter(x => x.key !== 'mr').map(x => ({ label: x.label, text: x.text }));
     const go = () => { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('janus', 'all'); show('janus'); };
     const c = el('section', { class: 'hero-card today-click today-lifetime' }, el('div', { class: 'hero-kicker' }, 'Lifetime stats'),
       figures.length ? el('div', { class: 'today-life-row' }, ...figures.slice(0, 6).map(f => el('div', { class: 'today-life' }, el('b', {}, f.text), el('span', { class: 'dim' }, f.label))))
@@ -361,10 +382,12 @@ function renderToday() {
   if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
 
   // The widgets shown, each drawn only now (a hidden one is never asked).
+  const drawn = [];
   const grid = el('div', { class: 'home-grid' + (editing ? ' home-editing' : ''), role: editing ? 'list' : null, 'aria-label': editing ? 'Parts of Home' : null });
   shown.forEach((item, index) => {
     let body = null;
     try { body = TODAY_WIDGETS[item.id] ? TODAY_WIDGETS[item.id](d, again) : null; } catch (e) { body = null; }
+    if (body) drawn.push(item.id);
     if (!body && !editing) return;
     const cell = el('div', { class: 'home-w', 'data-widget': item.id, 'data-size': item.size, role: editing ? 'listitem' : null },
       editing ? todayBar(item, index, shown.length) : null,
@@ -384,6 +407,7 @@ function renderToday() {
     });
   }
   out.push(grid);
+  todayCard.ids = drawn; todayCard.facts = d.facts; todayCard.arranging = editing;
   if (!shown.length && !editing) out.push(el('p', { class: 'dim' }, 'Every part of Home is hidden. Press Arrange to add some back.'));
 
   // The hidden ones, to add back.

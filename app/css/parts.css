@@ -179,6 +179,8 @@
 .home-w-body > .today-states { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); align-content: center; }
 .home-w-empty { justify-content: center; border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 12px; }
 .today-closest h2 { margin-top: 0; }
+.today-goal-wrap { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.today-goal-wrap .ask-about { justify-self: start; }
 .home-editing .home-w { border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 6px; transition: border-color .15s ease, box-shadow .15s ease; }
 .home-editing .home-w-body { opacity: .8; pointer-events: none; }
 .home-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-0); }

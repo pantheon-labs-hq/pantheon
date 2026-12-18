@@ -94,4 +94,26 @@
     eq(H.ofTheDay(null, morning), null);
     return true;
   });
+  T('Home widgets (plans 56, 57): Home\'s card for the assistant tells the widgets shown and their figures in their order, never a name or account detail, and goes through the page-context rules', () => {
+    const facts = { done: [3, 7], week: [10, 23], next: { name: 'Daily reset', in: 'in 2 h' }, standingLeft: 12345, goalsOpen: 4, goalsReady: 1, closest: 3,
+      mastered: 0.4567, levelling: 12, cycles: [{ name: 'Earth', state: 'Day' }], lifetime: [{ label: 'Hours played', text: '1,234' }, { label: 'Mastery Rank', text: '+2' }],
+      lastMission: { kind: 'Survival', outcome: 'won' }, states: { ok: 3, of: 4 }, spiral: { in: 'in 3 h', mood: 'Joy' }, accountName: 'Made-up Tenno', build: 'My secret build' };
+    const c = H.card(['next', 'done', 'account', 'standing', 'goals', 'mastery', 'cycles', 'build-day', 'nope'], facts, true);
+    eq(c.numbers.map(n => n.what), ['Next reset', 'Done today', 'Done this week', 'Standing left today', 'Goals open', 'Goals ready to build or buy', 'Share of the game mastered', 'Owned, still levelling']);
+    eq(c.numbers[6].value, '46%');
+    ok(/Next up, Done so far, Your account/.test(c.filters[0].value) && c.tab === 'Arranging' && /Earth Day/.test(c.notes.join(' ')));
+    const all = JSON.stringify(c);
+    ok(!/Made-up Tenno|secret build|nope|Hours played|Survival/.test(all));
+    // Through the registry's own cleaning (when worker A's engine is loaded).
+    const P = window.PantheonPageContext;
+    if (P) {
+      P.register('home-test', () => H.card(['done', 'lifetime', 'last-mission'], facts, false));
+      const read = P.read('home-test');
+      ok(read && read.title === 'Home (today at a glance)' && read.numbers.some(n => n.what === 'Lifetime hours played' && n.value === '1,234') && read.numbers.some(n => n.value === 'Survival, won'));
+      ok(!read.numbers.some(n => /mastery rank/i.test(n.what)));
+      P.forget('home-test');
+    }
+    eq(H.card([], {}, false).notes, ['Every widget on Home is hidden.']);
+    return true;
+  });
 })(window.PantheonTest);
