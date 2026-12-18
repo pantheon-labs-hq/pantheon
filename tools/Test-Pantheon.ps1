@@ -9476,6 +9476,18 @@ info={
             @(400, 404) -contains (Invoke-TestRequest -Path '/api/friends/file?id=../../x' -Headers $auth).Status -and (Invoke-TestRequest -Path '/api/friends/import' -Headers $auth).Status -eq 405 -and
             @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends).Count -eq 0
     }
+    Test-Check 'social (step 1): a friend''s file joined from their sealed parts is kept by their key: a newer one from that key replaces it whatever its name, an unsigned file of that name replaces nothing, a bad key is refused' {
+        $made = { param($name, $at) '{"format":"PANACCT1","name":"' + $name + '","madeAt":' + $at + ',"game":"v1","picks":["arsenal"],"data":{"PlayerLevel":5},"sum":"0123abcd"}' }
+        $signer = '0123456789abcdef'
+        $signed = (Invoke-TestRequest -Path ('/api/friends/import?signedBy=' + $signer) -Method 'POST' -Headers $auth -Body (& $made 'Plover#7' 1765972800000)).Body | ConvertFrom-Json
+        $renamed = (Invoke-TestRequest -Path ('/api/friends/import?signedBy=' + $signer) -Method 'POST' -Headers $auth -Body (& $made 'Plover the Second' 1766059200000)).Body | ConvertFrom-Json
+        $unsigned = (Invoke-TestRequest -Path '/api/friends/import' -Method 'POST' -Headers $auth -Body (& $made 'Plover the Second' 1766145600000)).Body | ConvertFrom-Json
+        $bad = (Invoke-TestRequest -Path '/api/friends/import?signedBy=not-a-key' -Method 'POST' -Headers $auth -Body (& $made 'Plover#7' 1766145600000)).Status
+        $list = @(((Invoke-TestRequest -Path '/api/friends' -Headers $auth).Body | ConvertFrom-Json).friends)
+        foreach ($f in $list) { [void](Invoke-TestRequest -Path '/api/friends/delete' -Method 'POST' -Headers $auth -Body ('{"id":"' + $f.id + '"}')) }
+        $signed.ok -and $renamed.ok -and $renamed.replaced -eq $signed.friend.id -and $unsigned.ok -and -not $unsigned.replaced -and $bad -eq 400 -and $list.Count -eq 2 -and
+            @($list | Where-Object { $_.PSObject.Properties['signedBy'] -and $_.signedBy -eq $signer -and $_.name -eq 'Plover the Second' }).Count -eq 1
+    }
     # Plan 28 step 4 (s52): saved companion, Archwing and Necramech builds (gear-builds.json).
     $gearBuild = { param($id, $name, $more) '{"id":"' + $id + '","name":"' + $name + '","kind":"companion","item":"/Lotus/Types/Sentinels/SentinelPowersuits/CarrierPowerSuit","mods":[{"id":"/Lotus/Upgrades/Mods/Sentinel/SentinelHealthMod","rank":10},null,{"id":"/Lotus/Upgrades/Mods/Sentinel/SentinelArmorMod","rank":3}],"frame":{"health":740,"shields":555.4,"armor":480}' + $more + '}' }
     Test-Check 'companion and vehicle builds: none at first; one is saved with only its checked fields, read back, replaced by id, and deleted' {

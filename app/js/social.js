@@ -39,6 +39,7 @@ function socialLoad(force) {
       social.ring = social.vault && social.supported ? await X.keyring(social.vault) : null;
       social.code = social.vault ? PantheonSocialCodes.friendCode(await X.fingerprint(social.vault.dl.id)) : '';
       social.state = 'ready';
+      if (social.ring && typeof socialReadStore === 'function') { try { const r = await socialReadStore(); if (r.friends.length) friendView.message = 'New from ' + r.friends.join(', ') + '.'; } catch (e) { } }
     } catch (e) {
       social.state = 'error';
       social.message = 'Could not read your Pantheon identity: ' + ((e && e.message) || e);
@@ -260,4 +261,181 @@ async function socialRemoveFriend(id) {
   await socialDropFrom(id);
   if (c && c.linked) { try { await postJson('/api/friends/delete', { id: c.linked }); } catch (e) { } friendView.list = null; }
   if (typeof socialAfterRemove === 'function') await socialAfterRemove(id);
+}
+
+// ---- sharing (commit 8: scopes, their keys, share files, reading friends' shares) ----
+// Who reads what: me.sharing (PantheonScopes settings). The keys: vault.scopes[scopeId] = [epochs], me.scopeIds
+// { label: scopeId }, me.given { label: { epoch, ids } } (who was given the current key). A reader taken off, or a key
+// 90 days old, means a new epoch; the old keys stay with those who had them ("They keep what they already have").
+const SOCIAL_KEEP_EPOCHS = 3;
+const socialSharing = () => PantheonScopes.clean(social.me.sharing);
+const socialFriends = () => (social.contacts.list || []).filter(c => c.state === 'friend' && !c.conflict && c.card);
+async function socialSetAudience(label, audience, chosen) {
+  const s = socialSharing();
+  if (!s.scopes[label] || !PantheonScopes.AUDIENCES.includes(audience)) return;
+  s.scopes[label] = { audience, chosen: Array.isArray(chosen) ? chosen : s.scopes[label].chosen };
+  social.me = Object.assign({}, social.me, { sharing: s });
+  await socialSaveMe();
+}
+// Whether one friend reads a scope, set from their own page (the "Sharing with them" tab).
+async function socialSetReader(label, id, on) {
+  const s = socialSharing(), sc = s.scopes[label], all = socialFriends().map(c => c.id);
+  let chosen = sc.audience === 'all' ? all.slice() : sc.audience === 'chosen' ? sc.chosen.slice() : [];
+  chosen = on ? [...new Set(chosen.concat([id]))] : chosen.filter(x => x !== id);
+  const audience = chosen.length === 0 ? 'nobody' : all.every(x => chosen.includes(x)) && sc.audience === 'all' ? 'all' : 'chosen';
+  await socialSetAudience(label, audience, chosen);
+}
+function socialCurrent(label) {
+  const sid = (social.me.scopeIds || {})[label], eps = sid && social.vault.scopes ? social.vault.scopes[sid] : null;
+  return eps && eps.length ? { sid, ep: eps[eps.length - 1] } : null;
+}
+async function socialNewEpoch(label, now) {
+  const ids = Object.assign({}, social.me.scopeIds || {});
+  const sid = ids[label] || PantheonSocialCodes.b64u(crypto.getRandomValues(new Uint8Array(16)));
+  const eps = (social.vault.scopes || {})[sid] || [];
+  const e = Object.assign(await PantheonSocialCrypto.newScopeEpoch((eps.length ? eps[eps.length - 1].epoch : 0) + 1, now), { label });
+  social.vault = Object.assign({}, social.vault, { scopes: Object.assign({}, social.vault.scopes, { [sid]: eps.concat([e]).slice(-SOCIAL_KEEP_EPOCHS) }) });
+  ids[label] = sid;
+  social.me = Object.assign({}, social.me, { scopeIds: ids });
+}
+// Brings every scope's key up to date with its readers. Returns { rotated: [labels] }.
+async function socialPrepareScopes() {
+  const now = Date.now(), s = socialSharing(), given = {}, before = social.me.given || {};
+  for (const [label, g] of Object.entries(before)) given[label] = g.ids || [];
+  const changes = PantheonScopes.changes(s, social.contacts, given), rotated = [];
+  const after = {};
+  for (const l of PantheonScopes.labels()) {
+    const readers = PantheonScopes.readersOf(s, social.contacts, l.label);
+    let cur = socialCurrent(l.label);
+    // A friend taken off a part: a new key now, even when nobody reads that part any more (else the old key, which
+    // they hold, would open it again once someone is given it). Every 90 days too, while someone reads it.
+    const dropped = !!cur && changes.some(c => c.label === l.label && c.rotate), due = !!cur && readers.length > 0 && PantheonScopes.dueForRotation(cur.ep, now);
+    if ((readers.length && !cur) || dropped || due) { await socialNewEpoch(l.label, now); if (cur) rotated.push(l.label); cur = socialCurrent(l.label); }
+    if (cur) after[l.label] = { epoch: cur.ep.epoch, ids: readers };
+  }
+  social.me = Object.assign({}, social.me, { given: after });
+  await socialSaveVault();
+  await socialSaveMe();
+  return { rotated };
+}
+async function socialAfterRemove() { await socialPrepareScopes(); }
+
+// A share file. who: 'all', or a list of friend ids. o: { inventory, name, game, stats }. Returns { text, envs,
+// readers, picks, skipped: [labels too large] }.
+async function socialMakeBundle(who, o) {
+  await socialPrepareScopes();
+  const X = PantheonSocialCrypto, S = PantheonAccountShare, now = Date.now(), v = social.vault, ring = social.ring, s = socialSharing();
+  const box = ring.boxes.find(b => !b.until) || ring.boxes[ring.boxes.length - 1];
+  const targets = socialFriends().filter(c => who === 'all' || who.includes(c.id));
+  const envs = [], picks = [], skipped = [];
+  for (const l of PantheonScopes.labels()) {
+    const readers = PantheonScopes.readersOf(s, social.contacts, l.label).filter(id => targets.some(c => c.id === id));
+    const cur = socialCurrent(l.label);
+    if (!readers.length || !cur) continue;
+    let packed;
+    try {
+      const data = l.pick ? S.exportPart(o.inventory, l.pick, o.name, now, o.game) : { stats: o.stats || {} };
+      if (!l.pick && !o.stats) continue;
+      packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', data, { compress: true });
+    } catch (e) { skipped.push(l.name); continue; }
+    const rk = ring.scopes[cur.sid].find(e => e.epoch === cur.ep.epoch);
+    envs.push(await X.scopeSeal({ padded: packed.padded, z: packed.z, from: v.dl.id, scopeId: cur.sid, epoch: cur.ep.epoch, scopeKey: rk.key, sender: rk.sk, t: now }));
+    if (l.pick) picks.push(l.pick);
+    for (const id of readers) {
+      const c = targets.find(x => x.id === id);
+      const k = await X.packContent('scope.key', { scope: cur.sid, label: l.label, epoch: cur.ep.epoch, key: cur.ep.key, skPub: cur.ep.sk.pub, from: cur.ep.made });
+      envs.push(await X.seal({ padded: k.padded, z: k.z, from: v.dl.id, myBox: box, toBox: c.card.box, t: now }));
+    }
+  }
+  return { text: PantheonEnvelope.bundleText(social.me.card, envs), envs, readers: targets.length, picks, skipped };
+}
+// "Anyone with the file": the plan 50 file, signed by this PC (an open envelope).
+async function socialMakeOpenBundle(o) {
+  const X = PantheonSocialCrypto, file = PantheonAccountShare.exportAccount(o.inventory, o.picks, o.name, Date.now(), o.game, o.stats);
+  const packed = await X.packContent('acct.snapshot', { file }, { compress: true });
+  const env = await X.openSign({ padded: packed.padded, z: packed.z, from: social.vault.dl.id, dev: social.ring.dev, t: Date.now() });
+  return { text: PantheonEnvelope.bundleText(social.me.card, [env]), envs: [env] };
+}
+
+// Reads every envelope waiting in the store from friends: keys first, then their parts. A friend's parts are joined
+// into a plan 50 file and kept by the helper (signed by their key), so every view of the Friends page works as before.
+// Returns { read, friends: [names] }.
+async function socialReadStore() {
+  if (!social.ring) return { read: 0, friends: [] };
+  const X = PantheonSocialCrypto, now = Date.now(), list = (await api('/api/social/store')).envelopes || [];
+  const seenDoc = await api('/api/social/seen'), seen = new Set(Array.isArray(seenDoc.ids) ? seenDoc.ids : []);
+  const byFolder = {};
+  for (const c of social.contacts.list || []) if (c.state === 'friend' && !c.conflict) byFolder[await socialSenderFolder(c.id)] = c.id;
+  const cardOf = id => PantheonContacts.cardOf(social.contacts, id);
+  const got = [];
+  for (const m of list) if (byFolder[m.sender] && !seen.has(m.id)) { try { got.push({ m, json: await api('/api/social/envelope?id=' + m.id) }); } catch (e) { } }
+  const order = { seal: 0, open: 1, scope: 2 };
+  got.sort((a, b) => (order[a.json.cls] || 0) - (order[b.json.cls] || 0));
+  const parts = {}, stats = {}, drop = [];
+  let read = 0, vaultChanged = false, contactsChanged = false;
+  for (const g of got) {
+    if (g.json.cls === 'scope' && vaultChanged) { await socialSaveVault(); vaultChanged = false; }
+    const r = await X.open(g.json, social.ring, cardOf, now);
+    if (!r.ok) {
+      if (/no key for this part/.test(r.error)) continue;            // a key may come with a later file
+      seen.add(g.m.id); drop.push(g.m.id); continue;
+    }
+    read++;
+    if (r.kind === 'scope.key' && r.data.label && PantheonScopes.isLabel(r.data.label)) {
+      const held = Object.assign({}, social.vault.held || {}), mine = Object.assign({}, held[r.from] || {});
+      const eps = (mine[r.data.scope] || []).filter(e => e.epoch !== r.data.epoch).concat([{ epoch: r.data.epoch, key: r.data.key, skPub: r.data.skPub, label: r.data.label }]);
+      mine[r.data.scope] = eps.sort((a, b) => a.epoch - b.epoch).slice(-SOCIAL_KEEP_EPOCHS);
+      held[r.from] = mine;
+      social.vault = Object.assign({}, social.vault, { held });
+      vaultChanged = true; seen.add(g.m.id); drop.push(g.m.id);
+    } else if (r.kind === 'acct.part') {
+      (parts[r.from] = parts[r.from] || []).push({ part: r.data, id: g.m.id });
+    } else if (r.kind === 'acct.stats') {
+      if (!stats[r.from] || g.json.t > stats[r.from].t) stats[r.from] = { t: g.json.t, data: r.data.stats, id: g.m.id };
+    } else if (r.kind === 'id.retire' && r.data.notice && r.data.notice.id === r.from && await X.verifyRetire(r.data.notice)) {
+      social.contacts = PantheonContacts.retire(social.contacts, r.from, now); contactsChanged = true;
+      const held = Object.assign({}, social.vault.held || {}); delete held[r.from]; social.vault = Object.assign({}, social.vault, { held }); vaultChanged = true;
+      seen.add(g.m.id); drop.push(g.m.id);
+    } else { seen.add(g.m.id); drop.push(g.m.id); }
+  }
+  if (vaultChanged) await socialSaveVault();
+  const names = [];
+  for (const from of new Set(Object.keys(parts).concat(Object.keys(stats)))) {
+    const ps = parts[from] || [], c = PantheonContacts.find(social.contacts, from);
+    // The newest part of each pick is kept in the store (until a newer one replaces it); older ones go.
+    const newest = {};
+    for (const p of ps) if (!newest[p.part.pick] || p.part.made >= newest[p.part.pick].part.made) newest[p.part.pick] = p;
+    for (const p of ps) if (newest[p.part.pick] !== p) drop.push(p.id);
+    const j = PantheonAccountShare.joinParts(Object.values(newest).map(p => p.part), stats[from] ? stats[from].data : null);
+    if (!j.ok) continue;
+    const f = j.file, text = PantheonAccountShare.exportText(f.data, f.picks, f.name, f.madeAt, f.game, f.stats);
+    const answer = await fetch('/api/friends/import?signedBy=' + (await socialSenderFolder(from)), { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: text });
+    const res = await answer.json().catch(() => ({}));
+    if (answer.ok && res.ok && res.friend && c && c.linked !== res.friend.id) { social.contacts = PantheonContacts.link(social.contacts, from, res.friend.id); contactsChanged = true; }
+    if (c) names.push(c.name || 'a friend');
+  }
+  if (contactsChanged) await socialSaveContacts();
+  if (drop.length) { try { await socialPost('/api/social/drop', { ids: [...new Set(drop)] }); } catch (e) { } }
+  const ids = [...seen].slice(-5000);
+  await socialPost('/api/social/seen', { ids });
+  if (names.length) friendView.list = null;
+  return { read, friends: names };
+}
+
+// "Open once without adding": a share file for anyone, from someone not a friend: shown, not kept.
+async function socialOpenOnce(c, status) {
+  const X = PantheonSocialCrypto, folder = await socialSenderFolder(c.id), list = (await api('/api/social/store')).envelopes || [];
+  const cardOf = id => PantheonContacts.cardOf(social.contacts, id);
+  for (const m of list.filter(e => e.sender === folder)) {
+    const r = await X.open(await api('/api/social/envelope?id=' + m.id), social.ring, cardOf, Date.now());
+    if (!r.ok || r.kind !== 'acct.snapshot') continue;
+    const read = PantheonAccountShare.readAccountFile(JSON.stringify(r.data.file));
+    if (!read.ok) { status.textContent = read.error; return; }
+    await loadCatalogue();
+    const acc = PantheonAccount.buildAccount(read.file.data, catalogue, {});
+    friendView.open = Object.assign({ id: null, once: true, file: read.file, account: acc }, friendsProgress(acc));
+    show('friends'); window.scrollTo(0, 0);
+    return;
+  }
+  status.textContent = 'This file holds nothing you can open without adding them: its parts are sealed to their friends.';
 }

@@ -227,8 +227,9 @@ async function openShareDialog() {
     el('label', { class: 'share-name' }, el('span', {}, 'Stats from Janus'), spanPick),
     el('p', { class: 'dim' }, 'Totals and names only: hours, missions, Mastery Rank gained, items maxed, the gear you used most. Never the days or times you played.'),
     counts, canvas,
-    el('div', { class: 'row-actions share-buttons' }, btn('Save picture', savePicture, true), btn('Save readable text', saveText), btn('Save Pantheon file', saveFile)),
+    el('div', { class: 'row-actions share-buttons' }, btn('Save picture', savePicture, true), btn('Save readable text', saveText), btn('Save Pantheon file', saveFile), btn('Pantheon file for friends\u2026', async () => { close(); PantheonBlocks.rememberTab('mitra', 'sharing'); show('friends'); })),
     status,
+    el('p', { class: 'dim' }, '"Pantheon file for friends" (Mitra, Sharing) seals each part to the friends you choose and signs it with your identity; "Save Pantheon file" is the older file anyone can open.'),
     el('p', { class: 'dim' }, 'Never in any file: your account id, your clan, trades, gifts, mail or log-in times.')));
   dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
   document.body.append(dlg);
@@ -427,7 +428,14 @@ function friendsAccountView(o) {
   }
   if (o.file.stats) tabs.push({ id: 'stats', label: 'Their stats', draw: () => friendsStatsView(o) });
   tabs.push({ id: 'compare', label: 'Compare with mine', draw: () => friendsCompare(o) });
-  return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
+  // (Social step 1) A file joined from a friend's sealed parts: a signature proves who sent it, not that it is true.
+  const contact = o.id && typeof social !== 'undefined' ? (social.contacts.list || []).find(c => c.linked === o.id && c.state === 'friend') : null;
+  if (contact) tabs.push({ id: 'with', label: 'Sharing with them', draw: () => socialSharingWithTab(contact) });
+  const note = contact && PantheonContacts.noteOf(contact, Date.now());
+  return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who),
+    contact ? el('span', { class: 'social-mark social-mark-ok', title: 'Signed with their key: it came from their Pantheon. Pantheon cannot check the game figures themselves.' }, 'from their Pantheon') : o.once ? el('span', { class: 'social-mark social-mark-dim' }, 'opened once, not kept') : el('span', { class: 'social-mark social-mark-dim' }, 'unsigned file'),
+    el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
+    note ? el('p', { class: 'social-note' }, note.kind === 'restored' ? 'Restored on a new PC on ' + formatFriendDate(note.at) + '. If that is a surprise, check with them.' : 'Added a PC on ' + formatFriendDate(note.at) + '.') : null,
     subTabs('friends', tabs)];
 }
 
@@ -445,6 +453,7 @@ function renderFriends() {
   const tabs = [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }];
   // The Requests tab is there when something is in it (a share file from someone not a friend yet, or a block).
   if (asks) tabs.push({ id: 'requests', label: 'Requests', count: socialPendingList().length || null, draw: socialRequestsTab });
+  tabs.push({ id: 'sharing', label: 'Sharing', draw: socialSharingTab });
   parts.push(subTabs('mitra', tabs));
   return parts;
 }

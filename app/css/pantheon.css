@@ -2360,6 +2360,10 @@ button.gh-btn:hover { color: #fff; }
 .social-full { display: block; font-family: ui-monospace, Consolas, monospace; word-break: break-all; color: var(--text); }
 .social-window h3 { margin: 6px 0 0; }
 .social-link-field { flex: 1; min-width: 260px; font-family: ui-monospace, Consolas, monospace; }
+.social-scopes th[scope="row"] { text-align: left; }
+.social-scopes .social-holds { display: block; font-weight: normal; font-size: .85em; }
+.social-scopes .social-aud { text-align: center; }
+.social-chosen td { padding-left: 16px; }
 
 /* (Plan 51) Janus: your week, month, year and all time (app/js/janus.js). */
 .janus-picker { align-items: center; }

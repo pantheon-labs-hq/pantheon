@@ -3075,7 +3075,8 @@ function Invoke-PantheonApi {
             if ($request.ContentLength64 -gt 16MB) { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'The file is too large.' }; return }
             $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
             try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            $result = Save-PantheonFriendFile -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
+            $signedBy = [string](Get-PantheonQuery -RawUrl $request.RawUrl)['signedBy']   # (social step 1) a file joined from a friend's sealed parts
+            $result = Save-PantheonFriendFile -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs) -SignedBy $signedBy
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/friends/delete' {
