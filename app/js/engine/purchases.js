@@ -18,8 +18,26 @@
     // (s59) Albrecht's Laboratories: Bird 3's shop and Loid's (commissions, arcane distillation) are the Cavia's.
     [/^\/Lotus\/Language\/(?:EntratiLab\/|Entrati\/EntratiLab)/, () => 'EntratiLabSyndicate'],
     // (2026-12-12) Nora's Nightwave Cred Offerings ('RadioLegion' is the game's name for Nightwave).
-    [/^\/Lotus\/Types\/Game\/VendorManifests\/Events\/RadioLegion/, () => 'NightwaveShop']
+    [/^\/Lotus\/Types\/Game\/VendorManifests\/Events\/RadioLegion/, () => 'NightwaveShop'],
+    // (wave F [34]) The other vendor lists the log names when a shop loads ("Resloader ... (/Lotus/Types/Game/VendorManifests/
+    // <hub>/<list>) starting"): the hub folder and list, as DE's vendor files name them (Public Export Plus ExportVendors,
+    // 2026-12-18), to the shop-table entry that holds that vendor's wares. Not yet seen in a real log: each is the game
+    // data's path, and a list not here stays unnamed (Ostron masks, Ticker's debt tokens, the Focus schools, events).
+    [/^\/Lotus\/Types\/Game\/VendorManifests\/([A-Za-z]+)\/(?:[A-Za-z]+\/)?([A-Za-z0-9_]+)$/, m => HUB_LISTS(m[1], m[2])]
   ];
+  function HUB_LISTS(hub, list) {
+    if (hub === 'Ostron' && /^(Fishmonger|Prospector|ConservationRewards)/.test(list)) return 'CetusSyndicate';
+    if (hub === 'Solaris') return /^Nightcap/.test(list) ? 'NightcapJournalSyndicate' : /^(Fishmonger|Prospector|ConservationRewards)/.test(list) ? 'SolarisSyndicate' : '';
+    if (hub === 'Deimos' && /^(Fishmonger|Prospector|PetVendor|ConservationRewards|HivemindTokenVendor|EntratiFragmentVendor|OtakLastWish)/.test(list)) return 'EntratiSyndicate';
+    if (hub === 'Duviri' && /^Acrithis/.test(list)) return 'Acrithis';
+    if (hub === 'EntratiLabs') return 'EntratiLabSyndicate';
+    if (hub === 'Kahl') return 'KahlSyndicate';
+    if (hub === 'TheHex') return 'HexSyndicate';
+    if (hub === 'Zariman') return 'ZarimanSyndicate';
+    if (hub === 'Tau' && /^(Roathe|Triad)/.test(list)) return 'DevilsTriad';
+    if (hub === 'Hubs') return ({ AspirantZorbaVendorManifest: 'AspirantZorba', HunhowVendorManifest: 'Hunhow', MelicaVendorManifest: 'CephalonMelica', TeshinHardModeVendorManifest: 'SteelPath' })[list] || '';
+    return '';
+  }
   // Wares the shop table lists by name only: the store item's game id -> a pattern on the ware's name.
   const ALIAS = { '/Lotus/StoreItems/Types/BoosterPacks/RandomSyndicateProjectionPack': /Relic Pack/i };
   // (2026-12-12) Names and prices for wares neither price table has, by the store item's id: { re, shop, shopName,

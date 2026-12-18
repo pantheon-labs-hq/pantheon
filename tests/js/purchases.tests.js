@@ -152,3 +152,20 @@
     return d.inventory.missions === 1 && d.inventory.check === 'about' && /near enough/.test(P.inventoryText(d, fx, table)) && late.inventory.check === null && P.inventoryText(late, fx, table) === '';
   });
 })(window.PantheonTest);
+
+(function (T) {
+  // (wave F [34]) The vendor lists the log names when a shop loads, by their hub folder, to the shop table's entries.
+  const P = window.PantheonPurchases;
+  const shops = { CetusSyndicate: {}, SolarisSyndicate: {}, NightcapJournalSyndicate: {}, EntratiSyndicate: {}, Acrithis: {}, EntratiLabSyndicate: {}, KahlSyndicate: {},
+    HexSyndicate: {}, ZarimanSyndicate: {}, DevilsTriad: {}, AspirantZorba: {}, Hunhow: {}, CephalonMelica: {}, SteelPath: {}, NightwaveShop: {} };
+  const V = '/Lotus/Types/Game/VendorManifests/';
+  T('purchases: a vendor list path names its shop by hub (Ostron, Solaris, Deimos fishers and prospectors, Kahl, the Hex, Zariman, the Tau Triad, the relay vendors); unknown lists stay unnamed', () => {
+    const at = v => P.shopOf(V + v, shops);
+    return at('Ostron/FishmongerVendorManifest') === 'CetusSyndicate' && at('Solaris/FishmongerVendorManifest') === 'SolarisSyndicate' && at('Deimos/FishmongerVendorManifest') === 'EntratiSyndicate'
+      && at('Solaris/NightcapVendorManifest') === 'NightcapJournalSyndicate' && at('Duviri/AcrithisKullervoShopManifest') === 'Acrithis' && at('EntratiLabs/EntratiLabsArcaneShopManifest') === 'EntratiLabSyndicate'
+      && at('Kahl/ChipperVendorManifest') === 'KahlSyndicate' && at('TheHex/Temple1999VendorManifest') === 'HexSyndicate' && at('Zariman/ZarimanWeaponsmithIncarnonShopManifest') === 'ZarimanSyndicate'
+      && at('Tau/Prequel/RoatheHonoriaVendorManifest') === 'DevilsTriad' && at('Hubs/MelicaVendorManifest') === 'CephalonMelica' && at('Hubs/TeshinHardModeVendorManifest') === 'SteelPath'
+      && at('Events/RadioLegionIntermission16VendorManifest') === 'NightwaveShop' && at('Ostron/MaskSalesmanManifest') === null && at('Solaris/DebtTokenVendorManifest') === null
+      && at('FocusSchools/MaduraiVendorManifest') === null && at('Hubs/EliteAlertVendorManifest') === null && P.shopOf(V + 'Kahl/ChipperVendorManifest', {}) === null;
+  });
+})(window.PantheonTest);
