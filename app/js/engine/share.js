@@ -48,6 +48,8 @@
     if (!code) return { ok: false, error: 'Paste a share code first.' };
     if (code.length > MAX_CODE) return { ok: false, error: 'That is too long to be a share code.' };
     const parts = code.split('.');
+    // (BH2-009) The right start with parts missing is a code cut short, not something else.
+    if (parts[0] === PREFIX && parts.length < 4) return { ok: false, error: 'That share code is incomplete or was changed on the way. Ask for it again.' };
     if (parts.length !== 4 || parts[0] !== PREFIX) return { ok: false, error: 'That is not a Pantheon share code (it should start with ' + PREFIX + '.).' };
     const k = KINDS[parts[1]];
     if (!k || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return { ok: false, error: 'That share code is damaged.' };
