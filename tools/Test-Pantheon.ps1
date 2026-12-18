@@ -7719,6 +7719,17 @@ info={
         } finally { [System.IO.File]::WriteAllText($buildsFile, $keep, (New-Object System.Text.UTF8Encoding($false))) }
     }
     Test-Check 'bad weapon id refused' { (Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'badweapon0000000' 'X' '') -replace '/Lotus/Weapons/Tenno/Rifle/Rifle', '../../evil')).Status -eq 400 }
+    Test-Check 'a Kitgun or Zaw build is kept by Pantheon''s own id of its parts (so it opens on another account); a part with other marks, another Pantheon path or the wrong case is refused' {
+        $kit = Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'kitgunbuild00000' 'Kitgun' '') -replace '/Lotus/Weapons/Tenno/Rifle/Rifle', '/Pantheon/Modular/Shotgun/Catchmoon/Brash/Splat')
+        $zaw = Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'zawbuild00000000' 'Zaw' '') -replace '/Lotus/Weapons/Tenno/Rifle/Rifle', '/Pantheon/Modular/Zaw/Plague Kripath/Vargeet II Jai/Jayap')
+        $bad = @('/Pantheon/Modular/Catchmoon/Gibber', '/Pantheon/Modular/<b>/Gibber/Splat', '/Pantheon/Modular/Cat.moon/Gibber/Splat', '/Pantheon/Other/Catchmoon/Gibber/Splat', '/pantheon/modular/Catchmoon/Gibber/Splat', '/Pantheon/Modular/ Catchmoon/Gibber/Splat') |
+            Where-Object { (Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'badmodular000000' 'X' '') -replace '/Lotus/Weapons/Tenno/Rifle/Rifle', $_)).Status -ne 400 }
+        $kept = @(((Invoke-TestRequest -Path '/api/builds' -Headers $auth).Body | ConvertFrom-Json).builds)
+        foreach ($gone in 'kitgunbuild00000', 'zawbuild00000000') { [void](Invoke-TestRequest -Path '/api/builds/delete' -Method 'POST' -Headers $auth -Body ('{"id":"' + $gone + '"}')) }
+        $kit.Status -eq 200 -and $zaw.Status -eq 200 -and @($bad).Count -eq 0 -and
+            @($kept | Where-Object { $_.weapon -ceq '/Pantheon/Modular/Zaw/Plague Kripath/Vargeet II Jai/Jayap' }).Count -eq 1 -and @($kept | Where-Object { $_.weapon -ceq '/Pantheon/Modular/Shotgun/Catchmoon/Brash/Splat' }).Count -eq 1 -and
+            @(((Invoke-TestRequest -Path '/api/builds' -Headers $auth).Body | ConvertFrom-Json).builds | Where-Object { $_.weapon -like '/Pantheon/*' }).Count -eq 0
+    }
     Test-Check 'empty build name refused' { (Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body (& $buildJson 'emptyname0000000' '  ' '')).Status -eq 400 }
     Test-Check 'more than 8 mods refused' { (Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'ninemods00000000' 'Nine' '') -replace ',null,null\]', ',null,null,null,null,null,null,null,null]')).Status -eq 400 }
     Test-Check 'out-of-range rank refused' { (Invoke-TestRequest -Path '/api/builds/save' -Method 'POST' -Headers $auth -Body ((& $buildJson 'badrank000000000' 'Rank' '') -replace '"rank":10', '"rank":99')).Status -eq 400 }

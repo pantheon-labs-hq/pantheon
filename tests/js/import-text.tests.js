@@ -44,4 +44,11 @@
       && f.exalted.join() === 'Exalted Blade' && f.arcanes.length === 2 && f.shards === 2
       && w.build.mods[0].rank === 10 && w.build.polarities.mods[0] === 'AP_DEFENSE' && w.build.arcane.id === '/Lotus/A/Fury' && !('shards' in w.build) && !('extras' in w.build);
   });
+  T('import from text (wave B): a companion weapon is read again, as a weapon build, from the list the Companion tab keeps apart', () => {
+    const x = new XMLHttpRequest(); x.open('GET', '../../app/js/hephaestus.js', false); x.send();
+    const src = x.status === 200 || x.status === 0 ? x.responseText : '', fn = (/function forgeTextRead\(idx\) \{[\s\S]*?\n\}/.exec(src) || [''])[0];
+    const list = items.concat([{ id: '/Lotus/W/Sentinel/Deconstructor', name: 'Deconstructor', kind: 'W' }]);
+    const a = I.parse('Deconstructor: Serration, Split Chamber', { items: list, mods });
+    return /idx\.companionWeapons/.test(fn) && a.ok && a.item.id === '/Lotus/W/Sentinel/Deconstructor' && a.item.kind === 'W' && a.mods.length === 2;
+  });
 })(window.PantheonTest);

@@ -60,6 +60,10 @@ function Test-PantheonNumber {
     return ($n -ge $Min -and $n -le $Max -and -not [double]::IsNaN($n))
 }
 
+# A Kitgun or Zaw is named by Pantheon's own id of its three parts (engine/modular.js: letters, digits and spaces), so a
+# build of one saves, and opens on another account from the id alone (PantheonModular.fromId). Weapon builds and checks.
+$script:ModularIdPattern = '^/Pantheon/Modular/((Shotgun|Zaw)/)?[A-Za-z0-9][A-Za-z0-9 ]{0,39}/[A-Za-z0-9][A-Za-z0-9 ]{0,39}/[A-Za-z0-9][A-Za-z0-9 ]{0,39}\z'
+
 function ConvertTo-PantheonBuild {
     # Checks one build and returns a clean copy, or $null with the reason in $script:LastBuildProblem.
     param($Value)
@@ -70,7 +74,7 @@ function ConvertTo-PantheonBuild {
     $name = ([string](Get-PantheonProperty $Value 'name')).Trim()
     if ($name.Length -lt 1 -or $name.Length -gt 60) { return (& $fail 'Build names are 1 to 60 characters') }
     $weapon = [string](Get-PantheonProperty $Value 'weapon')
-    if ($weapon -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return (& $fail 'Bad weapon id') }
+    if ($weapon -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$' -and $weapon -cnotmatch $script:ModularIdPattern) { return (& $fail 'Bad weapon id') }
     $mods = @(Get-PantheonProperty $Value 'mods')
     if ($mods.Count -gt $script:BuildSlots) { return (& $fail "At most $($script:BuildSlots) mods") }
     $cleanMods = @()
@@ -870,7 +874,7 @@ function ConvertTo-PantheonCheck {
     $id = [string](Get-PantheonProperty $Value 'id')
     if ($id -notmatch '^[a-z0-9]{8,32}$') { return (& $fail 'Bad check id') }
     $weapon = [string](Get-PantheonProperty $Value 'weapon')
-    if ($weapon -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return (& $fail 'Bad weapon id') }
+    if ($weapon -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$' -and $weapon -cnotmatch $script:ModularIdPattern) { return (& $fail 'Bad weapon id') }
     $label = ([string](Get-PantheonProperty $Value 'label')).Trim()
     if ($label.Length -gt 80) { return (& $fail 'Labels are at most 80 characters') }
     $gameBuild = [string](Get-PantheonProperty $Value 'gameBuild')

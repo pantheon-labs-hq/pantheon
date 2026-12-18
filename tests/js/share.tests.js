@@ -39,4 +39,17 @@
     const back = S.decode(['PAN1', 'W', body, S.sum('W' + body)].join('.'));
     return back.ok && back.build.name === 'b hi /b (shared)' && ({}).polluted === undefined && back.build.polluted === undefined;
   });
+  T('share (wave B): a Kitgun or Zaw build goes by Pantheon\'s own id of its parts and opens on another account from the id; any part name fits the code; a Warframe build cannot name one; a bad modular id is refused', () => {
+    const M = window.PantheonModular, x = new XMLHttpRequest(); x.open('GET', '../../app/data/wiki/modular.json', false); x.send();
+    const t = JSON.parse(x.responseText).data, names = [];
+    for (const kind of ['kitgunPrimary', 'kitgunSecondary', 'zaw']) for (const role of Object.keys(t[kind] || {})) for (const n of Object.keys(t[kind][role] || {})) names.push(n);
+    const guns = [['Catchmoon', 'Gibber', 'Splat'], ['Catchmoon', 'Brash', 'Splat'], ['Plague Kripath', 'Vargeet II Jai', 'Jayap'], ['Cyath', 'Shtung', 'Vargeet Ruhang II']].map(p => M.weapon(t, p));
+    const trips = guns.map(w => S.decode(S.encode('W', Object.assign({}, weapon, { weapon: w.uniqueName }))));
+    const body = id => { const b = btoa(JSON.stringify({ name: 'x', weapon: id, mods: [] })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); return ['PAN1', 'W', b, S.sum('W' + b)].join('.'); };
+    return names.length > 50 && names.every(n => /^[A-Za-z0-9][A-Za-z0-9 ]{0,39}$/.test(n)) && guns.every(Boolean)
+      && trips.every((r, i) => r.ok && r.build.weapon === guns[i].uniqueName && M.fromId(t, r.build.weapon).totalDamage === guns[i].totalDamage)
+      && S.encode('F', { name: 'x', frame: guns[0].uniqueName, mods: [] }) === ''
+      && !S.decode(body('/Pantheon/Modular/<b>/Gibber/Splat')).ok && !S.decode(body('/Pantheon/Modular/../Gibber/Splat')).ok && !S.decode(body('/Pantheon/Other/Catchmoon/Gibber/Splat')).ok
+      && S.decode(body(guns[0].uniqueName)).ok;
+  });
 })(window.PantheonTest);

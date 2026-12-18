@@ -1005,7 +1005,9 @@ const forgeShare = { pick: '', code: '', paste: '', note: '', busy: false, text:
 // mod named is put where it fits at its top rank. Build sites refuse to be read by a program, so the text is pasted.
 function forgeTextRead(idx) {
   const frames = typeof framePlannerFrames === 'function' ? framePlannerFrames() : [];
-  const items = frames.map(f => ({ id: f.id, name: f.name, kind: 'F' })).concat((idx.weapons || []).map(w => ({ id: w.uniqueName, name: w.name, kind: 'W' })));
+  // (Wave B) Companion weapons left idx.weapons for the Companion tab (s57) and so stopped being read here: they are
+  // weapon builds still (saved builds and share codes carry them, the Saved builds tab opens them on the Companion tab).
+  const items = frames.map(f => ({ id: f.id, name: f.name, kind: 'F' })).concat((idx.weapons || []).concat(idx.companionWeapons || []).map(w => ({ id: w.uniqueName, name: w.name, kind: 'W' })));
   const mods = idx.mods.concat(idx.auras || [], idx.stances || []).map(m => ({ id: m.uniqueName, name: m.name }));
   // (s57) Arcanes, a Warframe's exalted weapons (the wiki's list, by the Warframe they belong to) and Archon shards too.
   const arcanes = (idx.arcanes || []).map(a => ({ id: a.uniqueName, name: a.name }));

@@ -8,6 +8,10 @@
 
 (function (global) {
   const PREFIX = 'PAN1', MAX_CODE = 24000, ID_OK = /^\/Lotus\/[A-Za-z0-9_\/]{1,200}$/;
+  // A weapon build's weapon may also be a Kitgun or Zaw, named by Pantheon's own id of its parts (engine/modular.js), as
+  // the helper takes it: the friend's Pantheon makes the weapon again from the id (PantheonModular.fromId).
+  const MODULAR_OK = /^\/Pantheon\/Modular\/(?:(?:Shotgun|Zaw)\/)?[A-Za-z0-9][A-Za-z0-9 ]{0,39}\/[A-Za-z0-9][A-Za-z0-9 ]{0,39}\/[A-Za-z0-9][A-Za-z0-9 ]{0,39}$/;
+  const idOk = (kind, id) => ID_OK.test(String(id || '')) || (kind === 'W' && MODULAR_OK.test(String(id || '')));
   // (G, s52: a companion, Archwing or Necramech build; its item is under `item`.)
   const KINDS = { W: { item: 'weapon', words: 'weapon build', thing: 'weapon' }, F: { item: 'frame', words: 'Warframe build', thing: 'Warframe' }, G: { item: 'item', words: 'companion or vehicle build', thing: 'companion or vehicle' } };
 
@@ -34,7 +38,7 @@
   // kind: 'W' (a weapon build) or 'F' (a Warframe build). The id and the save time stay behind.
   function encode(kind, build) {
     const k = KINDS[kind];
-    if (!k || !build || typeof build !== 'object' || !ID_OK.test(String(build[k.item] || ''))) return '';
+    if (!k || !build || typeof build !== 'object' || !idOk(kind, build[k.item])) return '';
     const copy = {};
     for (const key of Object.keys(build)) if (key !== 'id' && key !== 'savedAt') copy[key] = build[key];
     const body = toBase64(JSON.stringify(copy));
@@ -57,7 +61,7 @@
     let build = null;
     try { build = JSON.parse(fromBase64(parts[2])); } catch (e) { build = null; }
     if (!build || typeof build !== 'object' || Array.isArray(build)) return { ok: false, error: 'That share code is damaged.' };
-    if (!ID_OK.test(String(build[k.item] || ''))) return { ok: false, error: 'That share code names no ' + k.thing + '.' };
+    if (!idOk(parts[1], build[k.item])) return { ok: false, error: 'That share code names no ' + k.thing + '.' };
     const name = String(build.name == null ? '' : build.name).replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 50) || 'Build';
     const out = {};
     for (const key of Object.keys(build)) if (key !== '__proto__' && key !== 'constructor' && key !== 'prototype') out[key] = build[key];
