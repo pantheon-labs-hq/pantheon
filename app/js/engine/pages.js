@@ -37,10 +37,141 @@
   ];
   const HOME = { id: 'home', name: 'Pantheon', job: 'Home', does: 'Home', words: 'home start' };
 
+  // (Plan 49) Each page's tabs, for the "Go to" search: the id the page's code gives the tab, its label, and more words
+  // a player might type to find it. inside: the tab of the page it sits under (Hephaestus's weapon views sit under its
+  // Weapon tab, and remember their own tab as 'hephaestus.weapon'). Tabs made from data (a syndicate, a news post's
+  // versions) are not listed. tests/js/search.tests.js checks this list against the pages' code.
+  const TABS = {
+    hephaestus: [
+      { id: 'loadout', label: 'Loadout', words: 'loadout gear set equipped' },
+      { id: 'build', label: 'Weapon', words: 'weapon build mods primary secondary melee' },
+      { id: 'frame', label: 'Warframe', words: 'warframe build frame abilities helminth shards' },
+      { id: 'companion', label: 'Companion', words: 'companion sentinel kavat kubrow moa hound pet' },
+      { id: 'vehicle', label: 'Archwing and Necramech', words: 'archwing necramech vehicle mech' },
+      { id: 'operator', label: 'Operator and Amp', words: 'operator amp focus drifter' },
+      { id: 'railjack', label: 'Railjack', words: 'railjack ship plexus' },
+      { id: 'saved', label: 'Saved builds', words: 'saved builds library share code' },
+      { id: 'mods', label: 'Mods', words: 'weapon mods slots', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'damage', label: 'Damage', words: 'damage numbers dps crit status', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'grade', label: 'Grade and cost', words: 'grade cost forma', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'kata', label: 'Check against the game', words: 'check game arsenal compare', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'hits', label: 'Hit check', words: 'hits check', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'notes', label: 'Patch notes', words: 'patch notes changes weapon', inside: 'build', key: 'hephaestus.weapon' }
+    ],
+    athena: [
+      { id: 'best', label: 'Your best against each', words: 'best build each enemy faction' },
+      { id: 'week', label: 'This week\'s missions', words: 'week missions sortie archon' },
+      { id: 'frames', label: 'Your Warframes, role by role', words: 'roles warframes' },
+      { id: 'every', label: 'Every build', words: 'all builds' }
+    ],
+    thoth: [
+      { id: 'weapons', label: 'Weapons', words: 'weapon faults' },
+      { id: 'frames', label: 'Warframes', words: 'warframe faults' }
+    ],
+    ganesha: [
+      { id: 'goals', label: 'Goals', words: 'goals targets' },
+      { id: 'missing', label: 'Missing', words: 'missing parts need' },
+      { id: 'buy', label: 'Buy', words: 'buy platinum market' },
+      { id: 'finished', label: 'Finished', words: 'done finished goals' }
+    ],
+    omoikane: [
+      { id: 'next', label: 'Do next', words: 'next advice' },
+      { id: 'goals', label: 'Goals', words: 'goals order' },
+      { id: 'weapon', label: 'Weapon planner', words: 'weapon plan' },
+      { id: 'frame', label: 'Warframe planner', words: 'warframe plan' },
+      { id: 'ladder', label: 'Rank up next', words: 'rank mastery ladder' },
+      { id: 'synergy', label: 'Synergies', words: 'synergy combos' },
+      { id: 'compare', label: 'Compare builds', words: 'compare builds side by side' }
+    ],
+    seshat: [
+      { id: 'costs', label: 'Costs', words: 'costs credits' },
+      { id: 'aside', label: 'Set aside', words: 'set aside keep reserve' },
+      { id: 'flows', label: 'Income and spending', words: 'income spending earned spent' },
+      { id: 'sell', label: 'Selling', words: 'sell spare platinum ducats' }
+    ],
+    kairos: [
+      { id: 'now', label: 'Now', words: 'now live fissures alerts' },
+      { id: 'checklist', label: 'Checklist', words: 'checklist dailies weeklies to do' },
+      { id: 'week', label: 'This week', words: 'week weekly reset' },
+      { id: 'ahead', label: 'Coming up', words: 'coming upcoming baro events' },
+      { id: 'calendar', label: '1999 calendar', words: 'calendar 1999 hex' },
+      { id: 'spiral', label: 'Spiral Forecast', words: 'spiral forecast descendia' },
+      { id: 'alerts', label: 'Phone alerts', words: 'phone alerts notifications' }
+    ],
+    ebisu: [
+      { id: 'standing', label: 'Standing', words: 'standing syndicates daily limit' },
+      { id: 'shops', label: 'Shops', words: 'shops vendors wares' },
+      { id: 'list', label: 'Shopping list', words: 'shopping list buy' },
+      { id: 'nightwave', label: 'Nightwave', words: 'nightwave cred offerings' },
+      { id: 'operations', label: 'Operations', words: 'operations events' }
+    ],
+    huginn: [
+      { id: 'latest', label: 'Latest', words: 'latest news posts' },
+      { id: 'checks', label: 'Checks', words: 'news checks' },
+      { id: 'settings', label: 'Settings', words: 'news settings' }
+    ],
+    muninn: [
+      { id: 'overview', label: 'Overview', words: 'overview summary account' },
+      { id: 'arsenal', label: 'Arsenal', words: 'arsenal weapons warframes owned' },
+      { id: 'mods', label: 'Mods and Rivens', words: 'mods rivens collection' },
+      { id: 'resources', label: 'Resources', words: 'resources materials' },
+      { id: 'foundry', label: 'Foundry', words: 'foundry blueprints crafting' },
+      { id: 'relics', label: 'Void Relics', words: 'void relics' },
+      { id: 'nightwave', label: 'Nightwave', words: 'nightwave' },
+      { id: 'refractory', label: 'Dark Refractory', words: 'dark refractory' },
+      { id: 'archimedea', label: 'Archimedea', words: 'archimedea' },
+      { id: 'helminth', label: 'Helminth and Focus', words: 'helminth focus' },
+      { id: 'standing', label: 'Standing and Intrinsics', words: 'standing intrinsics' }
+    ],
+    lugh: [
+      { id: 'mastery', label: 'Mastery', words: 'mastery rank mastered levelling' },
+      { id: 'quests', label: 'Quests', words: 'quests' },
+      { id: 'chart', label: 'Star chart', words: 'star chart nodes steel path' },
+      { id: 'more', label: 'Syndicates and more', words: 'syndicates more' },
+      { id: 'records', label: 'Records', words: 'records' }
+    ],
+    lachesis: [
+      { id: 'last', label: 'Last mission', words: 'last mission' },
+      { id: 'rewards', label: 'Rewards', words: 'rewards drops' },
+      { id: 'types', label: 'By mission type', words: 'mission types' },
+      { id: 'loadouts', label: 'Loadouts', words: 'loadouts used' },
+      { id: 'enemies', label: 'Enemies and drops', words: 'enemies drops' },
+      { id: 'explore', label: 'Explore', words: 'explore' },
+      { id: 'bounties', label: 'Bounties', words: 'bounties' },
+      { id: 'adversaries', label: 'Adversaries', words: 'adversaries lich sister technocyte coda' }
+    ],
+    norns: [
+      { id: 'changed', label: 'What changed', words: 'changes came in went out' },
+      { id: 'played', label: 'Where you played', words: 'played missions places' }
+    ],
+    mimir: [
+      { id: 'search', label: 'Search', words: 'search items' },
+      { id: 'tags', label: 'Warframes by tag', words: 'warframes tags' },
+      { id: 'abilities', label: 'Abilities', words: 'abilities' },
+      { id: 'factions', label: 'Factions', words: 'factions enemies' },
+      { id: 'data', label: 'Game data', words: 'game data download' }
+    ],
+    hermes: [
+      { id: 'game', label: 'The game', words: 'game files' },
+      { id: 'wiki', label: 'Wiki tables', words: 'wiki tables' },
+      { id: 'yours', label: 'Your data', words: 'your data' }
+    ],
+    settings: [
+      { id: 'look', label: 'Look', words: 'look theme motion performance' },
+      { id: 'window', label: 'Window', words: 'window text size' },
+      { id: 'data', label: 'Data and sites', words: 'data sites wiki trade prices' },
+      { id: 'updates', label: 'Warframe updates', words: 'warframe updates' },
+      { id: 'ai', label: 'Local AI', words: 'ai cephalon metis model' },
+      { id: 'update', label: 'Update', words: 'pantheon update version' },
+      { id: 'about', label: 'About', words: 'about' }
+    ]
+  };
+
+
   // Every page, home first, each knowing its group's name.
   function all() {
     const out = [Object.assign({ group: '' }, HOME)];
-    for (const g of GROUPS) for (const p of g.pages) out.push(Object.assign({ group: g.name }, p));
+    for (const g of GROUPS) for (const p of g.pages) out.push(Object.assign({ group: g.name, tabs: TABS[p.id] || [] }, p));
     return out;
   }
   // The pages of the top row, in the row's order.
@@ -72,7 +203,7 @@
     return scored.sort((a, b) => b.score - a.score || a.order - b.order).map(s => s.id);
   }
 
-  const api = { GROUPS, HOME, all, row, find, plain };
+  const api = { GROUPS, HOME, TABS, all, row, find, plain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPages = api;
 })(typeof window !== 'undefined' ? window : globalThis);

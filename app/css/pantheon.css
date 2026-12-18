@@ -308,6 +308,16 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 @media (max-width: 900px) { .page-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .page-groups { grid-template-columns: 1fr; } .goto-hint { display: none; } }
 .side-item:hover, .tab:hover { background: var(--tab-on); }
+/* (Plan 49) "Go to": the tabs, items, builds and settings the text finds, above the pages. */
+.goto-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.goto-more[hidden] { display: none; }
+.goto-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.goto-hit { display: flex; align-items: center; gap: 8px; }
+.goto-hit .pic { flex: none; }
+.goto-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.goto-all { align-self: flex-start; font-size: var(--fs-0); }
+.goto-flash { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius); transition: outline-color 1.5s ease-out; }
+@media (prefers-reduced-motion: reduce) { .goto-flash { transition: none; } }
 .main { padding: 16px; max-width: 1100px; width: 100%; margin: 0 auto; }
 h1 { font-family: var(--display); font-size: var(--fs-3); margin: 0 0 4px; font-weight: 600; letter-spacing: .04em; }
 h3 { font-family: var(--display); }

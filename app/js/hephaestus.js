@@ -1178,6 +1178,28 @@ async function loadForgeArsenal() {
   return forgeArsenal;
 }
 
+// (Plan 49) The "Go to" search opens a saved build as the Saved builds tab does, on its own tab: kind W a weapon
+// build (a Sentinel, MOA or Hound weapon's on the Companion tab), F a Warframe build, G a companion or vehicle build.
+// Returns false when it cannot be opened (its bench is not in this game data).
+async function forgeOpenSavedBuild(kind, b) {
+  if (typeof loadCatalogue === 'function') await loadCatalogue();
+  let tab = 'build';
+  if (kind === 'F' && typeof frameForgeOpenSaved === 'function') { frameForgeOpenSaved(b); tab = 'frame'; }
+  else if (kind === 'G') {
+    const bench = typeof companionBench !== 'undefined' ? [companionBench, vehicleBench].find(x => x.def.id === b.kind) : null;
+    if (!bench) return false;
+    bench.openSaved(b); tab = bench.def.id;
+  } else {
+    const row = catalogue ? catalogue.find(r => r.id === b.weapon) : null;
+    if (row && row.entry && row.entry.productCategory === 'SentinelWeapons' && typeof companionBench !== 'undefined' && companionBench.openWeaponBuild(b)) tab = 'companion';
+    else forgeFromSaved(b);
+  }
+  forgeOpenTab = tab;
+  const main = document.getElementById('main'); main.dataset.view = '';
+  show('hephaestus'); window.scrollTo(0, 0);
+  return true;
+}
+
 async function loadForgeBuilds() {
   try { forgeBuilds = (await api('/api/builds')).builds || []; } catch (e) { forgeBuilds = null; }
   return forgeBuilds;

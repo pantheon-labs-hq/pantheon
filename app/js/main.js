@@ -165,6 +165,21 @@ async function saveSettings(changes) {
   if (current === 'settings') show('settings');
 }
 
+// Settings on one tab, scrolled to one section, which is marked for a moment (the tiles at the top and the "Go to"
+// search, plan 49, open a setting this way).
+function openSettingsSection(tab, title) {
+  PantheonBlocks.rememberTab('settings', tab);
+  const main = document.getElementById('main');
+  if (current === 'settings') main.dataset.view = '';
+  show('settings');
+  const h = [...document.querySelectorAll('#main h2')].find(x => x.textContent === title);
+  if (!h) return;
+  h.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const box = h.closest('section') || h;
+  box.classList.add('goto-flash');
+  setTimeout(() => box.classList.remove('goto-flash'), 1800);
+}
+
 function renderSettings() {
   const themeGrid = el('div', { class: 'theme-grid', role: 'radiogroup', 'aria-label': 'Theme' });
   for (const t of THEMES) {
@@ -226,10 +241,7 @@ function renderSettings() {
     ['WARFRAME Wiki reading', null, userSettings.wikiData !== 'off', 'data', 'WARFRAME Wiki'], ['Trade prices', null, userSettings.marketPrices !== 'off', 'data', 'Trade prices'],
     ['Warframe updates', null, userSettings.gameUpdater === 'on', 'updates', 'Warframe updates'], ['Local AI', null, userSettings.cephalon === 'on', 'ai', 'Local AI (Cephalon Metis)'],
     ['Pantheon updates', typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? appUpdate.latest + ' is out' : null, typeof appUpdateAvailable === 'function' && appUpdateAvailable() ? null : userSettings.appAutoUpdate === 'on', 'update', 'Update']];
-  const open = (tab, title) => {
-    PantheonBlocks.rememberTab('settings', tab); show('settings');
-    const h = [...document.querySelectorAll('#main h2')].find(x => x.textContent === title); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  };
+  const open = openSettingsSection;
   const glance = el('div', { class: 'figures st-glance' }, ...tiles.map(([name, value, on, tab, section]) => el('button', { class: 'figure st-tile' + (on === true ? ' st-on' : on === false ? ' st-off' : ''), type: 'button', 'aria-label': name + ': ' + (on == null ? value : on ? 'on' : 'off') + '. Open its settings', onclick: () => open(tab, section) },
     el('div', { class: 'figure-name' }, name),
     on == null ? el('div', { class: 'figure-value mm-small' }, value) : el('span', { class: 'th-pill ' + (on ? 'th-fine' : 'nr-out') }, on ? 'On' : 'Off'))));
@@ -623,13 +635,116 @@ function filterPages() {
   const box = document.getElementById('goTo'), side = document.getElementById('sideNav');
   if (!box || !side) return [];
   const found = PantheonPages.find(box.value), typed = box.value.trim() !== '';
+  // (Plan 49) From two letters on, a tab can be the best match ("quests" is Lugh's Quests tab): then no page is marked.
+  const more = typeof PantheonFinder !== 'undefined' && box.value.trim().length >= 2, places = more ? PantheonFinder.places(box.value) : [];
+  const firstPage = places.length ? (places[0].kind === 'page' ? places[0].page : null) : found[0];
   for (const item of side.querySelectorAll('.side-item')) {
     item.hidden = !found.includes(item.dataset.page);
-    item.classList.toggle('side-item-first', typed && found[0] === item.dataset.page);
+    item.classList.toggle('side-item-first', typed && firstPage === item.dataset.page);
   }
   for (const group of side.querySelectorAll('.page-group')) group.hidden = ![...group.querySelectorAll('.side-item')].some(i => !i.hidden);
-  document.getElementById('goToNone').hidden = found.length > 0;
+  goToFirst = typed && found.length ? () => show(firstPage || found[0]) : null;
+  goToMore(box.value, more, places, found.length);
   return found;
+}
+
+// (Plan 49) The rest of "Go to": from two letters on, the tabs, items, saved builds and settings the text finds, in
+// sections above the pages. Asked: "Plan out the search one first", then "Owned first. I also want the search to pull
+// up specific pages/tabs, by either function or 'god name'". The search is engine/finder.js; this draws and opens.
+// Items and builds are looked up a moment after the last key (the game data is large); tabs and settings at once.
+let goToFirst = null, goToPending = null, goToTurn = 0, goToTimer = null, goToBuildList = null, goToNameMap = null;
+const GOTO_SHOW = 5;
+function goToHit(main, sub, onOpen, picture) {
+  return el('button', { class: 'side-item goto-hit', type: 'button', onclick: () => { toggleMenu(false); onOpen(); } },
+    picture || null, el('span', { class: 'goto-hit-text' }, main, sub ? el('span', { class: 'job' }, sub) : null));
+}
+function goToSection(title, kids, extra) {
+  return kids.length ? el('section', { class: 'goto-section', 'aria-label': title }, el('h2', { class: 'page-group-name' }, title), ...kids, extra || null) : null;
+}
+function goToMore(text, more, places, pagesFound) {
+  const box = document.getElementById('goToMore'), none = document.getElementById('goToNone');
+  if (!box) return;
+  const mine = ++goToTurn;
+  clearTimeout(goToTimer);
+  if (!more) { goToPending = null; box.replaceChildren(); box.hidden = true; none.hidden = pagesFound > 0; return; }
+  const tabs = places.filter(p => p.kind === 'tab').slice(0, 6);
+  if (places.length && places[0].kind === 'tab') goToFirst = () => goToOpenTab(places[0]);
+  const tabHits = tabs.map(t => {
+    const b = goToHit(t.label, t.pageName + ' · ' + t.menu, () => goToOpenTab(t));
+    if (t === places[0]) b.classList.add('side-item-first');
+    return b;
+  });
+  const sets = PantheonFinder.settings(text).slice(0, GOTO_SHOW).map(st => goToHit(st.name, 'Settings · ' + (PantheonFinder.SETTINGS_TABS[st.tab] || ''), () => openSettingsSection(st.tab, st.section)));
+  const setFirst = sets.length && (!places.length || (places[0].kind === 'page' && places[0].page === 'settings'));
+  if (setFirst) { sets[0].classList.add('side-item-first'); for (const i of document.querySelectorAll('#sideNav .side-item-first')) i.classList.remove('side-item-first'); }
+  const itemsHolder = el('div', {}), buildsHolder = el('div', {});
+  const draw = done => {   // done: the items and builds have been looked up (until then "Nothing matches" waits)
+    const parts = [goToSection('Tabs', tabHits), itemsHolder.firstChild ? itemsHolder : null, buildsHolder.firstChild ? buildsHolder : null, goToSection('Settings', sets)].filter(Boolean);
+    box.replaceChildren(...parts);
+    box.hidden = !parts.length;
+    none.hidden = pagesFound > 0 || parts.length > 0 || !done;
+  };
+  draw();
+  // A setting comes before the Settings page itself ("theme" opens the Theme setting, not just the page).
+  const bestSet = PantheonFinder.settings(text)[0];
+  if (bestSet && (!goToFirst || setFirst)) goToFirst = () => openSettingsSection(bestSet.tab, bestSet.section);
+  goToPending = new Promise(done => { goToTimer = setTimeout(() => (async () => {
+    // Items: from the game data, the ones owned first.
+    const cat = typeof loadCatalogue === 'function' && dataStatus && dataStatus.current ? await loadCatalogue().catch(() => null) : null;
+    if (mine !== goToTurn) return;
+    if (cat) {
+      const G = PantheonGameData, owned = PantheonFinder.ownedMap(typeof account !== 'undefined' && account ? account.arsenal : null);
+      const got = PantheonFinder.items(G.search(cat, text, 5000, 'all'), owned, GOTO_SHOW, text), total = got.length ? G.groupCounts(cat, text).all : 0;
+      const name = row => (typeof mimirHitName === 'function' ? mimirHitName(row) : row.name);
+      const hits = got.map(({ row, owned: o }) => goToHit(name(row), row.category + (o ? ' · owned, ' + (o.mastered ? 'mastered' : 'rank ' + o.rank) : ''), () => goToOpenItem(row, ''),
+        typeof itemPicture === 'function' ? itemPicture(typeof mimirPictureId === 'function' ? mimirPictureId(row) : row.id, 's', '') : null));
+      if (hits.length) hits.forEach(h => h.classList.add('goto-item'));
+      const all = total > got.length ? el('button', { class: 'btn btn-quiet goto-all', type: 'button', onclick: () => { toggleMenu(false); goToOpenItem(null, text); } }, 'See all ' + total.toLocaleString() + ' in Mímir') : null;
+      itemsHolder.replaceChildren(...[goToSection('Items', hits, all)].filter(Boolean));
+      if (!goToFirst && got.length) goToFirst = () => goToOpenItem(got[0].row, '');
+    }
+    // Saved builds: read once each time the panel opens (so a build saved since is there).
+    if (!goToBuildList) goToBuildList = await goToReadBuilds();
+    if (mine !== goToTurn) return;
+    const names = goToNames(cat);
+    const list = goToBuildList.map(x => Object.assign({}, x, { what: names.get(x.b.weapon || x.b.frame || x.b.item) || '' }));
+    const builds = PantheonFinder.builds(text, list).slice(0, GOTO_SHOW);
+    buildsHolder.replaceChildren(...[goToSection('Your builds', builds.map(x => goToHit(x.name, x.kindName + (x.what ? ' · ' + x.what : ''), () => goToOpenBuild(x))))].filter(Boolean));
+    if (!goToFirst && builds.length) goToFirst = () => goToOpenBuild(builds[0]);
+    draw(true);
+  })().catch(() => {}).finally(done), 150); });
+}
+async function goToReadBuilds() {
+  const read = async (url, kind) => { try { return ((await api(url)).builds || []).map(b => ({ kind, b })); } catch (e) { return []; } };
+  const all = [].concat(await read('/api/builds', 'W'), await read('/api/framebuilds', 'F'), await read('/api/gearbuilds', 'G'));
+  return all.map(({ kind, b }) => ({ kind, b, id: String(b.id), name: b.name || 'Build',
+    kindName: kind === 'W' ? 'Weapon build' : kind === 'F' ? 'Warframe build' : b.kind === 'vehicle' ? 'Archwing or Necramech build' : 'Companion build' }));
+}
+// Game id -> name, from the game data (kept while the game data is the same).
+function goToNames(cat) {
+  if (!cat) return new Map();
+  if (!goToNameMap || goToNameMap.cat !== cat) goToNameMap = { cat, names: new Map(cat.map(r => [r.id, String(r.name).replace(/<[^>]+>\s*/g, '')])) };
+  return goToNameMap.names;
+}
+// A tab: remembered as its page's tab (and the tab it sits under), then the page drawn again from the start on it.
+function goToOpenTab(t) {
+  if (t.inside) PantheonBlocks.rememberTab(t.page, t.inside);
+  PantheonBlocks.rememberTab(t.key, t.tab);
+  const main = document.getElementById('main');
+  main.dataset.view = ''; main.dataset.mimir = '';
+  show(t.page);
+  const bar = document.querySelector('#main .subtabs-wrap[data-page="' + t.key + '"]');
+  if (bar) bar.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
+}
+// An item on its Mímir page; with no row, Mímir's search with the text typed.
+function goToOpenItem(row, text) {
+  mimirState.open = row; mimirState.query = row ? '' : text; mimirState.group = 'all';
+  goToOpenTab({ page: 'mimir', key: 'mimir', tab: 'search', inside: null });
+}
+// A saved build, on its own Hephaestus tab (as the Saved builds tab opens it).
+async function goToOpenBuild(x) {
+  if (typeof forgeOpenSavedBuild === 'function' && await forgeOpenSavedBuild(x.kind, x.b)) return;
+  goToOpenTab({ page: 'hephaestus', key: 'hephaestus', tab: 'saved', inside: null });
 }
 
 // The panel sits right under the header, however many lines the header takes in a narrow window.
@@ -648,7 +763,7 @@ function toggleMenu(open, focusBox) {
   menu.hidden = !next;
   button.setAttribute('aria-expanded', String(next));
   const box = document.getElementById('goTo');
-  if (next && !was) { box.value = ''; filterPages(); }
+  if (next && !was) { box.value = ''; goToBuildList = null; filterPages(); }
   if (next) placeMenu();
   if (next && (focusBox || !was)) box.focus();
   if (!next && was && menu.contains(document.activeElement)) button.focus();
@@ -659,12 +774,18 @@ function toggleMenu(open, focusBox) {
 // closes it.
 function wireMenu() {
   const menu = document.getElementById('sideMenu'), box = document.getElementById('goTo'), button = document.getElementById('menuButton');
-  const shown = () => [...menu.querySelectorAll('.side-item')].filter(i => !i.hidden);
+  const shown = () => [...menu.querySelectorAll('.side-item')].filter(i => !i.hidden && !i.closest('[hidden]'));
   button.addEventListener('click', () => toggleMenu());
   document.getElementById('brandHome').addEventListener('click', () => { show('home'); toggleMenu(false); });
   box.addEventListener('input', filterPages);
   box.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const found = filterPages(); if (found.length) { e.preventDefault(); show(found[0]); toggleMenu(false); } }
+    // (The results are current: each key typed ran the search. Running it again here would drop the items and builds
+    // still being looked up.)
+    // With nothing found yet, Enter waits for the items and builds being looked up.
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      (async () => { if (!goToFirst && goToPending) await goToPending; const go = goToFirst; if (go) { toggleMenu(false); go(); } })();
+    }
     else if (e.key === 'ArrowDown') { const first = shown()[0]; if (first) { e.preventDefault(); first.focus(); } }
   });
   menu.addEventListener('keydown', e => {

@@ -30,11 +30,12 @@
   <aside class="side-menu" id="sideMenu" hidden>
     <div class="goto-row">
       <label for="goTo">Go to</label>
-      <input class="field" id="goTo" type="search" autocomplete="off" spellcheck="false" placeholder="Type a page or what you want to do">
+      <input class="field" id="goTo" type="search" autocomplete="off" spellcheck="false" placeholder="A page, a tab, an item, a build or a setting">
       <span class="goto-hint">Ctrl+K opens this from anywhere</span>
     </div>
+    <div id="goToMore" class="goto-more" hidden></div>
     <nav id="sideNav" class="page-groups" aria-label="All pages"></nav>
-    <p class="dim" id="goToNone" role="status" hidden>No page matches. Try a page's name, or a word for what you want to do.</p>
+    <p class="dim" id="goToNone" role="status" hidden>Nothing matches. Try a page's name, a word for what you want to do, an item or a build.</p>
   </aside>
   <main id="main" class="main"></main>
   <footer class="status-strip">
@@ -58,6 +59,7 @@
   <script src="/js/engine/share.js"></script>
   <script src="/js/engine/overframe.js"></script>
   <script src="/js/engine/pages.js"></script>
+  <script src="/js/engine/finder.js"></script>
   <script src="/js/engine/import-text.js"></script>
   <script src="/js/engine/guard.js"></script>
   <script src="/js/engine/cephalon.js"></script>
