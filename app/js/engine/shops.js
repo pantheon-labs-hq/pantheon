@@ -242,18 +242,19 @@
     return (shop.wares || []).map(w => tile(w, tag, row, ctx));
   }
   // What the wares you do not own cost, per currency (main prices; wares not linked to an item are left out, since
-  // whether you own them is not known). Standing first.
+  // whether you own them is not known). Standing first. unpriced: the wares you do not own that have no known price
+  // (BH2-017: counted, so a summary that names how many are priced still adds up).
   function totals(list) {
     const sum = new Map();
-    let wares = 0;
+    let wares = 0, unpriced = 0;
     for (const t of list) {
       if (!t.linked || t.owned || t.state === 'out') continue;
-      if (!t.prices.main.length) continue;
+      if (!t.prices.main.length) { unpriced++; continue; }
       wares++;
       for (const p of t.prices.main) sum.set(p.currency, (sum.get(p.currency) || 0) + p.cost);
     }
     const out = [...sum.entries()].map(([currency, cost]) => ({ currency, cost })).sort((a, b) => (a.currency === 'standing' ? -1 : b.currency === 'standing' ? 1 : b.cost - a.cost));
-    return { wares, costs: out };
+    return { wares, unpriced, costs: out };
   }
   // The currencies a list of wares costs (second and "or" prices too), the most used first, with what you hold.
   function currencies(tag, row, list, ctx) {
@@ -346,6 +347,8 @@
         if (!t.prices.options.length || !t.ids.length) continue;
         if (t.state !== 'perm' && t.state !== 'now') continue;
         if (t.afford !== true || t.owned || t.productOwned || t.built || t.stack) continue;
+        // (BH2-004) A ware the shop table files under resources or consumables is left out too, as the list says.
+        if (w.cat === 'resources' || w.cat === 'consumables') continue;
         out.push({ tag, shop: shops[tag].name, row, tile: t });
       }
     }

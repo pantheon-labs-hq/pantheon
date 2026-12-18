@@ -880,7 +880,7 @@ function ebisuShopScreen(rep, ctx, tag) {
   // One summary line: how many, how many you have, and what the rest costs.
   const have = list.filter(t => t.owned || (t.built && !t.reusable)).length, tot = S.totals(list);
   const costs = tot.costs.slice(0, 6).map(c => ebisuNumber(c.cost) + ' ' + c.currency + (c.currency === 'standing' && rep.dailyCap ? ' (' + PantheonStanding.round1(c.cost / rep.dailyCap) + ' days of the daily limit)' : '')).join(' + ') + (tot.costs.length > 6 ? ' and ' + (tot.costs.length - 6) + ' more currencies' : '');
-  parts.push(el('p', { class: 'shop-summary' }, list.length + (list.length === 1 ? ' ware' : ' wares') + ' · ' + have + ' yours' + (tot.wares ? ' · the ' + tot.wares + ' you do not have: ' + costs : list.length ? ' · you have everything here Pantheon can check' : '')));
+  parts.push(el('p', { class: 'shop-summary' }, list.length + (list.length === 1 ? ' ware' : ' wares') + ' · ' + have + ' yours' + (tot.wares ? ' · the ' + tot.wares + ' you do not have with a known price: ' + costs + (tot.unpriced ? ' · ' + tot.unpriced + ' more with no known price' : '') : tot.unpriced ? ' · ' + tot.unpriced + ' you do not have, with no known price' : list.length ? ' · you have everything here Pantheon can check' : '')));
   if (facts.length) parts.push(el('ul', { class: 'plain shop-facts' }, ...facts.map(f => el('li', {}, ...f))));
   // Everything else, folded: what the switches leave out, what Pantheon cannot check, the shop's own notes.
   const notes = [];

@@ -241,8 +241,11 @@
       if (r.hostile) { if (r.stashValue > 0) tip(r.group, 'hostile', r.name + ': you are hostile (rank ' + r.rank + '). Check in-game before turning these in.'); continue; }
       if (r.maxed) { if (r.stashValue > 0) tip(r.group, 'maxed', r.name + ' is at max standing (' + fmt(r.standing) + '). Spend some at its vendors first; your ' + fmt(r.stashValue) + ' of trade-ins can refill it later.'); continue; }
       if (r.stashValue >= r.roomToCap && r.stashValue > 0) {
-        const how = r.countsTowardLimit ? r.daysToCap + ' days at full daily limit' : 'right away (medallions skip the limit)';
-        tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max (' + how + '), ' + r.timesOverMax + 'x over.');
+        // (BH2-018) No brackets inside brackets, and no "right away" when a rank-up stops the standing first.
+        const rankFirst = r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap);
+        const how = r.countsTowardLimit ? ' (' + r.daysToCap + (r.daysToCap === 1 ? ' day' : ' days') + ' at the full daily limit).'
+          : '. Medallions skip the daily limit' + (rankFirst ? '.' : ', so it can all go in today.');
+        tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max, ' + r.timesOverMax + 'x over' + how);
       }
       if (r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap)) tip(r.group, 'rank', r.name + ': only ' + fmt(r.roomBeforeRankUp) + ' fits before the next rank-up (rank ' + r.rank + ' of ' + r.maxRank + ').');
       if (r.stashValue < cap && r.stashValue < r.roomToCap && r.items.length > 0) tip(r.group, 'low', r.name + ': you\'re low. Trade-ins worth ' + fmt(r.stashValue) + ', under one day\'s limit (' + fmt(cap) + '), with ' + fmt(r.roomToCap) + ' still to max.');
