@@ -35,6 +35,35 @@
     return /Buy 2 × Lex built from the Market first/.test(h) && !/Ready to build/.test(h);
   }));
 
+  // BH3-012: the vendors' read is held open by a made-up fetch (no network), then answered with an empty shop list.
+  // (The two reads below share Ganesha's tables: the second starts when the first has settled.)
+  let firstRead = Promise.resolve();
+  T('BH3-012: while the shop list is being read nothing is "no known way"; once it is read and nothing sells the Lex, it is', () => firstRead = (() => {
+    const was = [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch];
+    let answer;
+    window.fetch = () => new Promise(res => { answer = res; });
+    const put = () => { [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch] = was; };
+    try {
+      ganeshaIndex = index; ganeshaAcqFile = { data: {} }; ganeshaAcqFor = null; ganeshaGameShops = false; ganeshaVendors = null;
+      const reading = loadGaneshaVendors();
+      const during = ganeshaVendors === false && ganeshaNoWay(LEX) === false;
+      answer({ ok: true, json: () => Promise.resolve({ data: { shops: {}, wares: [] } }) });
+      return reading.then(() => { const after = ganeshaNoWay(LEX) === true && ganeshaNoWay(AKLEX) === false; put(); return during && after; }, e => { put(); throw e; });
+    } catch (e) { put(); throw e; }
+  })());
+
+  T('BH3-012: ganeshaTablesRead asks for the shop list and the wiki lines and settles once both are read (for Cephalon, which plans once)', () => firstRead.then(() => true, () => true).then(() => {
+    const was = [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch];
+    const asked = [];
+    window.fetch = url => { asked.push(url); return Promise.resolve({ ok: true, json: () => Promise.resolve(/vendors/.test(url) ? { data: { shops: {}, wares: [] } } : { data: {} }) }); };
+    const put = () => { [ganeshaIndex, ganeshaVendors, ganeshaVendorsFile, ganeshaAcqFile, ganeshaAcqFor, ganeshaGameShops, window.fetch] = was; };
+    try {
+      ganeshaIndex = index; ganeshaVendors = null; ganeshaAcqFile = null; ganeshaGameShops = false;
+      const before = ganeshaNoWay(LEX) === false;
+      return ganeshaTablesRead().then(() => { const ok = before && asked.length === 2 && !!ganeshaVendors && !!ganeshaAcqFile && ganeshaNoWay(LEX) === true; put(); return ok; }, e => { put(); throw e; });
+    } catch (e) { put(); throw e; }
+  }));
+
   T('BH3-004: a Lex goal on its own is still ready to buy when the credits are held', () => {
     const g = G.plan([{ id: 'g1', item: LEX, count: 1 }], index, account(60000), { bought }).goals[0];
     return g.ready && g.tree.market && g.tree.ready;

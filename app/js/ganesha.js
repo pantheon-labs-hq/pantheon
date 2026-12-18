@@ -12,6 +12,17 @@ let ganeshaVendorsFile = null; // that file's data (its shops' names)
 let ganeshaMarket = null;     // the Market's prices by name (app/data/wiki/market.json); null = not asked yet, false = being read or not there
 let ganeshaBaro = null;       // Baro's visit from the world state (/api/traders); null = not asked yet, false = none
 let ganeshaResearch = null;   // clan dojo research by name (app/data/wiki/research.json); null = not asked yet, false = being read or not there
+// (BH3-012) The tables being read now (vendors, acq, gameShops): a read sets its value to false while it runs, the same
+// as a failed read, so ganeshaNoWay asks this to tell "still reading" from "not there".
+const ganeshaPending = new Set();
+// Waits until the shop list and the wiki's lines are read (asking for them if no page has), for a page that plans goals
+// once and does not draw itself again (Cephalon): its plan then never says "no known way" for a table still on its way.
+const ganeshaReads = {};
+function ganeshaTablesRead() {
+  if (ganeshaVendors === null || ganeshaPending.has('vendors')) ganeshaReads.vendors = ganeshaReads.vendors && ganeshaPending.has('vendors') ? ganeshaReads.vendors : loadGaneshaVendors();
+  if (ganeshaAcqFile === null || ganeshaPending.has('acq')) ganeshaReads.acq = ganeshaReads.acq && ganeshaPending.has('acq') ? ganeshaReads.acq : loadGaneshaAcquisition();
+  return Promise.all([ganeshaReads.vendors, ganeshaReads.acq].filter(Boolean)).then(() => true, () => true);
+}
 async function loadGaneshaResearch() {
   ganeshaResearch = false;
   try { const a = await fetch('/data/wiki/research.json'); if (a.ok) ganeshaResearch = (await a.json()).data || false; } catch (e) { ganeshaResearch = false; }
@@ -27,8 +38,8 @@ async function loadGaneshaMarket() {
 // PantheonGoals.acquisitionIndex against the loaded catalogue's gear.
 let ganeshaAcqFile = null, ganeshaAcq = null, ganeshaAcqFor = null;
 async function loadGaneshaAcquisition() {
-  ganeshaAcqFile = false;
-  try { const a = await fetch('/data/wiki/acquisition.json'); if (a.ok) ganeshaAcqFile = (await a.json()) || false; } catch (e) { ganeshaAcqFile = false; }
+  ganeshaAcqFile = false; ganeshaPending.add('acq');
+  try { const a = await fetch('/data/wiki/acquisition.json'); if (a.ok) ganeshaAcqFile = (await a.json()) || false; } catch (e) { ganeshaAcqFile = false; } finally { ganeshaPending.delete('acq'); }
   return ganeshaAcqFile;
 }
 function ganeshaAcquisition() {
@@ -50,11 +61,11 @@ function ganeshaComesWith(id) {
 // asked yet, false = being read or not there.
 let ganeshaGameShops = null;
 async function loadGaneshaGameShops() {
-  ganeshaGameShops = false;
+  ganeshaGameShops = false; ganeshaPending.add('gameShops');
   try {
     if (typeof purchaseGameData !== 'undefined' && purchaseGameData) ganeshaGameShops = purchaseGameData.items || false;
     else { const a = await fetch('/data/game/vendor-prices.json'); if (a.ok) ganeshaGameShops = ((await a.json()) || {}).items || false; }
-  } catch (e) { ganeshaGameShops = false; }
+  } catch (e) { ganeshaGameShops = false; } finally { ganeshaPending.delete('gameShops'); }
   return ganeshaGameShops;
 }
 // The wiki's shop names by tag, for the game list's offers.
@@ -112,8 +123,8 @@ function ganeshaOfferText(o, id) {
   return text;
 }
 async function loadGaneshaVendors() {
-  ganeshaVendors = false;
-  try { const a = await fetch('/data/wiki/vendors.json'); if (a.ok) { ganeshaVendorsFile = (await a.json()).data; ganeshaVendors = PantheonGoals.vendorIndex(ganeshaVendorsFile); } } catch (e) { ganeshaVendors = false; }
+  ganeshaVendors = false; ganeshaPending.add('vendors');
+  try { const a = await fetch('/data/wiki/vendors.json'); if (a.ok) { ganeshaVendorsFile = (await a.json()).data; ganeshaVendors = PantheonGoals.vendorIndex(ganeshaVendorsFile); } } catch (e) { ganeshaVendors = false; } finally { ganeshaPending.delete('vendors'); }
   return ganeshaVendors;
 }
 
@@ -141,7 +152,8 @@ const GANESHA_HELD = /^(Warframe|Primary|Secondary|Melee|Companion|Companion wea
 // bought, sold (always or when Baro, an event or Nightwave has it), dropped, a quest's reward, with other gear, the
 // Market's platinum or a trade price. What only the wiki's line describes, or what can no longer be got, stays unknown.
 function ganeshaNoWay(id) {
-  if (!ganeshaIndex || ganeshaVendors === null || ganeshaAcqFile === null) return false;   // not known until the recipes, shops and wiki lines are read
+  // Not known until the recipes, shops and wiki lines are read: nothing is decided while they are asked for or being read.
+  if (!ganeshaIndex || ganeshaVendors === null || ganeshaAcqFile === null || ganeshaPending.has('vendors') || ganeshaPending.has('acq') || ganeshaPending.has('gameShops')) return false;
   return !PantheonGoals.reachable(ganeshaWays(id));
 }
 // How a thing is got, in a few words, for the "add a goal" list.
