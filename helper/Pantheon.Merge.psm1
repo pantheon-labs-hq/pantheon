@@ -151,35 +151,36 @@ function Get-PantheonAccountBaseline {
         # mission saved in two sessions counts once (its start and node).
         if ($hasInventory -and $inventoryAt -gt 0) {
             $seen = @{}; $xp = @{}; $sorties = @{}; $periodic = New-Object System.Collections.ArrayList; $won = 0; $last = [long]0
-            $F = { param($o, $n) Get-PantheonEeField $o $n }   # sessions saved before a field existed do not have it
+            # Get-PantheonEeField: sessions saved before a field existed do not have it. (2026-12-18, wave C [69]) Called
+            # directly: through a script block (& $F) each read took twice as long.
             foreach ($s in $eeLater) {
-                foreach ($a in @(& $F $s 'activities' | Where-Object { $_ })) {
-                    $end = & $F $a 'endedAt'
+                foreach ($a in @(Get-PantheonEeField $s 'activities' | Where-Object { $_ })) {
+                    $end = Get-PantheonEeField $a 'endedAt'
                     if ($null -eq $end -or [long]$end -le $inventoryAt) { continue }
-                    $id = [string](& $F $a 'startedAt') + '|' + [string](& $F $a 'node')
+                    $id = [string](Get-PantheonEeField $a 'startedAt') + '|' + [string](Get-PantheonEeField $a 'node')
                     if ($seen.ContainsKey($id)) { continue }
                     $seen[$id] = 1
                     if ([long]$end -gt $last) { $last = [long]$end }
-                    foreach ($u in @(& $F $a 'used' | Where-Object { $_ })) {
-                        $uid = [string](& $F $u 'itemId'); $ux = & $F $u 'xp'
+                    foreach ($u in @(Get-PantheonEeField $a 'used' | Where-Object { $_ })) {
+                        $uid = [string](Get-PantheonEeField $u 'itemId'); $ux = Get-PantheonEeField $u 'xp'
                         if ($uid -match '^[0-9a-f]{24}$' -and $null -ne $ux -and [long]$ux -gt 0) { $xp[$uid] = [long]$xp[$uid] + [long]$ux }
                     }
-                    if ((& $F $a 'outcome') -ne 'succeeded') { continue }
+                    if ((Get-PantheonEeField $a 'outcome') -ne 'succeeded') { continue }
                     $won++
-                    $info = & $F $a 'info'
-                    $sid = [string](& $F $info 'sortieId')
+                    $info = Get-PantheonEeField $a 'info'
+                    $sid = [string](Get-PantheonEeField $info 'sortieId')
                     if ($sid -match '^[A-Za-z0-9_]+_[0-9a-f]{24}$') { $sorties[$sid] = [long]$end }
-                    $tag = [string](& $F $info 'periodicMissionTag')
+                    $tag = [string](Get-PantheonEeField $info 'periodicMissionTag')
                     if ($tag -match '^[A-Za-z0-9_]{1,40}$') {
-                        $cd = [long]0; $c0 = & $F $info 'periodicMissionCooldown'; if ($null -ne $c0) { $cd = [long]$c0 }
+                        $cd = [long]0; $c0 = Get-PantheonEeField $info 'periodicMissionCooldown'; if ($null -ne $c0) { $cd = [long]$c0 }
                         [void]$periodic.Add([ordered]@{ tag = $tag; at = [long]$end; cooldown = $cd })
                     }
                 }
             }
             $floors = @{}
             foreach ($s in $eeLater) {
-                foreach ($c in @(& $F $s 'checkpoints' | Where-Object { $_ })) {
-                    $cpAt = & $F $c 'at'; $sp = & $F $c 'steelPath'; $fl = & $F $c 'floor'
+                foreach ($c in @(Get-PantheonEeField $s 'checkpoints' | Where-Object { $_ })) {
+                    $cpAt = Get-PantheonEeField $c 'at'; $sp = Get-PantheonEeField $c 'steelPath'; $fl = Get-PantheonEeField $c 'floor'
                     if ($null -eq $cpAt -or [long]$cpAt -le $inventoryAt -or $null -eq $sp -or $null -eq $fl) { continue }
                     $mode = $(if ([bool]$sp) { 'DM_COH_HARD' } else { 'DM_COH_NORMAL' })
                     if (-not $floors.ContainsKey($mode) -or [int]$fl -gt $floors[$mode].floor) { $floors[$mode] = [ordered]@{ category = $mode; floor = [int]$fl; at = [long]$cpAt } }
@@ -189,16 +190,16 @@ function Get-PantheonAccountBaseline {
             # (s59) purchases from vendors after the copy, each once (the same item at the same time in two sessions).
             $bought = [ordered]@{}
             foreach ($s in $eeLater) {
-                foreach ($p in @(& $F $s 'purchases' | Where-Object { $_ })) {
-                    $pAt = & $F $p 'at'; $pItem = [string](& $F $p 'item'); $pName = [string](& $F $p 'name')
+                foreach ($p in @(Get-PantheonEeField $s 'purchases' | Where-Object { $_ })) {
+                    $pAt = Get-PantheonEeField $p 'at'; $pItem = [string](Get-PantheonEeField $p 'item'); $pName = [string](Get-PantheonEeField $p 'name')
                     if ($null -eq $pAt -or [long]$pAt -le $inventoryAt) { continue }
                     if ($pItem -notmatch '^/Lotus/StoreItems/[A-Za-z0-9_/]+$') { $pItem = $null }
                     if (-not $pItem -and -not $pName) { continue }
                     $k = [string]$pAt + '|' + $(if ($pItem) { $pItem } else { $pName })
-                    $pCount = & $F $p 'count'; $pAmt = & $F $p 'priceAmount'
+                    $pCount = Get-PantheonEeField $p 'count'; $pAmt = Get-PantheonEeField $p 'priceAmount'
                     if (-not $bought.Contains($k)) { $bought[$k] = [ordered]@{ at = [long]$pAt; item = $pItem; name = $(if ($pName) { $pName } else { $null })
-                        priceCurrency = (& $F $p 'priceCurrency'); priceAmount = $(if ($null -ne $pAmt) { [long]$pAmt } else { $null })
-                        count = $(if ($pCount) { [int]$pCount } else { 1 }); via = (& $F $p 'via'); outcome = (& $F $p 'outcome') } }
+                        priceCurrency = (Get-PantheonEeField $p 'priceCurrency'); priceAmount = $(if ($null -ne $pAmt) { [long]$pAmt } else { $null })
+                        count = $(if ($pCount) { [int]$pCount } else { 1 }); via = (Get-PantheonEeField $p 'via'); outcome = (Get-PantheonEeField $p 'outcome') } }
                     if ([long]$pAt -gt $last) { $last = [long]$pAt }
                 }
             }
