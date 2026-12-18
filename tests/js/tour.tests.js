@@ -220,6 +220,27 @@
   const title = () => (document.getElementById('tourTitle') || {}).textContent;
   const three = [{ id: 'one', title: 'One', text: 'First.' }, { id: 'two', title: 'Two', text: 'Second.' }, { id: 'three', title: 'Three', text: 'Third.' }];
 
+  T('Tour (BH3-003, 053, 055): a page control keeps its own arrow keys and Esc; the tour takes them in its box or on the page body; a held arrow moves one stop', inTurn(async () => {
+    const S = standIn();
+    try {
+      const ctl = S.add(el('button', { type: 'button', id: 'tourTestCtl' }, 'a page control'));
+      const run = await tourStart({ stops: three, speech: S.voice(true) });
+      let e = key(ctl, 'ArrowRight'); await run.busy;
+      ok(title() === 'One' && !e.defaultPrevented, 'the right arrow on a page control is left to it');
+      e = key(ctl, 'Escape'); await run.busy;
+      ok(run.on && !e.defaultPrevented, 'Esc on a page control (an open panel) is left to it');
+      e = key(document.getElementById('tourNext'), 'ArrowRight', { repeat: true }); await run.busy;
+      ok(title() === 'One' && e.defaultPrevented, 'a held arrow does not race through the stops');
+      key(document.getElementById('tourNext'), 'ArrowRight'); await run.busy;
+      eq(title(), 'Two');
+      key(document.body, 'ArrowRight'); await run.busy;
+      eq(title(), 'Three');
+      key(document.body, 'Escape'); await run.busy;
+      ok(!run.on, 'Esc on the page body ends the tour');
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-018): a part scrolled out of its box is scrolled into view and shown, not skipped; a stop skipped for a missing part is not counted', inTurn(async () => {
     const S = standIn();
     try {

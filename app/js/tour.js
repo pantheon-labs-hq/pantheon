@@ -198,6 +198,15 @@ function tourToggleMute() {
 }
 
 // ---- Starting and ending ----
+// The tour's keys (Right, Left, Esc) are its own only in its box, on its mute button, or with nothing in particular
+// in focus (the page body). On a page control, the control keeps them: a widget's handle moves with the arrows, a
+// sub-tab bar steps with them, and an open panel closes with Esc (bug hunt 3, BH3-003 and BH3-055). A held arrow
+// moves one stop, not every stop (BH3-053).
+function tourOwnsKey(target) {
+  const n = tourUi.nodes;
+  if (!target || target === document || target === document.body || target === document.documentElement) return true;
+  return !!(n && target.nodeType === 1 && n.root.contains(target));
+}
 // opts (for the tests): stops, the speech to use.
 async function tourStart(opts) {
   const o = opts || {};
@@ -217,10 +226,9 @@ async function tourStart(opts) {
   tourUi.onKey = e => {
     if (!tourUi.run || !tourUi.run.on) return;
     const a = PantheonTour.keyAction(e.key);
-    if (!a) return;
-    const typing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
-    if (typing && a !== 'end') return;
+    if (!a || !tourOwnsKey(e.target)) return;
     e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
     tourUi.run.key(e.key);
   };
   document.addEventListener('keydown', tourUi.onKey, true);
