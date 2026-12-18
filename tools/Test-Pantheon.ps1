@@ -4679,6 +4679,22 @@ info={
         $tEv.Count -eq 2 -and $tEv[0] -eq 'Trade done with Trader: gave Vitus Essence x2; got 45 platinum' -and $tEv[1] -eq 'Bought Test Arena' -and
         $tv.trades[0].with -eq 'Trader' }
     Test-Check 'EE.log trades (2026-12-12): the live reader closes the question at ", title= leftItem="' { $lv = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $lv -Lines @(($rLog -split "`n") | Select-Object -Skip 1); $lv.tradeOpen -eq $false }
+    # (2026-12-18, the play watch) Buys from a hub's own shop window, as the Chrysalith's write them: a commission by
+    # its giver, a ware by its name in the shop tables, a resource said to have no amount in the log.
+    $tp = New-PantheonLiveState -Path 'none'
+    $tpLines = @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]')
+    $tpAt = 10
+    foreach ($it in '/Lotus/StoreItems/Types/Items/MiscItems/Kuva', '/Lotus/Types/StoreItems/Packages/Tasks/Zariman/AchimedeanTaskC', '/Lotus/StoreItems/Upgrades/Skins/Dax/SumpDaxBowSkin') {
+        $tpLines += "$tpAt.000 Script [Info]: ThemedDetailedPurchaseDialog.lua: PopulateInfo->$it"
+        $tpLines += "$($tpAt + 1).000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/PurchaseInProgress, title= leftItem=nil, rightItem=nil)"
+        $tpLines += "$($tpAt + 1).200 Sys [Info]: Created /Lotus/Interface/PurchaseCelebration.swf"
+        $tpAt += 10
+    }
+    Add-PantheonLiveLines -Live $tp -Lines $tpLines
+    $tpEv = @((Get-PantheonLiveView -Live $tp).events | Where-Object { $_.kind -eq 'purchase' } | ForEach-Object { $_.text })
+    Test-Check 'Live (2026-12-18): a buy from a hub''s own shop window is named: a commission by its giver, a ware from the shop tables, a resource with no amount in the log said so' {
+        if (($tpEv -join '|') -ne 'Bought Kuva (the log gives no amount)|Bought Archimedean Yonta''s task C|Bought Dazannah Bow Skin') { Write-Host "    $($tpEv -join '|')" }
+        ($tpEv -join '|') -eq 'Bought Kuva (the log gives no amount)|Bought Archimedean Yonta''s task C|Bought Dazannah Bow Skin' }
     # --- (s59) Each mode's progress, in the lines the owner's gauntlet logged (2026-12-10) ---
     $mode = { param([string]$mt, [string[]]$body)
         $s = New-PantheonLiveState -Path 'none'

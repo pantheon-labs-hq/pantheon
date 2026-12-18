@@ -672,6 +672,31 @@ function Get-PantheonLiveCalendarChallenge {
     if ($script:LiveCalendar.ContainsKey($k)) { return $script:LiveCalendar[$k] }
     return $null
 }
+# (2026-12-18, the play watch: "Bought Achimedean Task C") A store item bought from a hub's own shop window, which writes
+# only its path: a syndicate's commission ("/Packages/Tasks/Zariman/AchimedeanTaskC", the game's own spelling of
+# Archimedean Yonta) as "Archimedean Yonta's task C"; a ware named in the shop tables the app ships by its name there
+# ("SumpDaxBowSkin": "Dazannah Bow Skin"); else its path's last part in words.
+$script:LivePurchaseNames = $null
+$script:LiveTaskGivers = @{ Achimedean = 'Archimedean Yonta' }
+function ConvertTo-PantheonLivePurchaseName {
+    param([string]$Item)
+    if ($Item -cmatch '/Packages/Tasks/\w+/(?<who>[A-Z][a-z]+)Task(?<l>[A-Z])$') {
+        $who = $(if ($script:LiveTaskGivers.ContainsKey($Matches.who)) { $script:LiveTaskGivers[$Matches.who] } else { $Matches.who })
+        return "$who's task $($Matches.l)"
+    }
+    if ($null -eq $script:LivePurchaseNames) {
+        $script:LivePurchaseNames = @{}
+        foreach ($f in 'shops-seen.json', 'wiki\shops.json') {
+            try {
+                $j = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\app\data\$f") -Raw -Encoding UTF8 | ConvertFrom-Json
+                foreach ($s in $j.shops.PSObject.Properties) { foreach ($w in @($s.Value.wares)) { foreach ($t in @($w.types)) { if ($t -and $w.name -and -not $script:LivePurchaseNames.ContainsKey([string]$t)) { $script:LivePurchaseNames[[string]$t] = [string]$w.name } } } }
+            } catch { }
+        }
+    }
+    $type = $Item -replace '^/Lotus/StoreItems/', '/Lotus/'
+    if ($script:LivePurchaseNames.ContainsKey($type)) { return $script:LivePurchaseNames[$type] }
+    return (($Item -split '/')[-1] -creplace '([a-z])([A-Z])', '$1 $2')
+}
 function Get-PantheonLiveChallengeTarget {
     param([string]$Key)
     if ($script:LiveAnteTasks.ContainsKey($Key)) { return [long]$script:LiveAnteTasks[$Key][1] }
@@ -3362,7 +3387,10 @@ function Update-PantheonLiveTrades {
     }
     foreach ($pu in $Live.purchases) {
         if ($pu.outcome -ne 'done' -or $before.ContainsKey((& $key $pu))) { continue }
-        $what = $(if ($pu.name) { $pu.name } else { (([string]$pu.item -split '/')[-1] -creplace '([a-z])([A-Z])', '$1 $2') })
+        $what = $(if ($pu.name) { $pu.name } else { ConvertTo-PantheonLivePurchaseName -Item ([string]$pu.item) })
+        # (2026-12-18, the play watch: "Bought Kuva") A shop window of a hub's own look writes no amount and no price:
+        # said so for a resource, whose amount matters.
+        if (-not $pu.name -and -not $pu.priceAmount -and [string]$pu.item -match '/MiscItems/') { $what += ' (the log gives no amount)' }
         Add-PantheonLiveEvent -Live $Live -At $pu.at -Kind 'purchase' -Text ('Bought ' + $(if ($pu.count -gt 1) { "$($pu.count) x " } else { '' }) + $what + $(if ($pu.priceAmount) { " for $($pu.priceAmount) $($pu.priceCurrency)" } else { '' }))
     }
 }
