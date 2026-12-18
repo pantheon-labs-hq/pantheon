@@ -359,6 +359,19 @@
     } finally { await S.done(); }
   }));
 
+  T('Tour (BH3-020): during the tour only the assistant\'s mark steps aside; its panel ("Ask about this") is shown above the tour', inTurn(async () => {
+    const S = standIn();
+    try {
+      const ceph = S.add(el('div', { id: 'cephalonRoot', class: 'ceph-root ceph-right' }, el('button', { class: 'ceph-mark', type: 'button' }, 'M')));
+      document.documentElement.dataset.tour = 'on';
+      eq(getComputedStyle(ceph.firstChild).display, 'none');
+      ceph.replaceChildren(el('section', { class: 'ceph-panel' }, 'panel'));
+      ok(getComputedStyle(ceph).display !== 'none' && getComputedStyle(ceph.firstChild).display !== 'none', 'the panel is shown');
+      ok(Number(getComputedStyle(ceph).zIndex) > 9000, 'above the tour\'s shade');
+      return true;
+    } finally { await S.done(); }
+  }));
+
   T('Tour (BH3-021): the English script is read by an English voice on a computer in another language; the exact English locale first', () => {
     const v = (name, lang, def) => ({ name, lang, localService: true, default: !!def });
     eq(P.pickVoice([v('Hedda', 'de-DE', true), v('Zira', 'en-US')], 'de-DE').name, 'Zira');

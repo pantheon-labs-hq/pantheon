@@ -28,8 +28,10 @@
 .tour-mute[aria-pressed="true"] { opacity: .75; }
 /* No glide with motion turned down. */
 .tour-still .tour-shade, .tour-still .tour-mark, .tour-still .tour-box { transition: none; }
-/* The assistant's own mark steps aside while the guide is out. */
-html[data-tour="on"] #cephalonRoot { display: none; }
+/* The assistant's own mark steps aside while the guide is out. Its panel (opened by "Ask about this" during the tour)
+   stays, above the tour's shade (it was hidden until the tour ended; bug hunt 3, BH3-020). */
+html[data-tour="on"] #cephalonRoot > .ceph-mark { display: none; }
+html[data-tour="on"] #cephalonRoot { z-index: 9001; }
 
 /* The Start menu's entry, under the page groups. */
 .tour-entry { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-0); }
