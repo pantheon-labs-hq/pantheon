@@ -125,12 +125,14 @@
   }
 
   // The voice to speak with: only one the computer has itself (localService), never an online voice that sends the
-  // words away. English first, the page's language first among those, a default voice first among equals. null = none.
+  // words away. The script is English, so an English voice comes first on any computer (on one set to German the
+  // German voice read it; bug hunt 3, BH3-021), the computer's own English (en-GB, en-US) first among those, a default
+  // voice first among equals. null = none.
   function pickVoice(voices, lang) {
     const local = (voices || []).filter(v => v && v.localService === true);
     if (!local.length) return null;
     const want = String(lang || 'en-US').toLowerCase();
-    const score = v => { const l = String(v.lang || '').toLowerCase().replace('_', '-'); return (l === want ? 4 : 0) + (l.slice(0, 2) === want.slice(0, 2) ? 2 : 0) + (l.slice(0, 2) === 'en' ? 1 : 0) + (v.default ? 0.5 : 0); };
+    const score = v => { const l = String(v.lang || '').toLowerCase().replace('_', '-'); return (l.slice(0, 2) === 'en' ? 8 : 0) + (l === want ? 4 : 0) + (l.slice(0, 2) === want.slice(0, 2) ? 2 : 0) + (v.default ? 0.5 : 0); };
     return local.slice().sort((a, b) => score(b) - score(a))[0];
   }
 

@@ -180,4 +180,11 @@
       });
     }).catch(e => { done(); throw e; });
   });
+  T('Tour (BH3-021): the English script is read by an English voice on a computer in another language; the exact English locale first', () => {
+    const v = (name, lang, def) => ({ name, lang, localService: true, default: !!def });
+    eq(P.pickVoice([v('Hedda', 'de-DE', true), v('Zira', 'en-US')], 'de-DE').name, 'Zira');
+    eq(P.pickVoice([v('Zira', 'en-US', true), v('Hazel', 'en-GB')], 'en-GB').name, 'Hazel');
+    eq(P.pickVoice([v('Hedda', 'de-DE', true)], 'de-DE').name, 'Hedda');
+    return true;
+  });
 })(window.PantheonTest);
