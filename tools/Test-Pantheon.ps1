@@ -1663,7 +1663,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $g.FillRectangle($sky, 0, 0, 160, 160); $sky.Dispose(); $g.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(40, 40, 50))), 10, 40, 60, 40)
     $g.Dispose()
     $trRs = New-Object Pantheon.TrailMission; $trRm = $trRs.Page('made-up mission')
-    $trSeed = $trRm.Locate($trRm.Prepare($trNoise, 80, 80), 0, 0, 0, $true); $trNoise.Dispose()
+    $trSeed = $trRm.Locate($trRm.Prepare($trNoise, 80, 80), 0, 0, 0, $true); $trSky = $trNoise
     $trStuck = 0; for ($i = 0; $i -le 5; $i++) { $c = & $trRsCrop $i; if ($trRm.Locate($trRm.Prepare($c, 80, 80), 0, 0, 0, $true).Ok) { $trStuck++ }; $c.Dispose() }
     $trRm = $trRs.Reseed(10); $trAfter = $trRs.Pages.Count
     $trFound = 0; for ($i = 0; $i -le 11; $i++) { $c = & $trRsCrop $i; if ($trRm.Locate($trRm.Prepare($c, 80, 80), 0, 0, 0, ($i -eq 0)).Ok) { $trFound++ }; $c.Dispose() }
@@ -1671,6 +1671,22 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail (2026-12-18): a map begun from the arrival scene is left after a loss for a fresh one, which finds the walk; a page that never got going is replaced, a real one kept' {
         if (-not ($trStuck -eq 0 -and $trFound -eq 12)) { Write-Host "    seeded $($trSeed.Ok), stuck fixes $trStuck, after a fresh map $trFound of 12" }
         $trSeed.Ok -and $trStuck -eq 0 -and $trAfter -eq 1 -and $trFound -eq 12 -and $trRs.Pages.Count -eq 2 -and $trRs.Reseeds -eq 2 }
+    # The same through the reader's own thread (Pantheon.Trail.psm1, PANTHEON_TRAIL_FRAMES: made-up crops from a folder,
+    # never the screen): the sky first, then the walk, 200 ms apart. With a fresh map after a loss the walk is found;
+    # without one (the old way) only the first look was ever a fix.
+    $trRf = Join-Path $env:TEMP ('pantheon-trail-frames-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Path $trRf)
+    $trSky.Save((Join-Path $trRf '1000000.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+    for ($i = 0; $i -le 15; $i++) { $c = & $trRsCrop $i; $c.Save((Join-Path $trRf ("{0}.png" -f (1000200 + 200 * $i))), [System.Drawing.Imaging.ImageFormat]::Png); $c.Dispose() }
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Trail.psm1')
+    $trRun = { param([int]$ms) $env:PANTHEON_TRAIL_FRAMES = $trRf; $rd = Start-PantheonTrailReader; $bx = $rd.Box; $bx.ReseedMs = $ms; $bx.Rate = 1000; $bx.Mission = 'made-up'; $bx.Level = 1; $bx.On = $true
+        $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not $bx.FramesDone -and -not $bx.Ended -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
+        $res = @{ looks = $bx.Trip.Looks; fixed = $bx.Trip.Fixed; reseeds = $bx.Trip.Reseeds; err = $bx.Error }; Stop-PantheonTrailReader -Reader $rd; Remove-Item Env:PANTHEON_TRAIL_FRAMES; $res }
+    $trOld = & $trRun 999999999; $trNew = & $trRun 500
+    Remove-Item -LiteralPath $trRf -Recurse -Force
+    Test-Check 'movement trail (2026-12-18): through the reader''s own thread, a mission begun on the arrival scene finds the walk after a fresh map; without one only the first look was a fix' {
+        if (-not ($trOld.fixed -eq 1 -and $trNew.fixed -ge 12)) { Write-Host "    old: $($trOld.fixed) of $($trOld.looks); new: $($trNew.fixed) of $($trNew.looks), fresh maps $($trNew.reseeds) $($trNew.err)" }
+        $trOld.looks -eq 17 -and $trOld.fixed -eq 1 -and $trNew.looks -eq 17 -and $trNew.fixed -ge 12 -and $trNew.reseeds -ge 1 }
+    $trSky.Dispose()
     $trWorld.Dispose()
     Test-Check 'movement trail (2026-12-18): a whole-circle match under the far-match bar is refused and the pose kept; a clear one is taken' { -not $trFar1.Ok -and $trFar1.Wide -and $trFar1.Why -like 'a far match*' -and $trStay -and $trFar2.Ok -and $trFar2.Wide -and [math]::Abs($trFar2.Yaw - 22) -le 1.5 }
     # A crop with no map in it (the map hidden: a plain dark frame) gives no fix.

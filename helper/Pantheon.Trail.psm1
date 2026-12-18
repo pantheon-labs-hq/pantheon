@@ -38,6 +38,10 @@ $script:TrailScript = {
         $missSince = 0L
         $lastLook = 0L         # when the last look was (the mission's times count from it)
         $bmp = $null; $bmpSize = 0
+        # PANTHEON_TRAIL_FRAMES (tests and replays only): the looks take the PNG crops in this folder, in the order of their
+        # names (each its Unix ms, the look's time), as if the screen showed them; then FramesDone. Never the screen.
+        $frames = $null; $fi = 0
+        if ($env:PANTHEON_TRAIL_FRAMES) { $frames = @(Get-ChildItem -LiteralPath $env:PANTHEON_TRAIL_FRAMES -Filter *.png | Sort-Object { [long]$_.BaseName }) }
         $Box.Ready = $true
         while (-not $Box.Stop) {
             $t0 = [Environment]::TickCount
@@ -53,9 +57,16 @@ $script:TrailScript = {
                     $Box.Pieces = $pieces
                 }
                 # PANTHEON_TRAIL_BLIND (tests only): never look, as if the game were never in front.
+                $frame = $null
+                if ($frames) {
+                    if ($fi -ge $frames.Count) { $Box.FramesDone = $true; Start-Sleep -Milliseconds 50; continue }
+                    $frame = New-Object System.Drawing.Bitmap($frames[$fi].FullName); $now = [long]$frames[$fi].BaseName; $fi++
+                    $fh = [int][math]::Round($frame.Height / 0.40); $area = New-Object System.Drawing.Rectangle(0, 0, $fh, $fh)   # only the height counts
+                } else {
                 $win = $(if ($env:PANTHEON_TRAIL_BLIND) { [IntPtr]::Zero } else { [Pantheon.Vision]::WarframeInFront() })
                 if ($win -eq [IntPtr]::Zero) { $Box.Recent = @(); Start-Sleep -Milliseconds 250; continue }
                 $area = [Pantheon.Vision]::ClientArea($win)
+                }
                 if ($area.Width -lt 200 -or $area.Height -lt 200) { Start-Sleep -Milliseconds 250; continue }
                 # The square around the arrow (65% across, 50% down of the game's picture), 0.40 of the height across;
                 # the matcher works in map pixels of 2 crop pixels at 1080 rows, so the same sizes at any screen size.
@@ -65,7 +76,7 @@ $script:TrailScript = {
                 $Box.Arrow = @($ax, $ay)
                 if ($side -ne $bmpSize) { if ($bmp) { $bmp.Dispose() }; $bmp = New-Object System.Drawing.Bitmap($side, $side, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $bmpSize = $side }
                 $g = [System.Drawing.Graphics]::FromImage($bmp)
-                try { $g.CopyFromScreen($ax - [int]($side / 2), $ay - [int]($side / 2), 0, 0, $bmp.Size) } finally { $g.Dispose() }
+                try { if ($frame) { $g.DrawImage($frame, 0, 0, $side, $side); $frame.Dispose() } else { $g.CopyFromScreen($ax - [int]($side / 2), $ay - [int]($side / 2), 0, 0, $bmp.Size) } } finally { $g.Dispose() }
                 $m.Step = $step; $m.OuterRadius = 80; $m.InnerRadius = 9; $m.BlurRadius = 3; $m.Cell = 4
                 $pts = $m.Prepare($bmp, $side / 2.0, $side / 2.0)
                 # The prediction: the last speed carried on; a wide search after a miss or a gap.
