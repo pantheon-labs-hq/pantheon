@@ -326,4 +326,21 @@
     if (!/res\.unread\.length \? el\('p', \{ class: 'dim', title: res\.unread\.map\(u => u\.name \+ ': ' \+ u\.text/.test(src)) throw new Error('the reasons have no hover box');
     return true;
   });
+
+  // BH4-16. A control's name for assistive tech must hold the words it shows (a voice user says what they see): the
+  // header's "Pantheon" button was named "Home" only, and Hephaestus's "Vehicles" loadout tab "Archwing, Necramech and
+  // K-Drive".
+  T('the header button and the loadout tabs are named with the words they show', () => {
+    const problems = [];
+    const html = read('/index.html'), m = html.match(/<button[^>]*id="brandHome"[^>]*aria-label="([^"]*)"[^>]*>[\s\S]*?<\/svg>([^<]*)<\/button>/);
+    if (!m || m[1].toLowerCase().indexOf(m[2].trim().toLowerCase()) < 0) problems.push('brandHome: ' + (m ? m[1] + ' / ' + m[2] : 'not found'));
+    const src = read('/js/hephaestus-loadout.js'), at = src.indexOf("el('button', { class: 'lo-tab'"), part = src.slice(at, src.indexOf('onclick', at));
+    const name = new Function('t', 'return ' + (part.match(/'aria-label': ([^\n]+),\s*$/) || [, "''"])[1] + ';');
+    for (const t of [{ name: 'Archwing, Necramech and K-Drive', short: 'Vehicles' }, { name: 'Warframe and weapons', short: 'Warframe' }]) {
+      const n = name(t);
+      if (n.toLowerCase().indexOf(t.short.toLowerCase()) !== 0 || n.indexOf(t.name) < 0) problems.push('tab ' + t.short + ': ' + n);
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

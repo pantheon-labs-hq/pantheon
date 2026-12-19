@@ -886,7 +886,9 @@ function renderForgeLoadout() {
   // (s57) The Operator and Amp: one set for the whole account in the game, so a tab of the page's own beside the four.
   const TABS = E.TABS.concat([{ id: 'operator', name: 'Operator and Amp (the same in every loadout)', short: 'Operator', groups: [] }]);
   const tab = TABS.find(t => t.id === forgeLoadout.tab) || TABS[0];
-  const tabBar = el('div', { class: 'lo-tabs', role: 'group', 'aria-label': 'Loadout tabs' }, ...TABS.map(t => el('button', { class: 'lo-tab', type: 'button', 'aria-pressed': String(t.id === tab.id), 'aria-label': t.name,
+  const tabBar = el('div', { class: 'lo-tabs', role: 'group', 'aria-label': 'Loadout tabs' }, ...TABS.map(t => el('button', { class: 'lo-tab', type: 'button', 'aria-pressed': String(t.id === tab.id),
+    // (bug hunt 4) The name starts with the words shown ("Vehicles"), so a voice command that says them finds it.
+    'aria-label': t.name.toLowerCase().startsWith(t.short.toLowerCase()) ? t.name : t.short + ': ' + t.name,
     onclick: () => { Object.assign(forgeLoadout, { tab: t.id, selected: '', picker: '' }); forgeLoadoutRedraw(); } }, t.short)));
   const slots = [];
   for (const g of tab.groups) {
