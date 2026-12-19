@@ -6217,6 +6217,35 @@ info={
         [long]$hpk.activity.endedAt -eq 0 -and (@($hpk.events | ForEach-Object { $_.text }) -match '^Back in .+: Bounty: Destroy Decoration was not started$').Count -eq 1 -and
         $hpe.activity.kind -eq 'mission' -and $hpe.activity.node -eq 'TauNode125' -and $hpe.activity.state -eq 'playing' -and
         (Get-PantheonLiveLineRule -Line '5080.606 Script [Info]: ThemedSquadOverlay.lua: ResetSquadMission') -eq 'squadReset' }
+    # (2026-12-18, the play watch: a Void Cascade became "TauNode105") A host migration keeps the mission: its name, its
+    # fissure and its start (the trail's and the recorder's mission), the kills counted on from the new host's figure;
+    # the level loaded again does not start another. The same start of a migration at a mission's end, back to a hub, is a
+    # hub as before.
+    $hmg = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hmg -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: VOID CASCADE (Fornax) - Omnia Fissure',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_VOID_CASCADE with location TauNode105')
+    $hmgStart = [long]$hmg.activity.startedAt
+    Add-PantheonLiveLines -Live $hmg -Lines @('400.000 Game [Info]: NpcManager::InitializeHostMigration', '400.000 AI [Info]: AIDIR: InitializeHostMigration', '400.000 AI [Info]: ENCMGR: InitializeHostMigration',
+        '400.100 Game [Info]: HostMigration::ResetOldServerConnection()',
+        '413.000 Sys [Info]: Client finished loading /Lotus/Levels/Proc/MadeUp/MadeUpCascade.lp. Sending CMSG_LOAD_COMPLETE to server.',
+        '413.100 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_VOID_CASCADE with location TauNode105',
+        '414.000 AI [Info]: FinalizeHostMigration - num killed agents: 607',
+        '414.000 AI [Info]: AIDIR: FinalizeHostMigration - complete',
+        '420.000 AI [Info]: OnAgentCreated /Npc/MadeUpLancer1 Live 43 Spawned 650 Ticking 2 Paused 0 IgnoredTicking 0 MonitoredTicking 0 AllyLive 3 AllyActive 3 NeutralActive 0')
+    $hmh = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $hmh -Lines @('0.500 Sys [Diag]: Current time: Thu Dec 10 11:00:00 2026 [UTC: Thu Dec 10 18:00:00 2026]',
+        '10.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: SPY (Fornax) - THE STEEL PATH',
+        '20.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_INTEL with location TauNode122',
+        '300.000 AI [Info]: AIDIR: InitializeHostMigration',
+        '300.200 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub',
+        '300.300 AI [Info]: AIDIR: FinalizeHostMigration - complete')
+    Test-Check 'Live (2026-12-18): a host migration keeps the mission (name, fissure, start, migrations 1, kills on from the new host''s count); a migration back to a hub is a hub' {
+        $hk = Get-PantheonLiveKillRate -Activity $hmg.activity -NowMs ([long]$hmg.logStartMs + 425000)
+        if (-not ($hmg.activity.name -match 'VOID CASCADE' -and $hk.kills -ge 607)) { Write-Host "    kept: $($hmg.activity.name) $($hmg.activity.state) kills $($hk.kills) migrations $($hmg.activity.migrations)" }
+        $hmg.activity.kind -eq 'mission' -and $hmg.activity.state -eq 'playing' -and $hmg.activity.name -eq 'VOID CASCADE (Fornax) - Omnia Fissure' -and $hmg.activity.fissure -and
+        [long]$hmg.activity.startedAt -eq $hmgStart -and $hmg.activity.migrations -eq 1 -and $hk.kills -eq 610 -and -not $hmg['migrating'] -and
+        $hmh.activity.kind -eq 'hub' -and $hmh.previous.kind -eq 'mission' }
     # (2026-12-13, the owner: "6 minute timer doesn't start until you get to the sisters") The Assassination Fast Complete
     # bounty's clock starts at the twins' first arena line.
     $twc = New-PantheonLiveState -Path 'none'
