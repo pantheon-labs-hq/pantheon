@@ -499,20 +499,20 @@ Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one 
 # (2026-12-18) The two market checks below failed about one run in three on a busy PC (a game, other suites, Idle
 # priority): a call that asks nothing still took over 0.5 s, and a 2 s wait over 4 s. What they prove is now counted:
 # the stand-in that never answers counts its connections, so "waits once" is one connection on the first call and none
-# on the second. The clock is kept only where a busy PC cannot make it pass or fail wrongly: the first call waits at
-# least most of the 2 s limit and less than 20 s (no limit would be .NET's 100 s); the second takes less than half the
-# first or 1.5 s, whichever is more, so a second wait (at least the same 2 s again) still fails it. A busy loop on every
-# core did not slow these calls (each is a wait on the network, not work), so the stalls were likely the PC paging an
-# Idle run back in; a failure now says what it measured.
-Test-Check 'perf pass 3: warframe.market that never answers: the first item waits once; the next answers in well under a second with the price kept from before, marked kept, and why; ten minutes on it is asked again; 0.4 s between requests and the ten-minute pause are as they were' {
+# on the second. The clock is kept only on the first call: it waits at least most of the 2 s limit and less than 20 s
+# (no limit would be .NET's 100 s). The second call has no time limit (2026-12-18): it stalled 2.4 s once with no
+# connection made, a busy PC and not a wait, and its connection count already proves it answered from what was kept.
+# A busy loop on every core did not slow these calls (each is a wait on the network, not work), so the stalls were
+# likely the PC paging an Idle run back in; a failure says what it measured.
+Test-Check 'perf pass 3: warframe.market that never answers: the first item waits once; the next answers at once (no connection) with the price kept from before, marked kept, and why; ten minutes on it is asked again; 0.4 s between requests and the ten-minute pause are as they were' {
     $m = $sdOut.market; $ok = $m.firstConns -eq 1 -and $m.secondConns -eq 0 -and $m.firstMs -ge 1500 -and $m.firstMs -lt 20000 -and $m.hungConns -eq 1 -and $m.asked -eq 1 -and
-        $m.secondMs -lt [Math]::Max(1500, $m.firstMs / 2) -and $m.kept -and $m.keptPrice -eq 12 -and $m.problem2 -match 'ten minutes' -and
+        $m.kept -and $m.keptPrice -eq 12 -and $m.problem2 -match 'ten minutes' -and
         $m.againPrice -eq 9 -and -not $m.againKept -and $m.gap -eq 400 -and $m.pause -eq 600000
     if (-not $ok) { throw ('measured: ' + ($m | ConvertTo-Json -Compress)) }   # a failure says what it saw
     $ok }
-Test-Check 'perf pass 3: the daily Prime price list that never answers, with an older list kept: its price is given (it failed before), marked kept, with why; the next price comes in well under a second' {
+Test-Check 'perf pass 3: the daily Prime price list that never answers, with an older list kept: its price is given (it failed before), marked kept, with why; the next price comes at once (no connection)' {
     $p = $sdOut.prime; $ok = $p.firstConns -eq 1 -and $p.secondConns -eq 0 -and $p.price1 -eq 50 -and $p.kept1 -and $p.problem1 -match 'daily price list was not read just now' -and
-        $p.firstMs -ge 1500 -and $p.firstMs -lt 20000 -and $p.secondMs -lt [Math]::Max(1500, $p.firstMs / 2) -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000)
+        $p.firstMs -ge 1500 -and $p.firstMs -lt 20000 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000)
     if (-not $ok) { throw ('measured: ' + ($p | ConvertTo-Json -Compress)) }
     $ok }
 Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
