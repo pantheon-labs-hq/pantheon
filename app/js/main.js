@@ -1487,7 +1487,7 @@ async function refreshAccounts() {
   if (typeof boosterDraw === 'function') boosterDraw();   // (s57) the account's own boosters and blessings
   // (Bug hunt 2, BH2-001) On the desktop: every open window drawn before the account, and the account's own pages.
   if (typeof deskActive === 'function' && deskActive()) deskDataChanged(true);
-  else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
+  else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu' || current === 'kairos') show(current);   // (2026-12-19) Kairos's tabs show account data too
 }
 
 // (Bug hunt 2, BH2-008) A file that is not JSON is said so plainly, before it is sent; a problem the helper words as
