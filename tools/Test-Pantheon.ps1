@@ -1966,8 +1966,8 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     # Each look's pictures are kept and filled again (no new large arrays a look: at 1080 rows they made a full collection
     # every 10-20 s in the helper). Twenty looks of a walk, made beforehand, allocate little.
     $trAlC = @(for ($i = 0; $i -le 19; $i++) { & $trArCrop $i }); $trAlT = New-Object Pantheon.TrailTracker; $trAlT.Step = 1; $trAlT.NewLevel('made-up')
-    [AppDomain]::MonitoringIsEnabled = $true; $trAlB = 0; $trAlOk = 0
-    for ($i = 0; $i -le 19; $i++) { $a0 = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; $f = $trAlT.Look($trAlC[$i], 1000000 + 200 * $i); $a1 = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; if ($i -ge 4) { $trAlB += $a1 - $a0 }; if ($f.Ok) { $trAlOk++ } }
+    $trAlB = 0; $trAlOk = 0   # this thread only (the suite has other threads at work)
+    for ($i = 0; $i -le 19; $i++) { $a0 = [GC]::GetAllocatedBytesForCurrentThread(); $f = $trAlT.Look($trAlC[$i], 1000000 + 200 * $i); $a1 = [GC]::GetAllocatedBytesForCurrentThread(); if ($i -ge 4) { $trAlB += $a1 - $a0 }; if ($f.Ok) { $trAlOk++ } }
     $trAlC | ForEach-Object { $_.Dispose() }; $trAlKb = $trAlB / 1024.0 / 16
     Test-Check 'movement trail (2026-12-18): repeated looks reuse their pictures: well under the size of one look''s pictures allocated a look, the walk followed as before' {
         if ($trAlKb -ge 300) { Write-Host "    $([math]::Round($trAlKb)) KB a look" }
