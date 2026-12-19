@@ -8,10 +8,16 @@
 // Creators: a list of Warframe creators to browse (app/data/creators.json, asked: "Yes, use the 22", plus the player's
 // own; any may be hidden); "Watch uploads" plays a creator's uploads playlist in the same embedded player, with no key
 // and nothing read from YouTube by Pantheon.
+// (2026-12-18, the owner: "a full list of videos, max of 25 videos per page (configurable), as well as videos for a
+// creator if I'm looking at their page") Every video is listed newest first, a page at a time (the setting
+// videosPageSize: 10, 25, 50 or 100); a followed creator's page lists their videos the same way and reads older ones
+// on request ("Show older videos"). Without the player's YouTube key no channel can be read (YouTube's feeds are never
+// read, plan 58), and the page says so plainly instead of showing an empty list.
 // Pure rules: engine/videos.js. Uses the page's shared helpers from main.js (el, api, postJson, show, current).
 'use strict';
 
 const vids = { data: null, loading: null, posting: null, forms: {}, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
+  page: { all: 1, creator: 1 }, creatorView: 'newest', tabs: null,   // (2026-12-18) the pages shown; the creator's page: newest first or by type
   filter: { tag: '', creator: '', days: 0, q: '', unwatched: false },
   creators: null,   // app/data/creators.json; null = not asked yet, false = being read or not there
   cfilter: { tag: '', q: '', program: false, hidden: false } };
@@ -171,8 +177,11 @@ function videosPlayerParts() {
 function videosBodyParts() {
   const d = vids.data;
   if (d === null) return [el('p', { class: 'dim', role: 'status' }, 'Reading your video list…')];
-  if (!d) return [];
-  return [subTabs('videos', [
+  // (2026-12-18) A failed read says so here too, never an empty page.
+  if (!d) return [el('div', { class: 'card section', role: 'alert' }, el('p', {}, el('strong', {}, 'No videos to show: Pantheon could not read your video list.'),
+    ' The helper did not answer. Try again; if it keeps failing, restart Pantheon.'),
+    el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosRefresh() }, 'Try again'))];
+  return [vids.tabs = subTabs('videos', [
     { id: 'all', label: 'All videos', draw: videosAllTab },
     { id: 'creators', label: 'Creators', draw: videosBrowseTab },
     { id: 'channels', label: 'Your channels', draw: videosCreatorsTab },
@@ -187,7 +196,7 @@ function videosChecksLine(onFollowTab) {
   else if (d.job && d.job.running) parts.push('Checking the channels now…');
   else if (d.nextAt) parts.push('Next check of the channels: ' + (PantheonVideos.nextCheckSoon(d.nextAt, d.now) || new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '.');
   if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" ' + (onFollowTab ? 'above' : 'on Follow and add') + ').');
-  parts.push('Each channel shows its latest 25 uploads. Older videos can be added by their link.');
+  parts.push('Each channel\'s latest 25 uploads are read; older ones are read on the creator\'s page ("Your channels", Show older videos), or added by their link.');
   return el('p', { class: 'dim' }, parts.join(' '));
 }
 
@@ -198,16 +207,17 @@ function videosAllTab() {
   const own = d.ownTags || [];
   const counts = V.tagCounts(d.videos, store);
   const tagBtn = (id, label) => el('button', { class: 'btn ' + (f.tag === id ? 'btn-secondary' : 'btn-quiet') + ' btn-tiny', type: 'button', 'aria-pressed': String(f.tag === id),
-    onclick: () => { f.tag = f.tag === id ? '' : id; videosRedraw(); } }, label + (id && counts[id] ? ' (' + counts[id] + ')' : ''));
+    onclick: () => { f.tag = f.tag === id ? '' : id; vids.page.all = 1; videosRedraw(); } }, label + (id && counts[id] ? ' (' + counts[id] + ')' : ''));
   const creators = (d.channels || []).filter(c => c.title).map(c => ({ id: c.id, title: c.title }));
   const sel = (label, value, options, set) => el('label', { class: 'vid-filter' }, label + ' ',
-    el('select', { class: 'field field-small', onchange: e => { set(e.target.value); videosRedraw(); } },
+    el('select', { class: 'field field-small', onchange: e => { set(e.target.value); vids.page.all = 1; videosRedraw(); } },
       ...options.map(o => el('option', Object.assign({ value: o[0] }, String(value) === String(o[0]) ? { selected: '' } : {}), o[1]))));
   const q = el('input', { class: 'field field-small', type: 'search', placeholder: 'Words in the title or creator', 'aria-label': 'Find videos by words', value: f.q });
-  q.addEventListener('input', () => { f.q = q.value; const list = document.getElementById('videosList'); if (list) list.replaceChildren(...videosListParts()); });
+  q.addEventListener('input', () => { f.q = q.value; vids.page.all = 1; const list = document.getElementById('videosList'); if (list) list.replaceChildren(...videosListParts()); });
   const unw = el('input', { type: 'checkbox' }); unw.checked = f.unwatched;
-  unw.addEventListener('change', () => { f.unwatched = unw.checked; videosRedraw(); });
+  unw.addEventListener('change', () => { f.unwatched = unw.checked; vids.page.all = 1; videosRedraw(); });
   return [
+    videosNoKeyCard(), videosFailedCard(),
     el('div', { class: 'chip-row', role: 'group', 'aria-label': 'Tag' }, tagBtn('', 'Every tag'), ...V.allTags(own).map(t => tagBtn(t.id, t.label))),
     el('div', { class: 'chip-row' },
       sel('Creator', f.creator, [['', 'Every creator']].concat(creators.map(c => [c.id, c.title])), v => { f.creator = v; }),
@@ -220,12 +230,66 @@ function videosAllTab() {
 function videosListParts() {
   const V = PantheonVideos, d = vids.data, store = videosStore();
   const list = V.filter(d.videos, store, Object.assign({ now: Date.now() }, vids.filter));
-  if (!(d.videos || []).length) return [el('p', { class: 'dim' }, d.keySet ? 'No videos yet. Pantheon reads the channels you follow within the hour; you can also add a video by its link on "Follow and add".' : 'No videos yet. To read the channels you follow, Pantheon needs your own YouTube key (on "Follow and add"); you can also add videos one by one by their links there.')];
-  if (!list.length) return [el('p', { class: 'dim' }, 'No video matches these filters.')];
-  const shown = list.slice(0, 120);
-  return [el('p', { class: 'dim' }, list.length + ' video' + (list.length === 1 ? '' : 's') + ', newest first. From YouTube.'),
-    el('ul', { class: 'plain vid-list' }, ...shown.map(v => videosRow(v, d.ownTags || []))),
-    list.length > shown.length ? el('p', { class: 'dim' }, '…and ' + (list.length - shown.length) + ' more. Narrow the filters to see them.') : null];
+  if (!(d.videos || []).length) return [el('p', { class: 'vid-empty', role: 'status' }, el('strong', {}, 'No videos yet. '), !d.keySet
+    ? 'Pantheon needs your own YouTube key to read the channels you follow (see above). Videos you add by their link on "Follow and add" are listed without one.'
+    : (d.channels || []).some(c => c.problem) ? 'The channels could not be read (see above). Pantheon tries again later.'
+      : (d.channels || []).length ? 'Pantheon reads the channels you follow within the hour; "Check now" on "Follow and add" reads them at once.' : 'Follow a channel on "Follow and add", or on "Creators".')];
+  if (!list.length) return [el('p', { class: 'vid-empty', role: 'status' }, 'No video matches these filters.')];
+  // (2026-12-18) The whole list, a page at a time (no longer the first 120 only).
+  const pg = V.pageOf(list, vids.page.all, videosPageSize());
+  vids.page.all = pg.page;
+  const go = p => { vids.page.all = p; const box = document.getElementById('videosList'); if (box) { box.replaceChildren(...videosListParts()); box.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+  return [videosPager(pg, go, 'All videos', 'top'),
+    el('ul', { class: 'plain vid-list' }, ...pg.items.map(v => videosRow(v, d.ownTags || []))),
+    pg.pages > 1 ? videosPager(pg, go, 'All videos', 'bottom') : null];
+}
+
+// ---------- Pages (2026-12-18) ----------
+// The player's page size (Settings: videosPageSize), 25 at first.
+function videosPageSize() { return PantheonVideos.pageSize(typeof userSettings === 'object' && userSettings ? userSettings.videosPageSize : null); }
+// The bar over (and under) a list: which videos are shown of how many, Previous, the page numbers, Next, and the page
+// size. go(page) draws that page. where: 'top' or 'bottom' (only the top one has the page size).
+function videosPager(pg, go, label, where) {
+  const V = PantheonVideos;
+  const btn = (text, page, attrs) => el('button', Object.assign({ class: 'btn btn-tiny ' + (page === pg.page ? 'btn-secondary' : 'btn-quiet'), type: 'button', onclick: () => go(page) }, attrs || {}), text);
+  const nums = V.pageNumbers(pg.page, pg.pages).map(n => n === null ? el('span', { class: 'dim vid-pager-gap', 'aria-hidden': 'true' }, '…')
+    : btn(String(n), n, { 'aria-label': 'Page ' + n, 'aria-current': n === pg.page ? 'page' : null }));
+  const size = where === 'top' ? el('label', { class: 'vid-filter' }, 'Per page ', el('select', { class: 'field field-small', 'aria-label': 'Videos per page',
+    onchange: async e => {
+      const n = V.pageSize(e.target.value);
+      vids.page.all = 1; vids.page.creator = 1;
+      if (typeof saveSettings === 'function') { try { await saveSettings({ videosPageSize: n }); } catch (x) { /* kept for this visit */ } }
+      if (typeof userSettings === 'object' && userSettings) userSettings.videosPageSize = n;
+      videosRedraw();
+    } }, ...V.PAGE_SIZES.map(n => el('option', Object.assign({ value: String(n) }, n === videosPageSize() ? { selected: '' } : {}), String(n))))) : null;
+  return el('nav', { class: 'chip-row vid-pager', 'aria-label': label + ': pages' + (where === 'bottom' ? ' (below the list)' : '') },
+    el('span', { class: 'dim', role: where === 'top' ? 'status' : null }, 'Videos ' + pg.from + '–' + pg.to + ' of ' + pg.total + ', newest first' + (pg.pages > 1 ? ' · page ' + pg.page + ' of ' + pg.pages : '')),
+    pg.pages > 1 ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', disabled: pg.page <= 1 ? '' : null, onclick: () => go(pg.page - 1) }, 'Previous') : null,
+    ...(pg.pages > 1 ? nums : []),
+    pg.pages > 1 ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', disabled: pg.page >= pg.pages ? '' : null, onclick: () => go(pg.page + 1) }, 'Next') : null,
+    size);
+}
+
+// (2026-12-18) Why the list is empty, said plainly over it: no YouTube key (YouTube's own feeds are never read, plan 58),
+// with the way on.
+function videosNoKeyCard() {
+  const d = vids.data;
+  if (d.keySet) return null;
+  return el('div', { class: 'card section vid-key-missing', role: 'status' },
+    el('p', {}, el('strong', {}, 'Pantheon cannot read any channel yet: it needs your own YouTube key.'),
+      ' YouTube lets apps list a channel\'s videos only through its data service, with a free key of your own. Pantheon does not read YouTube\'s pages or feeds (YouTube does not allow that).'),
+    el('div', { class: 'chip-row' },
+      el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => vids.tabs && vids.tabs.showTab('follow') }, 'Give your YouTube key'),
+      el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => vids.tabs && vids.tabs.showTab('creators') }, 'Watch creators\' uploads without a key')));
+}
+// (2026-12-18) Channels whose last read failed, by name, with YouTube's reason.
+function videosFailedCard() {
+  const bad = ((vids.data && vids.data.channels) || []).filter(c => c.problem);
+  if (!bad.length) return null;
+  return el('div', { class: 'card section', role: 'alert' },
+    el('p', {}, el('strong', {}, bad.length === 1 ? 'One channel could not be read:' : bad.length + ' channels could not be read:'), ' Pantheon tries again later.'),
+    el('ul', {}, ...bad.slice(0, 5).map(c => el('li', {}, (c.title || c.id) + ': ' + c.problem + '.'))),
+    bad.length > 5 ? el('p', { class: 'dim' }, '…and ' + (bad.length - 5) + ' more (see "Follow and add").') : null);
 }
 
 // One video: its picture (a button that plays it), title, creator, date, tags, and its actions.
@@ -362,7 +426,7 @@ function videosCreatorCards(all, following) {
     el('div', { class: 'vid-actions' },
       el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosPlayList(c) }, 'Watch uploads'),
       el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(c.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open channel on YouTube'),
-      following.has(c.id) ? el('span', { class: 'dim' }, 'Following')
+      following.has(c.id) ? el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosOpenCreator(c.id) }, 'See their videos')
         : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/follow', { link: c.id, title: c.name },
           videosFollowDone(c.name)) }, 'Follow'),
       c.hidden ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: false }, c.name + ' is shown again.') }, 'Show again')
@@ -384,28 +448,62 @@ function videosCreatorAddSection() {
     el('p', { class: 'dim' }, 'Without your YouTube key, give the channel\'s id (it starts with UC; "Where do I find a channel id?" on Follow and add says how) and a name.'));
 }
 
-// ---------- One creator's videos by type ----------
+// ---------- One creator's videos (newest first, by pages, or by type) ----------
+// Opens a followed creator's page ("See their videos" on Creators).
+function videosOpenCreator(id) {
+  vids.creator = id; vids.page.creator = 1;
+  if (vids.tabs) vids.tabs.showTab('channels');
+  const body = document.getElementById('videosBody');
+  if (body) body.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
 function videosCreatorsTab() {
   const V = PantheonVideos, d = vids.data, own = d.ownTags || [];
   const named = (d.channels || []).map(c => ({ id: c.id, title: c.title || c.id }));
   if (!named.length) return [el('p', { class: 'dim' }, 'You follow no channels yet. Follow one on "Follow and add".')];
   if (!vids.creator || !named.some(c => c.id === vids.creator)) vids.creator = named[0].id;
-  const pick = el('select', { class: 'field field-small', 'aria-label': 'Creator', onchange: e => { vids.creator = e.target.value; videosRedraw(); } },
+  const pick = el('select', { class: 'field field-small', 'aria-label': 'Creator', onchange: e => { vids.creator = e.target.value; vids.page.creator = 1; videosRedraw(); } },
     ...named.map(c => el('option', Object.assign({ value: c.id }, c.id === vids.creator ? { selected: '' } : {}), c.title)));
   const ch = (d.channels || []).find(c => c.id === vids.creator);
-  const groups = V.byCreator(d.videos, videosStore(), vids.creator, own);
+  const mine = V.creatorVideos(d.videos, videosStore(), vids.creator);
+  const view = (id, label) => el('button', { class: 'btn btn-tiny ' + (vids.creatorView === id ? 'btn-secondary' : 'btn-quiet'), type: 'button', 'aria-pressed': String(vids.creatorView === id),
+    onclick: () => { vids.creatorView = id; videosRedraw(); } }, label);
   const parts = [el('p', { class: 'vid-creator-head' }, videosIcon(ch.id, ch.title || ''), 'Creator ', pick),
     el('div', { class: 'chip-row' }, ...(ch.tags || []).map(t => el('span', { class: 'vid-tag' }, V.tagLabel(t, own))),
+      el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPlayList({ id: ch.id, name: ch.title || 'This creator' }) }, 'Watch uploads'),
       el('a', { class: 'btn btn-tiny btn-quiet', href: V.channelUrl(ch.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open the channel on YouTube')),
     videosTagEditor('channel', ch.id, ch.tags || [], own)];
-  if (ch.problem) parts.push(el('p', {}, el('strong', {}, 'The last check of this channel failed: ' + ch.problem + '. Pantheon tries again later.')));
-  if (!groups.length) parts.push(el('p', { class: 'dim' }, ch.checkedAt ? 'No videos read from this channel.' : vids.data.keySet ? 'Not read yet: Pantheon reads it within the hour.' : 'Not read yet: Pantheon needs your YouTube key first (on "Follow and add").'));
+  if (ch.problem) parts.push(el('p', { role: 'alert' }, el('strong', {}, 'The last check of this channel failed: ' + ch.problem + '. Pantheon tries again later.')));
+  if (!mine.length) parts.push(el('p', { class: 'vid-empty', role: 'status' }, ch.checkedAt && !ch.problem ? 'No videos read from this channel: YouTube listed none.' : ch.problem ? 'No videos to show until a check works.' : vids.data.keySet ? 'Not read yet: Pantheon reads it within the hour ("Check now" on "Follow and add" reads it at once).' : 'Not read yet: Pantheon needs your YouTube key first (on "Follow and add"). "Watch uploads" plays this creator\'s videos without one.'));
+  else parts.push(el('div', { class: 'chip-row', role: 'group', 'aria-label': 'Show this creator\'s videos' }, view('newest', 'Newest first'), view('type', 'By type')));
+  parts.push(videosOlderLine(ch));
+  if (!mine.length) return parts;
+  if (vids.creatorView !== 'type') {
+    const pg = V.pageOf(mine, vids.page.creator, videosPageSize());
+    vids.page.creator = pg.page;
+    const go = p => { vids.page.creator = p; videosRedraw(); const box = document.getElementById('videosCreatorList'); if (box) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    parts.push(el('div', { id: 'videosCreatorList' }, videosPager(pg, go, (ch.title || 'Creator') + '\'s videos', 'top'),
+      el('ul', { class: 'plain vid-list' }, ...pg.items.map(v => videosRow(v, own))),
+      pg.pages > 1 ? videosPager(pg, go, (ch.title || 'Creator') + '\'s videos', 'bottom') : null));
+    if (pg.page === pg.pages) parts.push(videosOlderLine(ch, true));
+    return parts;
+  }
+  const groups = V.byCreator(d.videos, videosStore(), vids.creator, own);
   for (const g of groups) {
     parts.push(el('section', { class: 'section' }, el('h2', {}, g.label + ' (' + g.videos.length + ')'),
       g.tag === null ? el('p', { class: 'dim' }, 'Give these a type with their Tags, or take a suggestion from their titles.') : null,
       el('ul', { class: 'plain vid-list' }, ...g.videos.map(v => videosRow(v, own)))));
   }
   return parts;
+}
+
+// (2026-12-18) What is known about a creator's older videos, and the button that reads the next 50 (1 unit of the
+// player's key; never on a timer). atEnd: drawn under the last page.
+function videosOlderLine(ch, atEnd) {
+  const V = PantheonVideos, note = V.olderNote(ch, vids.data.keySet);
+  if (atEnd && !note.can) return null;
+  return el('p', { class: 'dim vid-older' }, (ch.count ? ch.count + ' video' + (ch.count === 1 ? '' : 's') + ' kept. ' : '') + note.text + ' ',
+    note.can ? el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', disabled: vids.busy ? '' : null,
+      onclick: () => videosPost('/api/videos/older', { id: ch.id }, r => r.done && !r.added ? 'That is every video on this channel.' : r.added + ' older video' + (r.added === 1 ? '' : 's') + ' read' + (r.done ? '; that is every video on this channel.' : '.')) }, 'Show older videos') : null);
 }
 
 // The switch for the hourly checks (the helper's setting "videos", on at first).
@@ -499,7 +597,7 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('vi
       ? [{ what: 'Tag', value: f.tag ? V.tagLabel(f.tag, own) : '' }, { what: 'Creator', value: f.creator ? ((d.channels || []).find(c => c.id === f.creator) || {}).title || '' : '' },
         { what: 'Published or added', value: f.days ? 'last ' + f.days + (f.days === 1 ? ' day' : ' days') : '' }, { what: 'Search', value: f.q }, { what: 'Not watched only', value: f.unwatched ? 'yes' : '' }]
       : [];
-  const numbers = [{ what: 'Channels followed', value: String((d.channels || []).length) }, { what: 'Videos listed', value: String((d.videos || []).length) }];
+  const numbers = [{ what: 'Channels followed', value: String((d.channels || []).length) }, { what: 'Videos listed', value: String((d.videos || []).length) }, { what: 'Videos a page', value: String(videosPageSize()) }];
   if (tab === 'creators' && vids.creators) numbers.push({ what: 'Creators listed', value: String(V.filterCreators(V.creatorList(vids.creators.creators, d.creatorsOwn || [], d.creatorsHidden || []), cf).length) });
   const notes = [];
   if (vids.data) notes.push(d.keySet ? 'A YouTube key is saved, so followed channels are read hourly.' : 'No YouTube key yet: followed channels are not read; creators\' uploads still play.');

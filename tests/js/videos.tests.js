@@ -211,6 +211,46 @@
     return true;
   });
 
+  // (2026-12-18) The full list a page at a time, the page size setting, and one creator's videos.
+  T('Videos pages (2026-12-18): the page size is 10, 25, 50 or 100 (25 for anything else); a page shows its slice, put back inside the list, with what is shown of how many', () => {
+    eq([V.pageSize(10), V.pageSize('50'), V.pageSize(100), V.pageSize(7), V.pageSize('<b>'), V.pageSize(null), V.pageSize(undefined), V.DEFAULT_PAGE_SIZE], [10, 50, 100, 25, 25, 25, 25, 25]);
+    const list = Array.from({ length: 60 }, (_, i) => i + 1);
+    const p1 = V.pageOf(list, 1, 25), p2 = V.pageOf(list, 2, 25), p3 = V.pageOf(list, 3, 25);
+    eq([p1.items.length, p1.items[0], p1.items[24], p1.page, p1.pages, p1.total, p1.from, p1.to], [25, 1, 25, 1, 3, 60, 1, 25]);
+    eq([p2.items[0], p2.items[24], p2.from, p2.to], [26, 50, 26, 50]);
+    eq([p3.items.length, p3.items[0], p3.items[9], p3.from, p3.to], [10, 51, 60, 51, 60]);
+    eq([V.pageOf(list, 9, 25).page, V.pageOf(list, 0, 25).page, V.pageOf(list, -3, 25).page, V.pageOf(list, 'x', 25).page, V.pageOf(list, 2.7, 25).page], [3, 1, 1, 1, 2]);
+    eq([V.pageOf(list, 1, 7).items.length, V.pageOf(list, 1, 100).pages, V.pageOf(list, 6, 10).items[9]], [25, 1, 60]);
+    const none = V.pageOf([], 4, 25);
+    eq([none.items, none.page, none.pages, none.total, none.from, none.to], [[], 1, 1, 0, 0, 0]);
+    eq(V.pageOf(null, 1, 25).total, 0);
+    return true;
+  });
+
+  T('Videos pages (2026-12-18): the pager shows the first and last page and two each side of the current one, with gaps between', () => {
+    eq(V.pageNumbers(1, 1), [1]);
+    eq(V.pageNumbers(1, 3), [1, 2, 3]);
+    eq(V.pageNumbers(1, 10), [1, 2, 3, null, 10]);
+    eq(V.pageNumbers(5, 10), [1, 2, 3, 4, 5, 6, 7, null, 10]);
+    eq(V.pageNumbers(10, 10), [1, null, 8, 9, 10]);
+    eq(V.pageNumbers(6, 12), [1, null, 4, 5, 6, 7, 8, null, 12]);
+    eq(V.pageNumbers(99, 4), [1, 2, 3, 4]);
+    eq(V.pageNumbers(0, 0), [1]);
+    return true;
+  });
+
+  T('Videos creator page (2026-12-18): one creator\'s videos, newest first with their tags, none for no creator; what is said about older ones', () => {
+    eq(V.creatorVideos(videos, store, CH1).map(v => v.id), ['Fixture0004', 'Fixture0003', 'Fixture0002', 'Fixture0001']);
+    eq(V.creatorVideos(videos, store, CH2).map(v => [v.id, v.creator, v.tags]), [['Fixture0101', 'Made-up Studio Channel', ['de', 'news']]]);
+    eq([V.creatorVideos(videos, store, '').length, V.creatorVideos(videos, store, 'UCzzzzzzzzzzzzzzzzzzzz77').length], [0, 0]);
+    const n = (ch, key) => V.olderNote(ch, key);
+    eq([n({ okAt: 1, older: 'more', count: 25 }, true).can, n({ okAt: 1, older: 'none', count: 1 }, true).can, n({ okAt: 1, older: 'full', count: 500 }, true).can, n({ okAt: 0, older: '' }, true).can, n({ okAt: 1, older: 'more' }, false).can], [true, false, false, false, false]);
+    eq([/all of this channel's 1 public video\./.test(n({ okAt: 1, older: 'none', count: 1 }, true).text), /at most 500/.test(n({ okAt: 1, older: 'full' }, true).text),
+      /YouTube key/.test(n({ okAt: 1, older: 'more' }, false).text), /not available/.test(n({ okAt: 0 }, true).text), /next 50/.test(n({ okAt: 1, older: 'more' }, true).text)], [true, true, true, true, true]);
+    eq(n(null, true).can, false);
+    return true;
+  });
+
   T('Videos BH3-070: Digital Extremes\' channel has one name everywhere: the list of creators names it as the channel followed at first', () => {
     const x = new XMLHttpRequest(); x.open('GET', '../../app/data/creators.json', false); x.send();
     eq(JSON.parse(x.responseText).creators.find(c => c.official).name, 'Warframe (Digital Extremes)');

@@ -156,6 +156,91 @@
     return true;
   }));
 
+  // (2026-12-18) The full list a page at a time; the page size from the player's setting; the creator's page; plain
+  // words instead of an empty page. Made-up videos only.
+  const many = (n, ch) => Array.from({ length: n }, (_, i) => ({ id: ('Mk' + (ch || 'A') + String(i).padStart(4, '0') + 'xxxxx').slice(0, 11), title: 'Made-up video ' + (i + 1),
+    publishedAt: Date.UTC(2026, 11, 18) - i * 3600000, channelId: CH1, author: 'Made-up Builds Channel', added: false }));
+  const chOk = over => Object.assign({ id: CH1, title: 'Made-up Builds Channel', tags: [], starter: false, checkedAt: 1, okAt: 1, problem: '', backoffUntil: 0, count: 60, older: 'more' }, over || {});
+  // The player's settings as main.js keeps them (this test page does not load main.js): only videosPageSize is read.
+  const withSize = (n, fn) => async () => {
+    const had = window.userSettings;
+    window.userSettings = Object.assign({}, had || {}, { videosPageSize: n });
+    try { return await fn(); } finally { if (had === undefined) delete window.userSettings; else window.userSettings = had; vids.page = { all: 1, creator: 1 }; vids.creatorView = 'newest'; }
+  };
+  const pagerText = box => (box.querySelector('.vid-pager [role="status"]') || {}).textContent || '';
+
+  T('Videos pages (2026-12-18): every video is listed, 25 a page at first, newest first; Next and the page numbers turn the page; the filters go back to page 1', withStub(withSize(undefined, async () => {
+    vids.page = { all: 1, creator: 1 };
+    answer = list({ keySet: true, videos: many(60), channels: [chOk()] });
+    let box = mount('all'); await vids.loading;
+    const first = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('#videosList .vid-title').textContent];
+    Array.from(box.querySelectorAll('#videosList .vid-pager button')).find(b => b.textContent === 'Next').click();
+    box = document.getElementById('videosTestBox');
+    const second = [pagerText(box), box.querySelector('#videosList .vid-title').textContent];
+    box.querySelector('#videosList .vid-pager button[aria-label="Page 3"]').click();
+    const third = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('#videosList .vid-pager button[aria-current="page"]').textContent];
+    const q = box.querySelector('input[aria-label="Find videos by words"]'); q.value = 'video 1'; q.dispatchEvent(new Event('input'));
+    const filtered = pagerText(box);
+    vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false };
+    eq(first, ['Videos 1\u201325 of 60, newest first \u00b7 page 1 of 3', 25, 'Made-up video 1']);
+    eq(second, ['Videos 26\u201350 of 60, newest first \u00b7 page 2 of 3', 'Made-up video 26']);
+    eq(third, ['Videos 51\u201360 of 60, newest first \u00b7 page 3 of 3', 10, '3']);
+    eq(filtered, 'Videos 1\u201315 of 15, newest first');
+    return true;
+  })));
+
+  T('Videos pages (2026-12-18): the page size comes from the setting (videosPageSize), and the "Per page" box saves it', withStub(withSize(10, async () => {
+    vids.page = { all: 1, creator: 1 };
+    answer = list({ keySet: true, videos: many(60), channels: [chOk()] });
+    const box = mount('all'); await vids.loading;
+    const at10 = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('select[aria-label="Videos per page"]').value];
+    const hadSave = window.saveSettings, saved = [];
+    window.saveSettings = async c => { saved.push(c); window.userSettings = Object.assign({}, window.userSettings, c); };
+    try {
+      const sel = box.querySelector('select[aria-label="Videos per page"]'); sel.value = '50'; sel.dispatchEvent(new Event('change'));
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    } finally { if (hadSave === undefined) delete window.saveSettings; else window.saveSettings = hadSave; }
+    eq(at10, ['Videos 1\u201310 of 60, newest first \u00b7 page 1 of 6', 10, '10']);
+    eq([saved, pagerText(document.getElementById('videosTestBox'))], [[{ videosPageSize: 50 }], 'Videos 1\u201350 of 60, newest first \u00b7 page 1 of 2']);
+    return true;
+  })));
+
+  T('Videos creator page (2026-12-18): a followed creator\'s videos only, a page at a time, with "Show older videos" when YouTube has more; "See their videos" on Creators opens it', withStub(withSize(25, async () => {
+    vids.page = { all: 1, creator: 1 };
+    const CH2 = 'UCzzzzzzzzzzzzzzzzzzzz02';
+    const other = many(5, 'B').map(v => Object.assign(v, { channelId: CH2, author: 'Made-up Other Channel' }));
+    answer = list({ keySet: true, videos: many(30).concat(other), channels: [chOk({ count: 30 }), chOk({ id: CH2, title: 'Made-up Other Channel', count: 5, older: 'none' })] });
+    let box = mount('channels'); await vids.loading;
+    vids.creator = CH1; videosRedraw(); box = document.getElementById('videosTestBox');
+    const one = [pagerText(box), Array.from(box.querySelectorAll('#videosCreatorList .vid-row')).every(r => /Made-up Builds Channel/.test(r.textContent)), !!Array.from(box.querySelectorAll('.vid-older button')).find(b => b.textContent === 'Show older videos')];
+    box.querySelector('#videosCreatorList .vid-pager button[aria-label="Page 2"]').click();
+    box = document.getElementById('videosTestBox');
+    const two = pagerText(box);
+    vids.creator = CH2; vids.page.creator = 1; videosRedraw(); box = document.getElementById('videosTestBox');
+    const other2 = [pagerText(box), /all of this channel's 5 public videos/.test(box.querySelector('.vid-older').textContent), !box.querySelector('.vid-older button')];
+    eq(one, ['Videos 1\u201325 of 30, newest first \u00b7 page 1 of 2', true, true]);
+    eq(two, 'Videos 26\u201330 of 30, newest first \u00b7 page 2 of 2');
+    eq(other2, ['Videos 1\u20135 of 5, newest first', true, true]);
+    return true;
+  })));
+
+  T('Videos empty states (2026-12-18): no key, a failed channel, or a failed read each say why in words, never an empty page', withStub(async () => {
+    answer = list({ keySet: false });
+    let box = mount('all'); await vids.loading;
+    const noKey = [/needs your own YouTube key/.test(box.textContent), !!Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Give your YouTube key'), !!box.querySelector('.vid-empty')];
+    answer = list({ keySet: true, channels: [chOk({ problem: 'Made-up refusal', okAt: 0, count: 0, older: '' })] });
+    box = mount('all'); await vids.loading;
+    const failed = [/One channel could not be read/.test(box.textContent), /Made-up Builds Channel: Made-up refusal\./.test(box.textContent), /could not be read \(see above\)/.test(box.querySelector('.vid-empty').textContent)];
+    reset();
+    answer = new Error('the helper is away');
+    box = mount('all'); await vids.loading;
+    const away = [vids.data, /could not read your video list/.test(document.getElementById('videosBody').textContent)];
+    eq(noKey, [true, true, true]);
+    eq(failed, [true, true, true]);
+    eq(away, [false, true]);
+    return true;
+  }));
+
   T('Videos BH3-072: YouTube\'s 120-pixel grey stand-in for a removed or private video counts as no picture; the real thumbnail does not', () => {
     eq([videosThumbIsStandIn({ naturalWidth: 120 }), videosThumbIsStandIn({ naturalWidth: 320 }), videosThumbIsStandIn({ naturalWidth: 0 })], [true, false, false]);
     return true;

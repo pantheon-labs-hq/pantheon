@@ -3,8 +3,10 @@
 # Keeps:  <config>\videos-key.json: the player's own YouTube Data API key (never sent to the page or written to a log).
 #         <config>\videos.json: the channels the player follows (id, name, the player's tags), the player's own tags,
 #         and per video the tags given, the tags turned down, "watched" and videos added by a pasted link.
-#         <data>\videos\channel-<id>.json: one followed channel's latest videos as last read (title, date, the
-#         thumbnail's address on YouTube, a short description), and its checks; <data>\videos\state.json.
+#         <data>\videos\channel-<id>.json: one followed channel's videos as read (title, date, the thumbnail's address
+#         on YouTube, a short description), and its checks; <data>\videos\state.json. The hourly read gives the latest 25;
+#         "Show older videos" reads the next 50 of its uploads list when the player asks (2026-12-18). The list grows,
+#         each video once, to at most 500 a channel; a video not read again for 30 days is let go (YouTube's rule).
 #         <data>\videos\icons.json: channel pictures' addresses (YouTube's yt3 picture server) from the Data API, for the
 #         followed channels and Bragi's creators, asked again after 7 days and never shown after 30 (YouTube's rule).
 # Reads:  only when the player adds a video by its link: YouTube's oEmbed answer for that one video (its title and
@@ -43,6 +45,8 @@ $script:VidStarter = @([pscustomobject]@{ id = 'UCBIdHvSAyoud-CNZOVKW2-w'; title
 $script:VidEveryMs = 60 * 60 * 1000
 $script:VidGapMs = 20 * 1000          # between two channels in one run
 $script:VidKeepDays = 30              # a video no longer in a channel's list is let go after this (YouTube's 30-day rule)
+$script:VidMaxPerChannel = 500        # (2026-12-18) the most videos kept for one channel, the latest and the older ones read
+$script:VidOlderPage = 50             # videos asked for by one "Show older videos" (1 unit of the key's daily 10,000)
 $script:VidApiBase = 'https://www.googleapis.com/youtube/v3/'
 $script:VidKeyShape = '^[A-Za-z0-9_-]{20,100}\z'
 
@@ -548,7 +552,9 @@ function Get-PantheonVideosChannelKept {
     # A followed channel's last reading and its checks.
     param($Settings, [string]$Id)
     $k = Read-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $Id)
-    $kept = [ordered]@{ id = $Id; title = ''; uploads = ''; checkedAt = [long]0; okAt = [long]0; problem = ''; failures = 0; backoffUntil = [long]0; entries = @() }
+    # olderToken: where the next "Show older videos" starts in the uploads list (YouTube's page token); olderDone: the
+    # list's end was reached (nothing older on YouTube).
+    $kept = [ordered]@{ id = $Id; title = ''; uploads = ''; checkedAt = [long]0; okAt = [long]0; problem = ''; failures = 0; backoffUntil = [long]0; olderToken = ''; olderDone = $false; entries = @() }
     if ($k) { foreach ($p in $k.PSObject.Properties) { if ($kept.Contains($p.Name)) { $kept[$p.Name] = $p.Value } } }
     $kept.entries = @($kept.entries | Where-Object { $null -ne $_ })
     return $kept
@@ -580,6 +586,7 @@ function Update-PantheonVideosChannel {
         elseif ($pl.problem) { $bad = $pl.problem; $reason = $pl.reason }
         else { $items = ConvertFrom-PantheonVideosApiItems -Data $pl.data; if ($null -eq $items) { $bad = 'YouTube''s answer was not a list of videos' } }
     }
+    $firstNext = $(if (-not $bad) { Get-PantheonVideosNextToken -Data $pl.data } else { '' })
     $result.problem = $bad
     if ($bad) {
         $kept.failures = [int]$kept.failures + 1
@@ -597,15 +604,85 @@ function Update-PantheonVideosChannel {
             [void]$list.Add($e)
         }
         $now = @{}; foreach ($e in $list) { $now[$e.id] = $true }
+        $dropped = $false
         foreach ($e in @($kept.entries)) {
             $seen = $(if ((Get-PantheonVideosNames $e) -contains 'seenAt') { [long]$e.seenAt } else { 0 })
-            if (-not $now.ContainsKey([string]$e.id) -and $NowMs - $seen -lt $script:VidKeepDays * 86400000) { [void]$list.Add($e) }
+            if ($now.ContainsKey([string]$e.id)) { continue }
+            if ($NowMs - $seen -lt $script:VidKeepDays * 86400000) { [void]$list.Add($e); $now[[string]$e.id] = $true } else { $dropped = $true }
         }
-        $kept.entries = @($list | Select-Object -First 200)
+        $kept.entries = @($list | Select-Object -First $script:VidMaxPerChannel)
+        # (2026-12-18) Where "Show older videos" goes on: after the first page while no older page was read, and again
+        # from there when older videos were let go (they are read afresh). No next page: the channel has no more.
+        # A channel that had no more than its first page and has uploaded since gets its older page back too.
+        if ($dropped -or (-not [string]$kept.olderToken -and (-not $kept.olderDone -or ($firstNext -and @($kept.entries).Count -le @($items).Count)))) { $kept.olderToken = $firstNext; $kept.olderDone = (-not $firstNext) }
         $kept.failures = 0; $kept.backoffUntil = 0; $kept.problem = ''; $kept.okAt = $NowMs
     }
     Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $Id) -Data $kept -Depth 6
     return $result
+}
+
+function Get-PantheonVideosNextToken {
+    # The next page's token in a playlistItems answer ('' when none or not YouTube's token shape).
+    param($Data)
+    $t = ''
+    try { if ($Data -and (Get-PantheonVideosNames $Data) -contains 'nextPageToken') { $t = [string]$Data.nextPageToken } } catch { $t = '' }
+    return $(if ($t -cmatch '^[A-Za-z0-9_-]{1,100}\z') { $t } else { '' })
+}
+
+function Merge-PantheonVideosEntries {
+    # (2026-12-18) A channel's kept videos with more read: each video once (the kept one updated with the newer read),
+    # newest first, at most 500. Returns @{ entries; added }.
+    param($Kept, $More, [long]$NowMs)
+    $byId = [ordered]@{}
+    foreach ($e in @($Kept)) { if ($null -ne $e -and [string]$e.id -cmatch $script:VidVideoId -and -not $byId.Contains([string]$e.id)) { $byId[[string]$e.id] = $e } }
+    $added = 0
+    foreach ($e in @($More)) {
+        if ($null -eq $e) { continue }
+        $e.seenAt = $NowMs
+        if (-not $byId.Contains([string]$e.id)) { $added++ }
+        $byId[[string]$e.id] = $e
+    }
+    $list = @(@($byId.Values) | Sort-Object -Property @{ Expression = { [long]$_.publishedAt }; Descending = $true } | Select-Object -First $script:VidMaxPerChannel)
+    return @{ entries = $list; added = $added }
+}
+
+function Get-PantheonVideosOlder {
+    # (2026-12-18, the owner: "a full list of videos ... as well as videos for a creator") The next 50 of a followed
+    # channel's uploads, when the player asks for older videos: one playlistItems request with the player's key (1 unit),
+    # never on a timer. Kept with the channel's videos (each once, at most 500). Not asked while YouTube refused the key
+    # or the day's allowance is used up (the hourly checks' hold), or while the channel waits after a failure.
+    # Returns { ok; added; done; count; problem }: done = YouTube's list of this channel's uploads has nothing older.
+    param($Settings, [string]$Id, [long]$NowMs = 0)
+    if ($NowMs -le 0) { $NowMs = Get-PantheonVideosNow }
+    $r = [ordered]@{ ok = $false; added = 0; done = $false; count = 0; problem = '' }
+    if ($Id -cnotmatch $script:VidChannelId) { $r.problem = 'That is not a channel id'; return $r }
+    $store = Get-PantheonVideosStore -Settings $Settings
+    if (-not @($store.channels | Where-Object { $_.id -ceq $Id }).Count) { $r.problem = 'That channel is not followed'; return $r }
+    $key = Get-PantheonVideosKey -Settings $Settings
+    if (-not $key) { $r.problem = 'Older videos are read with your YouTube key: give it on "Follow and add"'; return $r }
+    $kept = Get-PantheonVideosChannelKept -Settings $Settings -Id $Id
+    $r.count = @($kept.entries).Count
+    if (-not $kept.okAt -or -not $kept.uploads) { $r.problem = 'This channel has not been read yet: Pantheon reads its latest videos first'; return $r }
+    if ($kept.olderDone) { $r.ok = $true; $r.done = $true; return $r }
+    if ($r.count -ge $script:VidMaxPerChannel) { $r.problem = 'Pantheon keeps at most 500 videos a channel, and this one has that many'; return $r }
+    if ((Get-PantheonVideosKeyHold -Settings $Settings) -gt $NowMs) { $r.problem = 'YouTube refused the key or its allowance for today is used up; Pantheon asks again tomorrow'; return $r }
+    if ([long]$kept.backoffUntil -gt $NowMs) { $r.problem = 'The last check of this channel failed (' + [string]$kept.problem + '); Pantheon tries again later'; return $r }
+    if (-not [string]$kept.olderToken) { $r.ok = $true; $r.done = $true; $kept.olderDone = $true; Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $Id) -Data $kept -Depth 6; return $r }
+    $pl = Invoke-PantheonVideosApi -Settings $Settings -Key $key -Call 'playlistItems' -Query @{ part = 'snippet,contentDetails'; playlistId = [string]$kept.uploads; maxResults = [string]$script:VidOlderPage; pageToken = [string]$kept.olderToken }
+    if ($pl.problem) {
+        $r.problem = $pl.problem
+        if ($pl.reason -eq 'quota' -or $pl.reason -eq 'key') { Set-PantheonVideosKeyHold -Settings $Settings -Until ($NowMs + 24 * 3600000) }
+        return $r
+    }
+    $items = ConvertFrom-PantheonVideosApiItems -Data $pl.data
+    if ($null -eq $items) { $r.problem = 'YouTube''s answer was not a list of videos'; return $r }
+    $m = Merge-PantheonVideosEntries -Kept $kept.entries -More $items -NowMs $NowMs
+    $kept.entries = @($m.entries)
+    $next = Get-PantheonVideosNextToken -Data $pl.data
+    $kept.olderToken = $next; $kept.olderDone = (-not $next)
+    Save-PantheonVideosJson -Path (Get-PantheonVideosChannelFile -Settings $Settings -Id $Id) -Data $kept -Depth 6
+    $r.ok = $true; $r.added = $m.added; $r.done = [bool]$kept.olderDone; $r.count = @($kept.entries).Count
+    return $r
 }
 
 function Get-PantheonVideosKeyHold {
@@ -900,7 +977,8 @@ function Get-PantheonVideosList {
             if ($videos.Contains([string]$e.id)) { continue }
             $videos[[string]$e.id] = [ordered]@{ id = [string]$e.id; title = [string]$e.title; publishedAt = [long]$e.publishedAt; thumb = ('https://i.ytimg.com/vi/' + [string]$e.id + '/mqdefault.jpg'); description = [string]$e.description; channelId = $c.id; author = $name; added = $false }
         }
-        [ordered]@{ id = $c.id; title = $name; tags = @($c.tags); starter = [bool]$c.starter; checkedAt = [long]$k.checkedAt; okAt = [long]$k.okAt; problem = [string]$k.problem; backoffUntil = [long]$k.backoffUntil; count = @($k.entries).Count }
+        [ordered]@{ id = $c.id; title = $name; tags = @($c.tags); starter = [bool]$c.starter; checkedAt = [long]$k.checkedAt; okAt = [long]$k.okAt; problem = [string]$k.problem; backoffUntil = [long]$k.backoffUntil; count = @($k.entries).Count
+            older = $(if ($k.olderDone) { 'none' } elseif (@($k.entries).Count -ge $script:VidMaxPerChannel) { 'full' } elseif ([string]$k.olderToken) { 'more' } else { '' }) }
     })
     foreach ($id in @($store.videos.Keys)) {
         $e = $store.videos[$id]
@@ -917,4 +995,5 @@ function Get-PantheonVideosList {
 Export-ModuleMember -Function Get-PantheonVideosFixtureName, Invoke-PantheonVideosGet, Get-PantheonVideosTags, Get-PantheonVideosStore, Save-PantheonVideosStore,
     Set-PantheonVideosTags, Set-PantheonVideosWatched, ConvertFrom-PantheonVideosLink, Add-PantheonVideosVideo, Remove-PantheonVideosVideo,
     ConvertFrom-PantheonVideosApiItems, ConvertFrom-PantheonVideosApiChannel, Get-PantheonVideosKey, Set-PantheonVideosKey, Get-PantheonVideosChannelKept, Update-PantheonVideosChannel, Get-PantheonVideosDue, Invoke-PantheonVideosStep,
-    Get-PantheonVideosStoreState, Reset-PantheonVideosStore, Get-PantheonVideosChannelFile, Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, ConvertFrom-PantheonVideosApiIcons, Get-PantheonVideosIconsKept, Get-PantheonVideosIconIds, Update-PantheonVideosIcons, Remove-PantheonVideosCreator, Get-PantheonVideosList
+    Get-PantheonVideosStoreState, Reset-PantheonVideosStore, Get-PantheonVideosChannelFile, Resolve-PantheonVideosChannel, Add-PantheonVideosChannel, Remove-PantheonVideosChannel, Set-PantheonVideosCreatorHidden, Add-PantheonVideosCreator, ConvertFrom-PantheonVideosApiIcons, Get-PantheonVideosIconsKept, Get-PantheonVideosIconIds, Update-PantheonVideosIcons, Remove-PantheonVideosCreator, Get-PantheonVideosList,
+    Get-PantheonVideosOlder, Merge-PantheonVideosEntries, Get-PantheonVideosNextToken

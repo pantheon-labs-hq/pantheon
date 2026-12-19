@@ -2,8 +2,9 @@
 // multiple dimensions, such as builds, news, community, suggestions, videos from Digital Extremes, etc. Also, you can
 // organize videos by type under a single content creator."
 // Pure functions, no file or network access: reading a pasted YouTube link, the player's tags, tag suggestions from a
-// video's title words, the filters (tag, creator, date, words), one creator's videos sorted by type, and the list of
-// creators to browse (app/data/creators.json) with their uploads playlists.
+// video's title words, the filters (tag, creator, date, words), one creator's videos sorted by type, the list of
+// creators to browse (app/data/creators.json) with their uploads playlists, and the lists' pages (2026-12-18: the
+// owner asked for "a full list of videos, max of 25 videos per page (configurable)").
 // Sends nothing anywhere; the helper (Pantheon.Videos.psm1) keeps the lists and plays nothing itself.
 'use strict';
 
@@ -249,6 +250,48 @@
     return n;
   }
 
+  // ---------- Pages of a list (2026-12-18) ----------
+  // The page sizes offered (the player's setting videosPageSize); 25 when none or another number is given.
+  const PAGE_SIZES = [10, 25, 50, 100];
+  const DEFAULT_PAGE_SIZE = 25;
+  function pageSize(v) { const n = Number(v); return PAGE_SIZES.indexOf(n) >= 0 ? n : DEFAULT_PAGE_SIZE; }
+  // One page of a list: { items, page (1-based, put back inside 1..pages), pages (at least 1), total, from, to (the
+  // 1-based numbers of the first and last item shown; 0 and 0 for an empty list) }.
+  function pageOf(list, page, size) {
+    const all = Array.isArray(list) ? list : [], n = pageSize(size), total = all.length, pages = Math.max(1, Math.ceil(total / n));
+    let p = Math.floor(Number(page)) || 1;
+    p = Math.min(Math.max(p, 1), pages);
+    const start = (p - 1) * n, items = all.slice(start, start + n);
+    return { items, page: p, pages, total, from: items.length ? start + 1 : 0, to: start + items.length };
+  }
+  // The page numbers a pager shows: the first, the last, and two each side of the current one; null where numbers are
+  // left out ("..."), but a gap of one number shows that number. [1] for a single page.
+  function pageNumbers(page, pages) {
+    const last = Math.max(1, Math.floor(Number(pages)) || 1), p = Math.min(Math.max(Math.floor(Number(page)) || 1, 1), last), out = [];
+    const shown = i => i === 1 || i === last || Math.abs(i - p) <= 2 || (Math.abs(i - p) === 3 && (i === 2 || i === last - 1));
+    for (let i = 1; i <= last; i++) {
+      if (shown(i)) out.push(i);
+      else if (out[out.length - 1] !== null) out.push(null);
+    }
+    return out;
+  }
+  // One creator's videos, newest first, with their tags (the creator's page).
+  function creatorVideos(videos, store, channelId) {
+    return channelId ? filter(videos, store, { creator: channelId }) : [];
+  }
+  // What the creator's page says about older videos, from the helper's channel line: { can (a "Show older videos"
+  // button is offered), text }. older: 'more' (YouTube has older ones not read yet), 'none' (every upload is read),
+  // 'full' (the most kept, 500), '' (not known: the channel is not read yet).
+  function olderNote(ch, keySet) {
+    const c = ch || {}, n = Number(c.count) || 0;
+    if (!keySet) return { can: false, text: 'Older videos are not available: Pantheon lists a channel\'s videos only with your YouTube key. "Watch uploads" plays all of them in YouTube\'s player.' };
+    if (!c.okAt) return { can: false, text: 'Not read yet, so older videos are not available yet.' };
+    if (c.older === 'none') return { can: false, text: 'These are all of this channel\'s ' + n + ' public video' + (n === 1 ? '' : 's') + '.' };
+    if (c.older === 'full') return { can: false, text: 'Pantheon keeps at most 500 videos a channel, so older videos are not available here. "Watch uploads" plays all of them in YouTube\'s player.' };
+    if (c.older === 'more') return { can: true, text: 'YouTube has older videos from this channel. "Show older videos" reads the next 50 (1 of your key\'s 10,000 daily units). Older videos read are kept 30 days.' };
+    return { can: false, text: 'Older videos are not available yet: Pantheon reads where they start at the next check.' };
+  }
+
   // ---------- Pictures ----------
   // A video's thumbnail on YouTube's own picture server, made from its id (so only that server is ever asked).
   function thumbUrl(videoId) { return VIDEO_ID.test(String(videoId || '')) ? 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg' : ''; }
@@ -271,5 +314,6 @@
   }
 
   global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, ownTagsFrom, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
-    thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts, settleCreatorFilter, settleVideoFilter, nextCheckSoon };
+    thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts, settleCreatorFilter, settleVideoFilter, nextCheckSoon,
+    PAGE_SIZES, DEFAULT_PAGE_SIZE, pageSize, pageOf, pageNumbers, creatorVideos, olderNote };
 })(typeof window !== 'undefined' ? window : globalThis);

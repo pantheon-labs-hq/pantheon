@@ -33,4 +33,10 @@
 .vid-creator { display: grid; gap: 6px; align-content: start; margin: 0; }
 .vid-creator p { margin: 0; }
 .vid-creator-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* (2026-12-18) The pages of a list: what is shown of how many, Previous, the numbers, Next, the page size. */
+.vid-pager { align-items: center; gap: 4px 6px; margin: 6px 0; }
+.vid-pager > .dim:first-child { margin-right: auto; }
+.vid-pager-gap { padding: 0 2px; }
+.vid-empty { padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.vid-older { margin: 6px 0; }
 @media (max-width: 640px) { .vid-row { flex-direction: column; } }

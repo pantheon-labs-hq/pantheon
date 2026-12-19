@@ -580,6 +580,7 @@ function Update-PantheonDeDropsWatch {
 $script:Themes = @('vitruvian', 'pantheon', 'nocturne', 'dune', 'tide', 'wash', 'quiet', 'y1999')
 # (Plan 54, asked: "Desktop by default") Each page in a window of its own, or one page at a time.
 $script:Layouts = @('desktop', 'pages')
+$script:VideosPageSizes = @('10', '25', '50', '100')   # (2026-12-18) Bragi's videos a page
 $script:MotionModes = @('auto', 'reduced', 'full')
 # (s57) The re-created game screens: in the game's own colours, or in the theme's (app/css/game-themed.css).
 $script:GameLooks = @('game', 'theme')
@@ -624,6 +625,7 @@ function Get-PantheonUserSettings {
     $result = [ordered]@{ theme = 'vitruvian'; motion = 'auto'; gameLook = 'game'; fxRate = 'full'; fxPause = 'off'; stageScale = 'zoom'; account = $null; alecaframe = 'on'; eelog = 'off'   # EE.log is opt-in (planning Q10)
         news = 'on'; newsBackfillMonths = 12; newsRegularHours = 6; newsAnticipationMinutes = 10; newsAlerts = 'off'; newsBrowser = 'off'
         videos = 'on'   # (plan 58) the Videos app's hourly channel checks
+        videosPageSize = 25   # (2026-12-18) Bragi's videos a page: 10, 25, 50 or 100
         icon = 'tile'; shortcutsAt = $null   # Session 6: icon style; when the shortcuts were made (once, then by the Settings button)
         boosters = @()
         invigorationLookup = 'off'; invigorationName = ''   # s47: asking browse.wf for the next invigorations is opt-in
@@ -681,6 +683,7 @@ function Get-PantheonUserSettings {
             foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
             foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($saved.PSObject.Properties.Name -contains 'videosPageSize' -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
             foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
             if ($saved.PSObject.Properties.Name -contains 'icon' -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
             if ($saved.PSObject.Properties.Name -contains 'shortcutsAt' -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
@@ -2700,6 +2703,7 @@ function Invoke-PantheonApi {
                     { $_ -eq 'deCheck' -or $_ -eq 'deFill' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     'icon' { if ((Get-PantheonIconStyles) -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown icon' }; return }; $changes.icon = [string]$p.Value }
                     { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' -or $_ -eq 'videos' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
+                    'videosPageSize' { if ($script:VideosPageSizes -notcontains [string]$p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use 10, 25, 50 or 100' }; return }; $changes.videosPageSize = [int][string]$p.Value }
                     { $_ -eq 'newsBackfillMonths' -or $_ -eq 'newsRegularHours' -or $_ -eq 'newsAnticipationMinutes' } {
                         $limits = @{ newsBackfillMonths = @(0, 60); newsRegularHours = @(1, 48); newsAnticipationMinutes = @(10, 60) }[$p.Name]
                         if ([string]$p.Value -notmatch '^\d{1,3}$' -or [int]$p.Value -lt $limits[0] -or [int]$p.Value -gt $limits[1]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = "Use a whole number from $($limits[0]) to $($limits[1])" }; return }
@@ -3748,7 +3752,7 @@ function Invoke-PantheonApi {
             # watched, "Check now", the player's own YouTube Data API key (kept, never sent back), and the list of
             # creators to browse (hide or show one, add or remove one of the player's own). All POST with a small JSON object.
             # (BH3-071) An unknown request is 404 whatever its method; a known one asked with GET is 405.
-            if (@('follow', 'unfollow', 'add', 'remove', 'tags', 'watched', 'check', 'key', 'creator-hide', 'creator-add', 'creator-remove', 'reset-list') -notcontains $Path.Substring('/api/videos/'.Length)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
+            if (@('follow', 'unfollow', 'add', 'remove', 'tags', 'watched', 'check', 'key', 'creator-hide', 'creator-add', 'creator-remove', 'reset-list', 'older') -notcontains $Path.Substring('/api/videos/'.Length)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $bn = @(if ($null -ne $body) { $body.PSObject.Properties | ForEach-Object { $_.Name } })   # (an empty '{}' has no names)
@@ -3774,6 +3778,8 @@ function Invoke-PantheonApi {
                 '/api/videos/creator-add' { $r = Add-PantheonVideosCreator -Settings $State.Settings -Link (& $str 'link') -Name (& $str 'name') -About (& $str 'about') -Tags (& $list 'tags') }
                 '/api/videos/creator-remove' { $r = Remove-PantheonVideosCreator -Settings $State.Settings -Id (& $str 'id') }
                 '/api/videos/reset-list' { $r = Reset-PantheonVideosStore -Settings $State.Settings }
+                # (2026-12-18) The next 50 of a followed channel's uploads, asked by the player (1 unit of their key).
+                '/api/videos/older' { $r = Get-PantheonVideosOlder -Settings $State.Settings -Id (& $str 'id') }
                 default { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown request' }; return }
             }
             } catch {
