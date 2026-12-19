@@ -148,9 +148,13 @@ function ebisuBar(done, total, label) {
   const share = total > 0 ? Math.max(0, Math.min(1, done / total)) : 0;
   return el('span', { class: 'progress syn-bar', role: 'img', 'aria-label': label || (ebisuNumber(done) + ' of ' + ebisuNumber(total)) }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' }));
 }
+// (2026-12-19, polish pass) A number of days: whole from 10 up ("2,537", not "2537.4"), one decimal below.
+function ebisuDays(d) { return d >= 10 ? ebisuNumber(Math.round(d)) : String(Math.round(d * 10) / 10); }
 function ebisuIn(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
-  if (m >= 2880) return Math.floor(m / 1440) + ' d ' + Math.floor((m % 1440) / 60) + ' h';
+  // (2026-12-19, polish pass) Days from 24 hours, as Kairos's clocks (PantheonKairos.span): from 48, it wrote "The stock
+  // changes in 33 h 5 min" under "Weekly reset in 1 d 9 h".
+  if (m >= 1440) { const h = Math.floor((m % 1440) / 60); return Math.floor(m / 1440) + ' d' + (h ? ' ' + h + ' h' : ''); }
   return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
 }
 
@@ -235,7 +239,7 @@ function ebisuStandingTab(rep) {
           el('div', { class: 'hero-sub' }, 'One limit for the six relay syndicates (16,000 + 500 for each Mastery Rank; yours ' + rep.masteryRank + '). Resets in ' + ebisuIn(rep.nextResetAt - Date.now()) + '.')))),
     el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Trade-ins you hold'),
       el('div', { class: 'hero-num' }, el('b', {}, ebisuNumber(worth)), el('span', {}, 'standing')),
-      el('div', { class: 'hero-sub' }, rep.dailyCap > 0 ? 'About ' + Math.round(worth / rep.dailyCap * 10) / 10 + ' days of the daily limit, across every syndicate. Medallions skip the limit.' : 'Across every syndicate.'))));
+      el('div', { class: 'hero-sub' }, rep.dailyCap > 0 ? 'About ' + ebisuDays(worth / rep.dailyCap) + ' days of the daily limit, across every syndicate. Medallions skip the limit.' : 'Across every syndicate.'))));
   if (rep.capIsEstimated) parts.push(el('p', { class: 'dim', role: 'status' }, 'Your inventory was last read before today\'s reset, so "left today" assumes the full limit until the next read.'));
   // (s58, plan 39 B) The syndicate you are pledged to and the trades left today, from the inventory.
   const sumE = typeof account !== 'undefined' && account && account.summary ? account.summary : null;
@@ -1268,7 +1272,7 @@ function ebisuHomeCard() {
   const rep = ebisuReport();
   if (!rep) return null;
   const worth = rep.factions.reduce((s, r) => s + r.stashValue, 0) + rep.flexible.reduce((s, x) => s + x.value, 0);
-  return { value: ebisuNumber(rep.relayLeftToday) + ' standing left today', note: 'for the relay syndicates \u00b7 trade-ins worth ' + ebisuNumber(worth) + (rep.tips.length ? ' \u00b7 ' + rep.tips.length + (rep.tips.length === 1 ? ' tip' : ' tips') : '') };
+  return { value: ebisuNumber(rep.relayLeftToday) + ' standing left today', note: 'for the relay syndicates \u00b7 trade-ins worth ' + ebisuNumber(worth) + ' standing' + (rep.tips.length ? ' \u00b7 ' + rep.tips.length + (rep.tips.length === 1 ? ' tip' : ' tips') : '') };
 }
 
 // ---------- Rotation alerts (plan 33 step 4, s57; S&V's "Baro Ki'Teer: 12 new in stock, 9 you don't own") ----------

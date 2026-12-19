@@ -223,6 +223,9 @@
 
     // Tips. Standing is spent at vendors, so trade-ins beyond max standing are not lost: they top it up after spending.
     const tips = [], tip = (group, kind, text) => tips.push({ group, kind, text });
+    // (2026-12-19, polish pass) The syndicates low on trade-ins share one line, where the first one's tip stood: on an
+    // account holding few trade-ins "Worth knowing" opened with ten copies of "<name>: you're low. ...".
+    const lowOnes = []; let lowAt = -1;
     for (const r of rows) {
       if (r.shop) {
         const sh = r.shop;
@@ -248,12 +251,18 @@
         tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max, ' + r.timesOverMax + 'x over' + how);
       }
       if (r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap)) tip(r.group, 'rank', r.name + ': only ' + fmt(r.roomBeforeRankUp) + ' fits before the next rank-up (rank ' + r.rank + ' of ' + r.maxRank + ').');
-      if (r.stashValue < cap && r.stashValue < r.roomToCap && r.items.length > 0) tip(r.group, 'low', r.name + ': you\'re low. Trade-ins worth ' + fmt(r.stashValue) + ', under one day\'s limit (' + fmt(cap) + '), with ' + fmt(r.roomToCap) + ' still to max.');
+      if (r.stashValue < cap && r.stashValue < r.roomToCap && r.items.length > 0) { if (lowAt < 0) lowAt = tips.length; lowOnes.push(r); }
       if (r.countsTowardLimit && r.daysToUseUp >= 30) tip(r.group, 'backlog', r.name + ': turning in everything at full limit takes ' + r.daysToUseUp + ' days. No need to farm more.');
       if (!r.countsTowardLimit && r.items.some(i => i.count > 0)) {
         const low = r.items.slice().sort((p, q) => p.count - q.count)[0];
         if (low.count < 5 && r.stashValue >= cap) tip(r.group, 'low', r.name + ': fewest of ' + low.name + ' (' + low.tier + ', ' + low.count + ' left).');
       }
+    }
+    if (lowOnes.length === 1) {
+      const r = lowOnes[0];
+      tips.splice(lowAt, 0, { group: r.group, kind: 'low', text: r.name + ': you\'re low. Trade-ins worth ' + fmt(r.stashValue) + ', under one day\'s limit (' + fmt(cap) + '), with ' + fmt(r.roomToCap) + ' still to max.' });
+    } else if (lowOnes.length > 1) {
+      tips.splice(lowAt, 0, { group: lowOnes[0].group, kind: 'low', text: 'Low on trade-ins, worth under one day\'s limit (' + fmt(cap) + '): ' + lowOnes.map(r => r.name + ' (' + fmt(r.stashValue) + ')').join(', ') + '.' });
     }
     for (const x of flexible) {
       if (x.count <= 0) continue;

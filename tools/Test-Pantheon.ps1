@@ -12402,6 +12402,46 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daCss -notmatch 'background: var\(--(wait|fail)\); color: (#111|#fff)' -and $daCss -notmatch 'color: #111; background: var\(--(wait|fail)\)' -and
         $daCss.Contains('.ware-b-limit { right: -3px; bottom: -3px; color: var(--on-accent, #111); background: var(--wait); }')
     }
+    # (2026-12-19, polish pass 1) One title style on Home: the small tiles' titles (Your account, Standing left today,
+    # Goals, Build of the day) in the small spaced capitals of the cards beside them (DONE SO FAR, NEXT UP).
+    Test-Check 'polish pass 1: Home''s small tiles title themselves as its cards do' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))).Contains('.today-tile > .figure-name { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }')
+    }
+    # (2026-12-19, polish pass 2) "Helper connected", "World state read", "Game data out of date": no "Game data: Out of date".
+    Test-Check 'polish pass 2: Home''s status line names the game data as it names the rest' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\today.js'))
+        $pp.Contains("'Game data ' + dataSummary().value.toLowerCase()") -and -not $pp.Contains("'Game data: ' + dataSummary()")
+    }
+    # (2026-12-19, polish pass 3) "trade-ins worth 74,852,000 standing", with its unit, on Home and in Ebisu's Home figure.
+    Test-Check 'polish pass 3: the trade-ins'' worth on Home has its unit' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\today.js'))).Contains("'trade-ins worth ' + ebisuNumber(worth) + ' standing'") -and
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))).Contains("trade-ins worth ' + ebisuNumber(worth) + ' standing' + (rep.tips")
+    }
+    # (2026-12-19, polish pass 4) The year-in-review notice is not stretched to the height of the card beside it.
+    Test-Check 'polish pass 4: Home''s one-line notice is not stretched into a tall empty box' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))).Contains('.home-w-body > .yr-home-line { flex: 0 0 auto; align-self: flex-start; }')
+    }
+    # (2026-12-19, polish pass 5) One way to write a wait: "1 d 8 h" from 24 hours on, in Ebisu as in Kairos. Before,
+    # "The stock changes in 33 h 5 min" stood under "Weekly reset in 1 d 9 h".
+    Test-Check 'polish pass 5: Ebisu''s waits switch to days at 24 hours, as Kairos''s' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $pp.Contains("if (m >= 1440) { const h = Math.floor((m % 1440) / 60); return Math.floor(m / 1440) + ' d' + (h ? ' ' + h + ' h' : ''); }") -and -not $pp.Contains('m >= 2880')
+    }
+    # (2026-12-19, polish pass 7) "About 2,537 days of the daily limit": whole days from 10 up, one decimal below.
+    Test-Check 'polish pass 7: Ebisu''s days of the daily limit are whole from 10 up' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $pp.Contains('function ebisuDays(d) { return d >= 10 ? ebisuNumber(Math.round(d)) : String(Math.round(d * 10) / 10); }') -and $pp.Contains("'About ' + ebisuDays(worth / rep.dailyCap)")
+    }
+    # (2026-12-19, polish pass 9) "Additional mod config slot for this item", with a capital as every other resource.
+    Test-Check 'polish pass 9: Muninn''s resource names start with a capital' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))).Contains("el('td', {}, capitalFirst(r.name))")
+    }
+    # (2026-12-19, polish pass 10) An empty Lachesis with tracking off has the switch on the page, not only its name.
+    Test-Check 'polish pass 10: an empty page with mission tracking off offers to turn it on' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        ([regex]::Matches($pp, 'missionTrackingOnButton\(\)')).Count -eq 3 -and -not $pp.Contains('Turn mission tracking on in Muninn') -and $pp.Contains("saveSettings({ eelog: 'on' })")
+    }
+    # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

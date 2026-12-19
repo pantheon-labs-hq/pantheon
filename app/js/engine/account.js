@@ -464,7 +464,12 @@
         } catch (e) { /* left out */ }
       }
     }
-    return out.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+    // (2026-12-19, polish pass) Kinds in the game's own Arsenal order (Warframes, Primary, Secondary, Melee, then the
+    // rest as GROUPS lists them), names A to Z within each: alphabetical kinds put Melee first and Warframes after it.
+    const kindOrder = new Map();
+    GROUPS.forEach((g, i) => { if (!kindOrder.has(g.label)) kindOrder.set(g.label, i); });
+    const at = g => (kindOrder.has(g) ? kindOrder.get(g) : GROUPS.length);
+    return out.sort((a, b) => at(a.group) - at(b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   }
 
   // (s57) Ayatan sculptures and stars (FusionTreasures): each kind with its count and the sockets filled (Sockets, a

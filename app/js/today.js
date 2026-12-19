@@ -228,7 +228,7 @@ const TODAY_WIDGETS = {
     if (!standing) return null;
     d.facts.standingLeft = standing.left;
     const worth = standing.rep.factions.reduce((t, r) => t + r.stashValue, 0) + standing.rep.flexible.reduce((t, x) => t + x.value, 0);
-    return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth));
+    return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth) + ' standing');
   },
   goals: d => {
     const g = d.goals();
@@ -275,7 +275,8 @@ const TODAY_WIDGETS = {
     return el('div', { class: 'today-states', role: 'group', 'aria-label': 'How Pantheon is doing' },
       dot(!!s, s ? 'Helper connected' : 'Helper not connected', s ? 'Started ' + formatLocal(s.startedAt) : 'Start Pantheon with Start-Pantheon.cmd'),
       dot(!!(s && s.worldOk), s && s.worldOk ? 'World state read' : 'World state not read', s ? (s.worldOk ? 'From ' + formatLocal(s.worldAt) : (s.problem || 'no answer')) : ''),
-      dot(!!(dataStatus && dataStatus.current), 'Game data: ' + dataSummary().value, dataSummary().note),
+      // (2026-12-19, polish pass) "Game data out of date", in the form of the others; it read "Game data: Out of date".
+      dot(!!(dataStatus && dataStatus.current), 'Game data ' + dataSummary().value.toLowerCase(), dataSummary().note),
       dot(!!account, account ? 'Account read' : 'No account', account ? 'Imported ' + formatLocal((currentAccountMeta() || {}).importedAt) : 'Open Muninn'),
       el('span', { class: 'today-state today-version' }, 'Pantheon ' + (s ? s.version : '-') + (s && s.gameBuild ? ' · game ' + s.gameBuild : '')));
   },

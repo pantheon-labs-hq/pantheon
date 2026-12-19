@@ -146,6 +146,8 @@ html[data-motion="reduced"] .card-float { animation: none; }   /* (a11y pass) Pa
 .today-tile, .today-goal { text-align: left; font: inherit; color: inherit; cursor: pointer; position: relative; }
 .today-tile:hover, .today-goal:hover, .today-tile:focus-visible, .today-goal:focus-visible { border-color: var(--accent); outline: none; }
 .today-tile .today-tile-pic { position: absolute; top: 8px; right: 8px; }
+/* (2026-12-19, polish pass) A small tile's title as the cards' beside it (.hero-kicker): one title style on Home. */
+.today-tile > .figure-name { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }
 .today-tile-pic img { width: 44px; height: 44px; object-fit: contain; }
 /* (s57) The Mastery Rank insignia before "Mastery 35" on the account card. */
 .today-tile .today-mr { height: 1.25em; width: auto; vertical-align: -0.22em; margin-right: 6px; }
@@ -179,6 +181,9 @@ html[data-motion="reduced"] .card-float { animation: none; }   /* (a11y pass) Pa
 .home-w-body > * { flex: 1; margin: 0; }
 .home-w-body > .today-tile, .home-w-body > .hero-card { height: 100%; box-sizing: border-box; }
 .home-w-body > p.dim, .home-w-body > .today-states { flex: 0 0 auto; }
+/* (2026-12-19, polish pass) A one-line notice (the year in review) keeps its own height: stretched beside a tall card it
+   was a tall empty box with a gold bar down its side. */
+.home-w-body > .yr-home-line { flex: 0 0 auto; align-self: flex-start; }
 .home-w-body > .today-states { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); align-content: center; }
 .home-w-empty { justify-content: center; border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 12px; }
 .today-closest h2 { margin-top: 0; }
