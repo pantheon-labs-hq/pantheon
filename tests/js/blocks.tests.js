@@ -525,4 +525,15 @@
       && !unknown && !self && !outside && three.b.mod0.id === 'a' && three.b.mod1 === null
       && off && four.b.mod0 === null && !offEmpty;
   });
+  // (2026-12-19, display audit) The words in a ring's middle fit inside it: Kairos's world dials showed "er a mir" of
+  // "under a minute" and "3h 11m" ran over the ring.
+  T('Charts: the words in a ring fit inside it, never under 10 px', () => {
+    const fits = (text, size) => {
+      const ring = K.scoreRing(50, 100, { size, text }), t = ring.querySelector('text'), c = ring.querySelector('circle');
+      const px = Number(t.getAttribute('font-size')), r = Number(c.getAttribute('r')), w = Number(c.getAttribute('stroke-width'));
+      return px >= 10 && (px * 0.58 * text.length <= 2 * r - w || px === 10);
+    };
+    return fits('18m', 64) && fits('3h 11m', 64) && fits('1d 13h', 58) && fits('100', 72)
+      && Number(K.scoreRing(7, 10).querySelector('text').getAttribute('font-size')) === Math.round(72 * 0.3);
+  });
 })(window.PantheonTest);

@@ -124,13 +124,21 @@
   // A score as a ring: the number in the middle, the ring filled to value / max, its name underneath.
   // opts: { label, size (px, 72), colour, digits, text (words in the middle instead of the number) }. A missing score
   // (null) is an empty ring with a dash.
+  // (2026-12-19, display audit) The words in a ring's middle are set to fit inside it: "3h 11m" at the ring's own size
+  // ran over the ring at either side ("er a mir" was all that showed of "under a minute"). A semibold figure is about
+  // 0.58 of its size wide; never smaller than 10 px.
+  function ringFont(text, size, r, w) {
+    const inner = 2 * r - w - 4, n = Math.max(1, String(text).length);
+    return Math.max(10, Math.min(Math.round(size * 0.3), Math.floor(inner / (n * 0.58))));
+  }
+
   function scoreRing(value, max, opts) {
     const o = opts || {}, size = Number(o.size) || 72, top = max > 0 ? max : 10, w = Math.max(4, Math.round(size / 12)), r = (size - w) / 2 - 1, a = ringArc(value, top, r);
     const text = o.text != null ? String(o.text) : value == null || !isFinite(value) ? '—' : (o.digits != null ? value.toFixed(o.digits) : Number.isInteger(value) ? String(value) : value.toFixed(1));
     const ring = svg('svg', { width: String(size), height: String(size), viewBox: '0 0 ' + size + ' ' + size, 'aria-hidden': 'true' },
       svg('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', 'stroke-width': w, class: 'ch-ring-rail' }),
       a.share > 0 ? svg('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-dasharray': a.dash, transform: 'rotate(-90 ' + size / 2 + ' ' + size / 2 + ')', style: 'stroke:' + (o.colour || seriesColour(0)) }) : null,
-      svg('text', { x: size / 2, y: size / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.round(size * 0.3), class: 'ch-ring-text' }, text));
+      svg('text', { x: size / 2, y: size / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': ringFont(text, size, r, w), class: 'ch-ring-text' }, text));
     return el('figure', { class: 'ch ch-ring', role: 'img', 'aria-label': (o.label ? o.label + ': ' : '') + (text === '—' ? 'no score' : text + ' out of ' + top) },
       ring, o.label ? el('figcaption', {}, o.label) : null);
   }
@@ -147,7 +155,7 @@
     return s;
   }
 
-  const api = { SERIES, seriesColour, damageColour, fmtValue, barShares, foldOther, stackShares, ringArc, sparkPoints, bars, stackedBar, stackedBars, scoreRing, sparkline };
+  const api = { SERIES, seriesColour, damageColour, fmtValue, barShares, foldOther, stackShares, ringArc, ringFont, sparkPoints, bars, stackedBar, stackedBars, scoreRing, sparkline };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonCharts = api;
 })();

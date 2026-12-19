@@ -346,7 +346,7 @@ function renderKairos() {
     const dials = el('div', { class: 'world-dials no-names' }, ...K.cycles(world, now).slice(0, 6).map(c => {
       const share = c.length > 0 ? Math.max(0, Math.min(1, 1 - (c.to - now) / c.length)) : null;
       return el('div', { class: 'world-dial', 'aria-description': c.name + ': ' + c.state + ', changes ' + kairosIn(c.to, now) + ' (then ' + c.next + ')' },
-        share == null ? el('span', { class: 'clock-dial-none', 'aria-hidden': 'true' }) : PantheonCharts.scoreRing(Math.round(share * 100), 100, { size: 58, text: K.span(c.to - now).replace(/ min$/, 'm').replace(/ h /, 'h ').replace(/ h$/, 'h').replace(/ d /, 'd ').replace(/ d$/, 'd'), colour: 'var(--accent)' }),
+        share == null ? el('span', { class: 'clock-dial-none', 'aria-hidden': 'true' }) : PantheonCharts.scoreRing(Math.round(share * 100), 100, { size: 64, text: K.span(c.to - now).replace(/^under a minute$/, '<1m').replace(/ min$/, 'm').replace(/ h /, 'h ').replace(/ h$/, 'h').replace(/ d /, 'd ').replace(/ d$/, 'd'), colour: 'var(--accent)' }),
         el('span', { class: 'world-dial-where' }, c.name), el('span', { class: 'world-dial-state' }, c.state));
     }));
     parts.push(el('div', { class: 'hero today-hero' },
