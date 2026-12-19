@@ -96,6 +96,7 @@ namespace Pantheon
                     byte b = px[i], gg = px[i + 1], r = px[i + 2];
                     int mn = Math.Min(r, Math.Min(gg, b)), mx = Math.Max(r, Math.Max(gg, b));
                     if (mx - mn > 70) good = false;
+                    if (MaskOwn && IsOwn(r, gg, b)) good = false;
                     if (IgnoreMask != null && IgnoreMask[sy * cw + sx]) good = false;
                     g += Channel == 1 ? 3f * (b - 0.5f * (r + gg)) : 0.299f * r + 0.587f * gg + 0.114f * b;
                 }
@@ -156,9 +157,29 @@ namespace Pantheon
             for (int y = Math.Max(0, (int)ay - r); y <= Math.Min(ch - 1, (int)ay + r); y++) for (int x = Math.Max(0, (int)ax - r); x <= Math.Min(cw - 1, (int)ax + r); x++)
             {
                 double dx = x - ax, dy = y - ay; if (dx * dx + dy * dy > r * r) continue;
-                int i = y * stride + x * 3; if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] > 200) n++;
+                int i = y * stride + x * 3; if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] > 200 && !IsOwn(px[i + 2], px[i + 1], px[i])) n++;
             }
             return n;
+        }
+        // (2026-12-18) Pantheon's own trail on the screen: the overlay draws it over the map without smoothing, so its pixels
+        // are exact colours: the band's hatch dots, the line's dark edge, and the line's colour (a preset, faded to no less
+        // than half). The reader sees it in its looks (it grows with the walk and moves with the map), and the hatch's
+        // white dots are thin bright points, the very thing the line features look for: a recorded mission with the band
+        // on fixed a third of its looks. MaskOwn leaves those pixels out as it does the game's coloured icons.
+        public bool MaskOwn = false;
+        public static readonly int[][] OwnLine = { new[] { 80, 230, 255 }, new[] { 90, 240, 110 }, new[] { 250, 225, 70 }, new[] { 240, 90, 235 } };
+        public static bool IsOwn(int r, int g, int b)
+        {
+            if (r == 235 && g == 240 && b == 245) return true;      // the band's hatch
+            if (r == 12 && g == 20 && b == 28) return true;         // the line's edge
+            foreach (var c in OwnLine)
+            {
+                int k = c[0] >= c[1] && c[0] >= c[2] ? 0 : c[1] >= c[2] ? 1 : 2;
+                double f = (k == 0 ? r : k == 1 ? g : b) / (double)c[k];
+                if (f < 0.5 || f > 1.01) continue;
+                if (Math.Abs(r - c[0] * f) <= 1.5 && Math.Abs(g - c[1] * f) <= 1.5 && Math.Abs(b - c[2] * f) <= 1.5) return true;
+            }
+            return false;
         }
         public double MinStrength = 0;       // mode 2: the lines under the features at least this strong (a ratio over a crop with almost no lines means little)
         public int ArrowRadius = 14;         // crop pixels around the arrow's place counted for ArrowPx
@@ -965,7 +986,7 @@ namespace Pantheon
         public void Configure(TrailMatcher m)
         {
             m.Step = Step; m.OuterRadius = 80; m.InnerRadius = 9; m.BlurRadius = 3; m.Cell = 4;
-            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14;
+            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.MaskOwn = true;
             m.YawRange = 60; m.ShiftRange = 36; m.CoarseDilate = true;
             m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
             if (AfterConfigure != null) AfterConfigure(m);
