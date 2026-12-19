@@ -11532,6 +11532,10 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'display audit 3: a slot''s half-size mod card and Riven tile set their name and drain large enough to read at about 10 px' {
         $daCss -match '\.mc-compact \.mc-name \{ font-size: 2[1-9]px' -and $daCss -match '\.mc-compact \.mc-drain \{ font-size: (2\d|19)px' -and $daCss -match '\.gm-rc-compact \.gm-rc-drain \{[^}]*font-size: 2[4-9]px'
     }
+    Test-Check 'display audit 4: no rule sets its words in var(--bg), a gradient in most themes (so the colour was dropped and the words took the page''s light text on a light pill)' {
+        $daBad = @(Get-ChildItem (Join-Path $repoRoot 'app\css') -Filter *.css | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?<![-\w])color:\s*var\(--bg\b' })
+        $daBad.Count -eq 0
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
