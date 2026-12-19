@@ -12266,6 +12266,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'polish pass 1: Home''s small tiles title themselves as its cards do' {
         ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))).Contains('.today-tile > .figure-name { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }')
     }
+    # (2026-12-19, polish pass 2) "Helper connected", "World state read", "Game data out of date": no "Game data: Out of date".
+    Test-Check 'polish pass 2: Home''s status line names the game data as it names the rest' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\today.js'))
+        $pp.Contains("'Game data ' + dataSummary().value.toLowerCase()") -and -not $pp.Contains("'Game data: ' + dataSummary()")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
