@@ -2153,6 +2153,31 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail tuning set (2026-12-18): as the recorder keeps them (the keeper given the tracker), the stretches carry the tracker''s state and replay with the same answers as the run' {
         if ($kp2Score.Same -ne $kp2Score.Scored) { Write-Host "    $kp2Score; $($kp2Leads -join ' ')" }
         $kp2Files.Count -ge 3 -and $kp2Score.Scored -gt 0 -and $kp2Score.Same -eq $kp2Score.Scored -and @($kp2Leads | Where-Object { $_ -eq '0/True' }).Count -eq $kp2Files.Count - 1 }
+    # (2026-12-18, in-game cost) The overlay's trail is drawn in C# (TrailDraw): every pixel it draws is one of the exact
+    # colours the reader leaves out of its looks (TrailMatcher.IsOwn), at 1080 and at 1440 rows.
+    $tdOk = $true; $tdKinds = @{}
+    foreach ($tdK in @(1.0, (1440 / 1080.0))) {
+        $tdW = [int](648 * $tdK); $tdBm = New-Object System.Drawing.Bitmap($tdW, $tdW); $g = [System.Drawing.Graphics]::FromImage($tdBm); $tdBack = [System.Drawing.Color]::FromArgb(255, 1, 2, 3); $g.Clear($tdBack)
+        $tdPts = [object[]]@(for ($i = 0; $i -lt 50; $i++) { ,@([double](-150 + 3 * $i), [double](40 * [Math]::Sin($i / 6.0)), [double](200 * (49 - $i))) })
+        $tdBand = [single[]]@(for ($i = 0; $i -lt 300; $i++) { [single](-250 + 1.6 * $i); [single](60 * [Math]::Cos($i / 20.0)) })
+        [Pantheon.TrailDraw]::Paint($g, $tdW, $tdBack, $tdPts, $tdBand, 'cyan', 10, $tdK); $g.Dispose()
+        for ($y = 0; $y -lt $tdW; $y += 2) { for ($x = 0; $x -lt $tdW; $x += 2) { $c = $tdBm.GetPixel($x, $y); if ($c.ToArgb() -eq $tdBack.ToArgb()) { continue }; $tdKinds["$($c.R),$($c.G),$($c.B)" -replace '^(235,240,245|12,20,28)$', 'x$1'] = 1; if (-not [Pantheon.TrailMatcher]::IsOwn($c.R, $c.G, $c.B)) { $tdOk = $false } } }
+        $tdBm.Dispose()
+    }
+    Test-Check 'movement trail (2026-12-18, in-game cost): the overlay''s trail drawn in C# uses only the colours the reader leaves out of its looks (band hatch, dark edge, the line fading), at 1080 and 1440 rows' {
+        $tdOk -and $tdKinds.ContainsKey('x235,240,245') -and $tdKinds.ContainsKey('x12,20,28') -and $tdKinds.ContainsKey('80,230,255') -and $tdKinds.Count -ge 6 }
+    # Fewer looks: the gap stays at the base while walking; twice it after a second standing still or with the map hidden,
+    # four times after five seconds hidden; back at once when the walk is found again.
+    $gpT = New-Object Pantheon.TrailTracker; $gpT.Step = 1; $gpT.NewLevel('made-up'); $gpAt = 1000000; $gpWalk = @()
+    for ($i = 0; $i -lt 8; $i++) { $c = & $trArCrop $i; [void]$gpT.Look($c, $gpAt); $c.Dispose(); $gpAt += 200; $gpWalk += $gpT.GapMs(200) }
+    $c = & $trArCrop 7; for ($i = 0; $i -lt 8; $i++) { [void]$gpT.Look($c, $gpAt); $gpAt += 200 }; $c.Dispose(); $gpStill = $gpT.GapMs(200)
+    $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); $g.Dispose()
+    [void]$gpT.Look($c, $gpAt); $gpAt += 200; $gpHid0 = $gpT.GapMs(200)
+    for ($i = 0; $i -lt 6; $i++) { [void]$gpT.Look($c, $gpAt); $gpAt += 200 }; $gpHid1 = $gpT.GapMs(200)
+    for ($i = 0; $i -lt 6; $i++) { [void]$gpT.Look($c, $gpAt); $gpAt += 800 }; $gpHid5 = $gpT.GapMs(200); $c.Dispose()
+    Test-Check 'movement trail (2026-12-18, in-game cost): looks come less often while the player stands still or the map is hidden, and at the full rate while walking' {
+        if ($gpStill -ne 400 -or $gpHid5 -ne 800) { Write-Host "    walk $($gpWalk -join ','), still $gpStill, hidden $gpHid0/$gpHid1/$gpHid5 ($($gpT.LastFix.Why))" }
+        @($gpWalk | Where-Object { $_ -ne 200 }).Count -eq 0 -and $gpStill -eq 400 -and $gpHid0 -eq 200 -and $gpHid1 -eq 400 -and $gpHid5 -eq 800 }
     # The folder: clips older than the age limit dropped, then the oldest until under the cap; the newest stays.
     $pr = Join-Path $tkDir 'prune'; [void](New-Item -ItemType Directory -Path $pr)
     for ($i = 0; $i -lt 4; $i++) { $f = Join-Path $pr "c$i.tlk"; [IO.File]::WriteAllBytes($f, (New-Object 'byte[]' 1000)); (Get-Item $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-20 + 5 * $i) }

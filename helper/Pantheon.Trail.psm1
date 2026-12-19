@@ -97,7 +97,8 @@ $script:TrailScript = {
                 }
             } catch { $Box.Error = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
             $spent = [Environment]::TickCount - $t0
-            Start-Sleep -Milliseconds ([math]::Max(10, [int](1000 / $rate) - $spent))
+            # (2026-12-18, in-game cost) Fewer looks while the player stands still or the map is hidden (TrailTracker.GapMs).
+            Start-Sleep -Milliseconds ([math]::Max(10, $tr.GapMs([int](1000 / $rate)) - $spent))
         }
         if ($bmp) { $bmp.Dispose() }
     } catch { $Box.Error = $_.Exception.Message }
