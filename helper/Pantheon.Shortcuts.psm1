@@ -12,6 +12,7 @@ Set-StrictMode -Version 2.0
 
 $script:IconStyles = @('tile', 'disc', 'temple')
 $script:ShortcutName = 'Pantheon.lnk'
+$script:ShortcutsKept = $null   # (2026-12-19) Find-PantheonShortcuts's last answer and the stamp it was read from
 
 function Get-PantheonIconStyles { return $script:IconStyles }
 
@@ -61,30 +62,50 @@ function Get-PantheonLauncher {
 }
 
 function Test-PantheonShortcutTarget {
-    # True when a shortcut starts this copy of Pantheon (directly or through cmd.exe).
-    param($Link, $Settings)
-    $launcher = Get-PantheonLauncher -Settings $Settings
+    # True when a shortcut starts this copy of Pantheon (directly or through cmd.exe). -Launcher: the launcher already
+    # worked out (Get-PantheonLauncher), for a caller that tests many shortcuts.
+    param($Link, $Settings, [string]$Launcher = $null)
+    $launcher = $(if ($Launcher) { $Launcher } else { Get-PantheonLauncher -Settings $Settings })
     if ([string]::Equals([string]$Link.TargetPath, $launcher, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
     return ([string]$Link.Arguments).IndexOf($launcher, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
 function Find-PantheonShortcuts {
     # Every .lnk in the three places that starts this Pantheon: @{ place; path }.
+    # (2026-12-19, soak test 2) Opening every .lnk through WScript.Shell took about 1 ms a shortcut: Settings asked for
+    # it on every draw (/api/shortcuts, 116 ms a call on a full Desktop). The answer is kept with a stamp of what it
+    # was read from (the launcher, each folder, and each .lnk's name, size and time of writing) and given again while
+    # the stamp is the same; a shortcut made, removed, changed or given another icon changes the stamp.
     param($Settings)
-    $shell = New-Object -ComObject WScript.Shell
     $places = Get-PantheonShortcutPlaces
-    $found = New-Object System.Collections.ArrayList
+    $launcher = Get-PantheonLauncher -Settings $Settings
+    $lists = [ordered]@{}
+    $stamp = New-Object System.Text.StringBuilder
+    [void]$stamp.Append($launcher)
     foreach ($place in $places.Keys) {
         $dir = $places[$place]
-        if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
-        foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
-            try {
-                $link = $shell.CreateShortcut($file.FullName)
-                if (Test-PantheonShortcutTarget -Link $link -Settings $Settings) { [void]$found.Add([pscustomobject]@{ place = $place; path = $file.FullName }) }
-            } catch { }
-        }
+        if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { [void]$stamp.Append("|$place`:-"); continue }
+        $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue)
+        $lists[$place] = $files
+        [void]$stamp.Append("|$place`:$dir")
+        foreach ($file in $files) { [void]$stamp.Append('|' + $file.Name + '/' + $file.Length + '/' + $file.LastWriteTimeUtc.Ticks) }
     }
-    return @($found)
+    $key = $stamp.ToString()
+    if (-not ($script:ShortcutsKept -and $script:ShortcutsKept.key -eq $key)) {
+        $shell = New-Object -ComObject WScript.Shell
+        $found = New-Object System.Collections.ArrayList
+        foreach ($place in $lists.Keys) {
+            foreach ($file in $lists[$place]) {
+                try {
+                    $link = $shell.CreateShortcut($file.FullName)
+                    if (Test-PantheonShortcutTarget -Link $link -Settings $Settings -Launcher $launcher) { [void]$found.Add([pscustomobject]@{ place = $place; path = $file.FullName }) }
+                } catch { }
+            }
+        }
+        $script:ShortcutsKept = @{ key = $key; found = @($found) }
+    }
+    # (a copy of each, so a caller cannot change what is kept)
+    return @($script:ShortcutsKept.found | ForEach-Object { [pscustomobject]@{ place = $_.place; path = $_.path } })
 }
 
 function Get-PantheonShortcutStatus {

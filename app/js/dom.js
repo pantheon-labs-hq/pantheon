@@ -11,7 +11,9 @@ const WORK_SLICE_MS = 40;
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
-    if (key === 'class') node.className = value;
+    // (2026-12-19, soak test) a class of null or undefined is no class: className = null wrote class="null" into the page
+    // (the Spiral Forecast's ticks, a riven's rank stars).
+    if (key === 'class') { if (value != null) node.className = value; }
     // The helper's content policy (style-src 'self') refuses a style attribute, silently: styles are set through the
     // style object, which it allows. Without this a card sized by a style (--mc-s) has no size and is not drawn.
     else if (key === 'style') node.style.cssText = value;
