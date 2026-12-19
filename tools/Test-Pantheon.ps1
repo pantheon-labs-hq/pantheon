@@ -12271,6 +12271,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\today.js'))
         $pp.Contains("'Game data ' + dataSummary().value.toLowerCase()") -and -not $pp.Contains("'Game data: ' + dataSummary()")
     }
+    # (2026-12-19, polish pass 3) "trade-ins worth 74,852,000 standing", with its unit, on Home and in Ebisu's Home figure.
+    Test-Check 'polish pass 3: the trade-ins'' worth on Home has its unit' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\today.js'))).Contains("'trade-ins worth ' + ebisuNumber(worth) + ' standing'") -and
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))).Contains("trade-ins worth ' + ebisuNumber(worth) + ' standing' + (rep.tips")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

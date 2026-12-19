@@ -1268,7 +1268,7 @@ function ebisuHomeCard() {
   const rep = ebisuReport();
   if (!rep) return null;
   const worth = rep.factions.reduce((s, r) => s + r.stashValue, 0) + rep.flexible.reduce((s, x) => s + x.value, 0);
-  return { value: ebisuNumber(rep.relayLeftToday) + ' standing left today', note: 'for the relay syndicates \u00b7 trade-ins worth ' + ebisuNumber(worth) + (rep.tips.length ? ' \u00b7 ' + rep.tips.length + (rep.tips.length === 1 ? ' tip' : ' tips') : '') };
+  return { value: ebisuNumber(rep.relayLeftToday) + ' standing left today', note: 'for the relay syndicates \u00b7 trade-ins worth ' + ebisuNumber(worth) + ' standing' + (rep.tips.length ? ' \u00b7 ' + rep.tips.length + (rep.tips.length === 1 ? ' tip' : ' tips') : '') };
 }
 
 // ---------- Rotation alerts (plan 33 step 4, s57; S&V's "Baro Ki'Teer: 12 new in stock, 9 you don't own") ----------

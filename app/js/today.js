@@ -228,7 +228,7 @@ const TODAY_WIDGETS = {
     if (!standing) return null;
     d.facts.standingLeft = standing.left;
     const worth = standing.rep.factions.reduce((t, r) => t + r.stashValue, 0) + standing.rep.flexible.reduce((t, x) => t + x.value, 0);
-    return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth));
+    return todayTile('ebisu', 'Standing left today', ebisuNumber(standing.left), 'trade-ins worth ' + ebisuNumber(worth) + ' standing');
   },
   goals: d => {
     const g = d.goals();
