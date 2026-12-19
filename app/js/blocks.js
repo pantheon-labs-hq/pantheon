@@ -416,7 +416,9 @@ function modCard(mod, rank, opts) {
   }
   inner.append(text);
   if (m.maxRank > 0) inner.append(cardPips(m.rank, m.maxRank, archon ? 'mc-pips-archon' : ''));
-  const label = m.name + (m.maxRank ? ', rank ' + m.rank + ' of ' + m.maxRank : '') + (m.drain ? ', ' + (m.drain.value < 0 ? 'adds ' + (-m.drain.value) + ' capacity' : 'drain ' + m.drain.value) : '');
+  // (a11y pass) how it fits its slot is said too: on the card it is the drain's colour only
+  const fitSaid = m.drain && m.drain.fit === 'match' ? ', polarity matches the slot' : m.drain && m.drain.fit === 'mismatch' ? ', polarity does not match the slot' : '';
+  const label = m.name + (m.maxRank ? ', rank ' + m.rank + ' of ' + m.maxRank : '') + (m.drain ? ', ' + (m.drain.value < 0 ? 'adds ' + (-m.drain.value) + ' capacity' : 'drain ' + m.drain.value) + fitSaid : '');
   const card = el('div', { class: 'modcard ' + (compact ? 'mc-compact' : 'mc-open') + ' mc-look-' + m.look + (full ? ' mc-full' : '') + (m.header ? ' mc-has-header' : ''), role: 'img', 'aria-label': label, style: '--mc-s:' + (width / 256).toFixed(4) }, inner);
   // (2026-12-19) no title on a compact card: every one that is pointed at grows into its open card (cardFloat)
   if (scrollText) { card.scrollText = scrollText; card.addEventListener('mouseenter', scrollText.start); card.addEventListener('mouseleave', scrollText.stop); }
@@ -1002,7 +1004,9 @@ function buildGrid(b) {
     const cls = 'bg-slot bg-slot-' + key.replace(/\d+$/, '') + (filled ? '' : ' bg-empty') + (b.selected === key ? ' bg-selected' : '');
     // warnings: { slot key: words } (PantheonNeeds.audit): what is in the slot needs something this config lacks.
     const warn = filled ? (b.warnings || {})[key] : '';
-    const what = labelOf(key) + (filled ? ': ' + filled : ': empty') + (warn ? '. Warning: ' + warn : '');
+    // (a11y pass) a filled slot says what its card says (rank, drain, fit), not the mod's name alone
+    const faceCard = filled && face && face.nodeType === 1 ? (face.matches('.modcard') ? face : face.querySelector('.modcard')) : null;
+    const what = labelOf(key) + (filled ? ': ' + ((faceCard && faceCard.getAttribute('aria-label')) || filled) : ': empty') + (warn ? '. Warning: ' + warn : '');
     const card = b.onSlot ? el('button', { class: 'bg-face', type: 'button', 'aria-label': what, onclick: () => b.onSlot(key) }, face) : el('div', { class: 'bg-face' }, face);
     const below = Array.isArray(under) ? under : [under];
     const node = el('div', { class: cls + (warn ? ' bg-warned' : ''), 'data-slot': key }, card);

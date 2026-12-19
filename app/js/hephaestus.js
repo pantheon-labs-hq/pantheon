@@ -967,9 +967,13 @@ function forgeFormaTry(C, g, builds, start, base, r, slotWords) {
       const d = s ? C.drain(s.mod, s.rank, pol) : null;
       if (d) { if (d.drain < 0) bonus -= d.drain; else used += d.drain; }
       const picked = P.tryPick && P.tryPick.build === b.id && P.tryPick.slot === slotId;
-      const text = s ? [el('span', {}, s.mod.name), el('small', { class: d && d.fit === 'match' ? 'forma-match' : d && d.fit === 'mismatch' ? 'forma-mismatch' : 'dim' }, d ? String(Math.abs(d.drain)) + (d.drain < 0 ? '+' : '') : '')] : [el('span', { class: 'dim' }, '—')];
+      // (a11y pass) A match or a mismatch is said by a mark beside the number (▼ halved, ▲ raised) and in words to a
+      // screen reader, not by green and red alone, which a red-green colour-blind player cannot tell apart.
+      const fitMark = d && d.fit === 'match' ? ' \u25BC' : d && d.fit === 'mismatch' ? ' \u25B2' : '';
+      const fitWords = d ? ', drain ' + Math.abs(d.drain) + (d.drain < 0 ? ' added' : '') + (d.fit === 'match' ? ', polarity matches (halved)' : d.fit === 'mismatch' ? ', polarity does not match (raised)' : '') : '';
+      const text = s ? [el('span', {}, s.mod.name), el('small', { class: d && d.fit === 'match' ? 'forma-match' : d && d.fit === 'mismatch' ? 'forma-mismatch' : 'dim', title: d && d.fit === 'match' ? 'Polarity matches: drain halved' : d && d.fit === 'mismatch' ? 'Polarity does not match: drain raised' : null }, d ? String(Math.abs(d.drain)) + (d.drain < 0 ? '+' : '') + fitMark : '')] : [el('span', { class: 'dim' }, '—')];
       if (!movable) return el('td', { class: 'forma-cell' }, ...text);
-      return el('td', { class: 'forma-cell' }, el('button', { type: 'button', class: 'forma-mod' + (picked ? ' sel' : ''), 'aria-pressed': String(!!picked), 'aria-label': (s ? s.mod.name : 'Empty') + ' in ' + slotWords(slotId) + ' of ' + b.name + (picked ? ', picked: click another slot to swap' : ''),
+      return el('td', { class: 'forma-cell' }, el('button', { type: 'button', class: 'forma-mod' + (picked ? ' sel' : ''), 'aria-pressed': String(!!picked), 'aria-label': (s ? s.mod.name : 'Empty') + ' in ' + slotWords(slotId) + ' of ' + b.name + fitWords + (picked ? ', picked: click another slot to swap' : ''),
         onclick: () => {
           if (P.tryPick && P.tryPick.build === b.id && P.tryPick.slot !== slotId) {
             const o = P.tryOrder[b.id], i = modIds.indexOf(P.tryPick.slot), j = modIds.indexOf(slotId), t = o[i]; o[i] = o[j]; o[j] = t; P.tryPick = null;
@@ -985,7 +989,7 @@ function forgeFormaTry(C, g, builds, start, base, r, slotWords) {
   const reset = el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { P.tryKey = ''; redraw(); } }, r.ok ? 'Back to the plan' : 'Back to the slots as they are');
   return el('div', { class: 'forma-try', 'data-forma-try-forma': String(changed) },
     el('h3', {}, 'Try it on the slots'),
-    el('p', { class: 'dim' }, 'Pick a polarity over a slot to change it; click a mod and then another slot of the same build to swap them. The numbers are each mod\'s drain there (green halved, red raised).'),
+    el('p', { class: 'dim' }, 'Pick a polarity over a slot to change it; click a mod and then another slot of the same build to swap them. The numbers are each mod\'s drain there (\u25BC green: the polarity matches, halved; \u25B2 red: it does not, raised).'),
     el('div', { class: 'forma-scroll' }, el('table', { class: 'forma-table' }, head, label, ...rows)),
     el('p', { role: 'status' }, el('b', {}, changed + (changed === 1 ? ' Forma' : ' Forma')), ' against the slots as they are now; ' + (over ? over + (over === 1 ? ' build does' : ' builds do') + ' not fit.' : 'every build fits.'), ' ', reset));
 }

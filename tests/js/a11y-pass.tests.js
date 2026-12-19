@@ -98,4 +98,19 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // Whether a mod's polarity fits its slot was green or red alone (the Forma table's drain numbers, a mod card's drain):
+  // a red-green colour-blind player could not tell a good Forma from a bad one, and a screen reader heard nothing.
+  T('a polarity match or mismatch is said by a mark and in words, not by colour alone', () => {
+    const he = read('/js/hephaestus.js'), problems = [];
+    if (he.indexOf("const fitMark = d && d.fit === 'match' ? ' \\u25BC' : d && d.fit === 'mismatch' ? ' \\u25B2' : '';") < 0) problems.push('the Forma table has no mark');
+    if (he.indexOf("' of ' + b.name + fitWords + (picked ?") < 0) problems.push('the Forma cell does not say the fit');
+    const C = typeof PantheonCapacity !== 'undefined' ? PantheonCapacity : null;
+    const mod = { name: 'Made-up Mod', baseDrain: 4, fusionLimit: 5, polarity: 'madurai', type: 'Primary' };
+    const card = slot => modCard(mod, 5, { slotPolarity: slot, width: 200 }).getAttribute('aria-label') || '';
+    if (C && !/polarity matches the slot/.test(card('madurai'))) problems.push('a matching card says nothing: ' + card('madurai'));
+    if (C && !/does not match/.test(card('naramon'))) problems.push('a mismatched card says nothing: ' + card('naramon'));
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
