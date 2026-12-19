@@ -12295,6 +12295,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'polish pass 9: Muninn''s resource names start with a capital' {
         ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))).Contains("el('td', {}, capitalFirst(r.name))")
     }
+    # (2026-12-19, polish pass 10) An empty Lachesis with tracking off has the switch on the page, not only its name.
+    Test-Check 'polish pass 10: an empty page with mission tracking off offers to turn it on' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        ([regex]::Matches($pp, 'missionTrackingOnButton\(\)')).Count -eq 3 -and -not $pp.Contains('Turn mission tracking on in Muninn') -and $pp.Contains("saveSettings({ eelog: 'on' })")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

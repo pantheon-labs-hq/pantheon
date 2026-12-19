@@ -1109,6 +1109,12 @@ function wireMenu() {
 // The home page (redesign, s57): Today, in app/js/today.js.
 function renderHome() { return renderToday(); }
 
+// (2026-12-19, polish pass) "Turn mission tracking on" where a page is empty because tracking is off: the same setting
+// (eelog) as Muninn's switch.
+function missionTrackingOnButton() {
+  return el('button', { class: 'btn btn-quiet', type: 'button', 'data-tracking-on': '1', onclick: () => saveSettings({ eelog: 'on' }).then(refreshAccounts) }, 'Turn mission tracking on');
+}
+
 function dataSummary() {
   const d = dataStatus;
   if (!d) return { value: 'Checking', note: '' };
@@ -2157,7 +2163,7 @@ function playPlacesBox(sess) {
 function playLogParts() {
   const play = accountPlay || {};
   const out = [el('h2', {}, 'Where you played')];
-  if (play.setting !== 'on') { out.push(el('p', { class: 'dim' }, 'Turn mission tracking on in Muninn to record where you play, missions, time and trades.')); return [el('section', { class: 'section' }, ...out)]; }
+  if (play.setting !== 'on') { out.push(el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to record where you play, missions, time and trades. ', missionTrackingOnButton())); return [el('section', { class: 'section' }, ...out)]; }
   const sessions = play.sessions || [];
   if (!sessions.length) { out.push(el('p', { class: 'dim' }, 'No play sessions recorded yet.')); return [el('section', { class: 'section' }, ...out)]; }
   for (const sess of sessions.slice(0, 10)) {
@@ -2628,7 +2634,9 @@ function renderLachesis() {
   // (s53, audit N8) Missions are kept for the account that played them.
   if (!account) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
   if (!all.length) {
-    parts.push(el('p', { class: 'dim' }, (accountPlay && accountPlay.setting === 'on') ? 'No missions recorded yet. Play a mission and it shows here within a minute.' : 'Turn mission tracking on in Muninn to start recording missions.'));
+    // (2026-12-19, polish pass) With tracking off, its switch is here too (Muninn's, the same setting), not only named.
+    parts.push((accountPlay && accountPlay.setting === 'on') ? el('p', { class: 'dim' }, 'No missions recorded yet. Play a mission and it shows here within a minute.')
+      : el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to start recording missions. ', missionTrackingOnButton()));
     return parts;
   }
   const P = PantheonPlay, v = lachesisView;
