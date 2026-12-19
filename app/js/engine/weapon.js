@@ -68,7 +68,7 @@
       // Handling and survival: read, no bearing on the damage of a hit.
       'Accuracy': 'accuracy', 'Sprint Speed': 'sprintSpeed', 'Mobility': 'mobility', 'Movement Speed': 'movementSpeed', 'Dodge Speed': 'dodgeSpeed',
       'Blast Radius': 'blastRadius', 'Blast Range': 'blastRadius', 'Combo Duration': 'comboDuration', 'Life Steal': 'lifeSteal', 'Life Steal on Heavy Attack': 'lifeSteal', 'Energy Rate': 'energyRate',
-      'Charge Rate': 'chargeRate', 'Beam Range': 'beamRange', 'Ammo Efficiency': 'ammoEfficiency', 'Headshot Damage': 'headshotDamage', 'Bodyshot Damage': 'bodyshotDamage', 'Channeling Damage': 'channelingDamage',
+      'Charge Rate': 'chargeRate', 'Beam Range': 'beamRange', 'Headshot Damage': 'headshotDamage', 'Bodyshot Damage': 'bodyshotDamage', 'Channeling Damage': 'channelingDamage',
       // Blood Rush / Weeping Wounds: x (combo multiplier - 1) (wiki Blood Rush, Weeping Wounds).
       'Critical Chance stacks with Combo Multiplier': 'critChancePerCombo', 'Status Chance per Combo Multiplier': 'statusChancePerCombo'
     };

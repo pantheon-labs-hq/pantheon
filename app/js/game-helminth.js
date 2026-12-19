@@ -507,7 +507,7 @@ function ghShards(stage, redraw) {
     if (sh && GH_SHARD_EMBLEM[sh.colour]) stage.append(ghPos(el('span', { class: 'gh-slot-emblem', 'aria-hidden': 'true' }, ghImg('shard-emblem-' + GH_SHARD_EMBLEM[sh.colour])), x - 80, y + 128, 160, 150));
     const rm = sh ? PantheonScreens.shardRemoval(sh, (account.summary.helminth || {}).secretions) : null;
     stage.append(ghPos(el('div', { class: 'gh-slot' + (sh ? ' filled' : ''), tabindex: '0', role: sh ? 'button' : null, 'aria-label': sh ? B.shardName(sh) + ': ' + gives + '. Remove shard' : 'Empty shard slot',
-      'aria-label': sh ? null : 'Empty shard slot', onclick: sh ? () => ghRemoveDialog(stage, sh, rm) : null, onkeydown: sh ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ghRemoveDialog(stage, sh, rm); } } : null },
+      onclick: sh ? () => ghRemoveDialog(stage, sh, rm) : null, onkeydown: sh ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ghRemoveDialog(stage, sh, rm); } } : null },
       ghSvg(ghSlotSvg(!!sh, sh && sh.colour), 'gh-slot-frame'), sh ? ghShard(sh.colour, sh.tauforged, 'l', '') : null, sh ? ghShardCard(sh, rm, Math.min(120, 1080 - 430 - (y - 110))) : null), x - 118, y - 110, 236, 220));
     if (sh) stage.append(ghPos(el('div', { class: 'gh-gives' }, sh.tauforged ? el('span', { class: 'gh-up', title: 'Tauforged' }, '≙ ') : null,
       ...String(gives).split(/([+-]?\d[\d.,]*%?)/).map((t, k) => k % 2 ? el('i', {}, t) : t)), x - 125, y + 122, 250));

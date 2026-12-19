@@ -1,0 +1,67 @@
+// Tests for the fixes of bug hunt 4 (2026-12-19): what was merged on 18 December (Kairos's game screens, the hover
+// box cuts, lazy data, the stage fit, the trail band, page memory, the status speed pass), pressed and read again.
+// Every account, build and page here is made up.
+'use strict';
+
+(function (T0) {
+  const T = (name, fn) => T0('bug hunt 4: ' + name, fn);
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText : ''; };
+  // The page's own scripts, as app/index.html loads them.
+  const pageScripts = () => [...read('/index.html').matchAll(/<script src="\/?(js\/[^"?]+\.js)/g)].map(m => '/' + m[1]);
+
+  // The keys of every object literal written in a source text, each object's keys in order: a key written twice in
+  // one object is the earlier one thrown away without a word. Strings, template literals, comments and regular
+  // expressions are stepped over; an object is a { after ( , = : [ ? or return.
+  function repeatedKeys(s) {
+    const out = [], stack = [];
+    let i = 0, line = 1, prev = '';
+    const keyAt = () => {
+      let j = i; while (/\s/.test(s[j])) j++;
+      const m = /^(?:'([^'\\]*)'|"([^"\\]*)"|([A-Za-z_$][\w$]*))\s*:(?!:)/.exec(s.slice(j, j + 200));
+      return m ? (m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]) : null;
+    };
+    while (i < s.length) {
+      const c = s[i];
+      if (c === '\n') { line++; i++; continue; }
+      if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
+      if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); for (let k = i; k < e; k++) if (s[k] === '\n') line++; i = e + 2; continue; }
+      if (c === "'" || c === '"') { i++; while (i < s.length && s[i] !== c) { if (s[i] === '\\') i++; i++; } i++; prev = 's'; continue; }
+      if (c === '`') {
+        i++; let depth = 0;
+        while (i < s.length) { if (s[i] === '\\') { i += 2; continue; } if (s[i] === '\n') line++; if (s[i] === '`' && !depth) break; if (s[i] === '$' && s[i + 1] === '{') { depth++; i += 2; continue; } if (s[i] === '}' && depth) depth--; i++; }
+        i++; prev = 's'; continue;
+      }
+      if (c === '/' && /^([(,=:[!&|?{};]|return|)$/.test(prev)) { i++; let cls = false; while (i < s.length && (s[i] !== '/' || cls)) { if (s[i] === '\\') i++; else if (s[i] === '[') cls = true; else if (s[i] === ']') cls = false; i++; } i++; prev = 'r'; continue; }
+      if (c === '{' || c === '(' || c === '[') {
+        const obj = c === '{' && /^([(,=:[?]|return)$/.test(prev);
+        stack.push({ obj, keys: new Map() }); i++;
+        if (obj) { const k = keyAt(); if (k) stack[stack.length - 1].keys.set(k, line); }
+        prev = c; continue;
+      }
+      if (c === '}' || c === ')' || c === ']') { stack.pop(); i++; prev = c; continue; }
+      if (c === ',') {
+        const top = stack[stack.length - 1]; i++;
+        if (top && top.obj) { const k = keyAt(); if (k) { if (top.keys.has(k)) out.push(line + ': ' + k); else top.keys.set(k, line); } }
+        prev = ','; continue;
+      }
+      if (/\s/.test(c)) { i++; continue; }
+      const w = /^[A-Za-z_$][\w$]*/.exec(s.slice(i, i + 60));
+      if (w) { prev = w[0] === 'return' ? 'return' : 'w'; i += w[0].length; continue; }
+      prev = c; i++;
+    }
+    return out;
+  }
+
+  // BH4-01. The Helminth screen's filled shard slot had its name ("Shard: gives. Remove shard") written over by a
+  // second 'aria-label' key (null for a filled slot) when its hover box was cut: a screen reader heard only "button".
+  T('no object in the page\'s scripts sets the same key twice (the filled Helminth shard slot kept no name)', () => {
+    const made = repeatedKeys("const a = { x: 1, 'aria-label': 'A', y: f({ z: 2 }), 'aria-label': null }; const b = { s: '{ x: 1, x: 2 }', t: `${ { u: 1 }.u }` };");
+    if (made.join() !== '1: aria-label') throw new Error('the reader itself is wrong: ' + made.join());
+    const problems = [];
+    const files = pageScripts().filter(f => f.indexOf('/vendor/') < 0);
+    if (files.length < 40 || files.indexOf('/js/game-helminth.js') < 0) throw new Error('app/index.html lists ' + files.length + ' scripts');
+    for (const f of files) for (const p of repeatedKeys(read(f))) problems.push(f + ':' + p);
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+})(window.PantheonTest);
