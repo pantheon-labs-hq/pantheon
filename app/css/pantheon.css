@@ -967,7 +967,7 @@ html[data-motion="reduced"] .bg-pop { animation: none; }
 
 /* A warning on a build grid slot (s46): what is in it needs something the config lacks. The words are under the card
    that opens on hover, and in the mark's own tooltip. */
-.bg-warn { position: absolute; top: 0; right: 0; z-index: 5; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--wait); color: #111; font-weight: 700; font-size: 14px; line-height: 1; cursor: help; box-shadow: 0 0 0 2px var(--panel-solid); }
+.bg-warn { position: absolute; top: 0; right: 0; z-index: 5; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--wait); color: var(--on-accent, #111); font-weight: 700; font-size: 14px; line-height: 1; cursor: help; box-shadow: 0 0 0 2px var(--panel-solid); }
 .bg-warned .bg-face { outline: 1px dashed var(--wait); outline-offset: 2px; border-radius: var(--radius); }
 .bg-pop-col { display: grid; gap: 6px; justify-items: center; }
 .bg-warn-text { display: block; width: 240px; max-width: 80vw; padding: 6px 8px; border-left: 3px solid var(--wait); font-size: var(--fs-0); line-height: 1.4; white-space: normal; text-align: left; color: var(--text, inherit); }
@@ -1176,7 +1176,7 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ware-b-rank { left: -3px; bottom: -3px; } .ware-b-locked { color: var(--fail); }
 .ware-b-now { left: -3px; top: -3px; color: var(--on-accent); background: var(--accent); }
 .ware-b-unknown { left: -3px; top: -3px; color: var(--wait); }
-.ware-b-limit { right: -3px; bottom: -3px; color: #111; background: var(--wait); }
+.ware-b-limit { right: -3px; bottom: -3px; color: var(--on-accent, #111); background: var(--wait); }
 .ware-text { min-width: 0; flex: 1; padding-right: 22px; } .ware-name { font-weight: 600; overflow-wrap: anywhere; }
 .ware-price { font-size: 0.95em; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
 .ware-cost { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
@@ -2377,6 +2377,8 @@ html[data-motion="reduced"] .gm-rc-ice { animation: none; }
 .gm-filter-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 6px; border: 1px solid rgb(58, 70, 96); margin-bottom: 4px; color: rgb(233, 226, 208); font-size: 13px; }
 .gm-filter-pick { background: transparent; color: rgb(232, 161, 60); border: 0px; font: inherit; }
 .gm-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; }
+/* (2026-12-19, display audit) The note in the screen's own grey: the theme's dim text was 3 : 1 on this dark screen in the light themes. */
+.gm-foot .dim { color: rgb(154, 164, 176); }
 .gm-plain-face { width: 128px; height: 66px; border-radius: 6px; box-sizing: border-box; display: grid; place-items: center; padding: 18px 6px 6px; line-height: 1.15; text-align: center; color: rgb(233, 226, 208); font-size: 12px; font-weight: 600; background: linear-gradient(160deg, rgb(58, 46, 34), rgb(30, 24, 18)); border: 2px solid rgb(154, 122, 74); }
 .gm-plain-open { border-color: rgb(154, 122, 74); background: linear-gradient(170deg, rgb(58, 46, 34), rgb(26, 20, 14)); }
 .gm-foot { flex-wrap: wrap; gap: 8px; }
@@ -2554,7 +2556,7 @@ html[data-taskbar="top"] .desk { flex-direction: column-reverse; }
 .desk-min::before { content: "\2013"; }
 .desk-max-btn::before { content: "\25a1"; font-size: 16px; }
 .desk-close::before { content: "\00d7"; font-size: 18px; }
-.desk-close:hover { background: var(--fail); color: #fff; }
+.desk-close:hover { background: var(--fail); color: var(--on-accent, #fff); }
 .desk-body { flex: 1; min-height: 0; overflow: auto; max-width: none; margin: 0; }
 .desk-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 58%, transparent 58%, transparent 70%, var(--line) 70%, var(--line) 78%, transparent 78%); }
 
@@ -2612,7 +2614,7 @@ html[data-taskbar="top"] .desk-world-pop .world-panel { top: 0; bottom: auto; }
 .desk-tray-btn { position: relative; height: 36px; min-width: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); }
 .desk-tray-btn:hover { background: var(--tab-on); }
 .desk-clock { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.desk-count { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fail); color: #fff; font-size: 11px; line-height: 16px; }
+.desk-count { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fail); color: var(--on-accent, #fff); font-size: 11px; line-height: 16px; }
 .desk-count[hidden] { display: none; }
 
 html[data-layout="desktop"] .side-menu { position: fixed; top: auto !important; bottom: 52px; left: 6px; width: min(760px, calc(100vw - 12px)); max-height: calc(100vh - 66px) !important; z-index: 1100; }
