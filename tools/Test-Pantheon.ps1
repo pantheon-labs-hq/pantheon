@@ -12555,6 +12555,59 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppD = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\dom.js'))
         $ppS.Contains("{ first: 20, step: 20, keep: 'seshat-arcanes', moreIn: more }") -and $ppS -notmatch '\.\.\.arcW\.rows\.map' -and $ppD.Contains('(o.moreIn || box).append(more);')
     }
+    # (2026-12-19, polish pass 3.1) A dated record to the minute ("11/22/2026, 10:34 PM"), not the second, wherever
+    # formatLocal writes it (Janus, Lachesis, Mimir, Settings, the Norns); Heimdall's live clock keeps its seconds.
+    Test-Check 'polish pass 3.1: dates and times on the pages are given to the minute' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain -match "function formatLocal\(ms\) \{\r?\n  if \(!ms\) return 'never';\r?\n  return new Date\(ms\)\.toLocaleString\(undefined, \{ year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' \}\);"
+    }
+    # (2026-12-19, polish pass 3.2) Thoth's times in seconds under a minute, then minutes and hours: "33 min to kill",
+    # not "2,001 s to kill" (PantheonThoth.span; thoth.tests.js runs it on made-up times).
+    Test-Check 'polish pass 3.2: Thoth gives long times in minutes and hours' {
+        $ppT = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\thoth.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\thoth.js'))
+        $ppT.Contains('const s1 = x => PantheonThoth.span(x);') -and $ppE.Contains("if (x < 3600) return one(x / 60) + ' min';")
+    }
+    # (2026-12-19, polish pass 3.3) While the helper has not said yet, a page says "Reading your account..." and Lachesis
+    # "Reading the mission records...", not "No account loaded" or "Mission tracking is off" for that moment.
+    Test-Check 'polish pass 3.3: a page opened while Pantheon starts says it is reading the account, not that there is none' {
+        $ppJs = Join-Path $repoRoot 'app\js'
+        $ppMain = [IO.File]::ReadAllText((Join-Path $ppJs 'main.js'))
+        $ppAll = (Get-ChildItem $ppJs -Filter '*.js' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+        $ppMain.Contains('function accountPending() {') -and $ppMain.Contains('accountPlayAsked = true;') -and
+            ([regex]::Matches($ppAll, "accountPending\(\) \? accountReadingLine\(\) : el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 6 -and
+            ([regex]::Matches($ppAll, "(?m)^\s*if \(!account\)[^\r\n]*?\.push\(el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 0 -and
+            ([regex]::Matches($ppMain, "accountPlay == null && !accountPlayAsked")).Count -eq 2
+    }
+    # (2026-12-19, polish pass 3.4) Heimdall's "What happened" newest first by time (heimdall.tests.js tests the order).
+    Test-Check 'polish pass 3.4: Heimdall''s what-happened list is in time order' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))).Contains('const events = heimdallNewestFirst(live.events);')
+    }
+    # (2026-12-19, polish pass 3.5) Play time under an hour in minutes: Janus's "12 min", the headline's "Time in
+    # missions: 55 min" (stats.tests.js and home-page.tests.js test both), not "0.2 h" or "0 h".
+    Test-Check 'polish pass 3.5: Janus gives play time under an hour in minutes' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\janus.js'))).Contains("return m < 1 ? 'under 1 min' : m + ' min'; }") -and
+            ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\stats.js'))).Contains("Math.round(hours * 60) + ' min');")
+    }
+    # (2026-12-19, polish pass 3.6) Lachesis's last mission: "Outcome: Succeeded", capitalised as the column's other values.
+    Test-Check 'polish pass 3.6: Lachesis''s outcome is capitalised as the other values' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains("['Outcome', lachesisOutcome(last.outcome) +") -and $ppMain.Contains("el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '") -and $ppMain.Contains("function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }")
+    }
+    # (2026-12-19, polish pass 3.7) Mimir's drop tables dated in the page's own form ("Dec 16, 2026"), not DE's
+    # "16 December, 2026"; both places that show it go through dropsDate.
+    Test-Check 'polish pass 3.7: Mimir dates the drop tables as it dates the rest' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains('function dropsDate(s) {') -and ([regex]::Matches($ppMain, 'dropsDate\((d\.deDrops|dd)\.lastUpdate\)')).Count -eq 2 -and
+            -not $ppMain.Contains("lastUpdate || 'an unknown date'")
+    }
+    # (2026-12-19, polish pass 3.8) Settings' Game files tile names the files as the Data and sites tab does
+    # ("AlecaFrame's file not found"), not by file name ("lastData.dat not found").
+    Test-Check 'polish pass 3.8: Settings'' Game files tile names what is missing in words' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains("const NAME = { eelog: 'the game\'s log', aleca: 'AlecaFrame\'s file' };") -and $ppMain.Contains('.map(k => NAME[k]);') -and
+            -not $ppMain.Contains('.map(k => gameLogFiles[k].file)')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

@@ -144,7 +144,9 @@
     const out = [], add = (key, label, value, text) => out.push({ key, label, value, text: text != null ? text : Number(value).toLocaleString('en-US') });
     const pv = st.profile ? st.profile.values : {};
     const hours = st.missions ? st.missions.timeMs / 3600000 : pv.TimePlayedSec != null ? pv.TimePlayedSec / 3600 : null;
-    if (hours != null) add('hours', st.missions ? 'Hours in missions' : 'Hours played', hours, (hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10).toLocaleString('en-US'));
+    // (2026-12-19, polish pass 3) Under an hour, in minutes ("Time in missions: 12 min"), not "Hours in missions 0.2".
+    if (hours != null && hours < 1) add('hours', st.missions ? 'Time in missions' : 'Time played', hours, Math.round(hours * 60) + ' min');
+    else if (hours != null) add('hours', st.missions ? 'Hours in missions' : 'Hours played', hours, (hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10).toLocaleString('en-US'));
     const missions = st.missions ? st.missions.count : pv.MissionsCompleted;
     if (missions != null) add('missions', 'Missions', missions);
     if (st.account) add('mr', 'Mastery Rank', st.account.mrGain, (st.account.mrGain > 0 ? '+' : '') + st.account.mrGain);

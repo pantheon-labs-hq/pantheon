@@ -17,7 +17,7 @@ function lughNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghij
 function renderLugh() {
   const parts = [el('h1', {}, 'Lugh'), el('p', { class: 'lead' }, 'Your progress: mastery, quests, the star chart and more.')];
   if (!catalogue || !gameFiles) { parts.push(gameDataWaiting()); return parts; }
-  if (!account) { parts.push(el('p', { role: 'status' }, 'No account loaded. Load your account in Muninn to see your progress.')); return parts; }
+  if (!account) { parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded. Load your account in Muninn to see your progress.')); return parts; }
   if (lughMessage) parts.push(plainStatus(lughMessage));
 
   // Plan 22 (s48): pictures, a ring for the whole, and four sub-tabs.

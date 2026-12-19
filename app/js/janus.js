@@ -38,7 +38,8 @@ function janusStatsFor(kind, offset) {
 }
 
 const janusDate = ms => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-const janusHours = ms => { const h = ms / 3600000; return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10).toLocaleString() + ' h'; };
+// (2026-12-19, polish pass 3) Under an hour in minutes ("12 min"; "under 1 min" for less), not "0.2 h" or "0 h".
+const janusHours = ms => { const h = ms / 3600000; if (h < 1) { const m = Math.round(ms / 60000); return m < 1 ? 'under 1 min' : m + ' min'; } return (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10).toLocaleString() + ' h'; };
 
 // One span's view: the picker, where the records start, the figures (with the span before), then the details.
 function janusSpan(kind) {

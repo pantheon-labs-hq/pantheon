@@ -66,7 +66,9 @@ const THOTH_LEVEL = 200;   // the enemy's level the builds are checked and grade
 // The four grades on a card: a tile each, the split as a bar.
 function thothGradeTiles(g) {
   if (!g) return null;
-  const s1 = x => (x == null ? '—' : x < 10 ? (Math.round(x * 100) / 100).toLocaleString('en') + ' s' : Math.round(x).toLocaleString('en') + ' s');
+  // (2026-12-19, polish pass 3) Seconds under a minute, then minutes, then hours, as Athena gives times to kill: it wrote
+  // "2,001 s to kill" and "20,009 s to clear".
+  const s1 = x => PantheonThoth.span(x);
   const n0 = x => Math.round(x).toLocaleString('en');
   const tile = (label, grade, big, small, title) => el('div', { class: 'th-grade', title: title || '' },
     el('span', { class: 'th-letter th-l-' + (grade === '—' ? 'none' : grade) }, grade), el('div', {}, el('div', { class: 'figure-name' }, label), el('div', { class: 'th-g-big' }, big), el('div', { class: 'figure-note' }, small)));

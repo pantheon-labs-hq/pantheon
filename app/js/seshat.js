@@ -167,7 +167,7 @@ function renderSeshat() {
   const index = seshatIndex, now = Date.now();
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
   if (meta && seshatHistoryFor !== meta.key + '|' + meta.importedAt) loadSeshatHistory(meta).then(seshatRedraw);
-  if (!account) parts.push(el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
+  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
 
   // The same plan Ganesha shows: goals in order against one stock.
   const active = ganeshaGoals.filter(g => !g.done);

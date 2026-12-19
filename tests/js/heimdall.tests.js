@@ -117,3 +117,11 @@
     }
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 3) "What happened" newest first by time, a trade written late placed by its own time.
+(function (T) {
+  T('Heimdall: what happened is newest first by time, the same time in the log\'s order', () => {
+    if (typeof heimdallNewestFirst !== 'function') return false;
+    const ev = [{ at: 100, text: 'a' }, { at: 300, text: 'b' }, { at: 300, text: 'c' }, { at: 200, text: 'trade written late' }];
+    return heimdallNewestFirst(ev).map(e => e.text).join() === 'c,b,trade written late,a' && heimdallNewestFirst(null).length === 0;
+  });
+})(window.PantheonTest);

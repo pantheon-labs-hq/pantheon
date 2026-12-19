@@ -186,6 +186,9 @@ function heimdallBossNote(bosses, steelPath) {
   if (!known.length) return 'No health figures yet: the wiki has no numbers for ' + [...new Set(bosses.map(b => b.name.startsWith('Hokra') ? 'the Hokra Brothers' : b.name))].join(', ') + '.';
   return 'A second: the health the whole squad took off it, the time it was out of reach and its armour included, so a floor, not your damage.';
 }
+function heimdallNewestFirst(list) {
+  return (list || []).map((e, i) => [e, i]).sort((a, b) => (Number(b[0].at) || 0) - (Number(a[0].at) || 0) || b[1] - a[1]).map(x => x[0]);
+}
 function heimdallClock(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
 function heimdallSpan(ms) {
   if (ms == null || ms < 0) return '';
@@ -666,7 +669,9 @@ function renderHeimdall() {
       el('p', { class: 'dim' }, done.length + (done.length === 1 ? ' trade' : ' trades') + ' with players this game session' + (platIn || platOut ? ': ' + platIn + ' platinum in, ' + platOut + ' out' : '') + '; ' + priced.length + (priced.length === 1 ? ' purchase' : ' purchases') + ' from vendors.'),
       el('table', { class: 'data' }, ...rows.slice(0, 30).map(r => el('tr', {}, el('td', { class: 'dim' }, heimdallClock(r.at)), el('td', {}, r.text)))));
   }
-  const events = (live.events || []).slice().reverse();
+  // (2026-12-19, polish pass 3) Newest first by time, not by when the line was written: a trade is written when it is
+  // done, so "10:49 Trade done" stood above "10:54 Mission succeeded". Lines with the same time keep the log's order.
+  const events = heimdallNewestFirst(live.events);
   if (events.length) {
     const rows = events.slice(0, 40).map(e => el('tr', { class: e.notify ? 'live-notify' : '' },
       el('td', { class: 'dim' }, heimdallClock(e.at)), el('td', {}, e.text)));

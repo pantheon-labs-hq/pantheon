@@ -496,8 +496,11 @@ const GAME_FILE_STATE = { ok: 'Found', missing: 'Not found', empty: 'Found, stil
 function gameFileTile() {
   // The at-a-glance tile: both found, or which one is not.
   if (!gameLogFiles) return '…';
-  const off = ['eelog', 'aleca'].filter(k => gameLogFiles[k] && gameLogFiles[k].state === 'missing').map(k => gameLogFiles[k].file);
-  return off.length ? off.join(' and ') + ' not found' : 'Both found';
+  // (2026-12-19, polish pass 3) Named as the Data and sites tab names them, not by file ("lastData.dat not found").
+  const NAME = { eelog: 'the game\'s log', aleca: 'AlecaFrame\'s file' };
+  const off = ['eelog', 'aleca'].filter(k => gameLogFiles[k] && gameLogFiles[k].state === 'missing').map(k => NAME[k]);
+  const text = off.length ? off.join(' and ') + ' not found' : 'Both found';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 function renderGameFiles() {
   if (gameLogFiles === null) { loadGameFiles(); return el('section', { class: 'section' }, el('h2', {}, 'Game files'), el('p', { class: 'dim' }, 'Looking…')); }
@@ -678,16 +681,14 @@ function gameDataWaiting() {
   return el('p', { class: 'dim' }, 'Pantheon is still loading game data. If this stays, check Mímir.');
 }
 
+// (2026-12-19, polish pass 3) A date and time to the minute ("12/19/2026, 7:53 AM") wherever a record is dated: the
+// seconds ("7:53:54 AM") said nothing a player uses. Heimdall's live clock (heimdallClock) keeps its own seconds.
 function formatLocal(ms) {
-  if (!ms) return 'never';
-  return new Date(ms).toLocaleString();
-}
-// (2026-12-19, polish pass 2) A date and time to the minute ("12/19/2026, 7:53 AM"), for when a build was saved: the
-// seconds formatLocal gives ("7:53:54 AM") say nothing there.
-function formatLocalMinute(ms) {
   if (!ms) return 'never';
   return new Date(ms).toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
+// (2026-12-19, polish pass 2) When a build was saved, to the minute; formatLocal itself is to the minute since pass 3.
+function formatLocalMinute(ms) { return formatLocal(ms); }
 
 // Put a page's new content in place of the old (owner, 2026-11-26: pages refreshed in the background jumped to the top
 // and lost open sections and searches). When the same page is drawn again (a timer, new account or game data, its own
@@ -1133,6 +1134,15 @@ function renderHome() { return renderToday(); }
 
 // (2026-12-19, polish pass) "Turn mission tracking on" where a page is empty because tracking is off: the same setting
 // (eelog) as Muninn's switch.
+// (2026-12-19, polish pass 3) The drop tables' date in the page's own form ("Dec 16, 2026"): DE's page writes it as
+// "16 December, 2026". Text that is not such a date is shown as it is.
+function dropsDate(s) {
+  if (!s) return 'an unknown date';
+  const m = /^\s*(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})\s*$/.exec(String(s));
+  const d = m ? new Date(m[2] + ' ' + m[1] + ', ' + m[3]) : null;
+  return d && !isNaN(d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : String(s);
+}
+function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }
 function missionTrackingOnButton() {
   return el('button', { class: 'btn btn-quiet', type: 'button', 'data-tracking-on': '1', onclick: () => saveSettings({ eelog: 'on' }).then(refreshAccounts) }, 'Turn mission tracking on');
 }
@@ -1521,6 +1531,7 @@ let accountInfusionLog = []; // /api/account/file infusions.json: the helper's l
 let accountBaseline = null;   // /api/account/baseline: each value chosen across sources, with provenance
 let accountEeApplied = null;   // (s59, plan 43) what the EE.log readings since the copy changed in the account (PantheonAccount.withEeLog)
 let accountPlay = null;       // /api/eelog: EE.log setting, status and play sessions for the current account
+let accountPlayAsked = false; // (polish pass 3) whether /api/eelog has been asked once (accountPlay null before: not known yet)
 let accountPlayKey = null;    // (bug hunt 6) the account those sessions are for ('' for all), for their places
 let accountMissions = [];     // /api/missions: the mission ledger (P1), newest first
 let relicReadsKept = [];      // (2026-12-18) /api/relic-reads: the relic reward screens the helper read by itself, newest first
@@ -1540,6 +1551,15 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('la
     { what: 'Squad', value: lachesisView.squad }, { what: 'Mission type', value: lachesisView.type && typeof missionTypeLabel === 'function' ? missionTypeLabel(lachesisView.type) || lachesisView.type : lachesisView.type }] }));
 let muninnView = { tab: 'Warframes', filter: '', look: 'grid' };   // look: the arsenal as pictures ('grid') or as a table ('list')
 
+// (2026-12-19, polish pass 3) Whether the account is still being read: the helper has not answered yet, or an account
+// is on file that is not in the page yet and has no problem. A page opened while Pantheon starts said "No account
+// loaded" (and Lachesis "tracking is off") for that moment. Hephaestus's own test (forgeAccountPending) is this one.
+function accountPending() {
+  if (accountsStatus === null) return true;
+  const meta = currentAccountMeta();
+  return !!meta && !account && !accountProblem;
+}
+function accountReadingLine() { return el('p', { role: 'status', 'data-account-reading': '1' }, 'Reading your account\u2026'); }
 function currentAccountMeta() {
   const s = accountsStatus;
   if (!s || !s.current) return null;
@@ -1558,6 +1578,7 @@ async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
   try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
+  accountPlayAsked = true;
   accountPlayKey = metaNow ? metaNow.key : '';
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
   if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
@@ -2185,6 +2206,7 @@ function playPlacesBox(sess) {
 function playLogParts() {
   const play = accountPlay || {};
   const out = [el('h2', {}, 'Where you played')];
+  if (accountPlay == null && !accountPlayAsked) { out.push(el('p', { class: 'dim', 'data-play-reading': '1' }, 'Reading the mission records\u2026')); return [el('section', { class: 'section' }, ...out)]; }
   if (play.setting !== 'on') { out.push(el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to record where you play, missions, time and trades. ', missionTrackingOnButton())); return [el('section', { class: 'section' }, ...out)]; }
   const sessions = play.sessions || [];
   if (!sessions.length) { out.push(el('p', { class: 'dim' }, 'No play sessions recorded yet.')); return [el('section', { class: 'section' }, ...out)]; }
@@ -2654,10 +2676,12 @@ function renderLachesis() {
   const raw = accountMissions || [];
   const all = correctedMissions(raw);   // R146: gains the drop tables place elsewhere are not the missions'
   // (s53, audit N8) Missions are kept for the account that played them.
-  if (!account) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
+  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
   if (!all.length) {
     // (2026-12-19, polish pass) With tracking off, its switch is here too (Muninn's, the same setting), not only named.
-    parts.push((accountPlay && accountPlay.setting === 'on') ? el('p', { class: 'dim' }, 'No missions recorded yet. Play a mission and it shows here within a minute.')
+    // (2026-12-19, polish pass 3) Before the helper has said whether tracking is on, neither "off" nor "nothing yet".
+    parts.push(accountPlay == null && !accountPlayAsked ? el('p', { class: 'dim', 'data-play-reading': '1' }, 'Reading the mission records\u2026')
+      : accountPlay && accountPlay.setting === 'on' ? el('p', { class: 'dim' }, 'No missions recorded yet. Play a mission and it shows here within a minute.')
       : el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to start recording missions. ', missionTrackingOnButton()));
     return parts;
   }
@@ -2686,7 +2710,8 @@ function renderLachesis() {
   const lastRows = [
     ['Where', missionPlace(last)], ['Type', (missionTypeLabel(last.missionType) || '—') + ' · ' + spTag(last) + (last.invasion ? '' : ruleSetTag(last)) + (last.maxWaves ? ' · up to ' + last.maxWaves + ' rounds' : '') + (missionKindText(last, invLedger) ? ' · ' + missionKindText(last, invLedger) : '')],
     ['When', formatLocal(last.startedAt)], ['How long', spanLabel(last.durationMs) + (last.inMissionMs ? ' (' + spanLabel(last.inMissionMs) + ' in the mission)' : '')],
-    ['Outcome', (last.outcome || 'not finished') + (last.extractAt && last.startedAt && last.extractAt > last.startedAt ? ' · extracted after ' + spanLabel(last.extractAt - last.startedAt) : '')], ['Squad', P.isSolo(last) ? 'Solo' : 'Up to ' + last.squadMax + ' players'],
+    // (2026-12-19, polish pass 3) "Succeeded", "Not finished": capitalised as the other values in the column.
+    ['Outcome', lachesisOutcome(last.outcome) + (last.extractAt && last.startedAt && last.extractAt > last.startedAt ? ' · extracted after ' + spanLabel(last.extractAt - last.startedAt) : '')], ['Squad', P.isSolo(last) ? 'Solo' : 'Up to ' + last.squadMax + ' players'],
     ['Loadout', presetText(last)],
     ['Reward', [last.outcome === 'succeeded' ? fixedRewardText(last) : '', last.creditsReward ? last.creditsReward.toLocaleString() + ' credits' : '', last.standingXp ? last.standingXp.toLocaleString() + ' standing' : ''].filter(Boolean).join(' · ') || '—'],
     ['Enemies', factionLabel(last.faction) + (last.enemyLevels && last.enemyLevels.min != null ? ' · level ' + last.enemyLevels.min + '–' + last.enemyLevels.max : '')]
@@ -2894,7 +2919,7 @@ function renderLachesis() {
   const relicCol = ms.slice(0, 100).some(m => relicCell(m));
   const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), relicCol ? el('th', {}, 'Relic rewards') : null));
   for (const m of ms.slice(0, 100)) mt.append(el('tr', {}, el('td', {}, formatLocal(m.startedAt)), el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
-    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome || '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
+    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
     el('td', {}, m.confidence === 'full' ? (changeLines(m.changes, 3).gainedText || 'nothing') : m.confidence === 'shared-window' ? 'together with ' + ((m.windowMissions || 2) - 1) + ' other mission' + ((m.windowMissions || 2) > 2 ? 's' : '') : '—'),
     el('td', {}, missionBoostCell(m, 'icons') || '—'), relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > 100 ? ' (newest 100 of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt)));
@@ -3624,7 +3649,7 @@ function renderMimir() {
       el('div', { class: 'figures' },
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Game version'), el('div', { class: 'figure-value mm-small', 'aria-description': d.current ? d.current.buildLabel : '' }, d.current ? String(d.current.buildLabel).split('/')[0] : 'none')),
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Entries'), el('div', { class: 'figure-value' }, d.files.reduce((s, f) => s + (Number(f.entries) || 0), 0).toLocaleString())),
-        d.deDrops && d.deDrops.ok ? el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Drop tables from'), el('div', { class: 'figure-value mm-small' }, d.deDrops.lastUpdate || 'an unknown date')) : null)));
+        d.deDrops && d.deDrops.ok ? el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Drop tables from'), el('div', { class: 'figure-value mm-small' }, dropsDate(d.deDrops.lastUpdate))) : null)));
   }
   if (d && d.running && d.progress && d.progress.total) {
     const pct = Math.round(100 * d.progress.done / d.progress.total);
@@ -3700,7 +3725,7 @@ function renderMimir() {
     } }, 'Show what changed');
     checks.push(el('section', { class: 'section' }, el('h3', {}, 'Drop tables'),
       el('p', { class: 'dim', title: dd && dd.ok ? 'DE\'s "Last Update" ' + (dd.lastUpdate || 'unknown') + (dd.replacedAt ? '; changed ' + formatLocal(dd.replacedAt) + ' (was ' + (dd.previousLastUpdate || 'unknown') + ')' : '') + '. DE edits the page between game updates, so Pantheon reads it again once a day while it runs.' : '' },
-        dd && dd.ok ? 'Drop tables from ' + (dd.lastUpdate || 'an unknown date') + ' · checked ' + (dd.checkedAt ? formatLocal(dd.checkedAt) : 'with the game data') + ' · checked again daily.'
+        dd && dd.ok ? 'Drop tables from ' + dropsDate(dd.lastUpdate) + ' · checked ' + (dd.checkedAt ? formatLocal(dd.checkedAt) : 'with the game data') + ' · checked again daily.'
         : 'Drop tables aren\'t downloaded yet.'),
       el('div', { class: 'row-actions' }, showDrops, reread), drops));
 
