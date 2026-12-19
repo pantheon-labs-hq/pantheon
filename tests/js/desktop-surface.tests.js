@@ -163,4 +163,93 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // (2026-12-18, the owner: "windows need to be resizable by dragging edges and corners. also the bottom of a window
+  // needs to be recoverable if the vertical dimension of the window exceeds the vertical dimension of Pantheon")
+  T('Desktop (2026-12-18, page): saved taller than the desktop and below it, or mostly off a side, a window comes back on it; each window has its 8 sizing edges with their cursors; a corner sizes it and the size is saved; the title bar never goes above the top; restore, the taskbar moved, Pantheon resized and Fit to screen keep it on', () => {
+    const had = {}, names = ['current', 'show', 'userSettings', 'settingsLoaded', 'api', 'TOKEN'];
+    for (const n of names) had[n] = Object.prototype.hasOwnProperty.call(window, n) ? { v: window[n] } : null;
+    const shell = el('div', { id: 'surfaceShell4' },
+      el('header', { class: 'topbar' }, el('button', { id: 'menuButton', type: 'button' }, 'All pages'), el('div', { class: 'topbar-right' }), el('span', { id: 'helperStatus' })),
+      el('div', { id: 'sideMenu', hidden: true }, el('div', { id: 'textSize' }), el('div', { id: 'versionInfo' })),
+      el('main', { id: 'main', class: 'main' }));
+    document.body.append(shell);
+    // The desktop's own layout rules, as pantheon.css has them (the test page does not load it): a 760 x 500 desktop
+    // above a 40 px taskbar (inside the headless browser's 800 x 600).
+    const rules = h => '#desk{position:fixed;left:0;top:0;width:760px;height:' + h + 'px;display:flex;flex-direction:column;z-index:50}#deskArea{position:relative;flex:1;overflow:hidden}' +
+      '#desk .taskbar{flex:none;height:40px;overflow:hidden}.desk-icons{display:none}.desk-win{position:absolute;display:flex;flex-direction:column;background:#222}.desk-win[hidden]{display:none}' +
+      '.desk-title{flex:none;height:34px}.desk-body{flex:1;min-height:0;overflow:auto}.desk-rz{position:absolute;z-index:5}.desk-maxed>.desk-rz{display:none}' +
+      '.desk-win.desk-maxed{left:0!important;top:0!important;width:100%!important;height:100%!important}';
+    const sheet = new CSSStyleSheet(); sheet.replaceSync(rules(540));
+    const sheetsWere = document.adoptedStyleSheets;
+    document.adoptedStyleSheets = sheetsWere.concat([sheet]);
+    const problems = [], check = (when, ok) => { if (!ok) problems.push(when); };
+    const rect = id => { const w = desk.d.windows[id]; return [w.x, w.y, w.w, w.h].join(); };
+    const pointer = (node, type, x, y) => node.dispatchEvent(new PointerEvent(type, { button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true }));
+    try {
+      window.current = null; window.settingsLoaded = true; window.TOKEN = 'made-up'; window.api = () => Promise.resolve({});
+      window.userSettings = { layout: 'desktop', desktop: JSON.stringify({ windows: { lugh: { x: 950, y: 50, w: 600, h: 300 }, kairos: { x: 100, y: 300, w: 500, h: 1200 } }, stack: ['lugh', 'kairos'], opened: true }) };
+      window.show = id => { if (typeof deskFocus === 'function') deskFocus(id); window.current = id; document.getElementById('main').replaceChildren(el('p', {}, 'PAGE ' + id)); };
+      deskApply();
+      const a = deskArea();
+      check('the made-up desktop is 760 x 500: ' + a.w + ' x ' + a.h, a.w === 760 && a.h === 500);
+      check('saved 1200 tall and below the desktop: back on it, its bottom seen (' + rect('kairos') + ')', rect('kairos') === '100,0,500,500');
+      check('saved mostly off the right side: back whole (' + rect('lugh') + ')', rect('lugh') === '160,50,600,300');
+      const k = desk.wins.kairos.win, sizers = [...k.querySelectorAll(':scope > .desk-rz')];
+      check('8 sizing edges, each with its cursor', sizers.length === 8 && sizers.every(s => s.style.cursor === PantheonDesktop.CURSORS[s.dataset.edge]));
+      // What is under the pointer: the window's right edge just outside it, its corner, the page near its edge, the title bar.
+      const at = (x, y) => { const n = document.elementFromPoint(x, y); return n ? (n.dataset.edge || (n.closest('.desk-title') ? 'title' : n.closest('.desk-body') ? 'page' : n.className || n.tagName)) : 'nothing'; };
+      check('just outside the right side: the right edge (' + at(602, 300) + ')', at(602, 300) === 'e');
+      check('just outside the top right: the corner (' + at(602, 3) + ')', at(602, 3) === 'ne');
+      check('5 px inside the right side: the page, where its scrollbar is (' + at(595, 300) + ')', at(595, 300) === 'page');
+      check('the title bar\'s middle: the title bar (' + at(350, 17) + ')', at(350, 17) === 'title');
+      // Sized from the bottom right corner (a touch drag), then the top left.
+      const se = k.querySelector('.desk-rz[data-edge="se"]');
+      pointer(se, 'pointerdown', 600, 500); pointer(se, 'pointermove', 540, 440); pointer(se, 'pointermove', 500, 400); pointer(se, 'pointerup', 500, 400);
+      check('sized from the corner: 400 x 400 (' + rect('kairos') + ')', rect('kairos') === '100,0,400,400' && k.style.width === '400px' && k.style.height === '400px');
+      const nw = k.querySelector('.desk-rz[data-edge="nw"]');
+      pointer(nw, 'pointerdown', 100, 0); pointer(nw, 'pointermove', 130, 40); pointer(nw, 'pointerup', 130, 40);
+      check('sized from the top left: the bottom right stays (' + rect('kairos') + ')', rect('kairos') === '130,40,370,360');
+      pointer(nw, 'pointerdown', 130, 40); pointer(nw, 'pointermove', 300, 40); pointer(nw, 'pointerup', 300, 40);
+      check('never smaller than its minimum (' + rect('kairos') + ')', rect('kairos') === '140,40,' + PantheonDesktop.MIN_W + ',360');
+      deskSaveNow();
+      const saved = JSON.parse(window.userSettings.desktop).windows.kairos;
+      check('the size is saved with the place', saved.x === 140 && saved.y === 40 && saved.w === 360 && saved.h === 360);
+      // Moved by the title bar up past the top: it stops at the top.
+      const title = desk.wins.kairos.title;
+      pointer(title, 'pointerdown', 300, 60); pointer(title, 'pointermove', 300, -200);
+      check('the title bar never above the top (' + rect('kairos') + ')', desk.d.windows.kairos.y === 0);
+      pointer(title, 'pointerup', 300, 200);
+      check('let go in the middle: kept where it is', !desk.d.windows.kairos.max && desk.d.windows.kairos.y >= 0);
+      // Maximised, Pantheon made smaller (400 tall), restored: it comes back on the smaller desktop.
+      deskMaxToggle('kairos');
+      sheet.replaceSync(rules(440)); window.dispatchEvent(new Event('resize'));
+      check('maximised: the sizing edges are not there', getComputedStyle(nw).display === 'none');
+      deskMaxToggle('kairos');
+      const r1 = desk.d.windows.kairos;
+      check('restored on a smaller desktop: on it (' + rect('kairos') + ')', r1.y >= 0 && r1.h <= 400 && r1.y + r1.h <= 400);
+      check('Pantheon made smaller: the other window settled on it (' + rect('lugh') + ')', desk.d.windows.lugh.y + desk.d.windows.lugh.h <= 400);
+      // Below the bottom again, then the taskbar moved to the top: back on.
+      desk.d.windows.kairos.y = 300; deskPlace('kairos');
+      deskSet('taskbarTop', true);
+      check('the taskbar moved: back on the desktop (' + rect('kairos') + ')', desk.d.windows.kairos.y + desk.d.windows.kairos.h <= 400);
+      // Fit to screen: offered only for a window not all on the desktop, and puts all of it on.
+      desk.d.windows.lugh.x = 700; deskPlace('lugh');
+      desk.wins.lugh.title.dispatchEvent(new MouseEvent('contextmenu', { clientX: 750, clientY: 60, bubbles: true, cancelable: true }));
+      const items = [...document.querySelectorAll('.desk-menu .desk-menu-item')].map(b => b.textContent);
+      check('the title bar\'s menu offers Fit to screen (' + items.join('/') + ')', items.indexOf('Fit to screen') >= 0);
+      deskPopClose();
+      deskFit('lugh');
+      check('fitted: all of it on the desktop (' + rect('lugh') + ')', PantheonDesktop.fits(desk.d.windows.lugh, deskArea()));
+      window.userSettings.layout = 'pages'; deskApply();
+    } finally {
+      if (deskActive()) { window.userSettings.layout = 'pages'; try { deskApply(); } catch (e) { /* cleaned below */ } }
+      document.adoptedStyleSheets = sheetsWere;
+      shell.remove();
+      const left = document.getElementById('desk'); if (left) left.remove();
+      for (const n of names) { if (had[n]) window[n] = had[n].v; else delete window[n]; }
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

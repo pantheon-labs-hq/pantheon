@@ -7,6 +7,19 @@
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55), 0 0 18px var(--accent);
   transition: left .55s ease, top .55s ease, width .55s ease, height .55s ease; }
 .tour-shade.tour-shade-all { border-color: transparent; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); }
+/* (2026-12-18) A part only partly seen in its window (the window too small for it): the light covers what is seen,
+   and the side where the rest is hidden is dashed, with an arrow pointing at it. */
+.tour-shade[data-hidden="below"] { border-bottom-style: dashed; }
+.tour-shade[data-hidden="above"] { border-top-style: dashed; }
+.tour-shade[data-hidden="right"] { border-right-style: dashed; }
+.tour-shade[data-hidden="left"] { border-left-style: dashed; }
+.tour-shade[data-hidden="below"]::after, .tour-shade[data-hidden="above"]::after, .tour-shade[data-hidden="right"]::after, .tour-shade[data-hidden="left"]::after {
+  position: absolute; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; font-size: 12px;
+  background: var(--accent-hot); color: var(--panel-solid); box-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+.tour-shade[data-hidden="below"]::after { content: "\25bc"; left: calc(50% - 11px); bottom: -12px; }
+.tour-shade[data-hidden="above"]::after { content: "\25b2"; left: calc(50% - 11px); top: -12px; }
+.tour-shade[data-hidden="right"]::after { content: "\25b6"; top: calc(50% - 11px); right: -12px; }
+.tour-shade[data-hidden="left"]::after { content: "\25c0"; top: calc(50% - 11px); left: -12px; }
 .tour-mark { position: fixed; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--accent-hot);
   background: var(--panel-solid); color: var(--accent); font-size: 22px; line-height: 42px; text-align: center;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .55), 0 0 14px var(--accent); pointer-events: none !important;

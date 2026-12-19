@@ -2476,8 +2476,16 @@ html[data-taskbar="top"] .desk { flex-direction: column-reverse; }
 .desk-mono { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--accent); color: var(--accent); font-family: var(--display); font-weight: 700; font-size: 20px; }
 .desk-title .desk-mono, .desk-task .desk-mono { width: 20px; height: 20px; font-size: 12px; border-radius: 4px; }
 
-.desk-win { position: absolute; display: flex; flex-direction: column; min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: min(var(--radius), 10px); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); overflow: hidden; }
+.desk-win { position: absolute; display: flex; flex-direction: column; min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: min(var(--radius), 10px); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); overflow: visible; }
 .desk-win[hidden] { display: none; }
+/* (2026-12-18) The window lets its sizing edges reach 4 px outside it, so its title bar and page round their own
+   corners. */
+.desk-win > .desk-title { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.desk-win > .desk-body { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+/* The edges and corners that size a window (their places and cursors are set by desktop.js from the engine). */
+.desk-rz { position: absolute; z-index: 5; touch-action: none; }
+.desk-maxed > .desk-rz, .desk-win[hidden] > .desk-rz { display: none; }
+.desk-sizing, .desk-sizing * { user-select: none; }
 .desk-win.desk-maxed { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
 .desk-front { border-color: var(--accent); }
 .desk-title { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 8px; background: var(--bar); border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
@@ -2579,7 +2587,7 @@ html[data-motion="reduced"] .desk-toast { animation: none; }
 @media (max-width: 899px) {
   .desk-win { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
   .desk-win:not(.desk-front) { display: none; }
-  .desk-grip, .desk-todo { display: none; }
+  .desk-grip, .desk-todo, .desk-rz { display: none; }
   .desk-task span:last-child { display: none; }
   .desk-task { flex: none; }
 }
