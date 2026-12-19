@@ -449,14 +449,21 @@ function seshatOtherIncome(S, account, keepNames) {
   const plat = n => (Math.round(n * 10) / 10).toLocaleString('en-US') + ' platinum';
   // Arcanes no build uses.
   const arc = S.spareArcanes(account.mods, keepNames), arcW = S.tradeWorth(arc, seshatPrices);
+  const arcTable = rows => {
+    const body = el('tbody'), more = el('div', { class: 'row-actions' });
+    growList(body, rows, r => el('tr', {}, el('td', {}, r.name), el('td', {}, ganeshaNumber(r.free) + (r.ranked ? ' (' + r.ranked + ' ranked up)' : '')),
+      el('td', {}, r.each != null ? plat(r.each) : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—')),
+      { first: 20, step: 20, keep: 'seshat-arcanes', moreIn: more });
+    return el('div', {}, el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('thead', {}, el('tr', {}, el('th', {}, 'Arcane'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'))), body)), more);
+  };
   const a = [el('h2', {}, 'Spare arcanes')];
   if (!arc.length) a.push(el('p', { class: 'dim' }, 'Every arcane you hold is fitted, or none is held.'));
   else {
     a.push(el('p', { 'data-seshat-arcanes': String(arc.length) }, arc.length + (arc.length === 1 ? ' kind' : ' kinds') + ' of arcane that no build uses and your keep list does not name.' + (arcW.priced ? ' The ' + arcW.priced + ' with a price are worth about ' + ganeshaNumber(arcW.total) + ' platinum together.' : '')),
       priceButton(arc, 'arcanes'),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Arcane'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together')),
-        ...arcW.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, ganeshaNumber(r.free) + (r.ranked ? ' (' + r.ranked + ' ranked up)' : '')),
-          el('td', {}, r.each != null ? plat(r.each) : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'))))),
+      // (2026-12-19, polish pass 2) 20 rows, then the shared "Show more" (growList, dom.js), which keeps how many were
+      // open when the page is drawn again; before, every kind at once (60 on a large account).
+      arcTable(arcW.rows),
       el('p', { class: 'dim' }, 'Each copy is priced as an unranked arcane: a ranked-up one is several copies fused, and traders price each rank apart.'));
   }
   out.push(el('section', { class: 'section', 'data-seshat-arcane-section': '' }, ...a));

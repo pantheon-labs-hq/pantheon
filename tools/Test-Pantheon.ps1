@@ -12467,6 +12467,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $ppE.Contains("'Not initiated with ' + (typeof PantheonLabels !== 'undefined' && PantheonLabels.inSentence ? PantheonLabels.inSentence(r.name) : r.name)") -and
             $ppS.Contains("best on ' + mid(x.bestTarget)")
     }
+    # (2026-12-19, polish pass 2.4) Seshat's spare arcanes: 20 rows, then the shared "Show more" with its kept count
+    # (growList; bug-hunt-4.tests.js tests a table drawn that way), not every kind at once.
+    Test-Check 'polish pass 2.4: Seshat''s spare-arcanes table pages with the shared Show more' {
+        $ppS = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\seshat.js'))
+        $ppD = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\dom.js'))
+        $ppS.Contains("{ first: 20, step: 20, keep: 'seshat-arcanes', moreIn: more }") -and $ppS -notmatch '\.\.\.arcW\.rows\.map' -and $ppD.Contains('(o.moreIn || box).append(more);')
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
