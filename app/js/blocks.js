@@ -797,7 +797,8 @@ const cardFloat = (() => {
     if (!card) return;
     owner = node;
     box = el('div', { class: 'card-float', 'aria-hidden': 'true' }, card);
-    document.body.append(box);
+    // (2026-12-19, display audit) in a modal dialog (the slot picker) the card joins the dialog, or it is drawn under it
+    (typeof pantheonLayerOf === 'function' ? pantheonLayerOf(node) : document.body).append(box);
     const r = node.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, pad = 8;
     const x = Math.max(pad, Math.min(window.innerWidth - w - pad, r.left + r.width / 2 - w / 2));
     // In place, from the card's middle; a card in a bottom row grows upwards, one near the top downwards.

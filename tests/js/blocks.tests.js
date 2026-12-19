@@ -546,4 +546,17 @@
     return !/\|/.test(a + b) && /grant \? Armor, stacking up to \?x/.test(a) && b === 'Elemental Damage increased by ?%.'
       && B.deText('Press |LEFT_ATTACK| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
   });
+  // (2026-12-19, display audit) A card pointed at inside a modal dialog (the slot picker) is drawn in the dialog: on the
+  // page's body it was under the dialog's top layer and never seen.
+  T('Blocks: a mod pointed at in a modal dialog grows into its open card inside the dialog, above it', () => {
+    const serration = { name: 'Serration', uniqueName: '/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod', rarity: 'UNCOMMON', polarity: 'AP_ATTACK', baseDrain: 4, fusionLimit: 10 };
+    const d = el('dialog', {}), slot = modGrows(el('button', {}, modCard(serration, 10, { compact: true, width: 118 })), serration, 10);
+    d.append(slot); document.body.append(d);
+    try {
+      if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
+      slot.dispatchEvent(new MouseEvent('mouseenter')); cardFloat.flush();
+      const f = document.querySelector('.card-float');
+      return !!f && d.contains(f) && pantheonLayerOf(slot) === d && pantheonLayerOf(document.body.firstElementChild) === document.body;
+    } finally { cardFloat.hide(); if (d.open && d.close) d.close(); d.remove(); }
+  });
 })(window.PantheonTest);
