@@ -265,4 +265,7 @@
     const cell = box.querySelector('.ch-track');
     return cell.getAttribute('role') === 'cell' && cell.getAttribute('aria-label') === 'Mastered 7, Not mastered 3';
   });
+
+  // A link in text was underlined in the faint line colour: it stood out by its colour alone.
+  T('a link in text has an underline that is seen', () => /\na \{ color: var\(--accent-hot\); text-decoration-color: color-mix\(in srgb, currentColor 55%, transparent\);/.test(read('/css/pantheon.css')));
 })(window.PantheonTest);

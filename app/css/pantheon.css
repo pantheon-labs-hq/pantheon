@@ -22,7 +22,9 @@ body {
   grid-template-columns: minmax(0, 1fr);
 }
 /* Links in the theme's colours (the browser's own blue is hard to read on the dark themes). */
-a { color: var(--accent-hot); text-decoration-color: var(--line); text-underline-offset: 2px; }
+/* (a11y pass) The underline is seen (half the link's own colour): in the faint line colour it hardly showed, and a link
+   in text stood out by its colour alone. */
+a { color: var(--accent-hot); text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); text-underline-offset: 2px; }
 a:visited { color: var(--accent); }
 a:hover, a:focus-visible { color: var(--text); text-decoration-color: currentColor; }
 .topbar, .main, .status-strip { position: relative; z-index: 1; }
