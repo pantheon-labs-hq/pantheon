@@ -379,7 +379,10 @@ function Add-PantheonLogWatchLines {
     # a long log took 4 s a look. Kept for the catalog it was looked up in.
     if (-not $Watch.Contains('catalogOf') -or -not [object]::ReferenceEquals($Watch['catalogFor'], $Watch.catalog)) { $Watch['catalogOf'] = @{}; $Watch['catalogFor'] = $Watch.catalog }
     $catalogOf = $Watch['catalogOf']
-    $newTypes = $NewTypes; if ($null -eq $newTypes) { $newTypes = New-Object System.Collections.ArrayList }
+    # (a name's case does not count: $newTypes is $NewTypes, so whether one was given is kept apart)
+    $feedHere = $null -eq $NewTypes
+    if ($feedHere) { $NewTypes = New-Object System.Collections.ArrayList }
+    $newTypes = $NewTypes
     $all = $null; $allCount = -1
     # (2026-12-19, the look waits) The C# steps called here, not through the functions (a call costs more than they do).
     Initialize-PantheonLogWatchNames
@@ -432,12 +435,11 @@ function Add-PantheonLogWatchLines {
             foreach ($p in $Watch.pending) { if ($p.after.Count -lt $script:LogWatchSituationAfter) { [void]$p.after.Add($masked) } }
         }
     }
-    if ($null -eq $NewTypes) { Add-PantheonLogWatchNewTypes -Watch $Watch -NowMs $NowMs -NewTypes $newTypes }
+    if ($feedHere) { Add-PantheonLogWatchNewTypes -Watch $Watch -NowMs $NowMs -NewTypes $newTypes }
 }
 
 function Add-PantheonLogWatchNewTypes {
     param($Watch, [long]$NowMs, [System.Collections.ArrayList]$NewTypes)
-    $newTypes = $NewTypes
     # New kinds of line: each fed on its own, or (a burst, as when a player joins) one entry with the first few.
     if ($newTypes.Count -gt 0 -and $newTypes.Count -le 4) { foreach ($n in $newTypes) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind $n.kind -Text $n.text -Data ([ordered]@{ type = $n.type; example = $n.example }) } }
     elseif ($newTypes.Count -gt 4) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'unknown' -Text "$($newTypes.Count) new kinds of line nothing reads (Read-PantheonLogWatch -Unknown lists them)" -Data ([ordered]@{ type = (@($newTypes | Select-Object -First 6 | ForEach-Object { $_.type }) -join ' || ') }) }
