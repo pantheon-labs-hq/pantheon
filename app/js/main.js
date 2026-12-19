@@ -3014,7 +3014,7 @@ function renderAbilities(frame) {
       // (s54) The game or the wiki changed this ability after Pantheon's own maths for it was written.
       const staleNote = typeof updateAbilityWarning === 'function' ? updateAbilityWarning(a.name) : '';
       if (staleNote) out.push(el('p', { role: 'status', 'data-stale-ability': a.name }, '⚠ ' + staleNote));
-      if (a.description) out.push(el('p', { class: 'dim' }, a.description.replace(/<[A-Z_]+>/g, '')));   // DE's colour tags (<DT_FIRE_COLOR>)
+      if (a.description) out.push(el('p', { class: 'dim' }, PantheonBlocks.deText(a.description)));   // DE's colour tags (<DT_FIRE_COLOR>) and its |LEFT_ATTACK| keys
       // Tags (session s32): what the wiki says the ability does, with the evidence on hover.
       const tg = PantheonAbilities.tags(a);
       if (tg.length) out.push(el('p', {}, el('span', { class: 'dim' }, 'Tags: '), ...tg.flatMap((t, i) => [i ? ' · ' : '', el('span', { title: t.why.join('; ') }, t.tag)]),

@@ -536,4 +536,14 @@
     return fits('18m', 64) && fits('3h 11m', 64) && fits('1d 13h', 58) && fits('100', 72)
       && Number(K.scoreRing(7, 10).querySelector('text').getAttribute('font-size')) === Math.round(72 * 0.3);
   });
+  // (2026-12-19, display audit) DE's text with a number only the game fills in (Health Conversion's |ARMOUR| and
+  // |STACKS|, Phoenix Spirit's |PERCENT|) shows "?" on its card, never the raw marker; colour tags still go.
+  T('Blocks: a mod card shows "?" for a number DE fills in only in the game, never |ARMOUR|', () => {
+    const hc = { name: 'Health Conversion', uniqueName: '/Lotus/Upgrades/Mods/Warframe/HealthConversion', rarity: 'RARE', baseDrain: 4, fusionLimit: 0,
+      levelStats: [{ stats: ['Health Orbs grant |ARMOUR| Armor, stacking up to |STACKS|x. Taking damage will consume a stack after |DURATION|s.'] }] };
+    const ps = { name: 'Phoenix Spirit', levelStats: [{ stats: ['<DT_FIRE_COLOR>Elemental Damage increased by |PERCENT|%.'] }] };
+    const a = B.modCardModel(hc, 0, {}).lines.join(' '), b = B.statLines(ps, 0).join(' ');
+    return !/\|/.test(a + b) && /grant \? Armor, stacking up to \?x/.test(a) && b === 'Elemental Damage increased by ?%.'
+      && B.deText('Press |LEFT_ATTACK| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
+  });
 })(window.PantheonTest);
