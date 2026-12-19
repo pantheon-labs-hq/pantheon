@@ -9568,6 +9568,58 @@ try {
     $ajLed += & $ajCmp $ajKey 0; $ajLed += & $ajCmp ('cd' * 32) 0; $ajLed += & $ajCmp 'not a key' 0
     Test-Check 'The page''s answers (2026-12-18, the session-records rework): the mission ledger''s answer put together from each line''s kept JSON is ConvertTo-Json''s answer to the byte (odd lines, the same start, limits, a line added, no ledger, no key)' {
         $ajLed.Count -eq 8 -and @($ajLed | Where-Object { $_ -ne $true }).Count -eq 0 }
+    # --- (2026-12-19, the pauses) /api/eelog's answer written straight into its bytes from each kept session's part,
+    # made once and kept with it (ConvertTo-PantheonEeAnswerBody): the UTF-8 bytes of the answer the helper made before
+    # (the lists gathered through the pipeline, ConvertTo-PantheonEeAnswerJson). On made-up kept sessions: read from
+    # files as the helper reads them, an ordered one and an object; lists empty, null, missing, a lone item, items
+    # that are no item to the pipeline (0, '', $null, $false, an empty list), an item past the depth's cut-off, text
+    # with letters past ASCII; 23 sessions (the first 20 sent), 3, none; made again (nothing made a second time), and
+    # with one session read again from its changed file. ---
+    $abDir = Join-Path $scratch 'answer-body'; New-Item -ItemType Directory -Path $abDir -Force | Out-Null
+    $abWord = '"Caf\u00e9 \ud83d\ude00 Made-up"' | ConvertFrom-Json
+    $abFiles = @(for ($i = 0; $i -lt 20; $i++) {
+        $p = Join-Path $abDir "$(1795412081000 + $i).json"
+        $body = switch ($i % 5) {
+            0 { '{"startedAt":' + (1795412081000 + $i) + ',"activities":[{"kind":"hub","startedAt":1},{"kind":"mission","startedAt":2,"endedAt":3}],"missions":[{"n":1}],"conquests":[{"week":' + $i + '}],"purchases":[],"trades":[{"with":"MadeUpTrader","items":["Made-up Part"]},0,"",null,false,[]]}' }
+            1 { '{"startedAt":' + (1795412081000 + $i) + ',"activities":null,"missions":[],"conquests":null,"purchases":{"item":"Made-up lone purchase"}}' }
+            2 { '{"startedAt":' + (1795412081000 + $i) + ',"missions":[{"kind":"mission","startedAt":5}],"trades":[{"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":"past the cut"}}}}}}}}}}]}' }
+            3 { '{"startedAt":' + (1795412081000 + $i) + ',"name":' + (ConvertTo-Json -InputObject $abWord) + ',"purchases":[{"item":' + (ConvertTo-Json -InputObject $abWord) + '}]}' }
+            default { '{"startedAt":' + (1795412081000 + $i) + ',"activities":[],"conquests":[],"purchases":[{"item":"Made-up A"},{"item":"Made-up B"}],"trades":[]}' }
+        }
+        [IO.File]::WriteAllText($p, $body, (New-Object System.Text.UTF8Encoding($false))); $p })
+    $abBoth = {
+        param($kept, $head, $first)
+        & $ajMod {
+            param($kept, $head, $first)
+            $sessions = @($kept | Select-Object -First $first | ForEach-Object { Get-PantheonEeSessionLight -Session $_ })
+            $conquests = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'conquests') } | Where-Object { $_ })
+            $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
+            $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
+            $d = [ordered]@{}; foreach ($k in $head.Keys) { $d[$k] = $head[$k] }
+            $d.sessions = @($sessions); $d.conquests = @($conquests); $d.purchases = @($purchases); $d.trades = @($trades)
+            $old = (New-Object System.Text.UTF8Encoding($false)).GetBytes((ConvertTo-PantheonEeAnswerJson -Data $d -Lists @('sessions', 'conquests', 'purchases', 'trades')))
+            $made = $script:EeJsonStats.made
+            $new = ConvertTo-PantheonEeAnswerBody -Head $head -Kept $kept -First $first
+            [pscustomobject]@{ same = ($old.Length -eq $new.Length -and [Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($new)); madeAfter = $script:EeJsonStats.made - $made; bytes = $new.Length }
+        } $kept $head $first
+    }
+    $abRead = { param($p) & $ajMod { param($p) Read-PantheonEeSessionFile -Path $p } $p }
+    $abKept = [System.Collections.ArrayList]@($abFiles | ForEach-Object { & $abRead $_ })
+    [void]$abKept.Add([ordered]@{ startedAt = 1; activities = @([ordered]@{ kind = 'mission'; startedAt = 9 }); trades = @([ordered]@{ with = $abWord }) })
+    [void]$abKept.Add([pscustomobject]@{ startedAt = 2; missions = $null; conquests = @([pscustomobject]@{ week = 3 }); purchases = $null })
+    [void]$abKept.Add([ordered]@{ startedAt = 3 })
+    $abHead = [ordered]@{ setting = 'on'; found = $true; reading = $false; lastResult = [pscustomobject]@{ ok = $true; how = [ordered]@{ chars = 5; ms = [ordered]@{ read = 1 } } } }
+    $abR = [ordered]@{}
+    $abR['23'] = & $abBoth @($abKept) $abHead 20
+    $abR['23 again'] = & $abBoth @($abKept) $abHead 20
+    $abR['reading'] = & $abBoth @($abKept) ([ordered]@{ setting = 'on'; found = $false; reading = $true; lastResult = $null }) 20
+    $abR['3'] = & $abBoth @($abKept | Select-Object -Last 3) $abHead 20
+    $abR['none'] = & $abBoth @() ([ordered]@{ setting = 'off'; found = $false; reading = $false; lastResult = $null }) 20
+    [IO.File]::WriteAllText($abFiles[0], ([IO.File]::ReadAllText($abFiles[0]) -replace '"week":0', '"week":7'), (New-Object System.Text.UTF8Encoding($false)))
+    $abKept[0] = & $abRead $abFiles[0]
+    $abR['changed'] = & $abBoth @($abKept) $abHead 20
+    Test-Check "/api/eelog's answer (2026-12-19, the pauses): written into its bytes from each kept session's kept part, it is the answer gathered and made as before, to the byte ($(@($abR.Keys | ForEach-Object { $_ + '=' + $abR[$_].same }) -join ', '); nothing made a second time: $($abR['23 again'].madeAfter))" {
+        @($abR.Values | Where-Object { -not $_.same }).Count -eq 0 -and $abR['23 again'].madeAfter -eq 0 -and $abR['23'].bytes -gt 1000 }
     # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
     # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
     # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that

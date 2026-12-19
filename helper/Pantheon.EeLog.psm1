@@ -2767,13 +2767,17 @@ function Update-PantheonEeLogRead {
     # the text was read whole or only its new part, how many searches kept what they found before, and each step's ms.
     $st0 = [ordered]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
     $sw = [System.Diagnostics.Stopwatch]::StartNew(); $ms = [ordered]@{}
+    # (2026-12-19, the pauses) and the memory each step made (MB, all threads), when the helper counts it (its pause
+    # clock turns AppDomain monitoring on): what makes the full collections that stop the helper
+    $mb = [ordered]@{}; $mbOn = [AppDomain]::MonitoringIsEnabled; $mbAt = $(if ($mbOn) { [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize } else { 0 })
+    $mbStep = { param([string]$n) if ($mbOn) { $x = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; $mb[$n] = [math]::Round(($x - $mbAt) / 1MB, 1); $mbAt = $x } }
     $path = Get-PantheonEeLogPath
     $text = Read-PantheonEeLogTextKept -Path $path   # (2026-12-18) only what was added since the last reading is read
-    $ms.read = $sw.ElapsedMilliseconds; $sw.Restart()
+    $ms.read = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'read'
     if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
     $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }) }
     $session = ConvertFrom-PantheonEeLog -Text $text
-    $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart()
+    $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'parse'
     $how.parse = $(if ($script:EeParseLast -eq 'resumed') { 'resumed' } else { 'whole' })   # (step 2) the parse went on from the last reading's, or read it all
     # (2026-12-18) why it read it all ('' when it went on, or for a first reading): the last reading's state refused
     # ("whole: matches not kept", ...) or none kept; and what it found about the next one ("nothing kept", a copy refused)
@@ -2782,19 +2786,20 @@ function Update-PantheonEeLogRead {
     $how.keptNext = [string]$(if ($script:EeParseKept) { 'kept' } elseif ($script:EeParseWhy -cmatch '^not copied: a [A-Za-z0-9_.`+\[\], ]{1,200}$') { $script:EeParseWhy } elseif ($script:EeParseWhy) { ($script:EeParseWhy -split ': ', 2)[0] } else { 'none' })
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
-    $ms.save = $sw.ElapsedMilliseconds; $sw.Restart()
+    $ms.save = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'save'
     try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
-    $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart()
+    $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'kinds'
     $reread = Update-PantheonEeReread -Settings $Settings
-    $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart()
+    $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'reread'
     $ledger = Update-PantheonMissionLedger -Settings $Settings
-    $ms.ledger = $sw.ElapsedMilliseconds
+    $ms.ledger = $sw.ElapsedMilliseconds; . $mbStep 'ledger'
     # (2026-12-18) whether the ledger was answered from its kept record or worked out the whole way, and why not kept
     # (the words only: an unexpected error's message stays out); live after a mission it was the whole way each reading
     $lgLast = $script:EeLedgerLast
     $how.ledgerDid = [string]$(if ($lgLast) { @($lgLast.did) -join ',' } else { '' })
     $how.ledgerWhy = [string]$(if ($lgLast) { ([string]$lgLast.why -split ': ', 2)[0] } else { '' })
     $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.ms = $ms
+    if ($mbOn) { $how.mb = $mb }
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
         checks = $session.checks; reread = $reread; how = $how }
 }
@@ -3066,6 +3071,80 @@ function ConvertTo-PantheonEeAnswerJson {
     }
     [void]$sb.Append($json, $from, $json.Length - $from)
     return $sb.ToString()
+}
+
+function Get-PantheonEeItemJson {
+    # One item's JSON as ConvertTo-PantheonEeAnswerJson writes it in a list: made once and kept with the item ('null'
+    # for $null).
+    param($Item)
+    if ($null -eq $Item) { return 'null' }
+    $j = $null
+    if ($script:EeJsonOfItem.TryGetValue($Item, [ref]$j)) { $script:EeJsonStats.kept++; return $j }
+    $j = ConvertTo-Json -InputObject $Item -Compress -Depth 8; $script:EeJsonOfItem.Add($Item, $j); $script:EeJsonStats.made++
+    return $j
+}
+
+# (2026-12-19, the pauses) The helper stops whole now and then (a quarter to half a second on made-up logs, longer on
+# a long day) to collect its memory, and the more it makes and drops, the more often: what it made for /api/eelog was
+# about half of it. The answer was made again twice for each reading of EE.log (when a reading starts and when it
+# ends): the 50 kept sessions' conquests, purchases and trades gathered through PowerShell's pipeline, each item's
+# kept JSON looked up and joined in a text, the text copied once more and turned into bytes; on 20 made-up sessions
+# of 5.3 MB of answer, 100 MB made each time when no session had changed and 190 MB after a reading. Now each kept
+# session's part of the answer is made once and kept with it (Get-PantheonEeAnswerParts), as each item's JSON is: its
+# conquests', purchases' and trades' JSON, each list joined, and its light copy's; and the answer is written once,
+# straight into its bytes (ConvertTo-PantheonEeAnswerBody). The same bytes: the suite compares them with
+# ConvertTo-PantheonEeAnswerJson's.
+$script:EeAnswerPartsOf = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object]]::new()
+
+function Get-PantheonEeAnswerParts {
+    # A kept session's part of /api/eelog, kept with it: per list name (conquests, purchases, trades) the JSON of the
+    # items the answer takes from it (`@(Get-PantheonEeField $s <name>) | Where-Object { $_ }`, as the helper gathers
+    # them), joined with ',' ('' for none), and (light) the JSON of what Get-PantheonEeSessionLight gives for it, each
+    # joined the same way.
+    param($Session)
+    $p = $null
+    if ($script:EeAnswerPartsOf.TryGetValue($Session, [ref]$p)) { return $p }
+    $p = @{}
+    foreach ($n in 'conquests', 'purchases', 'trades') {
+        $items = @(@(Get-PantheonEeField $Session $n) | Where-Object { $_ })
+        $p[$n] = [string]::Join(',', [string[]]@(foreach ($it in $items) { Get-PantheonEeItemJson -Item $it }))
+    }
+    $lights = @(Get-PantheonEeSessionLight -Session $Session)
+    $p.light = [string]::Join(',', [string[]]@(foreach ($it in $lights) { Get-PantheonEeItemJson -Item $it }))
+    $script:EeAnswerPartsOf.Add($Session, $p)
+    return $p
+}
+
+function ConvertTo-PantheonEeAnswerBody {
+    # /api/eelog's answer as UTF-8 bytes (no byte order mark): the bytes of the JSON ConvertTo-PantheonEeAnswerJson
+    # gives for -Head's fields (in their order) and then sessions (the first -First of -Kept, each as its light copy),
+    # conquests, purchases and trades (from all of -Kept), as the helper gathered them for it. Written once, into an
+    # array of the answer's size.
+    param($Head, $Kept, [int]$First = 20)
+    $Kept = @($Kept)
+    $parts = [object[]]::new($Kept.Count)
+    for ($i = 0; $i -lt $Kept.Count; $i++) { $parts[$i] = Get-PantheonEeAnswerParts -Session $Kept[$i] }
+    $shell = [ordered]@{}; foreach ($k in @($Head.Keys)) { $shell[$k] = $Head[$k] }
+    $names = @('sessions', 'conquests', 'purchases', 'trades'); $toks = @{}
+    foreach ($n in $names) { $toks[$n] = '@@pantheon-list-' + $n + '-' + [guid]::NewGuid().ToString('N') + '@@'; $shell[$n] = $toks[$n] }
+    $json = $shell | ConvertTo-Json -Compress -Depth 10
+    # the pieces in order: the shell's text between the lists, and each list's kept parts (those that are not empty)
+    $pieces = [System.Collections.Generic.List[string]]::new()
+    $at = @($names | ForEach-Object { [pscustomobject]@{ n = $_; i = $json.IndexOf('"' + $toks[$_] + '"', [StringComparison]::Ordinal) } } | Sort-Object i)
+    $from = 0
+    foreach ($a in $at) {
+        $pieces.Add($json.Substring($from, $a.i - $from)); $pieces.Add('[')
+        $field = $(if ($a.n -eq 'sessions') { 'light' } else { $a.n }); $upTo = $(if ($a.n -eq 'sessions') { [Math]::Min($First, $Kept.Count) } else { $Kept.Count })
+        $any = $false
+        for ($i = 0; $i -lt $upTo; $i++) { $t = [string]$parts[$i][$field]; if ($t.Length) { if ($any) { $pieces.Add(',') }; $pieces.Add($t); $any = $true } }
+        $pieces.Add(']'); $from = $a.i + $toks[$a.n].Length + 2
+    }
+    $pieces.Add($json.Substring($from))
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    $size = 0; foreach ($t in $pieces) { $size += $enc.GetByteCount($t) }
+    $body = [byte[]]::new($size); $o = 0
+    foreach ($t in $pieces) { $o += $enc.GetBytes($t, 0, $t.Length, $body, $o) }
+    return , $body
 }
 
 # (2026-12-19, the sessions answer split) /api/eelog sent every kept session whole, its places (`activities`) with it:
@@ -4222,4 +4301,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
