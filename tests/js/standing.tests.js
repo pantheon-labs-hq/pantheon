@@ -142,4 +142,12 @@
     return row('Red Veil').pledged && !row('Steel Meridian').pledged && row('Steel Meridian').giftsWaiting.join() === '3' && row('Red Veil').giftsWaiting.length === 0 &&
       row('Steel Meridian').initiated === true && row('New Loka').initiated === false && row('Ostrons').initiated === null && row('Ostrons').giftsWaiting.join() === '1,2,3' &&
       plain.pledged === false && plain.giftsWaiting.length === 0;
+  });
+  // (2026-12-19, polish pass) The syndicates low on trade-ins share one tip, in the place the first one's stood.
+  T('Standing: syndicates low on trade-ins share one "Worth knowing" line', () => {
+    const many = run({ MiscItems: [] }), lows = many.factions.filter(r => !r.noStanding && !r.hostile && r.stashValue < many.dailyCap && r.stashValue < r.roomToCap && r.items.length > 0);
+    const joint = many.tips.filter(t => /^Low on trade-ins/.test(t.text)), single = many.tips.filter(t => /you're low/.test(t.text));
+    // Made up: no trade-ins held, so Steel Meridian, Red Veil and Ostrons are low (New Loka is hostile, so passed over).
+    return lows.length === 3 && joint.length === 1 && single.length === 0 && joint[0].kind === 'low' &&
+      lows.every(r => joint[0].text.includes(r.name + ' (' + r.stashValue.toLocaleString('en-US') + ')')) && /under one day's limit \(27,000\)/.test(joint[0].text);
   });})(window.PantheonTest);
