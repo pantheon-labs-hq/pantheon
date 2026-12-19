@@ -2183,6 +2183,11 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         for ($y = 0; $y -lt $tdW; $y += 2) { for ($x = 0; $x -lt $tdW; $x += 2) { $c = $tdBm.GetPixel($x, $y); if ($c.ToArgb() -eq $tdBack.ToArgb()) { continue }; $tdKinds["$($c.R),$($c.G),$($c.B)" -replace '^(235,240,245|12,20,28)$', 'x$1'] = 1; if (-not [Pantheon.TrailMatcher]::IsOwn($c.R, $c.G, $c.B)) { $tdOk = $false } } }
         $tdBm.Dispose()
     }
+    $tdBm = New-Object System.Drawing.Bitmap(648, 648); $g = [System.Drawing.Graphics]::FromImage($tdBm); $g.Clear($tdBack)
+    [Pantheon.TrailDraw]::Paint($g, 648, $tdBack, $tdPts, $null, 'cyan', 10, 1.0); $g.Dispose(); $nbHatch = 0; $nbLine = 0
+    for ($y = 0; $y -lt 648; $y += 2) { for ($x = 0; $x -lt 648; $x += 2) { $c = $tdBm.GetPixel($x, $y); if ($c.R -eq 235 -and $c.G -eq 240 -and $c.B -eq 245) { $nbHatch++ } elseif ($c.ToArgb() -ne $tdBack.ToArgb()) { $nbLine++ } } }; $tdBm.Dispose()
+    Test-Check 'movement trail (2026-12-18, the owner: no white band): with the band setting off the overlay gets no band and paints no white hatch, only the line' {
+        $nbHatch -eq 0 -and $nbLine -gt 100 }
     Test-Check 'movement trail (2026-12-18, in-game cost): the overlay''s trail drawn in C# uses only the colours the reader leaves out of its looks (band hatch, dark edge, the line fading), at 1080 and 1440 rows' {
         $tdOk -and $tdKinds.ContainsKey('x235,240,245') -and $tdKinds.ContainsKey('x12,20,28') -and $tdKinds.ContainsKey('80,230,255') -and $tdKinds.Count -ge 6 }
     # Fewer looks: the gap stays at the base while walking; twice it after a second standing still or with the map hidden,
@@ -6042,6 +6047,13 @@ info={
     $mtBad = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailColour":"pink"}'
     $mtRead = (Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailColour":"cyan"}')
+    # (2026-12-18, the owner: no white band on the overlay) The band is off by default; on or off only.
+    $mbSet = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailBand":"on"}'
+    $mbBad = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailBand":"white"}'
+    $mbRead = (Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json
+    [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"liveTrailBand":"off"}')
+    Test-Check 'Movement trail setting (2026-12-18): the mission''s white band on the overlay is off by default and can be turned on, only on or off' {
+        $mtFirst.settings.liveTrailBand -eq 'off' -and $mbSet.Status -eq 200 -and $mbBad.Status -eq 400 -and $mbRead.settings.liveTrailBand -eq 'on' }
     Test-Check 'Movement trail setting (plan 55): off by default with a cyan line; the line''s colour can be changed, only to cyan, green, yellow or magenta' {
         $mtFirst.settings.liveTrail -eq 'off' -and $mtFirst.settings.liveTrailColour -eq 'cyan' -and $mtSet.Status -eq 200 -and $mtBad.Status -eq 400 -and $mtRead.settings.liveTrailColour -eq 'magenta' }
     # (s59) In 0.1.36 to 0.1.38 the screen reader's first load threw under strict mode (a flag read before it was set),
@@ -6105,10 +6117,10 @@ info={
     # (plan 55) The helper's own way to the movement trail, under its strict mode: the map matcher loads, a reader runs,
     # and with the setting off (the default) the helper stops it and lets the mission's trail go.
     $mtDir = Join-Path $scratch 'trail-helper'
-    $mtOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { `$ok = (Import-PantheonLiveVision) -and (Import-PantheonTrail); `$r = Start-PantheonTrailReader; `$st = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = '$mtDir\data'; ConfigRoot = '$mtDir\config' }; Live = `$null; Trail = `$r; Overlay = `$null }; Update-PantheonTrail -State `$st; `$env:PANTHEON_TRAIL = 'on'; `$env:PANTHEON_NO_SCREEN = `$null; `$env:PANTHEON_TRAIL_BLIND = '1'; `$st.Overlay = [pscustomobject]@{ Box = [hashtable]::Synchronized(@{ Ended = `$false }) }; `$st.Live = @{ offset = 0; fileLength = 0; escMenuAt = `$null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Survival' } }; Update-PantheonTrail -State `$st; `$b = `$st.Trail.Box; `$l1 = `$b.Level; `$st.Live.activity.levelLoads = 1; Update-PantheonTrail -State `$st; `$on = `$b.On -and `$b.Mission -eq '1000|Survival' -and `$l1 -eq 1 -and `$b.Level -eq 2; Stop-PantheonTrailReader -Reader `$st.Trail; 'loaded=' + `$ok + ' ready=' + `$r.Box.Ready + ' trip=' + (`$null -ne `$r.Box.Trip) + ' dropped=' + (`$null -ne `$b -and `$b -ne `$r.Box) + ' ended=' + `$r.Box.Ended + ' on=' + `$on }") 2>&1 | ForEach-Object { "$_" }) -join ' '
+    $mtOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { `$ok = (Import-PantheonLiveVision) -and (Import-PantheonTrail); `$r = Start-PantheonTrailReader; `$st = [pscustomobject]@{ Settings = [pscustomobject]@{ DataRoot = '$mtDir\data'; ConfigRoot = '$mtDir\config' }; Live = `$null; Trail = `$r; Overlay = `$null }; Update-PantheonTrail -State `$st; `$env:PANTHEON_TRAIL = 'on'; `$env:PANTHEON_NO_SCREEN = `$null; `$env:PANTHEON_TRAIL_BLIND = '1'; `$st.Overlay = [pscustomobject]@{ Box = [hashtable]::Synchronized(@{ Ended = `$false }) }; `$st.Live = @{ offset = 0; fileLength = 0; escMenuAt = `$null; activity = @{ kind = 'mission'; state = 'playing'; startedAt = [long]1000; name = 'Survival' } }; Update-PantheonTrail -State `$st; `$b = `$st.Trail.Box; `$l1 = `$b.Level; `$st.Live.activity.levelLoads = 1; Update-PantheonTrail -State `$st; `$on = `$b.On -and `$b.Mission -eq '1000|Survival' -and `$l1 -eq 1 -and `$b.Level -eq 2; Stop-PantheonTrailReader -Reader `$st.Trail; 'loaded=' + `$ok + ' ready=' + `$r.Box.Ready + ' trip=' + (`$null -ne `$r.Box.Trip) + ' dropped=' + (`$null -ne `$b -and `$b -ne `$r.Box) + ' ended=' + `$r.Box.Ended + ' on=' + `$on + ' band=' + `$b.Band }") 2>&1 | ForEach-Object { "$_" }) -join ' '
     Test-Check 'Movement trail (plan 55): in the helper the map matcher loads and a reader starts; with the setting off the helper stops it and drops the trail; with it on in a mission a new reader looks, and a level load gives it a new map of the same mission' {
-        if ($mtOut -notmatch 'loaded=True ready=True trip=True dropped=True ended=True on=True') { Write-Host "    $mtOut" }
-        $mtOut -match 'loaded=True ready=True trip=True dropped=True ended=True on=True' }
+        if ($mtOut -notmatch 'loaded=True ready=True trip=True dropped=True ended=True on=True band=False') { Write-Host "    $mtOut" }
+        $mtOut -match 'loaded=True ready=True trip=True dropped=True ended=True on=True band=False' }
     # (2026-12-12, the owner's Steel Path defense on Helene) Before its first boss a Steel Path mission with no clock has
     # a boss window without the points for the chance: the gauge step threw on every live update (no cryopod ring).
     $gsRoot = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-gauge-' + [guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $gsRoot)

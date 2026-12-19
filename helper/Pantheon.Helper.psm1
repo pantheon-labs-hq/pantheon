@@ -642,6 +642,7 @@ function Get-PantheonUserSettings {
         liveOverlay = 'on'   # s59, plan 46 C6 (owner: overlay only for mission notifications): short toasts over the game
         liveTrail = 'off'   # (plan 55, asked 2026-12-18) the last seconds of movement drawn on the game's map (off until turned on)
         liveTrailColour = 'cyan'   # (plan 55, the owner's defaults 2026-12-18) the last 10 seconds' line: cyan, green, yellow or magenta
+        liveTrailBand = 'off'   # (2026-12-18, the owner: "I don't want the white trail for the map trail ovelay") the mission's faint white band on the overlay
         eelogPath = ''; alecaPath = ''   # (plan 62) the game's log and AlecaFrame's file as the player chose them ('' = found by Pantheon)
         liveScreen = 'on'   # s59, plan 46: while a boss fights, the game window is looked at for its health bar (plan 15 Q2: screen reading on by default; frames are never kept)
         # Plan 25: Pantheon in its own window (the browser where that cannot be had); closing the window quits
@@ -703,6 +704,7 @@ function Get-PantheonUserSettings {
     if ($null -ne $saved.PSObject.Properties['liveOverlay'] -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
     if ($null -ne $saved.PSObject.Properties['liveTrail'] -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
     if ($null -ne $saved.PSObject.Properties['liveTrailColour'] -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
+    if ($null -ne $saved.PSObject.Properties['liveTrailBand'] -and @('on', 'off') -contains $saved.liveTrailBand) { $result.liveTrailBand = [string]$saved.liveTrailBand }
             if ($null -ne $saved.PSObject.Properties['keep']) { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
             foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeAt'] -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
@@ -1599,6 +1601,7 @@ function Update-PantheonTrail {
         $b.LevelKey = $keys.level; $b.Mission = $keys.mission; $b.MissionName = [string]$a['name']; $b.MissionAt = [long]$a['startedAt']; $b.Level = [int]$b.Level + 1
     }
     $b.Colour = [string]$user.liveTrailColour
+    $b.Band = ([string]$user.liveTrailBand -eq 'on')   # the band drawn on the overlay only when asked; the mission's picture keeps it either way
     $b.On = $true
 }
 
@@ -2797,6 +2800,7 @@ function Invoke-PantheonApi {
                     'liveExtras' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveExtras = [string]$p.Value }
                     'liveOverlay' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveOverlay = [string]$p.Value }
                     'liveTrail' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveTrail = [string]$p.Value }
+                    'liveTrailBand' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveTrailBand = [string]$p.Value }
                     'liveTrailColour' { if ($script:TrailColours -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown colour' }; return }; $changes.liveTrailColour = [string]$p.Value }
                     'liveScreen' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.liveScreen = [string]$p.Value }
                     'cephalonModel' {

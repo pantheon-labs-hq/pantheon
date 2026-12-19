@@ -683,17 +683,24 @@ function renderHeimdall() {
     box.addEventListener('change', async () => { await saveSettings({ [key]: box.checked ? 'on' : 'off' }); });
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, label)), el('p', { class: 'dim' }, about));
   };
-  // (plan 55) The 10-second line's colour (the mission's band stays a faint white).
+  // (plan 55) The 10-second line's colour; (2026-12-18) the mission's faint white band, off unless turned on.
   const trailColour = () => {
     const pick = el('select', {}, ...[['cyan', 'Cyan'], ['green', 'Green'], ['yellow', 'Yellow'], ['magenta', 'Magenta']].map(([v, t]) => el('option', { value: v }, t)));
     pick.value = userSettings.liveTrailColour || 'cyan';
     pick.addEventListener('change', async () => { await saveSettings({ liveTrailColour: pick.value }); });
     return el('div', { class: 'setting-row' }, el('label', {}, el('strong', {}, 'The trail\'s colour '), pick), el('p', { class: 'dim' }, 'The colour of the last 10 seconds\' line.'));
   };
+  const trailBand = () => {
+    const box = el('input', { type: 'checkbox', role: 'switch' });
+    box.checked = userSettings.liveTrailBand === 'on';
+    box.addEventListener('change', async () => { await saveSettings({ liveTrailBand: box.checked ? 'on' : 'off' }); });
+    return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, 'Show the ground covered this mission')), el('p', { class: 'dim' }, 'A faint white band under the line over all the ground you covered in the mission.'));
+  };
   parts.push(el('h2', {}, 'Beside the log'),
     sw('liveOverlay', 'Alerts over the game', 'Short notes over the game when a teammate goes down, something you defend gets low, or a teammate finds reactant faster; rings at the left edge with the chance of a boss and of Black Rain (their alerts slide out of them); a health ring on each Kuva siphon; life support\'s time left. Clicks go through them. Shown in borderless or windowed mode, not in exclusive full screen.'),
-    sw('liveTrail', 'Movement trail on the map', 'While you play a mission with the map shown (the overlay or the corner map), a line over it shows where you went in the last 10 seconds, over a faint white band of all the ground you covered in the mission. Pantheon finds your place by looking at the map a few times a second; the pictures are read and thrown away at once, and the trail is kept only while this is on. Needs the two switches around it on.'),
+    sw('liveTrail', 'Movement trail on the map', 'While you play a mission with the map shown (the overlay or the corner map), a line over it shows where you went in the last 10 seconds. Pantheon finds your place by looking at the map a few times a second; the pictures are read and thrown away at once, and the trail is kept only while this is on. Needs the two switches around it on.'),
     trailColour(),
+    trailBand(),
     sw('liveScreen', 'Read the game\'s screen', 'While Warframe is in front, Pantheon looks at a boss\'s health bar, the mission panel\'s numbers and, in a fissure, the reactant counts. Pictures are read and thrown away at once, never kept.'));
   return parts;
 }
