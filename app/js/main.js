@@ -182,7 +182,7 @@ function openSettingsSection(tab, title) {
   show('settings');
   const h = [...document.querySelectorAll('#main h2')].find(x => x.textContent === title);
   if (!h) return;
-  h.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  h.scrollIntoView({ block: 'start', behavior: motionStill() ? 'auto' : 'smooth' });   // (a11y pass) no glide with motion turned down
   const box = h.closest('section') || h;
   box.classList.add('goto-flash');
   setTimeout(() => box.classList.remove('goto-flash'), 1800);
@@ -2177,7 +2177,7 @@ function nornsTabs() {
       // The glance list: one row a read, a bar for how much came in and went out (against the busiest read shown).
       const busiest = Math.max(1, ...shown.map(p => p.gained.length + p.lost.length));
       glanceWrap.replaceChildren(...shown.filter(p => !p.read.first).map(p => el('li', {}, el('button', { class: 'tl-jump', type: 'button', 'aria-description': 'Go to this read',
-        onclick: () => { const card = document.getElementById('norns-read-' + p.read.at); if (card) { card.scrollIntoView({ block: 'start', behavior: 'smooth' }); card.focus({ preventScroll: true }); } } },
+        onclick: () => { const card = document.getElementById('norns-read-' + p.read.at); if (card) { card.scrollIntoView({ block: 'start', behavior: motionStill() ? 'auto' : 'smooth' }); card.focus({ preventScroll: true }); } } },
         el('span', { class: 'tl-when' }, formatLocal(p.read.at)),
         el('span', { class: 'tl-bar', role: 'img', 'aria-label': p.gained.length + ' kinds of thing gained, ' + p.lost.length + ' spent or used up' },
           el('i', { class: 'tl-gain', style: 'width:' + (100 * p.gained.length / busiest).toFixed(1) + '%' }), el('i', { class: 'tl-loss', style: 'width:' + (100 * p.lost.length / busiest).toFixed(1) + '%' })),

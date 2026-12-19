@@ -113,4 +113,33 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // Reduced motion: some motion stopped only for Windows's setting (Pantheon's own "Reduced" let it run), some only for
+  // Pantheon's, two rules asked for a value the setting never has ("off"), the 1999 calendar's art changed every second
+  // whatever was set, a mod card's long text crawled and two jumps glided with no check at all.
+  T('motion turned down (Pantheon\'s "Reduced", or Windows\'s under "Follow Windows") stops every moving thing', () => {
+    const problems = [];
+    const css = { pantheon: read('/css/pantheon.css'), parts: read('/css/parts.css'), archimedea: read('/css/archimedea.css') };
+    if (/data-motion="off"/.test(css.pantheon)) problems.push('pantheon.css still asks for "off"');
+    // every animated thing: a rule for Pantheon's "Reduced" and one for Windows's setting under "Follow Windows"
+    const both = [['pantheon', '.shard-tau::before'], ['pantheon', '.goto-flash'], ['pantheon', '.bg-pop'], ['pantheon', '.ware-flash'], ['pantheon', '.gm-rc-ice'], ['pantheon', '.desk-toast'],
+      ['pantheon', '.cal-deco-summer'], ['pantheon', '.cal-next-deco'], ['pantheon', '.ft-icon i'], ['parts', '.card-float'], ['archimedea', '.ar-embers']];
+    for (const [f, sel] of both) {
+      if (css[f].indexOf('html[data-motion="reduced"] ' + sel) < 0 && css[f].indexOf('[data-motion="reduced"] ' + sel) < 0) problems.push(sel + ': not for "Reduced"');
+      if (css[f].indexOf('html[data-motion="auto"] ' + sel) < 0) problems.push(sel + ': not for Windows\'s setting');
+    }
+    if (!/html\[data-motion="reduced"\] \.gc-box \{ animation: none; \}/.test(css.parts)) problems.push('.gc-box: not for "Reduced"');
+    // the scripts ask one question
+    const root = document.documentElement, was = root.dataset.motion;
+    try {
+      root.dataset.motion = 'reduced'; if (!motionStill()) problems.push('"Reduced" is not still');
+      root.dataset.motion = 'full'; if (motionStill()) problems.push('"Full" is still');
+    } finally { if (was == null) delete root.dataset.motion; else root.dataset.motion = was; }
+    const main = read('/js/main.js'), blocks = read('/js/blocks.js');
+    if (/behavior: 'smooth'/.test(main)) problems.push('main.js still glides with no check');
+    if (blocks.indexOf("if (typeof motionStill === 'function' && motionStill()) {") < 0) problems.push('a mod card\'s text still crawls');
+    if (read('/js/boosters.js').indexOf('if (boosterStill()) { clearInterval(boosterState.turn);') < 0) problems.push('the booster icon keeps turning once motion is turned down');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

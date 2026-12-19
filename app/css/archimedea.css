@@ -214,3 +214,4 @@
 html[data-motion="reduced"] .ar-stage *, html[data-motion="reduced"] .ar-stage *::before, html[data-motion="reduced"] .ar-stage *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .ar-stage *, html[data-motion="auto"] .ar-stage *::before, html[data-motion="auto"] .ar-stage *::after { animation: none !important; transition: none !important; } }
 html[data-motion="reduced"] .ar-embers { display: none; }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .ar-embers { display: none; } }   /* (a11y pass) not left as still dots */

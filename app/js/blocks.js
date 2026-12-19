@@ -401,6 +401,16 @@ function modCard(mod, rank, opts) {
     const stop = () => { if (timer) { clearInterval(timer); timer = null; } body.scrollTop = 0; };
     const start = () => {
       if (timer) return;
+      // (a11y pass) With motion turned down the text does not crawl: it turns a page at a time, every 3 seconds.
+      if (typeof motionStill === 'function' && motionStill()) {
+        timer = setInterval(() => {
+          if (!body.isConnected) { stop(); return; }
+          const max = body.scrollHeight - body.clientHeight;
+          if (max <= 1) return;
+          body.scrollTop = body.scrollTop >= max ? 0 : Math.min(max, body.scrollTop + body.clientHeight);
+        }, 3000);
+        return;
+      }
       let pos = 0, hold = 24;   // 50 ms steps: wait 1.2 s, go down 12 px a second, wait 2 s at the end, start again
       timer = setInterval(() => {
         if (!body.isConnected) { stop(); return; }

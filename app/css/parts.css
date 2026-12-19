@@ -103,7 +103,8 @@
 .bg-slot[data-would]::after { content: attr(data-would); position: absolute; top: 4px; right: 8px; z-index: 3; min-width: 22px; padding: 1px 5px; border-radius: 3px; background: rgba(12, 16, 20, .9); border: 1px solid rgba(230, 230, 230, .6); color: #fff; font-size: 12px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
 .bg-slot.would-match::after { color: #6fe08a; border-color: #6fe08a; }
 .bg-slot.would-mismatch::after { color: #ff6a5a; border-color: #ff6a5a; }
-@media (prefers-reduced-motion: reduce) { .card-float { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .card-float { animation: none; } }
+html[data-motion="reduced"] .card-float { animation: none; }   /* (a11y pass) Pantheon's own "Reduced" too */
 
 /* Words for a screen reader only. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -454,3 +455,5 @@ body.has-app-update #menuButton::after, body.has-app-update .side-item[data-page
 .gc-left { left: 0; } .gc-right { right: 0; }
 .tray-head .remove-all { margin-left: auto; letter-spacing: .06em; }
 @media (prefers-reduced-motion: no-preference) { .gc-box { animation: card-grow 220ms ease-out both; } }
+html[data-motion="reduced"] .gc-box { animation: none; }
+html[data-motion="full"] .gc-box { animation: card-grow 220ms ease-out both; }

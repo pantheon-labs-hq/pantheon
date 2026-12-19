@@ -14,10 +14,7 @@ const tourUi = { run: null, nodes: null, stop: null, target: null, info: null, b
 function tourStore() { try { return window.localStorage; } catch (e) { return null; } }
 function tourLayout() { return typeof deskActive === 'function' && deskActive() ? 'desktop' : 'pages'; }
 // No glide with motion turned down: Pantheon's setting, or the system's reduced motion while it is "auto".
-function tourStill() {
-  const m = document.documentElement.dataset.motion || 'auto';
-  return m === 'reduced' || m === 'off' || (m === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
+function tourStill() { return motionStill(); }
 // The assistant's side (it sits bottom right unless moved left), where the guide rests and the mute button sits.
 function tourSide() { try { return localStorage.getItem('pantheon.cephalon.side') === 'left' ? 'left' : 'right'; } catch (e) { return 'right'; } }
 function tourSpeech() { return tourUi.speech !== undefined ? tourUi.speech : (typeof speechSynthesis !== 'undefined' ? speechSynthesis : null); }

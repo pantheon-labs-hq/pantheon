@@ -93,3 +93,10 @@ function shared(key, fn) {
   if (!sharedInFlight.has(key)) sharedInFlight.set(key, Promise.resolve().then(fn).finally(() => sharedInFlight.delete(key)));
   return sharedInFlight.get(key);
 }
+
+// (a11y pass) Whether motion is turned down: Pantheon's own setting (Settings, Look: "Reduced"), or Windows's reduced
+// motion while the setting is "Follow Windows". One answer for every script (the CSS asks the same two questions).
+function motionStill() {
+  const m = document.documentElement.dataset.motion || 'auto';
+  return m === 'reduced' || m === 'off' || (m === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+}

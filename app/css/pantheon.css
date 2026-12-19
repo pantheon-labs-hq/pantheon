@@ -51,7 +51,7 @@ a:hover, a:focus-visible { color: var(--text); text-decoration-color: currentCol
 .booster-layer { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .35s ease-in; }
 .booster-layer.on { opacity: 1; transition: opacity .35s ease-out .35s; }
 .booster-claim-pic { object-fit: contain; padding: 2px; }
-html[data-motion="reduced"] .booster-layer, html[data-motion="off"] .booster-layer { transition: none; }
+html[data-motion="reduced"] .booster-layer { transition: none; }
 @media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .booster-layer { transition: none; } }
 .booster-mark { display: grid; place-items: center; border-radius: 50%; border: 1.5px solid currentColor; font-weight: 700; line-height: 1; letter-spacing: 0; color: var(--accent-hot); }
 .booster-mark-s { width: 28px; height: 28px; font-size: 11px; } .booster-mark-m { width: 36px; height: 36px; font-size: 13px; margin: 2px; }
@@ -330,7 +330,8 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 .goto-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .goto-all { align-self: flex-start; font-size: var(--fs-0); }
 .goto-flash { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius); transition: outline-color 1.5s ease-out; }
-@media (prefers-reduced-motion: reduce) { .goto-flash { transition: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .goto-flash { transition: none; } }
+html[data-motion="reduced"] .goto-flash { transition: none; }
 .main { padding: 16px; max-width: 1100px; width: 100%; margin: 0 auto; }
 h1 { font-family: var(--display); font-size: var(--fs-3); margin: 0 0 4px; font-weight: 600; letter-spacing: .04em; }
 h3 { font-family: var(--display); }
@@ -931,7 +932,8 @@ html[data-theme="wash"] { --ch-1: #eda100; --ch-2: #2a78d6; --ch-3: #1baf7a; --c
    card-grow in parts.css); near the top of the window it grows downwards from the slot's top instead. */
 .bg-pop { display: none; position: absolute; left: 50%; top: 50%; translate: -50% -50%; transform-origin: 50% 50%; z-index: 6; pointer-events: none; padding: 6px; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, .6); line-height: 0; animation: card-grow 330ms cubic-bezier(.25, .8, .35, 1) 50ms both; }
 .bg-pop.bg-pop-below { top: -6px; translate: -50% 0; transform-origin: 50% 0; }
-@media (prefers-reduced-motion: reduce) { .bg-pop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .bg-pop { animation: none; } }
+html[data-motion="reduced"] .bg-pop { animation: none; }
 .bg-pop .arcane-card { line-height: 1.4; border: 0; background: none; }
 .bg-face:hover ~ .bg-pop, .bg-face:focus-visible ~ .bg-pop { display: block; }
 /* (2026-12-19, the owner: "...get in the way of clicking on things") pointed at, the open card waits 600 ms (the pointer
@@ -989,7 +991,7 @@ html[data-theme="wash"] { --ch-1: #eda100; --ch-2: #2a78d6; --ch-3: #1baf7a; --c
 @keyframes shard-tau-pulse { 0%, 100% { opacity: 0.8; transform: scale(0.97) rotate(0deg); } 50% { opacity: 1; transform: scale(1.07) rotate(4deg); } }
 @keyframes shard-tau-glow { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.7; } }
 @media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .shard-tau .shard-halo, html[data-motion="auto"] .shard-tau::before { animation: none; } }
-html[data-motion="off"] .shard-tau .shard-halo, html[data-motion="off"] .shard-tau::before { animation: none; }
+html[data-motion="reduced"] .shard-tau .shard-halo, html[data-motion="reduced"] .shard-tau::before { animation: none; }   /* (a11y pass) was "off", a value the setting never has */
 .shard-card { display: grid; justify-items: center; gap: 3px; width: 220px; padding: 34px 12px 10px; text-align: center; line-height: 1.35; white-space: normal; }
 .shard-card-art { margin-bottom: 26px; line-height: 0; }
 .shard-card-art .shard .pic { width: 128px; height: 128px; }
@@ -1228,6 +1230,7 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ware-flash { animation: ware-flash 0.8s ease-in-out 3; }
 @keyframes ware-flash { 50% { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); } }
 [data-motion="reduced"] .ware-flash { animation: none; outline: 3px solid var(--accent); }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .ware-flash { animation: none; outline: 3px solid var(--accent); } }
 /* The tile's pop-up. */
 .ware-callout { position: absolute; z-index: 60; min-width: 230px; max-width: min(360px, 92vw); padding: 10px 12px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
 .ware-callout-name { font-weight: 700; } .ware-callout-title { color: var(--text-dim); margin-top: 2px; }
@@ -1416,7 +1419,8 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .ft-node:hover .ft-icon, .ft-node:focus-visible .ft-icon { --ft-c: #ec3e12; }
 .ft-node:hover .ft-name, .ft-node:focus-visible .ft-name { color: #ec3e12; opacity: 1; }
 .ft-node:hover .ft-marks i.on, .ft-node:focus-visible .ft-marks i.on { background: #ec3e12; }
-@media (prefers-reduced-motion: reduce) { .ft-node:hover .ft-smoke b, .ft-node:focus-visible .ft-smoke b { transition: none !important; } .ft-icon i, .ft-node:hover .ft-icon i { transform: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .ft-node:hover .ft-smoke b, html[data-motion="auto"] .ft-node:focus-visible .ft-smoke b { transition: none !important; } html[data-motion="auto"] .ft-icon i, html[data-motion="auto"] .ft-node:hover .ft-icon i { transform: none; } }
+html[data-motion="reduced"] .ft-node:hover .ft-smoke b, html[data-motion="reduced"] .ft-node:focus-visible .ft-smoke b { transition: none !important; } html[data-motion="reduced"] .ft-icon i, html[data-motion="reduced"] .ft-node:hover .ft-icon i { transform: none; }
 .ft-marks { display: flex; gap: 3px; }
 .ft-marks i { width: 6px; height: 6px; border-radius: 50%; background: rgba(240, 190, 60, .25); }
 .ft-marks i.on { background: #f2c033; }
@@ -1533,6 +1537,19 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .cal-next-autumn.top { animation-name: cal-next-autumn-top; } .cal-next-autumn.bottom { animation-name: cal-next-autumn-bottom; }
 @keyframes cal-next-autumn-top { 0%, 50% { background-image: url(/img/calendar/next-autumn-top-a.png); } 25% { background-image: url(/img/calendar/next-autumn-top-b.png); }
   75% { background-image: url(/img/calendar/next-autumn-top-c.png); } }
+/* (a11y pass) With motion turned down the season art holds its first picture (it changed every second, always). */
+html[data-motion="reduced"] .cal-deco-summer, html[data-motion="reduced"] .cal-deco-autumn, html[data-motion="reduced"] .cal-next-deco { animation: none; }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .cal-deco-summer, html[data-motion="auto"] .cal-deco-autumn, html[data-motion="auto"] .cal-next-deco { animation: none; } }
+html[data-motion="reduced"] .cal-deco-summer { background-image: url(/img/calendar/deco-summer-0.png); }
+html[data-motion="reduced"] .cal-deco-autumn { background-image: url(/img/calendar/deco-autumn-0.png); }
+html[data-motion="reduced"] .cal-next-autumn.top { background-image: url(/img/calendar/next-autumn-top-a.png); }
+html[data-motion="reduced"] .cal-next-autumn.bottom { background-image: url(/img/calendar/next-autumn-bottom-a.png); }
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion="auto"] .cal-deco-summer { background-image: url(/img/calendar/deco-summer-0.png); }
+  html[data-motion="auto"] .cal-deco-autumn { background-image: url(/img/calendar/deco-autumn-0.png); }
+  html[data-motion="auto"] .cal-next-autumn.top { background-image: url(/img/calendar/next-autumn-top-a.png); }
+  html[data-motion="auto"] .cal-next-autumn.bottom { background-image: url(/img/calendar/next-autumn-bottom-a.png); }
+}
 @keyframes cal-next-autumn-bottom { 0%, 50% { background-image: url(/img/calendar/next-autumn-bottom-a.png); } 25% { background-image: url(/img/calendar/next-autumn-bottom-b.png); }
   75% { background-image: url(/img/calendar/next-autumn-bottom-c.png); } }
 .cal-next-name, .cal-next-left, .cal-next-done, .cal-next-line, .cal-next-ready { position: absolute; left: 0; width: 500px; text-align: center; line-height: 1; }
@@ -2322,7 +2339,8 @@ button.gh-btn:hover { color: #fff; }
 .gm-rc-frame, .gm-rc-ice { position: absolute; left: 0; top: 0; width: 310px; height: 100%; pointer-events: none; }
 .gm-rc-ice { animation: gm-rc-ice 4.5s ease-in-out infinite alternate; }
 @keyframes gm-rc-ice { from { filter: brightness(.9); } to { filter: brightness(1.2) saturate(1.15); } }
-@media (prefers-reduced-motion: reduce) { .gm-rc-ice { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .gm-rc-ice { animation: none; } }
+html[data-motion="reduced"] .gm-rc-ice { animation: none; }
 .gm-rc-win { position: absolute; left: 41px; top: 41px; width: 230px; height: 281px; overflow: hidden; background: linear-gradient(180deg, rgb(42, 33, 64) 0%, rgb(27, 21, 40) 55%, rgb(18, 14, 27) 100%); }
 .gm-rc-compact .gm-rc-win { top: 27px; height: 77px; }
 .gm-rc-art { position: absolute; left: 0; top: 0; width: 100%; height: 66%; object-fit: cover; opacity: .45; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
@@ -2609,6 +2627,7 @@ html[data-taskbar="top"] .desk-toasts { top: 56px; bottom: auto; }
 .desk-toast { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 300px; padding: 10px 12px; text-align: left; background: var(--panel-solid); color: var(--text); border: 1px solid var(--accent); border-radius: min(var(--radius), 10px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); animation: desk-toast-in .2s ease-out; }
 @keyframes desk-toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 html[data-motion="reduced"] .desk-toast { animation: none; }
+@media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .desk-toast { animation: none; } }
 .desk-wp-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .desk-wp-pick { position: relative; width: 150px; height: 90px; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; align-items: flex-end; padding: 0; }
 .desk-wp-pick span { width: 100%; padding: 3px 6px; background: rgba(0, 0, 0, .55); color: #fff; font-size: var(--fs-0); text-align: left; }
