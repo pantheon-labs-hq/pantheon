@@ -3704,32 +3704,23 @@ function Set-PantheonLedgerKept {
     # After an account's ledger was worked out the whole way: when nothing was written, a record of what that went
     # by is made for the call's end to keep; otherwise the account's record is forgotten. -None: the account had no
     # session. Never throws: without a record the next call works the account out again.
-    # -Written (2026-12-19): called again once the lines it wrote are in place (-Lines: those lines, as they will be read
-    # back). The record is then made from them: the next working-out goes by the same sessions, snapshots and boosters
-    # and finds the lines it wrote, so it writes nothing (the test suite's both-ways compare works it out anyway and
-    # tells when it would write; Test-Pantheon.ps1 also runs made-up sequences that way). Until that day the record
-    # was left out after a write, and the next reading worked the ledger out the whole way again to find nothing to
-    # write: two whole working-outs at the end of every mission and after every new snapshot.
-    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None, [switch]$Written)
+    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None)
     $path = $null
     try {
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
         $Call.records[$path] = $null
-        if ($Written) { $Changed = $false }
-        else {
-            [void]$Call.did.Add('whole')
-            if ($Call.compare -and $null -ne $Call.expect) {
-                # the test suite: the kept answer said "nothing to write, this many missions"; the whole way has just been gone
-                $what = $null
-                if ($None) { if ([int]$Call.expect -ne 0) { $what = 'the kept answer told of missions, the whole way found no session' } }
-                elseif ($Changed) { $what = 'the kept answer said nothing to write, the whole way wrote' }
-                elseif ([int]$Call.expect -ne $Count) { $what = "the kept answer said $([int]$Call.expect) missions, the whole way $Count" }
-                [System.Threading.Monitor]::Enter($Call.compare)
-                try {
-                    $Call.compare['ledgerCompared'] = [int]$Call.compare['ledgerCompared'] + 1
-                    if ($what) { [void]$Call.compare['different'].Add('the mission ledger: ' + $what) }
-                } finally { [System.Threading.Monitor]::Exit($Call.compare) }
-            }
+        [void]$Call.did.Add('whole')
+        if ($Call.compare -and $null -ne $Call.expect) {
+            # the test suite: the kept answer said "nothing to write, this many missions"; the whole way has just been gone
+            $what = $null
+            if ($None) { if ([int]$Call.expect -ne 0) { $what = 'the kept answer told of missions, the whole way found no session' } }
+            elseif ($Changed) { $what = 'the kept answer said nothing to write, the whole way wrote' }
+            elseif ([int]$Call.expect -ne $Count) { $what = "the kept answer said $([int]$Call.expect) missions, the whole way $Count" }
+            [System.Threading.Monitor]::Enter($Call.compare)
+            try {
+                $Call.compare['ledgerCompared'] = [int]$Call.compare['ledgerCompared'] + 1
+                if ($what) { [void]$Call.compare['different'].Add('the mission ledger: ' + $what) }
+            } finally { [System.Threading.Monitor]::Exit($Call.compare) }
         }
         if ($Changed) { return }
         if (-not (Test-PantheonEeErrorMark -Mark $Call.errors)) { return }   # an error on the way, caught or not: no record
@@ -4039,11 +4030,6 @@ function Update-PantheonMissionLedger {
             $lines = @(@($byId.Keys | ForEach-Object { [pscustomobject]@{ mission = $objs[$_]; line = $byId[$_] } }) | Sort-Object { [long]$_.mission.startedAt } | ForEach-Object { $_.line })
             # (2026-12-15) in one step; throws, the ledger as it was, when that cannot be done
             Save-PantheonMissionLedgerText -Path $path -Text (($lines -join "`n") + "`n")
-            # kept answer (2026-12-19): the record made from the lines just written, as reading the file back gives them
-            # (no line holds a line break of its own, so they are those very lines; otherwise no record)
-            if ($call -and @($lines | Where-Object { ([string]$_).IndexOfAny([char[]]@(13, 10)) -ge 0 }).Count -eq 0) {
-                Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines ([string[]]@($lines)) -Count $byId.Count -Waiting $waiting -Written
-            }
         }
         # what the next working-out may leave as it was (never with -Whole)
         if (-not $Whole) { Set-PantheonLedgerRows -Path $path -ById $byId -Objs $objs -StandIns $standIns -RecOf $recOf -ReadLine $readLine -NowMs $nowRows -Kept $rowsKept }

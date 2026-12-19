@@ -9164,10 +9164,9 @@ try {
     try {
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
         $lkR1 = & $lkRound -Fresh; $lkR2 = & $lkRound -Fresh; $lkR3 = & $lkRound -Fresh
-        # (2026-12-19) a call that wrote leaves a record too, made from the lines it wrote: the second call is kept
-        Test-Check 'Ledger kept: the new way and the old way write the same ledger file; a call leaves a record (from the lines it wrote, when it wrote), and the next call is answered from it (the same count, nothing worked out)' {
+        Test-Check 'Ledger kept: the new way and the old way write the same ledger file; a call that wrote nothing leaves a record, and the next call is answered from it (the same count, nothing worked out)' {
             $lkR1.same -and $lkR1.did -eq 'whole' -and $lkR1.why -eq 'no record' -and $lkR1.count -eq 2 -and $lkR1.text -match '"confidence":"full"' -and $lkR1.text -notmatch 'no-snapshot|shared-window' -and
-            $lkR2.same -and $lkR2.did -eq 'kept' -and $lkR2.why -eq '' -and $lkR2.count -eq 2 -and $lkR2.text -ceq $lkR1.text -and $lkR3.same -and $lkR3.did -eq 'kept' -and $lkR3.why -eq '' -and $lkR3.count -eq 2 -and $lkR3.text -ceq $lkR1.text }
+            $lkR2.same -and $lkR2.did -eq 'whole' -and $lkR2.why -eq 'no record' -and $lkR2.text -ceq $lkR1.text -and $lkR3.same -and $lkR3.did -eq 'kept' -and $lkR3.why -eq '' -and $lkR3.count -eq 2 -and $lkR3.text -ceq $lkR1.text }
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
         $lkR4 = & $lkRound -Fresh; $lkR5 = & $lkRound -Fresh
         Test-Check 'Ledger kept: with nothing to write, the second call in a process is already answered from the first call''s record' { $lkR4.same -and $lkR4.did -eq 'whole' -and $lkR4.why -eq 'no record' -and $lkR5.same -and $lkR5.did -eq 'kept' -and $lkR5.count -eq 2 }
@@ -9446,61 +9445,6 @@ try {
         $lrR['reach40'].left -eq 0 -and $lrR['reach40b'].left -eq 0 -and $lrR['reach3b'].left -gt 0 }
     Test-Check 'Ledger rows: with the run''s table the light way is done the whole way too and the two compared, and they were the same' {
         $lrRows1 -ge ($lrRows0 + 1) -and $lrC1[1] -eq $lrC0[1] -and $lrR['checked'].same -and $lrR['checked2'].same }
-    # --- (2026-12-19) The kept answer after a write: the ledger keeps a record made from the lines it has just written,
-    # and the next reading answers from it instead of working the ledger out the whole way again to find nothing to
-    # write. Twenty made-up steps on the same two folders (missions' credits changed in the newest session, an old
-    # record's outcome, a snapshot taken, the clock moved on with one mission's credits, the newest session saved again
-    # as it was). At each: the
-    # ledger written the new way with its kept answers used, and the old way (-Whole) in the other folder, the same to
-    # the byte; then, with the record left by that write, the whole way gone anyway and compared (the run's table): it
-    # writes nothing and the lines stay the same to the byte; then the kept answer used. ---
-    $kwFile = { param([string]$W) [Convert]::ToBase64String([IO.File]::ReadAllBytes((& $lrLedger $W))) }
-    $kwDid = { & $lrMod { @($script:EeLedgerLast.did) -join ',' } }
-    $kwCall = {
-        param([bool]$Use)
-        if ($Use) { $eeBothWays['ledgerSkip'] = $true }
-        try { $n = Update-PantheonMissionLedger -Settings $lrSets['lr-light'] } finally { if ($Use) { $eeBothWays.Remove('ledgerSkip') } }
-        [pscustomobject]@{ n = $n; did = (& $kwDid) }
-    }
-    # a change in the missions' list of a session file (the activities, before it in the file, hold the same fields)
-    $kwInMissions = {
-        param([string]$File, [string]$Pattern, [scriptblock]$To, [int]$Count = -1)
-        $t = [IO.File]::ReadAllText($File, $lkUtf8); $at = $t.IndexOf('"missions":[')
-        [IO.File]::WriteAllText($File, $t.Substring(0, $at) + ([regex]$Pattern).Replace($t.Substring($at), [System.Text.RegularExpressions.MatchEvaluator]$To, $Count), $lkUtf8)
-    }
-    $kwSteps = @(); $kwBad = @()
-    [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
-    & $lrClock $lrNow
-    try {
-        [void](& $kwCall $true); [void](Update-PantheonMissionLedger -Settings $lrSets['lr-whole'] -Whole)
-        for ($kw = 1; $kw -le 20; $kw++) {
-            switch ($kw % 5) {
-                1 { & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[-1].FullName '"creditsReward":\d+' { '"creditsReward":' + (9000 + $kw) } } }
-                2 { & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[0].FullName '"outcome":"(succeeded|failed)"' { param($m) $(if ($m.Groups[1].Value -eq 'failed') { '"outcome":"succeeded"' } else { '"outcome":"failed"' }) } 1 } }
-                3 { & $lrBoth { param($w) [void](Import-PantheonInventory -Settings $lrSets[$w] -Text (& $p2Inv ($lrNow - 3600000 + $kw * 60000) (200 + $kw) (20000 + $kw * 100) (9000 + $kw * 10) 2600 'bbbbbbbbbbbbbbbbbbbb0002') -Source 'aleca') } }
-                4 { & $lrClock ($lrNow + $kw * 3600000); & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[-1].FullName '"creditsReward":\d+' { '"creditsReward":' + (8000 + $kw) } 1 } }
-                0 { & $lrBoth { param($w) [IO.File]::AppendAllText((& $lrSessions $w)[-1].FullName, ' ', $lkUtf8) } }
-            }
-            $before = & $kwFile 'lr-light'
-            $a = & $kwCall $true
-            $wrote = ((& $kwFile 'lr-light') -cne $before)
-            $nW = Update-PantheonMissionLedger -Settings $lrSets['lr-whole'] -Whole
-            if ($a.n -ne $nW -or (& $kwFile 'lr-light') -cne (& $kwFile 'lr-whole')) { $kwBad += "step ${kw}: not the whole way's" }
-            $c0 = & $lkCounts; $lines = & $kwFile 'lr-light'
-            $b = & $kwCall $false
-            $c1 = & $lkCounts
-            if ((& $kwFile 'lr-light') -cne $lines) { $kwBad += "step ${kw}: the whole way after the write wrote" }
-            if ($c1[1] -ne $c0[1]) { $kwBad += "step ${kw}: the kept answer and the whole way differ" }
-            if ($c1[0] -lt ($c0[0] + 1)) { $kwBad += "step ${kw}: no kept answer to compare ($($b.did))" }
-            $c = & $kwCall $true
-            if ($c.did -cne 'kept' -or $c.n -ne $a.n) { $kwBad += "step ${kw}: then $($c.did), $($c.n) missions" }
-            $kwSteps += [pscustomobject]@{ step = $kw; wrote = $wrote; did = $a.did }
-        }
-    } finally { & $lrClock 0 }
-    $kwWrote = @($kwSteps | Where-Object { $_.wrote }).Count
-    Test-Check "The kept answer after a write (2026-12-19): over twenty made-up steps the ledger is the whole way's to the byte, and after each write the whole way gone anyway writes nothing, the lines the same to the byte, and the next call answers from the record ($kwWrote steps wrote)" {
-        if ($kwBad.Count) { throw ($kwBad -join '; ') }
-        $kwSteps.Count -eq 20 -and $kwWrote -ge 8 }
     # --- (2026-12-18, the session-records rework) The page's two big answers, the kept sessions (/api/eelog) and the
     # mission ledger (/api/missions), are put together from each item's JSON, made once and kept with the item (a
     # session, a trade; a ledger line). The same bytes as ConvertTo-Json -Compress -Depth 10 of the whole answer gives:
