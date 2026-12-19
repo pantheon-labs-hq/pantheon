@@ -12559,6 +12559,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'polish pass 3.4: Heimdall''s what-happened list is in time order' {
         ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))).Contains('const events = heimdallNewestFirst(live.events);')
     }
+    # (2026-12-19, polish pass 3.5) Play time under an hour in minutes: Janus's "12 min", the headline's "Time in
+    # missions: 55 min" (stats.tests.js and home-page.tests.js test both), not "0.2 h" or "0 h".
+    Test-Check 'polish pass 3.5: Janus gives play time under an hour in minutes' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\janus.js'))).Contains("return m < 1 ? 'under 1 min' : m + ' min'; }") -and
+            ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\stats.js'))).Contains("Math.round(hours * 60) + ' min');")
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

@@ -179,3 +179,11 @@
     return true;
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 3) Janus's play time: minutes under an hour, hours above (janus.js is loaded before this file).
+(function (T) {
+  T('Janus: play time under an hour in minutes, "under 1 min" for less, hours above', () => {
+    if (typeof janusHours !== 'function') return false;
+    return janusHours(12 * 60000) === '12 min' && janusHours(20000) === 'under 1 min' && janusHours(0) === 'under 1 min' &&
+      janusHours(90 * 60000) === '1.5 h' && janusHours(12 * 3600000) === '12 h';
+  });
+})(window.PantheonTest);

@@ -60,7 +60,7 @@
   T('stats (plan 51): the headline figures, and what a shared file carries: names and totals only, no day or time; a file\'s stats are cleaned when read', () => {
     const st = S.periodStats(src, S.periodOf('week', 0, NOW)), h = S.headline(st), sh = S.shareable(st), text = JSON.stringify(sh);
     const bad = S.cleanShared({ span: 'week', label: '<b>x</b>', figures: [{ key: 'hours', label: 'H', text: '1' }, { key: 'evil', label: 'x', text: 'y' }], frames: ['A', 'B', 'C', 'D'], extra: 1 });
-    return h.map(f => f.key).join() === 'hours,missions,mr,maxed,new,kills,platinum' && h[0].text === '0.9' && h[2].text === '+1' && h[5].text === '4,000'
+    return h.map(f => f.key).join() === 'hours,missions,mr,maxed,new,kills,platinum' && h[0].text === '55 min' && h[0].label === 'Time in missions' && h[2].text === '+1' && h[5].text === '4,000'
       && sh.span === 'week' && sh.label === 'This week' && sh.frames.join() === 'Item f1,Item f2' && !/2026|bestDay|startedAt|day/.test(text)
       && bad.label === 'bx/b' && bad.figures.length === 1 && bad.frames.length === 3 && !('extra' in bad) && S.cleanShared({ span: 'decade' }) === null;
   });
