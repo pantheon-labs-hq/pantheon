@@ -12291,6 +12291,10 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
         $pp.Contains('function ebisuDays(d) { return d >= 10 ? ebisuNumber(Math.round(d)) : String(Math.round(d * 10) / 10); }') -and $pp.Contains("'About ' + ebisuDays(worth / rep.dailyCap)")
     }
+    # (2026-12-19, polish pass 9) "Additional mod config slot for this item", with a capital as every other resource.
+    Test-Check 'polish pass 9: Muninn''s resource names start with a capital' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))).Contains("el('td', {}, capitalFirst(r.name))")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

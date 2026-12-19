@@ -2041,7 +2041,10 @@ function renderMuninn() {
     box.open = true;
     return box;
   };
-  tab.resources.push(listSection('Resources', account.resources, ['Name', 'Count'], r => el('tr', {}, el('td', {}, r.name), el('td', {}, r.count.toLocaleString())), 'Filter resources'));
+  // (2026-12-19, polish pass) A name with a capital first letter: DE's data has a few in small letters ("additional mod
+  // config slot for this item") among a list where every other starts with a capital.
+  const capitalFirst = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+  tab.resources.push(listSection('Resources', account.resources, ['Name', 'Count'], r => el('tr', {}, el('td', {}, capitalFirst(r.name)), el('td', {}, r.count.toLocaleString())), 'Filter resources'));
   // (s57) Mods and Rivens is the game's INVENTORY / MODS screen (app/js/game-mods.js); arcanes, which the game keeps on
   // a screen of their own, are listed under it.
   tab.mods.push(listSection('Arcanes', account.mods.filter(m => m.kind === 'Arcane'), ['Name', 'Copies', 'Best rank'], m => el('tr', {}, el('td', {}, m.name), el('td', {}, String(m.copies)), el('td', {}, String(m.bestRank))), 'Filter arcanes'));
