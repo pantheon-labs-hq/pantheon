@@ -1606,7 +1606,7 @@ function accountBar() {
                     : 'Mission tracking is off. Turn it on to record your missions, play time and trades for Lachesis.';
   if (eeOn && play.reading) eeLine += ' Reading now…';
   const lastSession = (play.sessions || [])[0];
-  if (eeOn && lastSession) eeLine += ' Last session: ' + formatLocal(lastSession.startedAt) + ', ' + (lastSession.missions || []).length + ((lastSession.missions || []).length === 1 ? ' mission' : ' missions') + ', ' + (lastSession.trades || []).length + ((lastSession.trades || []).length === 1 ? ' trade.' : ' trades.');
+  if (eeOn && lastSession) eeLine += ' Last session: ' + formatLocal(lastSession.startedAt) + ', ' + playMissionCount(lastSession) + (playMissionCount(lastSession) === 1 ? ' mission' : ' missions') + ', ' + (lastSession.trades || []).length + ((lastSession.trades || []).length === 1 ? ' trade.' : ' trades.');
   const eeFailed = eeOn && play.lastResult && play.lastResult.ok === false;
   if (eeFailed) eeLine += ' The last read didn\'t work.';
   const eeRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'The game\'s log is EE.log, read only.', title: eeFailed ? 'Details: ' + play.lastResult.problem : null }, eeLine),
@@ -1984,6 +1984,45 @@ function placeLabel(a) {
   return node || a.hub ? PantheonLabels.name(node || a.hub) : '';   // (2026-12-18, labels) a hub or node code as words, never the code
 }
 function spanLabel(ms) { if (ms == null) return '—'; const m = ms / 60000; return m < 1 ? '<1 min' : (m < 60 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h'); }
+// (2026-12-19, the sessions answer split) /api/eelog sends each session without its places (`places`: how many); a
+// session's places are asked for when its table is opened, and kept here while the session's readAt is the same (an
+// older helper still sends them whole, and they are shown from there).
+const playPlacesKept = new Map();   // startedAt -> { readAt, acts }
+// Its missions come as `missionCount` (an older helper sends the missions themselves).
+function playMissionCount(sess) { return sess.missionCount != null ? Number(sess.missionCount) : (sess.missions || []).length; }
+async function playPlacesOf(sess) {
+  const had = playPlacesKept.get(sess.startedAt);
+  if (had && had.readAt === sess.readAt) return had.acts;
+  const meta = currentAccountMeta();
+  const got = await apiKept('/api/eelog/places?session=' + encodeURIComponent(sess.startedAt) + (meta ? '&key=' + meta.key : ''));
+  const acts = (got && got.activities) || [];
+  playPlacesKept.set(sess.startedAt, { readAt: sess.readAt, acts });
+  if (playPlacesKept.size > 12) playPlacesKept.delete(playPlacesKept.keys().next().value);
+  return acts;
+}
+function playPlacesTable(acts) {
+  // (The game's own screen names stay on a hover: they are internal names, s38.)
+  const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'From'), el('th', {}, 'What'), el('th', {}, 'Where'), el('th', {}, 'Mission type'), el('th', {}, 'Time')));
+  for (const a of acts) {
+    const inMission = MISSION_KINDS.includes(a.kind) && a.inMissionMs ? ' (' + spanLabel(a.inMissionMs) + ' in the mission)' : '';
+    const screens = (a.screens || []).slice(0, 3).map(x => x.name).join(', ');
+    t.append(el('tr', { 'aria-description': screens ? 'Screens: ' + screens : '' }, el('td', {}, new Date(a.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('td', {}, KIND_LABEL[a.kind] || a.kind),
+      el('td', {}, placeLabel(a)), el('td', {}, missionTypeLabel(a.missionType)), el('td', {}, spanLabel(a.durationMs) + inMission)));
+  }
+  return el('div', { class: 'table-wrap' }, t);
+}
+function playPlacesBox(sess) {
+  // a closed box per session; opened, it asks for the session's places (once while the session is the same)
+  const n = Number(sess.places) || 0;
+  // (a redraw after a reading shows the rows it had until the new ones come, not "Loading" each ten seconds)
+  const had = playPlacesKept.get(sess.startedAt);
+  const body = el('div', {}, had ? playPlacesTable(had.acts) : el('p', { class: 'dim' }, 'Loading the places\u2026'));
+  const fill = () => playPlacesOf(sess).then(acts => body.replaceChildren(playPlacesTable(acts))).catch(() => body.replaceChildren(el('p', { class: 'dim' }, 'Couldn\'t load the places. Close and open again to try again.')));
+  const box = plainDetails('play.places.' + sess.startedAt, n + (n === 1 ? ' place' : ' places'), body);
+  box.addEventListener('toggle', () => { if (box.open) fill(); });
+  if (box.open) fill();
+  return box;
+}
 function playLogParts() {
   const play = accountPlay || {};
   const out = [el('h2', {}, 'Where you played')];
@@ -1991,17 +2030,8 @@ function playLogParts() {
   const sessions = play.sessions || [];
   if (!sessions.length) { out.push(el('p', { class: 'dim' }, 'No play sessions recorded yet.')); return [el('section', { class: 'section' }, ...out)]; }
   for (const sess of sessions.slice(0, 10)) {
-    const acts = sess.activities || [];
-    // (The game's own screen names stay on a hover: they are internal names, s38.)
-    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'From'), el('th', {}, 'What'), el('th', {}, 'Where'), el('th', {}, 'Mission type'), el('th', {}, 'Time')));
-    for (const a of acts) {
-      const inMission = MISSION_KINDS.includes(a.kind) && a.inMissionMs ? ' (' + spanLabel(a.inMissionMs) + ' in the mission)' : '';
-      const screens = (a.screens || []).slice(0, 3).map(x => x.name).join(', ');
-      t.append(el('tr', { 'aria-description': screens ? 'Screens: ' + screens : '' }, el('td', {}, new Date(a.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('td', {}, KIND_LABEL[a.kind] || a.kind),
-        el('td', {}, placeLabel(a)), el('td', {}, missionTypeLabel(a.missionType)), el('td', {}, spanLabel(a.durationMs) + inMission)));
-    }
-    const kids = [el('h3', { 'aria-description': sess.build ? 'Game build ' + sess.build : '' }, formatLocal(sess.startedAt) + ' · ' + spanLabel((sess.endedAt || sess.startedAt) - sess.startedAt) + ' · ' + (sess.missions || []).length + ((sess.missions || []).length === 1 ? ' mission' : ' missions')),
-      el('div', { class: 'table-wrap' }, t)];
+    const kids = [el('h3', { 'aria-description': sess.build ? 'Game build ' + sess.build : '' }, formatLocal(sess.startedAt) + ' \u00b7 ' + spanLabel((sess.endedAt || sess.startedAt) - sess.startedAt) + ' \u00b7 ' + playMissionCount(sess) + (playMissionCount(sess) === 1 ? ' mission' : ' missions')),
+      Array.isArray(sess.activities) ? playPlacesTable(sess.activities) : playPlacesBox(sess)];
     const trades = sess.trades || [];
     if (trades.length) {
       const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.of ? ' (' + i.of + ')' : '') + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';

@@ -3012,6 +3012,83 @@ function ConvertTo-PantheonEeAnswerJson {
     return $sb.ToString()
 }
 
+# (2026-12-19, the sessions answer split) /api/eelog sent every kept session whole, its places (`activities`) with it:
+# nearly every reading saves the current session, so the page took all twenty again (47 MB on twenty made-up sessions
+# of 2.2 MB) and read it, every ten seconds while playing. Only "Where you played" shows the places; the session's
+# missions are counted on the page (two headings), and the void relics' recent additions read the start and end of each
+# place but the hubs (of the missions when a session has no places). Each session is now sent as its light copy: every
+# field as it was, in its place, but `activities` given as `places` (how many) and `stays`, and `missions` as
+# `missionCount` (how many). `stays` is what the relics read: each place (or, with no places, each mission) but the
+# hubs and nulls, its startedAt, endedAt and outcomeAt; it stands where the places stood (or after the count of
+# missions). One session's places come from /api/eelog/places, when its table is opened. The light copy is made once for
+# a kept session (which stays the same object while its file is the same) and its JSON kept with it, as the session's.
+$script:EeLightOf = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object]]::new()
+
+function Get-PantheonEeSessionLight {
+    # A kept session's light copy (see above); the session itself when it has neither `activities` nor `missions`.
+    param($Session)
+    if ($null -eq $Session) { return $null }
+    $got = $null
+    if ($script:EeLightOf.TryGetValue($Session, [ref]$got)) { return $got }
+    # each field read as it is (not through a function, which would hand an empty list back as nothing and a list of
+    # one as its item)
+    $isDict = $Session -is [System.Collections.IDictionary]
+    $names = @($(if ($isDict) { @($Session.Keys) } else { @($Session.PSObject.Properties | ForEach-Object { $_.Name }) }) | ForEach-Object { [string]$_ })
+    $hasActs = @($names | Where-Object { $_ -ceq 'activities' }).Count -eq 1
+    $hasMissions = @($names | Where-Object { $_ -ceq 'missions' }).Count -eq 1
+    if (-not $hasActs -and -not $hasMissions) { return $Session }
+    # (the values are taken by assignment, never as a block's output, which would unroll a list)
+    $vals = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($n in $names) { if ($isDict) { $vals[$n] = $Session[$n] } else { $vals[$n] = $Session.PSObject.Properties[$n].Value } }
+    # what the relics read: the places, or with none (null or no field) the missions, as `activities || missions` on the page
+    $from = $null
+    if ($hasActs) { $from = $vals['activities'] }
+    if ($null -eq $from -and $hasMissions) { $from = $vals['missions'] }
+    $stays = $null
+    if ($null -ne $from) {
+        $list = [System.Collections.ArrayList]::new()
+        # (each place's fields read in place: a call each cost about 0.4 s on a session of 1,540 places)
+        foreach ($a in @($from)) {
+            if ($null -eq $a) { continue }
+            $k = $null; $s0 = $null; $e0 = $null; $o0 = $null
+            if ($a -is [System.Collections.Generic.Dictionary[string, object]]) {
+                [void]$a.TryGetValue('kind', [ref]$k); [void]$a.TryGetValue('startedAt', [ref]$s0); [void]$a.TryGetValue('endedAt', [ref]$e0); [void]$a.TryGetValue('outcomeAt', [ref]$o0)
+            } else {
+                $k = Get-PantheonEeField $a 'kind'; $s0 = Get-PantheonEeField $a 'startedAt'; $e0 = Get-PantheonEeField $a 'endedAt'; $o0 = Get-PantheonEeField $a 'outcomeAt'
+            }
+            if ([string]$k -ceq 'hub') { continue }
+            [void]$list.Add([ordered]@{ startedAt = $s0; endedAt = $e0; outcomeAt = $o0 })
+        }
+        $stays = $list.ToArray()
+    }
+    $light = [ordered]@{}
+    foreach ($n in $names) {
+        if ($n -ceq 'activities') {
+            $v = $vals[$n]
+            $light['places'] = $(if ($null -eq $v) { 0 } else { @($v).Count })
+            $light['stays'] = $stays
+        } elseif ($n -ceq 'missions') {
+            $v = $vals[$n]
+            $light['missionCount'] = $(if ($null -eq $v) { 0 } else { @($v).Count })
+            if (-not $hasActs) { $light['stays'] = $stays }
+        } else { $light[$n] = $vals[$n] }
+    }
+    $script:EeLightOf.Add($Session, $light)
+    return $light
+}
+
+function Get-PantheonEePlacesJson {
+    # /api/eelog/places' answer for one kept session: {"activities":[...]}, each place's JSON the bytes it had inside the
+    # whole session's (the session and this answer are both made at -Depth 8 from their own top, and the places stand
+    # one field down in each).
+    param($Session)
+    $acts = $null
+    if ($Session -is [System.Collections.Generic.Dictionary[string, object]]) { if ($Session.ContainsKey('activities')) { $acts = $Session['activities'] } }
+    elseif ($Session -is [System.Collections.IDictionary]) { if ($Session.Contains('activities')) { $acts = $Session['activities'] } }
+    elseif ($null -ne $Session) { $p = $Session.PSObject.Properties['activities']; if ($p) { $acts = $p.Value } }
+    return (ConvertTo-Json -InputObject ([ordered]@{ activities = $acts }) -Compress -Depth 8)
+}
+
 function Get-PantheonMissionsJson {
     # /api/missions' answer: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as ConvertTo-Json
     # -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same line the
@@ -4087,4 +4164,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

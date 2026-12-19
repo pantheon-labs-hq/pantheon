@@ -5403,7 +5403,28 @@ info={
     [void](Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST' -Headers $auth)
     $eeOn = $null
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $eeOn = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json; if (@($eeOn.sessions).Count -ge 1 -and -not $eeOn.reading) { break } }
-    Test-Check 'EE.log on: the session is read in the background and belongs to the account by its display name' { $eeOn.setting -eq 'on' -and $eeOn.found -and @($eeOn.sessions).Count -eq 1 -and @($eeOn.sessions[0].activities).Count -eq 7 -and @($eeOn.sessions[0].trades).Count -eq 2 }
+    Test-Check 'EE.log on: the session is read in the background and belongs to the account by its display name' { $eeOn.setting -eq 'on' -and $eeOn.found -and @($eeOn.sessions).Count -eq 1 -and $eeOn.sessions[0].places -eq 7 -and @($eeOn.sessions[0].trades).Count -eq 2 }
+    # (2026-12-19, the sessions answer split) /api/eelog sends each session without its places and missions: `places`
+    # and `missionCount` say how many, `stays` gives each place but the hubs with its startedAt, endedAt and outcomeAt
+    # (what the void relics read). One
+    # session's places come from /api/eelog/places, the same bytes they had inside the session's own JSON; kept and
+    # tagged as /api/eelog is, with the same token check.
+    $spMod = (Get-Command Get-PantheonEePlacesJson).Module
+    $spFile = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })
+    $spSess = $(if ($spFile.Count) { & $spMod { param($p) Read-PantheonEeSessionFile -Path $p } $spFile[0].FullName })
+    $spStart = [string]$eeOn.sessions[0].startedAt
+    $spA = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers $auth
+    $spB = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers ($auth + @{ 'If-None-Match' = [string]$spA.Headers['ETag'] })
+    $spFullJson = ConvertTo-Json -InputObject $spSess -Compress -Depth 8
+    $spInner = $(if ($spA.Body) { $spA.Body.Substring(1, $spA.Body.Length - 2) } else { 'none' })
+    $spWhole = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body
+    Test-Check 'The sessions answer split (2026-12-19): /api/eelog sends no places or missions but their counts and the non-hub stays; /api/eelog/places gives one session''s places, the bytes they had in the session''s JSON, tagged (304 when unchanged), refused without the token, for another account, or for no such session' {
+        $spSess -and $spA.Status -eq 200 -and @(($spA.Body | ConvertFrom-Json).activities).Count -eq 7 -and $spA.Body -ceq (Get-PantheonEePlacesJson -Session $spSess) -and $spFullJson.Contains(',' + $spInner + ',') -and
+            $spB.Status -eq 304 -and $spWhole -notmatch '"activities"|"missions"' -and $eeOn.sessions[0].missionCount -eq @($spSess['missions']).Count -and @($eeOn.sessions[0].stays).Count -eq @(($spA.Body | ConvertFrom-Json).activities | Where-Object { $_.kind -ne 'hub' }).Count -and
+            (Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart").Status -eq 401 -and
+            (Invoke-TestRequest -Path "/api/eelog/places?key=$key1&session=$spStart" -Headers $auth).Status -eq 404 -and
+            (Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=12345" -Headers $auth).Status -eq 404 -and
+            (Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=x" -Headers $auth).Status -eq 400 }
     Test-Check 'EE.log: sessions are stored under the data folder, without chat or other players'' names (a trade partner''s name is kept, 2026-12-12)' { $sf = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json'); $raw = $(if ($sf.Count) { Get-Content $sf[0].FullName -Raw } else { '' }); $sf.Count -eq 1 -and $raw -notmatch 'SomeOtherPlayer|hello there' -and $raw -match 'SomeTrader' }
     Test-Check 'EE.log: another account (no matching display name) gets no sessions' { @(((Invoke-TestRequest -Path "/api/eelog?key=$key1" -Headers $auth).Body | ConvertFrom-Json).sessions).Count -eq 0 }
     Test-Check 'EE.log routes need the token' { (Invoke-TestRequest -Path '/api/eelog').Status -eq 401 -and (Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST').Status -eq 401 }
@@ -9476,6 +9497,58 @@ try {
     $ajLed += & $ajCmp $ajKey 0; $ajLed += & $ajCmp ('cd' * 32) 0; $ajLed += & $ajCmp 'not a key' 0
     Test-Check 'The page''s answers (2026-12-18, the session-records rework): the mission ledger''s answer put together from each line''s kept JSON is ConvertTo-Json''s answer to the byte (odd lines, the same start, limits, a line added, no ledger, no key)' {
         $ajLed.Count -eq 8 -and @($ajLed | Where-Object { $_ -ne $true }).Count -eq 0 }
+    # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
+    # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
+    # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that
+    # nothing else changed: the light copy's JSON with those fields put back (the places as /api/eelog/places gives
+    # them, the missions as they were) is the session's own JSON to the byte. On made-up sessions of each kind the
+    # helper keeps (the dictionary a session file is read into, an ordered one, an object), places first, between or
+    # last, empty, null, missing, with nulls and hubs among them, one nested past the depth's cut-off, and missions
+    # alone, empty or null. Kept: the same object again. ---
+    $slDeep = [ordered]@{ kind = 'mission'; startedAt = 9; screens = @([ordered]@{ a = [ordered]@{ b = [ordered]@{ c = [ordered]@{ d = [ordered]@{ e = [ordered]@{ f = [ordered]@{ g = 'past the cut' } } } } } } }) }
+    $slActs = @([ordered]@{ kind = 'hub'; startedAt = 1; endedAt = 2 }, $null, [ordered]@{ kind = 'mission'; startedAt = 3; outcomeAt = 4; name = "Made-up `"node`"" }, [pscustomobject]@{ kind = 'relay'; startedAt = 5; endedAt = 6 }, $slDeep)
+    $slGen = [System.Collections.Generic.Dictionary[string, object]]::new(); $slGen['source'] = 'eelog'; $slGen['readAt'] = 7; $slGen['activities'] = $slActs; $slGen['missions'] = @($slActs[2], $slDeep); $slGen['trades'] = @()
+    $slSessions = @($slGen,
+        [ordered]@{ activities = @([ordered]@{ kind = 'hub'; startedAt = 1 }); startedAt = 1 },
+        [ordered]@{ startedAt = 2; build = 'made-up'; activities = @() },
+        [pscustomobject]@{ startedAt = 3; missions = @(); activities = $null },
+        [pscustomobject]@{ startedAt = 4; activities = @([pscustomobject]@{ kind = 'mission'; startedAt = 8; endedAt = 9 }) },
+        [ordered]@{ startedAt = 5; missions = @() },
+        [ordered]@{ startedAt = 6; missions = $null; x = 1 },
+        [ordered]@{ startedAt = 7; trades = @() },
+        [pscustomobject]@{ missions = @([ordered]@{ kind = 'hub'; startedAt = 1 }, [ordered]@{ kind = 'mission'; startedAt = 2; endedAt = 3 }); startedAt = 8 })
+    $slInner = { param($name, $value) $j = ConvertTo-Json -InputObject ([ordered]@{ $name = $value }) -Compress -Depth 8; $j.Substring(1, $j.Length - 2) }
+    $slField = { param($s, $n) if ($s -is [System.Collections.IDictionary]) { , $s[$n] } else { , $s.PSObject.Properties[$n].Value } }
+    $slStays = { param($l) if ($null -eq $l['stays']) { 'null' } else { ConvertTo-Json -InputObject $l['stays'] -Compress -Depth 7 } }
+    $slBack = foreach ($s in $slSessions) {
+        $l = Get-PantheonEeSessionLight -Session $s
+        $lj = ConvertTo-Json -InputObject $l -Compress -Depth 8
+        $fj = ConvertTo-Json -InputObject $s -Compress -Depth 8
+        if ([object]::ReferenceEquals($l, $s)) { $fj -notmatch '"activities"|"missions"'; continue }
+        $back = $lj; $ok = $true
+        if ($l.Contains('places')) {
+            $pj = Get-PantheonEePlacesJson -Session $s
+            $was = '"places":' + $l['places'] + ',"stays":' + (& $slStays $l)
+            $at = $back.IndexOf($was, [StringComparison]::Ordinal); $ok = $ok -and $at -ge 0 -and $at -eq $back.LastIndexOf($was, [StringComparison]::Ordinal) -and $pj.Substring(1, $pj.Length - 2) -ceq (& $slInner 'activities' (& $slField $s 'activities'))
+            if ($at -ge 0) { $back = $back.Remove($at, $was.Length).Insert($at, $pj.Substring(1, $pj.Length - 2)) }
+        }
+        if ($l.Contains('missionCount')) {
+            $was = '"missionCount":' + $l['missionCount'] + $(if ($l.Contains('places')) { '' } else { ',"stays":' + (& $slStays $l) })
+            $at = $back.IndexOf($was, [StringComparison]::Ordinal); $ok = $ok -and $at -ge 0 -and $at -eq $back.LastIndexOf($was, [StringComparison]::Ordinal)
+            if ($at -ge 0) { $back = $back.Remove($at, $was.Length).Insert($at, (& $slInner 'missions' (& $slField $s 'missions'))) }
+        }
+        $ok -and $back -ceq $fj -and [object]::ReferenceEquals($l, (Get-PantheonEeSessionLight -Session $s)) -and $lj -notmatch '"activities"|"missions"'
+    }
+    $slOne = Get-PantheonEeSessionLight -Session $slGen
+    $slJ = { param($i) ConvertTo-Json -InputObject (Get-PantheonEeSessionLight -Session $slSessions[$i]) -Compress }
+    Test-Check 'The sessions answer split (2026-12-19): a session''s light copy with its places and missions put back is the session''s JSON to the byte (each kind of session; places first, between, last, empty, null, missing; missions alone, empty, null; past the depth''s cut-off); kept; the stays are the places (else the missions) but the hubs and nulls' {
+        @($slBack).Count -eq 9 -and @($slBack | Where-Object { $_ -ne $true }).Count -eq 0 -and $slOne['places'] -eq 5 -and $slOne['missionCount'] -eq 2 -and @($slOne['stays']).Count -eq 3 -and
+            (@($slOne['stays'] | ForEach-Object { [string]$_.startedAt + '/' + [string]$_.endedAt + '/' + [string]$_.outcomeAt }) -join ' ') -eq '3//4 5/6/ 9//' -and
+            (& $slJ 2) -ceq '{"startedAt":2,"build":"made-up","places":0,"stays":[]}' -and
+            (& $slJ 3) -ceq '{"startedAt":3,"missionCount":0,"places":0,"stays":[]}' -and
+            (& $slJ 5) -ceq '{"startedAt":5,"missionCount":0,"stays":[]}' -and
+            (& $slJ 6) -ceq '{"startedAt":6,"missionCount":0,"stays":null,"x":1}' -and
+            (& $slJ 8) -ceq '{"missionCount":2,"stays":[{"startedAt":2,"endedAt":3,"outcomeAt":null}],"startedAt":8}' }
     # --- (2026-12-18) The reading after a mission. The ledger's working-out no longer redoes what it did before: what
     # it takes from a kept session is made once for the file's bytes (its digest, New-PantheonEeSessionDigest), each
     # window's count once, a stored line taken apart once, the fields kept laid on in one Add-Member, a check set by a

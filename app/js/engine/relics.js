@@ -114,7 +114,9 @@
   //   'vendor'  purchases, and no mission or trade;  'mission'  missions, no purchase or trade;
   //   'trade'   a trade only;  'mixed'  more than one of those;  'unknown'  the log saw nothing (or was not read then).
   // A syndicate or Steel Path relic pack is three cards, each a relic or Aya (seen in the game, 2026-12-09), so a vendor batch of packs says whether every card is accounted for.
-  // history: newest or oldest first, any order. play: { purchases, sessions: [{ missions|activities, trades }] } or null.
+  // history: newest or oldest first, any order. play: { purchases, sessions: [{ missions|activities|stays, trades }] } or null.
+  // (2026-12-19) /api/eelog sends `stays` for `activities` and `missions`: each place (with none, each mission) but the
+  // hubs, its startedAt, endedAt and outcomeAt.
   // opts: { row(id) -> catalogue row }. Returns batches newest first:
   //   { at, from, source, relics: [{ id, count }], relicCount, aya, purchases, packs, cards, complete }.
   const AYA = '/Lotus/Types/Items/MiscItems/SchismKey';
@@ -125,7 +127,7 @@
     const buys = ((play && play.purchases) || []).filter(p => p && p.outcome === 'done');
     const missions = [], trades = [];
     for (const s of (play && play.sessions) || []) {
-      for (const m of (s.activities || s.missions || [])) if (m && m.kind !== 'hub' && m.startedAt) missions.push({ from: Number(m.startedAt), to: Number(m.endedAt || m.outcomeAt || m.startedAt) });
+      for (const m of (s.activities || s.stays || s.missions || [])) if (m && m.kind !== 'hub' && m.startedAt) missions.push({ from: Number(m.startedAt), to: Number(m.endedAt || m.outcomeAt || m.startedAt) });
       for (const t of (s.trades || [])) if (t && t.outcome !== 'failed' && t.at) trades.push(Number(t.doneAt || t.at));
     }
     const logFrom = Math.min(Infinity, ...((play && play.sessions) || []).map(s => Number(s.startedAt) || Infinity));
