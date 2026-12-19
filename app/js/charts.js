@@ -112,10 +112,12 @@
     const colourOf = name => seriesColour(names.indexOf(name) < SERIES ? names.indexOf(name) : -1);
     const totals = rows.map(r => (r.parts || []).reduce((s, p) => s + Math.max(0, num(p.value)), 0)), top = Math.max(0, ...totals);
     const box = el('div', { class: 'ch ch-bars ch-stacks', role: 'table', 'aria-label': o.label || 'Stacked bar chart' });
+    // (a11y pass) A row's track is a cell that says each part's value: they were only in the picture's own tips, which a
+    // screen reader does not reach (the row said its total alone).
     rows.forEach((r, i) => {
       let at = 0;
       const parts = (r.parts || []).filter(p => num(p.value) > 0).map(p => { const share = top ? num(p.value) / top : 0, start = at; at += share; return { label: p.label, value: num(p.value), start, share, colour: colourOf(p.label), unit: o.unit }; });
-      box.append(el('div', { class: 'ch-row', role: 'row' }, el('span', { class: 'ch-label', role: 'cell' }, r.label), el('span', { class: 'ch-track' }, stackSvg(parts, 12)), el('b', { class: 'ch-value', role: 'cell' }, fmtValue(totals[i], o.unit))));
+      box.append(el('div', { class: 'ch-row', role: 'row' }, el('span', { class: 'ch-label', role: 'cell' }, r.label), el('span', { class: 'ch-track', role: 'cell', 'aria-label': parts.map(p => p.label + ' ' + fmtValue(p.value, o.unit)).join(', ') || 'none', title: parts.map(p => p.label + ': ' + fmtValue(p.value, o.unit)).join('\n') || null }, stackSvg(parts, 12)), el('b', { class: 'ch-value', role: 'cell' }, fmtValue(totals[i], o.unit))));
     });
     box.append(el('div', { class: 'ch-legend' }, ...names.map(n => el('span', { class: 'ch-key' }, swatch(colourOf(n)), el('span', {}, n)))));
     return box;

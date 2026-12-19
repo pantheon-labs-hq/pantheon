@@ -257,4 +257,12 @@
     if (said !== '1 of 4 parts in hand, 1 in the Foundry, 2 missing') throw new Error(said);
     return /\.today-parts i\.building \{ background: repeating-linear-gradient/.test(css) && /\.today-parts i \{[^}]*box-shadow: inset 0 0 0 1px/.test(css);
   });
+
+  // Stacked bars (Muninn's "What you own, mastered and not", "Missions by type"): each part's value was only in a tip
+  // inside a picture hidden from screen readers, which heard the row's total alone.
+  T('a stacked bar row says each part\'s value', () => {
+    const box = PantheonCharts.stackedBars([{ label: 'Made-up row', parts: [{ label: 'Mastered', value: 7 }, { label: 'Not mastered', value: 3 }] }], { label: 'Made up' });
+    const cell = box.querySelector('.ch-track');
+    return cell.getAttribute('role') === 'cell' && cell.getAttribute('aria-label') === 'Mastered 7, Not mastered 3';
+  });
 })(window.PantheonTest);
