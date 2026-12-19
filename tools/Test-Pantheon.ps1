@@ -2231,6 +2231,18 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $g.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150, 152, 158))), 100, 20, 60, 120); $g.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150, 152, 158))), 40, 20, 2, 120); $g.Dispose()
     $trLm = New-Object Pantheon.TrailMatcher; $trLm.Step = 1; $trLm.Ridge = 2; $trLm.RidgeK = 2; $trLm.OuterRadius = 79; $trLp = $trLm.Prepare($trLn, 80, 80); $trLn.Dispose()
     Test-Check 'movement trail (2026-12-18): a thin bright line is a map outline, a bright block''s edge is not' { $trLp.Hp[80 * 160 + 40] -ge 50 -and $trLp.Hp[80 * 160 + 100] -le 0.5 -and $trLp.Hp[80 * 160 + 99] -le 0.5 }
+    # (2026-12-19, the tuning set's Zariman and Perita clips) A faint match or one over a mostly masked crop is a fix only
+    # when it is clearly right otherwise (ratio, coverage or strength, lead); the plain bars stay for the rest.
+    $trBar = New-Object Pantheon.TrailMatcher; $trBk = New-Object Pantheon.TrailTracker; $trBk.Configure($trBar)
+    $trBars = @(
+        $trBar.Refuse(3.0, 12.0, 0.90, 0.20, $false), $trBar.Refuse(3.0, 12.0, 0.90, 0.05, $false), $trBar.Refuse(3.0, 10.0, 0.90, 0.20, $false),
+        $trBar.Refuse(6.0, 25.0, 0.25, 0.30, $false), $trBar.Refuse(3.0, 25.0, 0.25, 0.30, $false), $trBar.Refuse(6.0, 25.0, 0.20, 0.30, $false),
+        $trBar.Refuse(3.0, 20.0, 0.80, 0.20, $false), $trBar.Refuse(2.0, 20.0, 0.80, 0.20, $false))
+    $trBar.FaintStrength = 0; $trBar.ThinCoverage = 0; $trBarsOff = @($trBar.Refuse(3.0, 12.0, 0.90, 0.20, $false), $trBar.Refuse(6.0, 25.0, 0.25, 0.30, $false))
+    Test-Check 'movement trail (2026-12-19): a faint match or one over a mostly masked crop is a fix only when ratio, coverage and lead are all clearly good' {
+        $s = @($trBars + $trBarsOff | ForEach-Object { if ($_) { ($_ -split ' \(')[0] } else { 'fix' } }) -join ', '
+        $ok = $s -eq 'fix, faint map, faint map, fix, little known map, little known map, fix, weak match, faint map, little known map'
+        if (-not $ok) { Write-Host "    $s" }; $ok }
     # The same through the reader's own thread (Pantheon.Trail.psm1, PANTHEON_TRAIL_FRAMES: made-up crops from a folder,
     # never the screen): the arrival scene's sky first, then the walk, 200 ms apart. The sky starts no map; the walk is found.
     $trRf = Join-Path $env:TEMP ('pantheon-trail-frames-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Path $trRf)
