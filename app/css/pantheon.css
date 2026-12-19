@@ -1087,6 +1087,7 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .clock-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--tab-radius); }
 .clock-card .clock-dial, .clock-dial-none { flex: none; width: 56px; height: 56px; }
 .clock-dial-none { border: 2px dashed var(--line); border-radius: 50%; opacity: 0.5; }
+.clock-dial-none.clock-dial-64 { width: 64px; height: 64px; }
 .clock-where { font-size: var(--fs-0); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
 .clock-state { font-size: 1.15em; font-weight: 600; color: var(--accent); }
 /* Norns's timeline at a glance. */

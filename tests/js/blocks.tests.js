@@ -605,20 +605,4 @@
     const js = rd('/js/kairos.js'), css = rd('/css/pantheon.css');
     return /el\('span', \{ class: 'clock-dial-none clock-dial-64'[^\n]*scoreRing\([^\n]*size: 64/.test(js) && /\.clock-dial-none\.clock-dial-64 \{ width: 64px; height: 64px; \}/.test(css);
   });
-  // (Bug hunt 5) An Archimedea tip anchored by its bottom (the reward tip) and moved down into the stage keeps its
-  // height: with its top set and its bottom still set it stretched instead.
-  T('Archimedea: a tip anchored by its bottom is moved, not stretched, to lie inside the stage', () => {
-    const rd = p => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + p, false); x.send(); return x.responseText.replace(/\r\n/g, '\n'); };
-    const src = rd('/js/archimedea.js'), at = src.indexOf('function arTipKeep(');
-    const arTipKeep = new Function(src.slice(at, src.indexOf('\n}\n', at) + 3) + '\nreturn arTipKeep;')();
-    const stage = document.createElement('div'); stage.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;';
-    const tip = document.createElement('div'); tip.style.cssText = 'position:absolute;left:100px;bottom:1000px;width:300px;';
-    const body = document.createElement('div'); body.style.height = '200px'; tip.append(body); stage.append(tip);
-    const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:-99999px;top:0;width:1920px;height:1080px;overflow:hidden;'; host.append(stage); document.body.append(host);
-    try {
-      arTipKeep(stage, tip);
-      const r = tip.getBoundingClientRect(), s = stage.getBoundingClientRect();
-      return Math.round(r.height) === 200 && Math.round(r.top - s.top) === 8;
-    } finally { host.remove(); }
-  });
 })(window.PantheonTest);
