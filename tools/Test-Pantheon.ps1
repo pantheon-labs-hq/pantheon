@@ -6018,10 +6018,11 @@ info={
         $p2.kind -eq 'mission' -and $p2.state -eq 'ended' -and $p2.outcome -eq 'succeeded' -and $p2.steelPath -and $p2.blackRain.starts -eq 2 -and
         (@($p2.screens | Where-Object { $_.name -eq 'EndOfMatch' }).count -eq 1) -and $v2.activity.kind -eq 'hub' -and $v2.caughtUp -and -not $v2.writing -and
         -not (@($v2.events).text -match 'half a li') }
+    $v2NewLogs = [int]$lv.newLogs   # (2026-12-19) the lines added to the log were no new log (the shorter one below is)
     [IO.File]::WriteAllText($liveLog, "0.500 Sys [Diag]: Current time: Thu Dec 10 20:00:00 2026 [UTC: Fri Dec 11 03:00:00 2026]`n", (New-Object Text.UTF8Encoding($false)))
     [void](Update-PantheonLiveFile -Live $lv)
     $v3 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
-    Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
+    Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { [int]$lv.newLogs -eq 1 -and -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
     # (Bug hunt 8) A character cut by the end of a read is read whole with the rest: a made-up name with a platform icon
     # (U+E000, 3 bytes) and an emoji (4 bytes), the log written up to each byte of them in turn.
     $u8Log = $liveLog + '.u8'
@@ -6037,6 +6038,29 @@ info={
     })
     Remove-Item -LiteralPath $u8Log -ErrorAction SilentlyContinue
     Test-Check "Live (bug hunt 8): a character cut by the end of a read is read whole, not as two replacement characters (cut at bytes: $(@($u8Bad) -join ','))" { $u8Bad.Count -eq 0 }
+    # (2026-12-19) A new game's log already longer than the old one was read: told by its first bytes, read from its
+    # start, nothing of the old game carried over. The old log is the made-up mission above (read whole), the new one
+    # another game's start and enough made-up lines to be longer; then lines added to the new log are read on as before.
+    $nlLog = $liveLog + '.new'
+    [IO.File]::WriteAllText($nlLog, (($liveA -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+    $nl = New-PantheonLiveState -Path $nlLog
+    [void](Update-PantheonLiveFile -Live $nl)
+    $nlOld = Get-PantheonLiveView -Live $nl -NowMs 1797013000000
+    $nlRead = $nl.offset
+    $nlNew = @('0.500 Sys [Diag]: Current time: Sat Dec 12 01:00:00 2026 [UTC: Sat Dec 12 09:00:00 2026]', '0.600 Sys [Diag]: Build Label: 2026.12.11.10.00 / 1 2 3') +
+        @(1..60 | ForEach-Object { "$_.000 Sys [Info]: Made-up line $_ of a new game's log" })
+    [IO.File]::WriteAllText($nlLog, (($nlNew -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+    $nlLonger = (Get-Item -LiteralPath $nlLog).Length -gt $nlRead
+    [void](Update-PantheonLiveFile -Live $nl)
+    $nlView = Get-PantheonLiveView -Live $nl -NowMs 1797013000000
+    $nlNewLogs = [int]$nl.newLogs
+    [IO.File]::AppendAllText($nlLog, "70.000 Sys [Info]: Made-up line added`n", (New-Object Text.UTF8Encoding($false)))
+    [void](Update-PantheonLiveFile -Live $nl)
+    $nlAfter = [int]$nl.newLogs
+    Remove-Item -LiteralPath $nlLog -ErrorAction SilentlyContinue
+    Test-Check 'Live (2026-12-19): a new game''s log longer than the old one was read is told by its first bytes: read from its start, the old game''s mission not carried over; lines added after it are no new log' {
+        $nlOld.activity -and $nlLonger -and $nlNewLogs -eq 1 -and -not $nlView.activity -and -not $nlView.previous -and $nlView.build -eq '2026.12.11.10.00' -and
+            $nlView.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-12T09:00:00Z').ToUnixTimeMilliseconds() - 500) -and $nlAfter -eq 1 -and $v2NewLogs -eq 0 }
     # (2026-12-19) A log written with CR LF, read in small pieces: the same lines as with LF alone (the last line of
     # each read kept its "\r"), and so the same view; also with a request said to wait now and then, which stops the
     # read after a slice and reads again from the end of the last line fed (2026-12-19, the look waits).

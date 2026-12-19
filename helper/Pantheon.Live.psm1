@@ -64,6 +64,7 @@ function New-PantheonLiveState {
         path = $Path; offset = [long]0; carry = ''; checkedAt = [long]0; panelLookAt = [long]0; squadLookAt = [long]0; portauLookAt = [long]0; fileLength = [long]0; lastWriteMs = [long]0
         logStartMs = [long]0; build = $null; lastLineMs = [long]0
         stoppedForRequest = [long]0   # (2026-12-19, the look waits) reads stopped for a request (Update-PantheonLiveFile)
+        headN = 0; headHash = ''; newLogs = 0   # (2026-12-19) the log's first bytes (up to 4 KB) and their hash: a new log is told by them
         activity = $null; previous = $null; events = New-Object System.Collections.ArrayList; nextEventId = 1; lastStepKey = $null; lastStepAt = [long]0
         screen = $null; pendingRelics = New-Object System.Collections.ArrayList; self = $null
         relicEvent = $null; openEvent = $null   # the last 'Relic chosen' and 'Relic closed' events, for the lines just after them
@@ -4014,14 +4015,46 @@ function Get-PantheonLiveBarFor {
         looks = $looks
     }
 }
+$script:LiveHeadBytes = 4096
+function Get-PantheonLiveHeadHash {
+    # The hash of a file's first N bytes, or '' when they cannot be read (or there are fewer).
+    param([string]$Path, [int]$N)
+    $fs = $null
+    try {
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        $b = New-Object byte[] $N; $got = 0
+        while ($got -lt $N) { $k = $fs.Read($b, $got, $N - $got); if ($k -le 0) { break }; $got += $k }
+        if ($got -lt $N) { return '' }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { return [Convert]::ToBase64String($sha.ComputeHash($b)) } finally { $sha.Dispose() }
+    } catch { return '' } finally { if ($fs) { $fs.Dispose() } }
+}
+function Reset-PantheonLiveLog {
+    # A new log: read from its start, with nothing of the old one's game carried over (its own start line, read again,
+    # says when this game started).
+    param($Live)
+    $Live.offset = 0; $Live.carry = ''; $Live.headN = 0; $Live.headHash = ''; $Live.newLogs = [int]$Live.newLogs + 1
+    $Live.activity = $null; $Live.previous = $null; $Live.screen = $null; $Live.pendingRelics.Clear(); $Live.logStartMs = [long]0; $Live.build = $null
+    [void]$Live.tradeText.Clear(); $Live.tradeOpen = $false; $Live.tradeDirty = $false; $Live.trades = @(); $Live.purchases = @()
+}
 function Update-PantheonLiveFile {
-    # Reads what the game added to EE.log since the last look. A shorter file than before is a new game session.
+    # Reads what the game added to EE.log since the last look. A new game session's log is told by a file shorter than
+    # what was read of it, or (2026-12-19) by first bytes that are not the ones read: the game started again and wrote
+    # a log already as long as the old one was read when the helper looked (a small old log, the helper held up).
     param($Live)
     $path = $Live.path
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
     $info = Get-Item -LiteralPath $path
+    if (-not $info) { return $false }   # (bug hunt 8) gone between the two
     $Live.lastWriteMs = [long]([DateTimeOffset]::new($info.LastWriteTimeUtc).ToUnixTimeMilliseconds())
-    if ($info.Length -lt $Live.offset) { $Live.offset = 0; $Live.carry = '' }
+    if ($info.Length -lt $Live.offset -or ($Live.headN -gt 0 -and $info.Length -lt $Live.headN)) { Reset-PantheonLiveLog -Live $Live }
+    elseif ($Live.headN -gt 0) {
+        $h = Get-PantheonLiveHeadHash -Path $path -N $Live.headN
+        if ($h -and $h -cne $Live.headHash) { Reset-PantheonLiveLog -Live $Live }
+    }
+    # the first bytes kept: up to 4 KB, more of them as the log grows to it (the ones kept were just found the same)
+    $want = [int][math]::Min($script:LiveHeadBytes, $info.Length)
+    if ($want -gt $Live.headN) { $h = Get-PantheonLiveHeadHash -Path $path -N $want; if ($h) { $Live.headN = $want; $Live.headHash = $h } }
     $Live.fileLength = $info.Length
     if ($info.Length -eq $Live.offset) {
         if ($Live.tradeDirty -and -not (Test-PantheonRequestWaiting)) { Update-PantheonLiveTrades -Live $Live }   # (one left for a request, below)
