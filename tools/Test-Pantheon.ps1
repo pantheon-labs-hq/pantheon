@@ -2045,6 +2045,68 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail (2026-12-18): repeated looks reuse their pictures: well under the size of one look''s pictures allocated a look, the walk followed as before' {
         if ($trAlKb -ge 300) { Write-Host "    $([math]::Round($trAlKb)) KB a look" }
         $trAlKb -lt 300 -and $trAlOk -eq 20 }
+    # (2026-12-18, the owner: "I want you to use a process or system that doesn't depend on hoarding data, but takes
+    # what's needed to improve the tracking") The tuning set keeps looks as the matcher works from them, not pictures:
+    # a kept look replays exactly as its picture did, through a file too; the keeper keeps a mission's arrival, its
+    # hardest stretch and a stretch of good walking, nothing else; the set folder stays under its cap and its age.
+    $tkA = New-Object Pantheon.TrailTracker; $tkA.Step = 1; $tkA.KeepLooks = $true; $tkA.NewLevel('made-up')
+    $tkB = New-Object Pantheon.TrailTracker; $tkB.Step = 1; $tkB.NewLevel('made-up')
+    $tkKept = New-Object 'System.Collections.Generic.List[Pantheon.TrailLook]'; $tkSame = 0; $tkAt = 1000000; $tkFixA = 0
+    $tkSeq = @(0..15) + @(-1, -1, -1, -1) + @(20..27)
+    foreach ($i in $tkSeq) {
+        if ($i -ge 0) { $c = & $trArCrop $i } else { $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose() }
+        $fa = $tkA.Look($c, $tkAt); $c.Dispose(); $k = $tkA.Kept; $k.Label($fa, $tkA); $tkKept.Add($k); if ($fa.Ok) { $tkFixA++ }
+        $fb = $tkB.Look($k); if ($fb.Ok -eq $fa.Ok -and $fb.X -eq $fa.X -and $fb.Y -eq $fa.Y -and $fb.Yaw -eq $fa.Yaw) { $tkSame++ }
+        $tkAt += 200
+    }
+    $tkDir = Join-Path $env:TEMP ('pantheon-trail-set-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Path $tkDir)
+    $tkFile = Join-Path $tkDir 'made-up-arrival.tlk'; [Pantheon.TrailLookFile]::Save($tkFile, 'made-up', 'arrival:0', $tkKept)
+    $tkName = ''; $tkKind = ''; $tkBack = [Pantheon.TrailLookFile]::Load($tkFile, [ref]$tkName, [ref]$tkKind)
+    $tkFileOk = $tkBack.Count -eq $tkKept.Count -and $tkName -eq 'made-up' -and $tkKind -eq 'arrival:0'
+    for ($i = 0; $i -lt $tkBack.Count -and $tkFileOk; $i++) {
+        $a = $tkKept[$i]; $b = $tkBack[$i]
+        $tkFileOk = $a.At -eq $b.At -and $a.Count -eq $b.Count -and $a.ArrowPx -eq $b.ArrowPx -and $a.WasOk -eq $b.WasOk -and $a.WasX -eq $b.WasX -and $a.WasPage -eq $b.WasPage -and $a.WasWhy -eq $b.WasWhy -and [Linq.Enumerable]::SequenceEqual([float[]]$a.Hp, [float[]]$b.Hp)
+    }
+    $tkScore = [Pantheon.TrailSetReplay]::Run([string[]]@($tkFile), $null)
+    # A stretch kept with the tracker as it stood at its start (from look 12: the map hidden and found again after it)
+    # replays exactly as the whole run went, through its file.
+    $tkC = New-Object Pantheon.TrailTracker; $tkC.Step = 1; $tkC.NewLevel('made-up'); for ($i = 0; $i -lt 12; $i++) { [void]$tkC.Look($tkKept[$i]) }
+    $tkPart = New-Object 'System.Collections.Generic.List[Pantheon.TrailLook]'; for ($i = 12; $i -lt $tkKept.Count; $i++) { $tkPart.Add($tkKept[$i]) }
+    $tkFile2 = Join-Path $tkDir 'made-up-hard.tlk'; [Pantheon.TrailLookFile]::Save($tkFile2, 'made-up', 'hard:0:9', $tkPart, $tkC.SaveState())
+    $tkSetup = [Action[Pantheon.TrailTracker]] { param($t) $t.Step = 1 }
+    $tkScore2 = [Pantheon.TrailSetReplay]::Run([string[]]@($tkFile2), $tkSetup)
+    Test-Check 'movement trail tuning set (2026-12-18): a kept look (the line strength the matcher works from, not the picture) replays exactly as the picture did, also from its file; the set replay scores it against its label' {
+        if ($tkSame -ne $tkSeq.Count -or -not $tkFileOk) { Write-Host "    same $tkSame of $($tkSeq.Count), file $tkFileOk; $tkScore" }
+        $tkSame -eq $tkSeq.Count -and $tkFixA -ge 18 -and $tkFileOk -and $tkScore.Scored -eq $tkSeq.Count -and $tkScore.Same -eq $tkSeq.Count -and $tkScore.Pairs -gt 0 -and $tkScore.Within2 -eq $tkScore.Pairs }
+    Test-Check 'movement trail tuning set (2026-12-18): a hard stretch kept with the tracker as it stood at its start (its map, its pose, the loss) replays exactly as the whole run went' {
+        if ($tkScore2.Same -ne $tkPart.Count) { Write-Host "    $tkScore2" }
+        $tkScore2.Scored -eq $tkPart.Count -and $tkScore2.Same -eq $tkPart.Count -and $tkScore2.Fixed -ge 8 -and $tkScore2.Pairs -gt 0 -and $tkScore2.Within2 -eq $tkScore2.Pairs }
+    # The keeper on made-up labels: 8 looks of arrival, then blocks of 6: good walking, misses, misses with a fresh map,
+    # a found-again block that is not hard enough. Kept: the arrival, the good block (chance 1), and only the harder of
+    # the two hard blocks (one a mission), with its 3 looks before.
+    $kpDir = Join-Path $tkDir 'set'; $kp = New-Object Pantheon.TrailLookKeeper; $kp.Dir = $kpDir; $kp.Name = 'made-up'
+    $kp.ArrivalLooks = 8; $kp.Block = 6; $kp.Lead = 3; $kp.HardMin = 3; $kp.HardPerMission = 1; $kp.GoodChance = 1; $kp.GoodPerMission = 1
+    for ($i = 0; $i -lt 32; $i++) {
+        $k = New-Object Pantheon.TrailLook; $k.At = 1000000 + 200 * $i; $k.W = 4; $k.H = 4; $k.Hp = New-Object 'float[]' 16
+        $k.WasOk = -not (($i -ge 14 -and $i -lt 26)); $k.WasPage = $(if ($i -ge 22) { 1 } else { 0 }); $k.WasWhy = $(if ($k.WasOk) { '' } else { 'weak match' })
+        $kp.Add($k)
+    }
+    $kpFiles = @(Get-ChildItem -LiteralPath $kpDir -Filter *.tlk | Sort-Object Name)
+    $kpKinds = @($kpFiles | ForEach-Object { $n = ''; $kd = ''; $l = [Pantheon.TrailLookFile]::Load($_.FullName, [ref]$n, [ref]$kd); "$kd/$($l.Count)/$($l[0].At)" })
+    Test-Check 'movement trail tuning set (2026-12-18): the keeper keeps a mission''s arrival, its hardest stretch with the looks before it and a stretch of good walking; the easier hard stretch is let go of' {
+        $s = $kpKinds -join ' '; if ($kpKinds.Count -ne 3) { Write-Host "    $s" }
+        $kpKinds.Count -eq 3 -and $s -match 'arrival:0/8/1000000' -and $s -match 'good:3/9/1001000' -and $s -match 'hard:3:\d+/9/1003400' -and $s -notmatch '/1002200' }
+    # The folder: clips older than the age limit dropped, then the oldest until under the cap; the newest stays.
+    $pr = Join-Path $tkDir 'prune'; [void](New-Item -ItemType Directory -Path $pr)
+    for ($i = 0; $i -lt 4; $i++) { $f = Join-Path $pr "c$i.tlk"; [IO.File]::WriteAllBytes($f, (New-Object 'byte[]' 1000)); (Get-Item $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-20 + 5 * $i) }
+    $prOld = [Pantheon.TrailLookKeeper]::Prune($pr, 1000000, 14)
+    $prLeft1 = @(Get-ChildItem $pr -Filter *.tlk | ForEach-Object Name | Sort-Object) -join ','
+    $prCap = [Pantheon.TrailLookKeeper]::Prune($pr, 1500, 14)
+    $prLeft2 = @(Get-ChildItem $pr -Filter *.tlk | ForEach-Object Name) -join ','
+    Remove-Item -LiteralPath $tkDir -Recurse -Force
+    Test-Check 'movement trail tuning set (2026-12-18): the set folder drops clips past its age, then the oldest until it is under its cap' {
+        if ($prLeft2 -ne 'c3.tlk') { Write-Host "    $prOld $prLeft1 | $prCap $prLeft2" }
+        $prOld -eq 2 -and $prLeft1 -eq 'c2.tlk,c3.tlk' -and $prCap -eq 1 -and $prLeft2 -eq 'c3.tlk' }
     # The map hidden for a moment (dark looks with the arrow only), then the player is found 44 map px on: past the
     # wide search, so only looking for the lost map around its last place finds it; no fresh map, the band goes on.
     for ($i = 0; $i -lt 4; $i++) { $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose(); [void]$trTk.Look($c, 1002000 + 200 * $i); $c.Dispose() }

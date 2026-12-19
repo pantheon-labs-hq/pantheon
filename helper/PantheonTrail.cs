@@ -2,7 +2,7 @@
 // Compiled at run time (Add-Type), like PantheonVision.cs. It reads pixels it is given (a crop of the game's map that
 // the caller copied from the screen while Warframe was in front) and keeps, in memory only, a picture of this level's
 // map stitched from those crops. It never reads or hooks the game, never sends input, never writes files, never sends
-// anything anywhere.
+// anything anywhere. (TrailLookFile, below, reads and writes looks kept for tuning: developer tools only.)
 //
 // How: the game's map (the overlay or the corner minimap) turns with the camera and slides under the player's arrow,
 // which stays put. Each crop is turned into "map outline" points (local contrast: the picture minus its blur, with
@@ -336,6 +336,29 @@ namespace Pantheon
         }
 
         byte[] kept; int keptX0, keptY0, keptW, keptH;    // a left page's map: mean x 4 as bytes, in the level's frame
+
+        // (2026-12-18) The page as it stands, for the tuning set (a hard look kept with the map it was matched against):
+        // the pose, the counts, the band, and the known cells of the stitched map (where something was laid) exactly.
+        // Not a left page's byte copy (only the mission's picture uses it).
+        public void SaveState(System.IO.BinaryWriter w)
+        {
+            w.Write(Size); w.Write(HasMap); w.Write(OriginX); w.Write(OriginY); w.Write(X); w.Write(Y); w.Write(Yaw); w.Write(Fixes); w.Write(Misses);
+            w.Write(PicX0); w.Write(PicY0); w.Write(pieceNo); w.Write(BandLength);
+            w.Write(bandX.Count); for (int i = 0; i < bandX.Count; i++) { w.Write(bandX[i]); w.Write(bandY[i]); w.Write(bandPiece[i]); }
+            int n = 0; if (HasMap) for (int i = 0; i < cnt.Length; i++) if (cnt[i] != 0) n++;
+            w.Write(n);
+            if (HasMap) for (int i = 0; i < cnt.Length; i++) if (cnt[i] != 0) { w.Write(i); w.Write(sum[i]); w.Write(cnt[i]); w.Write(mean[i]); }
+        }
+        public void LoadState(System.IO.BinaryReader r)
+        {
+            Reset();
+            Size = r.ReadInt32(); bool has = r.ReadBoolean(); OriginX = r.ReadDouble(); OriginY = r.ReadDouble(); X = r.ReadDouble(); Y = r.ReadDouble(); Yaw = r.ReadDouble(); Fixes = r.ReadInt32(); Misses = r.ReadInt32();
+            PicX0 = r.ReadDouble(); PicY0 = r.ReadDouble(); pieceNo = r.ReadInt32(); BandLength = r.ReadDouble();
+            int nb = r.ReadInt32(); for (int i = 0; i < nb; i++) { bandX.Add(r.ReadSingle()); bandY.Add(r.ReadSingle()); bandPiece.Add(r.ReadInt32()); }
+            int n = r.ReadInt32();
+            if (has) { sum = Take(0); cnt = Take(0); mean = Take(float.NaN); HasMap = true; }
+            for (int k = 0; k < n; k++) { int i = r.ReadInt32(); sum[i] = r.ReadSingle(); cnt[i] = r.ReadSingle(); mean[i] = r.ReadSingle(); }
+        }
 
         // Leaves the page: its arrays go back to the pool; the band and the map under it (30 map px round it) stay.
         public void Release()
@@ -873,6 +896,12 @@ namespace Pantheon
         public double MovingMs, StillMs, LostMs;
         public int Looks, Fixed;
         double lastX, lastY; bool hasLast;
+        internal void SaveCounts(System.IO.BinaryWriter w) { w.Write(Mission ?? ""); w.Write(Reseeds); w.Write(MovingMs); w.Write(StillMs); w.Write(LostMs); w.Write(Looks); w.Write(Fixed); w.Write(lastX); w.Write(lastY); w.Write(hasLast); }
+        internal void LoadCounts(System.IO.BinaryReader r)
+        {
+            foreach (var p in Pages) p.Release();
+            Pages.Clear(); Mission = r.ReadString(); Reseeds = r.ReadInt32(); MovingMs = r.ReadDouble(); StillMs = r.ReadDouble(); LostMs = r.ReadDouble(); Looks = r.ReadInt32(); Fixed = r.ReadInt32(); lastX = r.ReadDouble(); lastY = r.ReadDouble(); hasLast = r.ReadBoolean();
+        }
 
         public void Look(bool ok, double x, double y, double dtMs, bool newPiece)
         {
@@ -957,6 +986,250 @@ namespace Pantheon
         }
     }
 
+    // (2026-12-18, the owner: "I want you to use a process or system that doesn't depend on hoarding data, but takes
+    // what's needed to improve the tracking") A look as the matcher works from it, for tuning: not the picture, only its
+    // line strength per map pixel exactly as the matcher has it (-1 where masked; rounded even to 1/128, a replay drifts
+    // a few points of fixes: one look near a bar goes the other way, and the map differs from there on), the
+    // number of its points, the arrow's pixels and the ring. Most of the crop has no line, so it packs to about a tenth of
+    // the crop picture. The search, the map, the fresh maps and the finding again replay from it exactly as from the
+    // picture; the settings that make the features (Step, Ridge, RidgeK, MaskOwn, the radii) are those of TrailTracker
+    // when it was kept.
+    public class TrailLook
+    {
+        public long At; public int W, H, Count, ArrowPx; public double Ax, Ay, R;
+        public float[] Hp;
+        // What the look did when it was kept (the tracker's answer on the whole mission): for tuning, the look's label.
+        public bool WasOk, WasNew; public double WasX, WasY, WasYaw; public int WasPage; public string WasWhy = "";
+
+        public static TrailLook Of(TrailMatcher.Points p, long at)
+        {
+            var k = new TrailLook { At = at, W = p.W, H = p.H, Count = p.Count, ArrowPx = p.ArrowPx, Ax = p.Ax, Ay = p.Ay, R = p.R, Hp = (float[])p.Hp.Clone() };
+            return k;
+        }
+
+        // The tracker's answer on it, as its label.
+        public void Label(TrailFix f, TrailTracker t) { WasOk = f.Ok; WasX = f.X; WasY = f.Y; WasYaw = f.Yaw; WasPage = t.Trip.Reseeds; WasNew = t.NewPiece; WasWhy = f.Ok ? (f.Wide ? "wide" : "") : (f.Why ?? ""); }
+
+        // The matcher's view of it again (mode 2: the line strength and its mask; the points themselves are not used there).
+        public TrailMatcher.Points ToPoints()
+        {
+            int n = W * H; var hp = new float[n]; var ok = new bool[n];
+            for (int i = 0; i < n; i++) { hp[i] = Hp[i]; ok[i] = Hp[i] >= 0; }
+            return new TrailMatcher.Points { W = W, H = H, Ax = Ax, Ay = Ay, R = R, Count = Count, ArrowPx = ArrowPx, Hp = hp, Ok = ok, Dx = new float[0], Dy = new float[0], V = new float[0] };
+        }
+
+        public void Write(System.IO.BinaryWriter w)
+        {
+            w.Write(At); w.Write((short)W); w.Write((short)H); w.Write(Count); w.Write(ArrowPx); w.Write(Ax); w.Write(Ay); w.Write(R);
+            w.Write(WasOk); w.Write(WasNew); w.Write(WasX); w.Write(WasY); w.Write((float)WasYaw); w.Write(WasPage); w.Write(WasWhy ?? "");
+            var raw = new byte[Hp.Length * 4]; Buffer.BlockCopy(Hp, 0, raw, 0, raw.Length);
+            var planes = new byte[raw.Length]; int n = Hp.Length; for (int i = 0; i < n; i++) for (int b = 0; b < 4; b++) planes[b * n + i] = raw[i * 4 + b];
+            w.Write(planes);
+        }
+        public static TrailLook Read(System.IO.BinaryReader r)
+        {
+            var k = new TrailLook { At = r.ReadInt64(), W = r.ReadInt16(), H = r.ReadInt16(), Count = r.ReadInt32(), ArrowPx = r.ReadInt32(), Ax = r.ReadDouble(), Ay = r.ReadDouble(), R = r.ReadDouble() };
+            k.WasOk = r.ReadBoolean(); k.WasNew = r.ReadBoolean(); k.WasX = r.ReadDouble(); k.WasY = r.ReadDouble(); k.WasYaw = r.ReadSingle(); k.WasPage = r.ReadInt32(); k.WasWhy = r.ReadString();
+            int n = k.W * k.H; var planes = r.ReadBytes(n * 4); var raw = new byte[n * 4];
+            for (int i = 0; i < n; i++) for (int b = 0; b < 4; b++) raw[i * 4 + b] = planes[b * n + i];
+            k.Hp = new float[n]; Buffer.BlockCopy(raw, 0, k.Hp, 0, raw.Length);
+            return k;
+        }
+    }
+
+    // Kept looks in a file (developer tools only: the tuning set and its recorder; the reader never writes one). A clip is
+    // a run of a mission's looks in order: a hard moment with the looks before it that the map is drawn from, or a
+    // sample of good walking. Deflate-packed; a name and a kind (why it was kept) in the header.
+    public static class TrailLookFile
+    {
+        const int Magic = 0x324B4C54;   // "TLK2"
+        public static void Save(string path, string name, string kind, IList<TrailLook> looks) { Save(path, name, kind, looks, null); }
+        // state: the tracker as it stood before the clip's first look (TrailTracker.SaveState), or null (a fresh tracker).
+        public static void Save(string path, string name, string kind, IList<TrailLook> looks, byte[] state)
+        {
+            using (var fs = System.IO.File.Create(path))
+            using (var z = new System.IO.Compression.DeflateStream(fs, System.IO.Compression.CompressionLevel.Optimal))
+            using (var w = new System.IO.BinaryWriter(z))
+            {
+                w.Write(Magic); w.Write(name ?? ""); w.Write(kind ?? ""); w.Write(state != null ? state.Length : 0); if (state != null) w.Write(state); w.Write(looks.Count);
+                foreach (var k in looks) k.Write(w);
+            }
+        }
+        public static List<TrailLook> Load(string path, out string name, out string kind) { byte[] state; return Load(path, out name, out kind, out state); }
+        public static List<TrailLook> Load(string path, out string name, out string kind, out byte[] state)
+        {
+            using (var fs = System.IO.File.OpenRead(path))
+            using (var z = new System.IO.Compression.DeflateStream(fs, System.IO.Compression.CompressionMode.Decompress))
+            using (var r = new System.IO.BinaryReader(z))
+            {
+                if (r.ReadInt32() != Magic) throw new System.IO.InvalidDataException("not a kept-looks file");
+                name = r.ReadString(); kind = r.ReadString(); int sn = r.ReadInt32(); state = sn > 0 ? r.ReadBytes(sn) : null; int n = r.ReadInt32();
+                var o = new List<TrailLook>(n); for (int i = 0; i < n; i++) o.Add(TrailLook.Read(r));
+                return o;
+            }
+        }
+    }
+
+    // What the tuning set keeps of a mission, look by look (the recorder, and the set first made from whole recordings):
+    // not the mission, only what tuning needs. Its arrival (the first ArrivalLooks: a clip from the mission's start
+    // replays exactly as it went); of each Block of looks after it, the hardest few (misses, finding the map after one,
+    // fresh maps, whole-circle searches), each with the tracker as it stood at the block's start (the map it was matched
+    // against: it replays exactly as it went), or without the tracker the Lead looks before it to draw a map from; and now
+    // and then a block of good walking, at random. The folder is kept to CapBytes and MaxAgeDays, oldest clip first,
+    // so new hard looks take the place of old ones and the set stays small and current.
+    public class TrailLookKeeper
+    {
+        public string Dir, Name = "mission";
+        public int ArrivalLooks = 100, Block = 100, Lead = 40, HardPerMission = 2, GoodPerMission = 1;
+        public int HardMin = 20;                 // a block this hard at least counts as hard
+        public double GoodChance = 0.3, GoodMinFixed = 0.8;
+        public long CapBytes = 200L << 20; public double MaxAgeDays = 14;
+        public Random Rnd = new Random();
+        public int Saved, Dropped;
+
+        readonly List<TrailLook> ring = new List<TrailLook>(); readonly List<int> hard = new List<int>();
+        readonly List<KeyValuePair<int, string>> hardKept = new List<KeyValuePair<int, string>>();   // hardness, file
+        int seen, good; TrailLook prev;
+
+        // How hard the tracker found a look (its label against the look before).
+        public static int Hardness(TrailLook k, TrailLook prev)
+        {
+            int h = 0;
+            if (!k.WasOk && !(k.WasWhy ?? "").StartsWith("no arrow") && !(k.WasWhy ?? "").StartsWith("the crop is mostly covered")) h += 1;
+            if (prev != null && k.WasOk && !prev.WasOk) h += 2;
+            if (prev != null && k.WasPage != prev.WasPage) h += 8;
+            if (k.WasOk && k.WasWhy == "wide") h += 2;
+            return h;
+        }
+
+        byte[] blockState;   // the tracker as it stood when the current block began
+
+        public void Add(TrailLook k) { Add(k, null); }
+        // With the tracker (after its answer on k): a kept block starts from the tracker as it stood (no lead-in), and
+        // replays exactly as it went; without, from a fresh tracker after Lead looks.
+        public void Add(TrailLook k, TrailTracker t)
+        {
+            ring.Add(k); hard.Add(Hardness(k, prev)); prev = k; seen++;
+            bool blockEnd = seen >= ArrivalLooks && (seen - ArrivalLooks) % Block == 0;
+            if (seen == ArrivalLooks) Save(ring.GetRange(ring.Count - ArrivalLooks, ArrivalLooks), "arrival:0", null);
+            else if (seen > ArrivalLooks && (seen - ArrivalLooks) % Block == 0 && ring.Count >= Block)
+            {
+                int h = 0, ok = 0; for (int i = ring.Count - Block; i < ring.Count; i++) { h += hard[i]; if (ring[i].WasOk) ok++; }
+                int lead = blockState != null ? 0 : Math.Min(Lead, ring.Count - Block); var clip = ring.GetRange(ring.Count - Block - lead, Block + lead);
+                if (h >= HardMin)
+                {
+                    int least = -1; for (int i = 0; i < hardKept.Count; i++) if (least < 0 || hardKept[i].Key < hardKept[least].Key) least = i;
+                    if (hardKept.Count < HardPerMission) hardKept.Add(new KeyValuePair<int, string>(h, Save(clip, "hard:" + lead + ":" + h, blockState)));
+                    else if (h > hardKept[least].Key) { Delete(hardKept[least].Value); hardKept[least] = new KeyValuePair<int, string>(h, Save(clip, "hard:" + lead + ":" + h, blockState)); }
+                }
+                else if (ok >= GoodMinFixed * Block && good < GoodPerMission && Rnd.NextDouble() < GoodChance) { Save(clip, "good:" + lead, blockState); good++; }
+            }
+            if (blockEnd) blockState = t != null ? t.SaveState() : null;
+            int keep = Lead + Block; if (seen < ArrivalLooks) keep = Math.Max(keep, ArrivalLooks);
+            if (ring.Count > keep) { int cut = ring.Count - keep; ring.RemoveRange(0, cut); hard.RemoveRange(0, cut); }
+        }
+
+        string Save(List<TrailLook> clip, string kind, byte[] state)
+        {
+            if (Dir == null) return null;
+            if (!System.IO.Directory.Exists(Dir)) System.IO.Directory.CreateDirectory(Dir);
+            string f = System.IO.Path.Combine(Dir, string.Format("{0}-{1}-{2}.tlk", Name, clip[0].At, kind.Split(':')[0]));
+            string tmp = f + ".part"; TrailLookFile.Save(tmp, Name, kind, clip, state);
+            if (System.IO.File.Exists(f)) System.IO.File.Delete(f); System.IO.File.Move(tmp, f);
+            Saved++; Prune(Dir, CapBytes, MaxAgeDays);
+            return f;
+        }
+        void Delete(string f) { try { if (f != null && System.IO.File.Exists(f)) { System.IO.File.Delete(f); Saved--; } } catch { } }
+
+        // The folder kept small: clips older than maxAgeDays gone, then the oldest until it is under capBytes. Returns
+        // how many were dropped.
+        public static int Prune(string dir, long capBytes, double maxAgeDays)
+        {
+            if (!System.IO.Directory.Exists(dir)) return 0;
+            var files = new List<System.IO.FileInfo>(new System.IO.DirectoryInfo(dir).GetFiles("*.tlk"));
+            files.Sort((a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+            long total = 0; foreach (var f in files) total += f.Length;
+            int n = 0; var old = DateTime.UtcNow.AddDays(-maxAgeDays);
+            foreach (var f in files)
+            {
+                if (f.LastWriteTimeUtc >= old && total <= capBytes) break;
+                try { f.Delete(); total -= f.Length; n++; } catch { }
+            }
+            return n;
+        }
+    }
+
+    // The tuning set replayed (developer tools): each clip from the tracker as it stood when the clip began (or a fresh
+    // one, whose lead-in draws the map again and is not scored), its answers set against its labels. Px error: the past fixes of the last 10 s as the trail shows them
+    // from the newest fix (screen frame), the replay's against the label's, as the overlay would draw them.
+    public class TrailSetScore
+    {
+        public int Clips, Looks, Scored, Fixed, LabelFixed, Same, Pairs, Within2, Within4, Over8;
+        public double Ms;
+        public double FixedPct { get { return 100.0 * Fixed / Math.Max(1, Scored); } }
+        public double LabelPct { get { return 100.0 * LabelFixed / Math.Max(1, Scored); } }
+        public double SamePct { get { return 100.0 * Same / Math.Max(1, Scored); } }
+        public override string ToString()
+        {
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} clips, {1} looks scored: fixed {2:F1}% (labels {3:F1}%), same answer {4:F1}%; trail points vs labels <=2px {5:F0}% <=4px {6:F0}% >8px {7:F1}% (n {8}); {9:F1} ms a look",
+                Clips, Scored, FixedPct, LabelPct, SamePct, 100.0 * Within2 / Math.Max(1, Pairs), 100.0 * Within4 / Math.Max(1, Pairs), 100.0 * Over8 / Math.Max(1, Pairs), Pairs, Ms / Math.Max(1, Looks));
+        }
+    }
+    public static class TrailSetReplay
+    {
+        // The lead-in is the kind's second field ("hard:50").
+        public static int LeadIn(string kind) { var a = (kind ?? "").Split(':'); int w; return a.Length > 1 && int.TryParse(a[1], out w) ? w : 0; }
+
+        public static TrailSetScore Run(IEnumerable<string> files, Action<TrailTracker> setup)
+        {
+            var sc = new TrailSetScore();
+            foreach (var f in files)
+            {
+                string name, kind; byte[] state; var looks = TrailLookFile.Load(f, out name, out kind, out state);
+                Score(looks, LeadIn(kind), setup, sc, state);
+            }
+            return sc;
+        }
+
+        public static void Score(IList<TrailLook> looks, int lead, Action<TrailTracker> setup, TrailSetScore sc, byte[] state)
+        {
+            var t = new TrailTracker(); if (setup != null) setup(t);
+            if (state != null) t.LoadState(state); else t.NewLevel("replay");
+            sc.Clips++;
+            var fx = new List<double[]>();   // replay fix: x, y, yaw, page, at, label index, new piece
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int k = 0; k < looks.Count; k++)
+            {
+                var lk = looks[k]; var o = t.Look(lk); sc.Looks++;
+                if (k < lead) continue;
+                sc.Scored++; if (o.Ok) sc.Fixed++; if (lk.WasOk) sc.LabelFixed++; if (o.Ok == lk.WasOk) sc.Same++;
+                if (!o.Ok) continue;
+                var q = new double[] { o.X, o.Y, o.Yaw, t.Trip.Reseeds, lk.At, k, t.NewPiece ? 1 : 0 };
+                if (lk.WasOk)
+                {
+                    var past = new List<double[]>();
+                    for (int j = fx.Count - 1; j >= 0 && lk.At - fx[j][4] <= 10000; j--) { if (fx[j][3] != q[3] || (j + 1 < fx.Count ? fx[j + 1][6] : q[6]) > 0) break; past.Add(fx[j]); }
+                    int step = Math.Max(1, past.Count / 8);
+                    for (int u = 0; u < past.Count; u += step)
+                    {
+                        var p = past[u]; var lp = looks[(int)p[5]];
+                        if (!lp.WasOk || lp.WasPage != lk.WasPage) continue;
+                        double ax, ay, bx, by; Screen(p[0], p[1], q[0], q[1], q[2], out ax, out ay); Screen(lp.WasX, lp.WasY, lk.WasX, lk.WasY, lk.WasYaw, out bx, out by);
+                        double e = Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+                        sc.Pairs++; if (e <= 2) sc.Within2++; if (e <= 4) sc.Within4++; if (e > 8) sc.Over8++;
+                    }
+                }
+                fx.Add(q);
+            }
+            sc.Ms += sw.Elapsed.TotalMilliseconds;
+        }
+        static void Screen(double px, double py, double qx, double qy, double qyaw, out double sx, out double sy)
+        {
+            double a = -qyaw * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), dx = px - qx, dy = py - qy;
+            sx = c * dx - s * dy; sy = s * dx + c * dy;
+        }
+    }
+
     // The reader's work for each look (2026-12-18, the owner: "The trail is showing, but it's not good. improve it"),
     // here rather than in Pantheon.Trail.psm1 so that a replay of recorded looks runs the very same steps: the matcher's
     // settings, the prediction, the pieces of the line, a fresh map after a loss, finding the lost map again, and the
@@ -1023,8 +1296,20 @@ namespace Pantheon
         {
             if (M == null) NewLevel(Trip.Mission ?? "");
             if (M.Step != Step) Configure(M);
-            Looks++;
             var pts = M.Prepare(px, stride, w, h, w / 2.0, h / 2.0);
+            if (KeepLooks) Kept = TrailLook.Of(pts, now);
+            return Look(pts, now);
+        }
+
+        // A kept look again (TrailLook: a replay of the tuning set), or one just prepared.
+        public TrailFix Look(TrailLook k) { if (M == null) NewLevel(Trip.Mission ?? ""); return Look(k.ToPoints(), k.At); }
+
+        // KeepLooks (the recorder): each look also as a TrailLook, in Kept, until the next.
+        public bool KeepLooks; public TrailLook Kept;
+
+        TrailFix Look(TrailMatcher.Points pts, long now)
+        {
+            Looks++;
             double pdx = 0, pdy = 0; bool wide = true;
             if (last != null)
             {
@@ -1136,6 +1421,45 @@ namespace Pantheon
         }
 
         public int PieceCount { get { return pieces.Count; } }
+
+        // (2026-12-18) The tracker as it stands (the tuning set: a hard stretch kept with what the tracker knew at its
+        // start, so it replays exactly as it went): the mission's counters, the map being matched and the lost one being
+        // looked for (older pages only feed the mission's picture: left out), and the tracker's own steps. Restored, the
+        // pages take this tracker's settings (Configure), so a setting tried on the set applies to them.
+        public byte[] SaveState()
+        {
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var w = new System.IO.BinaryWriter(ms))
+                {
+                    Trip.SaveCounts(w);
+                    w.Write(lostPage != null); if (lostPage != null) lostPage.SaveState(w);
+                    w.Write(M != null); if (M != null) M.SaveState(w);
+                    w.Write(missSince); w.Write(lastLook); w.Write(lostAt); w.Write(lostLooks); w.Write(Relocated); w.Write(Looks); w.Write(NewPiece);
+                    WriteFix(w, last); WriteFix(w, prev);
+                    w.Write(pieces.Count); foreach (var pc in pieces) { w.Write(pc.Count); foreach (var q in pc) { w.Write(q[0]); w.Write(q[1]); w.Write(q[2]); } }
+                    w.Write(piece != null);
+                }
+                return ms.ToArray();
+            }
+        }
+        public void LoadState(byte[] state)
+        {
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(state)))
+            {
+                Trip.LoadCounts(r);
+                lostPage = null; M = null;
+                if (r.ReadBoolean()) { lostPage = new TrailMatcher(); Configure(lostPage); lostPage.LoadState(r); Trip.Pages.Add(lostPage); }
+                if (r.ReadBoolean()) { M = new TrailMatcher(); Configure(M); M.LoadState(r); Trip.Pages.Add(M); }
+                missSince = r.ReadInt64(); lastLook = r.ReadInt64(); lostAt = r.ReadInt64(); lostLooks = r.ReadInt32(); Relocated = r.ReadInt32(); Looks = r.ReadInt32(); NewPiece = r.ReadBoolean();
+                last = ReadFix(r); prev = ReadFix(r);
+                pieces.Clear(); int np = r.ReadInt32();
+                for (int i = 0; i < np; i++) { int n = r.ReadInt32(); var pc = new List<double[]>(n); for (int k = 0; k < n; k++) pc.Add(new[] { r.ReadDouble(), r.ReadDouble(), r.ReadDouble() }); pieces.Add(pc); }
+                piece = r.ReadBoolean() && pieces.Count > 0 ? pieces[pieces.Count - 1] : null;
+            }
+        }
+        static void WriteFix(System.IO.BinaryWriter w, double[] f) { w.Write(f != null); if (f != null) foreach (var v in f) w.Write(v); }
+        static double[] ReadFix(System.IO.BinaryReader r) { return r.ReadBoolean() ? new[] { r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble() } : null; }
         static double Dist(double ax, double ay, double bx, double by) { return Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
     }
 }
