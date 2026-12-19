@@ -256,4 +256,63 @@
     eq(JSON.parse(x.responseText).creators.find(c => c.official).name, 'Warframe (Digital Extremes)');
     return true;
   });
+
+  // (2026-12-18, the owner: "The video page should be laid out like youtube's layout") Lengths, counts and ages said
+  // the way YouTube's pages say them; what kind a video is; the chips, the creator page's orders, "Up next".
+  T('Videos layout: lengths (0:45, 12:34, 1:02:03), views and subscribers rounded down as YouTube does (1.2K, 12K, 1.2M), hidden counts left out', () => {
+    eq([V.durationText(45), V.durationText(754), V.durationText(3723), V.durationText(0), V.durationText(-1), V.durationText(undefined)], ['0:45', '12:34', '1:02:03', '', '', '']);
+    eq([V.compactCount(999), V.compactCount(1000), V.compactCount(1290), V.compactCount(12999), V.compactCount(123456), V.compactCount(1234567), V.compactCount(12345678), V.compactCount(2500000000)],
+      ['999', '1K', '1.2K', '12K', '123K', '1.2M', '12M', '2.5B']);
+    eq([V.viewsText(0), V.viewsText(1), V.viewsText(1290), V.viewsText(-1), V.viewsText(null)], ['No views', '1 view', '1.2K views', '', '']);
+    eq([V.subscribersText(1), V.subscribersText(123400), V.subscribersText(-1)], ['1 subscriber', '123K subscribers', '']);
+    return true;
+  });
+  T('Videos layout: ages as YouTube says them (seconds, minutes, hours, days under a week, weeks under a month, months, years)', () => {
+    const at = s => V.agoText(NOW - s * 1000, NOW);
+    eq([at(5), at(60), at(150), at(3600), at(5 * 3600), at(86400), at(6 * 86400), at(7 * 86400), at(29 * 86400), at(30 * 86400), at(200 * 86400), at(365 * 86400), at(800 * 86400)],
+      ['5 seconds ago', '1 minute ago', '2 minutes ago', '1 hour ago', '5 hours ago', '1 day ago', '6 days ago', '1 week ago', '4 weeks ago', '1 month ago', '6 months ago', '1 year ago', '2 years ago']);
+    eq([V.agoText(0, NOW), V.agoText(NOW + 5000, NOW)], ['', 'just now']);
+    return true;
+  });
+  T('Videos layout: a Short is a minute or less, or up to three minutes with #shorts; live, upcoming and past streams; the corner badge; the stats line', () => {
+    const v = o => Object.assign({ id: 'Fixture0001', title: 'Made-up', description: '', publishedAt: NOW - 3 * DAY }, o);
+    eq([V.videoKind(v({ seconds: 45 })), V.videoKind(v({ seconds: 61 })), V.videoKind(v({ seconds: 170, title: 'Made-up #Shorts' })), V.videoKind(v({ seconds: 170, description: 'made-up #short' })), V.videoKind(v({ seconds: 181, title: '#shorts' })), V.videoKind(v({ seconds: -1 }))],
+      ['short', 'video', 'short', 'short', 'video', 'video']);
+    eq([V.videoKind(v({ live: 'live' })), V.videoKind(v({ live: 'upcoming' })), V.videoKind(v({ live: 'premiere', seconds: 90 })), V.videoKind(v({ live: 'stream', seconds: 3600 }))], ['live', 'upcoming', 'upcoming', 'stream']);
+    eq([V.badge(v({ seconds: 754 })), V.badge(v({ live: 'live' })), V.badge(v({ live: 'premiere', seconds: 30 })), V.badge(v({ seconds: -1 }))],
+      [{ text: '12:34', kind: 'time' }, { text: 'LIVE', kind: 'live' }, { text: 'Premiere', kind: 'upcoming' }, null]);
+    eq([V.metaText(v({ views: 1234567 }), NOW), V.metaText(v({ views: -1 }), NOW), V.metaText(v({ live: 'stream', views: 12 }), NOW), V.metaText(v({ live: 'live' }), NOW), V.metaText(v({ added: true, views: -1 }), NOW)],
+      ['1.2M views \u00b7 3 days ago', '3 days ago', '12 views \u00b7 Streamed 3 days ago', 'Live now', 'Added 3 days ago']);
+    return true;
+  });
+  T('Videos layout: the chips offer only kinds some video has, then each creator with videos; a chip filters the list; orders Latest, Popular, Oldest; the Shorts shelf; "Up next"', () => {
+    const list = [
+      { id: 'Fixture0001', title: 'A made-up guide', publishedAt: NOW - 1 * DAY, channelId: CH1, seconds: 600, views: 50 },
+      { id: 'Fixture0002', title: 'A made-up short', publishedAt: NOW - 2 * DAY, channelId: CH1, seconds: 40, views: 900 },
+      { id: 'Fixture0003', title: 'An old made-up talk', publishedAt: NOW - 40 * DAY, channelId: CH2, seconds: 3000, views: 9000 },
+      { id: 'Fixture0004', title: 'Made-up views unknown', publishedAt: NOW - 3 * DAY, channelId: CH2, seconds: 300, views: -1 }];
+    const store = { channels: [{ id: CH1, title: 'Made-up One', tags: [] }, { id: CH2, title: 'Made-up Two', tags: [] }, { id: 'UCzzzzzzzzzzzzzzzzzzzz03', title: 'No videos', tags: [] }], videos: { Fixture0004: { tags: ['watch-later'] }, Fixture0001: { watched: true } } };
+    eq(V.chips(list, store, store.channels, NOW).map(c => c.id), ['', 'recent', 'videos', 'shorts', 'unwatched', 'later', 'ch:' + CH1, 'ch:' + CH2]);
+    const ids = f => V.filter(list, store, Object.assign({ now: NOW }, f)).map(v => v.id);
+    eq([ids({ chip: 'shorts' }), ids({ chip: 'videos' }), ids({ chip: 'recent' }), ids({ chip: 'later' }), ids({ chip: 'unwatched' }), ids({ chip: 'live' })],
+      [['Fixture0002'], ['Fixture0001', 'Fixture0004', 'Fixture0003'], ['Fixture0001', 'Fixture0002', 'Fixture0004'], ['Fixture0004'], ['Fixture0002', 'Fixture0004', 'Fixture0003'], []]);
+    eq([V.sortVideos(list, 'latest').map(v => v.id), V.sortVideos(list, 'popular').map(v => v.id), V.sortVideos(list, 'oldest').map(v => v.id)],
+      [['Fixture0001', 'Fixture0002', 'Fixture0004', 'Fixture0003'], ['Fixture0003', 'Fixture0002', 'Fixture0001', 'Fixture0004'], ['Fixture0003', 'Fixture0004', 'Fixture0002', 'Fixture0001']]);
+    const split = V.homeSplit(list);
+    eq([split.videos.map(v => v.id), split.shorts.map(v => v.id)], [['Fixture0001', 'Fixture0003', 'Fixture0004'], ['Fixture0002']]);
+    eq([V.upNext(list, 'Fixture0003').map(v => v.id), V.upNext(list, 'Fixture0001', 2).map(v => v.id), V.upNext(list, 'nope', 2).map(v => v.id)],
+      [['Fixture0004', 'Fixture0001', 'Fixture0002'], ['Fixture0002', 'Fixture0003'], ['Fixture0001', 'Fixture0002']]);
+    return true;
+  });
+  T('Videos mini player: 400 x 225 under a 36 px bar, never under 200 x 200; its place kept from the corner and put back inside the area; the arrow keys move it 16 px; a bad kept place is ignored', () => {
+    eq([V.miniSize(1440), V.miniSize(400), V.miniSize(300)], [{ width: 400, height: 225, bar: 36 }, { width: 368, height: 207, bar: 36 }, { width: 268, height: 200, bar: 36 }]);
+    const area = { left: 0, top: 50, width: 1440, height: 850 }, size = V.miniSize(1440);
+    eq(V.miniPlace(null, area, size), { left: 1440 - 400 - 16, top: 50 + 850 - 261 - 16, dx: 16, dy: 16 });
+    eq(V.miniPlace({ dx: 5000, dy: -40 }, area, size), { left: 0, top: 50 + 850 - 261, dx: 1040, dy: 0 });
+    eq([V.miniStep({ dx: 16, dy: 16 }, 'ArrowLeft'), V.miniStep({ dx: 16, dy: 16 }, 'ArrowDown'), V.miniStep({ dx: 16, dy: 16 }, 'Enter')], [{ dx: 32, dy: 16 }, { dx: 16, dy: 0 }, null]);
+    eq([V.miniParse('{"dx":20.4,"dy":30}'), V.miniParse('{"dx":"x"}'), V.miniParse('nope'), V.miniParse(null)], [{ dx: 20, dy: 30 }, null, null, null]);
+    eq([V.bannerUrl('https://yt3.googleusercontent.com/made-up-banner'), V.bannerUrl('https://yt3.googleusercontent.com/made-up=w100'), V.bannerUrl('https://elsewhere.example/b.jpg')],
+      ['https://yt3.googleusercontent.com/made-up-banner=w1280', 'https://yt3.googleusercontent.com/made-up=w100', '']);
+    return true;
+  });
 })(window.PantheonTest);
