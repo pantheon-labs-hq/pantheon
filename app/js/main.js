@@ -709,7 +709,8 @@ function swapMain(main, nodes, view) {
   const had = !active && document.activeElement && document.activeElement !== main && main.contains(document.activeElement) ? document.activeElement : null;
   const ctlKey = n => 'c:' + n.tagName + '|' + (n.getAttribute('role') || '') + '|' + (n.getAttribute('aria-label') || n.textContent || n.title || '').trim().slice(0, 80);
   const ctls = root => [...root.querySelectorAll(FOCUSABLE_SEL)].filter(n => !n.closest('[hidden]'));
-  const hadKey = had ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === had) : null;
+  const hadKeys = had ? keyed(main, FOCUSABLE_SEL, ctlKey) : [];
+  const hadKey = had ? hadKeys.find(([, n]) => n === had) : null;
   const hadAt = had ? ctls(main).indexOf(had) : -1;
   main.replaceChildren(...nodes);
   for (const [k, d] of keyed(main, 'details', detKey)) if (open.has(k) && !d.open) d.open = true;
@@ -719,7 +720,13 @@ function swapMain(main, nodes, view) {
   } else if (had) {
     const again = hadKey && keyed(main, FOCUSABLE_SEL, ctlKey).find(([k]) => k === hadKey[0]);
     const list = again ? null : ctls(main);
-    const to = again ? again[1] : (hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null);
+    // (Bug hunt 7) By place only to a control that is new to the page (a toggle that now says its other state): one
+    // whose name was there before is another row's (Lachesis's "Not from it" on the gain below the one called), and a
+    // second Enter would press it unseen. Focus then falls to the page's start, as before the a11y pass.
+    const was = new Set(hadKeys.map(([k]) => k));
+    const placed = !again && hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null;
+    const placedKey = placed ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === placed) : null;
+    const to = again ? again[1] : (placedKey && !was.has(placedKey[0]) ? placed : null);
     if (to) to.focus({ preventScroll: true });
   }
   window.scrollTo(0, y);

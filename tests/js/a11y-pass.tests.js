@@ -26,6 +26,11 @@
       // its name changed (a toggle that says its state): the control in its place
       swapMain(main, page(['One', 'Two (on)', 'Three']), 'madeup');
       if (document.activeElement.textContent !== 'Two (on)') problems.push('the one in its place: ' + document.activeElement.textContent);
+      // (bug hunt 7) its row moved away: the control now in its place was there before (another row's), so not that one
+      swapMain(main, page(['Not from it (Alpha)', 'Not from it (Beta)', 'Not from it (Gamma)']), 'madeup');
+      main.querySelectorAll('button')[0].focus();
+      swapMain(main, page(['Not from it (Beta)', 'Not from it (Gamma)', 'Undo (Alpha)']), 'madeup');
+      if (main.contains(document.activeElement) && /Beta/.test(document.activeElement.textContent)) problems.push('another row\'s control took focus: ' + document.activeElement.textContent);
       // a summary
       const det = () => el('details', {}, el('summary', {}, 'More'), el('p', {}, 'made up'));
       swapMain(main, page(['One'], det()), 'madeup'); main.querySelector('summary').focus();
