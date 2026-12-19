@@ -3,6 +3,11 @@
 // app and cannot be loaded there), and so a stand-in page takes it from here.
 'use strict';
 
+// (2026-12-18, page speed pass) How long a page works in one go before it lets the browser draw and take clicks: long
+// jobs (Athena, Thoth, the planners) run in slices of this many milliseconds. Under 50 ms a slice is not a "long task"
+// (the browser's measure of a page that does not answer); the slices were 100 and 150 ms, each one a stall.
+const WORK_SLICE_MS = 40;
+
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {

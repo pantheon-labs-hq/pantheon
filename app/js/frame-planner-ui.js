@@ -526,7 +526,7 @@ function framePlannerRun() {
   };
   const step = () => {
     const t0 = Date.now();
-    while (jobs.length && Date.now() - t0 < 150) {
+    while (jobs.length && Date.now() - t0 < WORK_SLICE_MS) {
       const j = jobs.shift();
       try {
         if (j.kind === 'best') {
@@ -583,7 +583,7 @@ function framePlannerRun() {
     phase = 'fitting what the Warframes carry'; done = 0; total = xjobs.length;
     const stepX = () => {
       const t0 = Date.now();
-      while (xjobs.length && Date.now() - t0 < 150) {
+      while (xjobs.length && Date.now() - t0 < WORK_SLICE_MS) {
         const j = xjobs.shift();
         try {
           if (j.best) {

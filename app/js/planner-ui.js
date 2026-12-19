@@ -835,7 +835,7 @@ function plannerRun() {
   let done = 0, total = jobs.length, phase = 'finding the best in the game and on your account';
   const step = () => {
     const t0 = Date.now();
-    while (jobs.length && Date.now() - t0 < 150) {
+    while (jobs.length && Date.now() - t0 < WORK_SLICE_MS) {
       const j = jobs.shift();
       try {
         if (j.kind === 'best') {
