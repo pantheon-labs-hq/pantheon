@@ -45,8 +45,10 @@
   //   Slash: 0.35 x ModdedBase x (1+Faction) x (1+StatusDamage) x CritMult
   //   Heat/Toxin/Electricity/Gas: 0.5 x ModdedBase x (1+ElementBonus) x (1+Faction) x (1+StatusDamage) x CritMult
   //   ModdedBase = Base x (1 + base damage mods) x (1+Faction): faction counts twice.
-  function dotTick(type, ctx) {
-    const rule = RULES[type];
+  function dotTick(type, ctx) { return tickOf(RULES[type], type, ctx, ctx.noOne); }
+  // (speed pass) The same with the type's rule given, and whether the fixed 1 is left out: the fight asks it for every
+  // new stack, and made a copy of its context with noOne set each time.
+  function tickOf(rule, type, ctx, noOne) {
     if (!rule || !rule.dot) return 0;
     const moddedBase = ctx.baseTotal * (1 + ctx.damageBonus) * ctx.faction;
     const element = type === 'Slash' ? 0 : (ctx.elementBonus[type] || 0);
@@ -58,11 +60,11 @@
     // (s53) The wiki's Damage/Calculation: a tick is (the hit's seed + 1) x 0.5 or 0.35 x the remaining multipliers.
     // The fixed 1 is added to the seed (the modded base with its critical multiplier), once a stack for Slash and
     // Toxin; for Heat, Electricity and Gas once for all the stacks that tick together (dotTickOne below).
-    return rule.dot * (moddedBase * ctx.critMult + (ctx.noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * bleed * whole;
+    return rule.dot * (moddedBase * ctx.critMult + (noOne ? 0 : 1)) * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * bleed * whole;
   }
   // What the fixed 1 alone adds to one tick: for the kinds whose stacks share it.
-  function dotTickOne(type, ctx) {
-    const rule = RULES[type];
+  function dotTickOne(type, ctx) { return oneOf(RULES[type], type, ctx); }
+  function oneOf(rule, type, ctx) {
     if (!rule || !rule.dot) return 0;
     const element = type === 'Slash' ? 0 : (ctx.elementBonus[type] || 0);
     return rule.dot * (1 + element) * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * (ctx.finalMultiplier || 1) * (1 + (ctx.dotExtra || 0));
@@ -71,9 +73,73 @@
   // One Blast detonation (wiki Blast Damage, read 2026-11-24): 0.3 x ModdedBase x (1+Faction) x (1+StatusDamage) x
   // additional multipliers (the critical multiplier among them). No elemental mod raises it, Blast mods included.
   // [I] A passive that multiplies the whole hit multiplies it too; the DoT-only extra (Vauban) does not.
-  function blastBurst(ctx) {
+  function blastBurst(ctx) { return burstOf(ctx, ctx.critMult); }
+  // (speed pass) The same with the critical multiplier given (the fight made a copy of its context to change it).
+  function burstOf(ctx, critMult) {
     const moddedBase = ctx.baseTotal * (1 + ctx.damageBonus) * ctx.faction;
-    return RULES.Blast.burst * moddedBase * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * ctx.critMult * (ctx.finalMultiplier || 1);
+    return RULES.Blast.burst * moddedBase * ctx.faction * (1 + ctx.statusDamage) * (1 + (ctx.statusDamageFinal || 0)) * critMult * (ctx.finalMultiplier || 1);
+  }
+
+  // (speed pass, 2026-12-18) The same fight as before, number for number (every output compared on the engine tests'
+  // fights and two thousand made-up ones), in a quarter of the time or less. Where the time went, on a two-minute status
+  // fight: every step went over every stack of every type three times (dropping the ones run out into a new list,
+  // counting the stacks again after each new one, adding up the ticks), looked each type up by name many times, made
+  // small objects for every hit and every part, and ran as one long loop the engine made fast only late (a first fight
+  // took four times as long as later ones). Now:
+  // - Stacks that run out are dropped from the front of the list (or, when a list is not in the order its stacks run
+  //   out, in one pass). A type that lost none keeps its count and ticks.
+  // - A count or a sum of ticks is worked out when asked, over the whole list in its order, as before. A new stack at
+  //   the end is added to a sum already worked out: the same additions in the same order, so the same number, to the
+  //   last bit.
+  // - Types are numbers in the fight; a part's ticks are kept while its critical multiplier stays the same.
+  // - The step is a few small functions.
+  // Each stack keeps its tick for a step (tick x n x STEP, worked out as the loop did) until its n changes.
+  //
+  // A type's stacks, oldest first, as rows of numbers: the live ones are the rows head to head + len - 1. Stacks that
+  // run out at the front only move head; a capped type's oldest giving way moves it too.
+  const STACK_FIELDS = ['n', 'until', 'start', 'tick', 'one', 'burst', 'v'];
+  function newStacks() {
+    const k = 32;
+    return { head: 0, len: 0, cap: k, sorted: true, nextStart: Infinity, n: new Float64Array(k), until: new Float64Array(k), start: new Float64Array(k), tick: new Float64Array(k), one: new Float64Array(k), burst: new Float64Array(k), v: new Float64Array(k) };
+  }
+  // Copies row i to row w (w before i), every field.
+  function moveRow(L, i, w) { L.n[w] = L.n[i]; L.until[w] = L.until[i]; L.start[w] = L.start[i]; L.tick[w] = L.tick[i]; L.one[w] = L.one[i]; L.burst[w] = L.burst[i]; L.v[w] = L.v[i]; }
+  // Adds a stack at the end; returns its row.
+  function stackPush(L, n, until, start, tick, one, burst) {
+    // (Kept in the order they run out while every new one runs out no sooner than the last: then only the front runs out.)
+    L.sorted = L.len === 0 || (L.sorted && until >= L.until[L.head + L.len - 1]);
+    if (L.head + L.len === L.cap) {
+      if (L.head >= L.cap / 2) { for (const f of STACK_FIELDS) L[f].copyWithin(0, L.head, L.head + L.len); }
+      else { const cap = L.cap * 2; for (const f of STACK_FIELDS) { const a = new Float64Array(cap); a.set(L[f].subarray(L.head, L.head + L.len)); L[f] = a; } L.cap = cap; }
+      L.head = 0;
+    }
+    const i = L.head + L.len++;
+    L.n[i] = n; L.until[i] = until; L.start[i] = start; L.tick[i] = tick; L.one[i] = one; L.burst[i] = burst; L.v[i] = tick * n * STEP;
+    return i;
+  }
+  const DOT_TYPES = ['Slash', 'Toxin', 'Electricity', 'Gas'];
+  const RULE_TYPES = Object.keys(RULES);
+  // (speed pass) Every type a fight meets has a number, the rules' types first (in RULE_TYPES order): the fight keeps
+  // its state in arrays by that number instead of looking each type up by name many times a step.
+  const TYPE_ID = new Map(), TYPE_NAME = [];
+  const typeId = name => { let id = TYPE_ID.get(name); if (id === undefined) { id = TYPE_NAME.length; TYPE_ID.set(name, id); TYPE_NAME.push(name); } return id; };
+  RULE_TYPES.forEach(typeId);
+  const RULE_BY_ID = RULE_TYPES.map(type => RULES[type]);
+  const SHARED_BY_ID = RULE_TYPES.map(type => !!SHARED_ONE[type]);
+  const DOT_IDS = DOT_TYPES.map(typeId);
+  const ID_HEAT = typeId('Heat'), ID_SLASH = typeId('Slash'), ID_TOXIN = typeId('Toxin'), ID_BLAST = typeId('Blast'), ID_ELECTRICITY = typeId('Electricity');
+  const ID_PUNCTURE = typeId('Puncture'), ID_COLD = typeId('Cold'), ID_TAU = typeId('Tau'), ID_MAGNETIC = typeId('Magnetic'), ID_VIRAL = typeId('Viral'), ID_CORROSIVE = typeId('Corrosive');
+  let RANDOM_IDS = null, COMBINED_IDS = null;   // (the lists are made further down: numbered at the first fight)
+  // A part's lists, read once a fight instead of every step (simulate changes none of its parts).
+  function partLists(r) {
+    const rules = r.ruleProcs || [], weights = Object.entries(r.statusWeights || {}), forced = Object.entries(r.forcedProcs || {});
+    return { perType: Object.entries(r.perType || {}), rules,
+      wIds: weights.map(([type]) => typeId(type)), wVals: weights.map(([, w]) => w),
+      fIds: forced.map(([type]) => typeId(type)), fVals: forced.map(([, each]) => each),
+      ruleType: rules.map(rule => typeId(String(rule.type))), ruleFrom: rules.map(rule => typeId(String(rule.from))),
+      // (speed pass) The part's tick context and a new stack's ticks, kept while the critical multiplier they take is
+      // the same (nothing else they read changes in a fight).
+      crit: NaN, ctx: null, tick: [], tickNoOne: [], one: [], burstCrit: NaN, burst: 0 };
   }
 
   // parts: weapon results (one per attack: computeWeapon or computeMode's attacks). target: scaled enemy
@@ -89,45 +155,76 @@
     const maxShield = target.shield || 0;
     const baseArmor = (target.armor || 0) * (1 - (Number(opts.strip) || 0) / 100);
     let flatStrip = 0;  // armour taken off for good by hits (Shattering Impact: a flat amount per hit, before the percentage strips; wiki)
-    const stacks = {}; // type -> [{ n, until, tick, from }]
+    const lists = parts.map(partLists);
+    if (!RANDOM_IDS) { RANDOM_IDS = RANDOM_TYPES.map(typeId); COMBINED_IDS = Object.entries(COMBINED_OF).map(([c, base]) => [typeId(c), base.map(typeId)]); }
+    const NT = TYPE_NAME.length;
+    const stacks = new Array(NT).fill(null); // type number -> its stacks (newStacks)
+    const active = [];                        // the type numbers with stacks, in the order they came
     let heat = null;    // merged Heat: { rate (damage per second), until, since }
     const dealt = { direct: 0, Slash: 0, Heat: 0, Toxin: 0, Electricity: 0, Gas: 0, Blast: 0 };
-    const procsPerSecond = {};
+    // Statuses by type, summed; the types in the order they first came (the order of the result's keys).
+    const pps = new Float64Array(NT), ppsHas = new Uint8Array(NT), ppsOrder = [];
     const timeline = [];
     // Firing: magazine then reload, as fractions per step.
     const mag = first.magazineShots || first.magazine || 0, reloadT = first.reload || 0, rate = first.fireRate || 1;
     let inMag = mag, reloading = 0;
 
-    // Stack counts, kept until the stacks of that type change (every hit asks for several of them).
-    let counted = {};
-    const count = type => counted[type] !== undefined ? counted[type] : (counted[type] = (stacks[type] || []).reduce((s, c) => s + c.n, 0));
-    const typeMult = (t, cls) => typeMultiplier(damageTypes, t, cls);
+    // Stack counts: the sum of a type's stacks in their order, kept while it holds (cntOk 0: count again).
+    const cnt = new Float64Array(NT), cntOk = new Uint8Array(NT);
+    const countList = L => { const N = L.n, end = L.head + L.len; let s = 0; for (let i = L.head; i < end; i++) s += N[i]; return s; };
+    const count = id => { if (cntOk[id]) return cnt[id]; const l = stacks[id]; cntOk[id] = 1; return (cnt[id] = l ? countList(l) : 0); };
+    // The damage over time types' ticks this step, the stacks ticking and the largest shared one, kept while they hold.
+    // (Slash and Toxin share no fixed 1: their stacks' one is always 0, so only their ticks are added up.)
+    const dot = new Array(NT).fill(null);
+    for (const id of DOT_IDS) dot[id] = { ok: false, shared: SHARED_BY_ID[id], amount: 0, live: 0, one: 0 };
+    // A type's ticks this step over its whole list, in order (after its oldest stacks gave way to new ones).
+    const dotAll = (d, L, t) => {
+      const N = L.n, S = L.start, V = L.v, O = L.one, end = L.head + L.len;
+      let amount = 0, live = 0, one = 0, next = Infinity;
+      if (d.shared) { for (let i = L.head; i < end; i++) if (t >= S[i]) { amount += V[i]; live += N[i]; one = Math.max(one, O[i] || 0); } else next = Math.min(next, S[i]); }
+      else { for (let i = L.head; i < end; i++) if (t >= S[i]) amount += V[i]; else next = Math.min(next, S[i]); }
+      d.amount = amount; d.live = live; d.one = one; d.ok = true;
+      L.nextStart = next;   // the soonest a stack not ticking yet starts (then this is worked out again)
+    };
+    // A new stack at the end of a type's list: the count and the ticks go on from where they were.
+    const added = (id, L, i, t) => {
+      if (cntOk[id]) cnt[id] = cnt[id] + L.n[i];
+      const d = dot[id];
+      if (!d) return;
+      if (t >= L.start[i]) { if (d.ok) { d.amount += L.v[i]; if (d.shared) { d.live += L.n[i]; d.one = Math.max(d.one, L.one[i] || 0); } } }
+      else L.nextStart = Math.min(L.nextStart, L.start[i]);
+    };
+    // A type's damage multiplier against a health or shield class, asked once a fight for each pair.
+    const typeMemo = {};
+    const typeMult = (t, cls) => { const byCls = typeMemo[cls] || (typeMemo[cls] = {}); const m = byCls[t]; return m !== undefined ? m : (byCls[t] = typeMultiplier(damageTypes, t, cls)); };
     const armorNow = t => {
       const heatStrip = heat && t < heat.until ? HEAT_STRIP[Math.min(4, Math.floor((t - heat.since) / 0.5))] : 0;
-      return Math.max(0, (baseArmor - flatStrip) * (1 - heatStrip) * (1 - corrosiveStrip(count('Corrosive'))));
+      return Math.max(0, (baseArmor - flatStrip) * (1 - heatStrip) * (1 - corrosiveStrip(count(ID_CORROSIVE))));
     };
-    const hit = (amount, type, t, opt) => {
-      // One amount of damage of a type: shields first (Toxin bypasses them), then health through armour.
+    // One amount of damage of a type: shields first (Toxin bypasses them), then health through armour. Returns what it
+    // did to health and shields together (as (health || 0) + (shield || 0) of the record it used to return).
+    const hit = (amount, type, t, bypassShield, bypassArmor, noWeakness) => {
       let a = amount;
-      if (shield > 0 && !(opt && opt.bypassShield)) {
-        const toShield = a * typeMult(type, 'Shield') * magneticMult(count('Magnetic'));
-        if (toShield <= shield) { shield -= toShield; return { shield: toShield, health: 0 }; }
+      if (shield > 0 && !bypassShield) {
+        const toShield = a * typeMult(type, 'Shield') * magneticMult(count(ID_MAGNETIC));
+        if (toShield <= shield) { shield -= toShield; return 0 + (toShield || 0); }
         const used = shield; shield = 0; a = a * (1 - used / toShield);
         // (s57) The shields just broke while Magnetic is on: the forced Electricity status (MAGNETIC_BREAK).
         if (!shieldBroke) {
           shieldBroke = true;
-          const mag = count('Magnetic');
+          const mag = count(ID_MAGNETIC);
           if (mag > 0) {
             const total = maxShield * Math.min(MAGNETIC_BREAK.most, MAGNETIC_BREAK.share * Math.min(10, mag));
-            (stacks.Electricity = stacks.Electricity || []).push({ n: 1, until: t + MAGNETIC_BREAK.seconds, start: t, tick: total / MAGNETIC_BREAK.seconds, one: 0, burst: 0, fromBreak: true });
-            delete counted.Electricity;
+            let L = stacks[ID_ELECTRICITY];
+            if (!L) { L = stacks[ID_ELECTRICITY] = newStacks(); active.push(ID_ELECTRICITY); }
+            added(ID_ELECTRICITY, L, stackPush(L, 1, t + MAGNETIC_BREAK.seconds, t, total / MAGNETIC_BREAK.seconds, 0, 0), t);
           }
         }
       }
-      const armorFactor = (opt && opt.bypassArmor) ? 1 : 1 - 0.9 * Math.min(armorNow(t), 2700) / 2700;
-      const toHealth = a * (opt && opt.noWeakness ? 1 : typeMult(type, target.faction)) * armorFactor * viralMult(count('Viral'));
+      const armorFactor = bypassArmor ? 1 : 1 - 0.9 * Math.min(armorNow(t), 2700) / 2700;
+      const toHealth = a * (noWeakness ? 1 : typeMult(type, target.faction)) * armorFactor * viralMult(count(ID_VIRAL));
       health -= toHealth;
-      return { health: toHealth };
+      return (toHealth || 0) + 0;
     };
 
     // Blast stacks go off: each when its own fuse ends, or all at once when they reach 10 (and are gone).
@@ -135,125 +232,179 @@
     // (s53) A stack that runs out by itself deals 30% of the base damage. When the stacks reach their most (10), all
     // of them go off at once at 300% each (WARFRAME Wiki, Status Effect and Damage/Calculation, read 2026-11-27):
     // "times" is 10 for that early detonation.
-    const detonate = (cohorts, t, times) => {
-      for (const c of cohorts) { const got = hit(c.burst * (times || 1) * c.n, 'Blast', t); dealt.Blast += (got.health || 0) + (got.shield || 0); }
+    const detonate = (L, t, times) => {
+      const end = L.head + L.len;
+      for (let i = L.head; i < end; i++) dealt.Blast += hit(L.burst[i] * (times || 1) * L.n[i], 'Blast', t);
+    };
+    // The Blast stacks whose fuse ended, in their order.
+    const detonateDue = (L, t) => {
+      const end = L.head + L.len;
+      for (let i = L.head; i < end; i++) if (L.until[i] <= t) dealt.Blast += hit(L.burst[i] * L.n[i], 'Blast', t);
     };
 
+    // (speed pass) The step is cut into small functions, each called thousands of times a fight, so the engine makes
+    // each fast early on: as one long loop the fight waited for a slow compile of the whole and ran slowly until then.
+    const expire = t => {
+      // Expire stacks, in place. A type that lost stacks is counted again when asked (and its ticks worked out again);
+      // one that lost none keeps its count and ticks, unless a stack of it starts ticking now.
+      for (let k = 0; k < active.length; k++) {
+        const id = active[k], L = stacks[id], U = L.until, end = L.head + L.len;
+        let i = L.head;
+        while (i < end && !(U[i] > t)) i++;   // the oldest ran out: the list starts later
+        let w = end;
+        if (!L.sorted) { w = i; for (let j = i; j < end; j++) if (U[j] > t) { if (w !== j) moveRow(L, j, w); w++; } }
+        const gone = i !== L.head || w !== end;
+        if (gone) { L.head = i; L.len = w - i; cntOk[id] = 0; }
+        const d = dot[id];
+        if (d && (gone || !(L.nextStart > t))) d.ok = false;
+      }
+    };
+    const cc = n => Math.max(0, n);
+    // A part's ticks for a new stack, kept with its tick context.
+    const tickFor = (pl, rule, id, noOne) => { const k = noOne ? pl.tickNoOne : pl.tick, v = k[id]; return v !== undefined ? v : (k[id] = tickOf(rule, TYPE_NAME[id], pl.ctx, noOne)); };
+    const oneFor = (pl, rule, id) => { const v = pl.one[id]; return v !== undefined ? v : (pl.one[id] = oneOf(rule, TYPE_NAME[id], pl.ctx)); };
+    const burstFor = (pl, avgCrit) => { if (!Object.is(pl.burstCrit, avgCrit)) { pl.burst = burstOf(pl.ctx, avgCrit); pl.burstCrit = avgCrit; } return pl.burst; };
+    // A part's statuses this step by type number, with the types in the order they first came (as the keys of the
+    // object it used to be): cGen marks the ones set this time.
+    const cVal = new Float64Array(NT), cGen = new Uint32Array(NT), cOrder = new Int32Array(NT);
+    let cN = 0, gen = 0;
+    const cSet = (id, v) => { if (cGen[id] !== gen) { cGen[id] = gen; cOrder[cN++] = id; } cVal[id] = v; };
+    const cGet0 = id => cGen[id] === gen ? (cVal[id] || 0) : 0;   // (counts[type] || 0)
+    // One part (attack) of the weapon firing its shots of this step.
+    const firePart = (r, pl, shots, t) => {
+      // Crit with Puncture's and Cold's bonuses on the target (wiki: Puncture flat chance, Cold before tiers).
+      const critChance = cc((r.critChance || 0) + punctureCrit(count(ID_PUNCTURE)));
+      const critMult = (r.critMultiplier || 1) + coldCrit(count(ID_COLD));
+      const avgCrit = 1 + critChance * (critMult - 1);
+      const projectiles = shots * (r.multishot || 1) * (r.strikeFactor || 1); // (a second strike is a hit of its own)
+      for (const [type, v] of pl.perType) {
+        // Toxin damage ignores shields (wiki Toxin).
+        // (aimFactor: your share of weak point hits, and a bodyshot penalty, on the direct hit only.)
+        dealt.direct += hit(v * projectiles * avgCrit * bane * (r.aimFactor == null ? 1 : r.aimFactor), type, t, type === 'Toxin');
+      }
+      // (A projectile's chance to explode: a flat hit that mods and crits do not raise; a faction bonus does.)
+      for (const rule of pl.rules) if (rule.stat === 'damageOnHit') dealt.direct += hit(rule.value * Math.min(1, rule.chance) * projectiles * bane, rule.type, t);
+      if (r.armorPerHit) flatStrip = Math.min(baseArmor, flatStrip + r.armorPerHit * projectiles);
+      // Procs: status chance per projectile, by damage share.
+      // (s57) Tau stacks on the target raise the hit's status chance by 10% of it each (Damage/Tau_Damage).
+      const procs = projectiles * (r.statusChance || 0) * (1 + TAU_STEP * Math.min(10, count(ID_TAU)));
+      // (s57) A status applied by a weak point hit ticks with that body part's multiplier and the hit's critical
+      // multiplier, the two multiplied (WARFRAME Wiki, Status Effect "DoT Damage Scaling", Damage/Slash_Damage and
+      // Damage/Heat_Damage, read 2026-12-02: "multipliers on Enemy Body Parts ... stack multiplicatively"). So the
+      // ticks take the same mix of weak point and other hits as the direct damage: your share of weak point hits at
+      // the weak point multiplier and its critical chance, the rest with the bodyshot factor. Whether a head's doubled
+      // critical damage reaches the ticks the pages do not say: not counted. Blast's burst goes round the target and
+      // keeps the plain figure.
+      const wk = r.weak;
+      const tickCrit = wk && (wk.share > 0 || wk.bodyFactor !== 1)
+        ? (1 - wk.share) * wk.bodyFactor * avgCrit + wk.share * wk.multiplier * (1 + cc((wk.critChance || 0) + punctureCrit(count(ID_PUNCTURE))) * (critMult - 1))
+        : avgCrit;
+      if (!pl.ctx || !Object.is(pl.crit, tickCrit)) {
+        pl.ctx = { baseTotal: r.baseTotal || 0, damageBonus: r.damageBonus || 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, statusDamageFinal: r.statusDamageFinal || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: r.finalMultiplier || 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
+        pl.crit = tickCrit; pl.tick = []; pl.tickNoOne = [];
+      }
+      // (Forced statuses come on every projectile, on top of the ones the status chance gives.)
+      gen++; cN = 0;   // (a new set of counts)
+      const rules = pl.rules, RT = pl.ruleType, RF = pl.ruleFrom;
+      for (let k = 0; k < pl.wIds.length; k++) cSet(pl.wIds[k], procs * pl.wVals[k]);
+      // (Statuses a mod applies by a rule: on a critical hit (Hunter Munitions: a hit crits at most once for this), or
+      // when another status lands (Internal Bleeding: more when the weapon fires slowly).)
+      for (let k = 0; k < rules.length; k++) {
+        const rule = rules[k];
+        if (rule.stat === 'procOnCrit') cSet(RT[k], cGet0(RT[k]) + projectiles * Math.min(1, Math.max(0, r.critChance || 0)) * rule.value);
+        // (Wave E round 2) A status of its own on each projectile (Prototype Shock Coils: 20%, raised by status chance
+        // mods), and random statuses on a hit (Melee Scourge: 15% for 7, drawn evenly from the 13 types).
+        // (Wave E round 3) Bell Ringer, Protector Posture: `stacks` statuses with every attack, no roll.
+        else if (rule.stat === 'procOnHit') cSet(RT[k], cGet0(RT[k]) + projectiles * (rule.stacks > 0 ? rule.stacks * Math.min(1, rule.value) : Math.min(1, rule.value * (rule.scaled ? (r.statusModFactor || 1) : 1))));
+        else if (rule.stat === 'procRandomHit') { const each = projectiles * Math.min(1, rule.value) * (rule.count || 1) / RANDOM_TYPES.length; for (const id of RANDOM_IDS) cSet(id, cGet0(id) + each); }
+        else if (rule.stat === 'procOnProc') cSet(RT[k], cGet0(RT[k]) + cGet0(RF[k]) * Math.min(1, rule.value * (rule.lowRate && (r.arsenalFireRate || r.fireRate || 0) < rule.lowRate ? rule.lowFactor : 1)) * (rule.times || 1));
+      }
+      for (let k = 0; k < pl.fIds.length; k++) cSet(pl.fIds[k], cGet0(pl.fIds[k]) + projectiles * pl.fVals[k]);
+      // (s57) Primary Debilitate: a combined status landing on a target that already holds its 10 stacks also lands
+      // one of its two elements, at the arcane's chance, half to each (the elements' own statuses, so they tick).
+      for (const rule of rules) if (rule.stat === 'procCombined') for (const [c, base] of COMBINED_IDS) {
+        if (!(cGen[c] === gen && cVal[c]) || count(c) < (rule.stacks || 10) - 1e-9) continue;
+        const extra = cVal[c] * Math.min(1, rule.value);
+        for (const e of base) cSet(e, cGet0(e) + extra / base.length);
+      }
+      // (Secondary Encumber: each status has a chance of a second one, drawn evenly from the 13 types (wiki).)
+      for (const rule of rules) if (rule.stat === 'procRandom') {
+        let sum = 0; for (let k = 0; k < cN; k++) sum = sum + cVal[cOrder[k]];
+        const all = sum * Math.min(1, rule.value) / RANDOM_TYPES.length; for (const id of RANDOM_IDS) cSet(id, cGet0(id) + all);
+      }
+      // (Cascadia Empowered: every status adds a flat hit of its own damage type; mods and crits do not raise it, a
+      // faction bonus does, once (wiki).)
+      for (const rule of rules) if (rule.stat === 'damageOnProc') for (let k = 0; k < cN; k++) { const id = cOrder[k], n = cVal[id]; if (!n) continue; dealt.direct += hit(rule.value * n * bane, TYPE_NAME[id], t, id === ID_TOXIN); }
+      for (let k = 0; k < cN; k++) {
+        const id = cOrder[k], n = cVal[id];
+        if (!n) continue;
+        if (!ppsHas[id]) { ppsHas[id] = 1; ppsOrder.push(id); }
+        pps[id] = (pps[id] || 0) + n;
+        const rule = RULE_BY_ID[id];
+        if (!rule) continue;
+        // [I] A passive that lengthens bleeds (Ash: 50%) multiplies the bleed's duration after status duration mods.
+        const dur = rule.duration * durationScale * (id === ID_SLASH ? 1 + (r.bleedDuration || 0) : 1);
+        if (id === ID_HEAT) {
+          // All Heat stacks merge into one DoT; every new proc refreshes it (wiki Heat).
+          // (s53) The fixed 1 of a tick is shared by all the Heat stacks: kept apart from their sum.
+          const add = tickFor(pl, rule, id, true) * n;
+          if (!heat || t >= heat.until) heat = { rate: 0, until: 0, since: t, n: 0, one: 0 };
+          heat.rate += add; heat.until = t + dur; heat.n += n; heat.one = oneFor(pl, rule, id);
+          continue;
+        }
+        let list = stacks[id];
+        if (!list) { list = stacks[id] = newStacks(); active.push(id); }
+        const shared = SHARED_BY_ID[id];
+        const row = stackPush(list, n, t + dur + (rule.delay || 0), t + (rule.delay || 0), rule.dot ? tickFor(pl, rule, id, shared) : 0, rule.dot && shared ? oneFor(pl, rule, id) : 0, rule.burst ? burstFor(pl, avgCrit) : 0);
+        added(id, list, row, t);
+        if (rule.detonate) { if (count(id) >= rule.cap - 1e-9) { detonate(list, t, rule.full && rule.burst ? rule.full / rule.burst : 1); list.head = 0; list.len = 0; cnt[id] = 0; cntOk[id] = 1; } continue; }
+        // Capped types: the oldest stacks give way to new ones (wiki: "replace the oldest"). Their count and ticks
+        // are worked out again from the start after.
+        if (isFinite(rule.cap)) {
+          let over = count(id) - rule.cap;
+          while (over > 1e-9 && list.len) { const o = list.head; const take = Math.min(list.n[o], over); list.n[o] -= take; list.v[o] = list.tick[o] * list.n[o] * STEP; over -= take; if (list.n[o] <= 1e-12) { list.head++; list.len--; } }
+          cntOk[id] = 0;
+          if (dot[id]) dot[id].ok = false;
+        }
+      }
+    };
+    const dotStep = t => {
+      // Damage over time this step (ticks spread evenly over each second: expected value).
+      for (let k = 0; k < DOT_IDS.length; k++) {
+        // (All stacks of a type tick together: nothing they change moves within a step, so one hit is the same.)
+        const id = DOT_IDS[k], type = DOT_TYPES[k], l = stacks[id], d = dot[id];
+        if (!l) continue;
+        if (!d.ok) dotAll(d, l, t);
+        let amount = d.amount;
+        // (s53) Electricity and Gas stacks that tick together share one fixed 1 (as a share when less than one stack is expected).
+        if (d.one && d.live > 0) amount += d.one * Math.min(1, d.live) * STEP;
+        if (!amount) continue;
+        // Slash bleed: true damage that ignores armour, no weakness (Cinematic ticks, wiki Slash); shields [I] as usual.
+        dealt[type] += hit(amount, type, t, id === ID_TOXIN, id === ID_SLASH, id === ID_SLASH);
+      }
+      if (heat && t < heat.until && t >= heat.since + 1) dealt.Heat += hit((heat.rate + (heat.one || 0) * Math.min(1, heat.n || 0)) * STEP, 'Heat', t);
+    };
+    const snapshot = t => {
+      if (Math.round(t / STEP) % Math.round(0.5 / STEP) === 0) {
+        const snap = { t: Math.round(t * 100) / 100, health: Math.max(0, health), shield };
+        for (let id = 0; id < RULE_TYPES.length; id++) { const n = id === ID_HEAT ? (heat && t < heat.until ? 1 : 0) : count(id); if (n) snap[RULE_TYPES[id]] = Math.round(n * 100) / 100; }
+        timeline.push(snap);
+      }
+    };
     let t = 0;
     for (; t < maxT && health > 0; t += STEP) {
-      if (stacks.Blast) detonate(stacks.Blast.filter(c => c.until <= t), t);
-      // Expire stacks.
-      for (const type of Object.keys(stacks)) stacks[type] = stacks[type].filter(c => c.until > t);
-      counted = {};
+      if (stacks[ID_BLAST]) detonateDue(stacks[ID_BLAST], t);
+      expire(t);
       // Shots this step.
       let shots = 0;
       if (reloading > 0) { reloading -= STEP; if (reloading <= 0) inMag = mag; }
       else { shots = rate * STEP; if (mag && opts.reload !== false) { if (shots >= inMag) { shots = inMag; inMag = 0; reloading = reloadT; } else inMag -= shots; } }
-      if (shots > 0) {
-        const cc = n => Math.max(0, n);
-        for (const r of parts) {
-          // Crit with Puncture's and Cold's bonuses on the target (wiki: Puncture flat chance, Cold before tiers).
-          const critChance = cc((r.critChance || 0) + punctureCrit(count('Puncture')));
-          const critMult = (r.critMultiplier || 1) + coldCrit(count('Cold'));
-          const avgCrit = 1 + critChance * (critMult - 1);
-          const projectiles = shots * (r.multishot || 1) * (r.strikeFactor || 1); // (a second strike is a hit of its own)
-          for (const [type, v] of Object.entries(r.perType || {})) {
-            // Toxin damage ignores shields (wiki Toxin).
-            // (aimFactor: your share of weak point hits, and a bodyshot penalty, on the direct hit only.)
-            const got = hit(v * projectiles * avgCrit * bane * (r.aimFactor == null ? 1 : r.aimFactor), type, t, { bypassShield: type === 'Toxin' });
-            dealt.direct += (got.health || 0) + (got.shield || 0);
-          }
-          // (A projectile's chance to explode: a flat hit that mods and crits do not raise; a faction bonus does.)
-          for (const rule of r.ruleProcs || []) if (rule.stat === 'damageOnHit') { const got = hit(rule.value * Math.min(1, rule.chance) * projectiles * bane, rule.type, t); dealt.direct += (got.health || 0) + (got.shield || 0); }
-          if (r.armorPerHit) flatStrip = Math.min(baseArmor, flatStrip + r.armorPerHit * projectiles);
-          // Procs: status chance per projectile, by damage share.
-          // (s57) Tau stacks on the target raise the hit's status chance by 10% of it each (Damage/Tau_Damage).
-          const procs = projectiles * (r.statusChance || 0) * (1 + TAU_STEP * Math.min(10, count('Tau')));
-          // (s57) A status applied by a weak point hit ticks with that body part's multiplier and the hit's critical
-          // multiplier, the two multiplied (WARFRAME Wiki, Status Effect "DoT Damage Scaling", Damage/Slash_Damage and
-          // Damage/Heat_Damage, read 2026-12-02: "multipliers on Enemy Body Parts ... stack multiplicatively"). So the
-          // ticks take the same mix of weak point and other hits as the direct damage: your share of weak point hits at
-          // the weak point multiplier and its critical chance, the rest with the bodyshot factor. Whether a head's doubled
-          // critical damage reaches the ticks the pages do not say: not counted. Blast's burst goes round the target and
-          // keeps the plain figure.
-          const wk = r.weak;
-          const tickCrit = wk && (wk.share > 0 || wk.bodyFactor !== 1)
-            ? (1 - wk.share) * wk.bodyFactor * avgCrit + wk.share * wk.multiplier * (1 + cc((wk.critChance || 0) + punctureCrit(count('Puncture'))) * (critMult - 1))
-            : avgCrit;
-          const ctx = { baseTotal: r.baseTotal || 0, damageBonus: r.damageBonus || 0, faction: bane, elementBonus: r.elementBonus || {}, statusDamage: r.statusDamage || 0, statusDamageFinal: r.statusDamageFinal || 0, bleedDamage: r.bleedDamage || 0, finalMultiplier: r.finalMultiplier || 1, dotExtra: r.dotExtra || 0, critMult: tickCrit };
-          const burstCtx = tickCrit === avgCrit ? ctx : Object.assign({}, ctx, { critMult: avgCrit });
-          // (Forced statuses come on every projectile, on top of the ones the status chance gives.)
-          const counts = {};
-          for (const [type, w] of Object.entries(r.statusWeights || {})) counts[type] = procs * w;
-          // (Statuses a mod applies by a rule: on a critical hit (Hunter Munitions: a hit crits at most once for this), or
-          // when another status lands (Internal Bleeding: more when the weapon fires slowly).)
-          for (const rule of r.ruleProcs || []) {
-            if (rule.stat === 'procOnCrit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * Math.min(1, Math.max(0, r.critChance || 0)) * rule.value;
-            // (Wave E round 2) A status of its own on each projectile (Prototype Shock Coils: 20%, raised by status chance
-            // mods), and random statuses on a hit (Melee Scourge: 15% for 7, drawn evenly from the 13 types).
-            // (Wave E round 3) Bell Ringer, Protector Posture: `stacks` statuses with every attack, no roll.
-            else if (rule.stat === 'procOnHit') counts[rule.type] = (counts[rule.type] || 0) + projectiles * (rule.stacks > 0 ? rule.stacks * Math.min(1, rule.value) : Math.min(1, rule.value * (rule.scaled ? (r.statusModFactor || 1) : 1)));
-            else if (rule.stat === 'procRandomHit') { const each = projectiles * Math.min(1, rule.value) * (rule.count || 1) / RANDOM_TYPES.length; for (const type of RANDOM_TYPES) counts[type] = (counts[type] || 0) + each; }
-            else if (rule.stat === 'procOnProc') counts[rule.type] = (counts[rule.type] || 0) + (counts[rule.from] || 0) * Math.min(1, rule.value * (rule.lowRate && (r.arsenalFireRate || r.fireRate || 0) < rule.lowRate ? rule.lowFactor : 1)) * (rule.times || 1);
-          }
-          for (const [type, each] of Object.entries(r.forcedProcs || {})) counts[type] = (counts[type] || 0) + projectiles * each;
-          // (s57) Primary Debilitate: a combined status landing on a target that already holds its 10 stacks also lands
-          // one of its two elements, at the arcane's chance, half to each (the elements' own statuses, so they tick).
-          for (const rule of r.ruleProcs || []) if (rule.stat === 'procCombined') for (const [c, base] of Object.entries(COMBINED_OF)) {
-            if (!counts[c] || count(c) < (rule.stacks || 10) - 1e-9) continue;
-            const extra = counts[c] * Math.min(1, rule.value);
-            for (const e of base) counts[e] = (counts[e] || 0) + extra / base.length;
-          }
-          // (Secondary Encumber: each status has a chance of a second one, drawn evenly from the 13 types (wiki).)
-          for (const rule of r.ruleProcs || []) if (rule.stat === 'procRandom') { const all = Object.values(counts).reduce((a, b) => a + b, 0) * Math.min(1, rule.value) / RANDOM_TYPES.length; for (const type of RANDOM_TYPES) counts[type] = (counts[type] || 0) + all; }
-          // (Cascadia Empowered: every status adds a flat hit of its own damage type; mods and crits do not raise it, a
-          // faction bonus does, once (wiki).)
-          for (const rule of r.ruleProcs || []) if (rule.stat === 'damageOnProc') for (const [type, n] of Object.entries(counts)) { if (!n) continue; const got = hit(rule.value * n * bane, type, t, { bypassShield: type === 'Toxin' }); dealt.direct += (got.health || 0) + (got.shield || 0); }
-          for (const [type, n] of Object.entries(counts)) {
-            if (!n) continue;
-            procsPerSecond[type] = (procsPerSecond[type] || 0) + n;
-            const rule = RULES[type];
-            if (!rule) continue;
-            // [I] A passive that lengthens bleeds (Ash: 50%) multiplies the bleed's duration after status duration mods.
-            const dur = rule.duration * durationScale * (type === 'Slash' ? 1 + (r.bleedDuration || 0) : 1);
-            if (type === 'Heat') {
-              // All Heat stacks merge into one DoT; every new proc refreshes it (wiki Heat).
-              // (s53) The fixed 1 of a tick is shared by all the Heat stacks: kept apart from their sum.
-              const add = dotTick('Heat', Object.assign({}, ctx, { noOne: true })) * n;
-              if (!heat || t >= heat.until) heat = { rate: 0, until: 0, since: t, n: 0, one: 0 };
-              heat.rate += add; heat.until = t + dur; heat.n += n; heat.one = dotTickOne('Heat', ctx);
-              continue;
-            }
-            const list = stacks[type] = stacks[type] || [];
-            list.push({ n, until: t + dur + (rule.delay || 0), start: t + (rule.delay || 0), tick: rule.dot ? dotTick(type, SHARED_ONE[type] ? Object.assign({}, ctx, { noOne: true }) : ctx) : 0, one: rule.dot && SHARED_ONE[type] ? dotTickOne(type, ctx) : 0, burst: rule.burst ? blastBurst(burstCtx) : 0 });
-            delete counted[type];
-            if (rule.detonate) { if (count(type) >= rule.cap - 1e-9) { detonate(list, t, rule.full && rule.burst ? rule.full / rule.burst : 1); stacks[type] = []; delete counted[type]; } continue; }
-            // Capped types: the oldest stacks give way to new ones (wiki: "replace the oldest").
-            if (isFinite(rule.cap)) { let over = count(type) - rule.cap; while (over > 1e-9 && list.length) { const c = list[0]; const take = Math.min(c.n, over); c.n -= take; over -= take; if (c.n <= 1e-12) list.shift(); } delete counted[type]; }
-          }
-        }
-      }
-      // Damage over time this step (ticks spread evenly over each second: expected value).
-      for (const type of ['Slash', 'Toxin', 'Electricity', 'Gas']) {
-        // (All stacks of a type tick together: nothing they change moves within a step, so one hit is the same.)
-        let amount = 0;
-        let live = 0, one = 0;
-        for (const c of stacks[type] || []) if (t >= c.start) { amount += c.tick * c.n * STEP; live += c.n; one = Math.max(one, c.one || 0); }
-        // (s53) Electricity and Gas stacks that tick together share one fixed 1 (as a share when less than one stack is expected).
-        if (one && live > 0) amount += one * Math.min(1, live) * STEP;
-        if (!amount) continue;
-        // Slash bleed: true damage that ignores armour, no weakness (Cinematic ticks, wiki Slash); shields [I] as usual.
-        const got = hit(amount, type, t, { bypassArmor: type === 'Slash', bypassShield: type === 'Toxin', noWeakness: type === 'Slash' });
-        dealt[type] += (got.health || 0) + (got.shield || 0);
-      }
-      if (heat && t < heat.until && t >= heat.since + 1) { const got = hit((heat.rate + (heat.one || 0) * Math.min(1, heat.n || 0)) * STEP, 'Heat', t); dealt.Heat += (got.health || 0) + (got.shield || 0); }
-      if (Math.round(t / STEP) % Math.round(0.5 / STEP) === 0) {
-        const snap = { t: Math.round(t * 100) / 100, health: Math.max(0, health), shield };
-        for (const type of Object.keys(RULES)) { const n = type === 'Heat' ? (heat && t < heat.until ? 1 : 0) : count(type); if (n) snap[type] = Math.round(n * 100) / 100; }
-        timeline.push(snap);
-      }
+      if (shots > 0) for (let pi = 0; pi < parts.length; pi++) firePart(parts[pi], lists[pi], shots, t);
+      dotStep(t);
+      snapshot(t);
     }
-    for (const k of Object.keys(procsPerSecond)) procsPerSecond[k] /= Math.max(t, STEP);
+    const procsPerSecond = {};
+    for (const id of ppsOrder) procsPerSecond[TYPE_NAME[id]] = pps[id] / Math.max(t, STEP);
     const total = Object.values(dealt).reduce((a, b) => a + b, 0);
     return { ttk: health <= 0 ? t : null, seconds: t, dealt, total, procsPerSecond, timeline,
       statusShare: total ? 1 - dealt.direct / total : 0,
