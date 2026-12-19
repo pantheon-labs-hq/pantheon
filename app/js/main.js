@@ -1131,6 +1131,7 @@ function renderHome() { return renderToday(); }
 
 // (2026-12-19, polish pass) "Turn mission tracking on" where a page is empty because tracking is off: the same setting
 // (eelog) as Muninn's switch.
+function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }
 function missionTrackingOnButton() {
   return el('button', { class: 'btn btn-quiet', type: 'button', 'data-tracking-on': '1', onclick: () => saveSettings({ eelog: 'on' }).then(refreshAccounts) }, 'Turn mission tracking on');
 }
@@ -2698,7 +2699,8 @@ function renderLachesis() {
   const lastRows = [
     ['Where', missionPlace(last)], ['Type', (missionTypeLabel(last.missionType) || '—') + ' · ' + spTag(last) + (last.invasion ? '' : ruleSetTag(last)) + (last.maxWaves ? ' · up to ' + last.maxWaves + ' rounds' : '') + (missionKindText(last, invLedger) ? ' · ' + missionKindText(last, invLedger) : '')],
     ['When', formatLocal(last.startedAt)], ['How long', spanLabel(last.durationMs) + (last.inMissionMs ? ' (' + spanLabel(last.inMissionMs) + ' in the mission)' : '')],
-    ['Outcome', (last.outcome || 'not finished') + (last.extractAt && last.startedAt && last.extractAt > last.startedAt ? ' · extracted after ' + spanLabel(last.extractAt - last.startedAt) : '')], ['Squad', P.isSolo(last) ? 'Solo' : 'Up to ' + last.squadMax + ' players'],
+    // (2026-12-19, polish pass 3) "Succeeded", "Not finished": capitalised as the other values in the column.
+    ['Outcome', lachesisOutcome(last.outcome) + (last.extractAt && last.startedAt && last.extractAt > last.startedAt ? ' · extracted after ' + spanLabel(last.extractAt - last.startedAt) : '')], ['Squad', P.isSolo(last) ? 'Solo' : 'Up to ' + last.squadMax + ' players'],
     ['Loadout', presetText(last)],
     ['Reward', [last.outcome === 'succeeded' ? fixedRewardText(last) : '', last.creditsReward ? last.creditsReward.toLocaleString() + ' credits' : '', last.standingXp ? last.standingXp.toLocaleString() + ' standing' : ''].filter(Boolean).join(' · ') || '—'],
     ['Enemies', factionLabel(last.faction) + (last.enemyLevels && last.enemyLevels.min != null ? ' · level ' + last.enemyLevels.min + '–' + last.enemyLevels.max : '')]
@@ -2906,7 +2908,7 @@ function renderLachesis() {
   const relicCol = ms.slice(0, 100).some(m => relicCell(m));
   const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), relicCol ? el('th', {}, 'Relic rewards') : null));
   for (const m of ms.slice(0, 100)) mt.append(el('tr', {}, el('td', {}, formatLocal(m.startedAt)), el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
-    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome || '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
+    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
     el('td', {}, m.confidence === 'full' ? (changeLines(m.changes, 3).gainedText || 'nothing') : m.confidence === 'shared-window' ? 'together with ' + ((m.windowMissions || 2) - 1) + ' other mission' + ((m.windowMissions || 2) > 2 ? 's' : '') : '—'),
     el('td', {}, missionBoostCell(m, 'icons') || '—'), relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > 100 ? ' (newest 100 of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt)));

@@ -12565,6 +12565,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\janus.js'))).Contains("return m < 1 ? 'under 1 min' : m + ' min'; }") -and
             ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\stats.js'))).Contains("Math.round(hours * 60) + ' min');")
     }
+    # (2026-12-19, polish pass 3.6) Lachesis's last mission: "Outcome: Succeeded", capitalised as the column's other values.
+    Test-Check 'polish pass 3.6: Lachesis''s outcome is capitalised as the other values' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains("['Outcome', lachesisOutcome(last.outcome) +") -and $ppMain.Contains("el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '") -and $ppMain.Contains("function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }")
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
