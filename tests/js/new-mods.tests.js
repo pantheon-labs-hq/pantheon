@@ -49,4 +49,22 @@
     if (unread.length) throw new Error('read as nothing: ' + unread.join(', '));
     return true;
   });
+
+  // (2026-12-18, the owner: "How about the mod menu that shows all the mods a player has?") The owned-mods list is
+  // built from the inventory AlecaFrame saves: ranked copies in Upgrades (an ItemId and a fingerprint with the rank),
+  // unranked stacks in RawUpgrades (ItemType, ItemCount, LastAdded). Every new mod, held either way, comes out of the
+  // account as a Mod with its copies; nothing filters by game path, so a new folder or kind passes too.
+  T('every new mod held in an AlecaFrame-shaped inventory reaches the account\'s owned mods, ranked copy or stack', () => {
+    const hex = n => ('00000000' + n.toString(16)).slice(-8);
+    const inv = { Upgrades: [], RawUpgrades: [] };
+    MODS.forEach((m, i) => {
+      if (i % 2) inv.RawUpgrades.push({ ItemType: m.uniqueName, ItemCount: 2, LastAdded: { $oid: hex(1700000000 + i) + '0000000000000000' } });
+      else inv.Upgrades.push({ UpgradeFingerprint: JSON.stringify({ lvl: 1 }), ItemType: m.uniqueName, ItemId: { $oid: hex(1700000000 + i) + '00000000000000' + hex(i).slice(-2) } });
+    });
+    const acc = window.PantheonAccount.buildAccount(inv, []);
+    const by = new Map(acc.mods.map(m => [m.type, m]));
+    const lost = MODS.filter((m, i) => { const a = by.get(m.uniqueName); return !a || a.kind !== 'Mod' || a.copies !== (i % 2 ? 2 : 1) || a.bestRank !== (i % 2 ? 0 : 1); }).map(m => m.name);
+    if (lost.length) throw new Error('not owned as held: ' + lost.join(', '));
+    return true;
+  });
 })(window.PantheonTest);
