@@ -9807,6 +9807,26 @@ $noted = & $mod { $script:EeSessionSameAs.Count }
         if ($sa -cne $sb) { throw 'the two runs differ' }
         @($a.steps).Count -eq 16 -and $a.taken -ge 4 -and $b.noted -eq 0 -and $a.noted -ge 4 -and @($a.steps | Where-Object { [int]$_.missions -ge 1 }).Count -ge 1 -and @($a.steps | Where-Object { -not $_.ok }).Count -eq 0 }
 
+    # (Bug hunt 5) The notes of files written again on a quiet ship are cleared at 400 to make room: the file written then
+    # is still noted as the same as the earliest of its run, whose digest was made, not as the file just before it.
+    Test-Check 'The reading on a quiet ship (bug hunt 5): when the notes are cleared to make room, the next file is still the same as the earliest of its run' {
+        & (Get-Module Pantheon.EeLog) {
+            $keepNotes = $script:EeSessionSameAs.Clone(); $keepLast = $script:EeSessionLastWrite.Clone()
+            try {
+                $script:EeSessionSameAs.Clear(); $script:EeSessionLastWrite.Clear()
+                $p = 'made-up\session.json'; $body = '"displayName":"MadeUpTenno","startedAt":1}'
+                $text = { param([long]$at) '{"source":"eelog","readAt":' + $at + ',' + $body }
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 1000)
+                $root = Get-PantheonEeTextBytesMark -Text (& $text 1000)
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 2000)
+                for ($i = 0; $script:EeSessionSameAs.Count -lt 400; $i++) { $script:EeSessionSameAs["made-up-$i"] = 'made-up' }
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 3000)
+                $third = Get-PantheonEeTextBytesMark -Text (& $text 3000)
+                $script:EeSessionSameAs.Count -eq 1 -and [string]$script:EeSessionSameAs[$third] -ceq $root
+            } finally { $script:EeSessionSameAs = $keepNotes; $script:EeSessionLastWrite = $keepLast }
+        }
+    }
+
     # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
     # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.
     $mrTimes = @(Get-PantheonSnapshotTimeline -Settings $lkBase -Key $lkKey -SinceMs 0 | ForEach-Object { [long]$_.t })
