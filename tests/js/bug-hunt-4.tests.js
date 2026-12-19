@@ -415,4 +415,29 @@
     if (at < 0 || !/try \{ await loadAudit\(\); \} catch \(e\)/.test(before)) throw new Error('not read first');
     return true;
   });
+
+  // BH4-23. The stage-fit guard took any quick return to the width before the last for a scrollbar's bounce and kept
+  // the narrower width: a hand moving the window's edge out and back left the stage a few pixels short of its box
+  // until the next resize. Once things are still, the box's width is tried once; a real bounce is kept narrower.
+  T('a stage settles at its box\'s width after a hand\'s quick return, and a scrollbar\'s bounce still settles', () => {
+    const F = window.PantheonStageFit, problems = [];
+    // A hand: 1200, 1180, back to 1200 within a moment, then still.
+    const hand = {};
+    F.room(hand, 1200, 0); F.room(hand, 1180, 16);
+    if (F.room(hand, 1200, 32) !== 1180) problems.push('the bounce is not held at first');
+    if (F.room(hand, 1200, 400) !== 1200) problems.push('still short once still');
+    // A scrollbar: the box's own width brings it back at once; after the one try it stays narrower.
+    const bar = {}, seen = [];
+    let w = 1000;
+    for (let t = 0; t < 3000; t += 16) {
+      const fit = F.room(bar, w, t);
+      seen.push(fit);
+      w = fit > 990 ? 983 : 1000;   // at 1000 the stage is tall enough for a scrollbar
+    }
+    const tail = seen.slice(-50);
+    if (!tail.every(x => x === tail[0]) || tail[0] !== 983) problems.push('the scrollbar box ends at ' + tail[tail.length - 1] + ', moving: ' + !tail.every(x => x === tail[0]));
+    const flips = seen.filter((x, i) => i && x !== seen[i - 1]).length;
+    if (flips > 5) problems.push('flipped ' + flips + ' times');
+    return problems.length ? 'got ' + problems.join('; ') : true;
+  });
 })(window.PantheonTest);
