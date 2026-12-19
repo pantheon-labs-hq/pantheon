@@ -1131,6 +1131,14 @@ function renderHome() { return renderToday(); }
 
 // (2026-12-19, polish pass) "Turn mission tracking on" where a page is empty because tracking is off: the same setting
 // (eelog) as Muninn's switch.
+// (2026-12-19, polish pass 3) The drop tables' date in the page's own form ("Dec 16, 2026"): DE's page writes it as
+// "16 December, 2026". Text that is not such a date is shown as it is.
+function dropsDate(s) {
+  if (!s) return 'an unknown date';
+  const m = /^\s*(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})\s*$/.exec(String(s));
+  const d = m ? new Date(m[2] + ' ' + m[1] + ', ' + m[3]) : null;
+  return d && !isNaN(d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : String(s);
+}
 function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }
 function missionTrackingOnButton() {
   return el('button', { class: 'btn btn-quiet', type: 'button', 'data-tracking-on': '1', onclick: () => saveSettings({ eelog: 'on' }).then(refreshAccounts) }, 'Turn mission tracking on');
@@ -3638,7 +3646,7 @@ function renderMimir() {
       el('div', { class: 'figures' },
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Game version'), el('div', { class: 'figure-value mm-small', 'aria-description': d.current ? d.current.buildLabel : '' }, d.current ? String(d.current.buildLabel).split('/')[0] : 'none')),
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Entries'), el('div', { class: 'figure-value' }, d.files.reduce((s, f) => s + (Number(f.entries) || 0), 0).toLocaleString())),
-        d.deDrops && d.deDrops.ok ? el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Drop tables from'), el('div', { class: 'figure-value mm-small' }, d.deDrops.lastUpdate || 'an unknown date')) : null)));
+        d.deDrops && d.deDrops.ok ? el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Drop tables from'), el('div', { class: 'figure-value mm-small' }, dropsDate(d.deDrops.lastUpdate))) : null)));
   }
   if (d && d.running && d.progress && d.progress.total) {
     const pct = Math.round(100 * d.progress.done / d.progress.total);
@@ -3714,7 +3722,7 @@ function renderMimir() {
     } }, 'Show what changed');
     checks.push(el('section', { class: 'section' }, el('h3', {}, 'Drop tables'),
       el('p', { class: 'dim', title: dd && dd.ok ? 'DE\'s "Last Update" ' + (dd.lastUpdate || 'unknown') + (dd.replacedAt ? '; changed ' + formatLocal(dd.replacedAt) + ' (was ' + (dd.previousLastUpdate || 'unknown') + ')' : '') + '. DE edits the page between game updates, so Pantheon reads it again once a day while it runs.' : '' },
-        dd && dd.ok ? 'Drop tables from ' + (dd.lastUpdate || 'an unknown date') + ' · checked ' + (dd.checkedAt ? formatLocal(dd.checkedAt) : 'with the game data') + ' · checked again daily.'
+        dd && dd.ok ? 'Drop tables from ' + dropsDate(dd.lastUpdate) + ' · checked ' + (dd.checkedAt ? formatLocal(dd.checkedAt) : 'with the game data') + ' · checked again daily.'
         : 'Drop tables aren\'t downloaded yet.'),
       el('div', { class: 'row-actions' }, showDrops, reread), drops));
 

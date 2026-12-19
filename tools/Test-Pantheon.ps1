@@ -12570,6 +12570,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
         $ppMain.Contains("['Outcome', lachesisOutcome(last.outcome) +") -and $ppMain.Contains("el('td', {}, m.outcome ? lachesisOutcome(m.outcome) : '") -and $ppMain.Contains("function lachesisOutcome(o) { const s = String(o || 'not finished'); return s.charAt(0).toUpperCase() + s.slice(1); }")
     }
+    # (2026-12-19, polish pass 3.7) Mimir's drop tables dated in the page's own form ("Dec 16, 2026"), not DE's
+    # "16 December, 2026"; both places that show it go through dropsDate.
+    Test-Check 'polish pass 3.7: Mimir dates the drop tables as it dates the rest' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains('function dropsDate(s) {') -and ([regex]::Matches($ppMain, 'dropsDate\((d\.deDrops|dd)\.lastUpdate\)')).Count -eq 2 -and
+            -not $ppMain.Contains("lastUpdate || 'an unknown date'")
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
