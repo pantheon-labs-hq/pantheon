@@ -180,6 +180,9 @@ function deskMake(id, rect) {
     deskMenu(e, deskPageMenu(id, [['Minimise', () => deskMinimise(id)], [w && w.max ? 'Restore' : 'Maximise', () => deskMaxToggle(id)]].concat(fitItem, [['Close', () => deskClose(id)]])).filter(m => m[0] !== 'Open'));
   });
   title.addEventListener('keydown', e => {
+    // (a11y pass) Only the title bar's own keys: Enter on its Minimise, Maximise or Close button bubbled up here and
+    // toggled the window's size too (Close maximised it first, and it opened maximised next time; Maximise did nothing).
+    if (e.target !== title) return;
     const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!k) { if (e.key === 'Enter') deskMaxToggle(id); return; }
     e.preventDefault();

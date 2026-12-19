@@ -67,4 +67,12 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // A desktop window's title bar took Enter as "maximise" from its own Minimise, Maximise and Close buttons too: Enter
+  // on Maximise did nothing, on Close it maximised the window first (and it reopened maximised).
+  T('a desktop window\'s title bar keys are its own, not its buttons\'', () => {
+    const src = read('/js/desktop.js'), at = src.indexOf("title.addEventListener('keydown', e => {");
+    const body = at < 0 ? '' : src.slice(at, src.indexOf('\n  });', at));
+    return /\n\s*if \(e\.target !== title\) return;\n\s*const k = /.test(body) && body.indexOf('e.target !== title') < body.indexOf("deskMaxToggle(id)");
+  });
 })(window.PantheonTest);
