@@ -3951,6 +3951,72 @@ $ok = [bool](
     Test-Check 'The evidence extract (2026-12-19, the save step): a made-up log grown in seven pieces (twice inside a settings block, once in a line) gives at each reading the extract made whole; later readings take lines as kept, none from an unfinished block on; the two ways agreed at each' {
         $evOut.steps -eq 7 -and $evOut.same -eq 7 -and [int]@($evOut.kept)[0] -eq 0 -and @(@($evOut.kept)[1..6] | Where-Object { [int]$_ -le 0 }).Count -eq 0 -and
             @($evOut.afterBlock).Count -eq 2 -and @($evOut.afterBlock | Where-Object { $_ -ne $true }).Count -eq 0 -and @($evOut.blockLines | Where-Object { [int]$_ -lt 20 }).Count -eq 0 -and $evOut.compared -eq 6 -and $evOut.differences -eq 0 }
+    # (Bug hunt 6) The kept reading where bug hunt 5 found no check: a log with CRLF line ends and letters of two, three
+    # and four bytes (the read cut inside one, and between a CR and its LF), and one reading whose line search fails after
+    # it took the kept matches (the fast way's catch, the old way then). At each reading the session and the evidence
+    # extract are the ones made whole from a copy of the same text. In a PowerShell of its own: the failure is made by
+    # putting a function that throws in the module for that one reading.
+    $edRoot = Join-Path $scratch 'edge-read'; New-Item -ItemType Directory -Path $edRoot -Force | Out-Null
+    $edFile = Join-Path $edRoot 'edge-check.ps1'
+    [IO.File]::WriteAllText($edFile, @'
+param([string]$RepoRoot, [string]$Root)
+$ErrorActionPreference = 'Stop'
+$u8 = New-Object System.Text.UTF8Encoding($false)
+Import-Module (Join-Path $RepoRoot 'helper\Pantheon.EeLog.psm1') -Force -Global
+$mod = Get-Module Pantheon.EeLog
+# The fixture, played three times, with lines in letters of more than one byte, written with CRLF line ends.
+$lines = [IO.File]::ReadAllText((Join-Path $RepoRoot 'tests\fixtures\eelog\EE.log'), $u8).TrimEnd() -split "`n"
+$sb = New-Object System.Text.StringBuilder; [void]$sb.Append(($lines[0..1] -join "`r`n") + "`r`n")
+$body = $lines[2..($lines.Count - 1)]
+for ($r = 0; $r -lt 3; $r++) {
+    $off = $r * 4000
+    foreach ($l in $body) { [void]$sb.Append(([regex]::Replace($l, '^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $off).ToString() + '.' + $m.Groups[2].Value })) + "`r`n") }
+    [void]$sb.Append(('{0}.500 Script [Info]: ChatRedux.lua: Chat message from Mad{1}UpTenn{2}: {3}' -f (3900 + $off), [char]0x00e9, [char]0x00f6, ([string][char]0x65e5 + [char]0x672c + ' ' + [char]::ConvertFromUtf32(0x1F600))) + "`r`n")
+    [void]$sb.Append(('{0}.600 Sys [Info]: Subscribing for /Lotus/Interface/Menus/LoadOutRedux.swf' -f (3901 + $off)) + "`r`n")
+}
+$all = $sb.ToString(); $bytes = $u8.GetBytes($all)
+$byteAt = { param([int]$ch) $u8.GetByteCount($all.Substring(0, $ch)) }
+$cjk = $all.IndexOf([char]0x65e5); $emoji = $all.IndexOf([char]::ConvertFromUtf32(0x1F600)); $cr = $all.IndexOf("`r`n", [int]($all.Length * 0.6))
+$cuts = @([int]($bytes.Length * 0.2), ((& $byteAt $cjk) + 1), ((& $byteAt $emoji) + 2), [int]($bytes.Length * 0.45), ((& $byteAt $cr) + 1), [int]($bytes.Length * 0.8), $bytes.Length) | Sort-Object -Unique
+$path = Join-Path $Root 'EE-edge.log'; if (Test-Path $path) { Remove-Item $path }
+$fail = 2   # the reading at this cut has its line search fail after it took the kept matches (Get-PantheonEeMatches' catch)
+$wordLines = & $mod { ${function:Get-PantheonEeWordLines} }
+$sha = [System.Security.Cryptography.SHA256]::Create(); $mark = { param([string]$s) [Convert]::ToBase64String($sha.ComputeHash($u8.GetBytes($s))) }
+$texts = @(); $a = @(); $at = 0; $i = 0; $failedAt = @(); $resumedAtFail = 0
+foreach ($c in $cuts) {
+    $fs = [IO.File]::Open($path, 'Append'); $fs.Write($bytes, $at, $c - $at); $fs.Close(); $at = $c
+    $text = Read-PantheonEeLogTextKept -Path $path
+    if ($i -eq $fail) { & $mod { Set-Item function:script:Get-PantheonEeWordLines { throw 'made-up failure' } } }
+    try {
+        $k0 = & $mod { $script:EeLogStats.kept }
+        $p = ConvertFrom-PantheonEeLog -Text $text
+        $ev = Get-PantheonEeEvidence -Text $text
+        if ($i -eq $fail) { $failedAt += @(& $mod { @($script:EeEveryLineWhy.Values) }); $resumedAtFail = (& $mod { $script:EeLogStats.kept }) - $k0 }
+    } finally { if ($i -eq $fail) { & $mod { param($sb) Set-Item function:script:Get-PantheonEeWordLines $sb } $wordLines } }
+    $texts += [string]::Copy([string]$text)
+    $a += [pscustomobject]@{ chars = ([string]$text).Length; parse = (& $mark ($p | ConvertTo-Json -Depth 12 -Compress)); evidence = (& $mark $ev) }
+    $i++
+}
+# Each text again, made whole: nothing kept from a reading before.
+$b = @(foreach ($t in $texts) {
+    & $mod { $script:EeLogScan = $null; $script:EeLogKept = $null; $script:EeParseKept = $null }
+    [pscustomobject]@{ chars = $t.Length; parse = (& $mark ((ConvertFrom-PantheonEeLog -Text $t) | ConvertTo-Json -Depth 12 -Compress)); evidence = (& $mark (Get-PantheonEeEvidence -Text $t)) }
+})
+$stats = & $mod { $script:EeLogStats.Clone() }; $parse = & $mod { $script:EeParseStats.Clone() }
+Remove-Item $path -ErrorAction SilentlyContinue
+[Console]::WriteLine(([ordered]@{ a = $a; b = $b; failed = @($failedAt); resumedAtFail = $resumedAtFail; kept = $stats.kept; part = $stats.part; resumed = $parse.resumed; crlf = ($all.Contains("`r`n")) } | ConvertTo-Json -Depth 5 -Compress))
+'@, (New-Object System.Text.UTF8Encoding($false)))
+    $edOut = $null
+    try {
+        $edText = & powershell -NoProfile -ExecutionPolicy Bypass -File $edFile -RepoRoot $repoRoot -Root $edRoot 2>&1 | ForEach-Object { [string]$_ }
+        $edLine = @($edText | Where-Object { $_.StartsWith('{"a"') }) | Select-Object -Last 1
+        $edOut = $(if ($edLine) { $edLine | ConvertFrom-Json } else { [pscustomobject]@{ problem = (@($edText) -join ' ') } })
+    } catch { $edOut = [pscustomobject]@{ problem = $_.Exception.Message } }
+    Test-Check 'EE.log read in parts (bug hunt 6): with CRLF line ends, letters of several bytes cut at the read''s edge, and one line search that fails after taking its kept matches, each reading''s session and evidence extract are the ones made whole' {
+        if ($edOut.PSObject.Properties['problem']) { throw ('the readings: ' + $edOut.problem.Substring(0, [Math]::Min(300, $edOut.problem.Length))) }
+        $edDiff = @(for ($q = 0; $q -lt @($edOut.a).Count; $q++) { if (($edOut.a[$q] | ConvertTo-Json -Compress) -cne ($edOut.b[$q] | ConvertTo-Json -Compress)) { $q } })
+        if ($edDiff.Count) { throw ('not the same as made whole at reading ' + ($edDiff -join ', ')) }
+        @($edOut.a).Count -ge 6 -and @($edOut.a).Count -eq @($edOut.b).Count -and $edOut.crlf -and @($edOut.failed | Where-Object { $_ -eq 'made-up failure' }).Count -ge 1 -and [int]$edOut.resumedAtFail -ge 1 -and [int]$edOut.part -ge 4 -and [int]$edOut.resumed -ge 3 }
     # (2026-12-18, the session-records rework) A whole reading decodes the bytes in one step (no reader's buffer of the
     # log's size again): the same text as Read-PantheonEeLogText's reader gives, for a log with no byte order mark,
     # UTF-8's, UTF-16's, bytes that are no character, a log that ends inside a character (the game writing it: that
@@ -9773,16 +9839,19 @@ $lines = [IO.File]::ReadAllText((Join-Path $Root 'EE-made-up.log'), $u8) -split 
 $cut1 = [int]($lines.Count / 3); $cut2 = [int]($lines.Count * 2 / 3)
 $t = 0.0; foreach ($l in $lines) { if ($l -match '^(\d+\.\d+) ') { $t = [Math]::Max($t, [double]$Matches[1]) } }
 $idle = { $script:t += 7; [IO.File]::AppendAllText($env:PANTHEON_EELOG, ('{0:0.000} Sys [Info]: Made-up idle line' -f $script:t) + "`n", $u8) }
+# (bug hunt 6) and lines the reading does take in while nothing else happens (a screen opened, the inventory read)
+$busy = { $script:t += 7; [IO.File]::AppendAllText($env:PANTHEON_EELOG, ('{0:0.000} Sys [Info]: Subscribing for /Lotus/Interface/Menus/LoadOutRedux.swf' -f $script:t) + "`n" + ('{0:0.000} Sys [Info]: OnInventoryResults, body size=123456' -f ($script:t + 1)) + "`n", $u8) }
 [IO.File]::WriteAllText($env:PANTHEON_EELOG, (($lines[0..($cut1 - 1)] -join "`n") + "`n"), $u8)
-$plan = @('read', 'idle', 'idle', 'idle', 'part2', 'idle', 'idle', 'inv1', 'idle', 'part3', 'idle', 'idle', 'inv2', 'idle', 'idle', 'idle')
+$plan = @('read', 'idle', 'idle', 'busy', 'idle', 'part2', 'idle', 'busy', 'idle', 'inv1', 'idle', 'part3', 'idle', 'idle', 'busy', 'idle', 'inv2', 'idle', 'idle', 'idle')
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $markOf = { param([string]$p) if (Test-Path -LiteralPath $p) { [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($p))) } else { 'none' } }
 $flat = { param($d) if (-not $d) { return 'none' }; (@($d.records | ForEach-Object { [string]$_.id + ' ' + $_.json }) -join "`n") + '|' + (@($d.ids) -join ',') + '|' + (@($d.hubStarts) -join ',') + '|' + $d.mark }
-$steps = @(); $digestBad = @(); $taken = 0; $i = 0
+$steps = @(); $digestBad = @(); $taken = 0; $i = 0; $busyNoted = @(); $idleNoted = 0
 foreach ($what in $plan) {
     $i++
     switch ($what) {
         'idle' { & $idle }
+        'busy' { & $busy }
         'part2' { [IO.File]::AppendAllText($env:PANTHEON_EELOG, (($lines[$cut1..($cut2 - 1)] -join "`n") + "`n"), $u8) }
         'part3' { [IO.File]::AppendAllText($env:PANTHEON_EELOG, (($lines[$cut2..($lines.Count - 1)] -join "`n").TrimEnd("`n") + "`n"), $u8) }
         'inv1' { [void](Import-PantheonInventory -Settings $set -Text ([IO.File]::ReadAllText((Join-Path $Root 'inventory-1.json'), $u8)) -Source 'aleca') }
@@ -9791,6 +9860,9 @@ foreach ($what in $plan) {
     if ($Mode -eq 'none') { & $mod { $script:EeSessionSameAs.Clear() } }
     $n0 = & $mod { $script:EeSessionSameAs.Count }
     $r = Update-PantheonEeLogRead -Settings $set -NowMs (1797000000000 + $i * 7000)
+    # (bug hunt 6) a reading that took lines in is not noted as the same as the one before; a quiet one is
+    $newNotes = (& $mod { $script:EeSessionSameAs.Count }) - $n0
+    if ($what -eq 'busy') { $busyNoted += $newNotes } elseif ($what -eq 'idle' -and $newNotes -gt 0) { $idleNoted++ }
     if ($Mode -eq 'none' -and (& $mod { $script:EeSessionSameAs.Count }) -gt 0) { & $mod { $script:EeSessionSameAs.Clear() } }
     $files = @(Get-ChildItem (Join-Path $data 'eelog\sessions') -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name)
     # each session file's digest as the module gives it, against one made afresh from its bytes
@@ -9814,7 +9886,7 @@ foreach ($what in $plan) {
         missionsAnswer = [Convert]::ToBase64String($sha.ComputeHash($u8.GetBytes([string]($missionsJson -join "`n")))) }
 }
 $noted = & $mod { $script:EeSessionSameAs.Count }
-[Console]::WriteLine(([ordered]@{ steps = $steps; digestBad = $digestBad; taken = $taken; noted = $noted } | ConvertTo-Json -Depth 6 -Compress))
+[Console]::WriteLine(([ordered]@{ steps = $steps; digestBad = $digestBad; taken = $taken; noted = $noted; busyNoted = $busyNoted; idleNoted = $idleNoted } | ConvertTo-Json -Depth 6 -Compress))
 '@, $lkUtf8)
     $saOut = @{}
     foreach ($saMode in 'same-as', 'none') {
@@ -9825,13 +9897,16 @@ $noted = & $mod { $script:EeSessionSameAs.Count }
             if ($saLine) { $saOut[$saMode] = $saLine | ConvertFrom-Json } else { $saOut[$saMode] = [pscustomobject]@{ problem = (@($saText) -join ' ') } }
         } catch { $saOut[$saMode] = [pscustomobject]@{ problem = $_.Exception.Message } }
     }
-    Test-Check 'The reading on a quiet ship (2026-12-19): a session file written again with only its time of reading changed takes the earlier file''s digest; over sixteen made-up readings (quiet ones, the log grown, snapshots) every session file, the ledger and the page''s two answers are the same to the byte as with nothing noted, and each digest so taken is the one made afresh' {
+    Test-Check 'The reading on a quiet ship (2026-12-19): a session file written again with only its time of reading changed takes the earlier file''s digest; over twenty made-up readings (quiet ones, ones that only open a screen or read the inventory (bug hunt 6), the log grown, snapshots) every session file, the ledger and the page''s two answers are the same to the byte as with nothing noted, and each digest so taken is the one made afresh' {
         $a = $saOut['same-as']; $b = $saOut['none']
         foreach ($x in $a, $b) { if ($x.PSObject.Properties['problem']) { throw ('the readings: ' + $x.problem.Substring(0, [Math]::Min(300, $x.problem.Length))) } }
         if (@($a.digestBad).Count) { throw ('not the digest made afresh: ' + (@($a.digestBad) -join ', ')) }
         $sa = ($a.steps | ConvertTo-Json -Depth 6 -Compress); $sb = ($b.steps | ConvertTo-Json -Depth 6 -Compress)
         if ($sa -cne $sb) { throw 'the two runs differ' }
-        @($a.steps).Count -eq 16 -and $a.taken -ge 4 -and $b.noted -eq 0 -and $a.noted -ge 4 -and @($a.steps | Where-Object { [int]$_.missions -ge 1 }).Count -ge 1 -and @($a.steps | Where-Object { -not $_.ok }).Count -eq 0 }
+        # (bug hunt 6) and a reading that took lines in is never noted as the same as the one before (quiet ones are)
+        if (@($a.busyNoted).Count -ne 3 -or @($a.busyNoted | Where-Object { [int]$_ -ne 0 }).Count) { throw ('readings that took lines in were noted as the same: ' + (@($a.busyNoted) -join ',')) }
+        if ([int]$a.idleNoted -lt 4) { throw ('quiet readings noted: ' + $a.idleNoted) }
+        @($a.steps).Count -eq 20 -and @($a.steps | Where-Object { $_.what -eq 'busy' }).Count -eq 3 -and $a.taken -ge 4 -and $b.noted -eq 0 -and $a.noted -ge 4 -and @($a.steps | Where-Object { [int]$_.missions -ge 1 }).Count -ge 1 -and @($a.steps | Where-Object { -not $_.ok }).Count -eq 0 }
 
     # (Bug hunt 5) The notes of files written again on a quiet ship are cleared at 400 to make room: the file written then
     # is still noted as the same as the earliest of its run, whose digest was made, not as the file just before it.
