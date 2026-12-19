@@ -1590,7 +1590,7 @@ function renderHephaestus() {
       const data = await postJson('/api/builds/save', forgeToSaved());
       await loadForgeBuilds();
       drawLibrary();
-      saveMsg.textContent = 'Saved ' + formatLocal(data.build.savedAt) + '.';
+      saveMsg.textContent = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
     } catch (e) { forge.buildId = previousId; saveMsg.textContent = 'Not saved (' + e.message + '). Check the name and try again.'; }
   };
   function drawLibrary() {
@@ -1612,7 +1612,7 @@ function renderHephaestus() {
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, w ? w.name : 'Unknown weapon (not in this game data)'),
         el('td', {}, mods + (mods === 1 ? ' mod' : ' mods')),
-        el('td', {}, formatLocal(b.savedAt)),
+        el('td', {}, formatLocalMinute(b.savedAt)),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + b.name, onclick: del }, 'Delete'))));
     }
     let listPart;

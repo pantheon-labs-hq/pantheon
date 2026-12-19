@@ -160,7 +160,8 @@
     }));
   }
 
-  function when(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  // (2026-12-19, polish pass 2) The hour without a leading zero, as Kairos's own times (kairosWhen).
+  function when(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
   // Kairos's matches as phone lines: { key, text }. The key names the thing and its end, so each goes out once.
   function phoneLines(foundList, whenText) {
     const w = whenText || when;

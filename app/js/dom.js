@@ -36,6 +36,7 @@ function pageNodes(nodes) {
 // screen reader can press too. opts.upTo (an index) is drawn at once, for a list opened at an item. A search draws
 // the list again, from the start. Returns box. opts.keep (a key: the list and its search words): a list drawn again
 // with the same key shows as many as it showed before (bug hunt 4: it fell back to 60 at every redraw).
+// opts.moreIn (2026-12-19, polish pass 2): where the "Show more" button goes when box cannot hold it (a table's tbody).
 const growListShown = new Map();
 function growList(box, items, make, opts) {
   const o = opts || {}, step = o.step || 60, kept = o.keep ? growListShown.get(o.keep) || 0 : 0;
@@ -60,7 +61,7 @@ function growList(box, items, make, opts) {
     if (shown < items.length) {
       const left = items.length - shown;
       more = el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => add(step) }, 'Show more (' + left.toLocaleString() + ' left)');
-      box.append(more);
+      (o.moreIn || box).append(more);
       if (watch) watch.observe(more);
     } else if (watch) watch.disconnect();
   }

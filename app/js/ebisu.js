@@ -182,7 +182,7 @@ function ebisuCard(r, rep, ctx) {
   // done; both read from the inventory, their meaning not yet checked in the game (shown only when they apply).
   const gifts = r.giftsWaiting || [];
   if (gifts.length) kids.push(el('p', { class: 'ok' }, 'Free gift not taken for rank ' + gifts.join(', ') + ': pick it from ' + r.name + '\'s offerings. [?]'));
-  if (r.initiated === false) kids.push(el('p', { class: 'dim' }, 'Not initiated with ' + r.name + ' yet. [?]'));
+  if (r.initiated === false) kids.push(el('p', { class: 'dim' }, 'Not initiated with ' + (typeof PantheonLabels !== 'undefined' && PantheonLabels.inSentence ? PantheonLabels.inSentence(r.name) : r.name) + ' yet. [?]'));
   if (!r.noStanding) {
     if (r.rankLimit != null && r.rankLimit !== 0) kids.push(el('div', { class: 'syn-line' }, ebisuBar(Math.abs(r.rankStanding), Math.abs(r.rankLimit), 'Standing in this rank'),
       el('span', {}, ebisuNumber(r.rankStanding) + ' / ' + ebisuNumber(r.rankLimit) + (r.maxRank > 0 ? ' in this rank' : ''))));
@@ -607,7 +607,7 @@ function ebisuCalloutOpen(tileNode, t, tag) {
 // (Plan 33 step 5) A Coda or Tenet weapon's element bonus this turn: a badge in the element's colour (with its icon),
 // and the words for the hover text. "?" when the wiki's report is older than this turn (it may be last turn's).
 function ebisuValenceText(v) {
-  const when = d => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = d => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   return 'Element bonus this turn: ' + v.element + ' +' + v.pct + '% until ' + when(v.until) + ' (players report it on the WARFRAME Wiki' + (v.reported ? '; last reported ' + when(v.reported) : '') +
     (v.stale ? "; the report is older than this turn, so it may be last turn's" : '') + ').';
 }

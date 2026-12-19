@@ -12464,7 +12464,39 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
         ([regex]::Matches($pp, 'missionTrackingOnButton\(\)')).Count -eq 3 -and -not $pp.Contains('Turn mission tracking on in Muninn') -and $pp.Contains("saveSettings({ eelog: 'on' })")
     }
-    # (polish pass checks end)
+    # (2026-12-19, polish pass 2.1) When a build was saved, to the minute: "12/19/2026, 7:53 AM", not "7:53:54 AM".
+    Test-Check 'polish pass 2.1: saved builds give the time they were saved without seconds' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppForge = (Get-ChildItem (Join-Path $repoRoot 'app\js') -Filter 'hephaestus*.js' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+        $ppMain.Contains("hour: 'numeric', minute: '2-digit' });") -and $ppForge -notmatch 'formatLocal\([a-z.]*savedAt\)' -and
+            ([regex]::Matches($ppForge, 'formatLocalMinute\([a-z.]*savedAt\)')).Count -ge 7
+    }
+    # (2026-12-19, polish pass 2.2) Spiral and other Kairos times without a leading zero on the hour ("1:00 PM", not
+    # "01:00 PM"), as the times on every other page; the phone alerts and Ebisu's dated wares the same.
+    Test-Check 'polish pass 2.2: Kairos''s times give the hour without a leading zero' {
+        $ppK = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\kairos.js'))
+        $ppW = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\watch.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $ppK.Contains("function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }") -and
+            -not (($ppK + $ppW + $ppE) -match "hour: '2-digit'")
+    }
+    # (2026-12-19, polish pass 2.3) "The" mid-sentence only where the game's name uses it as an article (labels.tests.js
+    # tests the rule): Athena's "a level 200 Steel Path Hollow Vein", Ebisu's "Not initiated with the Perrin Sequence".
+    Test-Check 'polish pass 2.3: Athena and Ebisu write an article-name''s "The" as a sentence needs it' {
+        $ppA = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\athena.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $ppS = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\standing.js'))
+        $ppA.Contains('who + athenaNoArticle(t.name)') -and $ppA.Contains("gaps.map(t => athenaNoArticle(t.name)).join(' or ')") -and
+            $ppE.Contains("'Not initiated with ' + (typeof PantheonLabels !== 'undefined' && PantheonLabels.inSentence ? PantheonLabels.inSentence(r.name) : r.name)") -and
+            $ppS.Contains("best on ' + mid(x.bestTarget)")
+    }
+    # (2026-12-19, polish pass 2.4) Seshat's spare arcanes: 20 rows, then the shared "Show more" with its kept count
+    # (growList; bug-hunt-4.tests.js tests a table drawn that way), not every kind at once.
+    Test-Check 'polish pass 2.4: Seshat''s spare-arcanes table pages with the shared Show more' {
+        $ppS = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\seshat.js'))
+        $ppD = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\dom.js'))
+        $ppS.Contains("{ first: 20, step: 20, keep: 'seshat-arcanes', moreIn: more }") -and $ppS -notmatch '\.\.\.arcW\.rows\.map' -and $ppD.Contains('(o.moreIn || box).append(more);')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

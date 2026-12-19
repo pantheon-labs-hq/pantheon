@@ -682,6 +682,12 @@ function formatLocal(ms) {
   if (!ms) return 'never';
   return new Date(ms).toLocaleString();
 }
+// (2026-12-19, polish pass 2) A date and time to the minute ("12/19/2026, 7:53 AM"), for when a build was saved: the
+// seconds formatLocal gives ("7:53:54 AM") say nothing there.
+function formatLocalMinute(ms) {
+  if (!ms) return 'never';
+  return new Date(ms).toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
 
 // Put a page's new content in place of the old (owner, 2026-11-26: pages refreshed in the background jumped to the top
 // and lost open sections and searches). When the same page is drawn again (a timer, new account or game data, its own

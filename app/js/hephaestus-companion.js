@@ -62,7 +62,7 @@ function gearBench(def) {
       const data = await postJson('/api/gearbuilds/save', { id, name: state.name.trim(), kind: def.id, item: c.uniqueName, mods: state.mods.map(s => (s ? { id: s.id, rank: s.rank } : null)),
         weapon: w ? { id: isBeast(c) ? '' : w.uniqueName, mods: state.wmods.map(s => (s ? { id: s.id, rank: s.rank } : null)).concat(isBeast(c) && state.wposture ? [{ id: state.wposture.id, rank: state.wposture.rank }] : []) } : null,
         frame: { health: Math.round(state.frame.health) || 0, shields: Math.round(state.frame.shields) || 0, armor: Math.round(state.frame.armor) || 0 }, parts: { core: state.core || '', gyro: state.gyro || '' } });
-      state.buildId = id; state.saveMsg = 'Saved ' + formatLocal(data.build.savedAt) + '.';
+      state.buildId = id; state.saveMsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
       await loadGearBuilds();
     } catch (e) { state.saveMsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
     redraw();
@@ -89,7 +89,7 @@ function gearBench(def) {
     if (!mineList.length) return null;
     const names = new Map(list().map(c => [c.uniqueName, nameOf(c)]));
     return plainDetails(def.id + '.saved', 'Saved builds (' + mineList.length + ')', el('div', { class: 'lo-pick-list' }, ...mineList.map(b => el('div', { class: 'row-actions no-names' },
-      el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-open': b.id, onclick: () => openSaved(b) }, b.name), el('span', { class: 'dim' }, (names.get(b.item) || 'not in this game data') + ' · ' + formatLocal(b.savedAt)),
+      el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-open': b.id, onclick: () => openSaved(b) }, b.name), el('span', { class: 'dim' }, (names.get(b.item) || 'not in this game data') + ' · ' + formatLocalMinute(b.savedAt)),
       el('button', { class: 'btn btn-destructive btn-tiny', type: 'button', 'aria-label': 'Delete ' + b.name, onclick: () => remove(b) }, 'Delete')))));
   };
   // One of your own configs (the account's "builds": eight mods, the rest in `extra`) onto the bench. Returns the
@@ -133,7 +133,7 @@ function gearBench(def) {
     const id = asNew || !state.wbuildId ? newBuildId() : state.wbuildId;
     try {
       const data = await postJson('/api/builds/save', weaponBuildSaved(w, id, String(state.wname).trim()));
-      state.wbuildId = id; state.wmsg = 'Saved ' + formatLocal(data.build.savedAt) + ' as a weapon build: it is on the Saved builds tab and can be shared there.';
+      state.wbuildId = id; state.wmsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + ' as a weapon build: it is on the Saved builds tab and can be shared there.';
       if (typeof loadForgeBuilds === 'function') await loadForgeBuilds();
     } catch (e) { state.wmsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
     redraw();
@@ -519,7 +519,7 @@ function gearSavedSection(onOpen) {
       rows.push(el('tr', {},
         el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-row': b.id, onclick: () => { bench.openSaved(b); if (onOpen) onOpen(bench.def.id); } }, b.name)),
         el('td', { class: 'no-names' }, item ? bench.nameOf(item) : 'Not in this game data'), el('td', {}, b.kind === 'vehicle' ? 'Archwing or Necramech' : 'Companion'),
-        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocal(b.savedAt))));
+        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocalMinute(b.savedAt))));
     }
     box.replaceChildren(el('h2', {}, 'Companion and vehicle builds (' + rows.length + ')'), rows.length
       ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Build'), el('th', {}, 'For'), el('th', {}, 'Kind'), el('th', {}, 'Mods'), el('th', {}, 'Saved')), ...rows))

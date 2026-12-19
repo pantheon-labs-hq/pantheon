@@ -75,7 +75,9 @@ function kairosHelminthTab() {
   return out;
 }
 function kairosNewId() { let s = 'own'; for (let i = 0; i < 12; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
-function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+// (2026-12-19, polish pass 2) The hour without a leading zero ("Sat, Dec 19, 1:00 PM", not "01:00 PM"), as every other
+// time on the pages.
+function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
 function kairosIn(ms, now) { const s = PantheonKairos.span(ms - now); return s ? 'in ' + s : 'now'; }
 // (s57) A reward the catalogue does not name gets PantheonNamer's guess (marked as one) before its code in words.
 function kairosItemName(id) {

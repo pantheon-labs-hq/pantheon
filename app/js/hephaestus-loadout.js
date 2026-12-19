@@ -769,7 +769,7 @@ async function forgeLoadoutSaveOwn(asNew) {
   for (const slot of Object.keys(lo.slots)) { const s = lo.slots[slot]; if (s) slots[slot] = { itemId: s.itemId || '', type: s.type || '', config: Number.isInteger(s.config) ? s.config : null }; }
   try {
     const kept = (await postJson('/api/loadouts/save', { id, name, focus: lo.focus || '', slots })).loadout;
-    forgeLoadout.pantheonId = kept.id; forgeLoadout.saveMsg = 'Saved ' + formatLocal(kept.savedAt) + '.';
+    forgeLoadout.pantheonId = kept.id; forgeLoadout.saveMsg = 'Saved ' + formatLocalMinute(kept.savedAt) + '.';
     forgeLoadout.lo = Object.assign({}, lo, { source: 'own', name: kept.name });
     await loadPantheonLoadouts();
   } catch (e) { forgeLoadout.saveMsg = 'Not saved (' + ((e && e.message) || e) + ').'; }

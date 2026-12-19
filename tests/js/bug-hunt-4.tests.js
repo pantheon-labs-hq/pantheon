@@ -482,3 +482,23 @@
     return true;
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 2) A table drawn a batch at a time: rows in its tbody, the shared "Show more" outside the
+// table (opts.moreIn), the count kept on a redraw (Seshat's spare arcanes). Made-up rows.
+(function (T) {
+  T('a table drawn in batches keeps its rows in the tbody and its "Show more" outside the table', () => {
+    if (typeof growList !== 'function' || typeof el !== 'function') return true;
+    const items = Array.from({ length: 50 }, (_, i) => 'made-up arcane ' + i), made = [];
+    const draw = () => { const body = el('tbody'), more = el('div'), box = el('div', {}, el('table', {}, body), more);
+      growList(body, items, t => el('tr', {}, el('td', {}, t)), { first: 20, step: 20, keep: 'polish2|made-up table', moreIn: more }); document.body.append(box); made.push(box); return { body, more }; };
+    try {
+      const a = draw();
+      const ok1 = a.body.querySelectorAll('tr').length === 20 && !a.body.querySelector('.grow-more') && !!a.more.querySelector('.grow-more');
+      a.more.querySelector('.grow-more').click();
+      const ok2 = a.body.querySelectorAll('tr').length === 40 && !!a.more.querySelector('.grow-more');
+      a.more.querySelector('.grow-more').click();
+      const ok3 = a.body.querySelectorAll('tr').length === 50 && !a.more.querySelector('.grow-more');
+      const b = draw();
+      return ok1 && ok2 && ok3 && b.body.querySelectorAll('tr').length === 50;
+    } finally { made.forEach(m => m.remove()); }
+  });
+})(window.PantheonTest);
