@@ -3031,9 +3031,22 @@ function Invoke-PantheonApi {
         }
         '/api/live' {
             # Plan 46 C1: the live companion's state (what the game is doing now, from EE.log as it is written).
+            # (2026-12-18) Each part timed (/api/perf steps "request /api/live: ..."): one answer took 4.4 s outside the
+            # live companion's own steps, and nothing told where. The view's parts are timed inside Get-PantheonLiveView;
+            # a full garbage collection during the answer is told too (its time is in whichever part it fell in).
+            $lvSw = [System.Diagnostics.Stopwatch]::StartNew(); $lvGc = [GC]::CollectionCount(2)
             $on = (Get-PantheonUserSettings -Settings $State.Settings).eelog -eq 'on'
+            Add-PantheonPerf -State $State -Name 'request /api/live: settings' -Watch $lvSw
             $view = $(if ($on -and $State.Live) { Get-PantheonLiveView -Live $State.Live } else { $null })
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ setting = $(if ($on) { 'on' } else { 'off' }); live = $view })
+            Add-PantheonPerf -State $State -Name 'request /api/live: the view' -Watch $lvSw
+            if ($view) { foreach ($lvPart in @(Get-PantheonLiveViewTimes)) { Add-PantheonPerf -State $State -Name ('request /api/live: the view: ' + $lvPart.name) -Ms $lvPart.ms } }
+            $lvSw.Restart()
+            $lvBody = $script:Utf8NoBom.GetBytes((([ordered]@{ setting = $(if ($on) { 'on' } else { 'off' }); live = $view }) | ConvertTo-Json -Compress -Depth 10))
+            Add-PantheonPerf -State $State -Name 'request /api/live: JSON' -Watch $lvSw
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $lvBody
+            Add-PantheonPerf -State $State -Name 'request /api/live: sending' -Watch $lvSw
+            Add-PantheonPerf -State $State -Name 'request /api/live: kilobytes sent' -Ms ([int][math]::Ceiling($lvBody.Length / 1024)) -SlowMs ([int]::MaxValue)
+            if ([GC]::CollectionCount(2) -ne $lvGc) { Add-PantheonPerf -State $State -Name 'request /api/live: answers with a full garbage collection' -Ms 1 -SlowMs ([int]::MaxValue) }
         }
         '/api/missions' {
             # P1: the account's mission ledger (kept forever), newest first. ?limit= caps it (0 = all).
