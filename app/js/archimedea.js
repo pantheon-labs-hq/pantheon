@@ -148,7 +148,9 @@ function arTipKeep(stage, tip) {
   const bottom = (r.bottom - box.top) / k, top = (r.top - box.top) / k, right = (r.right - box.left) / k, left = (r.left - box.left) / k;
   const dy = bottom > 1080 - m ? Math.max(1080 - m - bottom, m - top) : top < m ? m - top : 0;
   const dx = right > 1920 - m ? Math.max(1920 - m - right, m - left) : left < m ? m - left : 0;
-  if (dy) tip.style.top = (parseFloat(tip.style.top || getComputedStyle(tip).top) || 0) + dy + 'px';
+  // (bug hunt 5) a tip anchored by its bottom (the reward tip) is moved by its top: its bottom let go, or it would
+  // stretch instead of move
+  if (dy) { tip.style.top = (parseFloat(tip.style.top || getComputedStyle(tip).top) || 0) + dy + 'px'; tip.style.bottom = 'auto'; }
   if (dx) tip.style.left = (parseFloat(tip.style.left || getComputedStyle(tip).left) || 0) + dx + 'px';
 }
 function arTipsKeptIn(stage) {
