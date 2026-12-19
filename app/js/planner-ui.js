@@ -1266,7 +1266,7 @@ function plannerSection() {
     const arcSel = el('select', { class: 'field', 'aria-label': 'Hold an arcane fixed' }, el('option', { value: '' }, 'Any arcane'), ...c.arcanes.map(x => el('option', { value: x.mod.uniqueName }, x.mod.name)));
     arcSel.value = planner.anchorArcane;
     arcSel.addEventListener('change', () => { planner.anchorArcane = arcSel.value; plannerRedraw(); });
-    const held = planner.anchorMods.map(id => { const m = idx.modById.get(id); return el('button', { class: 'btn btn-quiet', type: 'button', title: 'Let go', onclick: () => { planner.anchorMods = planner.anchorMods.filter(x => x !== id); plannerRedraw(); } }, (m ? m.name : id) + ' ✕'); });
+    const held = planner.anchorMods.map(id => { const m = idx.modById.get(id); return el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Let go of ' + (m ? m.name : id), onclick: () => { planner.anchorMods = planner.anchorMods.filter(x => x !== id); plannerRedraw(); } }, (m ? m.name : id) + ' ✕'); });
     kids.push(el('p', {}, 'Held fixed: ', ...(held.length ? held : [el('span', { class: 'dim' }, 'nothing ')]), ' ', modSel, ' ', arcSel));
 
     // Start from your own config (or a build saved in Hephaestus): each slot Keep, Prefer to keep or Free.

@@ -312,7 +312,7 @@ function worldTabsDraw() {
     const shown = t.count === 0 && t.allDone ? '✓' : String(t.count);
     const label = t.name + ': ' + (t.count === 0 && t.allDone ? 'done' : t.count);
     return el('div', { class: 'world-tab' + (open ? ' open' : '') + (worldTabsState.held === t.id ? ' hold' : '') },
-      el('button', { class: 'world-button', type: 'button', 'data-tab': t.id, 'aria-expanded': String(open), 'aria-label': label + '. Open the list', title: inList ? null : label,
+      el('button', { class: 'world-button', type: 'button', 'data-tab': t.id, 'aria-expanded': String(open), 'aria-label': label + '. Open the list',
         onclick: () => { const was = worldTabsState.pinned === t.id; worldTabsState.pinned = was ? '' : t.id; if (was) worldTabsState.held = ''; worldTabsDraw(); const b = box.querySelector('[data-tab="' + t.id + '"]'); if (b) b.focus(); } },
         el('span', { class: 'world-ico world-ico-' + t.id, 'aria-hidden': 'true' }), el('span', { class: 'world-count' + (shown === '✓' ? ' world-count-done' : ''), 'aria-hidden': 'true' }, shown),
         el('span', { class: 'world-name', 'aria-hidden': 'true' }, t.name)),   // shown only in the desktop's world state list

@@ -228,7 +228,7 @@ function gnCred(stage, redraw) {
   stage.append(ghPos(catLabel, 95, 112));
   KINDS.forEach(([k, label], i) => {
     const icon = '/img/nightwave/cred/' + k + '.png';
-    const b = el('button', { class: 'gh-filter gh-filter-pic' + (s.cat === k ? ' on' : ''), type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(s.cat === k), onclick: () => { s.cat = k; redraw(); } },
+    const b = el('button', { class: 'gh-filter gh-filter-pic' + (s.cat === k ? ' on' : ''), type: 'button', 'aria-label': label, 'aria-pressed': String(s.cat === k), onclick: () => { s.cat = k; redraw(); } },
       el('span', { class: 'gh-filter-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
     b.addEventListener('mouseenter', () => { catLabel.textContent = catName(k); });
     b.addEventListener('mouseleave', () => { catLabel.textContent = catName(s.cat); });

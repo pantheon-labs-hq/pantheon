@@ -916,6 +916,11 @@ html[data-theme="wash"] { --ch-1: #eda100; --ch-2: #2a78d6; --ch-3: #1baf7a; --c
 @media (prefers-reduced-motion: reduce) { .bg-pop { animation: none; } }
 .bg-pop .arcane-card { line-height: 1.4; border: 0; background: none; }
 .bg-face:hover ~ .bg-pop, .bg-face:focus-visible ~ .bg-pop { display: block; }
+/* (2026-12-19, the owner: "...get in the way of clicking on things") pointed at, the open card waits 600 ms (the pointer
+   passing over the grid on its way to a slot brings none) and goes while the slot is pressed; the keyboard's at once. */
+.bg-face:hover ~ .bg-pop { animation-delay: 600ms; }
+.bg-face:focus-visible ~ .bg-pop { animation-delay: 50ms; }
+.bg-face:active ~ .bg-pop { display: none; }
 /* A set mod's card with its set's bonuses beside it (under it, the two would not fit over the grid). */
 .bg-face:hover ~ .bg-pop.bg-pop-wide, .bg-face:focus-visible ~ .bg-pop.bg-pop-wide { display: flex; align-items: flex-start; gap: 6px; }
 .bg-pop .mc-setinfo { width: 200px; min-width: 0; flex: none; margin-top: 12px; border-top: 0; border-left: 1px solid var(--line); }

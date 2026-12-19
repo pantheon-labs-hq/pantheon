@@ -303,7 +303,7 @@ function sfDay(m, prefs, now, redraw) {
   const list = el('div', { class: 'pom-sunken sf-list' }, ...all.map(s => {
     const sn = seen && seen.get(s), s0 = sn && sn.get(0), r = s0 && s0.picks.length ? m.C.describeRoll(m.C.seenRoll(s0.picks), m.ctx) : sfRoll(m, s, 0);
     const st = m.C.spiralStart(s), md = m.C.mood(s), res = sfSpiralMatch(m, s, prefs), hit = new Set(res.runs === 0 ? res.hits.map(i => i.name) : []);
-    const name = i => [hit.has(i.name) ? el('b', {}, i.name) : i.name, i.owned ? null : el('span', { class: 'sf-tag-new', title: 'Not owned' }, 'UNOWNED')];
+    const name = i => [hit.has(i.name) ? el('b', {}, i.name) : i.name, i.owned ? null : el('span', { class: 'sf-tag-new', }, 'UNOWNED')];
     const join = arr => arr.flatMap((i, k) => (k ? [', '] : []).concat(name(i)));
     return el('button', { class: 'sf-row' + (st <= now && now < st + 7200000 ? ' now' : '') + (sfInHours(m, s, prefs) ? '' : ' off'), type: 'button', onclick: () => open(s) },
       el('div', {}, el('div', { class: 'sf-row-time' }, sfClock(st)), el('span', { class: 'sf-row-mood', style: 'background:' + SF_MOODS[md].colour }, md),
@@ -382,7 +382,7 @@ function sfSpiral(m, prefs, now, redraw) {
   } else {
     scene.append(el('div', { class: 'sf-strip' }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => {
       const sk = seenRuns.get(k), r = sk && sk.picks.length ? m.C.describeRoll(m.C.seenRoll(sk.picks), m.ctx) : sfRoll(m, s, k), hs = new Set(runHits(k).map(i => i.name));
-      const line = i => el('div', { class: 'sf-strip-n' + (hs.has(i.name) ? ' hit' : '') }, i.name, i.owned ? null : el('span', { class: 'sf-tag-new', title: 'Not owned' }, 'UNOWNED'));
+      const line = i => el('div', { class: 'sf-strip-n' + (hs.has(i.name) ? ' hit' : '') }, i.name, i.owned ? null : el('span', { class: 'sf-tag-new', }, 'UNOWNED'));
       return el('button', { class: 'sf-col' + (k === runs ? ' on' : ''), type: 'button', onclick: () => pick(k), 'aria-pressed': String(k === runs) },
         el('div', { class: 'sf-col-head' }, (k === 0 ? 'FIRST ROLL' : 'AFTER ' + k + ' RUN' + (k > 1 ? 'S' : '')) + (seenRuns.has(k) ? ' \u2713' : '')),
         el('div', { class: 'sf-col-group' }, 'WARFRAMES'), ...r.warframes.map(line), el('div', { class: 'sf-col-group' }, 'WEAPONS'), ...r.weapons.map(line));

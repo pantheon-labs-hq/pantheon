@@ -385,7 +385,7 @@ function todayBar(item, index, count) {
   const sizeButton = (size, word) => el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'size-' + size, 'aria-pressed': String(item.size === size), 'aria-label': word + ' size for ' + name,
     onclick: () => { if (item.size !== size) todayChange(H.resize(todayLayout(), item.id, size), name + ' is now ' + word.toLowerCase() + '.', [item.id, 'size-' + size]); } }, word);
   return el('div', { class: 'home-bar', role: 'group', 'aria-label': 'Arrange ' + name },
-    el('button', { class: 'home-handle', type: 'button', 'data-ctl': 'handle', title: 'Drag to move, or use the arrow keys', 'aria-label': 'Move ' + name + ', ' + (index + 1) + ' of ' + count + '. Drag it, or use the arrow keys', onkeydown: keys }, '☰'),
+    el('button', { class: 'home-handle', type: 'button', 'data-ctl': 'handle', 'aria-label': 'Move ' + name + ', ' + (index + 1) + ' of ' + count + '. Drag it, or use the arrow keys', onkeydown: keys }, '☰'),
     el('span', { class: 'home-bar-name' }, name),
     el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'earlier', 'aria-label': 'Move ' + name + ' earlier', disabled: index === 0 ? '' : null, onclick: () => moveTo(-1) }, '‹'),
     el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'data-ctl': 'later', 'aria-label': 'Move ' + name + ' later', disabled: index === count - 1 ? '' : null, onclick: () => moveTo(1) }, '›'),

@@ -321,7 +321,7 @@ function ghUnlocks(h) {
 // A filter button with the game's icon (s57, cut from a capture into app/img/helminth/filters: orange glyphs, the
 // chosen one red), its name on the label over the row while pointed at.
 function ghFilterButton(icon, name, on, label, pick) {
-  const b = el('button', { class: 'gh-filter gh-filter-pic' + (on ? ' on' : ''), type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(on), onclick: pick },
+  const b = el('button', { class: 'gh-filter gh-filter-pic' + (on ? ' on' : ''), type: 'button', 'aria-label': name, 'aria-pressed': String(on), onclick: pick },
     el('span', { class: 'gh-filter-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
   if (label) { b.addEventListener('mouseenter', () => { label.textContent = name.toUpperCase(); }); b.addEventListener('mouseleave', () => { label.textContent = label.dataset.name; }); }
   return b;

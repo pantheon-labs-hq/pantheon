@@ -736,14 +736,14 @@ function renderNav() {
   // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page
   // keeps its god's name as its title once it is open, and the name is in the button's tooltip.
   tabs.replaceChildren(...PantheonPages.row().map(m => el('button', {
-    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, title: m.name + (myth(m.name) ? ': ' + myth(m.name) : ''),
+    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, title: m.name,
     onclick: () => show(m.id)
   }, m.menu || m.name)));
   const side = document.getElementById('sideNav');
   side.replaceChildren(...PantheonPages.GROUPS.map(g => el('div', { class: 'page-group', 'data-group': g.id },
     el('h2', { class: 'page-group-name' }, g.name),
     ...g.pages.map(m => el('button', {
-      class: 'side-item', type: 'button', 'data-page': m.id, 'aria-current': m.id === current ? 'page' : null, title: myth(m.name),
+      class: 'side-item', type: 'button', 'data-page': m.id, 'aria-current': m.id === current ? 'page' : null,
       onclick: () => { show(m.id); toggleMenu(false); }
     }, m.menu || m.name, el('span', { class: 'job' }, m.name + ' · ' + m.does))))));
   filterPages();
@@ -1830,7 +1830,7 @@ function renderMuninn() {
         const marks = [];
         if (boosted(a)) marks.push(typeof coreItem === 'function' ? coreItem(frameLike ? 'reactor' : 'catalyst', 's', frameLike ? 'Orokin Reactor fitted' : 'Orokin Catalyst fitted') : null);
         if (a.forma) marks.push(el('span', { class: 'ars-mark', title: a.forma + ' Forma used' }, typeof coreItem === 'function' ? coreItem('forma', 's', '') : null, '\u00d7' + a.forma));
-        if (a.shards.length) marks.push(el('span', { class: 'ars-mark', title: a.shards.length + ' Archon shards' }, a.shards.length + ' shards'));
+        if (a.shards.length) marks.push(el('span', { class: 'ars-mark', }, a.shards.length + ' shards'));
         if (a.incarnonRank != null) marks.push(el('span', { class: 'ars-mark' }, 'Incarnon'));
         return el('div', { class: 'ars-tile' + (a.mastered ? '' : ' ars-new'), role: 'listitem', title: details.join(' \u00b7 ') },
           itemPicture(a.picture || a.type, 'm', ''),
@@ -2329,7 +2329,7 @@ function renderExplorer(all) {
     return hit ? hit.label : f.value;
   };
   if (spec.filters.length) kids.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Only missions where'), ...spec.filters.map((f, i) =>
-    el('button', { class: 'btn btn-secondary', type: 'button', title: 'Remove this filter', onclick: () => set({ filters: spec.filters.filter((_, j) => j !== i) }) },
+    el('button', { class: 'btn btn-secondary', type: 'button', 'aria-label': 'Remove this filter', onclick: () => set({ filters: spec.filters.filter((_, j) => j !== i) }) },
       fieldLabel(f.field) + ' ' + OPS[f.op] + ' ' + valueLabel(f) + ' ×'))));
   const d = exploreDraft, isNum = !!X.NUMBERS[d.field];
   const fieldOpts = Object.entries(X.FIELDS).map(([k, f]) => [k, f.label]).concat(Object.entries(X.NUMBERS).map(([k, f]) => [k, f.label]));

@@ -438,7 +438,7 @@ function renderGanesha() {
     // What is still missing, as small pictures with counts (the first six; the table has them all).
     const lack = (noWay ? [] : g.missing || []).slice().sort((a, b) => (a.blueprint ? 0 : 1) - (b.blueprint ? 0 : 1));
     const chips = lack.length ? el('div', { class: 'need-chips', role: 'list', 'aria-label': 'Still to get for ' + name },
-      ...lack.slice(0, 6).map(m => el('span', { class: 'need-chip', role: 'listitem', title: ganeshaName(m.id) }, pic(m.id, 's', ''), ganeshaName(m.id) + (m.count > 1 ? ' ×' + ganeshaNumber(m.count) : ''))),
+      ...lack.slice(0, 6).map(m => el('span', { class: 'need-chip', role: 'listitem' }, pic(m.id, 's', ''), ganeshaName(m.id) + (m.count > 1 ? ' ×' + ganeshaNumber(m.count) : ''))),
       lack.length > 6 ? el('span', { class: 'dim' }, 'and ' + (lack.length - 6) + ' more') : null) : null;
     // (s53, audit N11) A shop sells it: said on the goal, with a button that puts the ware on Ebisu's shopping
     // list or takes it off. The shop table and the list are Ebisu's own, read once when a goal card first needs them.
@@ -469,7 +469,7 @@ function renderGanesha() {
       g.seconds ? fig('Build time', PantheonGoals.duration(g.seconds), 'the longest chain') : null,
       g.building ? fig('In the Foundry', String(g.building), g.building === 1 ? 'part' : 'parts') : null,
       g.mastery.needed > 0 ? fig('Mastery', 'Rank ' + g.mastery.needed, g.mastery.short ? 'you are ' + g.mastery.have : g.mastery.have == null ? '' : 'you have it') : null) : null;
-    const handle = el('div', { class: 'goal-side goal-handle', title: active.length > 1 ? 'Drag onto another goal to put it in that place' : '' }, pic(goal.item, 'l', name), ring);
+    const handle = el('div', { class: 'goal-side goal-handle', 'aria-description': active.length > 1 ? 'Drag onto another goal to put it in that place' : null }, pic(goal.item, 'l', name), ring);
     const card = el('section', { class: 'section goal-card' },
       handle,
       el('div', { class: 'goal-body' },

@@ -667,7 +667,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     # boosters open downward from their own button and the rows' names are hidden. Seen in a browser at 1024 x 768 with
     # made-up tabs: the world state list from y 485 to 732 over a taskbar from 722 (its bottom 10 px a clear border
     # reaching the button), from 36 to 93 under a taskbar at the top ending at 46; pointing and the keys (Enter, Tab,
-    # Enter, Escape twice) open and close it; turning the desktop off puts the tabs back in the header with their tips.
+    # Enter, Escape twice) open and close it; turning the desktop off puts the tabs back in the header (2026-12-19: without tips, as their lists open on hover).
     Test-Check 'desktop: the world tabs collapse into one "World state" button whose list, and the boosters'' list, rise above a taskbar at the bottom and drop below one at the top; elsewhere unchanged' {
         $cssText = (Invoke-TestRequest -Path '/css/pantheon.css').Body
         $rule = {
@@ -701,7 +701,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%' -and $plainName -match 'display: none' -and
             $deskJs.Contains("move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'))") -and
             $deskJs.Contains("title: 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
-            $tabsJs.Contains("title: inList ? null : label") -and $tabsJs.Contains("class: 'world-name'") -and
+            -not $tabsJs.Contains("title: inList") -and $tabsJs.Contains("'aria-label': label + '. Open the list',") -and $tabsJs.Contains("class: 'world-name'") -and
             $icon.Status -eq 200 -and $cssText.Contains('url(/img/world/world-nav.svg)') -and
             $iconSrc.files.'world-nav.svg'.sha256 -eq $iconHash -and $iconSrc.files.'world-nav.svg'.source -match 'Drawn for Pantheon'
     }
@@ -10750,6 +10750,26 @@ info={
     } catch { Write-Host ('      engine tests could not be run: ' + $_.Exception.Message) } } else { Write-Host '      engine tests not run: no Chromium browser on this PC, or PANTHEON_TEST_ENGINE=off' }
     Test-Check 'engine tests: every test file the page names is there, and in the browser every test passes (no file failed to load)' {
         $engMissing.Count -eq 0 -and (-not $engBrowser -or ($engTitle -match '^PASS \d+$' -and [int]($engTitle -replace '\D', '') -ge 1000))
+    }
+    # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
+    # redundant or get in the way of clicking on things.") The rules in the code (the audit:
+    # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
+    # that is its element's own words; none on the taskbar's lists, the desktop's icons or the Start menu's entries;
+    # the tip's wait and its tip-free places kept.
+    $ttJs = @{}; foreach ($f in Get-ChildItem (Join-Path $repoRoot 'app\js') -Filter *.js) { $ttJs[$f.Name] = [IO.File]::ReadAllText($f.FullName) }
+    $ttSame = @(foreach ($k in $ttJs.Keys) { foreach ($m in [regex]::Matches($ttJs[$k], "title:\s*'([^']+)'\s*\}\s*,\s*'([^']+)'")) { if ($m.Groups[1].Value.Trim() -ieq $m.Groups[2].Value.Trim()) { "$k : $($m.Groups[1].Value)" } } })
+    $ttBody = { param($src, $name) $i = $src.IndexOf("function $name("); if ($i -lt 0) { return $null }; $j = $src.IndexOf("`nfunction ", $i + 10); if ($j -lt 0) { $j = $src.Length }; $src.Substring($i, $j - $i) }
+    $ttTasks = & $ttBody $ttJs['desktop.js'] 'deskTasks'; $ttIcons = & $ttBody $ttJs['desktop.js'] 'deskIcons'
+    $ttSide = [regex]::Match($ttJs['main.js'], "class: 'side-item'[^\r\n]*").Value
+    $ttInfo = $ttJs['infocards.js']
+    $ttDelay = [regex]::Match($ttInfo, 'const PANTHEON_TIP_DELAY = (\d+);').Groups[1].Value
+    $ttFree = [regex]::Match($ttInfo, "const PANTHEON_TIP_FREE = '([^']+)';").Groups[1].Value
+    $ttHtml = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html'))
+    Test-Check 'Hover texts (2026-12-19, "too many hover info boxes"): none that repeats its element''s own words; none on the taskbar''s lists, the desktop''s icons or the Start menu''s entries; a tip waits for the pointer to rest (600 ms) and the taskbar''s and Start menu''s lists are tip-free' {
+        if ($ttSame.Count) { Write-Host ('      the same words as their element: ' + ($ttSame -join '; ')) }
+        $ttSame.Count -eq 0 -and $ttTasks -and $ttTasks -notmatch '\btitle:' -and $ttIcons -and $ttIcons -notmatch '\btitle:' -and $ttSide -and $ttSide -notmatch '\btitle:' -and
+            $ttHtml -notmatch 'id="menuButton"[^>]*\btitle=' -and [int]$ttDelay -ge 500 -and
+            (@('#deskBar', '#deskTasks', '#sideMenu', '.desk-icons') | Where-Object { $ttFree -notlike "*$_*" }).Count -eq 0
     }
     # R143: the background watch runs the page's own engine files in Windows' JavaScript engine (chakra.dll).
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Watch.psm1') -Force

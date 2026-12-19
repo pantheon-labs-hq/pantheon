@@ -42,7 +42,7 @@ function expectedDraw(box) {
       acts.append(b);
     }
     if (r.by === 'you') {
-      const x = el('button', { class: 'btn btn-quiet', type: 'button', title: 'Remove this entry' }, 'Remove');
+      const x = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Remove this entry' }, 'Remove');
       x.addEventListener('click', () => { x.disabled = true; expectedSave(E.remove(mine, r.id), box); });
       acts.append(x);
     }

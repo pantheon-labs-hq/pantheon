@@ -257,7 +257,10 @@
     const slot = modGrows(el('button', { title: 'old tip' }, modCard(serration, 10, { compact: true, width: 118 })), serration, 10);
     document.body.append(slot);
     slot.dispatchEvent(new MouseEvent('mouseenter'));
-    const open = !!document.querySelector('.card-float .modcard.mc-open');
+    // (2026-12-19) it waits for the pointer to rest (PANTHEON_TIP_DELAY): none at once; the wait cut short here
+    const early = !document.querySelector('.card-float');
+    cardFloat.flush();
+    const open = early && !!document.querySelector('.card-float .modcard.mc-open');
     slot.dispatchEvent(new MouseEvent('mouseleave'));
     const gone = !document.querySelector('.card-float');
     slot.remove();

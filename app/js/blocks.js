@@ -412,7 +412,7 @@ function modCard(mod, rank, opts) {
   if (m.maxRank > 0) inner.append(cardPips(m.rank, m.maxRank, archon ? 'mc-pips-archon' : ''));
   const label = m.name + (m.maxRank ? ', rank ' + m.rank + ' of ' + m.maxRank : '') + (m.drain ? ', ' + (m.drain.value < 0 ? 'adds ' + (-m.drain.value) + ' capacity' : 'drain ' + m.drain.value) : '');
   const card = el('div', { class: 'modcard ' + (compact ? 'mc-compact' : 'mc-open') + ' mc-look-' + m.look + (full ? ' mc-full' : '') + (m.header ? ' mc-has-header' : ''), role: 'img', 'aria-label': label, style: '--mc-s:' + (width / 256).toFixed(4) }, inner);
-  if (compact) card.title = m.name + (m.lines.length ? '\n' + m.lines.join('\n') : '');
+  // (2026-12-19) no title on a compact card: every one that is pointed at grows into its open card (cardFloat)
   if (scrollText) { card.scrollText = scrollText; card.addEventListener('mouseenter', scrollText.start); card.addEventListener('mouseleave', scrollText.stop); }
   return card;
 }
@@ -536,7 +536,7 @@ function fittingsStrip(entry, kind, more) {
     c.append(el('span', {}, f.incarnon ? 'Incarnon' : 'No Incarnon'));
     strip.append(c);
   }
-  strip.append(f.lens ? chip(itemPicture(f.lens.id, 's', f.lens.name), null, f.lens.name + ' fitted.', false) : el('span', { class: 'fit-chip fit-off fit-text', title: 'No Focus lens fitted.' }, 'No lens'));
+  strip.append(f.lens ? chip(itemPicture(f.lens.id, 's', f.lens.name), null, f.lens.name + ' fitted.', false) : el('span', { class: 'fit-chip fit-off fit-text'}, 'No lens'));
   if (f.lens) strip.lastChild.append(el('span', {}, f.lens.name));
   return strip;
 }
@@ -778,13 +778,13 @@ function dragSource(node, getWhat) { pointerDrag.source(node, getWhat); return n
 function dropTarget(node, t) { pointerDrag.target(node, t); return node; }
 // A mod in a tray that can be dragged onto a slot (or clicked: onPick). item: { id, name }.
 function trayMod(item, onPick) {
-  return dragSource(el('button', { class: 'tray-mod', type: 'button', title: 'Drag onto a slot, or click to put it in the first empty slot that takes it', onclick: () => onPick(item.id) }, item.name), () => ({ item: item.id, name: item.name }));
+  return dragSource(el('button', { class: 'tray-mod', type: 'button', 'aria-description': 'Drag onto a slot, or click to put it in the first empty slot that takes it', onclick: () => onPick(item.id) }, item.name), () => ({ item: item.id, name: item.name }));
 }
 // The open card of something pointed at, floating over the page (the game's way, s57, seen in its Arsenal: a compact
 // card grows into its full card in place, from its middle, in about a third of a second, a little past its size and
 // back). It floats over everything, so a card in a row that scrolls is not cut off. make: () => the open card.
 const cardFloat = (() => {
-  let box = null, owner = null;
+  let box = null, owner = null, pending = null;
   const hide = () => { if (box) { box.remove(); box = null; owner = null; } };
   const show = (node, make) => {
     if (owner === node || (typeof pointerDrag !== 'undefined' && pointerDrag.dragging)) return;
@@ -805,13 +805,20 @@ const cardFloat = (() => {
   window.addEventListener('scroll', hide, true);
   return {
     attach(node, make) {
-      node.addEventListener('mouseenter', () => show(node, make));
-      node.addEventListener('focus', () => show(node, make));
-      node.addEventListener('mouseleave', () => { if (owner === node) hide(); });
+      // (2026-12-19, the owner: "...get in the way of clicking on things") the card comes once the pointer has rested on
+      // the mod (PANTHEON_TIP_DELAY), not while it passes over the tray on its way to a slot; none while a menu is open
+      let wait = null;
+      const now = () => { clearTimeout(wait); wait = null; if (pending === now) pending = null; if (node.isConnected && !(typeof pantheonPopupOpen === 'function' && pantheonPopupOpen())) show(node, make); };
+      const later = () => { clearTimeout(wait); pending = now; wait = setTimeout(now, typeof PANTHEON_TIP_DELAY === 'number' ? PANTHEON_TIP_DELAY : 600); };
+      node.addEventListener('mouseenter', later);
+      node.addEventListener('focus', () => { let kb = true; try { kb = node.matches(':focus-visible'); } catch (e) { } if (kb) show(node, make); });
+      node.addEventListener('mouseleave', () => { clearTimeout(wait); if (pending === now) pending = null; if (owner === node) hide(); });
       node.addEventListener('blur', () => { if (owner === node) hide(); });
-      node.addEventListener('pointerdown', hide);
+      node.addEventListener('pointerdown', () => { clearTimeout(wait); if (pending === now) pending = null; hide(); });
     },
-    hide
+    hide,
+    // the card waiting for the pointer to rest, now (the tests call it rather than wait)
+    flush() { if (pending) pending(); }
   };
 })();
 // A question as the game asks it before REMOVE ALL (s57, seen in its Arsenal): a dark box whose thin gold lines run
@@ -933,7 +940,7 @@ function modTray(o) {
     const nameOf = k => k === 'all' ? 'ALL' : (FILTERS.find(f => f[0] === k) || [0, 'ALL'])[1];
     const label = el('div', { class: 'tray-filter-name' }, nameOf(st.filter));
     const btn = (k, name, icon) => {
-      const b = el('button', { class: 'tray-filter' + (st.filter === k ? ' on' : ''), type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(st.filter === k),
+      const b = el('button', { class: 'tray-filter' + (st.filter === k ? ' on' : ''), type: 'button', 'aria-label': name, 'aria-pressed': String(st.filter === k),
         onclick: () => { st.filter = k; for (const n of filterRow.querySelectorAll('.tray-filter')) { const on = n === b; n.classList.toggle('on', on); n.setAttribute('aria-pressed', String(on)); } label.textContent = name; fill(); } },
         el('span', { class: 'tray-filter-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
       b.addEventListener('mouseenter', () => { label.textContent = name; });
@@ -972,7 +979,7 @@ function buildGrid(b) {
     // warnings: { slot key: words } (PantheonNeeds.audit): what is in the slot needs something this config lacks.
     const warn = filled ? (b.warnings || {})[key] : '';
     const what = labelOf(key) + (filled ? ': ' + filled : ': empty') + (warn ? '. Warning: ' + warn : '');
-    const card = b.onSlot ? el('button', { class: 'bg-face', type: 'button', 'aria-label': what, title: 'Change what is in this slot', onclick: () => b.onSlot(key) }, face) : el('div', { class: 'bg-face' }, face);
+    const card = b.onSlot ? el('button', { class: 'bg-face', type: 'button', 'aria-label': what, onclick: () => b.onSlot(key) }, face) : el('div', { class: 'bg-face' }, face);
     const below = Array.isArray(under) ? under : [under];
     const node = el('div', { class: cls + (warn ? ' bg-warned' : ''), 'data-slot': key }, card);
     if (b.onDrop) dragSlot(node, key, filled);

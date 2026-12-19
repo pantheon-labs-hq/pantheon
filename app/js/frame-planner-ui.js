@@ -786,7 +786,7 @@ function framePlannerSection() {
     helSel.value = framePlanner.anchorHelminth;
     helSel.addEventListener('change', () => { framePlanner.anchorHelminth = helSel.value; reset(); });
     const names = id => { const m = idx.modById.get(id) || idx.arcaneById.get(id); return m ? m.name : id; };
-    const held = framePlanner.anchorMods.concat(framePlanner.anchorArcanes).map(id => el('button', { class: 'btn btn-quiet', type: 'button', title: 'Let go', onclick: () => {
+    const held = framePlanner.anchorMods.concat(framePlanner.anchorArcanes).map(id => el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Let go of ' + names(id), onclick: () => {
       framePlanner.anchorMods = framePlanner.anchorMods.filter(x => x !== id); framePlanner.anchorArcanes = framePlanner.anchorArcanes.filter(x => x !== id); reset(); } }, names(id) + ' ✕'));
     const keepBoxes = abilities.map(a => box(a, () => framePlanner.keep.includes(a), v => { framePlanner.keep = v ? framePlanner.keep.concat([a]) : framePlanner.keep.filter(x => x !== a); }));
     kids.push(el('p', {}, 'Held fixed: ', ...(held.length ? held : [el('span', { class: 'dim' }, 'nothing ')]), ' ', modSel, ' ', arcSel),

@@ -149,8 +149,8 @@ function deskMake(id, rect) {
   const r = rect || PantheonDesktop.place(Object.values(desk.d.windows), deskArea());
   desk.d.windows[id] = Object.assign({ min: false, max: false }, desk.d.windows[id] || {}, r);
   const body = el('div', { class: 'main desk-body' });
-  const btn = (label, cls, fn) => el('button', { class: 'desk-wbtn ' + cls, type: 'button', title: label, 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } });
-  const title = el('div', { class: 'desk-title', tabindex: '0', title: 'Drag to move. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it.' },
+  const btn = (label, cls, fn) => el('button', { class: 'desk-wbtn ' + cls, type: 'button', 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } });
+  const title = el('div', { class: 'desk-title', tabindex: '0', 'aria-description': 'Drag to move. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it.' },
     deskMonogram(id), el('span', { class: 'desk-title-text' }, deskTitle(id)),
     btn('Minimise', 'desk-min', () => deskMinimise(id)), btn('Maximise', 'desk-max-btn', () => deskMaxToggle(id)), btn('Close', 'desk-close', () => deskClose(id)));
   const maxBtn = title.querySelector('.desk-max-btn');
@@ -182,7 +182,7 @@ function deskPlace(id) {
   n.win.style.left = w.x + 'px'; n.win.style.top = w.y + 'px'; n.win.style.width = w.w + 'px'; n.win.style.height = w.h + 'px';
   n.win.classList.toggle('desk-maxed', !!w.max);
   // (Bug hunt 2, BH2-019) The middle button says what it does: Maximise, or Restore on a maximised window.
-  if (n.maxBtn) { const label = w.max ? 'Restore' : 'Maximise'; n.maxBtn.title = label; n.maxBtn.setAttribute('aria-label', label); }
+  if (n.maxBtn) { const label = w.max ? 'Restore' : 'Maximise'; n.maxBtn.setAttribute('aria-label', label); }
   n.win.hidden = !!w.min;
   n.win.style.zIndex = String(10 + desk.d.stack.indexOf(id));
 }
@@ -377,7 +377,7 @@ function deskTasks() {
     const open = !!desk.wins[id], w = desk.d.windows[id];
     const b = el('button', {
       class: 'desk-task' + (pinned ? ' desk-task-pin' : '') + (open ? ' desk-task-open' : '') + (id === front ? ' desk-task-front' : '') + (open && w && w.min ? ' desk-task-min' : ''), type: 'button',
-      title: deskTitle(id) + (pinned && !open ? ' (pinned)' : ''), 'aria-label': deskTitle(id) + (pinned ? ', pinned' : '') + (open && w && w.min ? ', minimised' : ''), 'data-page': id, 'aria-pressed': String(id === front),
+      'aria-label': deskTitle(id) + (pinned ? ', pinned' : '') + (open && w && w.min ? ', minimised' : ''), 'data-page': id, 'aria-pressed': String(id === front),
       onclick: () => { if (id === front) deskMinimise(id); else show(id); },
       oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); }
     }, deskMonogram(id), el('span', {}, id === 'home' ? 'Home' : deskPage(id).name));
@@ -523,7 +523,7 @@ function deskIcons() {
     const p = deskPage(id);
     // (Bug hunt 2, BH2-010) Named by an aria-label: the tip and a screen reader read the name, not the monogram's
     // letter run into it ("HHephaestusBuild").
-    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, title: deskTitle(id) + (p.does ? ': ' + p.does : ''), 'aria-label': deskTitle(id),
+    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, 'aria-label': deskTitle(id), 'aria-description': p.does || null,
       ondblclick: () => show(id), onkeydown: e => { if (e.key === 'Enter') show(id); },
       oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); } },
       deskMonogram(id), el('span', { class: 'desk-icon-name' }, id === 'home' ? 'Home' : p.name), el('span', { class: 'desk-icon-job' }, id === 'home' ? '' : (p.menu || '')));

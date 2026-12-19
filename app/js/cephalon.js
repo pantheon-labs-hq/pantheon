@@ -625,7 +625,7 @@ function cephalonCheckPanel(root, P) {
   root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Huginn: the Warframe forum asks you to confirm you are human' },
     el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Huginn'),
       el('span', { class: 'ceph-head-buttons' },
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold away', title: 'Fold away', onclick: () => { P.open = false; redraw(); } }, '✕'))),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold away', onclick: () => { P.open = false; redraw(); } }, '✕'))),
     cephalonCheckCard()));
 }
 // (Plan 56) The question box's hint names the page in front. When another window or page comes to the front while
@@ -665,7 +665,7 @@ function cephalonMount() {
     el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Cephalon Metis'), el('span', { class: 'dim' }, ' ' + userSettings.cephalonModel),
       el('span', { class: 'ceph-head-buttons' },
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move Cephalon Metis to the ' + (P.side === 'right' ? 'left' : 'right') + ' side', title: 'Move to the other side', onclick: () => { P.side = P.side === 'right' ? 'left' : 'right'; try { localStorage.setItem('pantheon.cephalon.side', P.side); } catch (e) { /* not kept */ } redraw(); } }, '⇄'),
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold Cephalon Metis away', title: 'Fold away (Esc)', onclick: () => { P.open = false; redraw(); } }, '✕'))),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold Cephalon Metis away', 'aria-keyshortcuts': 'Escape', onclick: () => { P.open = false; redraw(); } }, '✕'))),
     checkOn ? cephalonCheckCard() : null,
     log,
     P.note ? el('p', { class: 'dim ceph-note', role: 'status' }, P.note) : null,
