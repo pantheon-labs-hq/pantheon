@@ -4201,6 +4201,92 @@ Remove-Item $path -ErrorAction SilentlyContinue
         } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
     }
     Test-Check 'EE.log kept sessions (2026-12-18): read as dictionaries (helper/PantheonJson.cs) they give the JSON ConvertFrom-Json''s objects give, the same fields in any case and kinds of number, and take less memory' { $sjOut.compiled -and $sjOut.type -like 'System.Collections.Generic.Dictionary*' -and $sjOut.json10 -and $sjOut.json40 -and $sjOut.fields -and $sjOut.kinds -and $sjOut.light -lt $sjOut.heavy -and $null -eq $sjOut.missing }
+    # (2026-12-19, the pauses) Session files read in one pass (Pantheon.SessionJson.ReadFile) against Read on the whole
+    # text: the same dictionaries, names, texts and kinds of number; what ReadFile is not sure of (a "\/Date(" text, a
+    # surrogate written as \u, two names that differ only in case, anything but plain JSON) left to Read.
+    $rfOut = & (Get-Module Pantheon.EeLog) { param($eeText)
+        [void](Initialize-PantheonEeSessionJson)
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        $same = $null
+        $same = { param($x, $y)
+            if ($null -eq $x -or $null -eq $y) { return ($null -eq $x -and $null -eq $y) }
+            if ($x.GetType() -ne $y.GetType()) { return $false }
+            if ($x -is [System.Collections.Generic.Dictionary[string,object]]) {
+                $kx = @($x.Keys); $ky = @($y.Keys)
+                if ($kx.Count -ne $ky.Count -or -not [object]::ReferenceEquals($x.Comparer, $y.Comparer)) { return $false }
+                for ($i = 0; $i -lt $kx.Count; $i++) { if ($kx[$i] -cne $ky[$i] -or -not (& $same $x[$kx[$i]] $y[$ky[$i]])) { return $false } }
+                return $true
+            }
+            if ($x -is [object[]]) { if ($x.Length -ne $y.Length) { return $false }; for ($i = 0; $i -lt $x.Length; $i++) { if (-not (& $same $x[$i] $y[$i])) { return $false } }; return $true }
+            if ($x -is [decimal] -or $x -is [double]) { return ($x.ToString('r' * [int]($x -is [double]), [Globalization.CultureInfo]::InvariantCulture) -ceq $y.ToString('r' * [int]($y -is [double]), [Globalization.CultureInfo]::InvariantCulture)) }
+            if ($x -is [string]) { return ($x -ceq $y) }
+            return $x.Equals($y)
+        }
+        $plain = @(
+            (ConvertFrom-PantheonEeLog -Text $eeText | ConvertTo-Json -Depth 30),
+            '{"n":[0,-0,1,-1,2147483647,2147483648,-2147483649,9223372036854775807,9223372036854775808,1.0,1.50,-0.0,0.1,1e3,1E-3,-2.5e+10,79228162514264337593543950336]}',
+            ' { "t" : [ "", "a\"b\\c\/d", "\b\f\n\r\t", "\u00e9\u0041", "x\/Date(1)\/" ] , "e" : { } , "l" : [ ] , "b" : [ true , false , null ] } ',
+            ('{"raw":"' + [char]0xE9 + [char]0x20AC + '","Deep":{"a":{"b":{"c":[[[[1]]]]}}}}'), '"top"', '12', 'null', '[]')
+        $notPlain = @('{"d":"\/Date(1700000000000)\/"}', '{"s":"\ud83d\ude00"}', '{"a":1,"A":2}', '{"a":1,"a":2}', "{'a':1}", '{"a":1,}', '', '{"a":tru}', ('{"a":"x' + [char]1 + '"}'))
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-readfile-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        try {
+            $res = foreach ($set in @(@{ name = 'plain'; texts = $plain }, @{ name = 'notPlain'; texts = $notPlain })) {
+                $ok = 0; $whole = 0; $k = 0
+                foreach ($t in $set.texts) {
+                    $k++; $p = Join-Path $dir ("$($set.name)-$k.json"); [IO.File]::WriteAllText($p, $t, $u8)
+                    $w0 = [Pantheon.SessionJson]::WholeReads
+                    $a = $null; $ae = $false; try { $a = [Pantheon.SessionJson]::ReadFile($p, $u8) } catch { $ae = $true }
+                    $whole += [Pantheon.SessionJson]::WholeReads - $w0
+                    $b = $null; $be = $false; try { $b = [Pantheon.SessionJson]::Read([IO.File]::ReadAllText($p, $u8)) } catch { $be = $true }
+                    if ($ae -eq $be -and ($ae -or (& $same $a $b))) { $ok++ }
+                }
+                [pscustomobject]@{ set = $set.name; n = $set.texts.Count; same = $ok; whole = $whole }
+            }
+            # with a UTF-8 mark, and through Read-PantheonEeSessionFile both ways
+            $pm = Join-Path $dir 'marked.json'; [IO.File]::WriteAllText($pm, $plain[0], (New-Object System.Text.UTF8Encoding($true)))
+            $w0 = [Pantheon.SessionJson]::WholeReads
+            $viaNew = Read-PantheonEeSessionFile -Path $pm
+            $markedWhole = [Pantheon.SessionJson]::WholeReads - $w0
+            $script:EeSessionReadWhole = $true; try { $viaOld = Read-PantheonEeSessionFile -Path $pm } finally { $script:EeSessionReadWhole = $false }
+            [pscustomobject]@{ sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    } $eeText
+    Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a file read in one pass gives what reading its whole text gives (the same dictionaries, names, texts and kinds of number; with a UTF-8 mark too); what it is not sure of is read the old way' {
+        $pl = @($rfOut.sets | Where-Object { $_.set -eq 'plain' })[0]; $np = @($rfOut.sets | Where-Object { $_.set -eq 'notPlain' })[0]
+        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing }
+    # (2026-12-19, the pauses) A session saved: Pantheon.SaveJson writes the record as ConvertTo-Json -Depth 10 -Compress
+    # does (every character, numbers of each kind, PowerShell's objects, dictionaries and lists), and leaves to it what
+    # it is not sure of (a list in PowerShell's wrapper, which 5.1 writes with its Count; a text with a note on it; a
+    # date; a record deeper than 10).
+    $sjwOut = & (Get-Module Pantheon.EeLog) { param($eeText)
+        [void](Initialize-PantheonEeSessionJson)
+        $both = { param($r) $f0 = [Pantheon.SaveJson]::Fallbacks; $j = ConvertTo-PantheonEeSessionJson -Record $r; $fell = [Pantheon.SaveJson]::Fallbacks - $f0
+            $script:EeSaveInPs = $true; try { $p = ConvertTo-PantheonEeSessionJson -Record $r } finally { $script:EeSaveInPs = $false }
+            [pscustomobject]@{ same = ($j -ceq $p); fell = $fell; len = $j.Length } }
+        $s = ConvertFrom-PantheonEeLog -Text $eeText
+        $rec = [ordered]@{ source = 'eelog'; readAt = [long]1797000000000; startedAt = $s.startedAt; displayName = $s.displayName; activities = @($s.activities); missions = @($s.missions); trades = @($s.trades) }
+        $all = New-Object System.Text.StringBuilder
+        for ($c = 0; $c -lt 65536; $c++) { [void]$all.Append([char]$c) }
+        $rnd = New-Object Random 19
+        $nums = @(0, -1, [int]::MaxValue, [int]::MinValue, [long]::MaxValue, [long]::MinValue, 0.1, -0.0, 1e21, 1e-7, 5e-324, [double]::MaxValue, 0.30000000000000004, [decimal]'1.000', [decimal]'-0.0', [decimal]::MaxValue) +
+            @(1..400 | ForEach-Object { $rnd.NextDouble() * [Math]::Pow(10, $rnd.Next(-15, 20)) * (1 - 2 * $rnd.Next(2)) }) + @(1..100 | ForEach-Object { [decimal]::Parse(('{0}.{1}' -f $rnd.Next(), $rnd.Next()), [Globalization.CultureInfo]::InvariantCulture) })
+        $deep = [ordered]@{}; $at = $deep; foreach ($i in 1..12) { $at.x = [ordered]@{}; $at = $at.x }
+        $noted = 'a text'; $noted = Add-Member -InputObject $noted -NotePropertyName 'From' -NotePropertyValue 'x' -PassThru
+        [pscustomobject]@{
+            session = (& $both $rec)
+            chars = (& $both ([ordered]@{ all = $all.ToString(); keys = @{ 'a<b' = 1; "t`tq" = $true; '' = $null } }))
+            numbers = (& $both ([ordered]@{ n = $nums; o = [pscustomobject]@{ z = 1; a = @([pscustomobject]@{}, @(), [ordered]@{}, @(@(1), 'x')) }; h = [hashtable]@{ b = 2; a = 1 } }))
+            wrapped = (& $both ([ordered]@{ l = (Write-Output -NoEnumerate @(1, 2)) }))
+            noted = (& $both ([ordered]@{ t = $noted }))
+            date = (& $both ([ordered]@{ d = [DateTime]::new(2026, 12, 19, 0, 0, 0, [DateTimeKind]::Utc) }))
+            deep = (& $both $deep)
+        }
+    } $eeText
+    Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a session is saved with the bytes ConvertTo-Json gives (every character, numbers of each kind, objects, dictionaries and lists, a made-up session), and what the writer is not sure of is left to ConvertTo-Json' {
+        $o = $sjwOut
+        $o.session.same -and $o.session.fell -eq 0 -and $o.session.len -gt 2000 -and $o.chars.same -and $o.chars.fell -eq 0 -and $o.numbers.same -and $o.numbers.fell -eq 0 -and
+        $o.wrapped.same -and $o.wrapped.fell -eq 1 -and $o.noted.same -and $o.noted.fell -eq 1 -and $o.date.same -and $o.date.fell -eq 1 -and $o.deep.same -and $o.deep.fell -eq 1 }
     $elEdge = "`n   `n`n  20.000 Sys [Info]: squadCount=3`n" +                       # empty lines and white space before the time
         "30.000 Script [Info]: squadCount=2 EndOfMatch.lua: Mission Failed`n" +      # two rules' words on one line: the pattern's earlier rule wins
         "35.000 Sys [Info]: Mission name: squadCount=7 here`n" +                    # an earlier rule's word without that rule, a later rule matches

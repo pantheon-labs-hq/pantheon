@@ -2556,6 +2556,18 @@ function Test-PantheonMissionCredits {
     }
 }
 
+function ConvertTo-PantheonEeSessionJson {
+    # (2026-12-19, the pauses) `$Record | ConvertTo-Json -Depth 10 -Compress`, made by Pantheon.SaveJson (helper\PantheonJson.cs)
+    # when it is sure to give the same (ConvertTo-Json made about fifteen times the session's JSON in memory at every
+    # reading), else by ConvertTo-Json. $script:EeSaveInPs (the suite's) takes ConvertTo-Json always.
+    param($Record)
+    if (-not $script:EeSaveInPs -and (Initialize-PantheonEeSessionJson)) {
+        $j = [Pantheon.SaveJson]::Write($Record, 10)
+        if ($null -ne $j) { return $j }
+    }
+    return ($Record | ConvertTo-Json -Depth 10 -Compress)
+}
+
 function Save-PantheonEeSession {
     # Stores (or replaces) one session record; keeps the newest sessions only.
     # Evidence (layer 4): the log's evidence extract, kept beside the session so a later parser can read it again.
@@ -2574,7 +2586,7 @@ function Save-PantheonEeSession {
     # ConvertTo-Json, not the .NET serializer: pipeline output here is wrapped in PSObject, which that one cannot write.
     # (s59) Depth 10: a Recall's finale rounds and their bosses sit eight levels down (record, activities, tau, finale, rounds).
     $sessionPath = Join-Path $dir ([string]$Session.startedAt + '.json')
-    $json = $record | ConvertTo-Json -Depth 10 -Compress
+    $json = ConvertTo-PantheonEeSessionJson -Record $record
     Write-PantheonJsonFile -Path $sessionPath -Json $json
     Set-PantheonEeSessionSameAs -Path $sessionPath -Json $json
     # (2026-12-18, wave C) A session read by today's parser is not taken apart again to see so (Update-PantheonEeReread).
@@ -2681,11 +2693,12 @@ $script:EeSessionFiles = @{}
 # kept once, that read and turn into JSON again as the objects did (the test suite compares). When it cannot be
 # compiled, the files are read as before.
 $script:EeSessionJson = $null   # $true: compiled; $false: could not be
+$script:EeSessionReadFile = $false
+$script:EeSessionReadWhole = $false   # (2026-12-19) the suite's switch: each file read whole by Read, to compare
+$script:EeSaveInPs = $false   # (2026-12-19) and its switch for ConvertTo-PantheonEeSessionJson: ConvertTo-Json always
 
-function Read-PantheonEeSessionFile {
-    # A kept session file as the light form above; as Read-PantheonJsonFile reads it when that cannot be had. $null
-    # when the file cannot be read.
-    param([string]$Path)
+function Initialize-PantheonEeSessionJson {
+    # Compiles helper\PantheonJson.cs once; $true when its types can be used.
     if ($null -eq $script:EeSessionJson) {
         $script:EeSessionJson = $false
         try {
@@ -2694,10 +2707,23 @@ function Read-PantheonEeSessionFile {
                 Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.Web.Extensions'
             }
             $script:EeSessionJson = $true
+            # (2026-12-19, the pauses) ReadFile reads a file in one pass, the same dictionaries, and SaveJson writes a
+            # record as ConvertTo-Json does; a copy compiled before they were there (the types stay loaded in a
+            # process) is used as before.
+            $script:EeSessionReadFile = $null -ne [Pantheon.SessionJson].GetMethod('ReadFile')
+            if (-not ('Pantheon.SaveJson' -as [type])) { $script:EeSaveInPs = $true }
         } catch { }
     }
-    if (-not $script:EeSessionJson) { return (Read-PantheonJsonFile -Path $Path) }
+    return [bool]$script:EeSessionJson
+}
+
+function Read-PantheonEeSessionFile {
+    # A kept session file as the light form above; as Read-PantheonJsonFile reads it when that cannot be had. $null
+    # when the file cannot be read.
+    param([string]$Path)
+    if (-not (Initialize-PantheonEeSessionJson)) { return (Read-PantheonJsonFile -Path $Path) }
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    if ($script:EeSessionReadFile -and -not $script:EeSessionReadWhole) { try { return [Pantheon.SessionJson]::ReadFile($Path, $script:EeUtf8) } catch { return $null } }
     try { return [Pantheon.SessionJson]::Read([System.IO.File]::ReadAllText($Path, $script:EeUtf8)) } catch { return $null }
 }
 
