@@ -914,7 +914,8 @@ function ebisuShopScreen(rep, ctx, tag) {
       // (2026-12-18, page speed pass) Drawn a batch at a time as it is scrolled (growList, dom.js); a ware opened from
       // a search is drawn at once.
       growList(el('div', { class: 'ware-grid' }), sec.tiles, t => ebisuWareTile(t, tag, row, ctx, ''),
-        { upTo: ebisuState.focus ? sec.tiles.findIndex(t => PantheonShops.wareKey(tag, t.ware) === ebisuState.focus) : -1 })));
+        { upTo: ebisuState.focus ? sec.tiles.findIndex(t => PantheonShops.wareKey(tag, t.ware) === ebisuState.focus) : -1,
+          keep: 'ebisu|' + tag + '|' + ebisuState.vendor + '|' + ebisuState.cat + '|' + sec.title })));
   }
   // (plan 33 step 3) Opened from a search result: scroll to the ware and flash it once.
   if (ebisuState.focus) {

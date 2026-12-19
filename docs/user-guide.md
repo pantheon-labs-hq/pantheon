@@ -175,7 +175,7 @@ Pantheon's live check (coming) reads Warframe's screen: the enemy's health bar, 
 - It saves frames (full-size screenshots of the Warframe window), the status icons it caught (small pictures) and a log of what it read in `%LOCALAPPDATA%\Pantheon\trainer\<date-time>\`, and your icon answers in `reviewed-glyphs.json` there. It stops saving frames after 3,000 per session or when the folder reaches 5 GB (it keeps logging). Delete the folder any time; nothing is sent anywhere.
 
 ## Muninn (your account)
-Open **All pages**, then **Muninn**. The page has eight tabs, each a whole view: **Overview** (how the account is loaded, Mastery Rank, credits), **Arsenal** (everything you own, by kind, with a filter), **Mods and Rivens**, **Resources**, **Foundry**, **Void Relics**, **Focus** (your points in each school), and **Standing and Intrinsics**. Nightwave, the Dark Refractory, Archimedea and the Helminth follow the world state, so they are tabs of Kairos (see there).
+Open **All pages**, then **Muninn**. The page has eight tabs, each a whole view: **Overview** (how the account is loaded, Mastery Rank, credits), **Arsenal** (everything you own, by kind, with a filter), **Mods and Rivens**, **Resources**, **Foundry**, **Void Relics**, **Focus** (your points in each school, and a button to your ways and each school's tree on Hephaestus's Operator and Amp tab), and **Standing and Intrinsics**. Nightwave, the Dark Refractory, Archimedea and the Helminth follow the world state, so they are tabs of Kairos (see there).
 
 **Foundry** and **Void Relics** look like the game's own screens:
 - **Foundry:** every blueprint you own as a card, with what it takes against what you have, the credits and time,

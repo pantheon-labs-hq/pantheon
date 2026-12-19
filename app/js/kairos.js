@@ -35,8 +35,13 @@ function kairosVarziaRelics() {
 async function loadKairosState() {
   try { kairosState = (await api('/api/kairos')).state || {}; } catch (e) { kairosState = {}; kairosMessage = plainProblem('Couldn\'t read your checklist.', e); }
 }
+// (bug hunt 4, BH4-20) Kairos open in a desktop window that is not the one in front: drawn there (minimised, when it
+// comes forward), so its times and lists do not go stale behind another window.
+function kairosBehind() {
+  return typeof deskActive === 'function' && deskActive() && typeof desk !== 'undefined' && !!desk.wins.kairos && !!desk.wins.kairos.body.childNodes.length;
+}
 function kairosRedraw() {
-  if (typeof current === 'undefined' || current !== 'kairos') return;
+  if (typeof current === 'undefined' || current !== 'kairos') { if (kairosBehind() && typeof deskRedrawPages === 'function') deskRedrawPages(['kairos']); return; }
   const main = document.getElementById('main');
   // (bug hunt 4) Not while something is being typed or chosen: a text box, or a list open on the game screens (the
   // Helminth feed's sort, the Archon Shards Warframe).
@@ -318,7 +323,7 @@ function kairosStartTimer() {
 // week's and the account's state and are drawn again when that is read again, not every minute: drawn every minute
 // they closed a list being chosen from, took the keyboard off a button and moved the screens' drifting particles.
 function kairosMinute() {
-  if (typeof current === 'undefined' || current !== 'kairos') return;
+  if ((typeof current === 'undefined' || current !== 'kairos') && !kairosBehind()) return;
   const tab = typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberedTab ? PantheonBlocks.rememberedTab('kairos') : '';
   const onScreen = KAIROS_SCREENS.some(s => s.id === tab);
   if (Date.now() - kairosWorldAsked > 20 * 60000) loadKairosWorld().then(kairosRedraw);

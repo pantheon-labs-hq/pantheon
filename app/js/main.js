@@ -1376,6 +1376,14 @@ async function loadDropDiff() {
   dropDiffCache = { stamp, diff };
   return diff;
 }
+// Muninn's Focus tab to Hephaestus's Operator and Amp tab (the trees and the plan): asked for as the tab to open, and
+// drawn again when the page was already drawn (show() keeps a drawn Hephaestus as it is).
+function muninnFocusToForge() {
+  if (typeof forgeOpenTab === 'undefined') return;
+  forgeOpenTab = 'operator';
+  show('hephaestus');
+  if (forgeOpenTab && current === 'hephaestus' && typeof redrawForge === 'function') redrawForge();
+}
 // What this account farms, for the drop-table changes: goal items (Kairos' kairosWanted: what Ganesha's goals hold
 // and still need), items gained on recorded missions (Lachesis), and the nodes played.
 function dropInterest() {
@@ -1898,9 +1906,19 @@ function renderMuninn() {
   // (2026-12-18, the owner: Nightwave, Dark Refractory, Archimedea and Helminth "are worldstate related") The Helminth
   // screen, its panel and the invigorations are Kairos's Helminth tab now (kairosHelminthTab, app/js/kairos.js); Focus,
   // the account's own progress, stays here on a tab of its own.
-  tab.focus.push(C1 && s.focus.points.length
+  // (bug hunt 4, Muninn's Focus tab) With no Focus yet the tab said only "Focus: none"; it says why now. The unlocked
+  // ways and each school's tree are on Hephaestus's Operator tab, which the tab points to.
+  const noFocus = !s.focus.points.length && !s.focus.active;
+  tab.focus.push(noFocus
+    ? el('section', { class: 'section' }, el('h2', {}, 'Focus'), el('p', { class: 'dim', 'data-focus-none': '1' }, 'No Focus school yet. The Operator chooses one at the end of The Second Dream quest; from then on the Focus you earn in each school shows here.'))
+    : C1 && s.focus.points.length
     ? el('section', { class: 'section' }, el('h2', {}, 'Focus'), C1.bars(s.focus.points.map(p => ({ label: p.school + (p.school === s.focus.active ? ' (active)' : ''), value: p.points, text: p.points.toLocaleString() + ' points' })), { label: 'Focus points by school' }))
     : el('div', { class: 'cards section' }, card('Focus', s.focus.active || 'none', s.focus.points.map(p => p.school + ' ' + p.points.toLocaleString()).join(' \u00b7 '))));
+  if (!noFocus && typeof renderOperatorForge === 'function') {
+    const n = Array.isArray(s.focus.ways) ? s.focus.ways.length : null;
+    tab.focus.push(el('p', { 'data-focus-trees': '1' }, (n == null ? 'Your ways' : n === 1 ? 'Your 1 unlocked way' : 'Your ' + n.toLocaleString() + ' unlocked ways') + ' and each school\'s tree, with a plan of the ways to unlock next, are on ',
+      el('button', { class: 'btn btn-quiet', type: 'button', onclick: muninnFocusToForge }, 'Hephaestus\'s Operator and Amp tab'), '.'));
+  }
 
   // Arsenal table by group.
   const groups = [...new Set(account.arsenal.map(a => a.group))];
@@ -1945,7 +1963,7 @@ function renderMuninn() {
           el('div', { class: 'ars-name' }, a.name), a.customName ? el('div', { class: 'ars-custom dim' }, '\u201c' + a.customName + '\u201d') : null,
           el('div', { class: 'ars-meta dim', title: logTip(a) }, 'Rank ' + a.rank + (a.xpFromLog > 0 ? ' \u00b7 from the game\'s log' : '') + (a.mastered ? '' : ' \u00b7 not mastered')),
           marks.length ? el('div', { class: 'ars-marks' }, ...marks) : null);
-      });
+      }, { keep: 'muninn|' + muninnView.tab + '|' + words });
       tableWrap.replaceChildren(rows.length ? grid : el('p', { class: 'dim' }, 'Nothing here matches.'));
       return;
     }
@@ -3567,6 +3585,9 @@ function renderMimir() {
       await loadCatalogue();
       const diff = await loadDropDiff();
       if (!diff) { drops.replaceChildren(el('p', { class: 'dim' }, 'Nothing to compare with yet. Pantheon keeps an older copy after the next game update, or when the daily check finds DE changed the drop tables.')); showDrops.disabled = false; return; }
+      // (bug hunt 4, BH4-22) The gains the drop tables place elsewhere are taken out of the missions first (DE's own
+      // drop tables, read here when Mímir was opened before any page that reads them).
+      try { await loadAudit(); } catch (e) { /* the missions as they are */ }
       drops.replaceChildren(...renderDropDiff(diff, dropInterest()));
       showDrops.disabled = false;
     } }, 'Show what changed');

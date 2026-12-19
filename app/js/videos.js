@@ -216,7 +216,9 @@ function videosHostFor(p) {
   videosHostRemove();
   const title = 'YouTube player: ' + (p.title || p.id || p.list);
   const frame = videosFrame(src, title);
-  const titleNode = el('span', { class: 'vid-host-title' }, p.title || 'Video');
+  // (bug hunt 4, BH4-25) A title cut short (two lines on a card, one in the mini player) has its whole title in a
+  // hover box: infocards.js shows a tip that repeats the words only while they are cut off.
+  const titleNode = el('span', { class: 'vid-host-title', title: p.title || '' }, p.title || 'Video');
   const btn = (label, text, fn, extra) => el('button', Object.assign({ class: 'vid-host-btn', type: 'button', 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } }, extra || {}), text);
   const bar = el('div', { class: 'vid-host-bar', tabindex: '0', role: 'group', 'aria-label': 'Mini player: ' + (p.title || 'video') + '. Drag it, or move it with the arrow keys' },
     titleNode,
@@ -631,7 +633,7 @@ function videosCard(v, own, opts) {
     b ? el('span', { class: 'vid-badge vid-badge-' + b.kind }, b.text) : null,
     v.watched ? el('span', { class: 'vid-watched-bar' }) : null);
   const text = el('div', { class: 'vid-card-text' },
-    el('h3', { class: 'vid-card-title', 'aria-description': v.title || '' }, v.title || v.id),
+    el('h3', { class: 'vid-card-title', title: v.title || '' }, v.title || v.id),
     o.noChannel ? null : el('div', { class: 'vid-card-channel' }, v.creator || 'Unknown creator'),
     el('div', { class: 'vid-card-stats' }, meta + (v.watched ? ' · watched' : '')));
   const link = el('a', { class: 'vid-card-link', href: V.watchUrl(v.id), onclick: videosCardClick(v, o.list), 'data-channel': v.channelId || '' },
@@ -645,7 +647,7 @@ function videosShortCard(v, list) {
   return el('article', { class: 'vid-card vid-short' + (v.watched ? ' vid-watched' : ''), 'data-id': v.id },
     el('a', { class: 'vid-card-link', href: 'https://www.youtube.com/shorts/' + v.id, onclick: videosCardClick(v, list), 'data-channel': v.channelId || '' },
       el('div', { class: 'vid-thumb-box vid-thumb-tall' }, videosThumb(v.id, 'hq'), v.watched ? el('span', { class: 'vid-watched-bar' }) : null),
-      el('div', { class: 'vid-card-text' }, el('h3', { class: 'vid-card-title', 'aria-description': v.title || '' }, v.title || v.id),
+      el('div', { class: 'vid-card-text' }, el('h3', { class: 'vid-card-title', title: v.title || '' }, v.title || v.id),
         el('div', { class: 'vid-card-stats' }, V.viewsText(v.views) || V.agoText(v.publishedAt)))),
     videosCardMenu(v, (vids.data && vids.data.ownTags) || []));
 }

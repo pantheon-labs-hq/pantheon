@@ -358,4 +358,127 @@
       return true;
     } finally { made.forEach(n => n.remove()); }
   });
+
+  // BH4-20. A Kairos window on the desktop behind another stayed as it was drawn: kairosRedraw (the world's answers,
+  // the minute, a checklist change) drew only while Kairos was the page in front.
+  T('a Kairos window behind another is drawn again, minute and answers alike', () => {
+    const asked = [], problems = [], had = desk.wins.kairos, was = kairosWorldAsked;
+    try {
+      desk.wins.kairos = { body: { childNodes: [1] } };
+      kairosWorldAsked = Date.now();
+      withGlobals({ current: 'muninn', deskActive: () => true, deskRedrawPages: ids => asked.push(ids.join()) }, () => {
+        kairosRedraw();
+        if (asked.join('|') !== 'kairos') problems.push('a redraw behind: ' + asked.join('|'));
+        PantheonBlocks.rememberTab('kairos', 'week'); asked.length = 0; kairosMinute();
+        if (asked.join('|') !== 'kairos') problems.push('the minute behind: ' + asked.join('|'));
+        PantheonBlocks.rememberTab('kairos', 'helminth'); asked.length = 0; kairosMinute();
+        if (asked.length) problems.push('the minute drew a game screen behind');
+      });
+      delete desk.wins.kairos; asked.length = 0;
+      withGlobals({ current: 'muninn', deskActive: () => true, deskRedrawPages: ids => asked.push(ids.join()) }, () => { kairosRedraw(); kairosMinute(); });
+      if (asked.length) problems.push('drawn with no Kairos window open');
+    } finally { if (had) desk.wins.kairos = had; else delete desk.wins.kairos; kairosWorldAsked = was; }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-21. A long list drawn again (a switch, a new answer, the account read again) fell back to its first 60:
+  // a player 300 tiles down Muninn's arsenal or an Ebisu shop lost the rest. A list with the same key (the list and
+  // its search words) shows as many as before; new search words start again from 60.
+  T('a long list drawn again shows as many as it showed before', () => {
+    const items = Array.from({ length: 200 }, (_, i) => 'made-up ' + i), made = [];
+    const draw = key => { const box = growList(el('div', {}), items, t => el('div', { class: 'bh4n-item' }, t), { keep: key }); document.body.append(box); made.push(box); return box; };
+    try {
+      const problems = [];
+      const a = draw('bh4n|made-up list|');
+      a.querySelector('.grow-more').click(); a.querySelector('.grow-more').click();
+      if (a.querySelectorAll('.bh4n-item').length !== 180) problems.push('pressed twice: ' + a.querySelectorAll('.bh4n-item').length);
+      const again = draw('bh4n|made-up list|');
+      if (again.querySelectorAll('.bh4n-item').length !== 180) problems.push('drawn again: ' + again.querySelectorAll('.bh4n-item').length);
+      const searched = draw('bh4n|made-up list|lex');
+      if (searched.querySelectorAll('.bh4n-item').length !== 60) problems.push('a search: ' + searched.querySelectorAll('.bh4n-item').length);
+      const plain = growList(el('div', {}), items, t => el('div', { class: 'bh4n-item' }, t));
+      if (plain.querySelectorAll('.bh4n-item').length !== 60) problems.push('no key: ' + plain.querySelectorAll('.bh4n-item').length);
+      const src = read('/js/main.js') + read('/js/ebisu.js');
+      if (!/keep: 'muninn\|' \+ muninnView\.tab \+ '\|' \+ words/.test(src) || !/keep: 'ebisu\|' \+ tag/.test(src)) problems.push('Muninn or Ebisu passes no key');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); growListShown.clear(); }
+  });
+
+  // BH4-22. Mímir's "Show what changed" picks the drop-table changes for what this account farms, from its missions
+  // with the gains the drop tables place elsewhere taken out (DE's drop tables). Opened before any page that reads
+  // those, it used the missions as they were.
+  T('Mímir\'s drop-table changes read DE\'s drop tables before picking what you farm', () => {
+    const src = read('/js/main.js'), at = src.indexOf("drops.replaceChildren(...renderDropDiff(diff, dropInterest()));");
+    const before = src.slice(src.lastIndexOf("const showDrops = el('button'", at), at);
+    if (at < 0 || !/try \{ await loadAudit\(\); \} catch \(e\)/.test(before)) throw new Error('not read first');
+    return true;
+  });
+
+  // BH4-23. The stage-fit guard took any quick return to the width before the last for a scrollbar's bounce and kept
+  // the narrower width: a hand moving the window's edge out and back left the stage a few pixels short of its box
+  // until the next resize. Once things are still, the box's width is tried once; a real bounce is kept narrower.
+  T('a stage settles at its box\'s width after a hand\'s quick return, and a scrollbar\'s bounce still settles', () => {
+    const F = window.PantheonStageFit, problems = [];
+    // A hand: 1200, 1180, back to 1200 within a moment, then still.
+    const hand = {};
+    F.room(hand, 1200, 0); F.room(hand, 1180, 16);
+    if (F.room(hand, 1200, 32) !== 1180) problems.push('the bounce is not held at first');
+    if (F.room(hand, 1200, 400) !== 1200) problems.push('still short once still');
+    // A scrollbar: the box's own width brings it back at once; after the one try it stays narrower.
+    const bar = {}, seen = [];
+    let w = 1000;
+    for (let t = 0; t < 3000; t += 16) {
+      const fit = F.room(bar, w, t);
+      seen.push(fit);
+      w = fit > 990 ? 983 : 1000;   // at 1000 the stage is tall enough for a scrollbar
+    }
+    const tail = seen.slice(-50);
+    if (!tail.every(x => x === tail[0]) || tail[0] !== 983) problems.push('the scrollbar box ends at ' + tail[tail.length - 1] + ', moving: ' + !tail.every(x => x === tail[0]));
+    const flips = seen.filter((x, i) => i && x !== seen[i - 1]).length;
+    if (flips > 5) problems.push('flipped ' + flips + ' times');
+    return problems.length ? 'got ' + problems.join('; ') : true;
+  });
+
+  // BH4-25. A video's title is cut to two lines on its card and to one in the mini player; the cuts took its hover
+  // box, and a tip that repeats an element's own words is never shown. A tip whose words are cut off on screen is
+  // shown now, and the titles carry it.
+  T('a title cut off on screen has its whole title in a hover box', () => {
+    const long = 'A made-up video title that is far too long to fit in the narrow box it is given here', made = [];
+    const box = (width) => { const n = el('h3', { style: 'width:' + width + 'px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; font-size:14px' }, long); document.body.append(n); made.push(n); return n; };
+    try {
+      const problems = [];
+      if (tipSaysNothing(box(120), long)) problems.push('cut off: no tip');
+      if (!tipSaysNothing(box(4000), long)) problems.push('shown whole: a tip');
+      const span = el('span', {}, 'Made-up words'); document.body.append(span); made.push(span);
+      if (!tipSaysNothing(span, 'Made-up words')) problems.push('an inline element counted as cut off');
+      const src = read('/js/videos.js');
+      if ((src.match(/el\('h3', \{ class: 'vid-card-title', title: v\.title \|\| '' \}/g) || []).length !== 2 || !/class: 'vid-host-title', title: p\.title/.test(src)) problems.push('the video titles carry no tip');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); }
+  });
+
+  // Muninn's Focus tab (bug hunt 4, its review). With no Focus yet it said only "Focus: none"; with Focus it showed
+  // the Overview's chart again and nothing of the unlocked ways, which (with each school's tree and the plan) are on
+  // Hephaestus's Operator and Amp tab. It says why when empty, and points there, opening that tab even when
+  // Hephaestus is already drawn on another (show() keeps a drawn page as it is).
+  T('Muninn\'s Focus tab says why it is empty and opens Hephaestus\'s Operator tab', () => {
+    const src = read('/js/main.js'), problems = [];
+    if (!/'data-focus-none': '1' \}, 'No Focus school yet\. The Operator chooses one at the end of The Second Dream quest/.test(src)) problems.push('no words when empty');
+    if (!/'data-focus-trees': '1' \}/.test(src) || !/onclick: muninnFocusToForge \}, 'Hephaestus\\'s Operator and Amp tab'\)/.test(src)) problems.push('no way to the trees');
+    const at = src.indexOf('function muninnFocusToForge('), fn = src.slice(at, src.indexOf('\n}', at) + 2);
+    const run = drawsOnShow => {
+      const st = { tab: null, current: 'muninn' }, calls = [];
+      new Function('show', 'redrawForge', 'st', fn.replace(/forgeOpenTab/g, 'st.tab').replace(/\bcurrent\b/g, 'st.current') + '\nmuninnFocusToForge();')(
+        id => { calls.push('show:' + id); st.current = id; if (drawsOnShow) { calls.push('drawn on ' + st.tab); st.tab = null; } },
+        () => { calls.push('redraw on ' + st.tab); st.tab = null; }, st);
+      return calls.join(', ');
+    };
+    if (run(true) !== 'show:hephaestus, drawn on operator') problems.push('not drawn yet: ' + run(true));
+    if (run(false) !== 'show:hephaestus, redraw on operator') problems.push('drawn already: ' + run(false));
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

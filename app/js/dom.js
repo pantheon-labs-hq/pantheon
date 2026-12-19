@@ -34,9 +34,12 @@ function pageNodes(nodes) {
 // once, then opts.step (60) more each time the end of what is drawn comes into view, so a list of hundreds of
 // pictures draws and asks for only what is near the view. The end is a "Show more" button, which a keyboard or a
 // screen reader can press too. opts.upTo (an index) is drawn at once, for a list opened at an item. A search draws
-// the list again, from the start. Returns box.
+// the list again, from the start. Returns box. opts.keep (a key: the list and its search words): a list drawn again
+// with the same key shows as many as it showed before (bug hunt 4: it fell back to 60 at every redraw).
+const growListShown = new Map();
 function growList(box, items, make, opts) {
-  const o = opts || {}, step = o.step || 60, first = Math.max(o.first || 60, (o.upTo || 0) + 1);
+  const o = opts || {}, step = o.step || 60, kept = o.keep ? growListShown.get(o.keep) || 0 : 0;
+  const first = Math.max(o.first || 60, (o.upTo || 0) + 1, kept);
   let shown = 0, more = null;
   const watch = typeof IntersectionObserver === 'function'
     ? new IntersectionObserver(seen => { if (more && seen.some(e => e.isIntersecting)) add(step); }) : null;
@@ -44,6 +47,7 @@ function growList(box, items, make, opts) {
     const end = Math.min(items.length, shown + n), batch = document.createDocumentFragment();
     for (let i = shown; i < end; i++) { const node = make(items[i], i); if (node) batch.append(node); }
     shown = end;
+    if (o.keep) { growListShown.delete(o.keep); growListShown.set(o.keep, shown); if (growListShown.size > 200) growListShown.delete(growListShown.keys().next().value); }
     // (bug hunt 4) "Show more" pressed from the keyboard: the focus goes to the first item it added, not to the page's
     // start (the button it was on is taken away).
     const hadFocus = !!more && typeof document !== 'undefined' && document.activeElement === more, first = batch.firstChild;

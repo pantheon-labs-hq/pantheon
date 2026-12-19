@@ -119,7 +119,7 @@ function ghShard(colour, tauforged, size, alt) {
 // which the browser can scale without repainting the stage when something on it moves. The width goes through
 // PantheonStageFit (engine/stage-fit.js), so a scrollbar that comes and goes with the box's height can't make it flicker.
 function ghFit(box) {
-  const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth) : box.clientWidth;
+  const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth, null, () => { if (box.isConnected) ghFit(box); }) : box.clientWidth;
   const stage = box ? box.querySelector('.gh-stage') : null;
   if (!stage || room <= 0) return;
   const z = Math.min(1, room / 1920), light = document.documentElement.dataset.stageScale === 'transform';
