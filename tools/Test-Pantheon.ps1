@@ -9328,6 +9328,86 @@ try {
     $lkC3 = & $lkCounts
     Test-Check 'Ledger kept, as in the rest of this run: a kept answer is not used but compared with what the whole way finds (the same); a record made wrong on purpose is caught' {
         $lkR43.same -and $lkR43.did -eq 'whole,whole' -and $lkC1[0] -ge ($lkC0[0] + 2) -and $lkC1[1] -eq $lkC0[1] -and $lkR44.same -and $lkC2[0] -ge ($lkC1[0] + 2) -and $lkC2[1] -eq ($lkC0[1] + 1) -and $lkC3[1] -eq $lkC0[1] }
+    # --- (2026-12-18, the session-records rework) The ledger's rows left as they were (Update-PantheonMissionLedger): a
+    # working-out takes a row that nothing it is made from has changed as a stand-in and keeps its stored line, instead
+    # of making every row of the ledger again. Two folders with the same made-up data: the checks' session at five
+    # times (2 hours, a day, 5 days, 10 days ago and where it was), snapshots around the three older ones. After each
+    # change, made to both, one ledger is written the new way (`ledgerSkip`: its answer used, not checked) and the
+    # other with -Whole: the files must be the same to the byte; then the same once more with the table's check (the
+    # light way done the whole way too and compared). ---
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.Account.psm1') -Force   # (the EeLog import above took it out of this scope)
+    $lrMod = (Get-Command Update-PantheonMissionLedger).Module
+    $lrNow = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $lrText = [IO.File]::ReadAllText((Join-Path $pA.set.DataRoot ('eelog\sessions\' + [string]$eeStart + '.json')), $lkUtf8)
+    $lrMoves = @(([long][Math]::Floor(($lrNow - 7200000 - $eeStart) / 1000) * 1000), ([long][Math]::Floor(($lrNow - 86400000 - 7200000 - $eeStart) / 1000) * 1000), ([long][Math]::Floor(($lrNow - 5 * 86400000 - $eeStart) / 1000) * 1000), ([long][Math]::Floor(($lrNow - 10 * 86400000 - $eeStart) / 1000) * 1000), [long]0)
+    $lrSets = [ordered]@{}
+    foreach ($lrW in 'lr-light', 'lr-whole') {
+        $lrSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch ($lrW + '\data')); ConfigRoot = (Join-Path $scratch ($lrW + '\config')) }
+        New-Item -ItemType Directory -Path $lrSet.ConfigRoot, (Join-Path $lrSet.DataRoot 'eelog\sessions') -Force | Out-Null
+        foreach ($lrBy in $lrMoves) { [IO.File]::WriteAllText((Join-Path $lrSet.DataRoot ('eelog\sessions\' + [string]($eeStart + $lrBy) + '.json')), (& $lkMove $lrText $eeStart $lrBy), $lkUtf8) }
+        $lrSnaps = foreach ($lrBy in @($lrMoves[4], $lrMoves[3], $lrMoves[2])) { , @(($s0 + $lrBy), 100, 1000, 0, 0, 'bbbbbbbbbbbbbbbbbbbb0001'); , @(($s1 + $lrBy), 150, 10000, 5000, 2500, 'bbbbbbbbbbbbbbbbbbbb0001'); , @(($s2 + $lrBy), 160, 12200, 8812, 2500, 'bbbbbbbbbbbbbbbbbbbb0002') }
+        foreach ($lrSnap in @($lrSnaps | Sort-Object { [long]$_[0] })) { [void](Import-PantheonInventory -Settings $lrSet -Text (& $p2Inv @lrSnap) -Source 'aleca'); Start-Sleep -Milliseconds 5 }
+        $lrSets[$lrW] = $lrSet
+    }
+    $lrKey = @(Get-ChildItem (Join-Path $lrSets['lr-light'].DataRoot 'accounts') -Directory)[0].Name
+    $lrLedger = { param([string]$W) Join-Path $lrSets[$W].DataRoot ("accounts\$lrKey\missions.jsonl") }
+    $lrSessions = { param([string]$W) @(Get-ChildItem (Join-Path $lrSets[$W].DataRoot 'eelog\sessions') -Filter '*.json' | Sort-Object { [long]$_.BaseName }) }
+    $lrBoth = { param([scriptblock]$Do) foreach ($lrW in 'lr-light', 'lr-whole') { & $Do $lrW } }
+    $lrStep = {
+        param([bool]$Check = $false)
+        $st0 = & $lrMod { @([int]$script:EeLedgerRowsStats.left, [int]$script:EeLedgerRowsStats.again) }
+        if (-not $Check) { $eeBothWays['ledgerSkip'] = $true }
+        [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)   # (every step works the rows out: no kept answer)
+        try { $n1 = Update-PantheonMissionLedger -Settings $lrSets['lr-light'] } finally { if (-not $Check) { $eeBothWays.Remove('ledgerSkip') } }
+        $st1 = & $lrMod { @([int]$script:EeLedgerRowsStats.left, [int]$script:EeLedgerRowsStats.again) }
+        $n2 = Update-PantheonMissionLedger -Settings $lrSets['lr-whole'] -Whole
+        $a = [IO.File]::ReadAllBytes((& $lrLedger 'lr-light')); $b = [IO.File]::ReadAllBytes((& $lrLedger 'lr-whole'))
+        [pscustomobject]@{ same = ($n1 -eq $n2 -and $a.Length -gt 0 -and [Convert]::ToBase64String($a) -ceq [Convert]::ToBase64String($b)); left = $st1[0] - $st0[0]; again = $st1[1] - $st0[1]; n = $n1 }
+    }
+    $lrOldRecord = { param([string]$W, [string]$From, [string]$To) $f = (& $lrSessions $W)[0].FullName; $t = [IO.File]::ReadAllText($f, $lkUtf8); [IO.File]::WriteAllText($f, ([regex]::new([regex]::Escape($From))).Replace($t, $To, 1), $lkUtf8) }
+    $lrR = [ordered]@{}
+    [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
+    & $lrMod { $script:EeLedgerRows = @{} }
+    # one clock for both ways (a mission that the clock takes out of the attribution's reach between the two would differ)
+    $lrClock = { param([long]$T) & $lrMod { param($t) $script:EeLedgerClockMs = $t } $T }
+    & $lrClock $lrNow
+    try {
+    $lrR['first'] = & $lrStep; $lrR['second'] = & $lrStep; $lrR['third'] = & $lrStep
+    # the newest session saved again (a mission's end), then a record of the oldest session changed, then its type
+    & $lrBoth { param($w) [IO.File]::AppendAllText((& $lrSessions $w)[-1].FullName, ' ', $lkUtf8) }
+    $lrR['newest'] = & $lrStep
+    & $lrBoth { param($w) & $lrOldRecord $w '"outcome":"succeeded"' '"outcome":"failed"' }
+    $lrR['oldRecord'] = & $lrStep
+    & $lrBoth { param($w) & $lrOldRecord $w '"missionType":"MT_' '"missionType":"MT_MADEUP_' }
+    $lrR['oldType'] = & $lrStep
+    # an old line of the ledger edited by hand, then the oldest session file gone (its rows no longer in a kept session)
+    & $lrBoth { param($w) $f = & $lrLedger $w; $ls = [IO.File]::ReadAllLines($f, $lkUtf8); $ls[0] = $ls[0].Replace('"name":"', '"name":"Made-up '); [IO.File]::WriteAllText($f, (($ls -join "`n") + "`n"), $lkUtf8) }
+    $lrR['lineEdited'] = & $lrStep
+    & $lrBoth { param($w) Remove-Item -LiteralPath (& $lrSessions $w)[0].FullName }
+    $lrR['sessionGone'] = & $lrStep
+    $lrR['afterGone'] = & $lrStep
+    # the clock moved on: a day (the checks' newest copy is two hours old), then the rows' stand-ins made, used
+    & $lrClock ($lrNow + 86400000); $lrR['clockDay'] = & $lrStep
+    & $lrClock ($lrNow + 2 * 86400000 + 3600000); $lrR['clockTwoDays'] = & $lrStep; $lrR['clockTwoDaysB'] = & $lrStep
+    & $lrClock $lrNow
+    # the attribution's reach made longer and shorter, as the clock: rows that stood in come back into its reach
+    # (the kept answer of the ledger is cleared at each: its world is the code's, which a reach set here does not change)
+    & $lrMod { $script:AttributeRecentMs = 40 * 86400000 }; [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
+    try { $lrR['reach40'] = & $lrStep; $lrR['reach40b'] = & $lrStep } finally { & $lrMod { $script:AttributeRecentMs = 3 * 86400000 }; [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null) }
+    $lrR['reach3'] = & $lrStep; $lrR['reach3b'] = & $lrStep
+    # the same with the table's check: the light way done the whole way too and compared
+    $lrC0 = & $lkCounts; $lrRows0 = [int]$eeBothWays['ledgerRowsCompared']
+    & $lrBoth { param($w) & $lrOldRecord $w '"outcome":"failed"' '"outcome":"succeeded"' }
+    $lrR['checked'] = & $lrStep $true; $lrR['checked2'] = & $lrStep $true
+    $lrC1 = & $lkCounts; $lrRows1 = [int]$eeBothWays['ledgerRowsCompared']
+    } finally { & $lrClock 0 }
+    $lrShow = (@($lrR.Keys | ForEach-Object { $_ + '=' + $(if ($lrR[$_].same) { 'same' } else { 'DIFFERENT' }) + '/' + $lrR[$_].left + '/' + $lrR[$_].again }) -join ' ')
+    Test-Check "Ledger rows (2026-12-18, the session-records rework): rows nothing has changed are left as they were, and the ledger is the whole way's to the byte after every change (a session saved again, an old record changed, a ledger line edited, a session gone, the attribution's reach moved) [$lrShow]" {
+        # (a row is left as it was once its line has come out of a working-out as it was read: from the fourth call on)
+        @($lrR.Values | Where-Object { -not $_.same }).Count -eq 0 -and $lrR['first'].left -eq 0 -and $lrR['newest'].left -gt 0 -and $lrR['afterGone'].left -gt 0 -and $lrR['clockTwoDaysB'].left -gt 0 -and
+        $lrR['reach40'].left -eq 0 -and $lrR['reach40b'].left -eq 0 -and $lrR['reach3b'].left -gt 0 }
+    Test-Check 'Ledger rows: with the run''s table the light way is done the whole way too and the two compared, and they were the same' {
+        $lrRows1 -ge ($lrRows0 + 1) -and $lrC1[1] -eq $lrC0[1] -and $lrR['checked'].same -and $lrR['checked2'].same }
     # --- (2026-12-18, the session-records rework) The page's two big answers, the kept sessions (/api/eelog) and the
     # mission ledger (/api/missions), are put together from each item's JSON, made once and kept with the item (a
     # session, a trade; a ledger line). The same bytes as ConvertTo-Json -Compress -Depth 10 of the whole answer gives:

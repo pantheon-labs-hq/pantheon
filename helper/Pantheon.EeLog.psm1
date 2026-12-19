@@ -2418,7 +2418,8 @@ function Test-PantheonMissionCredits {
     param($Missions)
     $byWindow = @{}
     foreach ($m in @($Missions)) {
-        Set-PantheonMissionCheck -Mission $m -Rule 'credits'
+        # (2026-12-18) a stand-in of the ledger's rows left as they were holds no check (Update-PantheonMissionLedger)
+        if (-not $m.PSObject.Properties['pantheonStill']) { Set-PantheonMissionCheck -Mission $m -Rule 'credits' }
         $conf = [string](Get-PantheonEeField $m 'confidence'); $snap = Get-PantheonEeField $m 'snapshots'
         if (@('full', 'shared-window') -notcontains $conf -or -not $snap) { continue }
         $k = [string]$snap.before + '|' + [string]$snap.after
@@ -3184,7 +3185,8 @@ function Set-PantheonMissionAttribution {
     # that day the attribution read too few records back, so a mission could lose its loadout or never get one (the
     # owner: "Yes restore them"). One that finds none is marked `loadoutLookedBack` and not looked at again, so the
     # history is read only while such a mission is there. Nothing else of the mission changes.
-    $back = @($all | Where-Object { $todo -notcontains $_ -and -not (Get-PantheonEeField $_ 'loadout') -and -not (Get-PantheonEeField $_ 'loadoutLookedBack') })
+    # (2026-12-18) the same tests, the one that goes through every mission judged last
+    $back = @($all | Where-Object { -not (Get-PantheonEeField $_ 'loadout') -and -not (Get-PantheonEeField $_ 'loadoutLookedBack') -and $todo -notcontains $_ })
     if ($back.Count) {
         $withLo = [System.Collections.ArrayList]::new()
         $histDir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
@@ -3631,7 +3633,7 @@ function Get-PantheonLedgerKept {
         try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $Key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { }
         $Call.boosted[$Key] = $true
         $Call.why = 'the clock'
-        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $now = Get-PantheonLedgerNow
         if ($now -lt [long]$rec['now'] -or $now -gt [long]$rec['until']) { return $null }
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the booster log'
@@ -3715,6 +3717,96 @@ function Save-PantheonLedgerCall {
     } catch { }
 }
 
+# --- (2026-12-18, the session-records rework) Rows left as they were. A working-out made every row of the ledger again:
+# each stored line and each session record taken apart, the attribution's and the credits' steps over all of them,
+# each turned into JSON again (a made-up ledger of 3,152 missions: about 25 s and 6 GB made, at every mission's end).
+# A row comes out of it as the line it was stored as when everything it is made from is what it was the last time:
+# its stored line is the line the last working-out wrote or kept, its session's record is the one it was made from,
+# and the attribution leaves it alone (a mission older than three days with a confidence and not waiting for a
+# snapshot, with a loadout or looked back for one; the clock only moves on, so a mission out of the attribution's
+# reach stays out), it waits for no invasion reward, and its orphan and credits checks come out as they did. Such a
+# row takes part as a stand-in that holds only what the other missions' steps read of it (its start and end, its
+# window and confidence, its outcome and credits, the credits change of its window); its stored line is kept as it
+# is. After the steps each stand-in is checked: nothing was laid on it, its orphan flag is as it was, and its credits
+# check is the same; when one is not, the account is worked out again the whole way. In this process only; -Whole
+# never uses it. ---
+$script:EeLedgerRows = @{}   # ledger path -> @{ idOf (line -> id); rows (id -> stand-in); rec (id -> its session record's JSON) }
+$script:EeLedgerRowsStats = @{ left = 0; made = 0; again = 0 }
+$script:EeLedgerClockMs = 0   # the test suite and the proofs only: the clock a working-out goes by (0: the real one)
+$script:EeLedgerRowFields = 15   # the fields of a stand-in (New-PantheonLedgerRowStandIn)
+
+function Get-PantheonLedgerNow {
+    # The clock, read once for a working-out of an account (its rows, its invasions and its attribution go by the same
+    # moment) and for the kept answer's clock; $script:EeLedgerClockMs instead when a test sets it.
+    if ($script:EeLedgerClockMs -gt 0) { return [long]$script:EeLedgerClockMs }
+    return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+}
+
+function New-PantheonLedgerRowStandIn {
+    # The stand-in of a mission just written (see above): what the other missions' steps read of it, and what it came out as.
+    # (A mission here is a PSCustomObject from ConvertFrom-Json: its fields read as Get-PantheonEeField reads them,
+    # without a call for each.)
+    param($Mission)
+    $p = $Mission.PSObject.Properties
+    $f = @{}
+    foreach ($n in 'startedAt', 'outcomeAt', 'endedAt', 'confidence', 'snapshots', 'outcome', 'creditsReward', 'changes', 'checks', 'invasion', 'loadout', 'loadoutLookedBack', 'sessionStartedAt', 'missionType') {
+        $x = $p[$n]; $f[$n] = $(if ($x) { $x.Value } else { $null })
+    }
+    $cc = $null
+    $ch = $f['changes']
+    if ($null -ne $ch) { $x = $ch.PSObject.Properties['cur:RegularCredits']; if ($x -and $null -ne $x.Value) { $cc = [pscustomobject]@{ 'cur:RegularCredits' = $x.Value } } }
+    $orphan = $false; $cred = ''
+    foreach ($c in @($f['checks'])) { if ($c -and $c.rule -eq 'orphan' -and $c.action -eq 'doubt') { $orphan = $true }; if ($c -and $c.rule -eq 'credits') { $cred = [string]$c.text } }
+    $inv = $f['invasion']; $reward = $null
+    if ($null -ne $inv) { $x = $inv.PSObject.Properties['reward']; if ($x) { $reward = $x.Value } }
+    $still = [bool]($p['confidence'] -and ($f['loadout'] -or $f['loadoutLookedBack']) -and -not ($inv -and -not $reward))
+    return [pscustomobject]@{ startedAt = $f['startedAt']; outcomeAt = $f['outcomeAt']; endedAt = $f['endedAt']
+        confidence = $f['confidence']; snapshots = $f['snapshots']; outcome = $f['outcome']; creditsReward = $f['creditsReward']
+        changes = $cc; loadout = $true; checks = @(); sessionStartedAt = $f['sessionStartedAt']; missionType = $f['missionType']
+        pantheonOrphan = $orphan; pantheonCredits = $cred; pantheonStill = $still }
+}
+
+function Test-PantheonLedgerRowStill {
+    # Whether a stand-in may stand in now: the attribution's filter (Set-PantheonMissionAttribution) does not let it in.
+    param($Row, [long]$NowMs)
+    if (-not $Row.pantheonStill) { return $false }
+    $st = [long]$Row.startedAt
+    if ($st -ge ($NowMs - $script:AttributeRecentMs)) { return $false }
+    if ($Row.confidence -eq 'no-snapshot' -and $st -ge ($NowMs - 30 * 86400000)) { return $false }
+    return $true
+}
+
+function Set-PantheonLedgerRows {
+    # After a working-out: each row's line, its stand-in and its session record, for the next one.
+    # A row made the whole way may stand in next time only when it came out as the line read for it (what that
+    # working-out laid on it is what the line held) and the attribution had already let it go: then the same line,
+    # the same record and the same checks make it come out the same again.
+    param([string]$Path, $ById, $Objs, $StandIns, $RecOf, $ReadLine, [long]$NowMs, $Kept)
+    try {
+        $idOf = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        $rows = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $rec = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        foreach ($id in @($ById.Keys)) {
+            $line = [string]$ById[$id]
+            if ($idOf.ContainsKey($line)) { $rows.Remove($idOf[$line]); continue }   # two rows of the same line: neither is left as it was
+            $si = $null
+            if ($StandIns.ContainsKey($id)) { $si = $Kept.rows[$id] }
+            elseif ($ReadLine.ContainsKey($id) -and $line -ceq [string]$ReadLine[$id]) {
+                # first the attribution's filter on the row as it is (the same test the stand-in gets below)
+                $o = $Objs[$id]; $st = $o.PSObject.Properties['startedAt']; $cf = $o.PSObject.Properties['confidence']
+                if (-not $cf -or -not $st -or [long]$st.Value -ge ($NowMs - $script:AttributeRecentMs)) { continue }
+                $si = New-PantheonLedgerRowStandIn -Mission $o
+                if (-not (Test-PantheonLedgerRowStill -Row $si -NowMs $NowMs)) { $si = $null }
+            }
+            if ($null -eq $si) { continue }
+            $idOf[$line] = $id; $rows[$id] = $si
+            $rec[$id] = $(if ($RecOf.ContainsKey($id)) { [string]$RecOf[$id] } else { '' })   # '': made from no record
+        }
+        if ($script:EeLedgerRows.Count -ge 8 -and -not $script:EeLedgerRows.ContainsKey($Path)) { $script:EeLedgerRows.Clear() }
+        $script:EeLedgerRows[$Path] = @{ idOf = $idOf; rows = $rows; rec = $rec }
+    } catch { $script:EeLedgerRows.Remove($Path) }
+}
+
 function Update-PantheonMissionLedger {
     # Writes every account's missions from its EE.log sessions into its ledger (adding new ones, replacing ones
     # that changed). Returns how many missions the ledgers hold in all.
@@ -3747,19 +3839,53 @@ function Update-PantheonMissionLedger {
         $sessions = @(Get-PantheonEeSessionsForAccount -Settings $Settings -Key $key -Limit 50 -Told $told -Digests)
         if ($sessions.Count -eq 0) { if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -None }; continue }
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $key
+        # (2026-12-18, the session-records rework) Rows left as they were (see "Rows left as they were" above): the first
+        # try takes them as stand-ins; when one of them does not come out as it did, the account is worked out again
+        # the whole way, the second try.
+        $rowsKept = $null
+        if (-not $Whole) { $rowsKept = $script:EeLedgerRows[$path] }
+        $boostedHere = $false
+        # the test suite (its table, see New-PantheonLedgerCall): a working-out with rows left as they were is done the
+        # whole way too, and the two must come out the same to the letter (not when a check sets `ledgerSkip`)
+        $rowsCheck = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays'); $lightOut = $null
+        if ($rowsCheck -and $rowsCheck['ledgerSkip']) { $rowsCheck = $null }
+        for ($try = 0; $try -lt 2; $try++) {
+        $light = ($try -eq 0 -and $null -ne $rowsKept)
+        if ($try -gt 0) {
+            if ($null -ne $waiting) { $waiting.Clear() }
+            if ($null -ne $judging) { $judging = @{ timeline = ([System.Collections.ArrayList]::new()); boosters = ([System.Collections.ArrayList]::new()) } }
+            if ($null -eq $lightOut) { $script:EeLedgerRowsStats.again++ }
+        }
         $byId = [ordered]@{}
         # Every mission as an object: what was stored, with this read's EE.log fields laid over it (a mission's
         # attribution is kept until it is worked out again below).
         # (2026-12-18) A stored line is taken apart once (it was taken apart twice: for its id, then again).
         $objs = [ordered]@{}
+        $standIns = @{}; $recOf = @{}; $readLine = @{}; $redo = $false
+        $nowRows = Get-PantheonLedgerNow
         $ledgerRead = $null   # kept answer: the lines as read
         $ledgerRead = Read-PantheonMissionLedgerLines -Path $path   # (2026-12-15) $null: no ledger yet; throws when it is there and cannot be read
         if ($null -ne $ledgerRead) {
-            foreach ($line in $ledgerRead) { if ($line.Trim()) { try { $o = ConvertFrom-Json -InputObject $line; $byId[[string]$o.id] = $line; $objs[[string]$o.id] = $o } catch { } } }
+            foreach ($line in $ledgerRead) {
+                if (-not $line.Trim()) { continue }
+                $kid = $null; $si = $null
+                if ($light -and $rowsKept.idOf.TryGetValue($line, [ref]$kid) -and $rowsKept.rows.TryGetValue($kid, [ref]$si) -and
+                    (Test-PantheonLedgerRowStill -Row $si -NowMs $nowRows)) {
+                    $byId[$kid] = $line; $objs[$kid] = $si; $standIns[$kid] = $line; $readLine[$kid] = $line
+                    continue
+                }
+                try { $o = ConvertFrom-Json -InputObject $line; $byId[[string]$o.id] = $line; $objs[[string]$o.id] = $o; $standIns.Remove([string]$o.id); $readLine[[string]$o.id] = $line } catch { }
+            }
         }
         $changed = $false
         foreach ($s in $sessions) {
             foreach ($rec in @($s.records)) {
+                $recOf[$rec.id] = $rec.json
+                if ($standIns.ContainsKey($rec.id)) {
+                    # a row left as it was: its session's record is the one it was made from
+                    if ([string]$rowsKept.rec[$rec.id] -ne '' -and $rowsKept.rec[$rec.id] -ceq $rec.json) { continue }
+                    $objs[$rec.id] = ConvertFrom-Json -InputObject $standIns[$rec.id]; $standIns.Remove($rec.id)
+                }
                 $fresh = ConvertFrom-Json -InputObject $rec.json
                 if ($objs.Contains($rec.id)) {
                     Copy-PantheonMissionKept -From $objs[$rec.id] -To $fresh
@@ -3768,13 +3894,16 @@ function Update-PantheonMissionLedger {
                 }
                 if ($fresh.invasion -and -not $fresh.invasion.reward) {
                     if ($null -eq $invasions) { $invasions = Get-PantheonEeInvasionRewards -Path (Join-Path (Join-Path $Settings.DataRoot 'cache') 'worldstate.json') }
-                    Set-PantheonMissionInvasionReward -Mission $fresh -Invasions $invasions -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+                    Set-PantheonMissionInvasionReward -Mission $fresh -Invasions $invasions -NowMs $nowRows
                     # kept answer: which invasion and side the world state was asked for
                     if ($null -ne $waiting) { [void]$waiting.Add(@([string](Get-PantheonEeField $fresh.invasion 'id'), [string](Get-PantheonEeField $fresh.invasion 'side'))) }
                 }
                 $objs[$rec.id] = $fresh
             }
         }
+        # a row left as it was that no session record was laid over now: it was made from none either
+        # ('' for none: a dictionary of strings keeps $null as '')
+        foreach ($kid in @($standIns.Keys)) { if (-not $recOf.ContainsKey($kid) -and [string]$rowsKept.rec[$kid] -ne '') { $objs[$kid] = ConvertFrom-Json -InputObject $standIns[$kid]; $standIns.Remove($kid) } }
         # Layer 4: a stored mission its own (kept) session no longer lists is kept, and flagged until a read
         # finds it again (a parser fix, read again from the extract, brings it back and clears the flag).
         # (2026-12-15) One kind of row is let go instead, the only one the ledger ever drops (the owner: "Yes,
@@ -3791,7 +3920,13 @@ function Update-PantheonMissionLedger {
         }
         foreach ($id in @($objs.Keys)) {
             $o = $objs[$id]; $sk = [string](Get-PantheonEeField $o 'sessionStartedAt')
-            if ($sk -and $inSession.ContainsKey($sk) -and $inSession[$sk] -notcontains $id) {
+            $lone = [bool]($sk -and $inSession.ContainsKey($sk) -and $inSession[$sk] -notcontains $id)
+            if ($standIns.ContainsKey($id)) {
+                # a row left as it was is flagged as it was (its session's lists are what they were for it), and never let go
+                if ($lone -ne [bool]$o.pantheonOrphan -or ($lone -and [string]$o.missionType -eq 'MT_HIGHWAY' -and $hubStarts[$sk] -contains [string]$o.startedAt)) { $redo = $true; break }
+                continue
+            }
+            if ($lone) {
                 if ([string](Get-PantheonEeField $o 'missionType') -eq 'MT_HIGHWAY' -and $hubStarts[$sk] -contains [string](Get-PantheonEeField $o 'startedAt')) {
                     $objs.Remove($id); if ($byId.Contains($id)) { $byId.Remove($id); $changed = $true }
                     continue
@@ -3800,15 +3935,40 @@ function Update-PantheonMissionLedger {
             }
             else { Set-PantheonMissionCheck -Mission $o -Rule 'orphan' }
         }
+        if ($redo) { continue }
         # (s57) Event boosters and the ones entered by hand into the booster log, before the missions are judged.
         # (2026-12-15) Not a second time in one call: the kept answer's asking has run it when it got that far.
-        if (-not ($call -and $call.boosted.ContainsKey($key))) { try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { } }
-        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions @($objs.Values) -Kept $judging
+        if (-not ($call -and $call.boosted.ContainsKey($key)) -and -not $boostedHere) { $boostedHere = $true; try { [void](Add-PantheonBoosterSpans -Settings $Settings -Key $key -New @(Get-PantheonOtherBoosterSpans -Settings $Settings)) } catch { } }
+        foreach ($kid in @($standIns.Keys)) { $objs[$kid].checks = @() }
+        Set-PantheonMissionAttribution -Settings $Settings -Key $key -Missions @($objs.Values) -Kept $judging -NowMs $nowRows
         Test-PantheonMissionCredits -Missions @($objs.Values)
+        # each row left as it was: nothing laid on it, and its credits check as it was
+        foreach ($kid in @($standIns.Keys)) {
+            $si = $objs[$kid]
+            $cr = ''; foreach ($c in @($si.checks)) { if ($c.rule -eq 'credits') { $cr = [string]$c.text } }
+            if (@($si.PSObject.Properties).Count -ne $script:EeLedgerRowFields -or $cr -cne [string]$si.pantheonCredits) { $redo = $true; break }
+        }
+        if ($redo) { continue }
         foreach ($id in @($objs.Keys)) {
+            if ($standIns.ContainsKey($id)) { continue }   # its stored line, as it was
             $json = $objs[$id] | ConvertTo-Json -Depth 8 -Compress
             if (-not $byId.Contains($id) -or $byId[$id] -ne $json) { $byId[$id] = $json; $changed = $true }
         }
+        if ($light -and $rowsCheck -and $standIns.Count -gt 0) {
+            $lightOut = [string]$changed + '|' + (@(foreach ($id in @($byId.Keys)) { [string]$id + '=' + [string]$byId[$id] }) -join "`n")
+            continue
+        }
+        if ($null -ne $lightOut) {
+            $wholeOut = [string]$changed + '|' + (@(foreach ($id in @($byId.Keys)) { [string]$id + '=' + [string]$byId[$id] }) -join "`n")
+            [System.Threading.Monitor]::Enter($rowsCheck)
+            try {
+                $rowsCheck['ledgerRowsCompared'] = [int]$rowsCheck['ledgerRowsCompared'] + 1
+                if ($lightOut -cne $wholeOut) { [void]$rowsCheck['different'].Add('the mission ledger: rows left as they were did not come out as the whole way made them') }
+            } finally { [System.Threading.Monitor]::Exit($rowsCheck) }
+        }
+        break
+        }
+        $script:EeLedgerRowsStats.left += $standIns.Count; $script:EeLedgerRowsStats.made += ($byId.Count - $standIns.Count)
         # kept answer: a record of what this working-out went by, when it wrote nothing
         if ($call) { Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines $ledgerRead -Changed $changed -Count $byId.Count -Waiting $waiting }
         if ($changed) {
@@ -3818,6 +3978,8 @@ function Update-PantheonMissionLedger {
             # (2026-12-15) in one step; throws, the ledger as it was, when that cannot be done
             Save-PantheonMissionLedgerText -Path $path -Text (($lines -join "`n") + "`n")
         }
+        # what the next working-out may leave as it was (never with -Whole)
+        if (-not $Whole) { Set-PantheonLedgerRows -Path $path -ById $byId -Objs $objs -StandIns $standIns -RecOf $recOf -ReadLine $readLine -NowMs $nowRows -Kept $rowsKept }
         $total += $byId.Count
     }
     if ($call) { Save-PantheonLedgerCall -Call $call }   # kept answer
