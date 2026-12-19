@@ -15,7 +15,7 @@ const operatorForge = (() => {
   try { const kept = JSON.parse(localStorage.getItem(OPERATOR_KEY) || 'null'); if (kept && typeof kept === 'object') for (const k of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) if (typeof kept[k] === 'string') blank[k] = kept[k].slice(0, 60);
     if (kept && Array.isArray(kept.artifactMods)) blank.artifactMods = [0, 1, 2, 3, 4].map(i => String(kept.artifactMods[i] || '').slice(0, 60)); if (kept) { blank.focusOff = kept.focusOff === true; blank.arcanesOn = kept.arcanesOn === true; }
     if (kept && Array.isArray(kept.ampArcanes)) blank.ampArcanes = [0, 1].map(i => String(kept.ampArcanes[i] || '').slice(0, 60)); if (kept && Array.isArray(kept.opArcanes)) blank.opArcanes = [0, 1].map(i => String(kept.opArcanes[i] || '').slice(0, 60)); } catch (e) { /* a fresh bench */ }
-  return blank;
+  return weakNodeFields(blank, 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
 })();
 // (s53, audit N10) Both this tab and the Railjack tab are kept by the helper (/api/benches: benches.json in the
 // config folder), so they survive the browser's site data being cleared and follow Pantheon into its own window.

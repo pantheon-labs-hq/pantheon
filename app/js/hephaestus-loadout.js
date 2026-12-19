@@ -12,6 +12,9 @@ const LOADOUT_KEY = 'pantheon.loadout';
 // lo: the loadout; tab: the Arsenal tab open; selected: the slot whose config is shown; picker: the slot being
 // chosen for; listOpen: the list of in-game loadouts is open; back: a mod screen was opened from here.
 const forgeLoadout = { lo: null, tab: 'main', selected: '', picker: '', listOpen: false, query: '', message: '', back: false, wrap: null, loaded: false, wikiAsked: false, seenWeapon: null, seenFrame: null };
+// (2026-12-18, page memory) The loadout screen's box and Hephaestus's tab bar are held weakly (dom.js): they kept the
+// last Hephaestus page, all of it, after its window was closed.
+weakNodeFields(forgeLoadout, 'wrap', 'tabs');
 
 function forgeLoadoutLoad() {
   if (forgeLoadout.loaded) return;

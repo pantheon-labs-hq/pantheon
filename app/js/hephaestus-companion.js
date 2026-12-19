@@ -18,6 +18,7 @@ async function loadGearBuilds() { try { gearBuilds = (await api('/api/gearbuilds
 function gearBench(def) {
   // buildId, name: the saved build on the bench ('' for one not saved yet); saveMsg: what the last save said.
   const state = { id: '', mods: new Array(10).fill(null), frame: { name: '', health: 0, shields: 0, armor: 0 }, open: null, query: '', from: '', wrap: null, buildId: '', name: '', saveMsg: '', core: '', gyro: '', weaponId: '', wmods: new Array(8).fill(null) };
+  weakNodeFields(state, 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
   const C = () => PantheonCompanion;
   const nameOf = c => String(c.name || '').replace(/^<ARCHWING> /, '');
   // (s52, the large gaps) The wiki's companion table (app/data/wiki/gear.json): MOA and Hound models, slot polarities,
