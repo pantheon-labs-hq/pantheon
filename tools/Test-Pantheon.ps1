@@ -7804,7 +7804,9 @@ info={
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
         $lh = $perfRoute.records.last
         $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
-            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse', 'parseWhy', 'keptNext', 'ledgerDid', 'ledgerWhy') -notcontains $_ }).Count -eq 0)) }
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'again', 'ms', 'mb', 'parse', 'parseWhy', 'keptNext', 'ledgerDid', 'ledgerWhy') -notcontains $_ }).Count -eq 0 -and
+            # (2026-12-19, the pauses) searches answered from the reading's own; each step's memory made (MB) while the helper counts it
+            $null -ne $lh.again -and ($null -eq $lh.mb -or $null -ne $lh.mb.parse))) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
@@ -7848,7 +7850,7 @@ info={
         $kaB1 -and $kaB1 -ceq $kaB2 -and $kaBA.kept -ge 1 -and $kaB3 -ceq $kaB1 -and $kaBB.made -eq $kaBA.made + 1 -and
         (Invoke-TestRequest -Path '/api/account/baseline?key=nope' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path "/api/account/baseline?key=$('0' * 64)" -Headers $auth).Status -eq 404 }
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
-        $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
+        $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+,"gen1Collections":\d+,"gen0Collections":\d+,"pauses":\{"count":\d+,"totalMs":\d+,"withFullMs":\d+,"recent":\[' }   # (2026-12-19, the pauses: the helper stopped whole, PantheonClock.cs)
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the last reading of the log for the records took, how long the next one waits and whether one runs' {
         $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false),"last":(null|\{"chars":\d+,"read":"(whole|part|none)",)' }   # (2026-12-18: and how the last went, see below)
     # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
@@ -9615,6 +9617,9 @@ try {
     $abR['reading'] = & $abBoth @($abKept) ([ordered]@{ setting = 'on'; found = $false; reading = $true; lastResult = $null }) 20
     $abR['3'] = & $abBoth @($abKept | Select-Object -Last 3) $abHead 20
     $abR['none'] = & $abBoth @() ([ordered]@{ setting = 'off'; found = $false; reading = $false; lastResult = $null }) 20
+    # (2026-12-19, merged with bug-hunt-5) no sessions as the helper's route hands them on: $null (a $( ) of an empty list)
+    $abR['null'] = & $abBoth $null ([ordered]@{ setting = 'off'; found = $false; reading = $false; lastResult = $null }) 20
+    $abR['a null among them'] = & $abBoth @($abKept[0], $null, $abKept[1]) $abHead 20
     [IO.File]::WriteAllText($abFiles[0], ([IO.File]::ReadAllText($abFiles[0]) -replace '"week":0', '"week":7'), (New-Object System.Text.UTF8Encoding($false)))
     $abKept[0] = & $abRead $abFiles[0]
     $abR['changed'] = & $abBoth @($abKept) $abHead 20

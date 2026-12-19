@@ -3162,6 +3162,8 @@ function Get-PantheonEeAnswerParts {
     # them), joined with ',' ('' for none), and (light) the JSON of what Get-PantheonEeSessionLight gives for it, each
     # joined the same way.
     param($Session)
+    # (a null session, which the readers never give: as the pipeline took it, nothing)
+    if ($null -eq $Session) { return @{ conquests = ''; purchases = ''; trades = ''; light = '' } }
     $p = $null
     if ($script:EeAnswerPartsOf.TryGetValue($Session, [ref]$p)) { return $p }
     $p = @{}
@@ -3181,7 +3183,8 @@ function ConvertTo-PantheonEeAnswerBody {
     # conquests, purchases and trades (from all of -Kept), as the helper gathered them for it. Written once, into an
     # array of the answer's size.
     param($Head, $Kept, [int]$First = 20)
-    $Kept = @($Kept)
+    # (no sessions: the helper's $( ) hands an empty list on as $null, which the pipeline took as nothing)
+    $Kept = $(if ($null -eq $Kept) { ,@() } else { ,@($Kept) })
     $parts = [object[]]::new($Kept.Count)
     for ($i = 0; $i -lt $Kept.Count; $i++) { $parts[$i] = Get-PantheonEeAnswerParts -Session $Kept[$i] }
     $shell = [ordered]@{}; foreach ($k in @($Head.Keys)) { $shell[$k] = $Head[$k] }
