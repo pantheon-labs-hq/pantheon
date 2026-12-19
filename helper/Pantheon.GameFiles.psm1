@@ -89,13 +89,23 @@ function Get-PantheonGameFileFacts {
     return $facts
 }
 
+function Test-PantheonGameFileDrivePath {
+    # (helper review H3, 2026-12-19) A path on one of this PC's drives (C:\...). A network path (\\server\share) or a
+    # device path (\\?\, \\.\) is refused before anything looks at it: looking would send this Windows user's
+    # sign-in (NTLM) to that server. The game's log and AlecaFrame's file are never on a network share.
+    param([string]$Path)
+    return ([string]$Path -match '^[A-Za-z]:[\\/]')
+}
+
 function Test-PantheonGameFileChoice {
     # A path the player gives for one kind: @{ ok; path; problem }. It must be there and carry the file's own name.
     param([ValidateSet('eelog', 'aleca')][string]$Kind, [string]$Path)
     $want = $script:GfKinds[$Kind].name
     $p = ([string]$Path).Trim().Trim('"')
     if (-not $p -or $p.Length -gt 400 -or $p.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0) { return @{ ok = $false; path = ''; problem = 'That is not a file path.' } }
+    if (-not (Test-PantheonGameFileDrivePath $p)) { return @{ ok = $false; path = ''; problem = 'Choose a file on one of this PC''s drives (a path like C:\...), not a network folder.' } }
     try { $p = [IO.Path]::GetFullPath($p) } catch { return @{ ok = $false; path = ''; problem = 'That is not a file path.' } }
+    if (-not (Test-PantheonGameFileDrivePath $p)) { return @{ ok = $false; path = ''; problem = 'Choose a file on one of this PC''s drives (a path like C:\...), not a network folder.' } }
     if (Test-Path -LiteralPath $p -PathType Container) { $p = Join-Path $p $want }
     if ([IO.Path]::GetFileName($p) -ne $want -and [IO.Path]::GetFileName($p).ToLowerInvariant() -ne $want.ToLowerInvariant()) { return @{ ok = $false; path = ''; problem = "Choose the file named $want." } }
     if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return @{ ok = $false; path = ''; problem = "There is no $want there." } }
@@ -117,6 +127,7 @@ function Get-PantheonGameFileStatus {
     if ($override) {
         $out.how = 'override'; $out.path = $override; $out.place = 'set for this run (a test switch)'
     } else {
+        if ($Chosen -and -not (Test-PantheonGameFileDrivePath $Chosen)) { $out.chosenProblem = 'The file you chose is not on one of this PC''s drives.'; $Chosen = '' }
         if ($Chosen) {
             if (Test-Path -LiteralPath $Chosen -PathType Leaf) { $out.how = 'chosen'; $out.path = $Chosen; $out.place = 'the file you chose' }
             else { $out.chosenProblem = 'The file you chose is no longer there.' }
@@ -243,6 +254,6 @@ function Stop-PantheonGameFilePick {
     if (-not $KeepResult) { $p.result = $null }
 }
 
-Export-ModuleMember -Function Get-PantheonGameFilesRoot, Get-PantheonGameFilePlaces, Get-PantheonGameFileShown, Get-PantheonGameFileFacts, Test-PantheonGameFileChoice,
+Export-ModuleMember -Function Test-PantheonGameFileDrivePath, Get-PantheonGameFilesRoot, Get-PantheonGameFilePlaces, Get-PantheonGameFileShown, Get-PantheonGameFileFacts, Test-PantheonGameFileChoice,
     Get-PantheonGameFileStatus, Get-PantheonGameFileHelp, Set-PantheonGameFilesInUse, Get-PantheonGameFileInUse, Start-PantheonGameFilePick, Get-PantheonGameFilePick,
     Clear-PantheonGameFilePick, Stop-PantheonGameFilePick

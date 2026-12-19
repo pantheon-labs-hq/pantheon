@@ -618,7 +618,8 @@ function Update-PantheonGameData {
 function Get-PantheonExportFilePath {
     # Resolves a served export file; refuses anything outside the expected names.
     param($Settings, [string]$Build, [string]$Key)
-    if ($Build -notmatch '^[A-Za-z0-9._-]{1,80}$' -or $Key -notmatch '^(Export[A-Za-z]{1,40}|Drops|DropsInfo|DeDrops|DeDropsPrev)$') { return $null }
+    # (helper review H4, 2026-12-19) No '..' and no leading dot: a build is one folder under gamedata, never a step out.
+    if ($Build -notmatch '^[A-Za-z0-9._-]{1,80}$' -or $Build -match '^\.|\.\.' -or $Key -notmatch '^(Export[A-Za-z]{1,40}|Drops|DropsInfo|DeDrops|DeDropsPrev)$') { return $null }
     # DeDropsPrev: the copy of DE's drop tables a re-read replaced (Huginn N-D compares the two).
     if ($Key -eq 'DeDropsPrev') { $Key = 'DeDrops.prev' }
     $path = Join-Path (Join-Path (Join-Path (Join-Path $Settings.DataRoot 'gamedata') $Build) 'raw') ($Key + '.json')

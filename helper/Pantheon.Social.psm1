@@ -315,12 +315,21 @@ function Read-PantheonIncomingLink {
 # every other one, never writes into others', and deletes its own files older than 60 days.
 $script:FolderMaxFile = 1MB
 $script:FolderKeepDays = 60
+function Test-PantheonSocialDrivePath {
+    # (helper review H3, 2026-12-19) A folder on one of this PC's drives (D:\...; a network folder through a drive
+    # letter it has been given). A network path (\\server\share) or a device path (\\?\, \\.\) is refused before
+    # anything looks at it: looking would send this Windows user's sign-in (NTLM) to that server.
+    param([string]$Path)
+    return ([string]$Path -match '^[A-Za-z]:[\\/]')
+}
 function Get-PantheonSocialFolder {
     param($Settings)
     $text = Read-PantheonSocialDoc -Settings $Settings -Name 'folder'
     if (-not $text) { return [ordered]@{ path = ''; me = ''; lastRead = 0 } }
     $o = (New-PantheonSocialJsonReader).DeserializeObject($text)
-    return [ordered]@{ path = [string]$o['path']; me = [string]$o['me']; lastRead = [double]$o['lastRead'] }
+    # A folder kept before that check (a network path) counts as none: nothing reads or writes it.
+    $p = [string]$o['path']; if ($p -and -not (Test-PantheonSocialDrivePath $p)) { $p = '' }
+    return [ordered]@{ path = $p; me = [string]$o['me']; lastRead = [double]$o['lastRead'] }
 }
 function Get-PantheonSocialOwnFolder {
     param($Folder)
@@ -331,6 +340,7 @@ function Set-PantheonSocialFolder {
     # Turns the shared folder on (path, me, card) or off (an empty path). Returns @{ ok } or @{ ok = $false; error }.
     param($Settings, [string]$Path, [string]$Me, [string]$CardText, [double]$NowMs)
     if (-not $Path) { Save-PantheonSocialDoc -Settings $Settings -Name 'folder' -Text '{"path":"","me":"","lastRead":0}' | Out-Null; return [ordered]@{ ok = $true } }
+    if (-not (Test-PantheonSocialDrivePath $Path)) { return [ordered]@{ ok = $false; error = 'Type the path of a folder on one of this PC''s drives, like D:\Shared\Pantheon. A network folder works through a drive letter Windows gives it (Map network drive).' } }
     if ($Path.Length -gt 400 -or -not [System.IO.Path]::IsPathRooted($Path) -or $Path -match '[\*\?"<>|]') { return [ordered]@{ ok = $false; error = 'Type the whole path of a folder, like D:\Shared\Pantheon.' } }
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return [ordered]@{ ok = $false; error = 'There is no such folder.' } }
     if ($Me -notmatch '^[0-9a-f]{16}$') { return [ordered]@{ ok = $false; error = 'Make your identity first.' } }
@@ -393,7 +403,7 @@ function Read-PantheonSocialFolder {
     return [ordered]@{ ok = $true; added = $added; skipped = $skipped; folders = @($folders) }
 }
 
-Export-ModuleMember -Function Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
+Export-ModuleMember -Function Test-PantheonSocialDrivePath, Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
     Sync-PantheonSocialFolderOut, Read-PantheonSocialFolder
 Export-ModuleMember -Function Get-PantheonSocialRoot, Read-PantheonSocialVault, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
     Import-PantheonSocialBundle, Get-PantheonSocialStore, Get-PantheonSocialEnvelopePath, Remove-PantheonSocialEnvelopes, Save-PantheonSocialOut, Get-PantheonSocialState

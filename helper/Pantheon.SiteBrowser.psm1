@@ -149,6 +149,19 @@ function Test-PantheonSiteHandOffAllowed {
     return @{ ok = $true; why = '' }
 }
 
+function Get-PantheonWindowHandOff {
+    # (helper review H2, 2026-12-19) Pantheon's own window: what a link may hand to the normal browser now, by the same
+    # rules as the site browser's. @{ url ('' when none); why ('' | own | not-public | no-click | too-often); refused }.
+    # own: Pantheon's own page or not a web address (nothing to hand over); refused: the address that was turned away.
+    param([string]$Uri, [string]$Origin, [bool]$UserInitiated, [bool]$Redirected, $PastMs, [long]$NowMs)
+    if (-not (Test-PantheonOutsideLink -Uri $Uri -Origin $Origin)) { return @{ url = ''; why = 'own'; refused = '' } }
+    $clean = Get-PantheonSiteHandOff -Uri $Uri
+    if (-not $clean) { return @{ url = ''; why = 'not-public'; refused = $Uri } }
+    $may = Test-PantheonSiteHandOffAllowed -UserInitiated $UserInitiated -Redirected $Redirected -UserNavAtMs 0 -PastMs $PastMs -NowMs $NowMs
+    if (-not $may.ok) { return @{ url = ''; why = $may.why; refused = $clean } }
+    return @{ url = $clean; why = ''; refused = '' }
+}
+
 function Get-PantheonSiteDefaults {
     return @(foreach ($d in $script:SbDefaults) { [ordered]@{ name = $d[0]; url = $d[1] } })
 }
@@ -880,7 +893,7 @@ function Get-PantheonSiteBrowserStatus {
     }
 }
 
-Export-ModuleMember -Function Test-PantheonSiteSharedSuffix, Get-PantheonSiteHandOff, Test-PantheonSiteHandOffAllowed, Get-PantheonSiteSignInHosts, Test-PantheonSiteSignInHost, Test-PantheonSiteSignInExpired, Get-PantheonSiteSignInStep, Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
+Export-ModuleMember -Function Test-PantheonSiteSharedSuffix, Get-PantheonSiteHandOff, Test-PantheonSiteHandOffAllowed, Get-PantheonWindowHandOff, Get-PantheonSiteSignInHosts, Test-PantheonSiteSignInHost, Test-PantheonSiteSignInExpired, Get-PantheonSiteSignInStep, Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
     Test-PantheonSiteAllowed, Get-PantheonSiteNavigation, ConvertTo-PantheonSiteUrl, ConvertTo-PantheonSiteList, ConvertTo-PantheonSiteHomeHtml,
     Get-PantheonSiteBrowserDir, Write-PantheonSiteHome, Test-PantheonSiteBrowserDry, Get-PantheonSiteBrowserPlan, Start-PantheonSiteBrowser,
     Stop-PantheonSiteBrowser, Test-PantheonSiteBrowserOpen, Invoke-PantheonSiteBrowserOpen, Update-PantheonSiteBrowserSites,

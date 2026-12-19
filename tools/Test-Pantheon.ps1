@@ -623,10 +623,44 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'file outside app folder not served' { (Invoke-TestRequest -Path '/AGENTS.md').Status -eq 404 }
     Test-Check 'unknown file type not served' { (Invoke-TestRequest -Path '/index.htm').Status -eq 404 }
     Test-Check 'oversized body refused (413)' { (Invoke-TestRequest -Path '/api/status' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token } -Body ('x' * 1048577)).Status -eq 413 }
+    # (helper review H6, H7, 2026-12-19) The token is matched letter for letter; an address that would add a switch to
+    # a browser's command line (a space or a quote in it) is refused before any browser is looked for.
+    Test-Check 'Helper review (H6, H7): the token is matched with its letter case; a browser is never given an address with a space or a quote' {
+        $upper = (Invoke-TestRequest -Path '/api/status' -Headers @{ 'X-Pantheon-Token' = $token.ToUpperInvariant() }).Status
+        $exact = (Invoke-TestRequest -Path '/api/status' -Headers @{ 'X-Pantheon-Token' = $token }).Status
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.NewsBrowser.psm1')
+        $nbs = @{ DataRoot = (Join-Path $env:TEMP 'pantheon-h7-unused') }
+        $space = Invoke-PantheonBrowserPageRead -Settings $nbs -Url 'https://overframe.gg/build/1/ --utility-cmd-prefix=calc.exe' -ProfileName 'overframe-browser' -Ready 'x' -Extract 'x'
+        $quote = Invoke-PantheonBrowserPageRead -Settings $nbs -Url 'https://overframe.gg/build/1/"x' -ProfileName 'overframe-browser' -Ready 'x' -Extract 'x'
+        $connect = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Connect.psm1'))
+        ($upper -eq 401) -and ($exact -eq 200) -and $space.problem -eq 'Not a web address' -and $quote.problem -eq 'Not a web address' -and
+            -not (Test-Path -LiteralPath $nbs.DataRoot) -and $connect -notmatch '(?m)^\s*\$args\s*=' -and $connect -match '-ArgumentList \$browserArgs'
+    }
+    # (helper review H1, 2026-12-19) A body in chunks carries no length; it is refused before anything reads it, and
+    # the reader every body goes through stops past its limit whatever the request said.
+    Test-Check 'Helper review (H1): a body sent in chunks is refused (411)' {
+        $r = [System.Net.HttpWebRequest]::Create($base + '/api/social/me'); $r.Method = 'POST'; $r.Timeout = 10000; $r.SendChunked = $true
+        $r.Headers.Add('X-Pantheon-Token', $token)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"a":1}')
+        $st = $r.GetRequestStream(); $st.Write($bytes, 0, $bytes.Length); $st.Close()
+        try { $resp = $r.GetResponse() } catch [System.Net.WebException] { $resp = $_.Exception.Response }
+        $chunked = [int]$resp.StatusCode; $resp.Close()
+        $chunked -eq 411
+    }
+    $h1Reader = {
+        $hm = @(Get-Module Pantheon.Helper)[0]
+        $fake = { param([long]$Len, [int]$Size) [pscustomobject]@{ ContentLength64 = $Len; InputStream = (New-Object System.IO.MemoryStream(,[byte[]](@(0x7B, 0x7D) + @(0x20) * $Size))) } }
+        $over = $false; try { & $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } (& $fake -1 5000) | Out-Null } catch { $over = ($_.Exception.Message -match 'too large') }
+        $said = $false; try { & $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } (& $fake 5002 5000) | Out-Null } catch { $said = ($_.Exception.Message -match 'too large') }
+        $bom = [pscustomobject]@{ ContentLength64 = 5; InputStream = (New-Object System.IO.MemoryStream(,[byte[]](0xEF, 0xBB, 0xBF, 0x7B, 0x7D))) }
+        $ok = (& $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } $bom)
+        $over -and $said -and ($ok -eq '{}')
+    }
     Test-Check 'stop requires POST' { (Invoke-TestRequest -Path '/api/stop' -Headers @{ 'X-Pantheon-Token' = $token }).Status -eq 405 }
 
     # A bad answer must not replace the good cached copy.
     Import-Module $modulePath -Force
+    Test-Check 'Helper review (H1): the body reader stops past its limit, whatever length the request gave, and drops a byte order mark' $h1Reader
     $env:PANTHEON_WORLDSTATE = Join-Path $repoRoot 'tests\fixtures\worldstate.bad.json'
     $kept = Update-PantheonWorldState -Settings (Get-PantheonSettings) -Force
     Test-Check 'bad world-state answer keeps the last good build' { $kept.ok -and $kept.buildLabel -eq '2026.11.01.00.00/PantheonTestBuild' }
@@ -791,6 +825,25 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $snapBad.Status -eq 400 -and $snapNone.Status -eq 409 -and $snapJunk.Status -eq 400 -and $null -eq ((Invoke-TestRequest -Path '/api/gamedata' -Headers $auth).Body | ConvertFrom-Json).kept
     }
     Test-Check 'drop tables served' { $dr = Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $gd.current.build + '&key=Drops') -Headers $auth; $dr.Status -eq 200 -and ($dr.Body | ConvertFrom-Json).missionRewards }
+    # (helper review H3, H4, 2026-12-19) A network or device path is refused before anything looks at it (a look would
+    # send this Windows user's sign-in to that server); a game data build never steps out of gamedata\.
+    Test-Check 'Helper review (H3, H4): network and device paths are refused for the game files and the shared folder, before any look; a build of .. is not served' {
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $unc = foreach ($p in '\\h3-test-host.invalid\share\EE.log', '//h3-test-host.invalid/share/EE.log', '\\?\C:\Windows\EE.log', '\\.\C:\EE.log', 'C:EE.log') {
+            $r = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body (@{ kind = 'eelog'; path = $p } | ConvertTo-Json)
+            ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
+        }
+        $card = '{"v":1}'
+        $folders = foreach ($p in '\\h3-test-host.invalid\share', '\\?\C:\Windows', '\\.\C:\') {
+            $r = Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ($p | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')
+            ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
+        }
+        $fast = $sw.ElapsedMilliseconds -lt 5000
+        $up = foreach ($b in '..', '.', '.hidden', 'a..b') { (Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $b + '&key=Drops') -Headers $auth).Status -eq 404 }
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.GameFiles.psm1')
+        $drive = (Test-PantheonGameFileDrivePath 'D:\Games\EE.log') -and -not (Test-PantheonGameFileDrivePath '\\h3-test-host.invalid\s\EE.log') -and -not (Test-PantheonGameFileDrivePath '')
+        (@($unc) -notcontains $false) -and (@($folders) -notcontains $false) -and (@($up) -notcontains $false) -and $fast -and $drive
+    }
     # P2.5: DE's own drop tables page, parsed with every table kept apart.
     $deRow = @($gd.files | Where-Object { $_.key -eq 'DeDrops' })[0]
     $deServed = Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $gd.current.build + '&key=DeDrops') -Headers $auth
@@ -12685,6 +12738,30 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         (Test-PantheonOutsideLink -Uri 'https://wiki.warframe.com/w/Braton' -Origin $o) -and (Test-PantheonOutsideLink -Uri 'http://127.0.0.1:47812/' -Origin $o) -and
         -not (Test-PantheonOutsideLink -Uri ($o + '/') -Origin $o) -and -not (Test-PantheonOutsideLink -Uri ($o + '/js/main.js') -Origin $o) -and
         -not (Test-PantheonOutsideLink -Uri 'file:///C:/Windows/win.ini' -Origin $o) -and -not (Test-PantheonOutsideLink -Uri 'ms-settings:privacy' -Origin $o) -and -not (Test-PantheonOutsideLink -Uri '' -Origin $o)
+    }
+    # (helper review H2/H5, 2026-12-19) The window's own hand-off (Get-PantheonWindowHandOff, which the window's $outside
+    # asks), and its locks read from the window script (the window is never opened in a test).
+    Test-Check 'Helper review (H2, H5): the main window hands only clicked public links to the normal browser, rebuilt, not too often; permissions, other programs, downloads, host objects, web messages and developer tools are locked' {
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1')
+        $o = 'http://127.0.0.1:47811'; $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $ho = { param($u, $click, $past) Get-PantheonWindowHandOff -Uri $u -Origin $o -UserInitiated $click -Redirected $false -PastMs $past -NowMs $now }
+        $clicked = & $ho 'https://www.youtube.com/watch?v=abcdefghijk' $true @()
+        $tooSoon = & $ho 'https://wiki.warframe.com/w/Braton' $true @($now - 500)
+        $noClick = & $ho 'https://www.youtube.com/' $false @()
+        $sixth = & $ho 'https://wiki.warframe.com/w/Lex' $true @(1..6 | ForEach-Object { $now - 3000 - $_ * 1000 })
+        $bad = foreach ($u in 'http://127.0.0.1:47812/', 'http://localhost/x', 'https://example.com:8443/', 'https://user@wiki.warframe.com/', 'https://wiki.warframe.com/a"b', 'https://203.0.113.9/') { (& $ho $u $true @()).why -eq 'not-public' }
+        $own = & $ho ($o + '/x') $true @(); $file = & $ho 'file:///C:/Windows/win.ini' $true @()
+        $wCode = & (@(Get-Module Pantheon.Window)[0]) { $script:WindowScript.ToString() }
+        $locks = ($wCode -match 'add_PermissionRequested' -and $wCode -match "@\('ClipboardRead', 'FileReadWrite'\) -contains \`$kind" -and $wCode -match 'CoreWebView2PermissionState\]::Deny' -and
+            $wCode -match 'SavesInProfile = \$false' -and $wCode -match 'add_LaunchingExternalUriScheme\(\{ param\(\$s, \$e\) \$e\.Cancel = \$true' -and
+            $wCode -match "add_DownloadStarting" -and $wCode -match "StartsWith\('blob:' \+ \[string\]\`$Box\.Origin \+ '/'" -and
+            $wCode -match 'AreHostObjectsAllowed = \$false' -and $wCode -match 'IsWebMessageEnabled = \$false' -and $wCode -match 'AreDevToolsEnabled = \[bool\]\$Box\.DevTools' -and
+            $wCode -match 'Get-PantheonWindowHandOff -Uri \$Uri' -and $wCode -match '\[bool\]\$e\.IsUserInitiated' -and
+            @([regex]::Matches($wCode, '(?m)^(?!\s*#).*Start-Process')).Count -eq 1 -and $wCode -match 'if \(\$clean -ne \(Get-PantheonSiteHandOff -Uri \$clean\)\) \{ return \}' -and $wCode -match 'try \{ Start-Process \$clean \}')
+        $wMod = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Window.psm1'))
+        $clicked.url -eq 'https://www.youtube.com/watch?v=abcdefghijk' -and $tooSoon.url -eq '' -and $tooSoon.why -eq 'too-often' -and $noClick.why -eq 'no-click' -and $noClick.refused -eq 'https://www.youtube.com/' -and
+            $sixth.why -eq 'too-often' -and (@($bad) -notcontains $false) -and $own.why -eq 'own' -and $file.why -eq 'own' -and $locks -and
+            $wMod -match "DevTools = \(\`$env:PANTHEON_DEVTOOLS -eq '1'\)"
     }
     # --- (2026-12-19) The site browser: a locked-down browser of the player's sites (its window is never opened in a test) ---
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1') -Force

@@ -8,6 +8,14 @@
 # helper only through a synchronized table (Box): the helper sets Show, Stop, Zoom and KeepRunning; the window sets
 # Ready, Closed, Hidden, Place and ZoomNow. Its saved pages' settings live in its own profile folder under Pantheon's
 # data folder. Outside links open in the normal browser, never inside the window.
+#
+# (helper review H2/H5, 2026-12-19) What the window refuses: a link goes to the normal browser only when the player
+# clicked it (at most once every 2 s and 6 a minute) and only to a public web address, rebuilt and checked by the
+# site browser's own Get-PantheonSiteHandOff (no IP address, localhost or LAN name, no other port, no user name);
+# every permission request is denied and not kept, except the clipboard reading and the Save dialog that Pantheon's
+# own page asks for; links that would start another program are cancelled; a download goes through only when it is
+# Pantheon's own page saving a file it made; host objects and web messages are off; the developer tools are off
+# unless PANTHEON_DEVTOOLS=1 (a development copy).
 
 Set-StrictMode -Version 2.0
 
@@ -111,6 +119,8 @@ $script:WindowScript = {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
         [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
+        # The site browser's hand-off checks (Get-PantheonWindowHandOff: the same rules its window uses, and the tests check).
+        Import-Module (Join-Path ([string]$Box.ModuleFolder) 'Pantheon.SiteBrowser.psm1')
         [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath([string]$Box.FilesFolder)
         [System.Windows.Forms.Application]::EnableVisualStyles()
         # (s57) A dev build is its own taskbar group and says so in its title, beside an installed Pantheon.
@@ -156,24 +166,54 @@ $script:WindowScript = {
         $controller.ZoomFactor = $zoom / 100.0
         $web = $controller.CoreWebView2
         $web.Settings.IsStatusBarEnabled = $false
+        $web.Settings.AreHostObjectsAllowed = $false
+        $web.Settings.IsWebMessageEnabled = $false
+        $web.Settings.AreDevToolsEnabled = [bool]$Box.DevTools
         # The page reads this word to know it is in Pantheon's own window (it then shows the text size buttons).
         try { $web.Settings.UserAgent = [string]$web.Settings.UserAgent + ' PantheonWindow' } catch { }
 
         $outside = {
-            param([string]$Uri)
-            # Only web addresses, and never Pantheon's own, go to the normal browser.
-            if ($Uri -match '^https?://[A-Za-z0-9]' -and $Uri -ne [string]$Box.Origin -and -not $Uri.StartsWith([string]$Box.Origin + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
-                $Box.Outside = $Uri
-                if (-not $Box.OutsideDry) { try { Start-Process $Uri } catch { } }
-            }
+            param([string]$Uri, [bool]$UserInitiated, [bool]$Redirected)
+            # Only web addresses, and never Pantheon's own, go to the normal browser: a public one, rebuilt and checked,
+            # that the player clicked (not a frame's script on its own), not more than once every 2 s and 6 a minute.
+            $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            $d = Get-PantheonWindowHandOff -Uri $Uri -Origin ([string]$Box.Origin) -UserInitiated $UserInitiated -Redirected $Redirected -PastMs @($seen.handoffs) -NowMs $now
+            if (-not $d.url) { if ($d.refused) { $Box.OutsideRefused = $d.refused }; return }
+            $seen.handoffs = @(@($seen.handoffs) + $now | Where-Object { ($now - [long]$_) -lt 60000 })
+            $clean = [string]$d.url
+            if ($clean -ne (Get-PantheonSiteHandOff -Uri $clean)) { return }
+            $Box.Outside = $clean
+            if (-not $Box.OutsideDry) { try { Start-Process $clean } catch { } }
         }
-        $web.add_NewWindowRequested({ param($s, $e) $e.Handled = $true; & $outside ([string]$e.Uri) })
+        $web.add_NewWindowRequested({ param($s, $e) $e.Handled = $true; & $outside ([string]$e.Uri) ([bool]$e.IsUserInitiated) $false })
         $web.add_NavigationStarting({
             param($s, $e)
             $uri = [string]$e.Uri
             if ($uri -eq [string]$Box.Origin -or $uri.StartsWith([string]$Box.Origin + '/', [System.StringComparison]::OrdinalIgnoreCase)) { return }
             $e.Cancel = $true
-            & $outside $uri
+            & $outside $uri ([bool]$e.IsUserInitiated) ([bool]$e.IsRedirected)
+        })
+        $ownPage = { param([string]$Uri) $o = [string]$Box.Origin; ($Uri -eq $o -or $Uri.StartsWith($o + '/', [System.StringComparison]::OrdinalIgnoreCase)) }
+        # Permissions: Pantheon's own page may ask to read the clipboard (Friends: a pasted QR picture) and to save a
+        # file through the Save dialog (Friends: a share file); those keep WebView2's own question. Anything else, and
+        # anything a frame (YouTube's player) asks, is denied and not kept.
+        $web.add_PermissionRequested({
+            param($s, $e)
+            $kind = [string]$e.PermissionKind
+            if ((& $ownPage ([string]$e.Uri)) -and @('ClipboardRead', 'FileReadWrite') -contains $kind) { return }
+            $e.State = [Microsoft.Web.WebView2.Core.CoreWebView2PermissionState]::Deny
+            try { $e.SavesInProfile = $false } catch { }
+            $e.Handled = $true
+            $Box.Refused = $kind
+        })
+        # Links that would start another program (steam:, mailto:, ms-settings: and the like) are never opened.
+        $web.add_LaunchingExternalUriScheme({ param($s, $e) $e.Cancel = $true; $Box.Refused = 'scheme' })
+        # A download goes through only when it is Pantheon's own page saving a file it made (a blob: of its own origin).
+        $web.add_DownloadStarting({
+            param($s, $e)
+            $from = [string]$e.DownloadOperation.Uri
+            if ($from.StartsWith('blob:' + [string]$Box.Origin + '/', [System.StringComparison]::OrdinalIgnoreCase)) { return }
+            $e.Cancel = $true; $e.Handled = $true; $Box.Refused = 'download'
         })
         # A text size changed in the window itself (Ctrl and the mouse wheel) is handed to the helper to keep; one the
         # helper set is not handed back.
@@ -233,7 +273,7 @@ $script:WindowScript = {
                 if ($seen.icon -and (Test-Path -LiteralPath $seen.icon -PathType Leaf)) { try { $form.Icon = New-Object System.Drawing.Icon $seen.icon } catch { } }
             }
         })
-        $seen = @{ zoom = $zoom; icon = [string]$Box.IconPath; task = $null }
+        $seen = @{ zoom = $zoom; icon = [string]$Box.IconPath; task = $null; handoffs = @() }
         $timer.Start()
         $web.Navigate([string]$Box.Url)
         $Box.Ready = $true
@@ -254,7 +294,8 @@ function Start-PantheonWindow {
     if (-not (Test-Path -LiteralPath $DataFolder)) { New-Item -ItemType Directory -Path $DataFolder -Force | Out-Null }
     $box = [hashtable]::Synchronized(@{ Url = $Url; Origin = $Origin; Name = $Name; DataFolder = $DataFolder; IconPath = $IconPath; CoreDll = $files.Core; FilesFolder = $files.Folder
         Place = $Place; PlaceChanged = $false; Zoom = $Zoom; ZoomNow = $Zoom; ZoomUser = 0; KeepRunning = $KeepRunning
-        Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1') })
+        Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
+        OutsideRefused = ''; Refused = ''; ModuleFolder = $PSScriptRoot; DevTools = ($env:PANTHEON_DEVTOOLS -eq '1') })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
     $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread

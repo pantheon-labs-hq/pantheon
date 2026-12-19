@@ -218,14 +218,14 @@ function Start-PantheonConnect {
     Remove-PantheonConnectProfile -Dir $dir
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $port = Get-PantheonFreePort
-    $args = @(
+    $browserArgs = @(   # (helper review H7) not $args, PowerShell's own automatic variable
         "--user-data-dir=$dir",
         "--remote-debugging-port=$port",
         '--remote-allow-origins=http://127.0.0.1',
         '--no-first-run', '--no-default-browser-check', '--no-service-autorun', '--disable-sync',
         "--app=$($script:ConnectUrl)"
     )
-    try { $proc = Start-Process -FilePath $browser.exe -ArgumentList $args -PassThru -ErrorAction Stop }
+    try { $proc = Start-Process -FilePath $browser.exe -ArgumentList $browserArgs -PassThru -ErrorAction Stop }
     catch { Remove-PantheonConnectProfile -Dir $dir; return [pscustomobject]@{ ok = $false; browser = $browser.name; problem = ('The browser would not start: ' + $_.Exception.Message) } }
     $State.Connect = [pscustomobject]@{ pid = $proc.Id; port = $port; dir = $dir; startedAt = (Get-PantheonNowMsA); browser = $browser.name }
     return [pscustomobject]@{ ok = $true; browser = $browser.name; problem = '' }
