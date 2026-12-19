@@ -149,4 +149,13 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-06. The trail switch said it "needs the two switches around it on"; since the colour and band settings came
+  // between it and "Read the game's screen", the switches around it are those two settings.
+  T('the trail switch names the two switches it needs', () => {
+    const src = read('/js/heimdall.js'), at = src.indexOf("sw('liveTrail'"), line = src.slice(at, src.indexOf('\n', at));
+    if (at < 0 || /around it/.test(line) || line.indexOf('Alerts over the game') < 0 || line.indexOf('Read the game') < 0) throw new Error(line.slice(-160));
+    if (src.indexOf("sw('liveOverlay', 'Alerts over the game'") < 0 || src.indexOf("sw('liveScreen', 'Read the game\\'s screen'") < 0) throw new Error('the switches it names are not called that');
+    return true;
+  });
 })(window.PantheonTest);
