@@ -2496,17 +2496,32 @@ html[data-taskbar="top"] .taskbar { border-top: 0; border-bottom: 1px solid var(
 .desk-task-pin.desk-task-open:not(.desk-task-front) { box-shadow: inset 0 -2px 0 var(--line); }
 .desk-tray { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .desk-tray .topbar-right { margin-left: 0; gap: 6px; }
-.desk-tray .world-tabs { flex-wrap: nowrap; max-width: 22vw; overflow-x: auto; scrollbar-width: none; }
-/* (2026-12-18) In the tray the world tabs' and the boosters' lists open from the taskbar itself: upward from a taskbar at
-   the bottom, downward from one at the top. They used to open downward from their button, below the screen, and the
-   tabs' scrolling row cut them off. With their tab no longer the reference point, the taskbar (position: relative) is,
-   and a box anchored outside that row is not cut by it. Each list's edge toward the taskbar is a clear border reaching
-   down to the buttons, so pointing from a button up to its list keeps it open; its line is drawn inside instead. */
-.desk-tray .world-tab, .desk-tray .booster-spot { position: static; }
-.desk-tray .world-panel, .desk-tray .booster-panel { top: auto; bottom: calc(100% - 9px); right: 6px; z-index: 1150; max-height: calc(100vh - 60px);
+/* (2026-12-18) In the tray the boosters' list and the world state list open from the taskbar itself: upward from a
+   taskbar at the bottom, downward from one at the top. They used to open downward from their button, below the screen.
+   With their button's box no longer the reference point (position: static), the taskbar (position: relative) is. Each
+   list's edge toward the taskbar is a clear border reaching down to the buttons, so pointing from a button up to its
+   list keeps it open; its line is drawn inside instead. */
+.desk-tray .booster-spot, .desk-world { position: static; }
+.desk-tray .booster-panel, .desk-world-pop { top: auto; bottom: calc(100% - 9px); right: 6px; z-index: 1150; max-height: calc(100vh - 60px);
   border-bottom: 10px solid transparent; background-clip: padding-box; box-shadow: inset 0 -1px 0 var(--accent-hot), 0 12px 40px rgba(0, 0, 0, .7); }
-html[data-taskbar="top"] .desk-tray .world-panel, html[data-taskbar="top"] .desk-tray .booster-panel { top: calc(100% - 9px); bottom: auto;
+html[data-taskbar="top"] .desk-tray .booster-panel, html[data-taskbar="top"] .desk-world-pop { top: calc(100% - 9px); bottom: auto;
   border-bottom: 1px solid var(--accent-hot); border-top: 10px solid transparent; box-shadow: inset 0 1px 0 var(--accent-hot), 0 12px 40px rgba(0, 0, 0, .7); }
+/* (2026-12-18, the owner: "I want the world state tabs on the taskbar to collapse into a single icon") The world tabs
+   sit in one list behind the world state button (desktop.js, deskWorldGroup), a row each with its icon, count and name;
+   a row's own list opens beside the list, to its left, as before when pointed at or clicked. It keeps clear of the
+   assistant's mark in the corner. */
+.world-name { display: none; }
+.world-ico-nav { -webkit-mask-image: url(/img/world/world-nav.svg); mask-image: url(/img/world/world-nav.svg); }
+.desk-world-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
+.desk-world-btn:hover, .desk-world.open .desk-world-btn { color: var(--accent-hot); }
+.desk-world-pop { display: none; position: absolute; right: 58px; width: 250px; padding: 6px 0; background: var(--panel-solid); border-left: 1px solid var(--accent-hot); border-right: 1px solid var(--accent-hot); border-top: 1px solid var(--accent-hot); border-radius: 8px; }
+.desk-world:hover .desk-world-pop, .desk-world.open .desk-world-pop, .desk-world-pop:has(.world-tab.open), .desk-world-pop:has(.world-tab.hold) { display: block; }
+.desk-world-pop .world-tabs { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.desk-world-pop .world-tab { position: static; padding: 0 6px; }   /* the row reaches the list's edges: pointing across to its own list never leaves it */
+.desk-world-pop .world-button { width: 100%; align-items: center; gap: 8px; }
+.desk-world-pop .world-name { display: inline; flex: 1; text-align: left; color: var(--text); }
+.desk-world-pop .world-panel { top: auto; bottom: 0; right: calc(100% - 2px); min-height: 100%; box-sizing: border-box; max-height: calc(100vh - 70px); }   /* as tall as the list at least: pointing straight across from any row reaches it */
+html[data-taskbar="top"] .desk-world-pop .world-panel { top: 0; bottom: auto; }
 .desk-tray #helperStatus { font-size: 0; }
 .desk-tray #helperStatus::before { margin-right: 0; }
 .desk-tray-btn { position: relative; height: 36px; min-width: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); }

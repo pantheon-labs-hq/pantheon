@@ -60,6 +60,12 @@ function deskEnter() {
   btn.setAttribute('aria-label', 'Start');
   move(btn, document.getElementById('deskStartSpot'));
   move(document.querySelector('.topbar-right'), document.getElementById('deskTray'));
+  // (2026-12-18, the owner: "I want the world state tabs on the taskbar to collapse into a single icon") The world
+  // tabs go into one tray button's list, after the boosters; each tab opens its own list beside it, as before.
+  const worldGroup = deskWorldGroup();
+  document.querySelector('#deskTray .topbar-right').after(worldGroup);
+  move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'));
+  if (typeof worldTabsDraw === 'function') worldTabsDraw();   // the rows' names and tips depend on where they are
   move(document.getElementById('helperStatus'), document.getElementById('deskTray'));
   const foot = el('div', { class: 'desk-menu-foot', id: 'deskMenuFoot' });
   document.getElementById('sideMenu').append(foot);
@@ -86,6 +92,7 @@ function deskLeave() {
   if (typeof toggleMenu === 'function') toggleMenu(false);
   for (const [node, parent, next] of desk.moved.reverse()) parent.insertBefore(node, next && next.parentNode === parent ? next : null);
   desk.moved = [];
+  if (typeof worldTabsDraw === 'function') worldTabsDraw();   // back in the header: the tabs' tips again
   const btn = document.getElementById('menuButton');
   btn.classList.remove('desk-start');
   btn.removeAttribute('aria-label');
@@ -316,6 +323,38 @@ function deskReset() {
   desk.d = PantheonDesktop.clean('', deskPageList().map(p => p.id));
   deskIcons(); deskOptions(); show('home'); deskSaveSoon();
 }
+
+// ---- The world state button: the header's world tabs, in one list over the taskbar ----
+// Pointing at the button shows the list, as the tray's other parts do; a click (or Enter) keeps it open until a click
+// elsewhere, the button again, or Escape (an Escape first closes a tab's own list that is open). The list stays open
+// while one of its tabs is open. The icon is drawn for Pantheon after the game's Navigation icon (app/img/world/
+// sources.json): no copy of the game's own was found in a public source.
+function deskWorldGroup() {
+  const group = el('div', { class: 'desk-world', id: 'deskWorld' });
+  const setOpen = on => {
+    group.classList.toggle('open', on);
+    btn.setAttribute('aria-expanded', String(on));
+    if (on && typeof infoCard !== 'undefined' && infoCard.anchor() === btn) infoCard.hide();   // its tip would cover the list
+  };
+  const btn = el('button', { class: 'desk-tray-btn desk-world-btn', id: 'deskWorldBtn', type: 'button', title: 'World state: what is on in the game now',
+    'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop',
+    onclick: e => { e.stopPropagation(); setOpen(!group.classList.contains('open')); } },
+    el('span', { class: 'world-ico world-ico-nav', 'aria-hidden': 'true' }));
+  group.append(btn, el('div', { class: 'desk-world-pop', id: 'deskWorldPop', role: 'group', 'aria-label': 'World state' }));
+  group.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !group.classList.contains('open')) return;
+    if (typeof worldTabsState !== 'undefined' && worldTabsState.pinned) return;   // the tab's own list closes first
+    setOpen(false); btn.focus();
+  });
+  return group;
+}
+// A click elsewhere closes it (one listener for the run, so turning the desktop on and off adds none).
+document.addEventListener('click', e => {
+  const group = document.getElementById('deskWorld');
+  if (!group || !group.classList.contains('open') || group.contains(e.target) || !document.contains(e.target)) return;
+  group.classList.remove('open');
+  document.getElementById('deskWorldBtn').setAttribute('aria-expanded', 'false');
+});
 
 // ---- The taskbar ----
 function deskTaskbar() {
