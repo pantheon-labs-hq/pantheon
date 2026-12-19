@@ -7858,18 +7858,22 @@ info={
     $wwL.Start()
     $wwSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'world-wait'); WorldSource = "http://127.0.0.1:$($wwL.LocalEndpoint.Port)/" }
     New-Item -ItemType Directory -Path $wwSet.DataRoot -Force | Out-Null
+    # (Bug hunt 5) The time limit is 4 s, not 3: the wait starts at a failed try of 3 s, and a 3 s limit came back after
+    # 3,004 to 3,022 ms, so a timer firing a few ms early (it counts in steps of about 16 ms) left no wait and the check
+    # failed now and then. Whether the second call was left alone is told by the requests made and the wait kept, not by
+    # how long it took (on a loaded PC at Idle priority that is not a steady number).
     $wwSw = [System.Diagnostics.Stopwatch]::StartNew()
-    $ww1 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
-    $wwT1 = $wwSw.ElapsedMilliseconds; $wwSw.Restart()
-    $ww2 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
-    $wwT2 = $wwSw.ElapsedMilliseconds
+    $ww1 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 4
+    $wwT1 = $wwSw.ElapsedMilliseconds
+    $wwFailure = & (Get-Module Pantheon.Helper) { $script:WorldStateFailure }
+    $ww2 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 4
     $wwL.Stop()
     $wwAsked = @(Get-Content -LiteralPath (Join-Path $wwSet.DataRoot 'logs\requests.jsonl')).Count
     $wwSet.WorldSource = Join-Path $wwSet.DataRoot 'not-there.json'
     $ww3 = Update-PantheonWorldState -Settings $wwSet -TimeoutSec 3
     $wwAsked3 = @(Get-Content -LiteralPath (Join-Path $wwSet.DataRoot 'logs\requests.jsonl')).Count
     Test-Check 'Helper (2026-12-15): a world state source that does not answer is waited for once and then left alone for a while (another source is still tried); the wait is 20 times the failed try, none under 3 s, at most 10 min' {
-        -not $ww1.ok -and $wwT1 -ge 2500 -and -not $ww2.ok -and $wwT2 -lt 1500 -and $ww2.problem -and $ww2.problem -eq $ww1.problem -and $wwAsked -eq 1 -and -not $ww3.ok -and $wwAsked3 -eq 2 -and
+        -not $ww1.ok -and $wwT1 -ge 3500 -and $wwFailure -and [long]$wwFailure.waitMs -ge 60000 -and -not $ww2.ok -and $ww2.problem -and $ww2.problem -eq $ww1.problem -and $wwAsked -eq 1 -and -not $ww3.ok -and $wwAsked3 -eq 2 -and
         (Get-PantheonWorldStateWait -TookMs 2999) -eq 0 -and (Get-PantheonWorldStateWait -TookMs 3000) -eq 60000 -and (Get-PantheonWorldStateWait -TookMs 15000) -eq 300000 -and (Get-PantheonWorldStateWait -TookMs 100000) -eq 600000 }
     $rdLive = { param($kind, $outcome) @{ activity = @{ kind = $kind; state = 'playing'; outcome = $outcome } } }
     Test-Check 'Helper (2026-12-15): EE.log is read again for the session records every 30 s, during a mission only every 10 minutes (at once when it has an outcome); the checks'' own interval wins' {
@@ -9818,6 +9822,26 @@ $noted = & $mod { $script:EeSessionSameAs.Count }
         $sa = ($a.steps | ConvertTo-Json -Depth 6 -Compress); $sb = ($b.steps | ConvertTo-Json -Depth 6 -Compress)
         if ($sa -cne $sb) { throw 'the two runs differ' }
         @($a.steps).Count -eq 16 -and $a.taken -ge 4 -and $b.noted -eq 0 -and $a.noted -ge 4 -and @($a.steps | Where-Object { [int]$_.missions -ge 1 }).Count -ge 1 -and @($a.steps | Where-Object { -not $_.ok }).Count -eq 0 }
+
+    # (Bug hunt 5) The notes of files written again on a quiet ship are cleared at 400 to make room: the file written then
+    # is still noted as the same as the earliest of its run, whose digest was made, not as the file just before it.
+    Test-Check 'The reading on a quiet ship (bug hunt 5): when the notes are cleared to make room, the next file is still the same as the earliest of its run' {
+        & (Get-Module Pantheon.EeLog) {
+            $keepNotes = $script:EeSessionSameAs.Clone(); $keepLast = $script:EeSessionLastWrite.Clone()
+            try {
+                $script:EeSessionSameAs.Clear(); $script:EeSessionLastWrite.Clear()
+                $p = 'made-up\session.json'; $body = '"displayName":"MadeUpTenno","startedAt":1}'
+                $text = { param([long]$at) '{"source":"eelog","readAt":' + $at + ',' + $body }
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 1000)
+                $root = Get-PantheonEeTextBytesMark -Text (& $text 1000)
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 2000)
+                for ($i = 0; $script:EeSessionSameAs.Count -lt 400; $i++) { $script:EeSessionSameAs["made-up-$i"] = 'made-up' }
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 3000)
+                $third = Get-PantheonEeTextBytesMark -Text (& $text 3000)
+                $script:EeSessionSameAs.Count -eq 1 -and [string]$script:EeSessionSameAs[$third] -ceq $root
+            } finally { $script:EeSessionSameAs = $keepNotes; $script:EeSessionLastWrite = $keepLast }
+        }
+    }
 
     # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
     # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.

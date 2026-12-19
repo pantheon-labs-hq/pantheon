@@ -544,8 +544,12 @@
     const ps = { name: 'Phoenix Spirit', levelStats: [{ stats: ['<DT_FIRE_COLOR>Elemental Damage increased by |PERCENT|%.'] }] };
     const a = B.modCardModel(hc, 0, {}).lines.join(' '), b = B.statLines(ps, 0).join(' ');
     return !/\|/.test(a + b) && /grant \? Armor, stacking up to \?x/.test(a) && b === 'Elemental Damage increased by ?%.'
-      && B.deText('Press |LEFT_ATTACK| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
+      && B.deText('Press |PERCENT| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
   });
+  // (Bug hunt 5) A key DE names with the same markers is said in words, not "?": Sirius & Orion's Celestial Clash.
+  T('Blocks: an ability\'s keys (|LEFT_ATTACK|, |RIGHT_ATTACK|) are said in words, a number left out is still "?"', () =>
+    B.deText('|LEFT_ATTACK| Sirius attacks |RIGHT_ATTACK| Orion attacks') === '[Left click] Sirius attacks [Right click] Orion attacks'
+      && B.deText('Hold |MELEE| for |SECONDS|s') === 'Hold [Melee] for ?s');
   // (2026-12-19, display audit) A card pointed at inside a modal dialog (the slot picker) is drawn in the dialog: on the
   // page's body it was under the dialog's top layer and never seen.
   T('Blocks: a mod pointed at in a modal dialog grows into its open card inside the dialog, above it', () => {
@@ -558,5 +562,63 @@
       const f = document.querySelector('.card-float');
       return !!f && d.contains(f) && pantheonLayerOf(slot) === d && pantheonLayerOf(document.body.firstElementChild) === document.body;
     } finally { cardFloat.hide(); if (d.open && d.close) d.close(); d.remove(); }
+  });
+  // (Bug hunt 5) Thoth's filled grade letters were the page's light text on light fills (S at 1.1 : 1 in Quiet). Each
+  // letter, in every theme, against its own fill, as the browser works them out from the real style sheets.
+  T('Blocks: a grade letter and a filled pill read at 4.3 : 1 or more on their fills in every theme', () => new Promise((done, fail) => {
+    const f = document.createElement('iframe'); f.style.cssText = 'position:absolute;left:-9999px;width:200px;height:200px';
+    document.body.append(f);
+    const d = f.contentDocument;
+    d.open(); d.write('<!DOCTYPE html><html><head><link rel="stylesheet" href="' + new URL('../../app/css/themes.css', location.href) + '"><link rel="stylesheet" href="' + new URL('../../app/css/pantheon.css', location.href) + '"><link rel="stylesheet" href="' + new URL('../../app/css/parts.css', location.href) + '"></head><body></body></html>'); d.close();
+    const rgb = s => { const n = (String(s).match(/[\d.]+/g) || []).map(Number); return String(s).startsWith('color(') ? n.slice(0, 3).map(x => x * 255) : n.slice(0, 3); };
+    const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    f.onload = () => {
+      try {
+        const bad = [];
+        for (const theme of ['vitruvian', 'pantheon', 'nocturne', 'dune', 'tide', 'wash', 'quiet', 'y1999']) {
+          d.documentElement.setAttribute('data-theme', theme);
+          // (and the filled pills: bad, warn, fine)
+          for (const g of ['S', 'A', 'B', 'C', 'D', 'F', 'split', 'pill th-bad', 'pill th-warn', 'pill th-fine']) {
+            const s = d.createElement('span'); s.className = g.startsWith('pill') ? 'th-' + g : 'th-letter th-l-' + g; s.textContent = g; d.body.append(s);
+            const cs = f.contentWindow.getComputedStyle(s), r = ratio(rgb(cs.color), rgb(cs.backgroundColor));
+            if (!(r >= 4.3)) bad.push(theme + ' ' + g + ' ' + r.toFixed(2));
+            s.remove();
+          }
+        }
+        // the Spiral Forecast's "this week" and its dates, on a week and on this week
+        for (const now of ['', ' now']) {
+          const w = d.createElement('div'); w.className = 'sf-week' + now; const s = d.createElement('span'); s.className = 'sf-when'; s.textContent = 'this week'; w.append(s); d.body.append(w);
+          const r = ratio(rgb(f.contentWindow.getComputedStyle(s).color), rgb(f.contentWindow.getComputedStyle(w).backgroundColor));
+          if (!(r >= 4.5)) bad.push('Spiral date' + now + ' ' + r.toFixed(2));
+          w.remove();
+        }
+        f.remove();
+        if (bad.length) fail(new Error(bad.join(', '))); else done(true);
+      } catch (e) { f.remove(); fail(e); }
+    };
+  }));
+  // (Bug hunt 5) Kairos's empty circle (a world with no share) is as big as the 64 px ring beside it, so its name
+  // and state are not 8 px higher than the others in the row.
+  T('Kairos: the empty circle beside a 64 px ring is 64 px too', () => {
+    const rd = p => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + p, false); x.send(); return x.responseText; };
+    const js = rd('/js/kairos.js'), css = rd('/css/pantheon.css');
+    return /el\('span', \{ class: 'clock-dial-none clock-dial-64'[^\n]*scoreRing\([^\n]*size: 64/.test(js) && /\.clock-dial-none\.clock-dial-64 \{ width: 64px; height: 64px; \}/.test(css);
+  });
+  // (Bug hunt 5) An Archimedea tip anchored by its bottom (the reward tip) and moved down into the stage keeps its
+  // height: with its top set and its bottom still set it stretched instead.
+  T('Archimedea: a tip anchored by its bottom is moved, not stretched, to lie inside the stage', () => {
+    const rd = p => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + p, false); x.send(); return x.responseText.replace(/\r\n/g, '\n'); };
+    const src = rd('/js/archimedea.js'), at = src.indexOf('function arTipKeep(');
+    const arTipKeep = new Function(src.slice(at, src.indexOf('\n}\n', at) + 3) + '\nreturn arTipKeep;')();
+    const stage = document.createElement('div'); stage.style.cssText = 'position:absolute;left:0;top:0;width:1920px;height:1080px;';
+    const tip = document.createElement('div'); tip.style.cssText = 'position:absolute;left:100px;bottom:1000px;width:300px;';
+    const body = document.createElement('div'); body.style.height = '200px'; tip.append(body); stage.append(tip);
+    const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:-99999px;top:0;width:1920px;height:1080px;overflow:hidden;'; host.append(stage); document.body.append(host);
+    try {
+      arTipKeep(stage, tip);
+      const r = tip.getBoundingClientRect(), s = stage.getBoundingClientRect();
+      return Math.round(r.height) === 200 && Math.round(r.top - s.top) === 8;
+    } finally { host.remove(); }
   });
 })(window.PantheonTest);

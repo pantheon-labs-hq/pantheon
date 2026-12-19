@@ -1087,6 +1087,7 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 .clock-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--tab-radius); }
 .clock-card .clock-dial, .clock-dial-none { flex: none; width: 56px; height: 56px; }
 .clock-dial-none { border: 2px dashed var(--line); border-radius: 50%; opacity: 0.5; }
+.clock-dial-none.clock-dial-64 { width: 64px; height: 64px; }
 .clock-where { font-size: var(--fs-0); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
 .clock-state { font-size: 1.15em; font-weight: 600; color: var(--accent); }
 /* Norns's timeline at a glance. */
@@ -1758,7 +1759,7 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-item.have { background: #d4d5d4; border-color: #fbfbfa #8d8d8b #8d8d8b #fbfbfa; opacity: .6; }
 .pom-stage .sf-item-pic { width: 24px; height: 24px; object-fit: contain; image-rendering: auto; }
 .sf-unknown { color: #555; font-size: 14px; }
-.sf-when { position: absolute; right: 8px; top: 5px; font-size: 14px; color: #666; }
+.sf-when { position: absolute; right: 8px; top: 5px; font-size: 14px; color: #555; }   /* (bug hunt 5) #666 was 4.5 : 1 on a week, 4.2 on this week */
 .sf-week.now { background: #d3e0d8; }
 
 /* ---------- the day: a 24-hour circle and the Spirals' first rolls ---------- */

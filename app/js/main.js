@@ -655,7 +655,8 @@ async function apiKeptAsk(path) {
   const headers = { 'X-Pantheon-Token': TOKEN };
   if (had) headers['If-None-Match'] = had.tag;
   const answer = await fetch(path, { headers, cache: 'no-store' });
-  if (answer.status === 304 && had) return had.value;
+  // (bug hunt 5) a copy met again goes to the back, so the ones in use are the last to go when room is made
+  if (answer.status === 304 && had) { apiKeptCopies.delete(path); apiKeptCopies.set(path, had); return had.value; }
   if (!answer.ok && answer.status !== 202) throw new Error('HTTP ' + answer.status);
   const value = await answer.json();
   const tag = answer.headers.get('ETag');
@@ -2045,15 +2046,30 @@ function spanLabel(ms) { if (ms == null) return '—'; const m = ms / 60000; ret
 const playPlacesKept = new Map();   // startedAt -> { readAt, acts }
 // Its missions come as `missionCount` (an older helper sends the missions themselves).
 function playMissionCount(sess) { return sess.missionCount != null ? Number(sess.missionCount) : (sess.missions || []).length; }
+// (bug hunt 5) A request on its way is shared only for the same reading of the session: one asked before a reading
+// landed is let finish and kept under its own reading, then the newer is asked for (it was kept under the newer one,
+// so its old rows stayed until the session was read again). Asked as a plain request: kept among the page's copies
+// (apiKept) every box opened pushed out the play sessions' and the ledger's, which were then taken whole again.
+const playPlacesAsking = new Map();   // startedAt -> { readAt, p }
 async function playPlacesOf(sess) {
   const had = playPlacesKept.get(sess.startedAt);
   if (had && had.readAt === sess.readAt) return had.acts;
-  const meta = currentAccountMeta();
-  const got = await apiKept('/api/eelog/places?session=' + encodeURIComponent(sess.startedAt) + (meta ? '&key=' + meta.key : ''));
-  const acts = (got && got.activities) || [];
-  playPlacesKept.set(sess.startedAt, { readAt: sess.readAt, acts });
-  if (playPlacesKept.size > 12) playPlacesKept.delete(playPlacesKept.keys().next().value);
-  return acts;
+  const going = playPlacesAsking.get(sess.startedAt);
+  if (going) {
+    if (going.readAt === sess.readAt) return going.p;
+    try { await going.p; } catch (e) { /* asked again below */ }
+    return playPlacesOf(sess);
+  }
+  const meta = currentAccountMeta(), startedAt = sess.startedAt, readAt = sess.readAt;
+  const now = { readAt, p: null };
+  now.p = api('/api/eelog/places?session=' + encodeURIComponent(startedAt) + (meta ? '&key=' + meta.key : '')).then(got => {
+    const acts = (got && got.activities) || [];
+    playPlacesKept.delete(startedAt); playPlacesKept.set(startedAt, { readAt, acts });
+    if (playPlacesKept.size > 12) playPlacesKept.delete(playPlacesKept.keys().next().value);
+    return acts;
+  }).finally(() => { if (playPlacesAsking.get(startedAt) === now) playPlacesAsking.delete(startedAt); });
+  playPlacesAsking.set(startedAt, now);
+  return now.p;
 }
 function playPlacesTable(acts) {
   // (The game's own screen names stay on a hover: they are internal names, s38.)
@@ -2072,7 +2088,15 @@ function playPlacesBox(sess) {
   // (a redraw after a reading shows the rows it had until the new ones come, not "Loading" each ten seconds)
   const had = playPlacesKept.get(sess.startedAt);
   const body = el('div', {}, had ? playPlacesTable(had.acts) : el('p', { class: 'dim' }, 'Loading the places\u2026'));
-  const fill = () => playPlacesOf(sess).then(acts => body.replaceChildren(playPlacesTable(acts))).catch(() => body.replaceChildren(el('p', { class: 'dim' }, 'Couldn\'t load the places. Close and open again to try again.')));
+  // (bug hunt 5) Asked for once a box, and not at all when the rows shown are this reading's: an open box built its
+  // table two or three times on every redraw (from the copy, again from the same copy, again on its toggle event).
+  let asked = !!(had && had.readAt === sess.readAt);
+  const fill = () => {
+    if (asked) return;
+    asked = true;
+    playPlacesOf(sess).then(acts => body.replaceChildren(playPlacesTable(acts)))
+      .catch(() => { asked = false; body.replaceChildren(el('p', { class: 'dim' }, 'Couldn\'t load the places. Close and open again to try again.')); });
+  };
   const box = plainDetails('play.places.' + sess.startedAt, n + (n === 1 ? ' place' : ' places'), body);
   box.addEventListener('toggle', () => { if (box.open) fill(); });
   if (box.open) fill();

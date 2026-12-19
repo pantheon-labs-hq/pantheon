@@ -69,7 +69,8 @@ function foundryScreen(redraw) {
     // (2026-12-19, page speed) Drawn 40 cards at a time as the list is scrolled (growList, dom.js), every one reachable;
     // before, the first 200 were drawn at once (some 7,000 elements and 130 pictures).
     list.replaceChildren();
-    if (shown.length) growList(list, shown, foundryCard, { first: 40, step: 40 }); else list.append(el('p', { class: 'gsf-none' }, 'Nothing here.'));
+    // (bug hunt 5) the same tab, sort and words drawn again (the page redrawn) keep as many as were shown
+    if (shown.length) growList(list, shown, foundryCard, { first: 40, step: 40, keep: 'foundry|' + s.tab + '|' + s.sort + '|' + s.words }); else list.append(el('p', { class: 'gsf-none' }, 'Nothing here.'));
   };
   // While something is being built the game puts one more tab first, IN PROGRESS (read in the game, s57).
   const busy = all.some(c => c.state === 'building' || c.state === 'claim');

@@ -3704,9 +3704,11 @@ function Set-PantheonEeSessionSameAs {
         $rest = Get-PantheonEeTextMark -Text ('{"source":"eelog","readAt":,' + $Json.Substring($m.Length))
         $last = $script:EeSessionLastWrite[$Path]
         if ($last -and [string]$last.rest -ceq $rest -and [string]$last.file -cne $fileMark) {
-            if ($script:EeSessionSameAs.Count -ge 400) { $script:EeSessionSameAs.Clear() }
-            # the earliest file of the run of such writes: the one whose digest was made
+            # the earliest file of the run of such writes: the one whose digest was made. (Bug hunt 5) Found before the
+            # notes are cleared to make room: found after, it was the file before this one, whose digest was never kept
+            # under its own mark, so the next reading of a quiet ship made the whole digest again every 400 notes.
             $root = $script:EeSessionSameAs[[string]$last.file]; if (-not $root) { $root = [string]$last.file }
+            if ($script:EeSessionSameAs.Count -ge 400) { $script:EeSessionSameAs.Clear() }
             $script:EeSessionSameAs[$fileMark] = $root
         }
         if ($script:EeSessionLastWrite.Count -ge 200) { $script:EeSessionLastWrite.Clear() }
