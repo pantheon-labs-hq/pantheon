@@ -6,8 +6,11 @@
 
   const MIN_W = 360, MIN_H = 220, CASCADE = 28;
   const WALLPAPERS = ['theme', 'hill', 'grid', 'stars', 'none'];
-  // The pages on the desktop at first: Home, the top row's pages, Muninn and Settings.
-  const PINNED = ['home', 'hephaestus', 'athena', 'ganesha', 'kairos', 'lachesis', 'ebisu', 'muninn', 'settings'];
+  // The pages on the desktop at first: Home, the top row's pages, Muninn, the site browser and Settings.
+  const PINNED = ['home', 'hephaestus', 'athena', 'ganesha', 'kairos', 'lachesis', 'ebisu', 'muninn', 'sites', 'settings'];
+  // (2026-12-19) Pages added after a desktop was saved, put on it once as an icon (the site browser, asked for "a desktop
+  // icon"). A page in this list that the player takes off stays off: the layout remembers it was offered.
+  const OFFERED = ['sites'];
 
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
   const okId = id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(id);
@@ -133,9 +136,11 @@
     const stack = (Array.isArray(s.stack) ? s.stack : []).filter((id, i, a) => windows[id] && a.indexOf(id) === i);
     for (const id of Object.keys(windows)) if (stack.indexOf(id) < 0) stack.unshift(id);
     const pinned = Array.isArray(s.pinned) ? s.pinned.filter((id, i, a) => known(id) && a.indexOf(id) === i).slice(0, 60) : PINNED.filter(known);
+    const offered = Array.isArray(s.offered) ? s.offered.filter(okId) : [];
+    if (Array.isArray(s.pinned)) for (const id of OFFERED) if (offered.indexOf(id) < 0 && known(id) && pinned.indexOf(id) < 0 && pinned.length < 60) pinned.push(id);
     const bar = pinList(s.bar, known);
     return {
-      windows, stack, pinned, bar,
+      windows, stack, pinned, bar, offered: OFFERED.filter(id => known(id) || offered.indexOf(id) >= 0),
       wallpaper: WALLPAPERS.indexOf(s.wallpaper) >= 0 ? s.wallpaper : 'theme',
       clock24: s.clock24 === true,
       taskbarTop: s.taskbarTop === true,
@@ -161,7 +166,7 @@
   function save(d) {
     const windows = {};
     for (const [id, w] of Object.entries(d.windows || {})) windows[id] = Object.assign({ x: Math.round(w.x), y: Math.round(w.y), w: Math.round(w.w), h: Math.round(w.h) }, w.min ? { min: true } : {}, w.max ? { max: true } : {});
-    return JSON.stringify({ windows, stack: d.stack, pinned: d.pinned, bar: d.bar || [], wallpaper: d.wallpaper, clock24: d.clock24, taskbarTop: d.taskbarTop, toDo: d.toDo, opened: true });
+    return JSON.stringify({ windows, stack: d.stack, pinned: d.pinned, bar: d.bar || [], offered: d.offered || [], wallpaper: d.wallpaper, clock24: d.clock24, taskbarTop: d.taskbarTop, toDo: d.toDo, opened: true });
   }
 
   // The clock: "21:05" or "9:05 PM"; the day and weekly resets (00:00 UTC; Monday for the week) in local time.
@@ -187,5 +192,5 @@
     return weeks;
   }
 
-  global.PantheonDesktop = { MIN_W, MIN_H, MIN_BY_PAGE, ZONE, CURSORS, WALLPAPERS, PINNED, BAR_MAX, barPin, minFor, clamp, settle, fit, fits, handles, edgeAt, resize, place, snap, toFront, cycle, clean, save, clockText, resets, month };
+  global.PantheonDesktop = { MIN_W, MIN_H, MIN_BY_PAGE, ZONE, CURSORS, WALLPAPERS, PINNED, OFFERED, BAR_MAX, barPin, minFor, clamp, settle, fit, fits, handles, edgeAt, resize, place, snap, toFront, cycle, clean, save, clockText, resets, month };
 })(typeof window !== 'undefined' ? window : globalThis);

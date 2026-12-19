@@ -57,6 +57,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.UpdaterPanel.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overlay.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Trail.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1') -Force   # (2026-12-19) the site browser: a locked-down browser of the player's sites
 
 $script:PantheonVersion = '0.1.87'
 $script:MaxBodyBytes = 1048576
@@ -673,7 +674,9 @@ function Get-PantheonUserSettings {
         layout = 'desktop'; desktop = ''
         # (Plan 57) Home's widgets: their order, sizes and which are hidden, as the page saves them (JSON text, cleaned by
         # the page on read).
-        home = '' }
+        home = ''
+        # (2026-12-19, the owner: "editable list, keep logins") The site browser's sites, { name; url } each.
+        siteBrowser = @(Get-PantheonSiteDefaults) }
     $path = Join-Path $Settings.ConfigRoot 'settings.json'
     if (Test-Path -LiteralPath $path) {
         try {
@@ -713,6 +716,7 @@ function Get-PantheonUserSettings {
             if ($null -ne $saved.PSObject.Properties['textSize'] -and [string]$saved.textSize -match '^\d{2,3}$' -and [int]$saved.textSize -ge 50 -and [int]$saved.textSize -le 300) { $result.textSize = [int]$saved.textSize }
             if ($null -ne $saved.PSObject.Properties['invigorationName'] -and $saved.invigorationName -is [string]) { $result.invigorationName = (ConvertTo-PantheonInvigorationName -Value $saved.invigorationName) }
             if ($null -ne $saved.PSObject.Properties['boosters']) { $own = ConvertTo-PantheonBoosters -Value $saved.boosters; if ($own.ok) { $result.boosters = @($own.list) } }
+            if ($null -ne $saved.PSObject.Properties['siteBrowser']) { $sites = ConvertTo-PantheonSiteList -Value $saved.siteBrowser; if ($sites.ok) { $result.siteBrowser = @($sites.list) } }
         } catch { }
     }
     return $result
@@ -2830,11 +2834,18 @@ function Invoke-PantheonApi {
                         if (-not $own.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Boosters are a list of at most ten, each with a known kind, a start and an end' }; return }
                         $changes.boosters = @($own.list)
                     }
+                    'siteBrowser' {
+                        # (2026-12-19) The site browser's list, the whole list each time (add, remove, reorder, restore defaults).
+                        $sites = ConvertTo-PantheonSiteList -Value $p.Value
+                        if (-not $sites.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $sites.error }; return }
+                        $changes.siteBrowser = @($sites.list)
+                    }
                     default { Send-PantheonJson -Response $response -Status 400 -Data @{ error = "Unknown setting '$($p.Name)'" }; return }
                 }
             }
             Save-PantheonUserSettings -Settings $State.Settings -Changes $changes
             if ($changes.ContainsKey('icon')) { Set-PantheonIconEverywhere -State $State -Style $changes.icon }
+            if ($changes.ContainsKey('siteBrowser')) { Update-PantheonSiteBrowserSites -State $State -Sites $changes.siteBrowser }
             if ($State.Window) {
                 # Plan 25: the open window follows the close rule and the text size at once.
                 $after = Get-PantheonUserSettings -Settings $State.Settings
@@ -2842,6 +2853,27 @@ function Invoke-PantheonApi {
                 $State.Window.Box.Zoom = [int]$after.textSize
             }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ settings = (Get-PantheonUserSettings -Settings $State.Settings); window = (Get-PantheonWindowStatus -State $State) })
+        }
+        '/api/sitebrowser' {
+            # (2026-12-19) The site browser: its list, the owner's defaults, and whether its window is open or can open.
+            if ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ sites = @((Get-PantheonUserSettings -Settings $State.Settings).siteBrowser); defaults = @(Get-PantheonSiteDefaults); status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/open' {
+            # Opens the window, or brings it to the front (with { url } in a new tab: a listed site only). Tests: opens nothing.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 8192 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $askUrl = Get-PantheonBodyField -Body $body -Name 'url'
+            if ($null -ne $askUrl -and $askUrl -isnot [string]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'The address is text' }; return }
+            $user = Get-PantheonUserSettings -Settings $State.Settings
+            $opened = Invoke-PantheonSiteBrowserOpen -State $State -Sites $user.siteBrowser -Url ([string]$askUrl) -IconPath (Get-PantheonIconPath -Settings $State.Settings -Style $user.icon)
+            Send-PantheonJson -Response $response -Status $(if ($opened.ok) { 200 } else { 400 }) -Data ([ordered]@{ ok = $opened.ok; action = $opened.action; dry = $opened.dry; error = $opened.error; status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/signout' {
+            # "Sign out of all sites": the site browser's cookies and saved site data are cleared.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $cleared = Clear-PantheonSiteBrowserData -State $State
+            Send-PantheonJson -Response $response -Status $(if ($cleared.ok) { 200 } else { 409 }) -Data $cleared
         }
         '/api/shortcuts' {
             # Session 6: GET says which shortcuts exist; POST makes the Desktop and Start menu ones (again).
@@ -4248,6 +4280,7 @@ function Start-PantheonHelper {
         # Plan 25: Pantheon's own window; how this start opened ('window', 'browser', 'none') and why; a named
         # Windows event a second start sets to bring the running Pantheon to the front; how often that was asked.
         Window      = $null
+        SiteBrowser = $null; SiteBrowserProblem = ''; SiteBrowserAsks = [pscustomobject]@{ count = 0; at = [long]0; last = '' }   # (2026-12-19) Pantheon.SiteBrowser.psm1
         WindowPlan  = [ordered]@{ mode = 'none'; why = '' }
         WindowShows = 0
         ShowEvent   = $null
@@ -4352,6 +4385,7 @@ function Start-PantheonHelper {
                 if ($state.Tray) { try { Update-PantheonTrayState -State $state } catch { Write-Host "Tray: $($_.Exception.Message)" } }
                 Add-PantheonPerf -State $state -Name 'tray' -Watch $sw
                 try { Update-PantheonWindowState -State $state } catch { Write-Host "Window: $($_.Exception.Message)" }
+                try { Update-PantheonSiteBrowserState -State $state } catch { Write-Host "Site browser: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'window' -Watch $sw
             }
             if (-not $pending.IsCompleted) { break }
@@ -4400,6 +4434,7 @@ function Start-PantheonHelper {
         if ($state.CephalonTurn) { try { if (-not $state.CephalonTurn.Handle.IsCompleted) { $state.CephalonTurn.Shell.Stop() }; $state.CephalonTurn.Shell.Dispose() } catch { } }
         if ($state.CephalonTest) { try { if (-not $state.CephalonTest.Handle.IsCompleted) { $state.CephalonTest.Shell.Stop() }; $state.CephalonTest.Shell.Dispose() } catch { } }
         if ($state.Window) { try { Stop-PantheonWindow -Window $state.Window } catch { }; try { [void](Save-PantheonWindowPlace -Settings $state.Settings -Place $state.Window.Box.Place) } catch { } }
+        if ($state.SiteBrowser) { try { Stop-PantheonSiteBrowser -Browser $state.SiteBrowser } catch { } }
         if ($state.ShowEvent) { try { $state.ShowEvent.Close() } catch { } }
         if ($state.Tray) { try { Stop-PantheonTray -Tray $state.Tray } catch { } }
         if ($state.UpdaterPanel) { try { Stop-PantheonUpdaterPanel -Panel $state.UpdaterPanel } catch { } }

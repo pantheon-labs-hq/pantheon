@@ -38,6 +38,8 @@
     { id: 'reference', name: 'Reference', pages: [
       { id: 'mimir', menu: 'Look up', name: 'Mímir', job: 'Look up an item', does: 'Look up any item', words: 'mimir knowledge search item drops enemies abilities game data patch almanac' },
       { id: 'hermes', menu: 'Sources', name: 'Hermes', job: 'Data sources', does: 'Where the data comes from', words: 'connections sources wiki out of date' },
+      // (2026-12-19) Asked: a browser "locked down to certain websites". The page opens its own window (site-browser.js).
+      { id: 'sites', menu: 'Websites', name: 'Iris', job: 'Warframe websites', does: 'Warframe websites in a browser of their own', words: 'browser web sites websites internet bookmarks forums wiki market overframe steamdb tabs' },
       { id: 'settings', menu: 'Settings', name: 'Settings', job: '', does: 'Themes, switches, updates', words: 'theme text size window updates phone warframe updates about' }
     ] }
   ];
@@ -199,7 +201,7 @@
       { id: 'look', label: 'Look', words: 'look theme motion performance' },
       { id: 'desktop', label: 'Desktop', words: 'desktop layout pages windows taskbar start menu wallpaper clock notifications to do pin icons' },
       { id: 'window', label: 'Window', words: 'window text size' },
-      { id: 'data', label: 'Data and sites', words: 'data sites wiki trade prices' },
+      { id: 'data', label: 'Data and sites', words: 'data sites wiki trade prices site browser websites sign out' },
       { id: 'updates', label: 'Warframe updates', words: 'warframe updates' },
       { id: 'ai', label: 'Local AI', words: 'ai cephalon metis model' },
       { id: 'update', label: 'Update', words: 'pantheon update version' },
