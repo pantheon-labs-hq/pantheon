@@ -459,4 +459,26 @@
       return true;
     } finally { made.forEach(n => n.remove()); }
   });
+
+  // Muninn's Focus tab (bug hunt 4, its review). With no Focus yet it said only "Focus: none"; with Focus it showed
+  // the Overview's chart again and nothing of the unlocked ways, which (with each school's tree and the plan) are on
+  // Hephaestus's Operator and Amp tab. It says why when empty, and points there, opening that tab even when
+  // Hephaestus is already drawn on another (show() keeps a drawn page as it is).
+  T('Muninn\'s Focus tab says why it is empty and opens Hephaestus\'s Operator tab', () => {
+    const src = read('/js/main.js'), problems = [];
+    if (!/'data-focus-none': '1' \}, 'No Focus school yet\. The Operator chooses one at the end of The Second Dream quest/.test(src)) problems.push('no words when empty');
+    if (!/'data-focus-trees': '1' \}/.test(src) || !/onclick: muninnFocusToForge \}, 'Hephaestus\\'s Operator and Amp tab'\)/.test(src)) problems.push('no way to the trees');
+    const at = src.indexOf('function muninnFocusToForge('), fn = src.slice(at, src.indexOf('\n}', at) + 2);
+    const run = drawsOnShow => {
+      const st = { tab: null, current: 'muninn' }, calls = [];
+      new Function('show', 'redrawForge', 'st', fn.replace(/forgeOpenTab/g, 'st.tab').replace(/\bcurrent\b/g, 'st.current') + '\nmuninnFocusToForge();')(
+        id => { calls.push('show:' + id); st.current = id; if (drawsOnShow) { calls.push('drawn on ' + st.tab); st.tab = null; } },
+        () => { calls.push('redraw on ' + st.tab); st.tab = null; }, st);
+      return calls.join(', ');
+    };
+    if (run(true) !== 'show:hephaestus, drawn on operator') problems.push('not drawn yet: ' + run(true));
+    if (run(false) !== 'show:hephaestus, redraw on operator') problems.push('drawn already: ' + run(false));
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
