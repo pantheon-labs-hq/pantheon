@@ -30,7 +30,13 @@ $script:LogWatchExampleChars = 300
 # (Save-PantheonLogWatchAtStop).
 $script:LogWatchSaveMs = 600000           # types.json and lexicon.json are written at most every 10 minutes
 $script:LogWatchCoverageMs = 600000       # a coverage line in the feed every 10 minutes while lines come
-$script:LogWatchLinesPerLook = 1500   # lines sorted a look (twice a second), so catching up never holds the helper long. (2026-12-18, wave C) 4000 took 4 to 5 s a look while catching up on a 13 MB log (made-up): every request waited that long, for minutes after a start; with the catalog looked up once per type and 1500 lines, under a second
+$script:LogWatchSliceLines = 100    # (2026-12-19, the look waits) sorted in slices of this many, a request waiting stopping the look between two
+# (before 2026-12-19: $script:LogWatchLinesPerLook = 1500) lines sorted a look (twice a second), so catching up never holds the helper long. (2026-12-18, wave C) 4000 took 4 to 5 s a look while catching up on a 13 MB log (made-up): every request waited that long, for minutes after a start; with the catalog looked up once per type and 1500 lines, under a second
+# (2026-12-19, the look waits) A look now sorts for up to this long (in slices, a request waiting stopping it at once) and
+# at most 20,000 lines: the steps for each line are C# now (a 1500-line look took 0.4-0.5 s, now 0.06-0.11), and with
+# 1500 a look a 30 MB log took the watcher about 8 minutes to catch up on after a start.
+$script:LogWatchLinesPerLook = 20000
+$script:LogWatchLookMs = 500
 $script:LogWatchFeedMaxBytes = 5MB        # then the feed is moved to feed.1.jsonl and a new one started
 $script:LogWatchSituationBefore = 40      # lines (not noise) kept before a moment
 $script:LogWatchSituationAfter = 20       # and after it
@@ -57,6 +63,10 @@ $script:LogWatchNotEnemies = '^(ZanukaPet|VoidClone\w*|BryskoHound|\w*HoundPicku
 
 # The page's own rule for creatures that are not enemies (app\js\engine\enemies.js).
 $script:LogWatchPageNotEnemy = $null
+# (2026-12-19, the look waits) The term rules as two lists, for Pantheon.LogWatchNames::Terms.
+$script:LogWatchTermCats = [string[]]@($script:LogWatchTermRules | ForEach-Object { $_.cat })
+$script:LogWatchTermPatterns = [string[]]@($script:LogWatchTermRules | ForEach-Object { $_.rx })
+$script:LogWatchInPs = $false   # (2026-12-19) the suite's switch: the per-line steps as PowerShell wrote them, to compare
 # Words the name lines can carry that are not players' names.
 $script:LogWatchNotNames = @('Player', 'player', 'None', 'none', 'null', 'NULL', 'Host', 'host', 'Client', 'client')
 try {
@@ -101,6 +111,71 @@ namespace Pantheon {
                 t = rx.Replace(t, "<player>");
             }
             return t;
+        }
+
+        // (2026-12-19, the look waits) ConvertTo-PantheonLogWatchType's steps, the same patterns in the same order (a
+        // PowerShell -match ignores case; [regex]::Replace and ::Match do not): 0.27 ms a line there, a few us here.
+        static readonly Regex TimeRx = new Regex(@"^\s*!?\d+\.\d+\s+");
+        static readonly Regex SpaceRx = new Regex(@"^\s", RegexOptions.IgnoreCase);
+        static readonly Regex KeyRx = new Regex(@"^\s+([A-Za-z_][\w.]*)\s*=");
+        static readonly Regex PingRx = new Regex(@"(ping from \d+ \()[^)]*?( - )");
+        static readonly Regex HostRx = new Regex(@"(\(host: \S+, )[^,]+");
+        static readonly Regex PathRx = new Regex(@"(/Lotus/[^/\s""']+/[^/\s""']+)/[^\s,;)""'\]]*");
+        static readonly Regex GuidRx = new Regex(@"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b");
+        static readonly Regex HexRx = new Regex(@"0x[0-9A-Fa-f]+");
+        static readonly Regex IdRx = new Regex(@"\b[0-9a-f]{24}\b");
+        static readonly Regex NumRx = new Regex(@"-?\d+(?:[.,:]\d+)*");
+        public static string TypeOf(string line, string[] names, string[] notNames)
+        {
+            string t = TimeRx.Replace((line ?? "").TrimEnd(), "");
+            if (SpaceRx.IsMatch(t))
+            {
+                var m = KeyRx.Match(t);
+                if (m.Success) return "  " + m.Groups[1].Value + "=*";
+                t = "  " + t.Trim();
+            }
+            t = Replace(t, names, notNames);
+            t = PingRx.Replace(t, "$1<player>$2");
+            t = HostRx.Replace(t, "$1<player>");
+            t = PathRx.Replace(t, "$1/~");
+            t = GuidRx.Replace(t, "<guid>");
+            t = HexRx.Replace(t, "<hex>");
+            t = IdRx.Replace(t, "<id>");
+            t = NumRx.Replace(t, "#");
+            if (t.Length > 180) t = t.Substring(0, 180) + "...";
+            return t;
+        }
+
+        // Add-PantheonLogWatchTerms's matches: the script that wrote the line ('' for none), then each rule's terms in
+        // order as category, term pairs (terms under 3 letters left out, as there).
+        static readonly Regex ScriptRx = new Regex(@"\b([A-Za-z]\w+)\.lua:");
+        static readonly Dictionary<string, Regex> ruleRx = new Dictionary<string, Regex>(StringComparer.Ordinal);
+        public static string[] Terms(string line, string[] cats, string[] patterns)
+        {
+            line = line ?? "";
+            var o = new List<string>();
+            var sm = ScriptRx.Match(line);
+            o.Add(sm.Success ? sm.Groups[1].Value : "");
+            for (int i = 0; i < patterns.Length; i++)
+            {
+                Regex rx;
+                lock (ruleRx) { if (!ruleRx.TryGetValue(patterns[i], out rx)) { rx = new Regex(patterns[i]); ruleRx[patterns[i]] = rx; } }
+                foreach (Match m in rx.Matches(line))
+                {
+                    string term = m.Groups["t"].Value;
+                    if (string.IsNullOrEmpty(term) || term.Length < 3) continue;
+                    o.Add(cats[i]); o.Add(term);
+                }
+            }
+            return o.ToArray();
+        }
+
+        // Whether Update-PantheonLogWatchContext can take anything from a line: each of its patterns needs "Node",
+        // "Mission name: " (both as written: [regex]::Match keeps case) or a line that starts with a space.
+        public static bool MayGiveContext(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return false;
+            return line.IndexOf("Node", StringComparison.Ordinal) >= 0 || line.IndexOf("Mission name: ", StringComparison.Ordinal) >= 0 || SpaceRx.IsMatch(line);
         }
     }
 
@@ -171,6 +246,15 @@ namespace Pantheon {
     $script:LogWatchNamesType = [Pantheon.LogWatchNames]
 }
 
+$script:ArrivalType = $null
+$script:WaitingProbe = $null
+function Test-PantheonLogWatchRequestWaiting {
+    # (2026-12-19, the look waits) Whether the helper's listener holds a request not taken yet (helper\PantheonClock.cs).
+    if ($script:WaitingProbe) { return [bool](& $script:WaitingProbe) }   # (the suite's: a request said to wait)
+    if (-not $script:ArrivalType) { $script:ArrivalType = 'Pantheon.Arrival' -as [type]; if (-not $script:ArrivalType) { return $false } }
+    return [bool]$script:ArrivalType::Waiting
+}
+
 function New-PantheonLogWatchQueue {
     # (2026-12-18, helper memory) The queue of lines from the live reader to the watcher (Pantheon.LineQueue: Add,
     # AddRange, Count, Take), kept as UTF-8.
@@ -182,6 +266,10 @@ function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
     # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
     param([string]$Line, [string[]]$Names)
+    # (2026-12-19, the look waits) Made by Pantheon.LogWatchNames::TypeOf, these steps written in C#; the steps below
+    # are kept as they were, for the suite to compare the two ($script:LogWatchInPs takes them).
+    Initialize-PantheonLogWatchNames
+    if (-not $script:LogWatchInPs) { return $script:LogWatchNamesType::TypeOf($Line, $Names, [string[]]$script:LogWatchNotNames) }
     $t = [regex]::Replace($Line.TrimEnd(), '^\s*!?\d+\.\d+\s+', '')
     if ($t -match '^\s') {
         $m = [regex]::Match($t, '^\s+([A-Za-z_][\w.]*)\s*=')
@@ -282,15 +370,23 @@ function Add-PantheonLogWatchFeed {
 function Add-PantheonLogWatchLines {
     # Sorts each line by its type. A type is sorted once, from the first line of it seen (a rule, the catalog, or unknown);
     # a type the live rules only miss is sorted again from each new line until one is read.
-    param($Watch, [string[]]$Lines, [long]$NowMs, [string[]]$Names)
+    # (2026-12-19, the look waits) With -NewTypes the new kinds are added to that list and fed by the caller once its
+    # slices are done (Add-PantheonLogWatchNewTypes), as one batch of lines fed them.
+    param($Watch, [string[]]$Lines, [long]$NowMs, [string[]]$Names, [System.Collections.ArrayList]$NewTypes)
     if (-not $Watch.Contains('names')) { $Watch.names = @{} }
     # (2026-12-18, wave C) What the catalog says of each type, looked up once per type: the lookup goes through the whole
     # catalog (600 entries, 0.9 ms), and a type nothing reads was looked up again at each of its lines, so catching up on
     # a long log took 4 s a look. Kept for the catalog it was looked up in.
     if (-not $Watch.Contains('catalogOf') -or -not [object]::ReferenceEquals($Watch['catalogFor'], $Watch.catalog)) { $Watch['catalogOf'] = @{}; $Watch['catalogFor'] = $Watch.catalog }
     $catalogOf = $Watch['catalogOf']
-    $newTypes = New-Object System.Collections.ArrayList
+    # (a name's case does not count: $newTypes is $NewTypes, so whether one was given is kept apart)
+    $feedHere = $null -eq $NewTypes
+    if ($feedHere) { $NewTypes = New-Object System.Collections.ArrayList }
+    $newTypes = $NewTypes
     $all = $null; $allCount = -1
+    # (2026-12-19, the look waits) The C# steps called here, not through the functions (a call costs more than they do).
+    Initialize-PantheonLogWatchNames
+    $nt = $script:LogWatchNamesType; $notNames = [string[]]$script:LogWatchNotNames; $inPs = [bool]$script:LogWatchInPs
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
         # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
@@ -300,8 +396,8 @@ function Add-PantheonLogWatchLines {
             if ($who.Length -ge 3 -and -not $Watch.names.ContainsKey($who)) { $Watch.names[$who] = $true }
         }
         # (2026-12-18, helper memory) Made again only when a name was learnt, not at every line.
-        if ($Watch.names.Count -ne $allCount) { $all = @($Names) + @($Watch.names.Keys); $allCount = $Watch.names.Count }
-        $t = ConvertTo-PantheonLogWatchType -Line $line -Names $all
+        if ($Watch.names.Count -ne $allCount) { $all = [string[]](@($Names) + @($Watch.names.Keys)); $allCount = $Watch.names.Count }
+        $t = $(if ($inPs) { ConvertTo-PantheonLogWatchType -Line $line -Names $all } else { $nt::TypeOf($line, $all, $notNames) })
         $e = $Watch.types[$t]
         if (-not $e) {
             if ($Watch.types.Count -ge $script:LogWatchMaxTypes) { $Watch.overflow++; continue }
@@ -331,7 +427,7 @@ function Add-PantheonLogWatchLines {
         $Watch.counts[$e.status]++; $Watch.window[$e.status]++
         $Watch.dirty = $true
         if ($e.status -ne 'noise') {
-            Update-PantheonLogWatchContext -Watch $Watch -Line $line
+            if ($inPs -or $nt::MayGiveContext($line)) { Update-PantheonLogWatchContext -Watch $Watch -Line $line }
             Add-PantheonLogWatchTerms -Watch $Watch -Line $line -NowMs $NowMs
             $masked = $line; foreach ($n in $Names) { if ($n -and $n.Length -ge 3) { $masked = $masked.Replace($n, '<player>') } }
             if ($masked.Length -gt 400) { $masked = $masked.Substring(0, 400) + '...' }
@@ -339,27 +435,48 @@ function Add-PantheonLogWatchLines {
             foreach ($p in $Watch.pending) { if ($p.after.Count -lt $script:LogWatchSituationAfter) { [void]$p.after.Add($masked) } }
         }
     }
+    if ($feedHere) { Add-PantheonLogWatchNewTypes -Watch $Watch -NowMs $NowMs -NewTypes $newTypes }
+}
+
+function Add-PantheonLogWatchNewTypes {
+    param($Watch, [long]$NowMs, [System.Collections.ArrayList]$NewTypes)
     # New kinds of line: each fed on its own, or (a burst, as when a player joins) one entry with the first few.
     if ($newTypes.Count -gt 0 -and $newTypes.Count -le 4) { foreach ($n in $newTypes) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind $n.kind -Text $n.text -Data ([ordered]@{ type = $n.type; example = $n.example }) } }
     elseif ($newTypes.Count -gt 4) { Add-PantheonLogWatchFeed -Watch $Watch -At $NowMs -Kind 'unknown' -Text "$($newTypes.Count) new kinds of line nothing reads (Read-PantheonLogWatch -Unknown lists them)" -Data ([ordered]@{ type = (@($newTypes | Select-Object -First 6 | ForEach-Object { $_.type }) -join ' || ') }) }
 }
 
-function Add-PantheonLogWatchTerms {
-    # The log's words in one line into the lexicon, with the script that wrote it (the lines of a block have none).
-    param($Watch, [string]$Line, [long]$NowMs)
+function Get-PantheonLogWatchTermsFound {
+    # A line's script ('' for none), then each term found with its category, in the rules' order: by
+    # Pantheon.LogWatchNames::Terms (2026-12-19, the look waits), or the steps it was written from ($script:LogWatchInPs).
+    param([string]$Line)
+    Initialize-PantheonLogWatchNames
+    if (-not $script:LogWatchInPs) { return , $script:LogWatchNamesType::Terms($Line, $script:LogWatchTermCats, $script:LogWatchTermPatterns) }
+    $o = New-Object System.Collections.Generic.List[string]
     $sm = [regex]::Match($Line, '\b([A-Za-z]\w+)\.lua:')
-    $script = $(if ($sm.Success) { $sm.Groups[1].Value } else { '' })
+    $o.Add($(if ($sm.Success) { $sm.Groups[1].Value } else { '' }))
     foreach ($r in $script:LogWatchTermRules) {
         foreach ($m in [regex]::Matches($Line, $r.rx)) {
             $term = $m.Groups['t'].Value
             if (-not $term -or $term.Length -lt 3) { continue }
-            $k = "$($r.cat)|$term"
-            $e = $Watch.lexicon[$k]
-            if (-not $e) { $e = @{ term = $term; category = $r.cat; meaning = ''; meaningFrom = ''; count = [long]0; first = $NowMs; last = $NowMs; scripts = @{} }; $Watch.lexicon[$k] = $e }
-            $e.count++; $e.last = $NowMs
-            if ($script -and $e.scripts.Count -lt 8) { $e.scripts[$script] = $true }
-            $Watch.lexiconDirty = $true
+            $o.Add($r.cat); $o.Add($term)
         }
+    }
+    return , $o.ToArray()
+}
+
+function Add-PantheonLogWatchTerms {
+    # The log's words in one line into the lexicon, with the script that wrote it (the lines of a block have none).
+    param($Watch, [string]$Line, [long]$NowMs)
+    $found = Get-PantheonLogWatchTermsFound -Line $Line
+    $script = $found[0]
+    for ($fi = 1; $fi -lt $found.Length; $fi += 2) {
+        $cat = $found[$fi]; $term = $found[$fi + 1]
+        $k = "$cat|$term"
+        $e = $Watch.lexicon[$k]
+        if (-not $e) { $e = @{ term = $term; category = $cat; meaning = ''; meaningFrom = ''; count = [long]0; first = $NowMs; last = $NowMs; scripts = @{} }; $Watch.lexicon[$k] = $e }
+        $e.count++; $e.last = $NowMs
+        if ($script -and $e.scripts.Count -lt 8) { $e.scripts[$script] = $true }
+        $Watch.lexiconDirty = $true
     }
 }
 
@@ -377,6 +494,9 @@ function Update-PantheonLogWatchContext {
     # What the log says about the mission being loaded: its name, node, type, faction, tileset, enemy set and levels
     # (the "Mission name" line and the MissionInfo block after it). The node's meaning is its mission's name.
     param($Watch, [string]$Line)
+    # (2026-12-19, the look waits) A line none of the patterns below can take is left at once (most lines).
+    Initialize-PantheonLogWatchNames
+    if (-not $script:LogWatchInPs -and -not $script:LogWatchNamesType::MayGiveContext($Line)) { return }
     $c = $Watch.context
     # Other lines that name a node: "EliteAlertMission at SolNode87 (Jupiter - Ganymede)", "Cached mission name=Elara
     # (Jupiter) - Archon Hunt (SolNode100)".
@@ -513,10 +633,22 @@ function Update-PantheonLogWatch {
     if ($Live.self) { $names += [string]$Live.self }
     if ($Live.activity -and $Live.activity.Contains('players') -and $Live.activity.players) { $names += @([string]$Live.activity.players -split ',\s*') }
     if ($null -ne $Live.watchBuffer -and $Live.watchBuffer.Count) {
-        $n = [math]::Min($Live.watchBuffer.Count, $script:LogWatchLinesPerLook)
-        if ($Live.watchBuffer -is [System.Collections.Generic.List[string]]) { $lines = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n) }
-        else { $lines = $Live.watchBuffer.Take($n) }   # (2026-12-18, helper memory) New-PantheonLogWatchQueue
-        Add-PantheonLogWatchLines -Watch $Watch -Lines $lines -NowMs $NowMs -Names $names
+        # (2026-12-19, the look waits) Sorted in slices: a request waiting stops the look after a slice, and the rest
+        # waits in the queue for the next look. The new kinds of line are fed once, as from one batch.
+        $took = New-Object System.Collections.Generic.List[string]
+        $newKinds = New-Object System.Collections.ArrayList
+        $lookSw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($Live.watchBuffer.Count -and $took.Count -lt $script:LogWatchLinesPerLook) {
+            $n = [math]::Min([math]::Min($Live.watchBuffer.Count, $script:LogWatchSliceLines), $script:LogWatchLinesPerLook - $took.Count)
+            if ($Live.watchBuffer -is [System.Collections.Generic.List[string]]) { $part = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n) }
+            else { $part = $Live.watchBuffer.Take($n) }   # (2026-12-18, helper memory) New-PantheonLogWatchQueue
+            Add-PantheonLogWatchLines -Watch $Watch -Lines $part -NowMs $NowMs -Names $names -NewTypes $newKinds
+            $took.AddRange([string[]]$part)
+            if ($Live.watchBuffer.Count -and (Test-PantheonLogWatchRequestWaiting)) { $Watch['stoppedForRequest'] = [long]$Watch['stoppedForRequest'] + 1; break }
+            if ($lookSw.ElapsedMilliseconds -ge $script:LogWatchLookMs) { break }
+        }
+        Add-PantheonLogWatchNewTypes -Watch $Watch -NowMs $NowMs -NewTypes $newKinds
+        $lines = $took.ToArray()
         # (2026-12-16) The same lines to the Duviri Cave roll recorder (a dev tool's, given by the helper); each new roll
         # is in the feed.
         if ($Watch['onLines'] -and $Watch['duviri']) {

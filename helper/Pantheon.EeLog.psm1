@@ -3177,16 +3177,121 @@ function Get-PantheonEeAnswerParts {
     return $p
 }
 
+# (2026-12-19, the cold answer) The first /api/eelog after a start read every kept session file (50 of 2 MB on a long
+# made-up week: seconds) to make their parts. Each part is now also kept on disk beside its session, in
+# sessions\parts\<start>.part, with what it was made from: the session file's size and time of writing, and the size and
+# time of writing of the code that made it (this file and helper\PantheonJson.cs, which reads the sessions). A part is
+# taken from there only while all of these are the same; else the session is read and its part made and kept again.
+# The file holds eight lines: a heading, the session file's stamp, the code's stamp, the session's displayName (JSON,
+# for the account it belongs to), and the parts' light, conquests, purchases and trades (JSON, which has no line breaks).
+$script:EePartsHead = 'pantheon-answer-part 1'
+$script:EeCodeStamp = $null
+$script:EeDiskParts = @{}   # path -> @{ stamp; part }: the parts taken from disk this run
+
+function Get-PantheonEeCodeStamp {
+    if (-not $script:EeCodeStamp) {
+        $script:EeCodeStamp = (Get-PantheonFileStamp -Path $PSCommandPath) + '+' + (Get-PantheonFileStamp -Path (Join-Path $PSScriptRoot 'PantheonJson.cs'))
+    }
+    return $script:EeCodeStamp
+}
+
+function Read-PantheonEePartFile {
+    # A part kept on disk, when it was made from a file with -Stamp by this code: @{ conquests; purchases; trades;
+    # light; displayName }; else $null.
+    param([string]$Path, [string]$Stamp)
+    try {
+        if (-not [System.IO.File]::Exists($Path)) { return $null }
+        $l = [System.IO.File]::ReadAllText($Path, $script:EeUtf8).Split([char]10)
+        if ($l.Count -ne 9 -or $l[8] -ne '' -or $l[0] -cne $script:EePartsHead -or $l[1] -cne $Stamp -or $l[2] -cne (Get-PantheonEeCodeStamp)) { return $null }
+        $dn = $(if ($l[3] -ceq 'null') { $null } else { ConvertFrom-Json -InputObject $l[3] })
+        return @{ light = $l[4]; conquests = $l[5]; purchases = $l[6]; trades = $l[7]; displayName = $dn }
+    } catch { return $null }
+}
+
+function Save-PantheonEePartFile {
+    # Keeps a part on disk (see above); a part with a line break in it (which JSON never has) is not kept.
+    param([string]$Path, [string]$Stamp, $Part, $DisplayName)
+    try {
+        $dn = $(if ($null -eq $DisplayName) { 'null' } else { ConvertTo-Json -InputObject ([string]$DisplayName) -Compress })
+        $lines = @($script:EePartsHead, $Stamp, (Get-PantheonEeCodeStamp), $dn, [string]$Part.light, [string]$Part.conquests, [string]$Part.purchases, [string]$Part.trades)
+        foreach ($x in $lines) { if ($x.Contains([string][char]10) -or $x.Contains([string][char]13)) { return } }
+        $dir = Split-Path -Parent $Path
+        if (-not [System.IO.Directory]::Exists($dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
+        $tmp = $Path + '.tmp'
+        [System.IO.File]::WriteAllText($tmp, ([string]::Join([string][char]10, [string[]]$lines) + [char]10), $script:EeUtf8)
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+    } catch { }
+}
+
+function Get-PantheonEeAnswerKeptParts {
+    # The parts of the kept sessions /api/eelog sends: the files Get-PantheonEeSessions reads, in its order, and with
+    # -Key only those Get-PantheonEeSessionsForAccount keeps (the same login name rule). Each part from the session read
+    # this run (kept with it, Get-PantheonEeAnswerParts), else from its copy on disk while that is still good, else from
+    # the file read now (its part then kept on disk). The same parts, so the same bytes (the suite compares them).
+    param($Settings, [string]$Key = '', [int]$Limit = 50)
+    $dir = Get-PantheonEeSessionsDir -Settings $Settings
+    if (-not (Test-Path -LiteralPath $dir)) { return , @() }
+    $partsDir = Join-Path $dir 'parts'
+    $out = [System.Collections.ArrayList]::new()
+    $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)
+    $wrote = $false
+    foreach ($f in $files) {
+        $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
+        $pp = Join-Path $partsDir ($f.BaseName + '.part')
+        $kept = $script:EeSessionFiles[$f.FullName]
+        $part = $null
+        if ($kept -and $kept.stamp -ceq $stamp) {
+            $part = Get-PantheonEeAnswerParts -Session $kept.data
+            $part = @{ light = $part.light; conquests = $part.conquests; purchases = $part.purchases; trades = $part.trades; displayName = (Get-PantheonEeField $kept.data 'displayName') }
+        } else {
+            $d = $script:EeDiskParts[$f.FullName]
+            if ($d -and $d.stamp -ceq $stamp) { $part = $d.part }
+            else {
+                $part = Read-PantheonEePartFile -Path $pp -Stamp $stamp
+                if (-not $part) {
+                    $data = Read-PantheonEeSessionFile -Path $f.FullName
+                    if (-not $data) { continue }   # (as Get-PantheonEeSessions: a file that cannot be read is left out, and tried again next time)
+                    $script:EeSessionFiles[$f.FullName] = @{ stamp = $stamp; data = $data }
+                    $made = Get-PantheonEeAnswerParts -Session $data
+                    $part = @{ light = $made.light; conquests = $made.conquests; purchases = $made.purchases; trades = $made.trades; displayName = (Get-PantheonEeField $data 'displayName') }
+                    Save-PantheonEePartFile -Path $pp -Stamp $stamp -Part $part -DisplayName $part.displayName; $wrote = $true
+                }
+                $script:EeDiskParts[$f.FullName] = @{ stamp = $stamp; part = $part }
+            }
+        }
+        [void]$out.Add($part)
+    }
+    # parts of sessions no longer kept go (once something was written: the folder is not looked at on every answer)
+    if ($wrote -and [System.IO.Directory]::Exists($partsDir)) {
+        foreach ($pf in [System.IO.Directory]::GetFiles($partsDir, '*.part')) { if (-not [System.IO.File]::Exists((Join-Path $dir ([System.IO.Path]::GetFileNameWithoutExtension($pf) + '.json')))) { try { [System.IO.File]::Delete($pf) } catch { } } }
+    }
+    if ($script:EeDiskParts.Count -gt 60) { $keep = @{}; foreach ($f in $files) { $keep[$f.FullName] = $true }; foreach ($k in @($script:EeDiskParts.Keys)) { if (-not $keep.ContainsKey($k)) { $script:EeDiskParts.Remove($k) } } }
+    if (-not $Key) { return , @($out) }
+    # the account's own, as Get-PantheonEeSessionsForAccount picks them
+    $name = Get-PantheonAccountDisplayName -Settings $Settings -Key $Key
+    $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
+    $plain = { param([string]$n) return (($n -replace $pua, '').ToLowerInvariant()) }
+    if ($name) { $want = & $plain $name; return , @($out | Where-Object { $_.displayName -and (& $plain ([string]$_.displayName)) -eq $want }) }
+    if (@(Get-PantheonAccounts -Settings $Settings).Count -eq 1) { return , @($out) }
+    return , @()
+}
+
 function ConvertTo-PantheonEeAnswerBody {
     # /api/eelog's answer as UTF-8 bytes (no byte order mark): the bytes of the JSON ConvertTo-PantheonEeAnswerJson
     # gives for -Head's fields (in their order) and then sessions (the first -First of -Kept, each as its light copy),
     # conquests, purchases and trades (from all of -Kept), as the helper gathered them for it. Written once, into an
     # array of the answer's size.
-    param($Head, $Kept, [int]$First = 20)
-    # (no sessions: the helper's $( ) hands an empty list on as $null, which the pipeline took as nothing)
-    $Kept = $(if ($null -eq $Kept) { ,@() } else { ,@($Kept) })
-    $parts = [object[]]::new($Kept.Count)
-    for ($i = 0; $i -lt $Kept.Count; $i++) { $parts[$i] = Get-PantheonEeAnswerParts -Session $Kept[$i] }
+    # -Parts: (2026-12-19, the cold answer) the kept sessions' parts already had (Get-PantheonEeAnswerKeptParts), in
+    # place of -Kept.
+    param($Head, $Kept, [int]$First = 20, $Parts = $null)
+    if ($null -ne $Parts) { $parts = [object[]]@($Parts) }
+    else {
+        # (no sessions: the helper's $( ) hands an empty list on as $null, which the pipeline took as nothing)
+        $Kept = $(if ($null -eq $Kept) { ,@() } else { ,@($Kept) })
+        $parts = [object[]]::new($Kept.Count)
+        for ($i = 0; $i -lt $Kept.Count; $i++) { $parts[$i] = Get-PantheonEeAnswerParts -Session $Kept[$i] }
+    }
+    $Kept = $parts   # (only counted below)
     $shell = [ordered]@{}; foreach ($k in @($Head.Keys)) { $shell[$k] = $Head[$k] }
     $names = @('sessions', 'conquests', 'purchases', 'trades'); $toks = @{}
     foreach ($n in $names) { $toks[$n] = '@@pantheon-list-' + $n + '-' + [guid]::NewGuid().ToString('N') + '@@'; $shell[$n] = $toks[$n] }
@@ -4369,4 +4474,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

@@ -1077,6 +1077,9 @@ function Add-PantheonPerf {
     }
     $s = $p.steps[$Name]
     $s.n++; $s.total += $Ms; $s.gen2 += $full; $s.madeMb += $made
+    # (2026-12-19, the look waits) the last steps, each with when it ended: what a request that waited waited behind
+    if (-not $p.ContainsKey('last')) { $p.last = New-Object System.Collections.Generic.Queue[object] }
+    if ($Ms -gt 0) { $p.last.Enqueue(@{ step = $Name; ms = $Ms; at = (Get-PantheonNowMs) }); while ($p.last.Count -gt 24) { [void]$p.last.Dequeue() } }
     if ($Ms -gt $s.max) { $s.max = $Ms; $s.maxAt = (Get-PantheonNowMs) }
     if ($Ms -ge $SlowMs) {
         $s.slow++
@@ -3047,7 +3050,10 @@ function Invoke-PantheonApi {
                 # s58: the Archimedea setups (the game writes them once a week, when its screen is first opened) come from
                 # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
                 # (2026-12-18) The kept sessions are dictionaries now (Read-PantheonEeSessionFile): fields by Get-PantheonEeField.
-                $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
+                # (2026-12-19, the cold answer) The sessions as their parts of the answer, those Get-PantheonEeSessionsForAccount
+                # (with a key) or Get-PantheonEeSessions would give: from the sessions read this run, else from the parts kept on
+                # disk beside them while those are good (the first answer after a start read every session file: seconds).
+                $eeParts = Get-PantheonEeAnswerKeptParts -Settings $State.Settings -Key $k -Limit 50
                 # The answer: these fields, then sessions (the first 20, each as its light copy: the places come from
                 # /api/eelog/places), conquests, purchases from vendors (s59: the page prices them from the shop table) and
                 # trades with players (for Seshat), from every kept session. (2026-12-19, the pauses) Each kept session's
@@ -3059,7 +3065,7 @@ function Invoke-PantheonApi {
                     reading    = $eeReading
                     lastResult = $State.EeWatch.lastResult
                 }
-                $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeBody = ConvertTo-PantheonEeAnswerBody -Head $eeHead -Kept $kept -First 20
+                $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeBody = ConvertTo-PantheonEeAnswerBody -Head $eeHead -Parts $eeParts -First 20
                 Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Body $eeBody -MadeMs $eeMade.ElapsedMilliseconds
             }
         }
@@ -3121,7 +3127,14 @@ function Invoke-PantheonApi {
             $lastHow = $null; $lr = $State.EeWatch.lastResult
             if ($lr -and $lr.PSObject.Properties['how']) { $lastHow = $lr.how }
             $records.last = $lastHow
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow })
+            # (2026-12-19, the look waits) The live look's stops for a request waiting (the log read, the dev log watcher)
+            # since the start, and the lines the watcher still has to sort (null without it).
+            $lookNow = [ordered]@{
+                readerStops = $(if ($State.Live) { [long]$State.Live['stoppedForRequest'] } else { 0 })
+                watcherStops = $(if ($State.LogWatch) { [long]$State.LogWatch['stoppedForRequest'] } else { 0 })
+                watcherQueue = $(if ($State.Live -and $null -ne $State.Live['watchBuffer']) { [long]$State.Live['watchBuffer'].Count } else { $null })
+            }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow; look = $lookNow })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
         '/api/relic-reads' {
@@ -4416,6 +4429,7 @@ function Start-PantheonHelper {
         while ($state.Running) {
             # Wait in short steps so a stop request or a closing runspace ends the loop promptly.
             if (-not $pending) {
+                if ($clock) { [Pantheon.Arrival]::Listening() }
                 $askedFrom = $(if ($clock) { [Pantheon.Arrival]::Now } else { 0 })
                 $pending = $(if ($clock) { $listener.BeginGetContext([Pantheon.Arrival]::Callback, $null) } else { $listener.BeginGetContext($null, $null) })
             }
@@ -4460,7 +4474,16 @@ function Start-PantheonHelper {
             $waitMs = -1
             if ($clock) { $got = [Pantheon.Arrival]::Last; if ($got -ge $askedFrom) { $waitMs = [int][Pantheon.Arrival]::Ms($got, [Pantheon.Arrival]::Now) } }
             $askedPath = ([string]$context.Request.RawUrl -split '\?', 2)[0]
-            if ($waitMs -ge 0) { Add-PantheonPerf -State $state -Name 'a request waiting to be answered' -Ms $waitMs -Extra @{ path = $askedPath } }
+            if ($waitMs -ge 0) {
+                # (2026-12-19, the look waits) a wait of 150 ms or more is listed with the steps that ended while it waited
+                # (the longest four)
+                $waitEx = @{ path = $askedPath }
+                if ($waitMs -ge 150 -and $state.Perf -and $state.Perf.ContainsKey('last')) {
+                    $since = (Get-PantheonNowMs) - $waitMs
+                    $waitEx.during = (@($state.Perf.last | Where-Object { $_.at -ge $since } | Sort-Object { - $_.ms } | Select-Object -First 4 | ForEach-Object { "$($_.step) $($_.ms)" }) -join '; ')
+                }
+                Add-PantheonPerf -State $state -Name 'a request waiting to be answered' -Ms $waitMs -Extra $waitEx -SlowMs 150
+            }
             $sw.Restart()
             try {
                 Invoke-PantheonRequest -Context $context -State $state
@@ -4471,6 +4494,7 @@ function Start-PantheonHelper {
             # (a slow one notes how long it had waited first; a long wait is noted by itself, above)
             Add-PantheonPerf -State $state -Name $(if ($askedPath.StartsWith('/api/')) { "request $askedPath" } else { 'request (a file)' }) -Watch $sw -Extra @{ waitMs = $waitMs }
             if ($clock -and $state.Running) {
+                [Pantheon.Arrival]::Listening()
                 $askedFrom = [Pantheon.Arrival]::Now
                 $pending = $listener.BeginGetContext([Pantheon.Arrival]::Callback, $null)
             }
