@@ -559,4 +559,31 @@
       return !!f && d.contains(f) && pantheonLayerOf(slot) === d && pantheonLayerOf(document.body.firstElementChild) === document.body;
     } finally { cardFloat.hide(); if (d.open && d.close) d.close(); d.remove(); }
   });
+  // (Bug hunt 5) Thoth's filled grade letters were the page's light text on light fills (S at 1.1 : 1 in Quiet). Each
+  // letter, in every theme, against its own fill, as the browser works them out from the real style sheets.
+  T('Blocks: a grade letter on its fill reads at 4.3 : 1 or more in every theme', () => new Promise((done, fail) => {
+    const f = document.createElement('iframe'); f.style.cssText = 'position:absolute;left:-9999px;width:200px;height:200px';
+    document.body.append(f);
+    const d = f.contentDocument;
+    d.open(); d.write('<!DOCTYPE html><html><head><link rel="stylesheet" href="' + new URL('../../app/css/themes.css', location.href) + '"><link rel="stylesheet" href="' + new URL('../../app/css/pantheon.css', location.href) + '"><link rel="stylesheet" href="' + new URL('../../app/css/parts.css', location.href) + '"></head><body></body></html>'); d.close();
+    const rgb = s => { const n = (String(s).match(/[\d.]+/g) || []).map(Number); return String(s).startsWith('color(') ? n.slice(0, 3).map(x => x * 255) : n.slice(0, 3); };
+    const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    f.onload = () => {
+      try {
+        const bad = [];
+        for (const theme of ['vitruvian', 'pantheon', 'nocturne', 'dune', 'tide', 'wash', 'quiet', 'y1999']) {
+          d.documentElement.setAttribute('data-theme', theme);
+          for (const g of ['S', 'A', 'B', 'C', 'D', 'F', 'split']) {
+            const s = d.createElement('span'); s.className = 'th-letter th-l-' + g; s.textContent = g; d.body.append(s);
+            const cs = f.contentWindow.getComputedStyle(s), r = ratio(rgb(cs.color), rgb(cs.backgroundColor));
+            if (!(r >= 4.3)) bad.push(theme + ' ' + g + ' ' + r.toFixed(2));
+            s.remove();
+          }
+        }
+        f.remove();
+        if (bad.length) fail(new Error(bad.join(', '))); else done(true);
+      } catch (e) { f.remove(); fail(e); }
+    };
+  }));
 })(window.PantheonTest);

@@ -340,6 +340,11 @@ td.cov-heat.cov-best { box-shadow: inset 0 0 0 2px var(--accent-hot); font-weigh
 .th-grades { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 6px 0; }
 .th-grade { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border-radius: 10px; background: var(--card-2, rgba(255,255,255,0.03)); }
 .th-letter { flex: none; min-width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; font-weight: 800; font-size: calc(18px * var(--scale)); color: var(--text); background: var(--track); }
+/* (bug hunt 5) A filled letter is in the theme's colour for words on its fills (--on-accent): the page's own text was
+   light on a light fill in most themes (S at 1.1 : 1 in Quiet). Wash's fills are mid-tones, so S, A and C there are
+   set dark (5.1, 4.5 and 5 : 1, where white is 3.7 to 4.2). */
+.th-letter:not(.th-l-none) { color: var(--on-accent, #111); }
+html[data-theme="wash"] .th-l-S, html[data-theme="wash"] .th-l-A, html[data-theme="wash"] .th-l-C, html[data-theme="y1999"] .th-l-split { color: #111; }
 .th-l-S { background: var(--accent-hot); }
 .th-l-A { background: var(--ok); }
 .th-l-B { background: color-mix(in srgb, var(--ok) 60%, var(--wait)); }
