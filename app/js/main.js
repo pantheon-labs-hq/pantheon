@@ -1080,6 +1080,8 @@ function wireMenu() {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggleMenu(true, true); }
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) toggleMenu(false); });
+  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it
+  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });
   window.addEventListener('resize', () => { if (!menu.hidden) placeMenu(); });
 }
 

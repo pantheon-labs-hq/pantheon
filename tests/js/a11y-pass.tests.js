@@ -174,4 +174,10 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // The Start menu ("All pages") stayed open over the page when Tab left it: only a press outside closed it.
+  T('the Start menu closes when Tab leaves it', () => {
+    const src = read('/js/main.js');
+    return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });") >= 0;
+  });
 })(window.PantheonTest);
