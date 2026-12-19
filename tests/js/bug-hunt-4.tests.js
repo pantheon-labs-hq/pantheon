@@ -211,4 +211,20 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-10. Huginn's "For you" was worked out once per account, goals and missions; opened before the drop tables
+  // came, it listed the ingredients of resources that also drop (Fieldron's parts), and kept that list after.
+  T('Huginn\'s "For you" is worked out again once the drop tables have come', () => {
+    const src = read('/js/huginn.js'), at = src.indexOf('function huginnForYou('), fnSrc = src.slice(at, src.indexOf('\n}', at) + 2);
+    const calls = [];
+    const env = { account: { made: 'up' }, ganeshaGoals: [], accountMissions: [], accountLoadedFor: 'madeup|1', dropIndex: null };
+    const run = r => new Function('account', 'ganeshaGoals', 'accountMissions', 'accountLoadedFor', 'dropIndex', 'kairosWanted', 'PantheonNews', 'PantheonPlay',
+      fnSrc + '\nreturn huginnForYou(arguments[8]);')(env.account, env.ganeshaGoals, env.accountMissions, env.accountLoadedFor, env.dropIndex,
+      () => { calls.push(env.dropIndex ? 'drops' : 'none'); return []; }, { forAccount: () => ({ list: calls.length }), accountIndex: () => ({}) }, undefined, r);
+    const r = { read: [] };
+    run(r); run(r);
+    env.dropIndex = new Map(); run(r);
+    if (calls.join() !== 'none,drops') throw new Error('worked out: ' + calls.join());
+    return true;
+  });
 })(window.PantheonTest);
