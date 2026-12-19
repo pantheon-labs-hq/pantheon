@@ -64,6 +64,120 @@ try {
     if (Test-Path -LiteralPath $ej) { $em = [regex]::Match([IO.File]::ReadAllText($ej), 'const NOT_ENEMY = /(.+?)/;'); if ($em.Success) { $script:LogWatchPageNotEnemy = $em.Groups[1].Value } }
 } catch { }
 
+# (2026-12-18, helper memory) Player names taken out of a line, the same as one [regex]::Replace a name: each name's
+# pattern is made once (the framework keeps only 15, so with a long log's 150 players every pattern was parsed again at
+# every line: 0.8 ms a line against 0.2, and the dev copy's queue of lines held a long log for 10 minutes and more), and
+# a line without the name is not searched (the pattern only matches where the name is written as it is).
+$script:LogWatchNamesType = $null
+function Initialize-PantheonLogWatchNames {
+    if ($script:LogWatchNamesType) { return }
+    if (-not ('Pantheon.LineQueue' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Text.RegularExpressions;
+namespace Pantheon {
+    public static class LogWatchNames {
+        static readonly Dictionary<string, Regex> made = new Dictionary<string, Regex>(StringComparer.Ordinal);
+        // The names in order, each as the PowerShell loop took it: at least 3 letters, not one of notNames (compared as
+        // PowerShell's -notin does: invariant culture, case ignored).
+        public static string Replace(string t, string[] names, string[] notNames)
+        {
+            if (names == null) return t;
+            foreach (var n in names)
+            {
+                if (string.IsNullOrEmpty(n) || n.Length < 3) continue;
+                bool not = false;
+                if (notNames != null) foreach (var x in notNames) if (string.Equals(n, x, StringComparison.InvariantCultureIgnoreCase)) { not = true; break; }
+                if (not || t.IndexOf(n, StringComparison.Ordinal) < 0) continue;
+                Regex rx;
+                lock (made)
+                {
+                    if (!made.TryGetValue(n, out rx))
+                    {
+                        if (made.Count >= 20000) made.Clear();
+                        rx = new Regex("(?<![\\w/])" + Regex.Escape(n) + "(?![a-z0-9_])");
+                        made[n] = rx;
+                    }
+                }
+                t = rx.Replace(t, "<player>");
+            }
+            return t;
+        }
+    }
+
+    // (2026-12-18, helper memory) The lines the live reader gives the watcher, kept as the UTF-8 they were read as and
+    // made lines again only when taken: a 54 MB made-up log held as lines was 151 MB, and the dev copy holds the whole
+    // log this way after each start until the watcher has sorted it (10 minutes and more). The lines taken are the same
+    // strings in the same order; a batch with a line that UTF-8 would not give back the same (a lone surrogate) or that
+    // holds a line break is kept as it is.
+    public class LineQueue
+    {
+        static readonly System.Text.UTF8Encoding Utf8 = new System.Text.UTF8Encoding(false);
+        readonly Queue<object> chunks = new Queue<object>();
+        string[] cur; int curPos; int count;
+        public int Count { get { return count; } }
+        public void Add(string line) { AddRange(new[] { line }); }
+        public void AddRange(string[] lines)
+        {
+            if (lines == null || lines.Length == 0) return;
+            bool plain = true;
+            foreach (var l in lines)
+            {
+                if (l == null) { plain = false; break; }
+                for (int i = 0; i < l.Length && plain; i++)
+                {
+                    char c = l[i];
+                    if (c == '\n') plain = false;
+                    else if (char.IsHighSurrogate(c)) { if (i + 1 < l.Length && char.IsLowSurrogate(l[i + 1])) i++; else plain = false; }
+                    else if (char.IsLowSurrogate(c)) plain = false;
+                }
+                if (!plain) break;
+            }
+            if (!plain) { chunks.Enqueue((string[])lines.Clone()); count += lines.Length; return; }
+            // Pieces of about 16,000 characters (under 64 KB of UTF-8), so none lands on the large object heap, which is
+            // never compacted: a megabyte a piece left the dev copy's memory high after the queue was emptied.
+            var sb = new System.Text.StringBuilder();
+            int inPiece = 0;
+            foreach (var l in lines)
+            {
+                if (inPiece > 0 && sb.Length + 1 + l.Length > 16000) { chunks.Enqueue(Utf8.GetBytes(sb.ToString())); sb.Length = 0; inPiece = 0; }
+                if (inPiece > 0) sb.Append('\n');
+                sb.Append(l); inPiece++;
+            }
+            if (inPiece > 0) chunks.Enqueue(Utf8.GetBytes(sb.ToString()));
+            count += lines.Length;
+        }
+        public string[] Take(int n)
+        {
+            var o = new List<string>(Math.Max(0, Math.Min(n, count)));
+            while (n > 0 && count > 0)
+            {
+                if (cur == null || curPos >= cur.Length)
+                {
+                    var c = chunks.Dequeue();
+                    var b = c as byte[];
+                    cur = b != null ? Utf8.GetString(b).Split('\n') : (string[])c; curPos = 0;
+                }
+                int m = Math.Min(n, cur.Length - curPos);
+                for (int i = 0; i < m; i++) o.Add(cur[curPos + i]);
+                curPos += m; n -= m; count -= m;
+                if (curPos >= cur.Length) cur = null;
+            }
+            return o.ToArray();
+        }
+    }
+}
+'@
+    }
+    $script:LogWatchNamesType = [Pantheon.LogWatchNames]
+}
+
+function New-PantheonLogWatchQueue {
+    # (2026-12-18, helper memory) The queue of lines from the live reader to the watcher (Pantheon.LineQueue: Add,
+    # AddRange, Count, Take), kept as UTF-8.
+    Initialize-PantheonLogWatchNames
+    return , (New-Object Pantheon.LineQueue)
+}
+
 function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
     # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
@@ -76,7 +190,8 @@ function ConvertTo-PantheonLogWatchType {
     }
     # A name only as a whole word, never inside a game path ("/Lotus/Types/Player/..."), never a common word. (2026-12-13) A
     # name run straight into a capitalised word ("SignalMultiplayerFence(<name>SpawnFriendlyAgent...)") is one too.
-    foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $script:LogWatchNotNames) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?![a-z0-9_])', '<player>') } }
+    Initialize-PantheonLogWatchNames
+    $t = $script:LogWatchNamesType::Replace($t, $Names, [string[]]$script:LogWatchNotNames)
     # Other players' names in matchmaking lines: "Received ping from 12 (SomeName - 40ms)", "(host: <id>, SomeName#...)".
     $t = [regex]::Replace($t, '(ping from \d+ \()[^)]*?( - )', '$1<player>$2')
     $t = [regex]::Replace($t, '(\(host: \S+, )[^,]+', '$1<player>')
@@ -175,6 +290,7 @@ function Add-PantheonLogWatchLines {
     if (-not $Watch.Contains('catalogOf') -or -not [object]::ReferenceEquals($Watch['catalogFor'], $Watch.catalog)) { $Watch['catalogOf'] = @{}; $Watch['catalogFor'] = $Watch.catalog }
     $catalogOf = $Watch['catalogOf']
     $newTypes = New-Object System.Collections.ArrayList
+    $all = $null; $allCount = -1
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
         # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
@@ -183,7 +299,8 @@ function Add-PantheonLogWatchLines {
             $who = $nm.Groups['n'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), ''
             if ($who.Length -ge 3 -and -not $Watch.names.ContainsKey($who)) { $Watch.names[$who] = $true }
         }
-        $all = @($Names) + @($Watch.names.Keys)
+        # (2026-12-18, helper memory) Made again only when a name was learnt, not at every line.
+        if ($Watch.names.Count -ne $allCount) { $all = @($Names) + @($Watch.names.Keys); $allCount = $Watch.names.Count }
         $t = ConvertTo-PantheonLogWatchType -Line $line -Names $all
         $e = $Watch.types[$t]
         if (-not $e) {
@@ -397,7 +514,8 @@ function Update-PantheonLogWatch {
     if ($Live.activity -and $Live.activity.Contains('players') -and $Live.activity.players) { $names += @([string]$Live.activity.players -split ',\s*') }
     if ($null -ne $Live.watchBuffer -and $Live.watchBuffer.Count) {
         $n = [math]::Min($Live.watchBuffer.Count, $script:LogWatchLinesPerLook)
-        $lines = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n)
+        if ($Live.watchBuffer -is [System.Collections.Generic.List[string]]) { $lines = $Live.watchBuffer.GetRange(0, $n).ToArray(); $Live.watchBuffer.RemoveRange(0, $n) }
+        else { $lines = $Live.watchBuffer.Take($n) }   # (2026-12-18, helper memory) New-PantheonLogWatchQueue
         Add-PantheonLogWatchLines -Watch $Watch -Lines $lines -NowMs $NowMs -Names $names
         # (2026-12-16) The same lines to the Duviri Cave roll recorder (a dev tool's, given by the helper); each new roll
         # is in the feed.
@@ -614,4 +732,4 @@ function Update-PantheonLogWatchArchive {
     } finally { $fs.Dispose() }
 }
 
-Export-ModuleMember -Function Wait-PantheonLogWatchSave, Save-PantheonLogWatchAtStop, Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes
+Export-ModuleMember -Function New-PantheonLogWatchQueue, Wait-PantheonLogWatchSave, Save-PantheonLogWatchAtStop, Update-PantheonLogWatchArchive, Add-PantheonLogWatchTerms, Set-PantheonLogWatchMeaning, Update-PantheonLogWatchContext, Start-PantheonLogWatchSituation, Complete-PantheonLogWatchSituations, ConvertTo-PantheonLogWatchType, Get-PantheonLogWatchCatalog, Get-PantheonLogWatchCatalogStatus, New-PantheonLogWatchState, Add-PantheonLogWatchFeed, Add-PantheonLogWatchLines, Get-PantheonLogWatchFlags, Update-PantheonLogWatch, Save-PantheonLogWatchTypes
