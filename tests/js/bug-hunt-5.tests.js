@@ -20,4 +20,28 @@
     return true;
   });
 
+  // BH5-02. Kairos's "Shops this rotation" was kept for the account, shop table, world and minute, but it also depends
+  // on the news (the operations' shops, their ends), Acrithis's stock and the game build: a Kairos opened first drew it
+  // before the news came, and kept that list for the rest of the minute.
+  T('the shops this rotation are worked out again when the news, the stock or the game build come', () => {
+    const src = fnSrc(read('/js/ebisu.js'), 'ebisuRotationSection');
+    if (!src) throw new Error('no ebisuRotationSection');
+    const env = { account: { made: 'up' }, accountInventory: {}, ebisuConfig: {}, ebisuShops: {}, boosterState: { world: {} }, huginnData: null, ebisuStock: null, catalogueBuild: 'b1', kept: null };
+    let made = 0;
+    const run = () => new Function('account', 'accountInventory', 'ebisuConfig', 'ebisuShops', 'boosterState', 'huginnData', 'ebisuStock', 'catalogueBuild', 'ebisuReport', 'PantheonShops', 'ebisuContext', 'env',
+      'let ebisuRotationKept = env.kept;\n' + src + '\nconst r = ebisuRotationSection(null); env.kept = ebisuRotationKept; return r;')(
+      env.account, env.accountInventory, env.ebisuConfig, env.ebisuShops, env.boosterState, env.huginnData, env.ebisuStock, env.catalogueBuild,
+      () => ({}), { rotationAlerts: () => { made++; return []; } }, r => r, env);
+    const problems = [];
+    run(); run();
+    if (made !== 1) problems.push('the same minute worked out ' + made + ' times');
+    env.huginnData = { posts: [] }; run();
+    if (made !== 2) problems.push('the news came and it was not worked out again');
+    env.ebisuStock = { picks: [] }; run();
+    if (made !== 3) problems.push('the stock came and it was not worked out again');
+    env.catalogueBuild = 'b2'; run();
+    if (made !== 4) problems.push('a new game build and it was not worked out again');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

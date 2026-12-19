@@ -1283,15 +1283,19 @@ function ebisuRotationSection(redraw) {
   if (!ebisuConfig || !ebisuShops) return null;
   // (2026-12-19, page speed) Kept for the same account, shop table, world and minute: Kairos draws this on every
   // draw (twice when it opens, then each minute), and it works out every ware of every shop (some 70 ms).
+  // (bug hunt 5) and the same news (the operations' shops and their ends), stock (Acrithis's picks) and game build: a
+  // Kairos opened first drew it before the news came and kept that list for the rest of the minute.
   const world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null, minute = Math.floor(Date.now() / 60000);
+  const news = typeof huginnData !== 'undefined' ? huginnData : null, stock = ebisuStock, build = typeof catalogueBuild !== 'undefined' ? catalogueBuild : null;
   const kept = ebisuRotationKept;
   let list;
-  if (kept && kept.account === account && kept.shops === ebisuShops && kept.config === ebisuConfig && kept.world === world && kept.minute === minute) list = kept.list;
+  if (kept && kept.account === account && kept.shops === ebisuShops && kept.config === ebisuConfig && kept.world === world && kept.minute === minute
+    && kept.news === news && kept.stock === stock && kept.build === build) list = kept.list;
   else {
     const rep = ebisuReport();
     if (!rep) return null;
     list = PantheonShops.rotationAlerts(ebisuContext(rep));
-    ebisuRotationKept = { account, shops: ebisuShops, config: ebisuConfig, world, minute, list };
+    ebisuRotationKept = { account, shops: ebisuShops, config: ebisuConfig, world, minute, news, stock, build, list };
   }
   if (!list.length) return null;
   const open = tag => { Object.assign(ebisuState, { shop: tag, vendor: '', cat: 'all', from: '' }); if (typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberTab) PantheonBlocks.rememberTab('ebisu', 'shops'); if (typeof show === 'function') show('ebisu'); };
