@@ -358,4 +358,27 @@
       return true;
     } finally { made.forEach(n => n.remove()); }
   });
+
+  // BH4-20. A Kairos window on the desktop behind another stayed as it was drawn: kairosRedraw (the world's answers,
+  // the minute, a checklist change) drew only while Kairos was the page in front.
+  T('a Kairos window behind another is drawn again, minute and answers alike', () => {
+    const asked = [], problems = [], had = desk.wins.kairos, was = kairosWorldAsked;
+    try {
+      desk.wins.kairos = { body: { childNodes: [1] } };
+      kairosWorldAsked = Date.now();
+      withGlobals({ current: 'muninn', deskActive: () => true, deskRedrawPages: ids => asked.push(ids.join()) }, () => {
+        kairosRedraw();
+        if (asked.join('|') !== 'kairos') problems.push('a redraw behind: ' + asked.join('|'));
+        PantheonBlocks.rememberTab('kairos', 'week'); asked.length = 0; kairosMinute();
+        if (asked.join('|') !== 'kairos') problems.push('the minute behind: ' + asked.join('|'));
+        PantheonBlocks.rememberTab('kairos', 'helminth'); asked.length = 0; kairosMinute();
+        if (asked.length) problems.push('the minute drew a game screen behind');
+      });
+      delete desk.wins.kairos; asked.length = 0;
+      withGlobals({ current: 'muninn', deskActive: () => true, deskRedrawPages: ids => asked.push(ids.join()) }, () => { kairosRedraw(); kairosMinute(); });
+      if (asked.length) problems.push('drawn with no Kairos window open');
+    } finally { if (had) desk.wins.kairos = had; else delete desk.wins.kairos; kairosWorldAsked = was; }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
