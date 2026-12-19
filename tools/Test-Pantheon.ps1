@@ -7680,7 +7680,7 @@ info={
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
         $lh = $perfRoute.records.last
         $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
-            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse', 'parseWhy', 'keptNext') -notcontains $_ }).Count -eq 0)) }
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse', 'parseWhy', 'keptNext', 'ledgerDid', 'ledgerWhy') -notcontains $_ }).Count -eq 0)) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
@@ -7829,13 +7829,14 @@ info={
     $rjSet = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data'); ConfigRoot = (Join-Path $rjDir 'config') }
     $rjState = [pscustomobject]@{ Settings = $rjSet; EeJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList)
         EeWatch = [pscustomobject]@{ handled = $true; endedAt = [long]0; tookMs = [long]0; lastResult = $null } }
-    $rjWays = @(); $rjT = 18300
+    $rjWays = @(); $rjLedger = @(); $rjT = 18300
     try {
         for ($rjI = 0; $rjI -lt 5; $rjI++) {
             if ($rjI -gt 0) { $rjT += 10; [IO.File]::AppendAllText($rjLog, "$rjT.001 Sys [Info]: Made-up idle line one`n$rjT.002 Sys [Info]: Made-up idle line two`n", $rjEnc) }
             [void](Start-PantheonEeJob -State $rjState); [void]$rjState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
             $rjH = $rjState.EeJob.Box.result.how
             $rjWays += [string]$rjState.EeJob.Box.state + '/' + [string]$rjH.read + '/' + [string]$rjH.parse + '/' + [string]$rjH.keptNext
+            $rjLedger += $(if ($rjH.Contains('ledgerDid') -and $rjH.Contains('ledgerWhy')) { '[' + [string]$rjH.ledgerDid + ':' + [string]$rjH.ledgerWhy + ']' } else { 'none' })
             try { $rjState.EeJob.Shell.Dispose() } catch { }
         }
         # the same text read whole, in the same runspace with nothing kept, into another folder
@@ -7851,9 +7852,9 @@ info={
     $rjWrapped = @(@('MadeUpLevelA', 'MadeUpLevelB', 'MadeUpLevelC') | Where-Object { $_ -ne 'MadeUpLevelB' })
     $rjCopy = $null; try { $rjCopy = [Pantheon.StateCopy]::Copy(@{ levels = $rjWrapped }) } catch { }
     $rjRefused = $false; try { [void][Pantheon.StateCopy]::Copy(@{ o = @([pscustomobject]@{ a = 1 } | Where-Object { $_ }) }) } catch { $rjRefused = $true }
-    Test-Check "EE.log parse resumed (2026-12-18): through the helper's reader, on a log with drives on the Ringway, every reading after the first goes on from the last one's state, and saves the session a whole reading saves [$($rjWays -join ' ')] [$rjWhole]" {
+    Test-Check "EE.log parse resumed (2026-12-18): through the helper's reader, on a log with drives on the Ringway, every reading after the first goes on from the last one's state, and saves the session a whole reading saves; each tells how the ledger went [$($rjWays -join ' ')] [$rjWhole] [$($rjLedger -join ' ')]" {
         $rjWays.Count -eq 5 -and $rjWays[0] -eq 'done/whole/whole/kept' -and @($rjWays[1..4] | Where-Object { $_ -ne 'done/part/resumed/kept' }).Count -eq 0 -and
-            $rjWhole -eq 'whole/whole' -and $rjSame -and $rjCopy -and (@($rjCopy.levels) -join ',') -ceq 'MadeUpLevelA,MadeUpLevelC' -and $rjRefused }
+            $rjWhole -eq 'whole/whole' -and $rjSame -and $rjLedger.Count -eq 5 -and @($rjLedger | Where-Object { $_ -eq 'none' }).Count -eq 0 -and $rjCopy -and (@($rjCopy.levels) -join ',') -ceq 'MadeUpLevelA,MadeUpLevelC' -and $rjRefused }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $wcBmp = New-Object System.Drawing.Bitmap 4, 4
     Add-PantheonOverlayRetired -Overlay $null -Image $wcBmp

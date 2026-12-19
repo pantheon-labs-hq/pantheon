@@ -2730,6 +2730,11 @@ function Update-PantheonEeLogRead {
     $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart()
     $ledger = Update-PantheonMissionLedger -Settings $Settings
     $ms.ledger = $sw.ElapsedMilliseconds
+    # (2026-12-18) whether the ledger was answered from its kept record or worked out the whole way, and why not kept
+    # (the words only: an unexpected error's message stays out); live after a mission it was the whole way each reading
+    $lgLast = $script:EeLedgerLast
+    $how.ledgerDid = [string]$(if ($lgLast) { @($lgLast.did) -join ',' } else { '' })
+    $how.ledgerWhy = [string]$(if ($lgLast) { ([string]$lgLast.why -split ': ', 2)[0] } else { '' })
     $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.ms = $ms
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
         checks = $session.checks; reread = $reread; how = $how }
