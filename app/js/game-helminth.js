@@ -116,9 +116,11 @@ function ghShard(colour, tauforged, size, alt) {
 }
 
 // The stage is shrunk to the box by CSS zoom (exact), or, with the "Lighter" scaling setting (s59), by a transform,
-// which the browser can scale without repainting the stage when something on it moves.
+// which the browser can scale without repainting the stage when something on it moves. The width goes through
+// PantheonStageFit (engine/stage-fit.js), so a scrollbar that comes and goes with the box's height can't make it flicker.
 function ghFit(box) {
-  const room = box ? box.clientWidth : 0, stage = box ? box.querySelector('.gh-stage') : null;
+  const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth) : box.clientWidth;
+  const stage = box ? box.querySelector('.gh-stage') : null;
   if (!stage || room <= 0) return;
   const z = Math.min(1, room / 1920), light = document.documentElement.dataset.stageScale === 'transform';
   stage.style.setProperty('--gh-zoom', light ? '1' : String(z));

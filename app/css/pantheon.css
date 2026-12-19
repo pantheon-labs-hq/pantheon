@@ -2021,6 +2021,10 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
    #fd8402 of names and labels, the red-orange #ff3500 of the chosen tab, the Metamorphosis line and the search
    underline, the dark navy #0c1420 of the left panel and #111923 of its tiles. */
 .gh-fit { width: 100%; max-width: 1920px; overflow: hidden; contain: inline-size; border-radius: 6px; }
+/* A stage's height follows its width, so the box it scrolls in keeps the scrollbar's room whether or not one shows:
+   else a scrollbar that came with the taller stage narrowed it, shortened it and went away again, over and over
+   ("it glitches very quickly while resizing"). engine/stage-fit.js guards any other scrolling box. */
+html:not([data-layout="desktop"]):has(.gh-fit, .pom-fit), .desk-body:has(.gh-fit, .pom-fit) { scrollbar-gutter: stable; }
 .gh-stage { position: relative; width: 1920px; height: 1080px; zoom: var(--gh-zoom, 1); overflow: hidden; font-family: 'Pom Roboto', 'Segoe UI', sans-serif; color: #fd8402;
   background: radial-gradient(ellipse 55% 75% at 70% 45%, #3a2c26, #191416 60%, #0d0b0e); }
 .gh-feed { background: radial-gradient(ellipse 50% 70% at 62% 50%, #6a2016, #2a1012 55%, #120a0c); }
