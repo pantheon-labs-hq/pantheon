@@ -7825,26 +7825,41 @@ info={
     foreach ($rjPart in @(@($rjFxBody, 0), @($rjFxBody, 4000), @($rjHubBody, 8000), @($rjHubBody, 9000), @($rjFxBody, 10000), @($rjFxBody, 14000))) { [void]$rjSb.Append((& $rjShift $rjPart[0] $rjPart[1])) }
     for ($rjQ = 0; $rjQ -lt 20; $rjQ++) { [void]$rjSb.Append("$(18200 + $rjQ).001 Sys [Info]: Made-up idle line $rjQ`n") }
     $rjLog = Join-Path $rjDir 'EE.log'; [IO.File]::WriteAllText($rjLog, $rjSb.ToString(), $rjEnc)
-    $rjWasLog = $env:PANTHEON_EELOG; $env:PANTHEON_EELOG = $rjLog
+    # In a process of its own: PANTHEON_EELOG is the process's, and this run's helper (a runspace of this process) reads
+    # EE.log from it too. Set here, the helper read this log for a while and kept its missions in the run's ledger (the
+    # ledger checks after it then found more than the fixture's two).
     $rjSet = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data'); ConfigRoot = (Join-Path $rjDir 'config') }
-    $rjState = [pscustomobject]@{ Settings = $rjSet; EeJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList)
-        EeWatch = [pscustomobject]@{ handled = $true; endedAt = [long]0; tookMs = [long]0; lastResult = $null } }
-    $rjWays = @(); $rjLedger = @(); $rjT = 18300
-    try {
-        for ($rjI = 0; $rjI -lt 5; $rjI++) {
-            if ($rjI -gt 0) { $rjT += 10; [IO.File]::AppendAllText($rjLog, "$rjT.001 Sys [Info]: Made-up idle line one`n$rjT.002 Sys [Info]: Made-up idle line two`n", $rjEnc) }
-            [void](Start-PantheonEeJob -State $rjState); [void]$rjState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
-            $rjH = $rjState.EeJob.Box.result.how
-            $rjWays += [string]$rjState.EeJob.Box.state + '/' + [string]$rjH.read + '/' + [string]$rjH.parse + '/' + [string]$rjH.keptNext
-            $rjLedger += $(if ($rjH.Contains('ledgerDid') -and $rjH.Contains('ledgerWhy')) { '[' + [string]$rjH.ledgerDid + ':' + [string]$rjH.ledgerWhy + ']' } else { 'none' })
-            try { $rjState.EeJob.Shell.Dispose() } catch { }
-        }
-        # the same text read whole, in the same runspace with nothing kept, into another folder
-        $rjSet2 = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data-whole'); ConfigRoot = (Join-Path $rjDir 'config') }
-        $rjAsk = [powershell]::Create(); $rjAsk.Runspace = $rjState.EeRunspace
-        [void]$rjAsk.AddScript('param($s) [void](Get-PantheonEeLogReadStats -Reset); $r = Update-PantheonEeLogRead -Settings $s; [string]$r.how.read + "/" + [string]$r.how.parse').AddArgument($rjSet2)
-        $rjWhole = @($rjAsk.Invoke()) -join ''; $rjAsk.Dispose()
-    } finally { $env:PANTHEON_EELOG = $rjWasLog; try { $rjState.EeRunspace.Dispose() } catch { } }
+    $rjSet2 = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data-whole'); ConfigRoot = (Join-Path $rjDir 'config') }
+    $rjChild = Join-Path $rjDir 'reader-check.ps1'
+    [IO.File]::WriteAllText($rjChild, @'
+param([string]$RepoRoot, [string]$Dir)
+$enc = New-Object System.Text.UTF8Encoding($false)
+$log = Join-Path $Dir 'EE.log'; $env:PANTHEON_EELOG = $log
+Import-Module (Join-Path $RepoRoot 'helper\Pantheon.Helper.psm1') -Force -DisableNameChecking
+$set = [pscustomobject]@{ DataRoot = (Join-Path $Dir 'data'); ConfigRoot = (Join-Path $Dir 'config') }
+$state = [pscustomobject]@{ Settings = $set; EeJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList)
+    EeWatch = [pscustomobject]@{ handled = $true; endedAt = [long]0; tookMs = [long]0; lastResult = $null } }
+$ways = @(); $ledger = @(); $t = 18300; $whole = ''
+try {
+    for ($i = 0; $i -lt 5; $i++) {
+        if ($i -gt 0) { $t += 10; [IO.File]::AppendAllText($log, "$t.001 Sys [Info]: Made-up idle line one`n$t.002 Sys [Info]: Made-up idle line two`n", $enc) }
+        [void](Start-PantheonEeJob -State $state); [void]$state.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
+        $h = $state.EeJob.Box.result.how
+        $ways += [string]$state.EeJob.Box.state + '/' + [string]$h.read + '/' + [string]$h.parse + '/' + [string]$h.keptNext
+        $ledger += $(if ($h.Contains('ledgerDid') -and $h.Contains('ledgerWhy')) { '[' + [string]$h.ledgerDid + ':' + [string]$h.ledgerWhy + ']' } else { 'none' })
+        try { $state.EeJob.Shell.Dispose() } catch { }
+    }
+    # the same text read whole, in the same runspace with nothing kept, into another folder
+    $set2 = [pscustomobject]@{ DataRoot = (Join-Path $Dir 'data-whole'); ConfigRoot = (Join-Path $Dir 'config') }
+    $ask = [powershell]::Create(); $ask.Runspace = $state.EeRunspace
+    [void]$ask.AddScript('param($s) [void](Get-PantheonEeLogReadStats -Reset); $r = Update-PantheonEeLogRead -Settings $s; [string]$r.how.read + "/" + [string]$r.how.parse').AddArgument($set2)
+    $whole = @($ask.Invoke()) -join ''; $ask.Dispose()
+} finally { try { $state.EeRunspace.Dispose() } catch { } }
+'ways=' + ($ways -join ' '); 'ledger=' + ($ledger -join ' '); 'whole=' + $whole
+'@, $rjEnc)
+    $rjOut = @(powershell -NoProfile -ExecutionPolicy Bypass -File $rjChild -RepoRoot $repoRoot -Dir $rjDir 2>&1 | ForEach-Object { "$_" })
+    $rjGet = { param([string]$K) $l = @($rjOut | Where-Object { $_.StartsWith($K + '=') }); if ($l.Count) { $l[-1].Substring($K.Length + 1) } else { '' } }
+    $rjWays = @((& $rjGet 'ways') -split ' ' | Where-Object { $_ }); $rjLedger = @((& $rjGet 'ledger') -split ' ' | Where-Object { $_ }); $rjWhole = & $rjGet 'whole'
     $rjFile = { param($set) $f = @(Get-ChildItem (Join-Path $set.DataRoot 'eelog\sessions') -Filter '*.json')[0].FullName; [regex]::Replace([IO.File]::ReadAllText($f, $rjEnc), '"readAt":\d+', '"readAt":0') }
     $rjSame = $false; try { $rjSame = ((& $rjFile $rjSet) -ceq (& $rjFile $rjSet2)) } catch { }
     # the copy itself: PowerShell's wrapper around a string, a list a pipeline made, is shared; around an object it is not
