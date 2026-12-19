@@ -324,6 +324,7 @@ html[data-game-look="theme"] .gm-filter-row { border: 1px solid var(--line); col
 html[data-game-look="theme"] .gm-filter-pick { color: var(--accent-hot); }
 html[data-game-look="theme"] .gm-plain-face { color: var(--accent-hot); background: linear-gradient(160deg, var(--panel-solid), var(--panel-solid)); border: 2px solid var(--accent); }
 html[data-game-look="theme"] .gm-plain-open { border-color: var(--accent); background: linear-gradient(170deg, var(--panel-solid), var(--panel-solid)); }
+html[data-game-look="theme"] .gm-foot .dim { color: var(--text-dim); }
 html[data-game-look="theme"] .drag-ghost.drag-ghost-card { border: 1px solid color-mix(in srgb, var(--accent) 80%, transparent); background: var(--panel-solid); }
 html[data-game-look="theme"] .drag-ghost-drain { background: var(--panel-2); color: var(--text); }
 html[data-game-look="theme"] .bg-slot[data-would]::after { background: var(--panel-2); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); color: var(--text); }

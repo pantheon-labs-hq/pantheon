@@ -12061,6 +12061,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daThemes -match 'html\[data-theme="y1999"\] \.desk-icon-name, html\[data-theme="y1999"\] \.desk-icon-job \{[^}]*background: rgba\(20, 40, 28, \.65\)' -and
         $daThemes -match 'html\[data-theme="wash"\] \.desk-icon-name, html\[data-theme="wash"\] \.desk-icon-job \{ text-shadow: 0 0 3px rgba\(255, 255, 255'
     }
+    # (2026-12-19, display audit 2) The Mods screen's footnote in the screen's own grey, not the theme's dim text (dark
+    # grey on the dark screen in the light themes); the theme's dim text again when the game screens take the theme.
+    Test-Check 'display audit 11: the Mods screen''s footnote is in the screen''s own grey, and in the theme''s dim text when the game screens follow the theme' {
+        $daGameThemed = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\game-themed.css'))
+        $daCss.Contains('.gm-foot .dim { color: rgb(154, 164, 176); }') -and $daGameThemed.Contains('html[data-game-look="theme"] .gm-foot .dim { color: var(--text-dim); }')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
