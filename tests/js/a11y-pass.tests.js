@@ -53,4 +53,18 @@
       return at && at.textContent === 'slot 2' && g.contains(at);
     } finally { if (slotOverlay.isOpen()) slotOverlay.close(); g.remove(); }
   });
+
+  // The desktop's icons and Lachesis's adversary tiles were buttons given role="listitem": a screen reader said "list
+  // item", not "button" (nor the tile's pressed state), and an icon opened only on a key's own Enter, not on Space or a
+  // screen reader's press. The adversary grid also lost the keyboard at every tile pressed.
+  T('the desktop\'s icons and the adversary tiles are buttons that open by keyboard and keep the keyboard', () => {
+    const desk = read('/js/desktop.js'), adv = read('/js/lachesis-adversaries.js'), problems = [];
+    if (/role: 'listitem'/.test(desk) || /role: 'listitem'/.test(adv)) problems.push('a button is still a list item');
+    if (!/onclick: e => \{ if \(e\.detail === 0\) show\(id\); \}/.test(desk)) problems.push('an icon does not open on a keyboard press');
+    if (/onkeydown: e => \{ if \(e\.key === 'Enter'\) show\(id\); \}/.test(desk)) problems.push('an icon still opens twice on Enter');
+    if (!/id: 'deskIcons', role: 'group'/.test(desk) || !/class: 'adv-grid', role: 'group'/.test(adv)) problems.push('a list holds no list items');
+    if (!/if \(had != null\) \{ const back = grid\.querySelector\('\[data-adv="' \+ had \+ '"\]'\); if \(back\) back\.focus/.test(adv)) problems.push('a tile pressed loses the keyboard');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

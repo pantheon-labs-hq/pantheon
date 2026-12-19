@@ -47,7 +47,7 @@ function deskEnter() {
   desk.pagesMain.classList.add('desk-sink');
   const root = el('div', { id: 'desk', class: 'desk' },
     el('div', { id: 'deskArea', class: 'desk-area', oncontextmenu: e => { if (e.target.id === 'deskArea' || e.target.classList.contains('desk-icons')) deskBackMenu(e); } },
-      el('div', { class: 'desk-icons', id: 'deskIcons', role: 'list', 'aria-label': 'Pages on the desktop' })),
+      el('div', { class: 'desk-icons', id: 'deskIcons', role: 'group', 'aria-label': 'Pages on the desktop' })),
     el('div', { id: 'deskToasts', class: 'desk-toasts', role: 'status', 'aria-live': 'polite' }),
     deskTaskbar());
   document.body.append(root);
@@ -624,8 +624,11 @@ function deskIcons() {
     const p = deskPage(id);
     // (Bug hunt 2, BH2-010) Named by an aria-label: the tip and a screen reader read the name, not the monogram's
     // letter run into it ("HHephaestusBuild").
-    const b = el('button', { class: 'desk-icon', type: 'button', role: 'listitem', draggable: 'true', 'data-page': id, 'aria-label': deskTitle(id), 'aria-description': p.does || null,
-      ondblclick: () => show(id), onkeydown: e => { if (e.key === 'Enter') show(id); },
+    // (a11y pass) A button a screen reader says is a button (it was a "list item", which drops the button's role), and
+    // one that opens with Enter, Space and a screen reader's own press (a click with no mouse count, e.detail 0);
+    // a mouse still opens it with a double-click.
+    const b = el('button', { class: 'desk-icon', type: 'button', draggable: 'true', 'data-page': id, 'aria-label': deskTitle(id), 'aria-description': p.does || null,
+      ondblclick: () => show(id), onclick: e => { if (e.detail === 0) show(id); },
       oncontextmenu: e => { e.preventDefault(); deskMenu(e, deskPageMenu(id)); } },
       deskMonogram(id), el('span', { class: 'desk-icon-name' }, id === 'home' ? 'Home' : p.name), el('span', { class: 'desk-icon-job' }, id === 'home' ? '' : (p.menu || '')));
     b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; });

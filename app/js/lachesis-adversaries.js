@@ -75,7 +75,8 @@ function adversariesSection() {
   sec.append(el('div', { class: 'adv-head' }, search, tabs, typeof clearSelection === 'function' ? clearSelection('adversaries') : null));
 
   const body = el('div', { class: 'adv-body' });
-  const grid = el('div', { class: 'adv-grid', role: 'list', 'aria-label': 'Adversaries' });
+  // (a11y pass) a group of toggle buttons: as "list items" the buttons lost their role and their pressed state
+  const grid = el('div', { class: 'adv-grid', role: 'group', 'aria-label': 'Adversaries' });
   const detail = el('div', { class: 'adv-detail', 'aria-live': 'polite' });
   body.append(grid, detail);
   sec.append(body);
@@ -99,16 +100,19 @@ function adversariesSection() {
       el('p', { class: 'adv-note' }, 'Its name, weapon and bonus are in the game\'s Codex: the game makes them from its own tables, which Pantheon cannot read.'));
   }
   function drawGrid() {
+    // (a11y pass) the tile that had the keyboard keeps it when the grid is drawn again (a tile pressed redraws it)
+    const had = grid.contains(document.activeElement) ? document.activeElement.dataset.adv : null;
     grid.replaceChildren();
     const rows = shown();
     if (!rows.length) grid.append(el('p', { class: 'dim' }, 'No adversary matches.'));
     for (const { a, i } of rows) {
-      grid.append(el('button', { class: 'adv-tile' + (advView.pick === i ? ' adv-picked' : ''), type: 'button', role: 'listitem', 'aria-pressed': String(advView.pick === i),
+      grid.append(el('button', { class: 'adv-tile' + (advView.pick === i ? ' adv-picked' : ''), type: 'button', 'data-adv': String(i), 'aria-pressed': String(advView.pick === i),
         'aria-label': a.status + ' ' + (ADV_KIND_NAME[a.kind] || '') + (a.progenitor ? ', ' + a.progenitor : ''),
         onclick: () => { advView.pick = advView.pick === i ? null : i; drawGrid(); drawDetail(); } },
         el('span', { class: 'adv-art', 'aria-hidden': 'true' }, advEmblem(a)),
         el('span', { class: 'adv-label' }, el('span', {}, '(' + a.status.toUpperCase() + ')'), el('span', {}, (a.progenitor || ADV_KIND_NAME[a.kind] || '').toUpperCase()))));
     }
+    if (had != null) { const back = grid.querySelector('[data-adv="' + had + '"]'); if (back) back.focus({ preventScroll: true }); }
   }
   drawGrid(); drawDetail();
 
