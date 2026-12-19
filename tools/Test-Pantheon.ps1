@@ -1949,6 +1949,29 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $trTk = New-Object Pantheon.TrailTracker; $trTk.Step = 1; $trTk.NewLevel('made-up')
     $trTkOk = $true; for ($i = 0; $i -le 9; $i++) { $c = & $trArCrop $i; $f = $trTk.Look($c, 1000000 + 200 * $i); $c.Dispose(); if (-not $f.Ok -or [math]::Abs($f.X - 4 * $i) -gt 1 -or [math]::Abs($f.Y + 2 * $i) -gt 1 -or [math]::Abs($f.Yaw - 2 * $i) -gt 1) { $trTkOk = $false } }
     $trRec = @($trTk.Recent(1000000 + 1800))
+    # Pantheon's own trail on the screen (the overlay's hatched band and the line with its dark edge, drawn as the
+    # overlay draws them, fixed on the screen while the map moves under them) is left out: the walk is still followed.
+    $trOwn = { param($c) $g = [System.Drawing.Graphics]::FromImage($c); $g.SmoothingMode = 'None'
+        $h = New-Object System.Drawing.Drawing2D.HatchBrush ([System.Drawing.Drawing2D.HatchStyle]::Percent20), ([System.Drawing.Color]::FromArgb(255, 235, 240, 245)), ([System.Drawing.Color]::Transparent)
+        $bp = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), 26; $bp.Brush = $h; $g.DrawLine($bp, 10, 120, 150, 40)
+        $ep = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(12, 20, 28)), 7; $g.DrawLine($ep, 20, 30, 140, 140)
+        $lp = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb([int](80 * 0.7), [int](230 * 0.7), [int](255 * 0.7))), 4; $g.DrawLine($lp, 20, 30, 140, 140)
+        $bp.Dispose(); $ep.Dispose(); $lp.Dispose(); $h.Dispose(); & $trArrow $g; $g.Dispose() }
+    $trTkO = New-Object Pantheon.TrailTracker; $trTkO.Step = 1; $trTkO.NewLevel('made-up')
+    $trOwnOk = 0; for ($i = 0; $i -le 9; $i++) { $c = & $trRsCrop $i; & $trOwn $c; $f = $trTkO.Look($c, 1000000 + 200 * $i); $c.Dispose(); if ($f.Ok -and [math]::Abs($f.X - 4 * $i) -le 1.5 -and [math]::Abs($f.Y + 2 * $i) -le 1.5) { $trOwnOk++ } }
+    Test-Check 'movement trail (2026-12-18): Pantheon''s own trail on the screen (hatched band, edged line) is left out of the looks; the walk under it is followed' {
+        if ($trOwnOk -lt 10) { Write-Host "    followed $trOwnOk of 10" }
+        $trOwnOk -eq 10 -and [Pantheon.TrailMatcher]::IsOwn(235, 240, 245) -and [Pantheon.TrailMatcher]::IsOwn(12, 20, 28) -and [Pantheon.TrailMatcher]::IsOwn(56, 161, 178) -and
+            -not [Pantheon.TrailMatcher]::IsOwn(120, 125, 130) -and -not [Pantheon.TrailMatcher]::IsOwn(20, 58, 64) }
+    # Each look's pictures are kept and filled again (no new large arrays a look: at 1080 rows they made a full collection
+    # every 10-20 s in the helper). Twenty looks of a walk, made beforehand, allocate little.
+    $trAlC = @(for ($i = 0; $i -le 19; $i++) { & $trArCrop $i }); $trAlT = New-Object Pantheon.TrailTracker; $trAlT.Step = 1; $trAlT.NewLevel('made-up')
+    $trAlB = 0; $trAlOk = 0   # this thread only (the suite has other threads at work)
+    for ($i = 0; $i -le 19; $i++) { $a0 = [GC]::GetAllocatedBytesForCurrentThread(); $f = $trAlT.Look($trAlC[$i], 1000000 + 200 * $i); $a1 = [GC]::GetAllocatedBytesForCurrentThread(); if ($i -ge 4) { $trAlB += $a1 - $a0 }; if ($f.Ok) { $trAlOk++ } }
+    $trAlC | ForEach-Object { $_.Dispose() }; $trAlKb = $trAlB / 1024.0 / 16
+    Test-Check 'movement trail (2026-12-18): repeated looks reuse their pictures: well under the size of one look''s pictures allocated a look, the walk followed as before' {
+        if ($trAlKb -ge 300) { Write-Host "    $([math]::Round($trAlKb)) KB a look" }
+        $trAlKb -lt 300 -and $trAlOk -eq 20 }
     # The map hidden for a moment (dark looks with the arrow only), then the player is found 44 map px on: past the
     # wide search, so only looking for the lost map around its last place finds it; no fresh map, the band goes on.
     for ($i = 0; $i -lt 4; $i++) { $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose(); [void]$trTk.Look($c, 1002000 + 200 * $i); $c.Dispose() }
