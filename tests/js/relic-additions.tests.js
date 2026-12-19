@@ -36,6 +36,20 @@
   T('relic additions: a pack is three cards, each a relic or Aya: every card accounted for', () =>
     b[2].packs === 1 && b[2].cards === 3 && b[2].complete === true && b[1].complete === null);
   T('relic additions: with no log, the source is not known', () => R.additions(history, null, { row }).every(x => x.source === 'unknown'));
+  // (2026-12-19) /api/eelog sends a session's `stays` for its `activities` and `missions`: each place (with no places,
+  // each mission) but the hubs, its startedAt, endedAt and outcomeAt (the helper's Get-PantheonEeSessionLight). The
+  // batches are the same; an empty list of places is still no mission.
+  T('relic additions: the sessions as /api/eelog sends them (stays for places and missions) give the very same batches', () => {
+    const stay = a => ({ startedAt: a.startedAt === undefined ? null : a.startedAt, endedAt: a.endedAt === undefined ? null : a.endedAt, outcomeAt: a.outcomeAt === undefined ? null : a.outcomeAt });
+    const light = s => { const o = Object.assign({}, s); delete o.activities; delete o.missions; const from = s.activities != null ? s.activities : (s.missions != null ? s.missions : null);
+      o.stays = from == null ? null : from.filter(a => a && a.kind !== 'hub').map(stay); return o; };
+    const plays = [play,
+      { purchases: play.purchases, sessions: [{ startedAt: 500, activities: null, missions: [{ startedAt: 3600, endedAt: 3700 }], trades: [] }] },
+      { purchases: play.purchases, sessions: [{ startedAt: 500, activities: [], missions: [{ startedAt: 3600, endedAt: 3700 }], trades: [] }] },
+      { purchases: play.purchases, sessions: [{ startedAt: 500, activities: [null, { kind: 'relay', startedAt: 2500, outcomeAt: 2950 }, { kind: 'mission', startedAt: 0 }], trades: [] }] },
+      { purchases: play.purchases, sessions: [{ startedAt: 500, missions: [{ kind: 'hub', startedAt: 2500, endedAt: 2600 }, { startedAt: 3600, endedAt: 3700 }], trades: [] }, { startedAt: 400, trades: [] }] }];
+    return plays.every(p => JSON.stringify(R.additions(history, p, { row })) === JSON.stringify(R.additions(history, { purchases: p.purchases, sessions: p.sessions.map(light) }, { row })));
+  });
   T('relic additions: new counts since "seen", and only from some sources', () => {
     const all = R.newCounts(b, 1500), vendor = R.newCounts(b, 1500, ['vendor']), late = R.newCounts(b, 3000);
     return all.get('/P/RelB').count === 3 && all.get('/P/RelA').count === 1 && vendor.get('/P/RelB').count === 1 && !vendor.has('/P/RelC') && !late.has('/P/RelA') && late.get('/P/RelB').count === 2;

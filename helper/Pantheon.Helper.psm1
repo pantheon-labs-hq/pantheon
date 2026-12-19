@@ -2963,7 +2963,8 @@ function Invoke-PantheonApi {
                 # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
                 # (2026-12-18) The kept sessions are dictionaries now (Read-PantheonEeSessionFile): fields by Get-PantheonEeField.
                 $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
-                $sessions = @($kept | Select-Object -First 20)
+                # (2026-12-19) each as its light copy: the places come from /api/eelog/places (Get-PantheonEeSessionLight)
+                $sessions = @($kept | Select-Object -First 20 | ForEach-Object { Get-PantheonEeSessionLight -Session $_ })
                 $conquests = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'conquests') } | Where-Object { $_ })
                 # (s59) purchases from vendors, from every kept session (the page prices them from the shop table).
                 $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
@@ -2983,6 +2984,21 @@ function Invoke-PantheonApi {
                 }
                 $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeJson = ConvertTo-PantheonEeAnswerJson -Data $eeData -Lists @('sessions', 'conquests', 'purchases', 'trades')
                 Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Json $eeJson -MadeMs $eeMade.ElapsedMilliseconds
+            }
+        }
+        '/api/eelog/places' {
+            # (2026-12-19, the sessions answer split) One kept session's places (?session=<its startedAt>), for "Where you
+            # played": the same places /api/eelog sent inside each session until that day. Kept as /api/eelog is.
+            $query = Get-PantheonQuery -RawUrl $request.RawUrl
+            $k = [string]$query['key']; $start = [string]$query['session']
+            if ($start -notmatch '^\d{1,16}$') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'No such session' }; return }
+            $plStamp = (Get-PantheonEeSessionsStamp -Settings $State.Settings -Key $k) + '|' + $start
+            if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Request $request -Name "eelog-places|$k|$start" -Stamp $plStamp)) {
+                $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
+                $one = @($kept | Where-Object { [string](Get-PantheonEeField $_ 'startedAt') -ceq $start }) | Select-Object -First 1
+                if (-not $one) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such session' }; return }
+                $plMade = [System.Diagnostics.Stopwatch]::StartNew(); $plJson = Get-PantheonEePlacesJson -Session $one
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog-places|$k|$start" -Stamp $plStamp -Json $plJson -MadeMs $plMade.ElapsedMilliseconds
             }
         }
         '/api/perf' {
