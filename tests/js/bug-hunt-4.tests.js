@@ -274,4 +274,20 @@
       return true;
     } finally { box.remove(); }
   });
+
+  // BH4-13. The hover-box cuts took the hover box from things the page still tells the player to hover: a check's
+  // retake recipe ("Hover a check"), the advanced fight settings ("Hover a label"), a lesson's how-to ("Hover a
+  // lesson") and which abilities carry a frame's tag (the tag list's note). Each has its hover box again.
+  T('what a page tells you to hover has a hover box', () => {
+    const problems = [];
+    const has = (file, re, what) => { if (!re.test(read(file))) problems.push(what); };
+    has('/js/hephaestus.js', /el\('li', \{ title: c\.recipe \? 'To take it again: ' \+ c\.recipe : ''/, 'a check\'s recipe');
+    has('/js/thoth-colosseum.js', /el\('td', \{ title: t\.how,/, 'a lesson\'s how-to');
+    has('/js/main.js', /el\('span', \{ title: x\.abilities\.join\(', '\),/, 'a tag\'s abilities');
+    const h = read('/js/hephaestus.js'), at = h.indexOf('Hover a label for what it does.'), block = h.slice(h.lastIndexOf('enemyList, el(', at), at + 2500);
+    const bare = (block.match(/el\('(?:span|label)', \{ class: 'dim', 'aria-description'/g) || []).length, titled = (block.match(/el\('(?:span|label)', \{ class: 'dim', title: /g) || []).length;
+    if (at < 0 || bare || titled < 10) problems.push('the advanced labels (' + titled + ' with a hover box, ' + bare + ' without)');
+    if (problems.length) throw new Error('no hover box: ' + problems.join(', '));
+    return true;
+  });
 })(window.PantheonTest);

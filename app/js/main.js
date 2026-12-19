@@ -2936,7 +2936,7 @@ function frameTagLine(frameName) {
   return el('p', {}, el('strong', {}, 'Tags: '),
     ft.playstyle.length ? 'playstyle (wiki) ' + ft.playstyle.join(', ') : '',
     ft.playstyle.length && ft.abilities.length ? ' · ' : '',
-    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { 'aria-description': x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
+    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { title: x.abilities.join(', '), 'aria-description': x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
 }
 
 // Frames by tag (session s32): every Warframe whose wiki playstyle names the tag or whose abilities carry it.
