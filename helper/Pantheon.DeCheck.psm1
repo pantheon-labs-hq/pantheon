@@ -31,13 +31,13 @@ function Get-PantheonDeCheckDue {
     $today = Get-PantheonLocalDay -Ms $NowMs
     $root = Get-PantheonAccountsRoot -Settings $Settings
     foreach ($a in @(Get-PantheonAccounts -Settings $Settings)) {
-        if (-not $a -or -not ($a.PSObject.Properties.Name -contains 'key') -or [string]$a.key -notmatch '^[0-9a-f]{64}$') { continue }
+        if (-not $a -or -not ($null -ne $a.PSObject.Properties['key']) -or [string]$a.key -notmatch '^[0-9a-f]{64}$') { continue }
         $k = [string]$a.key
         $rec = Read-PantheonJsonFile -Path (Join-Path (Join-Path $root $k) 'source-de-profile.json')
-        if (-not $rec -or -not ($rec.PSObject.Properties.Name -contains 'playerId') -or -not $rec.playerId) { continue }
+        if (-not $rec -or -not ($null -ne $rec.PSObject.Properties['playerId']) -or -not $rec.playerId) { continue }
         $last = [double]0
-        if ($rec.PSObject.Properties.Name -contains 'fetchedAt' -and $rec.fetchedAt) { $last = [double]$rec.fetchedAt }
-        if ($a.PSObject.Properties.Name -contains 'profileAt' -and $a.profileAt -and [double]$a.profileAt -gt $last) { $last = [double]$a.profileAt }
+        if ($null -ne $rec.PSObject.Properties['fetchedAt'] -and $rec.fetchedAt) { $last = [double]$rec.fetchedAt }
+        if ($null -ne $a.PSObject.Properties['profileAt'] -and $a.profileAt -and [double]$a.profileAt -gt $last) { $last = [double]$a.profileAt }
         if ($last -gt 0 -and (Get-PantheonLocalDay -Ms $last) -eq $today) { continue }
         if ($Tried -and $Tried.ContainsKey($k) -and $Tried[$k] -eq $today) { continue }
         if ($NotBefore -and $NotBefore.ContainsKey($k) -and [double]$NotBefore[$k] -gt $NowMs) { continue }
@@ -55,7 +55,7 @@ function Register-PantheonDeCheckTry {
     # for the page: { triedAt, ok (a new reading), problem, nextAt }.
     param($Watch, [string]$Key, $Result, [double]$NowMs)
     $now = [long]$NowMs
-    $names = $(if ($Result) { @($Result.PSObject.Properties.Name) } else { @() })
+    $names = $(if ($Result) { @($Result.PSObject.Properties | ForEach-Object { $_.Name }) } else { @() })
     $fresh = [bool]($Result -and $Result.ok -and -not $Result.cached)
     # (Wave B) A server error with a retry due (retryAt, Pantheon.Profile.psm1) is tried again then, not tomorrow.
     $retryDue = [bool]($names -contains 'retryAt' -and [long]$Result.retryAt -gt $now)

@@ -483,7 +483,7 @@ function Get-PantheonUpdaterRecord {
         $path = Get-PantheonUpdaterPath -Settings $Settings
         if (Test-Path -LiteralPath $path) {
             $saved = [System.IO.File]::ReadAllText($path, $script:UpdUtf8) | ConvertFrom-Json
-            foreach ($k in @($rec.Keys)) { if ($saved.PSObject.Properties.Name -contains $k -and $null -ne $saved.$k) { $rec[$k] = $saved.$k } }
+            foreach ($k in @($rec.Keys)) { if ($null -ne $saved.PSObject.Properties[$k] -and $null -ne $saved.$k) { $rec[$k] = $saved.$k } }
         }
     } catch { }
     return $rec

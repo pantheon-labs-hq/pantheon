@@ -24,14 +24,14 @@ function ConvertTo-PantheonView {
     $script:LastViewProblem = ''
     $fail = { param($why) $script:LastViewProblem = $why; return $null }
     if (-not $Value) { return (& $fail 'Send a view') }
-    $names = @($Value.PSObject.Properties.Name)
+    $names = @($Value.PSObject.Properties | ForEach-Object { $_.Name })
     $id = $(if ($names -contains 'id') { [string]$Value.id } else { '' })
     if ($id -notmatch '^[a-z0-9]{8,32}$') { return (& $fail 'The view id must be 8 to 32 lower-case letters or digits') }
     $name = $(if ($names -contains 'name') { ([string]$Value.name).Trim() } else { '' })
     if (-not $name -or $name.Length -gt 60 -or $name -match '[<>\x00-\x1f]') { return (& $fail 'Give the view a name of up to 60 characters, without < or >') }
     $spec = $(if ($names -contains 'spec') { $Value.spec } else { $null })
     if (-not $spec) { return (& $fail 'The view has no settings') }
-    $sn = @($spec.PSObject.Properties.Name)
+    $sn = @($spec.PSObject.Properties | ForEach-Object { $_.Name })
     $period = $(if ($sn -contains 'period') { [string]$spec.period } else { 'all' })
     if ($script:ViewPeriods -notcontains $period) { return (& $fail "Unknown period '$period'") }
     $groupBy = $(if ($sn -contains 'groupBy' -and $spec.groupBy) { [string]$spec.groupBy } else { '' })
@@ -45,7 +45,7 @@ function ConvertTo-PantheonView {
     if ($filters.Count -gt 12) { return (& $fail 'At most 12 filters') }
     $clean = @()
     foreach ($f in $filters) {
-        $fn = @($f.PSObject.Properties.Name)
+        $fn = @($f.PSObject.Properties | ForEach-Object { $_.Name })
         $field = $(if ($fn -contains 'field') { [string]$f.field } else { '' })
         $op = $(if ($fn -contains 'op') { [string]$f.op } else { '' })
         $val = $(if ($fn -contains 'value' -and $null -ne $f.value) { [string]$f.value } else { '' })

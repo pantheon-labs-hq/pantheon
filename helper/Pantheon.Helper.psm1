@@ -553,8 +553,8 @@ function Get-PantheonDataStatus {
         snapshots   = @(Get-PantheonDataSnapshots -Settings $State.Settings | ForEach-Object { [ordered]@{ id = $_.id; build = $_.build; buildLabel = $_.buildLabel; reason = $_.reason; at = $_.at; bytes = $_.bytes } })
         snapshotCap = (Get-PantheonSnapshotCap)
         # (@(...) around the choice: with no game data yet an empty list must stay a list, not turn into nothing.)
-        files       = @(if ($report) { @($report.files | ForEach-Object { [ordered]@{ key = $_.key; ok = $_.ok; entries = $_.entries; bytes = $_.bytes; sourceModifiedAt = $(if ($_.PSObject.Properties.Name -contains 'sourceModifiedAt') { $_.sourceModifiedAt } else { $null }); lastUpdate = $(if ($_.PSObject.Properties.Name -contains 'lastUpdate') { $_.lastUpdate } else { $null }) } }) } else { @() })
-        warnings    = @(if ($report -and $report.PSObject.Properties.Name -contains 'warnings') { @($report.warnings) } else { @() })
+        files       = @(if ($report) { @($report.files | ForEach-Object { [ordered]@{ key = $_.key; ok = $_.ok; entries = $_.entries; bytes = $_.bytes; sourceModifiedAt = $(if ($null -ne $_.PSObject.Properties['sourceModifiedAt']) { $_.sourceModifiedAt } else { $null }); lastUpdate = $(if ($null -ne $_.PSObject.Properties['lastUpdate']) { $_.lastUpdate } else { $null }) } }) } else { @() })
+        warnings    = @(if ($report -and $null -ne $report.PSObject.Properties['warnings']) { @($report.warnings) } else { @() })
         worldBuild  = $worldBuild
         needsUpdate = [bool]($worldBuild -and (-not $current -or $current.build -ne $worldBuild -or ($env:PANTHEON_DROPS_BASE -ne 'off' -and $report -and -not @($report.files | Where-Object { $_.key -eq 'Drops' -and $_.ok }).Count) -or
             ($env:PANTHEON_DE_DROPS -ne 'off' -and $report -and -not @($report.files | Where-Object { $_.key -eq 'DeDrops' }).Count)))   # data from before P2.5
@@ -616,7 +616,7 @@ function ConvertTo-PantheonBoosters {
     $list = @()
     foreach ($b in $Value) {
         if ($null -eq $b -or $b -is [string] -or $b -is [ValueType] -or $b -is [array]) { return @{ ok = $false; list = @() } }
-        $names = @($b.PSObject.Properties.Name)
+        $names = @($b.PSObject.Properties | ForEach-Object { $_.Name })
         if ($names -notcontains 'kind' -or $names -notcontains 'from' -or $names -notcontains 'to') { return @{ ok = $false; list = @() } }
         if ($b.kind -isnot [string] -or $script:BoosterKinds -cnotcontains $b.kind) { return @{ ok = $false; list = @() } }
         if ([string]$b.from -notmatch '^\d{1,14}$' -or [string]$b.to -notmatch '^\d{1,14}$') { return @{ ok = $false; list = @() } }
@@ -677,40 +677,40 @@ function Get-PantheonUserSettings {
     if (Test-Path -LiteralPath $path) {
         try {
             $saved = [System.IO.File]::ReadAllText($path, $script:Utf8NoBom) | ConvertFrom-Json
-            if ($saved.PSObject.Properties.Name -contains 'theme' -and $script:Themes -contains $saved.theme) { $result.theme = [string]$saved.theme }
-            if ($saved.PSObject.Properties.Name -contains 'motion' -and $script:MotionModes -contains $saved.motion) { $result.motion = [string]$saved.motion }
-            if ($saved.PSObject.Properties.Name -contains 'gameLook' -and $script:GameLooks -contains $saved.gameLook) { $result.gameLook = [string]$saved.gameLook }
-            if ($saved.PSObject.Properties.Name -contains 'fxRate' -and $script:FxRates -contains $saved.fxRate) { $result.fxRate = [string]$saved.fxRate }
-            if ($saved.PSObject.Properties.Name -contains 'fxPause' -and $script:FxPauses -contains $saved.fxPause) { $result.fxPause = [string]$saved.fxPause }
-            if ($saved.PSObject.Properties.Name -contains 'stageScale' -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
-            if ($saved.PSObject.Properties.Name -contains 'layout' -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
-            if ($saved.PSObject.Properties.Name -contains 'desktop' -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
-            if ($saved.PSObject.Properties.Name -contains 'home' -and $saved.home -is [string] -and $saved.home.Length -le 8000) { $result.home = [string]$saved.home }
-            if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
-            if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
-            if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
-            foreach ($k in 'eelogPath', 'alecaPath') { if ($saved.PSObject.Properties.Name -contains $k -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
-            foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['theme'] -and $script:Themes -contains $saved.theme) { $result.theme = [string]$saved.theme }
+            if ($null -ne $saved.PSObject.Properties['motion'] -and $script:MotionModes -contains $saved.motion) { $result.motion = [string]$saved.motion }
+            if ($null -ne $saved.PSObject.Properties['gameLook'] -and $script:GameLooks -contains $saved.gameLook) { $result.gameLook = [string]$saved.gameLook }
+            if ($null -ne $saved.PSObject.Properties['fxRate'] -and $script:FxRates -contains $saved.fxRate) { $result.fxRate = [string]$saved.fxRate }
+            if ($null -ne $saved.PSObject.Properties['fxPause'] -and $script:FxPauses -contains $saved.fxPause) { $result.fxPause = [string]$saved.fxPause }
+            if ($null -ne $saved.PSObject.Properties['stageScale'] -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
+            if ($null -ne $saved.PSObject.Properties['layout'] -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
+            if ($null -ne $saved.PSObject.Properties['desktop'] -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
+            if ($null -ne $saved.PSObject.Properties['home'] -and $saved.home -is [string] -and $saved.home.Length -le 8000) { $result.home = [string]$saved.home }
+            if ($null -ne $saved.PSObject.Properties['account'] -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
+            if ($null -ne $saved.PSObject.Properties['alecaframe'] -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
+            if ($null -ne $saved.PSObject.Properties['eelog'] -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
+            foreach ($k in 'eelogPath', 'alecaPath') { if ($null -ne $saved.PSObject.Properties[$k] -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
+            foreach ($k in 'deCheck', 'deFill') { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
-            foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'videosPageSize' -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
-            foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'icon' -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
-            if ($saved.PSObject.Properties.Name -contains 'shortcutsAt' -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
-            if ($saved.PSObject.Properties.Name -contains 'invigorationLookup' -and @('on', 'off') -contains $saved.invigorationLookup) { $result.invigorationLookup = [string]$saved.invigorationLookup }
-            if ($saved.PSObject.Properties.Name -contains 'liveExtras' -and @('on', 'off') -contains $saved.liveExtras) { $result.liveExtras = [string]$saved.liveExtras }
-    if ($saved.PSObject.Properties.Name -contains 'liveScreen' -and @('on', 'off') -contains $saved.liveScreen) { $result.liveScreen = [string]$saved.liveScreen }
-    if ($saved.PSObject.Properties.Name -contains 'liveOverlay' -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
-    if ($saved.PSObject.Properties.Name -contains 'liveTrail' -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
-    if ($saved.PSObject.Properties.Name -contains 'liveTrailColour' -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
-            if ($saved.PSObject.Properties.Name -contains 'keep') { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
-            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'gameUpdaterWakeAt' -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
-            if ($saved.PSObject.Properties.Name -contains 'gameUpdaterWakeUntil' -and [string]$saved.gameUpdaterWakeUntil -match '^([01]\d|2[0-3]):[0-5]\d$') { $result.gameUpdaterWakeUntil = [string]$saved.gameUpdaterWakeUntil }
-            if ($saved.PSObject.Properties.Name -contains 'cephalonModel' -and $saved.cephalonModel -is [string] -and ($saved.cephalonModel -eq '' -or (Test-PantheonCephalonModelName $saved.cephalonModel))) { $result.cephalonModel = [string]$saved.cephalonModel }
-            if ($saved.PSObject.Properties.Name -contains 'textSize' -and [string]$saved.textSize -match '^\d{2,3}$' -and [int]$saved.textSize -ge 50 -and [int]$saved.textSize -le 300) { $result.textSize = [int]$saved.textSize }
-            if ($saved.PSObject.Properties.Name -contains 'invigorationName' -and $saved.invigorationName -is [string]) { $result.invigorationName = (ConvertTo-PantheonInvigorationName -Value $saved.invigorationName) }
-            if ($saved.PSObject.Properties.Name -contains 'boosters') { $own = ConvertTo-PantheonBoosters -Value $saved.boosters; if ($own.ok) { $result.boosters = @($own.list) } }
+            foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['videosPageSize'] -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
+            foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($null -ne $saved.PSObject.Properties[$k] -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['icon'] -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
+            if ($null -ne $saved.PSObject.Properties['shortcutsAt'] -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
+            if ($null -ne $saved.PSObject.Properties['invigorationLookup'] -and @('on', 'off') -contains $saved.invigorationLookup) { $result.invigorationLookup = [string]$saved.invigorationLookup }
+            if ($null -ne $saved.PSObject.Properties['liveExtras'] -and @('on', 'off') -contains $saved.liveExtras) { $result.liveExtras = [string]$saved.liveExtras }
+    if ($null -ne $saved.PSObject.Properties['liveScreen'] -and @('on', 'off') -contains $saved.liveScreen) { $result.liveScreen = [string]$saved.liveScreen }
+    if ($null -ne $saved.PSObject.Properties['liveOverlay'] -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
+    if ($null -ne $saved.PSObject.Properties['liveTrail'] -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
+    if ($null -ne $saved.PSObject.Properties['liveTrailColour'] -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
+            if ($null -ne $saved.PSObject.Properties['keep']) { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
+            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeAt'] -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
+            if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeUntil'] -and [string]$saved.gameUpdaterWakeUntil -match '^([01]\d|2[0-3]):[0-5]\d$') { $result.gameUpdaterWakeUntil = [string]$saved.gameUpdaterWakeUntil }
+            if ($null -ne $saved.PSObject.Properties['cephalonModel'] -and $saved.cephalonModel -is [string] -and ($saved.cephalonModel -eq '' -or (Test-PantheonCephalonModelName $saved.cephalonModel))) { $result.cephalonModel = [string]$saved.cephalonModel }
+            if ($null -ne $saved.PSObject.Properties['textSize'] -and [string]$saved.textSize -match '^\d{2,3}$' -and [int]$saved.textSize -ge 50 -and [int]$saved.textSize -le 300) { $result.textSize = [int]$saved.textSize }
+            if ($null -ne $saved.PSObject.Properties['invigorationName'] -and $saved.invigorationName -is [string]) { $result.invigorationName = (ConvertTo-PantheonInvigorationName -Value $saved.invigorationName) }
+            if ($null -ne $saved.PSObject.Properties['boosters']) { $own = ConvertTo-PantheonBoosters -Value $saved.boosters; if ($own.ok) { $result.boosters = @($own.list) } }
         } catch { }
     }
     return $result
@@ -830,7 +830,7 @@ function Complete-PantheonDeWatchTry {
     param($State, [string]$Key, $Result, [long]$NowMs)
     $State.DeWatch.lastResult = $Result
     [void](Register-PantheonDeCheckTry -Watch $State.DeWatch -Key $Key -Result $Result -NowMs $NowMs)
-    if ($Result -and $Result.PSObject.Properties.Name -contains 'network' -and $Result.network -and $Result.url) {
+    if ($Result -and $null -ne $Result.PSObject.Properties['network'] -and $Result.network -and $Result.url) {
         try { Write-PantheonRequestLog -Settings $State.Settings -Url $Result.url -Ok $Result.ok -Bytes $Result.bytes -Problem $Result.problem } catch { }
     }
 }
@@ -992,7 +992,7 @@ function Sync-PantheonLiveClues {
         if (-not $lv.cluesLoaded) {
             $lv.cluesLoaded = $true
             $j = Read-PantheonJsonFile -Path $lv.clueFile
-            if ($j -and $j.PSObject.Properties.Name -contains 'found') {
+            if ($j -and $null -ne $j.PSObject.Properties['found']) {
                 $f = @{}; foreach ($p in $j.found.PSObject.Properties) { $f[$p.Name] = @($p.Value) }
                 $had = @($lv.clues.Keys | ForEach-Object { @($lv.clues[$_]) }).Count
                 [void](Merge-PantheonLiveClues -Live $lv -Found $f)
@@ -2936,7 +2936,7 @@ function Invoke-PantheonApi {
             # within the limits the stored copy comes back with cached = true.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $names = @($body.PSObject.Properties.Name)
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
             $acctId = $(if ($names -contains 'accountId') { [string](Get-PantheonBodyField $body 'accountId') } else { '' })
             $plat = $(if ($names -contains 'platform' -and $body.platform) { [string](Get-PantheonBodyField $body 'platform') } else { 'pc' })
             $refKey = $(if ($names -contains 'key') { [string](Get-PantheonBodyField $body 'key') } else { '' })
@@ -3078,7 +3078,7 @@ function Invoke-PantheonApi {
             $kind = [string]$(if ($body.PSObject.Properties['kind']) { $body.kind } else { '' })
             if (@('eelog', 'aleca') -notcontains $kind) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
             $State.GameFiles.note = $null
-            if ($body.PSObject.Properties.Name -contains 'path' -and [string](Get-PantheonBodyField $body 'path')) {
+            if ($null -ne $body.PSObject.Properties['path'] -and [string](Get-PantheonBodyField $body 'path')) {
                 $ok = Test-PantheonGameFileChoice -Kind $kind -Path ([string](Get-PantheonBodyField $body 'path'))
                 if (-not $ok.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $ok.problem }; return }
                 Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = $ok.path }
@@ -3145,7 +3145,7 @@ function Invoke-PantheonApi {
         '/api/rewardcalls/set' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $call = $(if ($body.PSObject.Properties.Name -contains 'call' -and $null -ne $body.call) { [string](Get-PantheonBodyField $body 'call') } else { $null })
+            $call = $(if ($null -ne $body.PSObject.Properties['call'] -and $null -ne $body.call) { [string](Get-PantheonBodyField $body 'call') } else { $null })
             $result = Set-PantheonRewardCall -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Window ([string](Get-PantheonBodyField $body 'window')) -Item ([string](Get-PantheonBodyField $body 'item')) -Call $call
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.error -eq 'Unknown account') { 404 } else { 400 }) -Data $result
         }
@@ -3157,7 +3157,7 @@ function Invoke-PantheonApi {
         '/api/missionchecks/set' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $result = Set-PantheonMissionCheckOk -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Id ([string](Get-PantheonBodyField $body 'id')) -Rule ([string](Get-PantheonBodyField $body 'rule')) -Ok ($body.PSObject.Properties.Name -contains 'ok' -and $body.ok -eq $true) -NowMs (Get-PantheonNowMs)
+            $result = Set-PantheonMissionCheckOk -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Id ([string](Get-PantheonBodyField $body 'id')) -Rule ([string](Get-PantheonBodyField $body 'rule')) -Ok ($null -ne $body.PSObject.Properties['ok'] -and $body.ok -eq $true) -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.error -eq 'Unknown account') { 404 } else { 400 }) -Data $result
         }
         '/api/trails' {
@@ -3805,7 +3805,7 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $check = $(if ($State.NewsJob -and $State.NewsJob.Box.ContainsKey('check')) { $State.NewsJob.Box.check } else { $null })
             $fx = 0.0; $fy = 0.0
-            $names = @($body.PSObject.Properties.Name)
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
             $fxs = $(if ($names -contains 'fx') { [string](Get-PantheonBodyField $body 'fx') } else { '' }); $fys = $(if ($names -contains 'fy') { [string](Get-PantheonBodyField $body 'fy') } else { '' })
             if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
             if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The forum is not asking now' }; return }
@@ -3825,7 +3825,7 @@ function Invoke-PantheonApi {
             # ?frame=1 the latest picture while Overframe checks the browser.
             if ($request.HttpMethod -eq 'POST') {
                 try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-                $names = @($body.PSObject.Properties.Name)
+                $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
                 $text = $(if ($names -contains 'url') { [string](Get-PantheonBodyField $body 'url') } else { '' })
                 $link = Get-PantheonOverframeLink -Text $text
                 if (-not $link.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $link.problem }; return }
@@ -3854,7 +3854,7 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $check = $(if ($State.OverframeJob) { $State.OverframeJob.Box.check } else { $null })
             $fx = 0.0; $fy = 0.0
-            $names = @($body.PSObject.Properties.Name)
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
             $fxs = $(if ($names -contains 'fx') { [string](Get-PantheonBodyField $body 'fx') } else { '' }); $fys = $(if ($names -contains 'fy') { [string](Get-PantheonBodyField $body 'fy') } else { '' })
             if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
             if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Overframe is not checking now' }; return }
@@ -3872,7 +3872,7 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $value = $null
-            if ($body.PSObject.Properties.Name -contains 'relevant' -and $null -ne $body.relevant) {
+            if ($null -ne $body.PSObject.Properties['relevant'] -and $null -ne $body.relevant) {
                 if ($body.relevant -isnot [bool]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'relevant is true, false or null' }; return }
                 $value = [bool](Get-PantheonBodyField $body 'relevant')
             }

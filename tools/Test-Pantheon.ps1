@@ -656,6 +656,12 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             @('/api/account/rename', '{"name":[],"key":[]}'), @('/api/account/de-check/save', '{"x":1}'), @('/api/account/de-check/save', '{"key":"nope","report":"x"}'))) {
         '{0} {1} {2}' -f $c[0], $c[1], (Invoke-TestRequest -Path $c[0] -Method 'POST' -Headers $setAuth -Body $c[1]).Status
     }
+    # (stability pass) An empty object {}: .PSObject.Properties.Name failed under strict mode on an object with no
+    # properties, in 106 checks across the modules (stored files that hold {} as well as request bodies).
+    $empties = foreach ($p in '/api/settings', '/api/account/profile', '/api/missionchecks/set', '/api/rewardcalls/set', '/api/news/relevance', '/api/views/save', '/api/gamefiles/forget') {
+        '{0} {1}' -f $p, (Invoke-TestRequest -Path $p -Method 'POST' -Headers $setAuth -Body '{}').Status
+    }
+    Test-Check 'an empty JSON object gets the route''s own answer, never a 500' { @($empties).Count -eq 7 -and @($empties | Where-Object { $_ -notmatch ' (200|400|404)$' }).Count -eq 0 }
     Test-Check 'a body without the fields a route reads gets that route''s own answer, never a 500' { @($lacking).Count -eq 11 -and @($lacking | Where-Object { $_ -notmatch ' (200|400|404)$' }).Count -eq 0 }
     Test-Check 'refused change left the saved theme alone' { ((Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json).settings.theme -eq 'nocturne' }
     Test-Check 'settings need the token' { (Invoke-TestRequest -Path '/api/settings').Status -eq 401 }

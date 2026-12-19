@@ -222,12 +222,12 @@ function Get-PantheonProfileRateState {
     $state = Read-PantheonJsonFile -Path $path
     $out = @{ lastAnyAt = [long]0; backoffUntil = [long]0; ids = @{}; retries = @{} }
     if ($state) {
-        if ($state.PSObject.Properties.Name -contains 'lastAnyAt') { $out.lastAnyAt = [long]$state.lastAnyAt }
-        if ($state.PSObject.Properties.Name -contains 'backoffUntil') { $out.backoffUntil = [long]$state.backoffUntil }
-        if ($state.PSObject.Properties.Name -contains 'ids' -and $state.ids) { foreach ($p in $state.ids.PSObject.Properties) { $out.ids[$p.Name] = [long]$p.Value } }
+        if ($null -ne $state.PSObject.Properties['lastAnyAt']) { $out.lastAnyAt = [long]$state.lastAnyAt }
+        if ($null -ne $state.PSObject.Properties['backoffUntil']) { $out.backoffUntil = [long]$state.backoffUntil }
+        if ($null -ne $state.PSObject.Properties['ids'] -and $state.ids) { foreach ($p in $state.ids.PSObject.Properties) { $out.ids[$p.Name] = [long]$p.Value } }
         # Retries due per account (the same hash): { n (failures in a row), at (not before) }.
-        if ($state.PSObject.Properties.Name -contains 'retries' -and $state.retries) {
-            foreach ($p in $state.retries.PSObject.Properties) { if ($p.Value -and $p.Value.PSObject.Properties.Name -contains 'n' -and $p.Value.PSObject.Properties.Name -contains 'at') { $out.retries[$p.Name] = @{ n = [int]$p.Value.n; at = [long]$p.Value.at } } }
+        if ($null -ne $state.PSObject.Properties['retries'] -and $state.retries) {
+            foreach ($p in $state.retries.PSObject.Properties) { if ($p.Value -and $null -ne $p.Value.PSObject.Properties['n'] -and $null -ne $p.Value.PSObject.Properties['at']) { $out.retries[$p.Name] = @{ n = [int]$p.Value.n; at = [long]$p.Value.at } } }
         }
     }
     return $out
@@ -258,7 +258,7 @@ function Find-PantheonProfileSource {
     foreach ($d in $dirs) {
         $rec = Read-PantheonJsonFile -Path (Join-Path $d 'source-de-profile.json')
         if (-not $rec) { continue }
-        if ($Id -and (-not ($rec.PSObject.Properties.Name -contains 'playerId') -or $rec.playerId -ne $Id)) { continue }
+        if ($Id -and (-not ($null -ne $rec.PSObject.Properties['playerId']) -or $rec.playerId -ne $Id)) { continue }
         return [pscustomobject]@{ key = (Split-Path $d -Leaf); record = $rec }
     }
     return $null
@@ -278,9 +278,9 @@ function Import-PantheonProfile {
 
     if ($Key) {
         $known = Find-PantheonProfileSource -Settings $Settings -Key $Key
-        if (-not $known -or -not ($known.record.PSObject.Properties.Name -contains 'playerId')) { return (New-PantheonProfileResult -Ok $false -Problem 'This account has no public profile linked yet; look it up by account id first') }
+        if (-not $known -or -not ($null -ne $known.record.PSObject.Properties['playerId'])) { return (New-PantheonProfileResult -Ok $false -Problem 'This account has no public profile linked yet; look it up by account id first') }
         $AccountId = [string]$known.record.playerId
-        if ($known.record.PSObject.Properties.Name -contains 'platform' -and $known.record.platform) { $Platform = [string]$known.record.platform }
+        if ($null -ne $known.record.PSObject.Properties['platform'] -and $known.record.platform) { $Platform = [string]$known.record.platform }
     }
     $AccountId = ([string]$AccountId).Trim().ToLowerInvariant()
     $Platform = ([string]$Platform).Trim().ToLowerInvariant()
@@ -290,7 +290,7 @@ function Import-PantheonProfile {
     $stored = Find-PantheonProfileSource -Settings $Settings -Id $AccountId
     $storedResult = {
         param([string]$Why, [long]$Next)
-        $mrStored = $(if ($stored.record.PSObject.Properties.Name -contains 'masteryRank') { $stored.record.masteryRank } else { $null })
+        $mrStored = $(if ($null -ne $stored.record.PSObject.Properties['masteryRank']) { $stored.record.masteryRank } else { $null })
         return (New-PantheonProfileResult -Ok $true -Problem $Why -Key $stored.key -MasteryRank $mrStored -Cached $true -FetchedAt ([long]$stored.record.fetchedAt) -NextAllowedAt $Next)
     }
 
@@ -398,7 +398,7 @@ function Import-PantheonProfile {
     if ($hit.Count -gt 0) {
         $entry = $hit[0]
         $entry | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
-        $hasMr = $entry.PSObject.Properties.Name -contains 'mr'
+        $hasMr = $null -ne $entry.PSObject.Properties['mr']
         if (($null -ne $norm.masteryRank) -and (-not $hasMr -or $null -eq $entry.mr)) { $entry | Add-Member -NotePropertyName mr -NotePropertyValue $norm.masteryRank -Force }
         Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     } else {

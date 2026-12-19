@@ -378,7 +378,7 @@ function Get-PantheonForumStyleLinks {
 function Get-PantheonForumStyle {
     param($Settings)
     $s = Read-PantheonNewsJson -Path (Join-Path (Get-PantheonNewsRoot -Settings $Settings) 'forum-style\style.json')
-    if (-not $s -or -not ($s.PSObject.Properties.Name -contains 'files')) { return $null }
+    if (-not $s -or -not ($null -ne $s.PSObject.Properties['files'])) { return $null }
     return $s
 }
 
@@ -425,7 +425,7 @@ function New-PantheonNewsView {
     $path = Get-PantheonNewsPostFile -Settings $Settings -Id $Id -Copy $Copy
     if (-not $path) { return $null }
     $post = Read-PantheonNewsJson -Path $path
-    if (-not $post -or -not ($post.PSObject.Properties.Name -contains 'markup') -or -not $post.markup) { return $null }
+    if (-not $post -or -not ($null -ne $post.PSObject.Properties['markup']) -or -not $post.markup) { return $null }
     $style = Get-PantheonForumStyle -Settings $Settings
     $links = $(if ($style) { (@($style.files) | ForEach-Object { '<link rel="stylesheet" href="/forumstyle?file=' + $_ + '">' }) -join "`n" } else { '' })
     $own = 'html,body{background:#fff !important;background-image:none !important;margin:0;min-height:0 !important}' +
@@ -563,7 +563,7 @@ function Add-PantheonNewsMarkup {
     param([string]$Path, $Post)
     if (-not ($Post -is [System.Collections.IDictionary]) -or -not $Post.Contains('markup')) { return $false }
     $was = Read-PantheonNewsJson -Path $Path
-    if (-not $was -or ($was.PSObject.Properties.Name -contains 'markup' -and $was.markup -eq $Post.markup)) { return $false }
+    if (-not $was -or ($null -ne $was.PSObject.Properties['markup'] -and $was.markup -eq $Post.markup)) { return $false }
     $was | Add-Member -NotePropertyName hasMarkup -NotePropertyValue $true -Force
     $was | Add-Member -NotePropertyName markup -NotePropertyValue $Post.markup -Force
     Save-PantheonNewsJson -Path $Path -Data $was
@@ -598,7 +598,7 @@ function Save-PantheonNewsEarlier {
 
 function Get-PantheonNewsEarlierOf {
     param($Head)
-    if ($Head -and $Head.PSObject.Properties.Name -contains 'earlier' -and $Head.earlier) { return @($Head.earlier) }
+    if ($Head -and $null -ne $Head.PSObject.Properties['earlier'] -and $Head.earlier) { return @($Head.earlier) }
     return @()
 }
 
@@ -705,12 +705,12 @@ function Update-PantheonNewsIndex {
             publishedAt = $p.publishedAt; versions = @($p.versions); via = $p.via; archivedAt = $p.archivedAt; editedAt = $p.editedAt
             relevant = $relevant; relevanceWhy = $p.relevanceWhy; chosen = $chosen; chars = $p.chars; announced = @($p.announced)
             # In-game news items' own start and end (world state EventStartDate / EventEndDate), for Kairos' timeline.
-            startsAt = $(if ($p.PSObject.Properties.Name -contains 'startsAt') { $p.startsAt } else { $null }); endsAt = $(if ($p.PSObject.Properties.Name -contains 'endsAt') { $p.endsAt } else { $null })
+            startsAt = $(if ($null -ne $p.PSObject.Properties['startsAt']) { $p.startsAt } else { $null }); endsAt = $(if ($null -ne $p.PSObject.Properties['endsAt']) { $p.endsAt } else { $null })
             # (2026-12-17) DE's patch notes page a site copy came from: an in-game news item linking that page opens its text.
-            siteUrl = $(if ($p.PSObject.Properties.Name -contains 'siteUrl') { $p.siteUrl } else { $null })
-            copies = $(if ($p.PSObject.Properties.Name -contains 'copies') { @($p.copies) } else { $null })
+            siteUrl = $(if ($null -ne $p.PSObject.Properties['siteUrl']) { $p.siteUrl } else { $null })
+            copies = $(if ($null -ne $p.PSObject.Properties['copies']) { @($p.copies) } else { $null })
             # (2026-12-17) The versions an edit by DE replaced, each on its own tab in Huginn.
-            earlier = $(if ($p.PSObject.Properties.Name -contains 'earlier' -and $p.earlier) { ,@($p.earlier) } else { $null })   # (a list of one stays a list)
+            earlier = $(if ($null -ne $p.PSObject.Properties['earlier'] -and $p.earlier) { ,@($p.earlier) } else { $null })   # (a list of one stays a list)
         })
     }
     # (2026-12-13) A Steam announcement the forum also posted (the same title within 3 days) shows once, as the forum's.
@@ -729,7 +729,7 @@ function Update-PantheonNewsIndex {
 function Get-PantheonNewsIndex {
     param($Settings)
     $i = Read-PantheonNewsJson -Path (Join-Path (Get-PantheonNewsRoot -Settings $Settings) 'index.json')
-    if ($i -and ($i.PSObject.Properties.Name -contains 'posts') -and $i.posts) { return @($i.posts) }
+    if ($i -and ($null -ne $i.PSObject.Properties['posts']) -and $i.posts) { return @($i.posts) }
     return
 }
 
@@ -812,7 +812,7 @@ function ConvertFrom-PantheonSteamNews {
     # when the text is not that answer.
     param([string]$Json, $Feed, [long]$NowMs)
     try { $j = $Json | ConvertFrom-Json } catch { return $null }
-    if (-not $j -or -not ($j.PSObject.Properties.Name -contains 'appnews') -or -not ($j.appnews.PSObject.Properties.Name -contains 'newsitems')) { return $null }
+    if (-not $j -or -not ($null -ne $j.PSObject.Properties['appnews']) -or -not ($null -ne $j.appnews.PSObject.Properties['newsitems'])) { return $null }
     $posts = New-Object System.Collections.ArrayList
     foreach ($n in @($j.appnews.newsitems)) {
         if ($null -eq $n) { continue }
@@ -831,21 +831,21 @@ function ConvertFrom-PantheonWorldNews {
     param([string]$WorldText, [long]$NowMs)
     if (-not $WorldText) { return @() }
     try { $w = $WorldText | ConvertFrom-Json } catch { return @() }
-    if (-not ($w.PSObject.Properties.Name -contains 'Events')) { return @() }
+    if (-not ($null -ne $w.PSObject.Properties['Events'])) { return @() }
     $out = New-Object System.Collections.ArrayList
     foreach ($e in @($w.Events)) {
         $msg = $null
         foreach ($m in @($e.Messages)) { if ($m.LanguageCode -eq 'en' -and [string]$m.Message -and [string]$m.Message -notmatch '^/Lotus/') { $msg = [string]$m.Message } }
         $date = 0
-        if ($e.PSObject.Properties.Name -contains 'Date') { try { $date = [long]$e.Date.'$date'.'$numberLong' } catch { $date = 0 } }
+        if ($null -ne $e.PSObject.Properties['Date']) { try { $date = [long]$e.Date.'$date'.'$numberLong' } catch { $date = 0 } }
         if (-not $msg -or $date -le 0) { continue }
         $id = $null
         try { $id = [string]$e._id.'$oid' } catch { }
         if ($id -notmatch '^[0-9a-f]{24}$') { continue }
-        $link = $(if ($e.PSObject.Properties.Name -contains 'Prop' -and [string]$e.Prop -match '^https?://') { [string]$e.Prop } else { '' })
+        $link = $(if ($null -ne $e.PSObject.Properties['Prop'] -and [string]$e.Prop -match '^https?://') { [string]$e.Prop } else { '' })
         $extra = [ordered]@{ topic = (Get-PantheonNewsTopicId -Url $link) }
         foreach ($k in @('EventStartDate', 'EventEndDate')) {
-            if ($e.PSObject.Properties.Name -contains $k) { try { $extra[$(if ($k -eq 'EventStartDate') { 'startsAt' } else { 'endsAt' })] = [long]$e.$k.'$date'.'$numberLong' } catch { } }
+            if ($null -ne $e.PSObject.Properties[$k]) { try { $extra[$(if ($k -eq 'EventStartDate') { 'startsAt' } else { 'endsAt' })] = [long]$e.$k.'$date'.'$numberLong' } catch { } }
         }
         $blocks = @([ordered]@{ t = 'p'; x = $msg })
         [void]$out.Add((New-PantheonNewsPost -Id ('world-' + $id) -Source 'world' -SourceName 'In-game news' -FeedKind 'news' -Title $msg -Link $link `
@@ -906,7 +906,7 @@ function Update-PantheonSiteNotes {
     # is already kept. Returns @{ key; status; new; edited; problem }, like a feed.
     param($Settings, $State, $Feed, [long]$NowMs)
     $f = $State.feeds[$Feed.key]
-    if (-not ($f.PSObject.Properties.Name -contains 'pages')) { $f | Add-Member -NotePropertyName pages -NotePropertyValue ([pscustomobject]@{}) }
+    if (-not ($null -ne $f.PSObject.Properties['pages'])) { $f | Add-Member -NotePropertyName pages -NotePropertyValue ([pscustomobject]@{}) }
     $answer = Invoke-PantheonNewsGet -Settings $Settings -Url $Feed.url
     $f.checkedAt = $NowMs
     $f.status = $answer.status
@@ -955,7 +955,7 @@ function Update-PantheonSiteNotes {
             $family = ($s -split '-')[0..1] -join '-'   # the same update (44-1-x): DE lists some older hotfixes out of order
             $older = @($slugs | Select-Object -Skip ([array]::IndexOf($slugs, $s) + 1) | Where-Object { $_.StartsWith($family + '-') })
             foreach ($o in $older) {
-                if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $o) -and ($f.pages.$o.PSObject.Properties.Name -contains 'publishedAt') -and [long]$f.pages.$o.publishedAt -gt 0) { $published = [long]$f.pages.$o.publishedAt + 60000; break }
+                if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $o) -and ($null -ne $f.pages.$o.PSObject.Properties['publishedAt']) -and [long]$f.pages.$o.publishedAt -gt 0) { $published = [long]$f.pages.$o.publishedAt + 60000; break }
             }
         }
         if ($published -le 0) {
@@ -963,7 +963,7 @@ function Update-PantheonSiteNotes {
             $newer = @($slugs | Select-Object -First ([array]::IndexOf($slugs, $s)) | Where-Object { $_.StartsWith((($s -split '-')[0..1] -join '-') + '-') })
             [array]::Reverse($newer)
             foreach ($o in $newer) {
-                if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $o) -and ($f.pages.$o.PSObject.Properties.Name -contains 'publishedAt') -and [long]$f.pages.$o.publishedAt -gt 0) { $published = [long]$f.pages.$o.publishedAt - 60000; break }
+                if ((@($f.pages.PSObject.Properties | ForEach-Object { $_.Name }) -contains $o) -and ($null -ne $f.pages.$o.PSObject.Properties['publishedAt']) -and [long]$f.pages.$o.publishedAt -gt 0) { $published = [long]$f.pages.$o.publishedAt - 60000; break }
             }
         }
         if ($published -le 0) {
@@ -986,7 +986,7 @@ function Update-PantheonSiteNotes {
     $f.failures = 0; $f.backoffUntil = 0; $f.okAt = $NowMs
     $f.problem = $(if ($pageProblems) { "$pageProblems note page(s) could not be read" } else { '' })
     $result.problem = $f.problem
-    $f.posts = @($f.pages.PSObject.Properties | Where-Object { -not ($_.Value.PSObject.Properties.Name -contains 'skipped') }).Count
+    $f.posts = @($f.pages.PSObject.Properties | Where-Object { -not ($null -ne $_.Value.PSObject.Properties['skipped']) }).Count
     return $result
 }
 
@@ -1181,7 +1181,7 @@ function Get-PantheonNewsOptions {
     param($User)
     $o = [ordered]@{ enabled = $true; backfillMonths = 12; regularHours = 6; anticipationMinutes = 10; alerts = $false; browser = $false }
     if ($User) {
-        $get = { param($n) if ($User -is [System.Collections.IDictionary]) { if ($User.Contains($n)) { $User[$n] } else { $null } } elseif ($User.PSObject.Properties.Name -contains $n) { $User.$n } else { $null } }
+        $get = { param($n) if ($User -is [System.Collections.IDictionary]) { if ($User.Contains($n)) { $User[$n] } else { $null } } elseif ($null -ne $User.PSObject.Properties[$n]) { $User.$n } else { $null } }
         $v = & $get 'news'; if ($v -eq 'off') { $o.enabled = $false }
         $v = & $get 'newsBackfillMonths'; if ($null -ne $v -and [string]$v -match '^\d+$' -and [int]$v -le 60) { $o.backfillMonths = [int]$v }
         $v = & $get 'newsRegularHours'; if ($null -ne $v -and [string]$v -match '^\d+$' -and [int]$v -ge 1 -and [int]$v -le 48) { $o.regularHours = [int]$v }
@@ -1267,13 +1267,13 @@ function Get-PantheonNewsDue {
     return [pscustomobject]@{ feeds = $due; backfill = $backfill; active = $active; nextAt = $(if ($next -eq [long]::MaxValue) { $null } else { $next }) }
 }
 
-function Test-PantheonNewsBrowserFeed { param($Feed) return ($Feed.PSObject.Properties.Name -contains 'fetch' -and $Feed.fetch -eq 'browser') }
+function Test-PantheonNewsBrowserFeed { param($Feed) return ($null -ne $Feed.PSObject.Properties['fetch'] -and $Feed.fetch -eq 'browser') }
 
 function Update-PantheonNewsFeed {
     # Reads one feed (conditional GET) and keeps its posts. Returns @{ key; status; new; edited; problem }. Answer: the
     # feed already read another way (the browser), in Invoke-PantheonNewsGet's shape.
     param($Settings, $State, $Feed, [long]$NowMs, $Answer = $null)
-    if ($Feed.PSObject.Properties.Name -contains 'type' -and $Feed.type -eq 'site') { return (Update-PantheonSiteNotes -Settings $Settings -State $State -Feed $Feed -NowMs $NowMs) }
+    if ($null -ne $Feed.PSObject.Properties['type'] -and $Feed.type -eq 'site') { return (Update-PantheonSiteNotes -Settings $Settings -State $State -Feed $Feed -NowMs $NowMs) }
     $f = $State.feeds[$Feed.key]
     $answer = $(if ($Answer) { $Answer } else { Invoke-PantheonNewsGet -Settings $Settings -Url $Feed.url -Etag ([string]$f.etag) -LastModified ([string]$f.lastModified) })
     $f.checkedAt = $NowMs
@@ -1284,7 +1284,7 @@ function Update-PantheonNewsFeed {
     if ($answer.status -eq 304) { $bad = '' }
     elseif ($answer.status -ne 200) { $bad = $(if ($answer.problem) { $answer.problem } else { 'HTTP ' + $answer.status }) }
     elseif (Test-PantheonNewsBotPage -Text $answer.text) { $bad = 'The forum answered with a bot check' }
-    elseif ($Feed.PSObject.Properties.Name -contains 'type' -and $Feed.type -eq 'steam') {
+    elseif ($null -ne $Feed.PSObject.Properties['type'] -and $Feed.type -eq 'steam') {
         $posts = ConvertFrom-PantheonSteamNews -Json $answer.text -Feed $Feed -NowMs $NowMs
         if ($null -eq $posts) { $bad = 'The answer was not Steam''s news list' }
     }
