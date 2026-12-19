@@ -12581,7 +12581,7 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     }
     # (2026-12-19, polish pass 3.4) Heimdall's "What happened" newest first by time (heimdall.tests.js tests the order).
     Test-Check 'polish pass 3.4: Heimdall''s what-happened list is in time order' {
-        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))).Contains('const events = heimdallNewestFirst(live.events);')
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))).Contains('return heimdallNewestFirst(tradeTable ?')
     }
     # (2026-12-19, polish pass 3.5) Play time under an hour in minutes: Janus's "12 min", the headline's "Time in
     # missions: 55 min" (stats.tests.js and home-page.tests.js test both), not "0.2 h" or "0 h".
@@ -12607,6 +12607,17 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
         $ppMain.Contains("const NAME = { eelog: 'the game\'s log', aleca: 'AlecaFrame\'s file' };") -and $ppMain.Contains('.map(k => NAME[k]);') -and
             -not $ppMain.Contains('.map(k => gameLogFiles[k].file)')
+    }
+    # (2026-12-19, polish pass 4.1) A trade or purchase is listed once: where Heimdall's "Trades and purchases" table
+    # shows them, the helper's trade and purchase events are left out of "What happened" (heimdall.tests.js).
+    Test-Check 'polish pass 4.1: Heimdall lists a trade once, not in both tables' {
+        $ppH = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))
+        $ppH.Contains('const events = heimdallFeed(live.events, tradeTable);') -and $ppH.Contains("e.kind !== 'trade' && e.kind !== 'purchase'")
+    }
+    # (2026-12-19, polish pass 4.2) Heimdall's mission card: "Stayed 1 min 20 s", not "Stayed 1:20" (heimdall.tests.js).
+    Test-Check 'polish pass 4.2: Heimdall gives a stay its unit' {
+        $ppH = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))
+        $ppH.Contains('function heimdallSpanWords(ms) {') -and $ppH.Contains("'Running for ') + heimdallSpanWords(end - a.startedAt)")
     }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

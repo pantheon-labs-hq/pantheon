@@ -186,10 +186,22 @@ function heimdallBossNote(bosses, steelPath) {
   if (!known.length) return 'No health figures yet: the wiki has no numbers for ' + [...new Set(bosses.map(b => b.name.startsWith('Hokra') ? 'the Hokra Brothers' : b.name))].join(', ') + '.';
   return 'A second: the health the whole squad took off it, the time it was out of reach and its armour included, so a floor, not your damage.';
 }
+function heimdallFeed(list, tradeTable) {
+  return heimdallNewestFirst(tradeTable ? (list || []).filter(e => e.kind !== 'trade' && e.kind !== 'purchase') : list);
+}
 function heimdallNewestFirst(list) {
   return (list || []).map((e, i) => [e, i]).sort((a, b) => (Number(b[0].at) || 0) - (Number(a[0].at) || 0) || b[1] - a[1]).map(x => x[0]);
 }
 function heimdallClock(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
+// (2026-12-19, polish pass 4) A length in words where it stands alone: "1 min 20 s", "12 min", "1 h 5 min", "45 s".
+// "Stayed 1:20" read as a clock time. heimdallSpan's "1:20" stays where the clock form is plain (beside a timer).
+function heimdallSpanWords(ms) {
+  if (ms == null || ms < 0) return '';
+  const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return h + ' h' + (m ? ' ' + m + ' min' : '');
+  if (m) return m + ' min' + (r && m < 10 ? ' ' + r + ' s' : '');
+  return r + ' s';
+}
 function heimdallSpan(ms) {
   if (ms == null || ms < 0) return '';
   const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -279,7 +291,7 @@ function heimdallActivityCards(a, now, live) {
   const ran = a.startedAt ? until - a.startedAt : null;
   const ranText = t => {
     const end = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : t);
-    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpan(end - a.startedAt) : null;
+    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpanWords(end - a.startedAt) : null;
   };
   const where = a.kind === 'hub' ? 'In a hub' : heimdallWhere(a);
   // A mission the log gave no name for is named by its node ("TauNode125"): its place in words stands for the name.
@@ -656,7 +668,8 @@ function renderHeimdall() {
   // (s59) Trades with players and purchases from vendors this game session (who with, since 2026-12-12; a shop
   // window does not name the price: that comes from the price tables, as in the mission records).
   const trades = (live.trades || []).filter(t => t.outcome !== 'open'), buys = (live.purchases || []);
-  if (trades.length || buys.length) {
+  const tradeTable = trades.length > 0 || buys.length > 0;
+  if (tradeTable) {
     const side = (arr, plat, credits) => [(arr || []).map(i => i.name + (i.of ? ' (' + i.of + ')' : '') + (i.rank != null ? ' (rank ' + i.rank + ')' : '') + (i.count > 1 ? ' ×' + i.count : '')).join(', '), plat ? plat + ' platinum' : '', credits ? Number(credits).toLocaleString() + ' credits' : ''].filter(Boolean).join(', ') || 'nothing';
     const done = trades.filter(t => t.outcome === 'done');
     const platIn = done.reduce((n, t) => n + (Number(t.platinumGot) || 0), 0), platOut = done.reduce((n, t) => n + (Number(t.platinumGave) || 0), 0);
@@ -671,7 +684,10 @@ function renderHeimdall() {
   }
   // (2026-12-19, polish pass 3) Newest first by time, not by when the line was written: a trade is written when it is
   // done, so "10:49 Trade done" stood above "10:54 Mission succeeded". Lines with the same time keep the log's order.
-  const events = heimdallNewestFirst(live.events);
+  // (2026-12-19, polish pass 4) A trade or a purchase was listed twice: in "Trades and purchases" (from the helper's
+  // trade and purchase records) and here (from the event the helper adds for each, for the overlay and the watch).
+  // Where that table is shown it has every one with more detail, so they are left out here.
+  const events = heimdallFeed(live.events, tradeTable);
   if (events.length) {
     const rows = events.slice(0, 40).map(e => el('tr', { class: e.notify ? 'live-notify' : '' },
       el('td', { class: 'dim' }, heimdallClock(e.at)), el('td', {}, e.text)));
