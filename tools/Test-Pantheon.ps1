@@ -12474,7 +12474,6 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppD = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\dom.js'))
         $ppS.Contains("{ first: 20, step: 20, keep: 'seshat-arcanes', moreIn: more }") -and $ppS -notmatch '\.\.\.arcW\.rows\.map' -and $ppD.Contains('(o.moreIn || box).append(more);')
     }
-    # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
