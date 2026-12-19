@@ -11547,6 +11547,9 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daAr = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\archimedea.js'))
         $daAr.Contains('function arTipKeep(') -and $daAr.Contains('arTipsKeptIn(stage);')
     }
+    Test-Check 'display audit 8: in a narrow window the four-column mod grids (Plexus, Archwing, Necramech, a weapon''s) go to two columns, as the others do' {
+        $daCss -match '@media \(max-width: 700px\) \{ \.comp-mods\.plexus-grid, \.comp-mods\.comp-kind-archwing, \.comp-mods\.comp-kind-necramech, \.comp-mods\.comp-weapon \{ grid-template-columns: repeat\(2, 118px\)'
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

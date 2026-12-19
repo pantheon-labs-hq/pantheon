@@ -278,6 +278,9 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 .op-arc-words { font-size: var(--fs-0); }
 .tray-mark { position: absolute; top: 0; left: 50%; translate: -50% 0; z-index: 2; pointer-events: none; }
 @media (max-width: 1100px) { .comp-mods { grid-template-columns: repeat(2, 118px); } }
+/* (2026-12-19, display audit) The four-column grids (Railjack's Plexus, Archwing, Necramech, a weapon's) outrank the
+   rule above, so at 600 px they stayed 496 px wide and pushed the page sideways. */
+@media (max-width: 700px) { .comp-mods.plexus-grid, .comp-mods.comp-kind-archwing, .comp-mods.comp-kind-necramech, .comp-mods.comp-weapon { grid-template-columns: repeat(2, 118px); } }
 .comp-slot { padding: 0; background: none; border: 2px solid transparent; border-radius: 8px; cursor: pointer; line-height: 0; }
 .comp-slot:hover, .comp-slot.sel { border-color: var(--accent-hot); }
 .comp-slot:focus-visible { outline: 2px solid var(--accent-hot); outline-offset: 2px; }
