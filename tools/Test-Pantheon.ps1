@@ -12067,6 +12067,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daGameThemed = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\game-themed.css'))
         $daCss.Contains('.gm-foot .dim { color: rgb(154, 164, 176); }') -and $daGameThemed.Contains('html[data-game-look="theme"] .gm-foot .dim { color: var(--text-dim); }')
     }
+    # (2026-12-19, display audit 2) Words on a filled state colour (the bell's count, a ware's "once", a build's warning) in
+    # --on-accent, which every theme keeps at 4.5 : 1 on its fills (display audit 9), not a fixed black or white.
+    Test-Check 'display audit 12: no fixed black or white words on a filled --wait or --fail' {
+        $daCss -notmatch 'background: var\(--(wait|fail)\); color: (#111|#fff)' -and $daCss -notmatch 'color: #111; background: var\(--(wait|fail)\)' -and
+        $daCss.Contains('.ware-b-limit { right: -3px; bottom: -3px; color: var(--on-accent, #111); background: var(--wait); }')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
