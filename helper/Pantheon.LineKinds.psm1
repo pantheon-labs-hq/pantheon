@@ -21,6 +21,11 @@ $script:KindSampleMax = 160
 # lines of about this many characters. No pattern here reads past a line's end, so the pieces give what the whole part
 # gave; the whole part and its line lists were never held at once (on a 54 MB log, several strings of 108 MB each).
 $script:KindPiece = 1MB
+# (2026-12-18, the session-records rework) The per-line step is done by helper/PantheonKinds.cs when it compiles: the
+# same steps on the same tables. In PowerShell each line cost a few kilobytes (a 54 MB log: about 3 GB made in 25 s on
+# a first count). $null: not tried yet; $true: compiled; $false: could not be, or turned off (the test suite compares
+# the two ways).
+$script:KindFast = $null
 $script:KindOpt = [System.Text.RegularExpressions.RegexOptions]::Multiline -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
 # A line that starts a log entry: its time, then the channel.
 $script:KindNotEntry = New-Object regex('^(?![ \t]*\d+\.\d+[ \t]+\S)[^\n]*', $script:KindOpt)
@@ -143,6 +148,21 @@ function Update-PantheonEeLineKinds {
     $seen = @{}
     $n = 0
     $ps = $from
+    if ($null -eq $script:KindFast) {
+        $script:KindFast = $false
+        try {
+            if (-not ('Pantheon.LineKindCount' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonKinds.cs'), $script:KindUtf8)) -Language CSharp }
+            $script:KindFast = $true
+        } catch { }
+    }
+    if ($script:KindFast) {
+        $pat = [Pantheon.LineKindCount+Patterns]::new()
+        $pat.NotEntry = $script:KindNotEntry; $pat.Time = $script:KindTime; $pat.Names = $nameRx; $pat.Hex = $script:KindHex; $pat.Path = $script:KindPath
+        $pat.Quoted = $script:KindQuoted; $pat.Number = $script:KindNumber; $pat.Head = $script:KindHead; $pat.Chat = $script:KindChat; $pat.Known = $knownRx; $pat.SampleMax = $script:KindSampleMax
+        $counted = [Pantheon.LineKindCount]::Count($Text, [int]$from, [int]$end, $kinds, $seen, $buildName, [long]$now, $pat)
+        $n = [int]$counted[0]; $result.newKinds = [int]$counted[1]
+        $ps = $end + 1   # counted: the loop below is the way without the compiled step
+    }
     while ($ps -le $end) {
         # a piece of whole lines: up to the last line end within the piece's size (a longer line: to its own end)
         $pe = $end

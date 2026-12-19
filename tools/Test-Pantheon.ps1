@@ -5211,6 +5211,32 @@ info={
         $k4.lines -eq 7 -and $k4.newKinds -eq 1 -and -not (Test-Path (Join-Path $scratch 'line-kinds\eelog\line-kinds.json')) -and (Get-PantheonEeLineKinds -Settings $kSet).updatedAt -eq 0
     }
 
+    # (2026-12-18, the session-records rework) The count's per-line step is done by helper/PantheonKinds.cs (each line's
+    # key made with the same patterns, three of them read by hand): the same file as the PowerShell loop, for the fixture
+    # log and made-up lines with odd characters (a no-break space, other digits, a vertical tab, signs and stops), read
+    # whole and then grown on a later build with more known words.
+    $kBoth = & {
+        $kMod = Get-Module Pantheon.LineKinds
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        $nb = $u8.GetString([byte[]](0xC2, 0xA0)); $ad = $u8.GetString([byte[]](0xD9, 0xA1, 0xD9, 0xA2))
+        $odd = @("  7.250`tSys [Info]: MadeUp spaced  out`tline 1.2.3 -4 +5 a1b2", "7.300 Sys [Info]: MadeUp" + $nb + "nbsp 12" + $nb + "words here and more", "7.400 Sys [Info]: MadeUp digits " + $ad + " and 99,000:5",
+            ("7.500 Sys [Info]: MadeUp vt" + $u8.GetString([byte[]](0x0B)) + "word next"), '7.600 Script [Info]: MadeUp.lua: "a quoted bit" then /Lotus/Some/Path,x 0xDEADBEEF12', '   ', 'not an entry line', '8.0 x')
+        $text = $eeText.Replace("`r", '') + (($odd -join "`n") + "`n")
+        $out = @{}
+        foreach ($fast in $true, $false) {
+            & $kMod { param($f) $script:KindFast = $(if ($f) { $null } else { $false }) } $fast
+            $set = [pscustomobject]@{ DataRoot = (Join-Path $scratch ('line-kinds-both-' + $fast)) }
+            $r1 = Update-PantheonEeLineKinds -Settings $set -Text $text -Build 'B1 x' -KnownWords @('Logged in') -Names @('MadeUpTenno') -NowMs 1000
+            $r2 = Update-PantheonEeLineKinds -Settings $set -Text ($text + "9.000 Sys [Info]: MadeUp later line 3`n" + $odd[0] + "`n") -Build 'B2 y' -KnownWords @('Logged in', 'MadeUp') -Names @('MadeUpTenno') -NowMs 2000
+            $out[[string]$fast] = [pscustomobject]@{ used = (& $kMod { $script:KindFast }); r = (($r1, $r2) | ConvertTo-Json -Compress); file = [IO.File]::ReadAllText((Join-Path $set.DataRoot 'eelog\line-kinds.json')) }
+        }
+        & $kMod { $script:KindFast = $null }
+        $out
+    }
+    Test-Check 'readiness 2 (2026-12-18, the session-records rework): the compiled per-line count gives the PowerShell loop''s results and file, read whole and grown on a later build' {
+        $kBoth['True'].used -eq $true -and $kBoth['False'].used -eq $false -and $kBoth['True'].r -ceq $kBoth['False'].r -and $kBoth['True'].file -ceq $kBoth['False'].file -and $kBoth['True'].file.Length -gt 1000
+    }
+
     # (2026-12-18, update readiness 3) What a coming update is expected to change: the shipped list and the player's own.
     $expGet = Invoke-TestRequest -Path '/api/expected' -Headers $auth
     $expBody = $expGet.Body | ConvertFrom-Json
