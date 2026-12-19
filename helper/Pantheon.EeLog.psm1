@@ -907,8 +907,9 @@ function Read-PantheonEeLogTextKept {
             if ($same) {
                 $more = Read-PantheonEeBytes -Stream $fs -At $k.bytes -Count ([int]($len - $k.bytes))
                 $rest = $script:EeUtf8.GetString($more)   # it begins after a line feed: on a character's first byte
-                $sb = New-Object System.Text.StringBuilder ($k.cut + $rest.Length)
-                $text = $sb.Append($k.text, 0, $k.cut).Append($rest).ToString()
+                # (2026-12-18, helper memory) Joined straight into the one new text: a StringBuilder the log's size and then
+                # its copy made two (a 54 MB made-up log: 110 MB each, at every reading). The same characters.
+                $text = [string]::Concat($k.text.Substring(0, $k.cut), $rest)
                 $lastLf = [array]::LastIndexOf($more, [byte]10)
                 $bytes = $(if ($lastLf -ge 0) { $k.bytes + $lastLf + 1 } else { $k.bytes })
                 $keep = @{ bytes = $bytes; head = $k.head; tail = $(if ($bytes -eq $k.bytes) { $k.tail } else { Read-PantheonEeBytes -Stream $fs -At ($bytes - [Math]::Min(4096, $bytes)) -Count ([int][Math]::Min(4096, $bytes)) }) }
