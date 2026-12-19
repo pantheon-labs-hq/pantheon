@@ -812,6 +812,25 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $snapBad.Status -eq 400 -and $snapNone.Status -eq 409 -and $snapJunk.Status -eq 400 -and $null -eq ((Invoke-TestRequest -Path '/api/gamedata' -Headers $auth).Body | ConvertFrom-Json).kept
     }
     Test-Check 'drop tables served' { $dr = Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $gd.current.build + '&key=Drops') -Headers $auth; $dr.Status -eq 200 -and ($dr.Body | ConvertFrom-Json).missionRewards }
+    # (helper review H3, H4, 2026-12-19) A network or device path is refused before anything looks at it (a look would
+    # send this Windows user's sign-in to that server); a game data build never steps out of gamedata\.
+    Test-Check 'Helper review (H3, H4): network and device paths are refused for the game files and the shared folder, before any look; a build of .. is not served' {
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $unc = foreach ($p in '\\h3-test-host.invalid\share\EE.log', '//h3-test-host.invalid/share/EE.log', '\\?\C:\Windows\EE.log', '\\.\C:\EE.log', 'C:EE.log') {
+            $r = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body (@{ kind = 'eelog'; path = $p } | ConvertTo-Json)
+            ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
+        }
+        $card = '{"v":1}'
+        $folders = foreach ($p in '\\h3-test-host.invalid\share', '\\?\C:\Windows', '\\.\C:\') {
+            $r = Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ($p | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')
+            ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
+        }
+        $fast = $sw.ElapsedMilliseconds -lt 5000
+        $up = foreach ($b in '..', '.', '.hidden', 'a..b') { (Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $b + '&key=Drops') -Headers $auth).Status -eq 404 }
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.GameFiles.psm1')
+        $drive = (Test-PantheonGameFileDrivePath 'D:\Games\EE.log') -and -not (Test-PantheonGameFileDrivePath '\\h3-test-host.invalid\s\EE.log') -and -not (Test-PantheonGameFileDrivePath '')
+        (@($unc) -notcontains $false) -and (@($folders) -notcontains $false) -and (@($up) -notcontains $false) -and $fast -and $drive
+    }
     # P2.5: DE's own drop tables page, parsed with every table kept apart.
     $deRow = @($gd.files | Where-Object { $_.key -eq 'DeDrops' })[0]
     $deServed = Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $gd.current.build + '&key=DeDrops') -Headers $auth
