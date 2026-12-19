@@ -8115,6 +8115,20 @@ info={
         (Get-PantheonLiveLineRule -Line '1.0 AI [Info]: Camper->StartVulnerable() - SomeHost Camper can now be damaged!') -eq 'mode:ptVuln' -and
         $null -eq (Get-PantheonLiveLineRule -Line '1.0 Sys [Info]: nothing reads this')
     }
+    # (2026-12-18, helper memory) Player names: each name's pattern made once and a line without the name not searched (a
+    # long log's 150 players parsed 150 patterns at every line). The same types as the loop it replaced, written out here,
+    # on names that overlap, have pattern characters in them, are too short, are "not a name" in another case, or sit in
+    # a game path or before a capital.
+    $lwNames = @('Tester01', 'Tester0', 'Abc', 'AbcD', 'a.b+c(1)', 'Zz', '', $null, 'PLAYER', 'host', 'Joiner0614', 'x[y]z')
+    $lwNot = & (Get-Module Pantheon.LogWatch) { $script:LogWatchNotNames }
+    $lwOld = { param([string]$t, [string[]]$Names) foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $lwNot) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?![a-z0-9_])', '<player>') } }; $t }
+    $lwLines = @('Tester01 met Tester0 and Tester01x and xTester01', 'AbcD saw Abc and AbcDe, /Lotus/Abc/Thing, Abc_ and Abcd', 'a.b+c(1) joined; a.b+c(1)x; PLAYER Player host HOST',
+        'SignalMultiplayerFence(Joiner0614SpawnFriendlyAgentCrewmateBall) x[y]z Zz', 'nothing here at all', '')
+    $lwSame = $true
+    foreach ($l in $lwLines) { $want = & $lwOld $l $lwNames; $got = & (Get-Module Pantheon.LogWatch) { param($l, $n) Initialize-PantheonLogWatchNames; [Pantheon.LogWatchNames]::Replace($l, $n, [string[]]$script:LogWatchNotNames) } $l $lwNames; if ($got -cne $want) { $lwSame = $false; Write-Host "    '$l': '$got' against '$want'" } }
+    Test-Check 'Log watcher (2026-12-18, helper memory): player names are taken out as before, each name''s pattern made once' {
+        $lwSame -and (ConvertTo-PantheonLogWatchType -Line '1.0 Net [Info]: AddSquadMember: Abc, then AbcD at 0x1F' -Names $lwNames) -ceq 'Net [Info]: AddSquadMember: <player>, then <player>D at <hex>'
+    }
     Test-Check 'Log watcher (2026-12-18, wave C): what the catalog says of a type is looked up once and kept; the lines are sorted as before' {
         $cw = New-PantheonLogWatchState -Root (Join-Path $scratch 'wavec-logwatch') -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
         $cl = @('1.0 Sys [Info]: a made-up line nothing reads 1', '2.0 Sys [Info]: a made-up line nothing reads 2')

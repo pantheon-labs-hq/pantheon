@@ -64,6 +64,51 @@ try {
     if (Test-Path -LiteralPath $ej) { $em = [regex]::Match([IO.File]::ReadAllText($ej), 'const NOT_ENEMY = /(.+?)/;'); if ($em.Success) { $script:LogWatchPageNotEnemy = $em.Groups[1].Value } }
 } catch { }
 
+# (2026-12-18, helper memory) Player names taken out of a line, the same as one [regex]::Replace a name: each name's
+# pattern is made once (the framework keeps only 15, so with a long log's 150 players every pattern was parsed again at
+# every line: 0.8 ms a line against 0.2, and the dev copy's queue of lines held a long log for 10 minutes and more), and
+# a line without the name is not searched (the pattern only matches where the name is written as it is).
+$script:LogWatchNamesType = $null
+function Initialize-PantheonLogWatchNames {
+    if ($script:LogWatchNamesType) { return }
+    if (-not ('Pantheon.LogWatchNames' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Text.RegularExpressions;
+namespace Pantheon {
+    public static class LogWatchNames {
+        static readonly Dictionary<string, Regex> made = new Dictionary<string, Regex>(StringComparer.Ordinal);
+        // The names in order, each as the PowerShell loop took it: at least 3 letters, not one of notNames (compared as
+        // PowerShell's -notin does: invariant culture, case ignored).
+        public static string Replace(string t, string[] names, string[] notNames)
+        {
+            if (names == null) return t;
+            foreach (var n in names)
+            {
+                if (string.IsNullOrEmpty(n) || n.Length < 3) continue;
+                bool not = false;
+                if (notNames != null) foreach (var x in notNames) if (string.Equals(n, x, StringComparison.InvariantCultureIgnoreCase)) { not = true; break; }
+                if (not || t.IndexOf(n, StringComparison.Ordinal) < 0) continue;
+                Regex rx;
+                lock (made)
+                {
+                    if (!made.TryGetValue(n, out rx))
+                    {
+                        if (made.Count >= 20000) made.Clear();
+                        rx = new Regex("(?<![\\w/])" + Regex.Escape(n) + "(?![a-z0-9_])");
+                        made[n] = rx;
+                    }
+                }
+                t = rx.Replace(t, "<player>");
+            }
+            return t;
+        }
+    }
+}
+'@
+    }
+    $script:LogWatchNamesType = [Pantheon.LogWatchNames]
+}
+
 function ConvertTo-PantheonLogWatchType {
     # A line's type: its text without the time, with player names, numbers, ids and the tail of long game paths taken out,
     # so "Spawned 4 RngSentSlotMachine instances" and "... 7 ..." are one type. Lines of a block (indented) keep their key.
@@ -76,7 +121,8 @@ function ConvertTo-PantheonLogWatchType {
     }
     # A name only as a whole word, never inside a game path ("/Lotus/Types/Player/..."), never a common word. (2026-12-13) A
     # name run straight into a capitalised word ("SignalMultiplayerFence(<name>SpawnFriendlyAgent...)") is one too.
-    foreach ($n in $Names) { if ($n -and $n.Length -ge 3 -and $n -notin $script:LogWatchNotNames) { $t = [regex]::Replace($t, '(?<![\w/])' + [regex]::Escape($n) + '(?![a-z0-9_])', '<player>') } }
+    Initialize-PantheonLogWatchNames
+    $t = $script:LogWatchNamesType::Replace($t, $Names, [string[]]$script:LogWatchNotNames)
     # Other players' names in matchmaking lines: "Received ping from 12 (SomeName - 40ms)", "(host: <id>, SomeName#...)".
     $t = [regex]::Replace($t, '(ping from \d+ \()[^)]*?( - )', '$1<player>$2')
     $t = [regex]::Replace($t, '(\(host: \S+, )[^,]+', '$1<player>')
@@ -175,6 +221,7 @@ function Add-PantheonLogWatchLines {
     if (-not $Watch.Contains('catalogOf') -or -not [object]::ReferenceEquals($Watch['catalogFor'], $Watch.catalog)) { $Watch['catalogOf'] = @{}; $Watch['catalogFor'] = $Watch.catalog }
     $catalogOf = $Watch['catalogOf']
     $newTypes = New-Object System.Collections.ArrayList
+    $all = $null; $allCount = -1
     foreach ($line in $Lines) {
         if (-not $line -or -not $line.Trim()) { continue }
         # Players' names, learnt from the lines that bring them (a squad joining), before the line is cut to its type.
@@ -183,7 +230,8 @@ function Add-PantheonLogWatchLines {
             $who = $nm.Groups['n'].Value -replace ('[' + [char]0xE000 + '-' + [char]0xF8FF + ']'), ''
             if ($who.Length -ge 3 -and -not $Watch.names.ContainsKey($who)) { $Watch.names[$who] = $true }
         }
-        $all = @($Names) + @($Watch.names.Keys)
+        # (2026-12-18, helper memory) Made again only when a name was learnt, not at every line.
+        if ($Watch.names.Count -ne $allCount) { $all = @($Names) + @($Watch.names.Keys); $allCount = $Watch.names.Count }
         $t = ConvertTo-PantheonLogWatchType -Line $line -Names $all
         $e = $Watch.types[$t]
         if (-not $e) {
