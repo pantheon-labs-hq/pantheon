@@ -12021,6 +12021,37 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'display audit 8: in a narrow window the four-column mod grids (Plexus, Archwing, Necramech, a weapon''s) go to two columns, as the others do' {
         $daCss -match '\.comp-forge \{ container: comp-forge / inline-size; \}' -and $daCss -match '@container comp-forge \(max-width: 540px\) \{ \.comp-mods\.plexus-grid, \.comp-mods\.comp-kind-archwing, \.comp-mods\.comp-kind-necramech, \.comp-mods\.comp-weapon \{ grid-template-columns: repeat\(2, 118px\)'
     }
+    # (2026-12-19, display audit 2) Every theme's words on its panels at 4.5 : 1 or more, worked out from themes.css:
+    # the text, accent and state colours on the solid panel and on the raised panel (--panel-2 over it), and the words
+    # on a filled accent or state colour (--on-accent).
+    Test-Check 'display audit 9: in every theme the text, accent and state colours read at 4.5 : 1 on its panels, and --on-accent on each filled colour' {
+        $daThemes = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\themes.css'))
+        $daLin = { param($c) $c = $c / 255; if ($c -le 0.03928) { $c / 12.92 } else { [Math]::Pow(($c + 0.055) / 1.055, 2.4) } }
+        $daLum = { param($c) 0.2126 * (& $daLin $c[0]) + 0.7152 * (& $daLin $c[1]) + 0.0722 * (& $daLin $c[2]) }
+        $daCol = { param([string]$v)
+            $v = $v.Trim()
+            if ($v -match '^#([0-9a-fA-F]{6})$') { $h = $Matches[1]; return @([Convert]::ToInt32($h.Substring(0, 2), 16), [Convert]::ToInt32($h.Substring(2, 2), 16), [Convert]::ToInt32($h.Substring(4, 2), 16), 1.0) }
+            if ($v -match '^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$') { $a = 1.0; if ($Matches[4]) { $a = [double]$Matches[4] }; return @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3], $a) }
+            return $null }
+        $daOver = { param($f, $b) @(($f[0] * $f[3] + $b[0] * (1 - $f[3])), ($f[1] * $f[3] + $b[1] * (1 - $f[3])), ($f[2] * $f[3] + $b[2] * (1 - $f[3])), 1.0) }
+        $daRatio = { param($f, $b) $x = & $daLum $f; $y = & $daLum $b; ([Math]::Max($x, $y) + 0.05) / ([Math]::Min($x, $y) + 0.05) }
+        $daLow = @(); $daSeen = 0
+        foreach ($m in [regex]::Matches($daThemes, '(?s)html\[data-theme="([a-z0-9]+)"\] \{(.*?)\n\}')) {
+            $t = @{}
+            foreach ($d in [regex]::Matches($m.Groups[2].Value, '--([a-z0-9-]+):\s*([^;]+);')) { $t[$d.Groups[1].Value] = $d.Groups[2].Value }
+            if (-not $t.ContainsKey('panel-solid')) { continue }
+            $daSeen++
+            $ps = & $daCol $t['panel-solid']; $p2 = & $daOver (& $daCol $t['panel-2']) $ps
+            foreach ($fg in 'text', 'text-dim', 'accent', 'accent-hot', 'ok', 'wait', 'fail', 'info') {
+                $c = & $daCol $t[$fg]
+                foreach ($bg in @($ps, $p2)) { $r = & $daRatio (& $daOver $c $bg) $bg; if ($r -lt 4.5) { $daLow += ('{0} --{1} {2:N2}' -f $m.Groups[1].Value, $fg, $r) } }
+            }
+            $on = & $daCol $t['on-accent']
+            foreach ($bgv in 'accent', 'ok', 'wait', 'fail') { $b = & $daOver (& $daCol $t[$bgv]) $ps; $r = & $daRatio $on $b; if ($r -lt 4.5) { $daLow += ('{0} on-accent on --{1} {2:N2}' -f $m.Groups[1].Value, $bgv, $r) } }
+        }
+        if ($daLow.Count) { Write-Host ('      under 4.5 : 1: ' + ($daLow -join '; ')) }
+        $daSeen -ge 8 -and $daLow.Count -eq 0
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

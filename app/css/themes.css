@@ -5,12 +5,15 @@
    --radius --tab-radius --font --display */
 
 /* Vitruvian Blueprint (default) — gold filament on deep indigo */
+/* (2026-12-19, display audit) Each theme's words reach 4.5 : 1 on its panels, the raised panel (--panel-2) included:
+   Watercolour's and 1999's accent, highlight, ok and wait colours are a step darker; the dark themes' --fail a step
+   lighter (it was 3.8 : 1 on a raised panel). The same hues. tools/Test-Pantheon.ps1 checks every pair. */
 :root, html[data-theme="vitruvian"] {
   --bg: radial-gradient(ellipse at 50% -10%, #221d3a 0%, #110f20 55%, #0c0b16 100%);
   --bar: rgba(10, 9, 20, .7); --panel: rgba(18, 16, 34, .78); --panel-solid: #141226; --panel-2: rgba(201, 162, 74, .1);
   --line: rgba(201, 162, 74, .24); --text: #efe6cf; --text-dim: #a99a7a;
   --accent: #c9a24a; --accent-hot: #f3d27a; --on-accent: #1a1405;
-  --ok: #d9b75e; --wait: #e08a3c; --fail: #d2553a; --info: #7d8fd6;
+  --ok: #d9b75e; --wait: #e08a3c; --fail: #d86a53; --info: #7d8fd6;
   --track: rgba(201, 162, 74, .12); --fill: linear-gradient(90deg, #8a6a2a, #f3d27a); --fill-glow: 0 0 8px rgba(243, 210, 122, .45);
   --tab-on: rgba(201, 162, 74, .1); --tab-glow: inset 0 -1px 0 #c9a24a; --mote: #f3d27a;
   --radius: 3px; --tab-radius: 2px;
@@ -28,7 +31,7 @@ html[data-theme="pantheon"] {
   --bar: rgba(9, 8, 18, .65); --panel: rgba(17, 15, 32, .75); --panel-solid: #13112a; --panel-2: rgba(111, 143, 224, .12);
   --line: rgba(201, 162, 74, .2); --text: #f1e9d6; --text-dim: #a59c86;
   --accent: #c9a24a; --accent-hot: #f3d27a; --on-accent: #1a1405;
-  --ok: #6fcfbf; --wait: #e0a84a; --fail: #d2553a; --info: #6f8fe0;
+  --ok: #6fcfbf; --wait: #e0a84a; --fail: #d86c55; --info: #6f8fe0;
   --track: rgba(201, 162, 74, .1); --fill: linear-gradient(90deg, #6f8fe0, #f3d27a); --fill-glow: 0 0 8px rgba(243, 210, 122, .35);
   --tab-on: rgba(111, 143, 224, .12); --tab-glow: inset 0 -1px 0 #f3d27a, 0 0 12px rgba(111, 143, 224, .2); --mote: #f3d27a;
   --radius: 4px; --tab-radius: 3px;
@@ -58,7 +61,7 @@ html[data-theme="dune"] {
   --bar: rgba(30, 16, 12, .55); --panel: rgba(40, 22, 16, .6); --panel-solid: #3a2219; --panel-2: rgba(252, 228, 180, .12);
   --line: rgba(252, 228, 180, .2); --text: #fff3dd; --text-dim: #e4c49c;
   --accent: #f2c46d; --accent-hot: #fff1c2; --on-accent: #2b1a0c;
-  --ok: #bfe08a; --wait: #f2c46d; --fail: #ff7a5c; --info: #9fd0e0;
+  --ok: #bfe08a; --wait: #f2c46d; --fail: #ff8b70; --info: #9fd0e0;
   --track: rgba(252, 228, 180, .14); --fill: repeating-linear-gradient(90deg, #fce49c 0 6px, #d98a4a 6px 8px); --fill-glow: 0 0 8px rgba(252, 228, 156, .5);
   --tab-on: rgba(252, 228, 180, .12); --tab-glow: inset 0 -2px 0 #f2c46d; --mote: #fff1c2;
   --radius: 10px; --tab-radius: 6px;
@@ -72,7 +75,7 @@ html[data-theme="tide"] {
   --bar: rgba(2, 20, 28, .55); --panel: rgba(3, 30, 40, .62); --panel-solid: #052a37; --panel-2: rgba(240, 163, 92, .12);
   --line: rgba(47, 201, 176, .22); --text: #e6fffa; --text-dim: #8fc6bd;
   --accent: #2fc9b0; --accent-hot: #c8fff3; --on-accent: #022019;
-  --ok: #2fc9b0; --wait: #f0a35c; --fail: #ff6b6b; --info: #7fc8ff;
+  --ok: #2fc9b0; --wait: #f0a35c; --fail: #ff7373; --info: #7fc8ff;
   --track: rgba(47, 201, 176, .12); --fill: linear-gradient(90deg, #2fc9b0, #f0a35c); --fill-glow: 0 0 8px rgba(47, 201, 176, .5);
   --tab-on: rgba(240, 163, 92, .12); --tab-glow: inset 0 -2px 0 #f0a35c; --mote: #c8fff3;
   --radius: 16px 16px 16px 4px; --tab-radius: 999px;
@@ -85,8 +88,8 @@ html[data-theme="wash"] {
   --bg: radial-gradient(circle at 12% 110%, rgba(224, 86, 107, .22) 0%, transparent 42%), radial-gradient(circle at 92% -10%, rgba(79, 163, 165, .22) 0%, transparent 40%), #fbf8f3;
   --bar: rgba(255, 255, 255, .6); --panel: rgba(255, 255, 255, .75); --panel-solid: #ffffff; --panel-2: rgba(224, 86, 107, .08);
   --line: rgba(60, 60, 80, .14); --text: #2a2a35; --text-dim: #6d6773;
-  --accent: #3f7f95; --accent-hot: #e0566b; --on-accent: #ffffff;
-  --ok: #2e8b6a; --wait: #b8741a; --fail: #c4324a; --info: #3f7f95;
+  --accent: #3a768a; --accent-hot: #d22741; --on-accent: #ffffff;
+  --ok: #297c5e; --wait: #9b6216; --fail: #c4324a; --info: #3a768a;
   --track: rgba(60, 60, 80, .08); --fill: linear-gradient(90deg, #4fa3a5, #e0566b); --fill-glow: none;
   --tab-on: rgba(224, 86, 107, .1); --tab-glow: none; --mote: #e0566b;
   --radius: 14px; --tab-radius: 999px;
@@ -100,7 +103,7 @@ html[data-theme="quiet"] {
   --bg: #12151b; --bar: #1a1f28; --panel: #1a1f28; --panel-solid: #1a1f28; --panel-2: #222936;
   --line: #2e3646; --text: #e6e9ef; --text-dim: #9aa3b5;
   --accent: #6fc3d6; --accent-hot: #a9e6f2; --on-accent: #0b1418;
-  --ok: #5fbf77; --wait: #e0a84a; --fail: #e06262; --info: #5b9be0;
+  --ok: #5fbf77; --wait: #e0a84a; --fail: #e26d6d; --info: #5b9be0;
   --track: #222936; --fill: #6fc3d6; --fill-glow: none;
   --tab-on: #222936; --tab-glow: inset 0 0 0 1px #2e3646; --mote: transparent;
   --radius: 8px; --tab-radius: 8px;
@@ -117,8 +120,8 @@ html[data-theme="y1999"] {
     linear-gradient(#4f9bd8, #a9d8f2 62%, #d6eef8);
   --bar: #cfe6d6; --panel: #ecece4; --panel-solid: #ecece4; --panel-2: #dcdcd2;
   --line: #8a8a80; --text: #1b2a1e; --text-dim: #4d5a50;
-  --accent: #2f6f8f; --accent-hot: #c0562b; --on-accent: #ffffff;
-  --ok: #2e7d32; --wait: #9a6a00; --fail: #b3261e; --info: #2f6f8f;
+  --accent: #2b6582; --accent-hot: #9a4523; --on-accent: #ffffff;
+  --ok: #286c2b; --wait: #7e5700; --fail: #b3261e; --info: #2b6582;
   --track: #d5d5cc; --fill: #2f6f8f; --fill-glow: none;
   --tab-on: #d7e9dd; --tab-glow: inset 0 0 0 1px #8a8a80; --mote: transparent;
   --radius: 2px; --tab-radius: 2px;
@@ -133,6 +136,6 @@ html[data-theme="y1999"] .taskbar { background: #cfe6d6; border-top: 2px solid #
 html[data-theme="y1999"] .desk-start { background: #d8d8d0; color: #1b2a1e; border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; font-family: var(--display); }
 html[data-theme="y1999"] .desk-task-front { background: #b9d6c3; border-color: #6f6f68 #ffffff #ffffff #6f6f68; }
 html[data-theme="y1999"] .desk-icon-name, html[data-theme="y1999"] .desk-icon-job { color: #ffffff; text-shadow: 1px 1px 0 #1b2a1e; }
-html[data-theme="y1999"] .desk-mono { background: #ecece4; color: #2f6f8f; border-radius: 0; border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; }
+html[data-theme="y1999"] .desk-mono { background: #ecece4; color: #2b6582; border-radius: 0; border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; }
 html[data-theme="y1999"] .desk-pop, html[data-theme="y1999"] .side-menu { border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; }
 html[data-theme="y1999"] .button[aria-pressed="true"] { background: #cfcfc6; border-color: #6f6f68 #ffffff #ffffff #6f6f68; font-weight: 700; }
