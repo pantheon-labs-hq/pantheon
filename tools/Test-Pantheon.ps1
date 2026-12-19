@@ -4249,12 +4249,15 @@ Remove-Item $path -ErrorAction SilentlyContinue
             $viaNew = Read-PantheonEeSessionFile -Path $pm
             $markedWhole = [Pantheon.SessionJson]::WholeReads - $w0
             $script:EeSessionReadWhole = $true; try { $viaOld = Read-PantheonEeSessionFile -Path $pm } finally { $script:EeSessionReadWhole = $false }
-            [pscustomobject]@{ sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
+            # (bug hunt 8) read while the file is open to write and to delete (a save at that moment): ReadFile shares it so
+            $held = [IO.File]::Open($pm, 'Open', 'ReadWrite', 'ReadWrite, Delete')
+            try { $shared = $null -ne [Pantheon.SessionJson]::ReadFile($pm, $u8) } catch { $shared = $false } finally { $held.Dispose() }
+            [pscustomobject]@{ shared = $shared; sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     } $eeText
     Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a file read in one pass gives what reading its whole text gives (the same dictionaries, names, texts and kinds of number; with a UTF-8 mark too); what it is not sure of is read the old way' {
         $pl = @($rfOut.sets | Where-Object { $_.set -eq 'plain' })[0]; $np = @($rfOut.sets | Where-Object { $_.set -eq 'notPlain' })[0]
-        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing }
+        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing -and $rfOut.shared }
     # (2026-12-19, the pauses) A session saved: Pantheon.SaveJson writes the record as ConvertTo-Json -Depth 10 -Compress
     # does (every character, numbers of each kind, PowerShell's objects, dictionaries and lists), and leaves to it what
     # it is not sure of (a list in PowerShell's wrapper, which 5.1 writes with its Count; a text with a note on it; a
@@ -5985,6 +5988,21 @@ info={
     [void](Update-PantheonLiveFile -Live $lv)
     $v3 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
     Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
+    # (Bug hunt 8) A character cut by the end of a read is read whole with the rest: a made-up name with a platform icon
+    # (U+E000, 3 bytes) and an emoji (4 bytes), the log written up to each byte of them in turn.
+    $u8Log = $liveLog + '.u8'
+    $u8Line = '2.000 Sys [Info]: Made-up Tenno' + [char]0xE000 + ' caf' + [char]0xE9 + ' ' + [char]::ConvertFromUtf32(0x1F600) + ' joined'
+    $u8Bytes = (New-Object Text.UTF8Encoding($false)).GetBytes("1.000 Sys [Info]: start`n" + $u8Line + "`n")
+    $u8Bad = @(foreach ($cutAt in 50..($u8Bytes.Length - 1)) {
+        [IO.File]::WriteAllBytes($u8Log, [byte[]]$u8Bytes[0..($cutAt - 1)])
+        $u8 = New-PantheonLiveState -Path $u8Log; $u8.watchBuffer = New-Object System.Collections.Generic.List[string]
+        [void](Update-PantheonLiveFile -Live $u8)
+        [IO.File]::WriteAllBytes($u8Log, $u8Bytes)
+        [void](Update-PantheonLiveFile -Live $u8)
+        if ((@($u8.watchBuffer) -join '|') -cne ('1.000 Sys [Info]: start|' + $u8Line)) { $cutAt }
+    })
+    Remove-Item -LiteralPath $u8Log -ErrorAction SilentlyContinue
+    Test-Check "Live (bug hunt 8): a character cut by the end of a read is read whole, not as two replacement characters (cut at bytes: $(@($u8Bad) -join ','))" { $u8Bad.Count -eq 0 }
     # (2026-12-19) A log written with CR LF, read in small pieces: the same lines as with LF alone (the last line of
     # each read kept its "\r"), and so the same view; also with a request said to wait now and then, which stops the
     # read after a slice and reads again from the end of the last line fed (2026-12-19, the look waits).
@@ -10144,6 +10162,11 @@ try {
         $apR['first'].read -eq 23 -and $apR['first'].sessions -eq 23 -and $apR['after a start'].read -eq 0 -and $apR['written again'].read -eq 1 -and $apR['damaged'].read -eq 1 -and
         $apR['other code'].read -eq 23 -and $apR['other code, then this'].read -eq 23 -and $apR['key'].sessions -eq 2 -and $apR['key'].read -eq 0 -and
         $apR['key, no name, one account'].sessions -eq 23 -and $apR['key, no name, two accounts'].sessions -eq 0 }
+    # (bug hunt 8) A part whose write failed (here its place held open by another, as a full disk fails it) leaves no .tmp
+    $apHeldPath = Join-Path $apDir 'parts\1795412081001.part'
+    $apHeld = [IO.File]::Open($apHeldPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try { & $ajMod { param($p) Save-PantheonEePartFile -Path $p -Stamp '1:1' -Part @{ light = '{}'; conquests = ''; purchases = ''; trades = '' } -DisplayName 'Made-up' } $apHeldPath } finally { $apHeld.Dispose() }
+    Test-Check "/api/eelog's kept parts (bug hunt 8): a part whose write failed leaves no .tmp behind" { -not (Test-Path -LiteralPath ($apHeldPath + '.tmp')) }
     # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
     # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
     # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that

@@ -48,7 +48,10 @@ namespace Pantheon
         {
             try
             {
-                using (var sr = new StreamReader(path, encoding, true, 16384))
+                // (Bug hunt 8) Shared for writing and deleting, as the EE.log reads are: read in pieces it is open about
+                // four times as long as a whole read, and a session saved meanwhile (the old file deleted, the new one
+                // moved in) failed with "being used by another process".
+                using (var sr = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 16384), encoding, true, 16384))
                 {
                     var r = new Direct(sr);
                     object o;

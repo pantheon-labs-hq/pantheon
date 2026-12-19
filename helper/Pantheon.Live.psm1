@@ -4037,6 +4037,16 @@ function Update-PantheonLiveFile {
         while ($got -lt $want) { $n = $fs.Read($buf, $got, $want - $got); if ($n -le 0) { break }; $got += $n }
     } catch { return $false } finally { if ($fs) { $fs.Dispose() } }
     if ($got -le 0) { return $false }
+    # (Bug hunt 8) A character cut by the end of the read (the 1 MB limit, or the game writing half a line) is left for
+    # the next one: decoded on its own each half became U+FFFD, and a player's name with a platform icon (3 bytes) lost
+    # it. Only the bytes after the last whole character are left; a byte that starts nothing is decoded as before.
+    $c = 0; while ($c -lt 3 -and $c -lt $got -and ($buf[$got - 1 - $c] -band 0xC0) -eq 0x80) { $c++ }
+    if ($c -lt $got) {
+        $lead = $buf[$got - 1 - $c]
+        $need = $(if (($lead -band 0xF8) -eq 0xF0) { 4 } elseif (($lead -band 0xF0) -eq 0xE0) { 3 } elseif (($lead -band 0xE0) -eq 0xC0) { 2 } else { 1 })
+        if ($c + 1 -lt $need) { $got = $got - 1 - $c }
+    }
+    if ($got -le 0) { return $false }
     $Live.offset += $got
     $text = $Live.carry + [Text.Encoding]::UTF8.GetString($buf, 0, $got)
     $cut = $text.LastIndexOf("`n")
