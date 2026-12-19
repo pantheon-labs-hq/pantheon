@@ -11540,6 +11540,9 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daGh = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\game-helminth.js'))
         $daGh.Contains('function ghTileName(') -and -not $daGh.Contains("class: 'gh-tile-name' }") -and $daCss.Contains('.gh-tile-name-l {')
     }
+    Test-Check 'display audit 6: a missing item''s "where" note keeps its three clamped lines'' own height in its card''s grid, so no fourth line shows under the ellipsis' {
+        [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css')) -match '\.miss-where \{[^}]*-webkit-line-clamp: 3[^}]*align-self: start'
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

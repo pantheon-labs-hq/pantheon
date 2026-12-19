@@ -245,7 +245,9 @@ html[data-motion="reduced"] .home-editing .home-w { transition: none; }
 .miss-card { position: relative; padding-right: 60px; }
 .miss-pic { position: absolute; top: 8px; right: 8px; }
 .miss-pic img { width: 44px; height: 44px; object-fit: contain; }
-.miss-where { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* (2026-12-19, display audit) align-self: start keeps the three lines' own height: stretched by the card's grid row,
+   the top of a fourth line showed under the ellipsis. */
+.miss-where { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; align-self: start; }
 
 /* Shops (Ebisu) in the new style (redesign, s57). */
 .ebisu-left { display: flex; gap: 16px; align-items: center; }
