@@ -393,7 +393,7 @@ function deskReset() {
 // Pointing at the button shows the list, as the tray's other parts do; a click (or Enter) keeps it open until a click
 // elsewhere, the button again, or Escape (an Escape first closes a tab's own list that is open). The list stays open
 // while one of its tabs is open. The icon is drawn for Pantheon after the game's Navigation icon (app/img/world/
-// sources.json): no copy of the game's own was found in a public source.
+// sources.json): redrawn by hand from the owner's screenshot of it, no game pixels copied.
 function deskWorldGroup() {
   const group = el('div', { class: 'desk-world', id: 'deskWorld' });
   const setOpen = on => {
