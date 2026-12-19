@@ -135,7 +135,11 @@ function Get-PantheonActiveLoadout {
 function Get-PantheonNowMsA { return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 function Get-PantheonAlecaPath {
+    # (2026-12-18, plan 62) The test switch, then the file the helper found or the player chose (Pantheon.GameFiles.psm1
+    # keeps it for every runspace), then the usual place.
     if ($env:PANTHEON_ALECA_FILE) { return $env:PANTHEON_ALECA_FILE }
+    $inUse = [string][AppDomain]::CurrentDomain.GetData('Pantheon.GameFile.aleca')
+    if ($inUse) { return $inUse }
     return (Join-Path $env:LOCALAPPDATA 'AlecaFrame\lastData.dat')
 }
 

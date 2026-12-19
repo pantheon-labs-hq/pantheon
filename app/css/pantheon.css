@@ -1036,6 +1036,15 @@ li.reward-item { display: flex; align-items: center; gap: 6px; }
 
 /* Plan 25: Settings > Window, and the text size buttons (in the status strip inside Pantheon's own window). */
 .setting-row { margin: 10px 0 14px; }
+/* (2026-12-18, plan 62) Settings > Data and sites > Game files: a row each for the game's log and AlecaFrame's file. */
+.gf-row { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.gf-row h3 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.setting-row.gf-row p { margin: 6px 0 0; max-width: none; }
+.gf-path { word-break: break-all; }
+.gf-help { color: var(--text); border-left: 3px solid var(--wait); padding-left: 8px; }
+.gf-problem { color: var(--fail); }
+.gf-row .row-actions { margin-top: 8px; }
+.gf-row .row-actions .field { flex: 1; min-width: 16em; }
 .setting-row p { margin: 4px 0 0 24px; max-width: 70ch; }
 .text-size { display: inline-flex; align-items: center; gap: 2px; }
 .btn-tiny { padding: 1px 8px; font-size: var(--fs-0); min-height: 0; }

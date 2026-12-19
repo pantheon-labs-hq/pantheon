@@ -40,7 +40,11 @@ $script:UpdBlindEveryMs = 3600000       # ... at most once an hour
 $script:UpdBlindTries = 3               # ... and at most this often in one window
 
 function Get-PantheonWarframeLogDir {
+    # (2026-12-18, plan 62) The test switch, then the folder of the EE.log in use (found or chosen: the game writes
+    # Preprocess.log and Launcher.log beside it), then the usual place.
     if ($env:PANTHEON_WARFRAME_LOGS) { return $env:PANTHEON_WARFRAME_LOGS }
+    $inUse = [string][AppDomain]::CurrentDomain.GetData('Pantheon.GameFile.eelog')
+    if ($inUse) { return (Split-Path -Parent $inUse) }
     return (Join-Path $env:LOCALAPPDATA 'Warframe')
 }
 
