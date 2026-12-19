@@ -14,6 +14,11 @@
 # are not checked: only the page itself. Third-party sign-in pages (Google, Steam, Discord) are not on the list, so
 # they open in the normal browser.
 #
+# Signing in (2026-12-19, "allow while signing in"): when a page of a listed site sends its tab to a known sign-in
+# page (Steam, Google or Discord; a fixed list, $script:SbSignInHosts, not the player's), that tab may visit those
+# sign-in hosts until it comes back to a listed site, or for 5 minutes at most. A sign-in pop-up opened by a listed
+# site becomes a tab that keeps its link to the page that opened it (so the site hears the sign-in finished), and is
+# closed when the sign-in page closes itself. After the 5 minutes a tab still on a sign-in page goes Home.
 # Sends:   nothing of Pantheon's; the window's pages are the sites' own (and each site's /favicon.ico on the home page).
 # Reads:   nothing of the pages: Pantheon never reads, scrapes or records what a page shows.
 # Writes:  <PANTHEON_HOME>\site-browser\profile (WebView2's own profile: cookies, so sign-ins last) and
@@ -43,6 +48,54 @@ $script:SbDefaults = @(
     @('wf.xuerian.net', 'https://wf.xuerian.net/'),
     @('Overframe', 'https://overframe.gg/')
 )
+
+# The sign-in pages a listed site may send a tab through, exact hosts (never their subdomains), https only. Fixed.
+$script:SbSignInHosts = @(
+    'steamcommunity.com', 'login.steampowered.com', 'store.steampowered.com',   # Steam OpenID and its sign-in page
+    'accounts.google.com', 'accounts.youtube.com',                              # Google OAuth (it passes through youtube's)
+    'discord.com', 'discordapp.com'                                             # Discord OAuth (oauth2/authorize, login)
+)
+$script:SbSignInMs = 300000   # 5 minutes
+
+function Get-PantheonSiteSignInHosts { return @($script:SbSignInHosts) }
+
+function Test-PantheonSiteSignInHost {
+    # True for an https address whose host is exactly one of the known sign-in hosts.
+    param([string]$Uri)
+    $h = Get-PantheonSiteHost -Address $Uri
+    return ([bool]$h -and $script:SbSignInHosts -contains $h)
+}
+
+function Test-PantheonSiteSignInExpired {
+    # A tab's sign-in that has run its 5 minutes (or none at all).
+    param($SignIn, [long]$NowMs)
+    return (-not $SignIn -or $NowMs -ge [long]$SignIn.until)
+}
+
+function Get-PantheonSiteSignInStep {
+    # What the window does with a page address in a tab, sign-ins included. From: the last address this tab was let
+    # go to (the page the click or redirect came from). SignIn: the tab's sign-in (@{ since; until; host }) or $null.
+    # Returns @{ action (allow, upgrade, signin, outside, block); url; signIn (the tab's sign-in after this step);
+    # ended ('' , returned, timeout); started (a sign-in began here) }.
+    param([string]$Uri, [string]$From, $Sites, $SignIn, [long]$NowMs)
+    $ended = ''
+    if ($SignIn -and (Test-PantheonSiteSignInExpired -SignIn $SignIn -NowMs $NowMs)) { $SignIn = $null; $ended = 'timeout' }
+    $d = Get-PantheonSiteNavigation -Uri $Uri -Sites $Sites
+    $out = [ordered]@{ action = $d.action; url = $d.url; signIn = $SignIn; ended = $ended; started = $false }
+    $isSignIn = Test-PantheonSiteSignInHost -Uri $Uri
+    if ($d.action -eq 'allow' -or $d.action -eq 'upgrade') {
+        # Back on a listed site (not the home page or a blank page): the sign-in is over.
+        if ($out.signIn -and -not $isSignIn -and (Test-PantheonSiteAllowed -Uri $d.url -Sites $Sites)) { $out.signIn = $null; $out.ended = 'returned' }
+        return $out
+    }
+    if ($d.action -ne 'outside' -or -not $isSignIn) { return $out }
+    if ($out.signIn) { $out.action = 'signin'; return $out }
+    if (Test-PantheonSiteAllowed -Uri $From -Sites $Sites) {
+        $out.action = 'signin'; $out.started = $true
+        $out.signIn = @{ since = $NowMs; until = $NowMs + $script:SbSignInMs; host = (Get-PantheonSiteHost -Address $From) }
+    }
+    return $out
+}
 
 function Get-PantheonSiteDefaults {
     return @(foreach ($d in $script:SbDefaults) { [ordered]@{ name = $d[0]; url = $d[1] } })
@@ -356,14 +409,21 @@ $script:SiteWindowScript = {
             $btnBack.Enabled = [bool]$v.Web.CanGoBack
             $btnForward.Enabled = [bool]$v.Web.CanGoForward
         }
-        function Add-SbTab([string]$Url) {
-            if ($tabs.TabPages.Count -ge 20) { Show-SbNote 'Twenty tabs at most: close one first.'; return }
+        function Add-SbTab([string]$Url, $Popup = $null) {
+            # Popup: a sign-in pop-up (@{ args; deferral; signIn; from }): the new tab becomes the page's own pop-up.
+            if ($tabs.TabPages.Count -ge 20) { Show-SbNote 'Twenty tabs at most: close one first.'; if ($Popup) { try { $Popup.deferral.Complete() } catch { } }; return }
             $page = New-Object System.Windows.Forms.TabPage 'New tab'
             $page.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
             $tabs.TabPages.Add($page)
             $tabs.SelectedTab = $page
             $page.add_Resize({ param($s, $e) $v = Find-SbView $s; if ($v -and $v.Ctl) { $v.Ctl.Bounds = $s.ClientRectangle } })
-            [void]$pending.Add([pscustomobject]@{ Page = $page; Task = $seen.env.CreateCoreWebView2ControllerAsync($page.Handle); Url = $(if ($Url) { $Url } else { $homeUrl }) })
+            [void]$pending.Add([pscustomobject]@{ Page = $page; Task = $seen.env.CreateCoreWebView2ControllerAsync($page.Handle); Url = $(if ($Url) { $Url } else { $homeUrl }); Popup = $Popup })
+        }
+        function Get-SbNowMs { return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+        function Show-SbSignInNote($Step, [string]$Uri) {
+            if ($Step.started) { Show-SbNote ('Signing in through ' + $(try { ([Uri]$Uri).Host } catch { 'a sign-in page' }) + ': allowed in this tab until you are back on ' + [string]$Step.signIn.host + ', for 5 minutes at most.') }
+            elseif ($Step.ended -eq 'returned') { Show-SbNote 'Signed in: back on the site list.' }
+            elseif ($Step.ended -eq 'timeout') { Show-SbNote 'The sign-in took longer than 5 minutes: start it again from the site.' }
         }
         function Close-SbTab($View) {
             if (-not $View) { return }
@@ -389,8 +449,14 @@ $script:SiteWindowScript = {
 
         $onStarting = {
             param($s, $e)
-            $d = Get-PantheonSiteNavigation -Uri ([string]$e.Uri) -Sites $Box.Sites
-            if ($d.action -eq 'allow') { return }
+            $uri = [string]$e.Uri
+            $v = Find-SbView $s
+            if (-not $v) { $d = Get-PantheonSiteNavigation -Uri $uri -Sites $Box.Sites; if ($d.action -ne 'allow') { $e.Cancel = $true }; return }
+            # The tab's sign-in (if any) is carried from page to page: started from a listed site, over when it is back.
+            $d = Get-PantheonSiteSignInStep -Uri $uri -From ([string]$v.LastNav) -Sites $Box.Sites -SignIn $v.SignIn -NowMs (Get-SbNowMs)
+            $v.SignIn = $d.signIn
+            Show-SbSignInNote $d $uri
+            if ($d.action -eq 'allow' -or $d.action -eq 'signin') { $v.LastNav = $uri; return }
             $e.Cancel = $true
             if ($d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'go'; web = $s; url = $d.url }) }
             elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
@@ -398,8 +464,16 @@ $script:SiteWindowScript = {
         $onNewWindow = {
             param($s, $e)
             $e.Handled = $true
-            $d = Get-PantheonSiteNavigation -Uri ([string]$e.Uri) -Sites $Box.Sites
-            if ($d.action -eq 'allow' -or $d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'new'; url = $d.url }) }
+            $uri = [string]$e.Uri
+            $v = Find-SbView $s
+            $d = Get-PantheonSiteSignInStep -Uri $uri -From ([string]$s.Source) -Sites $Box.Sites -SignIn $(if ($v) { $v.SignIn } else { $null }) -NowMs (Get-SbNowMs)
+            if ($d.action -eq 'signin') {
+                # A sign-in pop-up: a tab of ours given to the page as its pop-up (the site keeps its link to it), the
+                # answer held until the tab's web view is made.
+                [void]$jobs.Add(@{ kind = 'popup'; url = $uri; popup = @{ args = $e; deferral = $e.GetDeferral(); signIn = $d.signIn; from = [string]$s.Source } })
+                Show-SbSignInNote $d $uri
+            }
+            elseif ($d.action -eq 'allow' -or $d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'new'; url = $d.url }) }
             elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
         }
         $onTitle = {
@@ -411,6 +485,12 @@ $script:SiteWindowScript = {
             $v.Page.ToolTipText = $t
             $v.Page.Text = $(if ($t.Length -gt 28) { $t.Substring(0, 27) + '...' } else { $t })
             if ([object]::ReferenceEquals($v.Page, $tabs.SelectedTab)) { $form.Text = $t + ' - Sites - Pantheon' }
+        }
+        $onCloseAsked = {
+            param($s, $e)
+            # A page closing itself (a sign-in pop-up when it is done): only a tab opened as a pop-up is closed.
+            $v = Find-SbView $s
+            if ($v -and $v.Popup) { [void]$jobs.Add(@{ kind = 'close'; view = $v }) }
         }
         $onChanged = { param($s, $e) $v = Get-SbCurrent; if ($v -and [object]::ReferenceEquals($v.Web, $s)) { Update-SbBar } }
         $onDownload = {
@@ -446,7 +526,9 @@ $script:SiteWindowScript = {
             $w.Settings.IsGeneralAutofillEnabled = $false
             $w.Settings.IsStatusBarEnabled = $true
             $w.SetVirtualHostNameToFolderMapping([string]$Box.HomeHost, [string]$Box.HomeFolder, [Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind]::DenyCors)
-            [void]$views.Add([pscustomobject]@{ Page = $page; Ctl = $Ctl; Web = $w })
+            $popup = $Pending.Popup
+            [void]$views.Add([pscustomobject]@{ Page = $page; Ctl = $Ctl; Web = $w; Popup = [bool]$popup
+                SignIn = $(if ($popup) { $popup.signIn } else { $null }); LastNav = $(if ($popup) { [string]$popup.from } else { '' }) })
             $w.add_NavigationStarting($onStarting)
             $w.add_NewWindowRequested($onNewWindow)
             $w.add_DocumentTitleChanged($onTitle)
@@ -454,8 +536,13 @@ $script:SiteWindowScript = {
             $w.add_HistoryChanged($onChanged)
             $w.add_DownloadStarting($onDownload)
             $w.add_ContextMenuRequested($onMenu)
+            $w.add_WindowCloseRequested($onCloseAsked)
             $Ctl.add_AcceleratorKeyPressed($onKey)
-            $w.Navigate([string]$Pending.Url)
+            if ($popup) {
+                # The page's own pop-up: the sign-in page loads in it, and it keeps its link to the page that opened it.
+                try { $popup.args.NewWindow = $w } catch { $w.Navigate([string]$Pending.Url) }
+                try { $popup.deferral.Complete() } catch { }
+            } else { $w.Navigate([string]$Pending.Url) }
             if ([object]::ReferenceEquals($page, $tabs.SelectedTab)) { try { $Ctl.MoveFocus([Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason]::Programmatic) } catch { } }
             Update-SbBar
         }
@@ -524,7 +611,7 @@ $script:SiteWindowScript = {
                 $p = $pending[$i]
                 if (-not $p.Task.IsCompleted) { continue }
                 $pending.RemoveAt($i)
-                if ($p.Task.IsFaulted) { Show-SbNote 'A tab could not open.'; try { $tabs.TabPages.Remove($p.Page) } catch { }; continue }
+                if ($p.Task.IsFaulted) { Show-SbNote 'A tab could not open.'; if ($p.Popup) { try { $p.Popup.deferral.Complete() } catch { } }; try { $tabs.TabPages.Remove($p.Page) } catch { }; continue }
                 try { Initialize-SbView $p $p.Task.Result } catch { Show-SbNote ('A tab could not open: ' + $_.Exception.Message) }
             }
             while ($jobs.Count -gt 0) {
@@ -532,6 +619,7 @@ $script:SiteWindowScript = {
                 try {
                     switch ([string]$j.kind) {
                         'new' { Add-SbTab ([string]$j.url) }
+                        'popup' { Add-SbTab ([string]$j.url) $j.popup }
                         'go' { $j.web.Navigate([string]$j.url) }
                         'close' { if ($j.ContainsKey('view')) { Close-SbTab $j.view } else { Close-SbTab (Get-SbCurrent) } }
                         'cycle' {
@@ -541,6 +629,17 @@ $script:SiteWindowScript = {
                         'address' { $address.Focus(); $address.SelectAll() }
                     }
                 } catch { }
+            }
+            # A sign-in past its 5 minutes: the tab's lock is as before, and a tab still on a sign-in page goes Home.
+            $nowMs = Get-SbNowMs
+            foreach ($v in @($views)) {
+                if (-not $v.SignIn -or -not (Test-PantheonSiteSignInExpired -SignIn $v.SignIn -NowMs $nowMs)) { continue }
+                $v.SignIn = $null
+                $src = [string]$v.Web.Source
+                if ((Test-PantheonSiteSignInHost -Uri $src) -and -not (Test-PantheonSiteAllowed -Uri $src -Sites $Box.Sites)) {
+                    try { $v.Web.Navigate($homeUrl) } catch { }
+                    Show-SbNote 'The sign-in took longer than 5 minutes: start it again from the site.'
+                }
             }
             if ($note.Visible -and [DateTime]::UtcNow -gt $seen.noteUntil) { $note.Visible = $false }
         })
@@ -670,7 +769,7 @@ function Get-PantheonSiteBrowserStatus {
     }
 }
 
-Export-ModuleMember -Function Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
+Export-ModuleMember -Function Get-PantheonSiteSignInHosts, Test-PantheonSiteSignInHost, Test-PantheonSiteSignInExpired, Get-PantheonSiteSignInStep, Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
     Test-PantheonSiteAllowed, Get-PantheonSiteNavigation, ConvertTo-PantheonSiteUrl, ConvertTo-PantheonSiteList, ConvertTo-PantheonSiteHomeHtml,
     Get-PantheonSiteBrowserDir, Write-PantheonSiteHome, Test-PantheonSiteBrowserDry, Get-PantheonSiteBrowserPlan, Start-PantheonSiteBrowser,
     Stop-PantheonSiteBrowser, Test-PantheonSiteBrowserOpen, Invoke-PantheonSiteBrowserOpen, Update-PantheonSiteBrowserSites,
