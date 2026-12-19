@@ -607,7 +607,7 @@ function ebisuCalloutOpen(tileNode, t, tag) {
 // (Plan 33 step 5) A Coda or Tenet weapon's element bonus this turn: a badge in the element's colour (with its icon),
 // and the words for the hover text. "?" when the wiki's report is older than this turn (it may be last turn's).
 function ebisuValenceText(v) {
-  const when = d => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = d => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   return 'Element bonus this turn: ' + v.element + ' +' + v.pct + '% until ' + when(v.until) + ' (players report it on the WARFRAME Wiki' + (v.reported ? '; last reported ' + when(v.reported) : '') +
     (v.stale ? "; the report is older than this turn, so it may be last turn's" : '') + ').';
 }

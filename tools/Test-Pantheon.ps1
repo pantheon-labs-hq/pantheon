@@ -12448,6 +12448,15 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppMain.Contains("hour: 'numeric', minute: '2-digit' });") -and $ppForge -notmatch 'formatLocal\([a-z.]*savedAt\)' -and
             ([regex]::Matches($ppForge, 'formatLocalMinute\([a-z.]*savedAt\)')).Count -ge 7
     }
+    # (2026-12-19, polish pass 2.2) Spiral and other Kairos times without a leading zero on the hour ("1:00 PM", not
+    # "01:00 PM"), as the times on every other page; the phone alerts and Ebisu's dated wares the same.
+    Test-Check 'polish pass 2.2: Kairos''s times give the hour without a leading zero' {
+        $ppK = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\kairos.js'))
+        $ppW = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\watch.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $ppK.Contains("function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }") -and
+            -not (($ppK + $ppW + $ppE) -match "hour: '2-digit'")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
