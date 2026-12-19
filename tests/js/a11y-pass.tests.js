@@ -187,4 +187,10 @@
     return src.indexOf("offer.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); tourOfferClose(); } });") >= 0
       && src.indexOf("if (!at || at === document.body || at === document.documentElement) { const take = document.getElementById('tourOfferTake');") >= 0;
   });
+
+  // The Helminth screen's invigoration tiles, secretion rings, shard counts and search box take Tab but drew no focus.
+  T('the Helminth screen shows where the keyboard is', () => {
+    const css = read('/css/pantheon.css');
+    return css.indexOf('.gh-invig:focus-visible, .gh-count:focus-visible { outline: 2px solid') >= 0 && css.indexOf('.gh-ring:focus-visible { outline: 2px solid') >= 0 && css.indexOf('.gh-search-box:focus-within { box-shadow:') >= 0;
+  });
 })(window.PantheonTest);

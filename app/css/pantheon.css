@@ -2111,6 +2111,10 @@ html:not([data-layout="desktop"]):has(.gh-fit, .pom-fit), .desk-body:has(.gh-fit
 .gh-search-box { display: flex; align-items: center; border-bottom: 2px solid #ff3500; background: rgba(14, 22, 34, .7); }
 .gh-search { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: #fd8402; font: 22px 'Pom Roboto', 'Segoe UI', sans-serif; padding: 0 8px; }
 .gh-search::placeholder { color: #fd8402; opacity: 1; }
+/* (a11y pass) Where the keyboard is on the Helminth screen: these take Tab but drew no focus at all. */
+.gh-search-box:focus-within { box-shadow: 0 0 0 2px #fd8402; }
+.gh-invig:focus-visible, .gh-count:focus-visible { outline: 2px solid #fd8402; outline-offset: 3px; }
+.gh-ring:focus-visible { outline: 2px solid #fd8402; outline-offset: 4px; }
 .gh-mag { font-size: 26px; color: #fd8402; padding-right: 6px; }
 .gh-grid { display: grid; grid-template-columns: repeat(4, 180px); grid-auto-rows: 178px; gap: 17px 15px; overflow-y: auto; overflow-x: hidden; padding-right: 14px; scrollbar-color: #a35a0d transparent; scrollbar-width: thin; }
 .gh-tile { position: relative; background: #111923; outline: none; overflow: hidden; }
