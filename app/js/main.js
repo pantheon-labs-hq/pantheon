@@ -1519,6 +1519,7 @@ let accountInfusionLog = []; // /api/account/file infusions.json: the helper's l
 let accountBaseline = null;   // /api/account/baseline: each value chosen across sources, with provenance
 let accountEeApplied = null;   // (s59, plan 43) what the EE.log readings since the copy changed in the account (PantheonAccount.withEeLog)
 let accountPlay = null;       // /api/eelog: EE.log setting, status and play sessions for the current account
+let accountPlayAsked = false; // (polish pass 3) whether /api/eelog has been asked once (accountPlay null before: not known yet)
 let accountPlayKey = null;    // (bug hunt 6) the account those sessions are for ('' for all), for their places
 let accountMissions = [];     // /api/missions: the mission ledger (P1), newest first
 let relicReadsKept = [];      // (2026-12-18) /api/relic-reads: the relic reward screens the helper read by itself, newest first
@@ -1538,6 +1539,15 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('la
     { what: 'Squad', value: lachesisView.squad }, { what: 'Mission type', value: lachesisView.type && typeof missionTypeLabel === 'function' ? missionTypeLabel(lachesisView.type) || lachesisView.type : lachesisView.type }] }));
 let muninnView = { tab: 'Warframes', filter: '', look: 'grid' };   // look: the arsenal as pictures ('grid') or as a table ('list')
 
+// (2026-12-19, polish pass 3) Whether the account is still being read: the helper has not answered yet, or an account
+// is on file that is not in the page yet and has no problem. A page opened while Pantheon starts said "No account
+// loaded" (and Lachesis "tracking is off") for that moment. Hephaestus's own test (forgeAccountPending) is this one.
+function accountPending() {
+  if (accountsStatus === null) return true;
+  const meta = currentAccountMeta();
+  return !!meta && !account && !accountProblem;
+}
+function accountReadingLine() { return el('p', { role: 'status', 'data-account-reading': '1' }, 'Reading your account\u2026'); }
 function currentAccountMeta() {
   const s = accountsStatus;
   if (!s || !s.current) return null;
@@ -1556,6 +1566,7 @@ async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
   try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
+  accountPlayAsked = true;
   accountPlayKey = metaNow ? metaNow.key : '';
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
   if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
@@ -2183,6 +2194,7 @@ function playPlacesBox(sess) {
 function playLogParts() {
   const play = accountPlay || {};
   const out = [el('h2', {}, 'Where you played')];
+  if (accountPlay == null && !accountPlayAsked) { out.push(el('p', { class: 'dim', 'data-play-reading': '1' }, 'Reading the mission records\u2026')); return [el('section', { class: 'section' }, ...out)]; }
   if (play.setting !== 'on') { out.push(el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to record where you play, missions, time and trades. ', missionTrackingOnButton())); return [el('section', { class: 'section' }, ...out)]; }
   const sessions = play.sessions || [];
   if (!sessions.length) { out.push(el('p', { class: 'dim' }, 'No play sessions recorded yet.')); return [el('section', { class: 'section' }, ...out)]; }
@@ -2652,10 +2664,12 @@ function renderLachesis() {
   const raw = accountMissions || [];
   const all = correctedMissions(raw);   // R146: gains the drop tables place elsewhere are not the missions'
   // (s53, audit N8) Missions are kept for the account that played them.
-  if (!account) parts.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
+  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded. Missions are kept for the account that played them: load your account in Muninn.'));
   if (!all.length) {
     // (2026-12-19, polish pass) With tracking off, its switch is here too (Muninn's, the same setting), not only named.
-    parts.push((accountPlay && accountPlay.setting === 'on') ? el('p', { class: 'dim' }, 'No missions recorded yet. Play a mission and it shows here within a minute.')
+    // (2026-12-19, polish pass 3) Before the helper has said whether tracking is on, neither "off" nor "nothing yet".
+    parts.push(accountPlay == null && !accountPlayAsked ? el('p', { class: 'dim', 'data-play-reading': '1' }, 'Reading the mission records\u2026')
+      : accountPlay && accountPlay.setting === 'on' ? el('p', { class: 'dim' }, 'No missions recorded yet. Play a mission and it shows here within a minute.')
       : el('p', { class: 'dim' }, 'Mission tracking is off. Turn it on to start recording missions. ', missionTrackingOnButton()));
     return parts;
   }

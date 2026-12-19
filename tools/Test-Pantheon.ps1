@@ -12544,6 +12544,17 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\thoth.js'))
         $ppT.Contains('const s1 = x => PantheonThoth.span(x);') -and $ppE.Contains("if (x < 3600) return one(x / 60) + ' min';")
     }
+    # (2026-12-19, polish pass 3.3) While the helper has not said yet, a page says "Reading your account..." and Lachesis
+    # "Reading the mission records...", not "No account loaded" or "Mission tracking is off" for that moment.
+    Test-Check 'polish pass 3.3: a page opened while Pantheon starts says it is reading the account, not that there is none' {
+        $ppJs = Join-Path $repoRoot 'app\js'
+        $ppMain = [IO.File]::ReadAllText((Join-Path $ppJs 'main.js'))
+        $ppAll = (Get-ChildItem $ppJs -Filter '*.js' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+        $ppMain.Contains('function accountPending() {') -and $ppMain.Contains('accountPlayAsked = true;') -and
+            ([regex]::Matches($ppAll, "accountPending\(\) \? accountReadingLine\(\) : el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 6 -and
+            ([regex]::Matches($ppAll, "(?m)^\s*if \(!account\)[^\r\n]*?\.push\(el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 0 -and
+            ([regex]::Matches($ppMain, "accountPlay == null && !accountPlayAsked")).Count -eq 2
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

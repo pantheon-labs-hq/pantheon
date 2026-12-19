@@ -321,7 +321,7 @@ function renderGanesha() {
   if (ganeshaGameShops === null) loadGaneshaGameShops().then(ganeshaRedraw);
   if (ganeshaGoals === null) { loadGaneshaGoals().then(ganeshaRedraw); parts.push(el('p', { class: 'dim' }, 'Reading your goals…')); return parts; }
 
-  if (!account) parts.push(el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
+  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
   if (ganeshaMessage) parts.push(plainStatus(ganeshaMessage));
 
   // Plan 22 (s48): the page is picture-led. A thing's picture by its game id (a quiet blank when the game has none).

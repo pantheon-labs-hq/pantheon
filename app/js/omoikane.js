@@ -359,7 +359,7 @@ function renderOmoikane() {
 
   const now = Date.now(), index = ganeshaIndex;
   const active = ganeshaGoals.filter(g => !g.done), finished = ganeshaGoals.filter(g => g.done);
-  if (!account) parts.push(el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
+  if (!account) parts.push(accountPending() ? accountReadingLine() : el('p', { role: 'status' }, 'No account loaded, so Pantheon counts everything as missing. Load your account in Muninn.'));
   if (omoikaneMessage) parts.push(plainStatus(omoikaneMessage));
   // Plan 22 step 4: the page is sub-tabs (Do next, Goals, the two planners, Rank up next, Synergies). The sections
   // pushed from here on are taken off again by omoikaneTabs and shown by their tab; only the open tab is built.

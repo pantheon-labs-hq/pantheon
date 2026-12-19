@@ -453,7 +453,7 @@ function renderToday() {
       el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: todayReset }, 'Reset to default'),
       el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrangeOff('Arranging is off.'); todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
       : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', 'aria-description': 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
-  if (!account) out.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
+  if (!account) out.push(accountPending() ? accountReadingLine() : el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
   if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
 
   // The widgets shown, each drawn only now (a hidden one is never asked).
