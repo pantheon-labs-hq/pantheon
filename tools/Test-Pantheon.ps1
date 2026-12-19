@@ -524,11 +524,20 @@ $sdRun = [powershell]::Create()
 }).AddArgument($repoRoot).AddArgument((Join-Path $scratch 'source-down'))
 $sdOut = @($sdRun.Invoke())[0]; $sdRun.Dispose()
 Test-Check 'perf pass 3: the rule for a source that does not answer: a refused connection or a timeout counts, a 404 does not; it lasts ten minutes, for that host only; the page''s words say when it is asked again' { -not $sdOut.error -and $sdOut.rule }
-Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never answers is waited for once (not for the bounties too); the next ask answers in well under a second with the kept invasions and says why; nothing is asked with the setting off; ten minutes on it is asked again' {
-    $o = $sdOut.oracle; $o.firstMs -ge 1500 -and $o.firstMs -lt 4000 -and $o.hungConns -eq 1 -and $o.asked -eq 1 -and $o.secondMs -lt 500 -and $o.keptShown -eq 1 -and $o.problem1 -match 'did not answer' -and
-        $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1 }
-Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers in well under a second from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
-    $s = $sdOut.sched; $s.asked -eq 1 -and $s.secondMs -lt 500 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0 }
+# (2026-12-19, suite flakes) As the market checks below (2026-12-18): the schedules check failed at Idle priority on a
+# busy PC, its second ask over the 0.5 s it was given. "Answers at once" is what is counted now, not timed: one line in
+# the request log after both asks (the second asked nothing), and for the hung stand-ins one connection in all. The
+# first ask keeps its clock's lower bound (it did wait, most of the 2 s limit), with 20 s above it, not 4 s; a failure
+# says what it measured.
+Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never answers is waited for once (not for the bounties too); the next ask answers at once (no request) with the kept invasions and says why; nothing is asked with the setting off; ten minutes on it is asked again' {
+    $o = $sdOut.oracle; $ok = $o.firstMs -ge 1500 -and $o.firstMs -lt 20000 -and $o.hungConns -eq 1 -and $o.asked -eq 1 -and $o.keptShown -eq 1 -and $o.problem1 -match 'did not answer' -and
+        $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1
+    if (-not $ok) { throw ('measured: ' + ($o | ConvertTo-Json -Compress)) }
+    $ok }
+Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers at once (no request) from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
+    $s = $sdOut.sched; $ok = $s.asked -eq 1 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0
+    if (-not $ok) { throw ('measured: ' + ($s | ConvertTo-Json -Compress)) }
+    $ok }
 # (2026-12-18) The two market checks below failed about one run in three on a busy PC (a game, other suites, Idle
 # priority): a call that asks nothing still took over 0.5 s, and a 2 s wait over 4 s. What they prove is now counted:
 # the stand-in that never answers counts its connections, so "waits once" is one connection on the first call and none
@@ -548,10 +557,16 @@ Test-Check 'perf pass 3: the daily Prime price list that never answers, with an 
         $p.firstMs -ge 1500 -and $p.firstMs -lt 20000 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000)
     if (-not $ok) { throw ('measured: ' + ($p | ConvertTo-Json -Compress)) }
     $ok }
-Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
-    $w = $sdOut.wiki; $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
-Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (the time limit once, not twice); a refused connection still gets its one quick retry' {
-    $g = $sdOut.world; $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 3500 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500 }
+# (2026-12-19, suite flakes) The same here: one connection to the hung wiki over both asks proves the element bonus
+# asked nothing, and one connection for the world state proves the time limit came once (twice would be two).
+Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it (no connection); once its ten minutes are over it is asked again' {
+    $w = $sdOut.wiki; $ok = $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 20000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1
+    if (-not $ok) { throw ('measured: ' + ($w | ConvertTo-Json -Compress)) }
+    $ok }
+Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (one connection, the time limit once); a refused connection still gets its one quick retry' {
+    $g = $sdOut.world; $ok = $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 20000 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500
+    if (-not $ok) { throw ('measured: ' + ($g | ConvertTo-Json -Compress)) }
+    $ok }
 
 $modulePath = Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'
 $runner = [powershell]::Create()
@@ -882,7 +897,10 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $r = Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ($p | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')
             ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
         }
-        $fast = $sw.ElapsedMilliseconds -lt 5000
+        # (2026-12-19, suite flakes) The refusal is proved by its words (each answer says only drives are taken, which no
+        # look gives); the clock only rules out a look that hung (a share's wait is tens of seconds each), so it allows a
+        # minute for the eight, not 5 s, which an Idle run on a busy PC can take.
+        $fast = $sw.ElapsedMilliseconds -lt 60000
         $up = foreach ($b in '..', '.', '.hidden', 'a..b') { (Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $b + '&key=Drops') -Headers $auth).Status -eq 404 }
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.GameFiles.psm1')
         $drive = (Test-PantheonGameFileDrivePath 'D:\Games\EE.log') -and -not (Test-PantheonGameFileDrivePath '\\h3-test-host.invalid\s\EE.log') -and -not (Test-PantheonGameFileDrivePath '')
@@ -5656,15 +5674,30 @@ info={
     # (what the void relics read). One
     # session's places come from /api/eelog/places, the same bytes they had inside the session's own JSON; kept and
     # tagged as /api/eelog is, with the same token check.
+    # (2026-12-19, suite flakes) The suite's EE.log wait is 0 (PANTHEON_EELOG_EVERY_MS), and /api/eelog/read clears the
+    # watch's note of what it read: once the reading asked for ends, the watch starts another on its next look (2 s),
+    # which writes the session files again. One that landed between the two places requests changed their tag (a 200
+    # where a 304 was meant) or the file read beside them; under load it did, twice in one evening. The requests are
+    # made again until no reading ran and no session file changed while they were made: the check is of the route, not
+    # of when the watch reads.
     $spMod = (Get-Command Get-PantheonEePlacesJson).Module
-    $spFile = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })
-    $spSess = $(if ($spFile.Count) { & $spMod { param($p) Read-PantheonEeSessionFile -Path $p } $spFile[0].FullName })
+    $spDir = Join-Path $env:PANTHEON_HOME 'eelog\sessions'
+    $spFilesNow = { @(Get-ChildItem $spDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Length):$($_.LastWriteTimeUtc.Ticks)" }) -join '|' }
+    $spReading = { [bool](((Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json).reading) }
     $spStart = [string]$eeOn.sessions[0].startedAt
-    $spA = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers $auth
-    $spB = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers ($auth + @{ 'If-None-Match' = [string]$spA.Headers['ETag'] })
+    for ($spTry = 0; $spTry -lt 40; $spTry++) {
+        for ($i = 0; $i -lt 240 -and (& $spReading); $i++) { Start-Sleep -Milliseconds 250 }
+        $spBefore = & $spFilesNow
+        $spFile = @(Get-ChildItem $spDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })
+        $spSess = $(if ($spFile.Count) { & $spMod { param($p) Read-PantheonEeSessionFile -Path $p } $spFile[0].FullName })
+        $spA = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers $auth
+        $spB = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers ($auth + @{ 'If-None-Match' = [string]$spA.Headers['ETag'] })
+        $spWhole = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body
+        if (-not (& $spReading) -and (& $spFilesNow) -ceq $spBefore) { break }
+        Start-Sleep -Milliseconds 500
+    }
     $spFullJson = ConvertTo-Json -InputObject $spSess -Compress -Depth 8
     $spInner = $(if ($spA.Body) { $spA.Body.Substring(1, $spA.Body.Length - 2) } else { 'none' })
-    $spWhole = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body
     Test-Check 'The sessions answer split (2026-12-19): /api/eelog sends no places or missions but their counts and the non-hub stays; /api/eelog/places gives one session''s places, the bytes they had in the session''s JSON, tagged (304 when unchanged), refused without the token, for another account, or for no such session' {
         $spSess -and $spA.Status -eq 200 -and @(($spA.Body | ConvertFrom-Json).activities).Count -eq 7 -and $spA.Body -ceq (Get-PantheonEePlacesJson -Session $spSess) -and $spFullJson.Contains(',' + $spInner + ',') -and
             $spB.Status -eq 304 -and $spWhole -notmatch '"activities"|"missions"' -and $eeOn.sessions[0].missionCount -eq @($spSess['missions']).Count -and @($eeOn.sessions[0].stays).Count -eq @(($spA.Body | ConvertFrom-Json).activities | Where-Object { $_.kind -ne 'hub' }).Count -and
@@ -5690,7 +5723,7 @@ info={
     } catch { $sbCode = -1 }
     $sbMs = $sbWatch.ElapsedMilliseconds
     $sbClient.Dispose()
-    Test-Check 'perf pass: a request whose body stops arriving is dropped after a short wait (3 s here), not two minutes; the next request is answered' { $sbCode -eq 200 -and $sbMs -lt 40000 }
+    Test-Check 'perf pass: a request whose body stops arriving is dropped after a short wait (3 s here), not two minutes; the next request is answered' { $sbCode -eq 200 -and $sbMs -lt 90000 }   # (2026-12-19, suite flakes) well under the old 120 s, with room for an Idle run (was 40 s)
     # (2026-12-18, perf pass) Answers that have not changed are not sent again: the kept play sessions carry a tag
     # (ETag, a hash of their bytes) and stay out of the browser's cache; asked with the same tag they are "not changed"
     # (304, no body); with another tag, the whole answer. The page's own files carry a tag and may be kept by the
@@ -8110,7 +8143,7 @@ info={
     $wcState.EeJob.Box.startedAt = $wcNow - 700000
     $wcSw = [Diagnostics.Stopwatch]::StartNew()
     $wcStopped = Test-PantheonEeJobHung -State $wcState -NowMs $wcNow
-    $wcAskMs = $wcSw.ElapsedMilliseconds
+    $wcAskMs = $wcSw.ElapsedMilliseconds   # (2026-12-19, suite flakes) the reading sleeps 60 s: under 30 s proves it was not waited for (was 2 s)
     $wcSetAside = @($wcState.EeHung).Count
     $wcEnded = $wcShell.InvocationStateInfo.State -in 'Stopped', 'Stopping' -or $wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
     [void]$wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
@@ -8118,7 +8151,7 @@ info={
     [void](Start-PantheonEeJob -State $wcState); [void]$wcState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
     $wcAfter = [string]$wcState.EeJob.Box.state
     Test-Check 'Helper (2026-12-18, wave C): a reading of EE.log that runs past its time is stopped without waiting for it, set aside and let go once it ends; the next one runs in a new runspace' {
-        -not $wcYoung -and $wcStopped -and $wcAskMs -lt 2000 -and $wcSetAside -eq 1 -and $wcEnded -and @($wcState.EeHung).Count -eq 0 -and
+        -not $wcYoung -and $wcStopped -and $wcAskMs -lt 30000 -and $wcSetAside -eq 1 -and $wcEnded -and @($wcState.EeHung).Count -eq 0 -and
             $wcState.EeWatch.lastResult.ok -eq $false -and [string]$wcState.EeWatch.lastResult.problem -match 'without ending' -and $wcState.EeWatch.handled -and
             $wcAfter -eq 'done' -and -not [object]::ReferenceEquals($wcState.EeRunspace, $wcRs) -and $wcRs.RunspaceStateInfo.State -ne 'Opened'
     }
@@ -13554,7 +13587,9 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $rtNews = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/flaky503/news.xml"
         $rtNews403 = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/forbidden/news.xml"
         $rtBudget = ''; $rtBudgetAt = [Diagnostics.Stopwatch]::StartNew()
-        try { [void](Invoke-PantheonWithRetry -Waits @(5000) -BudgetMs 1000 -Action { Invoke-WebRequest -Uri "$rtBase/always503/budget" -UseBasicParsing -TimeoutSec 5 }) } catch { $rtBudget = $_.Exception.Message }
+        # (2026-12-19, suite flakes) The wait past the budget is 60 s, and the try with its 503 must come back well under it:
+        # one request (counted) and no wait. It was a 5 s wait and 4 s allowed, which an Idle run on a busy PC can take.
+        try { [void](Invoke-PantheonWithRetry -Waits @(60000) -BudgetMs 1000 -Action { Invoke-WebRequest -Uri "$rtBase/always503/budget" -UseBasicParsing -TimeoutSec 5 }) } catch { $rtBudget = $_.Exception.Message }
         $rtBudgetMs = $rtBudgetAt.ElapsedMilliseconds
         $env:PANTHEON_RETRY_MS = '0'
         $rtOff = ''; try { [void](Get-PantheonBytes -Source "$rtBase/always503/off.json") } catch { $rtOff = $_.Exception.Message }
@@ -13573,7 +13608,7 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $rtNews.status -eq 200 -and $rtNews.text -match '"n":3' -and [int]$rtHits['/flaky503/news.xml'] -eq 3 -and $rtNews403.status -eq 403 -and [int]$rtHits['/forbidden/news.xml'] -eq 1
     }
     Test-Check 'readiness 4: no try past the time budget; PANTHEON_RETRY_MS=0 means one try; only 5xx and timeouts count as worth another try' {
-        $rtBudget -match '503' -and [int]$rtHits['/always503/budget'] -eq 1 -and $rtBudgetMs -lt 4000 -and $rtOff -match '503' -and [int]$rtHits['/always503/off.json'] -eq 1 -and
+        $rtBudget -match '503' -and [int]$rtHits['/always503/budget'] -eq 1 -and $rtBudgetMs -lt 30000 -and $rtOff -match '503' -and [int]$rtHits['/always503/off.json'] -eq 1 -and
             (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('t', [System.Net.WebExceptionStatus]::Timeout))) -and
             -not (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('n', [System.Net.WebExceptionStatus]::NameResolutionFailure))) -and
             -not (Test-PantheonRetryable -Exception (New-Object System.InvalidOperationException('x'))) -and (Test-PantheonRetryable -Exception (New-Object System.TimeoutException('t')))
