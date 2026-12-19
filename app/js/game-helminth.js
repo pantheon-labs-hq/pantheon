@@ -134,7 +134,7 @@ function ghFit(box) {
   box.style.height = Math.round(1080 * z) + (F.scroll ? Math.max(0, box.offsetHeight - box.clientHeight) : 0) + 'px';
 }
 // (2026-12-19, display audit) A tile's name, a size smaller when it is long: at the tile's 22 px "Energized Munitions"
-// was cut to "Energized Munitio…" (the tile holds about 15 letters at 22 px, 19 at 18, 22 at 16).
+// was cut to "Energized Munitio…" (the tile holds about 15 letters at 22 px, 19 at 18, 21 at 18 set closer).
 function ghTileName(name) {
   const n = String(name || '').length;
   return el('span', { class: 'gh-tile-name' + (n > 18 ? ' gh-tile-name-xl' : n > 15 ? ' gh-tile-name-l' : '') }, name);
