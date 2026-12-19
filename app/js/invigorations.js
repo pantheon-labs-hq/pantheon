@@ -1,4 +1,4 @@
-// "Next invigorations" under Muninn's Helminth section (session s47; the owner's request and his yes to the lookup).
+// "Next invigorations" under the Helminth section, Kairos's Helminth tab since 2026-12-18 (session s47; the owner's request and his yes to the lookup).
 // The offers the account shows, the ones after them, and how far to trust that: what the page says is worked out by
 // PantheonInvigorations.judge (app/js/engine/invigorations.js) from the helper's record of every week's real offers
 // beside every prediction (/api/invigorations; helper/Pantheon.Invigorations.psm1).
@@ -19,7 +19,7 @@ function invigorationPool() {
 }
 
 function invigorationFacts(h) { return { week: h && h.invigorationWeek != null ? h.invigorationWeek : null, offers: (h && h.invigorationOfferTypes) || [] }; }
-function invigorationRedraw() { if (typeof current !== 'undefined' && current === 'muninn' && typeof show === 'function') show('muninn'); }
+function invigorationRedraw() { if (typeof kairosRedraw === 'function') kairosRedraw(); }   // (2026-12-18) on Kairos's Helminth tab, drawn only while Kairos is in front
 // A Warframe's name from its base id in the game data (the same rule as the account reader: the plain one, not the Prime).
 function invigorationSuitName(id) {
   if (typeof catalogue === 'undefined' || !catalogue) return '';

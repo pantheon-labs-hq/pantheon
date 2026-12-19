@@ -1,4 +1,4 @@
-// Pantheon engine: Deep and Temporal Archimedea (s58, plan 39), for Muninn's Archimedea screen (app/js/archimedea.js).
+// Pantheon engine: Deep and Temporal Archimedea (s58, plan 39), for Kairos's Archimedea screen (app/js/archimedea.js).
 // Pure functions.
 // Sources: the world state's Conquests (the helper's world view: archimedea [{ kind CT_LAB | CT_HEX, from, to,
 // missions: [{ faction, type, normal: { deviation, risks }, elite: { deviation, risks } }], variables }]) and the game's

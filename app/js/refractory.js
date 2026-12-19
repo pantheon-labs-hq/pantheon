@@ -1,4 +1,4 @@
-// The game's DARK REFRACTORY as Muninn's Dark Refractory tab (s58, plan 39 D; seen in the running game on 2026-12-08:
+// The game's DARK REFRACTORY as Kairos's Dark Refractory tab (from Muninn 2026-12-18; s58, plan 39 D; seen in the running game on 2026-12-08:
 // pantheon-notes/design/descendia-in-game.md, captures in descendia-compare/). Three views as in the game: the
 // Refractory itself (two portals), The Descendia (the tower of Infernums) and The Perita Rebellion (the three Recall
 // missions and the Focus schools' Initiatives).

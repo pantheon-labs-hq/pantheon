@@ -1746,7 +1746,7 @@ function renderMuninn() {
   const s = account.summary;
   // (s54, the owner's pick of 2026-11-30) Each tab is a whole view of the account; before, the tabs changed only
   // the Arsenal list and everything else sat on every one of them. What each tab holds is gathered here.
-  const tab = { overview: [], arsenal: [], mods: [], resources: [], helminth: [], standing: [] };
+  const tab = { overview: [], arsenal: [], mods: [], resources: [], focus: [], standing: [] };
   const card = (t, v, n) => el('section', { class: 'card' }, el('h2', {}, t), el('div', { class: 'value' }, v), el('div', { class: 'note' }, n || ''));
   // (Bug hunt 2026-12-17, BH-002) Mastered as Lugh counts it, from the game data: every masterable thing at its top
   // rank, owned or not. Before, this was every thing that had ever gained XP.
@@ -1790,13 +1790,12 @@ function renderMuninn() {
   if (C1 && groupRows.length) tab.overview.push(el('section', { class: 'section' }, el('h2', {}, 'What you own'), C1.stackedBars(groupRows, { label: 'What you own, by kind, mastered and not' }),
     el('p', { class: 'dim' }, 'Every piece of gear you own, by kind. The Arsenal tab shows each one.')));
   const sl = sourcesLine(); if (sl) tab.overview.push(sl);
-  // (s57, Plan 36) The game's Helminth screen (its HELMINTH and ARCHON SHARDS tabs) first, then Pantheon's own panels.
-  if (typeof helminthScreen === 'function') tab.helminth.push(el('section', { class: 'section' }, helminthScreen(() => show('muninn'))));
-  tab.helminth.push(helminthPanel(s.helminth));
-  tab.helminth.push(C1 && s.focus.points.length
+  // (2026-12-18, the owner: Nightwave, Dark Refractory, Archimedea and Helminth "are worldstate related") The Helminth
+  // screen, its panel and the invigorations are Kairos's Helminth tab now (kairosHelminthTab, app/js/kairos.js); Focus,
+  // the account's own progress, stays here on a tab of its own.
+  tab.focus.push(C1 && s.focus.points.length
     ? el('section', { class: 'section' }, el('h2', {}, 'Focus'), C1.bars(s.focus.points.map(p => ({ label: p.school + (p.school === s.focus.active ? ' (active)' : ''), value: p.points, text: p.points.toLocaleString() + ' points' })), { label: 'Focus points by school' }))
     : el('div', { class: 'cards section' }, card('Focus', s.focus.active || 'none', s.focus.points.map(p => p.school + ' ' + p.points.toLocaleString()).join(' \u00b7 '))));
-  if (typeof invigorationPanel === 'function') tab.helminth.push(invigorationPanel(s.helminth));   // s47: the next offers, predicted and checked (app/js/invigorations.js)
 
   // Arsenal table by group.
   const groups = [...new Set(account.arsenal.map(a => a.group))];
@@ -1889,12 +1888,8 @@ function renderMuninn() {
     // (s57, Plan 36) The game's Foundry and Void Relics screens, as seen in the running game (app/js/game-screens.js).
     { id: 'foundry', label: 'Foundry', draw: () => typeof foundryScreen === 'function' ? [foundryScreen(() => show('muninn'))] : [] },
     { id: 'relics', label: 'Void Relics', draw: () => typeof relicScreen === 'function' ? [relicScreen(() => show('muninn'))] : [] },
-    { id: 'nightwave', label: 'Nightwave', draw: () => typeof nightwaveScreen === 'function' ? [nightwaveScreen(() => show('muninn'))] : [] },
-    // (s58, plan 39 D) The game's Dark Refractory: The Descendia's tower and The Perita Rebellion (app/js/refractory.js).
-    { id: 'refractory', label: 'Dark Refractory', draw: () => typeof refractoryScreen === 'function' ? [refractoryScreen(() => show('muninn'))] : [] },
-    // (s58, plan 39) The game's Deep and Temporal Archimedea screens with this week's missions (app/js/archimedea.js).
-    { id: 'archimedea', label: 'Archimedea', draw: () => typeof archimedeaScreen === 'function' ? [archimedeaScreen(() => show('muninn'))] : [] },
-    { id: 'helminth', label: 'Helminth and Focus', draw: () => tab.helminth },
+    // (2026-12-18) Nightwave, Dark Refractory, Archimedea and Helminth are Kairos's tabs now (app/js/kairos.js).
+    { id: 'focus', label: 'Focus', draw: () => tab.focus },
     { id: 'standing', label: 'Standing and Intrinsics', draw: () => tab.standing }
   ]));
   return parts;

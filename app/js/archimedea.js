@@ -1,4 +1,4 @@
-// The game's DEEP ARCHIMEDEA and TEMPORAL ARCHIMEDEA screens as Muninn's Archimedea tab (s58, plan 39; seen in the
+// The game's DEEP ARCHIMEDEA and TEMPORAL ARCHIMEDEA screens as Kairos's Archimedea tab (from Muninn 2026-12-18; s58, plan 39; seen in the
 // running game on 2026-12-08: pantheon-notes/design/archimedea-in-game.md, captures in archimedea-compare/). Both
 // screens are built alike: INDIVIDUAL PARAMETERS (the loadout rows and the Personal Modifiers) on the left, the three
 // MISSIONS (Temporal: MISSIONS & PEELY PIX) beside them, the conditions and restrictions under them, the RESEARCH

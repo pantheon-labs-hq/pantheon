@@ -1,7 +1,7 @@
 """Developer tool: the re-created game screens in Pantheon's own theme (s57, the owner: "Make an option in settings
 for all of the re-created menus to match Pantheon's themes").
 
-The game's screens Pantheon draws (Muninn's Helminth, Archon Shards, Nightwave, Foundry and Void Relics, the 1999
+The game's screens Pantheon draws (Kairos's Helminth, Archon Shards and Nightwave, Muninn's Foundry and Void Relics, the 1999
 calendar with its Overrides and POM-2 windows, the Spiral Forecast, the Focus tree, the Plexus, the upgrade bench, its mod tray and the
 REMOVE ALL question) are styled in the game's own colours in app/css/pantheon.css and app/css/parts.css. This tool
 writes app/css/game-themed.css: every declaration of those screens that names a colour, again, with each colour
