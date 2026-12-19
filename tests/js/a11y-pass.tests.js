@@ -214,4 +214,28 @@
 
   // The Helminth "remove shard" confirm is a modal over a shade, but Tab left it for the page behind.
   T('the Helminth remove-shard confirm keeps the keyboard inside it', () => read('/js/game-helminth.js').indexOf("else if (e.key === 'Tab') { const btns = [yes, no]") >= 0);
+
+  // The tab rows built by hand (calendar months, Foundry and Mods kinds, relic eras, adversary kinds, Muninn's kinds,
+  // Refractory records, Helminth's two tabs, a card's pages) had no arrow keys: a screen reader said "use the arrow
+  // keys" and nothing moved. One handler walks every row; a row with keys of its own goes first.
+  T('every row of tabs is walked with Left, Right, Home and End', async () => {
+    const src = read('/js/main.js');
+    const at = src.indexOf("const tab = e.target && e.target.closest ? e.target.closest('[role=\"tab\"]') : null;");
+    if (at < 0) throw new Error('no handler');
+    const start = src.lastIndexOf("document.addEventListener('keydown', e => {", at), end = src.indexOf('\n  });', at);
+    const handler = new Function(src.slice(start + "document.addEventListener('keydown', ".length, end + 4).replace(/\);\s*$/, '').replace(/^/, 'return ') )();
+    const picked = [];
+    const row = el('div', { role: 'tablist', 'aria-label': 'Made-up' }, ...['A', 'B', 'C'].map(n => el('button', { type: 'button', role: 'tab', onclick: () => picked.push(n) }, n)));
+    document.body.append(row);
+    try {
+      const [a, , c] = row.querySelectorAll('button');
+      const press = (t, key) => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); Object.defineProperty(e, 'target', { value: t }); handler(e); return e; };
+      a.focus(); press(a, 'ArrowLeft');
+      if (document.activeElement !== c || picked.join() !== 'C') throw new Error('Left from the first: ' + document.activeElement.textContent + ' / ' + picked.join());
+      press(c, 'Home'); if (picked.join() !== 'C,A') throw new Error('Home: ' + picked.join());
+      const own = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }); own.preventDefault(); Object.defineProperty(own, 'target', { value: a }); handler(own);
+      if (picked.length !== 2) throw new Error('a row\'s own keys were taken over');
+    } finally { row.remove(); }
+    return true;
+  });
 })(window.PantheonTest);

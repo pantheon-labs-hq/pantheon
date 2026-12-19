@@ -1057,6 +1057,19 @@ function wireMenu() {
   button.addEventListener('click', () => toggleMenu());
   // (a11y pass) The first Tab stop: past the header's buttons and tabs to the page (in the desktop layout, the window
   // in front), so a keyboard user does not walk them on every page.
+  // (a11y pass) Every row of tabs is walked with Left, Right, Home and End, as screen readers announce for a tab ("use
+  // the arrow keys"): only the sub-tabs did. A row with keys of its own (the sub-tabs) handles them first.
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const tab = e.target && e.target.closest ? e.target.closest('[role="tab"]') : null; if (!tab) return;
+    const list = tab.closest('[role="tablist"]') || tab.parentElement; if (!list) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]')].filter(t => !t.disabled && !t.closest('[hidden]') && (t.closest('[role="tablist"]') || t.parentElement) === list);
+    const at = tabs.indexOf(tab), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined || tabs.length < 2) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.focus(); next.click();
+  });
   document.getElementById('skipToPage').addEventListener('click', e => {
     e.preventDefault();
     const page = document.getElementById('main'); if (!page) return;
@@ -1956,7 +1969,7 @@ function renderMuninn() {
   // Arsenal table by group.
   const groups = [...new Set(account.arsenal.map(a => a.group))];
   if (!groups.includes(muninnView.tab)) muninnView.tab = groups[0];
-  const tabs = el('div', { class: 'choice-row', role: 'tablist' }, ...groups.map(g => el('button', {
+  const tabs = el('div', { class: 'choice-row', role: 'tablist', 'aria-label': 'Kinds' }, ...groups.map(g => el('button', {
     class: 'btn ' + (g === muninnView.tab ? 'btn-main' : 'btn-secondary'), type: 'button', role: 'tab', 'aria-selected': String(g === muninnView.tab),
     onclick: () => { muninnView.tab = g; show('muninn'); } }, g + ' (' + account.arsenal.filter(a => a.group === g).length + ')')));
   const filter = el('input', { class: 'field', type: 'search', placeholder: 'Filter by name', value: muninnView.filter, 'aria-label': 'Filter arsenal' });
