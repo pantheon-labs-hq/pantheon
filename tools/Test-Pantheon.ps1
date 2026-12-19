@@ -12280,6 +12280,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'polish pass 4: Home''s one-line notice is not stretched into a tall empty box' {
         ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))).Contains('.home-w-body > .yr-home-line { flex: 0 0 auto; align-self: flex-start; }')
     }
+    # (2026-12-19, polish pass 5) One way to write a wait: "1 d 8 h" from 24 hours on, in Ebisu as in Kairos. Before,
+    # "The stock changes in 33 h 5 min" stood under "Weekly reset in 1 d 9 h".
+    Test-Check 'polish pass 5: Ebisu''s waits switch to days at 24 hours, as Kairos''s' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $pp.Contains("if (m >= 1440) { const h = Math.floor((m % 1440) / 60); return Math.floor(m / 1440) + ' d' + (h ? ' ' + h + ' h' : ''); }") -and -not $pp.Contains('m >= 2880')
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

@@ -150,7 +150,9 @@ function ebisuBar(done, total, label) {
 }
 function ebisuIn(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
-  if (m >= 2880) return Math.floor(m / 1440) + ' d ' + Math.floor((m % 1440) / 60) + ' h';
+  // (2026-12-19, polish pass) Days from 24 hours, as Kairos's clocks (PantheonKairos.span): from 48, it wrote "The stock
+  // changes in 33 h 5 min" under "Weekly reset in 1 d 9 h".
+  if (m >= 1440) { const h = Math.floor((m % 1440) / 60); return Math.floor(m / 1440) + ' d' + (h ? ' ' + h + ' h' : ''); }
   return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
 }
 
