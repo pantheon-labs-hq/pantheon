@@ -562,3 +562,14 @@
       && by('/Lotus/Types/Restoratives/Consumable/GuildGlyphConsumableNoCharges').name === 'Clan Glyph (Captura)' && by('/Lotus/Types/Sentinels/SentinelPrecepts/TnCrossAttack').category === 'Mod';
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass) The arsenal's kinds in the game's own order, names A to Z within each (made-up items).
+(function (T) {
+  const A = window.PantheonAccount;
+  T('Account: the arsenal lists Warframes, Primary, Secondary, Melee in that order, then the other kinds', () => {
+    const it = (t, n) => ({ ItemType: t, XP: 0, ItemId: { $oid: 'b' + n } });
+    const acc = A.buildAccount({ Melee: [it('/Lotus/Weapons/MadeUp/Zed', 1), it('/Lotus/Weapons/MadeUp/Axe', 2)], Pistols: [it('/Lotus/Weapons/MadeUp/Gun', 3)],
+      LongGuns: [it('/Lotus/Weapons/MadeUp/Rifle', 4)], Suits: [it('/Lotus/Powersuits/MadeUp/Frame', 5)], SpaceSuits: [it('/Lotus/Powersuits/MadeUp/Wing', 6)] }, []);
+    const kinds = [...new Set(acc.arsenal.map(a => a.group))], melee = acc.arsenal.filter(a => a.group === 'Melee').map(a => a.name);
+    return kinds.join() === 'Warframes,Primary,Secondary,Melee,Archwing' && melee.join() === 'Axe,Zed';
+  });
+})(window.PantheonTest);
