@@ -11,7 +11,17 @@
 // omoikaneEquippedSaved). The Colosseum tab is thoth-colosseum.js's.
 'use strict';
 
-const thothState = { key: '', rows: null, running: null, target: 'Heavy Gunner', filter: '', show: 'all', sort: 'fix', asked: false, wikiAsked: false, open: {} };
+const thothState = { key: '', rows: null, running: null, target: 'Heavy Gunner', filter: '', show: 'all', sort: 'fix', asked: false, wikiAsked: false, open: {}, limit: 0 };
+// (2026-12-18, page speed pass) Cards drawn at first, and added with each "Show more". 150 cards were about 9,600
+// nodes and a picture each, all drawn at once; the first ones are the ones the sort puts on top.
+const THOTH_PAGE = 40;
+// The cards a list draws now (S.limit, at least THOTH_PAGE), and the line under them with its "Show more" button.
+function thothLimit(S) { return Math.max(THOTH_PAGE, S.limit || 0); }
+function thothMore(S, total, lim, draw) {
+  if (total <= lim) return '';
+  return el('p', { class: 'dim' }, 'The first ' + lim + ' of ' + total + ' are shown. ',
+    el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { S.limit = lim + THOTH_PAGE; draw(); } }, 'Show ' + Math.min(THOTH_PAGE, total - lim) + ' more'));
+}
 
 function thothRedraw() { if (typeof current !== 'undefined' && current === 'thoth') { const main = document.getElementById('main'); swapMain(main, renderThoth(), 'thoth'); } }
 
@@ -73,14 +83,14 @@ function thothGradeTiles(g) {
         el('div', { class: 'figure-note' }, Math.round(g.split.direct * 100) + '% hits · ' + Math.round(g.split.status * 100) + '% status'))));
 }
 
-// Works the list out in steps of about a tenth of a second.
+// Works the list out in slices of WORK_SLICE_MS (dom.js), so the page still draws and answers between them.
 function thothRun(idx, list, key) {
   thothState.key = key; thothState.rows = []; thothState.running = { done: 0, total: list.length };
   const todo = list.slice();
   const step = () => {
     if (thothState.key !== key) return;   // the builds changed meanwhile: a newer run has taken over
     const t0 = Date.now();
-    while (todo.length && Date.now() - t0 < 100) { thothState.rows.push(thothAudit(idx, todo.shift())); thothState.running.done++; }
+    while (todo.length && Date.now() - t0 < WORK_SLICE_MS) { thothState.rows.push(thothAudit(idx, todo.shift())); thothState.running.done++; }
     if (todo.length) {
       const bar = document.getElementById('thoth-progress');
       if (bar) bar.textContent = 'Checking your builds: ' + thothState.running.done + ' of ' + thothState.running.total + '…';
@@ -236,12 +246,13 @@ function thothFrames(idx) {
   const toFix = rows.filter(r => r.bad > 0).length, toLook = rows.filter(r => !r.bad && r.warn > 0).length, fine = rows.length - toFix - toLook;
   parts.push(thothSummary(toFix, toLook, fine, S, rows.length === 1 ? 'Warframe build' : 'Warframe builds'));
   const filter = el('input', { class: 'field', type: 'search', placeholder: 'Filter by Warframe or config name', 'aria-label': 'Filter the Warframe configs', value: S.filter });
-  const pick = (id, label) => el('button', { class: 'btn ' + (S.show === id ? 'btn-main' : 'btn-quiet'), type: 'button', 'aria-pressed': String(S.show === id), onclick: () => { S.show = id; thothRedraw(); } }, label);
+  const pick = (id, label) => el('button', { class: 'btn ' + (S.show === id ? 'btn-main' : 'btn-quiet'), type: 'button', 'aria-pressed': String(S.show === id), onclick: () => { S.show = id; S.limit = 0; thothRedraw(); } }, label);
   const listBox = el('div', {}), MARK = { bad: '\u2717', warn: '!', info: 'i' };
   const draw = () => {
     const words = filter.value.trim().toLowerCase();
     const shown = rows.filter(r => (S.show === 'all' || (S.show === 'fix' ? r.bad > 0 : S.show === 'look' ? !r.bad && r.warn > 0 : !r.bad && !r.warn)) && (!words || r.label.toLowerCase().includes(words)));
-    listBox.replaceChildren(...(shown.length ? shown.slice(0, 150).map(r => {
+    const lim = thothLimit(S);
+    listBox.replaceChildren(...(shown.length ? shown.slice(0, lim).map(r => {
       const open = !!S.open[r.key], findings = r.findings.filter(f => open || f.level !== 'info');
       // (Redesign, s57) A card edged by its verdict, the verdict as a pill, the mods as pips, the measures as figures.
       return el('section', { class: 'section goal-card th-card ' + thothLevel(r) },
@@ -254,9 +265,9 @@ function thothFrames(idx) {
           el('div', { class: 'row-actions' },
             el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => thothOpenFrame(idx, r) }, 'Open in Hephaestus'),
             r.findings.some(f => f.level === 'info') ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), onclick: () => { S.open[r.key] = !open; draw(); } }, open ? 'Show less' : 'Show everything found') : '')));
-    }) : [el('p', { class: 'dim' }, 'No config matches.')]), shown.length > 150 ? el('p', { class: 'dim' }, 'The first 150 of ' + shown.length + ' are shown; filter to see the others.') : '');
+    }) : [el('p', { class: 'dim' }, 'No config matches.')]), thothMore(S, shown.length, lim, draw));
   };
-  filter.addEventListener('input', () => { S.filter = filter.value; draw(); });
+  filter.addEventListener('input', () => { S.filter = filter.value; S.limit = 0; draw(); });
   draw();
   parts.push(el('div', { class: 'row-actions' }, filter, el('span', { class: 'choice-row', role: 'group', 'aria-label': 'Which configs to show' }, pick('all', 'All'), pick('fix', 'To fix (' + toFix + ')'), pick('look', 'Worth a look (' + toLook + ')'), pick('fine', 'Nothing found (' + fine + ')'))), listBox);
   parts.push(plainDetails('thoth.frames.how', 'How we worked it out',
@@ -324,13 +335,14 @@ function thothWeapons(idx) {
   parts.push(el('p', {}, 'Sort by ', sortPick));
 
   const filter = el('input', { class: 'field', type: 'search', placeholder: 'Filter by weapon or build name', 'aria-label': 'Filter the builds', value: thothState.filter });
-  const pick = (id, label) => el('button', { class: 'btn ' + (thothState.show === id ? 'btn-main' : 'btn-quiet'), type: 'button', 'aria-pressed': String(thothState.show === id), onclick: () => { thothState.show = id; thothRedraw(); } }, label);
+  const pick = (id, label) => el('button', { class: 'btn ' + (thothState.show === id ? 'btn-main' : 'btn-quiet'), type: 'button', 'aria-pressed': String(thothState.show === id), onclick: () => { thothState.show = id; thothState.limit = 0; thothRedraw(); } }, label);
   const listBox = el('div', {});
   const MARK = { bad: '✗', warn: '!', good: '✓', info: 'i' };
   const draw = () => {
     const words = filter.value.trim().toLowerCase();
     const shown = rows.filter(r => (thothState.show === 'all' || (thothState.show === 'fix' ? r.bad > 0 : thothState.show === 'look' ? !r.bad && r.warn > 0 : !r.bad && !r.warn)) && (!words || r.label.toLowerCase().includes(words)));
-    listBox.replaceChildren(...(shown.length ? shown.slice(0, 150).map(r => {
+    const lim = thothLimit(thothState);
+    listBox.replaceChildren(...(shown.length ? shown.slice(0, lim).map(r => {
       const open = !!thothState.open[r.entry.key];
       const findings = (r.findings || []).filter(f => open || f.level === 'bad' || f.level === 'warn');
       // (Redesign, s57) A card edged by its verdict: the verdict as a pill, the mods as pips, the damage a second large.
@@ -345,10 +357,10 @@ function thothWeapons(idx) {
           el('div', { class: 'row-actions' },
             el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => thothOpen(idx, r) }, 'Open in Hephaestus'),
             (r.findings || []).some(f => f.level === 'good' || f.level === 'info') ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), onclick: () => { thothState.open[r.entry.key] = !open; draw(); } }, open ? 'Show less' : 'Show everything found') : null)));
-    }) : [el('p', { class: 'dim' }, 'No build matches.')]), shown.length > 150 ? el('p', { class: 'dim' }, 'The first 150 of ' + shown.length + ' are shown; filter to see the others.') : '');
+    }) : [el('p', { class: 'dim' }, 'No build matches.')]), thothMore(thothState, shown.length, lim, draw));
   };
   const clearSpot = clearSelectionSpot('thoth');
-  filter.addEventListener('input', () => { thothState.filter = filter.value; draw(); clearSpot.refresh(); });
+  filter.addEventListener('input', () => { thothState.filter = filter.value; thothState.limit = 0; draw(); clearSpot.refresh(); });
   draw();
   parts.push(el('div', { class: 'row-actions' }, filter, clearSpot, el('span', { class: 'choice-row', role: 'group', 'aria-label': 'Which builds to show' }, pick('all', 'All'), pick('fix', 'To fix (' + toFix + ')'), pick('look', 'Worth a look (' + toLook + ')'), pick('fine', 'Nothing found (' + fine + ')'))), listBox);
   parts.push(plainDetails('thoth.how', 'How we worked it out',

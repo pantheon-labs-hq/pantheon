@@ -118,7 +118,7 @@ function athenaRun(idx, list, targets, key) {
   const step = () => {
     if (athenaState.key !== key) return;
     const t0 = Date.now();
-    while (todo.length && Date.now() - t0 < 100) { athenaState.rows.push(one(todo.shift())); athenaState.running.done++; }
+    while (todo.length && Date.now() - t0 < WORK_SLICE_MS) { athenaState.rows.push(one(todo.shift())); athenaState.running.done++; }
     if (todo.length) {
       const bar = document.getElementById('athena-progress');
       if (bar) bar.textContent = 'Measuring your builds: ' + athenaState.running.done + ' of ' + athenaState.running.total + '…';
@@ -161,7 +161,7 @@ function athenaBriefRun(idx, list, missions, key) {
   const step = () => {
     if (athenaBrief.key !== key) return;
     const t0 = Date.now();
-    while (todo.length && Date.now() - t0 < 100) {
+    while (todo.length && Date.now() - t0 < WORK_SLICE_MS) {
       const { row, e } = todo.shift();
       try {
         if (!made.has(e.key)) made.set(e.key, { build: ledgerEngineBuild(idx, e.weapon, e.saved || omoikaneEquippedSaved(idx, e)), tools: ledgerTools(e.weapon) });
@@ -241,7 +241,7 @@ function athenaFrameRun(idx, key) {
   const step = () => {
     if (athenaFrames.key !== key) return;
     const t0 = Date.now();
-    while (todo.length && Date.now() - t0 < 100) {
+    while (todo.length && Date.now() - t0 < WORK_SLICE_MS) {
       const { own, f, cfg } = todo.shift();
       athenaFrames.running.done++;
       try {
@@ -326,7 +326,20 @@ function renderAthena() {
 
   // Best against each, and the gaps.
   const best = targets.map((t, i) => rows.filter(r => r.times[i] != null).sort((a, b) => a.times[i] - b.times[i])[0] || null);
-  if (athenaState.reachKey !== key) { athenaState.reachKey = key; athenaState.reach = targets.map((t, i) => (best[i] ? athenaReach(idx, best[i].entry, t.name) : null)); }
+  // (2026-12-18, page speed pass) The reach of each enemy's best build (a search over enemy levels, some 100 ms each)
+  // is worked out after the page is drawn, an enemy a slice, and the page drawn again with it; before, all of them ran
+  // inside the draw, one stall of 250-400 ms. A reach not worked out yet shows nothing in its place.
+  if (athenaState.reachKey !== key) {
+    athenaState.reachKey = key; athenaState.reach = targets.map(() => null);
+    const todo = targets.map((t, i) => i).filter(i => best[i]);
+    const step = () => {
+      if (athenaState.reachKey !== key) return;
+      const t0 = Date.now();
+      while (todo.length && Date.now() - t0 < WORK_SLICE_MS) { const i = todo.shift(); athenaState.reach[i] = athenaReach(idx, best[i].entry, targets[i].name); }
+      if (todo.length) setTimeout(step, 0); else athenaRedraw();
+    };
+    if (todo.length) setTimeout(step, 0);
+  }
   const reachText = n => (n == null ? '' : n <= 0 ? 'Not under ' + ATHENA_GAP_SECONDS + ' seconds at any level.' : n >= ATHENA_TOP ? 'Under ' + ATHENA_GAP_SECONDS + ' seconds at every level.' : 'Under ' + ATHENA_GAP_SECONDS + ' seconds up to level ' + n + '.');
   const tiles = targets.map((t, i) => {
     const b = best[i], gap = !b || b.times[i] > ATHENA_GAP_SECONDS;

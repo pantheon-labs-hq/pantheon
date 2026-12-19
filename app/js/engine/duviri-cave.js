@@ -175,8 +175,18 @@
   // The offers from a seed and the lists (pools()). nameOf(path) gives an item's name (for the weapons' families).
   // Returns { warframes: [{ path, family, owned, versions, sure }], weapons: [{ category, ... }], draws }: versions is
   // how many of the family the account owns; sure is false where two of one tier could be the one shown.
+  // (2026-12-18, page speed pass) Each item's family, kept with the lists it came from for as long as they live: the
+  // Spiral Forecast rolls a month of Spirals (some 370) from one set of lists, and each roll worked every family out
+  // again (a name and four patterns per item, many times a pick). Kept per nameOf too, as the family depends on it.
+  const FAMILIES = new WeakMap();
+  function familiesFor(lists, nameOf) {
+    if (!lists || typeof lists !== 'object') return new Map();
+    let k = FAMILIES.get(lists);
+    if (!k || k.nameOf !== nameOf) FAMILIES.set(lists, k = { nameOf, fam: new Map() });
+    return k.fam;
+  }
   function roll(start, lists, nameOf) {
-    const L = lists || {}, r = rng(start), left = {}, fam = new Map(), incarnon = new Set(L.incarnon || []);
+    const L = lists || {}, r = rng(start), left = {}, fam = familiesFor(lists, nameOf), incarnon = new Set(L.incarnon || []);
     const famOf = p => { if (!fam.has(p)) fam.set(p, family(p, nameOf)); return fam.get(p); };
     for (const c of Object.keys(LISTS)) left[c] = (L[c] || []).slice();
     const unowned = {}, offered = new Set(), fixedOwned = L.ownedFixed ? new Set(L.ownedFixed) : null;
