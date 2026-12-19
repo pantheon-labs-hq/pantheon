@@ -3582,7 +3582,7 @@ function Invoke-PantheonApi {
             $user = Get-PantheonUserSettings -Settings $State.Settings
             $args2 = @{ Settings = $State.Settings; Key = [string](& $get 'key'); Week = (& $get 'week'); Offers = (& $get 'offers'); Setting = [string]$user.invigorationLookup; TypedName = [string]$user.invigorationName; NowMs = (Get-PantheonNowMs) }
             # (s57: the name this account last logged in with, from the game's log, when none is typed)
-            $logged = ''; try { $logged = [string](@(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $args2.Key -Limit 10) | Where-Object { $_.displayName } | Select-Object -First 1).displayName } catch { $logged = '' }
+            $logged = ''; try { $logged = [string](@(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $args2.Key -Limit 10) | ForEach-Object { Get-PantheonEeField $_ 'displayName' } | Where-Object { $_ } | Select-Object -First 1) } catch { $logged = '' }   # (2026-12-19) a session with no name field is passed over
             $args2.LoggedName = $logged
             # (s57: the page's own prediction for the coming week, to keep beside what the game then offers)
             $result = $(if ($path -eq '/api/invigorations/lookup') { Invoke-PantheonInvigorationLookup @args2 } else { Get-PantheonInvigorations @args2 -Native (& $get 'native') })

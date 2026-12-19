@@ -5156,6 +5156,14 @@ info={
         $h = @($pE.descent | Where-Object { $_.category -eq 'DM_COH_HARD' }); $n = @($pE.descent | Where-Object { $_.category -eq 'DM_COH_NORMAL' })
         $h.Count -eq 1 -and $h[0].floor -eq 4 -and $n.Count -eq 1 -and $n[0].floor -eq 2 -and $pE.lastAt -eq ($pT + 360000 + 200000)
     }
+    # (2026-12-19) A session file with no name field at all (an older or hand-made one) is passed over: read by name
+    # (strict mode), it stopped the whole list.
+    $pNameless = Join-Path $pSessDir ([string]($pT + 2000000) + '.json')
+    [IO.File]::WriteAllText($pNameless, ('{"source":"eelog","startedAt":' + ($pT + 2000000) + ',"activities":[],"trades":[]}'), $u8nb)
+    $pMine = try { @(Get-PantheonEeSessionsForAccount -Settings $mset -Key $pkey) } catch { 'threw: ' + $_.Exception.Message }
+    Remove-Item -LiteralPath $pNameless -Force -ErrorAction SilentlyContinue
+    Test-Check 'EE.log sessions (2026-12-19): one saved with no name field is passed over, the account''s own still found' {
+        $pMine -isnot [string] -and @($pMine).Count -eq 2 -and @($pMine | Where-Object { (Get-PantheonEeField $_ 'displayName') -ne 'PlanFortyThree' }).Count -eq 0 }
     [IO.File]::WriteAllText((Join-Path $pdir 'meta.json'), (@{ key = $pkey; source = 'aleca'; importedAt = $pT + 999000; sourceTime = $pT + 990000 } | ConvertTo-Json), $u8nb)
     $pB2 = Get-PantheonAccountBaseline -Settings $mset -Key $pkey
     Test-Check 'merge (s59): purchases after the copy only, each once though saved in two sessions, with the shop the log named' {
@@ -5977,6 +5985,34 @@ info={
     [void](Update-PantheonLiveFile -Live $lv)
     $v3 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
     Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
+    # (2026-12-19) A log written with CR LF, read in small pieces: the same lines as with LF alone (the last line of
+    # each read kept its "\r"), and so the same view; also with a request said to wait now and then, which stops the
+    # read after a slice and reads again from the end of the last line fed (2026-12-19, the look waits).
+    $crRead = { param([string]$nl, [bool]$stops, [int]$piece = 97)
+        $p = $liveLog + '.cr'
+        [IO.File]::WriteAllText($p, (($liveA + @('420.000 Sys [Info]: half a line finished now') + $liveB) -join $nl) + $nl, (New-Object Text.UTF8Encoding($false)))
+        $l = New-PantheonLiveState -Path $p
+        $l.watchBuffer = [System.Collections.Generic.List[string]]::new()
+        & (Get-Module Pantheon.Live) { param($l, $stops, $piece)
+            $was = $script:LiveChunkBytes; $wasSlice = $script:LiveSliceLines; $script:LiveChunkBytes = $piece
+            if ($stops) { $rnd = New-Object Random 29; $script:WaitingProbe = { $rnd.Next(10) -lt 5 }.GetNewClosure(); $script:LiveSliceLines = 1 }
+            try { $n = 0; while ((Update-PantheonLiveFile -Live $l) -and $n -lt 10000) { $n++ } }
+            finally { $script:LiveChunkBytes = $was; $script:LiveSliceLines = $wasSlice; $script:WaitingProbe = $null }
+            [void](Update-PantheonLiveFile -Live $l)   # a quiet look: a trades update left for a request is done
+        } $l $stops $piece
+        $v = Get-PantheonLiveView -Live $l -NowMs 1797013000000
+        Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        $ev = @(@($v.events) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 6 -Compress } | Sort-Object)
+        [pscustomobject]@{ lines = @($l.watchBuffer); stops = [long]$l['stoppedForRequest']
+            view = (ConvertTo-Json -InputObject ([ordered]@{ a = $v.activity; p = $v.previous; e = $ev; t = $l.tradeText.ToString().Replace("`r`n", "`n") }) -Depth 8 -Compress) }
+    }
+    # (in 97-byte pieces a read seldom holds two lines to stop between: in 401-byte ones too)
+    $crLf = & $crRead "`n" $false; $crCrLf = & $crRead "`r`n" $false; $crLfS = & $crRead "`n" $true; $crCrLfS = & $crRead "`r`n" $true
+    $crLfS4 = & $crRead "`n" $true 401; $crCrLfS4 = & $crRead "`r`n" $true 401
+    Test-Check 'Live (2026-12-19): a log written with CR LF and read in small pieces gives the lines and view a LF log gives (no line keeps the "\r"), with and without a request stopping the read now and then' {
+        $all = @($crCrLf, $crLfS, $crCrLfS, $crLfS4, $crCrLfS4)
+        $crLf.lines.Count -gt 20 -and $crLf.view.Length -gt 200 -and $crLfS.stops -ge 1 -and $crCrLfS.stops -ge 1 -and $crLfS4.stops -gt 5 -and $crCrLfS4.stops -gt 5 -and $crLf.stops -eq 0 -and
+            @($all | Where-Object { ($_.lines -join "`n") -cne ($crLf.lines -join "`n") -or $_.view -cne $crLf.view -or @($_.lines | Where-Object { $_.EndsWith("`r") }).Count }).Count -eq 0 }
     # --- Plan 46 C2: downs, revives, companions, leaving, migrations, Jesters, Bypasses, gear XP ---
     $c2 = New-PantheonLiveState -Path 'none'
     $g = [char]0xE000

@@ -2840,7 +2840,8 @@ function Get-PantheonEeSessionsForAccount {
     # it: both are compared without such symbols and spaces (before, such players' sessions never matched).
     $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
     $plain = { param([string]$n) return (($n -replace $pua, '').ToLowerInvariant()) }
-    if ($name) { $want = & $plain $name; return @($all | Where-Object { $_.displayName -and (& $plain ([string]$_.displayName)) -eq $want }) }
+    # (2026-12-19) A session saved with no name field at all is passed over (read by name, it stopped the whole list).
+    if ($name) { $want = & $plain $name; return @($all | Where-Object { $dn = Get-PantheonEeField $_ 'displayName'; $dn -and (& $plain ([string]$dn)) -eq $want }) }
     if (@(Get-PantheonAccounts -Settings $Settings -Told $toldAccounts).Count -eq 1) { return $all }
     return @()
 }

@@ -4019,7 +4019,11 @@ function Update-PantheonLiveFile {
     $cut = $text.LastIndexOf("`n")
     if ($cut -lt 0) { $Live.carry = $text; return $true }
     $Live.carry = $text.Substring($cut + 1)
-    $lines = $text.Substring(0, $cut) -split "`r?`n"
+    # (2026-12-19) The "\r" of a CR LF line end before that last "\n" is not part of the last line: it was, at the end of
+    # each read of a log written so (and a rule ending in $ missed that line). The lines are as many, so a stop below
+    # still finds where to read again by counting the bytes 10.
+    $end = $(if ($cut -gt 0 -and $text[$cut - 1] -eq "`r") { $cut - 1 } else { $cut })
+    $lines = $text.Substring(0, $end) -split "`r?`n"
     # (2026-12-19, the look waits) Fed in slices (Add-PantheonLiveLines takes lines in any batches: the game writes
     # them so). A request waiting stops it after a slice: the log is read again from the end of the last line fed,
     # found in the bytes read (byte 10 ends a line and is never inside a character; the carry has none).
