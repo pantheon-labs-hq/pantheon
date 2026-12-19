@@ -3624,6 +3624,29 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 }
     Test-Check 'EE.log read in parts (2026-12-18): a change where the last reading ended, a shorter file and a new game start are each read whole, and still give what a whole reading gives' { $incOut.full -eq 4 -and $incOut.same -eq 9 }
     Test-Check 'EE.log read in parts (2026-12-18): the main line pattern keeps its matches (its reach is told: white space and the two name sets that stop at a quote); the trade pattern, whose "." takes in line feeds, keeps none' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ main = (Get-PantheonEeReach -Pattern $script:EeLineRx); trade = @($script:EeRules.Keys | Where-Object { $_ -like '(?ms)*accept this trade*' } | ForEach-Object { Get-PantheonEeReach -Pattern $_ }) } }; $null -ne $r.main -and @($r.main.stops).Count -eq 2 -and @($r.main.stops) -ccontains '"' -and $r.trade.Count -ge 1 -and @($r.trade | Where-Object { $null -ne $_ }).Count -eq 0 }
+    # (2026-12-18, the session-records rework) A whole reading decodes the bytes in one step (no reader's buffer of the
+    # log's size again): the same text as Read-PantheonEeLogText's reader gives, for a log with no byte order mark,
+    # UTF-8's, UTF-16's, bytes that are no character, a log that ends inside a character (the game writing it: that
+    # reader leaves those bytes out), and an empty one.
+    $wholeRead = & {
+        $mod = Get-Module Pantheon.EeLog
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        $ln = "0.500 Sys [Info]: MadeUp caf" + [char]0xE9 + " line`r`n"
+        $cases = [ordered]@{ plain = $u8.GetBytes($ln * 40); utf8mark = [byte[]](@(0xEF, 0xBB, 0xBF) + $u8.GetBytes($ln * 3)); utf16mark = [byte[]](@(0xFF, 0xFE) + [Text.Encoding]::Unicode.GetBytes($ln * 3))
+            badBytes = [byte[]]($u8.GetBytes($ln) + @(0xC3, 0x28, 0xFF, 0x0A) + $u8.GetBytes($ln)); cutInTwo = [byte[]]($u8.GetBytes($ln) + @(0xC3)); cutInThree = [byte[]]($u8.GetBytes($ln) + @(0xE2, 0x82))
+            markThenCut = [byte[]](@(0xEF, 0xBB, 0xBF) + $u8.GetBytes($ln) + @(0xF0, 0x9F, 0x98)); empty = [byte[]]@() }
+        $path = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-whole-' + [guid]::NewGuid().ToString('N') + '.log')
+        $bad = New-Object System.Collections.ArrayList
+        try {
+            foreach ($k in $cases.Keys) {
+                [IO.File]::WriteAllBytes($path, $cases[$k]); [void](Get-PantheonEeLogReadStats -Reset)
+                $t1 = Read-PantheonEeLogTextKept -Path $path; $t2 = & $mod { param($p) Read-PantheonEeLogText -Path $p } $path
+                if (-not [string]::Equals($t1, $t2)) { [void]$bad.Add($k) }
+            }
+        } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [void](Get-PantheonEeLogReadStats -Reset) }
+        @($bad)
+    }
+    Test-Check 'EE.log read whole (2026-12-18, the session-records rework): decoded in one step, the same text as the reader gives (no mark, UTF-8 and UTF-16 marks, bytes that are no character, a log cut inside a character, empty)' { @($wholeRead).Count -eq 0 }
     # (2026-12-18) The kept sessions as dictionaries (Read-PantheonEeSessionFile, helper/PantheonJson.cs) against
     # ConvertFrom-Json's objects, on a session made from the fixture (its trades, purchases and conquests too): the
     # same JSON when turned into JSON again (the page's answer), the same fields with names in any case, the same

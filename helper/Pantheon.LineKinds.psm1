@@ -17,6 +17,10 @@ Set-StrictMode -Version 2.0
 $script:KindUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:KindCap = 1500
 $script:KindSampleMax = 160
+# (2026-12-18, the session-records rework) The part of the log to count is taken a piece at a time, each piece whole
+# lines of about this many characters. No pattern here reads past a line's end, so the pieces give what the whole part
+# gave; the whole part and its line lists were never held at once (on a 54 MB log, several strings of 108 MB each).
+$script:KindPiece = 1MB
 $script:KindOpt = [System.Text.RegularExpressions.RegexOptions]::Multiline -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
 # A line that starts a log entry: its time, then the channel.
 $script:KindNotEntry = New-Object regex('^(?![ \t]*\d+\.\d+[ \t]+\S)[^\n]*', $script:KindOpt)
@@ -121,41 +125,71 @@ function Update-PantheonEeLineKinds {
     # Only whole lines: up to the last line feed (a line still being written is counted next time).
     $end = $Text.LastIndexOf([char]"`n")
     if ($end -lt $from) { $result.ok = $true; return [pscustomobject]$result }
-    $chunk = $Text.Substring($from, $end + 1 - $from).Replace("`r", '')
     $names = Get-PantheonEeLogNames -Text $Text -Extra $Names
-    $rawLines = $chunk.Split([char]"`n")
-    $keyText = $script:KindNotEntry.Replace($chunk, '')
-    $keyText = $script:KindTime.Replace($keyText, '')
-    $keyText = ConvertTo-PantheonLineKindText -Text $keyText -Names $names -Key
-    $keyLines = $keyText.Split([char]"`n")
-    if ($keyLines.Count -ne $rawLines.Count) { $result.problem = 'Lines did not line up'; return [pscustomobject]$result }
+    # The names' pattern for the samples, made once (ConvertTo-PantheonLineKindText's, without its call and pipeline
+    # for each new kind).
+    $nameRx = $null
+    if (@($names).Count) {
+        $alt = [System.Text.StringBuilder]::new()
+        foreach ($nm in @($names)) { if ($alt.Length) { [void]$alt.Append('|') }; [void]$alt.Append([regex]::Escape($nm)) }
+        $nameRx = [regex]::new('(?<![A-Za-z0-9_])(?:' + $alt.ToString() + ')(?![A-Za-z0-9_])')
+    }
     $knownRx = $null
     $words = @($KnownWords | Where-Object { $_ -and $_.Trim().Length -ge 3 } | Select-Object -Unique)
     if ($words.Count) { $knownRx = New-Object regex((($words | ForEach-Object { [regex]::Escape($_) }) -join '|'), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) }
+    $buildsBefore = $state.builds.Count
     if (-not @($state.builds | Where-Object { $_.build -eq $buildName }).Count) { [void]$state.builds.Add(@{ build = $buildName; firstAt = $now }) }
     $kinds = $state.kinds
     $seen = @{}
     $n = 0
-    for ($i = 0; $i -lt $keyLines.Count; $i++) {
-        $k = $keyLines[$i]
-        if ($k.Length -eq 0) { continue }
-        if ($k.Length -gt 120) { $k = $k.Substring(0, 120) }
-        $n++
-        $e = $kinds[$k]
-        if ($null -eq $e) {
-            $raw = $script:KindTime.Replace($rawLines[$i], '')
-            $sample = $(if ($script:KindChat.IsMatch($raw)) { '(a chat line: no sample is kept)' } else { ConvertTo-PantheonLineKindText -Text $raw -Names $names })
-            if ($sample.Length -gt $script:KindSampleMax) { $sample = $sample.Substring(0, $script:KindSampleMax - 3) + '...' }
-            $e = @{ n = 0; firstBuild = $buildName; lastBuild = $buildName; firstAt = $now; lastAt = $now; known = [bool]($knownRx -and $knownRx.IsMatch($raw)); sample = $sample }
-            $kinds[$k] = $e
-            $result.newKinds++
-        } elseif (-not $seen.ContainsKey($k)) {
-            $e.lastBuild = $buildName; $e.lastAt = $now
-            # A reader added since may know it now.
-            if (-not $e.known -and $knownRx) { $e.known = $knownRx.IsMatch($script:KindTime.Replace($rawLines[$i], '')) }
+    $ps = $from
+    while ($ps -le $end) {
+        # a piece of whole lines: up to the last line end within the piece's size (a longer line: to its own end)
+        $pe = $end
+        if ($end - $ps + 1 -gt $script:KindPiece) {
+            $pe = $Text.LastIndexOf([char]"`n", $ps + $script:KindPiece - 1)
+            if ($pe -lt $ps) { $pe = $Text.IndexOf([char]"`n", $ps) }
         }
-        $seen[$k] = $true
-        $e.n++
+        $chunk = $Text.Substring($ps, $pe + 1 - $ps).Replace("`r", '')
+        $ps = $pe + 1
+        $rawLines = $chunk.Split([char]"`n")
+        $keyText = $script:KindNotEntry.Replace($chunk, '')
+        $keyText = $script:KindTime.Replace($keyText, '')
+        $keyText = ConvertTo-PantheonLineKindText -Text $keyText -Names $names -Key
+        $keyLines = $keyText.Split([char]"`n")
+        $chunk = $null; $keyText = $null
+        if ($keyLines.Count -ne $rawLines.Count) {
+            $result.newKinds = 0; while ($state.builds.Count -gt $buildsBefore) { $state.builds.RemoveAt($state.builds.Count - 1) }
+            $result.problem = 'Lines did not line up'; return [pscustomobject]$result
+        }
+        for ($i = 0; $i -lt $keyLines.Count; $i++) {
+            $k = $keyLines[$i]
+            if ($k.Length -eq 0) { continue }
+            if ($k.Length -gt 120) { $k = $k.Substring(0, 120) }
+            $n++
+            $e = $kinds[$k]
+            if ($null -eq $e) {
+                $raw = $script:KindTime.Replace($rawLines[$i], '')
+                if ($script:KindChat.IsMatch($raw)) { $sample = '(a chat line: no sample is kept)' }
+                else {
+                    # ConvertTo-PantheonLineKindText's steps for a sample (not -Key), in place
+                    $sample = $raw
+                    if ($nameRx) { $sample = $nameRx.Replace($sample, '<name>') }
+                    $sample = $script:KindHex.Replace($sample, '<id>')
+                    $sample = [regex]::Replace($sample, '\d{6,}', 'N')
+                }
+                if ($sample.Length -gt $script:KindSampleMax) { $sample = $sample.Substring(0, $script:KindSampleMax - 3) + '...' }
+                $e = @{ n = 0; firstBuild = $buildName; lastBuild = $buildName; firstAt = $now; lastAt = $now; known = [bool]($knownRx -and $knownRx.IsMatch($raw)); sample = $sample }
+                $kinds[$k] = $e
+                $result.newKinds++
+            } elseif (-not $seen.ContainsKey($k)) {
+                $e.lastBuild = $buildName; $e.lastAt = $now
+                # A reader added since may know it now.
+                if (-not $e.known -and $knownRx) { $e.known = $knownRx.IsMatch($script:KindTime.Replace($rawLines[$i], '')) }
+            }
+            $seen[$k] = $true
+            $e.n++
+        }
     }
     # Over the cap: the rarest go first, the least lately seen among equals.
     if ($kinds.Count -gt $script:KindCap) {

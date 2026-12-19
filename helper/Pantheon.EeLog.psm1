@@ -236,8 +236,8 @@ function Get-PantheonEeRules {
         }
         # The steps, read into lists: plain text stays a string; every other step is a table { k: kind; nl: can take in
         # a line feed; q: has a repeat; ws: is "\s" }, a group also { cap; seqs: its ways; bars; open; close }.
-        $root = @{ k = 'root'; seqs = (New-Object System.Collections.ArrayList) }; [void]$root.seqs.Add((New-Object System.Collections.ArrayList))
-        $stack = New-Object System.Collections.Stack; $cur = $root; $numbered = $false
+        $root = @{ k = 'root'; seqs = ([System.Collections.ArrayList]::new()) }; [void]$root.seqs.Add(([System.Collections.ArrayList]::new()))
+        $stack = [System.Collections.Stack]::new(); $cur = $root; $numbered = $false
         foreach ($t in $script:EeRuleStepRx.Matches($rest)) {
             $v = $t.Value; $seq = $cur.seqs[$cur.seqs.Count - 1]; $sign = $v.Substring(0, 1)
             if (-not '()|.^$[]{}*+?\'.Contains($sign)) {
@@ -277,9 +277,9 @@ function Get-PantheonEeRules {
             elseif ($sign -ceq '(') {
                 # "(" (a group known by its number), "(?<name>", "(?:", and the look-aheads "(?=" and "(?!"
                 $g = @{ k = $(if ($v -ceq '(?=' -or $v -ceq '(?!') { 'look' } else { 'group' }); nl = $false; q = $false; ws = $false; cap = $(if ($v -ceq '(?:') { ':' } else { $v })
-                    seqs = (New-Object System.Collections.ArrayList); bars = (New-Object System.Collections.ArrayList); open = ($t.Index + $t.Length); close = 0 }
+                    seqs = ([System.Collections.ArrayList]::new()); bars = ([System.Collections.ArrayList]::new()); open = ($t.Index + $t.Length); close = 0 }
                 if ($v.Length -eq 1) { $numbered = $true }
-                [void]$g.seqs.Add((New-Object System.Collections.ArrayList)); $stack.Push($cur); $cur = $g
+                [void]$g.seqs.Add(([System.Collections.ArrayList]::new())); $stack.Push($cur); $cur = $g
             }
             elseif ($sign -ceq ')') {
                 if ($stack.Count -eq 0) { throw 'a group ends that never began' }
@@ -288,7 +288,7 @@ function Get-PantheonEeRules {
                 if ($g.k -ceq 'group') { foreach ($way in $g.seqs) { foreach ($a in $way) { if ($a -isnot [string] -and $a.nl) { $g.nl = $true } } } }
                 [void]$cur.seqs[$cur.seqs.Count - 1].Add($g)
             }
-            elseif ($sign -ceq '|') { if ($cur.k -ceq 'root') { throw 'several ways outside a group' }; [void]$cur.bars.Add($t.Index); [void]$cur.seqs.Add((New-Object System.Collections.ArrayList)) }
+            elseif ($sign -ceq '|') { if ($cur.k -ceq 'root') { throw 'several ways outside a group' }; [void]$cur.bars.Add($t.Index); [void]$cur.seqs.Add(([System.Collections.ArrayList]::new())) }
             elseif ($sign -ceq '.') { [void]$seq.Add(@{ k = 'set'; nl = $dotAll; q = $false; ws = $false }) }
             elseif ($sign -ceq '^' -or $sign -ceq '$') { [void]$seq.Add(@{ k = 'zero'; nl = $false; q = $false; ws = $false }) }
             elseif ($sign -ceq '*' -or $sign -ceq '+' -or $sign -ceq '?' -or $v.Length -gt 1) { & $repeat $seq }   # also "*?", "{2,5}"
@@ -298,11 +298,11 @@ function Get-PantheonEeRules {
         $top = $root.seqs[0]
         if ($top.Count -eq 0) { throw 'nothing after the time' }
         # The rules: the ways of the group the pattern ends in, or the one rule the whole pattern is.
-        $alts = New-Object System.Collections.ArrayList; $ruleSteps = New-Object System.Collections.ArrayList
+        $alts = [System.Collections.ArrayList]::new(); $ruleSteps = [System.Collections.ArrayList]::new()
         $last = $top[$top.Count - 1]
         if ($last -isnot [string] -and $last.k -ceq 'group' -and $last.cap -ceq ':' -and -not $last.q -and $last.seqs.Count -gt 1) {
             if ($numbered) { throw 'a group without a name among several rules (its number would change)' }
-            $before = New-Object System.Collections.ArrayList
+            $before = [System.Collections.ArrayList]::new()
             for ($n = 0; $n -lt $top.Count - 1; $n++) { [void]$before.Add($top[$n]) }
             for ($n = 0; $n -lt $last.seqs.Count; $n++) {
                 $from = $(if ($n -eq 0) { $last.open } else { $last.bars[$n - 1] + 1 }); $to = $(if ($n -eq $last.seqs.Count - 1) { $last.close } else { $last.bars[$n] })
@@ -322,7 +322,7 @@ function Get-PantheonEeRules {
                 if ($st.run) { [void]$st.sets.Add(@($st.run)); $st.run = '' }
                 if ($a.k -ceq 'group' -and -not $a.q) {
                     # several ways: a match goes one of them, so each way must give a word
-                    $ways = New-Object System.Collections.ArrayList
+                    $ways = [System.Collections.ArrayList]::new()
                     foreach ($way in $a.seqs) { $w = & $best $way 0; if (-not $w) { $ways = $null; break }; $ways.AddRange(@($w)) }
                     if ($ways) { [void]$st.sets.Add(@($ways)) }
                 }
@@ -333,8 +333,8 @@ function Get-PantheonEeRules {
             # The words of a run of steps: of the stretches noted, the one whose shortest word is longest (3 letters at
             # least, not white space only). $null when there is none.
             param($steps, [int]$skip)
-            $st = @{ run = ''; ok = $true; sets = (New-Object System.Collections.ArrayList) }
-            $part = New-Object System.Collections.ArrayList
+            $st = @{ run = ''; ok = $true; sets = ([System.Collections.ArrayList]::new()) }
+            $part = [System.Collections.ArrayList]::new()
             for ($n = $skip; $n -lt $steps.Count; $n++) { [void]$part.Add($steps[$n]) }
             & $walk $part $st
             if ($st.run) { [void]$st.sets.Add(@($st.run)) }
@@ -346,8 +346,8 @@ function Get-PantheonEeRules {
             }
             return , $pick
         }
-        $words = New-Object System.Collections.ArrayList; $wordAt = New-Object 'System.Collections.Generic.Dictionary[string,int]'
-        $altWords = New-Object System.Collections.ArrayList; $gap = ''
+        $words = [System.Collections.ArrayList]::new(); $wordAt = [System.Collections.Generic.Dictionary[string,int]]::new()
+        $altWords = [System.Collections.ArrayList]::new(); $gap = ''
         foreach ($steps in $ruleSteps) {
             # White space right after the time ("\s", "\s+") is the one step that may cross to a later line before the word.
             $skip = 0
@@ -358,7 +358,7 @@ function Get-PantheonEeRules {
             foreach ($w in $set) { if (-not $wordAt.ContainsKey($w)) { $wordAt[$w] = $words.Count; [void]$words.Add($w) }; $ids += $wordAt[$w] }
             [void]$altWords.Add($ids)
         }
-        $rules = @{ head = $headText; tail = $tailText; alts = @($alts); altWords = @($altWords); words = @($words); gap = $gap; rx = (New-Object System.Collections.Hashtable) }
+        $rules = @{ head = $headText; tail = $tailText; alts = @($alts); altWords = @($altWords); words = @($words); gap = $gap; rx = ([System.Collections.Hashtable]::new()) }
     } catch { $rules = $null; $script:EeEveryLineWhy[$Pattern] = $_.Exception.Message }
     if (-not $rules) { [void]$script:EeEveryLinePatterns.Add($Pattern) }
     $script:EeRules[$Pattern] = $rules
@@ -369,7 +369,7 @@ function Get-PantheonEeKnownWords {
     # (2026-12-18, update readiness 2) The fixed words of every line pattern the readers have used in this process (their
     # rules, Get-PantheonEeRules): a log line holding one of them is of a kind some reader looks for. Patterns that could
     # not be taken apart give none, so a line only they read counts as not known.
-    $all = New-Object 'System.Collections.Generic.HashSet[string]'
+    $all = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($r in @($script:EeRules.Values)) { if ($r) { foreach ($w in @($r.words)) { if ($w -and $w.Trim().Length -ge 3) { [void]$all.Add($w) } } } }
     return @($all)
 }
@@ -385,7 +385,7 @@ function Get-PantheonEeWordLines {
     if ($log -and [object]::ReferenceEquals($Text, $log.text)) {
         if ($log.lines.ContainsKey($Word)) { return , $log.lines[$Word] }
         $lf = [char]"`n"; $exact = [StringComparison]::Ordinal
-        $at = New-Object 'System.Collections.Generic.List[int]'
+        $at = [System.Collections.Generic.List[int]]::new()
         $p = 0
         if ($log.base -and $log.base.lines.ContainsKey($Word)) {
             $old = $log.base.lines[$Word]; $cut = [int]$log.base.settled
@@ -403,10 +403,10 @@ function Get-PantheonEeWordLines {
         return , $lines
     }
     $kept = $(if ($script:EeScanFor) { $script:EeScanFor.Target } else { $null })
-    if ($null -eq $kept -or -not [string]::Equals($kept, $Text)) { $script:EeScanFor = [System.WeakReference]::new($Text); $script:EeScanLines = New-Object System.Collections.Hashtable }
+    if ($null -eq $kept -or -not [string]::Equals($kept, $Text)) { $script:EeScanFor = [System.WeakReference]::new($Text); $script:EeScanLines = [System.Collections.Hashtable]::new() }
     if ($script:EeScanLines.ContainsKey($Word)) { return , $script:EeScanLines[$Word] }
     $lf = [char]"`n"; $exact = [StringComparison]::Ordinal
-    $at = New-Object 'System.Collections.Generic.List[int]'
+    $at = [System.Collections.Generic.List[int]]::new()
     $p = 0
     while (($p = $Text.IndexOf($Word, $p, $exact)) -ge 0) {
         $at.Add($Text.LastIndexOf($lf, $p) + 1)
@@ -430,7 +430,7 @@ function Get-PantheonEeWordLines {
 $script:EeLogKept = $null   # @{ path; bytes (read up to the last line feed); head; tail (the bytes there); text; cut (characters up to the last line feed); version }
 $script:EeLogScan = $null   # @{ text; settled (where its whole lines end); lines (word -> line starts); matches (pattern -> what was found up to a cut); base (the same of the reading before) }
 $script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed
-$script:EeReach = New-Object System.Collections.Hashtable
+$script:EeReach = [System.Collections.Hashtable]::new()
 $script:EeReachWhy = New-Object System.Collections.Hashtable   # a pattern that keeps nothing -> why
 
 function Get-PantheonEeReach {
@@ -450,8 +450,8 @@ function Get-PantheonEeReach {
         if (-not $start.Success) { throw 'not a line pattern' }
         $dotAll = $start.Groups[1].Value.Contains('s')
         $toks = @($script:EeRuleStepRx.Matches($Pattern.Substring($start.Length)) | ForEach-Object { $_.Value })
-        $ws = 0; $stops = New-Object System.Collections.ArrayList
-        $open = New-Object System.Collections.Stack   # each group not yet closed: how many such steps it holds
+        $ws = 0; $stops = [System.Collections.ArrayList]::new()
+        $open = [System.Collections.Stack]::new()   # each group not yet closed: how many such steps it holds
         $more = { if ($open.Count) { $open.Push([int]$open.Pop() + 1) } }
         for ($i = 0; $i -lt $toks.Count; $i++) {
             $v = $toks[$i]; $sign = $v.Substring(0, 1)
@@ -469,7 +469,7 @@ function Get-PantheonEeReach {
                 $body = $v.Substring(1, $v.Length - 2); $not = $body.StartsWith('^', [StringComparison]::Ordinal)
                 if ($not) { $body = $body.Substring(1) }
                 $items = @([regex]::Matches($body, '\\[\s\S]|[\s\S]') | ForEach-Object { $_.Value })
-                $nl = $false; $plain = $true; $sb = New-Object System.Text.StringBuilder
+                $nl = $false; $plain = $true; $sb = [System.Text.StringBuilder]::new()
                 for ($n = 0; $n -lt $items.Count; $n++) {
                     $it = $items[$n]
                     if ($it.Length -eq 2) {
@@ -596,7 +596,7 @@ function Get-PantheonEeMatches {
                 if (-not $rx) {
                     # the pattern with only the rules that have a word on this line, in their order
                     $has = @{}; foreach ($w in ($key -split ',')) { $has[[int]$w] = $true }
-                    $some = New-Object System.Collections.ArrayList
+                    $some = [System.Collections.ArrayList]::new()
                     for ($n = 0; $n -lt $rules.alts.Count; $n++) { foreach ($w in $rules.altWords[$n]) { if ($has.ContainsKey($w)) { [void]$some.Add($rules.alts[$n]); break } } }
                     $rx = New-Object regex ('\G(?:' + $rules.head + ($some -join '|') + $rules.tail + ')')
                     $rules.rx[$key] = $rx
@@ -605,8 +605,8 @@ function Get-PantheonEeMatches {
             }
             $log = $script:EeLogScan; $inc = $false; $reach = $null
             if ($log -and [object]::ReferenceEquals($Text, $log.text)) { $reach = Get-PantheonEeReach -Pattern $Pattern; $inc = ($null -ne $reach) }
-            $found = New-Object System.Collections.ArrayList
-            $desc = New-Object System.Collections.ArrayList   # where each match was tried from and with which rules
+            $found = [System.Collections.ArrayList]::new()
+            $desc = [System.Collections.ArrayList]::new()   # where each match was tried from and with which rules
             $fromCut = 0; $pos = 0
             if ($inc -and $log.base -and $log.base.matches.ContainsKey($Pattern)) {
                 $was = $log.base.matches[$Pattern]; $ok = $true
@@ -620,7 +620,7 @@ function Get-PantheonEeMatches {
                 else { $found.Clear(); $desc.Clear(); $script:EeLogStats.missed++ }
             }
             # which words each line holds: the line's start -> the words' numbers, rising ("3,41")
-            $keyOf = New-Object 'System.Collections.Generic.Dictionary[int,string]'
+            $keyOf = [System.Collections.Generic.Dictionary[int,string]]::new()
             for ($i = 0; $i -lt $rules.words.Count; $i++) {
                 $wl = Get-PantheonEeWordLines -Text $Text -Word $rules.words[$i]
                 $j = 0
@@ -716,11 +716,61 @@ function Compare-PantheonEeBothWays {
     } finally { [System.Threading.Monitor]::Exit($Store) }
 }
 
+# (2026-12-18, the session-records rework) Where a block that opened just before -From ends: the place after its
+# closing brace, or -1 when the text ends first. Braces are counted as they come, as the readers counted them a
+# character at a time (each character a PowerShell step: about 600 KB made for one settings block of a mission).
+$script:EeBraces = [char[]]@([char]'{', [char]'}')
+$script:EeJsonStops = [char[]]@([char]'"', [char]'{', [char]'}')
+$script:EeJsonStringStops = [char[]]@([char]'\', [char]'"')
+function Get-PantheonEeBlockEnd {
+    param([string]$Text, [int]$From)
+    $depth = 1; $j = $From
+    while ($depth -gt 0) {
+        if ($j -ge $Text.Length) { return -1 }
+        $q = $Text.IndexOfAny($script:EeBraces, $j)
+        if ($q -lt 0) { return -1 }
+        if ($Text[$q] -eq [char]'{') { $depth++ } else { $depth-- }
+        $j = $q + 1
+    }
+    return $j
+}
+# The same for a JSON object: braces inside its quoted texts do not count, and a backslash there takes the character
+# after it along.
+function Get-PantheonEeJsonBlockEnd {
+    param([string]$Text, [int]$From)
+    $depth = 1; $j = $From; $inStr = $false
+    while ($depth -gt 0) {
+        if ($j -ge $Text.Length) { return -1 }
+        if ($inStr) {
+            $q = $Text.IndexOfAny($script:EeJsonStringStops, $j)
+            if ($q -lt 0) { return -1 }
+            if ($Text[$q] -eq [char]'\') { $j = $q + 2 } else { $inStr = $false; $j = $q + 1 }
+            continue
+        }
+        $q = $Text.IndexOfAny($script:EeJsonStops, $j)
+        if ($q -lt 0) { return -1 }
+        $c = $Text[$q]
+        if ($c -eq [char]'"') { $inStr = $true } elseif ($c -eq [char]'{') { $depth++ } else { $depth-- }
+        $j = $q + 1
+    }
+    return $j
+}
+
 function ConvertFrom-PantheonEeValue {
     param([string]$Value)
+    return (ConvertFrom-PantheonEeValueText $Value)
+}
+# (2026-12-18, the session-records rework) The same, as a static step that costs no PowerShell call (a call is about
+# 30 KB made; a settings block has a value on most of its lines): a whole number, a decimal, true or false, else the
+# text. A number too large for a whole number stays text, as it did when the conversion failed in the call.
+$script:EeIntRx = New-Object regex '^-?\d+$', 'IgnoreCase'
+$script:EeDecRx = New-Object regex '^-?\d+\.\d+$', 'IgnoreCase'
+$script:EeInv = [Globalization.CultureInfo]::InvariantCulture
+function ConvertFrom-PantheonEeValueText {
+    param([string]$Value)
     $v = $Value.Trim().TrimEnd(',').Trim()
-    if ($v -match '^-?\d+$') { return [long]$v }
-    if ($v -match '^-?\d+\.\d+$') { return [double]::Parse($v, [Globalization.CultureInfo]::InvariantCulture) }
+    if ($script:EeIntRx.IsMatch($v)) { $n = [long]0; if ([long]::TryParse($v, [Globalization.NumberStyles]::Integer, $script:EeInv, [ref]$n)) { return $n } }
+    elseif ($script:EeDecRx.IsMatch($v)) { $d = [double]0; if ([double]::TryParse($v, [Globalization.NumberStyles]'Float, AllowThousands', $script:EeInv, [ref]$d)) { return $d } }
     if ($v -eq 'true') { return $true }
     if ($v -eq 'false') { return $false }
     return $v
@@ -739,16 +789,10 @@ function ConvertFrom-PantheonEeJsonInfo {
     if (-not $s.Success) { return '' }
     $open = $s.Index + $s.Length - 1
     while ($open -gt 0 -and $Text[$open] -ne '{') { $open-- }
-    $j = $open + 1; $depth = 1; $inStr = $false
-    while ($j -lt $Text.Length -and $depth -gt 0) {
-        $c = $Text[$j]
-        if ($inStr) { if ($c -eq '\') { $j++ } elseif ($c -eq '"') { $inStr = $false } }
-        elseif ($c -eq '"') { $inStr = $true } elseif ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }
-        $j++
-    }
-    if ($depth -ne 0) { return '' }
+    $j = Get-PantheonEeJsonBlockEnd -Text $Text -From ($open + 1)
+    if ($j -lt 0) { return '' }
     try { $o = $Text.Substring($open, $j - $open) | ConvertFrom-Json } catch { return '' }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append("info={`n")
     $val = { param($v) if ($v -is [bool]) { $(if ($v) { 'true' } else { 'false' }) } else { [string]$v } }
     foreach ($k in $script:EeJsonInfoKeys) {
@@ -783,29 +827,53 @@ function Get-PantheonEeInfoBlock {
         if ($conv) { return (Get-PantheonEeInfoBlock -Text ("x`n" + $conv) -From 0) }
         return $null
     }
-    $i = $s.Index + $s.Length; $depth = 1; $j = $i
-    while ($j -lt $Text.Length -and $depth -gt 0) { $c = $Text[$j]; if ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }; $j++ }
-    if ($depth -ne 0) { return $null }
-    $root = [ordered]@{ keys = [ordered]@{}; items = New-Object System.Collections.ArrayList }
-    $stack = New-Object System.Collections.Stack
-    $node = $root; $name = $null
+    $i = $s.Index + $s.Length
+    # where the block ends (Get-PantheonEeBlockEnd's steps, here: no call)
+    $depth = 1; $j = $i
+    while ($depth -gt 0) {
+        if ($j -ge $Text.Length) { return $null }
+        $q = $Text.IndexOfAny($script:EeBraces, $j)
+        if ($q -lt 0) { return $null }
+        if ($Text[$q] -eq [char]'{') { $depth++ } else { $depth-- }
+        $j = $q + 1
+    }
+    # (2026-12-18, the session-records rework) Each nested block is put in its final form when it closes (a block of
+    # key=value lines a dictionary; one of bare values its values: none, the one, or a list), not by a script block
+    # called again for each block afterwards. The result is the same.
+    $root = [ordered]@{ keys = [ordered]@{}; items = [System.Collections.ArrayList]::new() }
+    $stack = [System.Collections.Stack]::new(); $names = [System.Collections.Stack]::new()
+    $node = $root
     foreach ($raw in ($Text.Substring($i, $j - $i - 1) -split "`r?`n")) {
         $ln = $raw.Trim()
         if (-not $ln) { continue }
-        if ($ln -match '^([A-Za-z0-9_]+)=\{$') { $child = [ordered]@{ keys = [ordered]@{}; items = New-Object System.Collections.ArrayList }; $node.keys[$Matches[1]] = $child; $stack.Push($node); $node = $child; continue }
-        if ($ln -match '^\},?$') { if ($stack.Count) { $node = $stack.Pop() }; continue }
-        if ($ln -match '^([A-Za-z0-9_]+)=(.*)$') { $node.keys[$Matches[1]] = ConvertFrom-PantheonEeValue -Value $Matches[2]; continue }
-        [void]$node.items.Add((ConvertFrom-PantheonEeValue -Value $ln))
+        if ($ln -match '^([A-Za-z0-9_]+)=\{$') { $child = [ordered]@{ keys = [ordered]@{}; items = [System.Collections.ArrayList]::new() }; $node.keys[$Matches[1]] = $child; $stack.Push($node); $names.Push($Matches[1]); $node = $child; continue }
+        if ($ln -match '^\},?$') {
+            if ($stack.Count) {
+                $parent = $stack.Pop(); $nm = $names.Pop()
+                if ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
+                else { $parent.keys[$nm] = $node.keys }
+                $node = $parent
+            }
+            continue
+        }
+        # The value, read in place (ConvertFrom-PantheonEeValue's steps): no call for each line.
+        $vk = $null; $raw = $ln
+        if ($ln -match '^([A-Za-z0-9_]+)=(.*)$') { $vk = $Matches[1]; $raw = $Matches[2] }
+        $v = $raw.Trim().TrimEnd(',').Trim(); $val = $v
+        if ($script:EeIntRx.IsMatch($v)) { $n = [long]0; if ([long]::TryParse($v, [Globalization.NumberStyles]::Integer, $script:EeInv, [ref]$n)) { $val = $n } }
+        elseif ($script:EeDecRx.IsMatch($v)) { $d = [double]0; if ([double]::TryParse($v, [Globalization.NumberStyles]'Float, AllowThousands', $script:EeInv, [ref]$d)) { $val = $d } }
+        if ($val -is [string]) { if ($v -eq 'true') { $val = $true } elseif ($v -eq 'false') { $val = $false } }
+        if ($null -ne $vk) { $node.keys[$vk] = $val } else { [void]$node.items.Add($val) }
     }
-    $flatten = $null
-    $flatten = {
-        param($n)
-        if ($n.keys.Count -eq 0) { return @($n.items) }
-        $o = [ordered]@{}
-        foreach ($k in @($n.keys.Keys)) { $v = $n.keys[$k]; if ($v -is [System.Collections.IDictionary] -and $v.Contains('keys') -and $v.Contains('items')) { $o[$k] = & $flatten $v } else { $o[$k] = $v } }
-        return $o
+    # blocks the text left open: closed here, the innermost first
+    while ($stack.Count) {
+        $parent = $stack.Pop(); $nm = $names.Pop()
+        if ($node.keys.Count -eq 0) { $c = $node.items.Count; $parent.keys[$nm] = $(if ($c -eq 0) { $null } elseif ($c -eq 1) { $node.items[0] } else { $node.items.ToArray() }) }
+        else { $parent.keys[$nm] = $node.keys }
+        $node = $parent
     }
-    return (& $flatten $root)
+    if ($root.keys.Count -eq 0) { return $root.items }
+    return $root.keys
 }
 
 function ConvertFrom-PantheonEeConquests {
@@ -820,7 +888,7 @@ function ConvertFrom-PantheonEeConquests {
     # @{ at; kind CT_LAB | CT_HEX; buffs = @(4 codes, in the game's order); suits / pistols / longGuns / melee = @(ids,
     # /StoreItems/ taken out); missions = @(@{ type; faction; deviation }); variables = @(codes) }. Never the name or seed.
     param([string]$Text, [long]$StartMs, [switch]$EveryLine)
-    $out = New-Object System.Collections.ArrayList
+    $out = [System.Collections.ArrayList]::new()
     if (-not $Text) { return @() }
     $rx = [regex]'(?m)^\s*(\d+\.\d+)\s+Script \[Info\]: ConquestSetup\.lua: Selected weapon buffs for player [^\r\n]*?\(seed:[^)\r\n]*\):\s*([A-Za-z ]*?)\s*$'
     $chainRx = [regex]'(?m)^\s*\d+\.\d+\s+Script \[Info\]: ConquestSetup\.lua: Mission Chain:\s*\r?\n((?:\t[^\r\n]*\r?\n?)+)'
@@ -831,7 +899,7 @@ function ConvertFrom-PantheonEeConquests {
         if (-not $c.Success -or ($c.Index - ($m.Index + $m.Length)) -gt 2000) { continue }
         $rec = [ordered]@{ at = ($StartMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)); kind = $null
             buffs = @($m.Groups[2].Value -split '\s+' | Where-Object { $_ -match '^[A-Za-z]+$' }); suits = @(); pistols = @(); longGuns = @(); melee = @(); missions = @(); variables = @() }
-        $missions = New-Object System.Collections.ArrayList
+        $missions = [System.Collections.ArrayList]::new()
         foreach ($line in ($c.Groups[1].Value -split '\r?\n')) {
             $l = $line.Trim(); if (-not $l) { continue }
             $kv = [regex]::Match($l, '^(Conditions|Suit Suggestions|Pistol Suggestions|Long Gun Suggestions|Melee Suggestions|Variables):\s*(.*)$')
@@ -913,17 +981,34 @@ function Read-PantheonEeLogTextKept {
                 $rest = $script:EeUtf8.GetString($more)   # it begins after a line feed: on a character's first byte
                 # (2026-12-18, helper memory) Joined straight into the one new text: a StringBuilder the log's size and then
                 # its copy made two (a 54 MB made-up log: 110 MB each, at every reading). The same characters.
-                $text = [string]::Concat($k.text.Substring(0, $k.cut), $rest)
+                # (2026-12-18, the session-records rework) The text kept usually ends at a line's end: then it is joined as it
+                # is, with no copy of its whole lines first; when a line was still being written, that part goes first.
+                $text = $(if ($k.text.Length -eq $k.cut) { [string]::Concat($k.text, $rest) } else { [string]::Concat($k.text.Substring(0, $k.cut), $rest) })
                 $lastLf = [array]::LastIndexOf($more, [byte]10)
                 $bytes = $(if ($lastLf -ge 0) { $k.bytes + $lastLf + 1 } else { $k.bytes })
                 $keep = @{ bytes = $bytes; head = $k.head; tail = $(if ($bytes -eq $k.bytes) { $k.tail } else { Read-PantheonEeBytes -Stream $fs -At ($bytes - [Math]::Min(4096, $bytes)) -Count ([int][Math]::Min(4096, $bytes)) }) }
                 $script:EeLogStats.part++
             } else {
                 $all = Read-PantheonEeBytes -Stream $fs -At 0 -Count ([int]$len)
-                $sr = New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $all)), $script:EeUtf8)   # as Read-PantheonEeLogText reads it
-                $text = $sr.ReadToEnd()
+                # (2026-12-18, the session-records rework) A log with no byte order mark, or UTF-8's, is decoded in one
+                # step: the text read as Read-PantheonEeLogText's reader reads it (that reader detects the marks), without
+                # its buffer of the same size again. Another mark: that reader, as before. So is a log that ends inside a
+                # character (read while the game wrote it): that reader never finishes its last character, and leaves
+                # those bytes out; told by counting the characters both ways.
+                $utf8 = $true; $text = $null; $off = 0
+                if ($all.Length -ge 3 -and $all[0] -eq 0xEF -and $all[1] -eq 0xBB -and $all[2] -eq 0xBF) { $off = 3 }
+                elseif ($all.Length -ge 2 -and (($all[0] -eq 0xFE -and $all[1] -eq 0xFF) -or ($all[0] -eq 0xFF -and $all[1] -eq 0xFE))) { $utf8 = $false }
+                elseif ($all.Length -ge 4 -and $all[0] -eq 0 -and $all[1] -eq 0 -and $all[2] -eq 0xFE -and $all[3] -eq 0xFF) { $utf8 = $false }
+                if ($utf8 -and $script:EeUtf8.GetDecoder().GetCharCount($all, $off, $all.Length - $off, $false) -eq $script:EeUtf8.GetCharCount($all, $off, $all.Length - $off)) {
+                    $text = $script:EeUtf8.GetString($all, $off, $all.Length - $off)
+                }
+                if ($null -eq $text) {
+                    $sr = New-Object System.IO.StreamReader((New-Object System.IO.MemoryStream(, $all)), $script:EeUtf8)   # as Read-PantheonEeLogText reads it
+                    $text = $sr.ReadToEnd()
+                    $utf8 = ($sr.CurrentEncoding.CodePage -eq 65001)
+                }
                 # Kept only for UTF-8 (a log in another encoding, by its byte order mark, is read whole each time).
-                if ($sr.CurrentEncoding.CodePage -eq 65001) {
+                if ($utf8) {
                     $bytes = [array]::LastIndexOf($all, [byte]10) + 1
                     if ($bytes -gt 0) {
                         $hl = [int][Math]::Min(4096, $bytes); $head = New-Object byte[] $hl; [array]::Copy($all, 0, $head, 0, $hl)
@@ -961,7 +1046,7 @@ function ConvertFrom-PantheonEeTradeItems {
     # private-use characters, or their latin-1 form when read as bytes) are dropped, and a line of only glyphs is
     # no item.
     param([string]$Block)
-    $items = New-Object System.Collections.ArrayList
+    $items = [System.Collections.ArrayList]::new()
     $byKey = @{}
     $plat = [long]0; $credits = [long]0
     foreach ($raw in ($Block -split "`r?`n")) {
@@ -999,7 +1084,7 @@ function ConvertFrom-PantheonEeTradeItems {
 function ConvertFrom-PantheonEeTrades {
     param([string]$Text, [long]$StartMs, [switch]$EveryLine)
     $at = { param([string]$secs) return ($StartMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
-    $trades = New-Object System.Collections.ArrayList
+    $trades = [System.Collections.ArrayList]::new()
     $tradeRx = '(?ms)^\s*(\d+\.\d+)[^\r\n]*?Dialog::CreateOkCancel\(description=Are you sure you want to accept this trade\?\s*You are offering:?(.*?)and will receive from (?<who>[^\r\n]*?) the following:?(.*?),\s*(?:title=[^\r\n,]*?\s*)?leftItem='
     $outRx = [regex]'(?m)^\s*(\d+\.\d+)[^\r\n]*?(The trade was successful|The trade failed|The trade was cancell?ed|accept this trade\?)'
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $tradeRx -EveryLine:$EveryLine)) {
@@ -1009,10 +1094,10 @@ function ConvertFrom-PantheonEeTrades {
         $next = $outRx.Match($Text, $m.Index + $m.Length)
         if ($next.Success -and $next.Groups[2].Value -ne 'accept this trade?') {
             $outcome = $(if ($next.Groups[2].Value -eq 'The trade was successful') { 'done' } elseif ($next.Groups[2].Value -match 'cancel') { 'cancelled' } else { 'failed' })
-            $doneAt = & $at $next.Groups[1].Value
+            $doneAt = $StartMs + [long][Math]::Round([double]::Parse($next.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)
         }
         $who = ($m.Groups['who'].Value -replace '[\uE000-\uF8FF]', '' -replace '\u00EE[\u0080-\u00BF][\u0080-\u00BF]', '').Trim()
-        [void]$trades.Add([ordered]@{ at = (& $at $m.Groups[1].Value); doneAt = $doneAt; outcome = $outcome; with = $(if ($who) { $who } else { $null }); gave = @($gave.items); got = @($got.items); platinumGave = $gave.platinum; platinumGot = $got.platinum; creditsGave = $gave.credits; creditsGot = $got.credits })
+        [void]$trades.Add([ordered]@{ at = ($StartMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)); doneAt = $doneAt; outcome = $outcome; with = $(if ($who) { $who } else { $null }); gave = @($gave.items); got = @($got.items); platinumGave = $gave.platinum; platinumGot = $got.platinum; creditsGave = $gave.credits; creditsGot = $got.credits })
     }
     return @($trades)
 }
@@ -1033,12 +1118,12 @@ function ConvertFrom-PantheonEePurchases {
     # confirming is no purchase. The vendor (`via`) is whichever came last before it: a conversation option (a game
     # path, as /Lotus/Language/CircleOfHell/BrowseCosmetics, or the option's own words, as the Tau vendors write them:
     # "Trade for Fornax Alliance Portau Cards", parser 15) or a shop's list loading (/Lotus/Syndicates/<X>Manifest).
-    $purchases = New-Object System.Collections.ArrayList
+    $purchases = [System.Collections.ArrayList]::new()
     $pRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Conversation option selected: (?<conv>/Lotus/Language/[A-Za-z0-9_/]+|[A-Za-z][A-Za-z0-9 &,.\-]{0,79}(?=\s*$))|Created /Lotus/Interface/(?<vscreen>[A-Za-z]*Vendor)\.swf|PurchaseDialog\.lua: PopulateInfo->(?<pitem>/Lotus/(?:Types/)?StoreItems/[A-Za-z0-9_/]+)|Dialog::CreateOkCancel\(description=Purchase (?<pask>[^\r\n?]{1,80}?) for (?<pcur>[^\r\n?]{1,40}?) x (?<pamt>[0-9,]{1,9})\?|description=/Lotus/Language/Menu/(?<pprog>PurchaseInProgress)|Created /Lotus/Interface/(?<pdone>PurchaseCelebration|DialogWithCards)\.swf|Resloader 0x[0-9A-Fa-f]+ \((?<vman>/Lotus/(?:Syndicates/[A-Za-z0-9_]+Manifest|Types/Game/VendorManifests/[A-Za-z0-9_/]+))\) starting)'
     $conv = $null; $screen = $null; $open = $null; $cards = $null
     $close = { param($o, [string]$How) $o.outcome = $How; [void]$purchases.Add($o) }
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $pRx -EveryLine:$EveryLine)) {
-        $pt = & $at $m.Groups[1].Value
+        $pt = $StartMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         # (s59, parser 15) Another vendor talked to (a conversation option): a purchase window left without confirming was closed without buying (it
         # must not take the next vendor's confirmation, seen 2026-12-09 at the Tau vendors).
         if ($m.Groups['conv'].Success) { $conv = [string]$m.Groups['conv'].Value; $cards = $null; if ($open -and -not $open.confirmedAt) { $open = $null }; continue }
@@ -1084,8 +1169,8 @@ function ConvertFrom-PantheonEeLog {
     # world, Duviri, quest, mission). Identity lines written just before a load ("Mission name: X (Planet)",
     # "Host loading {...name...}") belong to the next activity; lines just after ("for mission MT_X with
     # location N", "HMSG_JOIN location=H", mission state, screens used) belong to the current one.
-    $refreshes = New-Object System.Collections.ArrayList
-    $activities = New-Object System.Collections.ArrayList
+    $refreshes = [System.Collections.ArrayList]::new()
+    $activities = [System.Collections.ArrayList]::new()
     $cur = $null
     $pending = @{ name = $null; planet = $null; node = $null; info = $null; sp = @(); mode = $null; alertNode = $false; side = $null; quest = $null; joined = $false; hosted = $false }
     $lastT = $startMs
@@ -1096,7 +1181,7 @@ function ConvertFrom-PantheonEeLog {
     # (parser 21) For a drive, which begins in a hub: the mission level the stay loaded last (the drive's road), a
     # squad member's settings that wait for the drive's own line, the drive the player is on, and every drive of the log.
     $road = $null; $held = $null; $drive = $null; $lastLoad = $null
-    $drives = New-Object System.Collections.ArrayList
+    $drives = [System.Collections.ArrayList]::new()
     $noPick = @{ side = $null; alertNode = $false; hosted = $false }
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
     # Rustgarden (FORNAX) (FornaxJunkyardHub2)"), for a hub reached by a Ringway ride, which names nothing.
@@ -1125,9 +1210,12 @@ function ConvertFrom-PantheonEeLog {
             if ($info.Contains('tier')) { $c.tier = $info['tier'] }
             # Missions don't write a faction (hubs do); the enemy spec names it (e.g. ForestGrineerSquadOne).
             if (-not $c.faction) {
-                $spec = (@('enemySpec', 'extraEnemySpec', 'vipAgent') | Where-Object { $info.Contains($_) } | ForEach-Object { [string]$info[$_] }) -join ' '
+                # (2026-12-18) A loop, not two cmdlets in a pipeline; the culture read in place of Get-Culture's.
+                $specParts = [System.Collections.ArrayList]::new()
+                foreach ($sk in @('enemySpec', 'extraEnemySpec', 'vipAgent')) { if ($info.Contains($sk)) { [void]$specParts.Add([string]$info[$sk]) } }
+                $spec = $specParts.ToArray() -join ' '
                 $fm = [regex]::Match($spec, '(?i)(Grineer|Corpus|Infested|Corrupted|Orokin|Sentient|Narmer|Murmur|Scaldra|Techrot|Anarch)')
-                if ($fm.Success) { $c.faction = (Get-Culture).TextInfo.ToTitleCase($fm.Groups[1].Value.ToLowerInvariant()) }
+                if ($fm.Success) { $c.faction = [Globalization.CultureInfo]::CurrentCulture.TextInfo.ToTitleCase($fm.Groups[1].Value.ToLowerInvariant()) }
             }
             $mr = $(if ($info.Contains('missionReward') -and $info['missionReward'] -is [System.Collections.IDictionary]) { $info['missionReward'] } else { $null })
             if ($mr -and $mr.Contains('randomizedItems')) { $c.rewardDeck = [string]$mr['randomizedItems'] }
@@ -1135,7 +1223,7 @@ function ConvertFrom-PantheonEeLog {
             # missionReward={ credits=10000 countedItems={ ItemCount=200000 ItemType=/Lotus/.../Kuva } }.
             # The first item reward EE.log gives; random drops are still not written.
             if ($mr -and ($mr.Contains('credits') -or $mr.Contains('countedItems') -or $mr.Contains('items'))) {
-                $fixedItems = New-Object System.Collections.ArrayList
+                $fixedItems = [System.Collections.ArrayList]::new()
                 foreach ($key in 'countedItems', 'items') {
                     if (-not $mr.Contains($key)) { continue }
                     $v = $mr[$key]
@@ -1215,7 +1303,7 @@ function ConvertFrom-PantheonEeLog {
         if ($c.Contains('joinedInProgress')) { $c.Remove('joinedInProgress') }
     }
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine)) {
-        $t = & $at $m.Groups[1].Value
+        $t = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         $lastT = $t
         if ($m.Groups['level'].Success) {
             $lvl = $m.Groups['level'].Value
@@ -1232,7 +1320,7 @@ function ConvertFrom-PantheonEeLog {
             # open world or the dry dock is a place of its own too, when the family of place changes. A star-chart
             # mission is only left that way once it has ended (an outcome or SS_ENDED), so a mission tile that
             # happens to be named like a hub never splits a running mission.
-            $fam = Get-PantheonEePlaceFamily -Level $lvl
+            $fam = $null; if (-not $script:EeFamilyOf.TryGetValue($lvl, [ref]$fam)) { $fam = Get-PantheonEePlaceFamily -Level $lvl; if ($script:EeFamilyOf.Count -gt 20000) { $script:EeFamilyOf.Clear() }; $script:EeFamilyOf[$lvl] = $fam }
             $moves = $cur -and @('hub', 'drydock', 'openworld') -contains $fam -and $fam -ne $cur.family -and ($cur.family -ne 'mission' -or $cur.ended)
             $goes = (-not $cur) -or $pending.name -or $pending.node -or ($fam -eq 'ship') -or ($fam -eq 'dojo') -or $moves
             if (-not $goes) {
@@ -1243,7 +1331,8 @@ function ConvertFrom-PantheonEeLog {
                 continue
             }
             $leftPlace = $cur
-            & $close $cur $t
+            # ($close's steps, in place: a level load that starts a place is the commonest close)
+            if ($cur) { if ($cur.missionStartedAt) { $cur.inMissionMs += ($t - $cur.missionStartedAt); $cur.missionStartedAt = $null }; $cur.endedAt = $t; $cur.durationMs = $t - $cur.startedAt }
             # The mission just left may still have its results to come (they are written on the end screen, which
             # can show after the next place has loaded): they go to it for a while yet.
             if ($cur -and $awaiting -and [object]::ReferenceEquals($cur, $awaiting)) { $awaitingUntil = $t + $script:EeResultsGraceMs }
@@ -1537,7 +1626,12 @@ function ConvertFrom-PantheonEeLog {
             # What was used: each loadout slot's item (by its inventory id) and the XP it earned this mission.
             # A slot written twice (the end screen shown again) is kept once, with the last figure.
             $slot = $m.Groups['slot'].Value; $wid = $m.Groups['wid'].Value.ToLowerInvariant()
-            $res.used = @(@($res.used | Where-Object { -not ($_.slot -eq $slot -and $_.itemId -eq $wid) }) + @([ordered]@{ slot = $slot; itemId = $wid; xp = [long]$m.Groups['wxp'].Value }))
+            # (2026-12-18) The list rebuilt with a loop, not a filter (a cmdlet: about 50 KB made for each slot): the same
+            # entries in the same order.
+            $keepUsed = [System.Collections.ArrayList]::new()
+            foreach ($u in @($res.used)) { if (-not ($u.slot -eq $slot -and $u.itemId -eq $wid)) { [void]$keepUsed.Add($u) } }
+            [void]$keepUsed.Add([ordered]@{ slot = $slot; itemId = $wid; xp = [long]$m.Groups['wxp'].Value })
+            $res.used = $keepUsed.ToArray()
             $res.resultLines++
             continue
         }
@@ -1644,7 +1738,10 @@ function ConvertFrom-PantheonEeLog {
             continue
         }
         if ($m.Groups['iface'].Success) {
-            $leaf = Split-Path $m.Groups['iface'].Value -Leaf
+            # (2026-12-18) The last part of the screen's path, cut out in place (Split-Path is a cmdlet: about 50 KB made
+            # for each screen); a path of only slashes still goes to Split-Path, which reads it otherwise.
+            $iv = $m.Groups['iface'].Value; $tv = $iv.TrimEnd([char]'/')
+            $leaf = $(if ($tv.Length -gt 0) { $tv.Substring($tv.LastIndexOf([char]'/') + 1) } else { Split-Path $iv -Leaf })
             if ($cur.screens.ContainsKey($leaf)) { $cur.screens[$leaf]++ } else { $cur.screens[$leaf] = 1 }
         }
     }
@@ -1657,7 +1754,11 @@ function ConvertFrom-PantheonEeLog {
         # (parser 22) A Nightwalk is not Steel Path (the owner's word), though the game names it " - THE STEEL PATH" when
         # the star chart is on the Steel Path: it has no level aura, and its enemies' levels are a normal mission's.
         if ($a.kind -eq 'nightwalk') { $a.steelPath = $false; $a.steelPathEvidence = @(); if ($a.mode -eq 'THE STEEL PATH') { $a.mode = $null } }
-        $a.screens = @($a.screens.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { [ordered]@{ name = $_.Key; count = [int]$_.Value } })
+        # (2026-12-18) Most places have no screen or one: no pipeline for them (three cmdlets, about 150 KB made).
+        $sc = $a.screens.Count
+        if ($sc -eq 0) { $a.screens = @() }
+        elseif ($sc -eq 1) { foreach ($e in $a.screens.GetEnumerator()) { $a.screens = @([ordered]@{ name = $e.Key; count = [int]$e.Value }) } }
+        else { $a.screens = @($a.screens.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { [ordered]@{ name = $_.Key; count = [int]$_.Value } }) }
         $a.Remove('missionStartedAt')
         if ($a.objective -and $a.objective.kind -eq 'defense') {
             $sum = 0; foreach ($v in $a.objective.waveTotals.Values) { $sum += [int]$v }
@@ -1700,9 +1801,9 @@ function ConvertFrom-PantheonEeLog {
 
     # (s59, plan 43) The Descendia's checkpoints: when, the floor, and whether the run it belongs to (the last
     # MT_DESCENT mission started before it) was on the Steel Path. The line's other two numbers are kept as written [?].
-    $checkpoints = New-Object System.Collections.ArrayList
+    $checkpoints = [System.Collections.ArrayList]::new()
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern '(?m)^\s*(\d+\.\d+)[^\r\n]*?CommitInventoryCheckpointToDB\((\d+), *(\d+), *(\d+)\)' -EveryLine:$EveryLine)) {
-        $cpAt = & $at $m.Groups[1].Value
+        $cpAt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         $run = $null
         foreach ($a in $activities) { if ($a['missionType'] -eq 'MT_DESCENT' -and $null -ne $a['startedAt'] -and [long]$a['startedAt'] -le $cpAt) { $run = $a } }
         [void]$checkpoints.Add([ordered]@{ at = $cpAt; floor = [int]$m.Groups[3].Value; a = [int]$m.Groups[2].Value; c = [int]$m.Groups[4].Value
@@ -1715,13 +1816,13 @@ function ConvertFrom-PantheonEeLog {
     # startedAt, rounds: [{ name ("ROUND 1", "FINAL ROUND"), startedAt, endedAt, bosses }], completeAt }, completedAt }.
     # A Prime is kept with the objective that was running when it came in (TMW) or with its finale round (Boss).
     # Each run is then laid on the mission it happened in (`tau` on the activity).
-    $recallRuns = New-Object System.Collections.ArrayList
+    $recallRuns = [System.Collections.ArrayList]::new()
     $run = $null; $obj = $null; $round = $null
     $tauRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:TauBattleMission\.lua: (?<tauinit>MasterInit)!|TauBattleMission\.lua: ModeState = (?<taustate>[A-Z_]+) \(TauMission\)|TauBattleMission\.lua: Objective started: (?<tauobj>/[A-Za-z0-9_/]+)|TauBattleMission\.lua: (?<taudone>Objective Complete)|TauBattleMission\.lua: NetVar FocusUpgradesRewarded set to (?<taufocus>\d+)|TauBattleMission\.lua: Added focus upgrade (?<tauupg>/Lotus/Upgrades/Tau/[A-Za-z0-9_]+) to |TauBattleMissionFinale, selected boss battle tag: (?<taufin>[A-Za-z0-9_]+)|(?<tauarenas>[A-Za-z]+)ArenaScript\.lua: New Arena State: +(?<tauarena>[A-Z0-9][A-Z0-9 ]*[A-Z0-9])|OnAgentCreated /Npc/(?<tauprime>[A-Za-z]+Prime)(?<tauprimek>TMW|Boss)Agent\d+)'
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $tauRx -EveryLine:$EveryLine)) {
-        $tt = & $at $m.Groups[1].Value
+        $tt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         if ($m.Groups['tauinit'].Success) {
-            $run = [ordered]@{ at = $tt; timerStartAt = $null; timerEndAt = $null; objectives = (New-Object System.Collections.ArrayList); primeFights = (New-Object System.Collections.ArrayList)
+            $run = [ordered]@{ at = $tt; timerStartAt = $null; timerEndAt = $null; objectives = ([System.Collections.ArrayList]::new()); primeFights = ([System.Collections.ArrayList]::new())
                 focusUpgrades = 0; upgrade = $null; finale = $null; completedAt = $null }
             [void]$recallRuns.Add($run); $obj = $null; $round = $null; continue
         }
@@ -1737,17 +1838,17 @@ function ConvertFrom-PantheonEeLog {
         }
         if ($m.Groups['tauobj'].Success) {
             $kind = (($m.Groups['tauobj'].Value -split '/')[-1]) -replace '\d+$', '' -replace 'Objective$', ''
-            $obj = [ordered]@{ kind = $kind; startedAt = $tt; doneAt = $null; primes = (New-Object System.Collections.ArrayList) }
+            $obj = [ordered]@{ kind = $kind; startedAt = $tt; doneAt = $null; primes = ([System.Collections.ArrayList]::new()) }
             [void]$run.objectives.Add($obj); continue
         }
         if ($m.Groups['taudone'].Success) { if ($obj -and -not $obj.doneAt) { $obj.doneAt = $tt }; continue }
         if ($m.Groups['taufocus'].Success) { $run.focusUpgrades = [Math]::Max([int]$run.focusUpgrades, [int]$m.Groups['taufocus'].Value); continue }
         if ($m.Groups['tauupg'].Success) { if (-not $run.upgrade) { $run.upgrade = [string]$m.Groups['tauupg'].Value }; continue }
-        if ($m.Groups['taufin'].Success) { $run.finale = [ordered]@{ tag = [string]$m.Groups['taufin'].Value; startedAt = $tt; rounds = (New-Object System.Collections.ArrayList); completeAt = $null }; continue }
+        if ($m.Groups['taufin'].Success) { $run.finale = [ordered]@{ tag = [string]$m.Groups['taufin'].Value; startedAt = $tt; rounds = ([System.Collections.ArrayList]::new()); completeAt = $null }; continue }
         if ($m.Groups['tauarena'].Success) {
-            if (-not $run.finale) { $run.finale = [ordered]@{ tag = $null; startedAt = $tt; rounds = (New-Object System.Collections.ArrayList); completeAt = $null } }
+            if (-not $run.finale) { $run.finale = [ordered]@{ tag = $null; startedAt = $tt; rounds = ([System.Collections.ArrayList]::new()); completeAt = $null } }
             $st = $m.Groups['tauarena'].Value
-            if ($st -match '^((?:FINAL )?ROUND(?: \d+)?) STARTING$') { $round = [ordered]@{ name = $matches[1]; startedAt = $tt; endedAt = $null; bosses = (New-Object System.Collections.ArrayList) }; [void]$run.finale.rounds.Add($round) }
+            if ($st -match '^((?:FINAL )?ROUND(?: \d+)?) STARTING$') { $round = [ordered]@{ name = $matches[1]; startedAt = $tt; endedAt = $null; bosses = ([System.Collections.ArrayList]::new()) }; [void]$run.finale.rounds.Add($round) }
             elseif ($st -match ' ENDING$') { if ($round) { $round.endedAt = $tt } }
             elseif ($st -eq 'ENCOUNTER COMPLETE') { $run.finale.completeAt = $tt; $round = $null }
             continue
@@ -1773,13 +1874,13 @@ function ConvertFrom-PantheonEeLog {
     # doneAt, status ('succeeded', 'failed' or the game's ES_ word), bonus (true/false), standing (the running total
     # after it) }], standing (the last) }. Each is laid on the mission it was played in (`jobs` on the activity: an
     # open-world visit can hold more than one bounty).
-    $bounties = New-Object System.Collections.ArrayList
+    $bounties = [System.Collections.ArrayList]::new()
     # The bounty's total is the standing line after its mission's end (or its last stage's): a later mission's own
     # standing lines must not change it (0.1.34 let an Archon Hunt played after a bounty overwrite its total).
     $job = $null; $stage = $null; $chosen = $null; $ending = $false; $ended = $false
     $jobRx = '(?m)^\s*(\d+\.\d+)[^\r\n]*?(?:Active jobId set to (?<jobid>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+)|EidolonMissions\.lua - Starting job (?<jobname>[^\r\n]+?)\s*$|EidolonMissions\.lua -- (?<jobstage>/Lotus/Types/Gameplay/[A-Za-z0-9_/]+) Job primed|ENCMGR: Encounter (?<jobenc>/Lotus/Types/Gameplay/[A-Za-z0-9_/]*Dynamic[A-Za-z0-9_]*) started at [^\r\n]*parent hint|ENCMGR: PrimedMission status change on hint \S+ to status (?<jobst>ES_[A-Z_]+)|QualifiedForBountyBonus = (?<jobbonus>true|false)|SyndicateXP base for mission: (?<synd>\d+)|EndOfMatch\.lua: Mission (?<outcome>Succeeded|Failed|Aborted))'
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $jobRx -EveryLine:$EveryLine)) {
-        $jt = & $at $m.Groups[1].Value
+        $jt = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         if ($m.Groups['jobid'].Success) {
             $id = [string]$m.Groups['jobid'].Value
             $chosen = [ordered]@{ job = $id; tier = $null; hub = $null }
@@ -1790,7 +1891,7 @@ function ConvertFrom-PantheonEeLog {
             $syn = $null
             if ($chosen -and $chosen.job -match '/Jobs/([A-Za-z0-9_]+)/') { $syn = $matches[1] }
             $job = [ordered]@{ at = $jt; name = ([string]$m.Groups['jobname'].Value).Trim(); job = $(if ($chosen) { $chosen.job } else { $null }); syndicate = $syn
-                tier = $(if ($chosen) { $chosen.tier } else { $null }); hub = $(if ($chosen) { $chosen.hub } else { $null }); stages = (New-Object System.Collections.ArrayList); standing = $null }
+                tier = $(if ($chosen) { $chosen.tier } else { $null }); hub = $(if ($chosen) { $chosen.hub } else { $null }); stages = ([System.Collections.ArrayList]::new()); standing = $null }
             [void]$bounties.Add($job); $stage = $null; $ending = $false; $ended = $false; continue
         }
         if (-not $job) { continue }
@@ -1822,7 +1923,7 @@ function ConvertFrom-PantheonEeLog {
         $hit = $null
         foreach ($a in $activities) { if ($a['missionType'] -and $a['missionType'] -ne 'MT_PVP' -and $null -ne $a['startedAt'] -and [long]$a['startedAt'] -le [long]$b.at + 60000) { $hit = $a } }
         if ($hit) {
-            if (-not $hit.Contains('jobs') -or -not $hit['jobs']) { $hit['jobs'] = (New-Object System.Collections.ArrayList) }
+            if (-not $hit.Contains('jobs') -or -not $hit['jobs']) { $hit['jobs'] = ([System.Collections.ArrayList]::new()) }
             [void]$hit['jobs'].Add($b)
         }
     }
@@ -1840,13 +1941,32 @@ function ConvertFrom-PantheonEeLog {
 # (FornaxJunkyardHub2)" (the owner's logs, 2026-12-08/09). A hub is named so only when it is picked on the star chart,
 # and DE's ExportRegions has no Tau hubs, so a stay reached after a mission or a Ringway ride is named from here when
 # the log itself does not name it.
-$script:EeHubNames = @{ FornaxDocksHub1 = @('Manifold 90-BF', 'FORNAX'); FornaxJunkyardHub2 = @('Elder Rustgarden', 'FORNAX'); FornaxCasinoHub = @('Lastbloom Lounge', 'FORNAX'); PeritaHub = @('World-Seeder Oasis', 'Perita') }
+# (2026-12-18, the session-records rework) The names come from Pantheon's curated table, app\data\labels.json, the one
+# the page and the live reader name places from (each name there has its public source); only the planet, as the log
+# writes it in a hub's "Cached mission name" line, is kept here. When the table cannot be read, no hub is named from
+# here (the log's own names still are). Natahgasa's hub (PraghasaHUB3, Update 45) is written "(Fornax)" in its line
+# (pantheon-notes design/vendor-natahgasa.md).
+function Get-PantheonEeHubLabel {
+    param($Names, [string]$Code)
+    if ($Names -and $Names.PSObject.Properties[$Code] -and $Names.$Code.name) { return [string]$Names.$Code.name }
+    return $null
+}
+$script:EeHubNames = @{}
+try {
+    $eeLabels = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\app\data\labels.json'), [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json).names
+    $script:EeHubNames = @{ FornaxDocksHub1 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxDocksHub1'), 'FORNAX'); FornaxJunkyardHub2 = @((Get-PantheonEeHubLabel $eeLabels 'FornaxJunkyardHub2'), 'FORNAX'); FornaxCasinoHub = @((Get-PantheonEeHubLabel $eeLabels 'FornaxCasinoHub'), 'FORNAX'); PeritaHub = @((Get-PantheonEeHubLabel $eeLabels 'PeritaHub'), 'Perita'); PraghasaHUB3 = @((Get-PantheonEeHubLabel $eeLabels 'PraghasaHUB3'), 'Fornax') }
+    foreach ($k in @($script:EeHubNames.Keys)) { if (-not $script:EeHubNames[$k][0]) { $script:EeHubNames.Remove($k) } }
+} catch { $script:EeHubNames = @{} }
+Remove-Variable -Name eeLabels -Scope Script -ErrorAction SilentlyContinue
 $script:EeParserVersion = 23         # 23 (2026-12-18): a squad member's "Client finished loading" is a level load (a joined mission was time on the ship). 22 (2026-12-18): a Nightwalk (MT_NIGHT_WALK) is a kind of its own and not Steel Path. 21 (2026-12-15): a mission started from a hub gets its settings ("Host entering plains": Steel Path, faction, enemy levels), a drive on the Ringway is a mission of its own named after its two hubs, standing is the last figure written, and a mission whose start was not read has no Steel Path answer. 20 (2026-12-12): Defense names and levels (enemyInfo), allied Lich, Kuva siphons. 19: a lettered type keeps its letter (the Hokra brothers), Primes counted. 18: every creature a mission makes, by type (enemies). 17 (s59): a Defense half wave ("Starting wave 2.5", Perita) counts its enemies; a Tau hub is named when the log does not name it ($script:EeHubNames), and a hub stay keeps no MT_PVP; 16 (s59): a Ringway ride between Fornax hubs ends the stay, and each hub gets its own; 15 (s59): store items under /Lotus/Types/StoreItems/ seen, and a purchase window closed without buying no longer takes the next vendor's purchase; 14 (s59): a bounty's total standing no longer taken from a later mission; 13 (s59): the bounties, stage by stage; 12 (s59): the player's name no longer overwritten by a Recall's Primes (0.1.32 saved such sessions under a Prime's name, so they matched no account); 11 (s59): the Recalls' objectives, Primes and finale; 10 (s59): pack counts and the priced purchase question; 9 (s59): purchases from vendors; 8 (s59, plan 43): the Descendia's checkpoints; 7 (s58): the Archimedea setup (conquests); 1: before the five layers (2026-11-24); 3: a hub reached without a level load; 4 (s58): objectives, rewards committed, extraction; 5 (s58): endless rewards and rotations, Void Cascade, fissures, lost conduits, the Arbitration bonus; 6 (s58): Disruption conduits held per round; a saved session older than this is read again
 $script:EeResultsGraceMs = 180000   # results written up to 3 minutes after leaving a mission still belong to it
 $script:EeMissionKinds = @('mission', 'open world', 'railjack', 'duviri', 'quest', 'nightwalk')
 $script:EeHubLevelRx = '/Hub/|HUB|Hub\.level|LabHub|(?i)/[A-Za-z]*Hub/'
 $script:EeNotHubLevelRx = '(?i)/Hub/Prefabs/|SolarMap'   # the orbiter's dioramas and star chart load from /Levels/Hub/
 
+# (2026-12-18, the session-records rework) Each level's family, by its name as written: a log loads the same levels
+# again and again, and each reading reads them all again.
+$script:EeFamilyOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
 function Get-PantheonEePlaceFamily {
     # Layer 1: the family of place a level belongs to (ship, dojo, drydock, hub, openworld, mission). A change of
     # family away from a finished mission is a new place, even with no mission name written before it.
@@ -1865,6 +1985,19 @@ function Test-PantheonEeMissionEvidence {
     # "for mission MT_X" line (hubs write MT_PVP there: not evidence), or end-of-mission results.
     param($Activity)
     $a = $Activity
+    if ($a -is [System.Collections.Specialized.OrderedDictionary] -or $a -is [hashtable]) {
+        # (2026-12-18, the session-records rework) The parser's own places: the same steps, each field read from the
+        # dictionary in place (Get-PantheonEeField, and a filter, cost a call each: about 30 KB made, for every place).
+        $v = $null; if ($a.Contains('missionType')) { $v = $a['missionType'] }
+        $types = @([string]$v)
+        $info = $null; if ($a.Contains('info')) { $info = $a['info'] }
+        if ($info -is [System.Collections.IDictionary] -and $info.Contains('missionType')) { $types += [string]$info['missionType'] }
+        foreach ($t in $types) { if ($t -match '^MT_\w+$' -and $t -ne 'MT_PVP') { return $true } }
+        $v = $null; if ($a.Contains('outcome')) { $v = $a['outcome'] }; if ($v) { return $true }
+        $v = $null; if ($a.Contains('creditsReward')) { $v = $a['creditsReward'] }; if ($null -ne $v) { return $true }
+        if ($a.Contains('used')) { foreach ($u in $a['used']) { if ($u) { return $true } } }
+        return $false
+    }
     $types = @([string](Get-PantheonEeField $a 'missionType'))
     $info = Get-PantheonEeField $a 'info'
     if ($info -is [System.Collections.IDictionary] -and $info.Contains('missionType')) { $types += [string]$info['missionType'] }
@@ -1890,14 +2023,20 @@ function Repair-PantheonEeActivities {
     param($Activities, [long]$LogEndedAt = 0)
     $list = @($Activities)
     foreach ($a in $list) { if (-not $a.Contains('checks')) { $a.checks = @() } }
-    $isMission = { param($x) $script:EeMissionKinds -contains $x.kind }
-    $hasResults = { param($x) [bool]($x.outcome -or $null -ne $x.creditsReward -or $null -ne $x.standingXp -or @($x.used | Where-Object { $_ }).Count -or $null -ne (Get-PantheonEeField $x 'rewardsGiven')) }
+    # (2026-12-18, the session-records rework) "Is a mission" and "has results" are read in place, not by script
+    # blocks called for every place (a call is about 30 KB made, a filter more): the same tests.
+    #   a mission:    $script:EeMissionKinds -contains $x.kind
+    #   has results:  an outcome, credits, standing, a gear entry that is something, or rewards given (true or false)
     for ($i = 0; $i -lt $list.Count; $i++) {
         $a = $list[$i]
-        if ((& $isMission $a) -or -not (& $hasResults $a)) { continue }
+        if ($script:EeMissionKinds -contains $a.kind) { continue }
+        $res = [bool]($a.outcome -or $null -ne $a.creditsReward -or $null -ne $a.standingXp)
+        if (-not $res) { foreach ($u in $a.used) { if ($u) { $res = $true; break } } }
+        if (-not $res -and $a.Contains('rewardsGiven') -and $null -ne $a['rewardsGiven']) { $res = $true }
+        if (-not $res) { continue }
         # Results on the orbiter, a hub or a dojo: they are the last mission's (its end screen).
         $target = $null
-        for ($j = $i - 1; $j -ge 0; $j--) { if (& $isMission $list[$j]) { $target = $list[$j]; break } }
+        for ($j = $i - 1; $j -ge 0; $j--) { if ($script:EeMissionKinds -contains $list[$j].kind) { $target = $list[$j]; break } }
         if ($target -and -not (Test-PantheonEeMissionEvidenceOwn $a)) {
             # Fill what the mission lacks; what it already has wins (the place's copy is the end screen again).
             $moved = $false
@@ -1914,21 +2053,25 @@ function Repair-PantheonEeActivities {
         }
     }
     foreach ($a in $list) {
-        if ((& $isMission $a) -or -not (Test-PantheonEeMissionEvidence $a)) { continue }
+        if (($script:EeMissionKinds -contains $a.kind) -or -not (Test-PantheonEeMissionEvidence $a)) { continue }
         $was = $a.kind
         $a.kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence $true
-        if (& $isMission $a) { Add-PantheonEeCheck $a 'kind-from-evidence' 'corrected' ('Read as a ' + $was + ' at first; its own mission settings or results make it a ' + $a.kind + '.') }
+        if ($script:EeMissionKinds -contains $a.kind) { Add-PantheonEeCheck $a 'kind-from-evidence' 'corrected' ('Read as a ' + $was + ' at first; its own mission settings or results make it a ' + $a.kind + '.') }
         else { Add-PantheonEeCheck $a 'kind-from-evidence' 'doubt' ('A ' + $a.kind + ' with a mission''s settings or results.') }
     }
     foreach ($a in $list) {
-        if (-not (& $isMission $a) -or -not $a.node -or [string]$a.node -match '^[A-Za-z]+\d*$') { continue }
+        if (-not ($script:EeMissionKinds -contains $a.kind) -or -not $a.node -or [string]$a.node -match '^[A-Za-z]+\d*$') { continue }
         $loc = $(if ($a.info -is [System.Collections.IDictionary] -and $a.info.Contains('location')) { [string]$a.info['location'] } else { '' })
         if ($loc -match '^[A-Za-z]+\d*$') { $old = $a.node; $a.node = $loc; Add-PantheonEeCheck $a 'node' 'corrected' ('Node "' + $old + '" taken from its settings as ' + $loc + '.') }
         else { Add-PantheonEeCheck $a 'node' 'doubt' ('Node "' + $a.node + '" is not one the star chart knows.') }
     }
     for ($i = 0; $i -lt $list.Count - 1; $i++) {
         $a = $list[$i]
-        if (-not (& $isMission $a) -or (& $hasResults $a) -or -not ($a.inMissionMs -gt 0)) { continue }
+        if (-not ($script:EeMissionKinds -contains $a.kind) -or -not ($a.inMissionMs -gt 0)) { continue }
+        $res = [bool]($a.outcome -or $null -ne $a.creditsReward -or $null -ne $a.standingXp)
+        if (-not $res) { foreach ($u in $a.used) { if ($u) { $res = $true; break } } }
+        if (-not $res -and $a.Contains('rewardsGiven') -and $null -ne $a['rewardsGiven']) { $res = $true }
+        if ($res) { continue }
         Add-PantheonEeCheck $a 'no-result' 'doubt' 'The log went on past this mission without any result for it (no outcome, credits or XP).'
     }
     $c = 0; $d = 0
@@ -1939,6 +2082,15 @@ function Repair-PantheonEeActivities {
 function Test-PantheonEeMissionEvidenceOwn {
     # A mission type of its own (settings or "for mission MT_X", not MT_PVP): results alone don't count here.
     param($Activity)
+    if ($Activity -is [System.Collections.Specialized.OrderedDictionary] -or $Activity -is [hashtable]) {
+        # (2026-12-18) The parser's own places: the fields read in place, as in Test-PantheonEeMissionEvidence.
+        $v = $null; if ($Activity.Contains('missionType')) { $v = $Activity['missionType'] }
+        $types = @([string]$v)
+        $info = $null; if ($Activity.Contains('info')) { $info = $Activity['info'] }
+        if ($info -is [System.Collections.IDictionary] -and $info.Contains('missionType')) { $types += [string]$info['missionType'] }
+        foreach ($t in $types) { if ($t -match '^MT_\w+$' -and $t -ne 'MT_PVP') { return $true } }
+        return $false
+    }
     $types = @([string](Get-PantheonEeField $Activity 'missionType'))
     $info = Get-PantheonEeField $Activity 'info'
     if ($info -is [System.Collections.IDictionary] -and $info.Contains('missionType')) { $types += [string]$info['missionType'] }
@@ -1979,9 +2131,8 @@ function Get-PantheonEeInfoBlockText {
     $s = $script:EeInfoStartRx.Match($Text, $From)
     if (-not $s.Success) { return (ConvertFrom-PantheonEeJsonInfo -Text $Text -From $From) }   # (parser 23) a squad member's JSON, in the host's form
     $open = $Text.LastIndexOf('info={', $s.Index + $s.Length)
-    $j = $s.Index + $s.Length; $depth = 1
-    while ($j -lt $Text.Length -and $depth -gt 0) { $c = $Text[$j]; if ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }; $j++ }
-    if ($depth -ne 0 -or $open -lt 0) { return '' }
+    $j = Get-PantheonEeBlockEnd -Text $Text -From ($s.Index + $s.Length)
+    if ($j -lt 0 -or $open -lt 0) { return '' }
     return $Text.Substring($open, $j - $open)
 }
 
@@ -1996,7 +2147,7 @@ function Get-PantheonEeEvidence {
     if (-not $Text) { return '' }
     $start = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: [A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}\]')
     if (-not $start.Success) { return '' }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append('0.000 Sys [Diag]: ').Append($start.Value).Append("`n")
     $b = [regex]::Match($Text, 'Build Label: (\S+)'); if ($b.Success) { [void]$sb.Append('0.001 Sys [Info]: Build Label: ').Append($b.Groups[1].Value).Append("`n") }
     foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $script:EeLineRx -EveryLine:$EveryLine)) {
@@ -2106,7 +2257,7 @@ function Set-PantheonMissionCheck {
     # (2026-12-18) The other checks kept by a loop, not a pipeline: it runs twice for every mission of the ledger at
     # each working-out.
     param($Mission, [string]$Rule, [string]$Action = '', [string]$Text = '')
-    $others = New-Object System.Collections.ArrayList
+    $others = [System.Collections.ArrayList]::new()
     foreach ($c in @(Get-PantheonEeField $Mission 'checks')) { if ($c -and $c.rule -ne $Rule) { [void]$others.Add($c) } }
     $list = $others.ToArray()
     if ($Action) { $list += [pscustomobject]@{ rule = $Rule; action = $Action; text = $Text } }
@@ -2124,7 +2275,7 @@ function Test-PantheonMissionCredits {
         $conf = [string](Get-PantheonEeField $m 'confidence'); $snap = Get-PantheonEeField $m 'snapshots'
         if (@('full', 'shared-window') -notcontains $conf -or -not $snap) { continue }
         $k = [string]$snap.before + '|' + [string]$snap.after
-        if (-not $byWindow.ContainsKey($k)) { $byWindow[$k] = New-Object System.Collections.ArrayList }
+        if (-not $byWindow.ContainsKey($k)) { $byWindow[$k] = [System.Collections.ArrayList]::new() }
         [void]$byWindow[$k].Add($m)
     }
     foreach ($k in @($byWindow.Keys)) {
@@ -2215,7 +2366,7 @@ function Update-PantheonEeReread {
     # (2026-12-18, wave C) Which sessions an older parser read, first: a file known to be read by today's parser (by the
     # mark of its bytes, Set-PantheonEeSessionCurrent) is not taken apart again. Until that day every reading of the log
     # took every kept session file apart twice (fifty files, about 16 MB) to find none to read again.
-    $todo = New-Object System.Collections.ArrayList
+    $todo = [System.Collections.ArrayList]::new()
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })) {
         $mark = Get-PantheonEeFileMark -Path $f.FullName
         if ($mark -and $script:EeSessionCurrent[$f.FullName] -ceq $mark) { continue }
@@ -2292,7 +2443,7 @@ function Get-PantheonEeSessions {
     param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly)
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
-    $out = New-Object System.Collections.ArrayList
+    $out = [System.Collections.ArrayList]::new()
     $seen = @{}
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
         if ($null -ne $Told) {
@@ -2332,7 +2483,7 @@ function Get-PantheonEeSessionsStamp {
     # each file Get-PantheonEeSessions would read. With -Key also the list of accounts and the account's own name
     # file, which Get-PantheonEeSessionsForAccount goes by. The same text: the same sessions.
     param($Settings, [string]$Key = '', [int]$Limit = 50)
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (Test-Path -LiteralPath $dir) {
         foreach ($f in @((New-Object IO.DirectoryInfo $dir).GetFiles('*.json') | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
@@ -2687,7 +2838,7 @@ function Get-PantheonSnapshotTimeline {
     $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName })
     $from = 0
     for ($i = 0; $i -lt $files.Count; $i++) { if ([long]$files[$i].BaseName -lt $SinceMs) { $from = $i } else { break } }
-    $out = New-Object System.Collections.ArrayList
+    $out = [System.Collections.ArrayList]::new()
     $fromHas = $false
     for ($i = $from; $i -lt $files.Count; $i++) {
         $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly
@@ -2705,7 +2856,7 @@ function Get-PantheonSnapshotTimeline {
     }
     elseif ($from -gt 0 -and -not $fromHas) {
         for ($j = $from - 1; $j -ge 0; $j--) {
-            $one = New-Object System.Collections.ArrayList
+            $one = [System.Collections.ArrayList]::new()
             [void](Read-PantheonJsonFile -Path $files[$j].FullName -Told $one -TellOnly)
             if ($one.Count -ne 1 -or -not $one[0].bytes) { continue }
             if ([System.Text.Encoding]::UTF8.GetString($one[0].bytes).IndexOf('"loadout"', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
@@ -2783,11 +2934,11 @@ function Set-PantheonMissionAttribution {
     # history is read only while such a mission is there. Nothing else of the mission changes.
     $back = @($all | Where-Object { $todo -notcontains $_ -and -not (Get-PantheonEeField $_ 'loadout') -and -not (Get-PantheonEeField $_ 'loadoutLookedBack') })
     if ($back.Count) {
-        $withLo = New-Object System.Collections.ArrayList
+        $withLo = [System.Collections.ArrayList]::new()
         $histDir = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) 'history'
         if (Test-Path -LiteralPath $histDir) {
             foreach ($hf in @(Get-ChildItem -LiteralPath $histDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })) {
-                $one = New-Object System.Collections.ArrayList
+                $one = [System.Collections.ArrayList]::new()
                 [void](Read-PantheonJsonFile -Path $hf.FullName -Told $one -TellOnly)
                 if ($one.Count -ne 1 -or -not $one[0].bytes) { continue }
                 if ([System.Text.Encoding]::UTF8.GetString($one[0].bytes).IndexOf('"loadout"', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
@@ -3022,7 +3173,7 @@ function Get-PantheonEeTextMark {
 function Get-PantheonEeToldMark {
     # One mark for a list of what was read (Read-PantheonJsonFile -Told): which files, in which order, with which bytes.
     param($Told)
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     foreach ($one in @($Told)) { [void]$sb.Append([string]$one.path).Append('|').Append([string]$one.mark).Append("`n") }
     return (Get-PantheonEeTextMark -Text $sb.ToString())
 }
@@ -3065,9 +3216,9 @@ function New-PantheonEeSessionDigest {
     if (-not $Session) { return $null }
     $digest = New-Object psobject
     if ($Session -is [System.Collections.IDictionary] -or $Session.PSObject.Properties['displayName']) { $digest | Add-Member -NotePropertyName displayName -NotePropertyValue (Get-PantheonEeField $Session 'displayName') }
-    $records = New-Object System.Collections.ArrayList
-    $sb = New-Object System.Text.StringBuilder
-    $parts = New-Object System.Collections.ArrayList
+    $records = [System.Collections.ArrayList]::new()
+    $sb = [System.Text.StringBuilder]::new()
+    $parts = [System.Collections.ArrayList]::new()
     # the name as Get-PantheonEeSessionsForAccount asks for it: whether it counts as one, and its text
     $nameIs = 'no name'; $nameText = ''
     try { $nameIs = 'name ' + [string][bool]$Session.displayName; $nameText = [string]$Session.displayName } catch { $nameIs = 'no name'; $nameText = '' }
@@ -3116,10 +3267,10 @@ function Get-PantheonEeSessionDigests {
     # told each file and keeps its bytes), each as its digest (Get-PantheonEeSessionDigest). Files that gave no
     # session are left out, as there.
     param($Settings, [int]$Limit = 50, $Told = $null)
-    if ($null -eq $Told) { $Told = New-Object System.Collections.ArrayList }
+    if ($null -eq $Told) { $Told = [System.Collections.ArrayList]::new() }
     $from = $Told.Count
     [void](Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $Told -TellOnly)
-    $out = New-Object System.Collections.ArrayList
+    $out = [System.Collections.ArrayList]::new()
     for ($i = $from; $i -lt $Told.Count; $i++) {
         $digest = Get-PantheonEeSessionDigest -One $Told[$i]
         if ($digest) { [void]$out.Add($digest) }
@@ -3132,7 +3283,7 @@ function Get-PantheonEeSessionsMark {
     # Get-PantheonEeSessionMark. -Told: the list Get-PantheonEeSessions filled (entries with the session read, or
     # with the file's bytes). A file whose bytes were met before is not taken apart again.
     param($Call, $Told)
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     foreach ($one in @($Told)) {
         $fileMark = [string]$one.mark; $m = $null
         $known = ($fileMark -cne 'none' -and -not $fileMark.StartsWith('unread:'))
@@ -3166,9 +3317,9 @@ function New-PantheonLedgerCall {
         $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
         if ($both -and $both['ledgerSkip']) { $both = $null }
         return @{ world = $world; store = $store; compare = $both; expect = $null; why = ''; errors = $null; invasions = $null
-            accounts = (New-Object System.Collections.ArrayList); accountsMark = $null; sessionsMark = $null
-            seen = (New-Object System.Collections.Hashtable); fresh = (New-Object System.Collections.Hashtable)
-            records = (New-Object System.Collections.Hashtable); boosted = (New-Object System.Collections.Hashtable); did = (New-Object System.Collections.ArrayList) }
+            accounts = ([System.Collections.ArrayList]::new()); accountsMark = $null; sessionsMark = $null
+            seen = ([System.Collections.Hashtable]::new()); fresh = ([System.Collections.Hashtable]::new())
+            records = ([System.Collections.Hashtable]::new()); boosted = ([System.Collections.Hashtable]::new()); did = ([System.Collections.ArrayList]::new()) }
     } catch { return $null }
 }
 
@@ -3188,12 +3339,12 @@ function Get-PantheonLedgerKept {
         if ($null -eq $Call.accountsMark) { $Call.accountsMark = Get-PantheonEeToldMark -Told $Call.accounts }
         if ([string]$rec['accounts'] -cne $Call.accountsMark) { return $null }
         $Call.why = 'the file the name comes from'
-        $list = New-Object System.Collections.ArrayList
+        $list = [System.Collections.ArrayList]::new()
         [void](Get-PantheonAccountDisplayName -Settings $Settings -Key $Key -Told $list -TellOnly)
         if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['profile']) { return $null }
         $Call.why = 'the sessions'
         if ($null -eq $Call.sessionsMark) {
-            $list = New-Object System.Collections.ArrayList
+            $list = [System.Collections.ArrayList]::new()
             [void](Get-PantheonEeSessions -Settings $Settings -Limit 50 -Told $list -TellOnly)
             $Call.sessionsMark = Get-PantheonEeSessionsMark -Call $Call -Told $list
         }
@@ -3209,7 +3360,7 @@ function Get-PantheonLedgerKept {
         if ((Get-PantheonEeLinesMark -Lines $lines) -cne [string]$rec['ledger']) { return $null }
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the snapshots'
-            $list = New-Object System.Collections.ArrayList
+            $list = [System.Collections.ArrayList]::new()
             [void](Get-PantheonSnapshotTimeline -Settings $Settings -Key $Key -SinceMs ([long]$rec['since']) -Told $list -TellOnly -LoadoutFrom $(if ([long]$rec['loadoutFrom'] -gt 0) { [string][long]$rec['loadoutFrom'] } else { '' }))
             if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['timeline']) { return $null }
         }
@@ -3232,7 +3383,7 @@ function Get-PantheonLedgerKept {
         if ($now -lt [long]$rec['now'] -or $now -gt [long]$rec['until']) { return $null }
         if ($rec['judged'] -gt 0) {
             $Call.why = 'the booster log'
-            $list = New-Object System.Collections.ArrayList
+            $list = [System.Collections.ArrayList]::new()
             [void](Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $list -TellOnly)
             if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['boosters']) { return $null }
         }
@@ -3268,7 +3419,7 @@ function Set-PantheonLedgerKept {
         if (-not (Test-PantheonEeErrorMark -Mark $Call.errors)) { return }   # an error on the way, caught or not: no record
         if ($null -eq $Call.accountsMark) { $Call.accountsMark = Get-PantheonEeToldMark -Told $Call.accounts }
         if ($Told['accounts'].Count -gt 0 -and (Get-PantheonEeToldMark -Told $Told['accounts']) -cne $Call.accountsMark) { return }
-        $rec = New-Object System.Collections.Hashtable
+        $rec = [System.Collections.Hashtable]::new()
         $rec['accounts'] = [string]$Call.accountsMark
         $rec['profile'] = [string](Get-PantheonEeToldMark -Told $Told['profile'])
         $rec['sessions'] = [string](Get-PantheonEeSessionsMark -Call $Call -Told $Told['sessions'])
@@ -3299,14 +3450,14 @@ function Save-PantheonLedgerCall {
         if ($Call.records.Count -eq 0 -and $Call.fresh.Count -eq 0) { return }
         $old = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
         if (-not ($old -is [System.Collections.Hashtable]) -or [string]$old['world'] -cne $Call.world) { $old = $null }
-        $sessions = New-Object System.Collections.Hashtable; $ledgers = New-Object System.Collections.Hashtable
+        $sessions = [System.Collections.Hashtable]::new(); $ledgers = [System.Collections.Hashtable]::new()
         if ($old) {
             if ($old['sessions'].Count -le 150) { foreach ($k in @($old['sessions'].Keys)) { $sessions[$k] = $old['sessions'][$k] } }
             if ($old['ledgers'].Count -le 8) { foreach ($k in @($old['ledgers'].Keys)) { $ledgers[$k] = $old['ledgers'][$k] } }
         }
         foreach ($k in @($Call.seen.Keys)) { $sessions[$k] = [string]$Call.seen[$k] }
         foreach ($k in @($Call.records.Keys)) { if ($Call.records[$k]) { $ledgers[$k] = $Call.records[$k] } else { $ledgers.Remove($k) } }
-        $new = New-Object System.Collections.Hashtable
+        $new = [System.Collections.Hashtable]::new()
         $new['world'] = [string]$Call.world; $new['sessions'] = $sessions; $new['ledgers'] = $ledgers
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $new)
     } catch { }
@@ -3334,9 +3485,9 @@ function Update-PantheonMissionLedger {
             $same = Get-PantheonLedgerKept -Settings $Settings -Key $key -Call $call
             if ($null -ne $same -and -not $call.compare) { $total += $same; [void]$call.did.Add('kept'); continue }
             $call.expect = $same
-            $told = @{ sessions = (New-Object System.Collections.ArrayList); profile = (New-Object System.Collections.ArrayList); accounts = (New-Object System.Collections.ArrayList) }
-            $judging = @{ timeline = (New-Object System.Collections.ArrayList); boosters = (New-Object System.Collections.ArrayList) }
-            $waiting = New-Object System.Collections.ArrayList
+            $told = @{ sessions = ([System.Collections.ArrayList]::new()); profile = ([System.Collections.ArrayList]::new()); accounts = ([System.Collections.ArrayList]::new()) }
+            $judging = @{ timeline = ([System.Collections.ArrayList]::new()); boosters = ([System.Collections.ArrayList]::new()) }
+            $waiting = [System.Collections.ArrayList]::new()
             $call.errors = Get-PantheonEeErrorMark
         }
         # (2026-12-18) Each session as its digest (Get-PantheonEeSessionDigest): its missions' records as JSON, made once
