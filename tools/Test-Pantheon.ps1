@@ -12543,6 +12543,37 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $wsh.CreateShortcut((Join-Path $env:PANTHEON_SHORTCUT_TASKBAR 'Pantheon (2).lnk')).IconLocation -eq $disc -and
         $wsh.CreateShortcut((Join-Path $env:PANTHEON_SHORTCUT_DESKTOP 'Other.lnk')).IconLocation -notmatch 'pantheon'
     }
+    Test-Check 'Soak test 2 (2026-12-19): the shortcuts found are kept while their folders are unchanged (the same answer), and a shortcut made, changed or removed is seen at once' {
+        # /api/shortcuts opened every .lnk through WScript.Shell at every Settings draw (116 ms a call on a full Desktop).
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.Shortcuts.psm1') -Force
+        $sc = Join-Path $scratch 'shortcuts-kept'; $sd = Join-Path $sc 'desktop'; $ss = Join-Path $sc 'start'; $st = Join-Path $sc 'taskbar-not-there'
+        foreach ($d in $sd, $ss) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+        $keep = @($env:PANTHEON_SHORTCUT_DESKTOP, $env:PANTHEON_SHORTCUT_STARTMENU, $env:PANTHEON_SHORTCUT_TASKBAR)
+        $env:PANTHEON_SHORTCUT_DESKTOP = $sd; $env:PANTHEON_SHORTCUT_STARTMENU = $ss; $env:PANTHEON_SHORTCUT_TASKBAR = $st
+        try {
+            $me = [pscustomobject]@{ RepoRoot = $repoRoot }; $mod = Get-Module Pantheon.Shortcuts
+            $link = { param($path, $target) $l = $wsh.CreateShortcut($path); $l.TargetPath = (Join-Path $env:SystemRoot 'System32\cmd.exe'); $l.Arguments = '/c "' + $target + '"'; $l.Save() }
+            & $link (Join-Path $sd 'Pantheon (dev build).lnk') $launcher
+            & $link (Join-Path $ss 'Made-up other.lnk') 'C:\made-up\other.cmd'
+            for ($i = 0; $i -lt 12; $i++) { & $link (Join-Path $sd "Made-up $i.lnk") "C:\made-up\$i.cmd" }
+            $first = Get-PantheonShortcutStatus -Settings $me | ConvertTo-Json -Compress
+            $key1 = & $mod { $script:ShortcutsKept.key }
+            $found = @(Find-PantheonShortcuts -Settings $me); $found[0].path = 'changed by a caller'
+            $again = Get-PantheonShortcutStatus -Settings $me | ConvertTo-Json -Compress
+            $key2 = & $mod { $script:ShortcutsKept.key }
+            $kept = @(Find-PantheonShortcuts -Settings $me)
+            & $mod { $script:ShortcutsKept = $null }
+            $fresh = Get-PantheonShortcutStatus -Settings $me | ConvertTo-Json -Compress
+            Start-Sleep -Milliseconds 20
+            & $link (Join-Path $ss 'Made-up other.lnk') $launcher   # pointed at this Pantheon now
+            $changed = Get-PantheonShortcutStatus -Settings $me
+            Remove-Item -LiteralPath (Join-Path $sd 'Pantheon (dev build).lnk')
+            $removed = Get-PantheonShortcutStatus -Settings $me
+            $first -eq '{"desktop":true,"startMenu":false,"taskbar":false}' -and $again -eq $first -and $fresh -eq $first -and $key1 -and $key2 -eq $key1 -and
+            $kept.Count -eq 1 -and $kept[0].path -eq (Join-Path $sd 'Pantheon (dev build).lnk') -and
+            $changed.desktop -and $changed.startMenu -and -not $changed.taskbar -and -not $removed.desktop -and $removed.startMenu
+        } finally { $env:PANTHEON_SHORTCUT_DESKTOP = $keep[0]; $env:PANTHEON_SHORTCUT_STARTMENU = $keep[1]; $env:PANTHEON_SHORTCUT_TASKBAR = $keep[2] }
+    }
     # --- Plan 32 (s54): seeing a Warframe update through. Only its reading and deciding run here, on made-up logs: the
     # launcher is never started, pressed or closed in a test (PANTHEON_WATCH=off stops the helper's own loop call). ---
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Updater.psm1') -Force
