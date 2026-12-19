@@ -333,6 +333,10 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { html[data-motion="auto"] .goto-flash { transition: none; } }
 html[data-motion="reduced"] .goto-flash { transition: none; }
 .main { padding: 16px; max-width: 1100px; width: 100%; margin: 0 auto; }
+/* (a11y pass) "Skip to the page": out of sight until the keyboard is on it. */
+.skip-link { position: fixed; left: 8px; top: -60px; z-index: 1000; padding: 8px 14px; background: var(--panel-solid); color: var(--text); border: 2px solid var(--accent); border-radius: var(--radius); }
+.skip-link:focus { top: 8px; }
+.main:focus { outline: none; }
 h1 { font-family: var(--display); font-size: var(--fs-3); margin: 0 0 4px; font-weight: 600; letter-spacing: .04em; }
 h3 { font-family: var(--display); }
 .lead { color: var(--text-dim); margin: 0 0 16px; }

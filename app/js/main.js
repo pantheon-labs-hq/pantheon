@@ -1055,6 +1055,14 @@ function wireMenu() {
   const menu = document.getElementById('sideMenu'), box = document.getElementById('goTo'), button = document.getElementById('menuButton');
   const shown = () => [...menu.querySelectorAll('.side-item')].filter(i => !i.hidden && !i.closest('[hidden]'));
   button.addEventListener('click', () => toggleMenu());
+  // (a11y pass) The first Tab stop: past the header's buttons and tabs to the page (in the desktop layout, the window
+  // in front), so a keyboard user does not walk them on every page.
+  document.getElementById('skipToPage').addEventListener('click', e => {
+    e.preventDefault();
+    const page = document.getElementById('main'); if (!page) return;
+    if (!page.hasAttribute('tabindex')) page.setAttribute('tabindex', '-1');
+    page.focus();
+  });
   document.getElementById('brandHome').addEventListener('click', () => { show('home'); toggleMenu(false); });
   box.addEventListener('input', filterPages);
   box.addEventListener('keydown', e => {

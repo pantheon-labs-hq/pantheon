@@ -193,4 +193,11 @@
     const css = read('/css/pantheon.css');
     return css.indexOf('.gh-invig:focus-visible, .gh-count:focus-visible { outline: 2px solid') >= 0 && css.indexOf('.gh-ring:focus-visible { outline: 2px solid') >= 0 && css.indexOf('.gh-search-box:focus-within { box-shadow:') >= 0;
   });
+
+  // No way past the header: each page began with the brand, the tabs, the world tabs and the boosters.
+  T('"Skip to the page" is the first Tab stop and takes the keyboard to the page', () => {
+    const html = read('/index.html'), main = read('/js/main.js'), css = read('/css/pantheon.css');
+    return /<body>\s*<a class="skip-link" id="skipToPage" href="#main">Skip to the page<\/a>/.test(html)
+      && main.indexOf("if (!page.hasAttribute('tabindex')) page.setAttribute('tabindex', '-1');") >= 0 && css.indexOf('.skip-link:focus { top: 8px; }') >= 0;
+  });
 })(window.PantheonTest);
