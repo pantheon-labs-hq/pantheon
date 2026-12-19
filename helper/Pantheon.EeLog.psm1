@@ -1749,7 +1749,25 @@ function ConvertFrom-PantheonEeLog {
     if ($cur -and $cur.missionStartedAt) { $cur.inMissionMs += ($lastT - $cur.missionStartedAt); $cur.missionStartedAt = $null }
     if ($cur) { $cur.durationMs = $lastT - $cur.startedAt }
     foreach ($a in $activities) {
-        $a.kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence (Test-PantheonEeMissionEvidence $a)
+        # (2026-12-18, the session-records rework 1b) Two calls a place were most of this pass (a call is about 30 KB
+        # made; on a 54 MB log 2,758 places, 200 MB): the evidence test is read in place (the same steps as
+        # Test-PantheonEeMissionEvidence on a dictionary), and the kind kept by what it is worked out from (the level,
+        # node, mission type, hub and evidence: Get-PantheonEeActivityKind reads nothing else).
+        $ev = $false
+        $v = $null; if ($a.Contains('missionType')) { $v = $a['missionType'] }; $tv = [string]$v
+        if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true }
+        if (-not $ev) { $v = $null; if ($a.Contains('info')) { $v = $a['info'] }
+            if ($v -is [System.Collections.IDictionary] -and $v.Contains('missionType')) { $tv = [string]$v['missionType']; if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true } } }
+        if (-not $ev) { $v = $null; if ($a.Contains('outcome')) { $v = $a['outcome'] }; if ($v) { $ev = $true } }
+        if (-not $ev) { $v = $null; if ($a.Contains('creditsReward')) { $v = $a['creditsReward'] }; if ($null -ne $v) { $ev = $true } }
+        if (-not $ev -and $a.Contains('used')) { foreach ($u in $a['used']) { if ($u) { $ev = $true; break } } }
+        $kk = [string]$a.level + "`n" + [string]$a.node + "`n" + [string]$a.missionType + "`n" + [string]$a.hub + "`n" + $(if ($ev) { '1' } else { '0' })
+        $kind = $null
+        if (-not $script:EeKindOf.TryGetValue($kk, [ref]$kind)) {
+            $kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence $ev
+            if ($script:EeKindOf.Count -gt 20000) { $script:EeKindOf.Clear() }; $script:EeKindOf[$kk] = $kind
+        }
+        $a.kind = $kind
         if (@('orbiter', 'hub', 'dojo', 'other') -contains $a.kind) { $a.steelPath = $null }
         # (parser 22) A Nightwalk is not Steel Path (the owner's word), though the game names it " - THE STEEL PATH" when
         # the star chart is on the Steel Path: it has no level aura, and its enemies' levels are a normal mission's.
@@ -1795,7 +1813,9 @@ function ConvertFrom-PantheonEeLog {
         if ($hubA -and $hubB) { $ride.name = [string]$hubA[0] + ' to ' + [string]$hubB[0]; $ride.planet = $(if ($hubA[1]) { $hubA[1] } else { $hubB[1] }) }
     }
     # Missions: activities away from the orbiter and hubs (star chart, Railjack, open worlds, Duviri, quests).
-    $missions = @($activities | Where-Object { $script:EeMissionKinds -contains $_.kind })
+    # (rework 1b) A loop, not a filter (a filter's call for each place is about 30 KB made): the same places in order.
+    $ml = [System.Collections.ArrayList]::new(); foreach ($a in $activities) { if ($script:EeMissionKinds -contains $a.kind) { [void]$ml.Add($a) } }
+    $missions = @($ml)
 
     $trades = @(ConvertFrom-PantheonEeTrades -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
 
@@ -1967,6 +1987,7 @@ $script:EeNotHubLevelRx = '(?i)/Hub/Prefabs/|SolarMap'   # the orbiter's diorama
 # (2026-12-18, the session-records rework) Each level's family, by its name as written: a log loads the same levels
 # again and again, and each reading reads them all again.
 $script:EeFamilyOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+$script:EeKindOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)   # (rework 1b) a place's kind by what it is worked out from
 function Get-PantheonEePlaceFamily {
     # Layer 1: the family of place a level belongs to (ship, dojo, drydock, hub, openworld, mission). A change of
     # family away from a finished mission is a new place, even with no mission name written before it.
@@ -2053,7 +2074,20 @@ function Repair-PantheonEeActivities {
         }
     }
     foreach ($a in $list) {
-        if (($script:EeMissionKinds -contains $a.kind) -or -not (Test-PantheonEeMissionEvidence $a)) { continue }
+        if ($script:EeMissionKinds -contains $a.kind) { continue }
+        # (rework 1b) The evidence test read in place for a dictionary (the parser's places), as in its B2 pass: the same
+        # steps as Test-PantheonEeMissionEvidence, without a call for every place.
+        $ev = $false
+        if ($a -is [System.Collections.Specialized.OrderedDictionary] -or $a -is [hashtable]) {
+            $v = $null; if ($a.Contains('missionType')) { $v = $a['missionType'] }; $tv = [string]$v
+            if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true }
+            if (-not $ev) { $v = $null; if ($a.Contains('info')) { $v = $a['info'] }
+                if ($v -is [System.Collections.IDictionary] -and $v.Contains('missionType')) { $tv = [string]$v['missionType']; if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true } } }
+            if (-not $ev) { $v = $null; if ($a.Contains('outcome')) { $v = $a['outcome'] }; if ($v) { $ev = $true } }
+            if (-not $ev) { $v = $null; if ($a.Contains('creditsReward')) { $v = $a['creditsReward'] }; if ($null -ne $v) { $ev = $true } }
+            if (-not $ev -and $a.Contains('used')) { foreach ($u in $a['used']) { if ($u) { $ev = $true; break } } }
+        } else { $ev = Test-PantheonEeMissionEvidence $a }
+        if (-not $ev) { continue }
         $was = $a.kind
         $a.kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence $true
         if ($script:EeMissionKinds -contains $a.kind) { Add-PantheonEeCheck $a 'kind-from-evidence' 'corrected' ('Read as a ' + $was + ' at first; its own mission settings or results make it a ' + $a.kind + '.') }
