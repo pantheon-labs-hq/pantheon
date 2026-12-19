@@ -9512,6 +9512,48 @@ try {
         $null -ne $mrD1 -and [object]::ReferenceEquals($mrD1, $mrD2) -and -not [object]::ReferenceEquals($mrD1, $mrD3) -and $mrD3.mark -cne $mrD1.mark -and
         (@($mrD3.records | Where-Object { $_.json -match '"creditsReward":9001' }).Count -eq 1) -and $null -eq $mrD4 -and -not (& $mrKept $mrBroken) }
 
+    # (2026-12-19) Each mission's record by its text in the file (helper/PantheonSlice.cs): the running session's file is
+    # written again at every reading, and its missions' records were made again each time. The digest of the same bytes,
+    # with what was kept and with nothing kept, is the same letter for letter; when only the time of reading changed, no
+    # record is made again; a mission changed, or the session's build, makes its records again; a text the slicer cannot
+    # tell (a list named twice, a quote or bracket in a text) does without.
+    $mtFlat = { param($d) if (-not $d) { return 'none' }; (@($d.records | ForEach-Object { [string]$_.id + ' ' + $_.json }) -join "`n") + '|' + (@($d.ids) -join ',') + '|' + (@($d.hubStarts) -join ',') + '|' + $d.mark }
+    $mtBoth = {
+        param([string]$Text)
+        & (& $lkModule) { param($t, $flat)
+            $b = $script:EeUtf8.GetBytes($t)
+            $script:EeMissionRecordCache = $false
+            try { $plain = & $flat (Get-PantheonEeSessionDigest -One @{ mark = 'none'; bytes = $b }) } finally { $script:EeMissionRecordCache = $true }
+            $n0 = $script:EeMissionRecordJson.Count
+            $kept = & $flat (Get-PantheonEeSessionDigest -One @{ mark = 'none'; bytes = $b })
+            [pscustomobject]@{ same = ($plain -ceq $kept); made = $script:EeMissionRecordJson.Count - $n0; plain = $plain }
+        } $Text $mtFlat
+    }
+    $mtBad = @()
+    & (& $lkModule) { $script:EeMissionRecordJson.Clear() }
+    $mtA = & $mtBoth $lkSessionText
+    if (-not $mtA.same) { $mtBad += 'as written' }
+    $mtMissions = @(($lkSessionText | ConvertFrom-Json).missions).Count
+    if ($mtA.made -ne $mtMissions) { $mtBad += "as written: $($mtA.made) kept, not $mtMissions" }
+    if ($lkSessionText -notmatch '"readAt":\d+') { $mtBad += 'no readAt' }
+    $mtB = & $mtBoth ($lkSessionText -replace '"readAt":\d+', '"readAt":1234')
+    if (-not $mtB.same -or $mtB.made -ne 0) { $mtBad += "read again: same $($mtB.same), $($mtB.made) made" }
+    $mtC = & $mtBoth ($lkSessionText.Replace('"creditsReward":9000', '"creditsReward":9001'))
+    if (-not $mtC.same -or $mtC.made -ne 1 -or $mtC.plain -notmatch '"creditsReward":9001') { $mtBad += "a mission changed: same $($mtC.same), $($mtC.made) made" }
+    $mtBuild = ($lkSessionText | ConvertFrom-Json).build
+    $mtD = & $mtBoth ($lkSessionText -replace ('"build":' + [regex]::Escape(($mtBuild | ConvertTo-Json -Compress))), '"build":"made-up build 2"')
+    if (-not $mtD.same -or $mtD.made -ne $mtMissions -or $mtD.plain -notmatch 'made-up build 2') { $mtBad += "the build changed: same $($mtD.same), $($mtD.made) made" }
+    $mtE = & $mtBoth ($lkSessionText.Replace('{"source":', '{"Missions":[],"source":'))
+    if (-not $mtE.same -or $mtE.made -ne 0) { $mtBad += "a list named twice: same $($mtE.same), $($mtE.made) made" }
+    $mtSlice = & (& $lkModule) { param($t)
+        $b = $script:EeUtf8.GetBytes($t); $x = Get-PantheonEeMissionTexts -Bytes $b; @($x) -join '#' } '{"a":"x]}","missions":[{"n":"q\"]}"},[1,{"b":[]}],  "s" ,null,-1.5e3],"z":{"missions":[9]}}'
+    if ($mtSlice -cne '{"n":"q\"]}"}#[1,{"b":[]}]#"s"#null#-1.5e3') { $mtBad += "slice: $mtSlice" }
+    $mtNone = & (& $lkModule) { foreach ($t in '{"missions":[1,2', '{"other":[1]}', '[1]', '{"missions":{"a":1}}') { $null -eq (Get-PantheonEeMissionTexts -Bytes ($script:EeUtf8.GetBytes($t))) } }
+    if (@($mtNone).Count -ne 4 -or @($mtNone | Where-Object { $_ -ne $true }).Count) { $mtBad += 'a text it cannot tell was told' }
+    Test-Check 'The reading after a mission (2026-12-19): each mission''s record is kept by its text in the session file: the digest is the same letter for letter with it and without; read again with only the time of reading changed no record is made again; a mission changed makes its own again, the build all of them; a list named twice, a text cut short or a bracket in a text is not taken for a mission' {
+        if ($mtBad.Count) { throw ($mtBad -join '; ') }
+        $mtMissions -ge 2 }
+
     # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
     # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.
     $mrTimes = @(Get-PantheonSnapshotTimeline -Settings $lkBase -Key $lkKey -SinceMs 0 | ForEach-Object { [long]$_.t })
