@@ -263,7 +263,7 @@ namespace Pantheon {
         $trailF.BackColor = [System.Drawing.Color]::FromArgb(255, 1, 2, 3)
         $trailF.TransparencyKey = $trailF.BackColor
         $trailF.Size = New-Object System.Drawing.Size 10, 10
-        $trailBox = @{ key = ''; points = @(); band = $null; colour = 'cyan'; seconds = 10; k = 1.0 }
+        $trailBox = @{ key = ''; points = @(); band = $null; colour = 'cyan'; seconds = 10; k = 1.0; ext = $null }
         $pop = New-Object Pantheon.ToastForm
         $pop.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
         $pop.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -806,8 +806,13 @@ namespace Pantheon {
                     # Its clocks counted here, from their start or end, whether the helper has sent anything since or not.
                     if ($gFresh) { $gd = Resolve-PantheonOverlayClocks -Data $gd -NowMs $nowU }
                     # A notification slides out from its ring: the ring stays (full: it has come) while it shows.
-                    $popHere = ($popBox.phase -ne 'idle' -and $popBox.anchor -eq $gbx.name) -or @($popQ | Where-Object { $_.anchor -eq $gbx.name }).Count
-                    if (-not $gFresh -and $popHere) { $gd = @{ pct = 100 }; $gFresh = $true }
+                    # (2026-12-19, in-game cost) Asked only for a ring with nothing fresh, and the queue looked through by a
+                    # loop, not a pipeline (a quarter of the overlay's idle tick, twice a tick): the same answer.
+                    if (-not $gFresh) {
+                        $popHere = $popBox.phase -ne 'idle' -and $popBox.anchor -eq $gbx.name
+                        if (-not $popHere) { foreach ($pq in $popQ) { if ($pq.anchor -eq $gbx.name) { $popHere = $true; break } } }
+                        if ($popHere) { $gd = @{ pct = 100 }; $gFresh = $true }
+                    }
                     if (-not $gFresh) { if ($gf.Visible) { $gf.Hide() }; $gbx.key = ''; $gbx['h'] = 0; continue }
                     $ga = $Box.Area
                     if (-not $ga -or $ga.Width -le 0) { $ga = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
@@ -913,7 +918,7 @@ namespace Pantheon {
                 try {
                     $td = $Box['Trail']
                     $tFresh = $td -and $Box['TrailAt'] -and ([DateTime]::UtcNow - [DateTime]$Box['TrailAt']).TotalSeconds -lt 1.0 -and @($td.points).Count -ge 2 -and $td.arrow
-                    if (-not $tFresh) { if ($trailF.Visible) { $trailF.Hide() }; $trailBox.key = '' }
+                    if (-not $tFresh) { if ($trailF.Visible) { $trailF.Hide() }; $trailBox.key = ''; $trailBox.ext = $null }
                     else {
                         $ta = $Box.Area
                         if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
@@ -924,12 +929,22 @@ namespace Pantheon {
                             $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.colour = [string]$td['colour']; $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
                             $tside = [int]($ta.Height * 0.6)
                             $tb = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
-                            if ($trailF.Bounds -ne $tb) { $trailF.Bounds = $tb }
-                            if (-not $trailF.Visible) { $trailF.Show() }
-                            $trailF.Invalidate()
+                            # (2026-12-19, in-game cost) Only the part the old line and the new one can cover is drawn again
+                            # (TrailDraw.Extent): outside it the window is the see-through colour before and after, so it
+                            # shows the very pixels a whole repaint would (checked frame by frame on the tuning set's trails,
+                            # band on and off, five window sizes); about a fifth of the window a look instead of all of it.
+                            # The whole window when it moved or was hidden, or after a fault.
+                            $tAll = $null -eq $trailBox['ext']
+                            if ($trailF.Bounds -ne $tb) { $trailF.Bounds = $tb; $tAll = $true }
+                            if (-not $trailF.Visible) { $trailF.Show(); $tAll = $true }
+                            $tOld = $trailBox['ext']; $tExt = [Pantheon.TrailDraw]::Extent($trailF.Width, [object[]]@($trailBox.points), $trailBox.band, [double]$trailBox.k); $trailBox.ext = $tExt
+                            if ($tAll) { $trailF.Invalidate() }
+                            elseif ($tOld.IsEmpty) { if (-not $tExt.IsEmpty) { $trailF.Invalidate($tExt) } }
+                            elseif ($tExt.IsEmpty) { $trailF.Invalidate($tOld) }
+                            else { $trailF.Invalidate([System.Drawing.Rectangle]::Union($tOld, $tExt)) }
                         }
                     }
-                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail' -Err $_ -Hide $trailF; $trailBox.key = '' }
+                } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail' -Err $_ -Hide $trailF; $trailBox.key = ''; $trailBox.ext = $null }
                 # (2026-12-15, asked) The booster column: shown while the helper keeps it fresh; its times counted here.
                 $bd = @($Box.Boosts | Where-Object { $_ })
                 $bFresh = $bd.Count -gt 0 -and $Box.BoostsAt -and ([DateTime]::UtcNow - [DateTime]$Box.BoostsAt).TotalSeconds -lt $keepRead
