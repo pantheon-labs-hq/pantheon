@@ -287,7 +287,8 @@ function worldTabsPanel(t, now, redraw) {
     // (perf pass 3) with an answer read earlier still shown, the page says so
     const problem = on && ex && ex.problem ? ' Not read just now: ' + ex.problem + '.' + ((ex.invasions && ex.invasions.length) || ex.bounties ? ' What was read earlier is shown.' : '') : '';
     parts.push(el('p', { class: 'world-note' }, what + (on ? ': on, from browse.wf\'s live service.' + problem + ' ' : ': off. The game\'s own live info does not have them; browse.wf\'s live service does. Switching it on asks that service every ten minutes; nothing about you is sent. '),
-      el('button', { class: 'world-pick', type: 'button', 'aria-pressed': String(on), onclick: e => { e.stopPropagation(); worldTabsSetExtras(!on); } }, on ? 'Switch off' : 'Switch on')));
+      // (a11y pass) an action button: its words say what it does, so it is not also a toggle ("Switch off, pressed")
+      el('button', { class: 'world-pick', type: 'button', onclick: e => { e.stopPropagation(); worldTabsSetExtras(!on); } }, on ? 'Switch off' : 'Switch on')));
   }
   const head = el('h2', {}, t.name, t.to ? el('span', { class: 'world-left world-head-left', 'data-to': String(t.to), 'data-from': '0' }, worldTabsLeft({ to: t.to, from: 0 }, now)) : null);
   return el('div', { class: 'world-panel', role: 'group', 'aria-label': t.name, 'data-panel': t.id }, head, ...parts);

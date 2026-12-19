@@ -208,4 +208,7 @@
     return src.indexOf("body.classList.contains('today-click') && !body.hasAttribute('tabindex')") >= 0 && src.indexOf("if (e.target === body && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); body.click(); }") >= 0
       && css.indexOf('.today-click:focus-visible {') >= 0;
   });
+
+  // The world tabs' "Switch on" / "Switch off" button was also a toggle: "Switch off, toggle button, pressed".
+  T('the world tabs\' "Switch on" / "Switch off" is a plain button', () => read('/js/world-tabs.js').indexOf("el('button', { class: 'world-pick', type: 'button', onclick: e => { e.stopPropagation(); worldTabsSetExtras(!on); } }, on ? 'Switch off' : 'Switch on')") >= 0);
 })(window.PantheonTest);
