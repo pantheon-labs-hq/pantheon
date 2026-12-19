@@ -133,6 +133,12 @@ function ghFit(box) {
   box.classList.toggle('stage-scroll', F.scroll);
   box.style.height = Math.round(1080 * z) + (F.scroll ? Math.max(0, box.offsetHeight - box.clientHeight) : 0) + 'px';
 }
+// (2026-12-19, display audit) A tile's name, a size smaller when it is long: at the tile's 22 px "Energized Munitions"
+// was cut to "Energized Munitio…" (the tile holds about 15 letters at 22 px, 19 at 18, 22 at 16).
+function ghTileName(name) {
+  const n = String(name || '').length;
+  return el('span', { class: 'gh-tile-name' + (n > 18 ? ' gh-tile-name-xl' : n > 15 ? ' gh-tile-name-l' : '') }, name);
+}
 function ghRefit() { for (const box of document.querySelectorAll('.gh-fit')) ghFit(box); }
 const ghFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => { for (const e of entries) ghFit(e.target); }) : null;
 
@@ -366,7 +372,7 @@ function ghInfuse(stage, redraw) {
         + (a.augments.length ? '\nAugments: ' + a.augments.join(', ') : '') + (a.unlocked ? '' : '\nNot unlocked: subsume ' + a.frame + '.') + (a.infusedIn.length ? '\nInfused in ' + a.infusedIn.join(', ') + '.' : '') },
       el('span', { class: 'gh-tile-icon' }, a.id ? gameScreenPic(a.id, 'm', '') : null),
       a.infusedIn.length ? el('span', { class: 'gh-infused' }, 'INFUSED IN ' + a.infusedIn[0].toUpperCase()) : null,
-      el('span', { class: 'gh-tile-name' }, a.name))));
+      ghTileName(a.name))));
   };
   const search = el('input', { class: 'gh-search', type: 'search', placeholder: 'SEARCH...', value: s.words, 'aria-label': 'Search abilities' });
   search.addEventListener('input', () => { s.words = search.value; draw(); });
@@ -441,7 +447,7 @@ function ghFeed(stage, redraw) {
         (() => { if (!f || f.sentient) return null; const v = wants.get(key) || { state: 'liked' }; const look = GH_APPETITE_LOOK[v.state];
           const said = look[1] + (v.lastFed ? ', deduced: fed ' + new Date(v.lastFed).toLocaleString() + (v.upAt ? '; a step up ' + ghWhen(v.upAt) : '') : ' (not fed lately, as far as Pantheon has seen)');
           return el('span', { class: 'gh-want gh-want-' + v.state, role: 'img', title: said, 'aria-label': said }, look[0]); })(),
-        el('span', { class: 'gh-tile-icon' }, gameScreenPic(r.type, 'm', '')), el('span', { class: 'gh-tile-name' }, name));
+        el('span', { class: 'gh-tile-icon' }, gameScreenPic(r.type, 'm', '')), ghTileName(name));
     }));
   };
   const search = el('input', { class: 'gh-search', type: 'search', placeholder: 'SEARCH...', value: s.feedWords, 'aria-label': 'Search resources' });

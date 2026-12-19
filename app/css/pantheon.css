@@ -2095,6 +2095,7 @@ html:not([data-layout="desktop"]):has(.gh-fit, .pom-fit), .desk-body:has(.gh-fit
    size had pinned it at 48 px, a third of the game's (the pictures themselves are 512 px) */
 .gh-tile-icon img { width: 100%; height: 100%; max-width: 150px; max-height: 142px; object-fit: contain; filter: brightness(.88); }
 .gh-tile-name { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 22px; color: #fd8402; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.gh-tile-name-l { font-size: 18px; } .gh-tile-name-xl { font-size: 16px; }
 .gh-tile.locked .gh-tile-icon, .gh-tile.locked .gh-tile-name { opacity: .35; }
 .gh-infused { position: absolute; left: 0; right: 0; top: 76px; text-align: center; font-size: 22px; color: #fff; white-space: nowrap; overflow: hidden; letter-spacing: .3px;
   background: linear-gradient(transparent, rgba(10, 16, 24, .8) 20%, rgba(10, 16, 24, .8) 80%, transparent); padding: 4px 6px; }

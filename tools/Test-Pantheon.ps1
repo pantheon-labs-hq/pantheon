@@ -11536,6 +11536,10 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daBad = @(Get-ChildItem (Join-Path $repoRoot 'app\css') -Filter *.css | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?<![-\w])color:\s*var\(--bg\b' })
         $daBad.Count -eq 0
     }
+    Test-Check 'display audit 5: every Helminth tile''s name goes through ghTileName, which sets a long name a size smaller instead of cutting it' {
+        $daGh = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\game-helminth.js'))
+        $daGh.Contains('function ghTileName(') -and -not $daGh.Contains("class: 'gh-tile-name' }") -and $daCss.Contains('.gh-tile-name-l {')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
