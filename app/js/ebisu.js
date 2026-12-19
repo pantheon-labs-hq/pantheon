@@ -911,7 +911,10 @@ function ebisuShopScreen(rep, ctx, tag) {
   for (const sec of S.sections(list, row)) {
     parts.push(el('section', { class: 'section' }, el('h3', { class: sec.locked ? 'ware-sec-locked' : '' }, sec.title + (sec.locked ? ' · locked' : ''), el('span', { class: 'subtab-count' }, String(sec.tiles.length))),
       ebisuSectionNote(sec, byVendor, ctx),
-      el('div', { class: 'ware-grid' }, ...sec.tiles.map(t => ebisuWareTile(t, tag, row, ctx, '')))));
+      // (2026-12-18, page speed pass) Drawn a batch at a time as it is scrolled (growList, dom.js); a ware opened from
+      // a search is drawn at once.
+      growList(el('div', { class: 'ware-grid' }), sec.tiles, t => ebisuWareTile(t, tag, row, ctx, ''),
+        { upTo: ebisuState.focus ? sec.tiles.findIndex(t => PantheonShops.wareKey(tag, t.ware) === ebisuState.focus) : -1 })));
   }
   // (plan 33 step 3) Opened from a search result: scroll to the ware and flash it once.
   if (ebisuState.focus) {

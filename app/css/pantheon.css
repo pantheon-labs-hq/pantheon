@@ -996,6 +996,8 @@ html[data-motion="off"] .shard-tau .shard-halo, html[data-motion="off"] .shard-t
 
 /* Muninn's arsenal as pictures (plan 22, s48). */
 .ars-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+/* (2026-12-18) The end of a list drawn a batch at a time (growList, dom.js): across the whole grid. */
+.grow-more { grid-column: 1 / -1; justify-self: start; }
 .ars-tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 10px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); min-width: 0; }
 .ars-tile .pic-m { width: 64px; height: 64px; }
 .ars-name { font-weight: 600; overflow-wrap: anywhere; }

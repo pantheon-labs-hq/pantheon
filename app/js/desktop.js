@@ -286,6 +286,25 @@ function deskRedrawStale(accountChanged) {
   return drawn;
 }
 
+// (2026-12-18, lazy data) The open windows of these pages drawn again (main.js lazyArrived: the drop tables or the
+// history came): those shown at once, back to front with the front one kept in front, the minimised ones when they
+// come forward.
+function deskRedrawPages(ids) {
+  if (!desk.on) return [];
+  const front = deskFront(), drawn = [];
+  for (const id of desk.d.stack.slice()) {
+    const w = desk.wins[id];
+    if (ids.indexOf(id) < 0 || !w || !w.body.childNodes.length) continue;
+    if (desk.d.windows[id].min) { w.stale = true; continue; }
+    show(id); drawn.push(id);
+  }
+  if (front && deskFront() !== front) deskRaise(front, true);
+  if (front && desk.wins[front]) deskSetMain(desk.wins[front].body);
+  current = front || null;
+  if (typeof renderNav === 'function') renderNav();
+  return drawn;
+}
+
 function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
 // Restored from maximised, a window settles on the desktop as it is now (it may have shrunk meanwhile).
 function deskMaxToggle(id) {
