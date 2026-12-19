@@ -79,14 +79,29 @@ namespace Pantheon
         }
 
         // ---- the crop's points ------------------------------------------------------------------------------------
-        public class Points { public int ArrowPx; public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp, HpD; public bool[] Ok; public int W, H; public double Ax, Ay, R; }
+        public class Points { public int ArrowPx; public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp, HpD; public bool[] Ok; public int W, H; public double Ax, Ay, R; internal float[] DBuf; }
+
+        // (2026-12-18) Each look's pictures are large (at 1080 rows a 432 px crop: about 1.5 MB of arrays over 85 KB, on the
+        // large object heap), 5 looks a second: a full collection every 10-20 s in the helper. With ReuseBuffers (the
+        // tracker sets it) a matcher keeps them and fills them again while the size stays the same: the Points a Prepare
+        // gives are then good until the next Prepare on the same matcher. Outputs are the same either way.
+        public bool ReuseBuffers = false;
+        // The search's candidates: one list kept (a whole-circle search makes over 16,000; its array would be a large object).
+        readonly List<double[]> candBuf = new List<double[]>(), candPool = new List<double[]>(); int candN;
+        double[] NewCand(double a, double b, double c, double d, double e)
+        {
+            if (candN == candPool.Count) candPool.Add(new double[5]);
+            var o = candPool[candN++]; o[0] = a; o[1] = b; o[2] = c; o[3] = d; o[4] = e; return o;
+        }
+        float[] bGrey, bLc, bHp, bRidge, bL, bDil; bool[] bOk, bOk2; double[] bInteg; byte[] bPx;
+        T[] Buf<T>(ref T[] slot, int n) { if (!ReuseBuffers) return new T[n]; if (slot == null || slot.Length != n) slot = new T[n]; return slot; }
 
         // Grey picture at map scale, with a mask of what is not map (saturated colour: enemy red, yellow and blue icons;
         // the IgnoreMask), from 24-bit pixels.
         public Points Prepare(byte[] px, int stride, int cw, int ch, double arrowX, double arrowY)
         {
             int s = Step, w = cw / s, h = ch / s;
-            var grey = new float[w * h]; var ok = new bool[w * h];
+            var grey = Buf(ref bGrey, w * h); var ok = Buf(ref bOk, w * h);
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 float g = 0; bool good = true;
@@ -103,7 +118,7 @@ namespace Pantheon
                 grey[y * w + x] = g / (s * s); ok[y * w + x] = good;
             }
             // Grow the mask by 2 map pixels (icon edges, anti-aliasing).
-            var ok2 = (bool[])ok.Clone();
+            var ok2 = Buf(ref bOk2, w * h); Array.Copy(ok, ok2, ok.Length);
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 if (ok[y * w + x]) continue;
@@ -113,10 +128,10 @@ namespace Pantheon
                 }
             }
             // Local contrast: grey minus its box blur (integral picture).
-            var integ = new double[(w + 1) * (h + 1)];
+            var integ = Buf(ref bInteg, (w + 1) * (h + 1));   // row 0 and column 0 are never written: zero
             for (int y = 0; y < h; y++) { double row = 0; for (int x = 0; x < w; x++) { row += grey[y * w + x]; integ[(y + 1) * (w + 1) + x + 1] = integ[y * (w + 1) + x + 1] + row; } }
             int br = (int)Math.Round(BlurRadius);
-            var lc = new float[w * h];
+            var lc = Buf(ref bLc, w * h);
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 int x0 = Math.Max(0, x - br), x1 = Math.Min(w, x + br + 1), y0 = Math.Max(0, y - br), y1 = Math.Min(h, y + br + 1);
@@ -142,10 +157,11 @@ namespace Pantheon
             }
             p.Dx = dxs.ToArray(); p.Dy = dys.ToArray(); p.V = vs.ToArray(); p.Count = p.V.Length;
             // Mode 2: the positive high-pass, capped (the lounge method), and -1 where masked.
-            var hp = new float[w * h];
+            var hp = Buf(ref bHp, w * h);
             if (Ridge > 0) { var rg = RidgeMap(px, stride, cw, ch, s, w, h, ok2, arrowX, arrowY, (rOut + 2) * s); for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, rg[i]) : -1f; }
             else for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, Math.Max(0f, lc[i])) : -1f;
             p.Hp = hp;
+            if (ReuseBuffers) p.DBuf = Buf(ref bDil, w * h);
             return p;
         }
 
@@ -193,10 +209,10 @@ namespace Pantheon
         // scene is not: one of its sides is brighter). Kept as the largest per map pixel.
         float[] RidgeMap(byte[] px, int stride, int cw, int ch, int s, int w, int h, bool[] ok, double ax, double ay, double rad)
         {
-            int k = RidgeK; var o = new float[w * h];
+            int k = RidgeK; var o = Buf(ref bRidge, w * h); Array.Clear(o, 0, o.Length);
             // Only the square around the ring (crop pixels), and k more for the sides.
             int x0 = Math.Max(k, (int)(ax - rad)), x1 = Math.Min(cw - k, (int)(ax + rad) + 1), y0 = Math.Max(k, (int)(ay - rad)), y1 = Math.Min(ch - k, (int)(ay + rad) + 1);
-            var L = new float[cw * ch];
+            var L = Buf(ref bL, cw * ch);   // only the square read below is written and read
             for (int y = y0 - k; y < y1 + k; y++) for (int x = x0 - k; x < x1 + k; x++) { int i = y * stride + x * 3; L[y * cw + x] = 0.299f * px[i + 2] + 0.587f * px[i + 1] + 0.114f * px[i]; }
             int[] ddx = { k, 0, k, k }, ddy = { 0, k, k, -k };
             for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++)
@@ -229,7 +245,7 @@ namespace Pantheon
             BitmapData d = crop.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             try
             {
-                var px = new byte[d.Stride * h];
+                var px = Buf(ref bPx, d.Stride * h);
                 Marshal.Copy(d.Scan0, px, 0, px.Length);
                 return Prepare(px, d.Stride, w, h, arrowX, arrowY);
             }
@@ -430,7 +446,7 @@ namespace Pantheon
             int everyC = Math.Max(1, p.Count / CoarsePoints), everyF = Math.Max(1, p.Count / FinePoints);
             int sstep = (int)Math.Max(ShiftStep, Math.Round(sr / 13.0));
             // Coarse: about CoarsePoints of the points over the whole range.
-            var cand = new List<double[]>();   // score, yaw, bx, by, coverage
+            var cand = candBuf; cand.Clear(); candN = 0;   // score, yaw, bx, by, coverage
             for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += YawStep)
             {
                 Rotate(p, cyaw + dyaw, ox, oy);
@@ -438,7 +454,7 @@ namespace Pantheon
                 {
                     double cov; double sc = ScoreAt(p.V, p.Count, ox, oy, bx0 + tx, by0 + ty, everyC, out cov);
                     if (cov < MinCoverage * 0.8) continue;
-                    cand.Add(new double[] { sc, cyaw + dyaw, bx0 + tx, by0 + ty, cov });
+                    cand.Add(NewCand(sc, cyaw + dyaw, bx0 + tx, by0 + ty, cov));
                 }
             }
             PhaseMs[0] = sw.Elapsed.TotalMilliseconds;
@@ -570,9 +586,9 @@ namespace Pantheon
             // high-pass spread to its 3 x 3 neighbours (a pose a little off still scores), then a middle stage.
             bool dil = CoarseDilate;
             float[] hpC = p.Hp;
-            if (dil) { if (p.HpD == null) p.HpD = Dilate(p.Hp, p.W, p.H); hpC = p.HpD; }
+            if (dil) { if (p.HpD == null) p.HpD = Dilate(p.Hp, p.W, p.H, p.DBuf); hpC = p.HpD; }
             double ystC = dil ? 2 * YawStep : YawStep; int sstC = dil ? 2 * sstep : sstep;
-            var cand = new List<double[]>();   // score, yaw, sx, sy, coverage
+            var cand = candBuf; cand.Clear(); candN = 0;   // score, yaw, sx, sy, coverage
             for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += ystC)
             {
                 TurnFeatures(-(cyaw + dyaw), gx, gy);
@@ -580,7 +596,7 @@ namespace Pantheon
                 {
                     double cov; double sc = ScoreHp(hpC, p, gx, gy, nf, tx, ty, everyC, out cov);
                     if (cov < MinCoverage * 0.8) continue;
-                    cand.Add(new double[] { sc, cyaw + dyaw, tx, ty, cov });
+                    cand.Add(NewCand(sc, cyaw + dyaw, tx, ty, cov));
                 }
             }
             PhaseMs[0] = sw.Elapsed.TotalMilliseconds;
@@ -692,9 +708,9 @@ namespace Pantheon
         public bool CoarseDilate = false;   // the coarse search on a 3 x 3-spread picture with double steps (a wide turn search at the same cost)
 
         // The high-pass spread to each pixel's 3 x 3 neighbours (the largest), masked pixels staying -1.
-        static float[] Dilate(float[] hp, int w, int h)
+        static float[] Dilate(float[] hp, int w, int h, float[] buf)
         {
-            var o = new float[hp.Length];
+            var o = buf != null && buf.Length == hp.Length ? buf : new float[hp.Length];
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 int i = y * w + x; if (hp[i] < 0) { o[i] = -1; continue; }
@@ -986,18 +1002,19 @@ namespace Pantheon
         public void Configure(TrailMatcher m)
         {
             m.Step = Step; m.OuterRadius = 80; m.InnerRadius = 9; m.BlurRadius = 3; m.Cell = 4;
-            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.MaskOwn = true;
+            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.MaskOwn = true; m.ReuseBuffers = true;
             m.YawRange = 60; m.ShiftRange = 36; m.CoarseDilate = true;
             m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
             if (AfterConfigure != null) AfterConfigure(m);
         }
 
+        byte[] pxBuf;   // the look's pixels, filled again each look (see TrailMatcher.ReuseBuffers)
         public TrailFix Look(Bitmap crop, long now)
         {
             int w = crop.Width, h = crop.Height;
             BitmapData d = crop.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             byte[] px; int stride = d.Stride;
-            try { px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length); }
+            try { if (pxBuf == null || pxBuf.Length != d.Stride * h) pxBuf = new byte[d.Stride * h]; px = pxBuf; Marshal.Copy(d.Scan0, px, 0, px.Length); }
             finally { crop.UnlockBits(d); }
             return Look(px, stride, w, h, now);
         }
