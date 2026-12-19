@@ -1,6 +1,6 @@
 # Security and privacy
 
-Pantheon runs on your PC. The helper listens only on `127.0.0.1`, answers only Pantheon's own page (each session has a random token, and requests from other websites are refused), and serves only files from its own `app` folder.
+Pantheon runs on your PC. The helper listens only on `127.0.0.1`, answers only Pantheon's own page (each session has a random token, and requests from other websites are refused), and serves only files from its own `app` folder. What it accepts is bounded: a request must say how long its body is, and a body over 1 MB is refused (an imported inventory may be 64 MB, a friends' share 32 MB), before anything reads it.
 
 ## What leaves your machine
 | What | Where to | When |
