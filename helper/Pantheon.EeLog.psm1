@@ -2835,6 +2835,88 @@ function Save-PantheonMissionLedgerText {
     if (-not $moved) { throw "The mission ledger could not be written ($why). It was left as it was." }
 }
 
+# (2026-12-18, the session-records rework) The page's two big answers were made whole each time they changed: every
+# reading that changes the log saves the current session, and the page asks for the sessions every ten seconds, so
+# after nearly every reading the helper turned 20 sessions (all their places) and every trade, purchase and conquest
+# of 50 into JSON again, on its own thread: on 20 made-up sessions of 2.2 MB, 532 MB made in 1.8 s for 47 MB of JSON.
+# The mission ledger's answer was made the same way at each mission's end. Now each item's JSON is made once and
+# kept: a kept session's (and its trades', purchases' and conquests') with the item itself, which stays the same
+# object while its file is the same (Get-PantheonEeSessions keeps it so, and nothing changes it), and a ledger row's
+# with its line. The answers are the same bytes: inside an answer such an item is two levels down (the answer, its
+# list), and ConvertTo-Json -Depth 10 writes it there as it writes the item alone with -Depth 8 (the test suite
+# compares the two ways).
+$script:EeJsonOfItem = [System.Runtime.CompilerServices.ConditionalWeakTable[object,string]]::new()
+$script:EeLedgerRowJson = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+$script:EeJsonStats = @{ made = 0; kept = 0 }   # items whose JSON was made, and taken as kept (the suite looks)
+
+function ConvertTo-PantheonEeAnswerJson {
+    # The JSON `$Data | ConvertTo-Json -Compress -Depth 10` gives, where the fields named in -Lists are lists of kept
+    # items, each item's JSON taken as kept (see above). -Data: an ordered dictionary.
+    param($Data, [string[]]$Lists = @())
+    $shell = [ordered]@{}; $parts = [ordered]@{}
+    foreach ($k in @($Data.Keys)) {
+        if ($Lists -contains $k) { $tok = '@@pantheon-list-' + $k + '-' + [guid]::NewGuid().ToString('N') + '@@'; $parts[$tok] = $Data[$k]; $shell[$k] = $tok }
+        else { $shell[$k] = $Data[$k] }
+    }
+    $json = $shell | ConvertTo-Json -Compress -Depth 10
+    # each list's items' JSON, then the answer put together once, in the order the lists stand in it
+    $texts = @{}; $at = [System.Collections.Generic.List[object]]::new(); $size = [long]$json.Length
+    foreach ($tok in @($parts.Keys)) {
+        $js = [System.Collections.Generic.List[string]]::new()
+        foreach ($it in @($parts[$tok])) {
+            $j = $null
+            if ($null -eq $it) { $j = 'null' }
+            elseif ($script:EeJsonOfItem.TryGetValue($it, [ref]$j)) { $script:EeJsonStats.kept++ }
+            else { $j = ConvertTo-Json -InputObject $it -Compress -Depth 8; $script:EeJsonOfItem.Add($it, $j); $script:EeJsonStats.made++ }
+            $js.Add($j); $size += $j.Length + 1
+        }
+        $texts[$tok] = $js
+        $at.Add([pscustomobject]@{ tok = $tok; i = $json.IndexOf('"' + $tok + '"', [StringComparison]::Ordinal) })
+    }
+    $sb = [System.Text.StringBuilder]::new([int][Math]::Min($size + 16, [int]::MaxValue))
+    $from = 0
+    foreach ($p in @($at | Sort-Object i)) {
+        [void]$sb.Append($json, $from, $p.i - $from); [void]$sb.Append('[')
+        $js = $texts[$p.tok]
+        for ($k = 0; $k -lt $js.Count; $k++) { if ($k) { [void]$sb.Append(',') }; [void]$sb.Append($js[$k]) }
+        [void]$sb.Append(']'); $from = $p.i + $p.tok.Length + 2
+    }
+    [void]$sb.Append($json, $from, $json.Length - $from)
+    return $sb.ToString()
+}
+
+function Get-PantheonMissionsJson {
+    # /api/missions' answer: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as ConvertTo-Json
+    # -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same line the
+    # same row). The rows are put in order by the same sort as Get-PantheonMissions' on the same keys in the same order,
+    # so they come out in its order.
+    param($Settings, [string]$Key, [int]$Limit = 0)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return '{"missions":[]}' }
+    $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
+    $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 4
+    if ($null -eq $ledgerLines) { return '{"missions":[]}' }
+    if ($script:EeLedgerRowJson.Count -gt 100000) { $script:EeLedgerRowJson.Clear() }
+    $items = [System.Collections.ArrayList]::new()
+    foreach ($line in @($ledgerLines)) {
+        if (-not $line.Trim()) { continue }
+        $got = $null
+        if ($script:EeLedgerRowJson.TryGetValue($line, [ref]$got)) { $script:EeJsonStats.kept++ }
+        else {
+            # the line read as Get-PantheonMissions reads it (a line that is not JSON, or reads as nothing, is no row)
+            $rows = @($line | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
+            $got = @(foreach ($r in $rows) { [pscustomobject]@{ startedAt = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); json = (ConvertTo-Json -InputObject $r -Compress -Depth 8) } })
+            $script:EeLedgerRowJson[$line] = $got; $script:EeJsonStats.made++
+        }
+        foreach ($g in $got) { [void]$items.Add($g) }
+    }
+    $sorted = @($items | Sort-Object { [long]$_.startedAt } -Descending)
+    if ($Limit -gt 0) { $sorted = @($sorted | Select-Object -First $Limit) }
+    $sb = [System.Text.StringBuilder]::new(); [void]$sb.Append('{"missions":[')
+    for ($i = 0; $i -lt $sorted.Count; $i++) { if ($i) { [void]$sb.Append(',') }; [void]$sb.Append($sorted[$i].json) }
+    [void]$sb.Append(']}')
+    return $sb.ToString()
+}
+
 function Get-PantheonMissions {
     # The account's ledger, newest first. -Limit 0 = all.
     param($Settings, [string]$Key, [int]$Limit = 0)
@@ -3618,4 +3700,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
