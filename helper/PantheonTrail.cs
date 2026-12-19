@@ -73,7 +73,8 @@ namespace Pantheon
 
         public void Reset()
         {
-            sum = null; cnt = null; mean = null; HasMap = false; OriginX = OriginY = 0; X = Y = Yaw = 0; Fixes = Misses = 0;
+            Give(sum); Give(cnt); Give(mean); sum = null; cnt = null; mean = null; kept = null;
+            HasMap = false; OriginX = OriginY = 0; X = Y = Yaw = 0; Fixes = Misses = 0;
             bandX.Clear(); bandY.Clear(); bandPiece.Clear(); pieceNo = 0; BandLength = 0;
         }
 
@@ -250,7 +251,7 @@ namespace Pantheon
         // ---- the stitched map -------------------------------------------------------------------------------------
         void StartMap()
         {
-            sum = new float[Size * Size]; cnt = new float[Size * Size]; mean = NewMean();
+            sum = Take(0); cnt = Take(0); mean = Take(float.NaN); kept = null;
             OriginX = -Size / 2.0; OriginY = -Size / 2.0; HasMap = true;
         }
 
@@ -261,7 +262,7 @@ namespace Pantheon
             int margin = Size / 6;
             if (lx > margin && ly > margin && lx < Size - margin && ly < Size - margin) return;
             int sx = lx - Size / 2, sy = ly - Size / 2;
-            var ns = new float[Size * Size]; var nc = new float[Size * Size]; var nm = NewMean();
+            var ns = Take(0); var nc = Take(0); var nm = Take(float.NaN);
             for (int y = 0; y < Size; y++)
             {
                 int oy = y + sy; if (oy < 0 || oy >= Size) continue;
@@ -271,10 +272,58 @@ namespace Pantheon
                     int a = y * Size + x, b = oy * Size + ox; ns[a] = sum[b]; nc[a] = cnt[b]; nm[a] = mean[b];
                 }
             }
+            Give(sum); Give(cnt); Give(mean);
             sum = ns; cnt = nc; mean = nm; OriginX += sx; OriginY += sy;
         }
 
-        float[] NewMean() { var m = new float[Size * Size]; for (int i = 0; i < m.Length; i++) m[i] = float.NaN; return m; }
+        // (2026-12-18) Memory: the three arrays are 16 MB each at Size 2048, on the large object heap. A page that is left
+        // (another level, a fresh map) keeps only its band and a byte copy of its map around the band (the mission's
+        // picture draws it), and gives its arrays to a small pool that the next map and Recentre take from: with pages
+        // kept for a whole mission and Recentre making new ones, a mission grew to hundreds of MB and the helper paused
+        // seconds at a time for full collections.
+        static readonly Stack<float[]> pool = new Stack<float[]>();
+        public static int PoolMax = 3;
+        public static int PoolCount { get { lock (pool) return pool.Count; } }
+        float[] Take(float fill)
+        {
+            float[] a = null;
+            lock (pool) { while (pool.Count > 0 && a == null) { var b = pool.Pop(); if (b.Length == Size * Size) a = b; } }
+            if (a == null) a = new float[Size * Size];
+            if (fill == 0) Array.Clear(a, 0, a.Length); else for (int i = 0; i < a.Length; i++) a[i] = fill;
+            return a;
+        }
+        static void Give(float[] a)
+        {
+            if (a == null) return;
+            lock (pool) { if (pool.Count < PoolMax) pool.Push(a); }
+        }
+
+        byte[] kept; int keptX0, keptY0, keptW, keptH;    // a left page's map: mean x 4 as bytes, in the level's frame
+
+        // Leaves the page: its arrays go back to the pool; the band and the map under it (30 map px round it) stay.
+        public void Release()
+        {
+            if (!HasMap) return;
+            var pts = BandPoints(); double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            for (int i = 0; i + 1 < pts.Length; i += 2) { if (float.IsNaN(pts[i])) continue; x0 = Math.Min(x0, pts[i]); x1 = Math.Max(x1, pts[i]); y0 = Math.Min(y0, pts[i + 1]); y1 = Math.Max(y1, pts[i + 1]); }
+            kept = null;
+            if (x1 >= x0)
+            {
+                int ax = Math.Max(0, (int)Math.Floor(x0 - 30 - OriginX)), ay = Math.Max(0, (int)Math.Floor(y0 - 30 - OriginY));
+                int bx = Math.Min(Size - 1, (int)Math.Ceiling(x1 + 30 - OriginX)), by = Math.Min(Size - 1, (int)Math.Ceiling(y1 + 30 - OriginY));
+                if (bx >= ax && by >= ay)
+                {
+                    keptW = bx - ax + 1; keptH = by - ay + 1; keptX0 = ax + (int)OriginX; keptY0 = ay + (int)OriginY;
+                    kept = new byte[keptW * keptH];
+                    for (int y = 0; y < keptH; y++) for (int x = 0; x < keptW; x++)
+                    {
+                        float m = mean[(y + ay) * Size + x + ax];
+                        kept[y * keptW + x] = float.IsNaN(m) ? (byte)0 : (byte)Math.Max(1, Math.Min(255, Math.Round(m * 4) + 1));
+                    }
+                }
+            }
+            Give(sum); Give(cnt); Give(mean); sum = null; cnt = null; mean = null; HasMap = false;
+        }
 
         // Adds the crop's local contrast (every unmasked pixel in the ring) at a pose.
         void Splat(Points p, double px0, double py0, double yawDeg)
@@ -694,7 +743,13 @@ namespace Pantheon
         // The stitched map's mean high-pass at a point of the level's frame (NaN where nothing is known).
         public float MeanAt(double lx, double ly)
         {
-            if (!HasMap) return float.NaN;
+            if (!HasMap)
+            {
+                if (kept == null) return float.NaN;
+                int kx = (int)Math.Floor(lx) - keptX0, ky = (int)Math.Floor(ly) - keptY0;
+                if ((uint)kx >= (uint)keptW || (uint)ky >= (uint)keptH) return float.NaN;
+                byte b = kept[ky * keptW + kx]; return b == 0 ? float.NaN : (b - 1) / 4f;
+            }
             int x = (int)Math.Floor(lx - OriginX), y = (int)Math.Floor(ly - OriginY);
             if ((uint)x >= (uint)Size || (uint)y >= (uint)Size) return float.NaN;
             return mean[y * Size + x];
@@ -748,6 +803,7 @@ namespace Pantheon
 
         public TrailMatcher Page(string mission)
         {
+            foreach (var p in Pages) p.Release();
             if (mission != Mission) { Pages.Clear(); Mission = mission; MovingMs = StillMs = LostMs = 0; Looks = Fixed = 0; Reseeds = 0; }
             var m = new TrailMatcher();
             Pages.Add(m);
@@ -762,7 +818,9 @@ namespace Pantheon
         // page follows it, as at a level load.
         public TrailMatcher Reseed(int junkFixes)
         {
-            if (Pages.Count > 0 && Current.Fixes < junkFixes) Pages.RemoveAt(Pages.Count - 1);
+            if (Pages.Count > 0 && Current.Fixes < junkFixes) { Current.Release(); Pages.RemoveAt(Pages.Count - 1); }
+            // Only the page just left keeps its map (the tracker looks for it again for a while); older ones are released.
+            for (int i = 0; i < Pages.Count - 1; i++) Pages[i].Release();
             var m = new TrailMatcher();
             Pages.Add(m);
             hasLast = false;
@@ -978,7 +1036,7 @@ namespace Pantheon
                 prev = NewPiece ? null : last;
                 last = new double[] { f.X, f.Y, f.Yaw, now };
                 missSince = 0; if (lostPage == null) lostLooks = 0;
-                if (lostPage != null && now - lostAt > RelocForMs) lostPage = null;
+                if (lostPage != null && now - lostAt > RelocForMs) { lostPage.Release(); lostPage = null; }
             }
             else
             {
@@ -1004,7 +1062,7 @@ namespace Pantheon
             int i = Trip.Pages.IndexOf(old);
             if (i < 0) return;
             float[] pts = young != null ? young.BandPoints() : null;
-            while (Trip.Pages.Count > i + 1) Trip.Pages.RemoveAt(Trip.Pages.Count - 1);
+            while (Trip.Pages.Count > i + 1) { Trip.Pages[Trip.Pages.Count - 1].Release(); Trip.Pages.RemoveAt(Trip.Pages.Count - 1); }
             M = old; lostPage = null; pieces.Clear();
             if (pts == null) return;
             // A point q of the fresh map shows at R(-yyaw)(q - y) from the arrow; on the old map the arrow is at its pose

@@ -1878,6 +1878,22 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail (2026-12-18): a map begun from the arrival scene is left after a loss for a fresh one, which finds the walk; a page that never got going is replaced, a real one kept' {
         if (-not ($trStuck -eq 0 -and $trFound -eq 12)) { Write-Host "    seeded $($trSeed.Ok), stuck fixes $trStuck, after a fresh map $trFound of 12" }
         $trSeed.Ok -and $trStuck -eq 0 -and $trAfter -eq 1 -and $trFound -eq 12 -and $trRs.Pages.Count -eq 2 -and $trRs.Reseeds -eq 2 }
+    # (2026-12-18) Memory: a page's map is three 16 MB arrays. Thirty fresh maps in one mission, every page kept: only
+    # the newest two hold their arrays (the rest keep the band and a small copy of the map under it for the mission's
+    # picture), so memory stays flat where 13 kept pages measured 640 MB.
+    $trMm = New-Object Pantheon.TrailMission; [void]$trMm.Page('made-up memory'); [GC]::Collect(); $trMem0 = [GC]::GetTotalMemory($true); $trMemPeak = 0
+    for ($k = 0; $k -lt 30; $k++) {
+        $p = $trMm.Current; $c = & $trRsCrop ($k % 10); $f = $p.Locate($p.Prepare($c, 80, 80), 0, 0, 0, $true); $c.Dispose()
+        $p.AddBand($f.X, $f.Y, $false); $p.AddBand($f.X + 6, $f.Y, $false); [void]$trMm.Reseed(0)
+        if ($k % 5 -eq 4) { $trMemPeak = [math]::Max($trMemPeak, [GC]::GetTotalMemory($true) - $trMem0) } }
+    $trHeld = @($trMm.Pages | Where-Object { $_.HasMap }).Count
+    $trBp0 = $trMm.Pages[0].BandPoints(); $trKept = 0
+    for ($dy = -25; $dy -le 25; $dy += 5) { for ($dx = -25; $dx -le 25; $dx += 5) { if (-not [single]::IsNaN($trMm.Pages[0].MeanAt($trBp0[0] + $dx, $trBp0[1] + $dy))) { $trKept++ } } }
+    $trPic = $trMm.Picture(400)
+    Test-Check 'movement trail (2026-12-18): thirty fresh maps in a mission keep memory flat; a left page keeps its band and the map under it for the picture' {
+        if (-not ($trMemPeak -lt 160MB -and $trHeld -le 2)) { Write-Host "    peak $([math]::Round($trMemPeak / 1MB)) MB, pages holding a map $trHeld of $($trMm.Pages.Count)" }
+        $trMm.Pages.Count -eq 31 -and $trHeld -le 2 -and $trMemPeak -lt 160MB -and $trKept -ge 20 -and $trPic -ne $null }
+    if ($trPic) { $trPic.Dispose() }; $trMm = $null
     # (2026-12-18, "The trail is showing, but it's not good. improve it") The reader's own steps (TrailTracker) with the
     # settings measured on recorded missions: thin grey lines only, a wide turn search, a map begun only from a look that
     # shows the player's arrow. The made-up crops get a white arrow in the middle, as the game draws it.
