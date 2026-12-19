@@ -246,4 +246,15 @@
     return src.indexOf("r.best && r.seconds > ATHENA_GAP_SECONDS ? el('div', { class: 'figure-note' }, 'A gap: slower than the gap line') : null,") >= 0
       && src.indexOf("athenaTime(x) + (best[i] === r ? ' \\u2713' : '')") >= 0;
   });
+
+  // Home's goal parts bar told "in hand", "in the Foundry" and "missing" apart by colour alone (gold and orange are
+  // close in some themes), and its name counted only the parts in hand.
+  T('a goal\'s parts bar tells in hand, in the Foundry and missing apart by shape and in words', () => {
+    const src = read('/js/today.js'), css = read('/css/parts.css');
+    const fn = new Function('el', 'ganeshaName', fnSrc(src, 'todayParts') + '\nreturn todayParts;')(el, id => id);
+    const bar = fn({ children: [{ id: 'a' }, { id: 'b', building: true }, { id: 'c', missing: true }, { id: 'd', missing: true }] });
+    const said = bar.getAttribute('aria-label');
+    if (said !== '1 of 4 parts in hand, 1 in the Foundry, 2 missing') throw new Error(said);
+    return /\.today-parts i\.building \{ background: repeating-linear-gradient/.test(css) && /\.today-parts i \{[^}]*box-shadow: inset 0 0 0 1px/.test(css);
+  });
 })(window.PantheonTest);

@@ -37,7 +37,11 @@ function todayParts(tree) {
   const parts = (tree && tree.children) || [];
   if (!parts.length) return null;
   const have = parts.filter(p => !p.missing && !p.building).length;
-  return el('div', { class: 'today-parts', role: 'img', 'aria-label': have + ' of ' + parts.length + ' parts in hand' },
+  // (a11y pass) The three states are told apart by more than colour (the Foundry's bars are striped, the missing ones
+  // hollow), and the name says all three counts: the parts building and the missing ones were lumped together.
+  const building = parts.filter(p => !p.missing && p.building).length, missing = parts.length - have - building;
+  const said = have + ' of ' + parts.length + ' parts in hand' + (building ? ', ' + building + ' in the Foundry' : '') + (missing ? ', ' + missing + ' missing' : '');
+  return el('div', { class: 'today-parts', role: 'img', 'aria-label': said },
     ...parts.map(p => el('i', { class: p.missing ? '' : p.building ? 'building' : 'have', title: (typeof ganeshaName === 'function' ? ganeshaName(p.id) : '') + (p.missing ? ': missing' : p.building ? ': in the Foundry' : ': in hand') })));
 }
 
