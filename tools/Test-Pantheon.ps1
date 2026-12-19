@@ -4201,6 +4201,92 @@ Remove-Item $path -ErrorAction SilentlyContinue
         } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
     }
     Test-Check 'EE.log kept sessions (2026-12-18): read as dictionaries (helper/PantheonJson.cs) they give the JSON ConvertFrom-Json''s objects give, the same fields in any case and kinds of number, and take less memory' { $sjOut.compiled -and $sjOut.type -like 'System.Collections.Generic.Dictionary*' -and $sjOut.json10 -and $sjOut.json40 -and $sjOut.fields -and $sjOut.kinds -and $sjOut.light -lt $sjOut.heavy -and $null -eq $sjOut.missing }
+    # (2026-12-19, the pauses) Session files read in one pass (Pantheon.SessionJson.ReadFile) against Read on the whole
+    # text: the same dictionaries, names, texts and kinds of number; what ReadFile is not sure of (a "\/Date(" text, a
+    # surrogate written as \u, two names that differ only in case, anything but plain JSON) left to Read.
+    $rfOut = & (Get-Module Pantheon.EeLog) { param($eeText)
+        [void](Initialize-PantheonEeSessionJson)
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        $same = $null
+        $same = { param($x, $y)
+            if ($null -eq $x -or $null -eq $y) { return ($null -eq $x -and $null -eq $y) }
+            if ($x.GetType() -ne $y.GetType()) { return $false }
+            if ($x -is [System.Collections.Generic.Dictionary[string,object]]) {
+                $kx = @($x.Keys); $ky = @($y.Keys)
+                if ($kx.Count -ne $ky.Count -or -not [object]::ReferenceEquals($x.Comparer, $y.Comparer)) { return $false }
+                for ($i = 0; $i -lt $kx.Count; $i++) { if ($kx[$i] -cne $ky[$i] -or -not (& $same $x[$kx[$i]] $y[$ky[$i]])) { return $false } }
+                return $true
+            }
+            if ($x -is [object[]]) { if ($x.Length -ne $y.Length) { return $false }; for ($i = 0; $i -lt $x.Length; $i++) { if (-not (& $same $x[$i] $y[$i])) { return $false } }; return $true }
+            if ($x -is [decimal] -or $x -is [double]) { return ($x.ToString('r' * [int]($x -is [double]), [Globalization.CultureInfo]::InvariantCulture) -ceq $y.ToString('r' * [int]($y -is [double]), [Globalization.CultureInfo]::InvariantCulture)) }
+            if ($x -is [string]) { return ($x -ceq $y) }
+            return $x.Equals($y)
+        }
+        $plain = @(
+            (ConvertFrom-PantheonEeLog -Text $eeText | ConvertTo-Json -Depth 30),
+            '{"n":[0,-0,1,-1,2147483647,2147483648,-2147483649,9223372036854775807,9223372036854775808,1.0,1.50,-0.0,0.1,1e3,1E-3,-2.5e+10,79228162514264337593543950336]}',
+            ' { "t" : [ "", "a\"b\\c\/d", "\b\f\n\r\t", "\u00e9\u0041", "x\/Date(1)\/" ] , "e" : { } , "l" : [ ] , "b" : [ true , false , null ] } ',
+            ('{"raw":"' + [char]0xE9 + [char]0x20AC + '","Deep":{"a":{"b":{"c":[[[[1]]]]}}}}'), '"top"', '12', 'null', '[]')
+        $notPlain = @('{"d":"\/Date(1700000000000)\/"}', '{"s":"\ud83d\ude00"}', '{"a":1,"A":2}', '{"a":1,"a":2}', "{'a':1}", '{"a":1,}', '', '{"a":tru}', ('{"a":"x' + [char]1 + '"}'))
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-readfile-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        try {
+            $res = foreach ($set in @(@{ name = 'plain'; texts = $plain }, @{ name = 'notPlain'; texts = $notPlain })) {
+                $ok = 0; $whole = 0; $k = 0
+                foreach ($t in $set.texts) {
+                    $k++; $p = Join-Path $dir ("$($set.name)-$k.json"); [IO.File]::WriteAllText($p, $t, $u8)
+                    $w0 = [Pantheon.SessionJson]::WholeReads
+                    $a = $null; $ae = $false; try { $a = [Pantheon.SessionJson]::ReadFile($p, $u8) } catch { $ae = $true }
+                    $whole += [Pantheon.SessionJson]::WholeReads - $w0
+                    $b = $null; $be = $false; try { $b = [Pantheon.SessionJson]::Read([IO.File]::ReadAllText($p, $u8)) } catch { $be = $true }
+                    if ($ae -eq $be -and ($ae -or (& $same $a $b))) { $ok++ }
+                }
+                [pscustomobject]@{ set = $set.name; n = $set.texts.Count; same = $ok; whole = $whole }
+            }
+            # with a UTF-8 mark, and through Read-PantheonEeSessionFile both ways
+            $pm = Join-Path $dir 'marked.json'; [IO.File]::WriteAllText($pm, $plain[0], (New-Object System.Text.UTF8Encoding($true)))
+            $w0 = [Pantheon.SessionJson]::WholeReads
+            $viaNew = Read-PantheonEeSessionFile -Path $pm
+            $markedWhole = [Pantheon.SessionJson]::WholeReads - $w0
+            $script:EeSessionReadWhole = $true; try { $viaOld = Read-PantheonEeSessionFile -Path $pm } finally { $script:EeSessionReadWhole = $false }
+            [pscustomobject]@{ sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    } $eeText
+    Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a file read in one pass gives what reading its whole text gives (the same dictionaries, names, texts and kinds of number; with a UTF-8 mark too); what it is not sure of is read the old way' {
+        $pl = @($rfOut.sets | Where-Object { $_.set -eq 'plain' })[0]; $np = @($rfOut.sets | Where-Object { $_.set -eq 'notPlain' })[0]
+        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing }
+    # (2026-12-19, the pauses) A session saved: Pantheon.SaveJson writes the record as ConvertTo-Json -Depth 10 -Compress
+    # does (every character, numbers of each kind, PowerShell's objects, dictionaries and lists), and leaves to it what
+    # it is not sure of (a list in PowerShell's wrapper, which 5.1 writes with its Count; a text with a note on it; a
+    # date; a record deeper than 10).
+    $sjwOut = & (Get-Module Pantheon.EeLog) { param($eeText)
+        [void](Initialize-PantheonEeSessionJson)
+        $both = { param($r) $f0 = [Pantheon.SaveJson]::Fallbacks; $j = ConvertTo-PantheonEeSessionJson -Record $r; $fell = [Pantheon.SaveJson]::Fallbacks - $f0
+            $script:EeSaveInPs = $true; try { $p = ConvertTo-PantheonEeSessionJson -Record $r } finally { $script:EeSaveInPs = $false }
+            [pscustomobject]@{ same = ($j -ceq $p); fell = $fell; len = $j.Length } }
+        $s = ConvertFrom-PantheonEeLog -Text $eeText
+        $rec = [ordered]@{ source = 'eelog'; readAt = [long]1797000000000; startedAt = $s.startedAt; displayName = $s.displayName; activities = @($s.activities); missions = @($s.missions); trades = @($s.trades) }
+        $all = New-Object System.Text.StringBuilder
+        for ($c = 0; $c -lt 65536; $c++) { [void]$all.Append([char]$c) }
+        $rnd = New-Object Random 19
+        $nums = @(0, -1, [int]::MaxValue, [int]::MinValue, [long]::MaxValue, [long]::MinValue, 0.1, -0.0, 1e21, 1e-7, 5e-324, [double]::MaxValue, 0.30000000000000004, [decimal]'1.000', [decimal]'-0.0', [decimal]::MaxValue) +
+            @(1..400 | ForEach-Object { $rnd.NextDouble() * [Math]::Pow(10, $rnd.Next(-15, 20)) * (1 - 2 * $rnd.Next(2)) }) + @(1..100 | ForEach-Object { [decimal]::Parse(('{0}.{1}' -f $rnd.Next(), $rnd.Next()), [Globalization.CultureInfo]::InvariantCulture) })
+        $deep = [ordered]@{}; $at = $deep; foreach ($i in 1..12) { $at.x = [ordered]@{}; $at = $at.x }
+        $noted = 'a text'; $noted = Add-Member -InputObject $noted -NotePropertyName 'From' -NotePropertyValue 'x' -PassThru
+        [pscustomobject]@{
+            session = (& $both $rec)
+            chars = (& $both ([ordered]@{ all = $all.ToString(); keys = @{ 'a<b' = 1; "t`tq" = $true; '' = $null } }))
+            numbers = (& $both ([ordered]@{ n = $nums; o = [pscustomobject]@{ z = 1; a = @([pscustomobject]@{}, @(), [ordered]@{}, @(@(1), 'x')) }; h = [hashtable]@{ b = 2; a = 1 } }))
+            wrapped = (& $both ([ordered]@{ l = (Write-Output -NoEnumerate @(1, 2)) }))
+            noted = (& $both ([ordered]@{ t = $noted }))
+            date = (& $both ([ordered]@{ d = [DateTime]::new(2026, 12, 19, 0, 0, 0, [DateTimeKind]::Utc) }))
+            deep = (& $both $deep)
+        }
+    } $eeText
+    Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a session is saved with the bytes ConvertTo-Json gives (every character, numbers of each kind, objects, dictionaries and lists, a made-up session), and what the writer is not sure of is left to ConvertTo-Json' {
+        $o = $sjwOut
+        $o.session.same -and $o.session.fell -eq 0 -and $o.session.len -gt 2000 -and $o.chars.same -and $o.chars.fell -eq 0 -and $o.numbers.same -and $o.numbers.fell -eq 0 -and
+        $o.wrapped.same -and $o.wrapped.fell -eq 1 -and $o.noted.same -and $o.noted.fell -eq 1 -and $o.date.same -and $o.date.fell -eq 1 -and $o.deep.same -and $o.deep.fell -eq 1 }
     $elEdge = "`n   `n`n  20.000 Sys [Info]: squadCount=3`n" +                       # empty lines and white space before the time
         "30.000 Script [Info]: squadCount=2 EndOfMatch.lua: Mission Failed`n" +      # two rules' words on one line: the pattern's earlier rule wins
         "35.000 Sys [Info]: Mission name: squadCount=7 here`n" +                    # an earlier rule's word without that rule, a later rule matches
@@ -5070,6 +5156,14 @@ info={
         $h = @($pE.descent | Where-Object { $_.category -eq 'DM_COH_HARD' }); $n = @($pE.descent | Where-Object { $_.category -eq 'DM_COH_NORMAL' })
         $h.Count -eq 1 -and $h[0].floor -eq 4 -and $n.Count -eq 1 -and $n[0].floor -eq 2 -and $pE.lastAt -eq ($pT + 360000 + 200000)
     }
+    # (2026-12-19) A session file with no name field at all (an older or hand-made one) is passed over: read by name
+    # (strict mode), it stopped the whole list.
+    $pNameless = Join-Path $pSessDir ([string]($pT + 2000000) + '.json')
+    [IO.File]::WriteAllText($pNameless, ('{"source":"eelog","startedAt":' + ($pT + 2000000) + ',"activities":[],"trades":[]}'), $u8nb)
+    $pMine = try { @(Get-PantheonEeSessionsForAccount -Settings $mset -Key $pkey) } catch { 'threw: ' + $_.Exception.Message }
+    Remove-Item -LiteralPath $pNameless -Force -ErrorAction SilentlyContinue
+    Test-Check 'EE.log sessions (2026-12-19): one saved with no name field is passed over, the account''s own still found' {
+        $pMine -isnot [string] -and @($pMine).Count -eq 2 -and @($pMine | Where-Object { (Get-PantheonEeField $_ 'displayName') -ne 'PlanFortyThree' }).Count -eq 0 }
     [IO.File]::WriteAllText((Join-Path $pdir 'meta.json'), (@{ key = $pkey; source = 'aleca'; importedAt = $pT + 999000; sourceTime = $pT + 990000 } | ConvertTo-Json), $u8nb)
     $pB2 = Get-PantheonAccountBaseline -Settings $mset -Key $pkey
     Test-Check 'merge (s59): purchases after the copy only, each once though saved in two sessions, with the shop the log named' {
@@ -5891,6 +5985,53 @@ info={
     [void](Update-PantheonLiveFile -Live $lv)
     $v3 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
     Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
+    # (2026-12-19) A log written with CR LF, read in small pieces: the same lines as with LF alone (the last line of
+    # each read kept its "\r"), and so the same view; also with a request said to wait now and then, which stops the
+    # read after a slice and reads again from the end of the last line fed (2026-12-19, the look waits).
+    $crRead = { param([string]$nl, [bool]$stops, [int]$piece = 97)
+        $p = $liveLog + '.cr'
+        [IO.File]::WriteAllText($p, (($liveA + @('420.000 Sys [Info]: half a line finished now') + $liveB) -join $nl) + $nl, (New-Object Text.UTF8Encoding($false)))
+        $l = New-PantheonLiveState -Path $p
+        $l.watchBuffer = [System.Collections.Generic.List[string]]::new()
+        & (Get-Module Pantheon.Live) { param($l, $stops, $piece)
+            $was = $script:LiveChunkBytes; $wasSlice = $script:LiveSliceLines; $script:LiveChunkBytes = $piece
+            if ($stops) { $rnd = New-Object Random 29; $script:WaitingProbe = { $rnd.Next(10) -lt 5 }.GetNewClosure(); $script:LiveSliceLines = 1 }
+            try { $n = 0; while ((Update-PantheonLiveFile -Live $l) -and $n -lt 10000) { $n++ } }
+            finally { $script:LiveChunkBytes = $was; $script:LiveSliceLines = $wasSlice; $script:WaitingProbe = $null }
+            [void](Update-PantheonLiveFile -Live $l)   # a quiet look: a trades update left for a request is done
+        } $l $stops $piece
+        $v = Get-PantheonLiveView -Live $l -NowMs 1797013000000
+        Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        $ev = @(@($v.events) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 6 -Compress } | Sort-Object)
+        [pscustomobject]@{ lines = @($l.watchBuffer); stops = [long]$l['stoppedForRequest']
+            view = (ConvertTo-Json -InputObject ([ordered]@{ a = $v.activity; p = $v.previous; e = $ev; t = $l.tradeText.ToString().Replace("`r`n", "`n") }) -Depth 8 -Compress) }
+    }
+    # (in 97-byte pieces a read seldom holds two lines to stop between: in 401-byte ones too)
+    $crLf = & $crRead "`n" $false; $crCrLf = & $crRead "`r`n" $false; $crLfS = & $crRead "`n" $true; $crCrLfS = & $crRead "`r`n" $true
+    $crLfS4 = & $crRead "`n" $true 401; $crCrLfS4 = & $crRead "`r`n" $true 401
+    Test-Check 'Live (2026-12-19): a log written with CR LF and read in small pieces gives the lines and view a LF log gives (no line keeps the "\r"), with and without a request stopping the read now and then' {
+        $all = @($crCrLf, $crLfS, $crCrLfS, $crLfS4, $crCrLfS4)
+        $crLf.lines.Count -gt 20 -and $crLf.view.Length -gt 200 -and $crLfS.stops -ge 1 -and $crCrLfS.stops -ge 1 -and $crLfS4.stops -gt 5 -and $crCrLfS4.stops -gt 5 -and $crLf.stops -eq 0 -and
+            @($all | Where-Object { ($_.lines -join "`n") -cne ($crLf.lines -join "`n") -or $_.view -cne $crLf.view -or @($_.lines | Where-Object { $_.EndsWith("`r") }).Count }).Count -eq 0 }
+    # (2026-12-19) The rule a line goes to is found in C# (Pantheon.LiveKeys): the same first key as the PowerShell loop,
+    # on the fixture log and on lines that hold several keys, and so the same view.
+    $lkOut = & (Get-Module Pantheon.Live) { param($logPath)
+        $keys = $script:LiveKeys
+        $lines = @([IO.File]::ReadAllLines($logPath))
+        $rnd = New-Object Random 23
+        $mixed = @(1..300 | ForEach-Object { '1.000 Sys [Info]: ' + $keys[$rnd.Next($keys.Count)] + ' x ' + $keys[$rnd.Next($keys.Count)] + ' ' + $keys[$rnd.Next($keys.Count)] }) + @('', 'nothing here at all')
+        $firstPs = { param($line) $k = 0; foreach ($key in $keys) { if ($line.Contains($key)) { return $k }; $k++ }; return -1 }
+        $agree = @($lines + $mixed | Where-Object { (& $firstPs $_) -ne [Pantheon.LiveKeys]::First($_, $keys) }).Count
+        $views = foreach ($inPs in $true, $false) {
+            $script:LiveKeysInPs = $inPs
+            try { $l = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $l -Lines ($lines + $mixed); $v = Get-PantheonLiveView -Live $l -NowMs 1797013000000 }
+            finally { $script:LiveKeysInPs = $false }
+            ConvertTo-Json -InputObject ([ordered]@{ v = $v; t = $l.tradeText.ToString() }) -Depth 10 -Compress
+        }
+        [pscustomobject]@{ differ = $agree; lines = $lines.Count + $mixed.Count; same = ($views[0] -ceq $views[1]); len = $views[0].Length; finder = [bool]$script:LiveKeyFinder }
+    } (Join-Path $repoRoot 'tests\fixtures\eelog\EE.log')
+    Test-Check 'Live (2026-12-19): a line''s rule is found in C#, the same first key as the PowerShell loop (the fixture log, lines with several keys), and the same view' {
+        $lkOut.finder -and $lkOut.differ -eq 0 -and $lkOut.lines -gt 300 -and $lkOut.same -and $lkOut.len -gt 500 }
     # --- Plan 46 C2: downs, revives, companions, leaving, migrations, Jesters, Bypasses, gear XP ---
     $c2 = New-PantheonLiveState -Path 'none'
     $g = [char]0xE000

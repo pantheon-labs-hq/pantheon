@@ -1404,6 +1404,27 @@ $script:LiveRules = @(
 # (2026-12-11) The screens where the inventory changes, by the file the log names, and what the game calls them.
 $script:LiveInventoryScreens = @{ DiegeticFoundry = 'Foundry'; StoreRedux = 'Market'; InventoryTest = 'Inventory'; ThemedProjectionManager = 'Void Relics'; DiegeticArtifactCards = 'Mods' }
 $script:LiveKeys = [string[]]@($script:LiveRules | ForEach-Object { $_.key })
+# (2026-12-19) Which rule's key a line holds first: the loop below in C#, the same steps (String.Contains, the first in
+# the list): tried in PowerShell for each of the 257 keys, on the many lines that hold none, it was most of the live
+# reader's time (about 0.1 ms a line). $script:LiveKeysInPs (the suite's) takes the loop as it was.
+$script:LiveKeysInPs = $false
+$script:LiveKeyFinder = $null
+try {
+    if (-not ('Pantheon.LiveKeys' -as [type])) {
+        Add-Type -TypeDefinition @'
+namespace Pantheon {
+    public static class LiveKeys {
+        public static int First(string line, string[] keys) {
+            if (line == null) return -1;
+            for (int k = 0; k < keys.Length; k++) if (line.Contains(keys[k])) return k;
+            return -1;
+        }
+    }
+}
+'@
+    }
+    $script:LiveKeyFinder = [Pantheon.LiveKeys]
+} catch { $script:LiveKeyFinder = $null }
 # (2026-12-13) Each Acolyte by its body's type.
 # (2026-12-13, the owner's ask: "each acolyte/hokra should have a warning") What to watch for, told when one spawns and
 # shown on the ring while it is up. The Acolytes from the wiki's pages (2026-12-13); the Hokra brothers have no wiki page
@@ -2276,6 +2297,7 @@ function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
     # (2026-12-19, the look waits) -NoTrades: the trades are made after the last slice (Update-PantheonLiveFile).
     param($Live, [string[]]$Lines, [switch]$NoTrades)
+    $keyFinder = $(if ($script:LiveKeysInPs) { $null } else { $script:LiveKeyFinder })
     foreach ($line in $Lines) {
         if (-not $line) { continue }
         if ($line.Contains('Cave selection') -or $line.Contains('Duviri Seed: ') -or $line.Contains('RollDuviriOffers - ')) { Add-PantheonLiveCaveLine -Live $Live -Line $line }
@@ -2418,7 +2440,8 @@ function Add-PantheonLiveLines {
         }
         try {
         $rule = $null
-        $k = 0; foreach ($key in $script:LiveKeys) { if ($line.Contains($key)) { $rule = $script:LiveRules[$k]; break }; $k++ }
+        if ($keyFinder) { $k = $keyFinder::First($line, $script:LiveKeys); if ($k -ge 0) { $key = $script:LiveKeys[$k]; $rule = $script:LiveRules[$k] } }
+        else { $k = 0; foreach ($key in $script:LiveKeys) { if ($line.Contains($key)) { $rule = $script:LiveRules[$k]; break }; $k++ } }
         if (-not $rule) { continue }
         $m = [regex]::Match($line, $rule.rx)
         if (-not $m.Success) { continue }
@@ -4019,7 +4042,11 @@ function Update-PantheonLiveFile {
     $cut = $text.LastIndexOf("`n")
     if ($cut -lt 0) { $Live.carry = $text; return $true }
     $Live.carry = $text.Substring($cut + 1)
-    $lines = $text.Substring(0, $cut) -split "`r?`n"
+    # (2026-12-19) The "\r" of a CR LF line end before that last "\n" is not part of the last line: it was, at the end of
+    # each read of a log written so (and a rule ending in $ missed that line). The lines are as many, so a stop below
+    # still finds where to read again by counting the bytes 10.
+    $end = $(if ($cut -gt 0 -and $text[$cut - 1] -eq "`r") { $cut - 1 } else { $cut })
+    $lines = $text.Substring(0, $end) -split "`r?`n"
     # (2026-12-19, the look waits) Fed in slices (Add-PantheonLiveLines takes lines in any batches: the game writes
     # them so). A request waiting stops it after a slice: the log is read again from the end of the last line fed,
     # found in the bytes read (byte 10 ends a line and is never inside a character; the carry has none).
