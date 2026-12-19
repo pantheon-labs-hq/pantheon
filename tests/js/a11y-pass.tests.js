@@ -238,4 +238,12 @@
     } finally { row.remove(); }
     return true;
   });
+
+  // Athena: a "This week's missions" card that is a gap said so only by its red border, and the best build against each
+  // enemy in "Every build" was marked only by an outline and bold, which a screen reader does not say.
+  T('Athena says a gap and the best build in words, not by colour and outline alone', () => {
+    const src = read('/js/athena.js');
+    return src.indexOf("r.best && r.seconds > ATHENA_GAP_SECONDS ? el('div', { class: 'figure-note' }, 'A gap: slower than the gap line') : null,") >= 0
+      && src.indexOf("athenaTime(x) + (best[i] === r ? ' \\u2713' : '')") >= 0;
+  });
 })(window.PantheonTest);

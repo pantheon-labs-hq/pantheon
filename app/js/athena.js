@@ -203,6 +203,8 @@ function athenaBriefSection(idx, list) {
       el('div', { class: 'world-chips' }, r.faction ? el('span', { class: 'world-task' }, typeof factionBadge === 'function' ? factionBadge(r.faction, 's') : r.faction) : null, r.range ? el('span', { class: 'world-task' }, 'level ' + r.range) : null,
         mod ? el('span', { class: 'world-task', title: r.only ? 'kept to' : r.condition ? 'counted: ' + r.condition.words : 'not counted' + (r.uncounted ? ': ' + r.uncounted : '') }, mod + (r.only || r.condition ? '' : ' (not counted)')) : null),
       r.best ? el('div', { class: 'hero-num' }, el('b', {}, athenaTime(r.seconds)), el('span', {}, 'to kill a level ' + r.top + ' ' + r.enemy)) : null,
+      // (a11y pass) a gap is said in words, as on the faction cards: it was the red border alone
+      r.best && r.seconds > ATHENA_GAP_SECONDS ? el('div', { class: 'figure-note' }, 'A gap: slower than the gap line') : null,
       el('div', { class: 'cov-build no-names' }, r.best && r.best.weapon && typeof itemPicture === 'function' ? itemPicture(r.best.weapon.uniqueName, 's', '') : null,
         el('span', {}, r.best ? r.best.label : !r.enemy ? (r.faction ? 'Athena has no ' + r.faction + ' enemy to measure against yet' : 'The faction here is not known') : r.only ? 'You have no build that fits "' + r.only + '"' : 'None of your builds could be measured'),
         r.best && typeof thothOpen === 'function' ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Open ' + r.best.label + ' in Hephaestus', onclick: () => thothOpen(idx, { entry: r.best }) }, 'Open') : null));
@@ -384,7 +386,7 @@ function renderAthena() {
     for (const r of shown.slice(0, 120)) {
       table.append(el('tr', {}, el('td', {}, typeof itemPicture === 'function' ? itemPicture(r.weapon.uniqueName, 's', '') : null, ' ' + r.label),
         // (Redesign, s57) A heatmap: each time shaded by how it stands against the gap line.
-        ...r.times.map((x, i) => el('td', { class: 'cov-heat ' + (x == null ? 'cov-h0' : x <= ATHENA_GAP_SECONDS / 2 ? 'cov-h4' : x <= ATHENA_GAP_SECONDS ? 'cov-h3' : x <= 3 * ATHENA_GAP_SECONDS ? 'cov-h2' : 'cov-h1') + (best[i] === r ? ' cov-best' : '') }, athenaTime(x))),
+        ...r.times.map((x, i) => el('td', { class: 'cov-heat ' + (x == null ? 'cov-h0' : x <= ATHENA_GAP_SECONDS / 2 ? 'cov-h4' : x <= ATHENA_GAP_SECONDS ? 'cov-h3' : x <= 3 * ATHENA_GAP_SECONDS ? 'cov-h2' : 'cov-h1') + (best[i] === r ? ' cov-best' : '') }, athenaTime(x) + (best[i] === r ? ' \u2713' : ''))),   // (a11y pass) the best marked by more than an outline, as in Omoikane
         el('td', {}, typeof thothOpen === 'function' ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Open ' + r.label + ' in Hephaestus', onclick: () => thothOpen(idx, r) }, 'Open') : null)));
     }
     wrap.replaceChildren(table, shown.length > 120 ? el('p', { class: 'dim' }, 'The fastest 120 of ' + shown.length + ' are shown; filter to see the others.') : '');
@@ -392,7 +394,7 @@ function renderAthena() {
   const clearSpot = clearSelectionSpot('athena');
   filter.addEventListener('input', () => { athenaState.filter = filter.value; draw(); });
   draw();
-  tab.every.push(el('section', { class: 'section' }, el('h2', {}, 'Every build'), el('p', { class: 'dim' }, 'Time to kill one enemy of each faction. Click a faction to sort by it. The brighter a cell, the faster: under ' + (ATHENA_GAP_SECONDS / 2) + ' s, under ' + ATHENA_GAP_SECONDS + ' s, under ' + (3 * ATHENA_GAP_SECONDS) + ' s, slower. A ring marks the best against each.'), el('div', { class: 'row-actions' }, filter, clearSpot), wrap));
+  tab.every.push(el('section', { class: 'section' }, el('h2', {}, 'Every build'), el('p', { class: 'dim' }, 'Time to kill one enemy of each faction. Click a faction to sort by it. The brighter a cell, the faster: under ' + (ATHENA_GAP_SECONDS / 2) + ' s, under ' + ATHENA_GAP_SECONDS + ' s, under ' + (3 * ATHENA_GAP_SECONDS) + ' s, slower. A ring and a \u2713 mark the best against each.'), el('div', { class: 'row-actions' }, filter, clearSpot), wrap));
   parts.push(subTabs('athena', [
     { id: 'best', label: 'Your best against each', draw: () => tab.best },
     { id: 'week', label: 'This week\'s missions', draw: () => tab.week },
