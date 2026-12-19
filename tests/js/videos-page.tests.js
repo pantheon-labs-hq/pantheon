@@ -173,12 +173,12 @@
     vids.page = { all: 1, creator: 1 };
     answer = list({ keySet: true, videos: many(60), channels: [chOk()] });
     let box = mount('all'); await vids.loading;
-    const first = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('#videosList .vid-title').textContent];
+    const first = [pagerText(box), box.querySelectorAll('#videosList .vid-card').length, box.querySelector('#videosList .vid-card-title').textContent];
     Array.from(box.querySelectorAll('#videosList .vid-pager button')).find(b => b.textContent === 'Next').click();
     box = document.getElementById('videosTestBox');
-    const second = [pagerText(box), box.querySelector('#videosList .vid-title').textContent];
+    const second = [pagerText(box), box.querySelector('#videosList .vid-card-title').textContent];
     box.querySelector('#videosList .vid-pager button[aria-label="Page 3"]').click();
-    const third = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('#videosList .vid-pager button[aria-current="page"]').textContent];
+    const third = [pagerText(box), box.querySelectorAll('#videosList .vid-card').length, box.querySelector('#videosList .vid-pager button[aria-current="page"]').textContent];
     const q = box.querySelector('input[aria-label="Find videos by words"]'); q.value = 'video 1'; q.dispatchEvent(new Event('input'));
     const filtered = pagerText(box);
     vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false };
@@ -193,7 +193,7 @@
     vids.page = { all: 1, creator: 1 };
     answer = list({ keySet: true, videos: many(60), channels: [chOk()] });
     const box = mount('all'); await vids.loading;
-    const at10 = [pagerText(box), box.querySelectorAll('#videosList .vid-row').length, box.querySelector('select[aria-label="Videos per page"]').value];
+    const at10 = [pagerText(box), box.querySelectorAll('#videosList .vid-card').length, box.querySelector('select[aria-label="Videos per page"]').value];
     const hadSave = window.saveSettings, saved = [];
     window.saveSettings = async c => { saved.push(c); window.userSettings = Object.assign({}, window.userSettings, c); };
     try {
@@ -212,7 +212,7 @@
     answer = list({ keySet: true, videos: many(30).concat(other), channels: [chOk({ count: 30 }), chOk({ id: CH2, title: 'Made-up Other Channel', count: 5, older: 'none' })] });
     let box = mount('channels'); await vids.loading;
     vids.creator = CH1; videosRedraw(); box = document.getElementById('videosTestBox');
-    const one = [pagerText(box), Array.from(box.querySelectorAll('#videosCreatorList .vid-row')).every(r => /Made-up Builds Channel/.test(r.textContent)), !!Array.from(box.querySelectorAll('.vid-older button')).find(b => b.textContent === 'Show older videos')];
+    const one = [pagerText(box), Array.from(box.querySelectorAll('#videosCreatorList .vid-card a.vid-card-link')).every(a => a.dataset.channel === CH1), !!Array.from(box.querySelectorAll('.vid-older button')).find(b => b.textContent === 'Show older videos')];
     box.querySelector('#videosCreatorList .vid-pager button[aria-label="Page 2"]').click();
     box = document.getElementById('videosTestBox');
     const two = pagerText(box);
@@ -240,6 +240,91 @@
     eq(away, [false, true]);
     return true;
   }));
+
+  // (2026-12-18, the owner: "The video page should be laid out like youtube's layout") Made-up videos only; no player
+  // is loaded (the frame is a stand-in), so nothing plays and nothing is asked of YouTube.
+  const vid = (i, o) => Object.assign({ id: ('MkL' + String(i).padStart(4, '0') + 'xxxx').slice(0, 11), title: 'Made-up layout video ' + i, publishedAt: Date.now() - (i + 3) * 86400000,
+    channelId: CH1, author: 'Made-up Builds Channel', added: false, seconds: 754, views: 1234567, live: '', startsAt: 0 }, o || {});
+
+  T('Videos layout (2026-12-18): each video is one card, one link (thumbnail, creator picture, title, creator, views and age), its length in the corner and its other actions under a menu', withStub(withSize(25, async () => {
+    answer = list({ keySet: true, channels: [chOk()], videos: [vid(0), vid(1, { live: 'live', seconds: 0 })] });
+    const box = mount('all'); await vids.loading;
+    const cards = Array.from(box.querySelectorAll('#videosList .vid-card'));
+    const c0 = cards.find(c => c.dataset.id === vid(0).id), c1 = cards.find(c => c.dataset.id === vid(1).id);
+    eq([cards.length, c0.querySelectorAll('a').length - c0.querySelectorAll('.vid-menu a').length, c0.querySelector('a.vid-card-link').getAttribute('href'),
+      c0.querySelector('.vid-badge').textContent, c0.querySelector('.vid-card-stats').textContent, c0.querySelector('.vid-card-channel').textContent, !!c0.querySelector('.vid-card-avatar'),
+      c0.querySelector('.vid-menu summary').getAttribute('aria-label'), c1.querySelector('.vid-badge').textContent, c1.querySelector('.vid-card-stats').textContent],
+      [2, 1, 'https://www.youtube.com/watch?v=' + vid(0).id, '12:34', '1.2M views \u00b7 3 days ago', 'Made-up Builds Channel', true, 'More for Made-up layout video 0', 'LIVE', 'Live now']);
+    return true;
+  })));
+
+  T('Videos layout (2026-12-18): the chips show the kinds there are and each creator; Shorts sit on a shelf of their own on the first page; the Shorts chip lists only them; a creator chip only theirs', withStub(withSize(25, async () => {
+    const CH2 = 'UCzzzzzzzzzzzzzzzzzzzz02';
+    vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false, chip: '' };
+    answer = list({ keySet: true, channels: [chOk(), chOk({ id: CH2, title: 'Made-up Other Channel' })],
+      videos: [vid(0), vid(1, { seconds: 40, title: 'Made-up short' }), vid(2, { channelId: CH2, author: 'Made-up Other Channel' })] });
+    let box = mount('all'); await vids.loading;
+    const label = b => (b.querySelector('.vid-chip-label') || b).textContent;
+    const chips = Array.from(box.querySelectorAll('.vid-chips .vid-chip')).map(label);
+    const home = [box.querySelectorAll('#videosList .vid-grid > .vid-card').length, box.querySelectorAll('.vid-shelf .vid-short').length, pagerText(box)];
+    Array.from(box.querySelectorAll('.vid-chips .vid-chip')).find(b => label(b) === 'Shorts').click();
+    box = document.getElementById('videosTestBox');
+    const shorts = [box.querySelectorAll('#videosList .vid-short').length, box.querySelectorAll('#videosList .vid-card:not(.vid-short)').length, pagerText(box),
+      label(box.querySelector('.vid-chips .vid-chip-on')), box.querySelector('.vid-chips .vid-chip-on').getAttribute('aria-pressed')];
+    Array.from(box.querySelectorAll('.vid-chips .vid-chip')).find(b => label(b) === 'Made-up Other Channel').click();
+    box = document.getElementById('videosTestBox');
+    const other = Array.from(box.querySelectorAll('#videosList .vid-card')).map(c => c.dataset.id);
+    vids.filter = { tag: '', creator: '', days: 0, q: '', unwatched: false, chip: '' };
+    eq(chips, ['All', 'Recently uploaded', 'Videos', 'Shorts', 'Not watched', 'Made-up Builds Channel', 'Made-up Other Channel']);
+    eq(home, [2, 1, 'Videos 1\u20132 of 2, newest first']);
+    eq(shorts, [1, 0, 'Shorts 1\u20131 of 1, newest first', 'Shorts', 'true']);
+    eq(other, [vid(2).id]);
+    return true;
+  })));
+
+  T('Videos mini player (2026-12-18): a video opens beside "Up next"; minimised ("i" or the button) the same frame plays on small, its place moved by the keys is kept; expanded it is the same frame again; closed it goes', withStub(withSize(25, async () => {
+    let seen = null;
+    await withPosts(async posts => {
+      const hadFrame = window.videosFrame, made = [];
+      window.videosFrame = (src, title) => { const f = document.createElement('div'); f.className = 'made-up-frame'; f.dataset.src = src; f.title = title; made.push(f); return f; };
+      try { localStorage.removeItem('pantheon.videos.mini'); } catch (e) { /* none kept */ }
+      answer = list({ keySet: true, channels: [chOk()], videos: [vid(0), vid(1), vid(2)] });
+      const box = mount('all'); await vids.loading;
+      // Shown (off screen), so the watch view's place has a size, as on a real page.
+      box.hidden = false; box.style.cssText = 'position: fixed; left: -12000px; top: 0; width: 1280px;';
+      // This page has no videos.css: the watch view's place is given its height here (a sheet made by script, which
+      // the page's content rules allow).
+      const sheet = new CSSStyleSheet(); sheet.replaceSync('#videosTestBox .vid-slot { height: 360px; }');
+      document.adoptedStyleSheets = document.adoptedStyleSheets.concat([sheet]);
+      try {
+        box.querySelector('#videosList .vid-card a.vid-card-link').click();
+        await vids.posting;
+        const host = vids.host, frame = host && host.frame;
+        const open = [vids.mini.mode, !!document.getElementById('videosSlot'), document.getElementById('videosBody').hidden, frame && frame.dataset.src, Array.from(box.querySelectorAll('.vid-upnext .vid-card')).map(c => c.dataset.id), posts.map(p => p.path)];
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
+        const mini = [vids.mini.mode, vids.watchOpen, document.getElementById('videosBody').hidden, vids.host.frame === frame, frame.isConnected, vids.host.node.classList.contains('vid-host-mini'), made.length];
+        host.bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+        const kept = JSON.parse(localStorage.getItem('pantheon.videos.mini'));
+        const search = box.querySelector('input[aria-label="Find videos by words"]');
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
+        const typing = vids.mini.mode;
+        Array.from(host.bar.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === 'Expand the player (i)').click();
+        const back = [vids.mini.mode, vids.host.frame === frame, frame.isConnected, made.length, !!document.getElementById('videosSlot')];
+        videosClose();
+        const closed = [vids.host, frame.isConnected, vids.playing, document.getElementById('videosBody').hidden];
+        seen = { open, mini, kept, typing, back, closed };
+      } finally {
+        window.videosFrame = hadFrame; box.hidden = true; box.style.cssText = ''; document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet); videosClose();
+        try { localStorage.removeItem('pantheon.videos.mini'); } catch (e) { /* none kept */ }
+      }
+    })();
+    eq(seen.open, ['full', true, true, '/videoview?v=' + vid(0).id, [vid(1).id, vid(2).id], ['/api/videos/watched']]);
+    eq(seen.mini, ['mini', false, false, true, true, true, 1]);
+    eq([seen.kept, seen.typing], [{ dx: 32, dy: 16 }, 'mini']);
+    eq(seen.back, ['full', true, true, 1, true]);
+    eq(seen.closed, [null, false, null, false]);
+    return true;
+  })));
 
   T('Videos BH3-072: YouTube\'s 120-pixel grey stand-in for a removed or private video counts as no picture; the real thumbnail does not', () => {
     eq([videosThumbIsStandIn({ naturalWidth: 120 }), videosThumbIsStandIn({ naturalWidth: 320 }), videosThumbIsStandIn({ naturalWidth: 0 })], [true, false, false]);

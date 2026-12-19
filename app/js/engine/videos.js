@@ -5,6 +5,9 @@
 // video's title words, the filters (tag, creator, date, words), one creator's videos sorted by type, the list of
 // creators to browse (app/data/creators.json) with their uploads playlists, and the lists' pages (2026-12-18: the
 // owner asked for "a full list of videos, max of 25 videos per page (configurable)").
+// (2026-12-18, the owner: "The video page should be laid out like youtube's layout") How a card says a video's length,
+// views and age the way YouTube's own pages do, what kind it is (a video, a Short, live), the chips over the grid, the
+// creator page's sorting, the "up next" list, and where the mini player sits (its place kept between visits).
 // Sends nothing anywhere; the helper (Pantheon.Videos.psm1) keeps the lists and plays nothing itself.
 'use strict';
 
@@ -124,7 +127,7 @@
   }
 
   // The videos that pass the filters, newest first. f: { tag, creator (a channel id), days (published within), q
-  // (words in the title or the creator's name), unwatched }.
+  // (words in the title or the creator's name), unwatched, chip (one of CHIP_KINDS' ids, 2026-12-18) }.
   function filter(videos, store, f) {
     f = f || {};
     const now = Number(f.now) || Date.now(), words = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -133,6 +136,7 @@
       if (f.creator && v.channelId !== f.creator) return false;
       if (f.days && !(Number(v.publishedAt) >= now - f.days * 86400000)) return false;
       if (f.unwatched && v.watched) return false;
+      if (f.chip && !chipKeeps(f.chip, v, now)) return false;
       const hay = (String(v.title || '') + ' ' + v.creator).toLowerCase();
       return words.every(w => hay.indexOf(w) >= 0);
     }).sort((a, b) => (Number(b.publishedAt) || 0) - (Number(a.publishedAt) || 0));
@@ -288,13 +292,192 @@
     if (!c.okAt) return { can: false, text: 'Not read yet, so older videos are not available yet.' };
     if (c.older === 'none') return { can: false, text: 'These are all of this channel\'s ' + n + ' public video' + (n === 1 ? '' : 's') + '.' };
     if (c.older === 'full') return { can: false, text: 'Pantheon keeps at most 500 videos a channel, so older videos are not available here. "Watch uploads" plays all of them in YouTube\'s player.' };
-    if (c.older === 'more') return { can: true, text: 'YouTube has older videos from this channel. "Show older videos" reads the next 50 (1 of your key\'s 10,000 daily units). Older videos read are kept 30 days.' };
+    if (c.older === 'more') return { can: true, text: 'YouTube has older videos from this channel. "Show older videos" reads the next 50 (2 of your key\'s 10,000 daily units: the list, then their lengths and views). Older videos read are kept 30 days.' };
     return { can: false, text: 'Older videos are not available yet: Pantheon reads where they start at the next check.' };
+  }
+
+  // ---------- YouTube's way of saying things (2026-12-18) ----------
+  // A length: 0:45, 12:34, 1:02:03. '' when not known.
+  function durationText(seconds) {
+    const s = Math.floor(Number(seconds));
+    if (!(s > 0)) return '';
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60, two = n => String(n).padStart(2, '0');
+    return h ? h + ':' + two(m) + ':' + two(r) : m + ':' + two(r);
+  }
+  // A count as YouTube rounds it (down, never up): 999, 1.2K, 12K, 123K, 1.2M, 12M, 1.2B.
+  function compactCount(n) {
+    const v = Math.floor(Number(n));
+    if (!(v >= 0)) return '';
+    const cut = (x, unit) => { const t = x < 10 ? Math.floor(x * 10) / 10 : Math.floor(x); return String(t) + unit; };
+    if (v < 1000) return String(v);
+    if (v < 1e6) return cut(v / 1e3, 'K');
+    if (v < 1e9) return cut(v / 1e6, 'M');
+    return cut(v / 1e9, 'B');
+  }
+  // "No views", "1 view", "1.2K views"; '' when YouTube did not say (hidden or not read).
+  function viewsText(n) {
+    const v = Math.floor(Number(n));
+    if (!(v >= 0) || n === null || n === '') return '';
+    return v === 0 ? 'No views' : v === 1 ? '1 view' : compactCount(v) + ' views';
+  }
+  // "1 subscriber", "123K subscribers"; '' when hidden.
+  function subscribersText(n) {
+    const v = Math.floor(Number(n));
+    if (!(v >= 0) || n === null || n === '') return '';
+    return v === 1 ? '1 subscriber' : compactCount(v) + ' subscribers';
+  }
+  // How long ago, as YouTube says it: "5 seconds ago", "1 minute ago", "3 hours ago", "6 days ago", "2 weeks ago",
+  // "4 months ago", "1 year ago". '' for no date; a date in the future (a clock off) is "just now".
+  function agoText(ms, now) {
+    const t = Number(ms);
+    if (!(t > 0)) return '';
+    const s = Math.floor(((Number(now) || Date.now()) - t) / 1000);
+    const say = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's') + ' ago';
+    if (s < 1) return 'just now';
+    if (s < 60) return say(s, 'second');
+    if (s < 3600) return say(Math.floor(s / 60), 'minute');
+    if (s < 86400) return say(Math.floor(s / 3600), 'hour');
+    const d = Math.floor(s / 86400);
+    if (d < 7) return say(d, 'day');
+    if (d < 30) return say(Math.floor(d / 7), 'week');
+    if (d < 365) return say(Math.max(1, Math.floor(d / 30)), 'month');
+    return say(Math.floor(d / 365), 'year');
+  }
+  // What a video is: 'live' (streaming now), 'upcoming' (a stream or a premiere not started), 'stream' (a past
+  // stream), 'short' or 'video'. YouTube's data service has no mark for Shorts: a video of a minute or less is one,
+  // and one of up to three minutes that says #shorts in its title or description.
+  function isShort(v) {
+    const s = Number(v && v.seconds);
+    if (!(s > 0)) return false;
+    return s <= 60 || (s <= 180 && /#shorts?\b/i.test(String(v.title || '') + ' ' + String(v.description || '')));
+  }
+  function videoKind(v) {
+    const live = String((v && v.live) || '');
+    if (live === 'live') return 'live';
+    if (live === 'upcoming' || live === 'premiere') return 'upcoming';
+    if (live === 'stream') return 'stream';
+    return isShort(v) ? 'short' : 'video';
+  }
+  // The badge on a thumbnail's corner: { text, kind } ('live' red, 'upcoming', 'time'), or null.
+  function badge(v) {
+    const live = String((v && v.live) || '');
+    if (live === 'live') return { text: 'LIVE', kind: 'live' };
+    if (live === 'premiere') return { text: 'Premiere', kind: 'upcoming' };
+    if (live === 'upcoming') return { text: 'Upcoming', kind: 'upcoming' };
+    const d = durationText(v && v.seconds);
+    return d ? { text: d, kind: 'time' } : null;
+  }
+  // The line under a card's creator: "1.2K views · 3 days ago", "Streamed 2 weeks ago", "Live now", "Scheduled for
+  // <date>", "Added 2 days ago" (a video added by its link).
+  function metaText(v, now) {
+    const live = String((v && v.live) || ''), ago = agoText(v && v.publishedAt, now), views = viewsText(v && v.views);
+    if (live === 'live') return 'Live now';
+    if ((live === 'upcoming' || live === 'premiere') && Number(v.startsAt) > 0) return (live === 'premiere' ? 'Premieres ' : 'Scheduled for ') + new Date(Number(v.startsAt)).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    if (live === 'upcoming' || live === 'premiere') return 'Waiting to start';
+    const when = v && v.added ? (ago ? 'Added ' + ago : '') : live === 'stream' ? (ago ? 'Streamed ' + ago : '') : ago;
+    return [views, when].filter(Boolean).join(' \u00b7 ');
+  }
+
+  // ---------- The chips over the grid, the creator page's sorting, "up next" (2026-12-18) ----------
+  const WATCH_LATER = 'watch-later';   // a tag of the player's own, so "Watch later" needs nothing new kept
+  const CHIP_KINDS = [
+    { id: 'recent', label: 'Recently uploaded' },
+    { id: 'videos', label: 'Videos' },
+    { id: 'shorts', label: 'Shorts' },
+    { id: 'live', label: 'Live' },
+    { id: 'unwatched', label: 'Not watched' },
+    { id: 'later', label: 'Watch later' }
+  ];
+  function chipKeeps(chip, v, now) {
+    const k = videoKind(v);
+    switch (chip) {
+      case 'recent': return Number(v.publishedAt) >= (Number(now) || Date.now()) - 7 * 86400000;
+      case 'videos': return k === 'video';
+      case 'shorts': return k === 'short';
+      case 'live': return k === 'live' || k === 'upcoming' || k === 'stream';
+      case 'unwatched': return !v.watched;
+      case 'later': return (v.own || []).indexOf(WATCH_LATER) >= 0;
+      default: return true;
+    }
+  }
+  // The chips offered over the grid: All, then each kind that some video has (Recently uploaded, Videos, Shorts, Live,
+  // Not watched, Watch later), then a chip per followed creator with a name. [{ id, label, creator? }]; a creator's
+  // chip id is 'ch:<channel id>'.
+  function chips(videos, store, channels, now) {
+    const list = (videos || []).map(v => withTags(v, store)), out = [{ id: '', label: 'All' }];
+    for (const c of CHIP_KINDS) if (list.some(v => chipKeeps(c.id, v, now))) out.push({ id: c.id, label: c.label });
+    for (const ch of channels || []) if (ch && ch.title && list.some(v => v.channelId === ch.id)) out.push({ id: 'ch:' + ch.id, label: ch.title, creator: ch.id });
+    return out;
+  }
+  // The order of a creator's videos: 'latest' (newest first), 'popular' (most views first; videos whose views are not
+  // known last, newest first among them) or 'oldest'. A sorted copy.
+  function sortVideos(list, how) {
+    const when = v => Number(v.publishedAt) || 0, views = v => (Number(v.views) >= 0 ? Number(v.views) : -1);
+    const out = (list || []).slice();
+    if (how === 'oldest') return out.sort((a, b) => when(a) - when(b));
+    if (how === 'popular') return out.sort((a, b) => (views(b) - views(a)) || (when(b) - when(a)));
+    return out.sort((a, b) => when(b) - when(a));
+  }
+  // The grid and the Shorts shelf of the list's first page: { videos, shorts }.
+  function homeSplit(list) {
+    const videos = [], shorts = [];
+    for (const v of list || []) (isShort(v) ? shorts : videos).push(v);
+    return { videos, shorts };
+  }
+  // What plays next beside the player: the videos after this one in the list shown, then those before it, without
+  // it; at most n (12).
+  function upNext(list, id, n) {
+    const all = list || [], at = all.findIndex(v => v.id === id), most = n || 12;
+    const order = at < 0 ? all : all.slice(at + 1).concat(all.slice(0, at));
+    return order.filter(v => v.id !== id).slice(0, most);
+  }
+
+  // ---------- The mini player's place (2026-12-18, the owner: "a 'mini player' so you can minimize the full window
+  // and just have the little video player") ----------
+  // Its player is 400 x 225 (16:9) with a bar of 36 above it, kept inside the area it floats over (the page, or the
+  // desktop above the taskbar); never under 200 x 200 (YouTube's rule for its embedded player).
+  const MINI = { width: 400, height: 225, bar: 36, margin: 16, step: 16, min: 200 };
+  function miniSize(areaWidth) {
+    const room = Math.floor(Number(areaWidth) || 0) - 2 * MINI.margin;
+    const w = Math.max(MINI.min, Math.min(MINI.width, room));
+    return { width: w, height: Math.max(MINI.min, Math.round(w * 9 / 16)), bar: MINI.bar };
+  }
+  // Its place: saved as the distance from the area's right (dx) and bottom (dy) edges, so it stays in its corner
+  // when the window changes size; put back inside the area. area: { left, top, width, height }. Returns { left, top,
+  // dx, dy } (left and top on the screen).
+  function miniPlace(saved, area, size) {
+    const a = area || { left: 0, top: 0, width: 0, height: 0 }, s = size || miniSize(a.width);
+    const boxW = s.width, boxH = s.height + s.bar;
+    const maxDx = Math.max(0, a.width - boxW), maxDy = Math.max(0, a.height - boxH);
+    const num = (x, d) => (x != null && x !== '' && Number.isFinite(Number(x)) ? Number(x) : d);
+    const dx = Math.min(Math.max(Math.round(num(saved && saved.dx, MINI.margin)), 0), maxDx);
+    const dy = Math.min(Math.max(Math.round(num(saved && saved.dy, MINI.margin)), 0), maxDy);
+    return { left: a.left + a.width - boxW - dx, top: a.top + a.height - boxH - dy, dx, dy };
+  }
+  // Moved by the keyboard: the arrow keys move it MINI.step pixels; null for other keys.
+  function miniStep(pos, key) {
+    const p = { dx: Number(pos && pos.dx) || 0, dy: Number(pos && pos.dy) || 0 }, s = MINI.step;
+    if (key === 'ArrowLeft') return { dx: p.dx + s, dy: p.dy };
+    if (key === 'ArrowRight') return { dx: p.dx - s, dy: p.dy };
+    if (key === 'ArrowUp') return { dx: p.dx, dy: p.dy + s };
+    if (key === 'ArrowDown') return { dx: p.dx, dy: p.dy - s };
+    return null;
+  }
+  // The kept place, read back (localStorage): { dx, dy } or null for anything else.
+  function miniParse(text) {
+    try { const j = JSON.parse(String(text || '')); return j && Number.isFinite(j.dx) && Number.isFinite(j.dy) ? { dx: Math.round(j.dx), dy: Math.round(j.dy) } : null; } catch (e) { return null; }
+  }
+  // A channel's banner at 1280 wide from YouTube's picture server, else ''.
+  function bannerUrl(url) {
+    const u = iconUrl(url);
+    return u ? (u.indexOf('=') >= 0 ? u : u + '=w1280') : '';
   }
 
   // ---------- Pictures ----------
   // A video's thumbnail on YouTube's own picture server, made from its id (so only that server is ever asked).
-  function thumbUrl(videoId) { return VIDEO_ID.test(String(videoId || '')) ? 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg' : ''; }
+  // size 'hq' (2026-12-18, the cards of the grid): the 480 x 360 one, sharp on a card; its black bands fall outside
+  // the card's 16:9 box. Else the 320 x 180 one.
+  function thumbUrl(videoId, size) { return VIDEO_ID.test(String(videoId || '')) ? 'https://i.ytimg.com/vi/' + videoId + (size === 'hq' ? '/hqdefault.jpg' : '/mqdefault.jpg') : ''; }
   // A channel picture's address if it is on YouTube's channel picture server, else ''.
   function iconUrl(url) { return /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\/[A-Za-z0-9._~\/=+-]{1,300}$/.test(String(url || '')) ? String(url) : ''; }
   // The initials drawn when there is no channel picture: the first letters of the first two words (or the first two
@@ -315,5 +498,7 @@
 
   global.PantheonVideos = { TAGS, SUGGEST, MAX_TAGS, MAX_OWN_TAGS, ownTagsFrom, parseLink, embedUrl, watchUrl, channelUrl, cleanTags, allTags, tagLabel, suggest, withTags, filter, tagCounts, byCreator, age,
     thumbUrl, iconUrl, initials, CREATOR_TAGS, creatorTagLabel, uploadsPlaylist, playlistEmbedUrl, creatorList, filterCreators, creatorTagCounts, settleCreatorFilter, settleVideoFilter, nextCheckSoon,
-    PAGE_SIZES, DEFAULT_PAGE_SIZE, pageSize, pageOf, pageNumbers, creatorVideos, olderNote };
+    PAGE_SIZES, DEFAULT_PAGE_SIZE, pageSize, pageOf, pageNumbers, creatorVideos, olderNote,
+    durationText, compactCount, viewsText, subscribersText, agoText, isShort, videoKind, badge, metaText, WATCH_LATER, CHIP_KINDS, chipKeeps, chips, sortVideos, homeSplit, upNext,
+    MINI, miniSize, miniPlace, miniStep, miniParse, bannerUrl };
 })(typeof window !== 'undefined' ? window : globalThis);

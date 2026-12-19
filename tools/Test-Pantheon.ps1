@@ -1466,6 +1466,44 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             @($vIOld.Keys).Count -eq 0 -and -not $vIN.ok -and $vIN.asked -eq 0 -and $vIApi.Count -eq 0 -and
             -not (Test-Path -LiteralPath (Join-Path $vISetN.DataRoot 'videos\icons.json'))
     }
+    # (2026-12-18, the owner: "The video page should be laid out like youtube's layout") Each video's length, views and
+    # live state (videos.list, 50 a request: for the videos a read finds without them, and once a day for the latest),
+    # and each channel's @handle, subscriber and video counts and banner from the weekly picture read at no extra cost.
+    $vdSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'videos-details\data'); ConfigRoot = (Join-Path $scratch 'videos-details\config') }
+    New-Item -ItemType Directory -Path $vdSet.DataRoot, $vdSet.ConfigRoot -Force | Out-Null
+    [void](Set-PantheonVideosKey -Settings $vdSet -Key $vKey)
+    [void](Add-PantheonVideosChannel -Settings $vdSet -Link 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow)
+    [void](Update-PantheonVideosChannel -Settings $vdSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs $vNow)
+    [void](Update-PantheonVideosChannel -Settings $vdSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs ($vNow + 3600000))
+    $vdAsked1 = @(Get-Content -LiteralPath (Join-Path $vdSet.DataRoot 'logs\requests.jsonl') | Where-Object { $_ -match 'youtube_v3_videos_' }).Count
+    [void](Update-PantheonVideosChannel -Settings $vdSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01' -NowMs ($vNow + 25 * 3600000))
+    $vdAsked2 = @(Get-Content -LiteralPath (Join-Path $vdSet.DataRoot 'logs\requests.jsonl') | Where-Object { $_ -match 'youtube_v3_videos_' }).Count
+    # Pictures kept an hour earlier, before the counts were kept: read as unknown, and asked again at once (not a week later).
+    $vdOld = '{"url":"","at":' + ($vNow - 3600000) + ',"title":"Made-up old"}'
+    [IO.File]::WriteAllText((Join-Path $vdSet.DataRoot 'videos\icons.json'), ('{"icons":{"UCzzzzzzzzzzzzzzzzzzzz01":' + $vdOld + ',"UCBIdHvSAyoud-CNZOVKW2-w":' + $vdOld + ',"UCzzzzzzzzzzzzzzzzzzzz02":' + $vdOld + '}}'))
+    $vdOldSubs = (Get-PantheonVideosIconsKept -Settings $vdSet -NowMs $vNow)['UCzzzzzzzzzzzzzzzzzzzz01'].subs
+    [void](Update-PantheonVideosIcons -Settings $vdSet -NowMs $vNow -Ids @('UCzzzzzzzzzzzzzzzzzzzz01', 'UCBIdHvSAyoud-CNZOVKW2-w', 'UCzzzzzzzzzzzzzzzzzzzz02'))
+    $vdAgain = Update-PantheonVideosIcons -Settings $vdSet -NowMs ($vNow + 1000) -Ids @('UCzzzzzzzzzzzzzzzzzzzz01', 'UCBIdHvSAyoud-CNZOVKW2-w', 'UCzzzzzzzzzzzzzzzzzzzz02')
+    $vdL = Get-PantheonVideosList -Settings $vdSet -NowMs ($vNow + 25 * 3600000)
+    $vdBy = @{}; foreach ($v in @($vdL.videos)) { $vdBy[$v.id] = $v }
+    # A video YouTube no longer gives back (made private or removed) is kept as 'gone' and left out of the list.
+    $vdFile = Get-PantheonVideosChannelFile -Settings $vdSet -Id 'UCzzzzzzzzzzzzzzzzzzzz01'
+    $vdJ = Get-Content -LiteralPath $vdFile -Raw | ConvertFrom-Json
+    foreach ($e in @($vdJ.entries)) { if ($e.id -eq 'Fixture0002') { $e.live = 'gone' } }
+    [IO.File]::WriteAllText($vdFile, ($vdJ | ConvertTo-Json -Depth 8 -Compress))
+    $vdGone = @((Get-PantheonVideosList -Settings $vdSet -NowMs ($vNow + 25 * 3600000)).videos | ForEach-Object { $_.id })
+    Test-Check 'videos (2026-12-18, YouTube-like layout): lengths, views and live state come from one videos.list request for the videos read without them (kept across hourly reads, asked again once a day); handles, subscribers, video counts and banners come with the weekly pictures read (YouTube''s picture server only, hidden counts left out)' {
+        $vdBy['Fixture0004'].seconds -eq 45 -and $vdBy['Fixture0004'].views -eq 999 -and $vdBy['Fixture0004'].live -eq '' -and
+            $vdBy['Fixture0003'].live -eq 'upcoming' -and $vdBy['Fixture0003'].startsAt -eq 1798135200000 -and
+            $vdBy['Fixture0002'].seconds -eq 754 -and $vdBy['Fixture0002'].views -eq 1234567 -and
+            $vdBy['Fixture0001'].seconds -eq 3723 -and $vdBy['Fixture0001'].views -eq -1 -and $vdBy['Fixture0001'].live -eq 'stream' -and
+            $vdAsked1 -eq 1 -and $vdAsked2 -eq 2 -and $vdOldSubs -eq -1 -and $vdAgain.asked -eq 0 -and
+            $vdGone -notcontains 'Fixture0002' -and $vdGone -contains 'Fixture0004' -and
+            $vdL.about['UCzzzzzzzzzzzzzzzzzzzz01'].handle -eq '@madeupbuilds' -and $vdL.about['UCzzzzzzzzzzzzzzzzzzzz01'].subs -eq 123400 -and $vdL.about['UCzzzzzzzzzzzzzzzzzzzz01'].videoCount -eq 321 -and
+            $vdL.about['UCzzzzzzzzzzzzzzzzzzzz01'].banner -eq 'https://yt3.googleusercontent.com/made-up-banner-01' -and
+            $vdL.about['UCBIdHvSAyoud-CNZOVKW2-w'].handle -eq '' -and $vdL.about['UCBIdHvSAyoud-CNZOVKW2-w'].subs -eq -1 -and $vdL.about['UCBIdHvSAyoud-CNZOVKW2-w'].banner -eq '' -and
+            (ConvertFrom-PantheonVideosDuration -Text 'P1DT2H') -eq 93600 -and (ConvertFrom-PantheonVideosDuration -Text 'P0D') -eq 0 -and (ConvertFrom-PantheonVideosDuration -Text 'PT') -eq -1 -and (ConvertFrom-PantheonVideosDuration -Text '1:00') -eq -1
+    }
     # Through the helper (its own folders; automatic checks are off in tests, so the key, Follow or "Check now" starts
     # the run).
     $va0 = Invoke-TestRequest -Path '/api/videos' -Headers $auth
@@ -1524,7 +1562,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vv4 = Invoke-TestRequest -Path '/videoview?v=Fixture0001' -Headers @{ 'Sec-Fetch-Site' = 'cross-site' }
     Test-Check 'video player route (plan 58): only YouTube''s own embedded player (youtube-nocookie.com) for one video, never starting by itself, no script, framed by Pantheon only, sending its origin as referrer (YouTube''s player needs it); bad ids, POST and other sites refused; the page may show YouTube thumbnails' {
         $csp = [string]$vv1.Headers['Content-Security-Policy']
-        $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0"') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
+        $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0&amp;enablejsapi=1&amp;origin=http%3A%2F%2F127.0.0.1%3A') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
             $csp.StartsWith("default-src 'none';") -and $csp -match 'frame-src https://www\.youtube-nocookie\.com;' -and $csp -match "frame-ancestors 'self'" -and $csp -notmatch 'script-src' -and
             [string]$vv1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and $vv2.Status -eq 404 -and $vv3.Status -eq 405 -and $vv4.Status -eq 403 -and
             [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://i\.ytimg\.com https://yt3\.ggpht\.com https://yt3\.googleusercontent\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
@@ -1580,7 +1618,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $crA0.Status -eq 400 -and $crA.Status -eq 200 -and $crA2.Status -eq 400 -and $own.Count -eq 1 -and $own[0].name -eq 'Made-up Creator' -and (@($own[0].tags) -join ',') -eq 'fun' -and
             $crF.Status -eq 200 -and @($crL.channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz06' -and $_.title -eq 'Made-up Followed Creator' }).Count -eq 1 -and
             $crR.Status -eq 200 -and $crR2.Status -eq 400 -and $crS.Status -eq 200 -and @($crL2.creatorsHidden).Count -eq 0 -and @($crL2.creatorsOwn).Count -eq 0 -and
-            $vl1.Status -eq 200 -and $vl1.Body.Contains('src="https://www.youtube-nocookie.com/embed/videoseries?list=UUBIdHvSAyoud-CNZOVKW2-w&amp;rel=0&amp;autoplay=0"') -and
+            $vl1.Status -eq 200 -and $vl1.Body.Contains('src="https://www.youtube-nocookie.com/embed/videoseries?list=UUBIdHvSAyoud-CNZOVKW2-w&amp;rel=0&amp;autoplay=0&amp;enablejsapi=1&amp;origin=http%3A%2F%2F127.0.0.1%3A') -and
             $vl1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and [string]$vl1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and
             $vl2.Status -eq 404 -and $vl3.Status -eq 404
     }

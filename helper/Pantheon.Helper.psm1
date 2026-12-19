@@ -2059,7 +2059,7 @@ function Start-PantheonVideosJob {
     param($State, [switch]$Force)
     if ($State.VideosJob -and -not $State.VideosJob.Handle.IsCompleted) { return $false }
     if ($State.VideosJob) { try { $State.VideosJob.Shell.Dispose() } catch { } }
-    $box = [hashtable]::Synchronized(@{ state = 'running'; step = 'Starting'; startedAt = (Get-PantheonNowMs); result = $null; problem = '' })
+    $box = [hashtable]::Synchronized(@{ state = 'running'; step = 'Starting'; startedAt = (Get-PantheonNowMs); result = $null; problem = ''; done = 0; total = 0; first = 0 })
     $shell = [powershell]::Create()
     $job = {
         param($ModulePath, $Settings, $Box, $Force)
@@ -3844,8 +3844,15 @@ function Invoke-PantheonApi {
             $data = Get-PantheonVideosList -Settings $State.Settings
             $job = $null
             if ($State.VideosJob) { $job = [ordered]@{ running = (-not $State.VideosJob.Handle.IsCompleted); state = $State.VideosJob.Box.state; step = $State.VideosJob.Box.step; startedAt = $State.VideosJob.Box.startedAt; problem = $State.VideosJob.Box.problem } }
-            $data.job = $job
             $data.checks = $(if ((Get-PantheonUserSettings -Settings $State.Settings).videos -eq 'off') { 'off' } else { 'on' })
+            # (2026-12-18) Opening the page reads what is due at once (a channel never read, or not for an hour) instead
+            # of waiting for the watch's next five-minute look, so a restart or a new follow never shows an empty page
+            # for long. Only what is due, so YouTube is asked no more often; not while the checks are off.
+            if ($data.keySet -and $data.checks -eq 'on' -and $env:PANTHEON_VIDEOS_AUTO -ne '0' -and -not ($State.VideosJob -and -not $State.VideosJob.Handle.IsCompleted)) {
+                try { if (@(Get-PantheonVideosDue -Settings $State.Settings -Store (Get-PantheonVideosStore -Settings $State.Settings) -NowMs (Get-PantheonNowMs)).Count -and (Start-PantheonVideosJob -State $State)) { $State.VideosWatchAt = Get-PantheonNowMs } } catch { }
+            }
+            if ($State.VideosJob) { $vb = $State.VideosJob.Box; $job = [ordered]@{ running = (-not $State.VideosJob.Handle.IsCompleted); state = $vb.state; step = $vb.step; startedAt = $vb.startedAt; problem = $vb.problem; done = [int]$vb.done; total = [int]$vb.total; first = [int]$vb.first } }
+            $data.job = $job
             Send-PantheonJson -Response $response -Status 200 -Data $data
         }
         { $_ -like '/api/videos/*' } {
@@ -4063,8 +4070,11 @@ function Invoke-PantheonVideoView {
     if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
     $query = Get-PantheonQuery -RawUrl $Context.Request.RawUrl
     $id = [string]$query['v']; $listId = [string]$query['list']
-    if ($id -cmatch '^[A-Za-z0-9_-]{11}\z') { $src = 'https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0' }
-    elseif ($listId -cmatch '^UU[A-Za-z0-9_-]{22}\z') { $src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + $listId + '&amp;rel=0&amp;autoplay=0' }
+    # (2026-12-18, Bragi's mini player) enablejsapi=1 with this page's origin lets Bragi's Play and Pause buttons send
+    # YouTube's player its own commands (postMessage); nothing is read back and nothing starts by itself.
+    $api = '&amp;enablejsapi=1&amp;origin=' + [Uri]::EscapeDataString([string]$State.Origin)
+    if ($id -cmatch '^[A-Za-z0-9_-]{11}\z') { $src = 'https://www.youtube-nocookie.com/embed/' + $id + '?rel=0&amp;autoplay=0' + $api }
+    elseif ($listId -cmatch '^UU[A-Za-z0-9_-]{22}\z') { $src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + $listId + '&amp;rel=0&amp;autoplay=0' + $api }
     else { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such video' }; return }
     $page = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>YouTube player</title>' +
         '<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head><body>' +

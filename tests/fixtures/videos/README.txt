@@ -13,4 +13,12 @@ YouTube Data API v3 answers, all asked with the made-up key AIzaFAKE-made-up-tes
   again, a new title), 0503 and 0504 and the token MadeUpPage3; the last page has Fixture0505 and no token (the end).
 - channels?forHandle=@madeupcreator: UCzzzzzzzzzzzzzzzzzzzz04, "Made-up Handle Channel", 1 video (Fixture0401).
 - The uploads list of channel 01 asked with the made-up key AIzaFAKE-made-up-refused-key-000000000: 400 (refused key).
+- videos?id=Fixture0004,Fixture0003,Fixture0002,Fixture0001 (2026-12-18, the YouTube-like layout): their lengths, views and
+  live state: 0004 a 45-second video (999 views), 0003 an upcoming stream, 0002 12:34 long (1,234,567 views), 0001 a
+  past stream 1:02:03 long with its views hidden; one bad id left out. Other videos.list requests have no file (404):
+  a missing answer is never fatal.
+- channels?id=UCBIdHvSAyoud-CNZOVKW2-w,UCzzzzzzzzzzzzzzzzzzzz01,UCzzzzzzzzzzzzzzzzzzzz02 (the weekly pictures read, parts
+  brandingSettings, snippet and statistics): channel 01 with its picture, @madeupbuilds, 123,400 subscribers, 321 videos
+  and a banner; the studio channel with a picture, a handle and a banner from elsewhere (all refused) and its
+  subscribers hidden.
 oEmbed answers (https://www.youtube.com/oembed): Fixture0201 (a made-up video), Fixture0202 (401: not embeddable).
