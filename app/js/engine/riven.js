@@ -135,8 +135,9 @@
   // ranged, the wiki's grid leaves Archgun out). Any pair listed makes the trait; a Riven may hold one spliced trait.
   // A curse can be one of the two (the random trait taking the freed place is then a curse too). Melee's "Attack Speed"
   // is the trait DE's entries call WeaponFireRateMod (its card says Attack Speed on melee); melee faction damage has its
-  // own tags. The value of a spliced trait (the wiki: the higher roll of the two consumed, with the trait's own base) is
-  // TO CONFIRM with a spliced Riven seen in the game; nothing here works out a value.
+  // own tags. A spliced trait's value is held like any other: its own roll with its own base, so decode() gives what the
+  // card shows (a spliced Riven seen in the game, 2026-12-18: its spliced line matched to the tenth). Nothing here works
+  // out what a splice will roll. (2026-12-18, the owner: "If a stat is spliced (like blast) it is locked by default.")
   const SPLICES = [
     { tag: 'WeaponWeakpointDamage', from: [['WeaponDamageAmountMod', 'WeaponZoomFovMod'], ['WeaponDamageAmountMod', 'WeaponFireIterationsMod']] },
     { tag: 'WeaponWeakpointCriticalChance', from: [['WeaponCritChanceMod', 'WeaponZoomFovMod'], ['WeaponCritChanceMod', 'WeaponFireIterationsMod']] },
@@ -190,12 +191,11 @@
     });
     return { missing: SPLICED_TAGS.filter(t => recipeTags.indexOf(t) < 0), extra: recipeTags.filter(t => SPLICED_TAGS.indexOf(t) < 0), unknown, noPair };
   }
-  // (2026-12-18) Shown values the owner's screenshots are to confirm (one spliced Riven, one with Ammo Efficiency): a
-  // spliced trait's value rule, and Ammo Efficiency's sign (DE's base is negative, like recoil: a buff is shown "-").
+  // (2026-12-18) Shown values the owner's screenshots are to confirm: Ammo Efficiency's sign (a spliced trait's value was
+  // confirmed the same day, see SPLICES) (DE's base is negative, like recoil: a buff is shown "-").
   // '' for a trait with nothing to confirm.
   function toConfirm(tag) {
     if (tag === 'WeaponAmmoEfficiency') return 'To confirm: DE gives Ammo Efficiency a negative base, so Pantheon shows a buff as "-"; how the game writes it is not checked yet.';
-    if (SPLICED_TAGS.indexOf(tag) >= 0) return 'To confirm: the value of a spliced trait (the wiki: the higher roll of the two it replaced, with its own base) is not checked against the game yet.';
     return '';
   }
 

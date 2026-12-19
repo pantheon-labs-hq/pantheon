@@ -132,6 +132,25 @@
     const arch = R.splicesFor({ buffs: [{ tag: 'WeaponAmmoMaxMod' }, { tag: 'WeaponReloadSpeedMod' }] }, D.types.LotusArchgunRandomModRare);
     return a.map(x => x.tag).join() === 'WeaponWeakpointDamage,WeaponViralDamageMod' && a[0].from.join() === 'WeaponDamageAmountMod,WeaponZoomFovMod' &&
       m.map(x => x.tag).join() === 'WeaponMeleeParryAngleMod,WeaponFactionDamageOrokin' && done.length === 0 && arch.length === 0 &&
-      /^To confirm/.test(R.toConfirm('WeaponAmmoEfficiency')) && /^To confirm/.test(R.toConfirm('WeaponViralDamageMod')) && R.toConfirm('WeaponCritChanceMod') === '';
+      /^To confirm/.test(R.toConfirm('WeaponAmmoEfficiency')) && R.toConfirm('WeaponViralDamageMod') === '' && R.toConfirm('WeaponCritChanceMod') === '';
+  });
+
+  // (2026-12-18, the owner: "If a stat is spliced (like blast) it is locked by default.") A made-up spliced rifle riven
+  // (three buffs, one of them Blast, which only a Riven Splicer gives, and a Weapon Recoil curse the card writes with
+  // "+"): the reader marks the spliced line locked and no other; its number is taken as shown and fits DE's formula
+  // with Blast's own base like the rest; the riven's own record decodes to the same text the card shows.
+  T('riven splices: a spliced stat read off the card is locked, its value as shown, and the record decodes to the same line', () => {
+    const t = 'LotusRifleRandomModRare', R = window.PantheonRiven;
+    const rolls = { WeaponCritDamageMod: 0.4, WeaponBlastDamageMod: 0.7, WeaponElectricityDamageMod: 0.2, WeaponRecoilReductionMod: 0.6 };
+    const v = tag => shown(t, tag, 8, 3, 1, tag === 'WeaponRecoilReductionMod', rolls[tag]);
+    const lines = [line(900, 300, 'BRATON PRIME'), line(900, 380, pct(v('WeaponCritDamageMod')) + ' Critical Damage'), line(900, 420, pct(v('WeaponBlastDamageMod')) + ' Blast'),
+      line(900, 460, pct(v('WeaponElectricityDamageMod')) + ' Electricity'), line(900, 500, pct(v('WeaponRecoilReductionMod')) + ' Weapon Recoil')];
+    const r = SR.riven(lines, { types: D.types, weapons: D.weapons });
+    const blast = r.stats[1], rec = { buffs: ['WeaponCritDamageMod', 'WeaponBlastDamageMod', 'WeaponElectricityDamageMod'].map(tag => ({ tag: tag, u: rolls[tag] })), curses: [{ tag: 'WeaponRecoilReductionMod', u: rolls.WeaponRecoilReductionMod }] };
+    const dec = R.decode(rec, D.types[t], 8).find(x => x.tag === 'WeaponBlastDamageMod');
+    return r.found && r.rank === 8 && r.stats.map(x => x.locked).join() === 'false,true,false,false' && blast.tag === 'WeaponBlastDamageMod' && blast.fits
+      && Math.abs(blast.value - v('WeaponBlastDamageMod')) < 0.001 && blast.number === Math.round(v('WeaponBlastDamageMod') * 1000) / 10 && r.stats[3].curse && r.stats[3].number > 0
+      && R.splicedTag(rec) === 'WeaponBlastDamageMod' && R.display(entry(t, 'WeaponBlastDamageMod').upgradeValues[0].locTag, dec.value) === pct(v('WeaponBlastDamageMod')).replace(/\.0%$/, '%')
+      && !r.flags.some(f => /fit|not a stat/.test(f));
   });
 })(window.PantheonTest);
