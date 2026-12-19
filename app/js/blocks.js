@@ -552,14 +552,30 @@ function fittingsStrip(entry, kind, more) {
 // that draws itself again while a slot is open calls show() again with the new content: the overlay stays open and
 // the box in use keeps the keyboard.
 const slotOverlay = (() => {
-  let dlg = null, onClosed = null;
+  let dlg = null, onClosed = null, opener = null;
+  // (a11y pass) The slot that opened it gets the keyboard back when it closes: the page draws its grid again when a slot
+  // is picked and when it closes, so the button that had focus is gone and the browser put focus on the page's start
+  // (each mod picked by keyboard began again from the top). Found again by its slot ('data-slot', 'data-evo').
+  const openerOf = n => {
+    if (!n || !n.closest) return null;
+    const slot = n.closest('[data-slot]'), evo = n.closest('[data-evo]');
+    return { node: n, sel: slot ? '[data-slot="' + slot.dataset.slot + '"] button' : evo ? '[data-evo="' + evo.dataset.evo + '"]' : null };
+  };
+  const giveBack = was => {
+    // only while focus is lost (on the page's start): not when the player has gone on elsewhere
+    const at = document.activeElement;
+    if (!was || (at && at !== document.body && at.isConnected && !(dlg && dlg.contains(at)))) return;
+    const to = was.node.isConnected ? was.node : (was.sel ? document.querySelector(was.sel) : null);
+    if (to && typeof to.focus === 'function') to.focus({ preventScroll: true });
+  };
   const close = tell => {
     if (!dlg || !dlg.open) return;
-    const cb = onClosed;
-    onClosed = null;
+    const cb = onClosed, was = opener;
+    onClosed = null; opener = null;
     dlg.close();
     dlg.replaceChildren();
     if (tell && cb) cb();
+    giveBack(was);
   };
   const ensure = () => {
     if (dlg) return dlg;
@@ -576,6 +592,7 @@ const slotOverlay = (() => {
       const using = d.open && d.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
       // A card picker that is drawn again for the same slot stays where it was scrolled to, with what was typed in it.
       const before = d.open ? d.querySelector('.slot-picker') : null, kept = before && before.spState ? before.spState() : null;
+      if (!d.open) opener = openerOf(document.activeElement);
       onClosed = closed || null;
       d.replaceChildren(el('div', { class: 'slot-overlay-in' }, ...nodes));
       if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }

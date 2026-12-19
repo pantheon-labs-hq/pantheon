@@ -38,4 +38,19 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // Hephaestus: a slot's overlay closed (Done, Escape, a click beside it) left focus on the page's start, as the page
+  // draws its grid again: each mod picked by keyboard began again from the top. The slot gets it back.
+  T('a slot\'s overlay, closed, gives the keyboard back to its slot in the grid drawn anew', () => {
+    const grid = () => el('div', { class: 'made-up-grid' }, el('div', { 'data-slot': 'mod0' }, el('button', { type: 'button' }, 'slot 1')), el('div', { 'data-slot': 'mod1' }, el('button', { type: 'button' }, 'slot 2')));
+    let g = grid(); document.body.append(g);
+    try {
+      g.querySelector('[data-slot="mod1"] button').focus();
+      slotOverlay.show([el('select', { 'aria-label': 'Made-up pick' }, el('option', {}, 'a'))], () => { const n = grid(); g.replaceWith(n); g = n; });
+      if (!slotOverlay.isOpen()) throw new Error('not open');
+      slotOverlay.done();
+      const at = document.activeElement;
+      return at && at.textContent === 'slot 2' && g.contains(at);
+    } finally { if (slotOverlay.isOpen()) slotOverlay.close(); g.remove(); }
+  });
 })(window.PantheonTest);
