@@ -1116,13 +1116,14 @@ namespace Pantheon
             {
                 int h = 0, ok = 0; for (int i = ring.Count - Block; i < ring.Count; i++) { h += hard[i]; if (ring[i].WasOk) ok++; }
                 int lead = blockState != null ? 0 : Math.Min(Lead, ring.Count - Block); var clip = ring.GetRange(ring.Count - Block - lead, Block + lead);
-                if (h >= HardMin)
+                bool walking = ok >= GoodMinFixed * Block;   // good walking (its few misses make it no hard stretch)
+                if (walking) { if (good < GoodPerMission && Rnd.NextDouble() < GoodChance) { Save(clip, "good:" + lead, blockState); good++; } }
+                else if (h >= HardMin)
                 {
                     int least = -1; for (int i = 0; i < hardKept.Count; i++) if (least < 0 || hardKept[i].Key < hardKept[least].Key) least = i;
                     if (hardKept.Count < HardPerMission) hardKept.Add(new KeyValuePair<int, string>(h, Save(clip, "hard:" + lead + ":" + h, blockState)));
                     else if (h > hardKept[least].Key) { Delete(hardKept[least].Value); hardKept[least] = new KeyValuePair<int, string>(h, Save(clip, "hard:" + lead + ":" + h, blockState)); }
                 }
-                else if (ok >= GoodMinFixed * Block && good < GoodPerMission && Rnd.NextDouble() < GoodChance) { Save(clip, "good:" + lead, blockState); good++; }
             }
             if (blockEnd) blockState = t != null ? t.SaveState() : null;
             int keep = Lead + Block; if (seen < ArrivalLooks) keep = Math.Max(keep, ArrivalLooks);

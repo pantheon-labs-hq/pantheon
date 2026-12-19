@@ -2096,6 +2096,18 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail tuning set (2026-12-18): the keeper keeps a mission''s arrival, its hardest stretch with the looks before it and a stretch of good walking; the easier hard stretch is let go of' {
         $s = $kpKinds -join ' '; if ($kpKinds.Count -ne 3) { Write-Host "    $s" }
         $kpKinds.Count -eq 3 -and $s -match 'arrival:0/8/1000000' -and $s -match 'good:3/9/1001000' -and $s -match 'hard:3:\d+/9/1003400' -and $s -notmatch '/1002200' }
+    # As the recorder does it: the keeper given the tracker after each answer keeps its stretches with the tracker's state
+    # (no lead-in); replayed, the whole kept set gives the same answers as the run.
+    $kpDir2 = Join-Path $tkDir 'set2'; $kp2 = New-Object Pantheon.TrailLookKeeper; $kp2.Dir = $kpDir2; $kp2.Name = 'made-up'
+    $kp2.ArrivalLooks = 8; $kp2.Block = 6; $kp2.HardMin = 1; $kp2.HardPerMission = 3; $kp2.GoodChance = 1
+    $tkD = New-Object Pantheon.TrailTracker; $tkD.Step = 1; $tkD.NewLevel('made-up')
+    foreach ($k in $tkKept) { [void]$tkD.Look($k); $kp2.Add($k, $tkD) }
+    $kp2Files = @(Get-ChildItem -LiteralPath $kpDir2 -Filter *.tlk | ForEach-Object FullName)
+    $kp2Score = [Pantheon.TrailSetReplay]::Run([string[]]$kp2Files, $tkSetup)
+    $kp2Leads = @($kp2Files | ForEach-Object { $n = ''; $kd = ''; $st = $null; [void][Pantheon.TrailLookFile]::Load($_, [ref]$n, [ref]$kd, [ref]$st); "$([Pantheon.TrailSetReplay]::LeadIn($kd))/$($null -ne $st)" })
+    Test-Check 'movement trail tuning set (2026-12-18): as the recorder keeps them (the keeper given the tracker), the stretches carry the tracker''s state and replay with the same answers as the run' {
+        if ($kp2Score.Same -ne $kp2Score.Scored) { Write-Host "    $kp2Score; $($kp2Leads -join ' ')" }
+        $kp2Files.Count -ge 3 -and $kp2Score.Scored -gt 0 -and $kp2Score.Same -eq $kp2Score.Scored -and @($kp2Leads | Where-Object { $_ -eq '0/True' }).Count -eq $kp2Files.Count - 1 }
     # The folder: clips older than the age limit dropped, then the oldest until under the cap; the newest stays.
     $pr = Join-Path $tkDir 'prune'; [void](New-Item -ItemType Directory -Path $pr)
     for ($i = 0; $i -lt 4; $i++) { $f = Join-Path $pr "c$i.tlk"; [IO.File]::WriteAllBytes($f, (New-Object 'byte[]' 1000)); (Get-Item $f).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-20 + 5 * $i) }
