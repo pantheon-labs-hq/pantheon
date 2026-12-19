@@ -291,30 +291,6 @@
    "entries": 134
   },
   {
-   "table": "mod-incompatible",
-   "module": "Module:Mods/data",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Mods/data&action=raw",
-   "readAt": 1795719532491,
-   "sha256": "b52b63015dfd3ffa3da00e393fc3e4bfff33c0ae85acc11f05fa382123ca9563",
-   "entries": 477
-  },
-  {
-   "table": "frame-slots",
-   "module": "Module:Warframes/data",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Warframes/data&action=raw",
-   "readAt": 1795721212305,
-   "sha256": "7a61208520deb8d0b21d1435ddfe567f9003fa265fff4c476ac2d7b19748fbb9",
-   "entries": 130
-  },
-  {
-   "table": "arcanes",
-   "module": "Module:Arcane/data",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Arcane/data&action=raw",
-   "readAt": 1795754082556,
-   "sha256": "fe6393df436db1f988c4fccacf3a63b9df42253e3baaa7679932bff5ef3da663",
-   "entries": 166
-  },
-  {
    "table": "weapon-melee",
    "module": "Module:Weapons/data/melee",
    "url": "https://wiki.warframe.com/index.php?title=Module:Weapons/data/melee&action=raw",
@@ -463,366 +439,6 @@
    "entries": 132
   },
   {
-   "table": "unlocks",
-   "page": "Quest",
-   "url": "https://wiki.warframe.com/w/Quest",
-   "readAt": 1796402992581,
-   "sha256": "809816da6cf5d3259cee63ad2f24ad7583ed2fe5709b14f214a43fb5b193d37f",
-   "entries": 43
-  },
-  {
-   "table": "unlocks",
-   "page": "Awakening",
-   "url": "https://wiki.warframe.com/w/Awakening",
-   "readAt": 1796402992581,
-   "sha256": "fbc5094899ea227d856c84720f77a42cc98561b70e891feef3154e40df14e5e4",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Vor's Prize",
-   "url": "https://wiki.warframe.com/w/Vor's_Prize",
-   "readAt": 1796402992581,
-   "sha256": "2fe30c19169ea0578155cfca0bdaa2a09eca47776195ce1dad794ba9682fee30",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Teacher",
-   "url": "https://wiki.warframe.com/w/The_Teacher",
-   "readAt": 1796402992581,
-   "sha256": "8b4a3254a0f71acde610304a5bfa684bb353dbae97397578d438c6f8d3bc0258",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Vox Solaris (Quest)",
-   "url": "https://wiki.warframe.com/w/Vox_Solaris_(Quest)",
-   "readAt": 1796402992581,
-   "sha256": "93595ec48e11e4f04ccc38c5365c56862a3b7bbe8fbcbd2a9cb7c78333b89757",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Once Awake",
-   "url": "https://wiki.warframe.com/w/Once_Awake",
-   "readAt": 1796402992581,
-   "sha256": "e9894d7e89a18d4ad3796096054f7d5c4cc8dce869d3e66962ed07b348c943eb",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Heart of Deimos",
-   "url": "https://wiki.warframe.com/w/Heart_of_Deimos",
-   "readAt": 1796402992581,
-   "sha256": "436465f7f5b34013ca32437c1bf4d397752022c90c8520f488474b960af18d7c",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Archwing",
-   "url": "https://wiki.warframe.com/w/The_Archwing",
-   "readAt": 1796402992581,
-   "sha256": "2fa72e8d385f49b4c751b77327ef170d721a8ce4d152351705e810be14292803",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Natah (Quest)",
-   "url": "https://wiki.warframe.com/w/Natah_(Quest)",
-   "readAt": 1796402992581,
-   "sha256": "f2283c6202bcab762766f88a27f4b1954b95973abd9c401d3aaa2031564999eb",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Second Dream",
-   "url": "https://wiki.warframe.com/w/The_Second_Dream",
-   "readAt": 1796402992581,
-   "sha256": "91007701736063d8efd510eaa9095e1d9df8c3a6f272f7287c20e0edfc8bb806",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The War Within",
-   "url": "https://wiki.warframe.com/w/The_War_Within",
-   "readAt": 1796402992581,
-   "sha256": "0071fd8f59ca87859c31a0cb8e9f2b952b42eb500662655c6765467dfebb1a36",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Rising Tide",
-   "url": "https://wiki.warframe.com/w/Rising_Tide",
-   "readAt": 1796402992581,
-   "sha256": "6f96ec5cbfbf395886c8b18f04b28b6af15d96b9251a9b4713beb49b94358aa9",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Chains of Harrow",
-   "url": "https://wiki.warframe.com/w/Chains_of_Harrow",
-   "readAt": 1796402992581,
-   "sha256": "d94f0fc45c1e38445783a23526d853297ce7ca2a4f78208123f55fc41d146a15",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Apostasy Prologue",
-   "url": "https://wiki.warframe.com/w/Apostasy_Prologue",
-   "readAt": 1796402992581,
-   "sha256": "3eac483d27ca39350c5f3ca0a30a540ba656cd54ea7a93b08ff4b9493033fcab",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Sacrifice",
-   "url": "https://wiki.warframe.com/w/The_Sacrifice",
-   "readAt": 1796402992581,
-   "sha256": "b933fb058053a5d5ae8a69b68039fa0bb6935360388335aeb108483450f9c77a",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Prelude to War",
-   "url": "https://wiki.warframe.com/w/Prelude_to_War",
-   "readAt": 1796402992581,
-   "sha256": "53d117d08fddb42e6a1525a3d501083d026a728e0b8ddcc0bc07b0941856489a",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The New War",
-   "url": "https://wiki.warframe.com/w/The_New_War",
-   "readAt": 1796402992581,
-   "sha256": "1b7a9b1545b31a9346f1662eb83abdb34be97acc22964b96d8d197f7ffc6e566",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Duviri Paradox",
-   "url": "https://wiki.warframe.com/w/The_Duviri_Paradox",
-   "readAt": 1796402992581,
-   "sha256": "a94c93df2449ae2b29e345c7d40c59cbe9f78a958c758aca5f0331e0cacdb5de",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Whispers in the Walls",
-   "url": "https://wiki.warframe.com/w/Whispers_in_the_Walls",
-   "readAt": 1796402992581,
-   "sha256": "791b834b42cd5798ddc0bc36bd9811b851c7d801b572967836b003b5b6796d00",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Lotus Eaters",
-   "url": "https://wiki.warframe.com/w/The_Lotus_Eaters",
-   "readAt": 1796402992581,
-   "sha256": "47e84c03d970b0d847e7b3779ebf392d5afc8f7e82ad40e92b799c9371df3405",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Hex (Quest)",
-   "url": "https://wiki.warframe.com/w/The_Hex_(Quest)",
-   "readAt": 1796402992581,
-   "sha256": "4071abde6eb53a4f4e22eef2fc547047896b4fe1fb3f4133ce76873e7a17cafe",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Old Peace",
-   "url": "https://wiki.warframe.com/w/The_Old_Peace",
-   "readAt": 1796402992581,
-   "sha256": "dd13a6dc4ca6a7ce5d0e8b03b08bfe85b41a25e1a190f99a4c5a933e258f0522",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Prologue to Tau",
-   "url": "https://wiki.warframe.com/w/Prologue_to_Tau",
-   "readAt": 1796402992581,
-   "sha256": "8bdefb0d78725bd2da06ba99b959c8c14848dab82fbccf15b4b4fbddc114a6e1",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Jade Shadows",
-   "url": "https://wiki.warframe.com/w/Jade_Shadows",
-   "readAt": 1796402992581,
-   "sha256": "9ebbfd3169363877dc22800909f7519991ea3d8979f7a1c2dd72addd041e85f0",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Jade Shadows: Constellations",
-   "url": "https://wiki.warframe.com/w/Jade_Shadows:_Constellations",
-   "readAt": 1796402992581,
-   "sha256": "c2c8c1acf2c4ec8ba3653e15bfc689c51400b9d1ca2cef89a88b6010b6b555f6",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Angels of the Zariman",
-   "url": "https://wiki.warframe.com/w/Angels_of_the_Zariman",
-   "readAt": 1796402992581,
-   "sha256": "e0bb3d97346069569eb6e79b6c6b65a23c63a448206f3da2ccc768c517e718a3",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Saya's Vigil",
-   "url": "https://wiki.warframe.com/w/Saya's_Vigil",
-   "readAt": 1796402992581,
-   "sha256": "7b148a632cb121f545caf480123a6212532ab162f330a36cdafe6f894d353183",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Howl of the Kubrow",
-   "url": "https://wiki.warframe.com/w/Howl_of_the_Kubrow",
-   "readAt": 1796402992581,
-   "sha256": "40077f79789686dc4d80b185f4a5d796db08441e4324f5b5570c435195757f9b",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Stolen Dreams",
-   "url": "https://wiki.warframe.com/w/Stolen_Dreams",
-   "readAt": 1796402992581,
-   "sha256": "d2901b8c653461446c6c2124997c3d3a546a357b81243bfd6e5455ef44ee4858",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Veilbreaker",
-   "url": "https://wiki.warframe.com/w/Veilbreaker",
-   "readAt": 1796402992581,
-   "sha256": "1d48b49e3b26ed3905dc0d6e4dc0a22e6f287c9da965841f423c95cab963c8dd",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Patient Zero",
-   "url": "https://wiki.warframe.com/w/Patient_Zero",
-   "readAt": 1796402992581,
-   "sha256": "93ae563d587380b5e4e38902a1629a3977754c1be5de72157b1702167c712728",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "A Man of Few Words",
-   "url": "https://wiki.warframe.com/w/A_Man_of_Few_Words",
-   "readAt": 1796402992581,
-   "sha256": "f8b5f2de8b5c9d6dfcd6b92204b1488afe055c7ad0bae01fe9a1dc6f5c1279ef",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Deadlock Protocol",
-   "url": "https://wiki.warframe.com/w/The_Deadlock_Protocol",
-   "readAt": 1796402992581,
-   "sha256": "e118a8df41db5d63d4125a2dcbad0e6258bd0a51e68e4ead8789b5ad13af7de9",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Call of the Tempestarii",
-   "url": "https://wiki.warframe.com/w/Call_of_the_Tempestarii",
-   "readAt": 1796402992581,
-   "sha256": "4ccd427775f9f8b1e9635b858ad130211a51d95b20d5455ddf88d3a6cbe2979f",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The New Strange",
-   "url": "https://wiki.warframe.com/w/The_New_Strange",
-   "readAt": 1796402992581,
-   "sha256": "e6dc8ba8c61f59b8bb5494817488f6343288b08e708e8b4b13f3e7420b9c48f3",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Glast Gambit",
-   "url": "https://wiki.warframe.com/w/The_Glast_Gambit",
-   "readAt": 1796402992581,
-   "sha256": "44d8536292f1afd7879e460de37de47b07b89580d670292524d4ff0c3dc0f49a",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Octavia's Anthem",
-   "url": "https://wiki.warframe.com/w/Octavia's_Anthem",
-   "readAt": 1796402992581,
-   "sha256": "8274d9e74dc9e49783dc106d4c408088938ffe32cd9574c6d418fe51232ccd7e",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Sands of Inaros",
-   "url": "https://wiki.warframe.com/w/Sands_of_Inaros",
-   "readAt": 1796402992581,
-   "sha256": "6f00e1c194d9c057cbe42ee929fef0fe95a3269e32cad45a96c567991afafd31",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Hidden Messages",
-   "url": "https://wiki.warframe.com/w/Hidden_Messages",
-   "readAt": 1796402992581,
-   "sha256": "1bc2d0cb6edccb075ec4242bc7bc046d86dcfc2b26400d1e47c452cb86c96174",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "Mask of the Revenant",
-   "url": "https://wiki.warframe.com/w/Mask_of_the_Revenant",
-   "readAt": 1796402992581,
-   "sha256": "9dd7d768e473a191033546dd676d429ee9311e430300ffd443658cac53253841",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Silver Grove",
-   "url": "https://wiki.warframe.com/w/The_Silver_Grove",
-   "readAt": 1796402992581,
-   "sha256": "f31700becffd08056117d85c5fadccc9ed6d6cb2dbea86b8989a7ee2a7ad908f",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Waverider",
-   "url": "https://wiki.warframe.com/w/The_Waverider",
-   "readAt": 1796402992581,
-   "sha256": "df97cb39a7817705afecc6dc82d70a501ae5c90213f6693b4a424bd119c94fc2",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Limbo Theorem",
-   "url": "https://wiki.warframe.com/w/The_Limbo_Theorem",
-   "readAt": 1796402992581,
-   "sha256": "2b507055ea4973e7748153b92e93f4c6bbaa28d5c5fd0e1097679fc428ac0598",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "page": "The Jordas Precept",
-   "url": "https://wiki.warframe.com/w/The_Jordas_Precept",
-   "readAt": 1796402992581,
-   "sha256": "b250429fdaf680fb642111cc2b894d2481add6373edea8fcc5f948d963fd9ed1",
-   "entries": 1
-  },
-  {
-   "table": "unlocks",
-   "module": "Module:Missions/data",
-   "url": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
-   "readAt": 1796402992581,
-   "sha256": "1f3ddba3d205264ffb48125780c964701c1f0a2f6603ebdd7b37b17d562bcd6f",
-   "entries": 20
-  },
-  {
    "table": "nightwave-acts",
    "page": "Nightwave/Acts",
    "url": "https://wiki.warframe.com/w/Nightwave/Acts?action=raw",
@@ -932,6 +548,398 @@
    "readAt": 1797596921469,
    "sha256": "1b79b447ac6b66b355191c9932b967d6153bff6564bca7fc649d28ec84c1713d",
    "entries": 1
+  },
+  {
+   "table": "mod-incompatible",
+   "module": "Module:Mods/data",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Mods/data&action=raw",
+   "readAt": 1797654524460,
+   "sha256": "c9d2ba60cca54f8dafd373bae372b1da348ddeb1f2495c1df8b2ed4e8d13b693",
+   "entries": 480
+  },
+  {
+   "table": "arcanes",
+   "module": "Module:Arcane/data",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Arcane/data&action=raw",
+   "readAt": 1797654525013,
+   "sha256": "07609132f8d6bfb0ff92ed975ac42229e5ac1bdc30ef5b7a06a0cdb38516f37b",
+   "entries": 179
+  },
+  {
+   "table": "unlocks",
+   "page": "Quest",
+   "url": "https://wiki.warframe.com/w/Quest",
+   "readAt": 1797654767013,
+   "sha256": "28930fbfc11488a4576b22b607db9be24e64cd532cf1f644ed569e03b9489ed9",
+   "entries": 44
+  },
+  {
+   "table": "unlocks",
+   "page": "Awakening",
+   "url": "https://wiki.warframe.com/w/Awakening",
+   "readAt": 1797654767013,
+   "sha256": "fbc5094899ea227d856c84720f77a42cc98561b70e891feef3154e40df14e5e4",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Vor's Prize",
+   "url": "https://wiki.warframe.com/w/Vor's_Prize",
+   "readAt": 1797654767013,
+   "sha256": "2fe30c19169ea0578155cfca0bdaa2a09eca47776195ce1dad794ba9682fee30",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Teacher",
+   "url": "https://wiki.warframe.com/w/The_Teacher",
+   "readAt": 1797654767013,
+   "sha256": "8b4a3254a0f71acde610304a5bfa684bb353dbae97397578d438c6f8d3bc0258",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Vox Solaris (Quest)",
+   "url": "https://wiki.warframe.com/w/Vox_Solaris_(Quest)",
+   "readAt": 1797654767013,
+   "sha256": "93595ec48e11e4f04ccc38c5365c56862a3b7bbe8fbcbd2a9cb7c78333b89757",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Once Awake",
+   "url": "https://wiki.warframe.com/w/Once_Awake",
+   "readAt": 1797654767013,
+   "sha256": "e9894d7e89a18d4ad3796096054f7d5c4cc8dce869d3e66962ed07b348c943eb",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Heart of Deimos",
+   "url": "https://wiki.warframe.com/w/Heart_of_Deimos",
+   "readAt": 1797654767013,
+   "sha256": "436465f7f5b34013ca32437c1bf4d397752022c90c8520f488474b960af18d7c",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Archwing",
+   "url": "https://wiki.warframe.com/w/The_Archwing",
+   "readAt": 1797654767013,
+   "sha256": "2fa72e8d385f49b4c751b77327ef170d721a8ce4d152351705e810be14292803",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Natah (Quest)",
+   "url": "https://wiki.warframe.com/w/Natah_(Quest)",
+   "readAt": 1797654767013,
+   "sha256": "f2283c6202bcab762766f88a27f4b1954b95973abd9c401d3aaa2031564999eb",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Second Dream",
+   "url": "https://wiki.warframe.com/w/The_Second_Dream",
+   "readAt": 1797654767013,
+   "sha256": "91007701736063d8efd510eaa9095e1d9df8c3a6f272f7287c20e0edfc8bb806",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The War Within",
+   "url": "https://wiki.warframe.com/w/The_War_Within",
+   "readAt": 1797654767013,
+   "sha256": "0071fd8f59ca87859c31a0cb8e9f2b952b42eb500662655c6765467dfebb1a36",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Rising Tide",
+   "url": "https://wiki.warframe.com/w/Rising_Tide",
+   "readAt": 1797654767013,
+   "sha256": "3b2718bb8b55b5ff52523a1ad3d018496b3f686aed955581300bd256ed8e905d",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Chains of Harrow",
+   "url": "https://wiki.warframe.com/w/Chains_of_Harrow",
+   "readAt": 1797654767013,
+   "sha256": "9f0bc1bdbe9fa20857abf7adb00615568d3cc49d7cd99fb186ffa902a71f3fe5",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Apostasy Prologue",
+   "url": "https://wiki.warframe.com/w/Apostasy_Prologue",
+   "readAt": 1797654767013,
+   "sha256": "3eac483d27ca39350c5f3ca0a30a540ba656cd54ea7a93b08ff4b9493033fcab",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Sacrifice",
+   "url": "https://wiki.warframe.com/w/The_Sacrifice",
+   "readAt": 1797654767013,
+   "sha256": "b933fb058053a5d5ae8a69b68039fa0bb6935360388335aeb108483450f9c77a",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Prelude to War",
+   "url": "https://wiki.warframe.com/w/Prelude_to_War",
+   "readAt": 1797654767013,
+   "sha256": "53d117d08fddb42e6a1525a3d501083d026a728e0b8ddcc0bc07b0941856489a",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The New War",
+   "url": "https://wiki.warframe.com/w/The_New_War",
+   "readAt": 1797654767013,
+   "sha256": "fa721969a0f23f1a58934d01c59cb47cc10ff1cbe573ddf4040e76424a31f931",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Duviri Paradox",
+   "url": "https://wiki.warframe.com/w/The_Duviri_Paradox",
+   "readAt": 1797654767013,
+   "sha256": "a94c93df2449ae2b29e345c7d40c59cbe9f78a958c758aca5f0331e0cacdb5de",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Whispers in the Walls",
+   "url": "https://wiki.warframe.com/w/Whispers_in_the_Walls",
+   "readAt": 1797654767013,
+   "sha256": "791b834b42cd5798ddc0bc36bd9811b851c7d801b572967836b003b5b6796d00",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Lotus Eaters",
+   "url": "https://wiki.warframe.com/w/The_Lotus_Eaters",
+   "readAt": 1797654767013,
+   "sha256": "3b00723d2342d13346b6a46587df5388d60557a44c7fb1202506599d57c1f6ce",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Hex (Quest)",
+   "url": "https://wiki.warframe.com/w/The_Hex_(Quest)",
+   "readAt": 1797654767013,
+   "sha256": "07c5a14959fc58f8d3d3e778b58cfcfc6dcd9983b538e11453b3568ce4edb606",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Old Peace",
+   "url": "https://wiki.warframe.com/w/The_Old_Peace",
+   "readAt": 1797654767013,
+   "sha256": "dd13a6dc4ca6a7ce5d0e8b03b08bfe85b41a25e1a190f99a4c5a933e258f0522",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Jade Shadows",
+   "url": "https://wiki.warframe.com/w/Jade_Shadows",
+   "readAt": 1797654767013,
+   "sha256": "9ebbfd3169363877dc22800909f7519991ea3d8979f7a1c2dd72addd041e85f0",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Jade Shadows: Constellations",
+   "url": "https://wiki.warframe.com/w/Jade_Shadows:_Constellations",
+   "readAt": 1797654767013,
+   "sha256": "c2c8c1acf2c4ec8ba3653e15bfc689c51400b9d1ca2cef89a88b6010b6b555f6",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Angels of the Zariman",
+   "url": "https://wiki.warframe.com/w/Angels_of_the_Zariman",
+   "readAt": 1797654767013,
+   "sha256": "e0bb3d97346069569eb6e79b6c6b65a23c63a448206f3da2ccc768c517e718a3",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Prologue to Tau",
+   "url": "https://wiki.warframe.com/w/Prologue_to_Tau",
+   "readAt": 1797654767013,
+   "sha256": "efae04e9602a729725c857a7a4a1fd1ce2f8df06aba6490a9f92e597d92b7a82",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Tau (Quest)",
+   "url": "https://wiki.warframe.com/w/Tau_(Quest)",
+   "readAt": 1797654767013,
+   "sha256": "9ab176b6cc9633f72afdd1e8426693b6af686b08f3d230dbcd25510729d4eaac",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Saya's Vigil",
+   "url": "https://wiki.warframe.com/w/Saya's_Vigil",
+   "readAt": 1797654767013,
+   "sha256": "7b148a632cb121f545caf480123a6212532ab162f330a36cdafe6f894d353183",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Howl of the Kubrow",
+   "url": "https://wiki.warframe.com/w/Howl_of_the_Kubrow",
+   "readAt": 1797654767013,
+   "sha256": "40077f79789686dc4d80b185f4a5d796db08441e4324f5b5570c435195757f9b",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Stolen Dreams",
+   "url": "https://wiki.warframe.com/w/Stolen_Dreams",
+   "readAt": 1797654767013,
+   "sha256": "d2901b8c653461446c6c2124997c3d3a546a357b81243bfd6e5455ef44ee4858",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Veilbreaker",
+   "url": "https://wiki.warframe.com/w/Veilbreaker",
+   "readAt": 1797654767013,
+   "sha256": "1d48b49e3b26ed3905dc0d6e4dc0a22e6f287c9da965841f423c95cab963c8dd",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Patient Zero",
+   "url": "https://wiki.warframe.com/w/Patient_Zero",
+   "readAt": 1797654767013,
+   "sha256": "93ae563d587380b5e4e38902a1629a3977754c1be5de72157b1702167c712728",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "A Man of Few Words",
+   "url": "https://wiki.warframe.com/w/A_Man_of_Few_Words",
+   "readAt": 1797654767013,
+   "sha256": "f8b5f2de8b5c9d6dfcd6b92204b1488afe055c7ad0bae01fe9a1dc6f5c1279ef",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Deadlock Protocol",
+   "url": "https://wiki.warframe.com/w/The_Deadlock_Protocol",
+   "readAt": 1797654767013,
+   "sha256": "e118a8df41db5d63d4125a2dcbad0e6258bd0a51e68e4ead8789b5ad13af7de9",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Call of the Tempestarii",
+   "url": "https://wiki.warframe.com/w/Call_of_the_Tempestarii",
+   "readAt": 1797654767013,
+   "sha256": "6c1408ca62d7f756a3033a9fc05e70d6215e98c1a8b5541cc2de8a16a2625288",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The New Strange",
+   "url": "https://wiki.warframe.com/w/The_New_Strange",
+   "readAt": 1797654767013,
+   "sha256": "4e498a114f49bab0827888711589b1e34369890b2957f687f00732ba34156aff",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Glast Gambit",
+   "url": "https://wiki.warframe.com/w/The_Glast_Gambit",
+   "readAt": 1797654767013,
+   "sha256": "44d8536292f1afd7879e460de37de47b07b89580d670292524d4ff0c3dc0f49a",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Octavia's Anthem",
+   "url": "https://wiki.warframe.com/w/Octavia's_Anthem",
+   "readAt": 1797654767013,
+   "sha256": "8274d9e74dc9e49783dc106d4c408088938ffe32cd9574c6d418fe51232ccd7e",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Sands of Inaros",
+   "url": "https://wiki.warframe.com/w/Sands_of_Inaros",
+   "readAt": 1797654767013,
+   "sha256": "6f00e1c194d9c057cbe42ee929fef0fe95a3269e32cad45a96c567991afafd31",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Hidden Messages",
+   "url": "https://wiki.warframe.com/w/Hidden_Messages",
+   "readAt": 1797654767013,
+   "sha256": "32dad3bf0b842427205b08c2989f6ab144fad104531185cf56bf81274d6c8290",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "Mask of the Revenant",
+   "url": "https://wiki.warframe.com/w/Mask_of_the_Revenant",
+   "readAt": 1797654767013,
+   "sha256": "9dd7d768e473a191033546dd676d429ee9311e430300ffd443658cac53253841",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Silver Grove",
+   "url": "https://wiki.warframe.com/w/The_Silver_Grove",
+   "readAt": 1797654767013,
+   "sha256": "99c54c255641ddde8dec9ee70bca77d91fa80df7333003a33196d294cfbb52b0",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Waverider",
+   "url": "https://wiki.warframe.com/w/The_Waverider",
+   "readAt": 1797654767013,
+   "sha256": "df97cb39a7817705afecc6dc82d70a501ae5c90213f6693b4a424bd119c94fc2",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Limbo Theorem",
+   "url": "https://wiki.warframe.com/w/The_Limbo_Theorem",
+   "readAt": 1797654767013,
+   "sha256": "2b507055ea4973e7748153b92e93f4c6bbaa28d5c5fd0e1097679fc428ac0598",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "page": "The Jordas Precept",
+   "url": "https://wiki.warframe.com/w/The_Jordas_Precept",
+   "readAt": 1797654767013,
+   "sha256": "b250429fdaf680fb642111cc2b894d2481add6373edea8fcc5f948d963fd9ed1",
+   "entries": 1
+  },
+  {
+   "table": "unlocks",
+   "module": "Module:Missions/data",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Missions/data&action=raw",
+   "readAt": 1797654767013,
+   "sha256": "5d95433471221f1361ebd442e41190c6511c563875e0e3361f2ff52d7395a9ad",
+   "entries": 22
+  },
+  {
+   "table": "frame-slots",
+   "module": "Module:Warframes/data",
+   "url": "https://wiki.warframe.com/index.php?title=Module:Warframes/data&action=raw",
+   "readAt": 1797654772717,
+   "sha256": "fe55c02e0c6b8373af9e8d435f9a28aaf172becc6a0ffe57c16da2264cedcc41",
+   "entries": 132
   }
  ],
  "warnings": [

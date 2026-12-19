@@ -1035,8 +1035,8 @@ function forgeTextRead(idx) {
     }
     if (item.kind === 'F') {
       if (idx.auraById && idx.auraById.get(id)) return 'aura';
-      const base = item.name.replace(/ (Prime|Umbra)$/, '');
-      return m.type === 'WARFRAME' && (m.compatName === 'WARFRAME' || m.compatName === base) ? (m.isUtility ? 'exilus' : 'mod') : null;
+      const k = PantheonWeapon.frameModSlot(m, item.name);
+      return k === 'aura' ? null : k;
     }
     const w = idx.byId.get(item.id);
     if (!w || !PantheonWeapon.modFits(m, w)) return null;

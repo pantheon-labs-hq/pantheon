@@ -59,10 +59,11 @@ function framePlannerCandidates(idx, frame, ownedOnly) {
   const rankOf = m => (ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m));
   const mods = [], exilus = [], auras = [], arcanes = [];
   for (const m of idx.mods) {
-    if (m.type !== 'WARFRAME' || (m.compatName !== 'WARFRAME' && m.compatName !== base) || !(m.levelStats || []).length) continue;
+    const k = PantheonWeapon.frameModSlot(m, base);
+    if (k !== 'mod' && k !== 'exilus') continue;
     const r = rankOf(m);
     if (r == null) continue;
-    (m.isUtility ? exilus : mods).push({ mod: m, rank: r });
+    (k === 'exilus' ? exilus : mods).push({ mod: m, rank: r });
   }
   for (const m of idx.auras) { const r = rankOf(m); if (r != null) auras.push({ mod: m, rank: r }); }
   for (const a of idx.arcanes) {

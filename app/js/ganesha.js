@@ -140,6 +140,10 @@ function ganeshaGathered(id) { const row = catalogueById && catalogueById.get(id
 // (2026-12-18, the owner: "Offer marked, fill later") Gear Pantheon knows no way to get: DE's export has no recipe that
 // makes it and no shop in vendors.json sells it (the Market's credit blueprints, MK1 weapons, quest rewards, some
 // companions). It can be a goal, marked so, with no cost Pantheon would have to invent; owning it finishes it.
+// (2026-12-18, "The new mods from this update are missing in Pantheon") A thing no drop table, shop or wiki line Pantheon
+// has names (a mod from a new update before the tables catch up) stays in the list and says so, rather than reading as
+// if it had no source at all.
+const GANESHA_NO_SOURCE = 'Source not known yet: no drop table or shop Pantheon has lists it';
 const GANESHA_GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
 const GANESHA_NO_WAY = 'No known way to get it yet';
 // ("Any item can be a goal") Kinds of things that are never goals: places, tables, abilities and other things no one
@@ -402,7 +406,7 @@ function renderGanesha() {
       for (const row of PantheonGoals.rows(g.tree)) {
         const n = row.node;
         const where = n.missing <= 0 ? '' : n.via ? 'Comes with ' + ganeshaOr((n.viaAll || [n.via]).map(ganeshaName)) + ': get ' + ganeshaName(n.via) : n.market ? 'Buy it built from the Market: ' + ganeshaNumber(n.market.credits) + ' credits' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
-          : (ganeshaSources(n.id) || (n.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : 'No drop listed')) + (n.alsoBuildable ? ' (the Foundry can also build it)' : '');
+          : (ganeshaSources(n.id) || (n.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : GANESHA_NO_SOURCE)) + (n.alsoBuildable ? ' (the Foundry can also build it)' : '');
         table.append(el('tr', {}, el('td', {}, '   '.repeat(row.depth), pic(n.id, 's', ''), ' ' + ganeshaName(n.id)), el('td', {}, ganeshaNumber(n.need)), el('td', {}, ganeshaNumber(n.have)),
           el('td', {}, n.missing > 0 ? ganeshaNumber(n.missing) : n.building ? 'in the Foundry' : '✓'), el('td', { class: 'dim' }, where)));
       }
@@ -533,10 +537,10 @@ function renderGanesha() {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Still to get'), el('th', {}, 'How many'), el('th', {}, 'For'), el('th', {}, 'Where from')));
     for (const m of known.missing.slice(0, 200)) {
       t.append(el('tr', {}, el('td', {}, pic(m.id, 's', ''), ' ' + ganeshaName(m.id)), el('td', {}, ganeshaNumber(m.count)), el('td', {}, m.goals + (m.goals === 1 ? ' goal' : ' goals')),
-        el('td', { class: 'dim' }, ganeshaSources(m.id) || (m.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : 'No drop listed'))));
+        el('td', { class: 'dim' }, ganeshaSources(m.id) || (m.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : GANESHA_NO_SOURCE))));
     }
     // (Redesign, s57) Each thing still to get as a card: its picture, how many, for how many goals, where from.
-    const whereOf = m => (m.goals > 1 ? 'for ' + m.goals + ' goals · ' : '') + (ganeshaSources(m.id) || (m.blueprint ? 'usually the Market, a dojo lab, a quest or a vendor' : 'no drop listed'));
+    const whereOf = m => (m.goals > 1 ? 'for ' + m.goals + ' goals · ' : '') + (ganeshaSources(m.id) || (m.blueprint ? 'usually the Market, a dojo lab, a quest or a vendor' : 'source not known yet'));
     const missCards = el('div', { class: 'miss-cards no-names' }, ...known.missing.slice(0, 120).map(m => el('div', { class: 'figure miss-card', title: ganeshaName(m.id) + ': ' + whereOf(m) },
       el('span', { class: 'miss-pic' }, pic(m.id, 'm', '')),
       el('div', { class: 'figure-name' }, ganeshaName(m.id)),
