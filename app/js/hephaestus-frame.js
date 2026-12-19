@@ -240,7 +240,7 @@ function frameSavedBuildsSection(onOpen) {
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, el('span', { class: 'saved-frame' }, itemPicture(b.frame, 's', ''), fr ? fr.name : 'Unknown Warframe (not in this game data)')),
         el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))(Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0)),
-        el('td', {}, b.savedAt && typeof formatLocal === 'function' ? formatLocal(b.savedAt) : ''),
+        el('td', {}, b.savedAt && typeof formatLocalMinute === 'function' ? formatLocalMinute(b.savedAt) : ''),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + (b.name || 'build'), onclick: async () => {
           if (!confirm('Delete the build "' + (b.name || 'Build') + '"? This cannot be undone.')) return;
           try { await postJson('/api/framebuilds/delete', { id: b.id }); frameBuilds = (frameBuilds || []).filter(x => x.id !== b.id); if (frameForge.buildId === b.id) frameForge.buildId = ''; note = ''; }

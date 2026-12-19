@@ -12441,6 +12441,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
         ([regex]::Matches($pp, 'missionTrackingOnButton\(\)')).Count -eq 3 -and -not $pp.Contains('Turn mission tracking on in Muninn') -and $pp.Contains("saveSettings({ eelog: 'on' })")
     }
+    # (2026-12-19, polish pass 2.1) When a build was saved, to the minute: "12/19/2026, 7:53 AM", not "7:53:54 AM".
+    Test-Check 'polish pass 2.1: saved builds give the time they were saved without seconds' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppForge = (Get-ChildItem (Join-Path $repoRoot 'app\js') -Filter 'hephaestus*.js' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+        $ppMain.Contains("hour: 'numeric', minute: '2-digit' });") -and $ppForge -notmatch 'formatLocal\([a-z.]*savedAt\)' -and
+            ([regex]::Matches($ppForge, 'formatLocalMinute\([a-z.]*savedAt\)')).Count -ge 7
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
