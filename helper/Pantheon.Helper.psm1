@@ -416,6 +416,9 @@ function Test-PantheonRequestAllowed {
     if ($rawPath -eq '/api/account/import') { $limit = 64MB }  # a whole inventory JSON
     if (@('/api/social/import', '/api/social/out') -contains $rawPath) { $limit = 32MB }  # (social step 1) a share bundle, or the envelopes made for one
     if ($Request.ContentLength64 -gt $limit) { return @(413, 'Request body too large') }
+    # (helper review H1, 2026-12-19) A body sent in chunks has no length (-1) and slipped past the check above; the
+    # page's fetch always sends one, so a body without a length is refused before anything reads it.
+    if ($Request.ContentLength64 -lt 0) { return @(411, 'Send the body with its length') }
     if ($rawPath -notmatch '^/[A-Za-z0-9_\-./]*$' -or $rawPath -match '\.\.') { return @(400, 'Bad path') }
     $rawQuery = ($Request.RawUrl -split '\?', 2)
     if ($rawQuery.Count -gt 1 -and $rawQuery[1] -notmatch '^[A-Za-z0-9_\-.=&%]*$') { return @(400, 'Bad query') }
@@ -739,12 +742,29 @@ function Save-PantheonUserSettings {
     [System.IO.File]::WriteAllText($path, ($existing | ConvertTo-Json -Depth 4), $script:Utf8NoBom)
 }
 
+function Read-PantheonTextBody {
+    # (helper review H1, 2026-12-19) A request's body as UTF-8 text, never more than MaxBytes of it: the length the
+    # request gave is checked first, and the reading stops once past MaxBytes whatever the request said, so a body
+    # never reaches memory whole before its size is known. Throws 'Request body too large'.
+    param($Request, [long]$MaxBytes = $script:MaxBodyBytes)
+    if ($Request.ContentLength64 -gt $MaxBytes) { throw 'Request body too large' }
+    $buffer = New-Object byte[] 65536
+    $kept = New-Object System.IO.MemoryStream
+    try {
+        while (($n = $Request.InputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            if ($kept.Length + $n -gt $MaxBytes) { throw 'Request body too large' }
+            $kept.Write($buffer, 0, $n)
+        }
+        $text = $script:Utf8NoBom.GetString($kept.GetBuffer(), 0, [int]$kept.Length)
+    } finally { $kept.Dispose() }
+    # The StreamReader this replaced dropped a leading byte order mark; so does this.
+    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+    return $text
+}
+
 function Read-PantheonJsonBody {
     param($Request, [int]$MaxBytes = 65536)
-    if ($Request.ContentLength64 -gt $MaxBytes) { throw 'Request body too large' }
-    $reader = New-Object System.IO.StreamReader($Request.InputStream, $script:Utf8NoBom)
-    try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    if ($text.Length -gt $MaxBytes) { throw 'Request body too large' }
+    $text = Read-PantheonTextBody -Request $Request -MaxBytes $MaxBytes
     # (stability pass, 2026-12-18) Every route takes a JSON object. An empty body, null, an array, a string or a number
     # reached the routes as $null or a bare value, and the first look at a field failed under strict mode: a 500 and a
     # "Request failed" line instead of the route's own 400 (203 of 4002 odd requests to 138 routes).
@@ -2957,8 +2977,7 @@ function Invoke-PantheonApi {
         }
         '/api/account/import' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            try { $text = Read-PantheonTextBody -Request $request -MaxBytes 64MB } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'The file is too large.' }; return }
             $result = Import-PantheonInventory -Settings $State.Settings -Text $text -Source 'json'
             if ($result.ok) {
                 $user = Get-PantheonUserSettings -Settings $State.Settings
@@ -3336,9 +3355,7 @@ function Invoke-PantheonApi {
         '/api/friends/import' {
             # The file's text as the body (up to 16 MB: an account is larger than the 64 KB of other requests).
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            if ($request.ContentLength64 -gt 16MB) { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'The file is too large.' }; return }
-            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            try { $text = Read-PantheonTextBody -Request $request -MaxBytes 16MB } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'The file is too large.' }; return }
             $signedBy = [string](Get-PantheonQuery -RawUrl $request.RawUrl)['signedBy']   # (social step 1) a file joined from a friend's sealed parts
             $result = Save-PantheonFriendFile -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs) -SignedBy $signedBy
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
@@ -3356,8 +3373,7 @@ function Invoke-PantheonApi {
         '/api/social/vault' {
             # The page's secret keys: read back (DPAPI-unprotected for this Windows user) or kept (DPAPI-protected).
             if ($request.HttpMethod -eq 'POST') {
-                $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-                try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                try { $text = Read-PantheonTextBody -Request $request } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'Request body too large' }; return }
                 $result = Save-PantheonSocialVault -Settings $State.Settings -Text $text
                 Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
             }
@@ -3369,8 +3385,7 @@ function Invoke-PantheonApi {
             # The player's own card and settings, the friend list, and the ids already handled: JSON objects kept as sent.
             $docName = $path.Substring('/api/social/'.Length)
             if ($request.HttpMethod -eq 'POST') {
-                $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-                try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                try { $text = Read-PantheonTextBody -Request $request } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'Request body too large' }; return }
                 $result = Save-PantheonSocialDoc -Settings $State.Settings -Name $docName -Text $text
                 Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
             }
@@ -3381,8 +3396,7 @@ function Invoke-PantheonApi {
         '/api/social/import' {
             # A share bundle's text (up to 32 MB): well-shaped envelopes into the store; the page checks and opens them.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            try { $text = Read-PantheonTextBody -Request $request -MaxBytes 32MB } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'Request body too large' }; return }
             $result = Import-PantheonSocialBundle -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
@@ -3434,8 +3448,7 @@ function Invoke-PantheonApi {
         '/api/social/out' {
             # Envelopes this player made (for share files now; for a shared folder and, later, the relay).
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $reader = New-Object System.IO.StreamReader($request.InputStream, $script:Utf8NoBom)
-            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            try { $text = Read-PantheonTextBody -Request $request -MaxBytes 32MB } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'Request body too large' }; return }
             $result = Save-PantheonSocialOut -Settings $State.Settings -Text $text -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }

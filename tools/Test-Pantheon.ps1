@@ -623,10 +623,31 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'file outside app folder not served' { (Invoke-TestRequest -Path '/AGENTS.md').Status -eq 404 }
     Test-Check 'unknown file type not served' { (Invoke-TestRequest -Path '/index.htm').Status -eq 404 }
     Test-Check 'oversized body refused (413)' { (Invoke-TestRequest -Path '/api/status' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token } -Body ('x' * 1048577)).Status -eq 413 }
+    # (helper review H1, 2026-12-19) A body in chunks carries no length; it is refused before anything reads it, and
+    # the reader every body goes through stops past its limit whatever the request said.
+    Test-Check 'Helper review (H1): a body sent in chunks is refused (411)' {
+        $r = [System.Net.HttpWebRequest]::Create($base + '/api/social/me'); $r.Method = 'POST'; $r.Timeout = 10000; $r.SendChunked = $true
+        $r.Headers.Add('X-Pantheon-Token', $token)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"a":1}')
+        $st = $r.GetRequestStream(); $st.Write($bytes, 0, $bytes.Length); $st.Close()
+        try { $resp = $r.GetResponse() } catch [System.Net.WebException] { $resp = $_.Exception.Response }
+        $chunked = [int]$resp.StatusCode; $resp.Close()
+        $chunked -eq 411
+    }
+    $h1Reader = {
+        $hm = @(Get-Module Pantheon.Helper)[0]
+        $fake = { param([long]$Len, [int]$Size) [pscustomobject]@{ ContentLength64 = $Len; InputStream = (New-Object System.IO.MemoryStream(,[byte[]](@(0x7B, 0x7D) + @(0x20) * $Size))) } }
+        $over = $false; try { & $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } (& $fake -1 5000) | Out-Null } catch { $over = ($_.Exception.Message -match 'too large') }
+        $said = $false; try { & $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } (& $fake 5002 5000) | Out-Null } catch { $said = ($_.Exception.Message -match 'too large') }
+        $bom = [pscustomobject]@{ ContentLength64 = 5; InputStream = (New-Object System.IO.MemoryStream(,[byte[]](0xEF, 0xBB, 0xBF, 0x7B, 0x7D))) }
+        $ok = (& $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } $bom)
+        $over -and $said -and ($ok -eq '{}')
+    }
     Test-Check 'stop requires POST' { (Invoke-TestRequest -Path '/api/stop' -Headers @{ 'X-Pantheon-Token' = $token }).Status -eq 405 }
 
     # A bad answer must not replace the good cached copy.
     Import-Module $modulePath -Force
+    Test-Check 'Helper review (H1): the body reader stops past its limit, whatever length the request gave, and drops a byte order mark' $h1Reader
     $env:PANTHEON_WORLDSTATE = Join-Path $repoRoot 'tests\fixtures\worldstate.bad.json'
     $kept = Update-PantheonWorldState -Settings (Get-PantheonSettings) -Force
     Test-Check 'bad world-state answer keeps the last good build' { $kept.ok -and $kept.buildLabel -eq '2026.11.01.00.00/PantheonTestBuild' }
