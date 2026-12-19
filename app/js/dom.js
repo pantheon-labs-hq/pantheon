@@ -57,6 +57,24 @@ function growList(box, items, make, opts) {
   return box;
 }
 
+// (2026-12-18, page memory) Fields of a page's long-lived state that name one of the page's own nodes (a bench's box
+// it redraws in place, the page's tab bar) hold it only weakly, as the picture retries do (pictures.js): the node
+// while the page is up, and nothing that keeps it once its window is closed. A strong field kept the last drawing of
+// a closed page, and every node of it (a node holds its parent), for as long as Pantheon ran. Reading the field gives
+// the node, or null once it is gone; writing it takes a node or null. The fields are not enumerable: never copied or
+// written out with the state. Returns obj.
+function weakNodeFields(obj, ...names) {
+  for (const name of names) {
+    const had = obj[name];
+    let ref = null;
+    Object.defineProperty(obj, name, { configurable: true, enumerable: false,
+      get: () => (ref && ref.deref()) || null,
+      set: v => { ref = v && typeof v === 'object' ? new WeakRef(v) : null; } });
+    obj[name] = had || null;
+  }
+  return obj;
+}
+
 // One request at a time per key (s48 audit): callers that ask while an answer is on its way share it, so a page drawn
 // several times while it starts does not send the same request several times. fn returns a promise.
 const sharedInFlight = new Map();

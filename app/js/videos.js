@@ -33,6 +33,9 @@ const vids = { data: null, loading: null, posting: null, forms: {}, problem: '',
   watchOpen: false, context: [], host: null, mini: { mode: '', auto: false, timer: 0, frame: 0, drag: null },
   creators: null,   // app/data/creators.json; null = not asked yet, false = being read or not there
   cfilter: { tag: '', q: '', program: false, hidden: false } };
+// (2026-12-18, page memory) The page's tab bar is held weakly (dom.js): it kept the closed videos page. The player's
+// box (host) is not the page's: it outlives the window on purpose, as the mini player.
+weakNodeFields(vids, 'tabs');
 
 // The shipped list of creators, read once.
 function videosCreatorsLoad() {

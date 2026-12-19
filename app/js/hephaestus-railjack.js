@@ -5,7 +5,7 @@
 'use strict';
 
 const RAILJACK_KEY = 'pantheon.railjack';
-const railjackForge = { build: null, open: null, query: '', wrap: null, touched: false, helperAsked: false };
+const railjackForge = weakNodeFields({ build: null, open: null, query: '', wrap: null, touched: false, helperAsked: false }, 'wrap');   // (2026-12-18, page memory) the box, held weakly (dom.js)
 function railjackMods() { return ((gameFiles && gameFiles.ExportUpgrades && gameFiles.ExportUpgrades.ExportAvionics) || []).filter(m => m && m.uniqueName && m.name && PantheonPlexus.groupOf(m)); }
 function railjackForgeKeep() {
   const out = {};

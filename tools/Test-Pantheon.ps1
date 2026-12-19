@@ -11500,7 +11500,8 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $engOut = Join-Path $scratch 'engine-tests-dom.html'
         $engUrl = 'file:///' + ($engPage -replace '\\', '/')
         # --virtual-time-budget: the browser keeps the page until the WebCrypto tests (social step 1) have settled.
-        $engArgs = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files', '--virtual-time-budget=60000',
+        # --js-flags=--expose-gc (2026-12-18): the page-memory tests collect garbage to see a closed page let go.
+        $engArgs = @('--js-flags=--expose-gc', '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files', '--virtual-time-budget=60000',
             "--user-data-dir=`"$engProfile`"", '--dump-dom', "`"$engUrl`"")
         $engProc = Start-Process -FilePath $engBrowser.exe -ArgumentList $engArgs -RedirectStandardOutput $engOut -RedirectStandardError (Join-Path $scratch 'engine-tests-err.txt') -PassThru -NoNewWindow
         if (-not $engProc.WaitForExit(120000)) { try { $engProc.Kill() } catch { } }

@@ -59,9 +59,11 @@ let forgeTrayQuery = ''; // what is typed in the mod tray's search box (kept acr
 let forgeShares = null;  // what each slot adds to the three main figures: { sig, list, withTarget } (PantheonLadder.slotShares)
 let forgeSharesTimer = null;
 let forgeRampSeconds = typeof rampSecondsKept === 'function' ? rampSecondsKept() : 30; // how long the ramp fight runs (kept in this browser)
-let forgeRecompute = null; // the page's own recompute, once it is drawn
+// (2026-12-18, page memory) The page drawn last, held weakly (dom.js), with its own recompute on it: a strong
+// forgeRecompute (a closure over the whole page) kept the last Hephaestus page after its window was closed.
+const forgePage = weakNodeFields({ root: null }, 'root');
 // A ramp length picked on either view: kept, and the figures and the slot bars worked out again.
-function forgePickRamp(s) { forgeRampSeconds = PantheonLadder.rampLength(s); keepRampSeconds(forgeRampSeconds); if (forgeRecompute) forgeRecompute(); }
+function forgePickRamp(s) { forgeRampSeconds = PantheonLadder.rampLength(s); keepRampSeconds(forgeRampSeconds); const page = forgePage.root; if (page && page.recompute) page.recompute(); }
 // The build as far as the three main figures go: when it changes, the slot bars are worked out again.
 function forgeSig() { return JSON.stringify([forge.weaponId, forge.mods, forge.exilus, forge.arcane, forge.arcane2, forge.frameArcanes, forge.aura, forge.aura2, forge.riven, forge.shards, forge.perks, forge.use, forge.valence, forge.conditions, forge.target, forge.framePassive, forge.framePassiveActive, forge.stance, forgeMode, forgeRampSeconds]); }
 // A collapsed box whose open state is kept across redraws under key (the shared plainDetails in main.js, s38).
@@ -2946,7 +2948,7 @@ function renderHephaestus() {
   };
   if (hasLoadout) forgeLoadout.tabs = forgeTabs;
   parts.push(forgeTabs);
-  forgeRecompute = recompute;
+  forgeTabs.recompute = recompute; forgePage.root = forgeTabs;
   drawValence(); drawSlots(); recompute();
   return parts;
 }
