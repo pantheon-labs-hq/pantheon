@@ -9225,6 +9225,96 @@ try {
     Test-Check 'Log watcher (2026-12-12): a joining player''s name is masked in the types after; a burst of new types is one entry; a catalog match entry sorts a line' {
         -not (@($lj.types.Keys) -match 'Joiner77') -and $lj.types.ContainsKey('Sys [Info]: Odd thing for <player> now') -and
         $ljFeed.Count -eq 1 -and $ljFeed[0].text -like '5 new kinds of line*' -and $lj.types['Game [Info]: TennoAvatarHubTown# tried to execute /Layer#/TalkAction# but already running /Layer#/TalkAction#'].status -eq 'noise' }
+    # --- (2026-12-19, the look waits) The watcher's steps for each line in C# (Pantheon.LogWatchNames: TypeOf, Terms,
+    # MayGiveContext): on the made-up EE.log and odd made-up lines (names, pings, hosts, quoted paths, ids, numbers, a
+    # block's lines in other cases, long lines, places and missions named), each line's type and terms are what the
+    # PowerShell steps give ($script:LogWatchInPs), and the watcher's whole state after the lines is the same. ---
+    $lwMod = Get-Module Pantheon.LogWatch
+    $lwOdd = @('', '   ', "`t", '12.5 Sys [Info]: Received ping from 12 (Some Name - 40ms) ok', '3.0 Net [Info]: joined (host: 0x1F2A, Other Name#123, x) now',
+        '4.0 Sys [Info]: Loading /Lotus/Levels/Some"Quoted''Path/Deeper/Thing.lp, done', '5.0 Sys [Info]: id 0123456789abcdef01234567 and {01234567-89AB-cdef-0123-456789ABCDEF} at -12.5e3, 1,234.5:6',
+        '6.0 Script [Info]: Tester01: talked to Abc and AbcD and Player', '    missionType=MT_SURVIVAL', '    MissionType=MT_DEFENSE', '  FACTION=FC_GRINEER', "`tlocation=SolNode5", '    minEnemyLevel=10', '    maxEnemyLevel=15',
+        '    levelOverride=/Lotus/Levels/Proc/Grineer/GrineerGalleonSurvival', '    not a key here', '7.0 Script [Info]: Mission name: Made-up Place (Earth) - Made-up', '8.0 Net [Info]: EliteAlertMission at SolNode87 (Jupiter - Ganymede)',
+        '9.0 Script [Info]: Cached mission name=Elara (Jupiter) - Archon Hunt (SolNode100)', '10.0 Script [Info]: NodeRollOver SolNode5 - Made-up Hover', ('11.0 Sys [Info]: ' + ('long text ' * 40)),
+        '12.0 Script [Info]: Thing.lua: /Npc/MadeUpAgentB3 spawned by MadeUpAvatar12 in MT_DEFENSE FC_CORPUS SS_STARTED; Menu.swf open; ClanNode7 SettlementNode2',
+        '13.0 Sys [Info]: an accent ' + [char]0xE9 + ' alone and a symbol' + [char]0xE000 + ' for xX_Name_Xx', '!14.5 Sys [Warning]: a bang at the start')
+    $lwAllLines = @([IO.File]::ReadAllLines((Join-Path $repoRoot 'tests\fixtures\eelog\EE.log'))) + $lwOdd
+    $lwCs = & $lwMod {
+        param($lines, $root, $catalog)
+        $names = @('Tester01', 'Abc', 'Player', 'xX_Name_Xx', 'Some Name')
+        $bad = New-Object System.Collections.ArrayList
+        foreach ($l in $lines) {
+            $script:LogWatchInPs = $false; $a = ConvertTo-PantheonLogWatchType -Line $l -Names $names; $ta = (Get-PantheonLogWatchTermsFound -Line $l) -join '|'
+            $script:LogWatchInPs = $true; $b = ConvertTo-PantheonLogWatchType -Line $l -Names $names; $tb = (Get-PantheonLogWatchTermsFound -Line $l) -join '|'
+            if ($a -cne $b -or $ta -cne $tb) { [void]$bad.Add($l) }
+        }
+        $states = foreach ($ps in $false, $true) {
+            $script:LogWatchInPs = $ps
+            $r = "$root-$ps"
+            $w = New-PantheonLogWatchState -Root $r -CatalogPath $catalog; $w.caughtUp = $true
+            Add-PantheonLogWatchLines -Watch $w -Lines $lines -NowMs 5 -Names $names
+            $t = @(foreach ($k in ($w.types.Keys | Sort-Object)) { $e = $w.types[$k]; "$k=$($e.status)|$($e.rule)|$($e.count)|$($e.example)" }) -join "`n"
+            $x = @(foreach ($k in ($w.lexicon.Keys | Sort-Object)) { $e = $w.lexicon[$k]; "$k=$($e.count)|$($e.meaning)|$($e.meaningFrom)|$((@($e.scripts.Keys) | Sort-Object) -join ',')" }) -join "`n"
+            $c = @(foreach ($k in ($w.context.Keys | Sort-Object)) { "$k=$($w.context[$k])" }) -join "`n"
+            $fd = $(if (Test-Path -LiteralPath (Join-Path $r 'feed.jsonl')) { [IO.File]::ReadAllText((Join-Path $r 'feed.jsonl')) } else { '' })
+            "$t`n--`n$x`n--`n$c`n--`n$fd`n--`n$(@($w.recent) -join "`n")`n--`n$(@($w.names.Keys | Sort-Object) -join ',')"
+            Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $script:LogWatchInPs = $false
+        [pscustomobject]@{ lines = $lines.Count; bad = @($bad); same = ($states[0] -ceq $states[1]); lexicon = ([regex]::Matches($states[0], '(?m)^(node|creature|avatar|script|screen|missionType|faction|state|path)\|')).Count; context = ($states[0] -match 'missionType=MT_DEFENSE') }
+    } $lwAllLines (Join-Path $scratch 'logwatch-cs') (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+    Test-Check "Log watcher (2026-12-19, the look waits): each line's type and words made in C# are the PowerShell steps' to the letter, and so is the watcher's whole state ($($lwCs.lines) lines; differing: $(@($lwCs.bad).Count) $(@($lwCs.bad | Select-Object -First 2) -join ' / '))" {
+        @($lwCs.bad).Count -eq 0 -and $lwCs.same -and $lwCs.lines -gt 100 -and $lwCs.lexicon -gt 5 -and $lwCs.context }
+    # --- (2026-12-19, the look waits) The live reader and the watcher work in slices, and a request waiting (here a
+    # made-up one, $script:WaitingProbe) stops each after a slice: the rest is read again (the reader goes back to the
+    # end of the last line it fed) or stays queued (the watcher), for the next look. Fed the made-up EE.log written in
+    # pieces, with stops at random (a fixed seed) and with none: each line reaches the watcher once and in order, the
+    # live state is the same (its events too, as a set), and so are the watcher's kinds of line, words and counts.
+    # (The reader has always left the last line of each read its "\r", where the log's lines end "\r\n": which line that
+    # is goes with where the reads end, so lines are compared without it, and the trades' text with it once.) ---
+    $lsRun = {
+        param([double]$P, [int]$Seed)
+        $liveMod = (Get-Command Update-PantheonLiveFile).Module
+        $rnd = New-Object System.Random $Seed
+        $probe = $(if ($P -gt 0) { { $rnd.NextDouble() -lt $P }.GetNewClosure() } else { $null })
+        & $liveMod { param($pr) $script:WaitingProbe = $pr; $script:LiveSliceLines = 7 } $probe
+        & $lwMod { param($pr) $script:WaitingProbe = $pr; $script:LogWatchSliceLines = 5 } $probe
+        $dir = Join-Path $scratch "look-slices-$P"; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $logP = Join-Path $dir 'EE.log'; [IO.File]::WriteAllBytes($logP, [byte[]]@())
+        $all = [IO.File]::ReadAllBytes((Join-Path $repoRoot 'tests\fixtures\eelog\EE.log'))
+        $live = & $liveMod { param($p) New-PantheonLiveState -Path $p } $logP
+        $live.watchBuffer = New-PantheonLogWatchQueue
+        $w = New-PantheonLogWatchState -Root (Join-Path $dir 'w') -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
+        $seen = New-Object System.Collections.Generic.List[string]
+        $at = 0; $looks = 0
+        while ($looks -lt 2000) {
+            if ($at -lt $all.Length) { $n = [Math]::Min(1500, $all.Length - $at); $fs = [IO.File]::Open($logP, 'Append', 'Write', 'ReadWrite'); $fs.Write($all, $at, $n); $fs.Close(); $at += $n }
+            [void](& $liveMod { param($l) Update-PantheonLiveFile -Live $l } $live)
+            # the lines the watcher takes, seen as it takes them
+            $before = $live.watchBuffer.Count
+            $copy = New-PantheonLogWatchQueue; $taken = $live.watchBuffer.Take($before); $copy.AddRange([string[]]$taken); $live.watchBuffer = $copy
+            Update-PantheonLogWatch -Watch $w -Live $live -NowMs 7
+            $left = $live.watchBuffer.Count
+            for ($i = 0; $i -lt $before - $left; $i++) { $seen.Add($taken[$i]) }
+            $looks++
+            if ($at -ge $all.Length -and $live.offset -ge $all.Length -and $left -eq 0) { break }
+        }
+        & $liveMod { $script:WaitingProbe = $null; $script:LiveSliceLines = 250 }
+        & $lwMod { $script:WaitingProbe = $null; $script:LogWatchSliceLines = 100 }
+        [void](& $liveMod { param($l) Update-PantheonLiveFile -Live $l } $live)   # a quiet look: a trades update left for a request is done
+        $ev = @($live.events | ForEach-Object { "$($_.at)|$($_.kind)|$($_.text)" } | Sort-Object) -join "`n"
+        $lv = ([ordered]@{ offset = $live.offset; carry = $live.carry; self = $live.self; activity = $live.activity; previous = $live.previous; trades = $live.trades; purchases = $live.purchases; lastLineMs = $live.lastLineMs; tradeText = $live.tradeText.ToString().Replace("`r`r`n", "`r`n") } | ConvertTo-Json -Depth 8 -Compress)
+        $t = @(foreach ($k in ($w.types.Keys | Sort-Object)) { $e = $w.types[$k]; "$k=$($e.status)|$($e.count)" }) -join "`n"
+        $x = @(foreach ($k in ($w.lexicon.Keys | Sort-Object)) { "$k=$($w.lexicon[$k].count)" }) -join "`n"
+        $cn = @($w.counts.Keys | Sort-Object | ForEach-Object { "$_=$($w.counts[$_])" }) -join ','
+        $want = @([Text.Encoding]::UTF8.GetString($all) -split "`r?`n"); if ($want[-1] -eq '') { $want = $want[0..($want.Count - 2)] }
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        [pscustomobject]@{ looks = $looks; lines = ((@($seen | ForEach-Object { $_.TrimEnd([char]13) }) -join "`n") -ceq ($want -join "`n")); live = $lv; events = $ev; watch = "$t`n$x`n$cn"; stops = [long]$live['stoppedForRequest'] + [long]$w['stoppedForRequest'] }
+    }
+    $lsNone = & $lsRun 0 1
+    $lsSome = & $lsRun 0.4 19
+    Test-Check "Log watcher (2026-12-19, the look waits): the live reader and the watcher stop between slices for a request waiting; each line still reaches the watcher once, in order, and the live state and the watcher's are the same ($($lsSome.stops) stops in $($lsSome.looks) looks, $($lsNone.looks) without)" {
+        $lsNone.lines -and $lsSome.lines -and $lsNone.stops -eq 0 -and $lsSome.stops -gt 5 -and $lsSome.looks -gt $lsNone.looks -and
+        $lsSome.live -ceq $lsNone.live -and $lsSome.events -ceq $lsNone.events -and $lsSome.watch -ceq $lsNone.watch -and $lsNone.events.Length -gt 0 }
     Test-Check 'P3: views with unknown fields, markup, bad numbers or too many filters are refused' {
         $bad = { param($body) (Invoke-TestRequest -Path '/api/views/save' -Method 'POST' -Headers $auth -Body $body).Status }
         (& $bad (& $viewJson 'BAD' 'x' '')) -eq 400 -and (& $bad (& $viewJson 'view00000002' 'a <b>' '')) -eq 400 -and
@@ -9815,6 +9905,66 @@ try {
     $abR['changed'] = & $abBoth @($abKept) $abHead 20
     Test-Check "/api/eelog's answer (2026-12-19, the pauses): written into its bytes from each kept session's kept part, it is the answer gathered and made as before, to the byte ($(@($abR.Keys | ForEach-Object { $_ + '=' + $abR[$_].same }) -join ', '); nothing made a second time: $($abR['23 again'].madeAfter))" {
         @($abR.Values | Where-Object { -not $_.same }).Count -eq 0 -and $abR['23 again'].madeAfter -eq 0 -and $abR['23'].bytes -gt 1000 }
+    # --- (2026-12-19, the cold answer) Each kept session's part of /api/eelog is also kept on disk beside it
+    # (sessions\parts\<start>.part, Get-PantheonEeAnswerKeptParts), so the first answer after a start reads no session
+    # file. On made-up sessions (these twenty, one with a made-up account's login name in two spellings and a platform
+    # symbol, one another player's, one that cannot be read): after a start with nothing kept, the answer is the
+    # answer made from the files read (ConvertTo-PantheonEeAnswerBody -Kept, proven above), to the byte, and the parts
+    # are kept; after the next start it is the same and no file is read; a session file written again, a damaged part
+    # and other code (its stamp) each make the session read again; with the account's key only its sessions, as
+    # Get-PantheonEeSessionsForAccount picks them; with no name and one account, all; with two accounts, none. ---
+    $apSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'answer-parts\data'); ConfigRoot = (Join-Path $scratch 'answer-parts\config') }
+    $apDir = Join-Path $apSet.DataRoot 'eelog\sessions'; New-Item -ItemType Directory -Path $apDir -Force | Out-Null
+    $apU8 = New-Object System.Text.UTF8Encoding($false)
+    # (each with a login name, none here, as every saved session has: Get-PantheonEeSessionsForAccount reads it as a field)
+    foreach ($p in $abFiles) { [IO.File]::WriteAllText((Join-Path $apDir (Split-Path -Leaf $p)), ('{"displayName":null,' + [IO.File]::ReadAllText($p).Substring(1)), $apU8) }
+    [IO.File]::WriteAllText((Join-Path $apDir '1795412082100.json'), '{"startedAt":1795412082100,"displayName":"MadeUp Tester' + [char]0xE000 + '","trades":[{"with":"MadeUpTrader"}]}', $apU8)
+    [IO.File]::WriteAllText((Join-Path $apDir '1795412082200.json'), '{"startedAt":1795412082200,"displayName":"madeup tester","conquests":[{"week":9}]}', $apU8)
+    [IO.File]::WriteAllText((Join-Path $apDir '1795412082300.json'), '{"startedAt":1795412082300,"displayName":"Someone Else","purchases":[{"item":"Made-up C"}]}', $apU8)
+    [IO.File]::WriteAllText((Join-Path $apDir '1795412082400.json'), 'not json {', $apU8)
+    $apKey = 'ef' * 32
+    $apAcc = Join-Path $apSet.DataRoot 'accounts'; New-Item -ItemType Directory -Path (Join-Path $apAcc $apKey) -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path (Join-Path $apAcc $apKey) 'source-de-profile.json'), '{"displayName":"MadeUp Tester"}', $apU8)
+    $apHead = [ordered]@{ setting = 'on'; found = $true; reading = $false; lastResult = $null }
+    $apRun = {
+        param([string]$Key = '', [switch]$Fresh)
+        & $ajMod {
+            param($set, $head, $key, $fresh)
+            if ($fresh) { $script:EeSessionFiles.Clear(); $script:EeDiskParts.Clear() }   # as after a start
+            $parts = Get-PantheonEeAnswerKeptParts -Settings $set -Key $key -Limit 50
+            $read = $script:EeSessionFiles.Count
+            $new = ConvertTo-PantheonEeAnswerBody -Head $head -Parts $parts -First 20
+            $script:EeSessionFiles.Clear(); $script:EeDiskParts.Clear()
+            $kept = $(if ($key) { @(Get-PantheonEeSessionsForAccount -Settings $set -Key $key -Limit 50) } else { @(Get-PantheonEeSessions -Settings $set -Limit 50) })
+            $old = ConvertTo-PantheonEeAnswerBody -Head $head -Kept $kept -First 20
+            $script:EeSessionFiles.Clear(); $script:EeDiskParts.Clear()
+            [pscustomobject]@{ same = ([Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($new)); read = $read; sessions = @($parts).Count }
+        } $apSet $apHead $Key $Fresh.IsPresent
+    }
+    $apParts = { @(Get-ChildItem -LiteralPath (Join-Path $apDir 'parts') -Filter '*.part' -ErrorAction SilentlyContinue).Count }
+    $apR = [ordered]@{}
+    $apR['first'] = & $apRun -Fresh; $apKeptN = & $apParts
+    $apR['after a start'] = & $apRun -Fresh
+    $apT = Join-Path $apDir "$($abFiles.Count - 1 + 1795412081000).json"
+    [IO.File]::WriteAllText($apT, [IO.File]::ReadAllText($apT), $apU8); (Get-Item -LiteralPath $apT).LastWriteTimeUtc = [DateTime]::UtcNow.AddMinutes(1)
+    $apR['written again'] = & $apRun -Fresh
+    [IO.File]::WriteAllText((Join-Path $apDir 'parts\1795412081003.part'), "pantheon-answer-part 1`nbroken`n", $apU8)
+    $apR['damaged'] = & $apRun -Fresh
+    & $ajMod { $script:EeCodeStamp = 'other code' }
+    $apR['other code'] = & $apRun -Fresh
+    & $ajMod { $script:EeCodeStamp = $null }
+    $apR['other code, then this'] = & $apRun -Fresh
+    $apR['key'] = & $apRun -Key $apKey -Fresh
+    Remove-Item -LiteralPath (Join-Path (Join-Path $apAcc $apKey) 'source-de-profile.json')
+    [IO.File]::WriteAllText((Join-Path $apAcc 'accounts.json'), ('{"accounts":[{"key":"' + $apKey + '"}]}'), $apU8)
+    $apR['key, no name, one account'] = & $apRun -Key $apKey -Fresh
+    [IO.File]::WriteAllText((Join-Path $apAcc 'accounts.json'), ('{"accounts":[{"key":"' + $apKey + '"},{"key":"' + ('fe' * 32) + '"}]}'), $apU8)
+    $apR['key, no name, two accounts'] = & $apRun -Key $apKey -Fresh
+    Test-Check "/api/eelog's answer (2026-12-19, the cold answer): each session's part kept on disk too; after a start the answer is the one made from the session files to the byte, with none read; a file written again, a damaged part or other code reads that session again; an account gets its own ($(@($apR.Keys | ForEach-Object { $_ + '=' + $apR[$_].same + '/' + $apR[$_].read + '/' + $apR[$_].sessions }) -join ', '); parts kept $apKeptN)" {
+        @($apR.Values | Where-Object { -not $_.same }).Count -eq 0 -and $apKeptN -eq 23 -and
+        $apR['first'].read -eq 23 -and $apR['first'].sessions -eq 23 -and $apR['after a start'].read -eq 0 -and $apR['written again'].read -eq 1 -and $apR['damaged'].read -eq 1 -and
+        $apR['other code'].read -eq 23 -and $apR['other code, then this'].read -eq 23 -and $apR['key'].sessions -eq 2 -and $apR['key'].read -eq 0 -and
+        $apR['key, no name, one account'].sessions -eq 23 -and $apR['key, no name, two accounts'].sessions -eq 0 }
     # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
     # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
     # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that

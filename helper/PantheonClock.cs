@@ -2,6 +2,8 @@
 // /api/perf, no file or network access:
 //  - Arrival: when the listener got each request (the callback of BeginGetContext), so the helper can tell how long a
 //    request waited before its route started (the helper answers one request at a time, between its own watches).
+//    (2026-12-19, the look waits) And whether one is waiting now: the live look's long parts (the log read, the dev
+//    log watcher) stop between slices while one is, so it is answered first.
 //  - Pauses: a thread that sleeps 20 ms at a time and notes each wake that came late. A collection of memory that
 //    stops every thread of the process (a full, blocking one) stops this thread too, so it wakes late; each late
 //    wake is kept with how many collections of each generation happened while it slept, to tell such a stop from
@@ -15,9 +17,13 @@ namespace Pantheon
     public static class Arrival
     {
         static long last;   // Stopwatch ticks of the last request the listener got
+        static int waiting;  // 1 from the listener getting a request to the helper listening again
         public static readonly AsyncCallback Callback = Note;
-        static void Note(IAsyncResult r) { Interlocked.Exchange(ref last, Stopwatch.GetTimestamp()); }
+        static void Note(IAsyncResult r) { Interlocked.Exchange(ref last, Stopwatch.GetTimestamp()); Interlocked.Exchange(ref waiting, 1); }
         public static long Last { get { return Interlocked.Read(ref last); } }
+        public static bool Waiting { get { return Volatile.Read(ref waiting) == 1; } }
+        // Called just before the helper listens again (BeginGetContext): the request it took is no longer waiting.
+        public static void Listening() { Interlocked.Exchange(ref waiting, 0); }
         public static long Now { get { return Stopwatch.GetTimestamp(); } }
         public static double Ms(long from, long to) { return (to - from) * 1000.0 / Stopwatch.Frequency; }
     }

@@ -12,6 +12,18 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -DisableNameChecki
 $script:LiveMaxEvents = 200
 $script:LiveTradeTextMax = 400000   # the trade and shop lines kept for this game session, at most this many characters
 $script:LiveChunkBytes = 1048576   # at most 1 MB per look, so a long log read the first time does not hold the helper up
+# (2026-12-19, the look waits) The lines read are fed in slices of this many; between two, a request waiting (the
+# listener has one, Pantheon.Arrival in helper\PantheonClock.cs) stops the look and the rest is read again next time.
+$script:LiveSliceLines = 250
+$script:ArrivalType = $null
+$script:WaitingProbe = $null
+
+function Test-PantheonRequestWaiting {
+    # Whether the helper's listener holds a request not taken yet (false where the helper's clock is not loaded).
+    if ($script:WaitingProbe) { return [bool](& $script:WaitingProbe) }   # (the suite's: a request said to wait)
+    if (-not $script:ArrivalType) { $script:ArrivalType = 'Pantheon.Arrival' -as [type]; if (-not $script:ArrivalType) { return $false } }
+    return [bool]$script:ArrivalType::Waiting
+}
 
 # (2026-12-14, the owner's Fornax Informer notebook, The Fornax Informer at the Fonties) Each Fornax hub's clues are one
 # mystery; the notebook ticks how many are found. A clue's log number ("Dialogue: Boolean Rustgarden9") names which one.
@@ -51,6 +63,7 @@ function New-PantheonLiveState {
     $live = @{
         path = $Path; offset = [long]0; carry = ''; checkedAt = [long]0; panelLookAt = [long]0; squadLookAt = [long]0; portauLookAt = [long]0; fileLength = [long]0; lastWriteMs = [long]0
         logStartMs = [long]0; build = $null; lastLineMs = [long]0
+        stoppedForRequest = [long]0   # (2026-12-19, the look waits) reads stopped for a request (Update-PantheonLiveFile)
         activity = $null; previous = $null; events = New-Object System.Collections.ArrayList; nextEventId = 1; lastStepKey = $null; lastStepAt = [long]0
         screen = $null; pendingRelics = New-Object System.Collections.ArrayList; self = $null
         relicEvent = $null; openEvent = $null   # the last 'Relic chosen' and 'Relic closed' events, for the lines just after them
@@ -2261,7 +2274,8 @@ function Add-PantheonLiveCaveLine {
 
 function Add-PantheonLiveLines {
     # Feeds whole lines to the live state. Lines are "<seconds> <Category> [<Level>]: <text>".
-    param($Live, [string[]]$Lines)
+    # (2026-12-19, the look waits) -NoTrades: the trades are made after the last slice (Update-PantheonLiveFile).
+    param($Live, [string[]]$Lines, [switch]$NoTrades)
     foreach ($line in $Lines) {
         if (-not $line) { continue }
         if ($line.Contains('Cave selection') -or $line.Contains('Duviri Seed: ') -or $line.Contains('RollDuviriOffers - ')) { Add-PantheonLiveCaveLine -Live $Live -Line $line }
@@ -3517,7 +3531,7 @@ function Add-PantheonLiveLines {
         }
         } catch { }   # a line the rules cannot take is skipped; the lines after it are still read
     }
-    if ($Live.tradeDirty) { Update-PantheonLiveTrades -Live $Live }
+    if ($Live.tradeDirty -and -not $NoTrades) { Update-PantheonLiveTrades -Live $Live }
 }
 
 function Update-PantheonLiveTrades {
@@ -3986,7 +4000,10 @@ function Update-PantheonLiveFile {
     $Live.lastWriteMs = [long]([DateTimeOffset]::new($info.LastWriteTimeUtc).ToUnixTimeMilliseconds())
     if ($info.Length -lt $Live.offset) { $Live.offset = 0; $Live.carry = '' }
     $Live.fileLength = $info.Length
-    if ($info.Length -eq $Live.offset) { return $false }
+    if ($info.Length -eq $Live.offset) {
+        if ($Live.tradeDirty -and -not (Test-PantheonRequestWaiting)) { Update-PantheonLiveTrades -Live $Live }   # (one left for a request, below)
+        return $false
+    }
     $fs = $null
     try {
         $fs = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
@@ -4003,8 +4020,27 @@ function Update-PantheonLiveFile {
     if ($cut -lt 0) { $Live.carry = $text; return $true }
     $Live.carry = $text.Substring($cut + 1)
     $lines = $text.Substring(0, $cut) -split "`r?`n"
-    Add-PantheonLiveLines -Live $Live -Lines $lines
-    if ($null -ne $Live.watchBuffer) { $Live.watchBuffer.AddRange([string[]]$lines) }
+    # (2026-12-19, the look waits) Fed in slices (Add-PantheonLiveLines takes lines in any batches: the game writes
+    # them so). A request waiting stops it after a slice: the log is read again from the end of the last line fed,
+    # found in the bytes read (byte 10 ends a line and is never inside a character; the carry has none).
+    $done = 0
+    while ($done -lt $lines.Count) {
+        $n = [math]::Min($script:LiveSliceLines, $lines.Count - $done)
+        $slice = $(if ($done -eq 0 -and $n -eq $lines.Count) { $lines } else { [string[]]$lines[$done..($done + $n - 1)] })
+        Add-PantheonLiveLines -Live $Live -Lines $slice -NoTrades
+        if ($null -ne $Live.watchBuffer) { $Live.watchBuffer.AddRange([string[]]$slice) }
+        $done += $n
+        if ($done -lt $lines.Count -and (Test-PantheonRequestWaiting)) {
+            $pos = -1
+            for ($i = 0; $i -lt $done; $i++) { $pos = [Array]::IndexOf($buf, [byte]10, $pos + 1) }
+            $Live.offset = $Live.offset - $got + $pos + 1; $Live.carry = ''
+            $Live.stoppedForRequest = [long]$Live.stoppedForRequest + 1
+            break
+        }
+    }
+    # (made again from all the session's trade lines: on a made-up log with 438 trades 0.4 s and more, so with a
+    # request waiting it is left for the next look)
+    if ($Live.tradeDirty -and -not (Test-PantheonRequestWaiting)) { Update-PantheonLiveTrades -Live $Live }
     return $true
 }
 
@@ -4086,4 +4122,4 @@ function Get-PantheonLiveView {
     return $view
 }
 
-Export-ModuleMember -Function Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Get-PantheonLiveViewTimes, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Test-PantheonRequestWaiting, Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Get-PantheonLiveViewTimes, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
