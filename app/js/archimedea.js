@@ -87,6 +87,7 @@ function archimedeaScreen(redraw) {
   arConditions(stage, v);
   arPoints(stage, v);
   arPulses(stage, v, temporal, again);
+  arTipsKeptIn(stage);
   const fit = el('div', { class: 'gh-fit' }, stage);
   if (ghFitWatch) ghFitWatch.observe(fit); else requestAnimationFrame(() => ghFit(fit));
   return fit;
@@ -135,6 +136,30 @@ function arParameters(stage, v, again) {
     stage.append(ghPos(row, 98, 545 + i * 50, 377, 43));
   });
   stage.append(ghPos(el('div', { class: 'ar-rule', 'aria-hidden': 'true' }, el('span', {})), 98, 750, 378, 12));
+}
+
+// (2026-12-19, display audit) A tip is moved, the first time its owner is pointed at or focused, to lie inside the
+// 1920 x 1080 stage: placed beside its owner, a tip low on the screen (the Restrictions' and the Search Pulses') ran
+// 210 px past the stage's foot, where the stage cut it off. The tip has its size while hidden, so it is measured then.
+function arTipKeep(stage, tip) {
+  const box = stage.getBoundingClientRect(), k = box.width / 1920;
+  if (!(k > 0)) return;
+  const r = tip.getBoundingClientRect(), m = 8;
+  const bottom = (r.bottom - box.top) / k, top = (r.top - box.top) / k, right = (r.right - box.left) / k, left = (r.left - box.left) / k;
+  const dy = bottom > 1080 - m ? Math.max(1080 - m - bottom, m - top) : top < m ? m - top : 0;
+  const dx = right > 1920 - m ? Math.max(1920 - m - right, m - left) : left < m ? m - left : 0;
+  if (dy) tip.style.top = (parseFloat(tip.style.top || getComputedStyle(tip).top) || 0) + dy + 'px';
+  if (dx) tip.style.left = (parseFloat(tip.style.left || getComputedStyle(tip).left) || 0) + dx + 'px';
+}
+function arTipsKeptIn(stage) {
+  const keep = e => {
+    const hot = e.target && e.target.closest ? e.target.closest('.ar-hot, button') : null, tip = hot ? hot.querySelector(':scope > .ar-tip') : null;
+    if (!tip || tip.dataset.kept) return;
+    tip.dataset.kept = '1';
+    arTipKeep(stage, tip);
+  };
+  stage.addEventListener('pointerover', keep);
+  stage.addEventListener('focusin', keep);
 }
 
 // ---------- MISSIONS: the Elite bar, the three missions and their line of diamonds ----------

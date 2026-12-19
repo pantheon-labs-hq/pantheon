@@ -11543,6 +11543,10 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'display audit 6: a missing item''s "where" note keeps its three clamped lines'' own height in its card''s grid, so no fourth line shows under the ellipsis' {
         [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css')) -match '\.miss-where \{[^}]*-webkit-line-clamp: 3[^}]*align-self: start'
     }
+    Test-Check 'display audit 7: the Archimedea screen moves each tip inside the 1920 x 1080 stage before it shows, so a tip low on the screen is not cut off at its foot' {
+        $daAr = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\archimedea.js'))
+        $daAr.Contains('function arTipKeep(') -and $daAr.Contains('arTipsKeptIn(stage);')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
