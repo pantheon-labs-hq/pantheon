@@ -496,8 +496,11 @@ const GAME_FILE_STATE = { ok: 'Found', missing: 'Not found', empty: 'Found, stil
 function gameFileTile() {
   // The at-a-glance tile: both found, or which one is not.
   if (!gameLogFiles) return '…';
-  const off = ['eelog', 'aleca'].filter(k => gameLogFiles[k] && gameLogFiles[k].state === 'missing').map(k => gameLogFiles[k].file);
-  return off.length ? off.join(' and ') + ' not found' : 'Both found';
+  // (2026-12-19, polish pass 3) Named as the Data and sites tab names them, not by file ("lastData.dat not found").
+  const NAME = { eelog: 'the game\'s log', aleca: 'AlecaFrame\'s file' };
+  const off = ['eelog', 'aleca'].filter(k => gameLogFiles[k] && gameLogFiles[k].state === 'missing').map(k => NAME[k]);
+  const text = off.length ? off.join(' and ') + ' not found' : 'Both found';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 function renderGameFiles() {
   if (gameLogFiles === null) { loadGameFiles(); return el('section', { class: 'section' }, el('h2', {}, 'Game files'), el('p', { class: 'dim' }, 'Looking…')); }

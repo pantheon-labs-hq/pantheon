@@ -12577,6 +12577,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppMain.Contains('function dropsDate(s) {') -and ([regex]::Matches($ppMain, 'dropsDate\((d\.deDrops|dd)\.lastUpdate\)')).Count -eq 2 -and
             -not $ppMain.Contains("lastUpdate || 'an unknown date'")
     }
+    # (2026-12-19, polish pass 3.8) Settings' Game files tile names the files as the Data and sites tab does
+    # ("AlecaFrame's file not found"), not by file name ("lastData.dat not found").
+    Test-Check 'polish pass 3.8: Settings'' Game files tile names what is missing in words' {
+        $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
+        $ppMain.Contains("const NAME = { eelog: 'the game\'s log', aleca: 'AlecaFrame\'s file' };") -and $ppMain.Contains('.map(k => NAME[k]);') -and
+            -not $ppMain.Contains('.map(k => gameLogFiles[k].file)')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
