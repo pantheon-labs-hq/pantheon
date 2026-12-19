@@ -143,10 +143,10 @@ function renderHermes() {
   // s48: how good each arbitration's place is (tier S to F), a list that ships with Pantheon.
   row(t1, 'Arbitration tier list (the Arbitration Goons, arbi.guide, by way of browse.wf)', 'The "tier S" to "tier F" beside an arbitration: how good its place is for farming, by a community group that studies arbitrations. S is best; a place not on their list is F. The list is part of Pantheon, so nothing is asked for.',
     'shipped with Pantheon', 'read 2026-11-27');
-  // s47: the invigoration lookup (Muninn), off until the player switches it on.
+  // s47: the invigoration lookup (Kairos's Helminth tab since 2026-12-18), off until the player switches it on.
   const invOn = typeof userSettings !== 'undefined' && userSettings && userSettings.invigorationLookup === 'on';
-  row(t1, 'Predicted invigorations (browse.wf\'s server)', 'Which three Warframes the Helminth will offer next, with their buffs (Muninn). A community site works it out from your in-game name and the three Warframes offered before: those are sent when you press the button, nothing else.',
-    invOn ? 'on' : 'off (your choice, in Muninn)', invOn ? 'when you ask, once a week' : 'never while off');
+  row(t1, 'Predicted invigorations (browse.wf\'s server)', 'Which three Warframes the Helminth will offer next, with their buffs (Kairos, on its Helminth tab). A community site works it out from your in-game name and the three Warframes offered before: those are sent when you press the button, nothing else.',
+    invOn ? 'on' : 'off (your choice, in Kairos\'s Helminth tab)', invOn ? 'when you ask, once a week' : 'never while off');
   // Huginn's sources (plan 19): state from /api/news when Huginn has been opened, else the plain list.
   const news = typeof huginnData !== 'undefined' && huginnData && huginnData.status ? huginnData.status : null;
   const feedRow = (key, name, gives) => {

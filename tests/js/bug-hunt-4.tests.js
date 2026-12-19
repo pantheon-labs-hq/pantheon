@@ -138,4 +138,15 @@
     });
   });
 
+  // BH4-05. After the game's screens moved to Kairos, Hermes still sent the player to Muninn for the invigorations
+  // switch, and the assistant was told Kairos held only the world's times (not the Helminth and get_helminth).
+  T('Hermes and the assistant place the Helminth and its invigorations in Kairos', () => {
+    const problems = [], hermes = read('/js/hermes.js'), ceph = read('/js/cephalon.js');
+    const inv = hermes.slice(hermes.indexOf("row(t1, 'Predicted invigorations"), hermes.indexOf('\n', hermes.indexOf("invOn ? 'on'")));
+    if (!inv || /Muninn/.test(inv) || !/Kairos/.test(inv)) problems.push('Hermes: ' + inv.slice(0, 120));
+    const k = ceph.slice(ceph.indexOf("cephalonDescribe('kairos'"), ceph.indexOf('\n', ceph.indexOf("cephalonDescribe('kairos'")));
+    if (!/Helminth/.test(k) || !/get_helminth/.test(k) || !/Nightwave/.test(k)) problems.push('the assistant\'s Kairos: ' + k.slice(0, 120));
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
