@@ -5985,6 +5985,21 @@ info={
     [void](Update-PantheonLiveFile -Live $lv)
     $v3 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
     Test-Check 'Live: a shorter log is a new game session: read from the start, nothing carried over' { -not $v3.activity -and -not $v3.previous -and $v3.logStartMs -eq ([DateTimeOffset]::Parse('2026-12-11T03:00:00Z').ToUnixTimeMilliseconds() - 500) }
+    # (Bug hunt 8) A character cut by the end of a read is read whole with the rest: a made-up name with a platform icon
+    # (U+E000, 3 bytes) and an emoji (4 bytes), the log written up to each byte of them in turn.
+    $u8Log = $liveLog + '.u8'
+    $u8Line = '2.000 Sys [Info]: Made-up Tenno' + [char]0xE000 + ' caf' + [char]0xE9 + ' ' + [char]::ConvertFromUtf32(0x1F600) + ' joined'
+    $u8Bytes = (New-Object Text.UTF8Encoding($false)).GetBytes("1.000 Sys [Info]: start`n" + $u8Line + "`n")
+    $u8Bad = @(foreach ($cutAt in 50..($u8Bytes.Length - 1)) {
+        [IO.File]::WriteAllBytes($u8Log, [byte[]]$u8Bytes[0..($cutAt - 1)])
+        $u8 = New-PantheonLiveState -Path $u8Log; $u8.watchBuffer = New-Object System.Collections.Generic.List[string]
+        [void](Update-PantheonLiveFile -Live $u8)
+        [IO.File]::WriteAllBytes($u8Log, $u8Bytes)
+        [void](Update-PantheonLiveFile -Live $u8)
+        if ((@($u8.watchBuffer) -join '|') -cne ('1.000 Sys [Info]: start|' + $u8Line)) { $cutAt }
+    })
+    Remove-Item -LiteralPath $u8Log -ErrorAction SilentlyContinue
+    Test-Check "Live (bug hunt 8): a character cut by the end of a read is read whole, not as two replacement characters (cut at bytes: $(@($u8Bad) -join ','))" { $u8Bad.Count -eq 0 }
     # (2026-12-19) A log written with CR LF, read in small pieces: the same lines as with LF alone (the last line of
     # each read kept its "\r"), and so the same view; also with a request said to wait now and then, which stops the
     # read after a slice and reads again from the end of the last line fed (2026-12-19, the look waits).
