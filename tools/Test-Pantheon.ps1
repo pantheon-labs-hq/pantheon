@@ -11521,6 +11521,14 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'engine tests: every test file the page names is there, and in the browser every test passes (no file failed to load)' {
         $engMissing.Count -eq 0 -and (-not $engBrowser -or ($engTitle -match '^PASS \d+$' -and [int]($engTitle -replace '\D', '') -ge 1000))
     }
+    # (2026-12-19, display audit; the owner: "make sure the pages don't have weird display glitches because I'm still
+    # seeing them on some pages"; pantheon-notes/design/display-audit.md) Each cause found, guarded in the stylesheet
+    # and the renderers. $daCss is the stylesheet as served.
+    $daCss = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\pantheon.css'))
+    $daBody = [regex]::Match($daCss, '(?s)\nbody \{(.*?)\n\}').Groups[1].Value
+    Test-Check 'display audit 1: the page is one column as wide as the window, so no wide piece of a page (the Mods screen at 600 px) can push the header, the page and the footer past its edge; the Mods screen''s five panels share its width' {
+        $daBody -match 'grid-template-columns:\s*minmax\(0,\s*1fr\)' -and $daCss.Contains('.gm-panels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
