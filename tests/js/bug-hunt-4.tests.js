@@ -343,4 +343,19 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-17. A picture whose tip is the name shown beside it has no tip, but the name was looked for anywhere in the
+  // words beside it: a Lex's picture beside "Lex Prime" (or a Braton's beside "Braton Vandal") lost its name.
+  T('a picture keeps its name when only a longer name is beside it', () => {
+    const made = [];
+    const row = (...words) => { const pic = el('span', { role: 'img' }, ''), r = el('div', {}, pic, ...words); document.body.append(r); made.push(r); return pic; };
+    try {
+      const problems = [];
+      if (tipSaysNothing(row(el('span', {}, 'Made-up Lex Prime'), el('span', {}, 'Rank 30')), 'Made-up Lex')) problems.push('beside a longer name: hidden');
+      if (!tipSaysNothing(row(el('span', {}, 'Made-up Lex'), el('span', {}, 'Rank 30')), 'Made-up Lex')) problems.push('beside its own name: kept');
+      if (!tipSaysNothing(row('Made-up Lex'), 'Made-up Lex')) problems.push('beside its name as plain words: kept');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); }
+  });
 })(window.PantheonTest);

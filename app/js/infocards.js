@@ -662,7 +662,10 @@ function tipSaysNothing(node, text) {
   if (!norm(node.textContent)) {
     for (let p = node.parentElement, up = 0; p && up < 2; p = p.parentElement, up++) {
       const near = norm(p.textContent);
-      if (near) return near.length <= 160 && near.includes(t);
+      // (bug hunt 4) The name shown whole by one of the words beside it, not as part of a longer name: a Lex's
+      // picture beside "Lex Prime" keeps its tip.
+      if (near) return near.length <= 160 && near.includes(t) && (Array.from(p.childNodes).some(c => c.nodeType === 3 && norm(c.textContent) === t)
+        || Array.from(p.querySelectorAll('*')).some(c => !c.contains(node) && norm(c.textContent) === t));
     }
   }
   return false;
