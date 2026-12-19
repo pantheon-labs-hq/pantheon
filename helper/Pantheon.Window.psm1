@@ -10,7 +10,7 @@
 # data folder. Outside links open in the normal browser, never inside the window.
 #
 # (helper review H2/H5, 2026-12-19) What the window refuses: a link goes to the normal browser only when the player
-# clicked it (at most once every 2 s and 6 a minute) and only to a public web address, rebuilt and checked by the
+# clicked it (at most once every 0.3 s, against a key held down: bug hunt 7) and only to a public web address, rebuilt and checked by the
 # site browser's own Get-PantheonSiteHandOff (no IP address, localhost or LAN name, no other port, no user name);
 # every permission request is denied and not kept, except the clipboard reading and the Save dialog that Pantheon's
 # own page asks for; links that would start another program are cancelled; a download goes through only when it is

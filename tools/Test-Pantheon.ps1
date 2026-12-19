@@ -13344,14 +13344,17 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     }
     # (helper review H2/H5, 2026-12-19) The window's own hand-off (Get-PantheonWindowHandOff, which the window's $outside
     # asks), and its locks read from the window script (the window is never opened in a test).
-    Test-Check 'Helper review (H2, H5): the main window hands only clicked public links to the normal browser, rebuilt, not too often; permissions, other programs, downloads, host objects, web messages and developer tools are locked' {
+    Test-Check 'Helper review (H2, H5): the main window hands only clicked public links to the normal browser, rebuilt, not more than one every 0.3 s (bug hunt 7); permissions, other programs, downloads, host objects, web messages and developer tools are locked' {
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1')
         $o = 'http://127.0.0.1:47811'; $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $ho = { param($u, $click, $past) Get-PantheonWindowHandOff -Uri $u -Origin $o -UserInitiated $click -Redirected $false -PastMs $past -NowMs $now }
         $clicked = & $ho 'https://www.youtube.com/watch?v=abcdefghijk' $true @()
-        $tooSoon = & $ho 'https://wiki.warframe.com/w/Braton' $true @($now - 500)
+        # (bug hunt 7) Pantheon's own window: one every 0.3 s, no cap a minute (the site browser keeps its 2 s and 6)
+        $tooSoon = & $ho 'https://wiki.warframe.com/w/Braton' $true @($now - 100)
+        $soonOk = & $ho 'https://wiki.warframe.com/w/Braton' $true @($now - 500)
         $noClick = & $ho 'https://www.youtube.com/' $false @()
-        $sixth = & $ho 'https://wiki.warframe.com/w/Lex' $true @(1..6 | ForEach-Object { $now - 3000 - $_ * 1000 })
+        $tenth = & $ho 'https://wiki.warframe.com/w/Lex' $true @(1..9 | ForEach-Object { $now - $_ * 1000 })
+        $siteSixth = Test-PantheonSiteHandOffAllowed -UserInitiated $true -Redirected $false -UserNavAtMs 0 -PastMs @(1..6 | ForEach-Object { $now - 3000 - $_ * 1000 }) -NowMs $now
         $bad = foreach ($u in 'http://127.0.0.1:47812/', 'http://localhost/x', 'https://example.com:8443/', 'https://user@wiki.warframe.com/', 'https://wiki.warframe.com/a"b', 'https://203.0.113.9/') { (& $ho $u $true @()).why -eq 'not-public' }
         $own = & $ho ($o + '/x') $true @(); $file = & $ho 'file:///C:/Windows/win.ini' $true @()
         $wCode = & (@(Get-Module Pantheon.Window)[0]) { $script:WindowScript.ToString() }
@@ -13363,7 +13366,7 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             @([regex]::Matches($wCode, '(?m)^(?!\s*#).*Start-Process')).Count -eq 1 -and $wCode -match 'if \(\$clean -ne \(Get-PantheonSiteHandOff -Uri \$clean\)\) \{ return \}' -and $wCode -match 'try \{ Start-Process \$clean \}')
         $wMod = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Window.psm1'))
         $clicked.url -eq 'https://www.youtube.com/watch?v=abcdefghijk' -and $tooSoon.url -eq '' -and $tooSoon.why -eq 'too-often' -and $noClick.why -eq 'no-click' -and $noClick.refused -eq 'https://www.youtube.com/' -and
-            $sixth.why -eq 'too-often' -and (@($bad) -notcontains $false) -and $own.why -eq 'own' -and $file.why -eq 'own' -and $locks -and
+            $soonOk.url -eq 'https://wiki.warframe.com/w/Braton' -and $tenth.url -eq 'https://wiki.warframe.com/w/Lex' -and $siteSixth.why -eq 'too-often' -and (@($bad) -notcontains $false) -and $own.why -eq 'own' -and $file.why -eq 'own' -and $locks -and
             $wMod -match "DevTools = \(\`$env:PANTHEON_DEVTOOLS -eq '1'\)"
     }
     # --- (2026-12-19) The site browser: a locked-down browser of the player's sites (its window is never opened in a test) ---

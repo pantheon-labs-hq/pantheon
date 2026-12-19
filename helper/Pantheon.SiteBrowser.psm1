@@ -110,6 +110,7 @@ $script:SbSecondLevel = @('co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'ne', '
 $script:SbHandOffGapMs = 2000      # at most one link to the normal browser every 2 s
 $script:SbHandOffPerMinute = 6     # and 6 a minute
 $script:SbRedirectGraceMs = 15000  # a redirect counts as the player's within 15 s of a navigation they started
+$script:SbWindowFloorMs = 300      # (bug hunt 7) Pantheon's own window: one link every 0.3 s at most (a key held down)
 
 function Test-PantheonSiteSharedSuffix {
     # True for a host under which anyone can have a site (co.uk, com.au, github.io...): allowing it allows them all.
@@ -157,8 +158,12 @@ function Get-PantheonWindowHandOff {
     if (-not (Test-PantheonOutsideLink -Uri $Uri -Origin $Origin)) { return @{ url = ''; why = 'own'; refused = '' } }
     $clean = Get-PantheonSiteHandOff -Uri $Uri
     if (-not $clean) { return @{ url = ''; why = 'not-public'; refused = $Uri } }
-    $may = Test-PantheonSiteHandOffAllowed -UserInitiated $UserInitiated -Redirected $Redirected -UserNavAtMs 0 -PastMs $PastMs -NowMs $NowMs
+    # (bug hunt 7) The click is the site browser's rule; its "one every 2 s, 6 a minute" is not: in Pantheon's own window
+    # the page is Pantheon's and every link needs the player's click, and a 7th wiki link in a minute did nothing and said
+    # nothing. Here only a floor against a key held down on a link: one every 0.3 s.
+    $may = Test-PantheonSiteHandOffAllowed -UserInitiated $UserInitiated -Redirected $Redirected -UserNavAtMs 0 -PastMs @() -NowMs $NowMs
     if (-not $may.ok) { return @{ url = ''; why = $may.why; refused = $clean } }
+    if (@(@($PastMs) | Where-Object { $null -ne $_ -and ($NowMs - [long]$_) -lt $script:SbWindowFloorMs }).Count) { return @{ url = ''; why = 'too-often'; refused = $clean } }
     return @{ url = $clean; why = ''; refused = '' }
 }
 
