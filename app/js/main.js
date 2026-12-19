@@ -1101,8 +1101,11 @@ function wireMenu() {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggleMenu(true, true); }
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) toggleMenu(false); });
-  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it
-  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });
+  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it. (Bug hunt 7) Not
+  // when focus goes to the tour, which shows the menu open and puts focus on its own Next, nor to the desktop's
+  // pop-up menu opened from it (a page's right-click menu): both closed it under the player.
+  const menuKept = n => !!(n.closest && n.closest('#tourRoot, .desk-pop'));
+  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to) && !menuKept(to)) toggleMenu(false); });
   window.addEventListener('resize', () => { if (!menu.hidden) placeMenu(); });
 }
 

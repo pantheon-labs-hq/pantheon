@@ -178,7 +178,9 @@
   // The Start menu ("All pages") stayed open over the page when Tab left it: only a press outside closed it.
   T('the Start menu closes when Tab leaves it', () => {
     const src = read('/js/main.js');
-    return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });") >= 0;
+    // (bug hunt 7) but not when focus goes to the tour (it shows the menu open) or to a desktop pop-up opened from it
+    return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to) && !menuKept(to)) toggleMenu(false); });") >= 0 &&
+      src.indexOf("const menuKept = n => !!(n.closest && n.closest('#tourRoot, .desk-pop'));") >= 0;
   });
 
   // The first-run tour offer was reached only by a Tab through the whole app, and Escape did not put it away.
