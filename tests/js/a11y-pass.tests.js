@@ -26,6 +26,21 @@
       // its name changed (a toggle that says its state): the control in its place
       swapMain(main, page(['One', 'Two (on)', 'Three']), 'madeup');
       if (document.activeElement.textContent !== 'Two (on)') problems.push('the one in its place: ' + document.activeElement.textContent);
+      // (bug hunt 7) its row moved away: the control now in its place was there before (another row's), so not that one
+      swapMain(main, page(['Not from it (Alpha)', 'Not from it (Beta)', 'Not from it (Gamma)']), 'madeup');
+      main.querySelectorAll('button')[0].focus();
+      swapMain(main, page(['Not from it (Beta)', 'Not from it (Gamma)', 'Undo (Alpha)']), 'madeup');
+      if (main.contains(document.activeElement) && /Beta/.test(document.activeElement.textContent)) problems.push('another row\'s control took focus: ' + document.activeElement.textContent);
+      // (bug hunt 7) a redraw the player did not cause (no key or click for 5 s): the same control, never the one in its place
+      window.swapUserAt = performance.now() - 60000;
+      try {
+        swapMain(main, page(['One', 'Two', 'Three']), 'madeup'); main.querySelectorAll('button')[1].focus();
+        swapMain(main, page(['One', 'Two', 'Three']), 'madeup');
+        if (document.activeElement.textContent !== 'Two') problems.push('a timer redraw lost the same control: ' + document.activeElement.textContent);
+        swapMain(main, page(['One', 'Two (on)', 'Three']), 'madeup');
+        if (main.contains(document.activeElement)) problems.push('a timer redraw moved focus to the control in its place: ' + document.activeElement.textContent);
+      } finally { delete window.swapUserAt; }
+      if (!/var swapUserAt = -Infinity;/.test(src) || !/for \(const t of \['keydown', 'pointerdown'\]\) document\.addEventListener\(t, \(\) => \{ swapUserAt = performance\.now\(\); \}, true\);/.test(src)) problems.push('the player\'s last key or click is not noted');
       // a summary
       const det = () => el('details', {}, el('summary', {}, 'More'), el('p', {}, 'made up'));
       swapMain(main, page(['One'], det()), 'madeup'); main.querySelector('summary').focus();
@@ -178,7 +193,9 @@
   // The Start menu ("All pages") stayed open over the page when Tab left it: only a press outside closed it.
   T('the Start menu closes when Tab leaves it', () => {
     const src = read('/js/main.js');
-    return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });") >= 0;
+    // (bug hunt 7) but not when focus goes to the tour (it shows the menu open) or to a desktop pop-up opened from it
+    return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to) && !menuKept(to)) toggleMenu(false); });") >= 0 &&
+      src.indexOf("const menuKept = n => !!(n.closest && n.closest('#tourRoot, .desk-pop'));") >= 0;
   });
 
   // The first-run tour offer was reached only by a Tab through the whole app, and Escape did not put it away.

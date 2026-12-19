@@ -690,6 +690,11 @@ function formatLocal(ms) {
 // it (Mímir's search is kept by swapping only its game-data section). Moving to another page starts it fresh.
 // What can take the keyboard's focus on a page (a11y pass: swapMain keeps it over a redraw).
 const FOCUSABLE_SEL = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+// (Bug hunt 7) When the player last pressed a key or the mouse: a redraw within 5 s of it is theirs (a tab, a toggle, a
+// call, and what it fetched). Any other (the account's refresh, Kairos's minute) gives focus back only to the same
+// control: never to another in its place.
+var swapUserAt = -Infinity;
+for (const t of ['keydown', 'pointerdown']) document.addEventListener(t, () => { swapUserAt = performance.now(); }, true);
 function swapMain(main, nodes, view) {
   nodes = pageNodes(nodes);   // (s54) an empty entry is left out, not written as the word "null"
   const same = main.dataset.view === view && main.childNodes.length > 0;
@@ -709,8 +714,10 @@ function swapMain(main, nodes, view) {
   const had = !active && document.activeElement && document.activeElement !== main && main.contains(document.activeElement) ? document.activeElement : null;
   const ctlKey = n => 'c:' + n.tagName + '|' + (n.getAttribute('role') || '') + '|' + (n.getAttribute('aria-label') || n.textContent || n.title || '').trim().slice(0, 80);
   const ctls = root => [...root.querySelectorAll(FOCUSABLE_SEL)].filter(n => !n.closest('[hidden]'));
-  const hadKey = had ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === had) : null;
-  const hadAt = had ? ctls(main).indexOf(had) : -1;
+  const hadKeys = had ? keyed(main, FOCUSABLE_SEL, ctlKey) : [];
+  const hadKey = had ? hadKeys.find(([, n]) => n === had) : null;
+  const byUser = typeof swapUserAt === 'undefined' || performance.now() - swapUserAt < 5000;
+  const hadAt = had && byUser ? ctls(main).indexOf(had) : -1;
   main.replaceChildren(...nodes);
   for (const [k, d] of keyed(main, 'details', detKey)) if (open.has(k) && !d.open) d.open = true;
   if (active) {
@@ -718,8 +725,14 @@ function swapMain(main, nodes, view) {
     if (again) { again[1].focus({ preventScroll: true }); try { if (caret[0] != null) again[1].setSelectionRange(caret[0], caret[1]); } catch (e) { /* a number box has no caret */ } }
   } else if (had) {
     const again = hadKey && keyed(main, FOCUSABLE_SEL, ctlKey).find(([k]) => k === hadKey[0]);
-    const list = again ? null : ctls(main);
-    const to = again ? again[1] : (hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null);
+    const list = again || hadAt < 0 ? [] : ctls(main);
+    // (Bug hunt 7) By place only to a control that is new to the page (a toggle that now says its other state): one
+    // whose name was there before is another row's (Lachesis's "Not from it" on the gain below the one called), and a
+    // second Enter would press it unseen. Focus then falls to the page's start, as before the a11y pass.
+    const was = new Set(hadKeys.map(([k]) => k));
+    const placed = list.length ? list[Math.min(hadAt, list.length - 1)] : null;
+    const placedKey = placed ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === placed) : null;
+    const to = again ? again[1] : (placedKey && !was.has(placedKey[0]) ? placed : null);
     if (to) to.focus({ preventScroll: true });
   }
   window.scrollTo(0, y);
@@ -1101,8 +1114,11 @@ function wireMenu() {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggleMenu(true, true); }
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) toggleMenu(false); });
-  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it
-  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });
+  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it. (Bug hunt 7) Not
+  // when focus goes to the tour, which shows the menu open and puts focus on its own Next, nor to the desktop's
+  // pop-up menu opened from it (a page's right-click menu): both closed it under the player.
+  const menuKept = n => !!(n.closest && n.closest('#tourRoot, .desk-pop'));
+  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to) && !menuKept(to)) toggleMenu(false); });
   window.addEventListener('resize', () => { if (!menu.hidden) placeMenu(); });
 }
 
