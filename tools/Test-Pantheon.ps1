@@ -2044,6 +2044,11 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         # (s54) The tool that compares the wiki tables with an earlier copy (what the wiki changed), on made-up tables.
         $compareTest = & py.exe -3 -I (Join-Path $repoRoot 'tools\data\compare_wiki_tables.py') --self-test 2>&1 | Select-Object -Last 1
         Test-Check "wiki table comparison tool ($compareTest)" { $LASTEXITCODE -eq 0 }
+        # (2026-12-19) The game screens in the theme's colours: app/css/game-themed.css is what its tool makes from
+        # pantheon.css, parts.css and the hand-written rules (tools/game_themed_hand.css), byte for byte; before, the file
+        # had fallen behind the tool and running it would have thrown hand-made rules away.
+        $themedTest = & py.exe -3 -I (Join-Path $repoRoot 'tools\make_game_themed_css.py') --check 2>&1 | Select-Object -Last 1
+        Test-Check "game screens in the theme's colours: game-themed.css is what its tool makes ($themedTest)" { $LASTEXITCODE -eq 0 }
     } else { Write-Output '-- skipped: wiki Lua reader test (Python not installed)' }
 
     # Screen reading (R133): the health-bar reader on drawn frames, then on crops of real plates (tests/fixtures/plates).
