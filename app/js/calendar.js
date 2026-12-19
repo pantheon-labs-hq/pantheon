@@ -147,7 +147,7 @@ function calendarOverridesWindow(c, redraw) {
     el('div', { class: 'ovw-list' }, ...c.overridesTaken.filter(o => (o.kind || 'boost') === kind).map(row)));
   return el('div', { class: 'ovw', role: 'dialog', 'aria-label': 'Overrides' },
     el('div', { class: 'ovw-bar' }, calendarImg('overrides-title-icons', 'ovw-bar-pic'), el('span', {}, 'Overrides'),
-      el('button', { class: 'pom-close', type: 'button', title: 'Close the overrides', 'aria-label': 'Close the overrides', onclick: () => { calendarState.overrides = false; redraw(); } })),
+      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the overrides', onclick: () => { calendarState.overrides = false; redraw(); } })),
     el('div', { class: 'ovw-counts' }, ...CAL_HEX.map(m => el('span', { title: m }, calendarPortrait(m, 'ovw-count-pic'), el('b', {}, String(c.perMember[m] || 0)))),
       el('span', { class: 'ovw-total' }, 'Total: ', el('b', {}, String(c.overridesTaken.length)))),
     el('div', { class: 'ovw-rule', style: 'top:85px' }),
@@ -212,7 +212,7 @@ function calendarSettings(redraw) {
   const pick = n => { try { localStorage.setItem(CAL_WALLPAPER_KEY, String(n)); } catch (e) { /* this visit only */ } redraw(); };
   return el('div', { class: 'pom-settings', role: 'dialog', 'aria-label': 'POM-2 Settings' },
     el('div', { class: 'pom-settings-bar' }, calendarImg('icon-settings'), el('span', {}, 'POM-2 Settings'),
-      el('button', { class: 'pom-close', type: 'button', title: 'Close the settings', 'aria-label': 'Close the settings', onclick: () => { calendarState.settings = false; redraw(); } })),
+      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the settings', onclick: () => { calendarState.settings = false; redraw(); } })),
     el('div', { class: 'pom-settings-body' },
       el('b', {}, 'Background Selection'), el('div', {}, 'Choose from a variety of exciting background images!'),
       el('div', { class: 'pom-thumbs', role: 'radiogroup', 'aria-label': 'Background' }, ...CAL_WALLPAPERS.map((file, i) => el('button', { class: 'pom-thumb', type: 'button', role: 'radio', 'aria-checked': String(now === i + 1), 'aria-label': 'Background ' + (i + 1), onclick: () => pick(i + 1) },
@@ -288,7 +288,7 @@ function calendarWindow(world, now) {
   const stage = el('div', { class: 'pom-stage no-names' },   // the game's own words: Pantheon's name links stay out
     el('div', { class: 'pom-desktop', 'aria-hidden': 'true', style: 'background-image:url(' + CAL_IMG + CAL_WALLPAPERS[calendarWallpaper() - 1] + ')' }),
     calendarState.closed ? null : el('div', { class: 'pom-titlebar' }, calendarImg('icon-window'), el('span', {}, 'Calendar'),
-      el('button', { class: 'pom-close', type: 'button', title: 'Close the calendar', 'aria-label': 'Close the calendar', onclick: () => toggle(true) })),
+      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the calendar', onclick: () => toggle(true) })),
     calendarState.closed ? null : el('div', { class: 'pom-body' }, head, gridbox, ...right),
     calendarState.overrides && !calendarState.closed ? calendarOverridesWindow(c, redraw) : null,
     calendarState.settings ? calendarSettings(redraw) : null,

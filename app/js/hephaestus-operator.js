@@ -167,7 +167,7 @@ function renderOperatorForge() {
       let face;
       try { face = cur ? arcaneCard(rec, top(cur), { compact: true }) : el('div', { class: 'bg-hole bg-hole-arcane' }, title + ' ' + (i + 1)); } catch (e) { face = el('span', {}, cur ? cur.name : ''); }
       const tile = el('button', { class: 'op-arc-tile' + (cur ? '' : ' op-arc-empty'), type: 'button', 'data-op-arcane': slotKey(i), 'aria-label': title + ' arcane ' + (i + 1) + (cur ? ': ' + cur.name : ', empty'),
-        title: cur ? '' : 'Drag an arcane here, or click one in the tray', onclick: () => { if (cur) putAt(i, ''); } }, face);
+        'aria-description': cur ? null : 'Drag an arcane here, or click one in the tray', onclick: () => { if (cur) putAt(i, ''); } }, face);
       if (cur) {
         face.removeAttribute && face.removeAttribute('title');
         cardFloat.attach(tile, () => arcaneCard(recOf(cur), top(cur), {}));

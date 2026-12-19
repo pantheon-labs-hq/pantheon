@@ -275,7 +275,7 @@ function modsScreen(redraw) {
   const tabs = el('div', { class: 'gm-tabs', role: 'tablist', 'aria-label': 'Kinds' }, ...GM_TABS.map(t => {
     const n = gmView(items, Object.assign({}, s, { tab: t, words: '' })).length;
     if (!n && t !== 'ALL' && s.mode && s.mode !== 'universal') return null;
-    const b = el('button', { class: 'gm-tab', type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), title: t + ' (' + n + ')', 'aria-label': t + ', ' + n,
+    const b = el('button', { class: 'gm-tab', type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), 'aria-label': t + ', ' + n,
       onclick: () => { s.tab = t; redraw(); } }, el('span', { class: 'gm-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png);mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png)' }));
     b.addEventListener('mouseenter', () => { tabName.textContent = t; });
     b.addEventListener('mouseleave', () => { tabName.textContent = s.tab; });

@@ -80,9 +80,9 @@ function tourBuild() {
   const count = el('span', { class: 'tour-count dim' });
   const text = el('p', { class: 'tour-text', id: 'tourText' });
   const note = el('p', { class: 'tour-note dim', role: 'status' });
-  const back = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourBack', title: 'The part before (Left arrow)', onclick: () => tourUi.run && tourUi.run.back() }, 'Back');
-  const next = el('button', { class: 'btn btn-main', type: 'button', id: 'tourNext', title: 'The next part (Right arrow)', onclick: () => tourUi.run && tourUi.run.next() }, 'Next');
-  const end = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourEnd', title: 'Stop the tour (Esc)', onclick: () => tourUi.run && tourUi.run.end() }, 'End');
+  const back = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourBack', 'aria-keyshortcuts': 'ArrowLeft', onclick: () => tourUi.run && tourUi.run.back() }, 'Back');
+  const next = el('button', { class: 'btn btn-main', type: 'button', id: 'tourNext', 'aria-keyshortcuts': 'ArrowRight', onclick: () => tourUi.run && tourUi.run.next() }, 'Next');
+  const end = el('button', { class: 'btn btn-quiet', type: 'button', id: 'tourEnd', 'aria-keyshortcuts': 'Escape', onclick: () => tourUi.run && tourUi.run.end() }, 'End');
   const box = el('section', { class: 'tour-box', id: 'tourBox', role: 'dialog', 'aria-labelledby': 'tourTitle', 'aria-describedby': 'tourText' },
     el('div', { class: 'tour-head' }, title, count), text, note, el('div', { class: 'tour-buttons' }, back, next, end));
   const mute = el('button', { class: 'tour-mute tour-' + side, id: 'tourMute', type: 'button', onclick: () => tourToggleMute() });

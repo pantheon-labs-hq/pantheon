@@ -1602,7 +1602,7 @@ function renderHephaestus() {
         // (s57) A Sentinel, MOA or Hound weapon's build opens on the Companion tab, on a companion that can carry it.
         el('td', {}, (w && w.productCategory === 'SentinelWeapons' && typeof companionBench !== 'undefined')
           ? el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this weapon build on the Companion tab, on a companion that can carry it', onclick: () => { if (companionBench.openWeaponBuild(b)) { forgeOpenTab = 'companion'; redrawForge(); } } }, b.name)
-          : el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this build on the Weapon tab', onclick: () => { forgeFromSaved(b); forgeOpenTab = 'build'; redrawForge(); } }, b.name)),
+          : el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { forgeFromSaved(b); forgeOpenTab = 'build'; redrawForge(); } }, b.name)),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, w ? w.name : 'Unknown weapon (not in this game data)'),
         el('td', {}, mods + (mods === 1 ? ' mod' : ' mods')),
@@ -2891,7 +2891,7 @@ function renderHephaestus() {
         typeof itemPicture === 'function' ? itemPicture(w.uniqueName, 'm', w.name) : null,
         el('div', { class: 'weapon-strip-text' }, el('b', { class: 'weapon-strip-name' }, w.name),
           el('span', { class: 'dim' }, forgeStripBuildLine())),
-        el('button', { class: 'btn btn-secondary', type: 'button', title: 'Pick another weapon',
+        el('button', { class: 'btn btn-secondary', type: 'button',
           onclick: () => { if (weaponViews) weaponViews.showTab('mods'); weaponBox.focus(); weaponBox.select(); } }, 'Change weapon')].filter(Boolean));   // (no picture: left out, not "null")
     }
     if (weaponShown === !!w) return;

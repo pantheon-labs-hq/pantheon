@@ -221,7 +221,7 @@ function gearBench(def) {
       let inner;
       try { inner = m ? modCard(m, s.rank, { compact: true, width: 118 }) : el('span', { class: 'lo-mod-hole' }); } catch (e) { inner = el('span', { class: 'lo-mod-text' }, m ? m.name : ''); }
       const slot = el('button', { class: 'comp-slot', type: 'button', 'data-weapon-slot': String(i), 'aria-label': (beast ? 'Claws' : rec.name) + ' slot ' + (i + 1) + (m ? ': ' + m.name : ', empty'),
-        onclick: () => { if (m) { state.wmods = state.wmods.map((x, j) => (j === i ? null : x)); redraw(); } }, title: m ? 'Click or drag it back to the tray to take it off' : 'Drag a mod here, or click one in the tray' }, inner);
+        onclick: () => { if (m) { state.wmods = state.wmods.map((x, j) => (j === i ? null : x)); redraw(); } }, 'aria-description': m ? 'Click or drag it back to the tray to take it off' : 'Drag a mod here, or click one in the tray' }, inner);
       if (m) { modGrows(slot, m, s.rank); dragSource(slot, () => ({ slot: 'wpn' + i, name: m.name, mod: m, rank: s.rank })); }
       dropTarget(slot, { cls: 'bg-drop-ok', accept: what => takes('wpn' + i, what), drop: what => dropOn('wpn' + i, what) });
       return slot;
@@ -516,7 +516,7 @@ function gearSavedSection(onOpen) {
       if (!bench) continue;
       const item = bench.list().find(c => c.uniqueName === b.item);
       rows.push(el('tr', {},
-        el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-row': b.id, title: 'Open this build on its own tab', onclick: () => { bench.openSaved(b); if (onOpen) onOpen(bench.def.id); } }, b.name)),
+        el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-row': b.id, onclick: () => { bench.openSaved(b); if (onOpen) onOpen(bench.def.id); } }, b.name)),
         el('td', { class: 'no-names' }, item ? bench.nameOf(item) : 'Not in this game data'), el('td', {}, b.kind === 'vehicle' ? 'Archwing or Necramech' : 'Companion'),
         el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocal(b.savedAt))));
     }

@@ -243,11 +243,50 @@
     document.body.append(node, icon);
     try {
       node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      const open = infoCard.isOpen() && infoCard.anchor() === node, text = document.getElementById('infoCard').textContent;
+      // (2026-12-19) a card waits for the pointer to rest (none at once); the wait cut short here
+      const early = !infoCard.isOpen();
+      window.pantheonTipFlush();
+      const open = early && infoCard.isOpen() && infoCard.anchor() === node, text = document.getElementById('infoCard').textContent;
       icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      window.pantheonTipFlush();
       return P('One line.').length === 1 && P('').length === 0 && pages.length === 3 && pages.join(' ') === long && pages.every(p => /[.!?]$/.test(p)) &&
         open && !node.hasAttribute('title') && node.dataset.tip === 'What the game shows. Nothing triggered.' && /Arsenal/.test(text) && /Nothing triggered/.test(text) &&
         icon.getAttribute('aria-label') === 'Take it out' && !icon.hasAttribute('title') && infoCard.anchor() === icon;
     } finally { infoCard.hide(); node.remove(); icon.remove(); }
+  });
+  // (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
+  // redundant or get in the way of clicking on things.")
+  window.PantheonTest('hover texts (2026-12-19, "too many hover info boxes"): a tip waits for the pointer to rest and a press puts it away; none that repeats the words shown, none in the taskbar\'s lists or the Start menu, none while a menu is open; what it said stays for a screen reader', () => {
+    const made = [];
+    const add = (tag, attrs, text, parent) => { const n = document.createElement(tag); Object.keys(attrs).forEach(k => n.setAttribute(k, attrs[k])); if (text) n.textContent = text; (parent || document.body).append(n); made.push(n); return n; };
+    const over = n => { n.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); window.pantheonTipFlush(); return infoCard.isOpen() && infoCard.anchor() === n; };
+    try {
+      const why = add('span', { title: 'Capacity left of the total' }, '12 / 30');
+      const waits = (() => { why.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return !infoCard.isOpen(); })();
+      window.pantheonTipFlush();
+      const shown = infoCard.isOpen() && infoCard.anchor() === why && why.getAttribute('aria-description') === 'Capacity left of the total';
+      why.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      const pressed = !infoCard.isOpen();
+      // the pointer moved off before its time: no card
+      const passed = add('span', { title: 'Passed over' }, 'x');
+      passed.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      passed.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+      window.pantheonTipFlush();
+      const passedNone = !infoCard.isOpen();
+      const same = add('button', { title: 'Vaulted' }, 'VAULTED');
+      const sameNone = !over(same);
+      const icon = add('button', { title: 'Notifications', 'aria-label': 'Notifications' }, '');
+      const iconKept = over(icon); infoCard.hide();
+      const tasks = add('div', { id: 'deskTasks' }), task = add('button', { title: 'Hephaestus' }, 'H', tasks);
+      const side = document.getElementById('sideMenu') || add('aside', { id: 'sideMenu', hidden: '' });
+      const item = add('button', { title: 'Hephaestus (Greek). The smith of the gods.' }, 'Build', side);
+      const barNone = !over(task) && !over(item);
+      const menu = add('div', { class: 'desk-menu', role: 'menu' });
+      const under = add('span', { title: 'Explained' }, 'y');
+      const menuNone = !over(under);
+      menu.remove();
+      const afterMenu = over(under);
+      return waits && shown && pressed && passedNone && sameNone && iconKept && barNone && menuNone && afterMenu && PANTHEON_TIP_DELAY >= 500;
+    } finally { infoCard.hide(); made.forEach(n => n.remove()); }
   });
 })(window.PantheonTest);

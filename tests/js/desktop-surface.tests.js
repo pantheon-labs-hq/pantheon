@@ -140,7 +140,7 @@
       // BH2-019
       const maxBtn = desk.wins.muninn.title.querySelector('.desk-max-btn');
       deskMaxToggle('muninn');
-      check('maximised: the button says Restore', maxBtn.getAttribute('aria-label') === 'Restore' && maxBtn.title === 'Restore');
+      check('maximised: the button says Restore', maxBtn.getAttribute('aria-label') === 'Restore' && !maxBtn.title);
       deskMaxToggle('muninn');
       check('restored: the button says Maximise', maxBtn.getAttribute('aria-label') === 'Maximise');
       // BH2-006: with no Home line to follow, Janus opens on its review tab.

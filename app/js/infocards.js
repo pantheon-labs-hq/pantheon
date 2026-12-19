@@ -215,7 +215,7 @@ const infoCard = (() => {
   const draw = info => {
     const pips = pages.length > 1 ? el('span', { class: 'info-pips', role: 'tablist', 'aria-label': 'Pages' },
       ...pages.map((_, i) => el('button', { class: 'info-pip' + (i === page ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(i === page), 'aria-label': 'Page ' + (i + 1) + ' of ' + pages.length, onclick: () => turn(i) })),
-      el('kbd', { class: 'info-key', title: 'Press Tab to turn the page' }, 'Tab')) : null;
+      el('kbd', { class: 'info-key', 'aria-label': 'Press Tab to turn the page' }, 'Tab')) : null;
     // (replaceChildren would write the word "null" for a part that is not there.)
     head.replaceChildren(...[el('span', { class: 'info-title' }, info.icon || null, el('span', {}, info.title || '')), pips].filter(Boolean));
     body.replaceChildren(...[info.sub ? el('div', { class: 'info-sub' }, info.sub) : null].concat(pages[page] || []).filter(Boolean));
@@ -639,12 +639,32 @@ function infoPlainPages(text, size) {
   if (cur) pages.push(cur);
   return pages;
 }
+// (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
+// redundant or get in the way of clicking on things.") The rules a plain hover text keeps (the audit:
+// pantheon-notes/design/tooltips-audit.md): it comes after the pointer has rested PANTHEON_TIP_DELAY ms, not at once;
+// a press anywhere puts it away (and one waiting is dropped); none while a menu, a list or a picker is open; none in
+// the taskbar's and the Start menu's lists, the desktop's icons and menus (TIP_FREE); none that only says what the
+// thing already shows in words (tipSaysNothing). A keyboard user still gets it at once, on the keyboard's focus only (a
+// click gives focus too, and its card would come over what was clicked). What a hidden or left-out tip said stays
+// with a screen reader (adopt: the name, else the description).
+const PANTHEON_TIP_DELAY = 600;
+const PANTHEON_TIP_FREE = '#deskBar, #deskTasks, #sideMenu, .desk-icons, .desk-menu, #deskWorldPop';
+const PANTHEON_OPEN_POPUPS = '.desk-pop, .desk-menu, .bg-polmenu, .desk-world.open, #sideMenu:not([hidden]), .world-tab.open, #boosterButton[aria-expanded="true"], [role="listbox"]:not([hidden])';
+function tipSaysNothing(node, text) {
+  const norm = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const t = norm(text);
+  if (!t) return true;
+  // (its visible words only: an icon's button keeps the tip that names it, though its aria-label says the same)
+  return t === norm(node.textContent);
+}
+function pantheonPopupOpen() { return typeof document !== 'undefined' && !!document.querySelector(PANTHEON_OPEN_POPUPS); }
 (function () {
   if (typeof document === 'undefined' || !document.addEventListener) return;
   // The nearest thing under the pointer that carries a plain hover text; null inside the card itself, inside
-  // something that has a card of its own, or on a pick list's entries (the browser draws those).
+  // something that has a card of its own, on a pick list's entries (the browser draws those) or in TIP_FREE.
   const find = t => {
     let n = t && t.nodeType === 1 ? t : t && t.parentElement;
+    if (n && n.closest && n.closest(PANTHEON_TIP_FREE)) return null;
     for (let depth = 0; n && n !== document.body && depth < 12; depth++, n = n.parentElement) {
       if (n.id === 'infoCard' || (n.classList && n.classList.contains('has-info'))) return null;
       if (n.tagName === 'OPTION' || n.tagName === 'SELECT' || n.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
@@ -659,6 +679,7 @@ function infoPlainPages(text, size) {
     n.removeAttribute('title');
     // What the title told a screen reader is kept: as the name of a thing with no words of its own, else as its description.
     if (!n.getAttribute('aria-label') && !(n.textContent || '').trim()) n.setAttribute('aria-label', t);
+    else if (!n.getAttribute('aria-description') && !tipSaysNothing(n, t)) n.setAttribute('aria-description', t);
   };
   const make = n => {
     const text = n.dataset.tip || '';
@@ -667,13 +688,41 @@ function infoPlainPages(text, size) {
     if (label === text || label.length > 48) label = '';
     return { title: label, pages: infoPlainPages(text).map(p => [el('p', {}, p)]) };
   };
-  const show = (e, how) => {
-    const n = find(e.target);
-    if (!n) return;
+  let waiting = null, waitFor = null;
+  const drop = () => { clearTimeout(waiting); waiting = null; waitFor = null; };
+  const open = (n, how) => {
     adopt(n);
+    if (tipSaysNothing(n, n.dataset.tip) || pantheonPopupOpen()) return;
     if (infoCard.anchor() !== n || !infoCard.isOpen()) infoCard.show(n, () => make(n), how);
   };
+  const show = (e, how) => {
+    const n = find(e.target);
+    if (!n) { if (how === 'hover') drop(); return; }
+    adopt(n);
+    if (how === 'focus') {
+      // a click's focus is no reason for a card; the keyboard's is
+      let kb = true; try { kb = n.matches(':focus-visible') || e.target.matches(':focus-visible'); } catch (x) { }
+      if (kb) open(n, how);
+      return;
+    }
+    if (infoCard.anchor() === n && infoCard.isOpen()) return;
+    if (waitFor === n) return;
+    drop();
+    waitFor = n;
+    waiting = setTimeout(flush, PANTHEON_TIP_DELAY);
+  };
+  // The waiting tip now (when its time is up; the tests call it rather than wait).
+  const flush = () => { const w = waitFor; drop(); if (w && w.isConnected) open(w, 'hover'); };
+  window.pantheonTipFlush = flush;
   document.addEventListener('mouseover', e => show(e, 'hover'));
   document.addEventListener('focusin', e => show(e, 'focus'));
+  // The pointer gone off a tip still waiting: it is dropped.
+  document.addEventListener('mouseout', e => { if (waitFor && !(e.relatedTarget && waitFor.contains(e.relatedTarget))) drop(); });
+  // A press puts a plain hover text away (and drops one waiting): it is never over what is being clicked or dragged.
+  document.addEventListener('pointerdown', e => {
+    drop();
+    const a = infoCard.anchor();
+    if (a && a.dataset && a.dataset.tip && !(document.getElementById('infoCard') || { contains: () => false }).contains(e.target)) infoCard.hide();
+  }, true);
   document.addEventListener('focusout', e => { const a = infoCard.anchor(); if (a && a.dataset && a.dataset.tip && (a === e.target || a.contains(e.target))) infoCard.hide(); });
 })();

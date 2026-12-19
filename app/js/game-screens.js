@@ -108,7 +108,7 @@ function relicTile(t, selected, pick) {
     t.added > 0 ? el('span', { class: 'gsr-new', title: t.added + ' came in recently (' + (t.addedSources || []).map(relicSourceName).join(', ') + ')' }, '+' + t.added + ' NEW') : null,
     gameScreenPic(t.id, 'm', t.name), el('span', { class: 'gsr-name' }, t.name),
     t.refinement !== 'Intact' ? el('span', { class: 'gsr-ref' }, t.refinement) : null,
-    t.vaulted ? el('span', { class: 'gsr-vaulted', title: 'Vaulted' }, 'VAULTED') : null);
+    t.vaulted ? el('span', { class: 'gsr-vaulted', }, 'VAULTED') : null);
 }
 function relicSourceName(src) { return { vendor: 'from vendors', mission: 'from missions', trade: 'from a trade', mixed: 'mixed sources', unknown: 'source not known' }[src] || src; }
 
@@ -128,7 +128,7 @@ function relicAdditionsPanel(batches, seenAt, nameOf, redraw) {
       ? '✓ All ' + b.cards + ' cards of ' + b.packs + ' pack' + (b.packs === 1 ? '' : 's') + ' accounted for'
       : b.relicCount + b.aya + ' of ' + b.cards + ' pack cards seen (something else may have changed relics, or a pack gave something else)') : null,
     b.source === 'mixed' ? el('div', { class: 'gsr-batch-check' }, 'Missions or trades happened in the same window: not all of these came from one place.') : null,
-    el('div', { class: 'gsr-batch-relics' }, ...b.relics.map(x => el('span', { class: 'gsr-batch-relic', title: nameOf(x.id) },
+    el('div', { class: 'gsr-batch-relics' }, ...b.relics.map(x => el('span', { class: 'gsr-batch-relic' },
       gameScreenPic(x.id, 's', nameOf(x.id)), el('span', {}, '+' + x.count + ' ' + nameOf(x.id)))))));
   const newest = batches[0].at;
   return el('div', { class: 'gsr-additions' },
@@ -191,13 +191,13 @@ function relicScreen(redraw) {
   const eraLabel = el('div', { class: 'gsr-era-label' }, eraName(s.era));
   const eras = el('div', { class: 'gsr-eras', role: 'tablist', 'aria-label': 'Eras' }, ...['All'].concat(PantheonRelics.ERAS).map(e => {
     const icon = '/img/relics/eras/' + e.toLowerCase() + '.png';
-    const b = el('button', { class: 'gsr-era', type: 'button', role: 'tab', 'aria-selected': String(s.era === e), 'aria-label': eraName(e), title: eraName(e), onclick: () => { s.era = e; redraw(); } },
+    const b = el('button', { class: 'gsr-era', type: 'button', role: 'tab', 'aria-selected': String(s.era === e), 'aria-label': eraName(e), onclick: () => { s.era = e; redraw(); } },
       el('span', { class: 'gsr-era-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
     b.addEventListener('mouseenter', () => { eraLabel.textContent = eraName(e); });
     b.addEventListener('mouseleave', () => { eraLabel.textContent = eraName(s.era); });
     return b;
   }), (() => {
-    const b = el('button', { class: 'gsr-era gsr-era-new', type: 'button', role: 'tab', 'aria-selected': String(s.era === 'New'), 'aria-label': 'Recently added' + (unseen.length ? ', ' + unseen.length + ' new' : ''), title: 'RECENTLY ADDED', onclick: () => { s.era = 'New'; redraw(); } },
+    const b = el('button', { class: 'gsr-era gsr-era-new', type: 'button', role: 'tab', 'aria-selected': String(s.era === 'New'), 'aria-label': 'Recently added' + (unseen.length ? ', ' + unseen.length + ' new' : ''), onclick: () => { s.era = 'New'; redraw(); } },
       'NEW', unseen.length ? el('span', { class: 'gsr-era-dot' }, String(unseen.reduce((n, x) => n + x.relicCount, 0))) : null);
     b.addEventListener('mouseenter', () => { eraLabel.textContent = eraName('New'); });
     b.addEventListener('mouseleave', () => { eraLabel.textContent = eraName(s.era); });
@@ -259,7 +259,7 @@ function relicScreen(redraw) {
         el('div', { class: 'gsr-tools gsr-tools-2' }, viewSel, saveView, dropView, shownCount,
           chips.length ? el('button', { class: 'gsr-btn', type: 'button', onclick: () => { s.refinements = []; s.vaulted = 'any'; s.set = ''; s.needed = false; s.minCount = 0; s.maxCount = 0; s.added = 'any'; redraw(); } }, 'CLEAR FILTERS') : null),
         panel,
-        chips.length ? el('div', { class: 'gsr-chips', 'aria-label': 'Filters in use' }, ...chips.map(([label, off]) => el('button', { class: 'gsr-chip', type: 'button', title: 'Remove this filter', onclick: off }, label + ' ✕'))) : null,
+        chips.length ? el('div', { class: 'gsr-chips', 'aria-label': 'Filters in use' }, ...chips.map(([label, off]) => el('button', { class: 'gsr-chip', type: 'button', 'aria-label': 'Remove the filter ' + label, onclick: off }, label + ' ✕'))) : null,
         grid)),
     relicPanel(selected, s, redraw));
   return el('div', { class: 'gs-relics-frame gs-frame no-names' }, inner);

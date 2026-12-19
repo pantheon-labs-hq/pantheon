@@ -236,7 +236,7 @@ function frameSavedBuildsSection(onOpen) {
     const rows = saved.map(b => {
       const fr = frames.find(x => x.id === b.frame);
       return el('tr', {},
-        el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this build on the Warframe tab', onclick: () => { frameForgeOpenSaved(b); if (onOpen) onOpen(b); } }, b.name || 'Build')),
+        el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { frameForgeOpenSaved(b); if (onOpen) onOpen(b); } }, b.name || 'Build')),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, el('span', { class: 'saved-frame' }, itemPicture(b.frame, 's', ''), fr ? fr.name : 'Unknown Warframe (not in this game data)')),
         el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))(Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0)),
