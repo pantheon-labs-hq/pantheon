@@ -437,7 +437,12 @@ function deskWorldGroup() {
 // (kairosOpenTab, app/js/kairos.js) and closes the list, as opening a page from the Start menu closes it.
 function deskWorldScreens() {
   const list = typeof KAIROS_SCREENS !== 'undefined' ? KAIROS_SCREENS : [];
-  const close = () => { const g = document.getElementById('deskWorld'); if (g) g.classList.remove('open'); const b = document.getElementById('deskWorldBtn'); if (b) b.setAttribute('aria-expanded', 'false'); };
+  const close = () => {
+    const g = document.getElementById('deskWorld'); if (g) g.classList.remove('open'); const b = document.getElementById('deskWorldBtn'); if (b) b.setAttribute('aria-expanded', 'false');
+    // (bug hunt 4) A world tab's list pinned open keeps the whole list up (.desk-world-pop:has(.world-tab.open)), and
+    // the row's click stops before the document's click that would unpin it: unpinned here.
+    if (typeof worldTabsState !== 'undefined' && worldTabsState.pinned) { worldTabsState.pinned = ''; worldTabsState.held = ''; if (typeof worldTabsDraw === 'function') worldTabsDraw(); }
+  };
   return el('div', { class: 'desk-world-screens', id: 'deskWorldScreens', role: 'group', 'aria-label': 'Weekly screens, in Kairos' },
     el('div', { class: 'desk-world-screens-head', 'aria-hidden': 'true' }, 'In Kairos'),
     ...list.map(t => el('button', { class: 'world-button desk-world-screen', type: 'button', 'data-screen': t.id, 'aria-label': t.label + ': open in Kairos',

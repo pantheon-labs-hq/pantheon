@@ -121,4 +121,21 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-04. A row under "In Kairos" closed the taskbar's world list but left a world tab's list pinned open, and
+  // with it the whole list, on top of Kairos.
+  T('an "In Kairos" row unpins a world tab\'s list it closes', () => {
+    const drawn = [];
+    return withGlobals({ show: () => {}, current: 'muninn', worldTabsState: { pinned: 'fissures', held: 'fissures' }, worldTabsDraw: () => drawn.push(1) }, () => {
+      const group = el('div', { class: 'desk-world open', id: 'deskWorld' }, el('button', { id: 'deskWorldBtn', 'aria-expanded': 'true' }));
+      document.body.append(group);
+      try {
+        const box = deskWorldScreens(); group.append(box);
+        box.querySelector('button.desk-world-screen[data-screen="nightwave"]').click();
+        if (window.worldTabsState.pinned !== '' || window.worldTabsState.held !== '' || drawn.length !== 1) throw new Error('pinned ' + JSON.stringify(window.worldTabsState) + ', drawn ' + drawn.length);
+        return true;
+      } finally { group.remove(); }
+    });
+  });
+
 })(window.PantheonTest);
