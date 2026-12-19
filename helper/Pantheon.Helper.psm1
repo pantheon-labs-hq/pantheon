@@ -2737,7 +2737,8 @@ function Invoke-PantheonApi {
     param($Context, $State, [string]$Path)
     $request = $Context.Request
     $response = $Context.Response
-    if ($request.Headers['X-Pantheon-Token'] -ne $State.Token) {
+    # (helper review H6) -cne: the token is matched exactly, letter case too.
+    if ($request.Headers['X-Pantheon-Token'] -cne $State.Token) {
         Send-PantheonJson -Response $response -Status 401 -Data @{ error = 'Missing or wrong session token' }
         return
     }

@@ -623,6 +623,19 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'file outside app folder not served' { (Invoke-TestRequest -Path '/AGENTS.md').Status -eq 404 }
     Test-Check 'unknown file type not served' { (Invoke-TestRequest -Path '/index.htm').Status -eq 404 }
     Test-Check 'oversized body refused (413)' { (Invoke-TestRequest -Path '/api/status' -Method 'POST' -Headers @{ 'X-Pantheon-Token' = $token } -Body ('x' * 1048577)).Status -eq 413 }
+    # (helper review H6, H7, 2026-12-19) The token is matched letter for letter; an address that would add a switch to
+    # a browser's command line (a space or a quote in it) is refused before any browser is looked for.
+    Test-Check 'Helper review (H6, H7): the token is matched with its letter case; a browser is never given an address with a space or a quote' {
+        $upper = (Invoke-TestRequest -Path '/api/status' -Headers @{ 'X-Pantheon-Token' = $token.ToUpperInvariant() }).Status
+        $exact = (Invoke-TestRequest -Path '/api/status' -Headers @{ 'X-Pantheon-Token' = $token }).Status
+        Import-Module (Join-Path $repoRoot 'helper\Pantheon.NewsBrowser.psm1')
+        $nbs = @{ DataRoot = (Join-Path $env:TEMP 'pantheon-h7-unused') }
+        $space = Invoke-PantheonBrowserPageRead -Settings $nbs -Url 'https://overframe.gg/build/1/ --utility-cmd-prefix=calc.exe' -ProfileName 'overframe-browser' -Ready 'x' -Extract 'x'
+        $quote = Invoke-PantheonBrowserPageRead -Settings $nbs -Url 'https://overframe.gg/build/1/"x' -ProfileName 'overframe-browser' -Ready 'x' -Extract 'x'
+        $connect = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Connect.psm1'))
+        ($upper -eq 401) -and ($exact -eq 200) -and $space.problem -eq 'Not a web address' -and $quote.problem -eq 'Not a web address' -and
+            -not (Test-Path -LiteralPath $nbs.DataRoot) -and $connect -notmatch '(?m)^\s*\$args\s*=' -and $connect -match '-ArgumentList \$browserArgs'
+    }
     # (helper review H1, 2026-12-19) A body in chunks carries no length; it is refused before anything reads it, and
     # the reader every body goes through stops past its limit whatever the request said.
     Test-Check 'Helper review (H1): a body sent in chunks is refused (411)' {

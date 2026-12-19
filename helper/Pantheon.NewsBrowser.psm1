@@ -224,6 +224,8 @@ function Invoke-PantheonNewsBrowserRead {
     $out = [ordered]@{ ok = $false; asked = $false; outcome = ''; problem = ''; browser = ''; answers = @{} }
     $feedList = @($Feeds)
     if (-not $feedList.Count) { $Check.state = 'none'; $out.ok = $true; return [pscustomobject]$out }
+    # (helper review H7) The first address goes on the browser's command line: no space or quote (see the page read below).
+    if ([string]$feedList[0].url -notmatch '^https://[a-z0-9.-]+/[^\s"]*$') { $Check.state = 'failed'; $out.problem = 'Not a web address'; return [pscustomobject]$out }
     $browser = Find-PantheonBrowser
     if (-not $browser) { $Check.state = 'failed'; $out.problem = 'No supported browser was found'; return [pscustomobject]$out }
     $out.browser = $browser.name
@@ -320,7 +322,10 @@ function Invoke-PantheonBrowserPageRead {
     if (-not $Check) { $Check = New-PantheonNewsCheck }
     $Check.state = 'starting'; $Check.frame = ''; $Check.shown = $false; $Check.clicked = 0; $Check.problem = ''
     $out = [ordered]@{ ok = $false; asked = $false; outcome = ''; problem = ''; browser = ''; text = '' }
-    if ($Url -notmatch '^https://[a-z0-9.-]+/') { $Check.state = 'failed'; $out.problem = 'Not a web address'; return [pscustomobject]$out }
+    # (helper review H7) Start-Process joins the arguments with spaces and quotes none: an address with a space or a
+    # quote could add a switch of its own to the browser's command line. Every caller passes an address rebuilt from
+    # fixed parts; this module holds on its own as well.
+    if ($Url -notmatch '^https://[a-z0-9.-]+/[^\s"]*$') { $Check.state = 'failed'; $out.problem = 'Not a web address'; return [pscustomobject]$out }
     if ($ProfileName -notmatch '^[a-z][a-z-]{2,30}$') { $Check.state = 'failed'; $out.problem = 'Bad profile name'; return [pscustomobject]$out }
     $browser = Find-PantheonBrowser
     if (-not $browser) { $Check.state = 'failed'; $out.problem = 'No supported browser was found (Chrome, Edge, Chromium, Brave, Vivaldi or Opera)'; return [pscustomobject]$out }
