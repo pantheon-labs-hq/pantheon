@@ -1275,6 +1275,41 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $vAfter.Count -eq 5 -and $vAfter -contains 'Fixture0008' -and $vAfter -notcontains 'Fixture0009' -and $vGone -and
             -not (Test-Path -LiteralPath (Join-Path $vSet.DataRoot 'videos\channel-UCzzzzzzzzzzzzzzzzzzzz02.json')) -and -not (Remove-PantheonVideosChannel -Settings $vSet -Id 'UCzzzzzzzzzzzzzzzzzzzz02')
     }
+    # (2026-12-18, the owner: "a full list of videos ... as well as videos for a creator") A creator's older videos: the
+    # next 50 of its uploads list when the player asks, each video once, to the end of the list (made-up channel 05).
+    $voSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'videos-older\data'); ConfigRoot = (Join-Path $scratch 'videos-older\config') }
+    New-Item -ItemType Directory -Path $voSet.DataRoot, $voSet.ConfigRoot -Force | Out-Null
+    $vo0 = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs $vNow
+    [void](Add-PantheonVideosChannel -Settings $voSet -Link 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs $vNow)
+    $voNoKey = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs $vNow
+    [void](Set-PantheonVideosKey -Settings $voSet -Key $vKey)
+    $voUnread = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs $vNow
+    [void](Update-PantheonVideosChannel -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs $vNow)
+    $voK1 = Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05'
+    $voL1 = @((Get-PantheonVideosList -Settings $voSet -NowMs $vNow).channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz05' })[0]
+    $vo1 = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs ($vNow + 1000)
+    $voTitle1 = @((Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05').entries | Where-Object { $_.id -eq 'Fixture0502' })[0].title
+    [void](Update-PantheonVideosChannel -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs ($vNow + 2 * 3600000))
+    $voK2 = Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05'
+    $vo2 = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs ($vNow + 2 * 3600000 + 1000)
+    $vo3 = Get-PantheonVideosOlder -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs ($vNow + 2 * 3600000 + 2000)
+    $voL3 = @((Get-PantheonVideosList -Settings $voSet -NowMs ($vNow + 2 * 3600000)).channels | Where-Object { $_.id -eq 'UCzzzzzzzzzzzzzzzzzzzz05' })[0]
+    $voIds = @((Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05').entries | ForEach-Object { $_.id })
+    $voTitle2 = @((Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05').entries | Where-Object { $_.id -eq 'Fixture0502' })[0].title
+    # 31 days on, the older videos read are let go (YouTube's rule) and "Show older videos" starts again after the first page.
+    [void](Update-PantheonVideosChannel -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05' -NowMs ($vNow + 31 * 86400000))
+    $voK4 = Get-PantheonVideosChannelKept -Settings $voSet -Id 'UCzzzzzzzzzzzzzzzzzzzz05'
+    $voLog = [IO.File]::ReadAllText((Join-Path $voSet.DataRoot 'logs\requests.jsonl'))
+    Test-Check 'videos (2026-12-18): a creator''s older videos are read when asked (the next page of its uploads, with the key, after its first read), kept with the latest (each once, as last read, newest first), to the end of the list; the hourly read keeps them and where the next page starts; after 30 days they go and the next page starts again after the first; a channel not followed, no key or not read yet is said plainly' {
+        -not $vo0.ok -and $vo0.problem -match 'not followed' -and -not $voNoKey.ok -and $voNoKey.problem -match 'YouTube key' -and -not $voUnread.ok -and $voUnread.problem -match 'not been read yet' -and
+            @($voK1.entries).Count -eq 2 -and $voK1.olderToken -eq 'MadeUpPage2' -and -not $voK1.olderDone -and $voL1.older -eq 'more' -and $voL1.count -eq 2 -and
+            $vo1.ok -and $vo1.added -eq 2 -and -not $vo1.done -and $vo1.count -eq 4 -and
+            @($voK2.entries).Count -eq 4 -and $voK2.olderToken -eq 'MadeUpPage3' -and
+            $vo2.ok -and $vo2.added -eq 1 -and $vo2.done -and $vo2.count -eq 5 -and $vo3.ok -and $vo3.done -and $vo3.added -eq 0 -and $voL3.older -eq 'none' -and
+            ($voIds -join ',') -eq 'Fixture0501,Fixture0502,Fixture0503,Fixture0504,Fixture0505' -and $voTitle1 -eq 'Made-up Long Video 2 (read again)' -and $voTitle2 -eq 'Made-up Long Video 2' -and
+            @($voK4.entries).Count -eq 2 -and $voK4.olderToken -eq 'MadeUpPage2' -and -not $voK4.olderDone -and
+            $voLog -notmatch [regex]::Escape($vKey)
+    }
     # Bug hunt 3 (Bragi). BH3-001: a list file that is there but unreadable is kept aside, reported and never saved over.
     $bSet = [pscustomobject]@{ DataRoot = (Join-Path $vSet.DataRoot 'bh3'); ConfigRoot = (Join-Path $vSet.ConfigRoot 'bh3') }
     New-Item -ItemType Directory -Force -Path $bSet.DataRoot, $bSet.ConfigRoot | Out-Null
@@ -1450,6 +1485,20 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vs3 = (Invoke-TestRequest -Path '/api/videos' -Headers $auth).Body | ConvertFrom-Json
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videos":"on"}')
     Test-Check 'videos settings (plan 58): the hourly checks switch takes on or off' { $vs1.Status -eq 200 -and $vs2.Status -eq 400 -and $vs3.checks -eq 'off' }
+    # (2026-12-18) Bragi's page size: 25 at first, 10, 25, 50 or 100 kept; anything else refused. The older-videos request.
+    $vps0 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.videosPageSize
+    $vps1 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videosPageSize":50}'
+    $vps2 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videosPageSize":7}'
+    $vps3 = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videosPageSize":"<b>"}'
+    $vps4 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.videosPageSize
+    [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"videosPageSize":25}')
+    $vaO1 = Invoke-TestRequest -Path '/api/videos/older' -Method 'POST' -Headers $auth -Body '{"id":"UCzzzzzzzzzzzzzzzzzzzz01"}'
+    $vaO2 = Invoke-TestRequest -Path '/api/videos/older' -Method 'POST' -Headers $auth -Body '{"id":"UCzzzzzzzzzzzzzzzzzzzz99"}'
+    $vaO3 = Invoke-TestRequest -Path '/api/videos/older' -Headers $auth
+    Test-Check 'videos settings (2026-12-18): the videos a page are 25 at first and take 10, 25, 50 or 100; the older-videos request answers for a followed channel (its list has no more) and refuses one not followed; GET is 405' {
+        $vps0 -eq 25 -and $vps1.Status -eq 200 -and $vps2.Status -eq 400 -and $vps3.Status -eq 400 -and $vps4 -eq 50 -and
+            $vaO1.Status -eq 200 -and ($vaO1.Body | ConvertFrom-Json).done -eq $true -and $vaO2.Status -eq 400 -and ($vaO2.Body | ConvertFrom-Json).problem -match 'not followed' -and $vaO3.Status -eq 405
+    }
     # Only the player page's HTML is asked for: no browser loads it, so YouTube's player never starts (no sound).
     $vv1 = Invoke-TestRequest -Path '/videoview?v=Fixture0001'
     $vv2 = Invoke-TestRequest -Path '/videoview?v=%22%3E%3Cscript%3E'
