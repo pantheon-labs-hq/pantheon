@@ -25,4 +25,21 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH5-09. Just after an account switch, a redraw still showing the old account's sessions asked for their places
+  // with the new account's key (from currentAccountMeta), got a 404 and said "Couldn't load the places".
+  T('a session\'s places are asked for with the account its sessions were read for', async () => {
+    const src = read('/js/main.js'), problems = [];
+    const at = src.indexOf('const playPlacesAsking = new Map();'), end = src.indexOf('\n}\n', src.indexOf('async function playPlacesOf(')) + 3;
+    const code = 'const playPlacesKept = new Map();\n' + src.slice(at, end) + '\nreturn playPlacesOf;';
+    const asked = [];
+    const api = path => { asked.push(path); return Promise.resolve({ activities: [] }); };
+    await new Function('api', 'currentAccountMeta', 'accountPlayKey', code)(api, () => ({ key: 'newmadeup' }), 'oldmadeup')({ startedAt: 5, readAt: 1 });
+    if (!/&key=oldmadeup$/.test(asked[0] || '')) problems.push('asked ' + asked[0]);
+    await new Function('api', 'currentAccountMeta', 'accountPlayKey', code)(api, () => ({ key: 'newmadeup' }), '')({ startedAt: 6, readAt: 1 });
+    if (/key=/.test(asked[1] || 'key=')) problems.push('every account\'s sessions asked with a key: ' + asked[1]);
+    if (!/accountPlayKey = metaNow \? metaNow\.key : '';/.test(src)) problems.push('the sessions\' account is not kept with them');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
