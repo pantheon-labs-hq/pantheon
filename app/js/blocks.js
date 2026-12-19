@@ -401,6 +401,16 @@ function modCard(mod, rank, opts) {
     const stop = () => { if (timer) { clearInterval(timer); timer = null; } body.scrollTop = 0; };
     const start = () => {
       if (timer) return;
+      // (a11y pass) With motion turned down the text does not crawl: it turns a page at a time, every 3 seconds.
+      if (typeof motionStill === 'function' && motionStill()) {
+        timer = setInterval(() => {
+          if (!body.isConnected) { stop(); return; }
+          const max = body.scrollHeight - body.clientHeight;
+          if (max <= 1) return;
+          body.scrollTop = body.scrollTop >= max ? 0 : Math.min(max, body.scrollTop + body.clientHeight);
+        }, 3000);
+        return;
+      }
       let pos = 0, hold = 24;   // 50 ms steps: wait 1.2 s, go down 12 px a second, wait 2 s at the end, start again
       timer = setInterval(() => {
         if (!body.isConnected) { stop(); return; }
@@ -416,7 +426,9 @@ function modCard(mod, rank, opts) {
   }
   inner.append(text);
   if (m.maxRank > 0) inner.append(cardPips(m.rank, m.maxRank, archon ? 'mc-pips-archon' : ''));
-  const label = m.name + (m.maxRank ? ', rank ' + m.rank + ' of ' + m.maxRank : '') + (m.drain ? ', ' + (m.drain.value < 0 ? 'adds ' + (-m.drain.value) + ' capacity' : 'drain ' + m.drain.value) : '');
+  // (a11y pass) how it fits its slot is said too: on the card it is the drain's colour only
+  const fitSaid = m.drain && m.drain.fit === 'match' ? ', polarity matches the slot' : m.drain && m.drain.fit === 'mismatch' ? ', polarity does not match the slot' : '';
+  const label = m.name + (m.maxRank ? ', rank ' + m.rank + ' of ' + m.maxRank : '') + (m.drain ? ', ' + (m.drain.value < 0 ? 'adds ' + (-m.drain.value) + ' capacity' : 'drain ' + m.drain.value) + fitSaid : '');
   const card = el('div', { class: 'modcard ' + (compact ? 'mc-compact' : 'mc-open') + ' mc-look-' + m.look + (full ? ' mc-full' : '') + (m.header ? ' mc-has-header' : ''), role: 'img', 'aria-label': label, style: '--mc-s:' + (width / 256).toFixed(4) }, inner);
   // (2026-12-19) no title on a compact card: every one that is pointed at grows into its open card (cardFloat)
   if (scrollText) { card.scrollText = scrollText; card.addEventListener('mouseenter', scrollText.start); card.addEventListener('mouseleave', scrollText.stop); }
@@ -552,14 +564,30 @@ function fittingsStrip(entry, kind, more) {
 // that draws itself again while a slot is open calls show() again with the new content: the overlay stays open and
 // the box in use keeps the keyboard.
 const slotOverlay = (() => {
-  let dlg = null, onClosed = null;
+  let dlg = null, onClosed = null, opener = null;
+  // (a11y pass) The slot that opened it gets the keyboard back when it closes: the page draws its grid again when a slot
+  // is picked and when it closes, so the button that had focus is gone and the browser put focus on the page's start
+  // (each mod picked by keyboard began again from the top). Found again by its slot ('data-slot', 'data-evo').
+  const openerOf = n => {
+    if (!n || !n.closest) return null;
+    const slot = n.closest('[data-slot]'), evo = n.closest('[data-evo]');
+    return { node: n, sel: slot ? '[data-slot="' + slot.dataset.slot + '"] button' : evo ? '[data-evo="' + evo.dataset.evo + '"]' : null };
+  };
+  const giveBack = was => {
+    // only while focus is lost (on the page's start): not when the player has gone on elsewhere
+    const at = document.activeElement;
+    if (!was || (at && at !== document.body && at.isConnected && !(dlg && dlg.contains(at)))) return;
+    const to = was.node.isConnected ? was.node : (was.sel ? document.querySelector(was.sel) : null);
+    if (to && typeof to.focus === 'function') to.focus({ preventScroll: true });
+  };
   const close = tell => {
     if (!dlg || !dlg.open) return;
-    const cb = onClosed;
-    onClosed = null;
+    const cb = onClosed, was = opener;
+    onClosed = null; opener = null;
     dlg.close();
     dlg.replaceChildren();
     if (tell && cb) cb();
+    giveBack(was);
   };
   const ensure = () => {
     if (dlg) return dlg;
@@ -576,6 +604,7 @@ const slotOverlay = (() => {
       const using = d.open && d.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
       // A card picker that is drawn again for the same slot stays where it was scrolled to, with what was typed in it.
       const before = d.open ? d.querySelector('.slot-picker') : null, kept = before && before.spState ? before.spState() : null;
+      if (!d.open) opener = openerOf(document.activeElement);
       onClosed = closed || null;
       d.replaceChildren(el('div', { class: 'slot-overlay-in' }, ...nodes));
       if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
@@ -985,7 +1014,9 @@ function buildGrid(b) {
     const cls = 'bg-slot bg-slot-' + key.replace(/\d+$/, '') + (filled ? '' : ' bg-empty') + (b.selected === key ? ' bg-selected' : '');
     // warnings: { slot key: words } (PantheonNeeds.audit): what is in the slot needs something this config lacks.
     const warn = filled ? (b.warnings || {})[key] : '';
-    const what = labelOf(key) + (filled ? ': ' + filled : ': empty') + (warn ? '. Warning: ' + warn : '');
+    // (a11y pass) a filled slot says what its card says (rank, drain, fit), not the mod's name alone
+    const faceCard = filled && face && face.nodeType === 1 ? (face.matches('.modcard') ? face : face.querySelector('.modcard')) : null;
+    const what = labelOf(key) + (filled ? ': ' + ((faceCard && faceCard.getAttribute('aria-label')) || filled) : ': empty') + (warn ? '. Warning: ' + warn : '');
     const card = b.onSlot ? el('button', { class: 'bg-face', type: 'button', 'aria-label': what, onclick: () => b.onSlot(key) }, face) : el('div', { class: 'bg-face' }, face);
     const below = Array.isArray(under) ? under : [under];
     const node = el('div', { class: cls + (warn ? ' bg-warned' : ''), 'data-slot': key }, card);

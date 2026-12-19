@@ -182,7 +182,7 @@ function openSettingsSection(tab, title) {
   show('settings');
   const h = [...document.querySelectorAll('#main h2')].find(x => x.textContent === title);
   if (!h) return;
-  h.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  h.scrollIntoView({ block: 'start', behavior: motionStill() ? 'auto' : 'smooth' });   // (a11y pass) no glide with motion turned down
   const box = h.closest('section') || h;
   box.classList.add('goto-flash');
   setTimeout(() => box.classList.remove('goto-flash'), 1800);
@@ -688,6 +688,8 @@ function formatLocal(ms) {
 // data arriving, or a button on it), what the player was doing is kept: the scroll position, the sections they opened
 // and the box they were typing in. What a page's settings and searches hold is the page's own state, drawn again from
 // it (Mímir's search is kept by swapping only its game-data section). Moving to another page starts it fresh.
+// What can take the keyboard's focus on a page (a11y pass: swapMain keeps it over a redraw).
+const FOCUSABLE_SEL = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 function swapMain(main, nodes, view) {
   nodes = pageNodes(nodes);   // (s54) an empty entry is left out, not written as the word "null"
   const same = main.dataset.view === view && main.childNodes.length > 0;
@@ -701,11 +703,24 @@ function swapMain(main, nodes, view) {
   const open = new Set(keyed(main, 'details', detKey).filter(([, d]) => d.open).map(([k]) => k));
   const active = document.activeElement && main.contains(document.activeElement) ? keyed(main, 'input, textarea', boxKey).find(([, n]) => n === document.activeElement) : null;
   const caret = active ? [active[1].selectionStart, active[1].selectionEnd] : null;
+  // (a11y pass) And a button, tab, toggle, link, summary or other control that had the keyboard's focus: matched by its
+  // name, or else by its place among the page's controls. Before, focus fell to the page's start at every redraw (a tab
+  // or toggle pressed, Kairos's minute, Home's refresh), and the next Tab began again from the top.
+  const had = !active && document.activeElement && document.activeElement !== main && main.contains(document.activeElement) ? document.activeElement : null;
+  const ctlKey = n => 'c:' + n.tagName + '|' + (n.getAttribute('role') || '') + '|' + (n.getAttribute('aria-label') || n.textContent || n.title || '').trim().slice(0, 80);
+  const ctls = root => [...root.querySelectorAll(FOCUSABLE_SEL)].filter(n => !n.closest('[hidden]'));
+  const hadKey = had ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === had) : null;
+  const hadAt = had ? ctls(main).indexOf(had) : -1;
   main.replaceChildren(...nodes);
   for (const [k, d] of keyed(main, 'details', detKey)) if (open.has(k) && !d.open) d.open = true;
   if (active) {
     const again = keyed(main, 'input, textarea', boxKey).find(([k]) => k === active[0]);
     if (again) { again[1].focus({ preventScroll: true }); try { if (caret[0] != null) again[1].setSelectionRange(caret[0], caret[1]); } catch (e) { /* a number box has no caret */ } }
+  } else if (had) {
+    const again = hadKey && keyed(main, FOCUSABLE_SEL, ctlKey).find(([k]) => k === hadKey[0]);
+    const list = again ? null : ctls(main);
+    const to = again ? again[1] : (hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null);
+    if (to) to.focus({ preventScroll: true });
   }
   window.scrollTo(0, y);
   requestAnimationFrame(() => { if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
@@ -734,20 +749,25 @@ function renderNav() {
   if (typeof pageContextFrontChanged === 'function') pageContextFrontChanged();
   const myth = name => (typeof mythText === 'function' ? mythText(name) : '');
   const tabs = document.getElementById('tabs');
+  // (a11y pass) The row and the panel are drawn anew: the button that had the keyboard's focus is given it back (a page
+  // opened from either left focus at the page's start).
+  const navFocus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav || null : null;
+  const navIn = navFocus ? (tabs.contains(document.activeElement) ? 'tabs' : 'side') : null;
   // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page
   // keeps its god's name as its title once it is open, and the name is in the button's tooltip.
   tabs.replaceChildren(...PantheonPages.row().map(m => el('button', {
-    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
+    class: 'tab tab-plain', type: 'button', 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
     onclick: () => show(m.id)
   }, m.menu || m.name)));
   const side = document.getElementById('sideNav');
   side.replaceChildren(...PantheonPages.GROUPS.map(g => el('div', { class: 'page-group', 'data-group': g.id },
     el('h2', { class: 'page-group-name' }, g.name),
     ...g.pages.map(m => el('button', {
-      class: 'side-item', type: 'button', 'data-page': m.id, 'aria-current': m.id === current ? 'page' : null,
+      class: 'side-item', type: 'button', 'data-page': m.id, 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null,
       onclick: () => { show(m.id); toggleMenu(false); }
     }, m.menu || m.name, el('span', { class: 'job' }, m.name + ' · ' + m.does))))));
   filterPages();
+  if (navFocus) { const back = (navIn === 'tabs' ? tabs : side).querySelector('[data-nav="' + navFocus + '"]'); if (back && !back.closest('[hidden]')) back.focus({ preventScroll: true }); }
 }
 
 // "Go to": only the pages the text finds are left in the panel, the best one marked as the one Enter opens.
@@ -1035,6 +1055,27 @@ function wireMenu() {
   const menu = document.getElementById('sideMenu'), box = document.getElementById('goTo'), button = document.getElementById('menuButton');
   const shown = () => [...menu.querySelectorAll('.side-item')].filter(i => !i.hidden && !i.closest('[hidden]'));
   button.addEventListener('click', () => toggleMenu());
+  // (a11y pass) The first Tab stop: past the header's buttons and tabs to the page (in the desktop layout, the window
+  // in front), so a keyboard user does not walk them on every page.
+  // (a11y pass) Every row of tabs is walked with Left, Right, Home and End, as screen readers announce for a tab ("use
+  // the arrow keys"): only the sub-tabs did. A row with keys of its own (the sub-tabs) handles them first.
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const tab = e.target && e.target.closest ? e.target.closest('[role="tab"]') : null; if (!tab) return;
+    const list = tab.closest('[role="tablist"]') || tab.parentElement; if (!list) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]')].filter(t => !t.disabled && !t.closest('[hidden]') && (t.closest('[role="tablist"]') || t.parentElement) === list);
+    const at = tabs.indexOf(tab), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined || tabs.length < 2) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.focus(); next.click();
+  });
+  document.getElementById('skipToPage').addEventListener('click', e => {
+    e.preventDefault();
+    const page = document.getElementById('main'); if (!page) return;
+    if (!page.hasAttribute('tabindex')) page.setAttribute('tabindex', '-1');
+    page.focus();
+  });
   document.getElementById('brandHome').addEventListener('click', () => { show('home'); toggleMenu(false); });
   box.addEventListener('input', filterPages);
   box.addEventListener('keydown', e => {
@@ -1060,6 +1101,8 @@ function wireMenu() {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggleMenu(true, true); }
   });
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) toggleMenu(false); });
+  // (a11y pass) and when Tab leaves it: it stayed over the page while the keyboard worked behind it
+  menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });
   window.addEventListener('resize', () => { if (!menu.hidden) placeMenu(); });
 }
 
@@ -1926,7 +1969,7 @@ function renderMuninn() {
   // Arsenal table by group.
   const groups = [...new Set(account.arsenal.map(a => a.group))];
   if (!groups.includes(muninnView.tab)) muninnView.tab = groups[0];
-  const tabs = el('div', { class: 'choice-row', role: 'tablist' }, ...groups.map(g => el('button', {
+  const tabs = el('div', { class: 'choice-row', role: 'tablist', 'aria-label': 'Kinds' }, ...groups.map(g => el('button', {
     class: 'btn ' + (g === muninnView.tab ? 'btn-main' : 'btn-secondary'), type: 'button', role: 'tab', 'aria-selected': String(g === muninnView.tab),
     onclick: () => { muninnView.tab = g; show('muninn'); } }, g + ' (' + account.arsenal.filter(a => a.group === g).length + ')')));
   const filter = el('input', { class: 'field', type: 'search', placeholder: 'Filter by name', value: muninnView.filter, 'aria-label': 'Filter arsenal' });
@@ -2157,7 +2200,7 @@ function nornsTabs() {
       // The glance list: one row a read, a bar for how much came in and went out (against the busiest read shown).
       const busiest = Math.max(1, ...shown.map(p => p.gained.length + p.lost.length));
       glanceWrap.replaceChildren(...shown.filter(p => !p.read.first).map(p => el('li', {}, el('button', { class: 'tl-jump', type: 'button', 'aria-description': 'Go to this read',
-        onclick: () => { const card = document.getElementById('norns-read-' + p.read.at); if (card) { card.scrollIntoView({ block: 'start', behavior: 'smooth' }); card.focus({ preventScroll: true }); } } },
+        onclick: () => { const card = document.getElementById('norns-read-' + p.read.at); if (card) { card.scrollIntoView({ block: 'start', behavior: motionStill() ? 'auto' : 'smooth' }); card.focus({ preventScroll: true }); } } },
         el('span', { class: 'tl-when' }, formatLocal(p.read.at)),
         el('span', { class: 'tl-bar', role: 'img', 'aria-label': p.gained.length + ' kinds of thing gained, ' + p.lost.length + ' spent or used up' },
           el('i', { class: 'tl-gain', style: 'width:' + (100 * p.gained.length / busiest).toFixed(1) + '%' }), el('i', { class: 'tl-loss', style: 'width:' + (100 * p.lost.length / busiest).toFixed(1) + '%' })),
@@ -3164,7 +3207,8 @@ function renderAbilities(frame) {
       if (rule && (res.conditions.length || (a.subsumable && rule.helminthNotes))) {
         const line = el('p', {}, res.conditions.length ? 'Work it out for: ' : 'Show it ');
         for (const c of res.conditions) {
-          const i = el('input', { type: 'number', min: String(c.min), max: String(c.max), step: String(c.step || 1), value: String(c.value), style: 'width:5em' });
+          // (a11y pass) each box named (a screen reader said "spin button" and nothing else)
+          const i = el('input', { type: 'number', min: String(c.min), max: String(c.max), step: String(c.step || 1), value: String(c.value), style: 'width:5em', 'aria-label': a.name + ': ' + c.label + (c.unit ? ' (' + c.unit.trim() + ')' : '') });
           i.addEventListener('change', () => { (abilityConditions[a.name] = abilityConditions[a.name] || {})[c.key] = i.value; draw(); });
           line.append(' ' + c.label + ' ', i, c.unit ? c.unit : '', ' ·');
         }
@@ -3236,12 +3280,12 @@ function renderAbilities(frame) {
   };
   const statBoxes = {};
   const inputs = el('p', {}, 'Rank ', (() => {
-    const s = el('select', {});
+    const s = el('select', { 'aria-label': 'Ability rank' });   // (a11y pass) named, as the boxes below
     for (let r = 0; r < rankTop; r++) { const o = el('option', { value: String(r) }, String(r)); if (r === abilityInputs[rankKey]) o.selected = true; s.append(o); }
     s.addEventListener('change', () => { abilityInputs[rankKey] = Number(s.value); draw(); });
     return s;
   })(), ...(scales ? ['strength', 'duration', 'range', 'efficiency'].flatMap(k => {
-    const i = el('input', { type: 'number', step: '1', value: String(abilityInputs[sk(k)]), style: 'width:5em' });
+    const i = el('input', { type: 'number', step: '1', value: String(abilityInputs[sk(k)]), style: 'width:5em', 'aria-label': (railjack ? 'Battle ' + STAT_LABEL[k].toLowerCase() : STAT_LABEL[k]) + ' (%)' });
     statBoxes[k] = i;
     i.addEventListener('input', () => { const v = Number(i.value); if (Number.isFinite(v)) { abilityInputs[sk(k)] = v; draw(); } });
     return [' · ' + (railjack ? 'battle ' : '') + STAT_LABEL[k] + ' ', i, '%'];
@@ -3255,7 +3299,7 @@ function renderAbilities(frame) {
     const intr = account && account.summary && Array.isArray(account.summary.intrinsics) ? account.summary.intrinsics.find(x => x.name === 'Railjack Tactical') : null;
     const tactical = intr ? intr.rank : null;
     const pick = abilityInputs.railReactor || (abilityInputs.railReactor = { mark: 'Mk III', house: 'Zetki', roll: 1, applied: false });
-    const sel = (opts, cur, set) => { const x = el('select', {}); for (const o of opts) { const op = el('option', { value: o }, o); if (o === cur) op.selected = true; x.append(op); } x.addEventListener('change', () => set(x.value)); return x; };
+    const sel = (opts, cur, set, name) => { const x = el('select', { 'aria-label': name }); for (const o of opts) { const op = el('option', { value: o }, o); if (o === cur) op.selected = true; x.append(op); } x.addEventListener('change', () => set(x.value)); return x; };
     const ROLLS = { 'low end': 0, 'middle': 0.5, 'high end': 1 };
     // The reactor fitted on the account's Railjack, with its own rolls (PantheonAccount.railjack, session s31).
     const fitted = account && account.summary && account.summary.railjack ? account.summary.railjack.fitted : null;
@@ -3276,9 +3320,9 @@ function renderAbilities(frame) {
       draw();
     };
     const houses = () => Object.keys(R[pick.mark] || {});
-    const houseSel = sel(houses(), pick.house, v => { pick.house = v; });
-    const markSel = sel(Object.keys(R), pick.mark, v => { pick.mark = v; houseSel.replaceChildren(...houses().map(h => el('option', { value: h }, h))); pick.house = houses()[0]; });
-    const rollSel = sel(Object.keys(ROLLS), Object.keys(ROLLS).find(k => ROLLS[k] === pick.roll) || 'high end', v => { pick.roll = ROLLS[v]; });
+    const houseSel = sel(houses(), pick.house, v => { pick.house = v; }, 'Reactor house');
+    const markSel = sel(Object.keys(R), pick.mark, v => { pick.mark = v; houseSel.replaceChildren(...houses().map(h => el('option', { value: h }, h))); pick.house = houses()[0]; }, 'Reactor mark');
+    const rollSel = sel(Object.keys(ROLLS), Object.keys(ROLLS).find(k => ROLLS[k] === pick.roll) || 'high end', v => { pick.roll = ROLLS[v]; }, 'Where the reactor\'s rolls sit');
     const use = el('button', { class: 'btn btn-secondary', type: 'button', onclick: apply }, 'Use this reactor');
     const spanText = () => { const r = R[pick.mark] && R[pick.mark][pick.house]; return r ? 'This reactor rolls ' + ['strength', 'duration', 'range'].map(k => STAT_LABEL[k] + ' +' + r[k][0] + (r[k][1] !== r[k][0] ? '–' + r[k][1] : '') + '%').join(', ') + '.' : ''; };
     const spanEl = el('span', { class: 'dim' }, ' ' + spanText());
@@ -3380,16 +3424,16 @@ function renderAbilities(frame) {
           fr ? el('p', { class: 'dim' }, 'Health, shields, armour, energy and sprint speed: the rank-30 number × (1 + every percentage from mods and invigorations, added together), then flat bonuses. Azure Archon shards add +150 health, shields or armour, or +50 energy (Tauforged ×1.5), after everything else. The +1000 health and +1000 armour invigorations work the same way. A Warframe with no shields or no energy gets nothing from bonuses to them. Source: the WARFRAME Wiki\'s Vitality, Shield, Armor, Energy Capacity, Archon Shard and Helminth pages.') : null,          res.unread.length ? el('p', { class: 'dim' }, 'Not counted (not a plain bonus): ' + res.unread.map(u => u.name + ' (' + u.text.replace(/\s+/g, ' ') + ')').join('; ') + '.') : null),
         kitSynergySection(frame, res, mods, c.b.helminth, abilityInputs[rankKey]));
     };
-    const pickSel = (opts, cur, set) => {
-      const s = el('select', {});
+    const pickSel = (opts, cur, set, name) => {
+      const s = el('select', { 'aria-label': name });
       for (const [v, label] of opts) { const o = el('option', { value: v }, label); if (v === cur) o.selected = true; s.append(o); }
       s.addEventListener('change', () => { set(s.value); show(); });
       return s;
     };
-    const offense = pickSel([['', 'none or another buff'], ['strength', '+200% Strength'], ['duration', '+100% Duration'], ['range', '+100% Range']], pickB.offense, v => { pickB.offense = v; });
+    const offense = pickSel([['', 'none or another buff'], ['strength', '+200% Strength'], ['duration', '+100% Duration'], ['range', '+100% Range']], pickB.offense, v => { pickB.offense = v; }, 'Offense invigoration');
     const utility = pickSel([['', 'none or another buff'], ['efficiency', '+75% Efficiency'], ['health', '+1000 Health'], ['armor', '+1000 Armour'], ['energy', '+200% Energy Max'],
-      ['sprint', '+75% Sprint Speed'], ['healthRegen', '+25 health a second'], ['energyRegen', '+2 energy a second']], pickB.utility, v => { pickB.utility = v; });
-    const sel = el('select', {});
+      ['sprint', '+75% Sprint Speed'], ['healthRegen', '+25 health a second'], ['energyRegen', '+2 energy a second']], pickB.utility, v => { pickB.utility = v; }, 'Utility invigoration');
+    const sel = el('select', { 'aria-label': 'Build' });
     choices.forEach((x, i) => { const o = el('option', { value: String(i) }, x.label); if (i === pickB.i) o.selected = true; sel.append(o); });
     sel.addEventListener('change', () => {
       pickB.i = Number(sel.value); pickB.use = {};

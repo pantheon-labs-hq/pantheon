@@ -560,11 +560,7 @@ function videosListParts() {
     pg.pages > 1 ? videosPager(pg, go, shortsOnly ? 'Shorts' : 'All videos', 'bottom', shortsOnly ? 'Shorts' : 'Videos') : null];
 }
 // 'smooth' unless the player asked for less motion (Pantheon's setting, or the system's).
-function videosMotion() {
-  const m = document.documentElement.dataset.motion;
-  const sys = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return m === 'off' || m === 'reduced' || ((!m || m === 'auto') && sys) ? 'auto' : 'smooth';
-}
+function videosMotion() { return motionStill() ? 'auto' : 'smooth'; }
 
 // ---------- Pages (2026-12-18) ----------
 // The player's page size (Settings: videosPageSize), 25 at first.

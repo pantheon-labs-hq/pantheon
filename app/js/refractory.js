@@ -379,7 +379,7 @@ function drRecords(stage, redraw) {
       el('b', {}, 'RECALL: ' + t.id.toUpperCase()),
       el('span', {}, t.runs ? t.runs + (t.runs === 1 ? ' run' : ' runs') + ', ' + t.done + ' completed' + (t.steelPath ? ', ' + t.steelPath + ' on the Steel Path' : '') : 'Not run yet'),
       t.last ? el('span', { class: 'dim' }, 'Last: ' + new Date(t.last).toLocaleString()) : null))),
-    el('div', { class: 'dr-rec-tabs', role: 'tablist' }, ...DR_REC_TABS.map(([id, label]) => el('button', { class: 'dr-rec-tab' + (tab === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { s.recordsTab = id; redraw(); } }, label))),
+    el('div', { class: 'dr-rec-tabs', role: 'tablist', 'aria-label': 'Records' }, ...DR_REC_TABS.map(([id, label]) => el('button', { class: 'dr-rec-tab' + (tab === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { s.recordsTab = id; redraw(); } }, label))),
     el('div', { class: 'dr-rec-bar' },
       el('span', { class: 'dr-rec-label' }, 'RECALL'), chip(!only, 'ALL', () => { s.recordsOf = null; }), ...R.RECALLS.map(r => chip(only === r.id, r.id.toUpperCase(), () => { s.recordsOf = r.id; })),
       tab === 'loadouts' ? el('span', { class: 'dr-rec-label' }, 'BY') : el('span', { class: 'dr-rec-label' }, 'GROUP BY'),

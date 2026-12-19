@@ -576,7 +576,11 @@ function ghRemoveDialog(stage, sh, rm) {
   const B = PantheonBlocks, back = document.activeElement;
   const close = () => { shade.remove(); if (back && back.focus) back.focus(); };
   const yes = el('button', { class: 'gh-dlg-btn', type: 'button', onclick: close }, 'YES'), no = el('button', { class: 'gh-dlg-btn', type: 'button', onclick: close }, 'NO');
-  const shade = el('div', { class: 'gh-shade', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Remove ' + B.shardName(sh), onkeydown: e => { if (e.key === 'Escape') close(); }, onclick: e => { if (e.target === shade) close(); } },
+  const shade = el('div', { class: 'gh-shade', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Remove ' + B.shardName(sh), onkeydown: e => {
+      if (e.key === 'Escape') close();
+      // (a11y pass) a modal keeps the keyboard: Tab goes round its two buttons, not out to the page behind the shade
+      else if (e.key === 'Tab') { const btns = [yes, no], at = btns.indexOf(document.activeElement); e.preventDefault(); btns[(at + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus(); }
+    }, onclick: e => { if (e.target === shade) close(); } },
     ghPos(ghSvg('<svg viewBox="0 0 1920 120" width="1920" height="120"><g fill="none" stroke="#e09a1a" stroke-opacity=".7" stroke-width="1.5">' +
       '<path d="M0 40 H560 C600 40 610 80 650 80 H662 M0 80 H560 C600 80 610 40 650 40 H662 M1258 40 H1270 C1310 40 1320 80 1360 80 H1920 M1258 80 H1270 C1310 80 1320 40 1360 40 H1920"/></g>' +
       '<g fill="#e09a1a"><circle cx="662" cy="40" r="3"/><circle cx="662" cy="80" r="3"/><circle cx="1258" cy="40" r="3"/><circle cx="1258" cy="80" r="3"/></g></svg>', 'gh-dlg-lines'), 0, 470, 1920, 120),

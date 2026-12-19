@@ -55,12 +55,13 @@ function expectedDraw(box) {
       acts));
   }
   // The form for a new entry.
-  const f = { update: el('input', { type: 'text', maxlength: '60', placeholder: 'Update (e.g. the next update\'s name)' }),
-    text: el('input', { type: 'text', maxlength: '300', placeholder: 'What is expected to change' }),
-    kind: el('select', {}, ...Object.keys(E.KINDS).map(k => el('option', { value: k }, E.KINDS[k]))),
-    source: el('input', { type: 'text', maxlength: '200', placeholder: 'Where it was said (a devstream, a news post)' }),
-    url: el('input', { type: 'url', maxlength: '300', placeholder: 'Link (optional)' }),
-    look: el('input', { type: 'text', maxlength: '80', placeholder: 'A name to look for in the game data (optional)' }) };
+  // (a11y pass) each named for a screen reader (a placeholder is gone once something is typed; the kind had no name)
+  const f = { update: el('input', { type: 'text', maxlength: '60', placeholder: 'Update (e.g. the next update\'s name)', 'aria-label': 'Update' }),
+    text: el('input', { type: 'text', maxlength: '300', placeholder: 'What is expected to change', 'aria-label': 'What is expected to change' }),
+    kind: el('select', { 'aria-label': 'Kind of change' }, ...Object.keys(E.KINDS).map(k => el('option', { value: k }, E.KINDS[k]))),
+    source: el('input', { type: 'text', maxlength: '200', placeholder: 'Where it was said (a devstream, a news post)', 'aria-label': 'Where it was said' }),
+    url: el('input', { type: 'url', maxlength: '300', placeholder: 'Link (optional)', 'aria-label': 'Link (optional)' }),
+    look: el('input', { type: 'text', maxlength: '80', placeholder: 'A name to look for in the game data (optional)', 'aria-label': 'A name to look for in the game data (optional)' }) };
   f.kind.value = 'other';
   const add = el('button', { class: 'btn btn-secondary', type: 'submit' }, 'Add');
   const form = el('form', { class: 'expected-form' }, f.update, f.text, f.kind, f.source, f.url, f.look, add);

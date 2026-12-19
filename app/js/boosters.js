@@ -145,16 +145,15 @@ function boosterDraw() {
 // The face's turn (see boosterDraw): every 4.8 seconds the next notice, unless motion is turned down (Settings, or the
 // system's reduced motion while Pantheon's setting is "auto"), when the first one stays.
 const BOOSTER_TURN_MS = 4800;
-function boosterStill() {
-  const m = document.documentElement.dataset.motion || 'auto';
-  return m === 'reduced' || m === 'off' || (m === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
+function boosterStill() { return motionStill(); }
 function boosterCycle(count) {
   clearInterval(boosterState.turn); boosterState.turn = null;
   if (count < 2 || boosterStill()) return;
   boosterState.turn = setInterval(() => {
     const spot = document.getElementById('boosterSpot'), all = spot ? [...spot.querySelectorAll('.booster-layer')] : [];
     if (all.length < 2) { clearInterval(boosterState.turn); boosterState.turn = null; return; }
+    // (a11y pass) motion turned down while it turns: it stops on the one in front (it waited for the next redraw)
+    if (boosterStill()) { clearInterval(boosterState.turn); boosterState.turn = null; return; }
     boosterState.cycleAt = (boosterState.cycleAt + 1) % all.length;
     all.forEach((l, i) => l.classList.toggle('on', i === boosterState.cycleAt));
   }, BOOSTER_TURN_MS);
