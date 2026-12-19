@@ -1541,7 +1541,7 @@ function accountBar() {
   if (eeOn && lastSession) eeLine += ' Last session: ' + formatLocal(lastSession.startedAt) + ', ' + (lastSession.missions || []).length + ((lastSession.missions || []).length === 1 ? ' mission' : ' missions') + ', ' + (lastSession.trades || []).length + ((lastSession.trades || []).length === 1 ? ' trade.' : ' trades.');
   const eeFailed = eeOn && play.lastResult && play.lastResult.ok === false;
   if (eeFailed) eeLine += ' The last read didn\'t work.';
-  const eeRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'The game\'s log is EE.log, read only.' + (eeFailed ? ' Details: ' + play.lastResult.problem : '') }, eeLine),
+  const eeRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'The game\'s log is EE.log, read only.', title: eeFailed ? 'Details: ' + play.lastResult.problem : null }, eeLine),
     el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => saveSettings({ eelog: eeOn ? 'off' : 'on' }).then(refreshAccounts) }, eeOn ? 'Turn mission tracking off' : 'Turn mission tracking on'));
   if (eeOn) eeRow.append(el('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => { await api('/api/eelog/read', { method: 'POST' }).catch(() => {}); setTimeout(refreshAccounts, 2500); } }, 'Read the log now'));
 
@@ -1563,7 +1563,7 @@ function accountBar() {
       await fetch('/api/account/rename', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: meta.key, name }) });
       refreshAccounts();
     } }, 'Rename');
-    parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { title: formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
+    parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
   }
   return el('section', { class: 'card' }, ...parts);
 }
@@ -1756,7 +1756,7 @@ function renderMuninn() {
   const bp = accountBaseline && accountBaseline.platinum;
   const platNow = bp && bp.source === 'eelog' ? Number(bp.value) : s.platinum;
   const fresh = accountBaseline && accountBaseline.freshness;
-  if (fresh && fresh.stale) tab.overview.push(el('p', { class: 'dim', title: 'The game pulled your inventory from Digital Extremes at ' + formatLocal(fresh.gameRefreshedAt) + ', after AlecaFrame\'s last read (' + formatLocal(fresh.inventoryAt) + '). AlecaFrame writes its file again at login or a loading screen.' }, 'Counts may be a little behind. They update at your next loading screen.'));
+  if (fresh && fresh.stale) tab.overview.push(el('p', { class: 'dim', 'aria-description': 'The game pulled your inventory from Digital Extremes at ' + formatLocal(fresh.gameRefreshedAt) + ', after AlecaFrame\'s last read (' + formatLocal(fresh.inventoryAt) + '). AlecaFrame writes its file again at login or a loading screen.' }, 'Counts may be a little behind. They update at your next loading screen.'));
   // (Redesign, s57) The overview as pictures: Mastery Rank large with how much of the arsenal is mastered as a ring,
   // the currencies as figures, the Helminth's Override as a ring, the Focus schools as bars, and each arsenal group
   // as a bar of mastered against not yet mastered. The words of the old cards stay as notes.
@@ -1831,10 +1831,10 @@ function renderMuninn() {
         const details = detailsOf(a), frameLike = /^(Warframes|Archwing|Necramech|Companion)$/.test(a.group);
         const marks = [];
         if (boosted(a)) marks.push(typeof coreItem === 'function' ? coreItem(frameLike ? 'reactor' : 'catalyst', 's', frameLike ? 'Orokin Reactor fitted' : 'Orokin Catalyst fitted') : null);
-        if (a.forma) marks.push(el('span', { class: 'ars-mark', title: a.forma + ' Forma used' }, typeof coreItem === 'function' ? coreItem('forma', 's', '') : null, '\u00d7' + a.forma));
+        if (a.forma) marks.push(el('span', { class: 'ars-mark', 'aria-description': a.forma + ' Forma used' }, typeof coreItem === 'function' ? coreItem('forma', 's', '') : null, '\u00d7' + a.forma));
         if (a.shards.length) marks.push(el('span', { class: 'ars-mark', }, a.shards.length + ' shards'));
         if (a.incarnonRank != null) marks.push(el('span', { class: 'ars-mark' }, 'Incarnon'));
-        return el('div', { class: 'ars-tile' + (a.mastered ? '' : ' ars-new'), role: 'listitem', title: details.join(' \u00b7 ') },
+        return el('div', { class: 'ars-tile' + (a.mastered ? '' : ' ars-new'), role: 'listitem', 'aria-description': details.join(' \u00b7 ') },
           itemPicture(a.picture || a.type, 'm', ''),
           el('div', { class: 'ars-name' }, a.name), a.customName ? el('div', { class: 'ars-custom dim' }, '\u201c' + a.customName + '\u201d') : null,
           el('div', { class: 'ars-meta dim', title: logTip(a) }, 'Rank ' + a.rank + (a.xpFromLog > 0 ? ' \u00b7 from the game\'s log' : '') + (a.mastered ? '' : ' \u00b7 not mastered')),

@@ -567,7 +567,7 @@ try {
     Test-Check 'a shop ware tile is named by the ware and its tip keeps its lines apart (not "?Critical Precision20 Nightwave Creds+ List")' {
         $eb = Get-Content (Join-Path $repoRoot 'app\js\ebisu.js') -Raw
         -not $eb.Contains("tip = [w.name];") -and $eb.Contains("tip.push('Price: ' + S.priceText(t.prices))") -and
-        $eb.Contains("role: 'group', 'aria-label': String(w.name), title: tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n')")
+        $eb.Contains("role: 'group', 'aria-label': String(w.name), 'aria-description': tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n')")
     }
     # (s59) A faction's daily standing limit is read from the saved inventory, which keeps only the helper's listed
     # fields: every "daily" in the standing table must be one of them (the Tau pair was missing on 2026-12-10).
