@@ -3184,7 +3184,8 @@ function renderAbilities(frame) {
       if (rule && (res.conditions.length || (a.subsumable && rule.helminthNotes))) {
         const line = el('p', {}, res.conditions.length ? 'Work it out for: ' : 'Show it ');
         for (const c of res.conditions) {
-          const i = el('input', { type: 'number', min: String(c.min), max: String(c.max), step: String(c.step || 1), value: String(c.value), style: 'width:5em' });
+          // (a11y pass) each box named (a screen reader said "spin button" and nothing else)
+          const i = el('input', { type: 'number', min: String(c.min), max: String(c.max), step: String(c.step || 1), value: String(c.value), style: 'width:5em', 'aria-label': a.name + ': ' + c.label + (c.unit ? ' (' + c.unit.trim() + ')' : '') });
           i.addEventListener('change', () => { (abilityConditions[a.name] = abilityConditions[a.name] || {})[c.key] = i.value; draw(); });
           line.append(' ' + c.label + ' ', i, c.unit ? c.unit : '', ' ·');
         }
@@ -3256,12 +3257,12 @@ function renderAbilities(frame) {
   };
   const statBoxes = {};
   const inputs = el('p', {}, 'Rank ', (() => {
-    const s = el('select', {});
+    const s = el('select', { 'aria-label': 'Ability rank' });   // (a11y pass) named, as the boxes below
     for (let r = 0; r < rankTop; r++) { const o = el('option', { value: String(r) }, String(r)); if (r === abilityInputs[rankKey]) o.selected = true; s.append(o); }
     s.addEventListener('change', () => { abilityInputs[rankKey] = Number(s.value); draw(); });
     return s;
   })(), ...(scales ? ['strength', 'duration', 'range', 'efficiency'].flatMap(k => {
-    const i = el('input', { type: 'number', step: '1', value: String(abilityInputs[sk(k)]), style: 'width:5em' });
+    const i = el('input', { type: 'number', step: '1', value: String(abilityInputs[sk(k)]), style: 'width:5em', 'aria-label': (railjack ? 'Battle ' + STAT_LABEL[k].toLowerCase() : STAT_LABEL[k]) + ' (%)' });
     statBoxes[k] = i;
     i.addEventListener('input', () => { const v = Number(i.value); if (Number.isFinite(v)) { abilityInputs[sk(k)] = v; draw(); } });
     return [' · ' + (railjack ? 'battle ' : '') + STAT_LABEL[k] + ' ', i, '%'];
@@ -3275,7 +3276,7 @@ function renderAbilities(frame) {
     const intr = account && account.summary && Array.isArray(account.summary.intrinsics) ? account.summary.intrinsics.find(x => x.name === 'Railjack Tactical') : null;
     const tactical = intr ? intr.rank : null;
     const pick = abilityInputs.railReactor || (abilityInputs.railReactor = { mark: 'Mk III', house: 'Zetki', roll: 1, applied: false });
-    const sel = (opts, cur, set) => { const x = el('select', {}); for (const o of opts) { const op = el('option', { value: o }, o); if (o === cur) op.selected = true; x.append(op); } x.addEventListener('change', () => set(x.value)); return x; };
+    const sel = (opts, cur, set, name) => { const x = el('select', { 'aria-label': name }); for (const o of opts) { const op = el('option', { value: o }, o); if (o === cur) op.selected = true; x.append(op); } x.addEventListener('change', () => set(x.value)); return x; };
     const ROLLS = { 'low end': 0, 'middle': 0.5, 'high end': 1 };
     // The reactor fitted on the account's Railjack, with its own rolls (PantheonAccount.railjack, session s31).
     const fitted = account && account.summary && account.summary.railjack ? account.summary.railjack.fitted : null;
@@ -3296,9 +3297,9 @@ function renderAbilities(frame) {
       draw();
     };
     const houses = () => Object.keys(R[pick.mark] || {});
-    const houseSel = sel(houses(), pick.house, v => { pick.house = v; });
-    const markSel = sel(Object.keys(R), pick.mark, v => { pick.mark = v; houseSel.replaceChildren(...houses().map(h => el('option', { value: h }, h))); pick.house = houses()[0]; });
-    const rollSel = sel(Object.keys(ROLLS), Object.keys(ROLLS).find(k => ROLLS[k] === pick.roll) || 'high end', v => { pick.roll = ROLLS[v]; });
+    const houseSel = sel(houses(), pick.house, v => { pick.house = v; }, 'Reactor house');
+    const markSel = sel(Object.keys(R), pick.mark, v => { pick.mark = v; houseSel.replaceChildren(...houses().map(h => el('option', { value: h }, h))); pick.house = houses()[0]; }, 'Reactor mark');
+    const rollSel = sel(Object.keys(ROLLS), Object.keys(ROLLS).find(k => ROLLS[k] === pick.roll) || 'high end', v => { pick.roll = ROLLS[v]; }, 'Where the reactor\'s rolls sit');
     const use = el('button', { class: 'btn btn-secondary', type: 'button', onclick: apply }, 'Use this reactor');
     const spanText = () => { const r = R[pick.mark] && R[pick.mark][pick.house]; return r ? 'This reactor rolls ' + ['strength', 'duration', 'range'].map(k => STAT_LABEL[k] + ' +' + r[k][0] + (r[k][1] !== r[k][0] ? '–' + r[k][1] : '') + '%').join(', ') + '.' : ''; };
     const spanEl = el('span', { class: 'dim' }, ' ' + spanText());
@@ -3400,16 +3401,16 @@ function renderAbilities(frame) {
           fr ? el('p', { class: 'dim' }, 'Health, shields, armour, energy and sprint speed: the rank-30 number × (1 + every percentage from mods and invigorations, added together), then flat bonuses. Azure Archon shards add +150 health, shields or armour, or +50 energy (Tauforged ×1.5), after everything else. The +1000 health and +1000 armour invigorations work the same way. A Warframe with no shields or no energy gets nothing from bonuses to them. Source: the WARFRAME Wiki\'s Vitality, Shield, Armor, Energy Capacity, Archon Shard and Helminth pages.') : null,          res.unread.length ? el('p', { class: 'dim' }, 'Not counted (not a plain bonus): ' + res.unread.map(u => u.name + ' (' + u.text.replace(/\s+/g, ' ') + ')').join('; ') + '.') : null),
         kitSynergySection(frame, res, mods, c.b.helminth, abilityInputs[rankKey]));
     };
-    const pickSel = (opts, cur, set) => {
-      const s = el('select', {});
+    const pickSel = (opts, cur, set, name) => {
+      const s = el('select', { 'aria-label': name });
       for (const [v, label] of opts) { const o = el('option', { value: v }, label); if (v === cur) o.selected = true; s.append(o); }
       s.addEventListener('change', () => { set(s.value); show(); });
       return s;
     };
-    const offense = pickSel([['', 'none or another buff'], ['strength', '+200% Strength'], ['duration', '+100% Duration'], ['range', '+100% Range']], pickB.offense, v => { pickB.offense = v; });
+    const offense = pickSel([['', 'none or another buff'], ['strength', '+200% Strength'], ['duration', '+100% Duration'], ['range', '+100% Range']], pickB.offense, v => { pickB.offense = v; }, 'Offense invigoration');
     const utility = pickSel([['', 'none or another buff'], ['efficiency', '+75% Efficiency'], ['health', '+1000 Health'], ['armor', '+1000 Armour'], ['energy', '+200% Energy Max'],
-      ['sprint', '+75% Sprint Speed'], ['healthRegen', '+25 health a second'], ['energyRegen', '+2 energy a second']], pickB.utility, v => { pickB.utility = v; });
-    const sel = el('select', {});
+      ['sprint', '+75% Sprint Speed'], ['healthRegen', '+25 health a second'], ['energyRegen', '+2 energy a second']], pickB.utility, v => { pickB.utility = v; }, 'Utility invigoration');
+    const sel = el('select', { 'aria-label': 'Build' });
     choices.forEach((x, i) => { const o = el('option', { value: String(i) }, x.label); if (i === pickB.i) o.selected = true; sel.append(o); });
     sel.addEventListener('change', () => {
       pickB.i = Number(sel.value); pickB.use = {};

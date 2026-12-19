@@ -1358,22 +1358,22 @@ function plannerSection() {
     const n = (val, set, attrs) => { const i = el('input', Object.assign({ class: 'field', type: 'number', step: '0.1', value: String(val), style: 'width:5em' }, attrs || {})); i.addEventListener('change', () => { set(Number(i.value)); plannerStore.set('scoring', sc); planner.results = null; plannerRedraw(); }); return i; };
     const on = (k) => { const cb = el('input', { type: 'checkbox' }); cb.checked = sc.measures[k].on !== false; cb.addEventListener('change', () => { sc.measures[k].on = cb.checked; plannerStore.set('scoring', sc); planner.results = null; plannerRedraw(); }); return cb; };
     scoringBox.append(
-      el('p', {}, 'Halvings from the best to a score of 0: ', n(sc.doublings, v => { sc.doublings = Math.max(1, v || 6); }, { step: '1', min: '1' }),
-        ' · Fit a change to a "prefer not to change" slot costs: ', n(sc.changeCost != null ? sc.changeCost : 0.5, v => { sc.changeCost = Math.max(0, v || 0); })),
+      el('p', {}, 'Halvings from the best to a score of 0: ', n(sc.doublings, v => { sc.doublings = Math.max(1, v || 6); }, { step: '1', min: '1', 'aria-label': 'Halvings from the best to a score of 0' }),
+        ' · Fit a change to a "prefer not to change" slot costs: ', n(sc.changeCost != null ? sc.changeCost : 0.5, v => { sc.changeCost = Math.max(0, v || 0); }, { 'aria-label': 'Cost of a change to a "prefer not to change" slot' })),
       el('p', {}, el('label', {}, on('weaponDamage'), ' Weapon power: damage per second against the target'), el('br', {}),
         el('label', {}, on('ccProcs'), ' Crowd control: crowd-control statuses per second'), el('br', {}),
         el('label', {}, on('protectProcs'), ' Survival: statuses per second that lower enemy damage')),
-      el('p', {}, 'Counted up to: crowd control ', n(sc.caps ? sc.caps.crowdControl : 0, v => { sc.caps = sc.caps || {}; sc.caps.crowdControl = Math.max(0, v || 0); }, { step: '1' }),
-        ' statuses a second, survival ', n(sc.caps ? sc.caps.survival : 0, v => { sc.caps = sc.caps || {}; sc.caps.survival = Math.max(0, v || 0); }, { step: '1' }), ' (0 = no ceiling)'),
-      el('p', {}, 'Crowd control per status: ', ...Object.keys(sc.ccWeights).map(t => el('span', {}, t + ' ', n(sc.ccWeights[t], v => { sc.ccWeights[t] = Math.max(0, v || 0); }), ' '))),
-      el('p', {}, 'Survival per status: ', ...Object.keys(sc.survivalWeights).map(t => el('span', {}, t + ' ', n(sc.survivalWeights[t], v => { sc.survivalWeights[t] = Math.max(0, v || 0); }), ' '))),
+      el('p', {}, 'Counted up to: crowd control ', n(sc.caps ? sc.caps.crowdControl : 0, v => { sc.caps = sc.caps || {}; sc.caps.crowdControl = Math.max(0, v || 0); }, { step: '1', 'aria-label': 'Crowd control counted up to (statuses a second)' }),
+        ' statuses a second, survival ', n(sc.caps ? sc.caps.survival : 0, v => { sc.caps = sc.caps || {}; sc.caps.survival = Math.max(0, v || 0); }, { step: '1', 'aria-label': 'Survival counted up to (statuses a second)' }), ' (0 = no ceiling)'),
+      el('p', {}, 'Crowd control per status: ', ...Object.keys(sc.ccWeights).map(t => el('span', {}, t + ' ', n(sc.ccWeights[t], v => { sc.ccWeights[t] = Math.max(0, v || 0); }, { 'aria-label': 'Crowd control weight: ' + t }), ' '))),
+      el('p', {}, 'Survival per status: ', ...Object.keys(sc.survivalWeights).map(t => el('span', {}, t + ' ', n(sc.survivalWeights[t], v => { sc.survivalWeights[t] = Math.max(0, v || 0); }, { 'aria-label': 'Survival weight: ' + t }), ' '))),
       el('p', {}, 'Fight conditions: status types on the target for Galvanized and Condition Overload ', (() => {
         const s2 = el('select', { class: 'field', 'aria-label': 'Status types counted' }, el('option', { value: 'build' }, 'counted from the build'), el('option', { value: 'fixed' }, 'a fixed number'));
         s2.value = sc.fight.statusTypesFrom === 'fixed' ? 'fixed' : 'build';
         s2.addEventListener('change', () => { sc.fight.statusTypesFrom = s2.value; plannerStore.set('scoring', sc); planner.results = null; plannerRedraw(); });
         return s2;
-      })(), sc.fight.statusTypesFrom === 'fixed' ? el('span', {}, ' ', n(sc.fight.statusTypes, v => { sc.fight.statusTypes = Math.max(0, Math.round(v || 0)); }, { step: '1' })) : '',
-        ' · Galvanized and arcane stacks full ', (() => { const cb = el('input', { type: 'checkbox' }); cb.checked = sc.fight.arcaneStacks > 0; cb.addEventListener('change', () => { sc.fight.arcaneStacks = sc.fight.galvanizedStacks = cb.checked ? 99 : 0; plannerStore.set('scoring', sc); planner.results = null; plannerRedraw(); }); return cb; })()),
+      })(), sc.fight.statusTypesFrom === 'fixed' ? el('span', {}, ' ', n(sc.fight.statusTypes, v => { sc.fight.statusTypes = Math.max(0, Math.round(v || 0)); }, { step: '1', 'aria-label': 'Status types on the target' })) : '',
+        ' · Galvanized and arcane stacks full ', (() => { const cb = el('input', { type: 'checkbox', 'aria-label': 'Galvanized and arcane stacks full' }); cb.checked = sc.fight.arcaneStacks > 0; cb.addEventListener('change', () => { sc.fight.arcaneStacks = sc.fight.galvanizedStacks = cb.checked ? 99 : 0; plannerStore.set('scoring', sc); planner.results = null; plannerRedraw(); }); return cb; })()),
       el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => {
         const name = (window.prompt('Name for this scoring:') || '').trim().slice(0, 40);
         if (!name) return;

@@ -561,8 +561,9 @@ function renderHuginnSettings(d) {
   };
   const on = el('input', { type: 'checkbox' }); on.checked = !!o.enabled;
   on.addEventListener('change', () => save('news', on.checked ? 'on' : 'off'));
-  const num = (k, val, min, max, unit) => {
-    const i = el('input', { type: 'number', min: String(min), max: String(max), step: '1', value: String(val), style: 'width:5em' });
+  // (a11y pass) named by the whole line, not only its unit (a screen reader said "hours, spin button")
+  const num = (k, val, min, max, unit, name) => {
+    const i = el('input', { type: 'number', min: String(min), max: String(max), step: '1', value: String(val), style: 'width:5em', 'aria-label': name + ' (' + unit + ')' });
     i.addEventListener('change', () => save(k, Number(i.value)));
     return el('label', { class: 'field-small' }, i, ' ' + unit);
   };
@@ -583,9 +584,9 @@ function renderHuginnSettings(d) {
     el('p', { class: 'dim' }, 'The Warframe forum now answers programs with a bot check, so its update notes, Workshops and announcements can\'t be read the usual way. With this on, Pantheon opens your own browser (Chrome, Edge or another Chromium browser) out of sight a few times a day, reads the three forum feeds and closes it again. If the forum asks you to confirm you\'re human, Pantheon shows it in its side panel and waits for your click. It never clicks by itself.'),
     o.browser && d.status.browserFound === false ? el('p', { role: 'status' }, 'No supported browser was found on this PC (Chrome, Edge, Chromium, Brave, Vivaldi or Opera).') : null,
     plainDetails('huginn.advanced', 'Advanced settings',
-      el('p', {}, 'Check every ', num('newsRegularHours', o.regularHours, 1, 48, 'hours')),
-      el('p', {}, 'Around an announced update, check every ', num('newsAnticipationMinutes', o.anticipationMinutes, 10, 60, 'minutes')),
-      el('p', {}, 'Fetch older posts from the last ', num('newsBackfillMonths', o.backfillMonths, 0, 60, 'months'), el('span', { class: 'dim' }, ' (0 = none)')))].filter(Boolean));
+      el('p', {}, 'Check every ', num('newsRegularHours', o.regularHours, 1, 48, 'hours', 'Check every')),
+      el('p', {}, 'Around an announced update, check every ', num('newsAnticipationMinutes', o.anticipationMinutes, 10, 60, 'minutes', 'Around an announced update, check every')),
+      el('p', {}, 'Fetch older posts from the last ', num('newsBackfillMonths', o.backfillMonths, 0, 60, 'months', 'Fetch older posts from the last'), el('span', { class: 'dim' }, ' (0 = none)')))].filter(Boolean));
   return sec;
 }
 

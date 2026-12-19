@@ -75,4 +75,27 @@
     const body = at < 0 ? '' : src.slice(at, src.indexOf('\n  });', at));
     return /\n\s*if \(e\.target !== title\) return;\n\s*const k = /.test(body) && body.indexOf('e.target !== title') < body.indexOf("deskMaxToggle(id)");
   });
+
+  // The ability calculator (an item's abilities) and "From your build" had selects and number boxes with no name: a
+  // screen reader said "combo box 3", then "spin button 100" four times.
+  T('the ability calculator\'s and the build line\'s selects and boxes are named', () => {
+    const src = read('/js/main.js'), problems = [];
+    const want = ["'aria-label': 'Ability rank'", "'aria-label': a.name + ': ' + c.label", "STAT_LABEL[k]) + ' (%)'", "'Reactor house'", "'Reactor mark'", "'Where the reactor\\'s rolls sit'", "'Offense invigoration'", "'Utility invigoration'", "el('select', { 'aria-label': 'Build' })"];
+    for (const w of want) if (src.indexOf(w) < 0) problems.push('missing ' + w);
+    if (/el\('select', \{\}\)/.test(src)) problems.push('a select with no name is left');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // The same in the build scorer's settings, Mímir's "Add an expected change" and Huginn's Advanced settings.
+  T('the scoring settings, the expected-change form and Huginn\'s settings boxes are named', () => {
+    const problems = [];
+    const pl = read('/js/planner-ui.js'), ex = read('/js/expected-changes.js'), hu = read('/js/huginn.js');
+    for (const w of ["'Crowd control weight: ' + t", "'Survival weight: ' + t", "'Halvings from the best to a score of 0'", "'Status types on the target'", "type: 'checkbox', 'aria-label': 'Galvanized and arcane stacks full'"]) if (pl.indexOf(w) < 0) problems.push('scoring: ' + w);
+    if (ex.indexOf("kind: el('select', { 'aria-label': 'Kind of change' }") < 0) problems.push('expected change: the kind');
+    if ((ex.match(/'aria-label': /g) || []).length < 6) problems.push('expected change: a box with no name');
+    if (hu.indexOf("'aria-label': name + ' (' + unit + ')'") < 0 || hu.indexOf("'hours', 'Check every')") < 0) problems.push('huginn');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
