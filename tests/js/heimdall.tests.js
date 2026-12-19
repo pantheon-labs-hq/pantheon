@@ -106,7 +106,7 @@
       clock = base + 6000;
       await heimdallTick(() => Promise.resolve(answer(2)));   // a real change: drawn into the same nodes
       const kept = shown === 1 && drawn === 2 && running() === first && main.querySelector('.card h2') === title && main.textContent.includes('2 players');
-      if (quiet && kept && text0 === 'Running for 0:05' && text1 === 'Running for 0:10' && running().textContent === 'Running for 0:11') return true;
+      if (quiet && kept && text0 === 'Running for 5 s' && text1 === 'Running for 10 s' && running().textContent === 'Running for 11 s') return true;   // (polish pass 4) with its unit
       throw new Error(JSON.stringify({ shown, drawn, quiet, kept, text0, text1, last: running() && running().textContent }));
     } finally {
       Date.now = realNow; main.remove();
@@ -125,11 +125,16 @@
     return heimdallNewestFirst(ev).map(e => e.text).join() === 'c,b,trade written late,a' && heimdallNewestFirst(null).length === 0;
   });
 })(window.PantheonTest);
-// (2026-12-19, polish pass 4) A trade is not listed twice.
+// (2026-12-19, polish pass 4) A trade is not listed twice; a length that stands alone has its unit.
 (function (T) {
   T('Heimdall: trades and purchases are left out of what happened where their own table shows them', () => {
     if (typeof heimdallFeed !== 'function') return false;
     const ev = [{ at: 1, kind: 'mission', text: 'm' }, { at: 2, kind: 'trade', text: 't' }, { at: 3, kind: 'purchase', text: 'p' }];
     return heimdallFeed(ev, true).map(e => e.text).join() === 'm' && heimdallFeed(ev, false).map(e => e.text).join() === 'p,t,m';
+  });
+  T('Heimdall: "Stayed 1 min 20 s", not "Stayed 1:20"', () => {
+    if (typeof heimdallSpanWords !== 'function') return false;
+    const S = heimdallSpanWords;
+    return S(80000) === '1 min 20 s' && S(45000) === '45 s' && S(12 * 60000 + 5000) === '12 min' && S(65 * 60000) === '1 h 5 min' && S(3600000) === '1 h' && S(-1) === '';
   });
 })(window.PantheonTest);

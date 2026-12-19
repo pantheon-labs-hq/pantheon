@@ -12614,6 +12614,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppH = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))
         $ppH.Contains('const events = heimdallFeed(live.events, tradeTable);') -and $ppH.Contains("e.kind !== 'trade' && e.kind !== 'purchase'")
     }
+    # (2026-12-19, polish pass 4.2) Heimdall's mission card: "Stayed 1 min 20 s", not "Stayed 1:20" (heimdall.tests.js).
+    Test-Check 'polish pass 4.2: Heimdall gives a stay its unit' {
+        $ppH = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))
+        $ppH.Contains('function heimdallSpanWords(ms) {') -and $ppH.Contains("'Running for ') + heimdallSpanWords(end - a.startedAt)")
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

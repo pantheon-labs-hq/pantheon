@@ -193,6 +193,15 @@ function heimdallNewestFirst(list) {
   return (list || []).map((e, i) => [e, i]).sort((a, b) => (Number(b[0].at) || 0) - (Number(a[0].at) || 0) || b[1] - a[1]).map(x => x[0]);
 }
 function heimdallClock(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
+// (2026-12-19, polish pass 4) A length in words where it stands alone: "1 min 20 s", "12 min", "1 h 5 min", "45 s".
+// "Stayed 1:20" read as a clock time. heimdallSpan's "1:20" stays where the clock form is plain (beside a timer).
+function heimdallSpanWords(ms) {
+  if (ms == null || ms < 0) return '';
+  const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return h + ' h' + (m ? ' ' + m + ' min' : '');
+  if (m) return m + ' min' + (r && m < 10 ? ' ' + r + ' s' : '');
+  return r + ' s';
+}
 function heimdallSpan(ms) {
   if (ms == null || ms < 0) return '';
   const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -282,7 +291,7 @@ function heimdallActivityCards(a, now, live) {
   const ran = a.startedAt ? until - a.startedAt : null;
   const ranText = t => {
     const end = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : t);
-    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpan(end - a.startedAt) : null;
+    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpanWords(end - a.startedAt) : null;
   };
   const where = a.kind === 'hub' ? 'In a hub' : heimdallWhere(a);
   // A mission the log gave no name for is named by its node ("TauNode125"): its place in words stands for the name.
