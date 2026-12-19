@@ -430,7 +430,7 @@ function Get-PantheonEeWordLines {
 $script:EeLogKept = $null   # @{ path; bytes (read up to the last line feed); head; tail (the bytes there); text; cut (characters up to the last line feed); version }
 $script:EeLogScan = $null   # @{ text; settled (where its whole lines end); lines (word -> line starts); matches (pattern -> what was found up to a cut); base (the same of the reading before) }
 $script:EeParseKept = $null   # (2026-12-18, step 2) the parse's state where the last reading stopped (ConvertFrom-PantheonEeLog)
-$script:EeParseStats = @{ resumed = 0; whole = 0 }; $script:EeParseLast = ''; $script:EeParseWhy = ''; $script:EeCopyFast = $null
+$script:EeParseStats = @{ resumed = 0; whole = 0 }; $script:EeParseLast = ''; $script:EeParseWhy = ''; $script:EeCopyFast = $null; $script:EeCopyFail = ''
 $script:EeLogScanId = 0   # (2026-12-18, step 2) each text read gets a number: a parse kept from one text is resumed only on the text read after it
 $script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed
 $script:EeReach = [System.Collections.Hashtable]::new()
@@ -1360,14 +1360,17 @@ function ConvertFrom-PantheonEeLog {
     $log = $script:EeLogScan
     if (-not $EveryLine -and $log -and [object]::ReferenceEquals($Text, $log.text) -and $log.ContainsKey('id')) {
         $kept = $script:EeParseKept; $script:EeParseKept = $null
-        $script:EeParseLast = 'whole'
+        $script:EeParseLast = 'whole'; $script:EeParseWhy = ''   # (each reading of the log tells its own)
         $scanId = [int]$log.id
         if ($log.matches.ContainsKey($rx)) { $snapAt = @($log.matches[$rx].found).Count }
         if ($kept) {
             $why = $null
             if ($kept.version -ne $script:EeParserVersion) { $why = 'parser version' }
             elseif (-not $log.base -or [int]$log.baseId -ne [int]$kept.scanId) { $why = 'not the text read after it' }
-            elseif (-not $log.resumed.ContainsKey($rx) -or [int]$log.resumed[$rx] -ne [int]$kept.n -or $allM.Count -lt [int]$kept.n) { $why = 'matches not kept' }
+            # (2026-12-18) The search must have kept at least the matches the state was kept before (each one proved the same
+            # at the same place); more cannot change what the state was kept from. It was "exactly as many". (Not why the
+            # parse never went on live: that was the copy, helper/PantheonCopy.cs.)
+            elseif (-not $log.resumed.ContainsKey($rx) -or [int]$log.resumed[$rx] -lt [int]$kept.n -or $allM.Count -lt [int]$kept.n) { $why = 'matches not kept' }
             elseif ([long]$kept.startMs -ne $startMs) { $why = 'start time' }
             else {
                 if ($kept.places.Count -ne $placeNames.Count) { $why = 'hub names' }
@@ -1397,15 +1400,15 @@ function ConvertFrom-PantheonEeLog {
             try {
                 if (-not ('Pantheon.StateCopy' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonCopy.cs'), $script:EeUtf8)) -Language CSharp }
                 $script:EeCopyFast = $true
-            } catch { $script:EeParseWhy = 'copy not compiled: ' + $_.Exception.Message }
+            } catch { $script:EeCopyFail = $_.Exception.Message }
         }
-        if (-not $script:EeCopyFast) { return }
+        if (-not $script:EeCopyFast) { $script:EeParseWhy = 'copy not compiled: ' + [string]$script:EeCopyFail; return }
         try {
             $state = [Pantheon.StateCopy]::Copy(@{ refreshes = $refreshes; activities = $activities; cur = $cur; pending = $pending; lastT = $lastT; squadNow = $squadNow
                 nextSpawn = $nextSpawn; lastAgent = $lastAgent; lastBoost = $lastBoost; arbitration = $arbitration; awaiting = $awaiting; awaitingUntil = $awaitingUntil
                 road = $road; held = $held; drive = $drive; lastLoad = $lastLoad; drives = $drives })
             $script:EeParseKept = @{ version = $script:EeParserVersion; scanId = $scanId; n = $n; startMs = $startMs; places = $placeNames.Clone(); state = $state }
-        } catch { $script:EeParseWhy = 'not copied: ' + $_.Exception.Message }
+        } catch { $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }; $script:EeParseWhy = 'not copied: ' + $ex.Message }
     }
     for ($mi = $fromMi; $mi -lt $allM.Count; $mi++) {
         if ($mi -eq $snapAt) { & $keepAt $mi }
@@ -1853,6 +1856,8 @@ function ConvertFrom-PantheonEeLog {
         }
     }
     if ($snapAt -ge 0 -and $snapAt -eq $allM.Count -and $snapAt -ge $fromMi) { & $keepAt $snapAt }
+    # (2026-12-18) why the next reading will have nothing to go on from, for /api/perf (Update-PantheonEeLogRead)
+    if ($scanId -gt 0 -and -not $script:EeParseKept -and -not $script:EeParseWhy) { $script:EeParseWhy = $(if ($snapAt -lt 0) { 'nothing kept: the search kept no matches' } else { 'nothing kept' }) }
     # The last activity is still running when the log was read: its time so far counts up to the last line.
     if ($cur -and $cur.missionStartedAt) { $cur.inMissionMs += ($lastT - $cur.missionStartedAt); $cur.missionStartedAt = $null }
     if ($cur) { $cur.durationMs = $lastT - $cur.startedAt }
@@ -2711,6 +2716,11 @@ function Update-PantheonEeLogRead {
     $session = ConvertFrom-PantheonEeLog -Text $text
     $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart()
     $how.parse = $(if ($script:EeParseLast -eq 'resumed') { 'resumed' } else { 'whole' })   # (step 2) the parse went on from the last reading's, or read it all
+    # (2026-12-18) why it read it all ('' when it went on, or for a first reading): the last reading's state refused
+    # ("whole: matches not kept", ...) or none kept; and what it found about the next one ("nothing kept", a copy refused)
+    $how.parseWhy = [string]$(if ($script:EeParseLast -like 'whole: *') { $script:EeParseLast.Substring(7) } elseif ($script:EeParseLast -eq 'whole') { 'none kept' } else { '' })
+    # (the words only: an exception's message stays in the reader, Get-PantheonEeLogReadStats; a type the copy refused is told)
+    $how.keptNext = [string]$(if ($script:EeParseKept) { 'kept' } elseif ($script:EeParseWhy -cmatch '^not copied: a [A-Za-z0-9_.`+\[\], ]{1,200}$') { $script:EeParseWhy } elseif ($script:EeParseWhy) { ($script:EeParseWhy -split ': ', 2)[0] } else { 'none' })
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
     $ms.save = $sw.ElapsedMilliseconds; $sw.Restart()

@@ -7680,7 +7680,7 @@ info={
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
         $lh = $perfRoute.records.last
         $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
-            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse') -notcontains $_ }).Count -eq 0)) }
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse', 'parseWhy', 'keptNext') -notcontains $_ }).Count -eq 0)) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
@@ -7809,6 +7809,51 @@ info={
     $env:PANTHEON_EELOG_MAX_MS = 'soon'; $wcMax2 = Get-PantheonEeReadMaxMs
     $env:PANTHEON_EELOG_MAX_MS = $wcWas
     Test-Check 'Helper (2026-12-18, wave C): a reading may run 10 minutes; PANTHEON_EELOG_MAX_MS sets another time, a word is not one' { $wcMax0 -eq 600000 -and $wcMax1 -eq 5000 -and $wcMax2 -eq 600000 }
+    # (2026-12-18) The parse goes on from the last reading's (step 2) through the helper's own reader, in its kept
+    # runspace, on a log that has drives on the Ringway. A drive's start leaves its hub stay's levels as a list made by a
+    # pipeline (each level in PowerShell's wrapper): the copy of the parse's state refused such a list, so nothing was
+    # kept and every reading parsed the whole log, live for as long as the game ran (each reading told
+    # "part", searches kept, parse "whole"). Made up: the fixture played twice, the Fornax log of the checks above (its
+    # drives) twice, the fixture twice more, then idle lines; five readings, two idle lines added before each. The
+    # session the last reading saved is the one a whole reading of the same text saves (its time of reading aside).
+    $rjDir = Join-Path $scratch 'resume-reader'; New-Item -ItemType Directory -Path $rjDir -Force | Out-Null
+    $rjEnc = New-Object System.Text.UTF8Encoding($false)
+    $rjFx = $eeText -split "`n"; $rjHead = ($rjFx[0..1] -join "`n") + "`n"; $rjFxBody = ($rjFx[2..($rjFx.Count - 1)] -join "`n").TrimEnd() + "`n"
+    $rjHub = ($hubLog -replace "`r`n", "`n") -split "`n"; $rjHubBody = ($rjHub[2..($rjHub.Count - 1)] -join "`n").TrimEnd() + "`n"
+    $rjShift = { param([string]$B, [int]$Off) [regex]::Replace($B, '(?m)^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $Off).ToString() + '.' + $m.Groups[2].Value }) }
+    $rjSb = New-Object System.Text.StringBuilder; [void]$rjSb.Append($rjHead)
+    foreach ($rjPart in @(@($rjFxBody, 0), @($rjFxBody, 4000), @($rjHubBody, 8000), @($rjHubBody, 9000), @($rjFxBody, 10000), @($rjFxBody, 14000))) { [void]$rjSb.Append((& $rjShift $rjPart[0] $rjPart[1])) }
+    for ($rjQ = 0; $rjQ -lt 20; $rjQ++) { [void]$rjSb.Append("$(18200 + $rjQ).001 Sys [Info]: Made-up idle line $rjQ`n") }
+    $rjLog = Join-Path $rjDir 'EE.log'; [IO.File]::WriteAllText($rjLog, $rjSb.ToString(), $rjEnc)
+    $rjWasLog = $env:PANTHEON_EELOG; $env:PANTHEON_EELOG = $rjLog
+    $rjSet = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data'); ConfigRoot = (Join-Path $rjDir 'config') }
+    $rjState = [pscustomobject]@{ Settings = $rjSet; EeJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList)
+        EeWatch = [pscustomobject]@{ handled = $true; endedAt = [long]0; tookMs = [long]0; lastResult = $null } }
+    $rjWays = @(); $rjT = 18300
+    try {
+        for ($rjI = 0; $rjI -lt 5; $rjI++) {
+            if ($rjI -gt 0) { $rjT += 10; [IO.File]::AppendAllText($rjLog, "$rjT.001 Sys [Info]: Made-up idle line one`n$rjT.002 Sys [Info]: Made-up idle line two`n", $rjEnc) }
+            [void](Start-PantheonEeJob -State $rjState); [void]$rjState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
+            $rjH = $rjState.EeJob.Box.result.how
+            $rjWays += [string]$rjState.EeJob.Box.state + '/' + [string]$rjH.read + '/' + [string]$rjH.parse + '/' + [string]$rjH.keptNext
+            try { $rjState.EeJob.Shell.Dispose() } catch { }
+        }
+        # the same text read whole, in the same runspace with nothing kept, into another folder
+        $rjSet2 = [pscustomobject]@{ DataRoot = (Join-Path $rjDir 'data-whole'); ConfigRoot = (Join-Path $rjDir 'config') }
+        $rjAsk = [powershell]::Create(); $rjAsk.Runspace = $rjState.EeRunspace
+        [void]$rjAsk.AddScript('param($s) [void](Get-PantheonEeLogReadStats -Reset); $r = Update-PantheonEeLogRead -Settings $s; [string]$r.how.read + "/" + [string]$r.how.parse').AddArgument($rjSet2)
+        $rjWhole = @($rjAsk.Invoke()) -join ''; $rjAsk.Dispose()
+    } finally { $env:PANTHEON_EELOG = $rjWasLog; try { $rjState.EeRunspace.Dispose() } catch { } }
+    $rjFile = { param($set) $f = @(Get-ChildItem (Join-Path $set.DataRoot 'eelog\sessions') -Filter '*.json')[0].FullName; [regex]::Replace([IO.File]::ReadAllText($f, $rjEnc), '"readAt":\d+', '"readAt":0') }
+    $rjSame = $false; try { $rjSame = ((& $rjFile $rjSet) -ceq (& $rjFile $rjSet2)) } catch { }
+    # the copy itself: PowerShell's wrapper around a string, a list a pipeline made, is shared; around an object it is not
+    Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonCopy.cs'), $rjEnc)) -Language CSharp -ErrorAction SilentlyContinue
+    $rjWrapped = @(@('MadeUpLevelA', 'MadeUpLevelB', 'MadeUpLevelC') | Where-Object { $_ -ne 'MadeUpLevelB' })
+    $rjCopy = $null; try { $rjCopy = [Pantheon.StateCopy]::Copy(@{ levels = $rjWrapped }) } catch { }
+    $rjRefused = $false; try { [void][Pantheon.StateCopy]::Copy(@{ o = @([pscustomobject]@{ a = 1 } | Where-Object { $_ }) }) } catch { $rjRefused = $true }
+    Test-Check "EE.log parse resumed (2026-12-18): through the helper's reader, on a log with drives on the Ringway, every reading after the first goes on from the last one's state, and saves the session a whole reading saves [$($rjWays -join ' ')] [$rjWhole]" {
+        $rjWays.Count -eq 5 -and $rjWays[0] -eq 'done/whole/whole/kept' -and @($rjWays[1..4] | Where-Object { $_ -ne 'done/part/resumed/kept' }).Count -eq 0 -and
+            $rjWhole -eq 'whole/whole' -and $rjSame -and $rjCopy -and (@($rjCopy.levels) -join ',') -ceq 'MadeUpLevelA,MadeUpLevelC' -and $rjRefused }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1') -Force -DisableNameChecking
     $wcBmp = New-Object System.Drawing.Bitmap 4, 4
     Add-PantheonOverlayRetired -Overlay $null -Image $wcBmp
