@@ -3736,6 +3736,89 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 }
     Test-Check 'EE.log read in parts (2026-12-18): a change where the last reading ended, a shorter file and a new game start are each read whole, and still give what a whole reading gives' { $incOut.full -eq 4 -and $incOut.same -eq 9 }
     Test-Check 'EE.log read in parts (2026-12-18): the main line pattern keeps its matches (its reach is told: white space and the two name sets that stop at a quote); the trade pattern, whose "." takes in line feeds, keeps none' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ main = (Get-PantheonEeReach -Pattern $script:EeLineRx); trade = @($script:EeRules.Keys | Where-Object { $_ -like '(?ms)*accept this trade*' } | ForEach-Object { Get-PantheonEeReach -Pattern $_ }) } }; $null -ne $r.main -and @($r.main.stops).Count -eq 2 -and @($r.main.stops) -ccontains '"' -and $r.trade.Count -ge 1 -and @($r.trade | Where-Object { $null -ne $_ }).Count -eq 0 }
+    # (2026-12-18, the session-records rework, step 2) The parse goes on from where the last reading of the same log
+    # stopped (ConvertFrom-PantheonEeLog keeps its loop's state, copied by helper/PantheonCopy.cs). Each reading of a
+    # made-up log grown in pieces (the fixture played six times, cut in lines and inside a settings block) is compared
+    # with the same text parsed whole with nothing kept; then each reason to parse it all is made to happen once, the
+    # same kept state is finished twice, and the copy keeps what it copies (shared places, a hashtable's order and
+    # comparer) and refuses what it cannot copy.
+    $rsRun = {
+        $mod = Get-Module Pantheon.EeLog
+        $lines = $eeText -split "`n"
+        $head = ($lines[0..1] -join "`n") + "`n"; $body = ($lines[2..($lines.Count - 1)] -join "`n").TrimEnd() + "`n"
+        $sb = New-Object System.Text.StringBuilder; [void]$sb.Append($head)
+        for ($r = 0; $r -lt 6; $r++) { $off = $r * 4000; [void]$sb.Append([regex]::Replace($body, '(?m)^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $off).ToString() + '.' + $m.Groups[2].Value })) }
+        $enc = New-Object System.Text.UTF8Encoding($false); $all = $sb.ToString(); $bytes = $enc.GetBytes($all)
+        $blocks = @([regex]::Matches($all, 'with MissionInfo:') | ForEach-Object { $enc.GetByteCount($all.Substring(0, $_.Index)) })
+        $inBlock = $blocks[[int]($blocks.Count / 2)] + 40   # inside a settings block, its end not yet written
+        $cuts = @([int]($bytes.Length * 0.3), [int]($bytes.Length * 0.45), $inBlock, [int]($bytes.Length * 0.8), $bytes.Length)
+        $path = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-resume-' + [guid]::NewGuid().ToString('N') + '.log')
+        $out = [ordered]@{ steps = 0; same = 0; ways = (New-Object System.Collections.ArrayList); problems = (New-Object System.Collections.ArrayList); blockKept = $null; why = @{}; twice = $false; copy = $null }
+        $step = {
+            param([string]$what)
+            $text = Read-PantheonEeLogTextKept -Path $path
+            $s1 = ConvertFrom-PantheonEeLog -Text $text
+            $way = & $mod { $script:EeParseLast }
+            $s2 = ConvertFrom-PantheonEeLog -Text ([string]::Copy($text))
+            $out.steps++; [void]$out.ways.Add($way)
+            if ((& $elJson $s1) -ceq (& $elJson $s2)) { $out.same++ } else { [void]$out.problems.Add($what) }
+            return $way
+        }
+        try {
+            [void](Get-PantheonEeLogReadStats -Reset)
+            $at = 0
+            foreach ($c in $cuts) {
+                $fs = [IO.File]::Open($path, 'Append'); $fs.Write($bytes, $at, $c - $at); $fs.Close(); $at = $c
+                [void](& $step "grown to $c bytes")
+                if ($c -eq $inBlock) {
+                    # the kept state stops before the block that is not finished: its line is at or after where it goes on
+                    $out.blockKept = & $mod { param($cutChars) $k = $script:EeParseKept; $m = Get-PantheonEeMatches -Text $script:EeLogScan.text -Pattern $script:EeLineRx; $k -and $k.n -lt $m.Count -and $m[$k.n].Index -le $cutChars -and @($m | Where-Object { $_.Groups['host'].Success -and $_.Index -lt $cutChars })[-1].Index -ge $m[$k.n].Index } $all.Length
+                }
+            }
+            # the same kept state finished twice (the passes after the loop change the places: the kept state must not)
+            $fs = [IO.File]::Open($path, 'Append'); $more = $enc.GetBytes("30000.000 Sys [Info]: MadeUp line one`n"); $fs.Write($more, 0, $more.Length); $fs.Close()
+            $text = Read-PantheonEeLogTextKept -Path $path
+            $out.twice = & $mod { param($text, $json)
+                $keep = [Pantheon.StateCopy]::Copy($script:EeParseKept)
+                $script:EeParseKept = [Pantheon.StateCopy]::Copy($keep); $a = ConvertFrom-PantheonEeLog -Text $text; $w1 = $script:EeParseLast; $ja = & $json $a
+                $script:EeParseKept = [Pantheon.StateCopy]::Copy($keep); $b = ConvertFrom-PantheonEeLog -Text $text; $w2 = $script:EeParseLast
+                $whole = & $json (ConvertFrom-PantheonEeLog -Text ([string]::Copy($text)))
+                $w1 -eq 'resumed' -and $w2 -eq 'resumed' -and $ja -ceq $whole -and (& $json $b) -ceq $whole -and (& $json $a) -ceq $ja } $text $elJson
+            # each reason to parse the whole log, once
+            $fs = [IO.File]::Open($path, 'Append'); $more = $enc.GetBytes("30001.000 Sys [Info]: Cached mission name=Made-up Lounge (MADEUP) (MadeUpLoungeHub7)`n"); $fs.Write($more, 0, $more.Length); $fs.Close()
+            $out.why['hub names'] = & $step 'a new hub name'
+            $fs = [IO.File]::Open($path, 'Append'); $more = $enc.GetBytes("30002.000 Sys [Info]: MadeUp line two`n"); $fs.Write($more, 0, $more.Length); $fs.Close()
+            & $mod { $script:EeParseKept.version = -1 }
+            $out.why['parser version'] = & $step 'another parser version'
+            $now = [IO.File]::ReadAllBytes($path); $now[$now.Length - 30] = [byte][char]'Q'; [IO.File]::WriteAllBytes($path, $now)
+            $out.why['not the text read after it'] = & $step 'a changed byte'
+            $fs = [IO.File]::Open($path, 'Append'); $more = $enc.GetBytes("30003.000 Sys [Info]: MadeUp line three`n"); $fs.Write($more, 0, $more.Length); $fs.Close()
+            $out.why['again'] = & $step 'grown after a whole parse'
+        } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [void](Get-PantheonEeLogReadStats -Reset) }
+        # the copy itself
+        $out.copy = & $mod {
+            $p = [ordered]@{ name = 'Made-up place'; levels = @('A', 'B'); screens = @{ One = 1 } }
+            $g = @{ list = [System.Collections.ArrayList]@($p); cur = $p; n = [long]5 }
+            foreach ($i in 1..40) { $p.screens["Screen$i"] = $i }
+            $c = [Pantheon.StateCopy]::Copy($g)
+            $shared = [object]::ReferenceEquals($c.cur, $c.list[0]) -and -not [object]::ReferenceEquals($c.cur, $p)
+            foreach ($i in 41..90) { $p.screens["Screen$i"] = $i; $c.cur.screens["Screen$i"] = $i }
+            $order = ((@($p.screens.Keys) -join ',') -ceq (@($c.cur.screens.Keys) -join ','))
+            $c.cur.levels[0] = 'Z'; $c.cur.name = 'changed'
+            $apart = $p.levels[0] -eq 'A' -and $p.name -eq 'Made-up place'
+            $comparer = $c.cur.screens.ContainsKey('SCREEN3') -and $c.cur.Contains('NAME')
+            $refused = $false; try { [void][Pantheon.StateCopy]::Copy(@{ x = [pscustomobject]@{ a = 1 } }) } catch { $refused = $true }
+            [pscustomobject]@{ shared = $shared; order = $order; apart = $apart; comparer = $comparer; refused = $refused }
+        }
+        return [pscustomobject]$out
+    }
+    $rsOut = & $rsRun
+    Test-Check 'EE.log parse resumed (2026-12-18, step 2): a made-up log grown in pieces (one cut inside a settings block) gives at each reading what the text parsed whole gives; the readings after the first go on from the last' {
+        $rsOut.steps -eq 9 -and $rsOut.same -eq 9 -and @($rsOut.ways)[0] -eq 'whole' -and @(@($rsOut.ways)[1..4] | Where-Object { $_ -ne 'resumed' }).Count -eq 0 -and $rsOut.blockKept }
+    Test-Check 'EE.log parse resumed (2026-12-18, step 2): a new hub name, another parser version and a changed byte each parse the whole log, and the reading after goes on again; one kept state finished twice gives the same' {
+        $rsOut.why['hub names'] -eq 'whole: hub names' -and $rsOut.why['parser version'] -eq 'whole: parser version' -and $rsOut.why['not the text read after it'] -eq 'whole: not the text read after it' -and $rsOut.why['again'] -eq 'resumed' -and $rsOut.twice }
+    Test-Check 'EE.log parse resumed (2026-12-18, step 2): the kept state''s copy keeps a place held twice as one, a hashtable''s order and comparer, changes nothing of the original, and refuses what it cannot copy' {
+        $rsOut.copy.shared -and $rsOut.copy.order -and $rsOut.copy.apart -and $rsOut.copy.comparer -and $rsOut.copy.refused }
     # (2026-12-18, the session-records rework) A whole reading decodes the bytes in one step (no reader's buffer of the
     # log's size again): the same text as Read-PantheonEeLogText's reader gives, for a log with no byte order mark,
     # UTF-8's, UTF-16's, bytes that are no character, a log that ends inside a character (the game writing it: that
@@ -7553,7 +7636,7 @@ info={
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
         $lh = $perfRoute.records.last
         $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
-            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms') -notcontains $_ }).Count -eq 0)) }
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse') -notcontains $_ }).Count -eq 0)) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
