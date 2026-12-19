@@ -12555,6 +12555,10 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             ([regex]::Matches($ppAll, "(?m)^\s*if \(!account\)[^\r\n]*?\.push\(el\('p', \{ role: 'status'[^}]*\}, 'No account loaded")).Count -eq 0 -and
             ([regex]::Matches($ppMain, "accountPlay == null && !accountPlayAsked")).Count -eq 2
     }
+    # (2026-12-19, polish pass 3.4) Heimdall's "What happened" newest first by time (heimdall.tests.js tests the order).
+    Test-Check 'polish pass 3.4: Heimdall''s what-happened list is in time order' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\heimdall.js'))).Contains('const events = heimdallNewestFirst(live.events);')
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
