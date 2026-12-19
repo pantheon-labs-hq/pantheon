@@ -30,8 +30,68 @@ async function heimdallTick(ask) {
   finally { heimdallAsking = false; }
   if (current !== 'heimdall') return;
   heimdallData = data; heimdallProblem = problem;
-  const sig = JSON.stringify(heimdallData) + '|' + heimdallProblem + '|' + Math.floor(Date.now() / 1000);
-  if (sig !== heimdallSig) { heimdallSig = sig; show('heimdall'); }
+  // (2026-12-18, the owner: "the Heimdall page keeps flashing every second") The page is drawn again only when what the
+  // helper said changed; each second in between only the times that run (heimdall-tick) are written again.
+  const sig = JSON.stringify(heimdallData) + '|' + heimdallProblem;
+  if (sig !== heimdallSig) { heimdallSig = sig; heimdallRedraw(); }
+  else heimdallClockTick();
+}
+
+// (2026-12-18) A part of the page that runs with the clock: fn(now) gives its text (or a node, or nothing: then it is
+// hidden). It is written again every second in place (heimdallClockTick), as Ebisu's .ebisu-until times are, so the
+// page around it is not drawn again. A render passes { timed: fn, now } where it would pass the text.
+function heimdallTimed(tag, cls, part, empty) {
+  const node = el(tag, { class: cls + ' heimdall-tick' });
+  node.heimdallAt = part.timed; node.heimdallEmpty = empty;
+  heimdallFill(node, part.now);
+  return node;
+}
+function heimdallFill(node, now) {
+  let v = node.heimdallAt(now);
+  if ((v == null || v === '') && node.heimdallEmpty != null) v = node.heimdallEmpty;
+  const hide = v == null || v === '' || v === false;
+  if (node.hidden !== hide) node.hidden = hide;
+  if (hide) return;
+  if (typeof v !== 'object') { v = String(v); if (node.textContent !== v || node.firstElementChild) node.textContent = v; }
+  else if (node.childNodes.length !== 1 || !node.firstElementChild || node.firstElementChild.outerHTML !== v.outerHTML) node.replaceChildren(v);
+}
+// Every running time on the page, written again for now (root: the page; the tests give their own).
+function heimdallClockTick(root, now) {
+  root = root || document.getElementById('main');
+  if (!root) return;
+  now = now == null ? Date.now() : now;
+  for (const n of root.querySelectorAll('.heimdall-tick')) if (typeof n.heimdallAt === 'function') heimdallFill(n, now);
+}
+// New data: drawn again into the page already there, keeping every node whose tag and attributes are the same (only its
+// text changes), so the scroll, a hover, an open list and the switches stay as they are. The first drawing (or Heimdall
+// in another window) goes through show().
+function heimdallRedraw() {
+  const main = document.getElementById('main');
+  if (!main || main.dataset.view !== 'heimdall' || !main.childNodes.length) { show('heimdall'); return; }
+  heimdallMorph(main, pageNodes(renderHeimdall()));
+}
+function heimdallSameShell(o, n) {
+  if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || o.namespaceURI !== n.namespaceURI) return false;
+  if (o.nodeType !== 1) return true;
+  const attrs = x => [...x.attributes].filter(a => a.name !== 'hidden').map(a => a.name + '=' + a.value).sort().join('\n');
+  return attrs(o) === attrs(n);
+}
+function heimdallMorph(parent, nodes) {
+  const old = [...parent.childNodes];
+  nodes.forEach((n, i) => {
+    const o = old[i];
+    if (!o) parent.append(n);
+    else if (!heimdallSameShell(o, n)) parent.replaceChild(n, o);
+    else if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+    else if (typeof n.heimdallAt === 'function') { o.heimdallAt = n.heimdallAt; o.heimdallEmpty = n.heimdallEmpty; heimdallMorph(o, [...n.childNodes]); o.hidden = n.hidden; }
+    else {
+      // A switch or a list keeps what the player set unless the new drawing says otherwise.
+      if ('checked' in n && o.checked !== n.checked) o.checked = n.checked;
+      if (n.tagName === 'SELECT' && o.value !== n.value) o.value = n.value;
+      heimdallMorph(o, [...n.childNodes]);
+    }
+  });
+  for (let i = nodes.length; i < old.length; i++) old[i].remove();
 }
 
 // (2026-12-12) The enemies the mission made (every creature, by type, from the host's log) and what they can drop,
@@ -141,8 +201,11 @@ function heimdallVote(v, n) {
 }
 
 function heimdallCard(title, value, ...notes) {
-  return el('div', { class: 'card' }, el('h2', {}, title), el('div', { class: 'value' }, value == null || value === '' ? '—' : value),
-    ...notes.filter(n => n).map(n => el('div', { class: 'note' }, n)));
+  // A value or note may run with the clock: { timed: now => text, now } (heimdallTimed).
+  const timed = v => v && typeof v === 'object' && typeof v.timed === 'function';
+  return el('div', { class: 'card' }, el('h2', {}, title),
+    timed(value) ? heimdallTimed('div', 'value', value, '—') : el('div', { class: 'value' }, value == null || value === '' ? '—' : value),
+    ...notes.filter(n => n).map(n => timed(n) ? heimdallTimed('div', 'note', n) : el('div', { class: 'note' }, n)));
 }
 
 const HEIMDALL_STATES = { loading: 'Loading in', playing: 'In progress', ended: 'Over' };
@@ -165,7 +228,8 @@ function heimdallWeapon(w) {
 // Nightwave), each one finished, and a bounty's own challenge. The log gives no counts or targets, so none are shown.
 // totals (optional): { counts: { CasinoNodeBChallenge: 350, ... }, at: ms } from the account file, whose count is as of
 // its last read (it may be before this mission), told as such.
-function heimdallChallengeLines(a, totals) {
+function heimdallChallengeLines(a, totals, now) {
+  now = now == null ? Date.now() : now;
   const list = a.challenges || [], lines = [], counts = (totals && totals.counts) || {};
   // (s59) With the Ante screen's target (c.target, from the helper), the count reads as the screen does: "40/100".
   const total = (key, target) => {
@@ -176,7 +240,7 @@ function heimdallChallengeLines(a, totals) {
   // (2026-12-13) A timed bounty: its time left while it runs.
   const jobLeft = j => {
     if (!j.limit || j.doneAt || j.failedAt || !j.clockFrom) return '';
-    const s = Math.max(0, Math.ceil(j.limit - (Date.now() - j.clockFrom) / 1000));
+    const s = Math.max(0, Math.ceil(j.limit - (now - j.clockFrom) / 1000));
     return ', ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' left';
   };
   if (a.job) lines.push('Bounty: ' + a.job.name + (a.job.doneAt ? ', done' : a.job.failedAt ? ', failed' : ', not done yet' + jobLeft(a.job)) + total(a.job.key));
@@ -188,7 +252,8 @@ function heimdallChallengeLines(a, totals) {
   const value = [done ? done + ' complete' : '', steps ? steps + (steps === 1 ? ' step' : ' steps') + ' reached' : ''].filter(Boolean).join(' · ') || 'In progress';
   return { value, lines };
 }
-function heimdallChallengeCard(a) {
+function heimdallChallengeCard(a, now) {
+  now = now == null ? Date.now() : now;
   if (a.kind !== 'mission' || (!(a.challenges || []).length && !a.job)) return null;
   let totals = null;
   try {
@@ -197,20 +262,28 @@ function heimdallChallengeCard(a) {
       totals = { counts: account.challenges, at: meta && meta.importedAt ? Number(meta.importedAt) || Date.parse(meta.importedAt) || null : null };
     }
   } catch (e) { totals = null; }
-  const c = heimdallChallengeLines(a, totals);
-  return heimdallCard('Challenges', c.value, ...c.lines);
+  const c = heimdallChallengeLines(a, totals, now);
+  // A timed bounty's line (the first) counts down with the clock.
+  const running = a.job && a.job.limit && !a.job.doneAt && !a.job.failedAt && a.job.clockFrom;
+  return heimdallCard('Challenges', c.value, ...c.lines.map((l, i) => running && i === 0 ? { timed: t => heimdallChallengeLines(a, totals, t).lines[0], now } : l));
 }
 function heimdallActivityCards(a, now, live) {
   const cards = [];
   // A closed game's activity ends at the log's last line, not now.
+  // (2026-12-18) A part that runs with the clock is given as one of these: drawn for now, and written again each second.
+  const timed = fn => ({ timed: fn, now });
   const until = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : now);
   const ran = a.startedAt ? until - a.startedAt : null;
+  const ranText = t => {
+    const end = a.endedAt || (live.writing === false && live.lastLineMs ? live.lastLineMs : t);
+    return a.startedAt ? (end !== t ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpan(end - a.startedAt) : null;
+  };
   const where = a.kind === 'hub' ? 'In a hub' : heimdallWhere(a);
   // A mission the log gave no name for is named by its node ("TauNode125"): its place in words stands for the name.
   const unnamed = a.kind !== 'hub' && a.node && a.name === a.node;
   cards.push(heimdallCard(a.kind === 'hub' ? 'Where you are' : 'Mission', unnamed ? where : a.name, unnamed ? null : where,
     a.kind === 'mission' ? [HEIMDALL_STATES[a.state] || a.state, a.outcome ? (a.state === 'ended' ? a.outcome : 'so far ' + a.outcome) : null, a.steelPath ? 'Steel Path' : null].filter(Boolean).join(' · ') : null,
-    ran != null ? (until !== now ? (a.endedAt ? 'Lasted ' : 'Stayed ') : 'Running for ') + heimdallSpan(ran) : null));
+    ran == null ? null : until !== now ? ranText(now) : timed(ranText)));
   // C2: each player's downs (revived or not) beside their name; who left.
   const downs = a.downs || [], self = live.self;
   const who = n => (self && n === self ? 'You' : n);
@@ -248,33 +321,40 @@ function heimdallActivityCards(a, now, live) {
     const o = a.objective || {};
     let value = null, note = null;
     let extra = null;
-    const ended = a.state === 'ended', until = ended && a.endedAt ? a.endedAt : now;
+    const ended = a.state === 'ended';
     if (o.mode === 'survival') {
-      // (s59) The survival clock starts when the game says ENDLESS; a reward comes every 5 minutes of it.
-      const clock = o.clockAt ? until - o.clockAt : 0;
-      value = clock ? heimdallSpan(clock) : o.tier ? 'Reward ' + o.tier : 'Surviving';
-      // (2026-12-12) A sandstorm round ends about every 4 min 50 s (the owner's Ooid run: 276 to 307 s), counted from the last.
-      const sd = o.detail || {}, nextRound = sd.sandstorm && sd.roundAt && !ended ? Math.max(0, sd.roundAt + 290000 - now) : null;
-      note = (o.tier ? (sd.sandstorm ? 'Round ' : 'Reward ') + o.tier + (sd.sandstorm ? ' done' : '') + (o.tierAt ? ' at ' + heimdallSpan(o.tierAt * 1000) : '') : 'No reward yet')
-        + (nextRound != null ? ', next in about ' + heimdallSpan(nextRound) : clock && !ended ? ', next at ' + heimdallSpan((Math.floor(clock / 300000) + 1) * 300000) : '');
-      extra = o.capsules ? 'Life support capsules used: ' + o.capsules + (o.capsuleAt != null ? ' (last at ' + heimdallSpan(o.capsuleAt * 1000) + ')' : '') : null;
-      // (2026-12-12) The sandstorm survival of Tau's high moon (Pantheon.Live.psm1: ss* rules): the storm, tornadoes, the bonus.
-      const d = o.detail || {};
-      if (d.sandstorm) {
-        const BONUS = { WAIT_FOR_CRYSTAL: 'waiting for the next crystal', WAIT_FOR_PICK_UP: 'crystal out: pick it up', WAIT_FOR_DEPOSIT: 'carrying the crystal: deposit it', COMBAT: 'elite squad: kill the commander', REWARD: 'medallion dropped' };
-        // The log says who goes into the storm but not who leaves it: in a squad only your entries are told apart.
-        const solo = ((a.squad || 1) - (a.left || []).length) <= 1, stormMs = (d.stormMs || 0) + (d.inStorm && d.stormAt && !ended ? now - d.stormAt : 0);
-        const mine = d.myEntries != null ? d.myEntries : d.stormEntries || 0;
-        extra = [
-          solo ? (d.inStorm && !ended ? 'In the sandstorm' + (d.stormAt ? ' for ' + heimdallSpan(now - d.stormAt) : '') : 'Out of the sandstorm') : null,
-          solo && stormMs >= 1000 ? heimdallSpan(stormMs) + ' in it in all' : null,
-          !solo && d.stormEntries ? 'Into the sandstorm: you ' + mine + (mine === 1 ? ' time' : ' times') + ', the squad ' + d.stormEntries : null,
-          d.tornadoes != null ? d.tornadoes + (d.tornadoes === 1 ? ' tornado' : ' tornadoes') + ' active' : null,
-          d.bonus && !ended ? 'Bonus: ' + (BONUS[d.bonus] || d.bonus.toLowerCase().replace(/_/g, ' ')) : null,
-          (d.medallions || 0) + (d.medallions === 1 ? ' medallion' : ' medallions') + ' from ' + (d.commanders || 0) + (d.commanders === 1 ? ' commander' : ' commanders'),
-          d.capsulesIncoming ? d.capsulesIncoming + ' life support ' + (d.capsulesIncoming === 1 ? 'capsule' : 'capsules') + ' sent' : null,
-          extra].filter(Boolean).join(' · ');
-      }
+      // (2026-12-18) The survival clock, the next reward and the storm run with the clock: worked out for each second.
+      const survival = now => {
+        const until = ended && a.endedAt ? a.endedAt : now;
+        let value = null, note = null, extra = null;
+        // (s59) The survival clock starts when the game says ENDLESS; a reward comes every 5 minutes of it.
+        const clock = o.clockAt ? until - o.clockAt : 0;
+        value = clock ? heimdallSpan(clock) : o.tier ? 'Reward ' + o.tier : 'Surviving';
+        // (2026-12-12) A sandstorm round ends about every 4 min 50 s (the owner's Ooid run: 276 to 307 s), counted from the last.
+        const sd = o.detail || {}, nextRound = sd.sandstorm && sd.roundAt && !ended ? Math.max(0, sd.roundAt + 290000 - now) : null;
+        note = (o.tier ? (sd.sandstorm ? 'Round ' : 'Reward ') + o.tier + (sd.sandstorm ? ' done' : '') + (o.tierAt ? ' at ' + heimdallSpan(o.tierAt * 1000) : '') : 'No reward yet')
+          + (nextRound != null ? ', next in about ' + heimdallSpan(nextRound) : clock && !ended ? ', next at ' + heimdallSpan((Math.floor(clock / 300000) + 1) * 300000) : '');
+        extra = o.capsules ? 'Life support capsules used: ' + o.capsules + (o.capsuleAt != null ? ' (last at ' + heimdallSpan(o.capsuleAt * 1000) + ')' : '') : null;
+        // (2026-12-12) The sandstorm survival of Tau's high moon (Pantheon.Live.psm1: ss* rules): the storm, tornadoes, the bonus.
+        const d = o.detail || {};
+        if (d.sandstorm) {
+          const BONUS = { WAIT_FOR_CRYSTAL: 'waiting for the next crystal', WAIT_FOR_PICK_UP: 'crystal out: pick it up', WAIT_FOR_DEPOSIT: 'carrying the crystal: deposit it', COMBAT: 'elite squad: kill the commander', REWARD: 'medallion dropped' };
+          // The log says who goes into the storm but not who leaves it: in a squad only your entries are told apart.
+          const solo = ((a.squad || 1) - (a.left || []).length) <= 1, stormMs = (d.stormMs || 0) + (d.inStorm && d.stormAt && !ended ? now - d.stormAt : 0);
+          const mine = d.myEntries != null ? d.myEntries : d.stormEntries || 0;
+          extra = [
+            solo ? (d.inStorm && !ended ? 'In the sandstorm' + (d.stormAt ? ' for ' + heimdallSpan(now - d.stormAt) : '') : 'Out of the sandstorm') : null,
+            solo && stormMs >= 1000 ? heimdallSpan(stormMs) + ' in it in all' : null,
+            !solo && d.stormEntries ? 'Into the sandstorm: you ' + mine + (mine === 1 ? ' time' : ' times') + ', the squad ' + d.stormEntries : null,
+            d.tornadoes != null ? d.tornadoes + (d.tornadoes === 1 ? ' tornado' : ' tornadoes') + ' active' : null,
+            d.bonus && !ended ? 'Bonus: ' + (BONUS[d.bonus] || d.bonus.toLowerCase().replace(/_/g, ' ')) : null,
+            (d.medallions || 0) + (d.medallions === 1 ? ' medallion' : ' medallions') + ' from ' + (d.commanders || 0) + (d.commanders === 1 ? ' commander' : ' commanders'),
+            d.capsulesIncoming ? d.capsulesIncoming + ' life support ' + (d.capsulesIncoming === 1 ? 'capsule' : 'capsules') + ' sent' : null,
+            extra].filter(Boolean).join(' · ');
+        }
+        return { value, note, extra };
+      };
+      value = timed(t => survival(t).value); note = timed(t => survival(t).note); extra = timed(t => survival(t).extra);
     }
     else if (o.mode === 'defense') {
       // (2026-12-15) The pollen Defense of Perita: the deposits of this round, the count of waves (its "Starting wave"
@@ -287,9 +367,9 @@ function heimdallActivityCards(a, now, live) {
     }
     else if (o.mode === 'mobiledefense') {
       // Each terminal is a stage the game writes with its length and the target's health when it began.
-      const running = o.stageAt && !ended ? Math.max(0, o.stageSeconds * 1000 - (now - o.stageAt)) : 0;
       value = o.stages ? 'Terminal ' + (o.stageAt ? o.stage : o.stageDone) + ' of ' + o.stages + (o.stageAt ? '' : ' done') : 'Mobile Defense';
-      note = running ? heimdallSpan(running) + ' left on this terminal' : o.stageDone && o.stageDone < o.stages && !ended ? 'Find the next terminal' : null;
+      note = timed(now => { const running = o.stageAt && !ended ? Math.max(0, o.stageSeconds * 1000 - (now - o.stageAt)) : 0;
+        return running ? heimdallSpan(running) + ' left on this terminal' : o.stageDone && o.stageDone < o.stages && !ended ? 'Find the next terminal' : null; });
       extra = o.targetHealth != null ? 'Target health at the last terminal: ' + Math.round(o.targetHealth).toLocaleString()
         + (o.targetHealthFirst && o.targetHealthFirst !== o.targetHealth ? ' (' + Math.round(100 * o.targetHealth / o.targetHealthFirst) + '% of the first)' : '') : null;
     }
@@ -313,7 +393,7 @@ function heimdallActivityCards(a, now, live) {
     else if (o.mode === 'assassination' && (o.detail || {}).twinPhase) {
       const d = o.detail;
       value = 'The twins: ' + d.twinPhase.charAt(0).toLowerCase() + d.twinPhase.slice(1);
-      note = d.twinPhaseAt && !ended && d.twinPhase !== 'Defeated' ? 'for ' + heimdallSpan(now - d.twinPhaseAt) : null;
+      note = d.twinPhaseAt && !ended && d.twinPhase !== 'Defeated' ? timed(now => 'for ' + heimdallSpan(now - d.twinPhaseAt)) : null;
     }
     // (2026-12-13) A Ringway leg: the stretch of road reached.
     // (2026-12-13) The H-09 tank hunt: the step the game shows, the barricade's health, weakpoints destroyed.
@@ -335,7 +415,7 @@ function heimdallActivityCards(a, now, live) {
     else if (o.mode === 'mayhem') {
       const d = o.detail || {};
       value = d.state === 'EXTRACT' ? 'Done: extract' : d.level ? 'Danger level ' + d.level : 'Mayhem';
-      note = d.squadAt && !ended ? 'Hit squad' + (d.squadSize ? ' of ' + d.squadSize : '') + (d.squadLevel ? ', level ' + d.squadLevel : '') + ' for ' + heimdallSpan(now - d.squadAt) : d.level && d.state !== 'EXTRACT' && !ended ? 'Keep wrecking to raise the danger' : null;
+      note = d.squadAt && !ended ? timed(now => 'Hit squad' + (d.squadSize ? ' of ' + d.squadSize : '') + (d.squadLevel ? ', level ' + d.squadLevel : '') + ' for ' + heimdallSpan(now - d.squadAt)) : d.level && d.state !== 'EXTRACT' && !ended ? 'Keep wrecking to raise the danger' : null;
       extra = [Number(d.score || 0).toLocaleString() + ' destruction points', d.squads ? (d.squadsKilled || 0) + ' of ' + d.squads + ' hit squads killed' : null].filter(Boolean).join(' · ');
     }
     // (s59) The modes of the owner's gauntlet, from objective.detail (Pantheon.Live.psm1, Add-PantheonLiveModeLine).
@@ -344,7 +424,7 @@ function heimdallActivityCards(a, now, live) {
       const d = o.detail || {};
       value = { cave: 'Hold the cave', pod: 'Get the pod into the elevator', elevator: 'The elevator is rising', sister: 'Kill your Sister of Parvos', extract: 'Extract' }[d.state] || 'Ascension';
       if (d.state === 'sister' && d.sisterDone) value = 'Extract';
-      note = d.stateAt && !ended && d.state !== 'extract' ? 'For ' + heimdallSpan(now - d.stateAt) : null;
+      note = d.stateAt && !ended && d.state !== 'extract' ? timed(now => 'For ' + heimdallSpan(now - d.stateAt)) : null;
       extra = [d.assaults ? d.assaults + (d.assaults === 1 ? ' assault squad' : ' assault squads') + ' on the elevator' : null, d.beacons && !d.sisterAt ? 'Sister beacons being collected' : null, d.sisterDone && d.sisterAt ? 'Sister killed in ' + heimdallSpan(d.sisterDone - d.sisterAt) : null].filter(Boolean).join(' · ');
     }
     // (2026-12-13) A reactor Sabotage (and a Kuva Flood's siphon on it).
@@ -357,15 +437,15 @@ function heimdallActivityCards(a, now, live) {
     // (2026-12-13) Legacyte Harvest: Kalymos tracks a Legacyte, the fight, the captures.
     else if (o.mode === 'legacyte') {
       const d = o.detail || {};
-      const since = d.stateAt && !ended ? ' for ' + heimdallSpan(now - d.stateAt) : '';
+      const since = now => d.stateAt && !ended ? ' for ' + heimdallSpan(now - d.stateAt) : '';
       value = d.state === 'fight' ? 'Fight' + (d.foe ? ': ' + d.foe : ' the Legacyte') : d.state === 'locate' ? 'Kalymos is tracking a Legacyte' : d.state === 'wait' ? 'Waiting for Kalymos' : d.caught ? 'Legacyte captured' : 'Legacyte Harvest';
-      note = (d.state === 'fight' || d.state === 'locate' || d.state === 'wait') && since ? since.trim().replace(/^for/, 'For') : null;
+      note = (d.state === 'fight' || d.state === 'locate' || d.state === 'wait') && since(now) ? timed(now => since(now).trim().replace(/^for/, 'For')) : null;
       extra = [(d.caught || 0) + ' captured', d.lastFight ? 'last fight ' + Math.floor(d.lastFight / 60) + ':' + String(d.lastFight % 60).padStart(2, '0') : null, d.foeHealth && d.state === 'fight' ? Number(d.foeHealth).toLocaleString() + ' health' : null].filter(Boolean).join(' · ');
     }
     else if (o.mode === 'disruption') {
       const d = o.detail || {};
       value = d.round ? 'Round ' + d.round + ': ' + (d.roundDone || 0) + ' of 4 conduits' : 'Disruption';
-      note = d.active && !ended ? 'Conduit running for ' + heimdallSpan(now - d.activeAt) + ': kill the Demolyst before it reaches one' : d.round && (d.roundDone || 0) + (d.roundLost || 0) < 4 && !ended ? 'Find the next key' : null;
+      note = d.active && !ended ? timed(now => 'Conduit running for ' + heimdallSpan(now - d.activeAt) + ': kill the Demolyst before it reaches one') : d.round && (d.roundDone || 0) + (d.roundLost || 0) < 4 && !ended ? 'Find the next key' : null;
       extra = [(d.done || 0) + ' conduits done in all', d.lost ? d.lost + ' lost' : null, d.demolysts ? d.demolysts + ' Demolysts killed' : null, d.score ? 'score ' + d.score : null].filter(Boolean).join(', ');
     }
     else if (o.mode === 'voidflood') {
@@ -377,7 +457,7 @@ function heimdallActivityCards(a, now, live) {
     else if (o.mode === 'armageddon') {
       const d = o.detail || {};
       value = d.attacked && !ended ? 'Exodamper ' + d.attacked + ' under attack' : d.round ? 'Round ' + d.round + ' done' : 'Void Armageddon';
-      note = d.attacked && d.attackedAt && !ended ? 'for ' + heimdallSpan(now - d.attackedAt) : null;
+      note = d.attacked && d.attackedAt && !ended ? timed(now => 'for ' + heimdallSpan(now - d.attackedAt)) : null;
       extra = d.defended ? 'Attacks held off: ' + d.defended : null;
     }
     else if (o.mode === 'mirrordefense') {
@@ -413,8 +493,8 @@ function heimdallActivityCards(a, now, live) {
     const pct = (k, label) => pn[k] ? label + ' ' + (pn[k].max ? Math.round(100 * pn[k].value / pn[k].max) + '% (' + Number(pn[k].value).toLocaleString() + ')' : pn[k].value + '%') : null;
     const raw = (k, label) => pn[k] ? label + ' ' + Number(pn[k].value).toLocaleString() + (pn[k].of ? ' / ' + pn[k].of : '') : null;
     // A conduit's timer, counted on from its last look while it was seen in the last 5 s (it goes when the conduit ends).
-    const conduitLeft = pn.conduitTime && now - pn.conduitTime.at < 5000 ? Math.max(0, Math.round(pn.conduitTime.value - (now - pn.conduitTime.at) / 1000)) : -1;
-    const screen = [
+    const conduitLeft = now => pn.conduitTime && now - pn.conduitTime.at < 5000 ? Math.max(0, Math.round(pn.conduitTime.value - (now - pn.conduitTime.at) / 1000)) : -1;
+    const screen = now => [
       pn.lifeSupport ? 'Life support ' + pn.lifeSupport.value + '%' : null,
       raw('glyphs', 'Glyphs'), pct('target', 'Target health'),
       pct('cryopodShields', 'Cryopod shields'), pct('cryopodHealth', 'Cryopod health'),
@@ -422,21 +502,22 @@ function heimdallActivityCards(a, now, live) {
       pct('exodamperA', 'Exodamper A'), pct('exodamperB', 'Exodamper B'),
       pn.conversion ? 'Conversion ' + pn.conversion.value + '%' : null,
       pn.alert ? 'Netracell alert level ' + pn.alert.value + '%' : null,
-      conduitLeft >= 0 ? 'Conduit time left ' + Math.floor(conduitLeft / 60) + ':' + String(conduitLeft % 60).padStart(2, '0') : null
+      conduitLeft(now) >= 0 ? 'Conduit time left ' + Math.floor(conduitLeft(now) / 60) + ':' + String(conduitLeft(now) % 60).padStart(2, '0') : null
     ].filter(Boolean);
+    const onScreen = now => screen(now).length ? 'On screen: ' + screen(now).join(' · ') : null;
     cards.push(heimdallCard('Objective', value, note, extra,
-      screen.length ? 'On screen: ' + screen.join(' · ') : null,
+      pn.conduitTime ? timed(onScreen) : onScreen(now),
       a.focus ?'Focus from orbs: ' + Number(a.focus).toLocaleString() : null,
       a.faction || a.enemyLevels ? (a.faction ? a.faction + ' enemies' : 'Enemies') + (a.enemyLevels ? ', level ' + a.enemyLevels.min + (a.enemyLevels.max !== a.enemyLevels.min ? '–' + a.enemyLevels.max : '') : '') : null,
       a.syndicate ? 'A ' + a.syndicate.name + ' mission' + (a.syndicate.bonus ? ': ' + Number(a.syndicate.bonus).toLocaleString() + ' standing on success' : '') + (a.syndicate.rank ? ' (asks for rank ' + a.syndicate.rank + ')' : '') : null,
       a.standing ? 'Standing so far: ' + Number(a.standing).toLocaleString() + (a.standingAt ? ' (at ' + heimdallClock(a.standingAt) + ')' : '') : null,
       a.gruzzlings ? a.gruzzlings + (a.gruzzlings === 1 ? ' Gruzzling' : ' Gruzzlings') : null,
-      a.mechReadyAt && !ended ? (a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
+      a.mechReadyAt && !ended ? timed(now => a.mechReadyAt > now ? 'Necramech console ready in ' + heimdallSpan(a.mechReadyAt - now) : 'Necramech console ready') : null,
       a.jesters ? a.jesters + ' Jesters in the mission' : null,
       a.siphons ? heimdallSiphons(a.siphons, a.siphonHealth) : null,
       a.deathSquads ? 'Syndicate death squads: ' + a.deathSquads : null,
       a.larvlings ? 'Kuva Larvlings: ' + a.larvlings + ' (a mercy on one makes a Kuva Lich)' : null,
-      a.fastUntil && a.fastUntil > now && !ended ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null,
+      a.fastUntil && !ended ? timed(now => a.fastUntil > now ? 'Reward clock at double speed for about ' + heimdallSpan(a.fastUntil - now) + ' more (Security Bypass)' : null) : null,
       a.bypassKeys || a.bypassUsed ? 'Security Bypasses dropped: ' + (a.bypassKeys || 0) + ', picked up: ' + (a.bypassUsed || 0) + (a.bypassMine ? ' (' + a.bypassMine + ' by you)' : '') + ', used: ' + (a.bypassSpent || 0) : null));
     // The gear that gained XP (written at the mission's end), named from the account when it is loaded.
     if ((a.used || []).length) {
@@ -444,7 +525,7 @@ function heimdallActivityCards(a, now, live) {
       const label = s => (typeof SLOT_LABEL !== 'undefined' && SLOT_LABEL[s]) || s;
       cards.push(heimdallCard('Your gear', a.used.length + (a.used.length === 1 ? ' item' : ' items') + ' gained XP', ...a.used.map(u => label(u.slot) + ': ' + name(u) + ' (+' + (u.xp || 0).toLocaleString() + ' XP)')));
     }
-    const challenges = heimdallChallengeCard(a);
+    const challenges = heimdallChallengeCard(a, now);
     if (challenges) cards.push(challenges);
     if (a.fissure || (a.relics || []).length) {
       const last = (a.relics || []).slice(-1)[0];
@@ -461,7 +542,8 @@ function heimdallActivityCards(a, now, live) {
     }
     const due = a.forecast || {};
     const bosses = a.bosses || [];
-    if (!bosses.length && due.boss) cards.push(heimdallCard('Bosses', 'None yet', heimdallDue('Next boss', due.boss, now), heimdallChanceView(heimdallBossChance(due.boss, now))));
+    const nextBoss = due.boss ? timed(now => heimdallDue('Next boss', due.boss, now)) : null, bossChance = due.boss ? timed(now => heimdallChanceView(heimdallBossChance(due.boss, now))) : null;
+    if (!bosses.length && due.boss) cards.push(heimdallCard('Bosses', 'None yet', nextBoss, bossChance));
     if (bosses.length) {
       const alive = bosses.filter(b => !b.killedAt);
       const gone = bosses.filter(b => b.escaped).length;
@@ -473,13 +555,13 @@ function heimdallActivityCards(a, now, live) {
             + (r ? ' · ' + heimdallBig(r.pool) + ' health and shields, ' + heimdallBig(r.perSecond) + ' a second' : '')
             + heimdallBarLine(b, r);
         }),
-        heimdallBossNote(bosses, a.steelPath), due.boss ? heimdallDue('Next boss', due.boss, now) : null, due.boss ? heimdallChanceView(heimdallBossChance(due.boss, now)) : null));
+        heimdallBossNote(bosses, a.steelPath), nextBoss, bossChance));
     }
     const r = a.blackRain || {};
     if (r.possible || r.starts) {
-      const since = r.lastStart && a.state !== 'ended' ? now - r.lastStart : null;
+      const since = r.lastStart && a.state !== 'ended';
       cards.push(heimdallCard('Black Rain', r.starts ? r.starts + (r.starts === 1 ? ' rain' : ' rains') + (a.state === 'ended' ? '' : ' so far') : 'Can fall here',
-        since != null ? 'Last began ' + heimdallSpan(since) + ' ago' : null, due.rain ? heimdallDue('Next rain', due.rain, now) : 'Rains have come about every 5 to 8 minutes'));
+        since ? timed(now => 'Last began ' + heimdallSpan(now - r.lastStart) + ' ago') : null, due.rain ? timed(now => heimdallDue('Next rain', due.rain, now)) : 'Rains have come about every 5 to 8 minutes'));
     }
   }
   if (live.screen) cards.push(heimdallCard('Screen last opened', live.screen.name, heimdallClock(live.screen.at)));
