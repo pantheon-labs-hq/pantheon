@@ -524,11 +524,20 @@ $sdRun = [powershell]::Create()
 }).AddArgument($repoRoot).AddArgument((Join-Path $scratch 'source-down'))
 $sdOut = @($sdRun.Invoke())[0]; $sdRun.Dispose()
 Test-Check 'perf pass 3: the rule for a source that does not answer: a refused connection or a timeout counts, a 404 does not; it lasts ten minutes, for that host only; the page''s words say when it is asked again' { -not $sdOut.error -and $sdOut.rule }
-Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never answers is waited for once (not for the bounties too); the next ask answers in well under a second with the kept invasions and says why; nothing is asked with the setting off; ten minutes on it is asked again' {
-    $o = $sdOut.oracle; $o.firstMs -ge 1500 -and $o.firstMs -lt 4000 -and $o.hungConns -eq 1 -and $o.asked -eq 1 -and $o.secondMs -lt 500 -and $o.keptShown -eq 1 -and $o.problem1 -match 'did not answer' -and
-        $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1 }
-Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers in well under a second from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
-    $s = $sdOut.sched; $s.asked -eq 1 -and $s.secondMs -lt 500 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0 }
+# (2026-12-19, suite flakes) As the market checks below (2026-12-18): the schedules check failed at Idle priority on a
+# busy PC, its second ask over the 0.5 s it was given. "Answers at once" is what is counted now, not timed: one line in
+# the request log after both asks (the second asked nothing), and for the hung stand-ins one connection in all. The
+# first ask keeps its clock's lower bound (it did wait, most of the 2 s limit), with 20 s above it, not 4 s; a failure
+# says what it measured.
+Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never answers is waited for once (not for the bounties too); the next ask answers at once (no request) with the kept invasions and says why; nothing is asked with the setting off; ten minutes on it is asked again' {
+    $o = $sdOut.oracle; $ok = $o.firstMs -ge 1500 -and $o.firstMs -lt 20000 -and $o.hungConns -eq 1 -and $o.asked -eq 1 -and $o.keptShown -eq 1 -and $o.problem1 -match 'did not answer' -and
+        $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1
+    if (-not $ok) { throw ('measured: ' + ($o | ConvertTo-Json -Compress)) }
+    $ok }
+Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers at once (no request) from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
+    $s = $sdOut.sched; $ok = $s.asked -eq 1 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0
+    if (-not $ok) { throw ('measured: ' + ($s | ConvertTo-Json -Compress)) }
+    $ok }
 # (2026-12-18) The two market checks below failed about one run in three on a busy PC (a game, other suites, Idle
 # priority): a call that asks nothing still took over 0.5 s, and a 2 s wait over 4 s. What they prove is now counted:
 # the stand-in that never answers counts its connections, so "waits once" is one connection on the first call and none
@@ -548,10 +557,16 @@ Test-Check 'perf pass 3: the daily Prime price list that never answers, with an 
         $p.firstMs -ge 1500 -and $p.firstMs -lt 20000 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000)
     if (-not $ok) { throw ('measured: ' + ($p | ConvertTo-Json -Compress)) }
     $ok }
-Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
-    $w = $sdOut.wiki; $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
-Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (the time limit once, not twice); a refused connection still gets its one quick retry' {
-    $g = $sdOut.world; $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 3500 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500 }
+# (2026-12-19, suite flakes) The same here: one connection to the hung wiki over both asks proves the element bonus
+# asked nothing, and one connection for the world state proves the time limit came once (twice would be two).
+Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it (no connection); once its ten minutes are over it is asked again' {
+    $w = $sdOut.wiki; $ok = $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 20000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1
+    if (-not $ok) { throw ('measured: ' + ($w | ConvertTo-Json -Compress)) }
+    $ok }
+Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (one connection, the time limit once); a refused connection still gets its one quick retry' {
+    $g = $sdOut.world; $ok = $g.hungConns -eq 1 -and $g.hungMs -ge 1500 -and $g.hungMs -lt 20000 -and $g.hungProblem -and $g.refusedProblem -and $g.refusedMs -ge 1500
+    if (-not $ok) { throw ('measured: ' + ($g | ConvertTo-Json -Compress)) }
+    $ok }
 
 $modulePath = Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'
 $runner = [powershell]::Create()
