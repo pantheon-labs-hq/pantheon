@@ -108,7 +108,7 @@ function siteSettingsDraw(box) {
     siteNoteDraw();
   };
   box.replaceChildren(el('h2', {}, 'Site browser'),
-    el('p', { class: 'dim' }, 'The sites the site browser opens, in the order of its home page (up to 30). A page opens there only on one of these sites or a subdomain of it, over https; any other link opens in your normal browser. Sign-in pages of other services (Google, Steam, Discord) are other sites, so they open in your normal browser too.'),
+    el('p', { class: 'dim' }, 'The sites the site browser opens, in the order of its home page (up to 30). A page opens there only on one of these sites or a subdomain of it, over https; any other link opens in your normal browser. Signing in with Steam, Google or Discord works: when a listed site sends a tab to their sign-in page, that tab may use it until it is back on the site, for 5 minutes at most.'),
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'Address'), el('th', {}, '')), ...rows)),
     el('div', { class: 'row-actions' }, name, url, el('button', { type: 'button', class: 'btn btn-main', onclick: add, disabled: list.length >= 30 ? 'disabled' : null }, 'Add')),
     el('p', { class: 'dim', 'data-site-note': '1', role: 'status' }, siteUi.note || ''),

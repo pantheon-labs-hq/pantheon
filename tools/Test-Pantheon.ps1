@@ -12645,6 +12645,60 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $code -match 'add_DownloadStarting' -and $code -match '\$e\.Cancel = \$true; \$e\.Handled = \$true' -and $code -notmatch 'ExecuteScriptAsync|WebMessageReceived|CapturePreviewAsync|-EncodedCommand|Invoke-Expression' -and
             $code -match "Join-Path \`$root 'profile'" -and (Get-PantheonSiteBrowserDir -Settings ([pscustomobject]@{ DataRoot = 'C:\d' })) -eq 'C:\d\site-browser'
     }
+    Test-Check 'Site browser sign-in: the sign-in hosts are a fixed list (Steam, Google, Discord), matched exactly over https; look-alikes, subdomains, http and other ports are not sign-in hosts' {
+        $hosts = Get-PantheonSiteSignInHosts
+        $yes = @('https://steamcommunity.com/openid/login?openid.mode=checkid_setup', 'https://login.steampowered.com/', 'https://store.steampowered.com/login/', 'https://accounts.google.com/o/oauth2/v2/auth?x=1',
+            'https://accounts.youtube.com/accounts/SetSID', 'https://discord.com/oauth2/authorize?client_id=1', 'https://discordapp.com/oauth2/authorize', 'https://Accounts.Google.com./signin')
+        $no = @('http://steamcommunity.com/openid/login', 'https://steamcommunity.com.evil.test/openid', 'https://evilsteamcommunity.com/', 'https://x.steamcommunity.com/', 'https://accounts.google.com.evil.test/',
+            'https://accounts.google.co.uk/', 'https://google.com/', 'https://mail.google.com/', 'https://discord.com:8443/oauth2', 'https://evil-discord.com/', 'https://discord.gg/abc', 'https://me@discord.com/',
+            'https://steampowered.com/', 'javascript:alert(1)', '')
+        @($hosts | Where-Object { $_ -match '^(steamcommunity\.com|login\.steampowered\.com|store\.steampowered\.com|accounts\.google\.com|accounts\.youtube\.com|discord\.com|discordapp\.com)$' }).Count -eq @($hosts).Count -and
+            @($hosts).Count -eq 7 -and @($yes | Where-Object { -not (Test-PantheonSiteSignInHost -Uri $_) }).Count -eq 0 -and @($no | Where-Object { Test-PantheonSiteSignInHost -Uri $_ }).Count -eq 0 -and
+            -not ((Get-PantheonUserSettings -Settings (Get-PantheonSettings)).Keys -match 'signIn')
+    }
+    Test-Check 'Site browser sign-in: a sign-in starts only when a listed site sends the tab to a sign-in host; it allows the sign-in hosts (not other sites) and runs 5 minutes at most' {
+        $S = Get-PantheonSiteDefaults; $t0 = [long]1800000000000
+        $step = { param($u, $from, $si, $now) Get-PantheonSiteSignInStep -Uri $u -From $from -Sites $S -SignIn $si -NowMs $now }
+        $start = & $step 'https://steamcommunity.com/openid/login' 'https://warframe.market/' $null $t0
+        $notFrom = @('', 'about:blank', (Get-PantheonSiteHomeUrl), 'https://evil.test/', 'https://steamcommunity.com/', 'http://warframe.market/') | ForEach-Object { (& $step 'https://accounts.google.com/o/oauth2' $_ $null $t0).action }
+        $next = & $step 'https://login.steampowered.com/jwt' 'https://steamcommunity.com/openid/login' $start.signIn ($t0 + 60000)
+        $google = & $step 'https://accounts.google.com/x' 'https://login.steampowered.com/jwt' $start.signIn ($t0 + 61000)
+        $other = & $step 'https://evil.test/phish' 'https://steamcommunity.com/openid/login' $start.signIn ($t0 + 62000)
+        $last = & $step 'https://steamcommunity.com/openid/login' 'https://steamcommunity.com/openid/login' $start.signIn ($t0 + 299999)
+        $late = & $step 'https://steamcommunity.com/openid/login' 'https://steamcommunity.com/openid/login' $start.signIn ($t0 + 300000)
+        $start.action -eq 'signin' -and $start.started -and $start.signIn.until -eq ($t0 + 300000) -and $start.signIn.host -eq 'warframe.market' -and
+            @($notFrom | Where-Object { $_ -ne 'outside' }).Count -eq 0 -and
+            $next.action -eq 'signin' -and -not $next.started -and $next.signIn.until -eq ($t0 + 300000) -and $google.action -eq 'signin' -and
+            $other.action -eq 'outside' -and $other.signIn.until -eq ($t0 + 300000) -and $other.ended -eq '' -and
+            $last.action -eq 'signin' -and $late.action -eq 'outside' -and $late.ended -eq 'timeout' -and $null -eq $late.signIn -and
+            (Test-PantheonSiteSignInExpired -SignIn $start.signIn -NowMs ($t0 + 300000)) -and -not (Test-PantheonSiteSignInExpired -SignIn $start.signIn -NowMs ($t0 + 299999)) -and (Test-PantheonSiteSignInExpired -SignIn $null -NowMs 0)
+    }
+    Test-Check 'Site browser sign-in: the return path: back on a listed site ends the sign-in (http upgraded too), the home page does not; after it the sign-in hosts are outside again until a listed site starts a new one' {
+        $S = Get-PantheonSiteDefaults; $t0 = [long]1800000000000
+        $step = { param($u, $from, $si, $now) Get-PantheonSiteSignInStep -Uri $u -From $from -Sites $S -SignIn $si -NowMs $now }
+        $si = (& $step 'https://discord.com/oauth2/authorize?client_id=1' 'https://hub.warframestat.us/' $null $t0).signIn
+        $homeStep = & $step (Get-PantheonSiteHomeUrl) 'https://discord.com/login' $si ($t0 + 1000)
+        $back = & $step 'https://hub.warframestat.us/auth/callback?code=x' 'https://discord.com/oauth2/authorize' $si ($t0 + 2000)
+        $after = & $step 'https://discord.com/oauth2/authorize' '' $back.signIn ($t0 + 3000)
+        $again = & $step 'https://discord.com/oauth2/authorize' 'https://hub.warframestat.us/auth/callback?code=x' $back.signIn ($t0 + 4000)
+        $up = & $step 'http://forums.warframe.com/login/' 'https://accounts.google.com/x' $si ($t0 + 5000)
+        $listed = @([ordered]@{ name = 'Discord'; url = 'https://discord.com/' }, [ordered]@{ name = 'Hub'; url = 'https://hub.warframestat.us/' })
+        $own = Get-PantheonSiteSignInStep -Uri 'https://discord.com/app' -From 'https://discord.com/login' -Sites $listed -SignIn $si -NowMs ($t0 + 6000)
+        $homeStep.action -eq 'allow' -and $homeStep.signIn -and $homeStep.ended -eq '' -and
+            $back.action -eq 'allow' -and $back.ended -eq 'returned' -and $null -eq $back.signIn -and
+            $after.action -eq 'outside' -and $again.action -eq 'signin' -and $again.started -and
+            $up.action -eq 'upgrade' -and $up.ended -eq 'returned' -and $null -eq $up.signIn -and
+            $own.action -eq 'allow' -and $own.signIn -and $own.ended -eq ''
+    }
+    Test-Check 'Site browser sign-in: the window carries each tab''s sign-in from page to page, makes a sign-in pop-up the page''s own (held, then answered), closes only pop-up tabs a page closes, and sends a tab Home when its sign-in runs out' {
+        $code = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1'))
+        $code -match 'Get-PantheonSiteSignInStep -Uri \$uri -From \(\[string\]\$v\.LastNav\) -Sites \$Box\.Sites -SignIn \$v\.SignIn' -and
+            $code -match '\$v\.SignIn = \$d\.signIn' -and $code -match "if \(\`$d\.action -eq 'allow' -or \`$d\.action -eq 'signin'\) \{ \`$v\.LastNav = \`$uri; return \}" -and
+            $code -match 'deferral = \$e\.GetDeferral\(\)' -and $code -match '\$popup\.args\.NewWindow = \$w' -and ([regex]::Matches($code, 'deferral\.Complete\(\)').Count -ge 3) -and
+            $code -match 'add_WindowCloseRequested' -and $code -match 'if \(\$v -and \$v\.Popup\)' -and
+            $code -match 'Test-PantheonSiteSignInExpired -SignIn \$v\.SignIn -NowMs \$nowMs' -and $code -match '\$script:SbSignInMs = 300000' -and
+            [regex]::Matches($code, '(?m)^(?!\s*#).*Start-Process').Count -eq 1
+    }
     Test-Check 'Plan 25: Pantheon started again while it runs asks the running one to show itself (one window, not two)' {
         $before = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).window.shows
         $code = Start-PantheonHelper 6>$null
