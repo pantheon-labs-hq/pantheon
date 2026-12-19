@@ -9,6 +9,17 @@
   // The page's own scripts, as app/index.html loads them.
   const pageScripts = () => [...read('/index.html').matchAll(/<script src="\/?(js\/[^"?]+\.js)/g)].map(m => '/' + m[1]);
 
+  // Sets globals for one test and puts them back after, the ones that were not there removed again.
+  const withGlobals = (values, fn) => {
+    const had = {};
+    for (const k of Object.keys(values)) { had[k] = Object.prototype.hasOwnProperty.call(window, k) ? { v: window[k] } : null; window[k] = values[k]; }
+    let tabs = null; try { tabs = localStorage.getItem('pantheon.subtabs'); } catch (e) { /* no storage */ }
+    try { return fn(); } finally {
+      for (const k of Object.keys(had)) { if (had[k]) window[k] = had[k].v; else delete window[k]; }
+      try { if (tabs == null) localStorage.removeItem('pantheon.subtabs'); else localStorage.setItem('pantheon.subtabs', tabs); } catch (e) { /* no storage */ }
+    }
+  };
+
   // The keys of every object literal written in a source text, each object's keys in order: a key written twice in
   // one object is the earlier one thrown away without a word. Strings, template literals, comments and regular
   // expressions are stepped over; an object is a { after ( , = : [ ? or return.
@@ -61,6 +72,38 @@
     const files = pageScripts().filter(f => f.indexOf('/vendor/') < 0);
     if (files.length < 40 || files.indexOf('/js/game-helminth.js') < 0) throw new Error('app/index.html lists ' + files.length + ' scripts');
     for (const f of files) for (const p of repeatedKeys(read(f))) problems.push(f + ':' + p);
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-02. Kairos's minute tick drew the whole page again, the game's screens included: a list being chosen from on
+  // the Helminth screen closed, the keyboard left its button and the screens' particles moved, every minute.
+  T('Kairos\'s minute leaves the game\'s screens as they are, draws the world tabs, and no redraw takes a list being chosen from', () => {
+    const drawn = [], problems = [];
+    const was = kairosWorldAsked;
+    try {
+      kairosWorldAsked = Date.now();
+      withGlobals({ current: 'kairos', kairosRedraw: () => drawn.push('redraw') }, () => {
+        for (const id of ['helminth', 'nightwave', 'refractory', 'archimedea', 'week']) {
+          PantheonBlocks.rememberTab('kairos', id); drawn.length = 0; kairosMinute();
+          const want = id === 'week' ? 1 : 0;
+          if (drawn.length !== want) problems.push(id + ': drawn ' + drawn.length + ' times');
+        }
+      });
+      const main = el('div', { id: 'main', 'data-view': 'kairos' }, el('select', {}, el('option', {}, 'A'), el('option', {}, 'B')));
+      const swapped = [];
+      document.body.append(main);
+      try {
+        withGlobals({ current: 'kairos', swapMain: () => swapped.push(1), renderKairos: () => [] }, () => {
+          main.querySelector('select').focus();
+          kairosRedraw();
+          if (swapped.length) problems.push('drawn again while its list was being chosen from');
+          main.querySelector('select').blur();
+          kairosRedraw();
+          if (swapped.length !== 1) problems.push('not drawn again once nothing was chosen');
+        });
+      } finally { main.remove(); }
+    } finally { kairosWorldAsked = was; }
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
