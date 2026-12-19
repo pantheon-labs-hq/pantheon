@@ -5249,6 +5249,32 @@ info={
         $k4.lines -eq 7 -and $k4.newKinds -eq 1 -and -not (Test-Path (Join-Path $scratch 'line-kinds\eelog\line-kinds.json')) -and (Get-PantheonEeLineKinds -Settings $kSet).updatedAt -eq 0
     }
 
+    # (2026-12-18, the session-records rework) The count's per-line step is done by helper/PantheonKinds.cs (each line's
+    # key made with the same patterns, three of them read by hand): the same file as the PowerShell loop, for the fixture
+    # log and made-up lines with odd characters (a no-break space, other digits, a vertical tab, signs and stops), read
+    # whole and then grown on a later build with more known words.
+    $kBoth = & {
+        $kMod = Get-Module Pantheon.LineKinds
+        $u8 = New-Object System.Text.UTF8Encoding($false)
+        $nb = $u8.GetString([byte[]](0xC2, 0xA0)); $ad = $u8.GetString([byte[]](0xD9, 0xA1, 0xD9, 0xA2))
+        $odd = @("  7.250`tSys [Info]: MadeUp spaced  out`tline 1.2.3 -4 +5 a1b2", "7.300 Sys [Info]: MadeUp" + $nb + "nbsp 12" + $nb + "words here and more", "7.400 Sys [Info]: MadeUp digits " + $ad + " and 99,000:5",
+            ("7.500 Sys [Info]: MadeUp vt" + $u8.GetString([byte[]](0x0B)) + "word next"), '7.600 Script [Info]: MadeUp.lua: "a quoted bit" then /Lotus/Some/Path,x 0xDEADBEEF12', '   ', 'not an entry line', '8.0 x')
+        $text = $eeText.Replace("`r", '') + (($odd -join "`n") + "`n")
+        $out = @{}
+        foreach ($fast in $true, $false) {
+            & $kMod { param($f) $script:KindFast = $(if ($f) { $null } else { $false }) } $fast
+            $set = [pscustomobject]@{ DataRoot = (Join-Path $scratch ('line-kinds-both-' + $fast)) }
+            $r1 = Update-PantheonEeLineKinds -Settings $set -Text $text -Build 'B1 x' -KnownWords @('Logged in') -Names @('MadeUpTenno') -NowMs 1000
+            $r2 = Update-PantheonEeLineKinds -Settings $set -Text ($text + "9.000 Sys [Info]: MadeUp later line 3`n" + $odd[0] + "`n") -Build 'B2 y' -KnownWords @('Logged in', 'MadeUp') -Names @('MadeUpTenno') -NowMs 2000
+            $out[[string]$fast] = [pscustomobject]@{ used = (& $kMod { $script:KindFast }); r = (($r1, $r2) | ConvertTo-Json -Compress); file = [IO.File]::ReadAllText((Join-Path $set.DataRoot 'eelog\line-kinds.json')) }
+        }
+        & $kMod { $script:KindFast = $null }
+        $out
+    }
+    Test-Check 'readiness 2 (2026-12-18, the session-records rework): the compiled per-line count gives the PowerShell loop''s results and file, read whole and grown on a later build' {
+        $kBoth['True'].used -eq $true -and $kBoth['False'].used -eq $false -and $kBoth['True'].r -ceq $kBoth['False'].r -and $kBoth['True'].file -ceq $kBoth['False'].file -and $kBoth['True'].file.Length -gt 1000
+    }
+
     # (2026-12-18, update readiness 3) What a coming update is expected to change: the shipped list and the player's own.
     $expGet = Invoke-TestRequest -Path '/api/expected' -Headers $auth
     $expBody = $expGet.Body | ConvertFrom-Json
@@ -7436,6 +7462,24 @@ info={
     $perfRoute = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the helper''s own steps take, and needs the token' {
         @($perfRoute.steps | Where-Object { $_.step -eq 'AlecaFrame watch' -and $_.n -ge 1 }).Count -eq 1 -and $perfRoute.since -gt 0 -and (Invoke-TestRequest -Path '/api/perf').Status -eq 401 }
+    # (2026-12-18, the session-records rework) An answer over 12 MB on its own is kept beside the others and lets none
+    # of them go (before, keeping it let every other kept answer go each time it was made again); answers under it that
+    # come to more than 12 MB together still start the keeping over.
+    $capOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { " +
+        "`$st = [pscustomobject]@{ Answers = @{} }; `$mk = { `$r = [pscustomobject]@{ StatusCode = 0; ContentType = ''; Headers = @{}; ContentLength64 = 0; OutputStream = (New-Object System.IO.MemoryStream) }; Add-Member -InputObject `$r -MemberType ScriptMethod -Name Close -Value { }; `$r }; " +
+        "`$big = '[' + ('0,' * (7MB)) + '0]'; " +
+        "Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'small|a' -Stamp 's1' -Data @{ a = 1 }; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'small|b' -Stamp 's1' -Data @{ b = 2 }; " +
+        "Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'big|x' -Stamp 's1' -Json `$big; 'after big: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ','); " +
+        "Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'big|x' -Stamp 's2' -Json `$big; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'small|c' -Stamp 's1' -Data @{ c = 3 }; 'after again: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ',') + ' ' + `$st.Answers['big|x'].body.GetType().Name; " +
+        "`$mid = '[' + ('1,' * (3584KB)) + '1]'; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'mid|1' -Stamp 's1' -Json `$mid; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'mid|2' -Stamp 's1' -Json `$mid; 'after two mid: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ',') }"))
+    Test-Check 'Helper (2026-12-18): an answer over 12 MB on its own is kept and lets no other kept answer go; answers that come to more than 12 MB together still start the keeping over' {
+        ($capOut -join '|') -ceq 'after big: big|x,small|a,small|b|after again: big|x,small|a,small|b,small|c Byte[]|after two mid: mid|2' }
+    # (2026-12-18, the session-records rework) /api/perf's records say how the last EE.log reading went: the log's length,
+    # whole or only its new part, the searches kept or searched again, and each step's ms; sizes and times only.
+    Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
+        $lh = $perfRoute.records.last
+        $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms') -notcontains $_ }).Count -eq 0)) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
@@ -7481,7 +7525,7 @@ info={
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
         $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the last reading of the log for the records took, how long the next one waits and whether one runs' {
-        $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false)\}' }
+        $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false),"last":(null|\{"chars":\d+,"read":"(whole|part|none)",)' }   # (2026-12-18: and how the last went, see below)
     # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
     # takes the call and says nothing) is waited for once, up to the time limit, and then left alone for a while: the
     # helper does one thing at a time, and it asked again every 30 s.
@@ -9022,6 +9066,37 @@ info={
     $lkC3 = & $lkCounts
     Test-Check 'Ledger kept, as in the rest of this run: a kept answer is not used but compared with what the whole way finds (the same); a record made wrong on purpose is caught' {
         $lkR43.same -and $lkR43.did -eq 'whole,whole' -and $lkC1[0] -ge ($lkC0[0] + 2) -and $lkC1[1] -eq $lkC0[1] -and $lkR44.same -and $lkC2[0] -ge ($lkC1[0] + 2) -and $lkC2[1] -eq ($lkC0[1] + 1) -and $lkC3[1] -eq $lkC0[1] }
+    # --- (2026-12-18, the session-records rework) The page's two big answers, the kept sessions (/api/eelog) and the
+    # mission ledger (/api/missions), are put together from each item's JSON, made once and kept with the item (a
+    # session, a trade; a ledger line). The same bytes as ConvertTo-Json -Compress -Depth 10 of the whole answer gives:
+    # here on made-up items, among them one nested past the depth's cut-off, items shared by two lists, an empty list,
+    # and a ledger with lines that are no rows, rows with the same start, and a limit. ---
+    $ajMod = (Get-Command ConvertTo-PantheonEeAnswerJson).Module
+    $ajDeep = [ordered]@{ a = @([ordered]@{ b = [pscustomobject]@{ c = @(@([ordered]@{ d = [ordered]@{ e = @([ordered]@{ f = [ordered]@{ g = [ordered]@{ h = [ordered]@{ i = 'past the cut' } } } }) } })) } }) }
+    $ajS1 = [ordered]@{ id = 1; name = "Made-up session `"one`""; at = 1795412081000; places = @([ordered]@{ node = 'SolNode1'; n = 2.5 }, $ajDeep); flags = @() }
+    $ajS2 = [pscustomobject]@{ id = 2; name = 'Made-up two'; places = $null; ok = $true }
+    $ajT1 = [ordered]@{ with = 'MadeUpTrader'; items = @('Made-up Prime Part', [ordered]@{ n = 3 }) }
+    $ajData = { [ordered]@{ setting = 'on'; found = $true; reading = $false; lastResult = [ordered]@{ ok = $true; how = [ordered]@{ ms = [ordered]@{ parse = 3 } } }; sessions = @($ajS1, $ajS2); conquests = @(); purchases = @($ajT1); trades = @($ajT1, $ajDeep) } }
+    $ajOld = (& $ajData) | ConvertTo-Json -Compress -Depth 10
+    $ajNew1 = ConvertTo-PantheonEeAnswerJson -Data (& $ajData) -Lists @('sessions', 'conquests', 'purchases', 'trades')
+    $ajStats1 = & $ajMod { $script:EeJsonStats.made }
+    $ajNew2 = ConvertTo-PantheonEeAnswerJson -Data (& $ajData) -Lists @('sessions', 'conquests', 'purchases', 'trades')
+    $ajStats2 = & $ajMod { $script:EeJsonStats.made }
+    Test-Check 'The page''s answers (2026-12-18, the session-records rework): the kept sessions'' answer put together from each item''s kept JSON is ConvertTo-Json''s answer to the byte (an item past the depth''s cut-off too); a second time no item is made again' {
+        $ajNew1 -ceq $ajOld -and $ajNew2 -ceq $ajOld -and $ajStats2 -eq $ajStats1 -and $ajOld.Contains('"conquests":[]') }
+    $ajSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'answers-json\data'); ConfigRoot = (Join-Path $scratch 'answers-json\config') }
+    $ajKey = 'ab' * 32
+    $ajPath = & $ajMod { param($set, $key) Get-PantheonMissionLedgerPath -Settings $set -Key $key } $ajSet $ajKey
+    New-Item -ItemType Directory -Path (Split-Path -Parent $ajPath) -Force | Out-Null
+    $ajLines = @('{"startedAt":1795412081000,"kind":"mission","name":"Made-up Survival","rewards":["Made-up Part"]}', '', '   ', 'not json {', 'null',
+        '{"startedAt":5,"name":"Same start A"}', '{"startedAt":5,"name":"Same start B"}', '{"startedAt":"7","name":"text start","deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":{"j":1}}}}}}}}}}}')
+    [IO.File]::WriteAllLines($ajPath, [string[]]$ajLines, (New-Object System.Text.UTF8Encoding($false)))
+    $ajCmp = { param($key, $lim) & $ajMod { param($set, $key, $lim) (([ordered]@{ missions = @(Get-PantheonMissions -Settings $set -Key $key -Limit $lim) }) | ConvertTo-Json -Compress -Depth 10) -ceq (Get-PantheonMissionsJson -Settings $set -Key $key -Limit $lim) } $ajSet $key $lim }
+    $ajLed = @(foreach ($lim in 0, 1, 4) { & $ajCmp $ajKey $lim }); $ajLed += @(foreach ($lim in 0, 4) { & $ajCmp $ajKey $lim })
+    [IO.File]::AppendAllText($ajPath, '{"startedAt":9999999999999,"name":"Newest"}' + "`r`n")
+    $ajLed += & $ajCmp $ajKey 0; $ajLed += & $ajCmp ('cd' * 32) 0; $ajLed += & $ajCmp 'not a key' 0
+    Test-Check 'The page''s answers (2026-12-18, the session-records rework): the mission ledger''s answer put together from each line''s kept JSON is ConvertTo-Json''s answer to the byte (odd lines, the same start, limits, a line added, no ledger, no key)' {
+        $ajLed.Count -eq 8 -and @($ajLed | Where-Object { $_ -ne $true }).Count -eq 0 }
     # --- (2026-12-18) The reading after a mission. The ledger's working-out no longer redoes what it did before: what
     # it takes from a kept session is made once for the file's bytes (its digest, New-PantheonEeSessionDigest), each
     # window's count once, a stored line taken apart once, the fields kept laid on in one Add-Member, a check set by a

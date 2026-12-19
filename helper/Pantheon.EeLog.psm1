@@ -1749,7 +1749,25 @@ function ConvertFrom-PantheonEeLog {
     if ($cur -and $cur.missionStartedAt) { $cur.inMissionMs += ($lastT - $cur.missionStartedAt); $cur.missionStartedAt = $null }
     if ($cur) { $cur.durationMs = $lastT - $cur.startedAt }
     foreach ($a in $activities) {
-        $a.kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence (Test-PantheonEeMissionEvidence $a)
+        # (2026-12-18, the session-records rework 1b) Two calls a place were most of this pass (a call is about 30 KB
+        # made; on a 54 MB log 2,758 places, 200 MB): the evidence test is read in place (the same steps as
+        # Test-PantheonEeMissionEvidence on a dictionary), and the kind kept by what it is worked out from (the level,
+        # node, mission type, hub and evidence: Get-PantheonEeActivityKind reads nothing else).
+        $ev = $false
+        $v = $null; if ($a.Contains('missionType')) { $v = $a['missionType'] }; $tv = [string]$v
+        if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true }
+        if (-not $ev) { $v = $null; if ($a.Contains('info')) { $v = $a['info'] }
+            if ($v -is [System.Collections.IDictionary] -and $v.Contains('missionType')) { $tv = [string]$v['missionType']; if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true } } }
+        if (-not $ev) { $v = $null; if ($a.Contains('outcome')) { $v = $a['outcome'] }; if ($v) { $ev = $true } }
+        if (-not $ev) { $v = $null; if ($a.Contains('creditsReward')) { $v = $a['creditsReward'] }; if ($null -ne $v) { $ev = $true } }
+        if (-not $ev -and $a.Contains('used')) { foreach ($u in $a['used']) { if ($u) { $ev = $true; break } } }
+        $kk = [string]$a.level + "`n" + [string]$a.node + "`n" + [string]$a.missionType + "`n" + [string]$a.hub + "`n" + $(if ($ev) { '1' } else { '0' })
+        $kind = $null
+        if (-not $script:EeKindOf.TryGetValue($kk, [ref]$kind)) {
+            $kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence $ev
+            if ($script:EeKindOf.Count -gt 20000) { $script:EeKindOf.Clear() }; $script:EeKindOf[$kk] = $kind
+        }
+        $a.kind = $kind
         if (@('orbiter', 'hub', 'dojo', 'other') -contains $a.kind) { $a.steelPath = $null }
         # (parser 22) A Nightwalk is not Steel Path (the owner's word), though the game names it " - THE STEEL PATH" when
         # the star chart is on the Steel Path: it has no level aura, and its enemies' levels are a normal mission's.
@@ -1795,7 +1813,9 @@ function ConvertFrom-PantheonEeLog {
         if ($hubA -and $hubB) { $ride.name = [string]$hubA[0] + ' to ' + [string]$hubB[0]; $ride.planet = $(if ($hubA[1]) { $hubA[1] } else { $hubB[1] }) }
     }
     # Missions: activities away from the orbiter and hubs (star chart, Railjack, open worlds, Duviri, quests).
-    $missions = @($activities | Where-Object { $script:EeMissionKinds -contains $_.kind })
+    # (rework 1b) A loop, not a filter (a filter's call for each place is about 30 KB made): the same places in order.
+    $ml = [System.Collections.ArrayList]::new(); foreach ($a in $activities) { if ($script:EeMissionKinds -contains $a.kind) { [void]$ml.Add($a) } }
+    $missions = @($ml)
 
     $trades = @(ConvertFrom-PantheonEeTrades -Text $Text -StartMs $startMs -EveryLine:$EveryLine)
 
@@ -1967,6 +1987,7 @@ $script:EeNotHubLevelRx = '(?i)/Hub/Prefabs/|SolarMap'   # the orbiter's diorama
 # (2026-12-18, the session-records rework) Each level's family, by its name as written: a log loads the same levels
 # again and again, and each reading reads them all again.
 $script:EeFamilyOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+$script:EeKindOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)   # (rework 1b) a place's kind by what it is worked out from
 function Get-PantheonEePlaceFamily {
     # Layer 1: the family of place a level belongs to (ship, dojo, drydock, hub, openworld, mission). A change of
     # family away from a finished mission is a new place, even with no mission name written before it.
@@ -2053,7 +2074,20 @@ function Repair-PantheonEeActivities {
         }
     }
     foreach ($a in $list) {
-        if (($script:EeMissionKinds -contains $a.kind) -or -not (Test-PantheonEeMissionEvidence $a)) { continue }
+        if ($script:EeMissionKinds -contains $a.kind) { continue }
+        # (rework 1b) The evidence test read in place for a dictionary (the parser's places), as in its B2 pass: the same
+        # steps as Test-PantheonEeMissionEvidence, without a call for every place.
+        $ev = $false
+        if ($a -is [System.Collections.Specialized.OrderedDictionary] -or $a -is [hashtable]) {
+            $v = $null; if ($a.Contains('missionType')) { $v = $a['missionType'] }; $tv = [string]$v
+            if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true }
+            if (-not $ev) { $v = $null; if ($a.Contains('info')) { $v = $a['info'] }
+                if ($v -is [System.Collections.IDictionary] -and $v.Contains('missionType')) { $tv = [string]$v['missionType']; if ($tv -ne 'MT_PVP' -and [regex]::IsMatch($tv, '^MT_\w+$', 'IgnoreCase')) { $ev = $true } } }
+            if (-not $ev) { $v = $null; if ($a.Contains('outcome')) { $v = $a['outcome'] }; if ($v) { $ev = $true } }
+            if (-not $ev) { $v = $null; if ($a.Contains('creditsReward')) { $v = $a['creditsReward'] }; if ($null -ne $v) { $ev = $true } }
+            if (-not $ev -and $a.Contains('used')) { foreach ($u in $a['used']) { if ($u) { $ev = $true; break } } }
+        } else { $ev = Test-PantheonEeMissionEvidence $a }
+        if (-not $ev) { continue }
         $was = $a.kind
         $a.kind = Get-PantheonEeActivityKind -Level $a.level -Node $a.node -MissionType $a.missionType -Hub $a.hub -Evidence $true
         if ($script:EeMissionKinds -contains $a.kind) { Add-PantheonEeCheck $a 'kind-from-evidence' 'corrected' ('Read as a ' + $was + ' at first; its own mission settings or results make it a ' + $a.kind + '.') }
@@ -2557,17 +2591,29 @@ function Update-PantheonEeLogRead {
     # Reads EE.log now and stores its session. Returns @{ ok; startedAt; missions; trades; problem }.
     param($Settings, [long]$NowMs = 0)
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMsA })
+    # (2026-12-18, the session-records rework) How the reading went, for the helper's /api/perf: the log's size, whether
+    # the text was read whole or only its new part, how many searches kept what they found before, and each step's ms.
+    $st0 = [ordered]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew(); $ms = [ordered]@{}
     $path = Get-PantheonEeLogPath
     $text = Read-PantheonEeLogTextKept -Path $path   # (2026-12-18) only what was added since the last reading is read
+    $ms.read = $sw.ElapsedMilliseconds; $sw.Restart()
     if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
+    $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }) }
     $session = ConvertFrom-PantheonEeLog -Text $text
+    $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart()
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
+    $ms.save = $sw.ElapsedMilliseconds; $sw.Restart()
     try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
+    $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart()
     $reread = Update-PantheonEeReread -Settings $Settings
+    $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart()
     $ledger = Update-PantheonMissionLedger -Settings $Settings
+    $ms.ledger = $sw.ElapsedMilliseconds
+    $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.ms = $ms
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
-        checks = $session.checks; reread = $reread }
+        checks = $session.checks; reread = $reread; how = $how }
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -2787,6 +2833,88 @@ function Save-PantheonMissionLedgerText {
     } catch { $why = $_.Exception.GetBaseException().GetType().Name }
     finally { if (-not $moved) { try { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } } catch { } } }
     if (-not $moved) { throw "The mission ledger could not be written ($why). It was left as it was." }
+}
+
+# (2026-12-18, the session-records rework) The page's two big answers were made whole each time they changed: every
+# reading that changes the log saves the current session, and the page asks for the sessions every ten seconds, so
+# after nearly every reading the helper turned 20 sessions (all their places) and every trade, purchase and conquest
+# of 50 into JSON again, on its own thread: on 20 made-up sessions of 2.2 MB, 532 MB made in 1.8 s for 47 MB of JSON.
+# The mission ledger's answer was made the same way at each mission's end. Now each item's JSON is made once and
+# kept: a kept session's (and its trades', purchases' and conquests') with the item itself, which stays the same
+# object while its file is the same (Get-PantheonEeSessions keeps it so, and nothing changes it), and a ledger row's
+# with its line. The answers are the same bytes: inside an answer such an item is two levels down (the answer, its
+# list), and ConvertTo-Json -Depth 10 writes it there as it writes the item alone with -Depth 8 (the test suite
+# compares the two ways).
+$script:EeJsonOfItem = [System.Runtime.CompilerServices.ConditionalWeakTable[object,string]]::new()
+$script:EeLedgerRowJson = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+$script:EeJsonStats = @{ made = 0; kept = 0 }   # items whose JSON was made, and taken as kept (the suite looks)
+
+function ConvertTo-PantheonEeAnswerJson {
+    # The JSON `$Data | ConvertTo-Json -Compress -Depth 10` gives, where the fields named in -Lists are lists of kept
+    # items, each item's JSON taken as kept (see above). -Data: an ordered dictionary.
+    param($Data, [string[]]$Lists = @())
+    $shell = [ordered]@{}; $parts = [ordered]@{}
+    foreach ($k in @($Data.Keys)) {
+        if ($Lists -contains $k) { $tok = '@@pantheon-list-' + $k + '-' + [guid]::NewGuid().ToString('N') + '@@'; $parts[$tok] = $Data[$k]; $shell[$k] = $tok }
+        else { $shell[$k] = $Data[$k] }
+    }
+    $json = $shell | ConvertTo-Json -Compress -Depth 10
+    # each list's items' JSON, then the answer put together once, in the order the lists stand in it
+    $texts = @{}; $at = [System.Collections.Generic.List[object]]::new(); $size = [long]$json.Length
+    foreach ($tok in @($parts.Keys)) {
+        $js = [System.Collections.Generic.List[string]]::new()
+        foreach ($it in @($parts[$tok])) {
+            $j = $null
+            if ($null -eq $it) { $j = 'null' }
+            elseif ($script:EeJsonOfItem.TryGetValue($it, [ref]$j)) { $script:EeJsonStats.kept++ }
+            else { $j = ConvertTo-Json -InputObject $it -Compress -Depth 8; $script:EeJsonOfItem.Add($it, $j); $script:EeJsonStats.made++ }
+            $js.Add($j); $size += $j.Length + 1
+        }
+        $texts[$tok] = $js
+        $at.Add([pscustomobject]@{ tok = $tok; i = $json.IndexOf('"' + $tok + '"', [StringComparison]::Ordinal) })
+    }
+    $sb = [System.Text.StringBuilder]::new([int][Math]::Min($size + 16, [int]::MaxValue))
+    $from = 0
+    foreach ($p in @($at | Sort-Object i)) {
+        [void]$sb.Append($json, $from, $p.i - $from); [void]$sb.Append('[')
+        $js = $texts[$p.tok]
+        for ($k = 0; $k -lt $js.Count; $k++) { if ($k) { [void]$sb.Append(',') }; [void]$sb.Append($js[$k]) }
+        [void]$sb.Append(']'); $from = $p.i + $p.tok.Length + 2
+    }
+    [void]$sb.Append($json, $from, $json.Length - $from)
+    return $sb.ToString()
+}
+
+function Get-PantheonMissionsJson {
+    # /api/missions' answer: the JSON of [ordered]@{ missions = @(Get-PantheonMissions ...) } as ConvertTo-Json
+    # -Compress -Depth 10 gives it, each row's JSON kept with its ledger line (a line is a row, and the same line the
+    # same row). The rows are put in order by the same sort as Get-PantheonMissions' on the same keys in the same order,
+    # so they come out in its order.
+    param($Settings, [string]$Key, [int]$Limit = 0)
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return '{"missions":[]}' }
+    $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
+    $ledgerLines = Read-PantheonMissionLedgerLines -Path $path -Tries 4
+    if ($null -eq $ledgerLines) { return '{"missions":[]}' }
+    if ($script:EeLedgerRowJson.Count -gt 100000) { $script:EeLedgerRowJson.Clear() }
+    $items = [System.Collections.ArrayList]::new()
+    foreach ($line in @($ledgerLines)) {
+        if (-not $line.Trim()) { continue }
+        $got = $null
+        if ($script:EeLedgerRowJson.TryGetValue($line, [ref]$got)) { $script:EeJsonStats.kept++ }
+        else {
+            # the line read as Get-PantheonMissions reads it (a line that is not JSON, or reads as nothing, is no row)
+            $rows = @($line | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_ })
+            $got = @(foreach ($r in $rows) { [pscustomobject]@{ startedAt = $(if ($r.PSObject.Properties['startedAt']) { $r.startedAt } else { $null }); json = (ConvertTo-Json -InputObject $r -Compress -Depth 8) } })
+            $script:EeLedgerRowJson[$line] = $got; $script:EeJsonStats.made++
+        }
+        foreach ($g in $got) { [void]$items.Add($g) }
+    }
+    $sorted = @($items | Sort-Object { [long]$_.startedAt } -Descending)
+    if ($Limit -gt 0) { $sorted = @($sorted | Select-Object -First $Limit) }
+    $sb = [System.Text.StringBuilder]::new(); [void]$sb.Append('{"missions":[')
+    for ($i = 0; $i -lt $sorted.Count; $i++) { if ($i) { [void]$sb.Append(',') }; [void]$sb.Append($sorted[$i].json) }
+    [void]$sb.Append(']}')
+    return $sb.ToString()
 }
 
 function Get-PantheonMissions {
@@ -3572,4 +3700,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

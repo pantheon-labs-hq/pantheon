@@ -358,18 +358,25 @@ function Send-PantheonKeptAnswer {
 }
 
 function Send-PantheonJsonKept {
-    # Sends -Data as Send-PantheonJson does, and keeps what was sent under -Name with -Stamp (at most 24 answers and
-    # 12 MB of them: past that all are let go, and made again when next asked for).
-    param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null)
-    $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10))
+    # Sends -Data as Send-PantheonJson does (or -Json, the answer's JSON already made), and keeps what was sent under
+    # -Name with -Stamp (at most 24 answers and 12 MB of them: past that all are let go, and made again when next asked
+    # for). (2026-12-18) An answer bigger than 12 MB on its own (the kept sessions, on a long day) is kept beside the
+    # others and lets none of them go: before, keeping it let every other kept answer go each time it was made again
+    # (the mission ledger's too, which was then made again as well).
+    # -MadeMs: how long making -Json took, for /api/perf.
+    param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null, [string]$Json = $null, [long]$MadeMs = 0)
+    $made0 = [System.Diagnostics.Stopwatch]::StartNew()
+    # (assigned in each branch: an if inside $( ) would give the bytes one by one, as a list of objects)
+    if ($Json) { $body = $script:Utf8NoBom.GetBytes($Json) } else { $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10)) }
+    $madeMs = $made0.ElapsedMilliseconds + $MadeMs   # (2026-12-18) for /api/perf: how long turning it into JSON took, and its size
     $tag = Get-PantheonAnswerTag -Body $body
     if ($State.PSObject.Properties['Answers']) {
         if (-not $State.Answers) { $State.Answers = @{} }
         $made = 1; $kept = 0
         if ($State.Answers.ContainsKey($Name)) { $made += [int]$State.Answers[$Name].made; $kept = [int]$State.Answers[$Name].kept }
-        $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name) { $held += $State.Answers[$n].body.Length } }
-        if ($State.Answers.Count -ge 24 -or $held + $body.Length -gt 12MB) { $State.Answers.Clear() }
-        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0 }
+        $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name -and $State.Answers[$n].body.Length -le 12MB) { $held += $State.Answers[$n].body.Length } }
+        if ($State.Answers.Count -ge 24 -or ($body.Length -le 12MB -and $held + $body.Length -gt 12MB)) { $State.Answers.Clear() }
+        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0; ms = $madeMs }
     }
     # Made again (its files changed) but the same bytes as the page holds: "not changed".
     if (Test-PantheonNotModified -Request $Request -Response $Response -Tag $tag) { return }
@@ -2940,7 +2947,9 @@ function Invoke-PantheonApi {
                 $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
                 # (2026-12-12) trades with players, from every kept session, for Seshat
                 $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
-                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Data ([ordered]@{
+                # (2026-12-18) Each kept session's (and trade's, purchase's, conquest's) JSON is made once and kept with it
+                # (ConvertTo-PantheonEeAnswerJson): the same bytes, without turning all of them into JSON again each time.
+                $eeData = [ordered]@{
                     setting    = $user.eelog
                     found      = [bool]$State.EeWatch.found
                     reading    = $eeReading
@@ -2949,7 +2958,9 @@ function Invoke-PantheonApi {
                     conquests  = @($conquests)
                     purchases  = @($purchases)
                     trades     = @($trades)
-                })
+                }
+                $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeJson = ConvertTo-PantheonEeAnswerJson -Data $eeData -Lists @('sessions', 'conquests', 'purchases', 'trades')
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Json $eeJson -MadeMs $eeMade.ElapsedMilliseconds
             }
         }
         '/api/perf' {
@@ -2966,8 +2977,10 @@ function Invoke-PantheonApi {
             $answers = @()
             if ($State.PSObject.Properties['Answers'] -and $State.Answers) {
                 foreach ($g in @($State.Answers.Keys | Group-Object { ([string]$_ -split '\|', 2)[0] } | Sort-Object Name)) {
-                    $made = 0; $keptN = 0; foreach ($n in $g.Group) { $made += [int]$State.Answers[$n].made; $keptN += [int]$State.Answers[$n].kept }
-                    $answers += [ordered]@{ answer = $g.Name; made = $made; kept = $keptN }
+                    $made = 0; $keptN = 0; $lastMs = 0; $ansBytes = 0
+                    foreach ($n in $g.Group) { $ans = $State.Answers[$n]; $made += [int]$ans.made; $keptN += [int]$ans.kept; $ansBytes += $ans.body.Length; if ($ans.ContainsKey('ms') -and [long]$ans.ms -gt $lastMs) { $lastMs = [long]$ans.ms } }
+                    # (2026-12-18) and, of those kept now, the longest time the last making took (ms) and their size (bytes)
+                    $answers += [ordered]@{ answer = $g.Name; made = $made; kept = $keptN; lastMs = $lastMs; bytes = $ansBytes }
                 }
             }
             # memory: what the helper holds (a helper grown large is halted longer by its own tidying up of memory).
@@ -2981,6 +2994,12 @@ function Invoke-PantheonApi {
             $trailNow = $null
             if ($State.PSObject.Properties['Trail'] -and $State.Trail) { $tb = $State.Trail.Box; $tt = $tb['Trip']; $trailNow = [ordered]@{ on = [bool]$tb.On; looks = $(if ($tt) { $tt.Looks } else { 0 }); fixed = $(if ($tt) { $tt.Fixed } else { 0 }); reseeds = [int]$tb['Reseeds']; relocated = [int]$tb['Relocated']; why = [string]$tb.Why; ms = $tb.Ms; error = [string]$tb.Error } }
             $records = [ordered]@{ tookMs = [long]$State.EeWatch.tookMs; everyMs = [long](Get-PantheonEeLogReadEvery -Live $State.Live -LastTookMs ([long]$State.EeWatch.tookMs)); reading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) }
+            # (2026-12-18, the session-records rework) The last reading's own account: the log's length in characters, the text
+            # read whole or only its new part, the searches that kept what they found before (kept) or searched again
+            # (missed), and each step's ms (read, parse, save, kinds, reread, ledger). Sizes and times only.
+            $lastHow = $null; $lr = $State.EeWatch.lastResult
+            if ($lr -and $lr.PSObject.Properties['how']) { $lastHow = $lr.how }
+            $records.last = $lastHow
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
@@ -3002,8 +3021,10 @@ function Invoke-PantheonApi {
             $mKey = [string]$query['key']
             $mStamp = (Get-PantheonMissionsStamp -Settings $State.Settings -Key $mKey) + "|$lim"
             if (-not (Send-PantheonKeptAnswer -State $State -Response $response -Request $request -Name "missions|$mKey|$lim" -Stamp $mStamp)) {
-                $rows = @(Get-PantheonMissions -Settings $State.Settings -Key $mKey -Limit $lim)
-                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "missions|$mKey|$lim" -Stamp $mStamp -Data ([ordered]@{ missions = @($rows) })
+                # (2026-12-18) Each ledger row's JSON is kept with its line (Get-PantheonMissionsJson): the same bytes as
+                # @{ missions = @(Get-PantheonMissions ...) } turned into JSON, without every row read and written again.
+                $mMade = [System.Diagnostics.Stopwatch]::StartNew(); $mJson = Get-PantheonMissionsJson -Settings $State.Settings -Key $mKey -Limit $lim
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "missions|$mKey|$lim" -Stamp $mStamp -Json $mJson -MadeMs $mMade.ElapsedMilliseconds
             }
         }
         '/api/eelog/kinds' {
