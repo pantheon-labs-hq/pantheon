@@ -181,6 +181,9 @@ html[data-motion="reduced"] .card-float { animation: none; }   /* (a11y pass) Pa
 .home-w-body > * { flex: 1; margin: 0; }
 .home-w-body > .today-tile, .home-w-body > .hero-card { height: 100%; box-sizing: border-box; }
 .home-w-body > p.dim, .home-w-body > .today-states { flex: 0 0 auto; }
+/* (2026-12-19, polish pass) A one-line notice (the year in review) keeps its own height: stretched beside a tall card it
+   was a tall empty box with a gold bar down its side. */
+.home-w-body > .yr-home-line { flex: 0 0 auto; align-self: flex-start; }
 .home-w-body > .today-states { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); align-content: center; }
 .home-w-empty { justify-content: center; border: 1px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: 12px; }
 .today-closest h2 { margin-top: 0; }
