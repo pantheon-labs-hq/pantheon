@@ -4249,12 +4249,15 @@ Remove-Item $path -ErrorAction SilentlyContinue
             $viaNew = Read-PantheonEeSessionFile -Path $pm
             $markedWhole = [Pantheon.SessionJson]::WholeReads - $w0
             $script:EeSessionReadWhole = $true; try { $viaOld = Read-PantheonEeSessionFile -Path $pm } finally { $script:EeSessionReadWhole = $false }
-            [pscustomobject]@{ sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
+            # (bug hunt 8) read while the file is open to write and to delete (a save at that moment): ReadFile shares it so
+            $held = [IO.File]::Open($pm, 'Open', 'ReadWrite', 'ReadWrite, Delete')
+            try { $shared = $null -ne [Pantheon.SessionJson]::ReadFile($pm, $u8) } catch { $shared = $false } finally { $held.Dispose() }
+            [pscustomobject]@{ shared = $shared; sets = @($res); marked = ((& $same $viaNew $viaOld) -and $markedWhole -eq 0 -and $viaNew.Count -gt 5); missing = (Read-PantheonEeSessionFile -Path (Join-Path $dir 'none.json')) }
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     } $eeText
     Test-Check 'EE.log kept sessions (2026-12-19, the pauses): a file read in one pass gives what reading its whole text gives (the same dictionaries, names, texts and kinds of number; with a UTF-8 mark too); what it is not sure of is read the old way' {
         $pl = @($rfOut.sets | Where-Object { $_.set -eq 'plain' })[0]; $np = @($rfOut.sets | Where-Object { $_.set -eq 'notPlain' })[0]
-        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing }
+        $pl.same -eq $pl.n -and $pl.whole -eq 0 -and $np.same -eq $np.n -and $np.whole -eq $np.n -and $rfOut.marked -and $null -eq $rfOut.missing -and $rfOut.shared }
     # (2026-12-19, the pauses) A session saved: Pantheon.SaveJson writes the record as ConvertTo-Json -Depth 10 -Compress
     # does (every character, numbers of each kind, PowerShell's objects, dictionaries and lists), and leaves to it what
     # it is not sure of (a list in PowerShell's wrapper, which 5.1 writes with its Count; a text with a note on it; a
