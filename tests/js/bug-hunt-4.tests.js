@@ -318,4 +318,12 @@
       return true;
     } finally { infoCard.hide(); made.forEach(n => n.remove()); }
   });
+
+  // BH4-15. "Not counted yet: <names>" under an ability's numbers is a warning; why each is not counted was its hover
+  // box, which the cuts took (the rule keeps a warning's details).
+  T('why a mod is not counted yet is in the warning\'s hover box', () => {
+    const src = read('/js/main.js');
+    if (!/res\.unread\.length \? el\('p', \{ class: 'dim', title: res\.unread\.map\(u => u\.name \+ ': ' \+ u\.text/.test(src)) throw new Error('the reasons have no hover box');
+    return true;
+  });
 })(window.PantheonTest);

@@ -3288,7 +3288,7 @@ function renderAbilities(frame) {
       detail.replaceChildren(all.length ? list : el('p', { class: 'dim' }, 'Nothing in this build changes these stats.'),
         el('p', {}, el('strong', {}, 'This build: '), total),
         fr ? el('p', {}, el('strong', {}, 'Health and more: '), frameStatsLine(fr.stats) + (fr.regen.health ? ' · heals ' + fr.regen.health + ' health a second' : '') + (fr.regen.energy ? ' · ' + fr.regen.energy + ' energy a second' : '')) : '',
-        res.unread.length ? el('p', { class: 'dim', 'aria-description': res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
+        res.unread.length ? el('p', { class: 'dim', title: res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
         unknown ? el('p', { class: 'dim' }, unknown + (unknown === 1 ? ' mod or arcane in this build is' : ' mods or arcanes in this build are') + ' too new for Pantheon\'s game data. Update it at the top of Mímir.') : '',
         plainDetails('mimir.build', 'How we worked it out',
           el('p', { class: 'dim' }, 'Mods and arcanes are read from Digital Extremes\' own text. Archon shards: Crimson +10% (Tauforged +15%) Strength or Duration. An invigoration adds +200% Strength, +100% Duration or Range (offense), or +75% Efficiency (utility) (WARFRAME Wiki). Frame passives and other abilities\' buffs are not counted.'),
