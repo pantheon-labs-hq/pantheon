@@ -649,6 +649,14 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         foreach ($b in '', 'null', '[]', '"a string"', '123') { '{0} {1} {2}' -f $p, $(if ($b) { $b } else { '(none)' }), (Invoke-TestRequest -Path $p -Method 'POST' -Headers $setAuth -Body $b).Status }
     }
     Test-Check 'a body that is not a JSON object is refused with 400, never a 500' { @($notObjects).Count -eq 35 -and @($notObjects | Where-Object { $_ -notmatch ' 400$' }).Count -eq 0 }
+    # (stability pass) A JSON object without the fields a route reads, or with an empty list where a name belongs, gets
+    # the route's own answer (400 or 404), not a 500 from strict mode.
+    $lacking = foreach ($c in @(@('/api/builds/delete', '{"x":1}'), @('/api/goals/delete', '{"x":1}'), @('/api/goals/order', '{"x":1}'), @('/api/samples/grade', '{"id":"nope"}'),
+            @('/api/samples/save', '{"x":1}'), @('/api/missionchecks/set', '{"key":"nope"}'), @('/api/rewardcalls/set', '{"key":"nope"}'), @('/api/cephalon/trail/mark', '{"id":"nope"}'),
+            @('/api/account/rename', '{"name":[],"key":[]}'), @('/api/account/de-check/save', '{"x":1}'), @('/api/account/de-check/save', '{"key":"nope","report":"x"}'))) {
+        '{0} {1} {2}' -f $c[0], $c[1], (Invoke-TestRequest -Path $c[0] -Method 'POST' -Headers $setAuth -Body $c[1]).Status
+    }
+    Test-Check 'a body without the fields a route reads gets that route''s own answer, never a 500' { @($lacking).Count -eq 11 -and @($lacking | Where-Object { $_ -notmatch ' (200|400|404)$' }).Count -eq 0 }
     Test-Check 'refused change left the saved theme alone' { ((Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json).settings.theme -eq 'nocturne' }
     Test-Check 'settings need the token' { (Invoke-TestRequest -Path '/api/settings').Status -eq 401 }
     # (s57) The re-created game screens: as in the game at first; "theme" kept; anything else refused.

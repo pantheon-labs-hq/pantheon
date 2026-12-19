@@ -85,22 +85,27 @@ function Get-PantheonDeChecksDir { param($Settings, [string]$Key) return (Join-P
 function Save-PantheonDeCheckReport {
     # Keeps the page's report for the day, every field checked and copied. Returns @{ ok } or @{ ok = $false; error }.
     param($Settings, $Value, [double]$NowMs)
-    $key = [string]$Value.key
+    # (stability pass, 2026-12-18) A field the page left out, or a report or line that is not an object, read as
+    # nothing; under strict mode a missing key, report or field was a 500 instead of this function's own answer.
+    $get = { param($o, $n) if ($o -is [System.Management.Automation.PSCustomObject]) { $p = $o.PSObject.Properties[$n]; if ($p) { $p.Value } } }
+    $key = [string](& $get $Value 'key')
     if ($key -notmatch '^[0-9a-f]{64}$' -or -not (Test-Path -LiteralPath (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $key))) { return [ordered]@{ ok = $false; error = 'No such account' } }
-    $r = $Value.report
-    if (-not $r) { return [ordered]@{ ok = $false; error = 'No report' } }
+    $r = & $get $Value 'report'
+    if ($r -isnot [System.Management.Automation.PSCustomObject]) { return [ordered]@{ ok = $false; error = 'No report' } }
     $text = { param($v, $n) $s = [string]$v; $s = $s -replace '[<>\x00-\x1F]', ''; if ($s.Length -gt $n) { $s.Substring(0, $n) } else { $s } }
     $numOrText = { param($v) if ($null -eq $v) { $null } elseif ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) { $v } else { & $text $v 60 } }
     $lines = New-Object System.Collections.ArrayList
-    foreach ($l in @($r.lines)) {
+    foreach ($l in @(& $get $r 'lines')) {
         if ($lines.Count -ge 3000) { break }
-        if (-not $l -or $script:DeCheckKinds -notcontains [string]$l.kind -or $script:DeCheckFields -notcontains [string]$l.field) { continue }
-        [void]$lines.Add([ordered]@{ field = [string]$l.field; kind = [string]$l.kind; id = (& $text $l.id 200); label = (& $text $l.label 120); ours = (& $numOrText $l.ours); theirs = (& $numOrText $l.theirs); note = (& $text $l.note 200) })
+        $g = @{}; foreach ($n in 'field', 'kind', 'id', 'label', 'ours', 'theirs', 'note') { $g[$n] = & $get $l $n }
+        if ($script:DeCheckKinds -notcontains [string]$g['kind'] -or $script:DeCheckFields -notcontains [string]$g['field']) { continue }
+        [void]$lines.Add([ordered]@{ field = [string]$g['field']; kind = [string]$g['kind']; id = (& $text $g['id'] 200); label = (& $text $g['label'] 120); ours = (& $numOrText $g['ours']); theirs = (& $numOrText $g['theirs']); note = (& $text $g['note'] 200) })
     }
     $counts = [ordered]@{ behind = 0; older = 0; gap = 0; disagree = 0 }
     foreach ($l in $lines) { $counts[$l.kind]++ }
-    $fill = 0; [void][int]::TryParse([string]$r.filled, [ref]$fill)
-    $doc = [ordered]@{ day = (Get-PantheonLocalDay -Ms $NowMs); at = [long]$NowMs; profileAt = [long]([double]$r.profileAt); newer = [bool]$r.newer; filled = [Math]::Max(0, $fill); counts = $counts; lines = @($lines) }
+    $fill = 0; [void][int]::TryParse([string](& $get $r 'filled'), [ref]$fill)
+    $profileAt = 0.0; [void][double]::TryParse([string](& $get $r 'profileAt'), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$profileAt)
+    $doc = [ordered]@{ day = (Get-PantheonLocalDay -Ms $NowMs); at = [long]$NowMs; profileAt = [long][Math]::Max(0, [Math]::Min(9e15, $profileAt)); newer = [bool](& $get $r 'newer'); filled = [Math]::Max(0, $fill); counts = $counts; lines = @($lines) }
     $dir = Get-PantheonDeChecksDir -Settings $Settings -Key $key
     if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $path = Join-Path $dir ($doc.day + '.json')
