@@ -10,6 +10,8 @@
   const DOG_TAGS = '/Lotus/Types/Items/SyndicateDogTags/';
   const num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? 0 : Math.trunc(Number(v)));
   const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k) && o[k] != null;
+  // (2026-12-19, polish pass 2) A syndicate's name in the middle of a tip: "best on the Quills" (PantheonLabels.inSentence).
+  const mid = n => (global.PantheonLabels && global.PantheonLabels.inSentence ? global.PantheonLabels.inSentence(n) : n);
   const fmt = n => Math.round(Number(n) || 0).toLocaleString('en-US');
   // One decimal, halves to the even digit (as the tool this is checked against rounds).
   function round1(v) {
@@ -262,13 +264,13 @@
       const r = lowOnes[0];
       tips.splice(lowAt, 0, { group: r.group, kind: 'low', text: r.name + ': you\'re low. Trade-ins worth ' + fmt(r.stashValue) + ', under one day\'s limit (' + fmt(cap) + '), with ' + fmt(r.roomToCap) + ' still to max.' });
     } else if (lowOnes.length > 1) {
-      tips.splice(lowAt, 0, { group: lowOnes[0].group, kind: 'low', text: 'Low on trade-ins, worth under one day\'s limit (' + fmt(cap) + '): ' + lowOnes.map(r => r.name + ' (' + fmt(r.stashValue) + ')').join(', ') + '.' });
+      tips.splice(lowAt, 0, { group: lowOnes[0].group, kind: 'low', text: 'Low on trade-ins, worth under one day\'s limit (' + fmt(cap) + '): ' + lowOnes.map(r => mid(r.name) + ' (' + fmt(r.stashValue) + ')').join(', ') + '.' });
     }
     for (const x of flexible) {
       if (x.count <= 0) continue;
       const first = rows.find(r => x.accepts.includes(r.name)), grp = first ? first.group : '';
-      if (x.bestTarget && x.bestRoom > 0) tip(grp, 'flex', x.count + ' ' + x.name + 's (' + fmt(x.value) + ', count toward the limit): best on ' + x.bestTarget + ', which still needs ' + fmt(x.bestRoom) + ' to max after its own trade-ins.');
-      else tip(grp, 'flex', x.count + ' ' + x.name + 's (' + fmt(x.value) + '): every faction that takes them (' + x.accepts.join(', ') + ') is already covered by its own trade-ins. Keep them for after you spend standing.');
+      if (x.bestTarget && x.bestRoom > 0) tip(grp, 'flex', x.count + ' ' + x.name + 's (' + fmt(x.value) + ', count toward the limit): best on ' + mid(x.bestTarget) + ', which still needs ' + fmt(x.bestRoom) + ' to max after its own trade-ins.');
+      else tip(grp, 'flex', x.count + ' ' + x.name + 's (' + fmt(x.value) + '): every faction that takes them (' + x.accepts.map(mid).join(', ') + ') is already covered by its own trade-ins. Keep them for after you spend standing.');
     }
     if (cur) {
       if (cur.rank < cur.ranks) tip('Nightwave', 'low', cur.name + ': ' + fmt(cur.toFinalRank) + ' standing to rank ' + cur.ranks + ' (' + (cur.ranks - cur.rank) + ' ranks of ' + fmt(per) + ').');

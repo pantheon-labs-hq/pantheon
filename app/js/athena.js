@@ -32,6 +32,8 @@ function athenaModifierSection() {
 const ATHENA_GAP_SECONDS = 10;   // a faction with no build that kills its enemy this fast is named as a gap
 
 function athenaRedraw() { if (typeof current !== 'undefined' && current === 'athena') { const main = document.getElementById('main'); swapMain(main, renderAthena(), 'athena'); } }
+// (2026-12-19, polish pass 2) An enemy after "a level 200": "a level 200 Steel Path Hollow Vein", not "... The Hollow Vein".
+function athenaNoArticle(n) { return typeof PantheonLabels !== 'undefined' && PantheonLabels.noArticle ? PantheonLabels.noArticle(n) : n; }
 function athenaTargets() { return (typeof PLANNER_TARGETS !== 'undefined' ? PLANNER_TARGETS : []).filter(t => wiki && wiki.enemies && wiki.enemies[t.name]); }
 function athenaTime(s) {
   if (s == null || !isFinite(s)) return '—';
@@ -353,7 +355,7 @@ function renderAthena() {
       el('div', { class: 'hero-num' }, el('b', {}, b ? athenaTime(secs) : '\u2014'), el('span', {}, b ? 'to kill' : 'no build')),
       el('div', { class: 'cov-meter' + (gap ? ' cov-meter-gap' : ''), role: 'img', 'aria-label': b ? athenaTime(secs) + ' against a gap line of ' + ATHENA_GAP_SECONDS + ' s' : 'no build' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' }), el('b', { class: 'cov-line' })),
       el('div', { class: 'cov-build no-names' }, b && typeof itemPicture === 'function' ? itemPicture(b.weapon.uniqueName, 's', '') : null, el('span', {}, b ? b.label : 'Nothing of yours could be measured against it')),
-      el('div', { class: 'figure-note' }, b ? who + t.name + (gap ? ': a gap' : '') : ''),
+      el('div', { class: 'figure-note' }, b ? who + athenaNoArticle(t.name) + (gap ? ': a gap' : '') : ''),
       b && athenaState.reach && athenaState.reach[i] != null ? el('div', { class: 'note' }, reachText(athenaState.reach[i])) : null,
       // A gap: Omoikane's weapon planner opens on this enemy, at this level and mode.
       gap && typeof planner !== 'undefined' && typeof PantheonBlocks !== 'undefined' ? el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Plan a build against ' + t.name,
@@ -365,7 +367,7 @@ function renderAthena() {
   tab.best.push(el('section', { class: 'section' }, el('h2', {}, 'Your best against each'), el('div', { class: 'cov-cards' }, ...tiles),
     el('p', { class: 'dim' }, 'The mark on each bar is the gap line, ' + ATHENA_GAP_SECONDS + ' s; a full bar is ' + (2 * ATHENA_GAP_SECONDS) + ' s or more.')));
   const gaps = targets.filter((t, i) => !best[i] || best[i].times[i] > ATHENA_GAP_SECONDS);
-  tab.best.push(el('p', { role: 'status' }, gaps.length ? 'Gaps: nothing of yours kills ' + who + (gaps.length > 2 ? gaps.slice(0, -1).map(t => t.name).join(', ') + ' or ' + gaps[gaps.length - 1].name : gaps.map(t => t.name).join(' or ')) + ' in under ' + ATHENA_GAP_SECONDS + ' seconds. Omoikane\'s weapon planner can suggest a build for that enemy.'
+  tab.best.push(el('p', { role: 'status' }, gaps.length ? 'Gaps: nothing of yours kills ' + who + (gaps.length > 2 ? gaps.slice(0, -1).map(t => athenaNoArticle(t.name)).join(', ') + ' or ' + athenaNoArticle(gaps[gaps.length - 1].name) : gaps.map(t => athenaNoArticle(t.name)).join(' or ')) + ' in under ' + ATHENA_GAP_SECONDS + ' seconds. Omoikane\'s weapon planner can suggest a build for that enemy.'
     : 'No gaps: for every faction you have a build that kills its enemy in under ' + ATHENA_GAP_SECONDS + ' seconds.'));
 
   // The briefing: this week's Sortie and Archon Hunt missions, each with your best build for it.

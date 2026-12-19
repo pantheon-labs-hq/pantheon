@@ -117,7 +117,16 @@
     return 'item';
   }
 
-  const api = { setTable, curated, readable, looksBad, usable, name, icon, glyphFor, plain, tail };
+  // (2026-12-19, polish pass 2) The names whose "The" is an article in the game's own use (the syndicates, the Steel
+  // Path, the Murmur's boss), so in the middle of a sentence it is "the Quills". Not every name that starts with "The":
+  // a quest, song or scene title ("The New War", "The Old Blood Login Music") keeps its capital wherever it stands.
+  const ARTICLE_NAMES = new Set(['The Perrin Sequence', 'The Quills', 'The Holdfasts', 'The Hex', 'The Steel Path', "The Devil's Triad", 'The Murmur', 'The Hollow Vein']);
+  // A name as it stands mid-sentence: "the Quills" for one of those, any other name as it is.
+  function inSentence(n) { const s = String(n == null ? '' : n); return ARTICLE_NAMES.has(s) ? 'the' + s.slice(3) : s; }
+  // A name after an article of the sentence's own ("a level 200 Hollow Vein"): one of those without its "The".
+  function noArticle(n) { const s = String(n == null ? '' : n); return ARTICLE_NAMES.has(s) ? s.slice(4) : s; }
+
+  const api = { setTable, curated, readable, looksBad, usable, name, icon, glyphFor, plain, tail, inSentence, noArticle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonLabels = api;
 })(typeof window !== 'undefined' ? window : globalThis);

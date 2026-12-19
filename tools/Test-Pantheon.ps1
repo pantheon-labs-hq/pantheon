@@ -12457,6 +12457,16 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppK.Contains("function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }") -and
             -not (($ppK + $ppW + $ppE) -match "hour: '2-digit'")
     }
+    # (2026-12-19, polish pass 2.3) "The" mid-sentence only where the game's name uses it as an article (labels.tests.js
+    # tests the rule): Athena's "a level 200 Steel Path Hollow Vein", Ebisu's "Not initiated with the Perrin Sequence".
+    Test-Check 'polish pass 2.3: Athena and Ebisu write an article-name''s "The" as a sentence needs it' {
+        $ppA = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\athena.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $ppS = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\standing.js'))
+        $ppA.Contains('who + athenaNoArticle(t.name)') -and $ppA.Contains("gaps.map(t => athenaNoArticle(t.name)).join(' or ')") -and
+            $ppE.Contains("'Not initiated with ' + (typeof PantheonLabels !== 'undefined' && PantheonLabels.inSentence ? PantheonLabels.inSentence(r.name) : r.name)") -and
+            $ppS.Contains("best on ' + mid(x.bestTarget)")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:

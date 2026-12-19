@@ -98,3 +98,12 @@
     return p.classList.contains('pic-glyph') && p.classList.contains('pic-m') && p.getAttribute('data-glyph') === 'resource' && !!p.getAttribute('data-mark');
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 2) "The" is lower-cased mid-sentence only where the game's name uses it as an article.
+(function (T) {
+  const L = window.PantheonLabels;
+  T('Labels: "the Quills" mid-sentence, "a level 200 Hollow Vein" after an article; a quest or song title keeps its "The"', () =>
+    L.inSentence('The Quills') === 'the Quills' && L.inSentence('The Perrin Sequence') === 'the Perrin Sequence' && L.inSentence('The Steel Path') === 'the Steel Path' &&
+    L.noArticle('The Hollow Vein') === 'Hollow Vein' && L.noArticle('Heavy Gunner') === 'Heavy Gunner' &&
+    L.inSentence('The New War') === 'The New War' && L.noArticle('The Old Blood Login Music') === 'The Old Blood Login Music' && L.inSentence('Steel Meridian') === 'Steel Meridian' &&
+    L.inSentence('Thermia') === 'Thermia' && L.inSentence(null) === '');
+})(window.PantheonTest);

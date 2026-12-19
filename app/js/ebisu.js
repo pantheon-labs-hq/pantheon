@@ -182,7 +182,7 @@ function ebisuCard(r, rep, ctx) {
   // done; both read from the inventory, their meaning not yet checked in the game (shown only when they apply).
   const gifts = r.giftsWaiting || [];
   if (gifts.length) kids.push(el('p', { class: 'ok' }, 'Free gift not taken for rank ' + gifts.join(', ') + ': pick it from ' + r.name + '\'s offerings. [?]'));
-  if (r.initiated === false) kids.push(el('p', { class: 'dim' }, 'Not initiated with ' + r.name + ' yet. [?]'));
+  if (r.initiated === false) kids.push(el('p', { class: 'dim' }, 'Not initiated with ' + (typeof PantheonLabels !== 'undefined' && PantheonLabels.inSentence ? PantheonLabels.inSentence(r.name) : r.name) + ' yet. [?]'));
   if (!r.noStanding) {
     if (r.rankLimit != null && r.rankLimit !== 0) kids.push(el('div', { class: 'syn-line' }, ebisuBar(Math.abs(r.rankStanding), Math.abs(r.rankLimit), 'Standing in this rank'),
       el('span', {}, ebisuNumber(r.rankStanding) + ' / ' + ebisuNumber(r.rankLimit) + (r.maxRank > 0 ? ' in this rank' : ''))));
