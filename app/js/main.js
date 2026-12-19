@@ -1101,7 +1101,7 @@ let namerModel = null;     // (s57) PantheonNamer's model of DE's naming, learne
 fetch('/data/labels.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonLabels.setTable(t); }).catch(() => {});
 // A guessed name for a path the catalogue does not name, marked as a guess; null when there is none.
 function guessedName(id) {
-  const g = namerModel && id ? PantheonNamer.guess(namerModel, id) : null;
+  const model = id ? namerModelNow() : null, g = model ? PantheonNamer.guess(model, id) : null;
   return g ? g.name + ' (guessed' + (g.kind ? ': ' + g.kind.toLowerCase() : '') + ')' : null;
 }
 
@@ -1215,14 +1215,21 @@ async function loadCatalogueNow(d) {
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
   dropIndex = null; auditIndex = null; communityDrops = null;   // this build's are read when asked (loadDrops, loadAudit)
   catalogueById = new Map(catalogue.map(r => [r.id, r]));
-  // (s57) DE's naming learned from the catalogue, for things it does not name yet (PantheonNamer).
-  namerModel = typeof PantheonNamer !== 'undefined' ? PantheonNamer.learn(catalogue) : null;
+  // (s57) DE's naming, for things the catalogue does not name yet (PantheonNamer): learned when first needed.
+  namerModel = null;
   gameFiles = files;
   catalogueBuild = d.current.build;
   // (s54) Which abilities the last game update worded differently, worked out quietly for the ability pages' warning.
   if (typeof updateAfterCatalogue === 'function') updateAfterCatalogue().catch(() => { /* the pages go without the warning */ });
   if (typeof deskDataChanged === 'function') deskDataChanged(false);
   return catalogue;
+}
+
+// (2026-12-19, page speed) DE's naming learned from the catalogue when first needed (a guessed name for a thing it
+// does not name, the updates panel's list of those), not at every start: some 100 ms of the start's one long task.
+function namerModelNow() {
+  if (!namerModel && catalogue && typeof PantheonNamer !== 'undefined') namerModel = PantheonNamer.learn(catalogue);
+  return namerModel;
 }
 
 // (2026-12-18, lazy data) Data read when a page first needs it, not at every start for every page: WFCD's drop

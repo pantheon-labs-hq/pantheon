@@ -580,7 +580,9 @@ function renderKairos() {
   // (s57) The 1999 calendar, drawn as the game's Pom-2 Calendar window (app/js/calendar.js), on its own sub-tab.
   if (typeof calendarWindow === 'function' && world) { try { const cal = calendarWindow(world, now); if (cal) parts.push(cal); } catch (e) { /* the calendar is left out */ } }
   // Plan 47: the Spiral Forecast (app/js/spiral-forecast.js), the Cave's offers for three months, on its own sub-tab.
-  if (typeof spiralForecastWindow === 'function') { try { const sf = spiralForecastWindow(world, now); if (sf) parts.push(sf); } catch (e) { if (typeof console !== 'undefined') console.error(e); } }
+  // (2026-12-19, page speed) Built when its sub-tab is drawn, not on every draw of Kairos (a month of Cave rolls:
+  // some 70 ms of each draw): a stand-in the sub-tabs below build when shown.
+  if (typeof spiralForecastWindow === 'function') parts.push({ lazyTab: 'spiral', build: () => { try { return spiralForecastWindow(world, now); } catch (e) { if (typeof console !== 'undefined') console.error(e); return null; } } });
   // (roadmap 29) The Guided path: what opens next for the account (app/js/guided-path.js), on its own sub-tab.
   if (typeof guidedPathSection === 'function') { try { parts.push(guidedPathSection()); } catch (e) { if (typeof console !== 'undefined') console.error(e); } }
   // Plan 22 (s48): the page's sections under five sub-tabs (the open one is remembered); what is above them (the
@@ -588,8 +590,11 @@ function renderKairos() {
   if (typeof subTabs === 'function') {
     const TAB = { 'Next': 'now', 'For your goals': 'now', 'In progress': 'now', 'Checklist': 'checklist', 'Your week': 'week', 'Clocks': 'week', 'This week in the world': 'week', 'Coming up': 'ahead', 'Spiral Forecast': 'spiral', 'From the news': 'ahead', 'Phone alerts': 'alerts', '1999 calendar': 'calendar', 'Guided path': 'path' };
     const head = [], groups = { now: [], checklist: [], week: [], ahead: [], calendar: [], spiral: [], alerts: [], path: [] };
-    for (const p of parts) { const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) groups[g].push(p); else head.push(p); }
-    const or = (g, text) => () => (groups[g].length ? groups[g] : [el('p', { class: 'dim' }, text)]);
+    for (const p of parts) {
+      if (p && p.lazyTab) { groups[p.lazyTab].push(p); continue; }
+      const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) groups[g].push(p); else head.push(p);
+    }
+    const or = (g, text) => () => { const got = groups[g].map(p => (p && p.lazyTab ? p.build() : p)).filter(Boolean); return got.length ? got : [el('p', { class: 'dim' }, text)]; };
     head.push(subTabs('kairos', [
       { id: 'now', label: 'Now', count: found.length || null, draw: or('now', 'Nothing is waiting right now.') },
       { id: 'checklist', label: 'Checklist', count: (list.left.day + list.left.week) || null, draw: or('checklist', 'The checklist is being read.') },
@@ -608,7 +613,7 @@ function renderKairos() {
       { id: 'alerts', label: 'Phone alerts', draw: or('alerts', 'Phone alerts are being read.') }]));
     parts.length = 0;
     parts.push(...head);
-  }
+  } else for (let i = 0; i < parts.length; i++) if (parts[i] && parts[i].lazyTab) parts[i] = parts[i].build();   // no sub-tabs: built here
   parts.push(plainDetails('kairos.how', 'How we worked it out', ...how));
   return parts;
 }

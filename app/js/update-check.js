@@ -138,9 +138,10 @@ const updateNumber = v => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en
 
 // (s57) The account's things nothing names, with guesses (PantheonNamer); [] without an account or a catalogue.
 function updateUnnamed() {
-  if (typeof accountInventory === 'undefined' || !accountInventory || typeof namerModel === 'undefined' || !namerModel || typeof PantheonNamer === 'undefined') return [];
+  const model = typeof namerModelNow === 'function' && typeof accountInventory !== 'undefined' && accountInventory ? namerModelNow() : null;
+  if (!model || typeof PantheonNamer === 'undefined') return [];
   const names = PantheonAccount.buildNames(catalogue);
-  return PantheonNamer.unnamed(namerModel, accountInventory, id => !!names.name(id));
+  return PantheonNamer.unnamed(model, accountInventory, id => !!names.name(id));
 }
 
 // The page nodes for updateWork's answer. versions: { previous, current } (the two game versions' names), or null.
