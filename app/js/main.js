@@ -3560,6 +3560,9 @@ function renderMimir() {
       await loadCatalogue();
       const diff = await loadDropDiff();
       if (!diff) { drops.replaceChildren(el('p', { class: 'dim' }, 'Nothing to compare with yet. Pantheon keeps an older copy after the next game update, or when the daily check finds DE changed the drop tables.')); showDrops.disabled = false; return; }
+      // (bug hunt 4, BH4-22) The gains the drop tables place elsewhere are taken out of the missions first (DE's own
+      // drop tables, read here when Mímir was opened before any page that reads them).
+      try { await loadAudit(); } catch (e) { /* the missions as they are */ }
       drops.replaceChildren(...renderDropDiff(diff, dropInterest()));
       showDrops.disabled = false;
     } }, 'Show what changed');

@@ -405,4 +405,14 @@
       return true;
     } finally { made.forEach(n => n.remove()); growListShown.clear(); }
   });
+
+  // BH4-22. Mímir's "Show what changed" picks the drop-table changes for what this account farms, from its missions
+  // with the gains the drop tables place elsewhere taken out (DE's drop tables). Opened before any page that reads
+  // those, it used the missions as they were.
+  T('Mímir\'s drop-table changes read DE\'s drop tables before picking what you farm', () => {
+    const src = read('/js/main.js'), at = src.indexOf("drops.replaceChildren(...renderDropDiff(diff, dropInterest()));");
+    const before = src.slice(src.lastIndexOf("const showDrops = el('button'", at), at);
+    if (at < 0 || !/try \{ await loadAudit\(\); \} catch \(e\)/.test(before)) throw new Error('not read first');
+    return true;
+  });
 })(window.PantheonTest);
