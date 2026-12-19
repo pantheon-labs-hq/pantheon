@@ -9164,10 +9164,9 @@ try {
     try {
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
         $lkR1 = & $lkRound -Fresh; $lkR2 = & $lkRound -Fresh; $lkR3 = & $lkRound -Fresh
-        # (2026-12-19) a call that wrote leaves a record too, made from the lines it wrote: the second call is kept
-        Test-Check 'Ledger kept: the new way and the old way write the same ledger file; a call leaves a record (from the lines it wrote, when it wrote), and the next call is answered from it (the same count, nothing worked out)' {
+        Test-Check 'Ledger kept: the new way and the old way write the same ledger file; a call that wrote nothing leaves a record, and the next call is answered from it (the same count, nothing worked out)' {
             $lkR1.same -and $lkR1.did -eq 'whole' -and $lkR1.why -eq 'no record' -and $lkR1.count -eq 2 -and $lkR1.text -match '"confidence":"full"' -and $lkR1.text -notmatch 'no-snapshot|shared-window' -and
-            $lkR2.same -and $lkR2.did -eq 'kept' -and $lkR2.why -eq '' -and $lkR2.count -eq 2 -and $lkR2.text -ceq $lkR1.text -and $lkR3.same -and $lkR3.did -eq 'kept' -and $lkR3.why -eq '' -and $lkR3.count -eq 2 -and $lkR3.text -ceq $lkR1.text }
+            $lkR2.same -and $lkR2.did -eq 'whole' -and $lkR2.why -eq 'no record' -and $lkR2.text -ceq $lkR1.text -and $lkR3.same -and $lkR3.did -eq 'kept' -and $lkR3.why -eq '' -and $lkR3.count -eq 2 -and $lkR3.text -ceq $lkR1.text }
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
         $lkR4 = & $lkRound -Fresh; $lkR5 = & $lkRound -Fresh
         Test-Check 'Ledger kept: with nothing to write, the second call in a process is already answered from the first call''s record' { $lkR4.same -and $lkR4.did -eq 'whole' -and $lkR4.why -eq 'no record' -and $lkR5.same -and $lkR5.did -eq 'kept' -and $lkR5.count -eq 2 }
@@ -9446,61 +9445,6 @@ try {
         $lrR['reach40'].left -eq 0 -and $lrR['reach40b'].left -eq 0 -and $lrR['reach3b'].left -gt 0 }
     Test-Check 'Ledger rows: with the run''s table the light way is done the whole way too and the two compared, and they were the same' {
         $lrRows1 -ge ($lrRows0 + 1) -and $lrC1[1] -eq $lrC0[1] -and $lrR['checked'].same -and $lrR['checked2'].same }
-    # --- (2026-12-19) The kept answer after a write: the ledger keeps a record made from the lines it has just written,
-    # and the next reading answers from it instead of working the ledger out the whole way again to find nothing to
-    # write. Twenty made-up steps on the same two folders (missions' credits changed in the newest session, an old
-    # record's outcome, a snapshot taken, the clock moved on with one mission's credits, the newest session saved again
-    # as it was). At each: the
-    # ledger written the new way with its kept answers used, and the old way (-Whole) in the other folder, the same to
-    # the byte; then, with the record left by that write, the whole way gone anyway and compared (the run's table): it
-    # writes nothing and the lines stay the same to the byte; then the kept answer used. ---
-    $kwFile = { param([string]$W) [Convert]::ToBase64String([IO.File]::ReadAllBytes((& $lrLedger $W))) }
-    $kwDid = { & $lrMod { @($script:EeLedgerLast.did) -join ',' } }
-    $kwCall = {
-        param([bool]$Use)
-        if ($Use) { $eeBothWays['ledgerSkip'] = $true }
-        try { $n = Update-PantheonMissionLedger -Settings $lrSets['lr-light'] } finally { if ($Use) { $eeBothWays.Remove('ledgerSkip') } }
-        [pscustomobject]@{ n = $n; did = (& $kwDid) }
-    }
-    # a change in the missions' list of a session file (the activities, before it in the file, hold the same fields)
-    $kwInMissions = {
-        param([string]$File, [string]$Pattern, [scriptblock]$To, [int]$Count = -1)
-        $t = [IO.File]::ReadAllText($File, $lkUtf8); $at = $t.IndexOf('"missions":[')
-        [IO.File]::WriteAllText($File, $t.Substring(0, $at) + ([regex]$Pattern).Replace($t.Substring($at), [System.Text.RegularExpressions.MatchEvaluator]$To, $Count), $lkUtf8)
-    }
-    $kwSteps = @(); $kwBad = @()
-    [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $null)
-    & $lrClock $lrNow
-    try {
-        [void](& $kwCall $true); [void](Update-PantheonMissionLedger -Settings $lrSets['lr-whole'] -Whole)
-        for ($kw = 1; $kw -le 20; $kw++) {
-            switch ($kw % 5) {
-                1 { & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[-1].FullName '"creditsReward":\d+' { '"creditsReward":' + (9000 + $kw) } } }
-                2 { & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[0].FullName '"outcome":"(succeeded|failed)"' { param($m) $(if ($m.Groups[1].Value -eq 'failed') { '"outcome":"succeeded"' } else { '"outcome":"failed"' }) } 1 } }
-                3 { & $lrBoth { param($w) [void](Import-PantheonInventory -Settings $lrSets[$w] -Text (& $p2Inv ($lrNow - 3600000 + $kw * 60000) (200 + $kw) (20000 + $kw * 100) (9000 + $kw * 10) 2600 'bbbbbbbbbbbbbbbbbbbb0002') -Source 'aleca') } }
-                4 { & $lrClock ($lrNow + $kw * 3600000); & $lrBoth { param($w) & $kwInMissions (& $lrSessions $w)[-1].FullName '"creditsReward":\d+' { '"creditsReward":' + (8000 + $kw) } 1 } }
-                0 { & $lrBoth { param($w) [IO.File]::AppendAllText((& $lrSessions $w)[-1].FullName, ' ', $lkUtf8) } }
-            }
-            $before = & $kwFile 'lr-light'
-            $a = & $kwCall $true
-            $wrote = ((& $kwFile 'lr-light') -cne $before)
-            $nW = Update-PantheonMissionLedger -Settings $lrSets['lr-whole'] -Whole
-            if ($a.n -ne $nW -or (& $kwFile 'lr-light') -cne (& $kwFile 'lr-whole')) { $kwBad += "step ${kw}: not the whole way's" }
-            $c0 = & $lkCounts; $lines = & $kwFile 'lr-light'
-            $b = & $kwCall $false
-            $c1 = & $lkCounts
-            if ((& $kwFile 'lr-light') -cne $lines) { $kwBad += "step ${kw}: the whole way after the write wrote" }
-            if ($c1[1] -ne $c0[1]) { $kwBad += "step ${kw}: the kept answer and the whole way differ" }
-            if ($c1[0] -lt ($c0[0] + 1)) { $kwBad += "step ${kw}: no kept answer to compare ($($b.did))" }
-            $c = & $kwCall $true
-            if ($c.did -cne 'kept' -or $c.n -ne $a.n) { $kwBad += "step ${kw}: then $($c.did), $($c.n) missions" }
-            $kwSteps += [pscustomobject]@{ step = $kw; wrote = $wrote; did = $a.did }
-        }
-    } finally { & $lrClock 0 }
-    $kwWrote = @($kwSteps | Where-Object { $_.wrote }).Count
-    Test-Check "The kept answer after a write (2026-12-19): over twenty made-up steps the ledger is the whole way's to the byte, and after each write the whole way gone anyway writes nothing, the lines the same to the byte, and the next call answers from the record ($kwWrote steps wrote)" {
-        if ($kwBad.Count) { throw ($kwBad -join '; ') }
-        $kwSteps.Count -eq 20 -and $kwWrote -ge 8 }
     # --- (2026-12-18, the session-records rework) The page's two big answers, the kept sessions (/api/eelog) and the
     # mission ledger (/api/missions), are put together from each item's JSON, made once and kept with the item (a
     # session, a trade; a ledger line). The same bytes as ConvertTo-Json -Compress -Depth 10 of the whole answer gives:
@@ -9646,6 +9590,94 @@ try {
     Test-Check 'The reading after a mission (2026-12-19): each mission''s record is kept by its text in the session file: the digest is the same letter for letter with it and without; read again with only the time of reading changed no record is made again; a mission changed makes its own again, the build all of them; a list named twice, a text cut short or a bracket in a text is not taken for a mission' {
         if ($mtBad.Count) { throw ($mtBad -join '; ') }
         $mtMissions -ge 2 }
+
+    # (2026-12-19) A session file written again with only its time of reading changed (a quiet ship) is the same session
+    # to the digest, which takes the earlier file's (Set-PantheonEeSessionSameAs). The same made-up readings run twice,
+    # each in a PowerShell of its own (they set PANTHEON_EELOG): once as the helper runs them and once with nothing
+    # noted. Every session file, the ledger, and the two answers the page gets for them (/api/eelog's sessions, built as
+    # the helper builds it, and /api/missions) must be the same to the byte at every step. In the first run, each
+    # digest taken from an earlier file must be the one made afresh from the file's own bytes.
+    $saRoot = Join-Path $scratch 'same-as'; New-Item -ItemType Directory -Path $saRoot -Force | Out-Null
+    $saLogText = [IO.File]::ReadAllText((Join-Path $repoRoot 'tests\fixtures\eelog\EE.log'), $lkUtf8)
+    [IO.File]::WriteAllText((Join-Path $saRoot 'EE-made-up.log'), $saLogText, $lkUtf8)
+    [IO.File]::WriteAllText((Join-Path $saRoot 'inventory-1.json'), (& $p2Inv ($s0) 100 1000 0 0 'bbbbbbbbbbbbbbbbbbbb0001'), $lkUtf8)
+    [IO.File]::WriteAllText((Join-Path $saRoot 'inventory-2.json'), (& $p2Inv ($s1) 150 10000 5000 2500 'bbbbbbbbbbbbbbbbbbbb0001'), $lkUtf8)
+    $saFile = Join-Path $saRoot 'same-as-check.ps1'
+    [IO.File]::WriteAllText($saFile, @'
+param([string]$RepoRoot, [string]$Root, [string]$Mode)
+$ErrorActionPreference = 'Stop'
+$u8 = New-Object System.Text.UTF8Encoding($false)
+$data = Join-Path $Root ('data-' + $Mode)
+New-Item -ItemType Directory -Path (Join-Path $data 'config') -Force | Out-Null
+$env:PANTHEON_HOME = $data; $env:PANTHEON_CONFIG = Join-Path $data 'config'; $env:PANTHEON_EELOG = Join-Path $data 'EE.log'
+Import-Module (Join-Path $RepoRoot 'helper\Pantheon.EeLog.psm1') -Force -Global
+Import-Module (Join-Path $RepoRoot 'helper\Pantheon.Account.psm1') -Force -Global
+$set = [pscustomobject]@{ RepoRoot = $RepoRoot; AppRoot = (Join-Path $RepoRoot 'app'); DataRoot = $data; ConfigRoot = $env:PANTHEON_CONFIG }
+$mod = Get-Module Pantheon.EeLog
+& $mod { $script:EeLedgerClockMs = 1797000000000 }
+$lines = [IO.File]::ReadAllText((Join-Path $Root 'EE-made-up.log'), $u8) -split "`n"
+$cut1 = [int]($lines.Count / 3); $cut2 = [int]($lines.Count * 2 / 3)
+$t = 0.0; foreach ($l in $lines) { if ($l -match '^(\d+\.\d+) ') { $t = [Math]::Max($t, [double]$Matches[1]) } }
+$idle = { $script:t += 7; [IO.File]::AppendAllText($env:PANTHEON_EELOG, ('{0:0.000} Sys [Info]: Made-up idle line' -f $script:t) + "`n", $u8) }
+[IO.File]::WriteAllText($env:PANTHEON_EELOG, (($lines[0..($cut1 - 1)] -join "`n") + "`n"), $u8)
+$plan = @('read', 'idle', 'idle', 'idle', 'part2', 'idle', 'idle', 'inv1', 'idle', 'part3', 'idle', 'idle', 'inv2', 'idle', 'idle', 'idle')
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$markOf = { param([string]$p) if (Test-Path -LiteralPath $p) { [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($p))) } else { 'none' } }
+$flat = { param($d) if (-not $d) { return 'none' }; (@($d.records | ForEach-Object { [string]$_.id + ' ' + $_.json }) -join "`n") + '|' + (@($d.ids) -join ',') + '|' + (@($d.hubStarts) -join ',') + '|' + $d.mark }
+$steps = @(); $digestBad = @(); $taken = 0; $i = 0
+foreach ($what in $plan) {
+    $i++
+    switch ($what) {
+        'idle' { & $idle }
+        'part2' { [IO.File]::AppendAllText($env:PANTHEON_EELOG, (($lines[$cut1..($cut2 - 1)] -join "`n") + "`n"), $u8) }
+        'part3' { [IO.File]::AppendAllText($env:PANTHEON_EELOG, (($lines[$cut2..($lines.Count - 1)] -join "`n").TrimEnd("`n") + "`n"), $u8) }
+        'inv1' { [void](Import-PantheonInventory -Settings $set -Text ([IO.File]::ReadAllText((Join-Path $Root 'inventory-1.json'), $u8)) -Source 'aleca') }
+        'inv2' { [void](Import-PantheonInventory -Settings $set -Text ([IO.File]::ReadAllText((Join-Path $Root 'inventory-2.json'), $u8)) -Source 'aleca') }
+    }
+    if ($Mode -eq 'none') { & $mod { $script:EeSessionSameAs.Clear() } }
+    $n0 = & $mod { $script:EeSessionSameAs.Count }
+    $r = Update-PantheonEeLogRead -Settings $set -NowMs (1797000000000 + $i * 7000)
+    if ($Mode -eq 'none' -and (& $mod { $script:EeSessionSameAs.Count }) -gt 0) { & $mod { $script:EeSessionSameAs.Clear() } }
+    $files = @(Get-ChildItem (Join-Path $data 'eelog\sessions') -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name)
+    # each session file's digest as the module gives it, against one made afresh from its bytes
+    foreach ($f in $files) {
+        $b = [IO.File]::ReadAllBytes($f.FullName)
+        $one = @{ mark = [Convert]::ToBase64String($sha.ComputeHash($b)); bytes = $b }
+        $viaSame = & $mod { param($o) $script:EeSessionSameAs.ContainsKey([string]$o.mark) -and -not $script:EeSessionDigests.ContainsKey([string]$o.mark + '|' + [Globalization.CultureInfo]::CurrentCulture.Name) } $one
+        $given = & $flat (& $mod { param($o) Get-PantheonEeSessionDigest -One $o } $one)
+        $fresh = & $flat (& $mod { param($b) $keep = $script:EeMissionRecordCache; $script:EeMissionRecordCache = $false; try { New-PantheonEeSessionDigest -Session (ConvertFrom-PantheonJsonBytes -Bytes $b) } finally { $script:EeMissionRecordCache = $keep } } $b)
+        if ($viaSame) { $taken++ }
+        if ($given -cne $fresh) { $digestBad += "step ${i}: $($f.Name)" }
+    }
+    $keys = @(Get-ChildItem (Join-Path $data 'accounts') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
+    $kept = @(Get-PantheonEeSessions -Settings $set -Limit 50)
+    $eeJson = ConvertTo-PantheonEeAnswerJson -Data ([ordered]@{ setting = 'on'; sessions = @($kept | Select-Object -First 20); trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ }) }) -Lists @('sessions', 'trades')
+    $missionsJson = @(foreach ($k in $keys) { Get-PantheonMissionsJson -Settings $set -Key $k -Limit 0 })
+    $steps += [ordered]@{ step = $i; what = $what; ok = [bool]$r.ok; missions = $r.ledgerMissions
+        files = @($files | ForEach-Object { $_.Name + '=' + (& $markOf $_.FullName) })
+        ledgers = @(foreach ($k in $keys) { $k.Substring(0, 8) + '=' + (& $markOf (Join-Path $data ("accounts\$k\missions.jsonl"))) })
+        eelog = [Convert]::ToBase64String($sha.ComputeHash($u8.GetBytes([string]$eeJson)))
+        missionsAnswer = [Convert]::ToBase64String($sha.ComputeHash($u8.GetBytes([string]($missionsJson -join "`n")))) }
+}
+$noted = & $mod { $script:EeSessionSameAs.Count }
+[Console]::WriteLine(([ordered]@{ steps = $steps; digestBad = $digestBad; taken = $taken; noted = $noted } | ConvertTo-Json -Depth 6 -Compress))
+'@, $lkUtf8)
+    $saOut = @{}
+    foreach ($saMode in 'same-as', 'none') {
+        $saOut[$saMode] = $null
+        try {
+            $saText = & powershell -NoProfile -ExecutionPolicy Bypass -File $saFile -RepoRoot $repoRoot -Root $saRoot -Mode $saMode 2>&1 | ForEach-Object { [string]$_ }
+            $saLine = @($saText | Where-Object { $_.StartsWith('{"steps"') }) | Select-Object -Last 1
+            if ($saLine) { $saOut[$saMode] = $saLine | ConvertFrom-Json } else { $saOut[$saMode] = [pscustomobject]@{ problem = (@($saText) -join ' ') } }
+        } catch { $saOut[$saMode] = [pscustomobject]@{ problem = $_.Exception.Message } }
+    }
+    Test-Check 'The reading on a quiet ship (2026-12-19): a session file written again with only its time of reading changed takes the earlier file''s digest; over sixteen made-up readings (quiet ones, the log grown, snapshots) every session file, the ledger and the page''s two answers are the same to the byte as with nothing noted, and each digest so taken is the one made afresh' {
+        $a = $saOut['same-as']; $b = $saOut['none']
+        foreach ($x in $a, $b) { if ($x.PSObject.Properties['problem']) { throw ('the readings: ' + $x.problem.Substring(0, [Math]::Min(300, $x.problem.Length))) } }
+        if (@($a.digestBad).Count) { throw ('not the digest made afresh: ' + (@($a.digestBad) -join ', ')) }
+        $sa = ($a.steps | ConvertTo-Json -Depth 6 -Compress); $sb = ($b.steps | ConvertTo-Json -Depth 6 -Compress)
+        if ($sa -cne $sb) { throw 'the two runs differ' }
+        @($a.steps).Count -eq 16 -and $a.taken -ge 4 -and $b.noted -eq 0 -and $a.noted -ge 4 -and @($a.steps | Where-Object { [int]$_.missions -ge 1 }).Count -ge 1 -and @($a.steps | Where-Object { -not $_.ok }).Count -eq 0 }
 
     # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
     # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.

@@ -2458,7 +2458,9 @@ function Save-PantheonEeSession {
     # ConvertTo-Json, not the .NET serializer: pipeline output here is wrapped in PSObject, which that one cannot write.
     # (s59) Depth 10: a Recall's finale rounds and their bosses sit eight levels down (record, activities, tau, finale, rounds).
     $sessionPath = Join-Path $dir ([string]$Session.startedAt + '.json')
-    Write-PantheonJsonFile -Path $sessionPath -Json ($record | ConvertTo-Json -Depth 10 -Compress)
+    $json = $record | ConvertTo-Json -Depth 10 -Compress
+    Write-PantheonJsonFile -Path $sessionPath -Json $json
+    Set-PantheonEeSessionSameAs -Path $sessionPath -Json $json
     # (2026-12-18, wave C) A session read by today's parser is not taken apart again to see so (Update-PantheonEeReread).
     $pv = Get-PantheonEeField $Session 'parserVersion'
     if ($null -ne $pv -and [int]$pv -ge $script:EeParserVersion) { Set-PantheonEeSessionCurrent -Path $sessionPath }
@@ -3549,6 +3551,44 @@ function New-PantheonEeSessionDigest {
     return $digest
 }
 
+# (2026-12-19, the reading on the ship) The running session's file is written again at every reading, and on a quiet
+# ship only its time of reading (readAt) changes in it: new bytes, so the ledger's kept answer took the file apart
+# again and made its digest again (about 1.4 s a reading beside a session of 440 missions). Each file written here is
+# noted by the mark of its bytes and the mark of its text without readAt's digits; a file whose text differs from the
+# one written before it at that place only in those digits is the same session to the digest, which never reads
+# readAt (Get-PantheonEeSessionDigest takes the earlier file's digest). The file and every answer made from it are
+# as they were. Kept in this runspace, at most 200 places and 400 notes.
+$script:EeSessionLastWrite = @{}
+$script:EeSessionSameAs = @{}
+
+function Set-PantheonEeSessionSameAs {
+    # Notes a session file just written (-Json: its text, as Write-PantheonJsonFile wrote it). Never throws.
+    param([string]$Path, [string]$Json)
+    try {
+        $m = [regex]::Match($Json, '^\{"source":"eelog","readAt":-?[0-9]+,')
+        $fileMark = Get-PantheonEeTextBytesMark -Text $Json
+        if (-not $m.Success -or -not $fileMark) { $script:EeSessionLastWrite.Remove($Path); return }
+        $rest = Get-PantheonEeTextMark -Text ('{"source":"eelog","readAt":,' + $Json.Substring($m.Length))
+        $last = $script:EeSessionLastWrite[$Path]
+        if ($last -and [string]$last.rest -ceq $rest -and [string]$last.file -cne $fileMark) {
+            if ($script:EeSessionSameAs.Count -ge 400) { $script:EeSessionSameAs.Clear() }
+            # the earliest file of the run of such writes: the one whose digest was made
+            $root = $script:EeSessionSameAs[[string]$last.file]; if (-not $root) { $root = [string]$last.file }
+            $script:EeSessionSameAs[$fileMark] = $root
+        }
+        if ($script:EeSessionLastWrite.Count -ge 200) { $script:EeSessionLastWrite.Clear() }
+        $script:EeSessionLastWrite[$Path] = @{ rest = $rest; file = $fileMark }
+    } catch { }
+}
+
+function Get-PantheonEeTextBytesMark {
+    # The mark Read-PantheonJsonFile -Told gives a file that holds this text as Write-PantheonJsonFile writes it (UTF-8,
+    # no byte order mark): the SHA-256 of those bytes, as Get-PantheonBytesMark.
+    param([string]$Text)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [Convert]::ToBase64String($sha.ComputeHash($script:EeUtf8.GetBytes($Text))) } finally { $sha.Dispose() }
+}
+
 function Get-PantheonEeSessionDigest {
     # The digest (New-PantheonEeSessionDigest) of a session file as Read-PantheonJsonFile -Told told it (-One: its
     # entry, with the file's bytes or the session read from them); the kept one when the same bytes were met before.
@@ -3558,6 +3598,13 @@ function Get-PantheonEeSessionDigest {
     $known = ($fileMark -cne 'none' -and -not $fileMark.StartsWith('unread:'))
     $key = $fileMark + '|' + [Globalization.CultureInfo]::CurrentCulture.Name
     if ($known -and $script:EeSessionDigests.ContainsKey($key)) { return $script:EeSessionDigests[$key] }
+    $rootKey = $null
+    if ($known -and $script:EeSessionSameAs.ContainsKey($fileMark)) {
+        # the same file as one written before it but for its time of reading (Set-PantheonEeSessionSameAs): that
+        # file's digest; made from this one, it is kept for that one too
+        $rootKey = [string]$script:EeSessionSameAs[$fileMark] + '|' + [Globalization.CultureInfo]::CurrentCulture.Name
+        if ($script:EeSessionDigests.ContainsKey($rootKey)) { return $script:EeSessionDigests[$rootKey] }
+    }
     $errorsAt = Get-PantheonEeErrorMark
     $texts = $null
     if ($null -ne $One.bytes) { $data = ConvertFrom-PantheonJsonBytes -Bytes $One.bytes; if ($data) { $texts = Get-PantheonEeMissionTexts -Bytes $One.bytes } } else { $data = $One.data }
@@ -3565,6 +3612,7 @@ function Get-PantheonEeSessionDigest {
     if ($known -and (Test-PantheonEeErrorMark -Mark $errorsAt)) {
         if ($script:EeSessionDigests.Count -ge 120) { $script:EeSessionDigests.Clear() }
         $script:EeSessionDigests[$key] = $digest
+        if ($rootKey) { $script:EeSessionDigests[$rootKey] = $digest }
     }
     return $digest
 }
@@ -3704,32 +3752,23 @@ function Set-PantheonLedgerKept {
     # After an account's ledger was worked out the whole way: when nothing was written, a record of what that went
     # by is made for the call's end to keep; otherwise the account's record is forgotten. -None: the account had no
     # session. Never throws: without a record the next call works the account out again.
-    # -Written (2026-12-19): called again once the lines it wrote are in place (-Lines: those lines, as they will be read
-    # back). The record is then made from them: the next working-out goes by the same sessions, snapshots and boosters
-    # and finds the lines it wrote, so it writes nothing (the test suite's both-ways compare works it out anyway and
-    # tells when it would write; Test-Pantheon.ps1 also runs made-up sequences that way). Until that day the record
-    # was left out after a write, and the next reading worked the ledger out the whole way again to find nothing to
-    # write: two whole working-outs at the end of every mission and after every new snapshot.
-    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None, [switch]$Written)
+    param($Call, $Settings, [string]$Key, $Told, $Judging = $null, $Lines = $null, [bool]$Changed = $false, [int]$Count = 0, $Waiting = $null, [switch]$None)
     $path = $null
     try {
         $path = Get-PantheonMissionLedgerPath -Settings $Settings -Key $Key
         $Call.records[$path] = $null
-        if ($Written) { $Changed = $false }
-        else {
-            [void]$Call.did.Add('whole')
-            if ($Call.compare -and $null -ne $Call.expect) {
-                # the test suite: the kept answer said "nothing to write, this many missions"; the whole way has just been gone
-                $what = $null
-                if ($None) { if ([int]$Call.expect -ne 0) { $what = 'the kept answer told of missions, the whole way found no session' } }
-                elseif ($Changed) { $what = 'the kept answer said nothing to write, the whole way wrote' }
-                elseif ([int]$Call.expect -ne $Count) { $what = "the kept answer said $([int]$Call.expect) missions, the whole way $Count" }
-                [System.Threading.Monitor]::Enter($Call.compare)
-                try {
-                    $Call.compare['ledgerCompared'] = [int]$Call.compare['ledgerCompared'] + 1
-                    if ($what) { [void]$Call.compare['different'].Add('the mission ledger: ' + $what) }
-                } finally { [System.Threading.Monitor]::Exit($Call.compare) }
-            }
+        [void]$Call.did.Add('whole')
+        if ($Call.compare -and $null -ne $Call.expect) {
+            # the test suite: the kept answer said "nothing to write, this many missions"; the whole way has just been gone
+            $what = $null
+            if ($None) { if ([int]$Call.expect -ne 0) { $what = 'the kept answer told of missions, the whole way found no session' } }
+            elseif ($Changed) { $what = 'the kept answer said nothing to write, the whole way wrote' }
+            elseif ([int]$Call.expect -ne $Count) { $what = "the kept answer said $([int]$Call.expect) missions, the whole way $Count" }
+            [System.Threading.Monitor]::Enter($Call.compare)
+            try {
+                $Call.compare['ledgerCompared'] = [int]$Call.compare['ledgerCompared'] + 1
+                if ($what) { [void]$Call.compare['different'].Add('the mission ledger: ' + $what) }
+            } finally { [System.Threading.Monitor]::Exit($Call.compare) }
         }
         if ($Changed) { return }
         if (-not (Test-PantheonEeErrorMark -Mark $Call.errors)) { return }   # an error on the way, caught or not: no record
@@ -4039,11 +4078,6 @@ function Update-PantheonMissionLedger {
             $lines = @(@($byId.Keys | ForEach-Object { [pscustomobject]@{ mission = $objs[$_]; line = $byId[$_] } }) | Sort-Object { [long]$_.mission.startedAt } | ForEach-Object { $_.line })
             # (2026-12-15) in one step; throws, the ledger as it was, when that cannot be done
             Save-PantheonMissionLedgerText -Path $path -Text (($lines -join "`n") + "`n")
-            # kept answer (2026-12-19): the record made from the lines just written, as reading the file back gives them
-            # (no line holds a line break of its own, so they are those very lines; otherwise no record)
-            if ($call -and @($lines | Where-Object { ([string]$_).IndexOfAny([char[]]@(13, 10)) -ge 0 }).Count -eq 0) {
-                Set-PantheonLedgerKept -Call $call -Settings $Settings -Key $key -Told $told -Judging $judging -Lines ([string[]]@($lines)) -Count $byId.Count -Waiting $waiting -Written
-            }
         }
         # what the next working-out may leave as it was (never with -Whole)
         if (-not $Whole) { Set-PantheonLedgerRows -Path $path -ById $byId -Objs $objs -StandIns $standIns -RecOf $recOf -ReadLine $readLine -NowMs $nowRows -Kept $rowsKept }
