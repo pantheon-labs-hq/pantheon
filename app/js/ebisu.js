@@ -1192,8 +1192,9 @@ function ebisuListTab(rep) {
       el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-show-wares': '1', onclick: () => ebisuSaveHidden({ items: [], cats: ebisuHiddenState().cats }) }, 'Show them all again')) : null,
     el('p', { class: 'dim' }, can.length ? can.length + (can.length === 1 ? ' thing' : ' things') + ' you do not have, at ' + shops + (shops === 1 ? ' shop' : ' shops') + ', that you can pay for, have the rank for, and that are on sale now. Left out: resources and consumables, blueprints for things you already have, and wares Pantheon cannot match to a game item.'
       : 'Nothing right now: every ware you could pay for is one you already have, is locked behind a rank, or is not on sale.'),
-    el('div', { class: 'ware-grid' }, ...can.slice(0, 300).map(c => el('div', { class: 'ware-hideable' }, ebisuWareTile(c.tile, c.tag, c.row, ctx, c.shop + (c.tile.ware.vendor ? ' \u00b7 ' + c.tile.ware.vendor : '')), hide(c)))),
-    can.length > 300 ? el('p', { class: 'dim' }, 'The first 300 are shown.') : null));
+    // (2026-12-19, page speed) Drawn 60 at a time as it is scrolled (growList, dom.js), every one reachable; before, the
+    // first 300 at once (some 6,400 elements and 330 pictures on a large account).
+    growList(el('div', { class: 'ware-grid' }), can, c => el('div', { class: 'ware-hideable' }, ebisuWareTile(c.tile, c.tag, c.row, ctx, c.shop + (c.tile.ware.vendor ? ' \u00b7 ' + c.tile.ware.vendor : '')), hide(c)))));
   return parts;
 }
 
@@ -1270,15 +1271,25 @@ function ebisuHomeCard() {
 // ---------- Rotation alerts (plan 33 step 4, s57; S&V's "Baro Ki'Teer: 12 new in stock, 9 you don't own") ----------
 // For Kairos: each rotating shop with stock on sale now, how many of those you do not have, when the stock changes,
 // and a button that opens the shop. redraw: the caller's own redraw, for when Ebisu's tables have been read.
+let ebisuRotationKept = null;   // the last rotation list worked out, and what it was worked out from
 function ebisuRotationSection(redraw) {
   if (typeof account === 'undefined' || !account || !accountInventory) return null;
   const again = () => { if (typeof redraw === 'function') redraw(); };
   if (ebisuConfig === null) { ebisuLoad().then(again); return null; }
   if (ebisuShops === null) { ebisuLoadShops().then(again); return null; }
   if (!ebisuConfig || !ebisuShops) return null;
-  const rep = ebisuReport();
-  if (!rep) return null;
-  const list = PantheonShops.rotationAlerts(ebisuContext(rep));
+  // (2026-12-19, page speed) Kept for the same account, shop table, world and minute: Kairos draws this on every
+  // draw (twice when it opens, then each minute), and it works out every ware of every shop (some 70 ms).
+  const world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null, minute = Math.floor(Date.now() / 60000);
+  const kept = ebisuRotationKept;
+  let list;
+  if (kept && kept.account === account && kept.shops === ebisuShops && kept.config === ebisuConfig && kept.world === world && kept.minute === minute) list = kept.list;
+  else {
+    const rep = ebisuReport();
+    if (!rep) return null;
+    list = PantheonShops.rotationAlerts(ebisuContext(rep));
+    ebisuRotationKept = { account, shops: ebisuShops, config: ebisuConfig, world, minute, list };
+  }
   if (!list.length) return null;
   const open = tag => { Object.assign(ebisuState, { shop: tag, vendor: '', cat: 'all', from: '' }); if (typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberTab) PantheonBlocks.rememberTab('ebisu', 'shops'); if (typeof show === 'function') show('ebisu'); };
   return el('section', { class: 'section' }, el('h2', {}, 'Shops this rotation'),

@@ -66,7 +66,10 @@ function foundryScreen(redraw) {
   const list = el('div', { class: 'gsf-list', role: 'list', 'aria-label': 'Blueprints' });
   const draw = () => {
     const shown = PantheonFoundry.view(all, s);
-    list.replaceChildren(...(shown.length ? shown.slice(0, 200).map(foundryCard) : [el('p', { class: 'gsf-none' }, 'Nothing here.')]));
+    // (2026-12-19, page speed) Drawn 40 cards at a time as the list is scrolled (growList, dom.js), every one reachable;
+    // before, the first 200 were drawn at once (some 7,000 elements and 130 pictures).
+    list.replaceChildren();
+    if (shown.length) growList(list, shown, foundryCard, { first: 40, step: 40 }); else list.append(el('p', { class: 'gsf-none' }, 'Nothing here.'));
   };
   // While something is being built the game puts one more tab first, IN PROGRESS (read in the game, s57).
   const busy = all.some(c => c.state === 'building' || c.state === 'claim');

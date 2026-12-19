@@ -115,17 +115,25 @@ function seshatFarmSection(costs, farms, noWay) {
 // whether a goal, a saved build or your keep list still needs it, before you sell it in the game.
 let seshatCheckWords = '';
 function seshatSellCheck() {
-  const owned = new Map();
-  const put = (id, count) => { if (!id) return; const name = ganeshaName(id); if (!name) return; const had = owned.get(name.toLowerCase()); owned.set(name.toLowerCase(), { id, name, count: (had ? had.count : 0) + (Number(count) || 0) }); };
-  for (const r of (account.resources || [])) put(r.type, r.count);
-  for (const r of (account.blueprints || [])) put(r.type, r.count);
-  for (const m of (account.mods || [])) put(m.type, m.copies);
-  for (const a of (account.arsenal || [])) put(a.type, 1);
-  const list = el('datalist', { id: 'seshat-sell-names' }, ...[...owned.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 4000).map(o => el('option', { value: o.name })));
+  // (2026-12-19, page speed) What the account holds, by name, and the box's list of those names (up to 4,000) are
+  // made when the box is first used, not on every draw of the Selling tab (some 3,000 elements and 100 ms).
+  let owned = null;
+  const ownedNow = () => {
+    if (owned) return owned;
+    owned = new Map();
+    const put = (id, count) => { if (!id) return; const name = ganeshaName(id); if (!name) return; const had = owned.get(name.toLowerCase()); owned.set(name.toLowerCase(), { id, name, count: (had ? had.count : 0) + (Number(count) || 0) }); };
+    for (const r of (account.resources || [])) put(r.type, r.count);
+    for (const r of (account.blueprints || [])) put(r.type, r.count);
+    for (const m of (account.mods || [])) put(m.type, m.copies);
+    for (const a of (account.arsenal || [])) put(a.type, 1);
+    return owned;
+  };
+  const list = el('datalist', { id: 'seshat-sell-names' });
+  const fillList = () => { if (!list.childNodes.length) list.append(...(() => { const owned = ownedNow(); return [...owned.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 4000).map(o => el('option', { value: o.name })); })()); };
   const out = el('div', { role: 'status', 'data-sell-check-result': '' });
   const check = () => {
     seshatCheckWords = input.value;
-    const hit = owned.get(String(input.value || '').trim().toLowerCase());
+    const hit = ownedNow().get(String(input.value || '').trim().toLowerCase());
     if (!String(input.value || '').trim()) { out.replaceChildren(); return; }
     if (!hit) { out.replaceChildren(el('p', { class: 'dim' }, 'Not something your account holds. Pick a name from the list.')); return; }
     const a = guardSellAdvice(hit.id, hit.name, hit.count);
@@ -133,6 +141,7 @@ function seshatSellCheck() {
   };
   const input = el('input', { class: 'field', type: 'search', list: 'seshat-sell-names', placeholder: 'A Prime part, item, mod or resource', 'aria-label': 'What you mean to sell', value: seshatCheckWords });
   input.addEventListener('change', check); input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+  input.addEventListener('focus', fillList); input.addEventListener('input', fillList);
   if (seshatCheckWords) setTimeout(check, 0);
   return el('section', { class: 'section', 'data-seshat-sell-check': '' }, el('h2', {}, 'Check before you sell'),
     el('p', { class: 'dim' }, 'Name anything you own and Pantheon says whether one of your goals, saved builds or your keep list still needs it, and for a Prime part whether you have built and mastered what it makes. Pantheon sells nothing: the game does.'),
@@ -337,71 +346,76 @@ function renderSeshat() {
     return Number((e && e.entry && e.entry.primeSellingPrice) || (m && m.entry && m.entry.primeSellingPrice)) || 0; };
   const ducats = S.withDucats(spare, ducatOf), ducatByName = new Map(ducats.rows.map(r => [r.name, r.ducats]));
   if (account) seshatSpareNow = spare.map(r => ({ name: r.name, count: r.count, free: r.free, ducats: ducatByName.get(r.name) || 0 }));   // (roadmap 59) for the assistant's get_prices
-  const worth = S.tradeWorth(spare, seshatPrices);
-  const sellParts = [el('h2', {}, 'What you could sell')];
-  const pricesOff = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';
-  if (!account) sellParts.push(el('p', { class: 'dim' }, 'No account is loaded.'));
-  else if (!spare.length) sellParts.push(el('p', { class: 'dim' }, 'You have no spare Prime parts: every one you own is set aside for a goal or on your keep list.'));
-  else {
-    const run = seshatPriceRun, running = run && !run.over;
-    sellParts.push(el('p', {}, spare.length + (spare.length === 1 ? ' kind' : ' kinds') + ' of Prime part that no goal needs and your keep list does not name.'
-      + (worth.priced ? ' The ' + worth.priced + ' with a price are worth about ' + ganeshaNumber(worth.total) + ' platinum together.' : '')
-      // (s58, plan 39 B) each trade can carry up to six items; the inventory says how many trades are left today
-      + (ducats.total ? ' At Baro Ki\'Teer\'s Void Trader kiosks in a relay they come to ' + ganeshaNumber(ducats.total) + ' Ducats.' : '')
-      + (account.summary && account.summary.tradesLeft != null ? ' Trades left today: ' + ganeshaNumber(account.summary.tradesLeft) + ' (as of the last inventory read; the game refills them at 00:00 UTC).' : '')));
-    sellParts.push(el('div', { class: 'row-actions' },
-      running ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { run.stop = true; } }, 'Stop')
-        : el('button', { class: 'btn btn-main', type: 'button', 'data-sell-prices': '1', disabled: pricesOff || !worth.unasked ? '' : null, onclick: () => seshatGetPrices(spare) }, worth.unasked === spare.length || !worth.unasked ? 'Get prices' : 'Get the other ' + worth.unasked + (worth.unasked === 1 ? ' price' : ' prices')),
-      el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : (run && run.note) || (pricesOff ? 'Trade prices are switched off in Settings.' : !worth.unasked ? 'Every price is in.' : ''))));
-    const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week'), el('th', {}, 'Before you sell')));
-    // (Wave G [58]) The selling check on each row: what the part builds, whether you hold it built and mastered.
-    const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
-    const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
-    for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
-      el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' + (p && p.kept ? ' (older: read ' + new Date(p.fetchedAt).toLocaleString() + ')' : '') : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
-      el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
-      el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },
-        p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''), el('td', {}, sellNote(r)))); }
-    // (Redesign, s57) What the spare parts are worth: the total large, the most valuable as bars; the table under a box.
-    const priced = worth.rows.filter(r => r.each != null).sort((a, b) => b.worth - a.worth);
-    if (priced.length && typeof PantheonCharts !== 'undefined') sellParts.push(
-      el('div', { class: 'figures' },
-        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Worth together'), el('div', { class: 'figure-value' }, ganeshaNumber(worth.total)), el('div', { class: 'figure-note' }, 'platinum, ' + worth.priced + ' priced')),
-        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Spare kinds'), el('div', { class: 'figure-value' }, String(spare.length)), el('div', { class: 'figure-note' }, worth.unasked ? worth.unasked + ' not priced yet' : 'every one priced'))),
-      el('h3', {}, 'Worth the most'), PantheonCharts.bars(priced.slice(0, 15).map(r => ({ label: r.name + (r.free > 1 ? ' ×' + r.free : ''), value: r.worth, text: ganeshaNumber(r.worth) + ' platinum (' + (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' each)' })), { label: 'Spare Prime parts by worth' }));
-    // (Before any price is in, the list itself is the content: it stays open.)
-    const sellTable = [el('div', { class: 'table-wrap' }, t),
-      worth.rows.length > 40 ? el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { seshatSellAll = !seshatSellAll; seshatRedraw(); } }, seshatSellAll ? 'Show the first 40' : 'Show all ' + worth.rows.length)) : null];
-    if (priced.length && typeof PantheonCharts !== 'undefined') sellParts.push(plainDetails('seshat.sellTable', 'Every spare part as a table', ...sellTable));
-    else sellParts.push(...sellTable);
-    sellParts.push(el('p', { class: 'dim' }, 'Prices are what players paid each other on warframe.market over the last week, the middle price of each day weighted by how many sold. Pressing "Get prices" asks that site about each part by name, one at a time; nothing about you is sent. A price is kept for six hours.'));
-  }
-  tabsOf.sell = [el('section', { class: 'section' }, ...sellParts)];
-  if (account && typeof guardSellAdvice === 'function') tabsOf.sell.push(seshatSellCheck());
-  // (s57, plan 27 item 6) Endo from Ayatan treasures: what Maroo gives for the sculptures and loose stars you hold
-  // (the wiki's formula; no price asked anywhere).
-  const ayaList = ((account && account.ayatans) || []).concat(((account && account.resources) || []).filter(r => /Ayatan (Amber|Cyan) Star/i.test(r.name)));
-  const aya = S.ayatanWorth(ayaList);
-  const endoParts = [el('h2', {}, 'Endo from Ayatan treasures')];
-  if (!account) endoParts.push(el('p', { class: 'dim' }, 'Load your account in Muninn to see what your Ayatan sculptures and stars are worth in Endo.'));
-  else if (!account.ayatans) endoParts.push(el('p', { class: 'dim' }, 'The account copy was read before Pantheon kept Ayatan sculptures. Read AlecaFrame again (Muninn) to see them.'));
-  else if (!aya.rows.length) endoParts.push(el('p', { class: 'dim' }, 'You hold no Ayatan sculptures or stars.'));
-  else {
-    const endo = (lo, hi) => ganeshaNumber(lo) + (hi > lo ? ' to ' + ganeshaNumber(hi) : '') + ' Endo';
-    endoParts.push(el('p', { role: 'status', 'data-seshat-ayatan': String(aya.high) }, el('b', {}, endo(aya.low, aya.high)), ' if you sell them all to Maroo in Maroo\'s Bazaar.'),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Treasure'), el('th', {}, 'You have'), el('th', {}, 'Stars in it'), el('th', {}, 'Endo')),
-        ...aya.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, String(r.count)), el('td', {}, r.kind === 'star' ? '—' : r.filled + ' of ' + r.sockets), el('td', {}, endo(r.low, r.high)))))),
-      el('p', { class: 'dim' }, 'Endo = (base + 50 for each Cyan Star + 100 for each Amber Star) x (1 + the sculpture\'s multiplier x stars in it / its sockets), from the WARFRAME Wiki (Ayatan Treasures). A loose Cyan Star sells for 50 and an Amber Star for 100; set in a sculpture they are worth more. The account says how many sockets are filled but not with which colour, so a part-filled sculpture shows a range.'
-        + (aya.unknown.length ? ' Not known to Pantheon: ' + aya.unknown.join(', ') + '.' : '')));
-  }
-  tabsOf.sell.push(el('section', { class: 'section', 'data-seshat-endo': '' }, ...endoParts));
-  // (wave F [28]) The other income ways: spare arcanes and syndicate wares for platinum, spare mods for Endo.
-  if (account) tabsOf.sell.push(...seshatOtherIncome(S, account, keepNames));
+  // (2026-12-19, page speed) The Selling tab is built when it is shown, not on every draw of whichever tab is open:
+  // its table of spare parts (hundreds of rows on a large account) and the selling check took some 150 ms of each draw.
+  const sellTab = () => {
+    const worth = S.tradeWorth(spare, seshatPrices);
+    const sellParts = [el('h2', {}, 'What you could sell')];
+    const pricesOff = typeof userSettings !== 'undefined' && userSettings && userSettings.marketPrices === 'off';
+    if (!account) sellParts.push(el('p', { class: 'dim' }, 'No account is loaded.'));
+    else if (!spare.length) sellParts.push(el('p', { class: 'dim' }, 'You have no spare Prime parts: every one you own is set aside for a goal or on your keep list.'));
+    else {
+      const run = seshatPriceRun, running = run && !run.over;
+      sellParts.push(el('p', {}, spare.length + (spare.length === 1 ? ' kind' : ' kinds') + ' of Prime part that no goal needs and your keep list does not name.'
+        + (worth.priced ? ' The ' + worth.priced + ' with a price are worth about ' + ganeshaNumber(worth.total) + ' platinum together.' : '')
+        // (s58, plan 39 B) each trade can carry up to six items; the inventory says how many trades are left today
+        + (ducats.total ? ' At Baro Ki\'Teer\'s Void Trader kiosks in a relay they come to ' + ganeshaNumber(ducats.total) + ' Ducats.' : '')
+        + (account.summary && account.summary.tradesLeft != null ? ' Trades left today: ' + ganeshaNumber(account.summary.tradesLeft) + ' (as of the last inventory read; the game refills them at 00:00 UTC).' : '')));
+      sellParts.push(el('div', { class: 'row-actions' },
+        running ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { run.stop = true; } }, 'Stop')
+          : el('button', { class: 'btn btn-main', type: 'button', 'data-sell-prices': '1', disabled: pricesOff || !worth.unasked ? '' : null, onclick: () => seshatGetPrices(spare) }, worth.unasked === spare.length || !worth.unasked ? 'Get prices' : 'Get the other ' + worth.unasked + (worth.unasked === 1 ? ' price' : ' prices')),
+        el('span', { class: 'dim', role: 'status' }, running ? 'Asking warframe.market: ' + run.done + ' of ' + run.of + '…' : (run && run.note) || (pricesOff ? 'Trade prices are switched off in Settings.' : !worth.unasked ? 'Every price is in.' : ''))));
+      const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Prime part'), el('th', {}, 'Spare'), el('th', {}, 'Each'), el('th', {}, 'Together'), el('th', {}, 'Ducats each'), el('th', {}, 'Traded in the last week'), el('th', {}, 'Before you sell')));
+      // (Wave G [58]) The selling check on each row: what the part builds, whether you hold it built and mastered.
+      const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
+      const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
+      for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
+        el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' + (p && p.kept ? ' (older: read ' + new Date(p.fetchedAt).toLocaleString() + ')' : '') : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
+        el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
+        el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },
+          p ? (p.from === 'daily' ? ganeshaNumber(p.volume) + ' sold yesterday (daily average)' : ganeshaNumber(p.volume) + ' sold, ' + ganeshaNumber(p.low) + ' to ' + ganeshaNumber(p.high) + ' platinum') : ''), el('td', {}, sellNote(r)))); }
+      // (Redesign, s57) What the spare parts are worth: the total large, the most valuable as bars; the table under a box.
+      const priced = worth.rows.filter(r => r.each != null).sort((a, b) => b.worth - a.worth);
+      if (priced.length && typeof PantheonCharts !== 'undefined') sellParts.push(
+        el('div', { class: 'figures' },
+          el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Worth together'), el('div', { class: 'figure-value' }, ganeshaNumber(worth.total)), el('div', { class: 'figure-note' }, 'platinum, ' + worth.priced + ' priced')),
+          el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Spare kinds'), el('div', { class: 'figure-value' }, String(spare.length)), el('div', { class: 'figure-note' }, worth.unasked ? worth.unasked + ' not priced yet' : 'every one priced'))),
+        el('h3', {}, 'Worth the most'), PantheonCharts.bars(priced.slice(0, 15).map(r => ({ label: r.name + (r.free > 1 ? ' ×' + r.free : ''), value: r.worth, text: ganeshaNumber(r.worth) + ' platinum (' + (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' each)' })), { label: 'Spare Prime parts by worth' }));
+      // (Before any price is in, the list itself is the content: it stays open.)
+      const sellTable = [el('div', { class: 'table-wrap' }, t),
+        worth.rows.length > 40 ? el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { seshatSellAll = !seshatSellAll; seshatRedraw(); } }, seshatSellAll ? 'Show the first 40' : 'Show all ' + worth.rows.length)) : null];
+      if (priced.length && typeof PantheonCharts !== 'undefined') sellParts.push(plainDetails('seshat.sellTable', 'Every spare part as a table', ...sellTable));
+      else sellParts.push(...sellTable);
+      sellParts.push(el('p', { class: 'dim' }, 'Prices are what players paid each other on warframe.market over the last week, the middle price of each day weighted by how many sold. Pressing "Get prices" asks that site about each part by name, one at a time; nothing about you is sent. A price is kept for six hours.'));
+    }
+    tabsOf.sell = [el('section', { class: 'section' }, ...sellParts)];
+    if (account && typeof guardSellAdvice === 'function') tabsOf.sell.push(seshatSellCheck());
+    // (s57, plan 27 item 6) Endo from Ayatan treasures: what Maroo gives for the sculptures and loose stars you hold
+    // (the wiki's formula; no price asked anywhere).
+    const ayaList = ((account && account.ayatans) || []).concat(((account && account.resources) || []).filter(r => /Ayatan (Amber|Cyan) Star/i.test(r.name)));
+    const aya = S.ayatanWorth(ayaList);
+    const endoParts = [el('h2', {}, 'Endo from Ayatan treasures')];
+    if (!account) endoParts.push(el('p', { class: 'dim' }, 'Load your account in Muninn to see what your Ayatan sculptures and stars are worth in Endo.'));
+    else if (!account.ayatans) endoParts.push(el('p', { class: 'dim' }, 'The account copy was read before Pantheon kept Ayatan sculptures. Read AlecaFrame again (Muninn) to see them.'));
+    else if (!aya.rows.length) endoParts.push(el('p', { class: 'dim' }, 'You hold no Ayatan sculptures or stars.'));
+    else {
+      const endo = (lo, hi) => ganeshaNumber(lo) + (hi > lo ? ' to ' + ganeshaNumber(hi) : '') + ' Endo';
+      endoParts.push(el('p', { role: 'status', 'data-seshat-ayatan': String(aya.high) }, el('b', {}, endo(aya.low, aya.high)), ' if you sell them all to Maroo in Maroo\'s Bazaar.'),
+        el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Treasure'), el('th', {}, 'You have'), el('th', {}, 'Stars in it'), el('th', {}, 'Endo')),
+          ...aya.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, String(r.count)), el('td', {}, r.kind === 'star' ? '—' : r.filled + ' of ' + r.sockets), el('td', {}, endo(r.low, r.high)))))),
+        el('p', { class: 'dim' }, 'Endo = (base + 50 for each Cyan Star + 100 for each Amber Star) x (1 + the sculpture\'s multiplier x stars in it / its sockets), from the WARFRAME Wiki (Ayatan Treasures). A loose Cyan Star sells for 50 and an Amber Star for 100; set in a sculpture they are worth more. The account says how many sockets are filled but not with which colour, so a part-filled sculpture shows a range.'
+          + (aya.unknown.length ? ' Not known to Pantheon: ' + aya.unknown.join(', ') + '.' : '')));
+    }
+    tabsOf.sell.push(el('section', { class: 'section', 'data-seshat-endo': '' }, ...endoParts));
+    // (wave F [28]) The other income ways: spare arcanes and syndicate wares for platinum, spare mods for Endo.
+    if (account) tabsOf.sell.push(...seshatOtherIncome(S, account, keepNames));
+    return tabsOf.sell;
+  };
   const list3 = [
     { id: 'costs', label: 'Costs', count: active.length || null, draw: () => tabsOf.costs },
     { id: 'aside', label: 'Set aside', draw: () => tabsOf.aside },
     { id: 'flows', label: 'Income and spending', draw: () => tabsOf.flows },
-    { id: 'sell', label: 'Selling', count: spare.length || null, draw: () => tabsOf.sell }];
+    { id: 'sell', label: 'Selling', count: spare.length || null, draw: sellTab }];
   if (typeof subTabs === 'function') parts.push(subTabs('seshat', list3));
   else for (const t of list3) parts.push(...t.draw());
 
