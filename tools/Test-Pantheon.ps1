@@ -422,8 +422,9 @@ $sdRun = [powershell]::Create()
         $env:PANTHEON_PRIME_PRICES = 'off'; $env:PANTHEON_MARKET = $hung
         $hungBefore = $hungBox.n
         $m1 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Other Prime Part' -NowMs $t0 -Setting 'on' }
+        $m1Conns = $hungBox.n - $hungBefore
         $m2 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Part' -NowMs ($t0 + 1000) -Setting 'on' }
-        $mAsked = & $lines $mLog; $mHung = $hungBox.n - $hungBefore
+        $mAsked = & $lines $mLog; $mHung = $hungBox.n - $hungBefore; $m2Conns = $mHung - $m1Conns
         $env:PANTHEON_MARKET = $good
         $m3 = Get-PantheonMarketPrice -Settings $mSet -Name 'Odd Prime Part' -NowMs $later -Setting 'on'
         # the daily Prime list, hung, with an older list kept: its price comes (before, the price failed for want of a
@@ -432,12 +433,15 @@ $sdRun = [powershell]::Create()
         & (Get-Module Pantheon.Market) { $script:MarketTimeoutSec = 2 }
         $env:PANTHEON_PRIME_PRICES = "$hung/wfinfo/prices"; $env:PANTHEON_MARKET = 'off'
         [IO.File]::WriteAllText((Join-Path $mDir '_prime-list.json'), ('{"fetchedAt":' + ($t0 - 13 * 3600000) + ',"source":"' + $env:PANTHEON_PRIME_PRICES + '","rows":[{"name":"made up prime set","custom_avg":50,"yesterday_vol":5}]}'), $utf8)
+        $pBefore = $hungBox.n
         $p1 = & $clock { try { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Set' -NowMs $t0 -Setting 'on' } catch { @{ price = $null; kept = $false; problem = ('failed: ' + $_.Exception.Message) } } }
+        $p1Conns = $hungBox.n - $pBefore
         $p2 = & $clock { Get-PantheonMarketPrice -Settings $mSet -Name 'Made Up Prime Set' -NowMs ($t0 + 1000) -Setting 'on' }
-        $out.prime = [pscustomobject]@{ firstMs = $p1.ms; secondMs = $p2.ms; price1 = $(if ($p1.r.price) { [double]$p1.r.price.median } else { 0 }); kept1 = [bool]$p1.r.kept
+        $p2Conns = $hungBox.n - $pBefore - $p1Conns
+        $out.prime = [pscustomobject]@{ firstMs = $p1.ms; secondMs = $p2.ms; firstConns = $p1Conns; secondConns = $p2Conns; price1 = $(if ($p1.r.price) { [double]$p1.r.price.median } else { 0 }); kept1 = [bool]$p1.r.kept
             problem1 = [string]$p1.r.problem; price2 = $(if ($p2.r.price) { [double]$p2.r.price.median } else { 0 }); kept2 = [bool]$p2.r.kept; fetchedAt2 = [long]$p2.r.fetchedAt }
         $mRules = & (Get-Module Pantheon.Market) { [pscustomobject]@{ gap = $script:MarketGapMs; pause = $script:MarketPauseMs } }
-        $out.market = [pscustomobject]@{ firstMs = $m1.ms; secondMs = $m2.ms; asked = $mAsked; hungConns = $mHung; kept = [bool]$m2.r.kept; keptPrice = $(if ($m2.r.price) { [double]$m2.r.price.median } else { 0 })
+        $out.market = [pscustomobject]@{ firstMs = $m1.ms; secondMs = $m2.ms; asked = $mAsked; hungConns = $mHung; firstConns = $m1Conns; secondConns = $m2Conns; kept = [bool]$m2.r.kept; keptPrice = $(if ($m2.r.price) { [double]$m2.r.price.median } else { 0 })
             problem2 = [string]$m2.r.problem; againPrice = $(if ($m3.price) { [double]$m3.price.median } else { 0 }); againKept = [bool]$m3.kept; gap = $mRules.gap; pause = $mRules.pause }
 
         # 5. The wiki, hung: the stock report waits once; the element bonus, asked in the same ask of the page, is not
@@ -486,11 +490,25 @@ Test-Check 'perf pass 3: browse.wf''s live service that takes the call and never
         $o.problem2 -match 'did not answer; Pantheon asks again in 10 minutes' -and $o.offAsked -eq 0 -and $o.againOk -and $o.goodInv -eq 1 }
 Test-Check 'perf pass 3: browse.wf''s schedules that refuse the connection: one file is tried, not the other; the next ask answers in well under a second from the kept schedule and says why; ten minutes on the file not yet tried is fetched, the one tried waits its hour' {
     $s = $sdOut.sched; $s.asked -eq 1 -and $s.secondMs -lt 500 -and $s.keptArbs -ge 1 -and $s.problem2 -match 'did not answer' -and $s.againAsked -eq 1 -and $s.goodInc -eq 1 -and $s.goodArb -eq 0 }
+# (2026-12-18) The two market checks below failed about one run in three on a busy PC (a game, other suites, Idle
+# priority): a call that asks nothing still took over 0.5 s, and a 2 s wait over 4 s. What they prove is now counted:
+# the stand-in that never answers counts its connections, so "waits once" is one connection on the first call and none
+# on the second. The clock is kept only where a busy PC cannot make it pass or fail wrongly: the first call waits at
+# least most of the 2 s limit and less than 20 s (no limit would be .NET's 100 s); the second takes less than half the
+# first or 1.5 s, whichever is more, so a second wait (at least the same 2 s again) still fails it. A busy loop on every
+# core did not slow these calls (each is a wait on the network, not work), so the stalls were likely the PC paging an
+# Idle run back in; a failure now says what it measured.
 Test-Check 'perf pass 3: warframe.market that never answers: the first item waits once; the next answers in well under a second with the price kept from before, marked kept, and why; ten minutes on it is asked again; 0.4 s between requests and the ten-minute pause are as they were' {
-    $m = $sdOut.market; $m.firstMs -ge 1500 -and $m.firstMs -lt 4000 -and $m.hungConns -eq 1 -and $m.asked -eq 1 -and $m.secondMs -lt 500 -and $m.kept -and $m.keptPrice -eq 12 -and $m.problem2 -match 'ten minutes' -and
-        $m.againPrice -eq 9 -and -not $m.againKept -and $m.gap -eq 400 -and $m.pause -eq 600000 }
+    $m = $sdOut.market; $ok = $m.firstConns -eq 1 -and $m.secondConns -eq 0 -and $m.firstMs -ge 1500 -and $m.firstMs -lt 20000 -and $m.hungConns -eq 1 -and $m.asked -eq 1 -and
+        $m.secondMs -lt [Math]::Max(1500, $m.firstMs / 2) -and $m.kept -and $m.keptPrice -eq 12 -and $m.problem2 -match 'ten minutes' -and
+        $m.againPrice -eq 9 -and -not $m.againKept -and $m.gap -eq 400 -and $m.pause -eq 600000
+    if (-not $ok) { throw ('measured: ' + ($m | ConvertTo-Json -Compress)) }   # a failure says what it saw
+    $ok }
 Test-Check 'perf pass 3: the daily Prime price list that never answers, with an older list kept: its price is given (it failed before), marked kept, with why; the next price comes in well under a second' {
-    $p = $sdOut.prime; $p.price1 -eq 50 -and $p.kept1 -and $p.problem1 -match 'daily price list was not read just now' -and $p.firstMs -lt 4000 -and $p.secondMs -lt 500 -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000) }
+    $p = $sdOut.prime; $ok = $p.firstConns -eq 1 -and $p.secondConns -eq 0 -and $p.price1 -eq 50 -and $p.kept1 -and $p.problem1 -match 'daily price list was not read just now' -and
+        $p.firstMs -ge 1500 -and $p.firstMs -lt 20000 -and $p.secondMs -lt [Math]::Max(1500, $p.firstMs / 2) -and $p.price2 -eq 50 -and $p.kept2 -and $p.fetchedAt2 -eq (1800000000000 - 13 * 3600000)
+    if (-not $ok) { throw ('measured: ' + ($p | ConvertTo-Json -Compress)) }
+    $ok }
 Test-Check 'perf pass 3: a wiki that never answers: the stock report waits once and the kept report is given; the element bonus in the same ask is not asked of it and answers in well under a second; once its ten minutes are over it is asked again' {
     $w = $sdOut.wiki; $w.outside -eq 0 -and $w.firstMs -ge 1500 -and $w.firstMs -lt 4000 -and $w.hungConns -eq 1 -and $w.keptShown -and $w.secondMs -lt 500 -and $w.problem2 -match 'did not answer' -and $w.againConns -eq 1 }
 Test-Check 'perf pass 3: a world state fetch that timed out is not tried again in the same read (the time limit once, not twice); a refused connection still gets its one quick retry' {
