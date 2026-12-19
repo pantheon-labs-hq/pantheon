@@ -227,4 +227,29 @@
     if (calls.join() !== 'none,drops') throw new Error('worked out: ' + calls.join());
     return true;
   });
+
+  // BH4-11. Janus said "No history yet" and Lachesis "Drop tables aren't downloaded yet" while the data was being read,
+  // and kept saying it when the read failed (nothing said it failed, nothing tried again until the page was opened).
+  T('a page says the data is being read, or could not be, instead of "none"', async () => {
+    const src = read('/js/main.js'), problems = [];
+    const block = src.slice(src.indexOf('const lazyLoads = {};'), src.indexOf('\n}', src.indexOf('function lazyState(')) + 2);
+    const arrived = [];
+    const make = new Function('lazyArrived', block + '\nreturn { lazyLoad, lazyState };');
+    const L = make(name => arrived.push(name));
+    if (L.lazyState('history', 'a') !== 'reading') problems.push('not asked yet: ' + L.lazyState('history', 'a'));
+    let reads = 0;
+    await L.lazyLoad('history', 'a', () => { reads++; return Promise.resolve([1]); });
+    if (L.lazyState('history', 'a') !== 'ready' || L.lazyState('history', 'b') !== 'reading') problems.push('after a read: ' + L.lazyState('history', 'a') + ', another account ' + L.lazyState('history', 'b'));
+    await L.lazyLoad('history', 'b', () => { reads++; return Promise.reject(new Error('made-up failure')); }).catch(() => {});
+    if (L.lazyState('history', 'b') !== 'failed' || arrived.join() !== 'history,history') problems.push('after a failed read: ' + L.lazyState('history', 'b') + ', pages told ' + arrived.join());
+    await L.lazyLoad('history', 'b', () => { reads++; return Promise.resolve([]); }).catch(() => {});
+    if (reads !== 2) problems.push('read again at once after failing (' + reads + ' reads)');
+    // The pages use it.
+    const janus = src.slice(src.indexOf('function nornsTabs('), src.indexOf("'No history yet. It starts with your next inventory read.'"));
+    if (!/lazyState\('history', historyNow\(\)\) === 'failed'/.test(janus) || !/Reading your account history/.test(janus)) problems.push('Janus says none while reading');
+    const lach = src.slice(src.indexOf("lazyDeDropsThere() && lazyState('audit') === 'reading'"), src.indexOf("'Drop tables aren\\'t downloaded yet, so rewards"));
+    if (!lach || !/Reading DE\\'s drop tables/.test(lach) || !/Couldn\\'t read DE\\'s drop tables/.test(lach)) problems.push('Lachesis says not downloaded while reading');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

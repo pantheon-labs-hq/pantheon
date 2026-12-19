@@ -1243,14 +1243,24 @@ const DATA_NEEDS = {
   history: ['muninn', 'janus', 'heimdall', 'kairos', 'seshat']
 };
 const lazyLoads = {};
+// (bug hunt 4) When a read last failed, by name: the pages say so instead of "none", and it is tried again when a page
+// is opened, not sooner than half a minute after (a redraw opens the page again: no loop of failing reads).
+const lazyFailed = {};
 function lazyLoad(name, stamp, read) {
   const had = lazyLoads[name];
   if (had && had.stamp === stamp) return had.done;
-  const now = { stamp, done: null };
-  now.done = read().then(v => { if (lazyLoads[name] === now) lazyArrived(name); return v; },
-    e => { if (lazyLoads[name] === now) delete lazyLoads[name]; throw e; });
+  if (lazyFailed[name] && Date.now() - lazyFailed[name] < 30000) return Promise.reject(new Error('read a moment ago, and failed'));
+  const now = { stamp, done: null, ok: false };
+  now.done = read().then(v => { now.ok = true; delete lazyFailed[name]; if (lazyLoads[name] === now) lazyArrived(name); return v; },
+    e => { if (lazyLoads[name] === now) { delete lazyLoads[name]; lazyFailed[name] = Date.now(); lazyArrived(name); } throw e; });
   lazyLoads[name] = now;
   return now.done;
+}
+// 'ready' once read (for that stamp, when given), 'failed' when the last read failed, else 'reading' (asked, or about
+// to be by the page).
+function lazyState(name, stamp) {
+  const l = lazyLoads[name];
+  return l && l.ok && (stamp === undefined || l.stamp === stamp) ? 'ready' : lazyFailed[name] ? 'failed' : 'reading';
 }
 function lazyArrived(name) {
   const pages = DATA_NEEDS[name] || [];
@@ -1269,6 +1279,8 @@ function dataNeeds(id) {
   if (DATA_NEEDS.audit.indexOf(id) >= 0) quiet(loadAudit());
   if (DATA_NEEDS.history.indexOf(id) >= 0) quiet(loadAccountHistory());
 }
+// Whether this build's DE drop tables were downloaded (then auditIndex is read when asked).
+function lazyDeDropsThere() { return !!(dataStatus && dataStatus.files && dataStatus.files.some(x => x.key === 'DeDrops' && x.ok)); }
 async function lazyGameFile(key) {
   if (!(await loadCatalogue())) return undefined;   // no game data yet: asked again when it comes
   const build = catalogueBuild, f = dataStatus && dataStatus.files ? dataStatus.files.find(x => x.key === key && x.ok) : null;
@@ -1312,6 +1324,7 @@ async function loadAccountHistory() {
   });
 }
 function historyStamp(meta) { return meta.key + '|' + meta.importedAt + '|' + (meta.profileAt || 0); }
+function historyNow() { const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null; return meta ? historyStamp(meta) : ''; }
 
 // Patch almanac: every export file compared between the previous and the current game build kept on this PC
 // (PantheonGameData.diffFile), once per pair of builds. Returns { previous, current, files: [[key, diff]], numbers:
@@ -2040,6 +2053,9 @@ function nornsTabs() {
   // the reads an item is in, and the Show buttons leave one kind of change. "Where you played" is a tab of its own.
   const changed = [];
   if (!account) changed.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.'));
+  // (bug hunt 4) While the history is read (or when it could not be), not "no history yet".
+  else if (!accountHistory.length && lazyState('history', historyNow()) === 'failed') changed.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read your account history. It is tried again when you open this page.'));
+  else if (!accountHistory.length && lazyState('history', historyNow()) !== 'ready') changed.push(el('p', { class: 'dim', role: 'status' }, 'Reading your account history…'));
   else if (!accountHistory.length) changed.push(el('p', { class: 'dim' }, 'No history yet. It starts with your next inventory read.'));
   else {
     const itemName = id => { const row = account.arsenal.find(a => a.id === id); return row ? (row.customName || row.name) : null; };
@@ -2645,6 +2661,11 @@ function renderLachesis() {
       + (la.unnamed.length ? ' ' + la.unnamed.length + ' gained item' + (la.unnamed.length === 1 ? ' has' : 's have') + ' no name in the game data and ' + (la.unnamed.length === 1 ? 'is' : 'are') + ' left out.' : '')));
     akids.push(plainDetails('lachesis.audit', 'Details', ...details));
     parts.push(el('section', { class: 'card section' }, ...akids));
+  } else if (lazyDeDropsThere() && lazyState('audit') === 'reading') {
+    // (bug hunt 4) DE's drop tables are there and being read: not "not downloaded yet".
+    parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading DE\'s drop tables to check the rewards…'));
+  } else if (lazyDeDropsThere() && lazyState('audit') === 'failed') {
+    parts.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read DE\'s drop tables, so rewards aren\'t checked. They are read again when you open this page.'));
   } else {
     parts.push(el('p', { class: 'dim' }, 'Drop tables aren\'t downloaded yet, so rewards aren\'t checked. Mímir downloads them with the game data.'));
   }
