@@ -160,4 +160,18 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // Kairos's 1999 calendar: the Overrides and POM-2 Settings windows did not close on Escape, did not take the keyboard
+  // when they opened, and the page drawn anew put it on the page's start when they opened and closed.
+  T('the calendar\'s Overrides and POM-2 Settings windows take the keyboard, close on Escape and give it back', () => {
+    const src = read('/js/calendar.js'), problems = [];
+    const has = (what, s) => { if (src.indexOf(s) < 0) problems.push(what); };
+    has('Overrides: no Escape', "role: 'dialog', 'aria-label': 'Overrides', onkeydown: calendarEscape('overrides', redraw)");
+    has('Settings: no Escape', "role: 'dialog', 'aria-label': 'POM-2 Settings', onkeydown: calendarEscape('settings', redraw)");
+    has('Overrides: the keyboard is not moved in', "calendarState.overrides = true; redraw(); calendarFocus('.ovw .pom-close');");
+    has('Settings: the keyboard is not moved in', "calendarFocus(calendarState.settings ? '.pom-settings .pom-close' : CAL_SETTINGS_APP)");
+    has('closing does not give the keyboard back', "calendarFocus(which === 'overrides' ? '.cal-overrides' : CAL_SETTINGS_APP);");
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

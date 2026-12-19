@@ -145,9 +145,9 @@ function calendarOverridesWindow(c, redraw) {
   const list = (title, kind) => el('div', { class: 'ovw-col ovw-' + kind },
     el('div', { class: 'ovw-head' }, title, calendarImg('icon-override-card')),
     el('div', { class: 'ovw-list' }, ...c.overridesTaken.filter(o => (o.kind || 'boost') === kind).map(row)));
-  return el('div', { class: 'ovw', role: 'dialog', 'aria-label': 'Overrides' },
+  return el('div', { class: 'ovw', role: 'dialog', 'aria-label': 'Overrides', onkeydown: calendarEscape('overrides', redraw) },
     el('div', { class: 'ovw-bar' }, calendarImg('overrides-title-icons', 'ovw-bar-pic'), el('span', {}, 'Overrides'),
-      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the overrides', onclick: () => { calendarState.overrides = false; redraw(); } })),
+      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the overrides', onclick: () => calendarWindowClose('overrides', redraw) })),
     el('div', { class: 'ovw-counts' }, ...CAL_HEX.map(m => el('span', { title: m }, calendarPortrait(m, 'ovw-count-pic'), el('b', {}, String(c.perMember[m] || 0)))),
       el('span', { class: 'ovw-total' }, 'Total: ', el('b', {}, String(c.overridesTaken.length)))),
     el('div', { class: 'ovw-rule', style: 'top:85px' }),
@@ -207,12 +207,22 @@ const CAL_WALLPAPER_KEY = 'pantheon.pomWallpaper';
 function calendarWallpaper() { let n = 1; try { n = Number(localStorage.getItem(CAL_WALLPAPER_KEY)) || 1; } catch (e) { n = 1; } return n >= 1 && n <= CAL_WALLPAPERS.length ? n : 1; }
 // The POM-2 Settings window, over the Calendar as in the game (its title bar green, the Calendar's olive behind it).
 // Only its Background Selection: its other three options are about the game's KIM chats, which Pantheon has not.
+// (a11y pass) The Overrides and POM-2 Settings windows take the keyboard when they open (their close button), close on
+// Escape, and give it back to the button that opened them: the page is drawn anew each time, which left focus on its
+// start, and only a long Tab through the page reached them.
+const CAL_SETTINGS_APP = '.cal-app[aria-label="POM-2 Settings"]';
+function calendarFocus(sel) { const n = document.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
+function calendarWindowClose(which, redraw) {
+  calendarState[which] = false; redraw();
+  calendarFocus(which === 'overrides' ? '.cal-overrides' : CAL_SETTINGS_APP);
+}
+function calendarEscape(which, redraw) { return e => { if (e.key === 'Escape') { e.stopPropagation(); calendarWindowClose(which, redraw); } }; }
 function calendarSettings(redraw) {
   const now = calendarWallpaper();
   const pick = n => { try { localStorage.setItem(CAL_WALLPAPER_KEY, String(n)); } catch (e) { /* this visit only */ } redraw(); };
-  return el('div', { class: 'pom-settings', role: 'dialog', 'aria-label': 'POM-2 Settings' },
+  return el('div', { class: 'pom-settings', role: 'dialog', 'aria-label': 'POM-2 Settings', onkeydown: calendarEscape('settings', redraw) },
     el('div', { class: 'pom-settings-bar' }, calendarImg('icon-settings'), el('span', {}, 'POM-2 Settings'),
-      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the settings', onclick: () => { calendarState.settings = false; redraw(); } })),
+      el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the settings', onclick: () => calendarWindowClose('settings', redraw) })),
     el('div', { class: 'pom-settings-body' },
       el('b', {}, 'Background Selection'), el('div', {}, 'Choose from a variety of exciting background images!'),
       el('div', { class: 'pom-thumbs', role: 'radiogroup', 'aria-label': 'Background' }, ...CAL_WALLPAPERS.map((file, i) => el('button', { class: 'pom-thumb', type: 'button', role: 'radio', 'aria-checked': String(now === i + 1), 'aria-label': 'Background ' + (i + 1), onclick: () => pick(i + 1) },
@@ -285,7 +295,7 @@ function calendarWindow(world, now) {
   const showMembers = day && day.kind === 'override';
   const right = [
     el('button', { class: 'pom-raised cal-overrides', type: 'button', disabled: c.overridesTaken.length ? null : '', 'aria-description': c.overridesTaken.length ? 'The Hex Overrides you have taken this year' : 'No Hex Override taken yet this year',
-      onclick: () => { calendarState.overrides = true; redraw(); } }, calendarImg('icon-overrides-button'), 'OVERRIDES'),
+      onclick: () => { calendarState.overrides = true; redraw(); calendarFocus('.ovw .pom-close'); } }, calendarImg('icon-overrides-button'), 'OVERRIDES'),
     showMembers ? el('div', { class: 'cal-members' }, ...CAL_HEX.map(m => el('span', { title: m }, calendarPortrait(m), String(c.perMember[m] || 0)))) : null,
     title ? el('div', { class: 'cal-panel-head' }, calendarImg(title[0]), el('span', {}, title[1].toUpperCase())) : null,
     calendarPanel(c, day)];
@@ -307,7 +317,7 @@ function calendarWindow(world, now) {
     el('div', { class: 'pom-wall' }, c.finished ? null : el('b', { class: 'cal-wall-todo' }, 'TO DO:'), el('b', { class: 'cal-wall-date' }, c.todayLabel), calendarImg('icon-date', 'cal-date-pic')),
     el('div', { class: 'pom-taskbar' }, c.finished ? null : calendarImg('task-todo', 'cal-task-pic'),
       app('map', 589), app('calendar', 675, calendarState.closed ? 'Open the calendar' : 'Calendar', () => toggle(false)), app('chat', 757),
-      app('book', 1173), app('tools', 1255, 'POM-2 Settings', () => { calendarState.settings = !calendarState.settings; redraw(); }), app('power', 1335),
+      app('book', 1173), app('tools', 1255, 'POM-2 Settings', () => { calendarState.settings = !calendarState.settings; redraw(); calendarFocus(calendarState.settings ? '.pom-settings .pom-close' : CAL_SETTINGS_APP); }), app('power', 1335),
       // a finished season's taskbar holds only the apps (seen in the game)
       c.finished ? null : next ? el('div', { class: 'cal-task-name' }, next.todo.name) : el('div', { class: 'cal-task-name' }, 'All done'),
       c.finished ? null : next ? calendarTaskLine(next.todo, next.current, 'cal-task-line') : el('div', { class: 'cal-task-line' }, 'Every To Do this season is done.')));
