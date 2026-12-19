@@ -345,6 +345,10 @@ td.cov-heat.cov-best { box-shadow: inset 0 0 0 2px var(--accent-hot); font-weigh
    set dark (5.1, 4.5 and 5 : 1, where white is 3.7 to 4.2). */
 .th-letter:not(.th-l-none) { color: var(--on-accent, #111); }
 html[data-theme="wash"] .th-l-S, html[data-theme="wash"] .th-l-A, html[data-theme="wash"] .th-l-C, html[data-theme="y1999"] .th-l-split { color: #111; }
+/* (bug hunt 5) and a filled pill where the words for fills fall short: the gold themes' "bad" (4.45 : 1), Wash's
+   "warn" and "fine" (3.8 and 4.2) */
+html[data-theme="vitruvian"] .th-pill.th-bad, html[data-theme="pantheon"] .th-pill.th-bad { color: #000; }
+html[data-theme="wash"] .th-pill.th-warn, html[data-theme="wash"] .th-pill.th-fine { color: #111; }
 .th-l-S { background: var(--accent-hot); }
 .th-l-A { background: var(--ok); }
 .th-l-B { background: color-mix(in srgb, var(--ok) 60%, var(--wait)); }
