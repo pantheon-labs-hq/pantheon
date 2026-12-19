@@ -11529,6 +11529,9 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'display audit 1: the page is one column as wide as the window, so no wide piece of a page (the Mods screen at 600 px) can push the header, the page and the footer past its edge; the Mods screen''s five panels share its width' {
         $daBody -match 'grid-template-columns:\s*minmax\(0,\s*1fr\)' -and $daCss.Contains('.gm-panels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));')
     }
+    Test-Check 'display audit 3: a slot''s half-size mod card and Riven tile set their name and drain large enough to read at about 10 px' {
+        $daCss -match '\.mc-compact \.mc-name \{ font-size: 2[1-9]px' -and $daCss -match '\.mc-compact \.mc-drain \{ font-size: (2\d|19)px' -and $daCss -match '\.gm-rc-compact \.gm-rc-drain \{[^}]*font-size: 2[4-9]px'
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

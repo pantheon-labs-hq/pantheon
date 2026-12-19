@@ -597,7 +597,12 @@ ul.bench-trait-text { padding-left: 18px; }
 .mc-setinfo-on { color: var(--text); }
 .mc-setinfo-on b { color: var(--accent-hot); }
 .mc-compact .mc-words { top: 62px; left: 14px; right: 14px; height: 50px; display: flex; align-items: center; justify-content: center; }
-.mc-compact .mc-name { font-size: 20px; max-height: 50px; overflow: hidden; }
+/* (2026-12-19, display audit) A slot's card is drawn at about half size, so its words are set larger to read at
+   about 10 px: the name in two lines of its 50 units, the drain over the frame's own backer. */
+.mc-compact .mc-name { font-size: 21px; line-height: 1.2; max-height: 51px; overflow: hidden; }
+.mc-compact .mc-drain { font-size: 20px; }
+.mc-compact .mc-drain-in { gap: 2px; padding-left: 3px; }
+.mc-compact .mc-drain-in .sym.pol { width: 13px; height: 13px; }
 .mc-compat { position: absolute; left: 23px; top: calc(var(--mc-h) * 1px - 64px); width: 210px; height: 26px; font-size: 13px; letter-spacing: .08em; }
 .mc-tab { left: 0; top: 0; }
 .mc-compat span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
@@ -2320,7 +2325,7 @@ button.gh-btn:hover { color: #fff; }
 .gm-rc-line.curse { color: rgb(255, 122, 122); }
 .gm-rc-line.spliced { color: rgb(236, 232, 244); }
 .gm-rc-drain { position: absolute; left: 232px; top: 43px; width: 36px; height: 20px; display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 17px; font-weight: 600; }
-.gm-rc-compact .gm-rc-drain { top: 29px; font-size: 19px; }
+.gm-rc-compact .gm-rc-drain { top: 27px; left: 222px; width: 52px; height: 24px; font-size: 24px; }   /* (display audit) about 10 px at the grid's 0.413 */
 .gm-rc-drain .sym { width: 13px; height: 13px; }
 .gm-rc-bar { position: absolute; left: 76px; width: 176px; top: 325px; height: 20px; display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 600; }
 .gm-rc-bar .mid { flex: 1; letter-spacing: .5px; }
