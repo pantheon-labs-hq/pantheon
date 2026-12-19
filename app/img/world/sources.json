@@ -1,0 +1,10 @@
+{
+    "_licence": "Records for the pictures in this folder that have one. world-nav.svg is drawn for Pantheon (no game art copied); Pantheon is free and non-commercial.",
+    "files": {
+        "world-nav.svg": {
+            "source": "Drawn for Pantheon on 2026-12-18 as a simple lookalike of the Navigation icon in Warframe's fast-travel menu (a planet in its orbit). No copy of the game's own icon was found in a public source (the WARFRAME Wiki's files and DE's Public Export, which holds item pictures only); it was not taken from the game or a screenshot.",
+            "bytes": 341,
+            "sha256": "6291e0fbab730e2172e916062c39ffde2dcfbe36550543543db02a2a077004e5"
+        }
+    }
+}

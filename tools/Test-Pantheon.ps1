@@ -653,30 +653,51 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     }
     Test-Check 'theme stylesheet served' { (Invoke-TestRequest -Path '/css/themes.css').Body -match 'data-theme="vitruvian"' }
     # (2026-12-18, the owner: "the tabs for the mission states on the taskbar dont show because the dont go up in desktop
-    # mode") The suite has no browser, so the layout is checked in the stylesheet: in the tray the world tabs' and the
-    # boosters' lists are placed from the taskbar (their tab and spot are static, the taskbar is positioned), upward
-    # from a taskbar at the bottom and downward from one at the top; outside the tray they still open downward from
-    # their own button. Seen in a browser at 1024 x 768: the list's box from y 24 to 732 over a taskbar from 722 (its
-    # bottom 10 px a clear border reaching the buttons), and from 36 to 744 under a taskbar at the top ending at 46.
-    Test-Check 'desktop: the world tabs'' and boosters'' lists rise above a taskbar at the bottom and drop below one at the top; elsewhere unchanged' {
+    # mode", then "I want the world state tabs on the taskbar to collapse into a single icon") The suite has no browser,
+    # so the layout is checked in the stylesheet and the scripts: in the tray the world tabs sit in one list behind a
+    # "World state" button, and that list and the boosters' are placed from the taskbar (the button's group and the
+    # boosters' spot are static, the taskbar is positioned), upward from a taskbar at the bottom and downward from one at
+    # the top; each row's own list opens beside the list, at least as tall as it. Outside the tray the tabs and the
+    # boosters open downward from their own button and the rows' names are hidden. Seen in a browser at 1024 x 768 with
+    # made-up tabs: the world state list from y 485 to 732 over a taskbar from 722 (its bottom 10 px a clear border
+    # reaching the button), from 36 to 93 under a taskbar at the top ending at 46; pointing and the keys (Enter, Tab,
+    # Enter, Escape twice) open and close it; turning the desktop off puts the tabs back in the header with their tips.
+    Test-Check 'desktop: the world tabs collapse into one "World state" button whose list, and the boosters'' list, rise above a taskbar at the bottom and drop below one at the top; elsewhere unchanged' {
         $cssText = (Invoke-TestRequest -Path '/css/pantheon.css').Body
         $rule = {
             param([string]$Selector)
             $found = [regex]::Match($cssText, '(?m)^' + [regex]::Escape($Selector) + '\s*\{([^}]*)\}')
             if ($found.Success) { $found.Groups[1].Value -replace '\s+', ' ' } else { $null }
         }
-        $static = & $rule '.desk-tray .world-tab, .desk-tray .booster-spot'
-        $up = & $rule '.desk-tray .world-panel, .desk-tray .booster-panel'
-        $down = & $rule 'html[data-taskbar="top"] .desk-tray .world-panel, html[data-taskbar="top"] .desk-tray .booster-panel'
+        $static = & $rule '.desk-tray .booster-spot, .desk-world'
+        $up = & $rule '.desk-tray .booster-panel, .desk-world-pop'
+        $down = & $rule 'html[data-taskbar="top"] .desk-tray .booster-panel, html[data-taskbar="top"] .desk-world-pop'
+        $pop = & $rule '.desk-world-pop'
+        $shown = & $rule '.desk-world:hover .desk-world-pop, .desk-world.open .desk-world-pop, .desk-world-pop:has(.world-tab.open), .desk-world-pop:has(.world-tab.hold)'
+        $sub = & $rule '.desk-world-pop .world-panel'
         $bar = & $rule '.taskbar'
         $plainWorld = & $rule '.world-panel'
         $plainBoost = & $rule '.booster-panel'
+        $plainName = & $rule '.world-name'
+        $deskJs = (Invoke-TestRequest -Path '/js/desktop.js').Body
+        $tabsJs = (Invoke-TestRequest -Path '/js/world-tabs.js').Body
+        $icon = Invoke-TestRequest -Path '/img/world/world-nav.svg'
+        $iconSrc = Get-Content (Join-Path $repoRoot 'app\img\world\sources.json') -Raw | ConvertFrom-Json
+        $iconFile = Join-Path $repoRoot 'app\img\world\world-nav.svg'
+        $iconHash = (Get-FileHash -LiteralPath $iconFile -Algorithm SHA256).Hash.ToLowerInvariant()
         $static -and $static -match 'position: static' -and
             $up -and $up -match 'top: auto' -and $up -match 'bottom: calc\(100% - \d+px\)' -and $up -match 'border-bottom: \d+px solid transparent' -and
             $down -and $down -match 'top: calc\(100% - \d+px\)' -and $down -match 'bottom: auto' -and
+            $pop -match 'display: none' -and $pop -match 'position: absolute' -and $pop -notmatch '(^|; )border:' -and
+            $shown -match 'display: block' -and $sub -match 'right: calc\(100% - \d+px\)' -and $sub -match 'min-height: 100%' -and
             $bar -and $bar -match 'position: relative' -and $bar -match 'z-index: 1000' -and
             $plainWorld -match 'position: absolute' -and $plainWorld -match 'top: 100%' -and
-            $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%'
+            $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%' -and $plainName -match 'display: none' -and
+            $deskJs.Contains("move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'))") -and
+            $deskJs.Contains("title: 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
+            $tabsJs.Contains("title: inList ? null : label") -and $tabsJs.Contains("class: 'world-name'") -and
+            $icon.Status -eq 200 -and $cssText.Contains('url(/img/world/world-nav.svg)') -and
+            $iconSrc.files.'world-nav.svg'.sha256 -eq $iconHash -and $iconSrc.files.'world-nav.svg'.source -match 'Drawn for Pantheon'
     }
 
     # --- Game data (Mimir) ---
