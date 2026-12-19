@@ -1,5 +1,33 @@
 # Version history
 
+## 0.1.87
+- A desktop of windows: search finds goals, quests, nodes and news and runs typed commands; pages pin to the taskbar; windows redraw when the game data or account arrives
+- Home is made of widgets you arrange (drag or keys, sizes, hide, reset), with Lifetime stats, Build of the day and the DE check line kept current
+- A tour guide walks through the main parts with a spoken voice, offered once at first run and in the Start menu
+- Bragi, the Videos app: follow YouTube channels with your own key, add videos by link, tag them, browse 22 Warframe creators, with thumbnails
+- Each page tells the local AI what it shows; "Ask about this" keeps a half-typed question and comes or goes at once with the AI switch
+- Any item can be a goal, with a path true to how it is got (built, bought, Market-built like the Lex, dropped, a quest's reward, or with other gear); gear with no known way is marked and left out of sums
+- Focus ways planned with their cost per school; Amp and Operator arcanes, Amp energy and enemy numbers; a Warframe's ability buffs on weapons for 49 abilities, augments and weapon arcanes
+- The Forma planner moves mods between slots, takes your own configs and warns about Forma on a Warframe a saved build would subsume
+- Builds read from an Overframe link; relic rewards and rivens read from screenshots; Kitgun and Zaw builds save and share across accounts
+- The movement trail (setting liveTrail, off by default): the last 10 seconds and the whole mission drawn on the game's map, kept for Lachesis
+- Railjack: reactor, turret heat and reload, forward artillery, enemies; Lugh's Breadth tab; Kairos's Guided path shows what unlocks next
+- Seshat's Selling tab: Ducats, spare arcanes, standing into platinum, Endo from spare mods; farming time for each plan
+- Live reading: squads joined as a client, Nightwalks, 1999 calendar challenges, hub shop buys, the boss level step, Mobile Defense failure, Hell-Scrub gauges
+- Older game versions kept as snapshots; reads of DE's content retried on 5xx or timeouts; Mímir's expected-changes list; Hermes counts the log's kinds of line
+- Faster: EE.log read in parts with kept sessions, unchanged answers not sent again (304), lighter engine work
+- Fixes from bug hunts 2 and 3 (imports, share codes, search, themes, the DE check, Home, the tour, Bragi)
+- Cephalon answers price questions from the trade prices Pantheon already holds: an item's price, where it came from and how old it is, and your spare Prime parts summed, dearest first; a price not held is said to be missing
+- Thoth's Colosseum tab: the Trainer's lessons and how far each has come, shown only where the Trainer has been used
+- In the Simulacrum, the hit check offers the enemies the game loaded there; one click makes one the target
+- The relic reward screen is read by itself: each reward's platinum and Ducats shown beside the screen, kept with the mission and in the Missions table
+- A Riven shows what it could be spliced into: the splice recipes for the 18 spliced traits, from DE's patch notes
+- The movement trail starts a fresh map after 3 seconds lost (a map begun during a mission's arrival scene could leave it lost for the whole mission)
+- A hub pick never started is undone: a bounty picked and left reads as back in the hub
+- Faster again: the first EE.log reading after a mission about four times quicker; a source that does not answer gives up in 10-15 s and is left alone 10 minutes, with pages saying they show an older copy
+- Mitra, the Friends page (step 1, no network): your identity and friend code, a recovery kit, adding friends by link, QR or file, and choosing per part what each friend sees; links can open Pantheon with an opt-in pantheon:// switch
+- The kill box says when its count waits for the next spawn instead of showing 0 a minute
+
 ## 0.1.86
 - Boss and Black Rain rings over the game for the whole of a mission they come in: the chance in the next 10 seconds, a boss on its way or up (and for how long), the last kill time; Black Rain falling and for how long, and how long the last one lasted. Boss and Black Rain alerts slide out of their ring. Life support's Time Left sits beside its percentage and keeps counting down on pale maps; Pantheon no longer reads its own boxes on the screen.
 
