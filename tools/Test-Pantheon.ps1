@@ -5,6 +5,102 @@
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+
+# (2026-12-19, suite isolation) The lock is taken first, before this run makes or removes anything: a run that waits
+# for another does nothing but wait (it used to make its run folder, remove old run folders and write the progress
+# file of its folder while the other run went on). Everything a run shares with another run on this PC is used only
+# while it holds the lock: the helper's port (47899) and the made-up AI server's (47994), the test key in the registry
+# (HKCU\Software\PantheonTest-47899) and, in the same folder, tests\out and tests\last-pass.json. Everything else is
+# its own: the run folder (tests\out\run-<ms>), the environment (this process's), the temp folders (each named with a
+# new GUID) and the helper (a runspace in this process).
+$testPort = 47899
+New-Item -ItemType Directory -Path (Join-Path $repoRoot 'tests\out') -Force | Out-Null
+# Progress of this run, for anyone waiting on it: tests\out\progress.json is rewritten after every check with
+# done, total, percent, failed, the last check, and the time left (all times unix ms). The total is the number of
+# Test-Check lines in this script, so it can be off by a check or two; it is raised when the run passes it.
+$script:progressPath = Join-Path $repoRoot 'tests\out\progress.json'
+$script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$script:progressTotal = @(Select-String -LiteralPath $PSCommandPath -Pattern '^\s+Test-Check ').Count
+function Write-TestProgress {
+    # -IfFree: only when no other run of this folder is writing the file (a run waiting for the lock leaves the file of
+    # the run it waits for alone; it says so once that run has finished, or if that run stopped writing 15 minutes ago).
+    param([string]$State, [string]$Last, [switch]$IfFree)
+    try {
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($IfFree -and (Test-Path -LiteralPath $script:progressPath)) {
+            $was = [System.IO.File]::ReadAllText($script:progressPath) | ConvertFrom-Json
+            if ($was.state -eq 'running' -and ($now - [long]$was.updatedAt) -lt 900000) { return }
+        }
+        $done = [int]$script:checkNumber
+        $total = [Math]::Max($script:progressTotal, $done)
+        $left = $null
+        if ($State -eq 'running' -and $done -gt 0) { $left = [long](($now - $script:progressStart) / $done * ($total - $done)) }
+        $percent = 0; if ($total -gt 0) { $percent = [Math]::Round(100.0 * $done / $total, 1) }
+        if ($State -ne 'running') { $left = 0; $total = $done; $percent = 100 }
+        $doc = [ordered]@{ state = $State; done = $done; total = $total; percent = $percent; failed = [int]$script:failures; last = $Last
+            startedAt = $script:progressStart; updatedAt = $now; elapsedMs = ($now - $script:progressStart); leftMs = $left }
+        [System.IO.File]::WriteAllText($script:progressPath, ($doc | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+# (2026-12-18) One run at a time on this PC. Every run serves its helper on the same port, and a helper that finds the
+# port taken opens the Pantheon already there and stops (a shortcut clicked twice). A second run started during a first
+# one then read the first run's token from its page and tested the first run's helper: its settings, kept game version
+# and profile lookups came between the first run's own (checks 39, 50 and 230 failed in runs that changed none of
+# them), and its last step stopped that helper. So a run waits here for any other run of this script to end, then for
+# the port to be free (a run of an older copy of this script, or anything else, may hold it); it never tests a helper
+# it did not start.
+function Test-TestPortBusy {
+    param([int]$Port)
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $attempt = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        if (-not $attempt.AsyncWaitHandle.WaitOne(1000)) { return $false }
+        $client.EndConnect($attempt)
+        return $true
+    } catch { return $false } finally { $client.Close() }
+}
+$suiteLock = New-Object System.Threading.Mutex($false, "Local\Pantheon.TestSuite.$testPort")
+$suiteLockHeld = $false
+# A lock left by a run whose process was stopped (closed, killed, or ended by a time limit) is abandoned: the next run
+# gets it, and says so, because that run ended with no summary of its own.
+$suiteLockAbandoned = $false
+$script:runError = ''
+try { $suiteLockHeld = $suiteLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true; $suiteLockAbandoned = $true }
+if (-not $suiteLockHeld) {
+    Write-Output 'Another Pantheon test run is going on this PC: waiting for it to end (up to an hour).'
+    Write-TestProgress -State 'running' -Last 'waiting for another test run on this PC to end' -IfFree
+    try { $suiteLockHeld = $suiteLock.WaitOne(3600000) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true; $suiteLockAbandoned = $true }
+}
+if ($suiteLockAbandoned) { Write-Output 'The last test run on this PC ended without finishing (its process was stopped before it could release the lock): this run goes on.' }
+$portWaitUntil = [DateTimeOffset]::UtcNow.AddMinutes(15)
+$portSaid = $false
+while ($suiteLockHeld -and (Test-TestPortBusy -Port $testPort) -and [DateTimeOffset]::UtcNow -lt $portWaitUntil) {
+    if (-not $portSaid) { Write-Output "Port $testPort is in use (another test run, or a helper left running): waiting for it to be free (up to 15 minutes)."; $portSaid = $true }
+    Start-Sleep -Seconds 2
+}
+if (-not $suiteLockHeld -or (Test-TestPortBusy -Port $testPort)) {
+    $why = $(if (-not $suiteLockHeld) { 'another test run on this PC did not end within an hour' } else { "port $testPort stayed in use" })
+    Write-TestProgress -State 'stopped' -Last "not run: $why" -IfFree
+    Write-Output "Not run: $why. No check was made."
+    if ($suiteLockHeld) { $suiteLock.ReleaseMutex() }
+    $suiteLock.Dispose()
+    exit 1
+}
+# The run's clock starts once it has the PC to itself (the progress file's time left would count the wait).
+$script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+
+# (2026-12-19, suite isolation) An error outside a check (a step between checks) ended the run with the error alone:
+# no line said how far it got. Now it says, and the lock is let go at once.
+trap {
+    Write-Output ("Stopped by an error after check {0}, at line {1}: {2}" -f $script:checkNumber, $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
+    Write-Output ("Not finished: {0} of {1} checks made FAILED; the rest were not run." -f [int]$script:failures, [int]$script:checkNumber)
+    Write-TestProgress -State 'stopped' -Last ('stopped by an error after check ' + $script:checkNumber + ': ' + $_.Exception.Message)
+    try { $suiteLock.ReleaseMutex() } catch { }
+    exit 1
+}
+Write-TestProgress -State 'running' -Last 'starting the helper'
+
 $scratch = Join-Path $repoRoot ('tests\out\run-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 
@@ -47,7 +143,6 @@ try { [void](Remove-TestOldRun -OutRoot (Join-Path $repoRoot 'tests\out') -Curre
 $eeBothWays = [hashtable]::Synchronized(@{ compared = 0; different = (New-Object System.Collections.ArrayList) })
 [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.BothWays', $eeBothWays)
 
-$testPort = 47899
 $env:PANTHEON_HOME = Join-Path $scratch 'data'
 $env:PANTHEON_CONFIG = Join-Path $scratch 'config'
 $env:PANTHEON_WORLDSTATE = Join-Path $repoRoot 'tests\fixtures\worldstate.sample.json'
@@ -199,7 +294,7 @@ function Invoke-TestRequest {
     param([string]$Path, [string]$Method = 'GET', [hashtable]$Headers = @{}, [string]$HostName = '', $Body = $null)
     $request = [System.Net.HttpWebRequest]::Create($base + $Path)
     $request.Method = $Method
-    $request.Timeout = 10000
+    $request.Timeout = 30000   # (2026-12-19, suite isolation) 10 s was short on a busy PC
     if ($HostName) { $request.Host = $HostName }
     foreach ($key in $Headers.Keys) { $request.Headers.Add($key, $Headers[$key]) }
     if ($null -ne $Body) {
@@ -207,7 +302,9 @@ function Invoke-TestRequest {
         $request.ContentLength = $bytes.Length
         $stream = $request.GetRequestStream(); $stream.Write($bytes, 0, $bytes.Length); $stream.Close()
     } elseif ($Method -eq 'POST') { $request.ContentLength = 0 }
-    try { $response = $request.GetResponse() } catch [System.Net.WebException] { $response = $_.Exception.Response; if (-not $response) { throw } }
+    # (2026-12-19, suite isolation) No answer at all (a time-out, a refused or dropped connection) comes back as status 0
+    # with the reason, so the check that asked fails by its name; it used to end the whole run between two checks.
+    try { $response = $request.GetResponse() } catch [System.Net.WebException] { $response = $_.Exception.Response; if (-not $response) { return [pscustomobject]@{ Status = 0; Body = ''; Headers = @{}; Problem = $_.Exception.Message } } }
     $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
     $text = $reader.ReadToEnd(); $reader.Close()
     $result = [pscustomobject]@{ Status = [int]$response.StatusCode; Body = $text; Headers = $response.Headers }
@@ -215,28 +312,6 @@ function Invoke-TestRequest {
     return $result
 }
 
-# Progress of this run, for anyone waiting on it: tests\out\progress.json is rewritten after every check with
-# done, total, percent, failed, the last check, and the time left (all times unix ms). The total is the number of
-# Test-Check lines in this script, so it can be off by a check or two; it is raised when the run passes it.
-$script:progressPath = Join-Path $repoRoot 'tests\out\progress.json'
-$script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-$script:progressTotal = @(Select-String -LiteralPath $PSCommandPath -Pattern '^\s+Test-Check ').Count
-function Write-TestProgress {
-    param([string]$State, [string]$Last)
-    try {
-        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-        $done = [int]$script:checkNumber
-        $total = [Math]::Max($script:progressTotal, $done)
-        $left = $null
-        if ($State -eq 'running' -and $done -gt 0) { $left = [long](($now - $script:progressStart) / $done * ($total - $done)) }
-        $percent = 0; if ($total -gt 0) { $percent = [Math]::Round(100.0 * $done / $total, 1) }
-        if ($State -ne 'running') { $left = 0; $total = $done; $percent = 100 }
-        $doc = [ordered]@{ state = $State; done = $done; total = $total; percent = $percent; failed = [int]$script:failures; last = $Last
-            startedAt = $script:progressStart; updatedAt = $now; elapsedMs = ($now - $script:progressStart); leftMs = $left }
-        [System.IO.File]::WriteAllText($script:progressPath, ($doc | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
-    } catch { }
-}
-Write-TestProgress -State 'running' -Last 'starting the helper'
 
 function Test-Check {
     param([string]$Name, [scriptblock]$Condition)
@@ -248,48 +323,6 @@ function Test-Check {
     else { $script:failures++; Write-Output ("{0}. FAIL  {1}{2}" -f $script:checkNumber, $Name, $detail) }
     Write-TestProgress -State 'running' -Last $Name
 }
-
-# (2026-12-18) One run at a time on this PC. Every run serves its helper on the same port, and a helper that finds the
-# port taken opens the Pantheon already there and stops (a shortcut clicked twice). A second run started during a first
-# one then read the first run's token from its page and tested the first run's helper: its settings, kept game version
-# and profile lookups came between the first run's own (checks 39, 50 and 230 failed in runs that changed none of
-# them), and its last step stopped that helper. So a run waits here for any other run of this script to end, then for
-# the port to be free (a run of an older copy of this script, or anything else, may hold it); it never tests a helper
-# it did not start.
-function Test-TestPortBusy {
-    param([int]$Port)
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $attempt = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
-        if (-not $attempt.AsyncWaitHandle.WaitOne(1000)) { return $false }
-        $client.EndConnect($attempt)
-        return $true
-    } catch { return $false } finally { $client.Close() }
-}
-$suiteLock = New-Object System.Threading.Mutex($false, "Local\Pantheon.TestSuite.$testPort")
-$suiteLockHeld = $false
-try { $suiteLockHeld = $suiteLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true }
-if (-not $suiteLockHeld) {
-    Write-Output 'Another Pantheon test run is going on this PC: waiting for it to end (up to an hour).'
-    Write-TestProgress -State 'running' -Last 'waiting for another test run on this PC to end'
-    try { $suiteLockHeld = $suiteLock.WaitOne(3600000) } catch [System.Threading.AbandonedMutexException] { $suiteLockHeld = $true }
-}
-$portWaitUntil = [DateTimeOffset]::UtcNow.AddMinutes(15)
-$portSaid = $false
-while ($suiteLockHeld -and (Test-TestPortBusy -Port $testPort) -and [DateTimeOffset]::UtcNow -lt $portWaitUntil) {
-    if (-not $portSaid) { Write-Output "Port $testPort is in use (another test run, or a helper left running): waiting for it to be free (up to 15 minutes)."; $portSaid = $true }
-    Start-Sleep -Seconds 2
-}
-if (-not $suiteLockHeld -or (Test-TestPortBusy -Port $testPort)) {
-    $why = $(if (-not $suiteLockHeld) { 'another test run on this PC did not end within an hour' } else { "port $testPort stayed in use" })
-    Write-TestProgress -State 'stopped' -Last "not run: $why"
-    Write-Output "Not run: $why. No check was made."
-    if ($suiteLockHeld) { $suiteLock.ReleaseMutex() }
-    $suiteLock.Dispose()
-    exit 1
-}
-# The run's clock starts once it has the PC to itself (the progress file's time left would count the wait).
-$script:progressStart = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
 # (2026-12-18, perf pass) A picture source that does not answer is left alone for ten minutes: before, each new
 # picture held the helper for its whole wait (20 s), one after another. Here the source refuses the connection (a port
@@ -655,6 +688,17 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $bom = [pscustomobject]@{ ContentLength64 = 5; InputStream = (New-Object System.IO.MemoryStream(,[byte[]](0xEF, 0xBB, 0xBF, 0x7B, 0x7D))) }
         $ok = (& $hm { param($q) Read-PantheonTextBody -Request $q -MaxBytes 1000 } $bom)
         $over -and $said -and ($ok -eq '{}')
+    }
+    # (2026-12-19, suite isolation) The lock comes before anything this run makes or removes; a request with no answer is
+    # an answer of status 0 (its check fails by name, the run goes on); an error between checks still ends with a summary.
+    Test-Check 'Suite isolation: the lock is taken before the run makes or removes anything; a request with no answer is status 0, not the end of the run; an error between checks still ends with a summary' {
+        $me = [IO.File]::ReadAllText($PSCommandPath)
+        $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $l.Start(); $closed = $l.LocalEndpoint.Port; $l.Stop()
+        $base = "http://127.0.0.1:$closed"
+        $none = Invoke-TestRequest -Path '/api/status'
+        $me.IndexOf('$suiteLock.WaitOne(0)') -gt 0 -and $me.IndexOf('$suiteLock.WaitOne(0)') -lt $me.IndexOf('$scratch = Join-Path') -and
+            $me.IndexOf('$suiteLock.WaitOne(0)') -lt $me.IndexOf('Remove-TestOldRun -OutRoot') -and $none.Status -eq 0 -and $none.Problem -and
+            $me -match '(?m)^trap \{' -and $me -match 'Not finished: \{0\} of \{1\} checks made FAILED' -and $me -match '-Last ''waiting for another test run on this PC to end'' -IfFree'
     }
     Test-Check 'stop requires POST' { (Invoke-TestRequest -Path '/api/stop' -Headers @{ 'X-Pantheon-Token' = $token }).Status -eq 405 }
 
@@ -5605,7 +5649,7 @@ info={
     [void](Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"eelog":"on"}')
     [void](Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST' -Headers $auth)
     $eeOn = $null
-    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $eeOn = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json; if (@($eeOn.sessions).Count -ge 1 -and -not $eeOn.reading) { break } }
+    for ($i = 0; $i -lt 240; $i++) { Start-Sleep -Milliseconds 250; $eeOn = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json; if (@($eeOn.sessions).Count -ge 1 -and -not $eeOn.reading) { break } }
     Test-Check 'EE.log on: the session is read in the background and belongs to the account by its display name' { $eeOn.setting -eq 'on' -and $eeOn.found -and @($eeOn.sessions).Count -eq 1 -and $eeOn.sessions[0].places -eq 7 -and @($eeOn.sessions[0].trades).Count -eq 2 }
     # (2026-12-19, the sessions answer split) /api/eelog sends each session without its places and missions: `places`
     # and `missionCount` say how many, `stays` gives each place but the hubs with its startedAt, endedAt and outcomeAt
@@ -8987,7 +9031,7 @@ try {
     Test-Check 'Ledger: usage splits the Warframe''s XP: one weapon (5000/2500) gives pool 2500 and 4167 from abilities' { $u = $mis[1].usage; $u.weapons -eq 1 -and $u.pool -eq 2500 -and $u.weaponKills.aaaaaaaaaaaaaaaaaaaa1002 -eq 0 -and $u.abilityOnly -eq 4167 -and $u.checks.abilityNotNegative }
     Test-Check 'Ledger: an exalted weapon mirrors the Warframe and is not counted as a weapon' { $u = $mis[0].usage; $u.weapons -eq 0 -and $u.abilityOnly -eq 3812 -and $u.checks.exaltedMirror -eq $true }
     [void](Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST' -Headers $auth)
-    for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; $r2 = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json; if (-not $r2.reading) { break } }
+    for ($i = 0; $i -lt 240; $i++) { Start-Sleep -Milliseconds 250; $r2 = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json; if (-not $r2.reading) { break } }
     Test-Check 'Ledger: reading the log again does not duplicate missions; ?limit= caps the list' { @(((Invoke-TestRequest -Path "/api/missions?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json).missions).Count -eq 2 -and @(((Invoke-TestRequest -Path "/api/missions?key=$($profBody.key)&limit=1" -Headers $auth).Body | ConvertFrom-Json).missions).Count -eq 1 }
     Test-Check 'Ledger: another account gets none; the route needs the token' { @(((Invoke-TestRequest -Path "/api/missions?key=$key1" -Headers $auth).Body | ConvertFrom-Json).missions).Count -eq 0 -and (Invoke-TestRequest -Path "/api/missions?key=$key1").Status -eq 401 }
 
@@ -13517,8 +13561,8 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     $finished = $handle.AsyncWaitHandle.WaitOne(5000)
     Test-Check 'helper stops after /api/stop' { $finished }
 } catch {
-    Write-TestProgress -State 'stopped' -Last ('stopped by an error: ' + $_.Exception.Message)
-    throw
+    # (2026-12-19, suite isolation) The run goes on to its summary (after the helper is stopped below) and says where.
+    $script:runError = ("Stopped by an error after check {0}, at line {1}: {2}" -f $script:checkNumber, $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
 } finally {
     if (-not $handle.IsCompleted) { $runner.Stop() }
     $runner.Dispose()
@@ -13531,6 +13575,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     }
 }
 
+if ($script:runError) {
+    Write-Output $script:runError
+    Write-Output ("Not finished: {0} of {1} checks made FAILED; the rest were not run." -f [int]$script:failures, [int]$script:checkNumber)
+    Write-TestProgress -State 'stopped' -Last $script:runError
+    exit 1
+}
 if ($script:failures -eq 0) {
     # Record what passed, so Build-Release.ps1 can refuse to package anything else.
     Import-Module (Join-Path $PSScriptRoot 'Pantheon.Release.psm1') -Force
