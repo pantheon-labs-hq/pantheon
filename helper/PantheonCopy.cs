@@ -6,7 +6,9 @@
 //  - an ordered dictionary, a hashtable, a list or an array is copied, with its comparer; a hashtable with its buckets
 //    as they were (Clone() would put its keys in again), so its keys come out in the same order as the original's,
 //    then and after more are added;
-//  - a string, a number, true or false, and $null are shared (nothing changes them);
+//  - a string, a number, true or false, and $null are shared (nothing changes them); so is PowerShell's wrapper
+//    around one, as a list made by a pipeline holds them (2026-12-18: such a list, a hub's levels say, had every copy
+//    refused, and on the owner's log every reading parsed it all);
 //  - an object met twice is copied once, and both places hold the copy (a place that is the current one and is in
 //    the list of places stays one place);
 //  - anything else (a PowerShell object, a match, a script block) is not copied: Copy throws, and the parser reads
@@ -16,6 +18,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Management.Automation;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -50,6 +53,13 @@ namespace Pantheon
         }
 
         static bool Shared(object o)
+        {
+            var w = o as PSObject;
+            if (w != null && !(w.ImmediateBaseObject is PSCustomObject) && Plain(w.ImmediateBaseObject)) return true;
+            return Plain(o);
+        }
+
+        static bool Plain(object o)
         {
             return o == null || o is string || o is bool || o is int || o is long || o is double || o is decimal ||
                 o is float || o is short || o is byte || o is sbyte || o is ushort || o is uint || o is ulong || o is char || o is DateTime;
