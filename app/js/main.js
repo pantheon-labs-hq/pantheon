@@ -235,7 +235,7 @@ function renderSettings() {
     // (Plan 54) The layout (Desktop or Pages) and the desktop's own settings.
     { id: 'desktop', label: 'Desktop', draw: () => typeof renderDesktopSettings === 'function' ? renderDesktopSettings() : [] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
-    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), renderDeCheckSettings()] },
+    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), typeof renderSiteBrowserSettings === 'function' ? renderSiteBrowserSettings() : null, renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
     { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
@@ -3538,6 +3538,7 @@ function show(id) {
     swapMain(main, renderVideos(), id);
     return;
   }
+  if (id === 'sites' && typeof renderSitesPage === 'function') { swapMain(main, renderSitesPage(), id); return; }   // (2026-12-19) Iris, the site browser (site-browser.js)
   if (id === 'huginn') {
     // DE's news and patch notes (app/js/huginn.js); it redraws itself when its data arrives.
     swapMain(main, renderHuginn(), id);

@@ -1,0 +1,677 @@
+# Pantheon site browser (2026-12-19, asked: "all the main functions of a browser, but locked down to certain websites...
+# just a home page, tabs, forward/backward, home button, pre-defined bookmarks, and ability to select/copy/paste page
+# content and URLs"; then "editable list, keep logins"). Windows PowerShell 5.1.
+#
+# A window of its own on WebView2 (the same two Microsoft files as Pantheon's own window, Pantheon.Window.psm1), run on
+# its own thread like that window. Its top bar has tabs, Back, Forward, Reload, Home, a read-only address box and Copy.
+# The home page is a local page made from the player's site list (the list's sites are its bookmarks).
+#
+# The lock: a page opens in the window only on a listed site's host or one of its subdomains, over https (a listed
+# address with a path allows its whole host; "www." is left off a listed host, so www.warframe.com allows
+# warframe.com and its subdomains). An http address of a listed host is opened as https. Any other web address is
+# handed to the player's normal browser (Start-Process, only for an http or https address); anything else is refused.
+# Pop-ups to listed sites become tabs, others go to the normal browser. Pictures, scripts and other parts a page loads
+# are not checked: only the page itself. Third-party sign-in pages (Google, Steam, Discord) are not on the list, so
+# they open in the normal browser.
+#
+# Sends:   nothing of Pantheon's; the window's pages are the sites' own (and each site's /favicon.ico on the home page).
+# Reads:   nothing of the pages: Pantheon never reads, scrapes or records what a page shows.
+# Writes:  <PANTHEON_HOME>\site-browser\profile (WebView2's own profile: cookies, so sign-ins last) and
+#          <PANTHEON_HOME>\site-browser\home\home.html (the home page). No history list, bookmarks, sync or downloads
+#          (a download is cancelled, with a short note in the window).
+# Tests:   PANTHEON_SITE_BROWSER_DRY=1 (or PANTHEON_NO_BROWSER=1): the open route counts the ask and opens nothing.
+#          PANTHEON_WINDOW_DRY_LINKS=1: the window hands no link to the normal browser.
+
+Set-StrictMode -Version 2.0
+# (Not -Force: a forced import here would take the window module away from whoever loaded it before, the helper or a test.)
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Window.psm1')   # Get-PantheonWindowFiles, Get-PantheonWebViewRuntime
+
+$script:SbUtf8 = New-Object System.Text.UTF8Encoding($false)
+$script:SbMax = 30
+$script:SbHomeHost = 'home.pantheon.example'
+$script:SbHomeUrl = 'https://home.pantheon.example/home.html'
+# Top-level names that are never a public site.
+$script:SbReserved = @('localhost', 'local', 'test', 'invalid', 'example', 'internal', 'intranet', 'lan', 'home', 'corp', 'private', 'onion', 'arpa')
+# The owner's list, in his order (2026-12-19).
+$script:SbDefaults = @(
+    @('Warframe', 'https://www.warframe.com/'),
+    @('Warframe forums', 'https://forums.warframe.com/'),
+    @('WARFRAME Wiki', 'https://wiki.warframe.com/'),
+    @('warframe.market', 'https://warframe.market/'),
+    @('SteamDB: Warframe', 'https://steamdb.info/app/230410/'),
+    @('Warframestat Hub', 'https://hub.warframestat.us/'),
+    @('wf.xuerian.net', 'https://wf.xuerian.net/'),
+    @('Overframe', 'https://overframe.gg/')
+)
+
+function Get-PantheonSiteDefaults {
+    return @(foreach ($d in $script:SbDefaults) { [ordered]@{ name = $d[0]; url = $d[1] } })
+}
+
+function Get-PantheonSiteHomeUrl { return $script:SbHomeUrl }
+
+function Test-PantheonSiteHostName {
+    # A public DNS name: letters, digits and dashes in dotted labels, a top-level name of letters (or xn--), not a
+    # reserved one. An IP address or "localhost" is never one.
+    param([string]$HostName)
+    if (-not $HostName -or $HostName.Length -gt 253) { return $false }
+    if ($HostName -cnotmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$') { return $false }
+    $tld = ($HostName -split '\.')[-1]
+    return ($script:SbReserved -notcontains $tld)
+}
+
+function Get-PantheonSiteUri {
+    # The address as a checked https Uri with a public host, or $null.
+    param([string]$Address, [switch]$AllowHttp)
+    if (-not $Address -or $Address.Length -gt 4000) { return $null }
+    $uri = $null
+    if (-not [Uri]::TryCreate($Address, [UriKind]::Absolute, [ref]$uri)) { return $null }
+    $schemes = $(if ($AllowHttp) { @('https', 'http') } else { @('https') })
+    if ($schemes -notcontains $uri.Scheme) { return $null }
+    if ($uri.UserInfo -or -not $uri.IsDefaultPort) { return $null }
+    if ($uri.HostNameType -ne [UriHostNameType]::Dns) { return $null }
+    return $uri
+}
+
+function Get-PantheonSiteHost {
+    # The host of an address, lower case, in its ASCII form, without a trailing dot; '' when it is not a checked one.
+    param([string]$Address, [switch]$AllowHttp)
+    $uri = Get-PantheonSiteUri -Address $Address -AllowHttp:$AllowHttp
+    if (-not $uri) { return '' }
+    $h = ([string]$uri.IdnHost).ToLowerInvariant().TrimEnd('.')
+    if (-not (Test-PantheonSiteHostName $h)) { return '' }
+    return $h
+}
+
+function Get-PantheonSiteBase {
+    # What a listed site allows: its host, "www." left off.
+    param([string]$Url)
+    $h = Get-PantheonSiteHost -Address $Url
+    if ($h.StartsWith('www.') -and (Test-PantheonSiteHostName $h.Substring(4))) { return $h.Substring(4) }
+    return $h
+}
+
+function Get-PantheonSiteUrlOf {
+    # A list entry's address: an entry is a string, or an object or table with url.
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return $Entry }
+    if ($Entry -is [System.Collections.IDictionary]) { if ($Entry.Contains('url')) { return [string]$Entry['url'] }; return '' }
+    $p = $Entry.PSObject.Properties['url']
+    if ($p) { return [string]$p.Value }
+    return ''
+}
+
+function Test-PantheonSiteAllowed {
+    # True when the address may open in the site browser: https, a public host, and that host a listed site's host
+    # (www. left off) or a subdomain of it. Look-alikes (warframe.com.evil.test, evilwarframe.com) are not.
+    param([string]$Uri, $Sites)
+    $h = Get-PantheonSiteHost -Address $Uri
+    if (-not $h) { return $false }
+    foreach ($s in @($Sites)) {
+        $base = Get-PantheonSiteBase -Url (Get-PantheonSiteUrlOf $s)
+        if (-not $base) { continue }
+        if ($h -eq $base -or $h.EndsWith('.' + $base)) { return $true }
+    }
+    return $false
+}
+
+function Get-PantheonSiteNavigation {
+    # What the window does with a page address: allow, upgrade (an http address of a listed host: open it as https,
+    # url says where), outside (another web address: the normal browser) or block (anything else).
+    param([string]$Uri, $Sites)
+    $u = [string]$Uri
+    if ($u -eq 'about:blank') { return [ordered]@{ action = 'allow'; url = $u } }
+    if ($u.StartsWith('https://' + $script:SbHomeHost + '/', [StringComparison]::OrdinalIgnoreCase)) { return [ordered]@{ action = 'allow'; url = $u } }
+    if (Test-PantheonSiteAllowed -Uri $u -Sites $Sites) { return [ordered]@{ action = 'allow'; url = $u } }
+    $plain = Get-PantheonSiteUri -Address $u -AllowHttp
+    if ($plain -and $plain.Scheme -eq 'http') {
+        $b = New-Object System.UriBuilder $plain
+        $b.Scheme = 'https'; $b.Port = -1
+        $secure = $b.Uri.AbsoluteUri
+        if (Test-PantheonSiteAllowed -Uri $secure -Sites $Sites) { return [ordered]@{ action = 'upgrade'; url = $secure } }
+    }
+    if ($u -match '^https?://[A-Za-z0-9]') { return [ordered]@{ action = 'outside'; url = $u } }
+    return [ordered]@{ action = 'block'; url = '' }
+}
+
+function ConvertTo-PantheonSiteUrl {
+    # A typed address as it is kept: https://host/path?query (host in lower case, the #part left off), or '' when it
+    # is not an https address of a public site.
+    param($Value)
+    if ($Value -isnot [string]) { return '' }
+    $text = $Value.Trim()
+    if ($text.Length -lt 12 -or $text.Length -gt 300 -or $text -match '\s') { return '' }
+    if (-not $text.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    $uri = Get-PantheonSiteUri -Address $text
+    if (-not $uri) { return '' }
+    $h = Get-PantheonSiteHost -Address $text
+    if (-not $h) { return '' }
+    return 'https://' + $h + $uri.AbsolutePath + $uri.Query
+}
+
+function ConvertTo-PantheonSiteList {
+    # The player's list checked: 1 to 30 entries, each { name, url } with an https address of a public site (no IP
+    # address, no localhost), a name of 1 to 40 characters (the host when none is given), no address twice.
+    # Returns @{ ok; list; error }.
+    param($Value)
+    $fail = { param([string]$Why) return @{ ok = $false; list = @(); error = $Why } }
+    if ($null -eq $Value -or $Value -is [string]) { return (& $fail 'Send the list of sites') }
+    $items = @($Value)
+    if ($items.Count -lt 1) { return (& $fail 'Keep at least one site on the list') }
+    if ($items.Count -gt $script:SbMax) { return (& $fail "Up to $($script:SbMax) sites") }
+    $list = @(); $seen = @{}; $n = 0
+    foreach ($item in $items) {
+        $n++
+        if ($null -eq $item -or $item -is [string] -or $item -is [ValueType]) { return (& $fail "Site ${n}: give a name and an address") }
+        $url = ConvertTo-PantheonSiteUrl -Value $(if ($item -is [System.Collections.IDictionary]) { $item['url'] } elseif ($item.PSObject.Properties['url']) { $item.url } else { $null })
+        if (-not $url) { return (& $fail "Site ${n}: use an https:// address of a public site (no IP address or localhost)") }
+        $nameRaw = $(if ($item -is [System.Collections.IDictionary]) { $item['name'] } elseif ($item.PSObject.Properties['name']) { $item.name } else { $null })
+        if ($null -ne $nameRaw -and $nameRaw -isnot [string]) { return (& $fail "Site ${n}: the name is text") }
+        $name = $(if ($nameRaw) { $nameRaw.Trim() } else { '' })
+        if (-not $name) { $name = Get-PantheonSiteHost -Address $url }
+        if ($name.Length -gt 40 -or $name -match '[<>\x00-\x1f\x7f]') { return (& $fail "Site ${n}: a name is up to 40 characters, without < or >") }
+        $key = $url.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { return (& $fail "Site ${n}: that address is on the list already") }
+        $seen[$key] = $true
+        $list += [ordered]@{ name = $name; url = $url }
+    }
+    return @{ ok = $true; list = @($list); error = '' }
+}
+
+function ConvertTo-PantheonSiteHomeHtml {
+    # The home page: the list's sites as tiles (name, favicon, address). Everything from the list is escaped.
+    param($Sites)
+    $enc = { param([string]$T) [System.Net.WebUtility]::HtmlEncode($T) }
+    $tiles = foreach ($s in @($Sites)) {
+        $url = Get-PantheonSiteUrlOf $s
+        $h = Get-PantheonSiteHost -Address $url
+        if (-not $h) { continue }
+        $name = $(if ($s -is [System.Collections.IDictionary]) { [string]$s['name'] } elseif ($s -isnot [string] -and $s.PSObject.Properties['name']) { [string]$s.name } else { $h })
+        $shown = ($url -replace '^https://', '').TrimEnd('/')
+        '<a class="tile" href="' + (& $enc $url) + '"><img src="https://' + (& $enc $h) + '/favicon.ico" alt="" width="32" height="32" onerror="this.style.visibility=''hidden''">' +
+            '<span class="name">' + (& $enc $name) + '</span><span class="url">' + (& $enc $shown) + '</span></a>'
+    }
+    return @"
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Home</title>
+<style>
+body { margin: 0; padding: 32px; background: #110f20; color: #e8e4f4; font: 15px/1.4 'Segoe UI', sans-serif; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+p { color: #a9a3c2; margin: 0 0 24px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.tile { display: grid; grid-template-columns: 32px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 14px 16px;
+  background: #1c1934; border: 1px solid #2f2a52; border-radius: 8px; color: inherit; text-decoration: none; }
+.tile:hover, .tile:focus { border-color: #8f7cf0; background: #231f42; outline: none; }
+.tile img { grid-row: 1 / span 2; }
+.name { font-weight: 600; }
+.url { color: #a9a3c2; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style></head><body>
+<h1>Sites</h1>
+<p>Links to other sites open in your normal browser. Change this list in Pantheon's Settings, under Data and sites.</p>
+<div class="tiles">
+$($tiles -join "`n")
+</div>
+</body></html>
+"@
+}
+
+function Get-PantheonSiteBrowserDir { param($Settings) return (Join-Path $Settings.DataRoot 'site-browser') }
+
+function Write-PantheonSiteHome {
+    # Writes home.html for the window; returns its folder.
+    param($Settings, $Sites)
+    $dir = Join-Path (Get-PantheonSiteBrowserDir -Settings $Settings) 'home'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [System.IO.File]::WriteAllText((Join-Path $dir 'home.html'), (ConvertTo-PantheonSiteHomeHtml -Sites $Sites), $script:SbUtf8)
+    return $dir
+}
+
+function Test-PantheonSiteBrowserDry {
+    param($Settings)
+    return ($env:PANTHEON_SITE_BROWSER_DRY -eq '1' -or [bool]$Settings.NoBrowser)
+}
+
+function Get-PantheonSiteBrowserPlan {
+    # Whether the window can open here: @{ ok; why }.
+    if (-not [Environment]::Is64BitProcess) { return @{ ok = $false; why = 'The site browser needs 64-bit Windows.' } }
+    $files = Get-PantheonWindowFiles
+    if (-not (Test-Path -LiteralPath $files.Core -PathType Leaf) -or -not (Test-Path -LiteralPath $files.Loader -PathType Leaf)) {
+        return @{ ok = $false; why = 'Two files the site browser needs are missing from Pantheon''s helper\webview2 folder. Download Pantheon again to get them back.' }
+    }
+    if (-not (Get-PantheonWebViewRuntime)) { return @{ ok = $false; why = 'Microsoft''s WebView2 runtime is not on this PC. It comes with Microsoft Edge; installing or updating Edge brings it.' } }
+    return @{ ok = $true; why = '' }
+}
+
+$script:SiteWindowScript = {
+    param($Box)
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+        [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
+        [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath([string]$Box.FilesFolder)
+        Import-Module ([string]$Box.ModulePath) -Force   # Get-PantheonSiteNavigation: the same lock the tests check
+        [System.Windows.Forms.Application]::EnableVisualStyles()
+        try { [void][Pantheon.HelperWindow]::SetAppId('Pantheon.Sites') } catch { }
+
+        $homeUrl = [string]$Box.HomeUrl
+        $views = New-Object System.Collections.ArrayList     # one per tab: Page, Ctl (controller), Web
+        $pending = New-Object System.Collections.ArrayList   # tabs whose web view is being made
+        $jobs = New-Object System.Collections.ArrayList      # what handlers asked for, done on the next tick
+        $seen = @{ noteUntil = [DateTime]::MinValue; clear = $null; env = $null }
+
+        $form = New-Object System.Windows.Forms.Form
+        $form.Text = 'Sites - Pantheon'
+        $form.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
+        $form.MinimumSize = New-Object System.Drawing.Size 520, 360
+        $form.KeyPreview = $true
+        $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+        $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $form.Size = New-Object System.Drawing.Size ([Math]::Min(1400, [int]($area.Width * 0.8))), ([Math]::Min(950, [int]($area.Height * 0.85)))
+        if ($Box.IconPath -and (Test-Path -LiteralPath ([string]$Box.IconPath) -PathType Leaf)) { try { $form.Icon = New-Object System.Drawing.Icon ([string]$Box.IconPath) } catch { } }
+
+        $tabs = New-Object System.Windows.Forms.TabControl
+        $tabs.Dock = [System.Windows.Forms.DockStyle]::Fill
+        $tabs.ShowToolTips = $true
+        $bar = New-Object System.Windows.Forms.TableLayoutPanel
+        $bar.Dock = [System.Windows.Forms.DockStyle]::Top
+        $bar.Height = 36
+        $bar.Padding = New-Object System.Windows.Forms.Padding 4, 4, 4, 2
+        $bar.BackColor = [System.Drawing.Color]::FromArgb(255, 28, 25, 52)
+        $bar.RowCount = 1
+        $note = New-Object System.Windows.Forms.Label
+        $note.Dock = [System.Windows.Forms.DockStyle]::Bottom
+        $note.Height = 22
+        $note.Visible = $false
+        $note.ForeColor = [System.Drawing.Color]::FromArgb(255, 232, 228, 244)
+        $note.BackColor = [System.Drawing.Color]::FromArgb(255, 47, 42, 82)
+        $note.Padding = New-Object System.Windows.Forms.Padding 8, 3, 8, 0
+        $form.Controls.Add($tabs)
+        $form.Controls.Add($bar)
+        $form.Controls.Add($note)
+        $tips = New-Object System.Windows.Forms.ToolTip
+
+        function New-SbButton([string]$Text, [string]$Tip) {
+            $b = New-Object System.Windows.Forms.Button
+            $b.Text = $Text; $b.AutoSize = $true; $b.Height = 26; $b.Margin = New-Object System.Windows.Forms.Padding 2, 0, 2, 0
+            $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+            $b.ForeColor = [System.Drawing.Color]::FromArgb(255, 232, 228, 244)
+            $b.TabStop = $true
+            $tips.SetToolTip($b, $Tip)
+            return $b
+        }
+        $btnBack = New-SbButton 'Back' 'Back (Alt+Left)'
+        $btnForward = New-SbButton 'Forward' 'Forward (Alt+Right)'
+        $btnReload = New-SbButton 'Reload' 'Reload (F5)'
+        $btnHome = New-SbButton 'Home' 'The site list'
+        $address = New-Object System.Windows.Forms.TextBox
+        $address.ReadOnly = $true
+        $address.Dock = [System.Windows.Forms.DockStyle]::Fill
+        $address.Margin = New-Object System.Windows.Forms.Padding 6, 2, 6, 0
+        $address.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
+        $address.ForeColor = [System.Drawing.Color]::FromArgb(255, 232, 228, 244)
+        $address.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+        $tips.SetToolTip($address, 'The page''s address: select it and copy (Ctrl+L)')
+        $btnCopy = New-SbButton 'Copy address' 'Copy the page''s address'
+        $btnNew = New-SbButton 'New tab' 'New tab (Ctrl+T)'
+        $btnClose = New-SbButton 'Close tab' 'Close tab (Ctrl+W)'
+        $cells = @($btnBack, $btnForward, $btnReload, $btnHome, $address, $btnCopy, $btnNew, $btnClose)
+        $bar.ColumnCount = $cells.Count
+        for ($i = 0; $i -lt $cells.Count; $i++) {
+            if ($cells[$i] -eq $address) { [void]$bar.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle ([System.Windows.Forms.SizeType]::Percent), 100)) }
+            else { [void]$bar.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle ([System.Windows.Forms.SizeType]::AutoSize))) }
+            $bar.Controls.Add($cells[$i], $i, 0)
+        }
+
+        # (Handlers run in this script's scope, so what they share is kept in the lists and tables above; a handler
+        # finds its tab by the object that raised the event.)
+        function Find-SbView($Sender) {
+            foreach ($v in $views) { if ([object]::ReferenceEquals($v.Web, $Sender) -or [object]::ReferenceEquals($v.Ctl, $Sender) -or [object]::ReferenceEquals($v.Page, $Sender)) { return $v } }
+            return $null
+        }
+        function Get-SbCurrent {
+            $page = $tabs.SelectedTab
+            if (-not $page) { return $null }
+            return (Find-SbView $page)
+        }
+        function Show-SbNote([string]$Text) {
+            $note.Text = $Text; $note.Visible = $true; $seen.noteUntil = [DateTime]::UtcNow.AddSeconds(7)
+        }
+        function Send-SbOutside([string]$Uri) {
+            # Only web addresses go to the normal browser.
+            if ($Uri -notmatch '^https?://[A-Za-z0-9]') { return }
+            $Box.Outside = $Uri
+            $Box.OutsideCount = [int]$Box.OutsideCount + 1
+            if (-not $Box.OutsideDry) { try { Start-Process $Uri } catch { } }
+            $shown = $(try { ([Uri]$Uri).Host } catch { 'another site' })
+            Show-SbNote ('Opened in your normal browser: ' + $shown + ' is not on the site list.')
+        }
+        function Update-SbBar {
+            $v = Get-SbCurrent
+            if (-not $v -or -not $v.Web) { $address.Text = ''; $btnBack.Enabled = $false; $btnForward.Enabled = $false; return }
+            $src = [string]$v.Web.Source
+            $address.Text = $(if ($src.StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase)) { '' } else { $src })
+            $btnBack.Enabled = [bool]$v.Web.CanGoBack
+            $btnForward.Enabled = [bool]$v.Web.CanGoForward
+        }
+        function Add-SbTab([string]$Url) {
+            if ($tabs.TabPages.Count -ge 20) { Show-SbNote 'Twenty tabs at most: close one first.'; return }
+            $page = New-Object System.Windows.Forms.TabPage 'New tab'
+            $page.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
+            $tabs.TabPages.Add($page)
+            $tabs.SelectedTab = $page
+            $page.add_Resize({ param($s, $e) $v = Find-SbView $s; if ($v -and $v.Ctl) { $v.Ctl.Bounds = $s.ClientRectangle } })
+            [void]$pending.Add([pscustomobject]@{ Page = $page; Task = $seen.env.CreateCoreWebView2ControllerAsync($page.Handle); Url = $(if ($Url) { $Url } else { $homeUrl }) })
+        }
+        function Close-SbTab($View) {
+            if (-not $View) { return }
+            if ($tabs.TabPages.Count -le 1) { $View.Web.Navigate($homeUrl); return }   # the last tab goes home
+            [void]$views.Remove($View)
+            try { $View.Ctl.Close() } catch { }
+            $tabs.TabPages.Remove($View.Page)
+            $View.Page.Dispose()
+            Update-SbBar
+        }
+        function Invoke-SbKey([int]$Key, [bool]$Ctrl, [bool]$Shift) {
+            # Ctrl+T, Ctrl+W, Ctrl+Tab (Shift back), Ctrl+L. Ctrl+S (save the page) is refused. True when handled.
+            if (-not $Ctrl) { return $false }
+            switch ($Key) {
+                0x54 { [void]$jobs.Add(@{ kind = 'new'; url = '' }); return $true }
+                0x57 { [void]$jobs.Add(@{ kind = 'close' }); return $true }
+                0x09 { [void]$jobs.Add(@{ kind = 'cycle'; back = $Shift }); return $true }
+                0x4C { [void]$jobs.Add(@{ kind = 'address' }); return $true }
+                0x53 { return $true }
+            }
+            return $false
+        }
+
+        $onStarting = {
+            param($s, $e)
+            $d = Get-PantheonSiteNavigation -Uri ([string]$e.Uri) -Sites $Box.Sites
+            if ($d.action -eq 'allow') { return }
+            $e.Cancel = $true
+            if ($d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'go'; web = $s; url = $d.url }) }
+            elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
+        }
+        $onNewWindow = {
+            param($s, $e)
+            $e.Handled = $true
+            $d = Get-PantheonSiteNavigation -Uri ([string]$e.Uri) -Sites $Box.Sites
+            if ($d.action -eq 'allow' -or $d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'new'; url = $d.url }) }
+            elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
+        }
+        $onTitle = {
+            param($s, $e)
+            $v = Find-SbView $s
+            if (-not $v) { return }
+            $t = [string]$s.DocumentTitle
+            if (-not $t -or ([string]$s.Source).StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase)) { $t = 'Home' }
+            $v.Page.ToolTipText = $t
+            $v.Page.Text = $(if ($t.Length -gt 28) { $t.Substring(0, 27) + '...' } else { $t })
+            if ([object]::ReferenceEquals($v.Page, $tabs.SelectedTab)) { $form.Text = $t + ' - Sites - Pantheon' }
+        }
+        $onChanged = { param($s, $e) $v = Get-SbCurrent; if ($v -and [object]::ReferenceEquals($v.Web, $s)) { Update-SbBar } }
+        $onDownload = {
+            param($s, $e)
+            $e.Cancel = $true; $e.Handled = $true
+            Show-SbNote 'Downloads are off in the site browser. Open the page in your normal browser to download.'
+        }
+        $onMenu = {
+            param($s, $e)
+            # The page's own right-click menu, less saving to disk (no downloads here).
+            try {
+                $items = $e.MenuItems
+                for ($i = $items.Count - 1; $i -ge 0; $i--) { if (@('saveAs', 'saveImageAs', 'saveLinkAs', 'saveMediaAs', 'saveFrameAs') -contains [string]$items[$i].Name) { $items.RemoveAt($i) } }
+            } catch { }
+        }
+        $onKey = {
+            param($s, $e)
+            $kind = [string]$e.KeyEventKind
+            if ($kind -ne 'KeyDown' -and $kind -ne 'SystemKeyDown') { return }
+            $mods = [System.Windows.Forms.Control]::ModifierKeys
+            $ctrl = ($mods -band [System.Windows.Forms.Keys]::Control) -ne 0
+            $shift = ($mods -band [System.Windows.Forms.Keys]::Shift) -ne 0
+            if (Invoke-SbKey ([int]$e.VirtualKey) $ctrl $shift) { $e.Handled = $true }
+        }
+
+        function Initialize-SbView($Pending, $Ctl) {
+            $page = $Pending.Page
+            $Ctl.Bounds = $page.ClientRectangle
+            $Ctl.IsVisible = $true
+            $w = $Ctl.CoreWebView2
+            $w.Settings.AreDevToolsEnabled = $false
+            $w.Settings.IsPasswordAutosaveEnabled = $false
+            $w.Settings.IsGeneralAutofillEnabled = $false
+            $w.Settings.IsStatusBarEnabled = $true
+            $w.SetVirtualHostNameToFolderMapping([string]$Box.HomeHost, [string]$Box.HomeFolder, [Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind]::DenyCors)
+            [void]$views.Add([pscustomobject]@{ Page = $page; Ctl = $Ctl; Web = $w })
+            $w.add_NavigationStarting($onStarting)
+            $w.add_NewWindowRequested($onNewWindow)
+            $w.add_DocumentTitleChanged($onTitle)
+            $w.add_SourceChanged($onChanged)
+            $w.add_HistoryChanged($onChanged)
+            $w.add_DownloadStarting($onDownload)
+            $w.add_ContextMenuRequested($onMenu)
+            $Ctl.add_AcceleratorKeyPressed($onKey)
+            $w.Navigate([string]$Pending.Url)
+            if ([object]::ReferenceEquals($page, $tabs.SelectedTab)) { try { $Ctl.MoveFocus([Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason]::Programmatic) } catch { } }
+            Update-SbBar
+        }
+
+        $btnBack.add_Click({ $v = Get-SbCurrent; if ($v -and $v.Web.CanGoBack) { $v.Web.GoBack() } })
+        $btnForward.add_Click({ $v = Get-SbCurrent; if ($v -and $v.Web.CanGoForward) { $v.Web.GoForward() } })
+        $btnReload.add_Click({ $v = Get-SbCurrent; if ($v) { $v.Web.Reload() } })
+        $btnHome.add_Click({ $v = Get-SbCurrent; if ($v) { $v.Web.Navigate($homeUrl) } })
+        $btnCopy.add_Click({ if ($address.Text) { try { [System.Windows.Forms.Clipboard]::SetText($address.Text); Show-SbNote 'Address copied.' } catch { } } })
+        $btnNew.add_Click({ [void]$jobs.Add(@{ kind = 'new'; url = '' }) })
+        $btnClose.add_Click({ [void]$jobs.Add(@{ kind = 'close' }) })
+        $tabs.add_SelectedIndexChanged({
+            Update-SbBar
+            $v = Get-SbCurrent
+            if ($v) { $form.Text = [string]$v.Page.ToolTipText + ' - Sites - Pantheon'; try { $v.Ctl.MoveFocus([Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason]::Programmatic) } catch { } }
+        })
+        $tabs.add_MouseUp({
+            param($s, $e)
+            # A middle click on a tab closes it.
+            if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Middle) { return }
+            for ($i = 0; $i -lt $tabs.TabPages.Count; $i++) { if ($tabs.GetTabRect($i).Contains($e.Location)) { $v = Find-SbView $tabs.TabPages[$i]; if ($v) { [void]$jobs.Add(@{ kind = 'close'; view = $v }) } } }
+        })
+        $form.add_KeyDown({
+            param($s, $e)
+            if (Invoke-SbKey ([int]$e.KeyCode) $e.Control $e.Shift) { $e.Handled = $true; $e.SuppressKeyPress = $true }
+        })
+        $form.add_Move({ foreach ($v in $views) { try { $v.Ctl.NotifyParentWindowPositionChanged() } catch { } } })
+        $form.add_Activated({ $v = Get-SbCurrent; if ($v) { try { $v.Ctl.MoveFocus([Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason]::Programmatic) } catch { } } })
+        $form.add_FormClosing({ if (-not $Box.Stop) { $Box.Closed = $true } })
+
+        $form.Show()
+        # The web view's environment, on this window's own profile folder (not Pantheon's window's), so sign-ins last.
+        $task = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, $null)
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        while (-not $task.IsCompleted -and [DateTime]::UtcNow -lt $deadline) { [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(10) }
+        if (-not $task.IsCompleted) { throw 'the web view did not answer in time' }
+        if ($task.IsFaulted) { throw $task.Exception.InnerException }
+        $seen.env = $task.Result
+        Add-SbTab $(if ($Box.FirstUrl) { [string]$Box.FirstUrl } else { $homeUrl })
+
+        $timer = New-Object System.Windows.Forms.Timer
+        $timer.Interval = 100
+        $timer.add_Tick({
+            if ($Box.Stop) { $timer.Stop(); try { $form.Close() } catch { }; [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Show) {
+                $Box.Show = $false
+                if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal }
+                $form.Activate()
+            }
+            while ($Box.OpenUrls.Count -gt 0) { $u = [string]$Box.OpenUrls[0]; $Box.OpenUrls.RemoveAt(0); [void]$jobs.Add(@{ kind = 'new'; url = $u }) }
+            if ($Box.HomeChanged) {
+                $Box.HomeChanged = $false
+                foreach ($v in $views) { if (([string]$v.Web.Source).StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase)) { try { $v.Web.Reload() } catch { } } }
+            }
+            if ($Box.ClearData -and $views.Count -gt 0 -and -not $seen.clear) {
+                $Box.ClearData = $false
+                try { $seen.clear = $views[0].Web.Profile.ClearBrowsingDataAsync() } catch { $Box.ClearProblem = $_.Exception.Message }
+            }
+            if ($seen.clear -and $seen.clear.IsCompleted) {
+                if ($seen.clear.IsFaulted) { $Box.ClearProblem = 'clearing failed' } else { $Box.ClearedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+                $seen.clear = $null
+                foreach ($v in $views) { try { $v.Web.Navigate($homeUrl) } catch { } }
+                Show-SbNote 'Signed out of every site: cookies and the sites'' saved data are cleared.'
+            }
+            for ($i = $pending.Count - 1; $i -ge 0; $i--) {
+                $p = $pending[$i]
+                if (-not $p.Task.IsCompleted) { continue }
+                $pending.RemoveAt($i)
+                if ($p.Task.IsFaulted) { Show-SbNote 'A tab could not open.'; try { $tabs.TabPages.Remove($p.Page) } catch { }; continue }
+                try { Initialize-SbView $p $p.Task.Result } catch { Show-SbNote ('A tab could not open: ' + $_.Exception.Message) }
+            }
+            while ($jobs.Count -gt 0) {
+                $j = $jobs[0]; $jobs.RemoveAt(0)
+                try {
+                    switch ([string]$j.kind) {
+                        'new' { Add-SbTab ([string]$j.url) }
+                        'go' { $j.web.Navigate([string]$j.url) }
+                        'close' { if ($j.ContainsKey('view')) { Close-SbTab $j.view } else { Close-SbTab (Get-SbCurrent) } }
+                        'cycle' {
+                            $n = $tabs.TabPages.Count
+                            if ($n -gt 1) { $tabs.SelectedIndex = $(if ($j.back) { ($tabs.SelectedIndex + $n - 1) % $n } else { ($tabs.SelectedIndex + 1) % $n }) }
+                        }
+                        'address' { $address.Focus(); $address.SelectAll() }
+                    }
+                } catch { }
+            }
+            if ($note.Visible -and [DateTime]::UtcNow -gt $seen.noteUntil) { $note.Visible = $false }
+        })
+        $timer.Start()
+        $Box.Ready = $true
+        [System.Windows.Forms.Application]::Run($form)
+        if (-not $Box.Stop) { $Box.Closed = $true }
+    } catch {
+        $Box.Error = $_.Exception.Message
+    } finally {
+        try { foreach ($v in @($views)) { try { $v.Ctl.Close() } catch { } } } catch { }
+        $Box.Ended = $true
+    }
+}
+
+function Start-PantheonSiteBrowser {
+    # Starts the window on its own thread and returns at once: @{ Box; Shell; Runspace; Handle }. Whether it came up
+    # is in Box (Ready, or Ended with Error).
+    param($Settings, $Sites, [string]$FirstUrl = '', [string]$IconPath = '')
+    $files = Get-PantheonWindowFiles
+    $root = Get-PantheonSiteBrowserDir -Settings $Settings
+    $profileDir = Join-Path $root 'profile'
+    if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
+    $homeDir = Write-PantheonSiteHome -Settings $Settings -Sites $Sites
+    $box = [hashtable]::Synchronized(@{ CoreDll = $files.Core; FilesFolder = $files.Folder; ModulePath = (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1')
+        DataFolder = $profileDir; HomeFolder = $homeDir; HomeHost = $script:SbHomeHost; HomeUrl = $script:SbHomeUrl; IconPath = $IconPath
+        Sites = @($Sites); FirstUrl = $FirstUrl; OpenUrls = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
+        Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Closed = $false; HomeChanged = $false
+        ClearData = $false; ClearedAt = 0; ClearProblem = ''; Outside = ''; OutsideCount = 0; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1') })
+    $runspace = [runspacefactory]::CreateRunspace()
+    $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
+    $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
+    $runspace.Open()
+    $shell = [powershell]::Create()
+    $shell.Runspace = $runspace
+    [void]$shell.AddScript($script:SiteWindowScript.ToString()).AddArgument($box)
+    $handle = $shell.BeginInvoke()
+    return [pscustomobject]@{ Box = $box; Shell = $shell; Runspace = $runspace; Handle = $handle }
+}
+
+function Stop-PantheonSiteBrowser {
+    param($Browser)
+    if (-not $Browser) { return }
+    $Browser.Box.Stop = $true
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    while (-not $Browser.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+    try { if (-not $Browser.Handle.IsCompleted) { $Browser.Shell.Stop() } } catch { }
+    try { $Browser.Shell.Dispose(); $Browser.Runspace.Dispose() } catch { }
+}
+
+function Test-PantheonSiteBrowserOpen {
+    param($State)
+    return [bool]($State.SiteBrowser -and -not $State.SiteBrowser.Box.Ended)
+}
+
+function Invoke-PantheonSiteBrowserOpen {
+    # The page's "open": the window comes up, or to the front when it is open (with Url in a new tab, when given).
+    # Url must be allowed by the list. Dry (tests, a stand-in): the ask is counted and nothing opens.
+    # Returns @{ ok; action (open, front, none); dry; error }.
+    param($State, $Sites, [string]$Url = '', [string]$IconPath = '')
+    $State.SiteBrowserAsks.count = [int]$State.SiteBrowserAsks.count + 1
+    $State.SiteBrowserAsks.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($Url -and -not (Test-PantheonSiteAllowed -Uri $Url -Sites $Sites)) { return [ordered]@{ ok = $false; action = 'none'; dry = $false; error = 'That address is not on the site list' } }
+    $State.SiteBrowserAsks.last = $Url
+    $isOpen = Test-PantheonSiteBrowserOpen -State $State
+    if (Test-PantheonSiteBrowserDry -Settings $State.Settings) { return [ordered]@{ ok = $true; action = $(if ($isOpen) { 'front' } else { 'open' }); dry = $true; error = '' } }
+    if ($isOpen) {
+        $State.SiteBrowser.Box.Show = $true
+        if ($Url) { [void]$State.SiteBrowser.Box.OpenUrls.Add($Url) }
+        return [ordered]@{ ok = $true; action = 'front'; dry = $false; error = '' }
+    }
+    if ($State.SiteBrowser) { Stop-PantheonSiteBrowser -Browser $State.SiteBrowser; $State.SiteBrowser = $null }
+    $plan = Get-PantheonSiteBrowserPlan
+    if (-not $plan.ok) { return [ordered]@{ ok = $false; action = 'none'; dry = $false; error = $plan.why } }
+    $State.SiteBrowserProblem = ''
+    $State.SiteBrowser = Start-PantheonSiteBrowser -Settings $State.Settings -Sites $Sites -FirstUrl $Url -IconPath $IconPath
+    return [ordered]@{ ok = $true; action = 'open'; dry = $false; error = '' }
+}
+
+function Update-PantheonSiteBrowserSites {
+    # The list changed in Settings: a new home page, and the open window's lock follows at once.
+    param($State, $Sites)
+    if (-not (Test-PantheonSiteBrowserOpen -State $State)) { return }
+    try { [void](Write-PantheonSiteHome -Settings $State.Settings -Sites $Sites) } catch { }
+    $State.SiteBrowser.Box.Sites = @($Sites)
+    $State.SiteBrowser.Box.HomeChanged = $true
+}
+
+function Clear-PantheonSiteBrowserData {
+    # "Sign out of all sites": with the window open, it clears its own profile's data (cookies, storage, cache);
+    # closed, the profile folder is removed. Returns @{ ok; how (cleared, removed, nothing); error }.
+    param($State)
+    if (Test-PantheonSiteBrowserOpen -State $State) {
+        $State.SiteBrowser.Box.ClearData = $true
+        return [ordered]@{ ok = $true; how = 'cleared'; error = '' }
+    }
+    $dir = Join-Path (Get-PantheonSiteBrowserDir -Settings $State.Settings) 'profile'
+    if (-not (Test-Path -LiteralPath $dir)) { return [ordered]@{ ok = $true; how = 'nothing'; error = '' } }
+    try {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+        return [ordered]@{ ok = $true; how = 'removed'; error = '' }
+    } catch {
+        return [ordered]@{ ok = $false; how = 'nothing'; error = 'The site browser''s data is still in use. Wait a few seconds after closing it, then try again.' }
+    }
+}
+
+function Update-PantheonSiteBrowserState {
+    # From the helper's loop: a window that was closed or stopped is let go (its error kept for the page).
+    param($State)
+    if (-not $State.SiteBrowser -or -not $State.SiteBrowser.Box.Ended) { return }
+    if ($State.SiteBrowser.Box.Error) { $State.SiteBrowserProblem = 'The site browser stopped: ' + [string]$State.SiteBrowser.Box.Error; Write-Host $State.SiteBrowserProblem }
+    try { $State.SiteBrowser.Shell.Dispose(); $State.SiteBrowser.Runspace.Dispose() } catch { }
+    $State.SiteBrowser = $null
+}
+
+function Get-PantheonSiteBrowserStatus {
+    param($State)
+    $plan = Get-PantheonSiteBrowserPlan
+    return [ordered]@{
+        open      = (Test-PantheonSiteBrowserOpen -State $State)
+        available = [bool]$plan.ok
+        why       = [string]$plan.why
+        dry       = (Test-PantheonSiteBrowserDry -Settings $State.Settings)
+        asks      = [int]$State.SiteBrowserAsks.count
+        problem   = [string]$State.SiteBrowserProblem
+        clearedAt = $(if ($State.SiteBrowser) { [long]$State.SiteBrowser.Box.ClearedAt } else { 0 })
+    }
+}
+
+Export-ModuleMember -Function Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
+    Test-PantheonSiteAllowed, Get-PantheonSiteNavigation, ConvertTo-PantheonSiteUrl, ConvertTo-PantheonSiteList, ConvertTo-PantheonSiteHomeHtml,
+    Get-PantheonSiteBrowserDir, Write-PantheonSiteHome, Test-PantheonSiteBrowserDry, Get-PantheonSiteBrowserPlan, Start-PantheonSiteBrowser,
+    Stop-PantheonSiteBrowser, Test-PantheonSiteBrowserOpen, Invoke-PantheonSiteBrowserOpen, Update-PantheonSiteBrowserSites,
+    Clear-PantheonSiteBrowserData, Update-PantheonSiteBrowserState, Get-PantheonSiteBrowserStatus

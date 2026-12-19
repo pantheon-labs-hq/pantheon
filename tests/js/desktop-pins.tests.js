@@ -48,4 +48,14 @@
     const text = D.save(D.clean(JSON.stringify(big), all));
     return text.length <= 16000 && D.clean(text, all).bar.length === 20;
   });
+  T('Desktop (2026-12-19): the site browser\'s icon is on a new desktop, put once on a desktop saved before it, and stays off once the player takes it off', () => {
+    const pages = ['home', 'kairos', 'sites', 'settings'];
+    eq(D.clean('', pages).pinned, ['home', 'kairos', 'sites', 'settings']);
+    const old = D.clean(JSON.stringify({ pinned: ['kairos', 'home'] }), pages);
+    eq(old.pinned, ['kairos', 'home', 'sites']);
+    const off = Object.assign({}, old, { pinned: ['kairos', 'home'] });
+    eq(D.clean(D.save(off), pages).pinned, ['kairos', 'home']);
+    eq(D.clean(JSON.stringify({ pinned: ['home'] }), ['home']).pinned, ['home']);
+    return true;
+  });
 })(window.PantheonTest);

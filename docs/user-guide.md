@@ -404,6 +404,17 @@ Mitra has three tabs (four while someone waits on **Requests**):
 
 A friend's page has **Sharing with them**: the parts you give that friend, with a tick to stop each one. Muninn's **Share my account** window has **Pantheon file for friends...**, which opens Mitra's Sharing tab.
 
+## Iris (Warframe websites)
+Open **Iris** from the Start menu (**Websites**) or its desktop icon. A browser window of its own opens with the Warframe sites on your list: Warframe, the forums, the WARFRAME Wiki, warframe.market, SteamDB's Warframe page, Warframestat Hub, wf.xuerian.net and Overframe at first.
+
+- **Home** shows your sites as tiles; they are the browser's bookmarks. **Back**, **Forward**, **Reload** and tabs (**New tab**, **Close tab**, a middle click on a tab) work as in any browser. Keys: Ctrl+T new tab, Ctrl+W close tab, Ctrl+Tab and Ctrl+Shift+Tab next and previous tab, Alt+Left and Alt+Right back and forward, Ctrl+L the address.
+- The address box can be selected and copied, or use **Copy address**. Copy and paste in pages work as usual, the right-click menu too.
+- A page opens here only on a site from your list or a subdomain of it (www.warframe.com covers all of warframe.com; a listed address with a path, like SteamDB's, covers its whole site), and only over https. Any other link opens in your normal browser, with a short note at the bottom. Sign-in pages of other services (Google, Steam, Discord) are other sites, so they open in your normal browser too.
+- Sign-ins are kept between starts, in a profile of its own (`%LOCALAPPDATA%\Pantheon\site-browser`), apart from your normal browser and from Pantheon's own window. There is no history list, bookmark editing, sync or downloads: a download is stopped, with a note.
+- **Settings > Data and sites > Site browser** changes the list: add a site (an https address and a name), remove one, move one up or down, or **Restore the default sites** (up to 30). **Sign out of all sites** clears the browser's cookies and the sites' saved data.
+
+Pantheon never reads or records what these pages show. The window needs Microsoft's WebView2, as Pantheon's own window does; where it is missing, Iris says why.
+
 ## Settings
 Open **All pages**, then **Settings**.
 - **Theme**: one look for every page. Choose **Vitruvian Blueprint** (the default), **Pantheon**, **Nocturne**, **Dune**, **Tide**, **Watercolour** (the light theme) or **Quiet** (plain, no decoration or motion). The change shows at once and is remembered.

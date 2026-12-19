@@ -12325,6 +12325,85 @@ try {
         -not (Test-PantheonOutsideLink -Uri ($o + '/') -Origin $o) -and -not (Test-PantheonOutsideLink -Uri ($o + '/js/main.js') -Origin $o) -and
         -not (Test-PantheonOutsideLink -Uri 'file:///C:/Windows/win.ini' -Origin $o) -and -not (Test-PantheonOutsideLink -Uri 'ms-settings:privacy' -Origin $o) -and -not (Test-PantheonOutsideLink -Uri '' -Origin $o)
     }
+    # --- (2026-12-19) The site browser: a locked-down browser of the player's sites (its window is never opened in a test) ---
+    Import-Module (Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1') -Force
+    Test-Check 'Site browser: the lock allows a listed host and its subdomains over https only (www. left off, a listed path allows the whole host); look-alikes, other ports, user names and http downgrades are not allowed' {
+        $sites = Get-PantheonSiteDefaults
+        $yes = @('https://www.warframe.com/en/news', 'https://warframe.com/', 'https://store.warframe.com/', 'https://forums.warframe.com/topic/1/', 'https://WIKI.Warframe.com./w/Braton',
+            'https://steamdb.info/app/230410/charts/', 'https://steamdb.info/', 'https://hub.warframestat.us/#/', 'https://wf.xuerian.net/', 'https://overframe.gg/build/1/', 'https://api.warframe.market/v1/x')
+        $no = @('http://www.warframe.com/', 'http://overframe.gg/', 'https://warframe.com.evil.test/', 'https://evilwarframe.com/', 'https://warframe.com-x.net/', 'https://overframe.gg.evil.test/',
+            'https://warframe.com@evil.test/', 'https://evil.test/?u=https://warframe.com', 'https://warframe.com:8443/', 'https://xuerian.net/', 'https://net/', 'https://steamdb.info.evil.test/app/230410/',
+            'ftp://warframe.com/', 'file:///C:/Windows/win.ini', 'javascript:alert(1)', 'data:text/html,hi', '', 'https://127.0.0.1/', 'https://accounts.google.com/o/oauth2/auth')
+        $badYes = @($yes | Where-Object { -not (Test-PantheonSiteAllowed -Uri $_ -Sites $sites) })
+        $badNo = @($no | Where-Object { Test-PantheonSiteAllowed -Uri $_ -Sites $sites })
+        $nav = @{}
+        foreach ($u in @('https://overframe.gg/', 'http://forums.warframe.com/topic/1', 'http://evil.test/', 'https://accounts.google.com/', 'https://warframe.com.evil.test/', 'javascript:alert(1)', 'file:///C:/x', 'about:blank', (Get-PantheonSiteHomeUrl))) { $nav[$u] = Get-PantheonSiteNavigation -Uri $u -Sites $sites }
+        $one = @([ordered]@{ name = 'Only'; url = 'https://steamdb.info/app/230410/' })
+        $badYes.Count -eq 0 -and $badNo.Count -eq 0 -and
+            $nav['https://overframe.gg/'].action -eq 'allow' -and $nav['http://forums.warframe.com/topic/1'].action -eq 'upgrade' -and $nav['http://forums.warframe.com/topic/1'].url -eq 'https://forums.warframe.com/topic/1' -and
+            $nav['http://evil.test/'].action -eq 'outside' -and $nav['https://accounts.google.com/'].action -eq 'outside' -and $nav['https://warframe.com.evil.test/'].action -eq 'outside' -and
+            $nav['javascript:alert(1)'].action -eq 'block' -and $nav['file:///C:/x'].action -eq 'block' -and $nav['about:blank'].action -eq 'allow' -and $nav[(Get-PantheonSiteHomeUrl)].action -eq 'allow' -and
+            (Test-PantheonSiteAllowed -Uri 'https://steamdb.info/sub/1/' -Sites $one) -and -not (Test-PantheonSiteAllowed -Uri 'https://www.warframe.com/' -Sites $one) -and
+            -not (Test-PantheonSiteAllowed -Uri 'https://www.warframe.com/' -Sites @()) -and (Test-PantheonSiteAllowed -Uri 'https://wiki.warframe.com/' -Sites @('https://wiki.warframe.com/'))
+    }
+    Test-Check 'Site browser: the list is the owner''s eight sites at first; a list is checked (https, a public host, no IP or localhost, 1 to 30, names up to 40 without < >, no address twice) and kept as given' {
+        $defaults = Get-PantheonSiteDefaults
+        $bad = @(
+            @(), @(@{ url = 'http://warframe.com/' }), @(@{ url = 'https://127.0.0.1/' }), @(@{ url = 'https://localhost/' }), @(@{ url = 'https://[::1]/' }), @(@{ url = 'https://203.0.113.9/' }),
+            @(@{ url = 'https://foo.test/' }), @(@{ url = 'https://intranet/' }), @(@{ url = 'https://x.com:444/' }), @(@{ url = 'https://me@x.com/' }), @(@{ url = 'javascript:alert(1)//x.com' }),
+            @(@{ url = 'https://x.com/'; name = '<b>x</b>' }), @(@{ url = 'https://x.com/'; name = ('n' * 41) }), @(@{ url = 'https://x.com/'; name = 7 }), @(@{ url = 'https://x.com/' }, @{ url = 'https://X.com/' }),
+            @(1..31 | ForEach-Object { @{ url = "https://s$_.example.org/" } }), @('https://x.com/'), @(@{ name = 'no address' }))
+        $refused = @($bad | Where-Object { (ConvertTo-PantheonSiteList -Value $_).ok }).Count -eq 0
+        $good = ConvertTo-PantheonSiteList -Value @(@{ url = '  https://Wiki.Warframe.com/w/Main_Page#top ' }, @{ name = ' Market '; url = 'https://warframe.market/' })
+        $thirty = ConvertTo-PantheonSiteList -Value @(1..30 | ForEach-Object { @{ url = "https://s$_.example.org/" } })
+        $defaults.Count -eq 8 -and $defaults[0].url -eq 'https://www.warframe.com/' -and $defaults[4].url -eq 'https://steamdb.info/app/230410/' -and $defaults[7].url -eq 'https://overframe.gg/' -and
+            (ConvertTo-PantheonSiteList -Value $defaults).ok -and $refused -and $good.ok -and $good.list[0].url -eq 'https://wiki.warframe.com/w/Main_Page' -and $good.list[0].name -eq 'wiki.warframe.com' -and
+            $good.list[1].name -eq 'Market' -and $thirty.ok -and @($thirty.list).Count -eq 30
+    }
+    Test-Check 'Site browser: the list is saved through Settings and read back; a bad list is refused with a reason and changes nothing; restoring the defaults works' {
+        $s0 = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings
+        $set = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"siteBrowser":[{"name":"Wiki","url":"https://wiki.warframe.com/"},{"name":"","url":"https://overframe.gg/"}]}'
+        $got = ((Invoke-TestRequest -Path '/api/sitebrowser' -Headers $auth).Body | ConvertFrom-Json)
+        $bad = @('{"siteBrowser":[]}', '{"siteBrowser":"https://x.com/"}', '{"siteBrowser":[{"url":"https://10.0.0.1/"}]}', '{"siteBrowser":[{"url":"http://x.com/"}]}') | ForEach-Object { Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body $_ }
+        $kept = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.siteBrowser
+        $back = Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body (@{ siteBrowser = @($got.defaults) } | ConvertTo-Json -Depth 4)
+        $after = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).settings.siteBrowser
+        @($s0.siteBrowser).Count -eq 8 -and $set.Status -eq 200 -and @($got.sites).Count -eq 2 -and $got.sites[1].name -eq 'overframe.gg' -and @($got.defaults).Count -eq 8 -and
+            @($bad | Where-Object { $_.Status -ne 400 }).Count -eq 0 -and ($bad[2].Body | ConvertFrom-Json).error -match 'public site' -and @($kept).Count -eq 2 -and $kept[0].name -eq 'Wiki' -and
+            $back.Status -eq 200 -and @($after).Count -eq 8 -and $after[0].url -eq 'https://www.warframe.com/'
+    }
+    Test-Check 'Site browser: in a test the open route counts the ask and opens nothing; an address not on the list is refused; Sign out of all sites removes its profile folder; GET and wrong methods answer as they should' {
+        $wasDry = $env:PANTHEON_SITE_BROWSER_DRY; $env:PANTHEON_SITE_BROWSER_DRY = '1'
+        try {
+            $st0 = ((Invoke-TestRequest -Path '/api/sitebrowser' -Headers $auth).Body | ConvertFrom-Json).status
+            $open = Invoke-TestRequest -Path '/api/sitebrowser/open' -Method 'POST' -Headers $auth -Body '{}'
+            $tab = Invoke-TestRequest -Path '/api/sitebrowser/open' -Method 'POST' -Headers $auth -Body '{"url":"https://forums.warframe.com/topic/1/"}'
+            $away = Invoke-TestRequest -Path '/api/sitebrowser/open' -Method 'POST' -Headers $auth -Body '{"url":"https://warframe.com.evil.test/"}'
+            $odd = Invoke-TestRequest -Path '/api/sitebrowser/open' -Method 'POST' -Headers $auth -Body '{"url":7}'
+            $get = Invoke-TestRequest -Path '/api/sitebrowser/open' -Headers $auth
+            $noToken = Invoke-TestRequest -Path '/api/sitebrowser/open' -Method 'POST' -Body '{}'
+            $st1 = ((Invoke-TestRequest -Path '/api/sitebrowser' -Headers $auth).Body | ConvertFrom-Json).status
+        } finally { if ($null -eq $wasDry) { Remove-Item Env:PANTHEON_SITE_BROWSER_DRY -ErrorAction SilentlyContinue } else { $env:PANTHEON_SITE_BROWSER_DRY = $wasDry } }
+        $prof = Join-Path (Get-PantheonSiteBrowserDir -Settings (Get-PantheonSettings)) 'profile\Default'
+        New-Item -ItemType Directory -Path $prof -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $prof 'Cookies'), 'made up', (New-Object System.Text.UTF8Encoding($false)))
+        $out = (Invoke-TestRequest -Path '/api/sitebrowser/signout' -Method 'POST' -Headers $auth -Body '{}')
+        $again = ((Invoke-TestRequest -Path '/api/sitebrowser/signout' -Method 'POST' -Headers $auth -Body '{}').Body | ConvertFrom-Json)
+        $o = $open.Body | ConvertFrom-Json; $t = $tab.Body | ConvertFrom-Json
+        -not $st0.open -and $st0.dry -and $open.Status -eq 200 -and $o.dry -and $o.action -eq 'open' -and -not $o.status.open -and $tab.Status -eq 200 -and $t.action -eq 'open' -and
+            $away.Status -eq 400 -and ($away.Body | ConvertFrom-Json).error -match 'not on the site list' -and $odd.Status -eq 400 -and $get.Status -eq 405 -and $noToken.Status -eq 401 -and
+            ($st1.asks - $st0.asks) -eq 3 -and -not $st1.open -and
+            $out.Status -eq 200 -and ($out.Body | ConvertFrom-Json).how -eq 'removed' -and -not (Test-Path -LiteralPath $prof) -and $again.how -eq 'nothing'
+    }
+    Test-Check 'Site browser: the home page lists the sites as tiles with every name and address escaped, and the window''s code hands only web addresses to the normal browser, never reads a page, and cancels downloads' {
+        $html = ConvertTo-PantheonSiteHomeHtml -Sites @([ordered]@{ name = '<img src=x onerror=alert(1)>'; url = 'https://overframe.gg/' }, [ordered]@{ name = 'Wiki'; url = 'https://wiki.warframe.com/' })
+        $code = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1'))
+        $starts = [regex]::Matches($code, '(?m)^(?!\s*#).*Start-Process').Count   # (a comment saying so is not a call)
+        $html -match 'href="https://overframe.gg/"' -and $html -match '&lt;img src=x onerror=alert\(1\)&gt;' -and $html -notmatch '<img src=x' -and $html -match 'https://wiki.warframe.com/favicon.ico' -and
+            $html -match "Content-Security-Policy" -and $starts -eq 1 -and $code -match "if \(\`$Uri -notmatch '\^https\?://\[A-Za-z0-9\]'\) \{ return \}" -and $code -match 'OutsideDry' -and
+            $code -match 'add_DownloadStarting' -and $code -match '\$e\.Cancel = \$true; \$e\.Handled = \$true' -and $code -notmatch 'ExecuteScriptAsync|WebMessageReceived|CapturePreviewAsync|-EncodedCommand|Invoke-Expression' -and
+            $code -match "Join-Path \`$root 'profile'" -and (Get-PantheonSiteBrowserDir -Settings ([pscustomobject]@{ DataRoot = 'C:\d' })) -eq 'C:\d\site-browser'
+    }
     Test-Check 'Plan 25: Pantheon started again while it runs asks the running one to show itself (one window, not two)' {
         $before = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).window.shows
         $code = Start-PantheonHelper 6>$null
