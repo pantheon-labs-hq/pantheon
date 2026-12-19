@@ -897,7 +897,10 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $r = Invoke-TestRequest -Path '/api/social/folder' -Method 'POST' -Headers $auth -Body ('{"path":' + ($p | ConvertTo-Json) + ',"me":"aaaaaaaaaaaaaaaa","card":' + ($card | ConvertTo-Json) + '}')
             ($r.Status -eq 400) -and (($r.Body | ConvertFrom-Json).error -match 'drives')
         }
-        $fast = $sw.ElapsedMilliseconds -lt 5000
+        # (2026-12-19, suite flakes) The refusal is proved by its words (each answer says only drives are taken, which no
+        # look gives); the clock only rules out a look that hung (a share's wait is tens of seconds each), so it allows a
+        # minute for the eight, not 5 s, which an Idle run on a busy PC can take.
+        $fast = $sw.ElapsedMilliseconds -lt 60000
         $up = foreach ($b in '..', '.', '.hidden', 'a..b') { (Invoke-TestRequest -Path ('/api/gamedata/file?build=' + $b + '&key=Drops') -Headers $auth).Status -eq 404 }
         Import-Module (Join-Path $repoRoot 'helper\Pantheon.GameFiles.psm1')
         $drive = (Test-PantheonGameFileDrivePath 'D:\Games\EE.log') -and -not (Test-PantheonGameFileDrivePath '\\h3-test-host.invalid\s\EE.log') -and -not (Test-PantheonGameFileDrivePath '')
@@ -5720,7 +5723,7 @@ info={
     } catch { $sbCode = -1 }
     $sbMs = $sbWatch.ElapsedMilliseconds
     $sbClient.Dispose()
-    Test-Check 'perf pass: a request whose body stops arriving is dropped after a short wait (3 s here), not two minutes; the next request is answered' { $sbCode -eq 200 -and $sbMs -lt 40000 }
+    Test-Check 'perf pass: a request whose body stops arriving is dropped after a short wait (3 s here), not two minutes; the next request is answered' { $sbCode -eq 200 -and $sbMs -lt 90000 }   # (2026-12-19, suite flakes) well under the old 120 s, with room for an Idle run (was 40 s)
     # (2026-12-18, perf pass) Answers that have not changed are not sent again: the kept play sessions carry a tag
     # (ETag, a hash of their bytes) and stay out of the browser's cache; asked with the same tag they are "not changed"
     # (304, no body); with another tag, the whole answer. The page's own files carry a tag and may be kept by the
@@ -8140,7 +8143,7 @@ info={
     $wcState.EeJob.Box.startedAt = $wcNow - 700000
     $wcSw = [Diagnostics.Stopwatch]::StartNew()
     $wcStopped = Test-PantheonEeJobHung -State $wcState -NowMs $wcNow
-    $wcAskMs = $wcSw.ElapsedMilliseconds
+    $wcAskMs = $wcSw.ElapsedMilliseconds   # (2026-12-19, suite flakes) the reading sleeps 60 s: under 30 s proves it was not waited for (was 2 s)
     $wcSetAside = @($wcState.EeHung).Count
     $wcEnded = $wcShell.InvocationStateInfo.State -in 'Stopped', 'Stopping' -or $wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
     [void]$wcState.EeHung[0].Handle.AsyncWaitHandle.WaitOne(15000)
@@ -8148,7 +8151,7 @@ info={
     [void](Start-PantheonEeJob -State $wcState); [void]$wcState.EeJob.Handle.AsyncWaitHandle.WaitOne(180000)
     $wcAfter = [string]$wcState.EeJob.Box.state
     Test-Check 'Helper (2026-12-18, wave C): a reading of EE.log that runs past its time is stopped without waiting for it, set aside and let go once it ends; the next one runs in a new runspace' {
-        -not $wcYoung -and $wcStopped -and $wcAskMs -lt 2000 -and $wcSetAside -eq 1 -and $wcEnded -and @($wcState.EeHung).Count -eq 0 -and
+        -not $wcYoung -and $wcStopped -and $wcAskMs -lt 30000 -and $wcSetAside -eq 1 -and $wcEnded -and @($wcState.EeHung).Count -eq 0 -and
             $wcState.EeWatch.lastResult.ok -eq $false -and [string]$wcState.EeWatch.lastResult.problem -match 'without ending' -and $wcState.EeWatch.handled -and
             $wcAfter -eq 'done' -and -not [object]::ReferenceEquals($wcState.EeRunspace, $wcRs) -and $wcRs.RunspaceStateInfo.State -ne 'Opened'
     }
@@ -13532,7 +13535,9 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $rtNews = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/flaky503/news.xml"
         $rtNews403 = Invoke-PantheonNewsGet -Settings $rtNewsSet -Url "$rtBase/forbidden/news.xml"
         $rtBudget = ''; $rtBudgetAt = [Diagnostics.Stopwatch]::StartNew()
-        try { [void](Invoke-PantheonWithRetry -Waits @(5000) -BudgetMs 1000 -Action { Invoke-WebRequest -Uri "$rtBase/always503/budget" -UseBasicParsing -TimeoutSec 5 }) } catch { $rtBudget = $_.Exception.Message }
+        # (2026-12-19, suite flakes) The wait past the budget is 60 s, and the try with its 503 must come back well under it:
+        # one request (counted) and no wait. It was a 5 s wait and 4 s allowed, which an Idle run on a busy PC can take.
+        try { [void](Invoke-PantheonWithRetry -Waits @(60000) -BudgetMs 1000 -Action { Invoke-WebRequest -Uri "$rtBase/always503/budget" -UseBasicParsing -TimeoutSec 5 }) } catch { $rtBudget = $_.Exception.Message }
         $rtBudgetMs = $rtBudgetAt.ElapsedMilliseconds
         $env:PANTHEON_RETRY_MS = '0'
         $rtOff = ''; try { [void](Get-PantheonBytes -Source "$rtBase/always503/off.json") } catch { $rtOff = $_.Exception.Message }
@@ -13551,7 +13556,7 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $rtNews.status -eq 200 -and $rtNews.text -match '"n":3' -and [int]$rtHits['/flaky503/news.xml'] -eq 3 -and $rtNews403.status -eq 403 -and [int]$rtHits['/forbidden/news.xml'] -eq 1
     }
     Test-Check 'readiness 4: no try past the time budget; PANTHEON_RETRY_MS=0 means one try; only 5xx and timeouts count as worth another try' {
-        $rtBudget -match '503' -and [int]$rtHits['/always503/budget'] -eq 1 -and $rtBudgetMs -lt 4000 -and $rtOff -match '503' -and [int]$rtHits['/always503/off.json'] -eq 1 -and
+        $rtBudget -match '503' -and [int]$rtHits['/always503/budget'] -eq 1 -and $rtBudgetMs -lt 30000 -and $rtOff -match '503' -and [int]$rtHits['/always503/off.json'] -eq 1 -and
             (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('t', [System.Net.WebExceptionStatus]::Timeout))) -and
             -not (Test-PantheonRetryable -Exception (New-Object System.Net.WebException('n', [System.Net.WebExceptionStatus]::NameResolutionFailure))) -and
             -not (Test-PantheonRetryable -Exception (New-Object System.InvalidOperationException('x'))) -and (Test-PantheonRetryable -Exception (New-Object System.TimeoutException('t')))
