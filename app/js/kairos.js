@@ -610,7 +610,9 @@ function renderKairos() {
       if (p && p.lazyTab) { groups[p.lazyTab].push(p); continue; }
       const h = p && p.tagName === 'SECTION' ? p.querySelector('h2') : null, g = h && TAB[h.textContent]; if (g) groups[g].push(p); else head.push(p);
     }
-    const or = (g, text) => () => { const got = groups[g].map(p => (p && p.lazyTab ? p.build() : p)).filter(Boolean); return got.length ? got : [el('p', { class: 'dim' }, text)]; };
+    // (bug hunt 6) a stand-in is built once for this draw of Kairos: clicking back to its sub-tab built the Spiral
+    // Forecast again (some 70 ms a click)
+    const or = (g, text) => () => { const got = groups[g].map(p => (p && p.lazyTab ? ('made' in p ? p.made : (p.made = p.build())) : p)).filter(Boolean); return got.length ? got : [el('p', { class: 'dim' }, text)]; };
     head.push(subTabs('kairos', [
       { id: 'now', label: 'Now', count: found.length || null, draw: or('now', 'Nothing is waiting right now.') },
       { id: 'checklist', label: 'Checklist', count: (list.left.day + list.left.week) || null, draw: or('checklist', 'The checklist is being read.') },

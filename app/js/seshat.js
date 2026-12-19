@@ -348,6 +348,7 @@ function renderSeshat() {
   if (account) seshatSpareNow = spare.map(r => ({ name: r.name, count: r.count, free: r.free, ducats: ducatByName.get(r.name) || 0 }));   // (roadmap 59) for the assistant's get_prices
   // (2026-12-19, page speed) The Selling tab is built when it is shown, not on every draw of whichever tab is open:
   // its table of spare parts (hundreds of rows on a large account) and the selling check took some 150 ms of each draw.
+  let sellMade = null;
   const sellTab = () => {
     const worth = S.tradeWorth(spare, seshatPrices);
     const sellParts = [el('h2', {}, 'What you could sell')];
@@ -415,7 +416,8 @@ function renderSeshat() {
     { id: 'costs', label: 'Costs', count: active.length || null, draw: () => tabsOf.costs },
     { id: 'aside', label: 'Set aside', draw: () => tabsOf.aside },
     { id: 'flows', label: 'Income and spending', draw: () => tabsOf.flows },
-    { id: 'sell', label: 'Selling', count: spare.length || null, draw: sellTab }];
+    // (bug hunt 6) built once for this draw of Seshat: clicking back to it built it again (some 150 ms a click)
+    { id: 'sell', label: 'Selling', count: spare.length || null, draw: () => sellMade || (sellMade = sellTab()) }];
   if (typeof subTabs === 'function') parts.push(subTabs('seshat', list3));
   else for (const t of list3) parts.push(...t.draw());
 

@@ -358,6 +358,13 @@ function Send-PantheonKeptAnswer {
     return $true
 }
 
+function Get-PantheonKeptAnswerGroup {
+    # (bug hunt 6) Which budget a kept answer counts in (Send-PantheonJsonKept): 'places' for a session's places, else ''.
+    param([string]$Name)
+    if ($Name.StartsWith('eelog-places|')) { return 'places' }
+    return ''
+}
+
 function Send-PantheonJsonKept {
     # Sends -Data as Send-PantheonJson does (or -Json, the answer's JSON already made), and keeps what was sent under
     # -Name with -Stamp (at most 24 answers and 12 MB of them: past that all are let go, and made again when next asked
@@ -376,8 +383,20 @@ function Send-PantheonJsonKept {
         if (-not $State.Answers) { $State.Answers = @{} }
         $made = 1; $kept = 0
         if ($State.Answers.ContainsKey($Name)) { $made += [int]$State.Answers[$Name].made; $kept = [int]$State.Answers[$Name].kept }
-        $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name -and $State.Answers[$n].body.Length -le 12MB) { $held += $State.Answers[$n].body.Length } }
-        if ($State.Answers.Count -ge 24 -or ($body.Length -le 12MB -and $held + $body.Length -gt 12MB)) { $State.Answers.Clear() }
+        # (bug hunt 6) A session's places ("Where you played", one answer for each box opened) have a budget of their
+        # own, at most 8 answers and 4 MB, and are not counted in the others': a few boxes opened let every other kept
+        # answer go (the play sessions' and the ledger's too), which were then made again.
+        $group = Get-PantheonKeptAnswerGroup -Name $Name
+        $limit = $(if ($group -eq 'places') { @{ count = 8; bytes = 4MB } } else { @{ count = 24; bytes = 12MB } })
+        $held = [long]0; $heldN = 0
+        foreach ($n in @($State.Answers.Keys)) {
+            if ((Get-PantheonKeptAnswerGroup -Name $n) -ne $group) { continue }
+            $heldN++
+            if ($n -ne $Name -and $State.Answers[$n].body.Length -le $limit.bytes) { $held += $State.Answers[$n].body.Length }
+        }
+        if ($heldN -ge $limit.count -or ($body.Length -le $limit.bytes -and $held + $body.Length -gt $limit.bytes)) {
+            foreach ($n in @($State.Answers.Keys)) { if ((Get-PantheonKeptAnswerGroup -Name $n) -eq $group) { $State.Answers.Remove($n) } }
+        }
         $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0; ms = $madeMs }
     }
     # Made again (its files changed) but the same bytes as the page holds: "not changed".

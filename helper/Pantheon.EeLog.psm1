@@ -3840,10 +3840,15 @@ function Set-PantheonEeSessionSameAs {
     # Notes a session file just written (-Json: its text, as Write-PantheonJsonFile wrote it). Never throws.
     param([string]$Path, [string]$Json)
     try {
+        # (bug hunt 6) The text made into bytes once, and both marks taken from those bytes: the file's of them all, the
+        # rest's of those after its time of reading (the head is plain ASCII, so its letters are its bytes). Before, a
+        # second copy of the text was made, with the head cut off, and then a third as UTF-16 bytes, for each write:
+        # some four times the session's size in memory at every reading.
         $m = [regex]::Match($Json, '^\{"source":"eelog","readAt":-?[0-9]+,')
-        $fileMark = Get-PantheonEeTextBytesMark -Text $Json
-        if (-not $m.Success -or -not $fileMark) { $script:EeSessionLastWrite.Remove($Path); return }
-        $rest = Get-PantheonEeTextMark -Text ('{"source":"eelog","readAt":,' + $Json.Substring($m.Length))
+        if (-not $m.Success) { $script:EeSessionLastWrite.Remove($Path); return }
+        $bytes = $script:EeUtf8.GetBytes($Json)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $fileMark = [Convert]::ToBase64String($sha.ComputeHash($bytes)); $rest = [Convert]::ToBase64String($sha.ComputeHash($bytes, $m.Length, $bytes.Length - $m.Length)) } finally { $sha.Dispose() }
         $last = $script:EeSessionLastWrite[$Path]
         if ($last -and [string]$last.rest -ceq $rest -and [string]$last.file -cne $fileMark) {
             # the earliest file of the run of such writes: the one whose digest was made. (Bug hunt 5) Found before the

@@ -1450,6 +1450,7 @@ let accountInfusionLog = []; // /api/account/file infusions.json: the helper's l
 let accountBaseline = null;   // /api/account/baseline: each value chosen across sources, with provenance
 let accountEeApplied = null;   // (s59, plan 43) what the EE.log readings since the copy changed in the account (PantheonAccount.withEeLog)
 let accountPlay = null;       // /api/eelog: EE.log setting, status and play sessions for the current account
+let accountPlayKey = null;    // (bug hunt 6) the account those sessions are for ('' for all), for their places
 let accountMissions = [];     // /api/missions: the mission ledger (P1), newest first
 let relicReadsKept = [];      // (2026-12-18) /api/relic-reads: the relic reward screens the helper read by itself, newest first
 let lachesisView = { period: 'all', steelPath: '', squad: '', type: '', enemiesOf: '' };
@@ -1486,6 +1487,7 @@ async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
   try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
+  accountPlayKey = metaNow ? metaNow.key : '';
   const missionsFor = metaNow ? metaNow.key + '|' + (accountPlay ? accountPlay.setting + ':' + (accountPlay.reading ? 1 : 0) + ':' + (accountPlay.sessions || []).map(x => x.readAt).join(',') : 'none') : null;
   if (!metaNow) { accountMissions = []; accountMissionsFor = null; }
   else if (missionsFor !== accountMissionsFor || Date.now() - accountMissionsAt > 60000) {
@@ -2060,9 +2062,13 @@ async function playPlacesOf(sess) {
     try { await going.p; } catch (e) { /* asked again below */ }
     return playPlacesOf(sess);
   }
-  const meta = currentAccountMeta(), startedAt = sess.startedAt, readAt = sess.readAt;
+  // (bug hunt 6) asked for the account the sessions shown are for: just after a switch, a redraw still showing the
+  // old account's sessions asked with the new account's key, and got "Couldn't load the places"
+  const known = typeof accountPlayKey !== 'undefined' && accountPlayKey !== null;
+  const meta = known ? null : currentAccountMeta(), key = known ? accountPlayKey : (meta ? meta.key : '');
+  const startedAt = sess.startedAt, readAt = sess.readAt;
   const now = { readAt, p: null };
-  now.p = api('/api/eelog/places?session=' + encodeURIComponent(startedAt) + (meta ? '&key=' + meta.key : '')).then(got => {
+  now.p = api('/api/eelog/places?session=' + encodeURIComponent(startedAt) + (key ? '&key=' + key : '')).then(got => {
     const acts = (got && got.activities) || [];
     playPlacesKept.delete(startedAt); playPlacesKept.set(startedAt, { readAt, acts });
     if (playPlacesKept.size > 12) playPlacesKept.delete(playPlacesKept.keys().next().value);
