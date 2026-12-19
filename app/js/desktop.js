@@ -170,6 +170,8 @@ function deskMake(id, rect) {
   });
   const win = el('section', { class: 'desk-win', 'data-page': id, 'aria-label': deskTitle(id) }, title, body, grip, ...sizers);
   win.addEventListener('pointerdown', () => { if (deskFront() !== id) deskRaise(id); }, true);
+  // (a11y pass) The keyboard reaching a window behind (Tab) brings it forward, as a press does: it was worked hidden.
+  win.addEventListener('focusin', () => { if (deskFront() !== id && desk.wins[id] && desk.wins[id].body.childNodes.length && !desk.wins[id].stale) deskRaise(id); });
   deskDrag(id, title);
   deskSizer(id, grip, 'se');
   title.addEventListener('dblclick', e => { if (!e.target.closest('button')) deskMaxToggle(id); });
@@ -311,7 +313,16 @@ function deskRedrawPages(ids) {
   return drawn;
 }
 
-function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
+function deskMinimise(id) { const had = deskHadFocus(id); desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); deskFocusAfterGone(had); }
+// (a11y pass) A window minimised or closed that had the keyboard's focus hands it to the window now in front (its
+// title bar), or to Start with none left: it fell to the page's start, and the next Tab began from the top.
+function deskHadFocus(id) { const n = desk.wins[id]; return !!(n && document.activeElement && n.win.contains(document.activeElement)); }
+function deskFocusAfterGone(had) {
+  if (!had) return;
+  const f = deskFront(), title = f && desk.wins[f] ? desk.wins[f].win.querySelector('.desk-title') : null;
+  const to = title || document.getElementById('menuButton');
+  if (to) to.focus({ preventScroll: true });
+}
 // Restored from maximised, a window settles on the desktop as it is now (it may have shrunk meanwhile).
 function deskMaxToggle(id) {
   const w = desk.d.windows[id]; w.max = !w.max;
@@ -340,11 +351,13 @@ function deskSettleAll() {
 }
 function deskClose(id) {
   const n = desk.wins[id]; if (!n) return;
+  const had = deskHadFocus(id);
   n.win.remove();
   delete desk.wins[id]; delete desk.d.windows[id];
   desk.d.stack = desk.d.stack.filter(s => s !== id);
   deskAfterGone(id);
   deskSaveSoon();
+  deskFocusAfterGone(had);
 }
 
 // Moving by the title bar (let go at an edge: snapped). The title bar stays on the desktop all the way: never above
@@ -462,8 +475,8 @@ document.addEventListener('click', e => {
 
 // ---- The taskbar ----
 function deskTaskbar() {
-  const bell = el('button', { class: 'desk-tray-btn desk-bell', id: 'deskBell', type: 'button', 'aria-label': 'Notifications', onclick: e => { e.stopPropagation(); deskBellOpen(); } }, '\u{1F514}', el('span', { class: 'desk-count', id: 'deskBellCount', hidden: true }));
-  const clock = el('button', { class: 'desk-tray-btn desk-clock', id: 'deskClock', type: 'button', onclick: e => { e.stopPropagation(); deskCalendarOpen(); } });
+  const bell = el('button', { class: 'desk-tray-btn desk-bell', id: 'deskBell', type: 'button', 'aria-label': 'Notifications', 'aria-haspopup': 'dialog', onclick: e => { e.stopPropagation(); deskBellOpen(); } }, '\u{1F514}', el('span', { class: 'desk-count', id: 'deskBellCount', hidden: true }));
+  const clock = el('button', { class: 'desk-tray-btn desk-clock', id: 'deskClock', type: 'button', 'aria-haspopup': 'dialog', onclick: e => { e.stopPropagation(); deskCalendarOpen(); } });
   return el('div', { class: 'taskbar', role: 'toolbar', 'aria-label': 'Taskbar' },
     el('div', { id: 'deskStartSpot', class: 'desk-start-spot' }),
     el('button', { class: 'desk-todo', id: 'deskToDo', type: 'button', hidden: true, onclick: () => show('kairos') }),
@@ -541,18 +554,35 @@ function deskClockDraw() {
     + '\nDaily reset: ' + PantheonDesktop.clockText(r.day, desk.d.clock24) + '\nWeekly reset: ' + new Date(r.week).toLocaleDateString(undefined, { weekday: 'long' }) + ' ' + PantheonDesktop.clockText(r.week, desk.d.clock24);
 }
 
+// (a11y pass) A pop-up takes the keyboard (its first button) and gives it back to what opened it on Escape; one drawn
+// again in its place (the calendar's month buttons, "Clear all") keeps the button in use; Tab out of it closes it.
 function deskPopOpen(node, anchor) {
+  const old = desk.pop, inOld = old && old.contains(document.activeElement) ? document.activeElement : null;
+  const opener = old ? old._opener : (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+  const using = inOld ? (inOld.getAttribute('aria-label') || inOld.textContent) : null;
   deskPopClose();
   node.classList.add('desk-pop');
+  node._opener = opener;
   document.getElementById('desk').append(node);
   desk.pop = node;
   if (anchor) { const a = anchor.getBoundingClientRect(); node.style.right = Math.max(4, window.innerWidth - a.right) + 'px'; }
   const away = e => { if (!node.contains(e.target)) deskPopClose(); };
-  const esc = e => { if (e.key === 'Escape') deskPopClose(); };
+  const esc = e => { if (e.key === 'Escape') deskPopClose(true); };
+  const out = e => { if (e.relatedTarget && !node.contains(e.relatedTarget) && desk.pop === node) deskPopClose(); };
+  node.addEventListener('focusout', out);
   setTimeout(() => { document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc); }, 0);
-  node._off = () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  node._off = () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); node.removeEventListener('focusout', out); };
+  const again = using ? [...node.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent) === using) : null;
+  const first = again || node.querySelector('button');
+  if (first && (inOld || opener)) first.focus({ preventScroll: true });
 }
-function deskPopClose() { if (desk.pop) { if (desk.pop._off) desk.pop._off(); desk.pop.remove(); desk.pop = null; } }
+function deskPopClose(giveBack) {
+  if (!desk.pop) return;
+  const pop = desk.pop, opener = pop._opener;
+  if (pop._off) pop._off();
+  pop.remove(); desk.pop = null;
+  if (giveBack && opener && opener.isConnected) opener.focus({ preventScroll: true });
+}
 
 function deskCalendarOpen(offset) {
   const now = Date.now(), t = new Date(now), at = new Date(t.getFullYear(), t.getMonth() + (offset || 0), 1);
@@ -588,6 +618,8 @@ function deskNotify(key, text, page) {
 function deskBellCount() {
   const n = desk.notes.filter(x => !x.read).length, c = document.getElementById('deskBellCount');
   if (c) { c.hidden = !n; c.textContent = String(n); }
+  // (a11y pass) the count is in the button's name: its own aria-label hid the number inside it
+  const bell = document.getElementById('deskBell'); if (bell) bell.setAttribute('aria-label', n ? 'Notifications, ' + n + ' new' : 'Notifications');
 }
 function deskBellOpen() {
   for (const n of desk.notes) n.read = true;
@@ -658,6 +690,14 @@ function deskMenu(e, items) {
   m.style.top = Math.min(e.clientY, window.innerHeight - 40 - items.length * 34) + 'px';
   m.style.bottom = 'auto'; m.style.right = 'auto';
   const first = m.querySelector('button'); if (first) first.focus();
+  // (a11y pass) a menu is walked with the arrow keys, Home and End
+  m.addEventListener('keydown', ev => {
+    const all = [...m.querySelectorAll('[role="menuitem"]')], at = all.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[ev.key];
+    if (to === undefined || !all.length) return;
+    ev.preventDefault();
+    all[(to + all.length) % all.length].focus();
+  });
 }
 
 const DESK_WALLPAPERS = { theme: 'The theme\u2019s own', hill: 'Sky and hill', grid: 'Blueprint grid', stars: 'Night sky', none: 'Plain' };

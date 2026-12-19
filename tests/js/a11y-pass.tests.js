@@ -142,4 +142,22 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // The desktop: Tab walked into windows stacked behind the front one (worked hidden), Minimise and Close dropped the
+  // keyboard to the page's start, the calendar and notifications pop-ups never took it nor gave it back on Escape (and
+  // each month button lost it), the right-click menu had no arrow keys, and the bell's own name hid its count.
+  T('the desktop\'s windows, pop-ups, menu and bell work by keyboard and say what they hold', () => {
+    const src = read('/js/desktop.js'), problems = [];
+    const has = (what, s) => { if (src.indexOf(s) < 0) problems.push(what); };
+    has('a window behind is not raised when the keyboard reaches it', "win.addEventListener('focusin', () => { if (deskFront() !== id");
+    has('Minimise does not hand the keyboard on', 'function deskMinimise(id) { const had = deskHadFocus(id);');
+    has('Close does not hand the keyboard on', '  deskSaveSoon();\n  deskFocusAfterGone(had);\n}');
+    has('Escape does not give the keyboard back', "if (e.key === 'Escape') deskPopClose(true);");
+    has('a pop-up drawn again loses the button in use', "const again = using ? [...node.querySelectorAll('button')]");
+    has('Tab out of a pop-up leaves it open', "node.addEventListener('focusout', out);");
+    has('the menu has no arrow keys', "const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[ev.key];");
+    has('the bell does not say its count', "bell.setAttribute('aria-label', n ? 'Notifications, ' + n + ' new' : 'Notifications')");
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
