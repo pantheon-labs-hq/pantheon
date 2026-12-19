@@ -38,7 +38,7 @@ function thothColosseum() {
     el('th', {}, 'Newest recording' + (v.lastAt ? ' (' + formatLocal(v.lastAt) + ')' : ''))));
   v.all.tasks.forEach((t, i) => {
     const last = v.last ? v.last.tasks[i] : null;
-    table.append(el('tr', {}, el('td', { 'aria-description': t.how }, t.current ? el('b', {}, t.title + ' (next)') : t.title), cell(t), last ? cell(last) : el('td', { class: 'dim' }, '—')));
+    table.append(el('tr', {}, el('td', { title: t.how, 'aria-description': t.how }, t.current ? el('b', {}, t.title + ' (next)') : t.title), cell(t), last ? cell(last) : el('td', { class: 'dim' }, '—')));
   });
   parts.push(el('div', { class: 'table-wrap' }, table));
   if (v.noTally) parts.push(el('p', { class: 'dim' }, v.noTally + ' recording' + (v.noTally === 1 ? ' has' : 's have') + ' no counts saved (stopped without Stop, or unreadable) and ' + (v.noTally === 1 ? 'is' : 'are') + ' not counted here; the Trainer\'s own window can still count ' + (v.noTally === 1 ? 'it from its log.' : 'them from their logs.')));

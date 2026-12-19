@@ -44,8 +44,15 @@ function growList(box, items, make, opts) {
     const end = Math.min(items.length, shown + n), batch = document.createDocumentFragment();
     for (let i = shown; i < end; i++) { const node = make(items[i], i); if (node) batch.append(node); }
     shown = end;
+    // (bug hunt 4) "Show more" pressed from the keyboard: the focus goes to the first item it added, not to the page's
+    // start (the button it was on is taken away).
+    const hadFocus = !!more && typeof document !== 'undefined' && document.activeElement === more, first = batch.firstChild;
     if (more) { if (watch) watch.unobserve(more); more.remove(); more = null; }
     box.append(batch);
+    if (hadFocus && first && first.nodeType === 1) {
+      const go = first.matches('a[href],button,input,select,textarea,[tabindex]') ? first : first.querySelector('a[href],button,input,select,textarea,[tabindex]');
+      if (go) go.focus(); else { first.setAttribute('tabindex', '-1'); first.focus(); }
+    }
     if (shown < items.length) {
       const left = items.length - shown;
       more = el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => add(step) }, 'Show more (' + left.toLocaleString() + ' left)');

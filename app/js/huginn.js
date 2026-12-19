@@ -167,7 +167,9 @@ function huginnForYou(r) {
     if (!r.goalsAsked) { r.goalsAsked = true; loadGaneshaGoals().then(() => { r.forYou = null; huginnRedraw(); }); }
   }
   const missions = typeof accountMissions !== 'undefined' && accountMissions ? accountMissions : [];
-  const stamp = (typeof accountLoadedFor !== 'undefined' ? accountLoadedFor : '') + '|' + (typeof ganeshaGoals !== 'undefined' && ganeshaGoals ? ganeshaGoals.length : 'none') + '|' + missions.length;
+  // (bug hunt 4) The drop tables are part of it: without them a resource that both drops and is crafted is listed by
+  // its ingredients (PantheonWatch.wanted), and that list was kept after the tables came.
+  const stamp = (typeof accountLoadedFor !== 'undefined' ? accountLoadedFor : '') + '|' + (typeof ganeshaGoals !== 'undefined' && ganeshaGoals ? ganeshaGoals.length : 'none') + '|' + missions.length + '|' + (typeof dropIndex !== 'undefined' && dropIndex ? 'drops' : 'no drops');
   if (r.forYou && r.forYouFor === stamp) return r.forYou;
   let wanted = [];
   try { wanted = typeof kairosWanted === 'function' ? kairosWanted() : []; } catch (e) { wanted = []; }

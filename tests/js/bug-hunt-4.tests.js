@@ -1,0 +1,361 @@
+// Tests for the fixes of bug hunt 4 (2026-12-19): what was merged on 18 December (Kairos's game screens, the hover
+// box cuts, lazy data, the stage fit, the trail band, page memory, the status speed pass), pressed and read again.
+// Every account, build and page here is made up.
+'use strict';
+
+(function (T0) {
+  const T = (name, fn) => T0('bug hunt 4: ' + name, fn);
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText : ''; };
+  // The page's own scripts, as app/index.html loads them.
+  const pageScripts = () => [...read('/index.html').matchAll(/<script src="\/?(js\/[^"?]+\.js)/g)].map(m => '/' + m[1]);
+
+  // Sets globals for one test and puts them back after, the ones that were not there removed again.
+  const withGlobals = (values, fn) => {
+    const had = {};
+    for (const k of Object.keys(values)) { had[k] = Object.prototype.hasOwnProperty.call(window, k) ? { v: window[k] } : null; window[k] = values[k]; }
+    let tabs = null; try { tabs = localStorage.getItem('pantheon.subtabs'); } catch (e) { /* no storage */ }
+    try { return fn(); } finally {
+      for (const k of Object.keys(had)) { if (had[k]) window[k] = had[k].v; else delete window[k]; }
+      try { if (tabs == null) localStorage.removeItem('pantheon.subtabs'); else localStorage.setItem('pantheon.subtabs', tabs); } catch (e) { /* no storage */ }
+    }
+  };
+
+  // The keys of every object literal written in a source text, each object's keys in order: a key written twice in
+  // one object is the earlier one thrown away without a word. Strings, template literals, comments and regular
+  // expressions are stepped over; an object is a { after ( , = : [ ? or return.
+  function repeatedKeys(s) {
+    const out = [], stack = [];
+    let i = 0, line = 1, prev = '';
+    const keyAt = () => {
+      let j = i; while (/\s/.test(s[j])) j++;
+      const m = /^(?:'([^'\\]*)'|"([^"\\]*)"|([A-Za-z_$][\w$]*))\s*:(?!:)/.exec(s.slice(j, j + 200));
+      return m ? (m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]) : null;
+    };
+    while (i < s.length) {
+      const c = s[i];
+      if (c === '\n') { line++; i++; continue; }
+      if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; continue; }
+      if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); for (let k = i; k < e; k++) if (s[k] === '\n') line++; i = e + 2; continue; }
+      if (c === "'" || c === '"') { i++; while (i < s.length && s[i] !== c) { if (s[i] === '\\') i++; i++; } i++; prev = 's'; continue; }
+      if (c === '`') {
+        i++; let depth = 0;
+        while (i < s.length) { if (s[i] === '\\') { i += 2; continue; } if (s[i] === '\n') line++; if (s[i] === '`' && !depth) break; if (s[i] === '$' && s[i + 1] === '{') { depth++; i += 2; continue; } if (s[i] === '}' && depth) depth--; i++; }
+        i++; prev = 's'; continue;
+      }
+      if (c === '/' && /^([(,=:[!&|?{};]|return|)$/.test(prev)) { i++; let cls = false; while (i < s.length && (s[i] !== '/' || cls)) { if (s[i] === '\\') i++; else if (s[i] === '[') cls = true; else if (s[i] === ']') cls = false; i++; } i++; prev = 'r'; continue; }
+      if (c === '{' || c === '(' || c === '[') {
+        const obj = c === '{' && /^([(,=:[?]|return)$/.test(prev);
+        stack.push({ obj, keys: new Map() }); i++;
+        if (obj) { const k = keyAt(); if (k) stack[stack.length - 1].keys.set(k, line); }
+        prev = c; continue;
+      }
+      if (c === '}' || c === ')' || c === ']') { stack.pop(); i++; prev = c; continue; }
+      if (c === ',') {
+        const top = stack[stack.length - 1]; i++;
+        if (top && top.obj) { const k = keyAt(); if (k) { if (top.keys.has(k)) out.push(line + ': ' + k); else top.keys.set(k, line); } }
+        prev = ','; continue;
+      }
+      if (/\s/.test(c)) { i++; continue; }
+      const w = /^[A-Za-z_$][\w$]*/.exec(s.slice(i, i + 60));
+      if (w) { prev = w[0] === 'return' ? 'return' : 'w'; i += w[0].length; continue; }
+      prev = c; i++;
+    }
+    return out;
+  }
+
+  // BH4-01. The Helminth screen's filled shard slot had its name ("Shard: gives. Remove shard") written over by a
+  // second 'aria-label' key (null for a filled slot) when its hover box was cut: a screen reader heard only "button".
+  T('no object in the page\'s scripts sets the same key twice (the filled Helminth shard slot kept no name)', () => {
+    const made = repeatedKeys("const a = { x: 1, 'aria-label': 'A', y: f({ z: 2 }), 'aria-label': null }; const b = { s: '{ x: 1, x: 2 }', t: `${ { u: 1 }.u }` };");
+    if (made.join() !== '1: aria-label') throw new Error('the reader itself is wrong: ' + made.join());
+    const problems = [];
+    const files = pageScripts().filter(f => f.indexOf('/vendor/') < 0);
+    if (files.length < 40 || files.indexOf('/js/game-helminth.js') < 0) throw new Error('app/index.html lists ' + files.length + ' scripts');
+    for (const f of files) for (const p of repeatedKeys(read(f))) problems.push(f + ':' + p);
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-02. Kairos's minute tick drew the whole page again, the game's screens included: a list being chosen from on
+  // the Helminth screen closed, the keyboard left its button and the screens' particles moved, every minute.
+  T('Kairos\'s minute leaves the game\'s screens as they are, draws the world tabs, and no redraw takes a list being chosen from', () => {
+    const drawn = [], problems = [];
+    const was = kairosWorldAsked;
+    try {
+      kairosWorldAsked = Date.now();
+      withGlobals({ current: 'kairos', kairosRedraw: () => drawn.push('redraw') }, () => {
+        for (const id of ['helminth', 'nightwave', 'refractory', 'archimedea', 'week']) {
+          PantheonBlocks.rememberTab('kairos', id); drawn.length = 0; kairosMinute();
+          const want = id === 'week' ? 1 : 0;
+          if (drawn.length !== want) problems.push(id + ': drawn ' + drawn.length + ' times');
+        }
+      });
+      const main = el('div', { id: 'main', 'data-view': 'kairos' }, el('select', {}, el('option', {}, 'A'), el('option', {}, 'B')));
+      const swapped = [];
+      document.body.append(main);
+      try {
+        withGlobals({ current: 'kairos', swapMain: () => swapped.push(1), renderKairos: () => [] }, () => {
+          main.querySelector('select').focus();
+          kairosRedraw();
+          if (swapped.length) problems.push('drawn again while its list was being chosen from');
+          main.querySelector('select').blur();
+          kairosRedraw();
+          if (swapped.length !== 1) problems.push('not drawn again once nothing was chosen');
+        });
+      } finally { main.remove(); }
+    } finally { kairosWorldAsked = was; }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-03. Every drawing of a game screen made a new stage and watched its size; none was ever let go, so each
+  // redraw left the old stage (pictures, particles) watched and kept.
+  T('a game screen\'s stage taken off the page is no longer watched for its size', () => {
+    const problems = [];
+    for (const [file, watch, seen] of [['/js/game-helminth.js', 'ghFitWatch', 'ghFitSeen'], ['/js/calendar.js', 'calendarFitWatch', 'calendarFitSeen']]) {
+      const src = read(file);
+      const at = src.indexOf('const ' + watch + ' = ');
+      const body = src.slice(at, src.indexOf(': null;', at));
+      if (at < 0 || body.indexOf('isConnected') < 0 || body.indexOf(watch + '.unobserve(box)') < 0 || body.indexOf(seen + '.has(box)') < 0) problems.push(file + ': ' + watch + ' lets no stage go');
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-04. A row under "In Kairos" closed the taskbar's world list but left a world tab's list pinned open, and
+  // with it the whole list, on top of Kairos.
+  T('an "In Kairos" row unpins a world tab\'s list it closes', () => {
+    const drawn = [];
+    return withGlobals({ show: () => {}, current: 'muninn', worldTabsState: { pinned: 'fissures', held: 'fissures' }, worldTabsDraw: () => drawn.push(1) }, () => {
+      const group = el('div', { class: 'desk-world open', id: 'deskWorld' }, el('button', { id: 'deskWorldBtn', 'aria-expanded': 'true' }));
+      document.body.append(group);
+      try {
+        const box = deskWorldScreens(); group.append(box);
+        box.querySelector('button.desk-world-screen[data-screen="nightwave"]').click();
+        if (window.worldTabsState.pinned !== '' || window.worldTabsState.held !== '' || drawn.length !== 1) throw new Error('pinned ' + JSON.stringify(window.worldTabsState) + ', drawn ' + drawn.length);
+        return true;
+      } finally { group.remove(); }
+    });
+  });
+
+  // BH4-05. After the game's screens moved to Kairos, Hermes still sent the player to Muninn for the invigorations
+  // switch, and the assistant was told Kairos held only the world's times (not the Helminth and get_helminth).
+  T('Hermes and the assistant place the Helminth and its invigorations in Kairos', () => {
+    const problems = [], hermes = read('/js/hermes.js'), ceph = read('/js/cephalon.js');
+    const inv = hermes.slice(hermes.indexOf("row(t1, 'Predicted invigorations"), hermes.indexOf('\n', hermes.indexOf("invOn ? 'on'")));
+    if (!inv || /Muninn/.test(inv) || !/Kairos/.test(inv)) problems.push('Hermes: ' + inv.slice(0, 120));
+    const k = ceph.slice(ceph.indexOf("cephalonDescribe('kairos'"), ceph.indexOf('\n', ceph.indexOf("cephalonDescribe('kairos'")));
+    if (!/Helminth/.test(k) || !/get_helminth/.test(k) || !/Nightwave/.test(k)) problems.push('the assistant\'s Kairos: ' + k.slice(0, 120));
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-06. The trail switch said it "needs the two switches around it on"; since the colour and band settings came
+  // between it and "Read the game's screen", the switches around it are those two settings.
+  T('the trail switch names the two switches it needs', () => {
+    const src = read('/js/heimdall.js'), at = src.indexOf("sw('liveTrail'"), line = src.slice(at, src.indexOf('\n', at));
+    if (at < 0 || /around it/.test(line) || line.indexOf('Alerts over the game') < 0 || line.indexOf('Read the game') < 0) throw new Error(line.slice(-160));
+    if (src.indexOf("sw('liveOverlay', 'Alerts over the game'") < 0 || src.indexOf("sw('liveScreen', 'Read the game\\'s screen'") < 0) throw new Error('the switches it names are not called that');
+    return true;
+  });
+
+  // The lazy data's page lists (main.js is not loaded on this page): DATA_NEEDS read from the source.
+  const dataNeedsOf = () => { const src = read('/js/main.js'), at = src.indexOf('const DATA_NEEDS = {'); return new Function('return ' + src.slice(at + 'const DATA_NEEDS = '.length, src.indexOf('\n};', at) + 2))(); };
+
+  // BH4-07. Kairos's Helminth tab (infusions older than the infusion log) and Seshat's purchases (checked against the
+  // inventory) read the account history, but only Muninn, Janus and Heimdall asked for it: opened first, they went
+  // without (older infusions missing, no purchase checked).
+  T('every page that reads the account history asks for it', () => {
+    const needs = dataNeedsOf().history, problems = [];
+    for (const page of ['muninn', 'janus', 'heimdall', 'kairos', 'seshat']) if (needs.indexOf(page) < 0) problems.push(page);
+    // The readers: the Helminth panel (Kairos) and the purchases (Seshat) read accountHistory.
+    const src = read('/js/main.js');
+    const fn = name => { const at = src.indexOf('function ' + name + '('); return src.slice(at, src.indexOf('\nfunction ', at + 10)); };
+    if (fn('helminthPanel').indexOf('accountHistory') < 0 || fn('pricedPurchases').indexOf('accountHistory') < 0) problems.push('(the readers moved: look again at who reads accountHistory)');
+    if (read('/js/kairos.js').indexOf('helminthPanel(') < 0 || read('/js/seshat.js').indexOf('pricedPurchases(') < 0) problems.push('(Kairos or Seshat no longer draws them)');
+    if (problems.length) throw new Error('not asking for the history: ' + problems.join(', '));
+    return true;
+  });
+
+  // BH4-08. The history was keyed on accountLoadedFor, which moves at every mission's end when the game log is read
+  // (its last mission is part of it): the whole history (some 0.5 MB) was read again after each mission, and the pages
+  // showing it drawn twice. It is keyed on the account's reading now.
+  T('the account history is read again for a new reading of the account, not after every mission', () => {
+    const src = read('/js/main.js');
+    const body = src.slice(src.indexOf('async function loadAccountHistory('), src.indexOf('\nfunction historyStamp('));
+    const stampSrc = src.slice(src.indexOf('function historyStamp('), src.indexOf('\n', src.indexOf('function historyStamp(')));
+    const problems = [];
+    if (!/const stamp = historyStamp\(meta\);/.test(body) || !/lazyLoad\('history', stamp,/.test(body) || /stamp = accountLoadedFor/.test(body)) problems.push('loadAccountHistory is not keyed on historyStamp');
+    const historyStamp = new Function(stampSrc + '\nreturn historyStamp;')();
+    const meta = { key: 'madeup', importedAt: 1000, profileAt: 5 };
+    if (historyStamp(meta) !== historyStamp(Object.assign({}, meta, { lastMission: 99 }))) problems.push('a mission changes the key');
+    if (historyStamp(meta) === historyStamp(Object.assign({}, meta, { importedAt: 2000 })) || historyStamp(meta) === historyStamp(Object.assign({}, meta, { profileAt: 6 })) || historyStamp(meta) === historyStamp(Object.assign({}, meta, { key: 'other' }))) problems.push('a new reading or another account keeps the key');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-09. A new game build set the drop tables and DE's drops aside (read again when asked), but only show() asked:
+  // an open Ganesha, Lachesis, Huginn or Mímir drew itself again without them ("Drop tables aren't downloaded yet")
+  // until it was shown again.
+  T('a new game build asks again for the data of every open page', () => {
+    const src = read('/js/main.js'), problems = [];
+    const at = src.indexOf('async function loadCatalogueNow('), body = src.slice(at, src.indexOf('\n}', at));
+    if (!/const hadLazy = !!\(lazyLoads\.drops \|\| lazyLoads\.audit\);\s*dropIndex = null;/.test(body) || !/if \(hadLazy\) setTimeout\(dataNeedsOpen, 0\);/.test(body)) problems.push('loadCatalogueNow does not ask again');
+    const fnAt = src.indexOf('function dataNeedsOpen('), fnSrc = src.slice(fnAt, src.indexOf('\n}', fnAt) + 2);
+    const asked = [];
+    const run = (deskOn, cur) => new Function('deskActive', 'desk', 'current', 'dataNeeds', fnSrc + '\ndataNeedsOpen();')(() => deskOn, { d: { stack: ['ganesha', 'lachesis', 'home'] } }, cur, id => asked.push(id));
+    run(false, 'huginn');
+    if (asked.join() !== 'huginn') problems.push('pages layout asked for ' + asked.join());
+    asked.length = 0; run(true, 'home');
+    if (asked.join() !== 'ganesha,lachesis,home') problems.push('desktop asked for ' + asked.join());
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-10. Huginn's "For you" was worked out once per account, goals and missions; opened before the drop tables
+  // came, it listed the ingredients of resources that also drop (Fieldron's parts), and kept that list after.
+  T('Huginn\'s "For you" is worked out again once the drop tables have come', () => {
+    const src = read('/js/huginn.js'), at = src.indexOf('function huginnForYou('), fnSrc = src.slice(at, src.indexOf('\n}', at) + 2);
+    const calls = [];
+    const env = { account: { made: 'up' }, ganeshaGoals: [], accountMissions: [], accountLoadedFor: 'madeup|1', dropIndex: null };
+    const run = r => new Function('account', 'ganeshaGoals', 'accountMissions', 'accountLoadedFor', 'dropIndex', 'kairosWanted', 'PantheonNews', 'PantheonPlay',
+      fnSrc + '\nreturn huginnForYou(arguments[8]);')(env.account, env.ganeshaGoals, env.accountMissions, env.accountLoadedFor, env.dropIndex,
+      () => { calls.push(env.dropIndex ? 'drops' : 'none'); return []; }, { forAccount: () => ({ list: calls.length }), accountIndex: () => ({}) }, undefined, r);
+    const r = { read: [] };
+    run(r); run(r);
+    env.dropIndex = new Map(); run(r);
+    if (calls.join() !== 'none,drops') throw new Error('worked out: ' + calls.join());
+    return true;
+  });
+
+  // BH4-11. Janus said "No history yet" and Lachesis "Drop tables aren't downloaded yet" while the data was being read,
+  // and kept saying it when the read failed (nothing said it failed, nothing tried again until the page was opened).
+  T('a page says the data is being read, or could not be, instead of "none"', async () => {
+    const src = read('/js/main.js'), problems = [];
+    const block = src.slice(src.indexOf('const lazyLoads = {};'), src.indexOf('\n}', src.indexOf('function lazyState(')) + 2);
+    const arrived = [];
+    const make = new Function('lazyArrived', block + '\nreturn { lazyLoad, lazyState };');
+    const L = make(name => arrived.push(name));
+    if (L.lazyState('history', 'a') !== 'reading') problems.push('not asked yet: ' + L.lazyState('history', 'a'));
+    let reads = 0;
+    await L.lazyLoad('history', 'a', () => { reads++; return Promise.resolve([1]); });
+    if (L.lazyState('history', 'a') !== 'ready' || L.lazyState('history', 'b') !== 'reading') problems.push('after a read: ' + L.lazyState('history', 'a') + ', another account ' + L.lazyState('history', 'b'));
+    await L.lazyLoad('history', 'b', () => { reads++; return Promise.reject(new Error('made-up failure')); }).catch(() => {});
+    if (L.lazyState('history', 'b') !== 'failed' || arrived.join() !== 'history,history') problems.push('after a failed read: ' + L.lazyState('history', 'b') + ', pages told ' + arrived.join());
+    await L.lazyLoad('history', 'b', () => { reads++; return Promise.resolve([]); }).catch(() => {});
+    if (reads !== 2) problems.push('read again at once after failing (' + reads + ' reads)');
+    // The pages use it.
+    const janus = src.slice(src.indexOf('function nornsTabs('), src.indexOf("'No history yet. It starts with your next inventory read.'"));
+    if (!/lazyState\('history', historyNow\(\)\) === 'failed'/.test(janus) || !/Reading your account history/.test(janus)) problems.push('Janus says none while reading');
+    const lach = src.slice(src.indexOf("lazyDeDropsThere() && lazyState('audit') === 'reading'"), src.indexOf("'Drop tables aren\\'t downloaded yet, so rewards"));
+    if (!lach || !/Reading DE\\'s drop tables/.test(lach) || !/Couldn\\'t read DE\\'s drop tables/.test(lach)) problems.push('Lachesis says not downloaded while reading');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-12. "Show more" in Ebisu's and Muninn's long lists, pressed from the keyboard: the button was taken away with
+  // the focus on it, so the focus fell to the page's start and the next Tab began again from the top.
+  T('"Show more" pressed from the keyboard leaves the focus on the first item it added', () => {
+    const box = document.createElement('div'); document.body.append(box);
+    try {
+      const items = Array.from({ length: 130 }, (_, i) => 'made-up item ' + i);
+      growList(box, items, (t, i) => el('div', { class: 'bh4-item', 'data-i': String(i) }, t), { first: 60, step: 60 });
+      const more = box.querySelector('.grow-more');
+      if (!more) throw new Error('no Show more button');
+      more.focus(); more.click();
+      const f = document.activeElement;
+      if (!f || f.getAttribute('data-i') !== '60') throw new Error('focus on ' + (f ? f.tagName + ' ' + (f.getAttribute('data-i') || f.className) : 'nothing'));
+      if (box.querySelectorAll('.bh4-item').length !== 120) throw new Error('drawn ' + box.querySelectorAll('.bh4-item').length);
+      // A click with the focus elsewhere (the list's own scroll) does not move it.
+      const other = document.createElement('button'); document.body.append(other); other.focus();
+      box.querySelector('.grow-more').click();
+      const stayed = document.activeElement === other; other.remove();
+      if (!stayed) throw new Error('the focus moved without the button having it');
+      return true;
+    } finally { box.remove(); }
+  });
+
+  // BH4-13. The hover-box cuts took the hover box from things the page still tells the player to hover: a check's
+  // retake recipe ("Hover a check"), the advanced fight settings ("Hover a label"), a lesson's how-to ("Hover a
+  // lesson") and which abilities carry a frame's tag (the tag list's note). Each has its hover box again.
+  T('what a page tells you to hover has a hover box', () => {
+    const problems = [];
+    const has = (file, re, what) => { if (!re.test(read(file))) problems.push(what); };
+    has('/js/hephaestus.js', /el\('li', \{ title: c\.recipe \? 'To take it again: ' \+ c\.recipe : ''/, 'a check\'s recipe');
+    has('/js/thoth-colosseum.js', /el\('td', \{ title: t\.how,/, 'a lesson\'s how-to');
+    has('/js/main.js', /el\('span', \{ title: x\.abilities\.join\(', '\),/, 'a tag\'s abilities');
+    const h = read('/js/hephaestus.js'), at = h.indexOf('Hover a label for what it does.'), block = h.slice(h.lastIndexOf('enemyList, el(', at), at + 2500);
+    const bare = (block.match(/el\('(?:span|label)', \{ class: 'dim', 'aria-description'/g) || []).length, titled = (block.match(/el\('(?:span|label)', \{ class: 'dim', title: /g) || []).length;
+    if (at < 0 || bare || titled < 10) problems.push('the advanced labels (' + titled + ' with a hover box, ' + bare + ' without)');
+    if (problems.length) throw new Error('no hover box: ' + problems.join(', '));
+    return true;
+  });
+
+  // BH4-14. The hover-box cuts kept an icon's name as the rule, but many icon buttons lost it with their title: the
+  // assistant's close and move marks, the guide's voice button, a mod's rank pips. A button that shows no words now
+  // has its name (aria-label) in its hover box, read fresh each time; one with words of its own still has none.
+  T('a button that shows no words is named by its hover box', () => {
+    const made = [], add = (tag, attrs, text) => { const n = el(tag, attrs, text || ''); document.body.append(n); made.push(n); return n; };
+    const over = n => { n.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); window.pantheonTipFlush(); return infoCard.isOpen() && infoCard.anchor() === n; };
+    try {
+      const problems = [];
+      const close = add('button', { type: 'button', 'aria-label': 'Ask without the made-up card' }, '\u2715');
+      if (!over(close) || close.dataset.tip !== 'Ask without the made-up card') problems.push('a symbol button has no name box');
+      infoCard.hide();
+      const pip = add('button', { type: 'button', 'aria-label': 'Rank 3' });
+      if (!over(pip)) problems.push('an empty button has no name box');
+      infoCard.hide();
+      const mute = add('button', { type: 'button', 'aria-label': 'Mute the made-up voice' }, '\u{1F50A}');
+      over(mute); infoCard.hide(); mute.setAttribute('aria-label', 'Turn the made-up voice on');
+      if (!over(mute) || mute.dataset.tip !== 'Turn the made-up voice on') problems.push('a changed name is not read again: ' + mute.dataset.tip);
+      infoCard.hide();
+      const worded = add('button', { type: 'button', 'aria-label': 'Close the made-up panel' }, 'Close');
+      if (over(worded)) problems.push('a button with words has a box');
+      infoCard.hide();
+      const titled = add('button', { type: 'button', 'aria-label': 'Made-up', title: 'A made-up explanation' }, '\u2699');
+      if (!over(titled) || titled.dataset.tip !== 'A made-up explanation') problems.push('a title gives way to the name: ' + titled.dataset.tip);
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { infoCard.hide(); made.forEach(n => n.remove()); }
+  });
+
+  // BH4-15. "Not counted yet: <names>" under an ability's numbers is a warning; why each is not counted was its hover
+  // box, which the cuts took (the rule keeps a warning's details).
+  T('why a mod is not counted yet is in the warning\'s hover box', () => {
+    const src = read('/js/main.js');
+    if (!/res\.unread\.length \? el\('p', \{ class: 'dim', title: res\.unread\.map\(u => u\.name \+ ': ' \+ u\.text/.test(src)) throw new Error('the reasons have no hover box');
+    return true;
+  });
+
+  // BH4-16. A control's name for assistive tech must hold the words it shows (a voice user says what they see): the
+  // header's "Pantheon" button was named "Home" only, and Hephaestus's "Vehicles" loadout tab "Archwing, Necramech and
+  // K-Drive".
+  T('the header button and the loadout tabs are named with the words they show', () => {
+    const problems = [];
+    const html = read('/index.html'), m = html.match(/<button[^>]*id="brandHome"[^>]*aria-label="([^"]*)"[^>]*>[\s\S]*?<\/svg>([^<]*)<\/button>/);
+    if (!m || m[1].toLowerCase().indexOf(m[2].trim().toLowerCase()) < 0) problems.push('brandHome: ' + (m ? m[1] + ' / ' + m[2] : 'not found'));
+    const src = read('/js/hephaestus-loadout.js'), at = src.indexOf("el('button', { class: 'lo-tab'"), part = src.slice(at, src.indexOf('onclick', at));
+    const name = new Function('t', 'return ' + (part.match(/'aria-label': ([^\n]+),\s*$/) || [, "''"])[1] + ';');
+    for (const t of [{ name: 'Archwing, Necramech and K-Drive', short: 'Vehicles' }, { name: 'Warframe and weapons', short: 'Warframe' }]) {
+      const n = name(t);
+      if (n.toLowerCase().indexOf(t.short.toLowerCase()) !== 0 || n.indexOf(t.name) < 0) problems.push('tab ' + t.short + ': ' + n);
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+
+  // BH4-17. A picture whose tip is the name shown beside it has no tip, but the name was looked for anywhere in the
+  // words beside it: a Lex's picture beside "Lex Prime" (or a Braton's beside "Braton Vandal") lost its name.
+  T('a picture keeps its name when only a longer name is beside it', () => {
+    const made = [];
+    const row = (...words) => { const pic = el('span', { role: 'img' }, ''), r = el('div', {}, pic, ...words); document.body.append(r); made.push(r); return pic; };
+    try {
+      const problems = [];
+      if (tipSaysNothing(row(el('span', {}, 'Made-up Lex Prime'), el('span', {}, 'Rank 30')), 'Made-up Lex')) problems.push('beside a longer name: hidden');
+      if (!tipSaysNothing(row(el('span', {}, 'Made-up Lex'), el('span', {}, 'Rank 30')), 'Made-up Lex')) problems.push('beside its own name: kept');
+      if (!tipSaysNothing(row('Made-up Lex'), 'Made-up Lex')) problems.push('beside its name as plain words: kept');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); }
+  });
+})(window.PantheonTest);

@@ -1213,6 +1213,7 @@ async function loadCatalogueNow(d) {
   const w = await loadWiki();
   catalogue = PantheonGameData.buildCatalogue(files).concat(PantheonDrops.enemyRows(w.enemies));
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
+  const hadLazy = !!(lazyLoads.drops || lazyLoads.audit);
   dropIndex = null; auditIndex = null; communityDrops = null;   // this build's are read when asked (loadDrops, loadAudit)
   catalogueById = new Map(catalogue.map(r => [r.id, r]));
   // (s57) DE's naming learned from the catalogue, for things it does not name yet (PantheonNamer).
@@ -1222,6 +1223,9 @@ async function loadCatalogueNow(d) {
   // (s54) Which abilities the last game update worded differently, worked out quietly for the ability pages' warning.
   if (typeof updateAfterCatalogue === 'function') updateAfterCatalogue().catch(() => { /* the pages go without the warning */ });
   if (typeof deskDataChanged === 'function') deskDataChanged(false);
+  // (bug hunt 4) A new game build while pages that need the drop tables are open: they are asked for again for those
+  // pages (only show() asked, so an open Ganesha, Lachesis or Huginn went on without them until shown again).
+  if (hadLazy) setTimeout(dataNeedsOpen, 0);
   return catalogue;
 }
 
@@ -1234,17 +1238,29 @@ const LAZY_FILES = new Set(['Drops', 'DeDrops']);
 const DATA_NEEDS = {
   drops: ['ganesha', 'kairos', 'seshat', 'omoikane', 'mimir', 'huginn', 'lachesis', 'heimdall'],
   audit: ['lachesis', 'huginn'],
-  history: ['muninn', 'janus', 'heimdall']
+  // (bug hunt 4) Kairos (its Helminth tab: infusions from before the infusion log) and Seshat (the purchases checked
+  // against the inventory) read the history too; opened first, they went without it.
+  history: ['muninn', 'janus', 'heimdall', 'kairos', 'seshat']
 };
 const lazyLoads = {};
+// (bug hunt 4) When a read last failed, by name: the pages say so instead of "none", and it is tried again when a page
+// is opened, not sooner than half a minute after (a redraw opens the page again: no loop of failing reads).
+const lazyFailed = {};
 function lazyLoad(name, stamp, read) {
   const had = lazyLoads[name];
   if (had && had.stamp === stamp) return had.done;
-  const now = { stamp, done: null };
-  now.done = read().then(v => { if (lazyLoads[name] === now) lazyArrived(name); return v; },
-    e => { if (lazyLoads[name] === now) delete lazyLoads[name]; throw e; });
+  if (lazyFailed[name] && Date.now() - lazyFailed[name] < 30000) return Promise.reject(new Error('read a moment ago, and failed'));
+  const now = { stamp, done: null, ok: false };
+  now.done = read().then(v => { now.ok = true; delete lazyFailed[name]; if (lazyLoads[name] === now) lazyArrived(name); return v; },
+    e => { if (lazyLoads[name] === now) { delete lazyLoads[name]; lazyFailed[name] = Date.now(); lazyArrived(name); } throw e; });
   lazyLoads[name] = now;
   return now.done;
+}
+// 'ready' once read (for that stamp, when given), 'failed' when the last read failed, else 'reading' (asked, or about
+// to be by the page).
+function lazyState(name, stamp) {
+  const l = lazyLoads[name];
+  return l && l.ok && (stamp === undefined || l.stamp === stamp) ? 'ready' : lazyFailed[name] ? 'failed' : 'reading';
 }
 function lazyArrived(name) {
   const pages = DATA_NEEDS[name] || [];
@@ -1252,12 +1268,19 @@ function lazyArrived(name) {
   if (typeof deskActive === 'function' && deskActive()) { if (typeof deskRedrawPages === 'function') deskRedrawPages(pages); }
   else if (pages.indexOf(current) >= 0) show(current);
 }
+// What every open page needs: the page in front, or every window of the desktop.
+function dataNeedsOpen() {
+  const ids = typeof deskActive === 'function' && deskActive() && typeof desk !== 'undefined' ? desk.d.stack.slice() : [current];
+  for (const id of ids) if (id) dataNeeds(id);
+}
 function dataNeeds(id) {
   const quiet = p => { if (p) p.catch(() => { /* the page goes without */ }); };
   if (DATA_NEEDS.drops.indexOf(id) >= 0) quiet(loadDrops());
   if (DATA_NEEDS.audit.indexOf(id) >= 0) quiet(loadAudit());
   if (DATA_NEEDS.history.indexOf(id) >= 0) quiet(loadAccountHistory());
 }
+// Whether this build's DE drop tables were downloaded (then auditIndex is read when asked).
+function lazyDeDropsThere() { return !!(dataStatus && dataStatus.files && dataStatus.files.some(x => x.key === 'DeDrops' && x.ok)); }
 async function lazyGameFile(key) {
   if (!(await loadCatalogue())) return undefined;   // no game data yet: asked again when it comes
   const build = catalogueBuild, f = dataStatus && dataStatus.files ? dataStatus.files.find(x => x.key === key && x.ok) : null;
@@ -1287,14 +1310,21 @@ async function loadAudit() {
 }
 let accountHistoryKey = null;   // the account whose history accountHistory holds
 async function loadAccountHistory() {
-  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, stamp = accountLoadedFor;
-  if (!meta || !stamp) return accountHistory;
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (!meta || !accountLoadedFor) return accountHistory;
+  // (bug hunt 4) Read again for a new reading of the account only: a record is written per reading (an import, the
+  // profile). Keyed on accountLoadedFor, which moves at every mission's end with the game log read, the whole history
+  // was read again after each mission and the pages that show it drawn twice.
+  const stamp = historyStamp(meta);
   return lazyLoad('history', stamp, async () => {
     const history = (await api('/api/account/history?key=' + meta.key)).history || [];
-    if (accountLoadedFor === stamp) { accountHistory = history; accountHistoryKey = meta.key; }
+    const now = currentAccountMeta();
+    if (now && historyStamp(now) === stamp) { accountHistory = history; accountHistoryKey = meta.key; }
     return accountHistory;
   });
 }
+function historyStamp(meta) { return meta.key + '|' + meta.importedAt + '|' + (meta.profileAt || 0); }
+function historyNow() { const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null; return meta ? historyStamp(meta) : ''; }
 
 // Patch almanac: every export file compared between the previous and the current game build kept on this PC
 // (PantheonGameData.diffFile), once per pair of builds. Returns { previous, current, files: [[key, diff]], numbers:
@@ -2053,6 +2083,9 @@ function nornsTabs() {
   // the reads an item is in, and the Show buttons leave one kind of change. "Where you played" is a tab of its own.
   const changed = [];
   if (!account) changed.push(el('p', { class: 'dim' }, 'No account yet. Load it in Muninn.'));
+  // (bug hunt 4) While the history is read (or when it could not be), not "no history yet".
+  else if (!accountHistory.length && lazyState('history', historyNow()) === 'failed') changed.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read your account history. It is tried again when you open this page.'));
+  else if (!accountHistory.length && lazyState('history', historyNow()) !== 'ready') changed.push(el('p', { class: 'dim', role: 'status' }, 'Reading your account history…'));
   else if (!accountHistory.length) changed.push(el('p', { class: 'dim' }, 'No history yet. It starts with your next inventory read.'));
   else {
     const itemName = id => { const row = account.arsenal.find(a => a.id === id); return row ? (row.customName || row.name) : null; };
@@ -2658,6 +2691,11 @@ function renderLachesis() {
       + (la.unnamed.length ? ' ' + la.unnamed.length + ' gained item' + (la.unnamed.length === 1 ? ' has' : 's have') + ' no name in the game data and ' + (la.unnamed.length === 1 ? 'is' : 'are') + ' left out.' : '')));
     akids.push(plainDetails('lachesis.audit', 'Details', ...details));
     parts.push(el('section', { class: 'card section' }, ...akids));
+  } else if (lazyDeDropsThere() && lazyState('audit') === 'reading') {
+    // (bug hunt 4) DE's drop tables are there and being read: not "not downloaded yet".
+    parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading DE\'s drop tables to check the rewards…'));
+  } else if (lazyDeDropsThere() && lazyState('audit') === 'failed') {
+    parts.push(el('p', { class: 'dim', role: 'status' }, 'Couldn\'t read DE\'s drop tables, so rewards aren\'t checked. They are read again when you open this page.'));
   } else {
     parts.push(el('p', { class: 'dim' }, 'Drop tables aren\'t downloaded yet, so rewards aren\'t checked. Mímir downloads them with the game data.'));
   }
@@ -2928,7 +2966,7 @@ function frameTagLine(frameName) {
   return el('p', {}, el('strong', {}, 'Tags: '),
     ft.playstyle.length ? 'playstyle (wiki) ' + ft.playstyle.join(', ') : '',
     ft.playstyle.length && ft.abilities.length ? ' · ' : '',
-    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { 'aria-description': x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
+    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { title: x.abilities.join(', '), 'aria-description': x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
 }
 
 // Frames by tag (session s32): every Warframe whose wiki playstyle names the tag or whose abilities carry it.
@@ -3280,7 +3318,7 @@ function renderAbilities(frame) {
       detail.replaceChildren(all.length ? list : el('p', { class: 'dim' }, 'Nothing in this build changes these stats.'),
         el('p', {}, el('strong', {}, 'This build: '), total),
         fr ? el('p', {}, el('strong', {}, 'Health and more: '), frameStatsLine(fr.stats) + (fr.regen.health ? ' · heals ' + fr.regen.health + ' health a second' : '') + (fr.regen.energy ? ' · ' + fr.regen.energy + ' energy a second' : '')) : '',
-        res.unread.length ? el('p', { class: 'dim', 'aria-description': res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
+        res.unread.length ? el('p', { class: 'dim', title: res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
         unknown ? el('p', { class: 'dim' }, unknown + (unknown === 1 ? ' mod or arcane in this build is' : ' mods or arcanes in this build are') + ' too new for Pantheon\'s game data. Update it at the top of Mímir.') : '',
         plainDetails('mimir.build', 'How we worked it out',
           el('p', { class: 'dim' }, 'Mods and arcanes are read from Digital Extremes\' own text. Archon shards: Crimson +10% (Tauforged +15%) Strength or Duration. An invigoration adds +200% Strength, +100% Duration or Range (offense), or +75% Efficiency (utility) (WARFRAME Wiki). Frame passives and other abilities\' buffs are not counted.'),

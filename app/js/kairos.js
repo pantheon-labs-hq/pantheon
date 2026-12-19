@@ -38,7 +38,10 @@ async function loadKairosState() {
 function kairosRedraw() {
   if (typeof current === 'undefined' || current !== 'kairos') return;
   const main = document.getElementById('main');
-  if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox' && main.dataset.view === 'kairos') return;
+  // (bug hunt 4) Not while something is being typed or chosen: a text box, or a list open on the game screens (the
+  // Helminth feed's sort, the Archon Shards Warframe).
+  const a = document.activeElement;
+  if (main.contains(a) && main.dataset.view === 'kairos' && ((a.tagName === 'INPUT' && a.type !== 'checkbox') || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA')) return;
   swapMain(main, renderKairos(), 'kairos');
 }
 // (2026-12-18, the owner: "Under the Muninn page, Nightwave, Dark Refractory, Archimedea, and Helminth need to be put
@@ -309,10 +312,17 @@ function kairosDuviriCave(now) {
 // as Pantheon ran, closed window or not. Made out here it holds nothing of a drawing.
 function kairosStartTimer() {
   if (kairosTimer) return;
-  kairosTimer = setInterval(() => {
-    if (typeof current === 'undefined' || current !== 'kairos') return;
-    if (Date.now() - kairosWorldAsked > 20 * 60000) loadKairosWorld().then(kairosRedraw); else kairosRedraw();
-  }, 60000);
+  kairosTimer = setInterval(kairosMinute, 60000);
+}
+// (bug hunt 4) The minute's redraw is for the times on the world tabs. The game's screens (KAIROS_SCREENS) show the
+// week's and the account's state and are drawn again when that is read again, not every minute: drawn every minute
+// they closed a list being chosen from, took the keyboard off a button and moved the screens' drifting particles.
+function kairosMinute() {
+  if (typeof current === 'undefined' || current !== 'kairos') return;
+  const tab = typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberedTab ? PantheonBlocks.rememberedTab('kairos') : '';
+  const onScreen = KAIROS_SCREENS.some(s => s.id === tab);
+  if (Date.now() - kairosWorldAsked > 20 * 60000) loadKairosWorld().then(kairosRedraw);
+  else if (!onScreen) kairosRedraw();
 }
 
 function renderKairos() {
