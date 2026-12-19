@@ -614,9 +614,13 @@ function ebisuValenceBadge(v) {
 // One ware as a tile: the symbols down its side, its picture with badges, name, price with the currencies'
 // pictures, what you have of it in the corner, and its wiki page.
 function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
-  const w = t.ware, S = PantheonShops, tip = [w.name];
+  // (2026-12-18, labels audit: the tip ran "?Critical Precision20 Nightwave Creds+ List" together.) The tile is named
+  // by the ware alone (aria-label), which the hover card shows as its heading, so the tip starts at the price; a name
+  // too long for that heading (over 48 letters) stays in the tip. Every line ends as a sentence, so the card's run of
+  // text keeps its breaks.
+  const w = t.ware, S = PantheonShops, tip = String(w.name).length > 48 ? [String(w.name)] : [];
   const fmt = ebisuNumber;
-  if (t.prices.options.length) tip.push(S.priceText(t.prices));
+  if (t.prices.options.length) tip.push('Price: ' + S.priceText(t.prices));
   else if (w.extra) tip.push(String(w.extra));
   if (w.rank != null) tip.push('Needs rank ' + w.rank + (w.rankTitle ? ': ' + w.rankTitle : ''));
   if (where) tip.push(where); else if (w.vendor) tip.push('Sold by ' + w.vendor);
@@ -675,7 +679,7 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
   // or rotating stock the game does not publish.
   const cls = 'ware-tile' + (t.owned ? ' ware-have' : t.productOwned ? ' ware-prod' : '') + (t.locked || t.state === 'out' ? ' ware-faded' : t.state === 'unknown' ? ' ware-unknown' : '') + (t.locked ? ' ware-locked' : '');
   if (onOpen) tip.push('Click to open its shop at it.');
-  const node = el('div', { class: cls, title: tip.join('\n'), tabindex: '0', 'data-ware-key': PantheonShops.wareKey(tag, w) },
+  const node = el('div', { class: cls, role: 'group', 'aria-label': String(w.name), title: tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n'), tabindex: '0', 'data-ware-key': PantheonShops.wareKey(tag, w) },
     el('div', { class: 'ware-icons' }, ...icons), pic,
     el('div', { class: 'ware-text' }, el('div', { class: 'ware-name' }, String(w.name)), price, t.valence ? ebisuValenceBadge(t.valence) : null, where ? el('div', { class: 'dim ware-where' }, where) : null,
       el('div', { class: 'ware-marks' }, listBtn)),
