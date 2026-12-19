@@ -378,7 +378,7 @@ function sfSpiral(m, prefs, now, redraw) {
   if (!strip) {
     scene.append(el('div', { class: 'sf-runs', role: 'radiogroup', 'aria-label': 'After how many runs' }, el('span', { class: 'sf-toggle-label' }, 'AFTER RUNS'),
       ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => { const h = runHits(k); return el('button', { class: 'sf-med' + (k === runs ? ' on' : '') + (h.length ? ' hit' : '') + (seenRuns.has(k) ? ' seen' : ''), type: 'button', role: 'radio', 'aria-checked': String(k === runs),
-        title: (h.length ? h.map(i => i.name).join(', ') : (k ? 'After ' + k + ' successful runs' : 'The first roll')) + (seenRuns.has(k) ? ' (seen in the game)' : ''), onclick: () => pick(k) }, String(k)); })));
+        'aria-description': (h.length ? h.map(i => i.name).join(', ') : (k ? 'After ' + k + ' successful runs' : 'The first roll')) + (seenRuns.has(k) ? ' (seen in the game)' : ''), onclick: () => pick(k) }, String(k)); })));
   } else {
     scene.append(el('div', { class: 'sf-strip' }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => {
       const sk = seenRuns.get(k), r = sk && sk.picks.length ? m.C.describeRoll(m.C.seenRoll(sk.picks), m.ctx) : sfRoll(m, s, k), hs = new Set(runHits(k).map(i => i.name));

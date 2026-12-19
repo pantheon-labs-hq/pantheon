@@ -45,7 +45,7 @@ function foundryCard(c) {
         el('span', { class: 'gsf-build-bar' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })),
         c.state === 'building' ? el('span', { class: 'gsf-build-x', 'aria-hidden': 'true' }, '✕') : null,
         el('span', { class: 'gsf-build-pct' }, Math.floor(share * 100) + '%'))
-        : el('div', { class: 'gsf-needs' }, ...c.needs.map(n => el('div', { class: 'gsf-need' + (n.ok ? ' ok' : ''), title: n.name },
+        : el('div', { class: 'gsf-needs' }, ...c.needs.map(n => el('div', { class: 'gsf-need' + (n.ok ? ' ok' : '') },
           gameScreenPic(n.id, 's', n.name),
           el('span', { class: 'gsf-need-text' }, el('span', { class: 'gsf-need-name' }, n.name), el('span', {}, n.have.toLocaleString() + '/' + n.need.toLocaleString() + (n.ok ? ' ✓' : ''))))))),
     el('div', { class: 'gsf-bar' },

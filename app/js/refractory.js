@@ -322,7 +322,7 @@ function drCard(sp, chosen, t, L, redraw) {
     ghPos(drSvg(drEndStar(), 'dr-end-sw'), DR_CARD_X - 128, ry + 243, 48, 48), ghPos(drSvg(drEndStar(), 'dr-end-sw'), DR_CARD_X + 443, ry + 243, 48, 48),
     ghPos(el('button', { class: 'dr-descend', type: 'button', 'aria-description': 'Pantheon does not play: DESCEND is the game\'s.', 'aria-disabled': 'true' },
       drSvg(drJetSvg(), 'dr-jet dr-jet-l'), drSvg(drJetSvg(), 'dr-jet dr-jet-r'), drSvg(drEndStar(), 'dr-end dr-end-l'), drSvg(drEndStar(), 'dr-end dr-end-r'), 'DESCEND'), DR_CARD_X - 20, ry + 315, 403, 60),
-    ghPos(el('div', { class: 'dr-reset', title: (s.steel ? 'Steel Path' : 'Normal') + ': enemies ' + t.levels + '. ' + (t.claimed ? 'Claimed this week up to Infernum ' + t.claimed + '.' : 'Nothing claimed this week.')
+    ghPos(el('div', { class: 'dr-reset', 'aria-description': (s.steel ? 'Steel Path' : 'Normal') + ': enemies ' + t.levels + '. ' + (t.claimed ? 'Claimed this week up to Infernum ' + t.claimed + '.' : 'Nothing claimed this week.')
       + (t.boons.length ? ' Boons picked: ' + t.boons.map(b => b.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).join(', ') + '.' : '') }, 'REWARDS RESET IN: ', el('span', { class: 'dr-clock', 'aria-hidden': 'true' }), t.to ? drLeft(t.to - Date.now()) : '—'), DR_CARD_X - 40, ry + 400, 443),
     ghPos(el('div', { class: 'dr-respawn' }, el('span', { class: 'dr-respawn-ico', 'aria-hidden': 'true' }), 'Respawns'), DR_CARD_X - 40, ry + 444, 443));
   return out;
@@ -343,7 +343,7 @@ function drLoadout() {
   const byId = new Map((account.arsenal || []).map(a => [String(a.id || '').toLowerCase(), a]));
   const ids = p ? [p.items.frame, p.items.primary, p.items.secondary, p.items.melee, p.more && p.more.items.companion, p.items.archgun].filter(Boolean) : [];
   const col = el('div', { class: 'dr-loadout', 'aria-label': p ? 'Your loadout: ' + (p.name || 'active') : 'No active loadout read' });
-  for (const id of ids) { const a = byId.get(String(id).toLowerCase()); if (a) col.append(el('span', { class: 'dr-slot', title: a.name || '' }, gameScreenPic(a.picture || a.type, 'm', a.name || ''))); }
+  for (const id of ids) { const a = byId.get(String(id).toLowerCase()); if (a) col.append(el('span', { class: 'dr-slot' }, gameScreenPic(a.picture || a.type, 'm', a.name || ''))); }
   return ghPos(col, 40, 98, 62);
 }
 

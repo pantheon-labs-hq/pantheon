@@ -143,7 +143,7 @@ function focusTreeScreen(school, opts) {
     const tip = name + (w ? ': ' + words(w) : '') + (w && held >= 0 ? ' (rank ' + (held + 1) + ' of ' + ranks + (w.universal ? ', made universal' : '') + ')' : got.account ? ' (not unlocked)' : '')
       + (aim > held ? ' Planned: rank ' + (aim + 1) + '.' : '') + (planned && planned.unbind.includes(name) && !(w && w.universal) ? ' Planned: made universal.' : '');
     const node = el('button', { type: 'button', class: 'ft-node' + (big ? ' ft-tauron' : '') + (wb ? ' ft-waybound' : '') + (got.account ? (held < 0 ? ' ft-locked' : ' ft-unlocked') : '') + (w && w.universal ? ' ft-universal' : '') + (aim > held ? ' ft-planned' : ''),
-      style: 'left:' + (x / T.w * 100).toFixed(2) + '%;top:' + (y / T.h * 100).toFixed(2) + '%', title: tip, 'aria-label': tip, 'data-way': name, onclick: () => show(name) },
+      style: 'left:' + (x / T.w * 100).toFixed(2) + '%;top:' + (y / T.h * 100).toFixed(2) + '%', 'aria-label': tip, 'data-way': name, onclick: () => show(name) },
       focusIcon(name), marks, el('span', { class: 'ft-name' }, name));
     return node;
   });

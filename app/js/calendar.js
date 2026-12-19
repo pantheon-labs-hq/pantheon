@@ -193,7 +193,7 @@ function calendarPanel(c, day) {
   return box;
 }
 function calendarOverrideCard(o) {
-  return el('div', { class: 'pom-raised cal-ov' + (o.taken ? ' taken' : ''), title: o.effect + (o.taken ? ' (taken this year)' : '') },
+  return el('div', { class: 'pom-raised cal-ov' + (o.taken ? ' taken' : ''), 'aria-description': o.effect + (o.taken ? ' (taken this year)' : '') },
     calendarPortrait(o.member, 'cal-ov-pic pom-sunken-pic'), el('span', { class: 'cal-ov-bar' }),
     el('div', { class: 'cal-ov-text' }, el('b', {}, o.member || 'Hex'), el('span', { class: 'cal-ov-name' }, o.name, calendarImg('icon-override-card'))));
 }

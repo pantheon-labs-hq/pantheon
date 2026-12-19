@@ -380,7 +380,7 @@ function ghInfuse(stage, redraw) {
     const own = account.arsenal.find(a => a.group === 'Warframes' && a.name === n);
     let id = own ? own.picture || own.type : null;
     if (!id && typeof catalogueById !== 'undefined' && catalogueById) for (const [k, r] of catalogueById) if (r && r.category === 'Warframe' && r.name === n) { id = k; break; }
-    stage.append(ghPos(el('div', { class: 'gh-invig', tabindex: '0', title: 'Invigoration for ' + n + ' · lasts for 7 days' }, ghSvg(ghDiamondSvg(), 'gh-diamond'),
+    stage.append(ghPos(el('div', { class: 'gh-invig', tabindex: '0', 'aria-description': 'Invigoration for ' + n + ' · lasts for 7 days' }, ghSvg(ghDiamondSvg(), 'gh-diamond'),
       id ? gameScreenPic(id, 'l', n) : el('span', { class: 'gh-invig-name' }, n)), X + 80 + i * 163, 712, 140, 180));
   });
   const applied = Math.max(0, Math.min(10, Number(h.invigorationsApplied) || 0));

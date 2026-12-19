@@ -2306,7 +2306,7 @@ function renderHephaestus() {
     frameActive.hidden = !p || p.always || typedIn; frameAmount.hidden = !typedIn; frameAmountNote.hidden = !typedIn;
     if (!p || p.always) { forge.framePassiveActive = 0; return; }
     forge.framePassiveActive = Math.max(0, Math.min(p.most || 1, forge.framePassiveActive || 0));
-    if (typedIn) { frameAmount.max = String(p.most); frameAmount.value = String(forge.framePassiveActive); frameAmount.title = '0 = not counted'; frameAmountNote.textContent = p.what + ' (0 to ' + p.most + ')'; return; }
+    if (typedIn) { frameAmount.max = String(p.most); frameAmount.value = String(forge.framePassiveActive); frameAmount.setAttribute('aria-description', '0 = not counted'); frameAmountNote.textContent = p.what + ' (0 to ' + p.most + ')'; return; }
     frameActive.replaceChildren(...Array.from({ length: (p.most || 1) + 1 }, (_, n) => el('option', { value: String(n) }, n === 0 ? 'not counted (' + p.what + ')' : (p.most > 1 ? n + ' ' + p.what : 'counted: ' + p.what))));
     frameActive.value = String(forge.framePassiveActive);
   };

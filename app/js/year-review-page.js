@@ -182,7 +182,7 @@ function renderYearReview() {
       body = el('div', { class: 'yr-grid no-names' }, ...r.gear.map(g => { const w = (g.timeMs || g.missions) / top; return el('div', { class: 'yr-grid-item', title: g.name + ': ' + yearPct(g.share) + ', ' + g.missions + ' missions' }, yearPic(g.itemId, w > 0.4 ? 'l' : w > 0.1 ? 'm' : 's', g.name), el('span', { class: 'yr-tag' }, yearPct(g.share)), g.isNew ? el('span', { class: 'yr-new' }, 'new') : null); }));
     } else {
       body = el('div', { class: 'yr-timeline no-names' }, ...r.timeline.map(m => el('div', { class: 'yr-month' }, el('h3', {}, m.label),
-        el('div', { class: 'yr-month-row' }, ...m.frames.slice(0, 8).map(f => el('div', { class: 'yr-month-item', title: f.name }, yearPic(f.itemId, 'm', f.name), el('span', { class: 'yr-tag' }, yearPct(f.share)), f.isNew ? el('span', { class: 'yr-new' }, 'new this year') : null))))));
+        el('div', { class: 'yr-month-row' }, ...m.frames.slice(0, 8).map(f => el('div', { class: 'yr-month-item' }, yearPic(f.itemId, 'm', f.name), el('span', { class: 'yr-tag' }, yearPct(f.share)), f.isNew ? el('span', { class: 'yr-new' }, 'new this year') : null))))));
     }
     out.push(el('section', { class: 'section' }, el('h2', {}, 'Everything you played with'), el('p', { class: 'dim' }, yearView.view === 'grid' ? 'Every Warframe and weapon used, larger the more you used it.' : 'Each month\'s Warframes, with their share of that month\'s mission time.'), tabs, body));
   }
