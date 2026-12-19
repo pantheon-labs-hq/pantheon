@@ -1195,7 +1195,9 @@ function ebisuListTab(rep) {
       : 'Nothing right now: every ware you could pay for is one you already have, is locked behind a rank, or is not on sale.'),
     // (2026-12-19, page speed) Drawn 60 at a time as it is scrolled (growList, dom.js), every one reachable; before, the
     // first 300 at once (some 6,400 elements and 330 pictures on a large account).
-    growList(el('div', { class: 'ware-grid' }), can, c => el('div', { class: 'ware-hideable' }, ebisuWareTile(c.tile, c.tag, c.row, ctx, c.shop + (c.tile.ware.vendor ? ' \u00b7 ' + c.tile.ware.vendor : '')), hide(c)))));
+    growList(el('div', { class: 'ware-grid' }), can, c => el('div', { class: 'ware-hideable' }, ebisuWareTile(c.tile, c.tag, c.row, ctx, c.shop + (c.tile.ware.vendor ? ' \u00b7 ' + c.tile.ware.vendor : '')), hide(c)),
+      // (bug hunt 5) as many as were shown before a redraw (a ware hidden, the stock or the news come)
+      { keep: 'ebisu-can' })));
   return parts;
 }
 
