@@ -123,6 +123,7 @@
     { name: 'Own window', tab: 'window', section: 'Window', words: 'window app browser' },
     { name: 'Keep running when closed', tab: 'window', section: 'Window', words: 'tray background close keep running' },
     { name: 'Text size', tab: 'window', section: 'Window', words: 'font zoom bigger smaller text size' },
+    { name: 'Game files', tab: 'data', section: 'Game files', words: 'ee.log eelog game log alecaframe lastdata inventory file folder path choose find not found' },
     { name: 'Things to keep', tab: 'data', section: 'Things to keep', words: 'keep protect guard do not sell' },
     { name: 'WARFRAME Wiki reading', tab: 'data', section: 'WARFRAME Wiki', words: 'wiki read tables' },
     { name: 'Trade prices', tab: 'data', section: 'Trade prices', words: 'market prices platinum warframe market' },

@@ -235,18 +235,20 @@ function renderSettings() {
     // (Plan 54) The layout (Desktop or Pages) and the desktop's own settings.
     { id: 'desktop', label: 'Desktop', draw: () => typeof renderDesktopSettings === 'function' ? renderDesktopSettings() : [] },
     { id: 'window', label: 'Window', draw: () => [renderOwnWindow()] },
-    { id: 'data', label: 'Data and sites', draw: () => [renderKeepRules(), renderWikiData(), renderOutsideSites(), renderDeCheckSettings()] },
+    { id: 'data', label: 'Data and sites', draw: () => [renderGameFiles(), renderKeepRules(), renderWikiData(), renderOutsideSites(), renderDeCheckSettings()] },
     { id: 'updates', label: 'Warframe updates', draw: () => [renderGameUpdater()] },
     { id: 'ai', label: 'Local AI', draw: () => [renderCephalon()] },
     // (s57, the owner: "Settings gets a new 'Update' tab") Pantheon's own updates (app/js/appupdate.js).
     { id: 'update', label: 'Update', draw: () => [typeof renderAppUpdate === 'function' ? renderAppUpdate() : el('p', { class: 'dim' }, 'Updates are not loaded.')] },
     { id: 'about', label: 'About', draw: () => [renderAbout()] }];
   // Every switch at a glance: a tile each, on or off, that opens its tab and goes to its section.
+  if (gameLogFiles === null) loadGameFiles();   // (plan 62) for the Game files tile
   const theme = THEMES.find(t => t.id === userSettings.theme), motion = MOTION.find(m => m.id === userSettings.motion);
   const tiles = [
     ['Theme', theme ? theme.name : '—', null, 'look', 'Theme'], ['Background motion', motion ? motion.name : '—', null, 'look', 'Background motion'], ['Re-created game screens', userSettings.gameLook === 'theme' ? 'In this theme' : 'As in the game', null, 'look', 'Re-created game screens'],
     ['Performance', [userSettings.fxRate === '30' ? '30 a second' : userSettings.fxRate === '15' ? '15 a second' : 'Smooth', userSettings.fxPause === 'on' ? 'pause' : null, userSettings.stageScale === 'transform' ? 'lighter scaling' : null].filter(Boolean).join(', '), null, 'look', 'Performance'],
     ['Own window', null, userSettings.ownWindow === 'on', 'window', 'Window'], ['Keep running when closed', null, userSettings.keepRunning === 'on', 'window', 'Window'],
+    ['Game files', gameFileTile(), null, 'data', 'Game files'],
     ['Things to keep', String(typeof PantheonGuard !== 'undefined' && PantheonGuard.keepList ? PantheonGuard.keepList(userSettings.keep).length : 0), null, 'data', 'Things to keep'],
     ['WARFRAME Wiki reading', null, userSettings.wikiData !== 'off', 'data', 'WARFRAME Wiki'], ['Trade prices', null, userSettings.marketPrices !== 'off', 'data', 'Trade prices'],
     ['Warframe updates', null, userSettings.gameUpdater === 'on', 'updates', 'Warframe updates'], ['Local AI', null, userSettings.cephalon === 'on', 'ai', 'Local AI (Cephalon Metis)'],
@@ -465,6 +467,69 @@ function renderDeCheckSettings() {
       'Nothing is sent but the account\'s id, as for the profile button. Off: the profile is read only when you ask.']),
     onOff('deFill', 'Use DE\'s values where Pantheon has none or an older one', [
       'Where DE\'s reading is newer than Pantheon\'s copy, or Pantheon has no value, DE\'s is used across Pantheon. Values the two disagree on for another reason are never changed, only reported.']));
+}
+// (2026-12-18, plan 62, the owner: "One thing I want to work is Pantheon able to work on other peoples' computer setups.
+// like, connect to alecaframe and find the EE.log for the game properly") Settings > Data and sites > Game files: where
+// the game's log and AlecaFrame's file are read from (found by the helper, or chosen here), what to do when one is
+// missing, a Choose file button (Windows' own Open window, shown by the helper), a path box, and Look again.
+let gameLogFiles = null;            // /api/gamefiles; null = not asked yet, false = failed
+let gameFilesPoll = null, gameFilesAsking = false;
+async function loadGameFiles(path, body) {
+  if (!path && gameFilesAsking) return;
+  gameFilesAsking = true;
+  try {
+    if (!path) gameLogFiles = await api('/api/gamefiles');
+    else {
+      const answer = await fetch(path, { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+      const value = await answer.json().catch(() => ({}));
+      if (!answer.ok && answer.status !== 202) { gameLogFiles = Object.assign({}, gameLogFiles || {}, { note: { kind: body && body.kind, ok: false, text: value.error || 'That did not work.' } }); }
+      else gameLogFiles = value;
+    }
+  } catch (e) { gameLogFiles = false; }
+  gameFilesAsking = false;
+  clearTimeout(gameFilesPoll);
+  // While Windows' Open window is showing, its answer is asked for once a second.
+  if (gameLogFiles && gameLogFiles.picking) gameFilesPoll = setTimeout(() => loadGameFiles(), 1000);
+  if (current === 'settings') show('settings');
+}
+const GAME_FILE_STATE = { ok: 'Found', missing: 'Not found', empty: 'Found, still empty', locked: 'Found, but in use', stale: 'Found, but old', large: 'Found, very large' };
+function gameFileTile() {
+  // The at-a-glance tile: both found, or which one is not.
+  if (!gameLogFiles) return '…';
+  const off = ['eelog', 'aleca'].filter(k => gameLogFiles[k] && gameLogFiles[k].state === 'missing').map(k => gameLogFiles[k].file);
+  return off.length ? off.join(' and ') + ' not found' : 'Both found';
+}
+function renderGameFiles() {
+  if (gameLogFiles === null) { loadGameFiles(); return el('section', { class: 'section' }, el('h2', {}, 'Game files'), el('p', { class: 'dim' }, 'Looking…')); }
+  if (gameLogFiles === false) return el('section', { class: 'section' }, el('h2', {}, 'Game files'), el('p', { class: 'dim' }, 'Pantheon\'s helper did not answer. ', el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { gameLogFiles = null; show('settings'); } }, 'Try again')));
+  const rows = [['eelog', 'The game\'s log', 'Used for mission tracking, the live companion and Warframe updates.'], ['aleca', 'AlecaFrame\'s inventory file', 'Used to load your account into Muninn.']];
+  const card = ([kind, title, use]) => {
+    const f = gameLogFiles[kind];
+    if (!f) return null;
+    const found = f.state !== 'missing';
+    const where = f.how === 'override' ? 'Set for this run (a test switch): ' : f.how === 'chosen' ? 'You chose: ' : found ? 'Found at: ' : 'Not found. Pantheon looks at: ';
+    const note = gameLogFiles.note && gameLogFiles.note.kind === kind ? gameLogFiles.note : null;
+    const pathBox = el('input', { class: 'field', type: 'text', spellcheck: 'false', autocomplete: 'off', maxlength: '400', placeholder: 'Or paste the path of ' + f.file, 'aria-label': 'Path of ' + f.file });
+    const usePath = () => { if (pathBox.value.trim()) loadGameFiles('/api/gamefiles/choose', { kind, path: pathBox.value.trim() }); };
+    pathBox.addEventListener('keydown', e => { if (e.key === 'Enter') usePath(); });
+    const picking = gameLogFiles.picking === kind;
+    return el('div', { class: 'setting-row gf-row', 'data-gamefile': kind },
+      el('h3', {}, title + ' ', el('span', { class: 'th-pill ' + (f.state === 'ok' ? 'th-fine' : found ? 'th-warn' : 'nr-out') }, GAME_FILE_STATE[f.state] || f.state)),
+      el('p', { class: 'dim' }, use),
+      el('p', {}, where, el('code', { class: 'gf-path' }, f.shown || f.file),
+        found && f.modifiedAt ? el('span', { class: 'dim' }, ' · last written ' + formatLocal(f.modifiedAt)) : null),
+      f.help ? el('p', { class: 'gf-help', role: 'note' }, f.help) : null,
+      el('div', { class: 'row-actions' },
+        el('button', { class: 'btn btn-secondary', type: 'button', disabled: gameLogFiles.picking ? '' : null, onclick: () => loadGameFiles('/api/gamefiles/choose', { kind }) }, picking ? 'Choose in the window that opened…' : 'Choose file'),
+        f.how === 'chosen' ? el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => loadGameFiles('/api/gamefiles/forget', { kind }) }, 'Let Pantheon find it') : null,
+        pathBox, el('button', { class: 'btn btn-quiet', type: 'button', onclick: usePath }, 'Use this path')),
+      note ? el('p', { class: note.ok ? 'dim' : 'gf-problem', role: 'status' }, note.text) : null);
+  };
+  return el('section', { class: 'section' }, el('h2', {}, 'Game files'),
+    el('p', { class: 'dim' }, 'Where Pantheon reads the game\'s log and AlecaFrame\'s file. Pantheon finds them by itself on most PCs, and looks again every minute. It only reads them and never changes them. Your choice is saved in Pantheon\'s settings on this PC.'),
+    ...rows.map(card).filter(Boolean),
+    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => loadGameFiles('/api/gamefiles/check', {}) }, 'Look again'),
+      gameLogFiles.checkedAt ? el('span', { class: 'dim' }, 'Last looked ' + formatLocal(gameLogFiles.checkedAt)) : null));
 }
 // Settings > Things to keep (s52; the owner: keep-rules are the player's to set). Names of Warframes, weapons or mods
 // Pantheon must never call safe to use up or sell: a step that would use one up gets a warning (today: subsuming a
@@ -1385,7 +1450,7 @@ function accountBar() {
   const status = el('p', { class: 'dim' });
   const aleca = s.alecaframe || {};
   const job = s.job;
-  let line = aleca.setting === 'off' ? 'Reading AlecaFrame is off.' : (aleca.found ? 'Pantheon reads AlecaFrame\'s inventory file whenever it changes.' : 'AlecaFrame\'s inventory file isn\'t on this PC yet. Start AlecaFrame and the game once.');
+  let line = aleca.setting === 'off' ? 'Reading AlecaFrame is off.' : (aleca.found ? 'Pantheon reads AlecaFrame\'s inventory file whenever it changes.' : 'AlecaFrame\'s inventory file isn\'t on this PC yet. Start AlecaFrame and the game once, or choose the file in Settings, Data and sites.');
   if (job && job.state === 'running') line += ' Reading now…';
   const last = aleca.lastResult || (job && job.result);
   if (last && last.ok === false) { line += ' The last read didn\'t work.'; status.title = 'Details: ' + last.problem; }
@@ -1467,7 +1532,7 @@ function accountBar() {
   // only in the hover.
   const play = accountPlay || {};
   const eeOn = play.setting === 'on';
-  let eeLine = eeOn ? (play.found ? 'Mission tracking is on: Pantheon reads the game\'s log to record your missions. It never changes the game.' : 'Mission tracking is on, but the game\'s log isn\'t on this PC yet.')
+  let eeLine = eeOn ? (play.found ? 'Mission tracking is on: Pantheon reads the game\'s log to record your missions. It never changes the game.' : 'Mission tracking is on, but the game\'s log isn\'t on this PC yet. Start the game once, or choose the log in Settings, Data and sites.')
                     : 'Mission tracking is off. Turn it on to record your missions, play time and trades for Lachesis.';
   if (eeOn && play.reading) eeLine += ' Reading now…';
   const lastSession = (play.sessions || [])[0];

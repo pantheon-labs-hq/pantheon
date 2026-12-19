@@ -858,7 +858,11 @@ function ConvertFrom-PantheonEeConquests {
 }
 
 function Get-PantheonEeLogPath {
+    # (2026-12-18, plan 62, the owner: "Pantheon able to work on other peoples' computer setups") The test switch, then
+    # the log the helper found or the player chose (Pantheon.GameFiles.psm1 keeps it for every runspace), then the usual place.
     if ($env:PANTHEON_EELOG) { return $env:PANTHEON_EELOG }
+    $inUse = [string][AppDomain]::CurrentDomain.GetData('Pantheon.GameFile.eelog')
+    if ($inUse) { return $inUse }
     return (Join-Path $env:LOCALAPPDATA 'Warframe\EE.log')
 }
 

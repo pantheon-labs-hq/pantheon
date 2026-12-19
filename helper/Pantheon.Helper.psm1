@@ -17,6 +17,7 @@ Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Data.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Pictures.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.GameFiles.psm1') -Force   # (plan 62) where EE.log and AlecaFrame's file are on this PC
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Profile.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.DeCheck.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Merge.psm1') -Force
@@ -632,6 +633,7 @@ function Get-PantheonUserSettings {
         liveOverlay = 'on'   # s59, plan 46 C6 (owner: overlay only for mission notifications): short toasts over the game
         liveTrail = 'off'   # (plan 55, asked 2026-12-18) the last seconds of movement drawn on the game's map (off until turned on)
         liveTrailColour = 'cyan'   # (plan 55, the owner's defaults 2026-12-18) the last 10 seconds' line: cyan, green, yellow or magenta
+        eelogPath = ''; alecaPath = ''   # (plan 62) the game's log and AlecaFrame's file as the player chose them ('' = found by Pantheon)
         liveScreen = 'on'   # s59, plan 46: while a boss fights, the game window is looked at for its health bar (plan 15 Q2: screen reading on by default; frames are never kept)
         # Plan 25: Pantheon in its own window (the browser where that cannot be had); closing the window quits
         # Pantheon unless keepRunning is on (the owner's rule: off by default); the window's text size in percent.
@@ -678,6 +680,7 @@ function Get-PantheonUserSettings {
             if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
             if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
             if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
+            foreach ($k in 'eelogPath', 'alecaPath') { if ($saved.PSObject.Properties.Name -contains $k -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
             foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
             foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
@@ -802,6 +805,58 @@ function Complete-PantheonDeWatchTry {
     if ($Result -and $Result.PSObject.Properties.Name -contains 'network' -and $Result.network -and $Result.url) {
         try { Write-PantheonRequestLog -Settings $State.Settings -Url $Result.url -Ok $Result.ok -Bytes $Result.bytes -Problem $Result.problem } catch { }
     }
+}
+
+function Update-PantheonGameFilesWatch {
+    # (2026-12-18, plan 62, the owner: "Pantheon able to work on other peoples' computer setups. like, connect to
+    # alecaframe and find the EE.log for the game properly") Where the game's log and AlecaFrame's file are, looked for
+    # once a minute (or at once after -Force: a choice, a re-check), and kept for the readers (Set-PantheonGameFilesInUse).
+    # A file chosen in Windows' Open window is checked and saved here when the window closes.
+    param($State, [switch]$Force)
+    $now = Get-PantheonNowMs
+    $g = $State.GameFiles
+    $pick = Get-PantheonGameFilePick
+    if ($pick.done -and $pick.kind) {
+        if ($pick.path) {
+            $ok = Test-PantheonGameFileChoice -Kind $pick.kind -Path $pick.path
+            if ($ok.ok) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($pick.kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = $ok.path }; $g.note = [ordered]@{ kind = $pick.kind; ok = $true; text = 'Saved.' } }
+            else { $g.note = [ordered]@{ kind = $pick.kind; ok = $false; text = $ok.problem } }
+        } else { $g.note = [ordered]@{ kind = $pick.kind; ok = $true; text = 'Nothing chosen.' } }
+        Clear-PantheonGameFilePick
+        $Force = $true
+    }
+    if (-not $Force -and ($now - $g.checkedAt) -lt 60000) { return }
+    $g.checkedAt = $now
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    $g.eelog = Get-PantheonGameFileStatus -Kind eelog -Chosen $user.eelogPath -NowMs $now
+    $g.aleca = Get-PantheonGameFileStatus -Kind aleca -Chosen $user.alecaPath -NowMs $now
+    $before = Get-PantheonGameFileInUse -Kind eelog
+    Set-PantheonGameFilesInUse -EeLog $(if ($g.eelog.how -eq 'override') { '' } else { $g.eelog.path }) -Aleca $(if ($g.aleca.how -eq 'override') { '' } else { $g.aleca.path })
+    # Another log than before: the live companion starts over on it, and the next EE.log and AlecaFrame looks read it.
+    if ($before -and $before -ne (Get-PantheonGameFileInUse -Kind eelog)) {
+        if ($State.Live) { $State.Live = $null }
+        $State.EeWatch.readStamp = $null; $State.EeWatch.checkedAt = 0
+    }
+    $State.AlecaWatch.checkedAt = 0
+}
+
+function Get-PantheonGameFilesView {
+    # The page's view of the two files: what Get-PantheonGameFileStatus says, without the full path unless the player
+    # chose it (the found path is shown with %LOCALAPPDATA% for its start), and the Open window's state.
+    param($State)
+    $g = $State.GameFiles
+    $view = [ordered]@{}
+    foreach ($k in 'eelog', 'aleca') {
+        $s = $g.$k
+        if (-not $s) { continue }
+        $view[$k] = [ordered]@{ file = $s.file; how = $s.how; shown = $s.shown; state = $s.state; bytes = $s.bytes; modifiedAt = $s.modifiedAt
+            others = $s.others; place = $s.place; help = $s.help; chosen = [bool]((Get-PantheonUserSettings -Settings $State.Settings).($(if ($k -eq 'eelog') { 'eelogPath' } else { 'alecaPath' }))) }
+    }
+    $pick = Get-PantheonGameFilePick
+    $view.picking = $(if ($pick.open) { $pick.kind } else { '' })
+    $view.note = $g.note
+    $view.checkedAt = $g.checkedAt
+    return $view
 }
 
 function Update-PantheonAlecaWatch {
@@ -2960,6 +3015,52 @@ function Invoke-PantheonApi {
             Clear-PantheonEeLineKinds -Settings $State.Settings
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
+        '/api/gamefiles' {
+            # (plan 62) Where the game's log and AlecaFrame's file are read from, and why not.
+            if ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
+            if (-not $State.GameFiles.eelog) { Update-PantheonGameFilesWatch -State $State -Force }
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonGameFilesView -State $State)
+        }
+        '/api/gamefiles/check' {
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $State.GameFiles.note = $null
+            Update-PantheonGameFilesWatch -State $State -Force
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonGameFilesView -State $State)
+        }
+        '/api/gamefiles/choose' {
+            # Body: { kind: 'eelog' | 'aleca', path? }. With a path it is checked and saved; without one Windows' own
+            # Open window is shown (in its own thread), and its answer is saved by the next look.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096
+            $kind = [string]$(if ($body -and $body.PSObject.Properties.Name -contains 'kind') { $body.kind } else { '' })
+            if (@('eelog', 'aleca') -notcontains $kind) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
+            $State.GameFiles.note = $null
+            if ($body.PSObject.Properties.Name -contains 'path' -and [string]$body.path) {
+                $ok = Test-PantheonGameFileChoice -Kind $kind -Path ([string]$body.path)
+                if (-not $ok.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $ok.problem }; return }
+                Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = $ok.path }
+                Update-PantheonGameFilesWatch -State $State -Force
+                Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonGameFilesView -State $State)
+                return
+            }
+            $user = Get-PantheonUserSettings -Settings $State.Settings
+            $startIn = Split-Path -Parent $(if ($kind -eq 'eelog') { Get-PantheonEeLogPath } else { Get-PantheonAlecaPath })
+            $started = Start-PantheonGameFilePick -Kind $kind -StartIn $startIn
+            if (-not $started) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The Open window is already showing' }; return }
+            Update-PantheonGameFilesWatch -State $State
+            Send-PantheonJson -Response $response -Status 202 -Data (Get-PantheonGameFilesView -State $State)
+        }
+        '/api/gamefiles/forget' {
+            # Body: { kind }. Pantheon looks for the file itself again.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096
+            $kind = [string]$(if ($body -and $body.PSObject.Properties.Name -contains 'kind') { $body.kind } else { '' })
+            if (@('eelog', 'aleca') -notcontains $kind) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
+            Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = '' }
+            $State.GameFiles.note = $null
+            Update-PantheonGameFilesWatch -State $State -Force
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonGameFilesView -State $State)
+        }
         '/api/eelog/read' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             if ((Get-PantheonUserSettings -Settings $State.Settings).eelog -ne 'on') { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Turn EE.log reading on first' }; return }
@@ -4032,6 +4133,7 @@ function Start-PantheonHelper {
         LogWatch   = $null   # (2026-12-12) the EE.log watcher, dev builds only (Pantheon.LogWatch.psm1)
         EeWatch    = [pscustomobject]@{ checkedAt = 0; readStamp = $null; readAt = 0; handled = $true; found = $false; lastResult = $null
             endedAt = [long]0; tookMs = [long]0; lastMission = [long]0; momentDone = $null; momentSeen = $false; owed = $false }   # (2026-12-15) Update-PantheonEeLogWatch
+        GameFiles  = [pscustomobject]@{ checkedAt = [long]0; eelog = $null; aleca = $null; note = $null }   # (plan 62) Update-PantheonGameFilesWatch
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
         OverframeJob = $null; RelicRead = $null   # (2026-12-18) the relic reward screen being read (Pantheon.RelicScreen.psm1)
@@ -4131,12 +4233,15 @@ function Start-PantheonHelper {
         if ($state.WindowPlan.mode -eq 'browser') { Start-Process $url }
         # Session 6: the Desktop and Start menu shortcuts, once (Settings has a button to make them again).
         try { [void](Invoke-PantheonFirstShortcuts -State $state) } catch { Write-Host "Shortcuts: $($_.Exception.Message)" }
+        try { Update-PantheonGameFilesWatch -State $state -Force } catch { Write-Host "Game files: $($_.Exception.Message)" }   # (plan 62) before the first look at either file
         while ($state.Running) {
             # Wait in short steps so a stop request or a closing runspace ends the loop promptly.
             $pending = $listener.BeginGetContext($null, $null)
             while (-not $pending.AsyncWaitHandle.WaitOne(500)) {
                 if (-not $state.Running) { break }
                 $sw = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-15) each step timed: /api/perf
+                try { Update-PantheonGameFilesWatch -State $state } catch { Write-Host "Game files: $($_.Exception.Message)" }
+                Add-PantheonPerf -State $state -Name 'game files' -Watch $sw
                 try { Update-PantheonAlecaWatch -State $state } catch { Write-Host "AlecaFrame watch: $($_.Exception.Message)" }
                 Add-PantheonPerf -State $state -Name 'AlecaFrame watch' -Watch $sw
                 try { Update-PantheonDeWatch -State $state } catch { Write-Host "DE check: $($_.Exception.Message)" }

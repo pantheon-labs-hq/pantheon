@@ -116,6 +116,12 @@ $env:PANTHEON_CONNECT_COOKIES = Join-Path $repoRoot 'tests\fixtures\connect-cook
 $env:PANTHEON_EELOG = Join-Path $repoRoot 'tests\fixtures\eelog\EE.log'   # a made-up game log; never the owner's
 $env:PANTHEON_EELOG_EVERY_MS = '0'
 $env:PANTHEON_WARFRAME_LOGS = Join-Path $scratch 'warframe-logs'   # plan 32: the game updater reads made-up launcher logs here; never the owner's
+# (plan 62) Where the game's log and AlecaFrame's file are looked for: a made-up folder, never the owner's; the Choose
+# button's Open window is answered with a made-up file.
+$env:PANTHEON_LOCALAPPDATA = Join-Path $scratch 'localappdata'
+$env:PANTHEON_PICK_FILE = Join-Path $scratch 'picked\lastData.dat'
+New-Item -ItemType Directory -Path (Split-Path $env:PANTHEON_PICK_FILE) -Force | Out-Null
+[System.IO.File]::WriteAllText($env:PANTHEON_PICK_FILE, 'made-up')
 $env:PANTHEON_NO_SCREEN = '1'   # plan 46: the live companion never looks at the real screen in a test run
 $env:PANTHEON_UPDATER = 'off'   # plan 32: and it never starts, presses or closes anything in a test run
 $env:PANTHEON_APPUPDATE = 'off'   # s57: Pantheon's own update check never asks GitHub in a test run
@@ -4943,6 +4949,96 @@ info={
     $mGet = ((Invoke-TestRequest -Path "/api/missionchecks?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json).ok
     $mOff = & $ckSet ('{"key":"' + $profBody.key + '","id":"1795559047000-1795565462868","rule":"credits","ok":false}')
     Test-Check 'Layer 5: a check is marked as right and unmarked; bad ids, bad rules and unknown accounts are refused; it needs the token' { $mOk.Status -eq 200 -and $mGet.'1795559047000-1795565462868|credits' -gt 0 -and $mOff.Status -eq 200 -and @((($mOff.Body | ConvertFrom-Json).marks).PSObject.Properties).Count -eq 0 -and (& $ckSet ('{"key":"' + $profBody.key + '","id":"x","rule":"credits","ok":true}')).Status -eq 400 -and (& $ckSet ('{"key":"' + $profBody.key + '","id":"1795559047000-1795565462868","rule":"Bad Rule!","ok":true}')).Status -eq 400 -and (& $ckSet ('{"key":"' + ('0' * 64) + '","id":"1795559047000-1795565462868","rule":"credits","ok":true}')).Status -eq 404 -and (Invoke-TestRequest -Path '/api/missionchecks/set' -Method 'POST' -Body '{}').Status -eq 401 }
+    # (2026-12-18, plan 62, the owner: "Pantheon able to work on other peoples' computer setups. like, connect to
+    # alecaframe and find the EE.log for the game properly") Finding the two files, in made-up folders only: in a
+    # PowerShell of its own with the test switches cleared (this run's helper shares this process and its switches),
+    # then the helper's answers.
+    $gfScript = {
+        param($repo, $root)
+        $keep = @{}; foreach ($n in 'PANTHEON_EELOG', 'PANTHEON_ALECA_FILE', 'PANTHEON_WARFRAME_LOGS', 'PANTHEON_LOCALAPPDATA', 'PANTHEON_PICK_FILE') { $keep[$n] = [Environment]::GetEnvironmentVariable($n) }
+        $out = @{}
+        try {
+            foreach ($n in $keep.Keys) { [Environment]::SetEnvironmentVariable($n, $null) }
+            $one = Join-Path $root ('L' + [char]0xF3 + 'cal ' + [char]0x30E6 + 'ser\AppData\Local'); $two = Join-Path $root 'Redirected\Local'
+            $env:PANTHEON_LOCALAPPDATA = "$one;$two"
+            Import-Module (Join-Path $repo 'helper\Pantheon.GameFiles.psm1') -Force
+            Import-Module (Join-Path $repo 'helper\Pantheon.EeLog.psm1') -Force
+            Import-Module (Join-Path $repo 'helper\Pantheon.Account.psm1') -Force
+            Import-Module (Join-Path $repo 'helper\Pantheon.Updater.psm1') -Force
+            $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            $places = @(Get-PantheonGameFilePlaces -Kind eelog)
+            $out.places = $places.Count -eq 2 -and $places[0].path -eq (Join-Path $one 'Warframe\EE.log') -and $places[1].path -eq (Join-Path $two 'Warframe\EE.log') -and
+                @(Get-PantheonGameFilePlaces -Kind aleca)[0].path -eq (Join-Path $one 'AlecaFrame\lastData.dat')
+            # Missing: the usual place, a plain-words help; shown with %LOCALAPPDATA% (no user name).
+            $m = Get-PantheonGameFileStatus -Kind eelog -NowMs $now; $ma = Get-PantheonGameFileStatus -Kind aleca -NowMs $now
+            $out.missing = $m.how -eq 'missing' -and $m.state -eq 'missing' -and $m.shown -eq '%LOCALAPPDATA%\Warframe\EE.log' -and $m.help -match 'Start Warframe once' -and
+                $ma.state -eq 'missing' -and $ma.help -match 'Start AlecaFrame once and let it sync' -and $ma.shown -notmatch [regex]::Escape($root)
+            # Empty, then written: found; old: stale; held with no sharing: locked.
+            $f1 = Join-Path $one 'Warframe\EE.log'; New-Item -ItemType Directory -Path (Split-Path $f1) -Force | Out-Null; [IO.File]::WriteAllText($f1, '')
+            $e = Get-PantheonGameFileStatus -Kind eelog -NowMs $now
+            [IO.File]::WriteAllText($f1, "0.100 Sys [Info]: made-up line`n"); $o = Get-PantheonGameFileStatus -Kind eelog -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+            (Get-Item -LiteralPath $f1).LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-40); $st = Get-PantheonGameFileStatus -Kind eelog
+            $hold = [IO.File]::Open($f1, 'Open', 'ReadWrite', 'None'); try { $lk = Get-PantheonGameFileStatus -Kind eelog } finally { $hold.Dispose() }
+            $out.states = $e.how -eq 'found' -and $e.state -eq 'empty' -and $o.state -eq 'ok' -and $o.help -eq '' -and $o.shown -eq '%LOCALAPPDATA%\Warframe\EE.log' -and
+                $st.state -eq 'stale' -and $st.help -match '40 days' -and $lk.state -eq 'locked'
+            # Two places hold one: the one written last is read, and the other is mentioned.
+            $f2 = Join-Path $two 'Warframe\EE.log'; New-Item -ItemType Directory -Path (Split-Path $f2) -Force | Out-Null; [IO.File]::WriteAllText($f2, "x`n")
+            $nw = Get-PantheonGameFileStatus -Kind eelog
+            (Get-Item -LiteralPath $f1).LastWriteTimeUtc = [datetime]::UtcNow; (Get-Item -LiteralPath $f2).LastWriteTimeUtc = [datetime]::UtcNow.AddHours(-3)
+            $nw2 = Get-PantheonGameFileStatus -Kind eelog
+            $out.newest = $nw.path -eq $f2 -and $nw.others -eq 1 -and $nw.help -match 'written last' -and $nw2.path -eq $f1
+            # A chosen file: a folder or the file; only the right name; one gone falls back with a word; the test switch still wins.
+            $f3 = Join-Path $root 'Other drive\Games\Warframe\EE.log'; New-Item -ItemType Directory -Path (Split-Path $f3) -Force | Out-Null; [IO.File]::WriteAllText($f3, "y`n")
+            $cf = Test-PantheonGameFileChoice -Kind eelog -Path (Split-Path $f3); $cw = Test-PantheonGameFileChoice -Kind eelog -Path (Join-Path $root 'Other drive\notes.txt'); $cn = Test-PantheonGameFileChoice -Kind aleca -Path $f3
+            $ch = Get-PantheonGameFileStatus -Kind eelog -Chosen $f3; $gone = Get-PantheonGameFileStatus -Kind eelog -Chosen (Join-Path $root 'gone\EE.log')
+            $env:PANTHEON_EELOG = Join-Path $root 'switch\EE.log'; $ov = Get-PantheonGameFileStatus -Kind eelog -Chosen $f3; $env:PANTHEON_EELOG = $null
+            $out.chosen = $cf.ok -and $cf.path -eq $f3 -and -not $cw.ok -and $cw.problem -eq 'Choose the file named EE.log.' -and -not $cn.ok -and
+                $ch.how -eq 'chosen' -and $ch.path -eq $f3 -and $ch.shown -eq $f3 -and $ch.others -eq 2 -and $ch.help -match 'reads the one you chose' -and
+                $gone.how -eq 'found' -and $gone.chosenProblem -ne '' -and $gone.help -match '^The file you chose is no longer there' -and
+                $ov.how -eq 'override' -and $ov.path -eq (Join-Path $root 'switch\EE.log')
+            # The readers use the file in use, from any runspace (kept for the process); the test switches still win.
+            Set-PantheonGameFilesInUse -EeLog $f3 -Aleca (Join-Path $two 'AlecaFrame\lastData.dat')
+            $out.readers = (Get-PantheonEeLogPath) -eq $f3 -and (Get-PantheonWarframeLogDir) -eq (Split-Path $f3) -and (Get-PantheonAlecaPath) -eq (Join-Path $two 'AlecaFrame\lastData.dat')
+            $env:PANTHEON_EELOG = 'sw\EE.log'; $env:PANTHEON_ALECA_FILE = 'sw\lastData.dat'; $env:PANTHEON_WARFRAME_LOGS = 'sw'
+            $out.switches = (Get-PantheonEeLogPath) -eq 'sw\EE.log' -and (Get-PantheonAlecaPath) -eq 'sw\lastData.dat' -and (Get-PantheonWarframeLogDir) -eq 'sw'
+        } catch { $out.error = $_.Exception.Message }
+        finally {
+            Set-PantheonGameFilesInUse -EeLog '' -Aleca ''
+            foreach ($n in $keep.Keys) { [Environment]::SetEnvironmentVariable($n, $keep[$n]) }
+        }
+        $out | ConvertTo-Json -Compress
+    }
+    $gfFile = Join-Path $scratch 'gamefiles-check.ps1'
+    [IO.File]::WriteAllText($gfFile, $gfScript.ToString())
+    $gfText = @(powershell -NoProfile -ExecutionPolicy Bypass -File $gfFile -repo $repoRoot -root (Join-Path $scratch 'gamefiles') 2>&1 | ForEach-Object { "$_" })
+    $gf = try { ($gfText | Select-Object -Last 1) | ConvertFrom-Json } catch { [pscustomobject]@{ error = ($gfText -join ' ') } }
+    if ($gf.PSObject.Properties.Name -contains 'error' -and $gf.error) { Write-Host "game files: $($gf.error)" }
+    Test-Check 'game files: the game''s log and AlecaFrame''s file are looked for in the usual place and a redirected one (a folder with a non-English name too), shown without the user''s folder' { -not ($gf.PSObject.Properties.Name -contains 'error') -and $gf.places -and $gf.missing }
+    Test-Check 'game files: missing, empty, written, old and held files are told apart, each with plain help where something is to be done' { $gf.states }
+    Test-Check 'game files: with two, the one written last is read and the other mentioned' { $gf.newest }
+    Test-Check 'game files: a chosen file (or its folder) is used, only by its own name; one gone falls back with a word; the test switch still wins' { $gf.chosen }
+    Test-Check 'game files: EE.log, the launcher''s logs and AlecaFrame are read from the file in use, in any runspace; PANTHEON_EELOG, PANTHEON_ALECA_FILE and PANTHEON_WARFRAME_LOGS still win' { $gf.readers -and $gf.switches }
+    $gfView = Invoke-TestRequest -Path '/api/gamefiles' -Headers $auth; $gfv = $gfView.Body | ConvertFrom-Json
+    Test-Check 'game files: the helper says where each is read from (here the test switches), with no full path but the one chosen; it needs the token' {
+        $gfView.Status -eq 200 -and $gfv.eelog.how -eq 'override' -and $gfv.aleca.how -eq 'override' -and $gfv.eelog.file -eq 'EE.log' -and $gfv.aleca.file -eq 'lastData.dat' -and
+        -not ($gfv.eelog.PSObject.Properties.Name -contains 'path') -and $gfv.eelog.chosen -eq $false -and (Invoke-TestRequest -Path '/api/gamefiles').Status -ge 400 }
+    $gfPicked = Join-Path $scratch 'gamefiles\Other drive\Games\Warframe\EE.log'
+    $gfBad = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body (@{ kind = 'eelog'; path = (Join-Path $scratch 'gamefiles\Other drive\notes.txt') } | ConvertTo-Json)
+    $gfKind = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body '{"kind":"other"}'
+    $gfOk = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body (@{ kind = 'eelog'; path = $gfPicked } | ConvertTo-Json)
+    $gfSaved = ([IO.File]::ReadAllText((Join-Path $env:PANTHEON_CONFIG 'settings.json')) | ConvertFrom-Json).eelogPath
+    Test-Check 'game files: a typed path is checked (its name, that it is there) and saved in Pantheon''s settings; a bad one or a bad kind is refused with a reason' {
+        $gfBad.Status -eq 400 -and ($gfBad.Body | ConvertFrom-Json).error -eq 'Choose the file named EE.log.' -and $gfKind.Status -eq 400 -and
+        $gfOk.Status -eq 200 -and ($gfOk.Body | ConvertFrom-Json).eelog.chosen -eq $true -and $gfSaved -eq $gfPicked }
+    $gfPick = Invoke-TestRequest -Path '/api/gamefiles/choose' -Method 'POST' -Headers $auth -Body '{"kind":"aleca"}'
+    $gfAfter = $null
+    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 250; $gfAfter = (Invoke-TestRequest -Path '/api/gamefiles' -Headers $auth).Body | ConvertFrom-Json; if ($gfAfter.note) { break } }
+    $gfForget = (Invoke-TestRequest -Path '/api/gamefiles/forget' -Method 'POST' -Headers $auth -Body '{"kind":"eelog"}').Body | ConvertFrom-Json
+    [void](Invoke-TestRequest -Path '/api/gamefiles/forget' -Method 'POST' -Headers $auth -Body '{"kind":"aleca"}')
+    $gfCheck = Invoke-TestRequest -Path '/api/gamefiles/check' -Method 'POST' -Headers $auth
+    Test-Check 'game files: Choose file opens the Open window and saves its answer; Let Pantheon find it forgets a choice; Look again looks at once' {
+        $gfPick.Status -eq 202 -and $gfAfter.note.kind -eq 'aleca' -and $gfAfter.note.ok -eq $true -and $gfAfter.aleca.chosen -eq $true -and
+        $gfForget.eelog.chosen -eq $false -and $gfCheck.Status -eq 200 -and ($gfCheck.Body | ConvertFrom-Json).checkedAt -gt 0 }
     $eeOff = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json
     Test-Check 'EE.log reading is off by default (opt-in) and a read is refused while off' { $eeOff.setting -eq 'off' -and @($eeOff.sessions).Count -eq 0 -and (Invoke-TestRequest -Path '/api/eelog/read' -Method 'POST' -Headers $auth).Status -eq 400 }
     Test-Check 'EE.log setting takes only on or off' { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $auth -Body '{"eelog":"maybe"}').Status -eq 400 }
