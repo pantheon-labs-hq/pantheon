@@ -10162,6 +10162,11 @@ try {
         $apR['first'].read -eq 23 -and $apR['first'].sessions -eq 23 -and $apR['after a start'].read -eq 0 -and $apR['written again'].read -eq 1 -and $apR['damaged'].read -eq 1 -and
         $apR['other code'].read -eq 23 -and $apR['other code, then this'].read -eq 23 -and $apR['key'].sessions -eq 2 -and $apR['key'].read -eq 0 -and
         $apR['key, no name, one account'].sessions -eq 23 -and $apR['key, no name, two accounts'].sessions -eq 0 }
+    # (bug hunt 8) A part whose write failed (here its place held open by another, as a full disk fails it) leaves no .tmp
+    $apHeldPath = Join-Path $apDir 'parts\1795412081001.part'
+    $apHeld = [IO.File]::Open($apHeldPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try { & $ajMod { param($p) Save-PantheonEePartFile -Path $p -Stamp '1:1' -Part @{ light = '{}'; conquests = ''; purchases = ''; trades = '' } -DisplayName 'Made-up' } $apHeldPath } finally { $apHeld.Dispose() }
+    Test-Check "/api/eelog's kept parts (bug hunt 8): a part whose write failed leaves no .tmp behind" { -not (Test-Path -LiteralPath ($apHeldPath + '.tmp')) }
     # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
     # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
     # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that

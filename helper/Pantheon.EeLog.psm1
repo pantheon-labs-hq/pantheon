@@ -3238,6 +3238,7 @@ function Read-PantheonEePartFile {
 function Save-PantheonEePartFile {
     # Keeps a part on disk (see above); a part with a line break in it (which JSON never has) is not kept.
     param([string]$Path, [string]$Stamp, $Part, $DisplayName)
+    $tmp = $null
     try {
         $dn = $(if ($null -eq $DisplayName) { 'null' } else { ConvertTo-Json -InputObject ([string]$DisplayName) -Compress })
         $lines = @($script:EePartsHead, $Stamp, (Get-PantheonEeCodeStamp), $dn, [string]$Part.light, [string]$Part.conquests, [string]$Part.purchases, [string]$Part.trades)
@@ -3246,8 +3247,11 @@ function Save-PantheonEePartFile {
         if (-not [System.IO.Directory]::Exists($dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
         $tmp = $Path + '.tmp'
         [System.IO.File]::WriteAllText($tmp, ([string]::Join([string][char]10, [string[]]$lines) + [char]10), $script:EeUtf8)
-        Move-Item -LiteralPath $tmp -Destination $Path -Force
-    } catch { }
+        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop   # (bug hunt 8) its failure did not stop it: no catch, the error written out
+    } catch {
+        # (Bug hunt 8) A write that failed (the disk full) leaves no .tmp behind: nothing else would ever take it away.
+        if ($tmp) { try { [System.IO.File]::Delete($tmp) } catch { } }
+    }
 }
 
 function Get-PantheonEeAnswerKeptParts {
