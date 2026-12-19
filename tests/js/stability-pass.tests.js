@@ -1,6 +1,6 @@
 // Stability pass (2026-12-18): page timers that kept closed pages in memory. A 30-minute run through every page of a
 // large made-up account, then every window closed, left 96,000 DOM nodes and 1,573 listeners held (1,233 and 132
-// at load); a heap snapshot showed the picture retry timers holding most of them.
+// at load); a heap snapshot showed the picture retry timers and Kairos's minute tick holding them.
 'use strict';
 
 (function (T) {
@@ -29,4 +29,17 @@
     } finally { window.setTimeout = realTimeout; window.WeakRef = RealWeakRef; }
   });
 
+  T('Stability pass: Kairos\'s minute tick is made out of any drawing (its function holds none of the page) and only once', () => {
+    const x = new XMLHttpRequest(); x.open('GET', '../../app/js/kairos.js', false); x.send();
+    const src = x.responseText;
+    const render = src.slice(src.indexOf('function renderKairos('));
+    const realInterval = window.setInterval, made = [];
+    const had = kairosTimer;
+    window.setInterval = (fn, ms) => { made.push(ms); return 777; };
+    try {
+      kairosTimer = null;
+      kairosStartTimer(); kairosStartTimer();
+      return !/setInterval\(/.test(render) && /kairosStartTimer\(\)/.test(render) && made.length === 1 && made[0] === 60000 && kairosTimer === 777;
+    } finally { window.setInterval = realInterval; kairosTimer = had; }
+  });
 })(window.PantheonTest);
