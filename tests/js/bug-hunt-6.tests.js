@@ -42,4 +42,31 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH5-20. The display audit's fix for Hephaestus's four-column grids asked the screen's width: a narrow Hephaestus
+  // window on a wide screen (the desktop layout) kept four columns that pushed sideways. It asks the section's now.
+  T('Hephaestus\'s four-column mod grids take two columns in a narrow window on a wide screen, four in a wide one', () => new Promise((done, fail) => {
+    const f = document.createElement('iframe'); f.style.cssText = 'position:absolute;left:-9999px;top:0;width:1400px;height:400px';
+    document.body.append(f);
+    const d = f.contentDocument;
+    d.open(); d.write('<!DOCTYPE html><html><head><link rel="stylesheet" href="' + new URL('../../app/css/pantheon.css', location.href) + '"></head><body></body></html>'); d.close();
+    f.onload = () => {
+      try {
+        const cols = (width, kind) => {
+          const box = d.createElement('div'); box.style.width = width + 'px';
+          const sec = d.createElement('section'); sec.className = 'section comp-forge';
+          const grid = d.createElement('div'); grid.className = 'lo-mods comp-mods ' + kind;
+          for (let i = 0; i < 4; i++) grid.append(d.createElement('div'));
+          sec.append(grid); box.append(sec); d.body.append(box);
+          const n = f.contentWindow.getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+          box.remove();
+          return n;
+        };
+        const got = ['comp-weapon', 'plexus-grid', 'comp-kind-archwing', 'comp-kind-necramech'].map(k => k + ' ' + cols(450, k) + '/' + cols(900, k));
+        f.remove();
+        const bad = got.filter(g => !/ 2\/4$/.test(g));
+        if (bad.length) fail(new Error(bad.join(', '))); else done(true);
+      } catch (e) { f.remove(); fail(e); }
+    };
+  }));
 })(window.PantheonTest);
