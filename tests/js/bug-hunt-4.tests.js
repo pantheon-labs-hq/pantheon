@@ -193,4 +193,22 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-09. A new game build set the drop tables and DE's drops aside (read again when asked), but only show() asked:
+  // an open Ganesha, Lachesis, Huginn or Mímir drew itself again without them ("Drop tables aren't downloaded yet")
+  // until it was shown again.
+  T('a new game build asks again for the data of every open page', () => {
+    const src = read('/js/main.js'), problems = [];
+    const at = src.indexOf('async function loadCatalogueNow('), body = src.slice(at, src.indexOf('\n}', at));
+    if (!/const hadLazy = !!\(lazyLoads\.drops \|\| lazyLoads\.audit\);\s*dropIndex = null;/.test(body) || !/if \(hadLazy\) setTimeout\(dataNeedsOpen, 0\);/.test(body)) problems.push('loadCatalogueNow does not ask again');
+    const fnAt = src.indexOf('function dataNeedsOpen('), fnSrc = src.slice(fnAt, src.indexOf('\n}', fnAt) + 2);
+    const asked = [];
+    const run = (deskOn, cur) => new Function('deskActive', 'desk', 'current', 'dataNeeds', fnSrc + '\ndataNeedsOpen();')(() => deskOn, { d: { stack: ['ganesha', 'lachesis', 'home'] } }, cur, id => asked.push(id));
+    run(false, 'huginn');
+    if (asked.join() !== 'huginn') problems.push('pages layout asked for ' + asked.join());
+    asked.length = 0; run(true, 'home');
+    if (asked.join() !== 'ganesha,lachesis,home') problems.push('desktop asked for ' + asked.join());
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

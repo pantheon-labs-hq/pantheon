@@ -1213,6 +1213,7 @@ async function loadCatalogueNow(d) {
   const w = await loadWiki();
   catalogue = PantheonGameData.buildCatalogue(files).concat(PantheonDrops.enemyRows(w.enemies));
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
+  const hadLazy = !!(lazyLoads.drops || lazyLoads.audit);
   dropIndex = null; auditIndex = null; communityDrops = null;   // this build's are read when asked (loadDrops, loadAudit)
   catalogueById = new Map(catalogue.map(r => [r.id, r]));
   // (s57) DE's naming learned from the catalogue, for things it does not name yet (PantheonNamer).
@@ -1222,6 +1223,9 @@ async function loadCatalogueNow(d) {
   // (s54) Which abilities the last game update worded differently, worked out quietly for the ability pages' warning.
   if (typeof updateAfterCatalogue === 'function') updateAfterCatalogue().catch(() => { /* the pages go without the warning */ });
   if (typeof deskDataChanged === 'function') deskDataChanged(false);
+  // (bug hunt 4) A new game build while pages that need the drop tables are open: they are asked for again for those
+  // pages (only show() asked, so an open Ganesha, Lachesis or Huginn went on without them until shown again).
+  if (hadLazy) setTimeout(dataNeedsOpen, 0);
   return catalogue;
 }
 
@@ -1253,6 +1257,11 @@ function lazyArrived(name) {
   if (name === 'drops' && typeof worldTabsDraw === 'function') worldTabsDraw();   // the Sortie's reward chances
   if (typeof deskActive === 'function' && deskActive()) { if (typeof deskRedrawPages === 'function') deskRedrawPages(pages); }
   else if (pages.indexOf(current) >= 0) show(current);
+}
+// What every open page needs: the page in front, or every window of the desktop.
+function dataNeedsOpen() {
+  const ids = typeof deskActive === 'function' && deskActive() && typeof desk !== 'undefined' ? desk.d.stack.slice() : [current];
+  for (const id of ids) if (id) dataNeeds(id);
 }
 function dataNeeds(id) {
   const quiet = p => { if (p) p.catch(() => { /* the page goes without */ }); };
