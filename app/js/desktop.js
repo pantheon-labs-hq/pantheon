@@ -65,6 +65,7 @@ function deskEnter() {
   const worldGroup = deskWorldGroup();
   document.querySelector('#deskTray .topbar-right').after(worldGroup);
   move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'));
+  document.getElementById('deskWorldPop').append(deskWorldScreens());   // (2026-12-18) under the tabs: the weekly screens in Kairos
   if (typeof worldTabsDraw === 'function') worldTabsDraw();   // the rows' names and tips depend on where they are
   move(document.getElementById('helperStatus'), document.getElementById('deskTray'));
   const foot = el('div', { class: 'desk-menu-foot', id: 'deskMenuFoot' });
@@ -253,8 +254,10 @@ function deskAfterGone(id) {
 function deskHas() {
   return { data: typeof catalogue !== 'undefined' && !!catalogue, account: typeof account !== 'undefined' && !!account };
 }
-// The pages the Pages layout draws again whenever the account is read again (refreshAccounts in main.js).
-const DESK_ACCOUNT_PAGES = ['home', 'muninn', 'janus', 'ebisu'];
+// The pages the Pages layout draws again whenever the account is read again (refreshAccounts in main.js), and Kairos,
+// whose Nightwave, Dark Refractory, Archimedea and Helminth tabs show the account (2026-12-18; in the Pages layout its
+// own minute timer draws it again).
+const DESK_ACCOUNT_PAGES = ['home', 'muninn', 'janus', 'ebisu', 'kairos'];
 // Called when the game data or the account arrive or change (main.js: refreshData, refreshAccounts, loadCatalogue):
 // every open window drawn without what has come since, and the account's own pages when the account changed, is
 // drawn again: those shown at once, back to front (the front one stays in front), the minimised ones when they come
@@ -409,6 +412,18 @@ function deskWorldGroup() {
     setOpen(false); btn.focus();
   });
   return group;
+}
+// (2026-12-18, the owner: Nightwave, Dark Refractory, Archimedea and Helminth "are worldstate related") Under the
+// world tabs, one row for each of the game's weekly and rotating screens; a row opens Kairos on that screen's tab
+// (kairosOpenTab, app/js/kairos.js) and closes the list, as opening a page from the Start menu closes it.
+function deskWorldScreens() {
+  const list = typeof KAIROS_SCREENS !== 'undefined' ? KAIROS_SCREENS : [];
+  const close = () => { const g = document.getElementById('deskWorld'); if (g) g.classList.remove('open'); const b = document.getElementById('deskWorldBtn'); if (b) b.setAttribute('aria-expanded', 'false'); };
+  return el('div', { class: 'desk-world-screens', id: 'deskWorldScreens', role: 'group', 'aria-label': 'Weekly screens, in Kairos' },
+    el('div', { class: 'desk-world-screens-head', 'aria-hidden': 'true' }, 'In Kairos'),
+    ...list.map(t => el('button', { class: 'world-button desk-world-screen', type: 'button', 'data-screen': t.id, 'aria-label': t.label + ': open in Kairos',
+      onclick: e => { e.stopPropagation(); close(); if (typeof kairosOpenTab === 'function') kairosOpenTab(t.id); } },
+      el('span', { class: 'world-name' }, t.label))));
 }
 // A click elsewhere closes it (one listener for the run, so turning the desktop on and off adds none).
 document.addEventListener('click', e => {

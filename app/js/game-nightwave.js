@@ -1,4 +1,4 @@
-// The game's NIGHTWAVE screens as Muninn's Nightwave tab (s57, Plan 36; seen in the running game on 2026-12-05:
+// The game's NIGHTWAVE screens as Kairos's Nightwave tab (from Muninn 2026-12-18; s57, Plan 36; seen in the running game on 2026-12-05:
 // pantheon-notes/design/nightwave-in-game.md, captures in nightwave-compare/). Two pages as in the game: ACTS (the
 // season's bar, the PRESTIGE TIERS row and the DAILY/WEEKLY ACTS grid) and CRED OFFERINGS (the season's store).
 //

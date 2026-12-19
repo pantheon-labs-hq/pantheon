@@ -121,7 +121,7 @@ function Get-PantheonWorldView {
         $view.circuit = [ordered]@{ from = (Get-PantheonKairosMs (Get-PantheonKairosProp $c 'Activation')); to = (Get-PantheonKairosMs (Get-PantheonKairosProp $c 'Expiry')); normal = @($normal); hard = @($hard) }
     }
     # (s58) The Descendia's week (Descents): each Infernum's mode (DT_*), its challenge and the arena's level name
-    # (its file name only), for Muninn's Dark Refractory screen.
+    # (its file name only), for Kairos's Dark Refractory screen.
     $dc = & $first 'Descents'
     if ($dc) {
         $floors = @()

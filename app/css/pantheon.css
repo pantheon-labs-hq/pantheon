@@ -2547,6 +2547,10 @@ html[data-taskbar="top"] .desk-tray .booster-panel, html[data-taskbar="top"] .de
 .desk-world-pop .world-name { display: inline; flex: 1; text-align: left; color: var(--text); }
 .desk-world-pop .world-panel { top: auto; bottom: 0; right: calc(100% - 2px); min-height: 100%; box-sizing: border-box; max-height: calc(100vh - 70px); }   /* as tall as the list at least: pointing straight across from any row reaches it */
 html[data-taskbar="top"] .desk-world-pop .world-panel { top: 0; bottom: auto; }
+/* (2026-12-18) Under the world tabs: the weekly screens, each opening Kairos on its tab (deskWorldScreens, app/js/desktop.js). */
+.desk-world-screens { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px 6px 0; border-top: 1px solid var(--line); }
+.desk-world-screens-head { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); padding: 0 2px; }
+.desk-world-screens .world-button { width: 100%; height: auto; min-height: 30px; align-items: center; }
 .desk-tray #helperStatus { font-size: 0; }
 .desk-tray #helperStatus::before { margin-right: 0; }
 .desk-tray-btn { position: relative; height: 36px; min-width: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); }

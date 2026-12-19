@@ -41,6 +41,31 @@ function kairosRedraw() {
   if (main.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox' && main.dataset.view === 'kairos') return;
   swapMain(main, renderKairos(), 'kairos');
 }
+// (2026-12-18, the owner: "Under the Muninn page, Nightwave, Dark Refractory, Archimedea, and Helminth need to be put
+// in a more appropriate place. These are worldstate related.") The four game screens moved here from Muninn's tabs,
+// each on a tab of its own; the world state list on the taskbar opens them too (deskWorldScreens, app/js/desktop.js).
+// Their redraw is Kairos's own, which draws only while Kairos is the page in front.
+const KAIROS_SCREENS = [
+  { id: 'nightwave', label: 'Nightwave' }, { id: 'refractory', label: 'Dark Refractory' },
+  { id: 'archimedea', label: 'Archimedea' }, { id: 'helminth', label: 'Helminth' }];
+// Kairos open on one of those tabs (or any of its tabs), from anywhere.
+function kairosOpenTab(id) {
+  if (typeof PantheonBlocks !== 'undefined' && PantheonBlocks.rememberTab) PantheonBlocks.rememberTab('kairos', id);
+  const main = typeof document !== 'undefined' ? document.getElementById('main') : null;
+  if (main && main.dataset.view === 'kairos' && current === 'kairos') main.dataset.view = '';   // drawn afresh on that tab
+  show('kairos');
+}
+// The Helminth tab: the game's Helminth screen (its HELMINTH and ARCHON SHARDS tabs, app/js/game-helminth.js), then
+// Pantheon's own panels: what was fed and the infusions (helminthPanel, app/js/main.js) and the weekly invigorations
+// predicted and checked (app/js/invigorations.js). The panels need the account.
+function kairosHelminthTab() {
+  const out = [];
+  if (typeof helminthScreen === 'function') out.push(el('section', { class: 'section' }, helminthScreen(kairosRedraw)));
+  const s = typeof account !== 'undefined' && account ? account.summary : null;
+  if (s && typeof helminthPanel === 'function') out.push(helminthPanel(s.helminth));
+  if (s && typeof invigorationPanel === 'function') out.push(invigorationPanel(s.helminth));
+  return out;
+}
 function kairosNewId() { let s = 'own'; for (let i = 0; i < 12; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
 function kairosWhen(ms) { return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
 function kairosIn(ms, now) { const s = PantheonKairos.span(ms - now); return s ? 'in ' + s : 'now'; }
@@ -569,6 +594,13 @@ function renderKairos() {
       { id: 'now', label: 'Now', count: found.length || null, draw: or('now', 'Nothing is waiting right now.') },
       { id: 'checklist', label: 'Checklist', count: (list.left.day + list.left.week) || null, draw: or('checklist', 'The checklist is being read.') },
       { id: 'week', label: 'This week', draw: or('week', 'The clocks need live game info.') },
+      // (2026-12-18) The game's own weekly and rotating screens, moved from Muninn (KAIROS_SCREENS above).
+      { id: 'nightwave', label: 'Nightwave', draw: () => typeof nightwaveScreen === 'function' ? [nightwaveScreen(kairosRedraw)] : [] },
+      // (s58, plan 39 D) The Dark Refractory: The Descendia's tower and The Perita Rebellion (app/js/refractory.js).
+      { id: 'refractory', label: 'Dark Refractory', draw: () => typeof refractoryScreen === 'function' ? [refractoryScreen(kairosRedraw)] : [] },
+      // (s58, plan 39) The Deep and Temporal Archimedea with this week's missions (app/js/archimedea.js).
+      { id: 'archimedea', label: 'Archimedea', draw: () => typeof archimedeaScreen === 'function' ? [archimedeaScreen(kairosRedraw)] : [] },
+      { id: 'helminth', label: 'Helminth', draw: kairosHelminthTab },
       { id: 'ahead', label: 'Coming up', draw: or('ahead', 'Nothing is known about the weeks ahead without live game info.') },
       { id: 'calendar', label: '1999 calendar', draw: or('calendar', 'The 1999 calendar needs live game info.') },
       { id: 'path', label: 'Guided path', draw: or('path', 'The unlock table could not be read.') },

@@ -1,4 +1,4 @@
-// The game's HELMINTH screens as one screen in Muninn's Helminth and Focus tab (s57, Plan 36; seen in the running
+// The game's HELMINTH screens as one screen in Kairos's Helminth tab (moved from Muninn 2026-12-18; s57, Plan 36; seen in the running
 // game on 2026-12-05: pantheon-notes/design/helminth-in-game.md and shards-in-game.md, captures in helminth-compare/
 // and shards-compare/). Two tabs as in the game: HELMINTH (INFUSE ABILITY, and FEED behind FEED HELMINTH) and ARCHON
 // SHARDS.

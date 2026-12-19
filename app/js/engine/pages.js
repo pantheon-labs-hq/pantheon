@@ -18,7 +18,7 @@
       { id: 'seshat', menu: 'Ledger', name: 'Seshat', job: 'The ledger', does: 'Costs, sales and earnings', words: 'ledger credits platinum sell spare earned' }
     ] },
     { id: 'now', name: 'Now', pages: [
-      { id: 'kairos', menu: 'World', name: 'Kairos', job: 'What is on', does: 'What is on in the game now', row: true, words: 'timing today fissures sortie invasions alerts baro cycles events' },
+      { id: 'kairos', menu: 'World', name: 'Kairos', job: 'What is on', does: 'What is on in the game now', row: true, words: 'timing today fissures sortie invasions alerts baro cycles events nightwave dark refractory archimedea helminth invigorations' },
       { id: 'ebisu', menu: 'Shops', name: 'Ebisu', job: 'Shops, standing', does: 'Shops and standing', row: true, words: 'trade vendor syndicate buy standing trade-in wares' },
       { id: 'heimdall', menu: 'Live', name: 'Heimdall', job: 'Live mission', does: 'The mission you are playing, live', words: 'live now companion squad objective boss black rain fissure relic second screen watch' },
       { id: 'huginn', menu: 'News', name: 'Huginn', job: 'News', does: 'News and update notes', words: 'news patch notes hotfix update devstream workshop' },
@@ -101,6 +101,11 @@
       { id: 'now', label: 'Now', words: 'now live fissures alerts' },
       { id: 'checklist', label: 'Checklist', words: 'checklist dailies weeklies to do' },
       { id: 'week', label: 'This week', words: 'week weekly reset' },
+      // (2026-12-18) The game's weekly and rotating screens, moved from Muninn: they follow the world state.
+      { id: 'nightwave', label: 'Nightwave', words: 'nightwave acts season cred offerings' },
+      { id: 'refractory', label: 'Dark Refractory', words: 'dark refractory descendia perita rebellion tower' },
+      { id: 'archimedea', label: 'Archimedea', words: 'archimedea deep temporal elite weekly' },
+      { id: 'helminth', label: 'Helminth', words: 'helminth infuse feed archon shards invigorations subsumed secretions' },
       { id: 'ahead', label: 'Coming up', words: 'coming upcoming baro events' },
       { id: 'calendar', label: '1999 calendar', words: 'calendar 1999 hex' },
       { id: 'path', label: 'Guided path', words: 'guided path unlocks junctions what opens next' },
@@ -132,10 +137,7 @@
       { id: 'resources', label: 'Resources', words: 'resources materials' },
       { id: 'foundry', label: 'Foundry', words: 'foundry blueprints crafting' },
       { id: 'relics', label: 'Void Relics', words: 'void relics' },
-      { id: 'nightwave', label: 'Nightwave', words: 'nightwave' },
-      { id: 'refractory', label: 'Dark Refractory', words: 'dark refractory' },
-      { id: 'archimedea', label: 'Archimedea', words: 'archimedea' },
-      { id: 'helminth', label: 'Helminth and Focus', words: 'helminth focus' },
+      { id: 'focus', label: 'Focus', words: 'focus schools points operator' },
       { id: 'standing', label: 'Standing and Intrinsics', words: 'standing intrinsics' }
     ],
     lugh: [

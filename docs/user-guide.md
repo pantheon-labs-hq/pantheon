@@ -175,15 +175,7 @@ Pantheon's live check (coming) reads Warframe's screen: the enemy's health bar, 
 - It saves frames (full-size screenshots of the Warframe window), the status icons it caught (small pictures) and a log of what it read in `%LOCALAPPDATA%\Pantheon\trainer\<date-time>\`, and your icon answers in `reviewed-glyphs.json` there. It stops saving frames after 3,000 per session or when the folder reaches 5 GB (it keeps logging). Delete the folder any time; nothing is sent anywhere.
 
 ## Muninn (your account)
-Open **All pages**, then **Muninn**. The page has nine tabs, each a whole view: **Overview** (how the account is loaded, Mastery Rank, credits), **Arsenal** (everything you own, by kind, with a filter), **Mods and Rivens**, **Resources**, **Foundry**, **Void Relics**, **Nightwave**, **Helminth and Focus**, and **Standing and Intrinsics**.
-
-**Nightwave** looks like the game's Acts screen. It has your season, rank and standing, the tier row of rewards, and this week's acts with what is done. **CRED OFFERINGS** opens the Nightwave shop in Ebisu.
-
-The **Helminth and Focus** tab starts with the game's Helminth screen:
-- **HELMINTH:** the abilities it can infuse (locked ones dimmed, the ones in use marked), the six secretions and this
-  week's Invigorations.
-- **ARCHON SHARDS:** a Warframe's five shard slots with their bonuses (pick the Warframe), and the shards you hold per
-  colour.
+Open **All pages**, then **Muninn**. The page has eight tabs, each a whole view: **Overview** (how the account is loaded, Mastery Rank, credits), **Arsenal** (everything you own, by kind, with a filter), **Mods and Rivens**, **Resources**, **Foundry**, **Void Relics**, **Focus** (your points in each school), and **Standing and Intrinsics**. Nightwave, the Dark Refractory, Archimedea and the Helminth follow the world state, so they are tabs of Kairos (see there).
 
 **Foundry** and **Void Relics** look like the game's own screens:
 - **Foundry:** every blueprint you own as a card, with what it takes against what you have, the credits and time,
@@ -200,27 +192,6 @@ Pantheon only shows these. Build and refine in the game.
 - **Arsenal** shows what you own as pictures, with rank, Forma and a Catalyst or Reactor mark on each (point at one for its details); *Table* switches to the full list. Kitguns, Zaws and Amps go by their main part's name. The table lists every item by type with rank, Forma, adapters (Catalyst/Reactor, Exilus, arcane, Incarnon), Archon shards, Helminth ability, and the Kuva/Tenet bonus element and percentage. Further down: resources, mods and arcanes, rivens (stats with how good each roll is within its range), standing and intrinsics.
 - **Slots** (on Overview): for each kind (Warframes, weapons, companions, Archwings, Archwing weapons, Necramechs, Amps, Railjack salvage and crew, loadouts) how many you hold, how many slots are free and how many you bought or were given, as of the last inventory read. A kind with no free slot says **full**, and for Warframes and weapons what the market sells a slot for; a goal that ends in it gets a step to free or buy one in Ganesha.
 - If a read looks wrong (for example most resources missing), Pantheon refuses it and keeps the previous snapshot; the reason shows under the buttons.
-- **Dark Refractory** (a tab of its own) is drawn like the game's. The first view is the Refractory with its two portals:
-  - **The Descendia**: this week's tower of 21 Infernums. Point at an Infernum for its mission and Penance (or the boss on
-    Infernum 21), and at a medallion for that floor's reward and whether you claimed it. The chevrons jump between the four
-    starting points (The Precipice, Marie, Lyon, Roathe), each with what unlocks it; the mouse wheel scrolls the tower.
-    *Normal* and *Steel Path* switch the rewards shown. The tower comes from the world state (Kairos); the rewards show once
-    your account is read after you open The Descendia in the game. Names marked [?] are matched by meaning.
-  - **The Perita Rebellion**: the three Recall memories, each with how often you ran it (point at one), the Focus bar with
-    each school's Tauron Strike and Initiative bonus (point at a glyph), and the Steel Path toggle.
-  Pantheon only shows these: descending, picking a memory and choosing a school happen in the game.
-- **Archimedea** (a tab of its own) shows this week's **Deep Archimedea** and **Temporal Archimedea** the way the game's
-  screens do; *DEEP* and *TEMPORAL* at the top switch between them. The three missions with their deviation and risk
-  variables, the four Personal Modifiers, the conditions' countdown, the enemy level and the restrictions come from the
-  world state (Kairos). Point at a mission, a modifier, a restriction or a reward for the game's own tooltip.
-  - *Elite Archimedea*, the modifier diamonds and the loadout diamonds count the Research Points the way the game does
-    (4, 4 and 5 a mission at elite; one more a mission for each modifier and each loadout row): the bar fills and the
-    rewards you would reach light up.
-  - The loadout rows show this week's three suggested items for you, with each row's Equipped Bonus in its tooltip.
-    The game writes them only to its log, the first time you open each screen in a week: open the screen in the game
-    once a week with mission tracking on (Muninn); until then the rows show grey silhouettes. Which protoframes join a
-    Temporal mission and your Search Pulses are not in the live game info, so the game shows them and Pantheon says so. UNLOCK and the Peely Pix slots only say what the game would do.
-    A name marked [?] is a code the game has not been seen using yet.
 
 ## Norns (timeline)
 Two tabs: **What changed** and **Where you played**. On What changed, **At a glance** stays at the side: a row jumps to its read. **Find** leaves only the reads an item is in (type its name), and **Show** leaves one kind of change: what came in, what went out, or what ranked up.
@@ -351,7 +322,7 @@ Four records, each on its own tab, all read only; Seshat stores nothing of its o
 - Not there yet: how long gathering takes, and what is safe to dissolve.
 
 ## Kairos (timing)
-What resets when, what the world offers this week, and what is worth doing now. The page keeps itself current while it is open. Its five tabs: **Now** (Next, For your goals, what is in progress), **Checklist**, **This week** (the clocks, each with a small ring showing how far its day or night has run, and this week in the world), **Coming up** and **Phone alerts**.
+What resets when, what the world offers this week, and what is worth doing now. The page keeps itself current while it is open. Its tabs: **Now** (Next, For your goals, what is in progress), **Checklist**, **This week** (the clocks, each with a small ring showing how far its day or night has run, and this week in the world), the game's own weekly screens **Nightwave**, **Dark Refractory**, **Archimedea** and **Helminth**, **Coming up**, **1999 calendar**, **Guided path**, **Spiral Forecast** and **Phone alerts**. On the desktop, the world state icon on the taskbar lists the four weekly screens under the game's tabs; each opens Kairos on its tab.
 - **Next**: one short list of what to do, soonest deadline first: what serves a goal, then what you have not ticked yet.
 - **For your goals**: things in the world right now that give something a goal in Ganesha still needs: Baro Ki'Teer's stock, Varzia's Prime Resurgence (also the relics she sells, by what they can hold), Darvo's deal, invasion and alert rewards, this week's Circuit, and a resource booster. A reward says how much of what you still need it covers. Everything that matches is shown; Pantheon does not yet weigh how much time each saves.
 - **Shops this rotation**: each shop whose rotating stock is on sale now (Baro and Varzia from the game's own list, Teshin's weekly offer, Bird 3's Archon Shard and Eleanor's Coda weapons, Acrithis's picks from the wiki, event shops while their operation runs), how many of those wares you do not have, when the stock changes, and **Open shop**. It needs your account (Muninn).
@@ -363,6 +334,39 @@ What resets when, what the world offers this week, and what is worth doing now. 
 - **Guided path**: what opens next for your account, in order: quests, the Star Chart's Junctions (with their tasks), Mastery Rank, hubs and open worlds, syndicates, and systems such as the Helminth, Focus, Kuva Liches, Sisters, Sorties, the Steel Path, Archon Hunts and The Circuit. *Open now* lists what you can do today with why (what it gives) and how; *Next after that* what one more step opens, with what is still missing ("Mastery Rank 8 (you have 6); rank 3 with the Entrati (you have 1)"). It reads your quests, Junctions, Mastery Rank, syndicate ranks and Railjack intrinsics from your account. What the account does not show (two-factor authentication for trading, a bounty done, owning an Amp) it asks you with Yes and No, and keeps your answers on this PC (*Your answers*, with *Forget*). *All content* shows the whole table. Every line links the WARFRAME Wiki page it comes from; *What this table does not know* lists the gaps.
 - **Coming up**: six weeks ahead, worked out from the rotations' rules rather than announced by the game: which Archon comes each week, and Baro's visits.
 - **From the news**: the next 30 days as the news Huginn keeps tells it: dates and times DE writes in announcements, Workshops and update notes (the same time named in several posts is shown once), the start and end of in-game news items, and when Huginn is checking the feeds closely (a new game build, an announced release). *Read* opens the post in Huginn. Posts you left out in Huginn are not used; with news reading off this stays empty.
+
+The game's weekly screens, each a tab of Kairos (they were Muninn's tabs before 2026-12-18):
+
+**Nightwave** looks like the game's Acts screen. It has your season, rank and standing, the tier row of rewards, and this week's acts with what is done. **CRED OFFERINGS** opens the Nightwave shop in Ebisu.
+
+The **Helminth** tab starts with the game's Helminth screen, then what you fed it and its infusions, and the coming weeks' Invigorations, predicted and checked against the game:
+- **HELMINTH:** the abilities it can infuse (locked ones dimmed, the ones in use marked), the six secretions and this
+  week's Invigorations.
+- **ARCHON SHARDS:** a Warframe's five shard slots with their bonuses (pick the Warframe), and the shards you hold per
+  colour.
+
+**Dark Refractory** is drawn like the game's. The first view is the Refractory with its two portals:
+- **The Descendia**: this week's tower of 21 Infernums. Point at an Infernum for its mission and Penance (or the boss on
+  Infernum 21), and at a medallion for that floor's reward and whether you claimed it. The chevrons jump between the four
+  starting points (The Precipice, Marie, Lyon, Roathe), each with what unlocks it; the mouse wheel scrolls the tower.
+  *Normal* and *Steel Path* switch the rewards shown. The tower comes from the world state (Kairos); the rewards show once
+  your account is read after you open The Descendia in the game. Names marked [?] are matched by meaning.
+- **The Perita Rebellion**: the three Recall memories, each with how often you ran it (point at one), the Focus bar with
+  each school's Tauron Strike and Initiative bonus (point at a glyph), and the Steel Path toggle.
+Pantheon only shows these: descending, picking a memory and choosing a school happen in the game.
+
+**Archimedea** shows this week's **Deep Archimedea** and **Temporal Archimedea** the way the game's
+screens do; *DEEP* and *TEMPORAL* at the top switch between them. The three missions with their deviation and risk
+variables, the four Personal Modifiers, the conditions' countdown, the enemy level and the restrictions come from the
+world state (Kairos). Point at a mission, a modifier, a restriction or a reward for the game's own tooltip.
+- *Elite Archimedea*, the modifier diamonds and the loadout diamonds count the Research Points the way the game does
+  (4, 4 and 5 a mission at elite; one more a mission for each modifier and each loadout row): the bar fills and the
+  rewards you would reach light up.
+- The loadout rows show this week's three suggested items for you, with each row's Equipped Bonus in its tooltip.
+  The game writes them only to its log, the first time you open each screen in a week: open the screen in the game
+  once a week with mission tracking on (Muninn); until then the rows show grey silhouettes. Which protoframes join a
+  Temporal mission and your Search Pulses are not in the live game info, so the game shows them and Pantheon says so. UNLOCK and the Peely Pix slots only say what the game would do.
+  A name marked [?] is a code the game has not been seen using yet.
 
 ## Lachesis (your missions)
 Needs EE.log reading turned on in Muninn. Every mission Pantheon reads from the game's log is kept for good, and Lachesis shows:

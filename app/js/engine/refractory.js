@@ -1,5 +1,5 @@
 // Pantheon engine: the Dark Refractory (s58, plan 39 D): The Descendia's tower of Infernums and The Perita Rebellion's
-// Recall missions, for Muninn's Dark Refractory screen (app/js/refractory.js). Pure functions.
+// Recall missions, for Kairos's Dark Refractory screen (app/js/refractory.js). Pure functions.
 // Sources: the world state's Descents (the helper's world view: descendia { from, to, floors: [{ floor, type,
 // challenge, level }] }), the inventory's DescentRewards (PantheonAccount.kairosFacts: descent), the WARFRAME Wiki's
 // "The Descendia" and "The Perita Rebellion" pages (read 2026-12-08), and the game's own screens (seen 2026-12-08).
