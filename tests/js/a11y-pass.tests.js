@@ -180,4 +180,11 @@
     const src = read('/js/main.js');
     return src.indexOf("menu.addEventListener('focusout', e => { const to = e.relatedTarget; if (!menu.hidden && to && !menu.contains(to) && !button.contains(to)) toggleMenu(false); });") >= 0;
   });
+
+  // The first-run tour offer was reached only by a Tab through the whole app, and Escape did not put it away.
+  T('the tour offer takes the keyboard while nothing else has it, and Escape puts it away for now', () => {
+    const src = read('/js/tour.js');
+    return src.indexOf("offer.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); tourOfferClose(); } });") >= 0
+      && src.indexOf("if (!at || at === document.body || at === document.documentElement) { const take = document.getElementById('tourOfferTake');") >= 0;
+  });
 })(window.PantheonTest);

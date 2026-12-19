@@ -377,10 +377,16 @@ function tourOffer() {
       el('p', { class: 'tour-text' }, 'I can show you around its main parts in about two minutes. I speak aloud: turn my voice off here, or with the speaker button during the tour.'),
       el('div', { class: 'tour-buttons' },
         mute,
-        el('button', { class: 'btn btn-main', type: 'button', onclick: () => answer(true) }, 'Take the tour'),
+        el('button', { class: 'btn btn-main', type: 'button', id: 'tourOfferTake', onclick: () => answer(true) }, 'Take the tour'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
     el('div', { class: 'tour-mark tour-mark-rest', 'aria-hidden': 'true' }, '\u25c8'));
+  // (a11y pass) Escape puts it away for now (it is offered again next time, as it is unanswered).
+  offer.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); tourOfferClose(); } });
   document.body.append(offer);
+  // (a11y pass) The keyboard is taken to it while nothing else has it: it was reached only by a Tab through the whole
+  // app, at the end of the page. Not while the player is using something.
+  const at = document.activeElement;
+  if (!at || at === document.body || at === document.documentElement) { const take = document.getElementById('tourOfferTake'); if (take) take.focus({ preventScroll: true }); }
 }
 
 // Once the page is up and its settings are read: the entry in the Start menu, and the offer if never answered.
