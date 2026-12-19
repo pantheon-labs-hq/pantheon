@@ -88,7 +88,7 @@ $script:TrailScript = {
                     # Straight to the overlay (its Box, when the helper has given it): the helper's own loop is slower.
                     $out = $Box.Out
                     # band: the mission's trail within the trail window (0.3 of the height around the arrow), x, y pairs.
-                    if ($out -and @($Box.Recent).Count -ge 2) { $out.Trail = @{ points = $Box.Recent; band = $m.BandView($area.Height * 0.3); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
+                    if ($out -and @($Box.Recent).Count -ge 2) { $out.Trail = @{ points = $Box.Recent; band = $(if ($Box.Band) { $m.BandView($area.Height * 0.3) } else { $null }); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
                 } else {
                     $Box.Misses = $m.Misses; $Box.Why = $f.Why
                     if ($missSince -eq 0) { $missSince = $now }
@@ -111,7 +111,7 @@ function Start-PantheonTrailReader {
     # Handle } or throws.
     param([int]$Rate = 5, [int]$Seconds = 10)
     if (-not ('Pantheon.TrailMatcher' -as [type]) -or -not ('Pantheon.Vision' -as [type])) { throw 'The trail reader needs the map matcher and the screen reader loaded first.' }
-    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; ReseedMs = 3000; Reseeds = 0; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Mission = ''; MissionName = ''; MissionAt = 0; SavedLooks = 0; Trip = $null; Seconds = $Seconds; Colour = 'cyan'; Rate = $Rate
+    $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; ReseedMs = 3000; Reseeds = 0; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Mission = ''; MissionName = ''; MissionAt = 0; SavedLooks = 0; Trip = $null; Seconds = $Seconds; Colour = 'cyan'; Band = $false; Rate = $Rate
         Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Relocated = 0; BandLength = 0; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()
