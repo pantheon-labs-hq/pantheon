@@ -1165,15 +1165,15 @@ namespace Pantheon
     // from the newest fix (screen frame), the replay's against the label's, as the overlay would draw them.
     public class TrailSetScore
     {
-        public int Clips, Looks, Scored, Fixed, LabelFixed, Same, Pairs, Within2, Within4, Over8;
+        public int Skipped, Clips, Looks, Scored, Fixed, LabelFixed, Same, Pairs, Within2, Within4, Over8;
         public double Ms;
         public double FixedPct { get { return 100.0 * Fixed / Math.Max(1, Scored); } }
         public double LabelPct { get { return 100.0 * LabelFixed / Math.Max(1, Scored); } }
         public double SamePct { get { return 100.0 * Same / Math.Max(1, Scored); } }
         public override string ToString()
         {
-            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} clips, {1} looks scored: fixed {2:F1}% (labels {3:F1}%), same answer {4:F1}%; trail points vs labels <=2px {5:F0}% <=4px {6:F0}% >8px {7:F1}% (n {8}); {9:F1} ms a look",
-                Clips, Scored, FixedPct, LabelPct, SamePct, 100.0 * Within2 / Math.Max(1, Pairs), 100.0 * Within4 / Math.Max(1, Pairs), 100.0 * Over8 / Math.Max(1, Pairs), Pairs, Ms / Math.Max(1, Looks));
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} clips, {1} looks scored: fixed {2:F1}% (labels {3:F1}%), same answer {4:F1}%; trail points vs labels <=2px {5:F0}% <=4px {6:F0}% >8px {7:F1}% (n {8}); {9:F1} ms a look{10}",
+                Clips, Scored, FixedPct, LabelPct, SamePct, 100.0 * Within2 / Math.Max(1, Pairs), 100.0 * Within4 / Math.Max(1, Pairs), 100.0 * Over8 / Math.Max(1, Pairs), Pairs, Ms / Math.Max(1, Looks), Skipped > 0 ? "; " + Skipped + " looks skipped" : "");
         }
     }
     public static class TrailSetReplay
@@ -1181,27 +1181,33 @@ namespace Pantheon
         // The lead-in is the kind's second field ("hard:50").
         public static int LeadIn(string kind) { var a = (kind ?? "").Split(':'); int w; return a.Length > 1 && int.TryParse(a[1], out w) ? w : 0; }
 
-        public static TrailSetScore Run(IEnumerable<string> files, Action<TrailTracker> setup)
+        public static TrailSetScore Run(IEnumerable<string> files, Action<TrailTracker> setup) { return Run(files, setup, false); }
+        // adaptive: looks are taken as the reader takes them (TrailTracker.GapMs from 200 ms); the others are skipped.
+        public static TrailSetScore Run(IEnumerable<string> files, Action<TrailTracker> setup, bool adaptive)
         {
             var sc = new TrailSetScore();
             foreach (var f in files)
             {
                 string name, kind; byte[] state; var looks = TrailLookFile.Load(f, out name, out kind, out state);
-                Score(looks, LeadIn(kind), setup, sc, state);
+                Score(looks, LeadIn(kind), setup, sc, state, adaptive);
             }
             return sc;
         }
 
-        public static void Score(IList<TrailLook> looks, int lead, Action<TrailTracker> setup, TrailSetScore sc, byte[] state)
+        public static void Score(IList<TrailLook> looks, int lead, Action<TrailTracker> setup, TrailSetScore sc, byte[] state) { Score(looks, lead, setup, sc, state, false); }
+        public static void Score(IList<TrailLook> looks, int lead, Action<TrailTracker> setup, TrailSetScore sc, byte[] state, bool adaptive)
         {
             var t = new TrailTracker(); if (setup != null) setup(t);
             if (state != null) t.LoadState(state); else t.NewLevel("replay");
             sc.Clips++;
             var fx = new List<double[]>();   // replay fix: x, y, yaw, page, at, label index, new piece
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = System.Diagnostics.Stopwatch.StartNew(); long due = 0;
             for (int k = 0; k < looks.Count; k++)
             {
-                var lk = looks[k]; var o = t.Look(lk); sc.Looks++;
+                var lk = looks[k];
+                if (adaptive && k > 0 && lk.At < due) { sc.Skipped++; continue; }
+                var o = t.Look(lk); sc.Looks++;
+                int extra = t.GapMs(200) - 200; due = extra > 0 ? lk.At + 200 + extra - 20 : 0;   // only a slowed gap skips looks (the set's own gaps vary)
                 if (k < lead) continue;
                 sc.Scored++; if (o.Ok) sc.Fixed++; if (lk.WasOk) sc.LabelFixed++; if (o.Ok == lk.WasOk) sc.Same++;
                 if (!o.Ok) continue;
@@ -1229,6 +1235,71 @@ namespace Pantheon
             double a = -qyaw * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a), dx = px - qx, dy = py - qy;
             sx = c * dx - s * dy; sy = s * dx + c * dy;
         }
+    }
+
+    // (2026-12-18, in-game cost) The overlay's trail drawn in one call: the mission's band (a white Percent20 hatch, wide,
+    // round), then the short trail's segments, each over a dark edge, fading by age in colour and width. Exactly what the
+    // overlay's PowerShell paint drew (its colours are the exact ones TrailMatcher.IsOwn leaves out of the looks), at a
+    // small part of its cost: that made two pens a segment and a point object a band point on the overlay's UI thread.
+    public static class TrailDraw
+    {
+        static double D(object o) { return Convert.ToDouble(o, System.Globalization.CultureInfo.InvariantCulture); }
+        static int I(double v) { return (int)Math.Round(v); }   // PowerShell's [int]: to the nearest, halves to even
+
+        public static void Paint(Graphics g, int width, Color back, System.Collections.IList points, float[] band, string colour, double seconds, double k)
+        {
+            if (points == null || points.Count < 2) return;
+            g.SmoothingMode = SmoothingMode.None;
+            double half = width / 2.0, span = 1000.0 * Math.Max(1, seconds);
+            if (band != null && band.Length >= 4)
+            {
+                using (var hatch = new HatchBrush(HatchStyle.Percent20, Color.FromArgb(255, 235, 240, 245), back))
+                {
+                    float bw = Math.Max(8, I(26 * k));   // the old paint's [Math]::Max(8, 26 * $k) took the whole-number Max: rounded
+                    using (var bpen = new Pen(Color.White, bw))
+                    {
+                        bpen.Brush = hatch; bpen.StartCap = LineCap.Round; bpen.EndCap = LineCap.Round; bpen.LineJoin = LineJoin.Round;
+                        var run = new List<PointF>();
+                        for (int i = 0; i <= band.Length; i += 2)
+                        {
+                            bool brk = i >= band.Length || float.IsNaN(band[i]);
+                            if (!brk) { run.Add(new PointF((float)(half + band[i]), (float)(half + band[i + 1]))); continue; }
+                            if (run.Count >= 2) g.DrawLines(bpen, run.ToArray());
+                            else if (run.Count == 1) g.FillEllipse(hatch, (float)(run[0].X - bw / 2.0), (float)(run[0].Y - bw / 2.0), bw, bw);
+                            run.Clear();
+                        }
+                    }
+                }
+            }
+            double gapMax = width * 0.35;
+            int[] tc = colour == "green" ? new[] { 90, 240, 110 } : colour == "yellow" ? new[] { 250, 225, 70 } : colour == "magenta" ? new[] { 240, 90, 235 } : new[] { 80, 230, 255 };
+            var segs = new List<double[]>();
+            for (int i = 1; i < points.Count; i++)
+            {
+                var a = (System.Collections.IList)points[i - 1]; var b = (System.Collections.IList)points[i];
+                double ax = D(a[0]), ay = D(a[1]), bx = D(b[0]), by = D(b[1]);
+                if (Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) > gapMax) continue;
+                double fr = Math.Max(0.0, Math.Min(1.0, 1.0 - D(b[2]) / span));
+                segs.Add(new[] { (double)(float)(half + ax), (double)(float)(half + ay), (double)(float)(half + bx), (double)(float)(half + by), fr });
+            }
+            float edgeExtra = Math.Max(2, I(2.5 * k));   // likewise: 2 at 1080 rows, as the old paint drew it
+            using (var edge = new Pen(Color.FromArgb(255, 12, 20, 28), 1f))
+            {
+                edge.StartCap = LineCap.Round; edge.EndCap = LineCap.Round;
+                foreach (var sg in segs) { edge.Width = (float)((double)Width(sg[4], k) + edgeExtra); g.DrawLine(edge, (float)sg[0], (float)sg[1], (float)sg[2], (float)sg[3]); }
+            }
+            using (var pen = new Pen(Color.White, 1f))
+            {
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                foreach (var sg in segs)
+                {
+                    double fr = sg[4], f = 0.55 + 0.45 * fr;
+                    pen.Color = Color.FromArgb(255, I(tc[0] * f), I(tc[1] * f), I(tc[2] * f)); pen.Width = Width(fr, k);
+                    g.DrawLine(pen, (float)sg[0], (float)sg[1], (float)sg[2], (float)sg[3]);
+                }
+            }
+        }
+        static float Width(double fr, double k) { return (float)Math.Max(2.5, (2.5 + 2.0 * fr) * k); }
     }
 
     // The reader's work for each look (2026-12-18, the owner: "The trail is showing, but it's not good. improve it"),
@@ -1375,6 +1446,13 @@ namespace Pantheon
                     pieces.Clear(); piece = null; last = prev = null; missSince = 0;
                 }
             }
+            // (2026-12-18, in-game cost) Standing still, or the map hidden, for a second: half as many looks (GapMs).
+            if (f.Ok && last != null && prevAt.Length == 3 && Math.Abs(f.X - prevAt[0]) < StillPx && Math.Abs(f.Y - prevAt[1]) < StillPx && Math.Abs(f.Yaw - prevAt[2]) < StillYaw) { if (stillSince == 0) stillSince = now; }
+            else stillSince = 0;
+            if (f.Ok) prevAt = new[] { f.X, f.Y, f.Yaw };
+            bool hidden = !f.Ok && (f.Hidden || (f.Why ?? "").Contains("map hidden"));
+            if (hidden) { if (hiddenSince == 0) hiddenSince = now; } else hiddenSince = 0;
+            lastAt = now;
             LastFix = f;
             return f;
         }
@@ -1422,6 +1500,18 @@ namespace Pantheon
         }
 
         public int PieceCount { get { return pieces.Count; } }
+
+        // (2026-12-18, in-game cost) The wait before the next look: the base gap (1000 / rate), twice it once the player
+        // has stood still (within StillPx map pixels and StillYaw degrees of turn) or the map has been hidden (a menu,
+        // the map closed) for SlowAfterMs; four times it once the map has been hidden five times that long. Measured on the tuning set: the fix rate holds (trail-handover.md).
+        public double StillPx = 1.0, StillYaw = 1.5; public int SlowAfterMs = 1000; public bool SlowWhenStill = true, SlowWhenHidden = true;
+        long stillSince, hiddenSince, lastAt; double[] prevAt = new double[0];
+        public int GapMs(int baseMs)
+        {
+            bool still = SlowWhenStill && stillSince > 0 && lastAt - stillSince >= SlowAfterMs, hid = SlowWhenHidden && hiddenSince > 0 && lastAt - hiddenSince >= SlowAfterMs;
+            if (hid && lastAt - hiddenSince >= 5 * SlowAfterMs) return 4 * baseMs;   // the map closed for a while: a quarter
+            return still || hid ? 2 * baseMs : baseMs;
+        }
 
         // (2026-12-18) The tracker as it stands (the tuning set: a hard stretch kept with what the tracker knew at its
         // start, so it replays exactly as it went): the mission's counters, the map being matched and the lost one being

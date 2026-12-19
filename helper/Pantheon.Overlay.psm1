@@ -422,58 +422,14 @@ namespace Pantheon {
         })
         $trailF.add_Paint({
             param($s, $e)
-            $trailBag = New-Object System.Collections.ArrayList
             try {
+                # (2026-12-18, in-game cost) Drawn in C# (Pantheon.TrailDraw in PantheonTrail.cs, loaded with the trail): the
+                # very pixels the PowerShell paint drew (no smoothing: the window's see-through colour would fringe a smoothed
+                # line; the band a white Percent20 hatch; the line over a dark edge, fading with age), at about 1/70 of its
+                # time on this window's thread (120 ms a paint with a long band, against 1.7).
                 $pts = @($trailBox.points); if ($pts.Count -lt 2) { return }
-                # No smoothing: the window's see-through colour would fringe a smoothed line. Older parts fade by colour
-                # (bright to a little over half) and width instead, over a dark edge.
-                $g = $e.Graphics; $g.SmoothingMode = 'None'
-                $half = $trailF.Width / 2.0; $span = 1000.0 * [Math]::Max(1, [double]$trailBox.seconds); $k = [double]$trailBox.k
-                # (phase 2) Under it, the mission's trail on this map: a wide band of the ground covered, a white hatch
-                # with four dots in five left see-through so the game's map still shows under it.
-                $band = $trailBox.band
-                if ($band -and $band.Length -ge 4) {
-                    $hatch = New-Object System.Drawing.Drawing2D.HatchBrush ([System.Drawing.Drawing2D.HatchStyle]::Percent20), ([System.Drawing.Color]::FromArgb(255, 235, 240, 245)), $trailF.BackColor
-                    [void]$trailBag.Add($hatch)
-                    $bw = [single][Math]::Max(8, 26 * $k)
-                    $bpen = New-PantheonOverlayPen -Bag $trailBag -Color ([System.Drawing.Color]::White) -Width $bw
-                    $bpen.Brush = $hatch; $bpen.StartCap = 'Round'; $bpen.EndCap = 'Round'; $bpen.LineJoin = 'Round'
-                    $run = New-Object System.Collections.Generic.List[System.Drawing.PointF]
-                    for ($i = 0; $i -le $band.Length; $i += 2) {
-                        $brk = $i -ge $band.Length -or [single]::IsNaN($band[$i])
-                        if (-not $brk) { $run.Add((New-Object System.Drawing.PointF ([single]($half + $band[$i])), ([single]($half + $band[$i + 1])))); continue }
-                        if ($run.Count -ge 2) { $g.DrawLines($bpen, $run.ToArray()) }
-                        elseif ($run.Count -eq 1) { $g.FillEllipse($hatch, [single]($run[0].X - $bw / 2), [single]($run[0].Y - $bw / 2), $bw, $bw) }
-                        $run.Clear()
-                    }
-                }
-                $gapMax = $trailF.Width * 0.35
-                # The line's colour (the setting liveTrailColour; cyan by default), fading with age to a little over half of
-                # it (2026-12-18: the old fade to a third was a dark teal lost on the dark map). A dark edge under the whole
-                # line keeps it readable over bright scenes; round ends join the parts without notches.
-                $tc = switch ([string]$trailBox.colour) { 'green' { @(90, 240, 110) } 'yellow' { @(250, 225, 70) } 'magenta' { @(240, 90, 235) } default { @(80, 230, 255) } }
-                $wOf = { param($fr) [single][Math]::Max(2.5, (2.5 + 2.0 * $fr) * $k) }
-                $segs = New-Object System.Collections.ArrayList
-                for ($i = 1; $i -lt $pts.Count; $i++) {
-                    $a = $pts[$i - 1]; $b = $pts[$i]
-                    if ([Math]::Sqrt(([double]$a[0] - [double]$b[0]) * ([double]$a[0] - [double]$b[0]) + ([double]$a[1] - [double]$b[1]) * ([double]$a[1] - [double]$b[1])) -gt $gapMax) { continue }
-                    $fr = [Math]::Max(0.0, [Math]::Min(1.0, 1.0 - [double]$b[2] / $span))
-                    [void]$segs.Add(@([single]($half + [double]$a[0]), [single]($half + [double]$a[1]), [single]($half + [double]$b[0]), [single]($half + [double]$b[1]), $fr))
-                }
-                foreach ($sg in $segs) {
-                    $edge = New-PantheonOverlayPen -Bag $trailBag -Color ([System.Drawing.Color]::FromArgb(255, 12, 20, 28)) -Width ((& $wOf $sg[4]) + [single][Math]::Max(2, 2.5 * $k))
-                    $edge.StartCap = 'Round'; $edge.EndCap = 'Round'
-                    $g.DrawLine($edge, $sg[0], $sg[1], $sg[2], $sg[3])
-                }
-                foreach ($sg in $segs) {
-                    $fr = $sg[4]
-                    $col = [System.Drawing.Color]::FromArgb(255, [int]($tc[0] * (0.55 + 0.45 * $fr)), [int]($tc[1] * (0.55 + 0.45 * $fr)), [int]($tc[2] * (0.55 + 0.45 * $fr)))
-                    $pen = New-PantheonOverlayPen -Bag $trailBag -Color $col -Width (& $wOf $fr)
-                    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-                    $g.DrawLine($pen, $sg[0], $sg[1], $sg[2], $sg[3])
-                }
+                [Pantheon.TrailDraw]::Paint($e.Graphics, $trailF.Width, $trailF.BackColor, [object[]]$pts, $trailBox.band, [string]$trailBox.colour, [double]$trailBox.seconds, [double]$trailBox.k)
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail (drawing)' -Err $_ }
-            finally { Clear-PantheonOverlayBag -Bag $trailBag }
         })
         $boostF.add_Paint({
             param($s, $e)
@@ -961,11 +917,14 @@ namespace Pantheon {
                     else {
                         $ta = $Box.Area
                         if (-not $ta -or $ta.Width -le 0) { $ta = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
-                        $tkey = "$($Box['TrailAt'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)"
+                        # (2026-12-18, in-game cost) Drawn again only when what it shows changed: the line's points (to the
+                        # pixel), the band, the place, the colour; and once a second for the line's fading while the player stands.
+                        $tkey = "$(@(foreach ($tp in @($td.points)) { "$([int]$tp[0]),$([int]$tp[1])" }) -join ';')|$(@($td['band']).Count)|$($td.arrow -join ',')|$($td['colour'])|$($ta.X),$($ta.Y),$($ta.Width),$($ta.Height)|$([long]([DateTime]::UtcNow.Ticks / 10000000))"
                         if ($tkey -ne $trailBox.key) {
                             $trailBox.key = $tkey; $trailBox.points = @($td.points); $trailBox.band = $(if ($td['band']) { [single[]]$td.band } else { $null }); $trailBox.colour = [string]$td['colour']; $trailBox.seconds = $(if ($td['seconds']) { [double]$td.seconds } else { 10 }); $trailBox.k = $ta.Height / 1080.0
                             $tside = [int]($ta.Height * 0.6)
-                            $trailF.Bounds = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
+                            $tb = New-Object System.Drawing.Rectangle ([int]$td.arrow[0] - [int]($tside / 2)), ([int]$td.arrow[1] - [int]($tside / 2)), $tside, $tside
+                            if ($trailF.Bounds -ne $tb) { $trailF.Bounds = $tb }
                             if (-not $trailF.Visible) { $trailF.Show() }
                             $trailF.Invalidate()
                         }
