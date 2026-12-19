@@ -690,6 +690,11 @@ function formatLocal(ms) {
 // it (Mímir's search is kept by swapping only its game-data section). Moving to another page starts it fresh.
 // What can take the keyboard's focus on a page (a11y pass: swapMain keeps it over a redraw).
 const FOCUSABLE_SEL = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+// (Bug hunt 7) When the player last pressed a key or the mouse: a redraw within 5 s of it is theirs (a tab, a toggle, a
+// call, and what it fetched). Any other (the account's refresh, Kairos's minute) gives focus back only to the same
+// control: never to another in its place.
+var swapUserAt = -Infinity;
+for (const t of ['keydown', 'pointerdown']) document.addEventListener(t, () => { swapUserAt = performance.now(); }, true);
 function swapMain(main, nodes, view) {
   nodes = pageNodes(nodes);   // (s54) an empty entry is left out, not written as the word "null"
   const same = main.dataset.view === view && main.childNodes.length > 0;
@@ -711,7 +716,8 @@ function swapMain(main, nodes, view) {
   const ctls = root => [...root.querySelectorAll(FOCUSABLE_SEL)].filter(n => !n.closest('[hidden]'));
   const hadKeys = had ? keyed(main, FOCUSABLE_SEL, ctlKey) : [];
   const hadKey = had ? hadKeys.find(([, n]) => n === had) : null;
-  const hadAt = had ? ctls(main).indexOf(had) : -1;
+  const byUser = typeof swapUserAt === 'undefined' || performance.now() - swapUserAt < 5000;
+  const hadAt = had && byUser ? ctls(main).indexOf(had) : -1;
   main.replaceChildren(...nodes);
   for (const [k, d] of keyed(main, 'details', detKey)) if (open.has(k) && !d.open) d.open = true;
   if (active) {
@@ -719,12 +725,12 @@ function swapMain(main, nodes, view) {
     if (again) { again[1].focus({ preventScroll: true }); try { if (caret[0] != null) again[1].setSelectionRange(caret[0], caret[1]); } catch (e) { /* a number box has no caret */ } }
   } else if (had) {
     const again = hadKey && keyed(main, FOCUSABLE_SEL, ctlKey).find(([k]) => k === hadKey[0]);
-    const list = again ? null : ctls(main);
+    const list = again || hadAt < 0 ? [] : ctls(main);
     // (Bug hunt 7) By place only to a control that is new to the page (a toggle that now says its other state): one
     // whose name was there before is another row's (Lachesis's "Not from it" on the gain below the one called), and a
     // second Enter would press it unseen. Focus then falls to the page's start, as before the a11y pass.
     const was = new Set(hadKeys.map(([k]) => k));
-    const placed = !again && hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null;
+    const placed = list.length ? list[Math.min(hadAt, list.length - 1)] : null;
     const placedKey = placed ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === placed) : null;
     const to = again ? again[1] : (placedKey && !was.has(placedKey[0]) ? placed : null);
     if (to) to.focus({ preventScroll: true });
