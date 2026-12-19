@@ -544,8 +544,12 @@
     const ps = { name: 'Phoenix Spirit', levelStats: [{ stats: ['<DT_FIRE_COLOR>Elemental Damage increased by |PERCENT|%.'] }] };
     const a = B.modCardModel(hc, 0, {}).lines.join(' '), b = B.statLines(ps, 0).join(' ');
     return !/\|/.test(a + b) && /grant \? Armor, stacking up to \?x/.test(a) && b === 'Elemental Damage increased by ?%.'
-      && B.deText('Press |LEFT_ATTACK| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
+      && B.deText('Press |PERCENT| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
   });
+  // (Bug hunt 5) A key DE names with the same markers is said in words, not "?": Sirius & Orion's Celestial Clash.
+  T('Blocks: an ability\'s keys (|LEFT_ATTACK|, |RIGHT_ATTACK|) are said in words, a number left out is still "?"', () =>
+    B.deText('|LEFT_ATTACK| Sirius attacks |RIGHT_ATTACK| Orion attacks') === '[Left click] Sirius attacks [Right click] Orion attacks'
+      && B.deText('Hold |MELEE| for |SECONDS|s') === 'Hold [Melee] for ?s');
   // (2026-12-19, display audit) A card pointed at inside a modal dialog (the slot picker) is drawn in the dialog: on the
   // page's body it was under the dialog's top layer and never seen.
   T('Blocks: a mod pointed at in a modal dialog grows into its open card inside the dialog, above it', () => {

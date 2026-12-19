@@ -89,8 +89,10 @@
   }
   // DE's text as words: its colour tags (<DT_FIRE_COLOR>) taken out, and a number it fills in only in the game
   // (|ARMOUR|, |STACKS|, |PERCENT|: Health Conversion's and Phoenix Spirit's lines) shown as "?" rather than raw
-  // (2026-12-19, display audit).
-  const deText = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\|[A-Za-z][A-Za-z0-9_]*\|/g, '?').replace(/\s*\r?\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  // (2026-12-19, display audit). (Bug hunt 5) A key DE names that way is a key, not an unknown number: Sirius &
+  // Orion's ability read "? Sirius attacks ? Orion attacks"; its keys are said in words.
+  const DE_KEYS = { LEFT_ATTACK: '[Left click]', RIGHT_ATTACK: '[Right click]', MELEE: '[Melee]', ALT_FIRE: '[Alt fire]', RELOAD: '[Reload]', USE: '[Use]', JUMP: '[Jump]', CROUCH: '[Crouch]' };
+  const deText = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\|([A-Za-z][A-Za-z0-9_]*)\|/g, (m, w) => DE_KEYS[w.toUpperCase()] || '?').replace(/\s*\r?\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
   const clean = deText;
   // What a mod or arcane says at a rank: DE's own lines for that rank, else its description.
   function statLines(item, rank) {
