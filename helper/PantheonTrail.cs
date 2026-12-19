@@ -198,6 +198,12 @@ namespace Pantheon
             return false;
         }
         public double MinStrength = 0;       // mode 2: the lines under the features at least this strong (a ratio over a crop with almost no lines means little)
+        // (2026-12-19, new tilesets) Two narrow exceptions, each a match that is clearly right in every other way (0: off).
+        // Faint: lines down to FaintStrength when the ratio, coverage and lead are all high (stretches where the map shows
+        // faintly, as in a Zariman clip: its matches there agreed with the fixes either side). Thin: coverage down to
+        // ThinCoverage when ratio, lead and strength are high (a crop mostly masked by coloured scene, Zariman and Perita).
+        public double FaintStrength = 0, FaintRatio = 2.4, FaintCoverage = 0.7, FaintLead = 0.12;
+        public double ThinCoverage = 0, ThinRatio = 4.5, ThinLead = 0.25, ThinStrength = 19;
         public int ArrowRadius = 14;         // crop pixels around the arrow's place counted for ArrowPx
         public int SeedArrowMin = 0;         // a map is only started from a crop with at least this many arrow pixels (0: any)
         // (2026-12-18) The features: 0 local contrast (any edge); 1 thin bright lines only (the map's outlines: the scene's
@@ -677,13 +683,9 @@ namespace Pantheon
             f.X = cx + OriginX - tX; f.Y = cy + OriginY - tY; f.Yaw = bYaw;
             f.Score = base0 > 0 ? best / base0 : 0; f.Strength = best; f.Coverage = bCov; f.Lead = top[0] > 0 ? (top[0] - second) / top[0] : 0;
             f.Wide = yawRange >= 90;
-            if (f.Score < MinRatio) f.Why = string.Format("weak match (ratio {0:F2})", f.Score);
-            else if (best < MinStrength) f.Why = string.Format("faint map (line strength {0:F1})", best);
-            else if (bCov < MinCoverage) f.Why = string.Format("little known map ({0:F2})", bCov);
-            else if (f.Lead < MinLead) f.Why = string.Format("two places match alike (lead {0:F3})", f.Lead);
-            else if (Gate && f.Wide && (f.Score < WideRatio || f.Lead < WideLead)) f.Why = string.Format("a far match, not sure enough (ratio {0:F2}, lead {1:F3})", f.Score, f.Lead);
-            else if (Probe) f.Ok = true;     // Relocate: only looking, nothing kept
-            else
+            f.Why = Refuse(f.Score, best, bCov, f.Lead, f.Wide) ?? "";
+            if (f.Why == "" && Probe) f.Ok = true;     // Relocate: only looking, nothing kept
+            else if (f.Why == "")
             {
                 f.Ok = true; X = f.X; Y = f.Y; Yaw = ((bYaw % 360) + 540) % 360 - 180; Fixes++;
                 Recentre();
@@ -692,6 +694,19 @@ namespace Pantheon
             if (!f.Ok && !Probe) Misses++;
             f.Ms = sw.Elapsed.TotalMilliseconds;
             return f;
+        }
+
+        // The bars a mode 2 match must clear: why it is refused, or null when it is a fix. Ratio: the line strength under
+        // the features over the crop's mean; strength: that line strength; coverage: the share of features on the crop's
+        // unmasked pixels; lead: how far the best pose beats the best one clearly elsewhere; wide: a whole-circle search.
+        public string Refuse(double ratio, double strength, double coverage, double lead, bool wide)
+        {
+            if (ratio < MinRatio) return string.Format("weak match (ratio {0:F2})", ratio);
+            if (strength < MinStrength && !(FaintStrength > 0 && strength >= FaintStrength && ratio >= FaintRatio && coverage >= FaintCoverage && lead >= FaintLead)) return string.Format("faint map (line strength {0:F1})", strength);
+            if (coverage < MinCoverage && !(ThinCoverage > 0 && coverage >= ThinCoverage && ratio >= ThinRatio && lead >= ThinLead && strength >= ThinStrength)) return string.Format("little known map ({0:F2})", coverage);
+            if (lead < MinLead) return string.Format("two places match alike (lead {0:F3})", lead);
+            if (Gate && wide && (ratio < WideRatio || lead < WideLead)) return string.Format("a far match, not sure enough (ratio {0:F2}, lead {1:F3})", ratio, lead);
+            return null;
         }
 
         bool Probe;
@@ -1318,7 +1333,10 @@ namespace Pantheon
         public Action<TrailMatcher> AfterConfigure;   // for measuring: other settings on each new map
         // Finding a lost map again: every RelocEvery-th look while lost, a search around the last place that grows with
         // the time lost (RelocBase + RelocSpeed a second, at most RelocMax map pixels), for RelocForMs after the loss.
-        public int RelocEvery = 4, RelocAfterMs = 600, RelocForMs = 90000;
+        // (2026-12-19, measured on the tuning set with its new Zariman, Perita and Infested-ship clips: every mission fixed
+        // more, none of the fixes checked against the forward and backward reference passes wrong) every 3rd look after
+        // 400 ms; was every 4th after 600 ms.
+        public int RelocEvery = 3, RelocAfterMs = 400, RelocForMs = 90000;
         public double RelocBase = 30, RelocSpeed = 60, RelocMax = 120, RelocRatio = 2.6, RelocLead = 0.05;
         public double JumpBase = 15, JumpSpeed = 300, GapS = 2.5;   // a new piece of line: a jump faster than anyone moves, or a long gap
 
@@ -1347,7 +1365,7 @@ namespace Pantheon
         public void Configure(TrailMatcher m)
         {
             m.Step = Step; m.OuterRadius = 80; m.InnerRadius = 9; m.BlurRadius = 3; m.Cell = 4;
-            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.MaskOwn = true; m.ReuseBuffers = true;
+            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.FaintStrength = 11; m.ThinCoverage = 0.22; m.MaskOwn = true; m.ReuseBuffers = true;
             m.YawRange = 60; m.ShiftRange = 36; m.CoarseDilate = true;
             m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
             if (AfterConfigure != null) AfterConfigure(m);
