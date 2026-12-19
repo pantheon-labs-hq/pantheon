@@ -200,4 +200,12 @@
     return /<body>\s*<a class="skip-link" id="skipToPage" href="#main">Skip to the page<\/a>/.test(html)
       && main.indexOf("if (!page.hasAttribute('tabindex')) page.setAttribute('tabindex', '-1');") >= 0 && css.indexOf('.skip-link:focus { top: 8px; }') >= 0;
   });
+
+  // Home's cards that open a page (the Spiral Forecast's card opens a given Spiral, which no other key route does) were
+  // sections with a click and nothing else: no Tab stop, no key.
+  T('Home\'s cards that open a page take Tab, Enter and Space', () => {
+    const src = read('/js/today.js'), css = read('/css/parts.css');
+    return src.indexOf("body.classList.contains('today-click') && !body.hasAttribute('tabindex')") >= 0 && src.indexOf("if (e.target === body && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); body.click(); }") >= 0
+      && css.indexOf('.today-click:focus-visible {') >= 0;
+  });
 })(window.PantheonTest);

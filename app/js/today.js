@@ -459,6 +459,13 @@ function renderToday() {
     try { body = TODAY_WIDGETS[item.id] ? TODAY_WIDGETS[item.id](d, again) : null; } catch (e) { body = null; }
     if (body) drawn.push(item.id);
     if (!body && !editing) return;
+    // (a11y pass) A card that opens its page (Done so far, Next up, Timers, Mastery, the Spiral Forecast's next Spiral,
+    // Lifetime stats) opens by keyboard too: it answered only a mouse. A Tab stop, Enter or Space presses it.
+    if (body && !editing && body.classList && body.classList.contains('today-click') && !body.hasAttribute('tabindex')) {
+      body.setAttribute('tabindex', '0');
+      if (!body.hasAttribute('aria-description')) body.setAttribute('aria-description', 'Enter opens it');
+      body.addEventListener('keydown', e => { if (e.target === body && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); body.click(); } });
+    }
     const cell = el('div', { class: 'home-w', 'data-widget': item.id, 'data-size': item.size, role: editing ? 'listitem' : null },
       editing ? todayBar(item, index, shown.length) : null,
       body ? el('div', { class: 'home-w-body' }, body) : el('div', { class: 'home-w-body home-w-empty' }, el('p', { class: 'dim' }, todayName(item.id) + ': nothing to show right now.')));
