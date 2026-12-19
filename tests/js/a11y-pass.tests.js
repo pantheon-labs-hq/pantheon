@@ -211,4 +211,7 @@
 
   // The world tabs' "Switch on" / "Switch off" button was also a toggle: "Switch off, toggle button, pressed".
   T('the world tabs\' "Switch on" / "Switch off" is a plain button', () => read('/js/world-tabs.js').indexOf("el('button', { class: 'world-pick', type: 'button', onclick: e => { e.stopPropagation(); worldTabsSetExtras(!on); } }, on ? 'Switch off' : 'Switch on')") >= 0);
+
+  // The Helminth "remove shard" confirm is a modal over a shade, but Tab left it for the page behind.
+  T('the Helminth remove-shard confirm keeps the keyboard inside it', () => read('/js/game-helminth.js').indexOf("else if (e.key === 'Tab') { const btns = [yes, no]") >= 0);
 })(window.PantheonTest);
