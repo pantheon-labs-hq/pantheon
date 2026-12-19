@@ -2084,7 +2084,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $trArrow = { param($g) $g.ResetTransform(); $g.FillPolygon([System.Drawing.Brushes]::White, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF 80, 73), (New-Object System.Drawing.PointF 86, 85), (New-Object System.Drawing.PointF 74, 85))) }
     $trArCrop = { param([int]$i) $c = & $trRsCrop $i; $g = [System.Drawing.Graphics]::FromImage($c); & $trArrow $g; $g.Dispose(); $c }
     $trTk = New-Object Pantheon.TrailTracker; $trTk.Step = 1; $trTk.NewLevel('made-up')
-    $trTkOk = $true; for ($i = 0; $i -le 9; $i++) { $c = & $trArCrop $i; $f = $trTk.Look($c, 1000000 + 200 * $i); $c.Dispose(); if (-not $f.Ok -or [math]::Abs($f.X - 4 * $i) -gt 1 -or [math]::Abs($f.Y + 2 * $i) -gt 1 -or [math]::Abs($f.Yaw - 2 * $i) -gt 1) { $trTkOk = $false } }
+    $trTkOk = $true; for ($i = 0; $i -le 9; $i++) { $c = & $trArCrop $i; $f = $trTk.Look($c, 1000000 + 200 * $i); $c.Dispose(); if ($i -eq 0) { if (-not $f.First -or $f.Ok -or $f.Why -notlike 'a map begun*') { $trTkOk = $false }; continue }; if (-not $f.Ok -or [math]::Abs($f.X - 4 * $i) -gt 1 -or [math]::Abs($f.Y + 2 * $i) -gt 1 -or [math]::Abs($f.Yaw - 2 * $i) -gt 1) { $trTkOk = $false } }
     $trRec = @($trTk.Recent(1000000 + 1800))
     # Pantheon's own trail on the screen (the overlay's hatched band and the line with its dark edge, drawn as the
     # overlay draws them, fixed on the screen while the map moves under them) is left out: the walk is still followed.
@@ -2095,7 +2095,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $lp = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb([int](80 * 0.7), [int](230 * 0.7), [int](255 * 0.7))), 4; $g.DrawLine($lp, 20, 30, 140, 140)
         $bp.Dispose(); $ep.Dispose(); $lp.Dispose(); $h.Dispose(); & $trArrow $g; $g.Dispose() }
     $trTkO = New-Object Pantheon.TrailTracker; $trTkO.Step = 1; $trTkO.NewLevel('made-up')
-    $trOwnOk = 0; for ($i = 0; $i -le 9; $i++) { $c = & $trRsCrop $i; & $trOwn $c; $f = $trTkO.Look($c, 1000000 + 200 * $i); $c.Dispose(); if ($f.Ok -and [math]::Abs($f.X - 4 * $i) -le 1.5 -and [math]::Abs($f.Y + 2 * $i) -le 1.5) { $trOwnOk++ } }
+    $trOwnOk = 0; for ($i = 0; $i -le 9; $i++) { $c = & $trRsCrop $i; & $trOwn $c; $f = $trTkO.Look($c, 1000000 + 200 * $i); $c.Dispose(); if (($i -eq 0 -and $f.First) -or ($f.Ok -and [math]::Abs($f.X - 4 * $i) -le 1.5 -and [math]::Abs($f.Y + 2 * $i) -le 1.5)) { $trOwnOk++ } }
     Test-Check 'movement trail (2026-12-18): Pantheon''s own trail on the screen (hatched band, edged line) is left out of the looks; the walk under it is followed' {
         if ($trOwnOk -lt 10) { Write-Host "    followed $trOwnOk of 10" }
         $trOwnOk -eq 10 -and [Pantheon.TrailMatcher]::IsOwn(235, 240, 245) -and [Pantheon.TrailMatcher]::IsOwn(12, 20, 28) -and [Pantheon.TrailMatcher]::IsOwn(56, 161, 178) -and
@@ -2104,7 +2104,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     # every 10-20 s in the helper). Twenty looks of a walk, made beforehand, allocate little.
     $trAlC = @(for ($i = 0; $i -le 19; $i++) { & $trArCrop $i }); $trAlT = New-Object Pantheon.TrailTracker; $trAlT.Step = 1; $trAlT.NewLevel('made-up')
     $trAlB = 0; $trAlOk = 0   # this thread only (the suite has other threads at work)
-    for ($i = 0; $i -le 19; $i++) { $a0 = [GC]::GetAllocatedBytesForCurrentThread(); $f = $trAlT.Look($trAlC[$i], 1000000 + 200 * $i); $a1 = [GC]::GetAllocatedBytesForCurrentThread(); if ($i -ge 4) { $trAlB += $a1 - $a0 }; if ($f.Ok) { $trAlOk++ } }
+    for ($i = 0; $i -le 19; $i++) { $a0 = [GC]::GetAllocatedBytesForCurrentThread(); $f = $trAlT.Look($trAlC[$i], 1000000 + 200 * $i); $a1 = [GC]::GetAllocatedBytesForCurrentThread(); if ($i -ge 4) { $trAlB += $a1 - $a0 }; if ($f.Ok -or ($i -eq 0 -and $f.First)) { $trAlOk++ } }
     $trAlC | ForEach-Object { $_.Dispose() }; $trAlKb = $trAlB / 1024.0 / 16
     Test-Check 'movement trail (2026-12-18): repeated looks reuse their pictures: well under the size of one look''s pictures allocated a look, the walk followed as before' {
         if ($trAlKb -ge 300) { Write-Host "    $([math]::Round($trAlKb)) KB a look" }
@@ -2218,10 +2218,27 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     for ($i = 0; $i -lt 4; $i++) { $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose(); [void]$trTk.Look($c, 1002000 + 200 * $i); $c.Dispose() }
     $trBack = $null; $trAt = 1002800; for ($i = 20; $i -le 25 -and -not ($trBack -and $trBack.Ok); $i++) { $c = & $trArCrop $i; $trBack = $trTk.Look($c, $trAt); $trAt += 200; $c.Dispose() }
     $trBackI = $i - 1
+    # (2026-12-19) A look with the arrow but no map lines (a white-out) begins no map; the walk's first look begins one but
+    # is a fix only once the next look matches it. Found again near enough to the last fix, the line goes on (JoinSpeed);
+    # without joining, finding again begins a new piece.
+    $trJo = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($trJo); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose()
+    $trJs = $trNoise.Clone(); $g = [System.Drawing.Graphics]::FromImage($trJs); & $trArrow $g; $g.Dispose()   # the arrival's sky with the arrow
+    $trJn = foreach ($js in 0, 200) {
+        $t = New-Object Pantheon.TrailTracker; $t.Step = 1; $t.JoinSpeed = $js; $t.NewLevel('made-up'); $f0 = $t.Look($trJs, 999000)
+        $s = @(); for ($i = 0; $i -le 9; $i++) { $c = & $trArCrop $i; $f = $t.Look($c, 1000000 + 200 * $i); $c.Dispose(); $s += $f.Ok }
+        for ($i = 0; $i -lt 4; $i++) { [void]$t.Look($trJo, 1002000 + 200 * $i) }
+        $b = $null; $at = 1002800; for ($i = 20; $i -le 25 -and -not ($b -and $b.Ok); $i++) { $c = & $trArCrop $i; $b = $t.Look($c, $at); $at += 200; $c.Dispose() }
+        [pscustomobject]@{ Blank = $f0.Why; BlankMap = $t.Trip.Pages.Count; Walk = ($s -join ','); Back = $b.Ok; New = $t.NewPiece; Reloc = $t.Relocated; X = $b.X } }
+    $trJo.Dispose(); $trJs.Dispose()
+    Test-Check 'movement trail (2026-12-19): a look without map lines begins no map, a map begun is a fix only once the next look matches it, and a find near the last fix goes on with the line' {
+        $a = $trJn[0]; $b = $trJn[1]
+        $ok = $a.Blank -like 'no map lines*' -and $a.Walk -eq 'False,True,True,True,True,True,True,True,True,True' -and $a.Back -and $b.Back -and $a.Reloc -ge 1 -and $b.Reloc -ge 1 -and $a.New -and -not $b.New -and [math]::Abs($a.X - $b.X) -le 1
+        if (-not $ok) { Write-Host "    $($trJn | ForEach-Object { "$($_.Blank) | $($_.Walk) | back $($_.Back) new $($_.New) reloc $($_.Reloc) x $($_.X)" })" }; $ok }
     # A crop of the sky (no arrow, no map) starts no map.
     $trTk2 = New-Object Pantheon.TrailTracker; $trTk2.Step = 1; $trTk2.NewLevel('made-up'); $trSkyFix = $trTk2.Look($trNoise, 1000000)
     Test-Check 'movement trail (2026-12-18): the reader''s steps with the measured settings follow a made-up walk to a map pixel and a degree; the short trail ends on the arrow, oldest first' {
-        $trTkOk -and $trRec.Count -eq 10 -and [math]::Abs($trRec[9][0]) -lt 0.01 -and [math]::Abs($trRec[9][1]) -lt 0.01 -and $trRec[0][2] -eq 1800 -and $trRec[9][2] -eq 0 }
+        # (2026-12-19) The first look begins the map and is no fix (ConfirmSeed): nine points, the oldest 1.6 s back.
+        $trTkOk -and $trRec.Count -eq 9 -and [math]::Abs($trRec[8][0]) -lt 0.01 -and [math]::Abs($trRec[8][1]) -lt 0.01 -and $trRec[0][2] -eq 1600 -and $trRec[8][2] -eq 0 }
     Test-Check 'movement trail (2026-12-18): after the map was hidden and the player moved past the wide search, the lost map is found again where the player is; no fresh map' {
         if (-not ($trBack -and $trBack.Ok)) { Write-Host "    found again: $(if ($trBack) { $trBack.Why })" }
         $trBack.Ok -and $trTk.Relocated -ge 1 -and $trTk.Trip.Pages.Count -eq 1 -and $trTk.Trip.Reseeds -eq 0 -and [math]::Abs($trBack.X - 4 * $trBackI) -le 1.5 -and [math]::Abs($trBack.Y + 2 * $trBackI) -le 1.5 -and $trTk.NewPiece }

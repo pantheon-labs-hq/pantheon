@@ -205,6 +205,9 @@ namespace Pantheon
         public double FaintStrength = 0, FaintRatio = 2.4, FaintCoverage = 0.7, FaintLead = 0.12;
         public double ThinCoverage = 0, ThinRatio = 4.5, ThinLead = 0.25, ThinStrength = 19;
         public int ArrowRadius = 14;         // crop pixels around the arrow's place counted for ArrowPx
+        // (2026-12-19) Nor from a look without map lines (mean line strength in the ring under this: a white-out, the sky);
+        // every real start in the tuning set had 1.9 or more, the white-outs under 0.5 (0: any).
+        public double SeedLineMin = 0;
         public int SeedArrowMin = 0;         // a map is only started from a crop with at least this many arrow pixels (0: any)
         // (2026-12-18) The features: 0 local contrast (any edge); 1 thin bright lines only (the map's outlines: the scene's
         // step edges drop out); 2 those lines also grey (the map adds grey light; the scene's lights are coloured).
@@ -594,6 +597,7 @@ namespace Pantheon
             if (p.Count < 30) { f.Why = "too few map points (map hidden?)"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
             if (!HasMap)
             {
+                if (base0 < SeedLineMin) { f.Why = "no map lines to start the map from (map hidden?)"; f.Hidden = true; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
                 if (p.ArrowPx < SeedArrowMin) { f.Why = "no arrow to start the map from (map hidden?)"; f.Hidden = true; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
                 StartMap(); X = 0; Y = 0; Yaw = 0;
                 Splat(p, X, Y, Yaw);
@@ -1339,6 +1343,13 @@ namespace Pantheon
         public int RelocEvery = 3, RelocAfterMs = 400, RelocForMs = 90000;
         public double RelocBase = 30, RelocSpeed = 60, RelocMax = 120, RelocRatio = 2.6, RelocLead = 0.05;
         public double JumpBase = 15, JumpSpeed = 300, GapS = 2.5;   // a new piece of line: a jump faster than anyone moves, or a long gap
+        // (2026-12-19) The lost map found again within JoinBase + JoinSpeed map px a second of the last fix (and within GapS):
+        // the line goes on instead of a new piece (each find had begun one: the Fornax bounty broke its line 19 times a
+        // minute). 40 px/s on the tuning set: breaks 12.1 -> 7.7 a minute, no wrong fix; 60 joined across wrong ones.
+        public double JoinBase = 6, JoinSpeed = 40;
+        // (2026-12-19) A map begun from one look is a fix only once a later look matches it: the Zariman arrival began a map
+        // each second from looks with the arrow and lines but no map behind them, and each start counted as a fix.
+        public bool ConfirmSeed = true;
 
         // State.
         readonly List<List<double[]>> pieces = new List<List<double[]>>();   // the current page's latest pieces: x, y, at
@@ -1367,7 +1378,7 @@ namespace Pantheon
             m.Step = Step; m.OuterRadius = 80; m.InnerRadius = 9; m.BlurRadius = 3; m.Cell = 4;
             m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14; m.FaintStrength = 11; m.ThinCoverage = 0.22; m.MaskOwn = true; m.ReuseBuffers = true;
             m.YawRange = 60; m.ShiftRange = 36; m.CoarseDilate = true;
-            m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
+            m.SeedLineMin = 1.0; m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
             if (AfterConfigure != null) AfterConfigure(m);
         }
 
@@ -1408,6 +1419,7 @@ namespace Pantheon
                 if (prev != null && !wide) { double dt = Math.Max(1, last[3] - prev[3]); pdx = (last[0] - prev[0]) * gap / dt; pdy = (last[1] - prev[1]) * gap / dt; }
             }
             var f = M.Locate(pts, pdx, pdy, 0, wide);
+            if (f.First && ConfirmSeed) { f.Ok = false; f.Why = "a map begun: a later look confirms it"; }
             // Lost: this map looked for around its last place now and then; after a fresh map, the lost one too (also
             // while the fresh one is found, so both places are of the same look when it is found again).
             if (!f.Hidden)
@@ -1423,9 +1435,11 @@ namespace Pantheon
                     var r = target.Relocate(pts, rad, RelocRatio, RelocLead);
                     if (r.Ok)
                     {
+                        bool join = false;
+                        if (JoinSpeed > 0 && target == M && last != null) { double dts = (now - last[3]) / 1000.0; join = dts <= GapS && Dist(r.X, r.Y, last[0], last[1]) <= JoinBase + JoinSpeed * dts; }
                         if (target != M) Rejoin(target, young, yx, yy, yyaw);
                         f = r; Relocated++;
-                        last = prev = null; piece = null;   // a new piece from here
+                        if (join) prev = null; else { last = prev = null; piece = null; }   // a new piece from here, unless it joins on
                     }
                 }
             }
