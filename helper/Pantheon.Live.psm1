@@ -1198,6 +1198,11 @@ $script:LiveRules = @(
     @{ key = 'using Second Chance'; rx = 'Player revived using Second Chance'; name = 'secondChance' }
     @{ key = 'NotifyDied'; rx = 'Sentinel with ID (?<id>\d+) owned by (?<who>[^/]+)/'; name = 'companionDied' }
     @{ key = 'change=UNREGISTERED'; rx = 'PlayersChanged\. Player=(?<who>[^,]+), change=UNREGISTERED'; name = 'playerLeft' }
+    # (2026-12-18, the play watch: a Void Cascade became "TauNode105") A host migration: it starts with "InitializeHostMigration"
+    # (also written when a mission ends and the squad goes back to a hub), the level loads again with its own sync line, and
+    # "FinalizeHostMigration" gives the enemies killed so far, then "- complete" (see 'migrationStart', 'sync', 'migrationKills').
+    @{ key = 'AIDIR: InitializeHostMigration'; rx = 'AIDIR: InitializeHostMigration'; name = 'migrationStart' }
+    @{ key = 'FinalizeHostMigration - num killed agents:'; rx = 'FinalizeHostMigration - num killed agents: (?<n>\d+)'; name = 'migrationKills' }
     @{ key = 'FinalizeHostMigration - complete'; rx = 'FinalizeHostMigration - complete'; name = 'migration' }
     # (2026-12-14) Written only on the host's machine: the host extracts while someone else stays on.
     @{ key = "Host doesn't want to continue, but someone else wants"; rx = "Game \[Info\]: Host doesn't want to continue, but someone else wants"; name = 'hostLeaves' }
@@ -2454,6 +2459,13 @@ function Add-PantheonLiveLines {
                     $act.node = $loc; $act.state = 'playing'
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $hub"
                 } else {
+                    # (2026-12-18, the play watch) The level loaded again in a host migration: the same mission goes on (its
+                    # name, fissure, counts, and the trail's and recorder's mission), not a new one named by its node.
+                    $mig = $(if ($Live.Contains('migrating')) { $Live['migrating'] } else { $null })
+                    if ($mig -and ($at - [long]$mig) -lt 120000 -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and $a.missionType -eq $mt) {
+                        if (-not $a.node) { $a.node = $loc }
+                        break
+                    }
                     # (2026-12-18, Wave B) A drive is never picked at a board: one that starts while a mission picked in its
                     # hub is still loading is a drive from that hub, the pick left (the saved records' reader does the same).
                     $dropPick = $mt -eq 'MT_HIGHWAY' -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.Contains('fromNode') -and $a['fromNode'] -and $Live.previous -and $Live.previous.kind -eq 'hub'
@@ -3366,7 +3378,16 @@ function Add-PantheonLiveLines {
             'hostLeaves' {
                 if ($a -and $a.kind -eq 'mission') { Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text 'You leave as host; the squad goes on, and hosting passes to one of them' }
             }
+            'migrationStart' { $Live['migrating'] = $at }
+            'migrationKills' {
+                # The kills so far, as the new host's game counts them: the count goes on from there (it never goes back).
+                if ($Live.Contains('migrating') -and $Live['migrating'] -and $a -and $a.kind -eq 'mission' -and $a.Contains('pop') -and $a.pop) {
+                    $n = [int]$m.Groups['n'].Value
+                    if ($n -gt [int]$a.pop.gone) { $a.pop.gone = $n; Add-PantheonLiveKillSample -Activity $a -At $at }
+                }
+            }
             'migration' {
+                $Live['migrating'] = $null
                 # The game writes this a few seconds after every level load too: only one well into a mission counts.
                 if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'playing' -and $at -and $a.startedAt -and ($at - $a.startedAt) -gt 30000) { $a.migrations++; Add-PantheonLiveEvent -Live $Live -At $at -Kind 'squad' -Text 'Host migration' -Notify }
             }
