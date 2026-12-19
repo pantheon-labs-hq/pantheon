@@ -30,6 +30,33 @@ function pageNodes(nodes) {
   return (Array.isArray(nodes) ? nodes : [nodes]).filter(n => n != null && n !== false);
 }
 
+// (2026-12-18, page speed pass) A long list drawn a batch at a time into box: the first opts.first items (60) at
+// once, then opts.step (60) more each time the end of what is drawn comes into view, so a list of hundreds of
+// pictures draws and asks for only what is near the view. The end is a "Show more" button, which a keyboard or a
+// screen reader can press too. opts.upTo (an index) is drawn at once, for a list opened at an item. A search draws
+// the list again, from the start. Returns box.
+function growList(box, items, make, opts) {
+  const o = opts || {}, step = o.step || 60, first = Math.max(o.first || 60, (o.upTo || 0) + 1);
+  let shown = 0, more = null;
+  const watch = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(seen => { if (more && seen.some(e => e.isIntersecting)) add(step); }) : null;
+  function add(n) {
+    const end = Math.min(items.length, shown + n), batch = document.createDocumentFragment();
+    for (let i = shown; i < end; i++) { const node = make(items[i], i); if (node) batch.append(node); }
+    shown = end;
+    if (more) { if (watch) watch.unobserve(more); more.remove(); more = null; }
+    box.append(batch);
+    if (shown < items.length) {
+      const left = items.length - shown;
+      more = el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => add(step) }, 'Show more (' + left.toLocaleString() + ' left)');
+      box.append(more);
+      if (watch) watch.observe(more);
+    } else if (watch) watch.disconnect();
+  }
+  add(first);
+  return box;
+}
+
 // One request at a time per key (s48 audit): callers that ask while an answer is on its way share it, so a page drawn
 // several times while it starts does not send the same request several times. fn returns a promise.
 const sharedInFlight = new Map();

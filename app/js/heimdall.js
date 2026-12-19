@@ -10,8 +10,8 @@ function heimdallStart() {
   if (heimdallTimer) return;
   // The wiki's enemy table, for the bosses' health (loaded once; main.js keeps it).
   if (typeof loadWiki === 'function' && (typeof wiki === 'undefined' || !wiki)) loadWiki().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
-  // The drop tables, for what the mission's enemies can drop (loaded with the catalogue; main.js keeps them).
-  if (typeof loadCatalogue === 'function' && (typeof communityDrops === 'undefined' || !communityDrops)) loadCatalogue().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
+  // The drop tables, for what the mission's enemies can drop (main.js reads them when a page first needs them).
+  if (typeof loadDrops === 'function' && (typeof communityDrops === 'undefined' || !communityDrops)) loadDrops().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
   heimdallTimer = setInterval(heimdallTick, 1000);
   heimdallTick();
 }

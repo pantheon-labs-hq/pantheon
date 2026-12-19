@@ -257,7 +257,12 @@ function worldTabsPanel(t, now, redraw) {
         // saying what you got when the account knows.
         const key = t.id + '|' + group, open = worldTabsState.openGroups.has(key), mine = rows.filter(x => x.group === group), got = mine.find(x => x.done === true);
         parts.push(el('div', { class: 'world-group' }, el('button', { class: 'world-fold', type: 'button', 'aria-expanded': String(open),
-          onclick: e => { e.stopPropagation(); if (open) worldTabsState.openGroups.delete(key); else worldTabsState.openGroups.add(key); redraw(); } },
+          onclick: e => {
+            e.stopPropagation(); if (open) worldTabsState.openGroups.delete(key); else worldTabsState.openGroups.add(key);
+            // (2026-12-18, lazy data) The Sortie's reward chances come from the drop tables, read when first needed.
+            if (!open && typeof communityDrops !== 'undefined' && !communityDrops && typeof loadDrops === 'function') loadDrops().catch(() => {});
+            redraw();
+          } },
           el('span', { class: 'world-fold-mark', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('b', {}, group),
           el('span', { class: 'dim world-fold-words' }, got ? 'you got ' + got.text : mine.length + (mine.length === 1 ? ' reward' : ' rewards'))), open ? list : null));
         list.append(worldTabsRow(r, now));

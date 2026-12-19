@@ -157,6 +157,8 @@ function todayData(again) {
       if (typeof ganeshaGoals === 'undefined') return null;
       if (ganeshaGoals === null) { if (typeof loadGaneshaGoals === 'function' && dataStatus && dataStatus.current) loadGaneshaGoals().then(again); }
       else if (gameFiles && gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined') {
+        // (2026-12-18, lazy data) What drops where counts a resource as gathered: the drop tables, read when first needed.
+        if (typeof dropIndex !== 'undefined' && !dropIndex && typeof loadDrops === 'function' && ganeshaGoals.some(g => !g.done)) loadDrops().then(again, () => {});
         try {
           if (ganeshaIndexFor !== catalogueBuild) { ganeshaIndex = PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []); ganeshaIndexFor = catalogueBuild; }
           // Which goals have no known recipe or shop needs Ganesha's shop list ("Offer marked, fill later").

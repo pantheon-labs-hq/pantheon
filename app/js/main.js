@@ -1205,28 +1205,95 @@ async function loadCatalogue() {
 }
 async function loadCatalogueNow(d) {
   const files = {};
-  let drops = null, deDrops = null;
-  for (const f of d.files.filter(x => x.ok)) {
-    const json = await api('/api/gamedata/file?build=' + encodeURIComponent(d.current.build) + '&key=' + encodeURIComponent(f.key));
-    if (f.key === 'Drops') drops = json; else if (f.key === 'DeDrops') deDrops = json; else files[f.key] = json;
+  // (2026-12-18, lazy data) The two drop tables are not read here: loadDrops and loadAudit read them when a page
+  // first needs them.
+  for (const f of d.files.filter(x => x.ok && !LAZY_FILES.has(x.key))) {
+    files[f.key] = await api('/api/gamedata/file?build=' + encodeURIComponent(d.current.build) + '&key=' + encodeURIComponent(f.key));
   }
   const w = await loadWiki();
   catalogue = PantheonGameData.buildCatalogue(files).concat(PantheonDrops.enemyRows(w.enemies));
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
-  dropIndex = PantheonDrops.buildDropIndex(drops);
-  auditIndex = deDrops ? PantheonAudit.buildDeIndex(deDrops) : null;
-  communityDrops = drops;
+  dropIndex = null; auditIndex = null; communityDrops = null;   // this build's are read when asked (loadDrops, loadAudit)
   catalogueById = new Map(catalogue.map(r => [r.id, r]));
   // (s57) DE's naming learned from the catalogue, for things it does not name yet (PantheonNamer).
   namerModel = typeof PantheonNamer !== 'undefined' ? PantheonNamer.learn(catalogue) : null;
-  // (s57) Varzia's relics, when her stock has been read already (kairos.js does it again whenever it is read).
-  if (typeof kairosVarziaRelics === 'function') PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics());
   gameFiles = files;
   catalogueBuild = d.current.build;
   // (s54) Which abilities the last game update worded differently, worked out quietly for the ability pages' warning.
   if (typeof updateAfterCatalogue === 'function') updateAfterCatalogue().catch(() => { /* the pages go without the warning */ });
   if (typeof deskDataChanged === 'function') deskDataChanged(false);
   return catalogue;
+}
+
+// (2026-12-18, lazy data) Data read when a page first needs it, not at every start for every page: WFCD's drop
+// tables (Drops, some 7 MB: dropIndex, communityDrops), DE's own (DeDrops, some 2 MB: auditIndex) and the account's
+// history (some 0.5 MB: accountHistory). show() asks for what the page needs (DATA_NEEDS); when it comes, the open
+// pages that need it are drawn again. Callers asking while it is read share that read; it is read again for a new
+// game build or account.
+const LAZY_FILES = new Set(['Drops', 'DeDrops']);
+const DATA_NEEDS = {
+  drops: ['ganesha', 'kairos', 'seshat', 'omoikane', 'mimir', 'huginn', 'lachesis', 'heimdall'],
+  audit: ['lachesis', 'huginn'],
+  history: ['muninn', 'janus', 'heimdall']
+};
+const lazyLoads = {};
+function lazyLoad(name, stamp, read) {
+  const had = lazyLoads[name];
+  if (had && had.stamp === stamp) return had.done;
+  const now = { stamp, done: null };
+  now.done = read().then(v => { if (lazyLoads[name] === now) lazyArrived(name); return v; },
+    e => { if (lazyLoads[name] === now) delete lazyLoads[name]; throw e; });
+  lazyLoads[name] = now;
+  return now.done;
+}
+function lazyArrived(name) {
+  const pages = DATA_NEEDS[name] || [];
+  if (name === 'drops' && typeof worldTabsDraw === 'function') worldTabsDraw();   // the Sortie's reward chances
+  if (typeof deskActive === 'function' && deskActive()) { if (typeof deskRedrawPages === 'function') deskRedrawPages(pages); }
+  else if (pages.indexOf(current) >= 0) show(current);
+}
+function dataNeeds(id) {
+  const quiet = p => { if (p) p.catch(() => { /* the page goes without */ }); };
+  if (DATA_NEEDS.drops.indexOf(id) >= 0) quiet(loadDrops());
+  if (DATA_NEEDS.audit.indexOf(id) >= 0) quiet(loadAudit());
+  if (DATA_NEEDS.history.indexOf(id) >= 0) quiet(loadAccountHistory());
+}
+async function lazyGameFile(key) {
+  if (!(await loadCatalogue())) return undefined;   // no game data yet: asked again when it comes
+  const build = catalogueBuild, f = dataStatus && dataStatus.files ? dataStatus.files.find(x => x.key === key && x.ok) : null;
+  return { build, read: () => (f ? api('/api/gamedata/file?build=' + encodeURIComponent(build) + '&key=' + encodeURIComponent(key)) : Promise.resolve(null)) };
+}
+async function loadDrops() {
+  const g = await lazyGameFile('Drops');
+  if (!g) return dropIndex;
+  return lazyLoad('drops', g.build, async () => {
+    const drops = await g.read();
+    if (catalogueBuild !== g.build) return dropIndex;
+    dropIndex = PantheonDrops.buildDropIndex(drops);
+    communityDrops = drops;
+    // (s57) Varzia's relics, when her stock has been read already (kairos.js does it again whenever it is read).
+    if (typeof kairosVarziaRelics === 'function') PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics());
+    return dropIndex;
+  });
+}
+async function loadAudit() {
+  const g = await lazyGameFile('DeDrops');
+  if (!g) return auditIndex;
+  return lazyLoad('audit', g.build, async () => {
+    const deDrops = await g.read();
+    if (catalogueBuild === g.build) auditIndex = deDrops ? PantheonAudit.buildDeIndex(deDrops) : null;
+    return auditIndex;
+  });
+}
+let accountHistoryKey = null;   // the account whose history accountHistory holds
+async function loadAccountHistory() {
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, stamp = accountLoadedFor;
+  if (!meta || !stamp) return accountHistory;
+  return lazyLoad('history', stamp, async () => {
+    const history = (await api('/api/account/history?key=' + meta.key)).history || [];
+    if (accountLoadedFor === stamp) { accountHistory = history; accountHistoryKey = meta.key; }
+    return accountHistory;
+  });
 }
 
 // Patch almanac: every export file compared between the previous and the current game build kept on this PC
@@ -1402,7 +1469,8 @@ async function refreshAccounts() {
         accountEeApplied = ee ? Object.assign({ since: ee.since, missions: ee.missions, xpItems: account.arsenal.filter(a => a.xpFromLog > 0).length, purchases: Array.isArray(ee.purchases) ? ee.purchases : [] }, laid.applied) : null;
         accountInventory = checked;   // (bug hunt 3, BH3-031) with DE's values filled in, as the account is built from
         accountProblem = '';
-        accountHistory = (await api('/api/account/history?key=' + meta.key)).history || [];
+        // (2026-12-18, lazy data) The history is read when a page needs it (loadAccountHistory); another account's goes.
+        if (accountHistoryKey !== meta.key) { accountHistory = []; accountHistoryKey = null; }
         // The helper's infusion log (session s32): every import with a Helminth infusion, kept whole.
         try { accountInfusionLog = await api('/api/account/file?key=' + meta.key + '&name=infusions.json'); } catch (e) { accountInfusionLog = []; }
         if (!Array.isArray(accountInfusionLog)) accountInfusionLog = [];
@@ -1419,7 +1487,7 @@ async function refreshAccounts() {
   if (typeof boosterDraw === 'function') boosterDraw();   // (s57) the account's own boosters and blessings
   // (Bug hunt 2, BH2-001) On the desktop: every open window drawn before the account, and the account's own pages.
   if (typeof deskActive === 'function' && deskActive()) deskDataChanged(true);
-  else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu') show(current);
+  else if (current === 'home' || current === 'muninn' || current === 'janus' || current === 'ebisu' || current === 'kairos') show(current);   // (2026-12-19) Kairos's tabs show account data too
 }
 
 // (Bug hunt 2, BH2-008) A file that is not JSON is said so plainly, before it is sent; a problem the helper words as
@@ -1826,7 +1894,9 @@ function renderMuninn() {
     const rows = account.arsenal.filter(a => a.group === muninnView.tab && (!words || (a.name + ' ' + (a.customName || '')).toLowerCase().includes(words)));
     if (muninnView.look === 'grid' && typeof itemPicture === 'function') {
       const boosted = a => a.features.includes('Catalyst/Reactor');
-      const grid = el('div', { class: 'ars-grid', role: 'list', 'aria-label': muninnView.tab + ' you own' }, ...rows.map(a => {
+      // (2026-12-18, page speed pass) Drawn a batch at a time as it is scrolled (growList, dom.js): a group can hold
+      // hundreds, each with its picture.
+      const grid = growList(el('div', { class: 'ars-grid', role: 'list', 'aria-label': muninnView.tab + ' you own' }), rows, a => {
         const details = detailsOf(a), frameLike = /^(Warframes|Archwing|Necramech|Companion)$/.test(a.group);
         const marks = [];
         if (boosted(a)) marks.push(typeof coreItem === 'function' ? coreItem(frameLike ? 'reactor' : 'catalyst', 's', frameLike ? 'Orokin Reactor fitted' : 'Orokin Catalyst fitted') : null);
@@ -1838,7 +1908,7 @@ function renderMuninn() {
           el('div', { class: 'ars-name' }, a.name), a.customName ? el('div', { class: 'ars-custom dim' }, '\u201c' + a.customName + '\u201d') : null,
           el('div', { class: 'ars-meta dim', title: logTip(a) }, 'Rank ' + a.rank + (a.xpFromLog > 0 ? ' \u00b7 from the game\'s log' : '') + (a.mastered ? '' : ' \u00b7 not mastered')),
           marks.length ? el('div', { class: 'ars-marks' }, ...marks) : null);
-      }));
+      });
       tableWrap.replaceChildren(rows.length ? grid : el('p', { class: 'dim' }, 'Nothing here matches.'));
       return;
     }
@@ -3251,6 +3321,7 @@ function renderFactions(container) {
 }
 
 async function renderReview(container) {
+  try { await loadDrops(); } catch (e) { /* checked without them */ }
   container.replaceChildren(el('p', { class: 'dim' }, 'Checking…'));
   const cat = await loadCatalogue();
   const w = await loadWiki();
@@ -3493,6 +3564,7 @@ function show(id) {
   if (typeof deskFocus === 'function') deskFocus(id);
   current = id;
   renderNav();
+  dataNeeds(id);   // (2026-12-18, lazy data) the drop tables or history, when the page needs them
   // The browser tab names the open module (session 15.5): "Kairos · Timing — Pantheon"; home is just "Pantheon".
   const titled = DAILY.concat(MORE).find(m => m.id === id);
   // (s57) "Pantheon (dev build)" when it runs from a development folder (appupdate.js learns that from the helper).

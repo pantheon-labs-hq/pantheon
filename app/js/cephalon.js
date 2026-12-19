@@ -332,6 +332,8 @@ function cephalonPrices(now) {
 // What the lookups read: a plain copy of what Pantheon holds right now. page: the page as it was when Ask was pressed
 // (BH3-045: read before the slow look-ups below, so a window raised meanwhile is not the one described).
 async function cephalonContext(page) {
+  // (2026-12-18, lazy data) The drop tables, for where things drop: read when first needed (main.js loadDrops).
+  try { if (typeof loadDrops === 'function') await loadDrops(); } catch (e) { /* answered without them */ }
   const shown = page || cephalonPage();
   const now = Date.now(), world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null, K = typeof PantheonKairos !== 'undefined' ? PantheonKairos : null;
   const s = (account && account.summary) || {};
