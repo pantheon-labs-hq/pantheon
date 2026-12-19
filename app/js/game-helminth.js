@@ -129,7 +129,12 @@ function ghFit(box) {
   box.style.height = Math.round(1080 * z) + 'px';
 }
 function ghRefit() { for (const box of document.querySelectorAll('.gh-fit')) ghFit(box); }
-const ghFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => { for (const e of entries) ghFit(e.target); }) : null;
+// (bug hunt 4) A stage taken off the page (each redraw makes a new one) is no longer watched: the watcher let go of
+// none, and Kairos's screens are drawn again whenever their data is read.
+const ghFitSeen = new WeakSet();
+const ghFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => {
+  for (const e of entries) { const box = e.target; if (box.isConnected) { ghFitSeen.add(box); ghFit(box); } else if (ghFitSeen.has(box)) ghFitWatch.unobserve(box); }
+}) : null;
 
 function helminthScreen(redraw) {
   if (!account) return el('p', { class: 'dim' }, 'The Helminth shows once your account is loaded.');

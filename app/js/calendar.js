@@ -228,7 +228,11 @@ function calendarFit(box) {
   const stage = box ? box.querySelector('.pom-stage') : null;
   if (stage && room > 0) { const z = Math.min(1, room / 1440); stage.style.setProperty('--pom-zoom', String(z)); box.style.height = Math.round(1080 * z) + 'px'; }
 }
-const calendarFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => { for (const e of entries) calendarFit(e.target); }) : null;
+// (bug hunt 4) A stage taken off the page is no longer watched (as ghFitWatch, app/js/game-helminth.js).
+const calendarFitSeen = new WeakSet();
+const calendarFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => {
+  for (const e of entries) { const box = e.target; if (box.isConnected) { calendarFitSeen.add(box); calendarFit(box); } else if (calendarFitSeen.has(box)) calendarFitWatch.unobserve(box); }
+}) : null;
 
 // The calendar window, or null when there is no season in the live game info.
 function calendarWindow(world, now) {

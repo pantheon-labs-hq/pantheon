@@ -107,4 +107,18 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-03. Every drawing of a game screen made a new stage and watched its size; none was ever let go, so each
+  // redraw left the old stage (pictures, particles) watched and kept.
+  T('a game screen\'s stage taken off the page is no longer watched for its size', () => {
+    const problems = [];
+    for (const [file, watch, seen] of [['/js/game-helminth.js', 'ghFitWatch', 'ghFitSeen'], ['/js/calendar.js', 'calendarFitWatch', 'calendarFitSeen']]) {
+      const src = read(file);
+      const at = src.indexOf('const ' + watch + ' = ');
+      const body = src.slice(at, src.indexOf(': null;', at));
+      if (at < 0 || body.indexOf('isConnected') < 0 || body.indexOf(watch + '.unobserve(box)') < 0 || body.indexOf(seen + '.has(box)') < 0) problems.push(file + ': ' + watch + ' lets no stage go');
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);
