@@ -2497,6 +2497,16 @@ html[data-taskbar="top"] .taskbar { border-top: 0; border-bottom: 1px solid var(
 .desk-tray { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .desk-tray .topbar-right { margin-left: 0; gap: 6px; }
 .desk-tray .world-tabs { flex-wrap: nowrap; max-width: 22vw; overflow-x: auto; scrollbar-width: none; }
+/* (2026-12-18) In the tray the world tabs' and the boosters' lists open from the taskbar itself: upward from a taskbar at
+   the bottom, downward from one at the top. They used to open downward from their button, below the screen, and the
+   tabs' scrolling row cut them off. With their tab no longer the reference point, the taskbar (position: relative) is,
+   and a box anchored outside that row is not cut by it. Each list's edge toward the taskbar is a clear border reaching
+   down to the buttons, so pointing from a button up to its list keeps it open; its line is drawn inside instead. */
+.desk-tray .world-tab, .desk-tray .booster-spot { position: static; }
+.desk-tray .world-panel, .desk-tray .booster-panel { top: auto; bottom: calc(100% - 9px); right: 6px; z-index: 1150; max-height: calc(100vh - 60px);
+  border-bottom: 10px solid transparent; background-clip: padding-box; box-shadow: inset 0 -1px 0 var(--accent-hot), 0 12px 40px rgba(0, 0, 0, .7); }
+html[data-taskbar="top"] .desk-tray .world-panel, html[data-taskbar="top"] .desk-tray .booster-panel { top: calc(100% - 9px); bottom: auto;
+  border-bottom: 1px solid var(--accent-hot); border-top: 10px solid transparent; box-shadow: inset 0 1px 0 var(--accent-hot), 0 12px 40px rgba(0, 0, 0, .7); }
 .desk-tray #helperStatus { font-size: 0; }
 .desk-tray #helperStatus::before { margin-right: 0; }
 .desk-tray-btn { position: relative; height: 36px; min-width: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: 6px; color: var(--text); }

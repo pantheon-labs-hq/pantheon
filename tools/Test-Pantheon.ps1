@@ -652,6 +652,32 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $empty.Status -eq 200 -and @($after.boosters).Count -eq 0 -and $after.theme -eq 'nocturne'
     }
     Test-Check 'theme stylesheet served' { (Invoke-TestRequest -Path '/css/themes.css').Body -match 'data-theme="vitruvian"' }
+    # (2026-12-18, the owner: "the tabs for the mission states on the taskbar dont show because the dont go up in desktop
+    # mode") The suite has no browser, so the layout is checked in the stylesheet: in the tray the world tabs' and the
+    # boosters' lists are placed from the taskbar (their tab and spot are static, the taskbar is positioned), upward
+    # from a taskbar at the bottom and downward from one at the top; outside the tray they still open downward from
+    # their own button. Seen in a browser at 1024 x 768: the list's box from y 24 to 732 over a taskbar from 722 (its
+    # bottom 10 px a clear border reaching the buttons), and from 36 to 744 under a taskbar at the top ending at 46.
+    Test-Check 'desktop: the world tabs'' and boosters'' lists rise above a taskbar at the bottom and drop below one at the top; elsewhere unchanged' {
+        $cssText = (Invoke-TestRequest -Path '/css/pantheon.css').Body
+        $rule = {
+            param([string]$Selector)
+            $found = [regex]::Match($cssText, '(?m)^' + [regex]::Escape($Selector) + '\s*\{([^}]*)\}')
+            if ($found.Success) { $found.Groups[1].Value -replace '\s+', ' ' } else { $null }
+        }
+        $static = & $rule '.desk-tray .world-tab, .desk-tray .booster-spot'
+        $up = & $rule '.desk-tray .world-panel, .desk-tray .booster-panel'
+        $down = & $rule 'html[data-taskbar="top"] .desk-tray .world-panel, html[data-taskbar="top"] .desk-tray .booster-panel'
+        $bar = & $rule '.taskbar'
+        $plainWorld = & $rule '.world-panel'
+        $plainBoost = & $rule '.booster-panel'
+        $static -and $static -match 'position: static' -and
+            $up -and $up -match 'top: auto' -and $up -match 'bottom: calc\(100% - \d+px\)' -and $up -match 'border-bottom: \d+px solid transparent' -and
+            $down -and $down -match 'top: calc\(100% - \d+px\)' -and $down -match 'bottom: auto' -and
+            $bar -and $bar -match 'position: relative' -and $bar -match 'z-index: 1000' -and
+            $plainWorld -match 'position: absolute' -and $plainWorld -match 'top: 100%' -and
+            $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%'
+    }
 
     # --- Game data (Mimir) ---
     $env:PANTHEON_WORLDSTATE = Join-Path $repoRoot 'tests\fixtures\worldstate.sample.json'
