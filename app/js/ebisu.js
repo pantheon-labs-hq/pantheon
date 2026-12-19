@@ -148,6 +148,8 @@ function ebisuBar(done, total, label) {
   const share = total > 0 ? Math.max(0, Math.min(1, done / total)) : 0;
   return el('span', { class: 'progress syn-bar', role: 'img', 'aria-label': label || (ebisuNumber(done) + ' of ' + ebisuNumber(total)) }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' }));
 }
+// (2026-12-19, polish pass) A number of days: whole from 10 up ("2,537", not "2537.4"), one decimal below.
+function ebisuDays(d) { return d >= 10 ? ebisuNumber(Math.round(d)) : String(Math.round(d * 10) / 10); }
 function ebisuIn(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
   // (2026-12-19, polish pass) Days from 24 hours, as Kairos's clocks (PantheonKairos.span): from 48, it wrote "The stock
@@ -237,7 +239,7 @@ function ebisuStandingTab(rep) {
           el('div', { class: 'hero-sub' }, 'One limit for the six relay syndicates (16,000 + 500 for each Mastery Rank; yours ' + rep.masteryRank + '). Resets in ' + ebisuIn(rep.nextResetAt - Date.now()) + '.')))),
     el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Trade-ins you hold'),
       el('div', { class: 'hero-num' }, el('b', {}, ebisuNumber(worth)), el('span', {}, 'standing')),
-      el('div', { class: 'hero-sub' }, rep.dailyCap > 0 ? 'About ' + Math.round(worth / rep.dailyCap * 10) / 10 + ' days of the daily limit, across every syndicate. Medallions skip the limit.' : 'Across every syndicate.'))));
+      el('div', { class: 'hero-sub' }, rep.dailyCap > 0 ? 'About ' + ebisuDays(worth / rep.dailyCap) + ' days of the daily limit, across every syndicate. Medallions skip the limit.' : 'Across every syndicate.'))));
   if (rep.capIsEstimated) parts.push(el('p', { class: 'dim', role: 'status' }, 'Your inventory was last read before today\'s reset, so "left today" assumes the full limit until the next read.'));
   // (s58, plan 39 B) The syndicate you are pledged to and the trades left today, from the inventory.
   const sumE = typeof account !== 'undefined' && account && account.summary ? account.summary : null;

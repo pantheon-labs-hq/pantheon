@@ -12286,6 +12286,11 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
         $pp.Contains("if (m >= 1440) { const h = Math.floor((m % 1440) / 60); return Math.floor(m / 1440) + ' d' + (h ? ' ' + h + ' h' : ''); }") -and -not $pp.Contains('m >= 2880')
     }
+    # (2026-12-19, polish pass 7) "About 2,537 days of the daily limit": whole days from 10 up, one decimal below.
+    Test-Check 'polish pass 7: Ebisu''s days of the daily limit are whole from 10 up' {
+        $pp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\ebisu.js'))
+        $pp.Contains('function ebisuDays(d) { return d >= 10 ? ebisuNumber(Math.round(d)) : String(Math.round(d * 10) / 10); }') -and $pp.Contains("'About ' + ebisuDays(worth / rep.dailyCap)")
+    }
     # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
