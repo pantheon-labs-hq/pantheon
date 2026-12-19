@@ -252,4 +252,26 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-12. "Show more" in Ebisu's and Muninn's long lists, pressed from the keyboard: the button was taken away with
+  // the focus on it, so the focus fell to the page's start and the next Tab began again from the top.
+  T('"Show more" pressed from the keyboard leaves the focus on the first item it added', () => {
+    const box = document.createElement('div'); document.body.append(box);
+    try {
+      const items = Array.from({ length: 130 }, (_, i) => 'made-up item ' + i);
+      growList(box, items, (t, i) => el('div', { class: 'bh4-item', 'data-i': String(i) }, t), { first: 60, step: 60 });
+      const more = box.querySelector('.grow-more');
+      if (!more) throw new Error('no Show more button');
+      more.focus(); more.click();
+      const f = document.activeElement;
+      if (!f || f.getAttribute('data-i') !== '60') throw new Error('focus on ' + (f ? f.tagName + ' ' + (f.getAttribute('data-i') || f.className) : 'nothing'));
+      if (box.querySelectorAll('.bh4-item').length !== 120) throw new Error('drawn ' + box.querySelectorAll('.bh4-item').length);
+      // A click with the focus elsewhere (the list's own scroll) does not move it.
+      const other = document.createElement('button'); document.body.append(other); other.focus();
+      box.querySelector('.grow-more').click();
+      const stayed = document.activeElement === other; other.remove();
+      if (!stayed) throw new Error('the focus moved without the button having it');
+      return true;
+    } finally { box.remove(); }
+  });
 })(window.PantheonTest);
