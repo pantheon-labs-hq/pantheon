@@ -7487,7 +7487,7 @@ info={
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
         $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the last reading of the log for the records took, how long the next one waits and whether one runs' {
-        $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false)\}' }
+        $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false),"last":(null|\{"chars":\d+,"read":"(whole|part|none)",)' }   # (2026-12-18: and how the last went, see below)
     # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
     # takes the call and says nothing) is waited for once, up to the time limit, and then left alone for a while: the
     # helper does one thing at a time, and it asked again every 30 s.
