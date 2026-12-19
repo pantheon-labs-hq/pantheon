@@ -2664,7 +2664,7 @@ function Get-PantheonAccountDisplayName {
     if ($null -eq $Told -and $kept -and $kept.stamp -ceq $stamp) { return $kept.name }
     $p = Read-PantheonJsonFile -Path $path -Told $Told -TellOnly:$TellOnly
     $name = $null
-    if ($p -and ($p.PSObject.Properties.Name -contains 'displayName') -and $p.displayName) { $name = [string]$p.displayName }
+    if ($p -and ($null -ne $p.PSObject.Properties['displayName']) -and $p.displayName) { $name = [string]$p.displayName }
     # Kept when the file was read, or is not there; a file that could not be read just now is tried again.
     if ($null -eq $Told -and ($p -or $stamp -eq 'none')) {
         if ($script:EeDisplayNames.Count -gt 50) { $script:EeDisplayNames.Clear() }

@@ -553,8 +553,8 @@ function Get-PantheonDataStatus {
         snapshots   = @(Get-PantheonDataSnapshots -Settings $State.Settings | ForEach-Object { [ordered]@{ id = $_.id; build = $_.build; buildLabel = $_.buildLabel; reason = $_.reason; at = $_.at; bytes = $_.bytes } })
         snapshotCap = (Get-PantheonSnapshotCap)
         # (@(...) around the choice: with no game data yet an empty list must stay a list, not turn into nothing.)
-        files       = @(if ($report) { @($report.files | ForEach-Object { [ordered]@{ key = $_.key; ok = $_.ok; entries = $_.entries; bytes = $_.bytes; sourceModifiedAt = $(if ($_.PSObject.Properties.Name -contains 'sourceModifiedAt') { $_.sourceModifiedAt } else { $null }); lastUpdate = $(if ($_.PSObject.Properties.Name -contains 'lastUpdate') { $_.lastUpdate } else { $null }) } }) } else { @() })
-        warnings    = @(if ($report -and $report.PSObject.Properties.Name -contains 'warnings') { @($report.warnings) } else { @() })
+        files       = @(if ($report) { @($report.files | ForEach-Object { [ordered]@{ key = $_.key; ok = $_.ok; entries = $_.entries; bytes = $_.bytes; sourceModifiedAt = $(if ($null -ne $_.PSObject.Properties['sourceModifiedAt']) { $_.sourceModifiedAt } else { $null }); lastUpdate = $(if ($null -ne $_.PSObject.Properties['lastUpdate']) { $_.lastUpdate } else { $null }) } }) } else { @() })
+        warnings    = @(if ($report -and $null -ne $report.PSObject.Properties['warnings']) { @($report.warnings) } else { @() })
         worldBuild  = $worldBuild
         needsUpdate = [bool]($worldBuild -and (-not $current -or $current.build -ne $worldBuild -or ($env:PANTHEON_DROPS_BASE -ne 'off' -and $report -and -not @($report.files | Where-Object { $_.key -eq 'Drops' -and $_.ok }).Count) -or
             ($env:PANTHEON_DE_DROPS -ne 'off' -and $report -and -not @($report.files | Where-Object { $_.key -eq 'DeDrops' }).Count)))   # data from before P2.5
@@ -616,7 +616,7 @@ function ConvertTo-PantheonBoosters {
     $list = @()
     foreach ($b in $Value) {
         if ($null -eq $b -or $b -is [string] -or $b -is [ValueType] -or $b -is [array]) { return @{ ok = $false; list = @() } }
-        $names = @($b.PSObject.Properties.Name)
+        $names = @($b.PSObject.Properties | ForEach-Object { $_.Name })
         if ($names -notcontains 'kind' -or $names -notcontains 'from' -or $names -notcontains 'to') { return @{ ok = $false; list = @() } }
         if ($b.kind -isnot [string] -or $script:BoosterKinds -cnotcontains $b.kind) { return @{ ok = $false; list = @() } }
         if ([string]$b.from -notmatch '^\d{1,14}$' -or [string]$b.to -notmatch '^\d{1,14}$') { return @{ ok = $false; list = @() } }
@@ -677,40 +677,40 @@ function Get-PantheonUserSettings {
     if (Test-Path -LiteralPath $path) {
         try {
             $saved = [System.IO.File]::ReadAllText($path, $script:Utf8NoBom) | ConvertFrom-Json
-            if ($saved.PSObject.Properties.Name -contains 'theme' -and $script:Themes -contains $saved.theme) { $result.theme = [string]$saved.theme }
-            if ($saved.PSObject.Properties.Name -contains 'motion' -and $script:MotionModes -contains $saved.motion) { $result.motion = [string]$saved.motion }
-            if ($saved.PSObject.Properties.Name -contains 'gameLook' -and $script:GameLooks -contains $saved.gameLook) { $result.gameLook = [string]$saved.gameLook }
-            if ($saved.PSObject.Properties.Name -contains 'fxRate' -and $script:FxRates -contains $saved.fxRate) { $result.fxRate = [string]$saved.fxRate }
-            if ($saved.PSObject.Properties.Name -contains 'fxPause' -and $script:FxPauses -contains $saved.fxPause) { $result.fxPause = [string]$saved.fxPause }
-            if ($saved.PSObject.Properties.Name -contains 'stageScale' -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
-            if ($saved.PSObject.Properties.Name -contains 'layout' -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
-            if ($saved.PSObject.Properties.Name -contains 'desktop' -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
-            if ($saved.PSObject.Properties.Name -contains 'home' -and $saved.home -is [string] -and $saved.home.Length -le 8000) { $result.home = [string]$saved.home }
-            if ($saved.PSObject.Properties.Name -contains 'account' -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
-            if ($saved.PSObject.Properties.Name -contains 'alecaframe' -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
-            if ($saved.PSObject.Properties.Name -contains 'eelog' -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
-            foreach ($k in 'eelogPath', 'alecaPath') { if ($saved.PSObject.Properties.Name -contains $k -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
-            foreach ($k in 'deCheck', 'deFill') { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['theme'] -and $script:Themes -contains $saved.theme) { $result.theme = [string]$saved.theme }
+            if ($null -ne $saved.PSObject.Properties['motion'] -and $script:MotionModes -contains $saved.motion) { $result.motion = [string]$saved.motion }
+            if ($null -ne $saved.PSObject.Properties['gameLook'] -and $script:GameLooks -contains $saved.gameLook) { $result.gameLook = [string]$saved.gameLook }
+            if ($null -ne $saved.PSObject.Properties['fxRate'] -and $script:FxRates -contains $saved.fxRate) { $result.fxRate = [string]$saved.fxRate }
+            if ($null -ne $saved.PSObject.Properties['fxPause'] -and $script:FxPauses -contains $saved.fxPause) { $result.fxPause = [string]$saved.fxPause }
+            if ($null -ne $saved.PSObject.Properties['stageScale'] -and $script:StageScales -contains $saved.stageScale) { $result.stageScale = [string]$saved.stageScale }
+            if ($null -ne $saved.PSObject.Properties['layout'] -and $script:Layouts -contains $saved.layout) { $result.layout = [string]$saved.layout }
+            if ($null -ne $saved.PSObject.Properties['desktop'] -and $saved.desktop -is [string] -and $saved.desktop.Length -le 16000) { $result.desktop = [string]$saved.desktop }
+            if ($null -ne $saved.PSObject.Properties['home'] -and $saved.home -is [string] -and $saved.home.Length -le 8000) { $result.home = [string]$saved.home }
+            if ($null -ne $saved.PSObject.Properties['account'] -and [string]$saved.account -match '^[0-9a-f]{64}$') { $result.account = [string]$saved.account }
+            if ($null -ne $saved.PSObject.Properties['alecaframe'] -and @('on', 'off') -contains $saved.alecaframe) { $result.alecaframe = [string]$saved.alecaframe }
+            if ($null -ne $saved.PSObject.Properties['eelog'] -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
+            foreach ($k in 'eelogPath', 'alecaPath') { if ($null -ne $saved.PSObject.Properties[$k] -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
+            foreach ($k in 'deCheck', 'deFill') { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
-            foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'videosPageSize' -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
-            foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($saved.PSObject.Properties.Name -contains $k -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'icon' -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
-            if ($saved.PSObject.Properties.Name -contains 'shortcutsAt' -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
-            if ($saved.PSObject.Properties.Name -contains 'invigorationLookup' -and @('on', 'off') -contains $saved.invigorationLookup) { $result.invigorationLookup = [string]$saved.invigorationLookup }
-            if ($saved.PSObject.Properties.Name -contains 'liveExtras' -and @('on', 'off') -contains $saved.liveExtras) { $result.liveExtras = [string]$saved.liveExtras }
-    if ($saved.PSObject.Properties.Name -contains 'liveScreen' -and @('on', 'off') -contains $saved.liveScreen) { $result.liveScreen = [string]$saved.liveScreen }
-    if ($saved.PSObject.Properties.Name -contains 'liveOverlay' -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
-    if ($saved.PSObject.Properties.Name -contains 'liveTrail' -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
-    if ($saved.PSObject.Properties.Name -contains 'liveTrailColour' -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
-            if ($saved.PSObject.Properties.Name -contains 'keep') { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
-            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($saved.PSObject.Properties.Name -contains $k -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
-            if ($saved.PSObject.Properties.Name -contains 'gameUpdaterWakeAt' -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
-            if ($saved.PSObject.Properties.Name -contains 'gameUpdaterWakeUntil' -and [string]$saved.gameUpdaterWakeUntil -match '^([01]\d|2[0-3]):[0-5]\d$') { $result.gameUpdaterWakeUntil = [string]$saved.gameUpdaterWakeUntil }
-            if ($saved.PSObject.Properties.Name -contains 'cephalonModel' -and $saved.cephalonModel -is [string] -and ($saved.cephalonModel -eq '' -or (Test-PantheonCephalonModelName $saved.cephalonModel))) { $result.cephalonModel = [string]$saved.cephalonModel }
-            if ($saved.PSObject.Properties.Name -contains 'textSize' -and [string]$saved.textSize -match '^\d{2,3}$' -and [int]$saved.textSize -ge 50 -and [int]$saved.textSize -le 300) { $result.textSize = [int]$saved.textSize }
-            if ($saved.PSObject.Properties.Name -contains 'invigorationName' -and $saved.invigorationName -is [string]) { $result.invigorationName = (ConvertTo-PantheonInvigorationName -Value $saved.invigorationName) }
-            if ($saved.PSObject.Properties.Name -contains 'boosters') { $own = ConvertTo-PantheonBoosters -Value $saved.boosters; if ($own.ok) { $result.boosters = @($own.list) } }
+            foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['videosPageSize'] -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
+            foreach ($k in @('newsBackfillMonths', 'newsRegularHours', 'newsAnticipationMinutes')) { if ($null -ne $saved.PSObject.Properties[$k] -and [string]$saved.$k -match '^\d{1,3}$') { $result[$k] = [int]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['icon'] -and (Get-PantheonIconStyles) -contains $saved.icon) { $result.icon = [string]$saved.icon }
+            if ($null -ne $saved.PSObject.Properties['shortcutsAt'] -and [string]$saved.shortcutsAt -match '^\d{1,15}$') { $result.shortcutsAt = [long]$saved.shortcutsAt }
+            if ($null -ne $saved.PSObject.Properties['invigorationLookup'] -and @('on', 'off') -contains $saved.invigorationLookup) { $result.invigorationLookup = [string]$saved.invigorationLookup }
+            if ($null -ne $saved.PSObject.Properties['liveExtras'] -and @('on', 'off') -contains $saved.liveExtras) { $result.liveExtras = [string]$saved.liveExtras }
+    if ($null -ne $saved.PSObject.Properties['liveScreen'] -and @('on', 'off') -contains $saved.liveScreen) { $result.liveScreen = [string]$saved.liveScreen }
+    if ($null -ne $saved.PSObject.Properties['liveOverlay'] -and @('on', 'off') -contains $saved.liveOverlay) { $result.liveOverlay = [string]$saved.liveOverlay }
+    if ($null -ne $saved.PSObject.Properties['liveTrail'] -and @('on', 'off') -contains $saved.liveTrail) { $result.liveTrail = [string]$saved.liveTrail }
+    if ($null -ne $saved.PSObject.Properties['liveTrailColour'] -and $script:TrailColours -contains $saved.liveTrailColour) { $result.liveTrailColour = [string]$saved.liveTrailColour }
+            if ($null -ne $saved.PSObject.Properties['keep']) { $result.keep = @(@($saved.keep) | Where-Object { $_ -is [string] -and $_.Length -ge 1 -and $_.Length -le 80 -and $_ -notmatch '[<>]' } | Select-Object -First 300) }
+            foreach ($k in @('ownWindow', 'keepRunning', 'wikiData', 'cephalon', 'marketPrices', 'gameUpdater', 'gameUpdaterWake', 'appUpdateCheck', 'appAutoUpdate')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeAt'] -and [string]$saved.gameUpdaterWakeAt -match '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})?$') { $result.gameUpdaterWakeAt = [string]$saved.gameUpdaterWakeAt }
+            if ($null -ne $saved.PSObject.Properties['gameUpdaterWakeUntil'] -and [string]$saved.gameUpdaterWakeUntil -match '^([01]\d|2[0-3]):[0-5]\d$') { $result.gameUpdaterWakeUntil = [string]$saved.gameUpdaterWakeUntil }
+            if ($null -ne $saved.PSObject.Properties['cephalonModel'] -and $saved.cephalonModel -is [string] -and ($saved.cephalonModel -eq '' -or (Test-PantheonCephalonModelName $saved.cephalonModel))) { $result.cephalonModel = [string]$saved.cephalonModel }
+            if ($null -ne $saved.PSObject.Properties['textSize'] -and [string]$saved.textSize -match '^\d{2,3}$' -and [int]$saved.textSize -ge 50 -and [int]$saved.textSize -le 300) { $result.textSize = [int]$saved.textSize }
+            if ($null -ne $saved.PSObject.Properties['invigorationName'] -and $saved.invigorationName -is [string]) { $result.invigorationName = (ConvertTo-PantheonInvigorationName -Value $saved.invigorationName) }
+            if ($null -ne $saved.PSObject.Properties['boosters']) { $own = ConvertTo-PantheonBoosters -Value $saved.boosters; if ($own.ok) { $result.boosters = @($own.list) } }
         } catch { }
     }
     return $result
@@ -739,7 +739,25 @@ function Read-PantheonJsonBody {
     $reader = New-Object System.IO.StreamReader($Request.InputStream, $script:Utf8NoBom)
     try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
     if ($text.Length -gt $MaxBytes) { throw 'Request body too large' }
-    return ($text | ConvertFrom-Json)
+    # (stability pass, 2026-12-18) Every route takes a JSON object. An empty body, null, an array, a string or a number
+    # reached the routes as $null or a bare value, and the first look at a field failed under strict mode: a 500 and a
+    # "Request failed" line instead of the route's own 400 (203 of 4002 odd requests to 138 routes).
+    $value = ($text | ConvertFrom-Json)
+    if ($value -isnot [System.Management.Automation.PSCustomObject]) { throw 'Send a JSON object' }
+    return $value
+}
+
+function Get-PantheonBodyField {
+    # One field of a request's JSON object, or $null when it is not there. (stability pass, 2026-12-18) A route read
+    # [string]$body.id straight, and under strict mode a body without that field failed there: a 500 and a "Request
+    # failed" line instead of the route's own 400 for an empty id (132 odd requests to 23 routes).
+    param($Body, [string]$Name)
+    # An empty array reads as $null too: a function that returns @() returns nothing, and [string] of nothing is $null
+    # where [string]@() is '' (a name sent as [] then failed at .Trim()).
+    if ($null -eq $Body) { return $null }
+    $p = $Body.PSObject.Properties[$Name]
+    if (-not $p -or ($p.Value -is [array] -and $p.Value.Count -eq 0)) { return $null }
+    return $p.Value
 }
 
 function Start-PantheonAccountJob {
@@ -812,7 +830,7 @@ function Complete-PantheonDeWatchTry {
     param($State, [string]$Key, $Result, [long]$NowMs)
     $State.DeWatch.lastResult = $Result
     [void](Register-PantheonDeCheckTry -Watch $State.DeWatch -Key $Key -Result $Result -NowMs $NowMs)
-    if ($Result -and $Result.PSObject.Properties.Name -contains 'network' -and $Result.network -and $Result.url) {
+    if ($Result -and $null -ne $Result.PSObject.Properties['network'] -and $Result.network -and $Result.url) {
         try { Write-PantheonRequestLog -Settings $State.Settings -Url $Result.url -Ok $Result.ok -Bytes $Result.bytes -Problem $Result.problem } catch { }
     }
 }
@@ -974,7 +992,7 @@ function Sync-PantheonLiveClues {
         if (-not $lv.cluesLoaded) {
             $lv.cluesLoaded = $true
             $j = Read-PantheonJsonFile -Path $lv.clueFile
-            if ($j -and $j.PSObject.Properties.Name -contains 'found') {
+            if ($j -and $null -ne $j.PSObject.Properties['found']) {
                 $f = @{}; foreach ($p in $j.found.PSObject.Properties) { $f[$p.Name] = @($p.Value) }
                 $had = @($lv.clues.Keys | ForEach-Object { @($lv.clues[$_]) }).Count
                 [void](Merge-PantheonLiveClues -Live $lv -Found $f)
@@ -2918,10 +2936,10 @@ function Invoke-PantheonApi {
             # within the limits the stored copy comes back with cached = true.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $names = @($body.PSObject.Properties.Name)
-            $acctId = $(if ($names -contains 'accountId') { [string]$body.accountId } else { '' })
-            $plat = $(if ($names -contains 'platform' -and $body.platform) { [string]$body.platform } else { 'pc' })
-            $refKey = $(if ($names -contains 'key') { [string]$body.key } else { '' })
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
+            $acctId = $(if ($names -contains 'accountId') { [string](Get-PantheonBodyField $body 'accountId') } else { '' })
+            $plat = $(if ($names -contains 'platform' -and $body.platform) { [string](Get-PantheonBodyField $body 'platform') } else { 'pc' })
+            $refKey = $(if ($names -contains 'key') { [string](Get-PantheonBodyField $body 'key') } else { '' })
             if ($refKey) { $result = Import-PantheonProfile -Settings $State.Settings -Key $refKey }
             else { $result = Import-PantheonProfile -Settings $State.Settings -AccountId $acctId -Platform $plat }
             if ($result.network -and $result.url) { Write-PantheonRequestLog -Settings $State.Settings -Url $result.url -Ok $result.ok -Bytes $result.bytes -Problem $result.problem }
@@ -3056,12 +3074,12 @@ function Invoke-PantheonApi {
             # Body: { kind: 'eelog' | 'aleca', path? }. With a path it is checked and saved; without one Windows' own
             # Open window is shown (in its own thread), and its answer is saved by the next look.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096
-            $kind = [string]$(if ($body -and $body.PSObject.Properties.Name -contains 'kind') { $body.kind } else { '' })
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
+            $kind = [string]$(if ($body.PSObject.Properties['kind']) { $body.kind } else { '' })
             if (@('eelog', 'aleca') -notcontains $kind) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
             $State.GameFiles.note = $null
-            if ($body.PSObject.Properties.Name -contains 'path' -and [string]$body.path) {
-                $ok = Test-PantheonGameFileChoice -Kind $kind -Path ([string]$body.path)
+            if ($null -ne $body.PSObject.Properties['path'] -and [string](Get-PantheonBodyField $body 'path')) {
+                $ok = Test-PantheonGameFileChoice -Kind $kind -Path ([string](Get-PantheonBodyField $body 'path'))
                 if (-not $ok.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $ok.problem }; return }
                 Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = $ok.path }
                 Update-PantheonGameFilesWatch -State $State -Force
@@ -3078,8 +3096,8 @@ function Invoke-PantheonApi {
         '/api/gamefiles/forget' {
             # Body: { kind }. Pantheon looks for the file itself again.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
-            $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096
-            $kind = [string]$(if ($body -and $body.PSObject.Properties.Name -contains 'kind') { $body.kind } else { '' })
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 4096 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
+            $kind = [string]$(if ($body.PSObject.Properties['kind']) { $body.kind } else { '' })
             if (@('eelog', 'aleca') -notcontains $kind) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'kind is eelog or aleca' }; return }
             Save-PantheonUserSettings -Settings $State.Settings -Changes @{ ($(if ($kind -eq 'eelog') { 'eelogPath' } else { 'alecaPath' })) = '' }
             $State.GameFiles.note = $null
@@ -3114,9 +3132,9 @@ function Invoke-PantheonApi {
         '/api/account/rename' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $newName = ([string]$body.name).Trim()
+            $newName = ([string](Get-PantheonBodyField $body 'name')).Trim()
             if ($newName.Length -lt 1 -or $newName.Length -gt 40) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Names are 1 to 40 characters' }; return }
-            if (-not (Set-PantheonAccountName -Settings $State.Settings -Key ([string]$body.key) -Name $newName)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown account' }; return }
+            if (-not (Set-PantheonAccountName -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Name $newName)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Unknown account' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/rewardcalls' {
@@ -3127,8 +3145,8 @@ function Invoke-PantheonApi {
         '/api/rewardcalls/set' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $call = $(if ($body.PSObject.Properties.Name -contains 'call' -and $null -ne $body.call) { [string]$body.call } else { $null })
-            $result = Set-PantheonRewardCall -Settings $State.Settings -Key ([string]$body.key) -Window ([string]$body.window) -Item ([string]$body.item) -Call $call
+            $call = $(if ($null -ne $body.PSObject.Properties['call'] -and $null -ne $body.call) { [string](Get-PantheonBodyField $body 'call') } else { $null })
+            $result = Set-PantheonRewardCall -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Window ([string](Get-PantheonBodyField $body 'window')) -Item ([string](Get-PantheonBodyField $body 'item')) -Call $call
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.error -eq 'Unknown account') { 404 } else { 400 }) -Data $result
         }
         '/api/missionchecks' {
@@ -3139,7 +3157,7 @@ function Invoke-PantheonApi {
         '/api/missionchecks/set' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $result = Set-PantheonMissionCheckOk -Settings $State.Settings -Key ([string]$body.key) -Id ([string]$body.id) -Rule ([string]$body.rule) -Ok ($body.PSObject.Properties.Name -contains 'ok' -and $body.ok -eq $true) -NowMs (Get-PantheonNowMs)
+            $result = Set-PantheonMissionCheckOk -Settings $State.Settings -Key ([string](Get-PantheonBodyField $body 'key')) -Id ([string](Get-PantheonBodyField $body 'id')) -Rule ([string](Get-PantheonBodyField $body 'rule')) -Ok ($null -ne $body.PSObject.Properties['ok'] -and $body.ok -eq $true) -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.error -eq 'Unknown account') { 404 } else { 400 }) -Data $result
         }
         '/api/trails' {
@@ -3173,7 +3191,7 @@ function Invoke-PantheonApi {
         '/api/views/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonView -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such view' }; return }
+            if (-not (Remove-PantheonView -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such view' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/builds' {
@@ -3188,7 +3206,7 @@ function Invoke-PantheonApi {
         '/api/builds/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonBuild -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
+            if (-not (Remove-PantheonBuild -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/framebuilds' {
@@ -3204,7 +3222,7 @@ function Invoke-PantheonApi {
         '/api/framebuilds/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonFrameBuild -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
+            if (-not (Remove-PantheonFrameBuild -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/loadouts' {
@@ -3220,7 +3238,7 @@ function Invoke-PantheonApi {
         '/api/loadouts/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonLoadout -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such loadout' }; return }
+            if (-not (Remove-PantheonLoadout -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such loadout' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/gearbuilds' {
@@ -3236,7 +3254,7 @@ function Invoke-PantheonApi {
         '/api/gearbuilds/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonGearBuild -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
+            if (-not (Remove-PantheonGearBuild -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such build' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/friends' {
@@ -3263,7 +3281,7 @@ function Invoke-PantheonApi {
         '/api/friends/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonFriendFile -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such friend' }; return }
+            if (-not (Remove-PantheonFriendFile -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such friend' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/social/state' {
@@ -3322,7 +3340,7 @@ function Invoke-PantheonApi {
             # (Social step 1, opt-in) pantheon:// links opened by Pantheon: HKCU\Software\Classes\pantheon, this Windows user only.
             if ($request.HttpMethod -eq 'POST') {
                 try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-                $want = $false; if ($body -and $body.PSObject.Properties['on']) { $want = [bool]$body.on }
+                $want = $false; if ($body -and $body.PSObject.Properties['on']) { $want = [bool](Get-PantheonBodyField $body 'on') }
                 $result = Set-PantheonLinkSwitch -Settings $State.Settings -On $want
                 Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
             }
@@ -3364,7 +3382,7 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             # (A body with no bench or no value is a bad request, not a fault: the fields are asked for by name.)
-            $benchName = if ($body -and $body.PSObject.Properties['bench']) { [string]$body.bench } else { '' }
+            $benchName = if ($body -and $body.PSObject.Properties['bench']) { [string](Get-PantheonBodyField $body 'bench') } else { '' }
             $benchValue = if ($body -and $body.PSObject.Properties['value']) { $body.value } else { $null }
             $result = Save-PantheonBench -Settings $State.Settings -Bench $benchName -Value $benchValue -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
@@ -3410,14 +3428,14 @@ function Invoke-PantheonApi {
         '/api/goals/order' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $ids = @(@($body.ids) | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9]{8,32}$' })
+            $ids = @(@(Get-PantheonBodyField $body 'ids') | Where-Object { $_ -is [string] -and $_ -match '^[a-z0-9]{8,32}$' })
             if ($ids.Count -gt 500) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Too many ids' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; goals = @(Set-PantheonGoalOrder -Settings $State.Settings -Ids $ids) })
         }
         '/api/goals/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonGoal -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such goal' }; return }
+            if (-not (Remove-PantheonGoal -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such goal' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/world' {
@@ -3458,7 +3476,7 @@ function Invoke-PantheonApi {
             # asks (the player pressed "Get prices") and the "trade prices" setting is on. One item a request.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $itemName = $(if ($body -and $body.PSObject.Properties['name']) { [string]$body.name } else { '' })
+            $itemName = $(if ($body -and $body.PSObject.Properties['name']) { [string](Get-PantheonBodyField $body 'name') } else { '' })
             $user = Get-PantheonUserSettings -Settings $State.Settings
             $result = Get-PantheonMarketPrice -Settings $State.Settings -Name $itemName -NowMs (Get-PantheonNowMs) -Setting ([string]$user.marketPrices)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
@@ -3485,7 +3503,7 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ pull = (Get-PantheonCephalonPull -State $State) }); return }
             if ($user.cephalon -ne 'on') { Send-PantheonJson -Response $response -Status 403 -Data @{ error = 'The local AI is switched off in Settings' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $model = $(if ($body.PSObject.Properties['model']) { [string]$body.model } else { '' }); $typed = $(if ($body.PSObject.Properties['confirm']) { [string]$body.confirm } else { '' })
+            $model = $(if ($body.PSObject.Properties['model']) { [string](Get-PantheonBodyField $body 'model') } else { '' }); $typed = $(if ($body.PSObject.Properties['confirm']) { [string](Get-PantheonBodyField $body 'confirm') } else { '' })
             $started = Start-PantheonCephalonPull -State $State -Model $model -Typed $typed
             $code = @{ started = 202; running = 409; badmodel = 400; confirm = 400; off = 403 }[$started]
             Send-PantheonJson -Response $response -Status $code -Data ([ordered]@{ result = $started; pull = (Get-PantheonCephalonPull -State $State) })
@@ -3499,7 +3517,7 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 262144 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a JSON object' }; return }
             # (s52: 507 when the model is not loaded and the graphics card has too little free memory for it; the page
             # may send the same question again with force = true.)
-            $started = Start-PantheonCephalonTurn -State $State -Model ([string]$user.cephalonModel) -Messages ([string]$body.messages) -Tools ([string]$body.tools) -Force:([bool]($body.PSObject.Properties['force'] -and $body.force -eq $true))
+            $started = Start-PantheonCephalonTurn -State $State -Model ([string]$user.cephalonModel) -Messages ([string](Get-PantheonBodyField $body 'messages')) -Tools ([string](Get-PantheonBodyField $body 'tools')) -Force:([bool]($body.PSObject.Properties['force'] -and $body.force -eq $true))
             $code = @{ started = 202; running = 409; badmodel = 400; bad = 400; off = 403; noroom = 507 }[$started]
             Send-PantheonJson -Response $response -Status $code -Data ([ordered]@{ result = $started })
         }
@@ -3517,7 +3535,7 @@ function Invoke-PantheonApi {
             # The player's verdict on an answer: right, wrong or taken back, with a note.
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Set-PantheonCephalonTrailMark -Settings $State.Settings -Id ([string]$body.id) -Mark ([string]$body.mark) -Note ([string]$body.note) -NowMs (Get-PantheonNowMs))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown exchange or mark' }; return }
+            if (-not (Set-PantheonCephalonTrailMark -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')) -Mark ([string](Get-PantheonBodyField $body 'mark')) -Note ([string](Get-PantheonBodyField $body 'note')) -NowMs (Get-PantheonNowMs))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown exchange or mark' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/cephalon/trail/clear' {
@@ -3565,7 +3583,7 @@ function Invoke-PantheonApi {
             }
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 524288 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $key = $(if ($body.PSObject.Properties['key']) { [string]$body.key } else { '' })
+            $key = $(if ($body.PSObject.Properties['key']) { [string](Get-PantheonBodyField $body 'key') } else { '' })
             $table = $(if ($body.PSObject.Properties['seen']) { $body.seen } else { $null })
             if (-not (Save-PantheonEbisuSeen -Settings $State.Settings -Key $key -Seen $table -NowMs (Get-PantheonNowMs))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send an account and its seen counts' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonEbisuSeen -Settings $State.Settings -Key $key)
@@ -3601,7 +3619,7 @@ function Invoke-PantheonApi {
             }
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 524288 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $key = $(if ($body.PSObject.Properties['key']) { [string]$body.key } else { '' })
+            $key = $(if ($body.PSObject.Properties['key']) { [string](Get-PantheonBodyField $body 'key') } else { '' })
             if (-not $body.PSObject.Properties['items'] -or -not (Save-PantheonEbisuList -Settings $State.Settings -Key $key -Items $body.items -NowMs (Get-PantheonNowMs))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send an account and its list (at most 500 wares)' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonEbisuList -Settings $State.Settings -Key $key)
         }
@@ -3616,7 +3634,7 @@ function Invoke-PantheonApi {
             }
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 524288 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $key = $(if ($body.PSObject.Properties['key']) { [string]$body.key } else { '' })
+            $key = $(if ($body.PSObject.Properties['key']) { [string](Get-PantheonBodyField $body 'key') } else { '' })
             # (plain assignments: $(if ...) would turn a one-item list into the item itself; "items": "x" stays a string and is refused)
             $items = @(); if ($body.PSObject.Properties['items']) { $items = $body.items }
             $cats = @(); if ($body.PSObject.Properties['cats']) { $cats = $body.cats }
@@ -3635,13 +3653,13 @@ function Invoke-PantheonApi {
         '/api/kairos/tick' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $result = Set-PantheonKairosTick -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string]$body.id } else { '' }) -Done $(if ($body -and $body.PSObject.Properties['done']) { $body.done } else { $null }) -NowMs (Get-PantheonNowMs)
+            $result = Set-PantheonKairosTick -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string](Get-PantheonBodyField $body 'id') } else { '' }) -Done $(if ($body -and $body.PSObject.Properties['done']) { $body.done } else { $null }) -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/kairos/hide' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $result = Set-PantheonKairosHidden -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string]$body.id } else { '' }) -Hidden $(if ($body -and $body.PSObject.Properties['hidden']) { $body.hidden } else { $null })
+            $result = Set-PantheonKairosHidden -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string](Get-PantheonBodyField $body 'id') } else { '' }) -Hidden $(if ($body -and $body.PSObject.Properties['hidden']) { $body.hidden } else { $null })
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/kairos/phone' {
@@ -3693,7 +3711,7 @@ function Invoke-PantheonApi {
         '/api/kairos/task/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $state = Remove-PantheonKairosTask -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string]$body.id } else { '' })
+            $state = Remove-PantheonKairosTask -Settings $State.Settings -Id $(if ($body -and $body.PSObject.Properties['id']) { [string](Get-PantheonBodyField $body 'id') } else { '' })
             if ($null -eq $state) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such task' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; state = $state })
         }
@@ -3709,7 +3727,7 @@ function Invoke-PantheonApi {
         '/api/checks/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonCheck -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such check' }; return }
+            if (-not (Remove-PantheonCheck -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such check' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/arsenal' {
@@ -3731,19 +3749,19 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             # Batches of up to 100 measured builds: allowed up to 1 MB (other requests stay at 64 KB).
             try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 1048576 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a JSON object of at most 1 MB' }; return }
-            $result = Save-PantheonSamples -Settings $State.Settings -Values @($body.samples) -NowMs (Get-PantheonNowMs)
+            $result = Save-PantheonSamples -Settings $State.Settings -Values @(Get-PantheonBodyField $body 'samples') -NowMs (Get-PantheonNowMs)
             Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result
         }
         '/api/samples/grade' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            $result = Set-PantheonSampleGrade -Settings $State.Settings -Id ([string]$body.id) -Grade ([string]$body.grade) -NowMs (Get-PantheonNowMs)
-            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.missing) { 404 } else { 400 }) -Data $result
+            $result = Set-PantheonSampleGrade -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')) -Grade ([string](Get-PantheonBodyField $body 'grade')) -NowMs (Get-PantheonNowMs)
+            Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result['missing']) { 404 } else { 400 }) -Data $result
         }
         '/api/samples/delete' {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-            if (-not (Remove-PantheonSample -Settings $State.Settings -Id ([string]$body.id))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such sample' }; return }
+            if (-not (Remove-PantheonSample -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')))) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such sample' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/news' {
@@ -3787,8 +3805,8 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $check = $(if ($State.NewsJob -and $State.NewsJob.Box.ContainsKey('check')) { $State.NewsJob.Box.check } else { $null })
             $fx = 0.0; $fy = 0.0
-            $names = @($body.PSObject.Properties.Name)
-            $fxs = $(if ($names -contains 'fx') { [string]$body.fx } else { '' }); $fys = $(if ($names -contains 'fy') { [string]$body.fy } else { '' })
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
+            $fxs = $(if ($names -contains 'fx') { [string](Get-PantheonBodyField $body 'fx') } else { '' }); $fys = $(if ($names -contains 'fy') { [string](Get-PantheonBodyField $body 'fy') } else { '' })
             if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
             if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'The forum is not asking now' }; return }
             Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
@@ -3807,8 +3825,8 @@ function Invoke-PantheonApi {
             # ?frame=1 the latest picture while Overframe checks the browser.
             if ($request.HttpMethod -eq 'POST') {
                 try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
-                $names = @($body.PSObject.Properties.Name)
-                $text = $(if ($names -contains 'url') { [string]$body.url } else { '' })
+                $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
+                $text = $(if ($names -contains 'url') { [string](Get-PantheonBodyField $body 'url') } else { '' })
                 $link = Get-PantheonOverframeLink -Text $text
                 if (-not $link.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $link.problem }; return }
                 $again = ($names -contains 'again') -and ($body.again -eq $true)
@@ -3836,8 +3854,8 @@ function Invoke-PantheonApi {
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $check = $(if ($State.OverframeJob) { $State.OverframeJob.Box.check } else { $null })
             $fx = 0.0; $fy = 0.0
-            $names = @($body.PSObject.Properties.Name)
-            $fxs = $(if ($names -contains 'fx') { [string]$body.fx } else { '' }); $fys = $(if ($names -contains 'fy') { [string]$body.fy } else { '' })
+            $names = @($body.PSObject.Properties | ForEach-Object { $_.Name })
+            $fxs = $(if ($names -contains 'fx') { [string](Get-PantheonBodyField $body 'fx') } else { '' }); $fys = $(if ($names -contains 'fy') { [string](Get-PantheonBodyField $body 'fy') } else { '' })
             if (-not ([double]::TryParse($fxs, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fx) -and [double]::TryParse($fys, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$fy))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'fx and fy are numbers from 0 to 1' }; return }
             if (-not (Add-PantheonNewsCheckClick -Check $check -Fx $fx -Fy $fy)) { Send-PantheonJson -Response $response -Status 409 -Data @{ error = 'Overframe is not checking now' }; return }
             Send-PantheonJson -Response $response -Status 202 -Data @{ ok = $true }
@@ -3854,11 +3872,11 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
             try { $body = Read-PantheonJsonBody -Request $request } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
             $value = $null
-            if ($body.PSObject.Properties.Name -contains 'relevant' -and $null -ne $body.relevant) {
+            if ($null -ne $body.PSObject.Properties['relevant'] -and $null -ne $body.relevant) {
                 if ($body.relevant -isnot [bool]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'relevant is true, false or null' }; return }
-                $value = [bool]$body.relevant
+                $value = [bool](Get-PantheonBodyField $body 'relevant')
             }
-            if (-not (Set-PantheonNewsRelevance -Settings $State.Settings -Id ([string]$body.id) -Relevant $value)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such post' }; return }
+            if (-not (Set-PantheonNewsRelevance -Settings $State.Settings -Id ([string](Get-PantheonBodyField $body 'id')) -Relevant $value)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No such post' }; return }
             Send-PantheonJson -Response $response -Status 200 -Data @{ ok = $true }
         }
         '/api/videos' {

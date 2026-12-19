@@ -68,15 +68,15 @@ function Get-PantheonAccountBaseline {
     $masteredCandidates = New-Object System.Collections.ArrayList
 
     if ($meta) {
-        $metaSource = $(if ($meta.PSObject.Properties.Name -contains 'source' -and $meta.source) { [string]$meta.source } else { 'json' })
-        $metaAt = $(if ($meta.PSObject.Properties.Name -contains 'importedAt' -and $meta.importedAt) { [long]$meta.importedAt } else { 0 })
+        $metaSource = $(if ($null -ne $meta.PSObject.Properties['source'] -and $meta.source) { [string]$meta.source } else { 'json' })
+        $metaAt = $(if ($null -ne $meta.PSObject.Properties['importedAt'] -and $meta.importedAt) { [long]$meta.importedAt } else { 0 })
         $provides = New-Object System.Collections.ArrayList
         if ($hasInventory) { [void]$provides.Add('inventory') }
-        if (($meta.PSObject.Properties.Name -contains 'mr') -and ($null -ne $meta.mr)) {
+        if (($null -ne $meta.PSObject.Properties['mr']) -and ($null -ne $meta.mr)) {
             [void]$mrCandidates.Add([pscustomobject]@{ value = [int]$meta.mr; source = $metaSource; at = $metaAt })
             [void]$provides.Add('masteryRank')
         }
-        if ($hasInventory -and $summary -and ($summary.PSObject.Properties.Name -contains 'count:mastered')) {
+        if ($hasInventory -and $summary -and ($null -ne $summary.PSObject.Properties['count:mastered'])) {
             [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$summary.'count:mastered'; source = $metaSource; at = $metaAt })
             [void]$provides.Add('masteredCount')
         }
@@ -86,21 +86,21 @@ function Get-PantheonAccountBaseline {
     $equipped = $null
     $stats = $null
     if ($profile) {
-        $pAt = $(if ($profile.PSObject.Properties.Name -contains 'fetchedAt' -and $profile.fetchedAt) { [long]$profile.fetchedAt } else { 0 })
+        $pAt = $(if ($null -ne $profile.PSObject.Properties['fetchedAt'] -and $profile.fetchedAt) { [long]$profile.fetchedAt } else { 0 })
         $provides = New-Object System.Collections.ArrayList
-        if (($profile.PSObject.Properties.Name -contains 'masteryRank') -and ($null -ne $profile.masteryRank)) {
+        if (($null -ne $profile.PSObject.Properties['masteryRank']) -and ($null -ne $profile.masteryRank)) {
             [void]$mrCandidates.Add([pscustomobject]@{ value = [int]$profile.masteryRank; source = 'de-profile'; at = $pAt })
             [void]$provides.Add('masteryRank')
         }
-        if ($profile.PSObject.Properties.Name -contains 'loadout' -and $profile.loadout) {
+        if ($null -ne $profile.PSObject.Properties['loadout'] -and $profile.loadout) {
             $equipped = [pscustomobject]@{ value = $profile.loadout; source = 'de-profile'; at = $pAt; chain = 1 }
             [void]$provides.Add('equippedLoadout')
         }
-        if ($profile.PSObject.Properties.Name -contains 'mastered' -and $null -ne $profile.mastered) {
+        if ($null -ne $profile.PSObject.Properties['mastered'] -and $null -ne $profile.mastered) {
             [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]@($profile.mastered).Count; source = 'de-profile'; at = $pAt })
             [void]$provides.Add('masteredCount')
         }
-        if ($profile.PSObject.Properties.Name -contains 'stats' -and $profile.stats) {
+        if ($null -ne $profile.PSObject.Properties['stats'] -and $profile.stats) {
             $stats = [pscustomobject]@{ value = $profile.stats; source = 'de-profile'; at = $pAt; chain = 1 }
             [void]$provides.Add('lifetimeStats')
         }
@@ -112,12 +112,12 @@ function Get-PantheonAccountBaseline {
     # from trades is the only count it can move).
     $inventoryAt = [long]0
     if ($meta -and $hasInventory) {
-        $inventoryAt = $(if (($meta.PSObject.Properties.Name -contains 'sourceTime') -and [long]$meta.sourceTime -gt 0) { [long]$meta.sourceTime } else { $metaAt })
+        $inventoryAt = $(if (($null -ne $meta.PSObject.Properties['sourceTime']) -and [long]$meta.sourceTime -gt 0) { [long]$meta.sourceTime } else { $metaAt })
     }
     $platCandidates = New-Object System.Collections.ArrayList
     $invPlat = $null
     if ($hasInventory -and $summary) {
-        $sumNames = @($summary.PSObject.Properties.Name)
+        $sumNames = @($summary.PSObject.Properties | ForEach-Object { $_.Name })
         if ($sumNames -contains 'cur:PremiumCredits' -or $sumNames -contains 'cur:PremiumCreditsFree') {
             $invPlat = [long]0
             if ($sumNames -contains 'cur:PremiumCredits') { $invPlat += [long]$summary.'cur:PremiumCredits' }

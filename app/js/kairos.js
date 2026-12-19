@@ -279,14 +279,22 @@ function kairosDuviriCave(now) {
   return { section, how };
 }
 
+// The page's minute tick, started once. (stability pass, 2026-12-18) It was made inside renderKairos, and its
+// function kept that first drawing's scope (the phone-topic and task-name fields and the page around them) for as long
+// as Pantheon ran, closed window or not. Made out here it holds nothing of a drawing.
+function kairosStartTimer() {
+  if (kairosTimer) return;
+  kairosTimer = setInterval(() => {
+    if (typeof current === 'undefined' || current !== 'kairos') return;
+    if (Date.now() - kairosWorldAsked > 20 * 60000) loadKairosWorld().then(kairosRedraw); else kairosRedraw();
+  }, 60000);
+}
+
 function renderKairos() {
   const K = PantheonKairos, now = Date.now();
   const parts = [el('h1', {}, 'Kairos'), el('p', { class: 'lead' }, 'What resets when, what\'s live in the game this week, and what\'s worth doing now.')];
   const how = [];   // "How we worked it out" (plain pages, s38): where each part comes from, at the end of the page
-  if (!kairosTimer) kairosTimer = setInterval(() => {
-    if (typeof current === 'undefined' || current !== 'kairos') return;
-    if (Date.now() - kairosWorldAsked > 20 * 60000) loadKairosWorld().then(kairosRedraw); else kairosRedraw();
-  }, 60000);
+  kairosStartTimer();
   if (kairosWorld === null) { loadKairosWorld().then(kairosRedraw); }
   if (kairosWatchStatus === null) { kairosWatchStatus = false; loadKairosWatch().then(kairosRedraw); }
   if (kairosState === null) { loadKairosState().then(kairosRedraw); parts.push(el('p', { class: 'dim' }, 'Reading the checklist…')); return parts; }

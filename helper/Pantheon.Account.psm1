@@ -376,7 +376,7 @@ function Get-PantheonAccounts {
     # (2026-12-15) -Told: a list that is told what was read (see Read-PantheonJsonFile).
     param($Settings, $Told = $null)
     $list = Read-PantheonJsonFile -Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) 'accounts.json') -Told $Told
-    if ($list -and $list.PSObject.Properties.Name -contains 'accounts') { return @($list.accounts) }
+    if ($list -and $null -ne $list.PSObject.Properties['accounts']) { return @($list.accounts) }
     return @()
 }
 
@@ -665,7 +665,7 @@ function Import-PantheonInventory {
     # 'named' was kept: a name that is not of the default's form was chosen.
     $chosen = $false
     if ($existing.Count -gt 0 -and $existing[0].name) {
-        $wasNamed = $existing[0].PSObject.Properties.Name -contains 'named'
+        $wasNamed = $null -ne $existing[0].PSObject.Properties['named']
         $chosen = $(if ($wasNamed) { [bool]$existing[0].named } else { [string]$existing[0].name -notmatch '^Account \(MR [0-9?]+\)$' })
         if ($chosen) { $name = $existing[0].name }
     }
@@ -673,7 +673,7 @@ function Import-PantheonInventory {
     if ($chosen) { $meta.named = $true }
     # (2026-12-18) When DE's public profile was last read (Pantheon.Profile.psm1) is kept: each import used to drop it,
     # so the page never saw a new reading and the daily check went on comparing an old one (asked: "Correct these issues").
-    if ($existing.Count -gt 0 -and $existing[0].PSObject.Properties.Name -contains 'profileAt' -and $existing[0].profileAt) { $meta.profileAt = $existing[0].profileAt }
+    if ($existing.Count -gt 0 -and $null -ne $existing[0].PSObject.Properties['profileAt'] -and $existing[0].profileAt) { $meta.profileAt = $existing[0].profileAt }
     $accounts = @($accounts | Where-Object { $_.key -ne $key }) + @([pscustomobject]$meta)
     Save-PantheonAccountList -Settings $Settings -Accounts $accounts
     Write-PantheonJsonFile -Path (Join-Path $dir 'meta.json') -Json ($meta | ConvertTo-Json)
