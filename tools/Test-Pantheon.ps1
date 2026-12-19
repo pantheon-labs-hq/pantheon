@@ -7799,6 +7799,16 @@ info={
         "`$mid = '[' + ('1,' * (3584KB)) + '1]'; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'mid|1' -Stamp 's1' -Json `$mid; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'mid|2' -Stamp 's1' -Json `$mid; 'after two mid: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ',') }"))
     Test-Check 'Helper (2026-12-18): an answer over 12 MB on its own is kept and lets no other kept answer go; answers that come to more than 12 MB together still start the keeping over' {
         ($capOut -join '|') -ceq 'after big: big|x,small|a,small|b|after again: big|x,small|a,small|b,small|c Byte[]|after two mid: mid|2' }
+    # (Bug hunt 6) A session's places ("Where you played") keep to a budget of their own, at most 8 answers and 4 MB:
+    # opening boxes let every other kept answer go (the play sessions' and the ledger's too), which were then made again.
+    $plcOut = @(powershell -NoProfile -ExecutionPolicy Bypass -Command ("`$m = Import-Module '$(Join-Path $repoRoot 'helper\Pantheon.Helper.psm1')' -Force -PassThru -DisableNameChecking; & `$m { " +
+        "`$st = [pscustomobject]@{ Answers = @{} }; `$mk = { `$r = [pscustomobject]@{ StatusCode = 0; ContentType = ''; Headers = @{}; ContentLength64 = 0; OutputStream = (New-Object System.IO.MemoryStream) }; Add-Member -InputObject `$r -MemberType ScriptMethod -Name Close -Value { }; `$r }; " +
+        "`$sessions = '[' + ('0,' * (3MB)) + '0]'; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'eelog|' -Stamp 's1' -Json `$sessions; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'missions|k' -Stamp 's1' -Data @{ a = 1 }; " +
+        "for (`$i = 1; `$i -le 9; `$i++) { Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name ('eelog-places||' + `$i) -Stamp 's1' -Data @{ i = `$i } }; 'after nine: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ','); " +
+        "`$place = '[' + ('1,' * (1280KB)) + '1]'; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'eelog-places||10' -Stamp 's1' -Json `$place; Send-PantheonJsonKept -State `$st -Response (& `$mk) -Name 'eelog-places||11' -Stamp 's1' -Json `$place; " +
+        "'after two big: ' + ((@(`$st.Answers.Keys) | Sort-Object) -join ',') }"))
+    Test-Check 'Helper (bug hunt 6): a session''s places keep to a budget of their own (8 answers, 4 MB) and never let the play sessions'' or the ledger''s kept answers go' {
+        ($plcOut -join '|') -ceq 'after nine: eelog|,eelog-places||9,missions|k|after two big: eelog|,eelog-places||11,missions|k' }
     # (2026-12-18, the session-records rework) /api/perf's records say how the last EE.log reading went: the log's length,
     # whole or only its new part, the searches kept or searched again, and each step's ms; sizes and times only.
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
