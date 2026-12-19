@@ -290,4 +290,32 @@
     if (problems.length) throw new Error('no hover box: ' + problems.join(', '));
     return true;
   });
+
+  // BH4-14. The hover-box cuts kept an icon's name as the rule, but many icon buttons lost it with their title: the
+  // assistant's close and move marks, the guide's voice button, a mod's rank pips. A button that shows no words now
+  // has its name (aria-label) in its hover box, read fresh each time; one with words of its own still has none.
+  T('a button that shows no words is named by its hover box', () => {
+    const made = [], add = (tag, attrs, text) => { const n = el(tag, attrs, text || ''); document.body.append(n); made.push(n); return n; };
+    const over = n => { n.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); window.pantheonTipFlush(); return infoCard.isOpen() && infoCard.anchor() === n; };
+    try {
+      const problems = [];
+      const close = add('button', { type: 'button', 'aria-label': 'Ask without the made-up card' }, '\u2715');
+      if (!over(close) || close.dataset.tip !== 'Ask without the made-up card') problems.push('a symbol button has no name box');
+      infoCard.hide();
+      const pip = add('button', { type: 'button', 'aria-label': 'Rank 3' });
+      if (!over(pip)) problems.push('an empty button has no name box');
+      infoCard.hide();
+      const mute = add('button', { type: 'button', 'aria-label': 'Mute the made-up voice' }, '\u{1F50A}');
+      over(mute); infoCard.hide(); mute.setAttribute('aria-label', 'Turn the made-up voice on');
+      if (!over(mute) || mute.dataset.tip !== 'Turn the made-up voice on') problems.push('a changed name is not read again: ' + mute.dataset.tip);
+      infoCard.hide();
+      const worded = add('button', { type: 'button', 'aria-label': 'Close the made-up panel' }, 'Close');
+      if (over(worded)) problems.push('a button with words has a box');
+      infoCard.hide();
+      const titled = add('button', { type: 'button', 'aria-label': 'Made-up', title: 'A made-up explanation' }, '\u2699');
+      if (!over(titled) || titled.dataset.tip !== 'A made-up explanation') problems.push('a title gives way to the name: ' + titled.dataset.tip);
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { infoCard.hide(); made.forEach(n => n.remove()); }
+  });
 })(window.PantheonTest);

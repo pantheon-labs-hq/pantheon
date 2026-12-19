@@ -667,6 +667,12 @@ function tipSaysNothing(node, text) {
   }
   return false;
 }
+// The name of a button that shows no words (a symbol, a picture or nothing), from its aria-label; '' for one with words.
+function pantheonIconName(n) {
+  if (!n || !n.getAttribute || !(n.tagName === 'BUTTON' || n.getAttribute('role') === 'button' || (n.tagName === 'A' && n.hasAttribute('href')))) return '';
+  const name = (n.getAttribute('aria-label') || '').trim();
+  return name && !/[\p{L}\p{N}]/u.test(n.textContent || '') ? name : '';
+}
 function pantheonPopupOpen() { return typeof document !== 'undefined' && !!document.querySelector(PANTHEON_OPEN_POPUPS); }
 (function () {
   if (typeof document === 'undefined' || !document.addEventListener) return;
@@ -678,14 +684,19 @@ function pantheonPopupOpen() { return typeof document !== 'undefined' && !!docum
     for (let depth = 0; n && n !== document.body && depth < 12; depth++, n = n.parentElement) {
       if (n.id === 'infoCard' || (n.classList && n.classList.contains('has-info'))) return null;
       if (n.tagName === 'OPTION' || n.tagName === 'SELECT' || n.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
-      if ((n.hasAttribute('title') && n.getAttribute('title')) || (n.dataset && n.dataset.tip)) return n;
+      if ((n.hasAttribute('title') && n.getAttribute('title')) || (n.dataset && n.dataset.tip && !n.dataset.tipFromName)) return n;
+      // (bug hunt 4) An icon's button (a symbol, a picture or nothing for words) is named by its hover box: the cuts
+      // left many with only their aria-label (the close and move marks, the voice and rank buttons), so its name is
+      // shown, read fresh each time (a mute button's name changes as it is pressed).
+      const name = pantheonIconName(n);
+      if (name) { n.dataset.tip = name; n.dataset.tipFromName = '1'; return n; }
     }
     return null;
   };
   const adopt = n => {
     const t = n.getAttribute('title');
     if (!t) return;
-    n.dataset.tip = t;
+    n.dataset.tip = t; delete n.dataset.tipFromName;
     n.removeAttribute('title');
     // What the title told a screen reader is kept: as the name of a thing with no words of its own, else as its description.
     if (!n.getAttribute('aria-label') && !(n.textContent || '').trim()) n.setAttribute('aria-label', t);
