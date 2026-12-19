@@ -1669,7 +1669,8 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
    a mood's mist, gold arches with a portrait each, dark labels with a gold hairline and white serif capitals, the
    Spiral's banner in an orange-gold frame, navy tooltips with orange-red and yellow headings. As in the game a hover
    swaps at once: the portrait glows white, its label turns yellow, the others fade. Nothing here is cut from the game. */
-.sf { --sf-gold: #e8b84a; --sf-gold-2: #f6d77d; --sf-hot: #f0592a; --sf-hot-2: #ff7a3d; --sf-yellow: #f2d23c; --sf-new: #2f9a5a; --sf-new-2: #6fe09a; }
+/* (2026-12-19, display audit) --sf-hot and --sf-new a step darker, so their white words read at 4.5 : 1. */
+.sf { --sf-gold: #e8b84a; --sf-gold-2: #f6d77d; --sf-hot: #d0441a; --sf-hot-2: #ff7a3d; --sf-yellow: #f2d23c; --sf-new: #23804a; --sf-new-2: #6fe09a; }
 
 /* ---------- the filter bar ---------- */
 .sf-bar { position: relative; display: grid; grid-template-columns: minmax(220px, 300px) 1fr auto; gap: 14px 20px; margin: 10px 0 12px; padding: 14px 20px 12px;
@@ -1731,11 +1732,11 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-ticks i { display: block; border: 1px solid rgba(0, 0, 0, .35); }
 .sf-ticks i.hit { box-shadow: 0 -5px 0 -1px #f0592a; }
 .sf-ticks i.off { opacity: .3; }
-.sf-badge { position: absolute; left: 8px; top: 8px; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; background: #f0592a; color: #fff;
+.sf-badge { position: absolute; left: 8px; top: 8px; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; background: var(--sf-hot); color: #fff;
   font: 700 18px/1 'Pom Roboto', sans-serif; border: 2px solid #7a2a10; box-shadow: 2px 2px 0 rgba(0, 0, 0, .25); }
 .sf-key .sf-badge-key, .sf-key .sf-new-key { position: static; min-width: 22px; height: 22px; font-size: 14px; padding: 0 4px; }
 .sf-new { position: absolute; right: 8px; bottom: 26px; padding: 1px 5px; background: var(--sf-new); color: #fff; font: 700 14px/1.2 'Pom Roboto', sans-serif; border: 2px solid #1d5a34; }
-.sf-stamp { position: absolute; left: 8px; bottom: 46px; font: 700 14px/1 'Pom Roboto', sans-serif; color: #6a6a66; }
+.sf-stamp { position: absolute; left: 8px; bottom: 46px; font: 700 14px/1 'Pom Roboto', sans-serif; color: #4e4e4a; }
 .sf-stamp-seen { color: #2f5c3a; } .sf-stamp-seen.differs { color: #a5401c; }
 .sf-stamp-key { font: 700 16px/1 'Pom Roboto', sans-serif; color: #2f5c3a; }
 .cal-cell.sf-seen { background: #c3cfc6; }
@@ -1752,7 +1753,7 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-item { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 1px; background: #f4d3bd; border: 2px solid; border-color: #f6b07c #a5401c #a5401c #f6b07c; font-size: 14px; line-height: 1.15; }
 .sf-item.have { background: #d4d5d4; border-color: #fbfbfa #8d8d8b #8d8d8b #fbfbfa; opacity: .6; }
 .pom-stage .sf-item-pic { width: 24px; height: 24px; object-fit: contain; image-rendering: auto; }
-.sf-unknown { color: #777; font-size: 14px; }
+.sf-unknown { color: #555; font-size: 14px; }
 .sf-when { position: absolute; right: 8px; top: 5px; font-size: 14px; color: #666; }
 .sf-week.now { background: #d3e0d8; }
 
@@ -1789,7 +1790,7 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-row-runs { margin-top: 3px; font-size: 12px; color: #b23a12; }
 .sf-row-roll b { color: #b23a12; }
 .sf-row-weapons { color: #555; }
-.sf-tag-new { display: inline-block; margin-left: 4px; padding: 0 4px; background: var(--sf-new); color: #fff; font: 800 9px/1.5 'Segoe UI', sans-serif; letter-spacing: .5px; vertical-align: 1px; }
+.sf-tag-new { display: inline-block; margin-left: 4px; padding: 0 4px; background: var(--sf-new); color: #fff; font: 800 13px/1.4 'Segoe UI', sans-serif; letter-spacing: .5px; vertical-align: 1px; }
 
 /* ---------- a Spiral, as Duviri's screen ---------- */
 .pom-body.sf-body-dvs::after { display: none; }
