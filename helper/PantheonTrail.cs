@@ -1406,6 +1406,42 @@ namespace Pantheon
             }
         }
         static float Width(double fr, double k) { return (float)Math.Max(2.5, (2.5 + 2.0 * fr) * k); }
+
+        // (2026-12-19, in-game cost) The part of the window Paint can draw on for these points and band: every segment Paint
+        // draws (the same gap rule) and every band point, widened by the widest pen there (half its width and 2 pixels more),
+        // then out to whole 8-pixel blocks (the band's hatch repeats every 8 pixels, so a repaint of just this part lines it
+        // up as a whole one does). The overlay repaints the old part and the new one together, not the whole window: the
+        // pixels outside both are the see-through colour before and after. Empty when nothing is drawn.
+        public static Rectangle Extent(int width, System.Collections.IList points, float[] band, double k)
+        {
+            if (points == null || points.Count < 2) return Rectangle.Empty;
+            double half = width / 2.0, gapMax = width * 0.35;
+            double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            double lw = (double)Width(1, k) + Math.Max(2, I(2.5 * k)), r = lw / 2 + 2;
+            for (int i = 1; i < points.Count; i++)
+            {
+                var a = (System.Collections.IList)points[i - 1]; var b = (System.Collections.IList)points[i];
+                double ax = D(a[0]), ay = D(a[1]), bx = D(b[0]), by = D(b[1]);
+                if (Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) > gapMax) continue;
+                x0 = Math.Min(x0, Math.Min(ax, bx) - r); x1 = Math.Max(x1, Math.Max(ax, bx) + r);
+                y0 = Math.Min(y0, Math.Min(ay, by) - r); y1 = Math.Max(y1, Math.Max(ay, by) + r);
+            }
+            if (band != null && band.Length >= 4)
+            {
+                double rb = Math.Max(8, I(26 * k)) / 2.0 + 2;
+                for (int i = 0; i + 1 < band.Length; i += 2)
+                {
+                    if (float.IsNaN(band[i])) continue;
+                    x0 = Math.Min(x0, band[i] - rb); x1 = Math.Max(x1, band[i] + rb); y0 = Math.Min(y0, band[i + 1] - rb); y1 = Math.Max(y1, band[i + 1] + rb);
+                }
+            }
+            if (x1 < x0) return Rectangle.Empty;
+            int ix0 = Math.Max(0, (int)Math.Floor((half + x0) / 8) * 8), iy0 = Math.Max(0, (int)Math.Floor((half + y0) / 8) * 8);
+            int ix1 = Math.Min(width, (int)Math.Ceiling((half + x1) / 8) * 8), iy1 = Math.Min(width, (int)Math.Ceiling((half + y1) / 8) * 8);
+            if (ix1 <= ix0 || iy1 <= iy0) return Rectangle.Empty;
+            return new Rectangle(ix0, iy0, ix1 - ix0, iy1 - iy0);
+        }
+
     }
 
     // The reader's work for each look (2026-12-18, the owner: "The trail is showing, but it's not good. improve it"),

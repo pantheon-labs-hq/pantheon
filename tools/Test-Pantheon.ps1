@@ -2310,6 +2310,40 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
         $nbHatch -eq 0 -and $nbLine -gt 100 }
     Test-Check 'movement trail (2026-12-18, in-game cost): the overlay''s trail drawn in C# uses only the colours the reader leaves out of its looks (band hatch, dark edge, the line fading), at 1080 and 1440 rows' {
         $tdOk -and $tdKinds.ContainsKey('x235,240,245') -and $tdKinds.ContainsKey('x12,20,28') -and $tdKinds.ContainsKey('80,230,255') -and $tdKinds.Count -ge 6 }
+    # (2026-12-19, in-game cost) The overlay draws again only the part of the trail window the old line and the new one can
+    # cover (TrailDraw.Extent): a walk drawn that way, frame by frame, is the very picture a whole repaint gives, band on
+    # and off, at 1080 and 1440 rows, whether the paint's buffer is the whole window or just that part.
+    $tdBytes = { param($b) $d = $b.LockBits((New-Object System.Drawing.Rectangle 0, 0, $b.Width, $b.Height), 'ReadOnly', 'Format32bppArgb'); $o = New-Object byte[] ($d.Stride * $b.Height); [System.Runtime.InteropServices.Marshal]::Copy($d.Scan0, $o, 0, $o.Length); $b.UnlockBits($d); , $o }
+    $exFrames = 0; $exBad = 0; $exPart = 0
+    foreach ($exK in @(1.0, (1440 / 1080.0))) { foreach ($exBand in $false, $true) { foreach ($exMode in 0, 1) {
+        $exW = [int](648 * $exK); $exWin = New-Object System.Drawing.Bitmap($exW, $exW, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [System.Drawing.Graphics]::FromImage($exWin); $g.Clear($tdBack); $g.Dispose(); $exPrev = $null
+        for ($f = 0; $f -lt 12; $f++) {
+            $exPts = [object[]]@(for ($i = 0; $i -lt 30; $i++) { $a = ($f * 4 + $i) / 7.0; ,@([double]((-2.5 * (29 - $i)) * [Math]::Cos($a) * $exK), [double]((-2.5 * (29 - $i)) * [Math]::Sin($a) * $exK), [double](217 * (29 - $i))) })
+            $exBd = $(if ($exBand) { [single[]]@(for ($i = 0; $i -lt 80; $i++) { [single]((-200 + 3 * $i + 5 * $f) * $exK); [single]((50 * [Math]::Cos($i / 9.0)) * $exK) }) } else { $null })
+            $exExt = [Pantheon.TrailDraw]::Extent($exW, $exPts, $exBd, $exK)
+            $clip = $(if ($null -eq $exPrev) { New-Object System.Drawing.Rectangle 0, 0, $exW, $exW } else { [System.Drawing.Rectangle]::Union($exPrev, $exExt) }); $exPrev = $exExt
+            if ($clip.Width -lt $exW -or $clip.Height -lt $exW) { $exPart++ }
+            if ($exMode -eq 0) { $g = [System.Drawing.Graphics]::FromImage($exWin); $g.SetClip($clip); $g.Clear($tdBack); [Pantheon.TrailDraw]::Paint($g, $exW, $tdBack, $exPts, $exBd, 'cyan', 10, $exK); $g.Dispose() }
+            else {
+                $buf = New-Object System.Drawing.Bitmap($clip.Width, $clip.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [System.Drawing.Graphics]::FromImage($buf); $g.TranslateTransform(-$clip.X, -$clip.Y); $g.Clear($tdBack); [Pantheon.TrailDraw]::Paint($g, $exW, $tdBack, $exPts, $exBd, 'cyan', 10, $exK); $g.Dispose()
+                $bb = & $tdBytes $buf; $d = $exWin.LockBits($clip, 'WriteOnly', 'Format32bppArgb'); for ($r = 0; $r -lt $clip.Height; $r++) { [System.Runtime.InteropServices.Marshal]::Copy($bb, $r * $clip.Width * 4, [IntPtr]($d.Scan0.ToInt64() + $r * $d.Stride), $clip.Width * 4) }; $exWin.UnlockBits($d); $buf.Dispose()
+            }
+            $ref = New-Object System.Drawing.Bitmap($exW, $exW, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb); $g = [System.Drawing.Graphics]::FromImage($ref); $g.Clear($tdBack); [Pantheon.TrailDraw]::Paint($g, $exW, $tdBack, $exPts, $exBd, 'cyan', 10, $exK); $g.Dispose()
+            $exFrames++; if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]](& $tdBytes $ref), [byte[]](& $tdBytes $exWin))) { $exBad++ }; $ref.Dispose()
+        }
+        $exWin.Dispose()
+    } } }
+    Test-Check 'movement trail (2026-12-19, in-game cost): the overlay draws again only the part the old and new line can cover, and every frame of a walk is the very picture a whole repaint gives (band on and off, 1080 and 1440 rows)' {
+        if ($exBad) { Write-Host "    $exBad of $exFrames frames differ" }
+        $exFrames -eq 96 -and $exBad -eq 0 -and $exPart -ge 70 -and [Pantheon.TrailDraw]::Extent(648, [object[]]@(,@(0.0, 0.0, 0.0)), $null, 1.0).IsEmpty }
+    # (2026-12-19, the owner's rule: nothing of Pantheon takes the foreground from the game) Every overlay window is a
+    # ToastForm (shown without activation, WS_EX_NOACTIVATE, clicked through), the overlay never activates or focuses one,
+    # and the helper's window brought back when the tray stops is shown without being made the active window.
+    $nfOv = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Overlay.psm1')); $nfHelper = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Helper.psm1'))
+    Test-Check 'Overlay (2026-12-19, no focus taken): every overlay window is a no-activate, click-through ToastForm, none is activated or focused, and the helper window comes back after a tray stop without taking the foreground' {
+        $forms = [regex]::Matches($nfOv, 'New-Object\s+(\S*Form)\b') | ForEach-Object { $_.Groups[1].Value }
+        @($forms).Count -ge 12 -and @($forms | Where-Object { $_ -ne 'Pantheon.ToastForm' }).Count -eq 0 -and $nfOv -match 'ShowWithoutActivation \{ get \{ return true; \} \}' -and $nfOv -match 'p\.ExStyle \|= 0x08 \| 0x80 \| 0x80000 \| 0x20 \| 0x08000000' -and
+            $nfOv -notmatch '\.Activate\(|\.Focus\(|SetForegroundWindow|BringToFront' -and $nfHelper -match 'if \(\$State\.Tray\.Hidden\) \{ \[void\]\[Pantheon\.HelperWindow\]::Set\(\$true, \$false\) \}' }
     # Fewer looks: the gap stays at the base while walking; twice it after a second standing still or with the map hidden,
     # four times after five seconds hidden; back at once when the walk is found again.
     $gpT = New-Object Pantheon.TrailTracker; $gpT.Step = 1; $gpT.NewLevel('made-up'); $gpAt = 1000000; $gpWalk = @()

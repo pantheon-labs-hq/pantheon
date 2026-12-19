@@ -21,12 +21,16 @@ namespace Pantheon
         public static bool Visible() { IntPtr w = GetConsoleWindow(); return w != IntPtr.Zero && IsWindowVisible(w); }
 
         // shown: true = show it (restored, in front), false = put it away.
-        public static bool Set(bool shown)
+        public static bool Set(bool shown) { return Set(shown, true); }
+        // (2026-12-19, the owner's rule: Pantheon never takes the foreground on its own) front: false shows it without
+        // making it the active window (SW_SHOWNOACTIVATE), for a window brought back by Pantheon itself rather than asked
+        // for: the game in front stays in front.
+        public static bool Set(bool shown, bool front)
         {
             IntPtr w = GetConsoleWindow();
             if (w == IntPtr.Zero) return false;
-            ShowWindow(w, shown ? 9 : 0);
-            if (shown) SetForegroundWindow(w);
+            ShowWindow(w, !shown ? 0 : front ? 9 : 4);
+            if (shown && front) SetForegroundWindow(w);
             return true;
         }
     }

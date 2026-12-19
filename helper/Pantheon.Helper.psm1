@@ -2625,7 +2625,7 @@ function Update-PantheonTrayState {
     # From the helper's loop: acts on what was chosen in the tray (Quit, Phone alerts) and keeps its tip current.
     param($State)
     $box = $State.Tray.Box
-    if ($box.Ended) { if ($box.Error) { Write-Host "Tray icon stopped: $($box.Error)" }; if ($State.Tray.Hidden) { [void][Pantheon.HelperWindow]::Set($true) }; $State.Tray = $null; return }
+    if ($box.Ended) { if ($box.Error) { Write-Host "Tray icon stopped: $($box.Error)" }; if ($State.Tray.Hidden) { [void][Pantheon.HelperWindow]::Set($true, $false) }; $State.Tray = $null; return }
     if ($box.Quit) { Write-Host 'Quit was chosen in the tray: stopping.'; $State.Running = $false; return }
     $now = Get-PantheonNowMs
     $toggle = [bool]$box.ToggleAlerts
