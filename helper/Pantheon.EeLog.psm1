@@ -1062,9 +1062,9 @@ function Read-PantheonEeLogTextKept {
     $cut = $text.LastIndexOf([char]"`n") + 1
     if ($keep) { $keep.path = $Path; $keep.text = $text; $keep.cut = $cut; $keep.version = $script:EeParserVersion; $script:EeLogKept = $keep }
     $base = $null
-    if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches } }
+    if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches; evidence = $prev.evidence } }
     $script:EeLogScanId++
-    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{} }
+    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{}; evidence = $null }
     return $text
 }
 
@@ -2283,6 +2283,8 @@ function Get-PantheonEeInfoBlockText {
     return $Text.Substring($open, $j - $open)
 }
 
+$script:EeEvidenceStats = @{ kept = 0; made = 0 }   # (2026-12-19) the extract's lines taken as kept, and made (the suite looks)
+
 function Get-PantheonEeEvidence {
     # Layer 4: the evidence extract of a log: only the lines the parser uses, rewritten in a fixed shape the same
     # parser reads back to the same activities (places, mission names and settings, results, hub joins, states,
@@ -2297,7 +2299,43 @@ function Get-PantheonEeEvidence {
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append('0.000 Sys [Diag]: ').Append($start.Value).Append("`n")
     $b = [regex]::Match($Text, 'Build Label: (\S+)'); if ($b.Success) { [void]$sb.Append('0.001 Sys [Info]: Build Label: ').Append($b.Groups[1].Value).Append("`n") }
-    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $script:EeLineRx -EveryLine:$EveryLine)) {
+    # (2026-12-19, the save step) The lines of the matches the line search kept from the reading before are taken as
+    # they were then: on the log as just read (Read-PantheonEeLogTextKept) the text up to where the last reading's whole
+    # lines ended is that reading's text, and each kept match was found again at the same place with the same rules, so
+    # its groups, and the line made of them, are the same. A line with a settings block reads on past its match: it is
+    # taken as it was only when its block read no further than that end (Get-PantheonEeInfoBlockReach, as the parse
+    # does), and the lines after the first one that did are made again. So the extract is the same text, made in a
+    # tenth of the time (its 21,692 lines on a 30 MB made-up log were made again at every reading, 0.4-0.5 s). With the
+    # test suite's table (Pantheon.EeLog.BothWays) it is also made whole each time and the two compared.
+    $log = $script:EeLogScan
+    $onScan = (-not $EveryLine) -and $log -and [object]::ReferenceEquals($Text, $log.text)
+    $pat = $script:EeLineRx
+    $hadResumed = $false; $wasResumed = $null
+    if ($onScan) { $hadResumed = $log.resumed.ContainsKey($pat); $wasResumed = $log.resumed[$pat]; [void]$log.resumed.Remove($pat) }
+    $all = Get-PantheonEeMatches -Text $Text -Pattern $pat -EveryLine:$EveryLine
+    $take = 0; $was = $null
+    if ($onScan) {
+        $keptN = $(if ($log.resumed.ContainsKey($pat)) { [int]$log.resumed[$pat] } else { 0 })
+        if (-not $log.resumed.ContainsKey($pat) -and $hadResumed) { $log.resumed[$pat] = $wasResumed }
+        if ($log.base -and $log.base.evidence) { $was = $log.base.evidence }
+        if ($was -and $keptN -gt 0) {
+            $take = [Math]::Min($keptN, [int]$was.n)
+            foreach ($bl in $was.blocks) { if ($bl.i -ge $take) { break }; if ($bl.reach -gt [int]$log.base.settled) { $take = $bl.i; break } }
+        }
+    }
+    $both = $(if ($onScan) { [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays') } else { $null })
+    $passes = @($take); if ($both -and $take -gt 0) { $passes += 0 }
+    $bodies = @{}; $made = $null
+    foreach ($first in $passes) {
+    $body = [System.Text.StringBuilder]::new()
+    $ends = [System.Collections.Generic.List[int]]::new(); $blocks = [System.Collections.Generic.List[object]]::new()
+    if ($first -gt 0) {
+        [void]$body.Append($was.body, 0, $was.ends[$first - 1])
+        for ($i = 0; $i -lt $first; $i++) { $ends.Add($was.ends[$i]) }
+        foreach ($bl in $was.blocks) { if ($bl.i -ge $first) { break }; $blocks.Add($bl) }
+    }
+    for ($mi = $first; $mi -lt $all.Count; $mi++) {
+        $m = $all[$mi]
         $s = $m.Groups[1].Value; $g = $m.Groups
         $line = $null
         if ($g['level'].Success) { $line = "$s Sys [Info]: $($g['level'].Value)(0) finished loading resources" }
@@ -2308,12 +2346,14 @@ function Get-PantheonEeEvidence {
             $line = "$s Script [Info]: $word {""name"":""$($g['host'].Value)""$q} with MissionInfo:"
             $block = Get-PantheonEeInfoBlockText -Text $Text -From $g['host'].Index
             if ($block) { $line += "`n" + $block }
+            if ($onScan) { $blocks.Add(@{ i = $mi; reach = (Get-PantheonEeInfoBlockReach -Text $Text -From $g['host'].Index) }) }
         }
         elseif ($g['plains'].Success) {
             # (parser 21) a mission started from a hub: its settings, kept as after a host line
             $line = "$s Script [Info]: EidolonMP.lua: $(if ($g['plainsclient'].Success) { 'Client' } else { 'Host' }) entering plains with MissionInfo:"
             $block = Get-PantheonEeInfoBlockText -Text $Text -From $g['plains'].Index
             if ($block) { $line += "`n" + $block }
+            if ($onScan) { $blocks.Add(@{ i = $mi; reach = (Get-PantheonEeInfoBlockReach -Text $Text -From $g['plains'].Index) }) }
         }
         elseif ($g['mtype'].Success) { $line = "$s Sys [Info]: for mission $($g['mtype'].Value) with location $($g['loc'].Value)" }
         elseif ($g['hub'].Success) { $line = "$s Sys [Info]: LotusHub HMSG_JOIN: location=$($g['hub'].Value)" }
@@ -2380,8 +2420,24 @@ function Get-PantheonEeEvidence {
         elseif ($g['jobenc'].Success) { $line = "$s AI [Info]: ENCMGR: Encounter $($g['jobenc'].Value) started at hint at pos[(0, 0, 0, 0)], parent hint : hint" }
         elseif ($g['jobst'].Success) { $line = "$s AI [Info]: ENCMGR: PrimedMission status change on hint hint to status $($g['jobst'].Value)" }
         elseif ($g['jobbonus'].Success) { $line = "$s Script [Info]: EidolonMissions.lua: QualifiedForBountyBonus = $($g['jobbonus'].Value)" }
-        if ($line) { [void]$sb.Append($line).Append("`n") }
+        if ($line) { [void]$body.Append($line).Append("`n") }
+        $ends.Add($body.Length)
     }
+    $bodies[$first] = $body.ToString()
+    if ($first -eq $take) { $made = @{ body = $bodies[$first]; ends = $ends.ToArray(); blocks = $blocks.ToArray(); n = $all.Count } }
+    }
+    if ($onScan) {
+        $log.evidence = $made
+        $script:EeEvidenceStats.kept += $take; $script:EeEvidenceStats.made += ($all.Count - $take)
+        if ($both -and $take -gt 0) {
+            [System.Threading.Monitor]::Enter($both)
+            try {
+                $both['evidenceCompared'] = [int]$both['evidenceCompared'] + 1
+                if ($bodies[$take] -cne $bodies[0]) { [void]$both['different'].Add("the evidence extract: the lines of $take kept matches and the lines made whole differ") }
+            } finally { [System.Threading.Monitor]::Exit($both) }
+        }
+    }
+    [void]$sb.Append($made.body)
     # (s58) The Archimedea setup, rebuilt from what was read: no player name, no seed.
     $t0 = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')
     $utc0 = [DateTime]::ParseExact(($t0.Groups[1].Value -replace '\s+', ' '), 'ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')

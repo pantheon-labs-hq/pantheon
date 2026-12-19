@@ -3884,6 +3884,61 @@ $ok = [bool](
         $rsOut.why['hub names'] -eq 'whole: hub names' -and $rsOut.why['parser version'] -eq 'whole: parser version' -and $rsOut.why['not the text read after it'] -eq 'whole: not the text read after it' -and $rsOut.why['again'] -eq 'resumed' -and $rsOut.twice }
     Test-Check 'EE.log parse resumed (2026-12-18, step 2): the kept state''s copy keeps a place held twice as one, a hashtable''s order and comparer, changes nothing of the original, and refuses what it cannot copy' {
         $rsOut.copy.shared -and $rsOut.copy.order -and $rsOut.copy.apart -and $rsOut.copy.comparer -and $rsOut.copy.refused }
+    # (2026-12-19, the save step) The evidence extract takes the lines of the matches the line search kept from the
+    # reading before as they were then, and makes only the rest; a line with a settings block that read past where that
+    # reading's whole lines ended is made again, with every line after it. A made-up log (the fixture played six times)
+    # grows in pieces cut twice inside a settings block just before its last line (once the host's form, once a squad
+    # member's JSON form, whose first line the line search keeps while it is written), and once in a line: at each reading
+    # the extract is the one made whole from a copy of the same text; the readings after the first take lines as kept;
+    # the reading after a cut inside a block takes none from that block's line on; and the test suite's table compared
+    # the two ways at each reading with no difference.
+    $evRun = {
+        $mod = Get-Module Pantheon.EeLog
+        $lines = $eeText -split "`n"
+        $head = ($lines[0..1] -join "`n") + "`n"; $body = ($lines[2..($lines.Count - 1)] -join "`n").TrimEnd() + "`n"
+        $sb = New-Object System.Text.StringBuilder; [void]$sb.Append($head)
+        for ($r = 0; $r -lt 6; $r++) {
+            $off = $r * 4000; [void]$sb.Append([regex]::Replace($body, '(?m)^(\d+)\.(\d+)', { param($m) ([int]$m.Groups[1].Value + $off).ToString() + '.' + $m.Groups[2].Value }))
+            # (after the fourth play) a squad member's settings, the JSON form, long: a quote on each of its lines, so
+            # the line search keeps its first line while the object is still being written
+            if ($r -eq 3) { [void]$sb.Append("15000.000 Script [Info]: ThemedSquadOverlay.lua: Mission name: Made Up (Perita)`n15000.300 Sys [Info]: Client loaded {""difficulty"":0.5,""name"":""TestNode154_Hard""} with MissionInfo:`n{`n    ""missionType"" : ""MT_MOBILE_DEFENSE"",`n    ""faction"" : ""FC_TAU_SENTIENT"",`n    ""minEnemyLevel"" : 170,`n    ""maxEnemyLevel"" : 175,`n    ""levelAuras"" : [`n" + ((1..60 | ForEach-Object { "        ""/Lotus/Upgrades/Mods/DirectorMods/MadeUpAura$_""" }) -join ",`n") + "`n    ],`n    ""levelKeyOwnerId"" : ""made-up-owner-id"",`n    ""tier"" : 1`n}`n15000.310 Net [Info]: GameRulesImpl - changing state from SS_INVALID to SS_STARTED`n") }
+        }
+        $enc = New-Object System.Text.UTF8Encoding($false); $all = $sb.ToString(); $bytes = $enc.GetBytes($all)
+        $hosts = @([regex]::Matches($all, 'with MissionInfo:') | ForEach-Object { $_.Index })
+        $inBlock = @(($hosts[[int]($hosts.Count / 3)]), ($all.IndexOf('TestNode154_Hard'))) | ForEach-Object { [pscustomobject]@{ line = $all.LastIndexOf("`n", $_) + 1; cut = $enc.GetByteCount($all.Substring(0, $all.IndexOf("`n}", $_) + 1)) } }
+        $inLine = $enc.GetByteCount($all.Substring(0, $all.IndexOf("`n", [int]($all.Length * 0.55)) + 8))
+        $cuts = @([int]($bytes.Length * 0.25), $inBlock[0].cut, [int]($bytes.Length * 0.45), $inLine, $inBlock[1].cut, [int]($bytes.Length * 0.85), $bytes.Length)
+        $path = Join-Path ([IO.Path]::GetTempPath()) ('pantheon-check-evidence-' + [guid]::NewGuid().ToString('N') + '.log')
+        $out = [ordered]@{ steps = 0; same = 0; kept = (New-Object System.Collections.ArrayList); afterBlock = (New-Object System.Collections.ArrayList); blockLines = (New-Object System.Collections.ArrayList); compared = 0; differences = 0 }
+        $c0 = [int]$eeBothWays['evidenceCompared']; $d0 = @($eeBothWays['different'] | Where-Object { "$_" -like 'the evidence extract*' }).Count
+        try {
+            [void](Get-PantheonEeLogReadStats -Reset)
+            $at = 0; $blockLine = -1
+            foreach ($c in $cuts) {
+                $fs = [IO.File]::Open($path, 'Append'); $fs.Write($bytes, $at, $c - $at); $fs.Close(); $at = $c
+                $text = Read-PantheonEeLogTextKept -Path $path
+                [void](ConvertFrom-PantheonEeLog -Text $text)
+                $k0 = & $mod { $script:EeEvidenceStats.kept }
+                $e1 = Get-PantheonEeEvidence -Text $text
+                $took = (& $mod { $script:EeEvidenceStats.kept }) - $k0
+                $copy = [string]::Copy($text)
+                $e2 = Get-PantheonEeEvidence -Text $copy
+                $out.steps++; if ($e1 -ceq $e2) { $out.same++ }; [void]$out.kept.Add($took)
+                # the number of the block's line among the matches: none of it, or after it, may be taken next time
+                if ($blockLine -ge 0) { [void]$out.afterBlock.Add([bool]($took -le $blockLine)) }
+                $blockLine = -1
+                $ib = @($inBlock | Where-Object { $_.cut -eq $c })
+                if ($ib.Count) { $blockLine = & $mod { param($t, $at) $ms = Get-PantheonEeMatches -Text $t -Pattern $script:EeLineRx; @($ms | Where-Object { $_.Index -lt $at }).Count } $copy $ib[0].line; [void]$out.blockLines.Add($blockLine) }
+            }
+        } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [void](Get-PantheonEeLogReadStats -Reset) }
+        $out.compared = [int]$eeBothWays['evidenceCompared'] - $c0
+        $out.differences = @($eeBothWays['different'] | Where-Object { "$_" -like 'the evidence extract*' }).Count - $d0
+        return [pscustomobject]$out
+    }
+    $evOut = & $evRun
+    Test-Check 'The evidence extract (2026-12-19, the save step): a made-up log grown in seven pieces (twice inside a settings block, once in a line) gives at each reading the extract made whole; later readings take lines as kept, none from an unfinished block on; the two ways agreed at each' {
+        $evOut.steps -eq 7 -and $evOut.same -eq 7 -and [int]@($evOut.kept)[0] -eq 0 -and @(@($evOut.kept)[1..6] | Where-Object { [int]$_ -le 0 }).Count -eq 0 -and
+            @($evOut.afterBlock).Count -eq 2 -and @($evOut.afterBlock | Where-Object { $_ -ne $true }).Count -eq 0 -and @($evOut.blockLines | Where-Object { [int]$_ -lt 20 }).Count -eq 0 -and $evOut.compared -eq 6 -and $evOut.differences -eq 0 }
     # (2026-12-18, the session-records rework) A whole reading decodes the bytes in one step (no reader's buffer of the
     # log's size again): the same text as Read-PantheonEeLogText's reader gives, for a log with no byte order mark,
     # UTF-8's, UTF-16's, bytes that are no character, a log that ends inside a character (the game writing it: that
