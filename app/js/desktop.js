@@ -115,6 +115,7 @@ function deskOptions() {
   const root = document.getElementById('desk'); if (!root) return;
   root.className = 'desk wp-' + desk.d.wallpaper;
   document.documentElement.dataset.taskbar = desk.d.taskbarTop ? 'top' : 'bottom';
+  deskSettleAll();   // the taskbar moved: the desktop's place changed
   deskClockDraw();
   deskToDoDraw();
 }
@@ -144,30 +145,46 @@ function deskSurfaceProblems() {
 }
 
 // ---- Windows ----
+function deskMin(id) { return PantheonDesktop.minFor(id, deskArea()); }
 function deskMake(id, rect) {
   if (desk.wins[id]) return desk.wins[id];
-  const r = rect || PantheonDesktop.place(Object.values(desk.d.windows), deskArea());
+  // A saved window settles on the desktop as it is now (one saved taller than it, or off a side, comes back).
+  const r = rect ? PantheonDesktop.settle(rect, deskArea(), deskMin(id)) : PantheonDesktop.place(Object.values(desk.d.windows), deskArea());
   desk.d.windows[id] = Object.assign({ min: false, max: false }, desk.d.windows[id] || {}, r);
   const body = el('div', { class: 'main desk-body' });
   const btn = (label, cls, fn) => el('button', { class: 'desk-wbtn ' + cls, type: 'button', 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } });
-  const title = el('div', { class: 'desk-title', tabindex: '0', 'aria-description': 'Drag to move. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it.' },
+  const title = el('div', { class: 'desk-title', tabindex: '0', 'aria-description': 'Drag to move; drag an edge or a corner of the window to size it. Double-click to fill the desktop. Arrow keys move it, Shift and the arrows size it. Right-click for Fit to screen.' },
     deskMonogram(id), el('span', { class: 'desk-title-text' }, deskTitle(id)),
     btn('Minimise', 'desk-min', () => deskMinimise(id)), btn('Maximise', 'desk-max-btn', () => deskMaxToggle(id)), btn('Close', 'desk-close', () => deskClose(id)));
   const maxBtn = title.querySelector('.desk-max-btn');
   const grip = el('div', { class: 'desk-grip', 'aria-hidden': 'true' });
-  const win = el('section', { class: 'desk-win', 'data-page': id, 'aria-label': deskTitle(id) }, title, body, grip);
+  // The edges and corners that size the window (hit zones and cursors from the engine; set through the style object,
+  // which the helper's content policy allows).
+  const px = v => (v === null || v === undefined ? '' : v + 'px');
+  const sizers = PantheonDesktop.handles().map(h => {
+    const n = el('div', { class: 'desk-rz', 'data-edge': h.edge, 'aria-hidden': 'true' });
+    Object.assign(n.style, { left: px(h.left), top: px(h.top), right: px(h.right), bottom: px(h.bottom), width: px(h.width), height: px(h.height), cursor: h.cursor });
+    deskSizer(id, n, h.edge);
+    return n;
+  });
+  const win = el('section', { class: 'desk-win', 'data-page': id, 'aria-label': deskTitle(id) }, title, body, grip, ...sizers);
   win.addEventListener('pointerdown', () => { if (deskFront() !== id) deskRaise(id); }, true);
-  deskDrag(id, title, false);
-  deskDrag(id, grip, true);
+  deskDrag(id, title);
+  deskSizer(id, grip, 'se');
   title.addEventListener('dblclick', e => { if (!e.target.closest('button')) deskMaxToggle(id); });
-  title.addEventListener('contextmenu', e => { e.preventDefault(); deskMenu(e, deskPageMenu(id, [['Minimise', () => deskMinimise(id)], [desk.d.windows[id] && desk.d.windows[id].max ? 'Restore' : 'Maximise', () => deskMaxToggle(id)], ['Close', () => deskClose(id)]]).filter(m => m[0] !== 'Open')); });
+  title.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const w = desk.d.windows[id];
+    const fitItem = w && !w.max && !PantheonDesktop.fits(w, deskArea()) ? [['Fit to screen', () => deskFit(id)]] : [];
+    deskMenu(e, deskPageMenu(id, [['Minimise', () => deskMinimise(id)], [w && w.max ? 'Restore' : 'Maximise', () => deskMaxToggle(id)]].concat(fitItem, [['Close', () => deskClose(id)]])).filter(m => m[0] !== 'Open'));
+  });
   title.addEventListener('keydown', e => {
     const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!k) { if (e.key === 'Enter') deskMaxToggle(id); return; }
     e.preventDefault();
     const w = desk.d.windows[id];
     const next = e.shiftKey ? { x: w.x, y: w.y, w: w.w + k[0] * 24, h: w.h + k[1] * 24 } : { x: w.x + k[0] * 24, y: w.y + k[1] * 24, w: w.w, h: w.h };
-    Object.assign(w, PantheonDesktop.clamp(next, deskArea()), { max: false });
+    Object.assign(w, PantheonDesktop.clamp(next, deskArea(), deskMin(id)), { max: false });
     deskPlace(id); deskSaveSoon();
   });
   document.getElementById('deskArea').append(win);
@@ -270,7 +287,32 @@ function deskRedrawStale(accountChanged) {
 }
 
 function deskMinimise(id) { desk.d.windows[id].min = true; deskPlace(id); deskAfterGone(id); deskSaveSoon(); }
-function deskMaxToggle(id) { const w = desk.d.windows[id]; w.max = !w.max; deskPlace(id); deskSaveSoon(); }
+// Restored from maximised, a window settles on the desktop as it is now (it may have shrunk meanwhile).
+function deskMaxToggle(id) {
+  const w = desk.d.windows[id]; w.max = !w.max;
+  if (!w.max) Object.assign(w, PantheonDesktop.settle(w, deskArea(), deskMin(id)));
+  deskPlace(id); deskSaveSoon();
+}
+// "Fit to screen": all of the window on the desktop.
+function deskFit(id) {
+  const w = desk.d.windows[id]; if (!w) return;
+  Object.assign(w, PantheonDesktop.fit(w, deskArea(), deskMin(id)), { max: false });
+  deskPlace(id); deskSaveSoon();
+}
+// The desktop changed size (Pantheon's window resized, the taskbar moved): every window settles on it. Not while
+// the desktop is too small to be real (Pantheon's window minimised), which would shrink every window for nothing.
+function deskSettleAll() {
+  if (!desk.on || !desk.d) return;
+  const a = deskArea();
+  if (a.w < 200 || a.h < 150) return;
+  let moved = false;
+  for (const id of Object.keys(desk.wins)) {
+    const w = desk.d.windows[id], s = PantheonDesktop.settle(w, a, deskMin(id));
+    if (s.x !== w.x || s.y !== w.y || s.w !== w.w || s.h !== w.h) { Object.assign(w, s); moved = true; }
+    deskPlace(id);
+  }
+  if (moved) deskSaveSoon();
+}
 function deskClose(id) {
   const n = desk.wins[id]; if (!n) return;
   n.win.remove();
@@ -280,23 +322,43 @@ function deskClose(id) {
   deskSaveSoon();
 }
 
-// Moving by the title bar (let go at an edge: snapped) and sizing by the corner.
-function deskDrag(id, handle, sizing) {
+// Moving by the title bar (let go at an edge: snapped). The title bar stays on the desktop all the way: never above
+// its top, never all off a side.
+function deskDrag(id, handle) {
   handle.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.target.closest('button')) return;
     const w = desk.d.windows[id], area = deskArea(), box = document.getElementById('deskArea').getBoundingClientRect();
     const start = { px: e.clientX, py: e.clientY, x: w.x, y: w.y, w: w.w, h: w.h };
-    if (w.max && !sizing) { w.max = false; start.x = w.x = Math.round(e.clientX - box.left - w.w / 2); start.y = w.y = 0; }
-    handle.setPointerCapture(e.pointerId);
+    if (w.max) { w.max = false; Object.assign(w, PantheonDesktop.settle(w, area, deskMin(id))); start.w = w.w; start.h = w.h; start.x = w.x = Math.round(e.clientX - box.left - w.w / 2); start.y = w.y = 0; }
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* a made-up pointer in the tests */ }
     const moveTo = ev => {
-      const dx = ev.clientX - start.px, dy = ev.clientY - start.py;
-      Object.assign(w, sizing ? { w: Math.max(PantheonDesktop.MIN_W, start.w + dx), h: Math.max(PantheonDesktop.MIN_H, start.h + dy) } : { x: start.x + dx, y: start.y + dy });
+      Object.assign(w, PantheonDesktop.clamp({ x: start.x + ev.clientX - start.px, y: start.y + ev.clientY - start.py, w: w.w, h: w.h }, area, deskMin(id)));
       deskPlace(id);
     };
     const up = ev => {
       handle.removeEventListener('pointermove', moveTo); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
-      const s = sizing ? null : PantheonDesktop.snap({ x: ev.clientX - box.left, y: ev.clientY - box.top }, area);
-      if (s && s.max) w.max = true; else Object.assign(w, PantheonDesktop.clamp(s || w, area));
+      const s = ev.type === 'pointercancel' ? null : PantheonDesktop.snap({ x: ev.clientX - box.left, y: ev.clientY - box.top }, area);
+      if (s && s.max) w.max = true; else Object.assign(w, PantheonDesktop.clamp(s || w, area, deskMin(id)));
+      deskPlace(id); deskSaveSoon();
+    };
+    handle.addEventListener('pointermove', moveTo); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+  });
+}
+// Sizing by an edge or a corner (mouse, pen or touch: the pointer is captured, so a fast drag keeps the window). The
+// far side stays put; the size is saved with the place.
+function deskSizer(id, handle, edge) {
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const w = desk.d.windows[id]; if (!w || w.max) return;
+    e.preventDefault(); e.stopPropagation();
+    const area = deskArea(), min = deskMin(id), start = { x: w.x, y: w.y, w: w.w, h: w.h }, px = e.clientX, py = e.clientY;
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* a made-up pointer in the tests */ }
+    const win = desk.wins[id] && desk.wins[id].win;
+    if (win) win.classList.add('desk-sizing');
+    const moveTo = ev => { Object.assign(w, PantheonDesktop.resize(start, edge, ev.clientX - px, ev.clientY - py, area, min)); deskPlace(id); };
+    const up = () => {
+      handle.removeEventListener('pointermove', moveTo); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      if (win) win.classList.remove('desk-sizing');
       deskPlace(id); deskSaveSoon();
     };
     handle.addEventListener('pointermove', moveTo); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
@@ -557,6 +619,7 @@ const DESK_WALLPAPERS = { theme: 'The theme\u2019s own', hill: 'Sky and hill', g
 function deskBackMenu(e) {
   e.preventDefault();
   deskMenu(e, Object.entries(DESK_WALLPAPERS).map(([id, name]) => [(desk.d.wallpaper === id ? '\u2713 ' : '') + 'Wallpaper: ' + name, () => deskSet('wallpaper', id)])
+    .concat(Object.keys(desk.wins).some(id => !desk.d.windows[id].min && !desk.d.windows[id].max && !PantheonDesktop.fits(desk.d.windows[id], deskArea())) ? [['Fit every window to the screen', () => { for (const id of Object.keys(desk.wins)) if (!desk.d.windows[id].min) deskFit(id); }]] : [])
     .concat([['Desktop settings', () => { if (typeof PantheonBlocks !== 'undefined') PantheonBlocks.rememberTab('settings', 'desktop'); show('settings'); }]]));
 }
 
@@ -577,7 +640,7 @@ document.addEventListener('keydown', e => {
   const id = PantheonDesktop.cycle(desk.d.stack, desk.d.windows, e.shiftKey);
   if (id) show(id);
 });
-window.addEventListener('resize', () => { if (!desk.on) return; const a = deskArea(); for (const id of Object.keys(desk.wins)) { Object.assign(desk.d.windows[id], PantheonDesktop.clamp(desk.d.windows[id], a)); deskPlace(id); } });
+window.addEventListener('resize', deskSettleAll);
 
 // ---- Settings > Desktop ----
 function renderDesktopSettings() {
@@ -596,7 +659,7 @@ function renderDesktopSettings() {
     el('div', { class: 'row' }, el('span', {}, 'Clock:'), choice('12 hours', !d.clock24, () => deskSet('clock24', false)), choice('24 hours', d.clock24, () => deskSet('clock24', true))),
     el('div', { class: 'row' }, el('span', {}, 'To do (today\u2019s list from Kairos):'), choice('Shown', d.toDo, () => deskSet('toDo', true)), choice('Hidden', !d.toDo, () => deskSet('toDo', false)))));
   out.push(el('section', { class: 'section' }, el('h2', {}, 'Windows and icons'),
-    el('p', { class: 'dim' }, 'Pin a page to the desktop or the taskbar with a right-click on it in the Start menu, on a window\u2019s title bar or on its taskbar button; drag icons and pinned buttons to arrange them. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
+    el('p', { class: 'dim' }, 'Pin a page to the desktop or the taskbar with a right-click on it in the Start menu, on a window\u2019s title bar or on its taskbar button; drag icons and pinned buttons to arrange them. Drag a window\u2019s edge or corner to size it; a window is never taller than the desktop, and one partly off it has Fit to screen on its title bar\u2019s right-click menu. Ctrl+` brings the next window forward. Pantheon opens with the windows where you left them.'),
     el('button', { class: 'button button-quiet', type: 'button', onclick: deskReset }, 'Close every window and put the icons back')));
   return out;
 }

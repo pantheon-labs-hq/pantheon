@@ -379,4 +379,72 @@
     eq(P.pickVoice([v('Hedda', 'de-DE', true)], 'de-DE').name, 'Hedda');
     return true;
   });
+
+  // ---- 2026-12-18, the owner: "The AI guide will highlight fields in a window that extend below what is viewable in
+  // that window. This needs to be fixed." ----
+  const win = { left: 100, top: 134, right: 600, bottom: 434 }, screen = { left: 2, top: 2, right: 1598, bottom: 898 };
+  T('Tour (2026-12-18): a part all seen in its window is not scrolled; one below or above its window\'s bottom or top is scrolled the least that shows it; one bigger than its window has its top brought in', () => {
+    eq(P.scrollFor({ left: 120, top: 150, right: 300, bottom: 200 }, [win, screen]), 'none');
+    eq(P.scrollFor({ left: 120, top: 600, right: 300, bottom: 650 }, [win, screen]), 'nearest');   // all below the window, on the screen
+    eq(P.scrollFor({ left: 120, top: 400, right: 300, bottom: 450 }, [win, screen]), 'nearest');   // partly below
+    eq(P.scrollFor({ left: 120, top: 80, right: 300, bottom: 140 }, [win, screen]), 'nearest');    // partly above
+    eq(P.scrollFor({ left: 120, top: 150, right: 300, bottom: 900 }, [win, screen]), 'start');     // taller than the window
+    // A list scrolling inside the window: what it hides counts too.
+    const list = { left: 120, top: 200, right: 400, bottom: 300 };
+    eq(P.scrollFor({ left: 130, top: 320, right: 300, bottom: 340 }, [list, win, screen]), 'nearest');
+    eq(P.scrollFor({ left: 130, top: 220, right: 300, bottom: 240 }, [list, win, screen]), 'none');
+    eq(JSON.stringify(P.within([list, win, screen])), JSON.stringify({ left: 120, top: 200, right: 400, bottom: 300 }));
+    return true;
+  });
+
+  T('Tour (2026-12-18): the light covers only what of a part is seen, inside its window; the side where the rest is hidden is named; none seen gives no light', () => {
+    eq(P.spot({ left: 120, top: 150, right: 300, bottom: 200 }, [win, screen], 6), { left: 114, top: 144, width: 192, height: 62, hidden: '' });
+    // Its bottom below the window's: cut at the window's bottom, the rest below.
+    eq(P.spot({ left: 120, top: 400, right: 300, bottom: 700 }, [win, screen], 6), { left: 114, top: 394, width: 192, height: 40, hidden: 'below' });
+    // At the window's side: the room is cut at its edge, not over the next window.
+    eq(P.spot({ left: 101, top: 150, right: 599, bottom: 200 }, [win, screen], 6), { left: 100, top: 144, width: 500, height: 62, hidden: '' });
+    eq(P.spot({ left: 120, top: 60, right: 300, bottom: 200 }, [win, screen], 6).hidden, 'above');
+    eq(P.spot({ left: 120, top: 150, right: 900, bottom: 200 }, [win, screen], 6).hidden, 'right');
+    eq(P.spot({ left: 120, top: 500, right: 300, bottom: 600 }, [win, screen], 6), null);
+    const s = P.seen({ left: 120, top: 400, right: 300, bottom: 700 }, [win, screen]);
+    ok(!s.whole && !s.none && s.cut.bottom === 266 && s.rect.bottom === 434);
+    // Less than a pixel over its window's edge (a box ends at a fraction, the window's page at a whole pixel): all seen.
+    eq(P.scrollFor({ left: 120, top: 403.3, right: 300, bottom: 434.4 }, [win, screen]), 'none');
+    eq(P.spot({ left: 120, top: 403.3, right: 300, bottom: 434.4 }, [win, screen], 6).hidden, '');
+    // Nothing clips it but the screen: as before.
+    eq(P.spot({ left: 40, top: 40, right: 160, bottom: 70 }, [screen], 6), { left: 34, top: 34, width: 132, height: 42, hidden: '' });
+    return true;
+  });
+
+  T('Tour (2026-12-18, page): a part below the bottom of its scrolling window is scrolled into view before it is lit, and lit only inside the window; one bigger than its window is lit to the window\'s edge with the hidden side marked, and follows a scroll', inTurn(async () => {
+    const S = standIn();
+    try {
+      const box = S.add(el('div', { id: 'tourTestWin' }));
+      Object.assign(box.style, { position: 'fixed', left: '100px', top: '100px', width: '400px', height: '200px', overflow: 'auto', border: '0', padding: '0', margin: '0' });
+      const pad = el('div', {}); Object.assign(pad.style, { height: '500px' });
+      const low = el('div', { id: 'tourTestLow' }, 'a part low in its window'); Object.assign(low.style, { height: '40px', width: '200px' });
+      const tall = el('div', { id: 'tourTestTall' }, 'a part taller than its window'); Object.assign(tall.style, { height: '600px', width: '200px' });
+      const after = el('div', {}); Object.assign(after.style, { height: '300px' });
+      box.append(pad, low, tall, after);
+      const stops = [{ id: 'low', title: 'Low', text: 'Low.', targets: ['#tourTestLow'] }, { id: 'tall', title: 'Tall', text: 'Tall.', targets: ['#tourTestTall'] }];
+      ok(box.scrollTop === 0 && low.getBoundingClientRect().top >= 300, 'the part starts below the window\'s bottom');
+      const run = await tourStart({ stops, speech: S.voice(true) });
+      const shade = document.getElementById('tourShade'), num = v => parseFloat(v);
+      const r = low.getBoundingClientRect(), b = box.getBoundingClientRect();
+      ok(box.scrollTop > 0 && r.top >= b.top && r.bottom <= b.top + box.clientHeight, 'scrolled so all of it is in the window');
+      ok(num(shade.style.top) >= b.top && num(shade.style.top) + num(shade.style.height) <= b.top + box.clientHeight + 0.5, 'the light is inside the window: ' + shade.style.top + ' ' + shade.style.height);
+      eq(shade.dataset.hidden, '');
+      await run.next();
+      eq(title(), 'Tall');
+      const t = tall.getBoundingClientRect();
+      ok(Math.abs(t.top - b.top) < 1, 'its top brought to the window\'s top');
+      eq([shade.style.top, shade.style.height, shade.dataset.hidden], [b.top + 'px', box.clientHeight + 'px', 'below']);
+      // Scrolled by the player: the light follows (as the scroll listener's next frame does).
+      box.scrollTop -= 100; tourPlace();
+      ok(num(shade.style.top) > b.top + 50 && shade.dataset.hidden === 'below', 'moved down with the part: ' + shade.style.top);
+      box.scrollTop = 0; tourPlace();
+      ok(shade.classList.contains('tour-shade-all'), 'scrolled all out of the window: no light where it cannot be seen');
+      return true;
+    } finally { await S.done(); }
+  }));
 })(window.PantheonTest);

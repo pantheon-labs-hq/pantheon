@@ -9,7 +9,7 @@
 // are kept in the browser's storage. A part that is not on screen is skipped; the tour never stops a page working.
 'use strict';
 
-const tourUi = { run: null, nodes: null, stop: null, target: null, info: null, before: null, voice: undefined, voiceReady: null, noVoiceSaid: false, speech: undefined, onKey: null, onMove: null, frame: 0 };
+const tourUi = { run: null, nodes: null, stop: null, target: null, info: null, before: null, voice: undefined, voiceReady: null, noVoiceSaid: false, speech: undefined, onKey: null, onMove: null, frame: 0, sizes: null };
 
 function tourStore() { try { return window.localStorage; } catch (e) { return null; } }
 function tourLayout() { return typeof deskActive === 'function' && deskActive() ? 'desktop' : 'pages'; }
@@ -29,21 +29,49 @@ function tourDrawn(node) {
   const r = node.getBoundingClientRect();
   return r.width > 0 && r.height > 0;
 }
-function tourVisible(node) {
-  if (!tourDrawn(node)) return false;
-  const r = node.getBoundingClientRect();
-  return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+// (2026-12-18, the owner: "The AI guide will highlight fields in a window that extend below what is viewable in that
+// window.") What cuts what a part shows: each part it sits in that scrolls or clips (its window's page, a scrolling
+// list inside it), inside their borders and scrollbars, nearest first, and the screen (2 px in, as the light was).
+function tourBox(r) { return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }
+function tourClips(node) {
+  const out = [];
+  for (let p = node.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const r = p.getBoundingClientRect(), left = r.left + p.clientLeft, top = r.top + p.clientTop;
+    out.push({ left, top, right: left + (p.clientWidth || r.width), bottom: top + (p.clientHeight || r.height) });
+  }
+  out.push({ left: 2, top: 2, right: innerWidth - 2, bottom: innerHeight - 2 });
+  return out;
 }
-// The stop's part: the first of its targets that is drawn, scrolled into view first (a button scrolled out of its
-// window was skipped before; bug hunt 3, BH3-018), then only if it is on screen.
+function tourSeen(node) { return PantheonTour.seen(tourBox(node.getBoundingClientRect()), tourClips(node)); }
+function tourVisible(node) { return tourDrawn(node) && !tourSeen(node).none; }
+// The stop's part: the first of its targets that is drawn, scrolled into view first, in its window and any list it
+// sits in (a button scrolled out of its window was skipped before; bug hunt 3, BH3-018; one below the bottom of its
+// window was lit where it could not be seen), then only if some of it can be seen.
 function tourFind(stop) {
   for (const sel of stop.targets || []) {
     let n = null; try { n = document.querySelector(sel); } catch (e) { /* a bad selector finds nothing */ }
     if (!tourDrawn(n)) continue;
-    if (!tourVisible(n) && typeof n.scrollIntoView === 'function') { try { n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); } catch (e) { /* stays where it is */ } }
+    tourScrollTo(n);
     if (tourVisible(n)) return n;
   }
   return null;
+}
+function tourScrollTo(n) {
+  const how = PantheonTour.scrollFor(tourBox(n.getBoundingClientRect()), tourClips(n));
+  if (how === 'none' || typeof n.scrollIntoView !== 'function') return how;
+  try { n.scrollIntoView({ block: how, inline: how, behavior: 'instant' }); } catch (e) { /* stays where it is */ }
+  return how;
+}
+// The light follows its part when the part's window is sized or the part changes size (scrolls and the screen's
+// resize are heard by tourStart).
+function tourWatch(node) {
+  if (tourUi.sizes) { tourUi.sizes.disconnect(); tourUi.sizes = null; }
+  if (!node || typeof ResizeObserver !== 'function') return;
+  tourUi.sizes = new ResizeObserver(() => { if (tourUi.onMove) tourUi.onMove(); });
+  tourUi.sizes.observe(node);
+  const win = node.closest('.desk-win'); if (win) tourUi.sizes.observe(win);
 }
 // The part lit now (kept while it is drawn, so a resize or scroll moves the light with it).
 function tourTarget(stop) {
@@ -122,6 +150,7 @@ function tourDraw(stop, index, info) {
   n.next.textContent = info && info.last ? 'Finish' : 'Next';
   const node = tourFind(stop);
   tourUi.target = node ? { stop, node } : null;
+  tourWatch(node);
   tourPlace();
   tourFocus();
 }
@@ -132,13 +161,14 @@ function tourPlace() {
   const target = tourTarget(stop);
   const view = { w: innerWidth, h: innerHeight }, markSize = { w: 44, h: 44 };
   const box = { w: Math.min(n.box.offsetWidth || 340, 360), h: Math.min(n.box.offsetHeight || 160, 320) };
-  let spot;
-  if (target) {
-    const r = target.getBoundingClientRect(), pad = 6;
-    const left = Math.max(2, r.left - pad), top = Math.max(2, r.top - pad);
-    spot = { left, top, width: Math.min(view.w - 2, r.right + pad) - left, height: Math.min(view.h - 2, r.bottom + pad) - top };
+  // The light covers only what of the part can be seen in its window; a side where more of it is hidden is marked.
+  let spot = target ? PantheonTour.spot(tourBox(target.getBoundingClientRect()), tourClips(target), 6) : null;
+  const lit = !!spot;
+  if (lit) {
     n.shade.classList.remove('tour-shade-all');
+    n.shade.dataset.hidden = spot.hidden;
   } else {
+    delete n.shade.dataset.hidden;
     // Nothing to light: the guide stays in his corner and the screen is dimmed a little.
     const rest = tourRest();
     spot = { left: rest.x, top: rest.y, width: markSize.w, height: markSize.h };
@@ -146,7 +176,7 @@ function tourPlace() {
   }
   Object.assign(n.shade.style, { left: spot.left + 'px', top: spot.top + 'px', width: spot.width + 'px', height: spot.height + 'px' });
   let p;
-  if (target) p = PantheonTour.place(spot, view, markSize, box);
+  if (lit) p = PantheonTour.place(spot, view, markSize, box);
   else {
     const rest = tourRest();
     p = { mark: rest, box: { x: tourSide() === 'left' ? rest.x : Math.max(8, rest.x + markSize.w - box.w), y: Math.max(8, rest.y - 12 - box.h) }, side: 'rest' };
@@ -276,6 +306,7 @@ function tourFinish() {
   window.removeEventListener('resize', tourUi.onMove);
   window.removeEventListener('scroll', tourUi.onMove, true);
   cancelAnimationFrame(tourUi.frame);
+  tourWatch(null);
   if (tourUi.nodes) tourUi.nodes.root.remove();
   tourUi.nodes = null; tourUi.stop = null; tourUi.target = null; tourUi.info = null;
   delete document.documentElement.dataset.tour;

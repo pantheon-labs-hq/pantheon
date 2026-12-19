@@ -12,10 +12,81 @@
   const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
   const okId = id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(id);
 
-  // A window kept inside the desktop area: at least its minimum size, no bigger than the area, its title bar on it.
-  function clamp(r, area) {
-    const w = Math.min(area.w, Math.max(MIN_W, r.w)), h = Math.min(area.h, Math.max(MIN_H, r.h));
-    return { x: Math.min(area.w - Math.min(w, 120), Math.max(Math.min(0, area.w - w), r.x)), y: Math.min(area.h - 32, Math.max(0, r.y)), w, h };
+  // (2026-12-18, the owner: "windows need to be resizable by dragging edges and corners") The smallest a page's window
+  // is sized to: the default, or more for a page whose parts need room side by side. Never more than the desktop.
+  const MIN_BY_PAGE = { home: [420, 280], hephaestus: [520, 320], ganesha: [440, 260], settings: [420, 260] };
+  function minFor(id, area) {
+    const m = MIN_BY_PAGE[id] || [MIN_W, MIN_H];
+    return { w: area ? Math.min(area.w, m[0]) : m[0], h: area ? Math.min(area.h, m[1]) : m[1] };
+  }
+  const minOf = (min, area) => ({ w: Math.min(area.w, min && min.w ? min.w : MIN_W), h: Math.min(area.h, min && min.h ? min.h : MIN_H) });
+
+  // A window kept inside the desktop area: at least its minimum size, no bigger than the area, its title bar on it
+  // (never above the top, and at least 120 px of it across). While it is moved, and when it is let go.
+  function clamp(r, area, min) {
+    const m = minOf(min, area);
+    const w = Math.min(area.w, Math.max(m.w, r.w)), h = Math.min(area.h, Math.max(m.h, r.h));
+    return { x: Math.min(area.w - Math.min(w, 120), Math.max(Math.min(0, area.w - w), r.x)), y: Math.max(0, Math.min(area.h - 32, r.y)), w, h };
+  }
+
+  // (2026-12-18, the owner: "the bottom of a window needs to be recoverable if the vertical dimension of the window
+  // exceeds the vertical dimension of Pantheon") Where a window settles when it opens, comes back from maximised, or
+  // the desktop changes size (Pantheon's own window resized, the taskbar moved): as clamp, and its bottom on the
+  // desktop too (a window is never taller than the desktop; its page scrolls inside). One left mostly off a side (a
+  // bigger screen last time) comes back whole.
+  function settle(r, area, min) {
+    const c = clamp(r, area, min);
+    c.y = Math.max(0, Math.min(c.y, area.h - c.h));
+    const seen = Math.min(area.w, c.x + c.w) - Math.max(0, c.x);
+    if (seen < c.w / 2) c.x = Math.max(0, Math.min(c.x, area.w - c.w));
+    return c;
+  }
+  // "Fit to screen": all of the window on the desktop.
+  function fit(r, area, min) {
+    const c = clamp(r, area, min);
+    return { x: Math.max(0, Math.min(c.x, area.w - c.w)), y: Math.max(0, Math.min(c.y, area.h - c.h)), w: c.w, h: c.h };
+  }
+  // Whether a window is all on the desktop (else "Fit to screen" is offered on its title bar's menu).
+  function fits(r, area) { return r.x >= 0 && r.y >= 0 && r.x + r.w <= area.w && r.y + r.h <= area.h; }
+
+  // ---- Sizing by the edges and corners ----
+  // The hit zones: a band 6 px wide on each edge (4 px outside the window's frame, 2 px on it, so the page's own
+  // scrollbar and the title bar's buttons keep their room), and a 10 px square at each corner. As boxes for the page
+  // (left, top, right, bottom, width, height in px from the window's sides; null = not set), with the cursor.
+  const ZONE = { out: 4, in: 2, corner: 10 };
+  const CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' };
+  const EDGES = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
+  function handles(zone) {
+    const z = zone || ZONE, band = z.out + z.in, rest = z.corner - z.out;
+    const box = (left, top, right, bottom, width, height) => ({ left, top, right, bottom, width, height });
+    const at = {
+      n: box(rest, -z.out, rest, null, null, band), s: box(rest, null, rest, -z.out, null, band),
+      w: box(-z.out, rest, null, rest, band, null), e: box(null, rest, -z.out, rest, band, null),
+      nw: box(-z.out, -z.out, null, null, z.corner, z.corner), ne: box(null, -z.out, -z.out, null, z.corner, z.corner),
+      sw: box(-z.out, null, null, -z.out, z.corner, z.corner), se: box(null, null, -z.out, -z.out, z.corner, z.corner)
+    };
+    return EDGES.map(edge => Object.assign({ edge, cursor: CURSORS[edge] }, at[edge]));
+  }
+  // The edge or corner a point is on (x, y from the window's top left corner, may be outside it; w, h its size), or ''.
+  function edgeAt(x, y, w, h, zone) {
+    const z = zone || ZONE, c = z.corner - z.out;
+    if (x < -z.out || y < -z.out || x >= w + z.out || y >= h + z.out) return '';
+    const left = x < c, right = x >= w - c, top = y < c, bottom = y >= h - c;
+    if (top && left) return 'nw'; if (top && right) return 'ne'; if (bottom && left) return 'sw'; if (bottom && right) return 'se';
+    if (y < z.in) return 'n'; if (y >= h - z.in) return 's'; if (x < z.in) return 'w'; if (x >= w - z.in) return 'e';
+    return '';
+  }
+  // A window sized from an edge or corner (start: its place when the drag began; dx, dy: how far the pointer moved):
+  // the far side stays put, never below its minimum size, never past the desktop's sides (one already past keeps
+  // where it was).
+  function resize(start, edge, dx, dy, area, min) {
+    const m = minOf(min, area);
+    let l = start.x, t = start.y, r = start.x + start.w, b = start.y + start.h;
+    if (edge.indexOf('w') >= 0) l = Math.max(Math.min(0, start.x), Math.min(r - m.w, l + dx));
+    if (edge.indexOf('e') >= 0) r = Math.min(Math.max(area.w, start.x + start.w), Math.max(l + m.w, r + dx));
+    if (edge.indexOf('n') >= 0) t = Math.max(0, Math.min(b - m.h, t + dy));
+    if (edge.indexOf('s') >= 0) b = Math.min(Math.max(area.h, start.y + start.h), Math.max(t + m.h, b + dy));
+    return { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(b - t) };
   }
 
   // Where a new window opens: two thirds of the area, cascaded from the windows already open.
@@ -116,5 +187,5 @@
     return weeks;
   }
 
-  global.PantheonDesktop = { MIN_W, MIN_H, WALLPAPERS, PINNED, BAR_MAX, barPin, clamp, place, snap, toFront, cycle, clean, save, clockText, resets, month };
+  global.PantheonDesktop = { MIN_W, MIN_H, MIN_BY_PAGE, ZONE, CURSORS, WALLPAPERS, PINNED, BAR_MAX, barPin, minFor, clamp, settle, fit, fits, handles, edgeAt, resize, place, snap, toFront, cycle, clean, save, clockText, resets, month };
 })(typeof window !== 'undefined' ? window : globalThis);

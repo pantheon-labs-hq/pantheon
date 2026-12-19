@@ -129,6 +129,45 @@
     return { mark: { x: Math.round(mx), y: Math.round(my) }, box: { x: Math.round(bx), y: Math.round(clampY(my)) }, side };
   }
 
+  // ---- What of a part can be seen ----
+  // (2026-12-18, the owner: "The AI guide will highlight fields in a window that extend below what is viewable in that
+  // window. This needs to be fixed.") Boxes are { left, top, right, bottom } on the screen. clips: every box that cuts
+  // what a part shows (the scrolling parts it sits in, its window's page, the screen), nearest first.
+  function within(clips) {
+    let c = null;
+    for (const b of clips || []) c = c ? { left: Math.max(c.left, b.left), top: Math.max(c.top, b.top), right: Math.min(c.right, b.right), bottom: Math.min(c.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    return c;
+  }
+  // The seen part of a part's box: the box itself cut by the clips, what is hidden on each side (px; less than one
+  // is not counted: a part's box ends at a fraction of a pixel, its window's page at a whole one), whether all of it
+  // is seen, and whether none is.
+  function seen(rect, clips) {
+    const c = within(clips) || rect, px = v => (v >= 1 ? v : 0);
+    const s = { left: Math.max(rect.left, c.left), top: Math.max(rect.top, c.top), right: Math.min(rect.right, c.right), bottom: Math.min(rect.bottom, c.bottom) };
+    const cut = { top: px(c.top - rect.top), bottom: px(rect.bottom - c.bottom), left: px(c.left - rect.left), right: px(rect.right - c.right) };
+    const none = s.right <= s.left || s.bottom <= s.top;
+    return { rect: s, cut, whole: !none && !cut.top && !cut.bottom && !cut.left && !cut.right, none };
+  }
+  // Whether the part is scrolled into view first, and how: 'none' (all of it is seen), 'nearest' (the least scroll
+  // that shows it all), or 'start' (it is bigger than where it is seen: its top left is brought in).
+  function scrollFor(rect, clips) {
+    if (seen(rect, clips).whole) return 'none';
+    const c = within(clips);
+    return c && (rect.bottom - rect.top > c.bottom - c.top || rect.right - rect.left > c.right - c.left) ? 'start' : 'nearest';
+  }
+  // The light around a part: its seen part with a little room (pad), never over what is outside where it is seen (a
+  // window's edge, the screen), and the side the rest of it is hidden on ('below', 'above', 'left', 'right' or '';
+  // the most hidden side), marked on the light. null when none of it is seen.
+  function spot(rect, clips, pad) {
+    const p = pad == null ? 6 : pad, s = seen(rect, clips);
+    if (s.none) return null;
+    const c = within(clips) || { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    const left = Math.max(c.left, s.rect.left - p), top = Math.max(c.top, s.rect.top - p);
+    const right = Math.min(c.right, s.rect.right + p), bottom = Math.min(c.bottom, s.rect.bottom + p);
+    const sides = [['below', s.cut.bottom], ['above', s.cut.top], ['right', s.cut.right], ['left', s.cut.left]].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    return { left: Math.round(left), top: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top), hidden: sides.length ? sides[0][0] : '' };
+  }
+
   // The voice to speak with: only one the computer has itself (localService), never an online voice that sends the
   // words away. The script is English, so an English voice comes first on any computer (on one set to German the
   // German voice read it; bug hunt 3, BH3-021), the computer's own English (en-GB, en-US) first among those, a default
@@ -151,5 +190,5 @@
   const offerShown = store => write(store, KEYS.offerShown, String(shownTimes(store) + 1));
   const answerOffer = (store, answer) => write(store, KEYS.offer, answer === 'took' ? 'took' : 'declined');
 
-  global.PantheonTour = { STOPS, KEYS, fits, textFor, step, keyAction, run, place, pickVoice, isMuted, setMuted, offerAnswered, offerShown, answerOffer };
+  global.PantheonTour = { STOPS, KEYS, fits, textFor, step, keyAction, run, place, within, seen, scrollFor, spot, pickVoice, isMuted, setMuted, offerAnswered, offerShown, answerOffer };
 })(typeof window !== 'undefined' ? window : globalThis);
