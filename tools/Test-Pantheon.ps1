@@ -644,6 +644,11 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'unknown theme refused' { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"theme":"neon-pink"}').Status -eq 400 }
     Test-Check 'unknown setting refused' { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{"path":"C:/x"}').Status -eq 400 }
     Test-Check 'malformed settings body refused' { (Invoke-TestRequest -Path '/api/settings' -Method 'POST' -Headers $setAuth -Body '{not json').Status -eq 400 }
+    # (stability pass) A body that is valid JSON but not an object (or no body at all) is the route's own 400, not a 500.
+    $notObjects = foreach ($p in '/api/settings', '/api/builds/delete', '/api/goals/order', '/api/views/delete', '/api/samples/grade', '/api/gamefiles/forget', '/api/gamefiles/choose') {
+        foreach ($b in '', 'null', '[]', '"a string"', '123') { '{0} {1} {2}' -f $p, $(if ($b) { $b } else { '(none)' }), (Invoke-TestRequest -Path $p -Method 'POST' -Headers $setAuth -Body $b).Status }
+    }
+    Test-Check 'a body that is not a JSON object is refused with 400, never a 500' { @($notObjects).Count -eq 35 -and @($notObjects | Where-Object { $_ -notmatch ' 400$' }).Count -eq 0 }
     Test-Check 'refused change left the saved theme alone' { ((Invoke-TestRequest -Path '/api/settings' -Headers $setAuth).Body | ConvertFrom-Json).settings.theme -eq 'nocturne' }
     Test-Check 'settings need the token' { (Invoke-TestRequest -Path '/api/settings').Status -eq 401 }
     # (s57) The re-created game screens: as in the game at first; "theme" kept; anything else refused.
