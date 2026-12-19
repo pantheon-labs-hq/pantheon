@@ -176,4 +176,21 @@
     if (problems.length) throw new Error('not asking for the history: ' + problems.join(', '));
     return true;
   });
+
+  // BH4-08. The history was keyed on accountLoadedFor, which moves at every mission's end when the game log is read
+  // (its last mission is part of it): the whole history (some 0.5 MB) was read again after each mission, and the pages
+  // showing it drawn twice. It is keyed on the account's reading now.
+  T('the account history is read again for a new reading of the account, not after every mission', () => {
+    const src = read('/js/main.js');
+    const body = src.slice(src.indexOf('async function loadAccountHistory('), src.indexOf('\nfunction historyStamp('));
+    const stampSrc = src.slice(src.indexOf('function historyStamp('), src.indexOf('\n', src.indexOf('function historyStamp(')));
+    const problems = [];
+    if (!/const stamp = historyStamp\(meta\);/.test(body) || !/lazyLoad\('history', stamp,/.test(body) || /stamp = accountLoadedFor/.test(body)) problems.push('loadAccountHistory is not keyed on historyStamp');
+    const historyStamp = new Function(stampSrc + '\nreturn historyStamp;')();
+    const meta = { key: 'madeup', importedAt: 1000, profileAt: 5 };
+    if (historyStamp(meta) !== historyStamp(Object.assign({}, meta, { lastMission: 99 }))) problems.push('a mission changes the key');
+    if (historyStamp(meta) === historyStamp(Object.assign({}, meta, { importedAt: 2000 })) || historyStamp(meta) === historyStamp(Object.assign({}, meta, { profileAt: 6 })) || historyStamp(meta) === historyStamp(Object.assign({}, meta, { key: 'other' }))) problems.push('a new reading or another account keeps the key');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
 })(window.PantheonTest);

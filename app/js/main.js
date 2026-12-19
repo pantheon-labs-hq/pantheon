@@ -1289,14 +1289,20 @@ async function loadAudit() {
 }
 let accountHistoryKey = null;   // the account whose history accountHistory holds
 async function loadAccountHistory() {
-  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null, stamp = accountLoadedFor;
-  if (!meta || !stamp) return accountHistory;
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (!meta || !accountLoadedFor) return accountHistory;
+  // (bug hunt 4) Read again for a new reading of the account only: a record is written per reading (an import, the
+  // profile). Keyed on accountLoadedFor, which moves at every mission's end with the game log read, the whole history
+  // was read again after each mission and the pages that show it drawn twice.
+  const stamp = historyStamp(meta);
   return lazyLoad('history', stamp, async () => {
     const history = (await api('/api/account/history?key=' + meta.key)).history || [];
-    if (accountLoadedFor === stamp) { accountHistory = history; accountHistoryKey = meta.key; }
+    const now = currentAccountMeta();
+    if (now && historyStamp(now) === stamp) { accountHistory = history; accountHistoryKey = meta.key; }
     return accountHistory;
   });
 }
+function historyStamp(meta) { return meta.key + '|' + meta.importedAt + '|' + (meta.profileAt || 0); }
 
 // Patch almanac: every export file compared between the previous and the current game build kept on this PC
 // (PantheonGameData.diffFile), once per pair of builds. Returns { previous, current, files: [[key, diff]], numbers:
