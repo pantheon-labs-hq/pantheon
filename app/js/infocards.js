@@ -655,7 +655,8 @@ function tipSaysNothing(node, text) {
   const t = norm(text);
   if (!t) return true;
   // (its visible words only: an icon's button keeps the tip that names it, though its aria-label says the same)
-  if (t === norm(node.textContent)) return true;
+  // (bug hunt 4) unless those words are cut off on screen (an ellipsis, a two-line clamp): then the tip shows them whole
+  if (t === norm(node.textContent)) return !pantheonCutOff(node);
   // (round 2, the owner: "There's still too many hover info boxes") a picture or a mark with no words of its own
   // whose tip is the words shown right beside it, as a picture next to its item's name: the first wrapper up that has
   // words decides
@@ -675,6 +676,10 @@ function pantheonIconName(n) {
   if (!n || !n.getAttribute || !(n.tagName === 'BUTTON' || n.getAttribute('role') === 'button' || (n.tagName === 'A' && n.hasAttribute('href')))) return '';
   const name = (n.getAttribute('aria-label') || '').trim();
   return name && !/[\p{L}\p{N}]/u.test(n.textContent || '') ? name : '';
+}
+// Whether an element's words run past its box (cut off by an ellipsis or a line clamp).
+function pantheonCutOff(n) {
+  return !!n && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
 }
 function pantheonPopupOpen() { return typeof document !== 'undefined' && !!document.querySelector(PANTHEON_OPEN_POPUPS); }
 (function () {

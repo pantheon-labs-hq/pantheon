@@ -440,4 +440,23 @@
     if (flips > 5) problems.push('flipped ' + flips + ' times');
     return problems.length ? 'got ' + problems.join('; ') : true;
   });
+
+  // BH4-25. A video's title is cut to two lines on its card and to one in the mini player; the cuts took its hover
+  // box, and a tip that repeats an element's own words is never shown. A tip whose words are cut off on screen is
+  // shown now, and the titles carry it.
+  T('a title cut off on screen has its whole title in a hover box', () => {
+    const long = 'A made-up video title that is far too long to fit in the narrow box it is given here', made = [];
+    const box = (width) => { const n = el('h3', { style: 'width:' + width + 'px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; font-size:14px' }, long); document.body.append(n); made.push(n); return n; };
+    try {
+      const problems = [];
+      if (tipSaysNothing(box(120), long)) problems.push('cut off: no tip');
+      if (!tipSaysNothing(box(4000), long)) problems.push('shown whole: a tip');
+      const span = el('span', {}, 'Made-up words'); document.body.append(span); made.push(span);
+      if (!tipSaysNothing(span, 'Made-up words')) problems.push('an inline element counted as cut off');
+      const src = read('/js/videos.js');
+      if ((src.match(/el\('h3', \{ class: 'vid-card-title', title: v\.title \|\| '' \}/g) || []).length !== 2 || !/class: 'vid-host-title', title: p\.title/.test(src)) problems.push('the video titles carry no tip');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); }
+  });
 })(window.PantheonTest);
