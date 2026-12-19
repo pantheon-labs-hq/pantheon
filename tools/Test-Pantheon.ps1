@@ -3810,7 +3810,7 @@ $ok = [bool](
         return [pscustomobject]$out
     }
     $incOut = & $incRun
-    Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 }
+    Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before (2026-12-19: and the extract''s search answered from the parse''s, at each reading)' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 -and $incOut.stats.again -ge 5 }
     Test-Check 'EE.log read in parts (2026-12-18): a change where the last reading ended, a shorter file and a new game start are each read whole, and still give what a whole reading gives' { $incOut.full -eq 4 -and $incOut.same -eq 9 }
     Test-Check 'EE.log read in parts (2026-12-18): the main line pattern keeps its matches (its reach is told: white space and the two name sets that stop at a quote); the trade pattern, whose "." takes in line feeds, keeps none' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ main = (Get-PantheonEeReach -Pattern $script:EeLineRx); trade = @($script:EeRules.Keys | Where-Object { $_ -like '(?ms)*accept this trade*' } | ForEach-Object { Get-PantheonEeReach -Pattern $_ }) } }; $null -ne $r.main -and @($r.main.stops).Count -eq 2 -and @($r.main.stops) -ccontains '"' -and $r.trade.Count -ge 1 -and @($r.trade | Where-Object { $null -ne $_ }).Count -eq 0 }
     # (2026-12-18, the session-records rework, step 2) The parse goes on from where the last reading of the same log
@@ -13199,12 +13199,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         (ConvertTo-PantheonVersion 'v0.0.7') -gt (ConvertTo-PantheonVersion '0.0.6') -and $null -eq (ConvertTo-PantheonVersion 'next') -and (Test-PantheonDeveloperCopy -RepoRoot $repoRoot) }
 
     # (2026-12-15) See the top of this file: every text a reader was given in this run was read both ways.
-    Test-Check 'EE.log read fast: every text the checks and the helper gave the readers in this run was also read the old way, every rule on every line, and each time the matches were the same' {
+    Test-Check 'EE.log read fast: every text the checks and the helper gave the readers in this run was also read the old way, every rule on every line, and each time the matches were the same (and each search answered from a reading''s own first one was done again: the same)' {
         [System.Threading.Monitor]::Enter($eeBothWays)
-        try { $made = [int]$eeBothWays['compared']; $diff = @($eeBothWays['different'].ToArray()) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+        try { $made = [int]$eeBothWays['compared']; $again = [int]$eeBothWays['againCompared']; $diff = @($eeBothWays['different'].ToArray()) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
         # how many comparisons the run made is kept in the run's folder
-        [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
-        if ($diff.Count -or $made -lt 300) { throw ("$made comparisons (300 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
+        # (2026-12-19) again: searches answered from the reading's own first one, searched again and compared
+        [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $again searches answered again compared, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
+        if ($diff.Count -or $made -lt 300 -or $again -lt 5) { throw ("$made comparisons (300 at least), $again searches answered again compared (5 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
         $true }
 
     # (2026-12-15) The same for the mission ledger: wherever in this run a kept answer was met with the table in place,

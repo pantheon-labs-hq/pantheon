@@ -432,7 +432,7 @@ $script:EeLogScan = $null   # @{ text; settled (where its whole lines end); line
 $script:EeParseKept = $null   # (2026-12-18, step 2) the parse's state where the last reading stopped (ConvertFrom-PantheonEeLog)
 $script:EeParseStats = @{ resumed = 0; whole = 0 }; $script:EeParseLast = ''; $script:EeParseWhy = ''; $script:EeCopyFast = $null; $script:EeCopyFail = ''
 $script:EeLogScanId = 0   # (2026-12-18, step 2) each text read gets a number: a parse kept from one text is resumed only on the text read after it
-$script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed
+$script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0; again = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed, searches answered from the reading's own (2026-12-19)
 $script:EeReach = [System.Collections.Hashtable]::new()
 $script:EeReachWhy = New-Object System.Collections.Hashtable   # a pattern that keeps nothing -> why
 
@@ -588,7 +588,28 @@ function Get-PantheonEeMatches {
     # where it starts and ends) and the search goes on from there, as it would have gone through the whole text: a
     # match tried on a line before that point reads nothing past the lines it was kept for. Anything that does not
     # agree: the whole text is searched again.
-    param([string]$Text, [string]$Pattern, [switch]$EveryLine)
+    # (2026-12-19, the pauses) On the log as just read, each pattern is searched once a reading: the parse and the
+    # evidence extract both search the line pattern, and the second search found the same matches again (12,000 on a
+    # 30 MB made-up log, each found again at its place: 0.1-0.2 s, and as many new objects for the helper to collect).
+    # The second is answered with the first's matches (the same list; no caller changes it), and the count the first
+    # kept from the reading before is told again (the parse goes by it). The scan is new at each reading, so a search
+    # is never answered from another text. With the test suite's table (Pantheon.EeLog.BothWays) the search is also
+    # done again and the two compared.
+    param([string]$Text, [string]$Pattern, [switch]$EveryLine, [switch]$Again)
+    $scan = $script:EeLogScan
+    if (-not $EveryLine -and -not $Again -and $scan -and $scan.ContainsKey('found') -and [object]::ReferenceEquals($Text, $scan.text)) {
+        $c = $null
+        if ($scan.found.TryGetValue($Pattern, [ref]$c)) {
+            $script:EeLogStats.again++
+            $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
+            if ($both) { Compare-PantheonEeSearchAgain -Store $both -Text $Text -Pattern $Pattern -Kept $c.found }
+            if ($null -ne $c.resumed) { $scan.resumed[$Pattern] = $c.resumed } elseif ($scan.resumed.ContainsKey($Pattern)) { $scan.resumed.Remove($Pattern) }
+            return , $c.found
+        }
+        $res = Get-PantheonEeMatches -Text $Text -Pattern $Pattern -Again
+        $scan.found[$Pattern] = @{ found = $res; resumed = $(if ($scan.resumed.ContainsKey($Pattern)) { $scan.resumed[$Pattern] } else { $null }) }
+        return , $res
+    }
     $rules = $(if ($EveryLine) { $null } else { Get-PantheonEeRules -Pattern $Pattern })
     if ($rules) {
         try {
@@ -684,6 +705,44 @@ function Get-PantheonEeMatches {
         }
     }
     return , [regex]::Matches($Text, $Pattern)
+}
+
+function Compare-PantheonEeSearchAgain {
+    # (2026-12-19) For the test suite, as Compare-PantheonEeBothWays: a search answered from the reading's own first one
+    # (Get-PantheonEeMatches) is done again, and the two compared (how many, where each starts and ends, its groups). What
+    # the search tells as it goes (the matches kept for the next reading, the count it kept) is put back as it was.
+    # Noted in -Store: againCompared, and a difference in `different`.
+    param($Store, [string]$Text, [string]$Pattern, $Kept)
+    $scan = $script:EeLogScan; $what = $null
+    $hadM = $scan.matches.ContainsKey($Pattern); $wasM = $scan.matches[$Pattern]; $hadR = $scan.resumed.ContainsKey($Pattern); $wasR = $scan.resumed[$Pattern]
+    $st = @{}; foreach ($k in @($script:EeLogStats.Keys)) { $st[$k] = $script:EeLogStats[$k] }
+    try {
+        $fresh = Get-PantheonEeMatches -Text $Text -Pattern $Pattern -Again
+        if ($fresh.Count -ne $Kept.Count) { $what = "$($Kept.Count) matches answered again, $($fresh.Count) searched again" }
+        else {
+            $names = @(([regex]$Pattern).GetGroupNames())
+            for ($i = 0; $i -lt $fresh.Count -and -not $what; $i++) {
+                $a = $Kept[$i]; $b = $fresh[$i]
+                if ($a.Index -ne $b.Index -or $a.Length -ne $b.Length) { $what = "match $i answered again at $($a.Index)+$($a.Length), searched again at $($b.Index)+$($b.Length)"; break }
+                foreach ($n in $names) { $ga = $a.Groups[$n]; $gb = $b.Groups[$n]; if ($ga.Success -ne $gb.Success -or ($gb.Success -and ($ga.Index -ne $gb.Index -or $ga.Length -ne $gb.Length))) { $what = "match $i answered again: its group '$n' is not the same"; break } }
+            }
+        }
+        if (-not $what -and $hadM -and $scan.matches.ContainsKey($Pattern)) {
+            $x = $scan.matches[$Pattern]
+            if ($x.cut -ne $wasM.cut -or $x.pos -ne $wasM.pos -or @($x.found).Count -ne @($wasM.found).Count) { $what = 'the matches kept for the next reading are not the same searched again' }
+        }
+        if (-not $what -and $hadR -and ([string]$scan.resumed[$Pattern] -cne [string]$wasR)) { $what = 'the count kept from the reading before is not the same searched again' }
+    } catch { $what = 'searched again, it failed: ' + $_.Exception.Message }
+    finally {
+        if ($hadM) { $scan.matches[$Pattern] = $wasM } elseif ($scan.matches.ContainsKey($Pattern)) { $scan.matches.Remove($Pattern) }
+        if ($hadR) { $scan.resumed[$Pattern] = $wasR } elseif ($scan.resumed.ContainsKey($Pattern)) { $scan.resumed.Remove($Pattern) }
+        foreach ($k in @($st.Keys)) { $script:EeLogStats[$k] = $st[$k] }
+    }
+    [System.Threading.Monitor]::Enter($Store)
+    try {
+        $Store['againCompared'] = [int]$Store['againCompared'] + 1
+        if ($what) { [void]$Store['different'].Add($what + ' (pattern "' + $Pattern.Substring(0, [Math]::Min(48, $Pattern.Length)) + '...")') }
+    } finally { [System.Threading.Monitor]::Exit($Store) }
 }
 
 function Compare-PantheonEeBothWays {
@@ -1064,7 +1123,8 @@ function Read-PantheonEeLogTextKept {
     $base = $null
     if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches; evidence = $prev.evidence } }
     $script:EeLogScanId++
-    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{}; evidence = $null }
+    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{}; evidence = $null
+        found = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal) }
     return $text
 }
 
@@ -1075,7 +1135,7 @@ function Get-PantheonEeLogReadStats {
     if ($Reset) { $script:EeLogKept = $null; $script:EeLogScan = $null; $script:EeParseKept = $null; $script:EeParseStats.resumed = 0; $script:EeParseStats.whole = 0; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
     # (2026-12-18, step 2) resumed: parses that went on from the last reading's; whole: parses that had one kept and read
     # it all (why: the last reason, or why no state could be kept)
-    return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed
+    return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed; again = $script:EeLogStats.again
         resumed = $script:EeParseStats.resumed; whole = $script:EeParseStats.whole; last = $script:EeParseLast; why = $script:EeParseWhy }
 }
 
@@ -2765,7 +2825,7 @@ function Update-PantheonEeLogRead {
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMsA })
     # (2026-12-18, the session-records rework) How the reading went, for the helper's /api/perf: the log's size, whether
     # the text was read whole or only its new part, how many searches kept what they found before, and each step's ms.
-    $st0 = [ordered]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
+    $st0 = [ordered]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed; again = $script:EeLogStats.again }
     $sw = [System.Diagnostics.Stopwatch]::StartNew(); $ms = [ordered]@{}
     # (2026-12-19, the pauses) and the memory each step made (MB, all threads), when the helper counts it (its pause
     # clock turns AppDomain monitoring on): what makes the full collections that stop the helper
@@ -2798,7 +2858,7 @@ function Update-PantheonEeLogRead {
     $lgLast = $script:EeLedgerLast
     $how.ledgerDid = [string]$(if ($lgLast) { @($lgLast.did) -join ',' } else { '' })
     $how.ledgerWhy = [string]$(if ($lgLast) { ([string]$lgLast.why -split ': ', 2)[0] } else { '' })
-    $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.ms = $ms
+    $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.again = $script:EeLogStats.again - $st0.again; $how.ms = $ms
     if ($mbOn) { $how.mb = $mb }
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
         checks = $session.checks; reread = $reread; how = $how }
