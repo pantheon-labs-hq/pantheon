@@ -426,7 +426,7 @@ namespace Pantheon {
             try {
                 $pts = @($trailBox.points); if ($pts.Count -lt 2) { return }
                 # No smoothing: the window's see-through colour would fringe a smoothed line. Older parts fade by colour
-                # (bright cyan to a dark teal) and width instead.
+                # (bright to a little over half) and width instead, over a dark edge.
                 $g = $e.Graphics; $g.SmoothingMode = 'None'
                 $half = $trailF.Width / 2.0; $span = 1000.0 * [Math]::Max(1, [double]$trailBox.seconds); $k = [double]$trailBox.k
                 # (phase 2) Under it, the mission's trail on this map: a wide band of the ground covered, a white hatch
@@ -448,15 +448,29 @@ namespace Pantheon {
                     }
                 }
                 $gapMax = $trailF.Width * 0.35
-                # The line's colour (the setting liveTrailColour; cyan by default), fading to a third of it.
+                # The line's colour (the setting liveTrailColour; cyan by default), fading with age to a little over half of
+                # it (2026-12-18: the old fade to a third was a dark teal lost on the dark map). A dark edge under the whole
+                # line keeps it readable over bright scenes; round ends join the parts without notches.
                 $tc = switch ([string]$trailBox.colour) { 'green' { @(90, 240, 110) } 'yellow' { @(250, 225, 70) } 'magenta' { @(240, 90, 235) } default { @(80, 230, 255) } }
+                $wOf = { param($fr) [single][Math]::Max(2.5, (2.5 + 2.0 * $fr) * $k) }
+                $segs = New-Object System.Collections.ArrayList
                 for ($i = 1; $i -lt $pts.Count; $i++) {
                     $a = $pts[$i - 1]; $b = $pts[$i]
                     if ([Math]::Sqrt(([double]$a[0] - [double]$b[0]) * ([double]$a[0] - [double]$b[0]) + ([double]$a[1] - [double]$b[1]) * ([double]$a[1] - [double]$b[1])) -gt $gapMax) { continue }
-                    $fr = [Math]::Max(0.15, [Math]::Min(1.0, 1.0 - [double]$b[2] / $span))
-                    $col = [System.Drawing.Color]::FromArgb(255, [int]($tc[0] * (0.3 + 0.7 * $fr)), [int]($tc[1] * (0.3 + 0.7 * $fr)), [int]($tc[2] * (0.3 + 0.7 * $fr)))
-                    $pen = New-PantheonOverlayPen -Bag $trailBag -Color $col -Width ([single][Math]::Max(2, (1.5 + 2.5 * $fr) * $k))
-                    $g.DrawLine($pen, [single]($half + [double]$a[0]), [single]($half + [double]$a[1]), [single]($half + [double]$b[0]), [single]($half + [double]$b[1]))
+                    $fr = [Math]::Max(0.0, [Math]::Min(1.0, 1.0 - [double]$b[2] / $span))
+                    [void]$segs.Add(@([single]($half + [double]$a[0]), [single]($half + [double]$a[1]), [single]($half + [double]$b[0]), [single]($half + [double]$b[1]), $fr))
+                }
+                foreach ($sg in $segs) {
+                    $edge = New-PantheonOverlayPen -Bag $trailBag -Color ([System.Drawing.Color]::FromArgb(255, 12, 20, 28)) -Width ((& $wOf $sg[4]) + [single][Math]::Max(2, 2.5 * $k))
+                    $edge.StartCap = 'Round'; $edge.EndCap = 'Round'
+                    $g.DrawLine($edge, $sg[0], $sg[1], $sg[2], $sg[3])
+                }
+                foreach ($sg in $segs) {
+                    $fr = $sg[4]
+                    $col = [System.Drawing.Color]::FromArgb(255, [int]($tc[0] * (0.55 + 0.45 * $fr)), [int]($tc[1] * (0.55 + 0.45 * $fr)), [int]($tc[2] * (0.55 + 0.45 * $fr)))
+                    $pen = New-PantheonOverlayPen -Bag $trailBag -Color $col -Width (& $wOf $fr)
+                    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+                    $g.DrawLine($pen, $sg[0], $sg[1], $sg[2], $sg[3])
                 }
             } catch { Add-PantheonOverlayFault -Box $Box -Piece 'the movement trail (drawing)' -Err $_ }
             finally { Clear-PantheonOverlayBag -Bag $trailBag }

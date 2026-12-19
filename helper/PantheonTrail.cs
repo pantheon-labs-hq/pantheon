@@ -28,10 +28,12 @@ namespace Pantheon
         public double Score;       // correlation of the crop's points with the map there (-1..1)
         public double Coverage;    // share of the crop's points that fell on known map
         public double Lead;        // best score minus the best one clearly elsewhere
+        public double Strength;    // mode 2: the mean line strength under the map's features at the fix (grey levels)
         public int Points;
         public double Ms;
         public bool Wide;          // found by a whole-circle search (after a miss or a gap)
         public string Why = "";    // why not Ok
+        public bool Hidden;        // the map was not on the screen (no arrow)
     }
 
     public class TrailMatcher
@@ -76,7 +78,7 @@ namespace Pantheon
         }
 
         // ---- the crop's points ------------------------------------------------------------------------------------
-        public class Points { public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp; public bool[] Ok; public int W, H; public double Ax, Ay, R; }
+        public class Points { public int ArrowPx; public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp, HpD; public bool[] Ok; public int W, H; public double Ax, Ay, R; }
 
         // Grey picture at map scale, with a mask of what is not map (saturated colour: enemy red, yellow and blue icons;
         // the IgnoreMask), from 24-bit pixels.
@@ -121,7 +123,7 @@ namespace Pantheon
             }
             double ax = arrowX / s, ay = arrowY / s;
             double rOut = OuterRadius > 0 ? OuterRadius : Math.Min(Math.Min(ax, w - 1 - ax), Math.Min(ay, h - 1 - ay)) - 1;
-            var p = new Points { Lc = lc, Ok = ok2, W = w, H = h, Ax = ax, Ay = ay, R = rOut };
+            var p = new Points { Lc = lc, Ok = ok2, W = w, H = h, Ax = ax, Ay = ay, R = rOut, ArrowPx = ArrowPixels(px, stride, cw, ch, arrowX, arrowY, ArrowRadius) };
             var dxs = new List<float>(); var dys = new List<float>(); var vs = new List<float>();
             for (int cy = 0; cy < h; cy += Cell) for (int cx = 0; cx < w; cx += Cell)
             {
@@ -139,9 +141,64 @@ namespace Pantheon
             p.Dx = dxs.ToArray(); p.Dy = dys.ToArray(); p.V = vs.ToArray(); p.Count = p.V.Length;
             // Mode 2: the positive high-pass, capped (the lounge method), and -1 where masked.
             var hp = new float[w * h];
-            for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, Math.Max(0f, lc[i])) : -1f;
+            if (Ridge > 0) { var rg = RidgeMap(px, stride, cw, ch, s, w, h, ok2, arrowX, arrowY, (rOut + 2) * s); for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, rg[i]) : -1f; }
+            else for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, Math.Max(0f, lc[i])) : -1f;
             p.Hp = hp;
             return p;
+        }
+
+        // The player's arrow: white pixels (every channel over 200) within r crop pixels of where it is drawn. The map is
+        // hidden when it is not there (a menu, a cutscene, a flash of light).
+        public static int ArrowPixels(byte[] px, int stride, int cw, int ch, double ax, double ay, int r)
+        {
+            int n = 0;
+            for (int y = Math.Max(0, (int)ay - r); y <= Math.Min(ch - 1, (int)ay + r); y++) for (int x = Math.Max(0, (int)ax - r); x <= Math.Min(cw - 1, (int)ax + r); x++)
+            {
+                double dx = x - ax, dy = y - ay; if (dx * dx + dy * dy > r * r) continue;
+                int i = y * stride + x * 3; if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] > 200) n++;
+            }
+            return n;
+        }
+        public double MinStrength = 0;       // mode 2: the lines under the features at least this strong (a ratio over a crop with almost no lines means little)
+        public int ArrowRadius = 14;         // crop pixels around the arrow's place counted for ArrowPx
+        public int SeedArrowMin = 0;         // a map is only started from a crop with at least this many arrow pixels (0: any)
+        // (2026-12-18) The features: 0 local contrast (any edge); 1 thin bright lines only (the map's outlines: the scene's
+        // step edges drop out); 2 those lines also grey (the map adds grey light; the scene's lights are coloured).
+        public int Ridge = 0;
+        public int RidgeK = 2;               // how far either side a line's darker sides are looked for (crop pixels)
+
+        // Thin bright lines at full crop resolution: brighter than both sides across some direction (a step edge of the
+        // scene is not: one of its sides is brighter). Kept as the largest per map pixel.
+        float[] RidgeMap(byte[] px, int stride, int cw, int ch, int s, int w, int h, bool[] ok, double ax, double ay, double rad)
+        {
+            int k = RidgeK; var o = new float[w * h];
+            // Only the square around the ring (crop pixels), and k more for the sides.
+            int x0 = Math.Max(k, (int)(ax - rad)), x1 = Math.Min(cw - k, (int)(ax + rad) + 1), y0 = Math.Max(k, (int)(ay - rad)), y1 = Math.Min(ch - k, (int)(ay + rad) + 1);
+            var L = new float[cw * ch];
+            for (int y = y0 - k; y < y1 + k; y++) for (int x = x0 - k; x < x1 + k; x++) { int i = y * stride + x * 3; L[y * cw + x] = 0.299f * px[i + 2] + 0.587f * px[i + 1] + 0.114f * px[i]; }
+            int[] ddx = { k, 0, k, k }, ddy = { 0, k, k, -k };
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++)
+            {
+                int c = y * cw + x; float v = L[c], best = 0; int bd = -1;
+                for (int d = 0; d < 4; d++)
+                {
+                    float a = L[c + ddy[d] * cw + ddx[d]], b = L[c - ddy[d] * cw - ddx[d]];
+                    float r = v - Math.Max(a, b); if (r > best) { best = r; bd = d; }
+                }
+                if (best <= 0) continue;
+                if (Ridge >= 2)
+                {
+                    // The added light of a map outline is grey: its colour step against the sides is about equal in r, g, b.
+                    int i0 = y * stride + x * 3, i1 = (y + ddy[bd]) * stride + (x + ddx[bd]) * 3, i2 = (y - ddy[bd]) * stride + (x - ddx[bd]) * 3;
+                    float db = px[i0] - 0.5f * (px[i1] + px[i2]), dg = px[i0 + 1] - 0.5f * (px[i1 + 1] + px[i2 + 1]), dr = px[i0 + 2] - 0.5f * (px[i1 + 2] + px[i2 + 2]);
+                    float chroma = Math.Max(dr, Math.Max(dg, db)) - Math.Min(dr, Math.Min(dg, db));
+                    best -= chroma;
+                    if (best <= 0) continue;
+                }
+                int mx = x / s, my = y / s; if (mx >= w || my >= h) continue;
+                int j = my * w + mx; if (best > o[j]) o[j] = best;
+            }
+            return o;
         }
 
         public Points Prepare(Bitmap crop, double arrowX, double arrowY)
@@ -386,10 +443,10 @@ namespace Pantheon
         }
 
         // Mean crop high-pass under the features turned by yaw (offsets gx, gy from the arrow) shifted by (sx, sy).
-        static double ScoreHp(Points p, int[] gx, int[] gy, int n, int sx, int sy, int every, out double coverage)
+        static double ScoreHp(float[] hp, Points p, int[] gx, int[] gy, int n, int sx, int sy, int every, out double coverage)
         {
             double s = 0; int m = 0, tried = 0; int ax = (int)Math.Round(p.Ax) + sx, ay = (int)Math.Round(p.Ay) + sy;
-            float[] hp = p.Hp; int w = p.W, h = p.H;
+            int w = p.W, h = p.H;
             for (int k = 0; k < n; k += every)
             {
                 tried++;
@@ -422,6 +479,7 @@ namespace Pantheon
             if (p.Count < 30) { f.Why = "too few map points (map hidden?)"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
             if (!HasMap)
             {
+                if (p.ArrowPx < SeedArrowMin) { f.Why = "no arrow to start the map from (map hidden?)"; f.Hidden = true; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
                 StartMap(); X = 0; Y = 0; Yaw = 0;
                 Splat(p, X, Y, Yaw);
                 f.Ok = true; f.First = true; f.Score = 1; f.Coverage = 1; f.Lead = 1; Fixes++;
@@ -438,13 +496,19 @@ namespace Pantheon
             var gx = new int[nf]; var gy = new int[nf];
             // A feature at map offset q from the predicted place shows at crop offset R(-yaw)(q - t) from the arrow, t the
             // place's shift; searched as a crop shift s = R(-yaw) t, then turned back.
+            // Coarse: every YawStep and sstep over the whole range; with CoarseDilate, twice those steps on the crop's
+            // high-pass spread to its 3 x 3 neighbours (a pose a little off still scores), then a middle stage.
+            bool dil = CoarseDilate;
+            float[] hpC = p.Hp;
+            if (dil) { if (p.HpD == null) p.HpD = Dilate(p.Hp, p.W, p.H); hpC = p.HpD; }
+            double ystC = dil ? 2 * YawStep : YawStep; int sstC = dil ? 2 * sstep : sstep;
             var cand = new List<double[]>();   // score, yaw, sx, sy, coverage
-            for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += YawStep)
+            for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += ystC)
             {
                 TurnFeatures(-(cyaw + dyaw), gx, gy);
-                for (int ty = -sr; ty <= sr; ty += sstep) for (int tx = -sr; tx <= sr; tx += sstep)
+                for (int ty = -sr; ty <= sr; ty += sstC) for (int tx = -sr; tx <= sr; tx += sstC)
                 {
-                    double cov; double sc = ScoreHp(p, gx, gy, nf, tx, ty, everyC, out cov);
+                    double cov; double sc = ScoreHp(hpC, p, gx, gy, nf, tx, ty, everyC, out cov);
                     if (cov < MinCoverage * 0.8) continue;
                     cand.Add(new double[] { sc, cyaw + dyaw, tx, ty, cov });
                 }
@@ -456,19 +520,42 @@ namespace Pantheon
             foreach (var c in cand)
             {
                 double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
-                if (dd > 3 * sstep || Math.Abs(c[1] - top[1]) > 3 * YawStep) { second = c[0]; break; }
+                if (dd > 3 * sstC || Math.Abs(c[1] - top[1]) > 3 * ystC) { second = c[0]; break; }
+            }
+            var seeds = cand.GetRange(0, Math.Min(3, cand.Count));
+            if (dil)
+            {
+                // Middle: each of the best three, a step of yaw either way by half steps and sstep either way by 1, on the
+                // plain high-pass with the coarse points; the best of them goes on to the fine stage.
+                var mids = new List<double[]>();
+                foreach (var c in seeds)
+                {
+                    double mb = -1; double[] mc = null;
+                    for (double dyaw = -YawStep; dyaw <= YawStep + 1e-9; dyaw += YawStep / 2)
+                    {
+                        TurnFeatures(-(c[1] + dyaw), gx, gy);
+                        for (int ty = -sstep; ty <= sstep; ty++) for (int tx = -sstep; tx <= sstep; tx++)
+                        {
+                            double cov; double sc = ScoreHp(p.Hp, p, gx, gy, nf, (int)c[2] + tx, (int)c[3] + ty, everyC, out cov);
+                            if (cov < MinCoverage * 0.8) continue;
+                            if (sc > mb) { mb = sc; mc = new double[] { sc, c[1] + dyaw, c[2] + tx, c[3] + ty, cov }; }
+                        }
+                    }
+                    if (mc != null) mids.Add(mc);
+                }
+                if (mids.Count > 0) { mids.Sort((a, b) => b[0].CompareTo(a[0])); seeds = mids.GetRange(0, 1); }
             }
             double best = -1, bYaw = 0, bCov = 0; int bsx = 0, bsy = 0;
-            for (int ci = 0; ci < Math.Min(3, cand.Count); ci++)
+            double fy = dil ? YawStep / 2 : YawStep; int fs = dil ? 1 : sstep;
+            foreach (var c in seeds)
             {
-                var c = cand[ci];
-                for (double dyaw = -YawStep; dyaw <= YawStep + 1e-9; dyaw += YawStep / 4)
+                for (double dyaw = -fy; dyaw <= fy + 1e-9; dyaw += YawStep / 4)
                 {
                     TurnFeatures(-(c[1] + dyaw), gx, gy);
-                    for (int ty = -sstep; ty <= sstep; ty++) for (int tx = -sstep; tx <= sstep; tx++)
+                    for (int ty = -fs; ty <= fs; ty++) for (int tx = -fs; tx <= fs; tx++)
                     {
                         int sx = (int)c[2] + tx, sy = (int)c[3] + ty;
-                        double cov; double sc = ScoreHp(p, gx, gy, nf, sx, sy, everyF, out cov);
+                        double cov; double sc = ScoreHp(p.Hp, p, gx, gy, nf, sx, sy, everyF, out cov);
                         if (cov < MinCoverage * 0.8) continue;
                         if (sc > best) { best = sc; bYaw = c[1] + dyaw; bsx = sx; bsy = sy; bCov = cov; }
                     }
@@ -479,21 +566,73 @@ namespace Pantheon
             double ang = bYaw * Math.PI / 180, ca = Math.Cos(ang), sa = Math.Sin(ang);
             double tX = ca * bsx - sa * bsy, tY = sa * bsx + ca * bsy;
             f.X = cx + OriginX - tX; f.Y = cy + OriginY - tY; f.Yaw = bYaw;
-            f.Score = base0 > 0 ? best / base0 : 0; f.Coverage = bCov; f.Lead = top[0] > 0 ? (top[0] - second) / top[0] : 0;
+            f.Score = base0 > 0 ? best / base0 : 0; f.Strength = best; f.Coverage = bCov; f.Lead = top[0] > 0 ? (top[0] - second) / top[0] : 0;
             f.Wide = yawRange >= 90;
             if (f.Score < MinRatio) f.Why = string.Format("weak match (ratio {0:F2})", f.Score);
+            else if (best < MinStrength) f.Why = string.Format("faint map (line strength {0:F1})", best);
             else if (bCov < MinCoverage) f.Why = string.Format("little known map ({0:F2})", bCov);
             else if (f.Lead < MinLead) f.Why = string.Format("two places match alike (lead {0:F3})", f.Lead);
             else if (Gate && f.Wide && (f.Score < WideRatio || f.Lead < WideLead)) f.Why = string.Format("a far match, not sure enough (ratio {0:F2}, lead {1:F3})", f.Score, f.Lead);
+            else if (Probe) f.Ok = true;     // Relocate: only looking, nothing kept
             else
             {
                 f.Ok = true; X = f.X; Y = f.Y; Yaw = ((bYaw % 360) + 540) % 360 - 180; Fixes++;
                 Recentre();
                 Splat(p, X, Y, Yaw);
             }
-            if (!f.Ok) Misses++;
+            if (!f.Ok && !Probe) Misses++;
             f.Ms = sw.Elapsed.TotalMilliseconds;
             return f;
+        }
+
+        bool Probe;
+        public int RelocPoints = 100;
+
+        // Finding this map again after a loss: whole-circle searches centred on a grid of places within radius map
+        // pixels of the last pose (each covering WideShiftRange around its centre). The best is taken when its ratio and
+        // lead clear minRatio and minLead; then it is a fix like any other. A miss keeps the pose.
+        public TrailFix Relocate(Points p, double radius, double minRatio, double minLead)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (!HasMap) return new TrailFix { Why = "no map to find" };
+            double x0 = X, y0 = Y, yaw0 = Yaw, step = 2 * WideShiftRange; TrailFix best = null; int cp = CoarsePoints;
+            Probe = true; CoarsePoints = Math.Min(cp, RelocPoints);   // many places to try: fewer points each
+            try
+            {
+                int n = (int)Math.Ceiling(radius / step);
+                for (int j = -n; j <= n; j++) for (int i = -n; i <= n; i++)
+                {
+                    double ox = i * step, oy = j * step; if (ox * ox + oy * oy > (radius + step / 2) * (radius + step / 2)) continue;
+                    X = x0 + ox; Y = y0 + oy; Yaw = yaw0;
+                    var f = Locate2(p, 0, 0, 0, 180, WideShiftRange);
+                    if (f.Coverage >= MinCoverage && (best == null || f.Score > best.Score)) best = f;
+                }
+            }
+            finally { Probe = false; X = x0; Y = y0; Yaw = yaw0; CoarsePoints = cp; }
+            if (best == null) return new TrailFix { Why = "no known map near the last place", Ms = sw.Elapsed.TotalMilliseconds };
+            best.Ok = false; best.Wide = true; best.Ms = sw.Elapsed.TotalMilliseconds;
+            if (best.Score < minRatio || best.Lead < minLead) { best.Why = string.Format("not found again (ratio {0:F2}, lead {1:F3})", best.Score, best.Lead); return best; }
+            best.Ok = true; best.Why = "";
+            X = best.X; Y = best.Y; Yaw = ((best.Yaw % 360) + 540) % 360 - 180; Fixes++;
+            Recentre();
+            Splat(p, X, Y, Yaw);
+            return best;
+        }
+
+        public bool CoarseDilate = false;   // the coarse search on a 3 x 3-spread picture with double steps (a wide turn search at the same cost)
+
+        // The high-pass spread to each pixel's 3 x 3 neighbours (the largest), masked pixels staying -1.
+        static float[] Dilate(float[] hp, int w, int h)
+        {
+            var o = new float[hp.Length];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int i = y * w + x; if (hp[i] < 0) { o[i] = -1; continue; }
+                float m = hp[i];
+                for (int dy = -1; dy <= 1; dy++) { int yy = y + dy; if (yy < 0 || yy >= h) continue; for (int dx = -1; dx <= 1; dx++) { int xx = x + dx; if (xx < 0 || xx >= w) continue; float v = hp[yy * w + xx]; if (v > m) m = v; } }
+                o[i] = m;
+            }
+            return o;
         }
 
         void TurnFeatures(double yawDeg, int[] gx, int[] gy)
@@ -721,5 +860,186 @@ namespace Pantheon
             }
             return bmp;
         }
+    }
+
+    // The reader's work for each look (2026-12-18, the owner: "The trail is showing, but it's not good. improve it"),
+    // here rather than in Pantheon.Trail.psm1 so that a replay of recorded looks runs the very same steps: the matcher's
+    // settings, the prediction, the pieces of the line, a fresh map after a loss, finding the lost map again, and the
+    // short trail as the overlay draws it. In memory only, like the rest.
+    public class TrailTracker
+    {
+        public readonly TrailMission Trip = new TrailMission();
+        public TrailMatcher M;                   // the map being matched now (Trip.Current)
+        public int Step = 2;                     // crop pixels per map pixel (2 at 1080 rows)
+        public int Seconds = 10;                 // the short trail's length
+        public int ReseedMs = 3000;              // lost this long on a map that got going: a fresh map
+        public int JunkReseedMs = 1000;          // lost this long on a map that never got going (fewer than JunkFixes)
+        public int JunkFixes = 10;
+        public Action<TrailMatcher> AfterConfigure;   // for measuring: other settings on each new map
+        // Finding a lost map again: every RelocEvery-th look while lost, a search around the last place that grows with
+        // the time lost (RelocBase + RelocSpeed a second, at most RelocMax map pixels), for RelocForMs after the loss.
+        public int RelocEvery = 4, RelocAfterMs = 600, RelocForMs = 90000;
+        public double RelocBase = 30, RelocSpeed = 60, RelocMax = 120, RelocRatio = 2.6, RelocLead = 0.05;
+        public double JumpBase = 15, JumpSpeed = 300, GapS = 2.5;   // a new piece of line: a jump faster than anyone moves, or a long gap
+
+        // State.
+        readonly List<List<double[]>> pieces = new List<List<double[]>>();   // the current page's latest pieces: x, y, at
+        List<double[]> piece;
+        double[] last, prev;                     // the last fixes: x, y, yaw, at
+        long missSince, lastLook;
+        TrailMatcher lostPage; long lostAt; int lostLooks;
+        public int Relocated, Looks;
+        public TrailFix LastFix;
+        public bool NewPiece;
+
+        public TrailTracker() { }
+
+        // A new level (or the first): a new map page of the mission (another mission drops the earlier ones).
+        public void NewLevel(string mission)
+        {
+            M = Trip.Page(mission); Configure(M);
+            pieces.Clear(); piece = null; last = prev = null; missSince = 0; lostPage = null;
+        }
+
+        // The measured settings for the game's see-through map (recorded Fornax missions, 2026-12-18): thin bright grey
+        // lines only (the map's outlines, not the scene's edges), a wide turn search (the camera turns fast), and a map
+        // begun only from a look that shows the player's arrow.
+        public void Configure(TrailMatcher m)
+        {
+            m.Step = Step; m.OuterRadius = 80; m.InnerRadius = 9; m.BlurRadius = 3; m.Cell = 4;
+            m.Ridge = 2; m.RidgeK = Math.Max(2, Step); m.FeatMin = 8; m.MinRatio = 2.2; m.MinStrength = 14;
+            m.YawRange = 60; m.ShiftRange = 36; m.CoarseDilate = true;
+            m.SeedArrowMin = 20 * Step * Step / 4; m.ArrowRadius = 7 * Step;
+            if (AfterConfigure != null) AfterConfigure(m);
+        }
+
+        public TrailFix Look(Bitmap crop, long now)
+        {
+            int w = crop.Width, h = crop.Height;
+            BitmapData d = crop.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            byte[] px; int stride = d.Stride;
+            try { px = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, px, 0, px.Length); }
+            finally { crop.UnlockBits(d); }
+            return Look(px, stride, w, h, now);
+        }
+
+        public TrailFix Look(byte[] px, int stride, int w, int h, long now)
+        {
+            if (M == null) NewLevel(Trip.Mission ?? "");
+            if (M.Step != Step) Configure(M);
+            Looks++;
+            var pts = M.Prepare(px, stride, w, h, w / 2.0, h / 2.0);
+            double pdx = 0, pdy = 0; bool wide = true;
+            if (last != null)
+            {
+                double gap = now - last[3];
+                wide = missSince > 0 || gap > 1000;
+                if (prev != null && !wide) { double dt = Math.Max(1, last[3] - prev[3]); pdx = (last[0] - prev[0]) * gap / dt; pdy = (last[1] - prev[1]) * gap / dt; }
+            }
+            var f = M.Locate(pts, pdx, pdy, 0, wide);
+            // Lost: this map looked for around its last place now and then; after a fresh map, the lost one too (also
+            // while the fresh one is found, so both places are of the same look when it is found again).
+            if (!f.Hidden)
+            {
+                TrailMatcher target = null; long since = 0;
+                if (lostPage != null) { target = lostPage; since = lostAt; }
+                else if (!f.Ok && missSince > 0 && M.Fixes >= JunkFixes) { target = M; since = missSince; }
+                // (Less often while the fresh map is found: the search costs up to a few hundred ms.)
+                if (target != null && now - since >= RelocAfterMs && now - since <= RelocForMs && (++lostLooks % (f.Ok ? 3 * RelocEvery : RelocEvery)) == 0)
+                {
+                    double rad = Math.Min(RelocMax, RelocBase + RelocSpeed * (now - since) / 1000.0);
+                    var young = f.Ok ? M : null; double yx = M.X, yy = M.Y, yyaw = M.Yaw;
+                    var r = target.Relocate(pts, rad, RelocRatio, RelocLead);
+                    if (r.Ok)
+                    {
+                        if (target != M) Rejoin(target, young, yx, yy, yyaw);
+                        f = r; Relocated++;
+                        last = prev = null; piece = null;   // a new piece from here
+                    }
+                }
+            }
+            double dtLook = lastLook > 0 ? now - lastLook : 0; lastLook = now;
+            NewPiece = false;
+            if (f.Ok)
+            {
+                NewPiece = piece == null;
+                if (last != null)
+                {
+                    double dts = (now - last[3]) / 1000.0, dd = Dist(f.X, f.Y, last[0], last[1]);
+                    if (dd > JumpBase + JumpSpeed * dts || dts > GapS) NewPiece = true;
+                }
+                if (NewPiece) { piece = new List<double[]>(); pieces.Add(piece); }
+                piece.Add(new double[] { f.X, f.Y, now });
+                M.AddBand(f.X, f.Y, NewPiece);
+                Trip.Look(true, f.X, f.Y, dtLook, NewPiece);
+                long keepFrom = now - 1000L * (Math.Max(1, Seconds) + 2);
+                while (piece.Count > 2 && piece[0][2] < keepFrom) piece.RemoveAt(0);
+                while (pieces.Count > 3) pieces.RemoveAt(0);
+                prev = NewPiece ? null : last;
+                last = new double[] { f.X, f.Y, f.Yaw, now };
+                missSince = 0; if (lostPage == null) lostLooks = 0;
+                if (lostPage != null && now - lostAt > RelocForMs) lostPage = null;
+            }
+            else
+            {
+                Trip.Look(false, 0, 0, dtLook, false);
+                if (missSince == 0) missSince = now;
+                int wait = M.Fixes < JunkFixes ? JunkReseedMs : ReseedMs;
+                if (now - missSince > wait)
+                {
+                    // A fresh map. A map that got going is kept (its band), and looked for again for a while.
+                    if (M.Fixes >= JunkFixes) { lostPage = M; lostAt = missSince; }
+                    M = Trip.Reseed(JunkFixes); Configure(M);
+                    pieces.Clear(); piece = null; last = prev = null; missSince = 0;
+                }
+            }
+            LastFix = f;
+            return f;
+        }
+
+        // The lost map was found again while a fresh one was being drawn: back to it. When the fresh one also knew where the
+        // player is on this same look, what it drew is laid onto the old one (the band goes on), else left out.
+        void Rejoin(TrailMatcher old, TrailMatcher young, double yx, double yy, double yyaw)
+        {
+            int i = Trip.Pages.IndexOf(old);
+            if (i < 0) return;
+            float[] pts = young != null ? young.BandPoints() : null;
+            while (Trip.Pages.Count > i + 1) Trip.Pages.RemoveAt(Trip.Pages.Count - 1);
+            M = old; lostPage = null; pieces.Clear();
+            if (pts == null) return;
+            // A point q of the fresh map shows at R(-yyaw)(q - y) from the arrow; on the old map the arrow is at its pose
+            // now, so q lies at old + R(oldYaw - yyaw)(q - y).
+            double a = (M.Yaw - yyaw) * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            bool first = true;
+            for (int k = 0; k + 1 < pts.Length; k += 2)
+            {
+                if (float.IsNaN(pts[k])) { first = true; continue; }
+                double dx = pts[k] - yx, dy = pts[k + 1] - yy;
+                M.AddBand(M.X + c * dx - s * dy, M.Y + s * dx + c * dy, first); first = false;
+            }
+        }
+
+        // The short trail as the map shows it now: the current piece's last Seconds, as offsets from the arrow in crop
+        // (screen) pixels and their age in ms, oldest first. Smoothed a little (each inner point with its neighbours,
+        // 1:2:1), the newest point kept on the arrow.
+        public List<double[]> Recent(long now)
+        {
+            var o = new List<double[]>();
+            if (piece == null || last == null || last[3] != now) return o;
+            long from = now - 1000L * Math.Max(1, Seconds);
+            var q = new List<double[]>();
+            foreach (var p in piece) if (p[2] >= from) q.Add(p);
+            for (int i = 0; i < q.Count; i++)
+            {
+                double x = q[i][0], y = q[i][1];
+                if (i > 0 && i < q.Count - 1) { x = (q[i - 1][0] + 2 * x + q[i + 1][0]) / 4; y = (q[i - 1][1] + 2 * y + q[i + 1][1]) / 4; }
+                var c = M.ToCrop(x, y, 0, 0);
+                o.Add(new double[] { c.X, c.Y, now - q[i][2] });
+            }
+            return o;
+        }
+
+        public int PieceCount { get { return pieces.Count; } }
+        static double Dist(double ax, double ay, double bx, double by) { return Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
     }
 }

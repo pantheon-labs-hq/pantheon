@@ -16,9 +16,9 @@
 #   set here:           Ready, Ended, Error, Trip (a Pantheon.TrailMission: the mission's maps, one per level, each
 #                       with its band), Pose (@{ x; y; yaw; at; ok; score }), Recent (@(@(dx, dy, ageMs), ...):
 #                       the last Seconds of the current piece as offsets from the arrow in screen pixels, newest last),
-#                       RecentAt, Arrow (@(x, y) on the screen), Pieces (the latest pieces: lists of @(x, y, at) in
-#                       the level's map pixels, the last seconds only), BandLength (map pixels walked on this map),
-#                       Fixes, Misses, Ms (the last look's time), Why (the last miss), Reseeds (fresh maps begun after a loss).
+#                       RecentAt, Arrow (@(x, y) on the screen), BandLength (map pixels walked on this map),
+#                       Fixes, Misses, Ms (the last look's time), Why (the last miss), Reseeds (fresh maps begun after a loss),
+#                       Relocated (times a lost map was found again).
 #   to the overlay:     Trail = @{ points (the short trail); band (the mission's trail in view: x, y pairs, NaN pairs
 #                       where it breaks); arrow; seconds }, TrailAt.
 
@@ -29,14 +29,10 @@ $script:TrailScript = {
     try {
         Add-Type -AssemblyName System.Drawing
         $m = $null; $level = $null
-        $trip = New-Object Pantheon.TrailMission   # the mission's maps, one per level (each with its band)
+        $tr = New-Object Pantheon.TrailTracker     # each look's work (PantheonTrail.cs)
+        $trip = $tr.Trip                           # the mission's maps, one per level (each with its band)
         $Box.Trip = $trip
-        $pieces = New-Object System.Collections.ArrayList
-        $piece = $null
-        $last = $null          # the last fix: @{ x; y; yaw; at }
-        $prev = $null          # the one before (for the speed)
         $missSince = 0L
-        $lastLook = 0L         # when the last look was (the mission's times count from it)
         $bmp = $null; $bmpSize = 0
         # PANTHEON_TRAIL_FRAMES (tests and replays only): the looks take the PNG crops in this folder, in the order of their
         # names (each its Unix ms, the look's time), as if the screen showed them; then FramesDone. Never the screen.
@@ -52,9 +48,8 @@ $script:TrailScript = {
                 # A new level (or the first): a new map and a new set of pieces; the earlier levels of the same mission
                 # keep their maps and bands (Trip), another mission drops them.
                 if ($null -eq $m -or $level -ne $Box.Level) {
-                    $m = $trip.Page([string]$Box.Mission)
-                    $level = $Box.Level; $pieces = New-Object System.Collections.ArrayList; $piece = $null; $last = $null; $prev = $null
-                    $Box.Pieces = $pieces
+                    $tr.NewLevel([string]$Box.Mission); $m = $tr.M
+                    $level = $Box.Level; $missSince = 0L
                 }
                 # PANTHEON_TRAIL_BLIND (tests only): never look, as if the game were never in front.
                 $frame = $null
@@ -77,70 +72,28 @@ $script:TrailScript = {
                 if ($side -ne $bmpSize) { if ($bmp) { $bmp.Dispose() }; $bmp = New-Object System.Drawing.Bitmap($side, $side, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $bmpSize = $side }
                 $g = [System.Drawing.Graphics]::FromImage($bmp)
                 try { if ($frame) { $g.DrawImage($frame, 0, 0, $side, $side); $frame.Dispose() } else { $g.CopyFromScreen($ax - [int]($side / 2), $ay - [int]($side / 2), 0, 0, $bmp.Size) } } finally { $g.Dispose() }
-                $m.Step = $step; $m.OuterRadius = 80; $m.InnerRadius = 9; $m.BlurRadius = 3; $m.Cell = 4
-                $pts = $m.Prepare($bmp, $side / 2.0, $side / 2.0)
-                # The prediction: the last speed carried on; a wide search after a miss or a gap.
-                $pdx = 0.0; $pdy = 0.0; $wide = $true
-                if ($last) {
-                    $gap = $now - [long]$last.at
-                    $wide = ($missSince -gt 0) -or $gap -gt 1000
-                    if ($prev -and -not $wide) {
-                        $dt = [math]::Max(1, [long]$last.at - [long]$prev.at)
-                        $pdx = ($last.x - $prev.x) * $gap / $dt; $pdy = ($last.y - $prev.y) * $gap / $dt
-                    }
-                }
-                $dtLook = $(if ($lastLook) { $now - $lastLook } else { 0 }); $lastLook = $now
-                $f = $m.Locate($pts, $pdx, $pdy, 0, [bool]$wide)
-                $Box.Ms = [math]::Round($f.Ms, 1)
+                # (2026-12-18, "The trail is showing, but it's not good. improve it") Each look's work is in the C#
+                # TrailTracker (PantheonTrail.cs): the matcher's measured settings, the prediction, the pieces of the line,
+                # a fresh map after a loss and finding the lost map again. A replay of recorded looks runs the same code.
+                $tr.Step = $step; $tr.Seconds = [math]::Max(1, [int]$Box.Seconds); $tr.ReseedMs = [int]$Box.ReseedMs; $tr.JunkReseedMs = [math]::Min(1000, [int]$Box.ReseedMs)
+                $f = $tr.Look($bmp, $now)
+                $m = $tr.M
+                $Box.Ms = [math]::Round($f.Ms, 1); $Box.Reseeds = $trip.Reseeds; $Box.Relocated = $tr.Relocated
                 if ($f.Ok) {
-                    $Box.Fixes = $m.Fixes
-                    # A jump faster than anyone moves (a teleport, a fall-out, a false match) or a long loss starts a new piece.
-                    # 300 map pixels a second: a recorded mission's fixes reached 260 (the fastest 1%) in bullet jumps.
-                    $newPiece = -not $piece
-                    if ($last) {
-                        $dts = ($now - [long]$last.at) / 1000.0
-                        $dd = [math]::Sqrt(($f.X - $last.x) * ($f.X - $last.x) + ($f.Y - $last.y) * ($f.Y - $last.y))
-                        if ($dd -gt 15 + 300 * $dts -or $dts -gt 2.5) { $newPiece = $true }
-                    }
-                    if ($newPiece) { $piece = New-Object System.Collections.ArrayList; [void]$pieces.Add($piece) }
-                    [void]$piece.Add(@([double]$f.X, [double]$f.Y, [long]$now))
-                    # (phase 2) The mission's whole trail on this map: the ground covered, kept in the matcher. The pieces
-                    # here keep only what the short trail needs (its seconds and a little more).
-                    $m.AddBand($f.X, $f.Y, [bool]$newPiece); $Box.BandLength = $m.BandLength
-                    $trip.Look($true, $f.X, $f.Y, $dtLook, [bool]$newPiece)   # (phase 3) the mission's times
-                    $keepFrom = $now - 1000 * ([math]::Max(1, [int]$Box.Seconds) + 2)
-                    while ($piece.Count -gt 2 -and [long]$piece[0][2] -lt $keepFrom) { $piece.RemoveAt(0) }
-                    while ($pieces.Count -gt 3) { $pieces.RemoveAt(0) }
-                    $prev = $(if ($newPiece) { $null } else { $last })
-                    $last = @{ x = $f.X; y = $f.Y; yaw = $f.Yaw; at = $now }
+                    $Box.Fixes = $m.Fixes; $Box.BandLength = $m.BandLength
                     $missSince = 0L
                     $Box.Pose = @{ x = $f.X; y = $f.Y; yaw = $f.Yaw; at = $now; ok = $true; score = [math]::Round($f.Score, 2) }
-                    # The short trail as the map shows it now: each point of the current piece turned and placed by this fix.
-                    $from = $now - 1000 * [math]::Max(1, [int]$Box.Seconds)
-                    $rec = New-Object System.Collections.ArrayList
-                    foreach ($q in $piece) {
-                        if ([long]$q[2] -lt $from) { continue }
-                        $c = $m.ToCrop([double]$q[0], [double]$q[1], 0, 0)
-                        [void]$rec.Add(@([double]$c.X, [double]$c.Y, [long]($now - [long]$q[2])))
-                    }
-                    $Box.Recent = $rec.ToArray(); $Box.RecentAt = $now
+                    # The short trail as the map shows it now: the current piece's last seconds, turned and placed by this fix.
+                    $Box.Recent = $tr.Recent($now).ToArray(); $Box.RecentAt = $now
                     # Straight to the overlay (its Box, when the helper has given it): the helper's own loop is slower.
                     $out = $Box.Out
                     # band: the mission's trail within the trail window (0.3 of the height around the arrow), x, y pairs.
-                    if ($out -and $rec.Count -ge 2) { $out.Trail = @{ points = $Box.Recent; band = $m.BandView($area.Height * 0.3); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
+                    if ($out -and @($Box.Recent).Count -ge 2) { $out.Trail = @{ points = $Box.Recent; band = $m.BandView($area.Height * 0.3); arrow = @($ax, $ay); seconds = [int]$Box.Seconds; colour = [string]$Box.Colour }; $out.TrailAt = [DateTime]::UtcNow }
                 } else {
                     $Box.Misses = $m.Misses; $Box.Why = $f.Why
-                    $trip.Look($false, 0, 0, $dtLook, $false)
                     if ($missSince -eq 0) { $missSince = $now }
                     # Lost for more than a moment: nothing drawn (the map may be hidden, or the place is unknown).
                     if ($now - $missSince -gt 600) { $Box.Recent = @() }
-                    # (2026-12-18) Lost for 3 s: a fresh map (TrailMission.Reseed; the map begun from a mission's arrival
-                    # scene was never left, and the trail stayed lost for whole missions).
-                    if ($now - $missSince -gt [int]$Box.ReseedMs) {
-                        $m = $trip.Reseed(10); $Box.Reseeds = $trip.Reseeds
-                        $pieces = New-Object System.Collections.ArrayList; $piece = $null; $last = $null; $prev = $null; $missSince = 0L
-                        $Box.Pieces = $pieces
-                    }
                 }
             } catch { $Box.Error = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
             $spent = [Environment]::TickCount - $t0
@@ -158,7 +111,7 @@ function Start-PantheonTrailReader {
     param([int]$Rate = 5, [int]$Seconds = 10)
     if (-not ('Pantheon.TrailMatcher' -as [type]) -or -not ('Pantheon.Vision' -as [type])) { throw 'The trail reader needs the map matcher and the screen reader loaded first.' }
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; ReseedMs = 3000; Reseeds = 0; Error = ''; Stop = $false; On = $false; Out = $null; Level = 0; Mission = ''; MissionName = ''; MissionAt = 0; SavedLooks = 0; Trip = $null; Seconds = $Seconds; Colour = 'cyan'; Rate = $Rate
-        Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Pieces = $null; BandLength = 0; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
+        Pose = $null; Recent = @(); RecentAt = 0; Arrow = $null; Relocated = 0; BandLength = 0; Fixes = 0; Misses = 0; Ms = 0; Why = '' })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()
     $shell = [powershell]::Create()

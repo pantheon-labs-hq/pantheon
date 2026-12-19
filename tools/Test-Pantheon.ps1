@@ -1878,21 +1878,46 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     Test-Check 'movement trail (2026-12-18): a map begun from the arrival scene is left after a loss for a fresh one, which finds the walk; a page that never got going is replaced, a real one kept' {
         if (-not ($trStuck -eq 0 -and $trFound -eq 12)) { Write-Host "    seeded $($trSeed.Ok), stuck fixes $trStuck, after a fresh map $trFound of 12" }
         $trSeed.Ok -and $trStuck -eq 0 -and $trAfter -eq 1 -and $trFound -eq 12 -and $trRs.Pages.Count -eq 2 -and $trRs.Reseeds -eq 2 }
+    # (2026-12-18, "The trail is showing, but it's not good. improve it") The reader's own steps (TrailTracker) with the
+    # settings measured on recorded missions: thin grey lines only, a wide turn search, a map begun only from a look that
+    # shows the player's arrow. The made-up crops get a white arrow in the middle, as the game draws it.
+    $trArrow = { param($g) $g.ResetTransform(); $g.FillPolygon([System.Drawing.Brushes]::White, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF 80, 73), (New-Object System.Drawing.PointF 86, 85), (New-Object System.Drawing.PointF 74, 85))) }
+    $trArCrop = { param([int]$i) $c = & $trRsCrop $i; $g = [System.Drawing.Graphics]::FromImage($c); & $trArrow $g; $g.Dispose(); $c }
+    $trTk = New-Object Pantheon.TrailTracker; $trTk.Step = 1; $trTk.NewLevel('made-up')
+    $trTkOk = $true; for ($i = 0; $i -le 9; $i++) { $c = & $trArCrop $i; $f = $trTk.Look($c, 1000000 + 200 * $i); $c.Dispose(); if (-not $f.Ok -or [math]::Abs($f.X - 4 * $i) -gt 1 -or [math]::Abs($f.Y + 2 * $i) -gt 1 -or [math]::Abs($f.Yaw - 2 * $i) -gt 1) { $trTkOk = $false } }
+    $trRec = @($trTk.Recent(1000000 + 1800))
+    # The map hidden for a moment (dark looks with the arrow only), then the player is found 44 map px on: past the
+    # wide search, so only looking for the lost map around its last place finds it; no fresh map, the band goes on.
+    for ($i = 0; $i -lt 4; $i++) { $c = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($c); $g.Clear([System.Drawing.Color]::FromArgb(30, 32, 36)); & $trArrow $g; $g.Dispose(); [void]$trTk.Look($c, 1002000 + 200 * $i); $c.Dispose() }
+    $trBack = $null; $trAt = 1002800; for ($i = 20; $i -le 25 -and -not ($trBack -and $trBack.Ok); $i++) { $c = & $trArCrop $i; $trBack = $trTk.Look($c, $trAt); $trAt += 200; $c.Dispose() }
+    $trBackI = $i - 1
+    # A crop of the sky (no arrow, no map) starts no map.
+    $trTk2 = New-Object Pantheon.TrailTracker; $trTk2.Step = 1; $trTk2.NewLevel('made-up'); $trSkyFix = $trTk2.Look($trNoise, 1000000)
+    Test-Check 'movement trail (2026-12-18): the reader''s steps with the measured settings follow a made-up walk to a map pixel and a degree; the short trail ends on the arrow, oldest first' {
+        $trTkOk -and $trRec.Count -eq 10 -and [math]::Abs($trRec[9][0]) -lt 0.01 -and [math]::Abs($trRec[9][1]) -lt 0.01 -and $trRec[0][2] -eq 1800 -and $trRec[9][2] -eq 0 }
+    Test-Check 'movement trail (2026-12-18): after the map was hidden and the player moved past the wide search, the lost map is found again where the player is; no fresh map' {
+        if (-not ($trBack -and $trBack.Ok)) { Write-Host "    found again: $(if ($trBack) { $trBack.Why })" }
+        $trBack.Ok -and $trTk.Relocated -ge 1 -and $trTk.Trip.Pages.Count -eq 1 -and $trTk.Trip.Reseeds -eq 0 -and [math]::Abs($trBack.X - 4 * $trBackI) -le 1.5 -and [math]::Abs($trBack.Y + 2 * $trBackI) -le 1.5 -and $trTk.NewPiece }
+    Test-Check 'movement trail (2026-12-18): a look without the player''s arrow (the arrival scene''s sky) starts no map' { -not $trSkyFix.Ok -and $trSkyFix.Hidden -and -not $trTk2.M.HasMap }
+    # Thin lines, not edges: a bright 2 px line counts as a map outline, the edge of a bright block (the scene) does not.
+    $trLn = New-Object System.Drawing.Bitmap(160, 160, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($trLn); $g.Clear([System.Drawing.Color]::FromArgb(40, 42, 48))
+    $g.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150, 152, 158))), 100, 20, 60, 120); $g.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150, 152, 158))), 40, 20, 2, 120); $g.Dispose()
+    $trLm = New-Object Pantheon.TrailMatcher; $trLm.Step = 1; $trLm.Ridge = 2; $trLm.RidgeK = 2; $trLm.OuterRadius = 79; $trLp = $trLm.Prepare($trLn, 80, 80); $trLn.Dispose()
+    Test-Check 'movement trail (2026-12-18): a thin bright line is a map outline, a bright block''s edge is not' { $trLp.Hp[80 * 160 + 40] -ge 50 -and $trLp.Hp[80 * 160 + 100] -le 0.5 -and $trLp.Hp[80 * 160 + 99] -le 0.5 }
     # The same through the reader's own thread (Pantheon.Trail.psm1, PANTHEON_TRAIL_FRAMES: made-up crops from a folder,
-    # never the screen): the sky first, then the walk, 200 ms apart. With a fresh map after a loss the walk is found;
-    # without one (the old way) only the first look was ever a fix.
+    # never the screen): the arrival scene's sky first, then the walk, 200 ms apart. The sky starts no map; the walk is found.
     $trRf = Join-Path $env:TEMP ('pantheon-trail-frames-' + [guid]::NewGuid().ToString('N').Substring(0, 8)); [void](New-Item -ItemType Directory -Path $trRf)
     $trSky.Save((Join-Path $trRf '1000000.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-    for ($i = 0; $i -le 15; $i++) { $c = & $trRsCrop $i; $c.Save((Join-Path $trRf ("{0}.png" -f (1000200 + 200 * $i))), [System.Drawing.Imaging.ImageFormat]::Png); $c.Dispose() }
+    for ($i = 0; $i -le 15; $i++) { $c = & $trArCrop $i; $c.Save((Join-Path $trRf ("{0}.png" -f (1000200 + 200 * $i))), [System.Drawing.Imaging.ImageFormat]::Png); $c.Dispose() }
     Import-Module (Join-Path $repoRoot 'helper\Pantheon.Trail.psm1')
     $trRun = { param([int]$ms) $env:PANTHEON_TRAIL_FRAMES = $trRf; $rd = Start-PantheonTrailReader; $bx = $rd.Box; $bx.ReseedMs = $ms; $bx.Rate = 1000; $bx.Mission = 'made-up'; $bx.Level = 1; $bx.On = $true
         $sw = [Diagnostics.Stopwatch]::StartNew(); while (-not $bx.FramesDone -and -not $bx.Ended -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
-        $res = @{ looks = $bx.Trip.Looks; fixed = $bx.Trip.Fixed; reseeds = $bx.Trip.Reseeds; err = $bx.Error }; Stop-PantheonTrailReader -Reader $rd; Remove-Item Env:PANTHEON_TRAIL_FRAMES; $res }
-    $trOld = & $trRun 999999999; $trNew = & $trRun 500
+        $res = @{ looks = $bx.Trip.Looks; fixed = $bx.Trip.Fixed; reseeds = $bx.Trip.Reseeds; err = $bx.Error; recent = @($bx.Recent).Count }; Stop-PantheonTrailReader -Reader $rd; Remove-Item Env:PANTHEON_TRAIL_FRAMES; $res }
+    $trNew = & $trRun 3000
     Remove-Item -LiteralPath $trRf -Recurse -Force
-    Test-Check 'movement trail (2026-12-18): through the reader''s own thread, a mission begun on the arrival scene finds the walk after a fresh map; without one only the first look was a fix' {
-        if (-not ($trOld.fixed -eq 1 -and $trNew.fixed -ge 12)) { Write-Host "    old: $($trOld.fixed) of $($trOld.looks); new: $($trNew.fixed) of $($trNew.looks), fresh maps $($trNew.reseeds) $($trNew.err)" }
-        $trOld.looks -eq 17 -and $trOld.fixed -eq 1 -and $trNew.looks -eq 17 -and $trNew.fixed -ge 12 -and $trNew.reseeds -ge 1 }
+    Test-Check 'movement trail (2026-12-18): through the reader''s own thread, a mission begun on the arrival scene starts no map from it and finds the walk after it' {
+        if (-not ($trNew.fixed -ge 15)) { Write-Host "    $($trNew.fixed) of $($trNew.looks), fresh maps $($trNew.reseeds) $($trNew.err)" }
+        $trNew.looks -eq 17 -and $trNew.fixed -ge 15 -and $trNew.reseeds -eq 0 -and -not $trNew.err -and $trNew.recent -ge 10 }
     $trSky.Dispose()
     $trWorld.Dispose()
     Test-Check 'movement trail (2026-12-18): a whole-circle match under the far-match bar is refused and the pose kept; a clear one is taken' { -not $trFar1.Ok -and $trFar1.Wide -and $trFar1.Why -like 'a far match*' -and $trStay -and $trFar2.Ok -and $trFar2.Wide -and [math]::Abs($trFar2.Yaw - 22) -le 1.5 }
