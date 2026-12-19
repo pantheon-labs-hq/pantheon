@@ -222,8 +222,10 @@ function calendarSettings(redraw) {
 
 // Scales the 1440 px window to the space it has: its box (.pom-fit, never wider than the page) is watched, so the
 // window fits when its tab is first shown (it is drawn while hidden, with no width yet) and whenever the page resizes.
+// The width goes through PantheonStageFit (engine/stage-fit.js): a scrollbar that comes and goes can't make it flicker.
 function calendarFit(box) {
-  const room = box ? box.clientWidth : 0, stage = box ? box.querySelector('.pom-stage') : null;
+  const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth) : box.clientWidth;
+  const stage = box ? box.querySelector('.pom-stage') : null;
   if (stage && room > 0) { const z = Math.min(1, room / 1440); stage.style.setProperty('--pom-zoom', String(z)); box.style.height = Math.round(1080 * z) + 'px'; }
 }
 const calendarFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => { for (const e of entries) calendarFit(e.target); }) : null;
