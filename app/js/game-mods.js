@@ -78,7 +78,7 @@ function gmRivenStats(r, entries) {
   return PantheonRiven.decode(r, entries, r.rank || 0).map(s => {
     const lt = by.get(s.tag) && by.get(s.tag).upgradeValues && by.get(s.tag).upgradeValues[0] ? by.get(s.tag).upgradeValues[0].locTag : '';
     // (s57) the spliced stat (one only splicing gives) is marked, and named so when pointed at
-    // (2026-12-18) what the owner's screenshots are still to confirm (a spliced trait's value, Ammo Efficiency's sign)
+    // (2026-12-18) what the owner's screenshots are still to confirm (Ammo Efficiency's sign)
     return { tag: s.tag, text: PantheonRiven.display(lt, s.value) + ' ' + PantheonRiven.label(lt), curse: s.curse, spliced: !s.curse && PantheonRiven.SPLICED_TAGS && PantheonRiven.SPLICED_TAGS.includes(s.tag),
       confirm: PantheonRiven.toConfirm ? PantheonRiven.toConfirm(s.tag) : '' };
   });

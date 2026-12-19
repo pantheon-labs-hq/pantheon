@@ -10989,9 +10989,11 @@ info={
         $s1 = $null
         for ($i = 0; $i -lt 150; $i++) { Start-Sleep -Milliseconds 400; $s1 = (Invoke-TestRequest -Path '/api/ebisu/shops' -Headers $auth).Body | ConvertFrom-Json; if (-not $s1.running -and $s1.report) { break } }
         Remove-Item Env:PANTHEON_SHOP_ITEMS -ErrorAction SilentlyContinue
+        # (2026-12-18) No table built on this PC: 200 with shops null (not a 404 the page logs on every load).
+        $noTable = Invoke-TestRequest -Path '/api/ebisu/shops/table' -Headers $auth
         $ok = $s0.own -eq $false -and $s0.running -eq $false -and $null -eq $s0.report -and $off.Status -eq 403 -and $go.Status -eq 202 -and ($go.Body | ConvertFrom-Json).result -eq 'started' -and
             $s1.running -eq $false -and $s1.report.ok -eq $false -and $s1.report.problem -match 'wares were read' -and $s1.own -eq $false -and
-            (Invoke-TestRequest -Path '/api/ebisu/shops/table' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path '/api/ebisu/shops').Status -eq 401 -and
+            $noTable.Status -eq 200 -and $null -eq ($noTable.Body | ConvertFrom-Json).shops -and (Invoke-TestRequest -Path '/api/ebisu/shops').Status -eq 401 -and
             (Invoke-TestRequest -Path '/api/ebisu/shops/build' -Method 'POST').Status -eq 401 -and (Invoke-TestRequest -Path '/api/ebisu/shops/build' -Headers $auth).Status -eq 405
         if (-not $ok) { throw "s0=$($s0 | ConvertTo-Json -Compress -Depth 4) off=$($off.Status) go=$($go.Status) $($go.Body) s1=$($s1 | ConvertTo-Json -Compress -Depth 4)" }
         $ok

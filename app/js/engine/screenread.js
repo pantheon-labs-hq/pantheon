@@ -136,7 +136,7 @@
   // upgradeEntries for it }, weapons: [{ name, type }] (the riven type each weapon takes), rankMax (8) }.
   // Returns { reader: 'riven', found, weapon, weaponConf, type, word, nameOk, stats: [{ tag, label, shown, number (as on
   // the card: 120.5, -34.2, 1.32 for x1.32), value,
-  // curse, conf, fits }], rank, ranks, rolls, mr, rerolls, veiled, confidence, flags }.
+  // curse, locked (a spliced stat), conf, fits }], rank, ranks, rolls, mr, rerolls, veiled, confidence, flags }.
   // The checks: every stat is one this weapon's rivens can have; every value fits DE's formula (riven.js statRange)
   // at one rank for all stats together; the riven's word is made of its buffs' syllables, as the game names it.
   function labelOf(locTag) { return String(locTag || '').replace(/<[^>]+>/g, '').replace(/^\|(val|STAT1)\|%?s?\s*/, '').replace(/ \(x2 for [^)]+\)$/, '').trim(); }
@@ -177,6 +177,7 @@
   function riven(lines, ctx) {
     ctx = ctx || {};
     const types = ctx.types || {}, weapons = ctx.weapons || [], rankMax = ctx.rankMax == null ? 8 : ctx.rankMax;
+    const splicedTags = (global.PantheonRiven && global.PantheonRiven.SPLICED_TAGS) || [];
     const L = clean(lines);
     const flags = [];
     const out = { reader: 'riven', found: false, weapon: '', weaponConf: 0, type: '', word: '', nameOk: null, stats: [], rank: null, ranks: [], rolls: [], mr: null, rerolls: null, veiled: false, confidence: 0, flags: flags };
@@ -261,7 +262,10 @@
       if (x.kind === 'faction') value = s.n - 1;
       else value = s.sign * (x.kind === 'percent' ? s.n / 100 : s.n);
       const curse = (value < 0) !== (x.base < 0);
-      return { s: s, x: x, value: value, curse: curse };
+      // (2026-12-18, the owner: "If a stat is spliced (like blast) it is locked by default.") A spliced stat (one only a
+      // Riven Splicer gives, riven.js SPLICED_TAGS) is read locked. Its number is taken as the card shows it: it follows
+      // the same formula as the others, from the spliced trait's own base (checked on a spliced Riven in the game, 2026-12-18).
+      return { s: s, x: x, value: value, curse: curse, spliced: !curse && splicedTags.indexOf(x.e.tag) >= 0 };
     });
     const known = read.filter(function (r) { return r.x; });
     read.filter(function (r) { return !r.x; }).forEach(function (r) { flags.push('"' + r.s.label + '" is not a stat this weapon\'s rivens have'); });
@@ -280,7 +284,7 @@
       const fits = r.x && rank != null ? fitsAt(r, rank) : false;
       let conf = r.s.conf;
       if (!r.x) conf = Math.min(conf, 0.3); else if (!fits) conf = Math.min(conf, 0.5);
-      return { tag: r.x ? r.x.e.tag : '', label: r.s.label, shown: r.s.text, number: r.s.times ? r.s.n : r.s.sign * r.s.n, value: r.x ? round3(r.value) : null, curse: r.x ? r.curse : false, conf: round3(conf), fits: fits };
+      return { tag: r.x ? r.x.e.tag : '', label: r.s.label, shown: r.s.text, number: r.s.times ? r.s.n : r.s.sign * r.s.n, value: r.x ? round3(r.value) : null, curse: r.x ? r.curse : false, locked: !!r.spliced, conf: round3(conf), fits: fits };
     });
     out.rolls = rank == null ? [] : known.map(function (r) { const g = range(r.x.base, rank, buffs, curses, r.curse); return Math.max(0, Math.min(1, round3((r.value / g[2] - 0.9) / 0.2))); });
     // The riven's word against its buffs' syllables.

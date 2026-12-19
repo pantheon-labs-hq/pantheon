@@ -3583,10 +3583,11 @@ function Invoke-PantheonApi {
             Send-PantheonJson -Response $response -Status $code -Data ([ordered]@{ result = $started; status = (Get-PantheonShopStatus -State $State) })
         }
         '/api/ebisu/shops/table' {
-            # The table built on this PC, when there is one (the page falls back to the shipped table on a 404).
+            # The table built on this PC, when there is one. (2026-12-18) None built: 200 with shops null, which the page
+            # takes as "use the shipped table" (ebisu.js ebisuLoadShops), so no page load logs a 404 in the console.
             if ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
             $ownTable = Join-Path (Join-Path $State.Settings.DataRoot 'shops') 'shops.json'
-            if (-not (Test-Path -LiteralPath $ownTable -PathType Leaf)) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No table built on this PC' }; return }
+            if (-not (Test-Path -LiteralPath $ownTable -PathType Leaf)) { Send-PantheonJson -Response $response -Status 200 -Data @{ shops = $null }; return }
             Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ([System.IO.File]::ReadAllBytes($ownTable))
         }
         '/api/ebisu/list' {
