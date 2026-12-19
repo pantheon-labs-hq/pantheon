@@ -430,4 +430,40 @@
     const v = A.versusMode(W.versusTarget, r, target, { Types: {} }, 0);
     return near(v.healthDps, v.parts[0].healthDps + v.parts[1].healthDps) && near(v.ttk, 10000 / v.healthDps);
   });
+  // (2026-12-18) The Corvas as the game's Arsenal shows it with an empty config (Config C, every slot empty; read from
+  // the screen, pantheon-notes design/arsenal-checks-2026-12-18.md): Charged Shot Heat 960 + Impact 800 = 1,760, Fire
+  // Rate 3.2; Quick Shot Heat 240 + Impact 200, 40% at 2.6x, 13% status; Charged Shot 40% at 3x. The wiki and DE's export
+  // both say 880 and 2: corrections.json carries the game's numbers. The shipped files are read as they are.
+  T('The Corvas (2026-12-18, in-game, empty config): its charged shot is Heat 960 + Impact 800 = 1,760 at fire rate 3.2 and its quick shot 240 + 200 at 3.2, as the game\'s Arsenal shows; the ground rows and the Corvas Prime are left as they are', () => {
+    const read = path => { const x = new XMLHttpRequest(); x.open('GET', path, false); x.send(); return JSON.parse(x.responseText); };
+    const fixes = read('../../app/data/wiki/corrections.json'), table = read('../../app/data/wiki/weapon-attacks.json').data;
+    const id = '/Lotus/Weapons/Tenno/Archwing/Primary/LaunchGrenade/ArchCannon', prime = '/Lotus/Weapons/Tenno/Archwing/Primary/PrimeCorvas/PrimeCorvasWeapon';
+    const per = o => W.TYPES.map(t => o[t] || 0);
+    // DE's export record for the Corvas (ExportWeapons, 2026-12-18).
+    const gun = { name: 'Corvas', uniqueName: id, damagePerShot: per({ Impact: 400, Heat: 480 }), totalDamage: 880, criticalChance: 0.40000001, criticalMultiplier: 2.5999999, procChance: 0.13, fireRate: 2, productCategory: 'SpaceGuns', trigger: 'CHARGE', magazineSize: 25, reloadTime: 8, multishot: 1 };
+    const n = A.applyBaseCorrections([gun], fixes, W.TYPES);
+    const fixed = A.applyCorrections(table, fixes), rows = fixed[id], by = name => rows.attacks.find(a => a.name === name);
+    const charged = by('Charged Shot'), quick = by('Uncharged Shot'), groundCharged = by('Charged Shot (on the ground)');
+    const modes = A.splitAttacks(gun, rows).modes, mode = name => modes.find(m => m.name === name).attacks[0].weapon;
+    const ok = n === 1 && gun.totalDamage === 1760 && gun.damagePerShot[W.TYPES.indexOf('Heat')] === 960 && gun.damagePerShot[W.TYPES.indexOf('Impact')] === 800 && gun.fireRate === 3.2
+      && /in-game, empty config, 2026-12-18/.test(gun._baseCorrection.source)
+      && charged.damage.Heat === 960 && charged.damage.Impact === 800 && charged.fireRate === 3.2 && charged.critChance === 0.4 && charged.critMultiplier === 3 && charged.statusChance === 0.13
+      && /in-game, empty config, 2026-12-18/.test(charged._corrections.source)
+      && quick.damage.Heat === 240 && quick.damage.Impact === 200 && quick.fireRate === 3.2 && quick.critMultiplier === 2.6
+      && groundCharged.fireRate === 2 && groundCharged.damage.Impact === 128 && !groundCharged._corrections
+      && mode('Charged Shot').totalDamage === 1760 && mode('Charged Shot').fireRate === 3.2 && mode('Uncharged Shot').totalDamage === 440 && mode('Uncharged Shot').fireRate === 3.2
+      && fixed[prime] === table[prime] && table[id].attacks[1].damage.Heat === 480;   // the snapshot itself unchanged
+    if (!ok) throw new Error(JSON.stringify({ n, total: gun.totalDamage, rate: gun.fireRate, charged, quick: quick.fireRate }));
+    return true;
+  });
+  // (2026-12-18) The Rumblejack's base critical chance in the game's Arsenal (the Swap preview) is 14%, as DE's export;
+  // the wiki's normal attack row had 13%.
+  T('The Rumblejack (2026-12-18, in-game): its normal attack\'s critical chance is 14% as the game shows, its slams stay 14%, nothing else changes', () => {
+    const read = path => { const x = new XMLHttpRequest(); x.open('GET', path, false); x.send(); return JSON.parse(x.responseText); };
+    const fixes = read('../../app/data/wiki/corrections.json'), table = read('../../app/data/wiki/weapon-attacks.json').data;
+    const id = '/Lotus/Weapons/Operator/Melee/DrifterTazer/DrifterTazerPlayerWep', rows = A.applyCorrections(table, fixes)[id].attacks;
+    const normal = rows.find(a => a.name === 'Normal Attack');
+    return normal.critChance === 0.14 && normal.critMultiplier === 1.8 && normal.statusChance === 0.4 && normal.damage.Electricity === 180 && normal.damage.Impact === 120
+      && rows.filter(a => a.name !== 'Normal Attack').every(a => a.critChance === 0.14 && !a._corrections) && /in-game/.test(normal._corrections.source);
+  });
 })(window.PantheonTest);

@@ -115,6 +115,37 @@
     }
    }
   },
+  "/Lotus/Weapons/Operator/Melee/DrifterTazer/DrifterTazerPlayerWep": {
+   "name": "Rumblejack",
+   "attacks": {
+    "Normal Attack": {
+     "set": { "critChance": 0.14 },
+     "was": { "critChance": 0.13 },
+     "conflict": "The wiki (Module:Weapons/data/melee, Rumblejack) gives the normal attack 13% and its slams 14%; the game's Arsenal and DE's export give the weapon 14%. Everything else matches.",
+     "source": "Warframe's Arsenal, in-game, base stats (the Swap preview), 2026-12-18: the Rumblejack lists 14% critical chance; DE's export has 0.14 too.",
+     "readAt": 1797653640000
+    }
+   }
+  },
+  "/Lotus/Weapons/Tenno/Archwing/Primary/LaunchGrenade/ArchCannon": {
+   "name": "Corvas",
+   "attacks": {
+    "Charged Shot": {
+     "set": { "damage.Heat": 960, "damage.Impact": 800, "fireRate": 3.2 },
+     "was": { "damage.Heat": 480, "damage.Impact": 400, "fireRate": 2 },
+     "conflict": "The wiki (Module:Weapons/data/archwing, Corvas) and DE's export both give the charged shot 480 Heat and 400 Impact (880) and fire rate 2. Update 35.0 doubled the charged shot from 880 to 1,760, under a note that scopes it to the Archgun Deployer; the game's Arsenal shows the doubled shot in its Archwing damage types, so the game's own numbers are used. The fire rate is the one the Arsenal lists for the weapon, for both shots. Remove this once the wiki and the export agree with the game.",
+     "source": "Warframe's Arsenal, in-game, empty config, 2026-12-18: the Corvas (Arch-gun) with Config C and every slot empty lists the Charged Shot as Heat 960 and Impact 800 (1,760) and Fire Rate 3.2; its Quick Shot (240 Heat, 200 Impact), critical and status numbers match the data.",
+     "readAt": 1797653640000
+    },
+    "Uncharged Shot": {
+     "set": { "fireRate": 3.2 },
+     "was": { "fireRate": 2 },
+     "conflict": "As the Charged Shot: the Arsenal lists one fire rate, 3.2, for the weapon.",
+     "source": "Warframe's Arsenal, in-game, empty config, 2026-12-18: the Corvas (Arch-gun) with Config C and every slot empty lists the Charged Shot as Heat 960 and Impact 800 (1,760) and Fire Rate 3.2; its Quick Shot (240 Heat, 200 Impact), critical and status numbers match the data.",
+     "readAt": 1797653640000
+    }
+   }
+  },
   "/Lotus/Weapons/Tenno/LongGuns/PrimeFulmin/PrimeFulmin": {
    "name": "Fulmin Prime",
    "attacks": {
@@ -134,7 +165,7 @@
    }
   }
  },
- "_aboutBases": "bases: by DE id; set replaces the base record's damage by type, critical chance and multiplier, status chance and attack speed when DE's export holds a placeholder. Read 2026-11-27 (session s50).",
+ "_aboutBases": "bases: by DE id; set replaces the base record's damage by type, critical chance and multiplier, status chance and attack speed when DE's export holds a placeholder, or when the game's own Arsenal shows other numbers (the Corvas, 2026-12-18). Read 2026-11-27 (session s50).",
  "bases": {
   "/Lotus/Weapons/Tenno/Melee/Swords/DarkSword/DarkSwordDaggerHybridWeapon": {
    "name": "Dark Split-Sword",
@@ -142,6 +173,13 @@
    "was": { "totalDamage": 10, "criticalChance": 0, "criticalMultiplier": 2, "procChance": 0.1, "fireRate": 1 },
    "source": "WARFRAME Wiki, Module:Weapons/data/melee, the row \"Dark Split-Sword (Dual Swords)\" (Normal Attack). DE's export lists the weapon once, with 10 damage split in three and no critical chance: a placeholder, since the weapon takes its numbers from the form its stance gives it. The Dual Swords form is used, as for its attacks; the Heavy Blade form (Puncture 78, Radiation 100, Slash 52; 15% critical chance at 2x, 25% status, 0.917 speed) is not modelled.",
    "readAt": 1795810494769
+  },
+  "/Lotus/Weapons/Tenno/Archwing/Primary/LaunchGrenade/ArchCannon": {
+   "name": "Corvas",
+   "set": { "damage": { "Impact": 800, "Heat": 960 }, "fireRate": 3.2 },
+   "was": { "totalDamage": 880, "fireRate": 2 },
+   "source": "Warframe's Arsenal, in-game, empty config, 2026-12-18: the Corvas (Arch-gun) with Config C and every slot empty lists the Charged Shot as Heat 960 and Impact 800 (1,760) and Fire Rate 3.2; its Quick Shot (240 Heat, 200 Impact), critical and status numbers match the data. The wiki (Module:Weapons/data/archwing, Corvas) and DE's export both give the charged shot 480 Heat and 400 Impact (880) and fire rate 2. Update 35.0 doubled the charged shot from 880 to 1,760, under a note that scopes it to the Archgun Deployer; the game's Arsenal shows the doubled shot in its Archwing damage types, so the game's own numbers are used. The fire rate is the one the Arsenal lists for the weapon, for both shots. Remove this once the wiki and the export agree with the game.",
+   "readAt": 1797653640000
   }
  },
  "checked": [
