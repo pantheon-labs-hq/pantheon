@@ -12261,6 +12261,12 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $daCss -notmatch 'background: var\(--(wait|fail)\); color: (#111|#fff)' -and $daCss -notmatch 'color: #111; background: var\(--(wait|fail)\)' -and
         $daCss.Contains('.ware-b-limit { right: -3px; bottom: -3px; color: var(--on-accent, #111); background: var(--wait); }')
     }
+    # (2026-12-19, polish pass 1) One title style on Home: the small tiles' titles (Your account, Standing left today,
+    # Goals, Build of the day) in the small spaced capitals of the cards beside them (DONE SO FAR, NEXT UP).
+    Test-Check 'polish pass 1: Home''s small tiles title themselves as its cards do' {
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))).Contains('.today-tile > .figure-name { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }')
+    }
+    # (polish pass checks end)
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

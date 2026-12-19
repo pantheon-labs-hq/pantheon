@@ -146,6 +146,8 @@ html[data-motion="reduced"] .card-float { animation: none; }   /* (a11y pass) Pa
 .today-tile, .today-goal { text-align: left; font: inherit; color: inherit; cursor: pointer; position: relative; }
 .today-tile:hover, .today-goal:hover, .today-tile:focus-visible, .today-goal:focus-visible { border-color: var(--accent); outline: none; }
 .today-tile .today-tile-pic { position: absolute; top: 8px; right: 8px; }
+/* (2026-12-19, polish pass) A small tile's title as the cards' beside it (.hero-kicker): one title style on Home. */
+.today-tile > .figure-name { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }
 .today-tile-pic img { width: 44px; height: 44px; object-fit: contain; }
 /* (s57) The Mastery Rank insignia before "Mastery 35" on the account card. */
 .today-tile .today-mr { height: 1.25em; width: auto; vertical-align: -0.22em; margin-right: 6px; }
