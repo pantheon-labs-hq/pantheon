@@ -468,7 +468,7 @@ function arcaneCard(arcane, rank, opts) {
     arcaneRanks(a.rank, a.maxRank),
     el('div', { class: 'arcane-name' }, a.name));
   if (!o.compact) card.append(el('div', { class: 'arcane-text' }, ...a.lines.map(l => el('div', {}, l))));
-  else card.title = a.name + (a.lines.length ? '\n' + a.lines.join('\n') : '');
+  else if (a.lines.length) card.setAttribute('aria-description', a.lines.join(' '));
   return card;
 }
 
@@ -621,7 +621,7 @@ function slotPicker(o) {
       ranks.setAttribute('aria-label', 'Rank of ' + name + ': ' + rank + ' of ' + top);
       for (let n = 1; n <= top; n++) {
         const pip = el('button', { class: 'sp-pip' + (n <= rank ? ' on' : ''), type: 'button', 'aria-label': 'Rank ' + n, 'aria-pressed': String(n === rank),
-          title: n > max ? 'Yours is rank ' + max : n === 1 ? 'Rank 1 (click again for rank 0)' : 'Rank ' + n, onclick: () => o.onRank(pipRank(n, rank)) });
+          onclick: () => o.onRank(pipRank(n, rank)) });
         if (n > max) pip.disabled = true;
         ranks.append(pip);
       }
@@ -841,7 +841,7 @@ function gameConfirm(message, okText) {
 }
 // The game's REMOVE ALL button (s57): asks first (gameConfirm), then calls onYes.
 function removeAllButton(onYes, what) {
-  return el('button', { class: 'btn btn-secondary btn-small remove-all', type: 'button', 'data-remove-all': '1', title: 'Take off ' + (what || 'every mod') + ' on this build',
+  return el('button', { class: 'btn btn-secondary btn-small remove-all', type: 'button', 'data-remove-all': '1', 'aria-description': 'Take off ' + (what || 'every mod') + ' on this build',
     onclick: () => gameConfirm('Are you sure you want to remove all the installed ' + (what || 'mods') + ' in the current config?').then(yes => { if (yes) onYes(); }) }, 'REMOVE ALL');
 }
 // A number as the game's upgrade screen shows a changed stat (s57): "370 ▸ 740", the value with nothing fitted in
@@ -849,7 +849,7 @@ function removeAllButton(onYes, what) {
 function wasNow(base, now, text) {
   const b = Number(base), n = Number(now);
   if (base == null || !Number.isFinite(b) || !Number.isFinite(n) || Math.abs(b - n) < 5e-4 * Math.max(1, Math.abs(n))) return text(now);
-  return el('span', { class: 'stat-change' + (n < b ? ' stat-down' : ''), title: 'With nothing fitted: ' + text(base) },
+  return el('span', { class: 'stat-change' + (n < b ? ' stat-down' : ''), 'aria-description': 'With nothing fitted: ' + text(base) },
     el('span', { class: 'stat-was' }, text(base)), el('span', { class: 'stat-arrow', 'aria-hidden': 'true' }, '▸'), el('span', { class: 'stat-now' }, text(now)));
 }
 // A slot or card that shows a mod: it grows into the mod's open card while pointed at (cardFloat), and its own small
@@ -985,7 +985,7 @@ function buildGrid(b) {
     if (b.onDrop) dragSlot(node, key, filled);
     if (warn) node.append(el('span', { class: 'bg-warn', role: 'img', 'aria-label': 'Warning', title: warn }, '!'));
     if (b.onPolarity && hasPolarity(key) && C) {
-      const btn = el('button', { class: 'bg-under bg-polbtn', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': 'Polarity of ' + B.slotLabel(key), title: 'Change this slot\'s polarity' }, ...below);
+      const btn = el('button', { class: 'bg-under bg-polbtn', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': 'Polarity of ' + B.slotLabel(key) }, ...below);
       btn.addEventListener('click', () => {
         const old = node.querySelector('.bg-polmenu');
         if (old) { old.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
@@ -1030,9 +1030,9 @@ function buildGrid(b) {
     if (/^shard/.test(key)) { const node = wrap(key, quiet(shardPicture(shards[i], 'm')), null, shards[i] ? B.shardName(shards[i]) : ''); return shards[i] ? expands(node, key) : node; }
     const s = /^mod/.test(key) ? mods[i] : b[key];
     const pol = s && s.polarity;
-    const under = [polaritySymbol(pol) || el('span', { class: 'bg-nopol', title: 'No polarity' }), el('span', { class: 'bg-label' }, B.slotLabel(key))];
+    const under = [polaritySymbol(pol) || el('span', { class: 'bg-nopol', 'aria-label': 'No polarity' }), el('span', { class: 'bg-label' }, B.slotLabel(key))];
     // lacking: why the account cannot fit this as shown ("not owned", "yours is rank 3"), said under the card.
-    if (s && s.lacking) under.push(el('span', { class: 'bg-lack', title: 'You don\'t have this: ' + s.lacking }, s.lacking));
+    if (s && s.lacking) under.push(el('span', { class: 'bg-lack', 'aria-description': 'You don\'t have this: ' + s.lacking }, s.lacking));
     // data-pol: the slot's polarity, for what a held mod would cost there (pointerDrag).
     const polOn = node => { node.setAttribute('data-pol', pol || ''); return node; };
     if (s && s.mod) return polOn(expands(wrap(key, quiet(modCard(s.mod, s.rank, { compact: true, width, slotPolarity: pol || '', drain: s.drain, name: s.name, text: s.text })), under, s.name || s.mod.name), key));
@@ -1178,7 +1178,7 @@ function clearSelection(id) {
   let picked = false;
   try { picked = !!(place && place.picked()); } catch (e) { picked = false; }
   if (!picked) return null;
-  return el('button', { class: 'btn btn-quiet clear-selection', type: 'button', 'data-clear': id, title: 'Empty this view and go back to how it starts',
+  return el('button', { class: 'btn btn-quiet clear-selection', type: 'button', 'data-clear': id, 'aria-description': 'Empty this view and go back to how it starts',
     onclick: () => { try { place.clear(); } catch (e) { /* the view draws itself again on its next visit */ } } }, '\u2715 Clear selection');
 }
 // A spot that keeps the button current for a view that redraws only part of itself: spot.refresh() after each change.

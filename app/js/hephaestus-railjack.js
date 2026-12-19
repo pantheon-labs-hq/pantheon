@@ -84,7 +84,7 @@ function renderRailjackForge() {
     dropTarget(slot, { cls: 'bg-drop-ok', accept: what => { const v = what.slot != null ? rule.get(what.slot) : what.item != null ? rule.make(what.item) : null; return what.slot !== key && !!v && rule.fits(key, v); }, drop: what => dropOn(key, what) });
     // A Battle or Tactical slot wears its type's mark over it, as in the game: Defensive, Offensive, Super.
     const kind = (g.id === 'battle' || g.id === 'tactical') ? P.KINDS[i] : '';
-    if (kind) return el('div', { class: 'plexus-slot' }, el('span', { class: 'plexus-kind plexus-kind-' + kind, role: 'img', 'aria-label': kind, title: kind.charAt(0).toUpperCase() + kind.slice(1) + ' slot' }), slot);
+    if (kind) return el('div', { class: 'plexus-slot' }, el('span', { class: 'plexus-kind plexus-kind-' + kind, role: 'img', 'aria-label': kind }), slot);
     return slot;
   };
   parts.push(el('div', { class: 'plexus-tabs', role: 'group', 'aria-label': 'Plexus slots' }, ...TABS.map(x => {

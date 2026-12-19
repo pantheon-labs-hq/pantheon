@@ -607,10 +607,10 @@ function cephalonCheckCard() {
     el('p', {}, el('strong', {}, 'The Warframe forum wants you to confirm you\'re human. Click the box below.')),
     pic, note,
     el('p', { class: 'ceph-check-buttons' },
-      el('button', { class: 'btn btn-secondary', type: 'button', title: 'Bring Pantheon\'s browser window on screen, to click the box there', onclick: async () => {
+      el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Bring Pantheon\'s browser window on screen, to click the box there', onclick: async () => {
         try { await postJson('/api/news/human/show', {}); say('The forum\'s window is on your screen now. Click the box there.'); } catch (err) { say('The window could not be shown.'); }
       } }, 'Show the forum window'),
-      el('button', { class: 'btn btn-quiet', type: 'button', title: 'Skip it this time: Huginn tries again later', onclick: async () => {
+      el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'Skip it this time: Huginn tries again later', onclick: async () => {
         try { await postJson('/api/news/human/cancel', {}); } catch (err) { /* it times out by itself */ }
       } }, 'Not now')),
     el('p', { class: 'dim' }, 'Huginn reads the forum\'s update notes through your browser, out of sight. Pantheon passes on only your own click and never clicks by itself.' + (minutes ? ' It waits ' + (minutes === 1 ? 'about a minute' : 'up to ' + minutes + ' minutes') + '.' : '')));
@@ -619,7 +619,7 @@ function cephalonCheckPanel(root, P) {
   // The panel with the check alone, when the local AI is off.
   const redraw = () => cephalonMount();
   if (!P.open) {
-    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Huginn\'s message: the Warframe forum asks you to confirm you are human', title: 'Huginn needs you', onclick: () => { P.open = true; redraw(); } }, '◈'));
+    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Huginn\'s message: the Warframe forum asks you to confirm you are human', onclick: () => { P.open = true; redraw(); } }, '◈'));
     return;
   }
   root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Huginn: the Warframe forum asks you to confirm you are human' },
@@ -643,7 +643,7 @@ function cephalonMount() {
   if (!cephalonOn()) { cephalonCheckPanel(root, P); return; }
   const redraw = () => cephalonMount();
   if (!P.open) {
-    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', title: 'Ask Cephalon Metis (your local AI)', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
+    root.replaceChildren(el('button', { class: 'ceph-mark', type: 'button', 'aria-label': 'Open Cephalon Metis, Pantheon\'s local AI assistant', onclick: () => { P.open = true; redraw(); const i = document.getElementById('cephalonInput'); if (i) i.focus(); } }, '◈'));
     return;
   }
   const input = el('input', { id: 'cephalonInput', class: 'field', type: 'text', maxlength: '300', placeholder: cephalonHint(), 'aria-label': 'Your question for Cephalon Metis', value: C.q });
@@ -652,7 +652,7 @@ function cephalonMount() {
   const ask = C.busy
     ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { C.stop = true; try { await postJson('/api/cephalon/stop', {}); } catch (e) { /* the question ends by itself */ } } }, 'Stop')
     : el('button', { class: 'btn btn-main', type: 'button', onclick: () => cephalonSend(C.q) }, 'Ask');
-  const free = el('button', { class: 'btn btn-quiet', type: 'button', title: 'The AI model leaves your graphics card now. It loads again with your next question.', onclick: async () => {
+  const free = el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'The AI model leaves your graphics card now. It loads again with your next question.', onclick: async () => {
     try { const r = await postJson('/api/cephalon/unload', {}); P.note = r.ok ? 'The model has left your graphics card. It loads again with your next question.' : 'The model could not be taken out of memory (' + (r.problem || 'no answer') + ').'; }
     catch (e) { P.note = 'The model could not be taken out of memory.'; }
     redraw();
@@ -664,14 +664,14 @@ function cephalonMount() {
   root.replaceChildren(el('section', { class: 'ceph-panel', role: 'dialog', 'aria-label': 'Cephalon Metis, your local AI assistant' },
     el('div', { class: 'ceph-head' }, el('strong', {}, '◈ Cephalon Metis'), el('span', { class: 'dim' }, ' ' + userSettings.cephalonModel),
       el('span', { class: 'ceph-head-buttons' },
-        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move Cephalon Metis to the ' + (P.side === 'right' ? 'left' : 'right') + ' side', title: 'Move to the other side', onclick: () => { P.side = P.side === 'right' ? 'left' : 'right'; try { localStorage.setItem('pantheon.cephalon.side', P.side); } catch (e) { /* not kept */ } redraw(); } }, '⇄'),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Move Cephalon Metis to the ' + (P.side === 'right' ? 'left' : 'right') + ' side', onclick: () => { P.side = P.side === 'right' ? 'left' : 'right'; try { localStorage.setItem('pantheon.cephalon.side', P.side); } catch (e) { /* not kept */ } redraw(); } }, '⇄'),
         el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fold Cephalon Metis away', 'aria-keyshortcuts': 'Escape', onclick: () => { P.open = false; redraw(); } }, '✕'))),
     checkOn ? cephalonCheckCard() : null,
     log,
     P.note ? el('p', { class: 'dim ceph-note', role: 'status' }, P.note) : null,
     // (Plan 56) The card "Ask about this" was pressed on: it goes with the next question; the cross drops it.
     C.about ? el('p', { class: 'ceph-about', role: 'status' }, el('span', { class: 'dim' }, 'Asking about: '), C.about.name + ' ',
-      el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Ask without ' + C.about.name, title: 'Ask without this card', onclick: () => { C.about = null; redraw(); } }, '\u2715')) : null,
+      el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Ask without ' + C.about.name, onclick: () => { C.about = null; redraw(); } }, '\u2715')) : null,
     el('div', { class: 'ceph-ask' }, input, ask),
     el('p', { class: 'dim ceph-foot' }, 'It answers from what Pantheon looks up and only reads. It can be wrong: open "What Pantheon looked up" to check. ', free)));
   log.scrollTop = log.scrollHeight;

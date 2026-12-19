@@ -655,7 +655,17 @@ function tipSaysNothing(node, text) {
   const t = norm(text);
   if (!t) return true;
   // (its visible words only: an icon's button keeps the tip that names it, though its aria-label says the same)
-  return t === norm(node.textContent);
+  if (t === norm(node.textContent)) return true;
+  // (round 2, the owner: "There's still too many hover info boxes") a picture or a mark with no words of its own
+  // whose tip is the words shown right beside it, as a picture next to its item's name: the first wrapper up that has
+  // words decides
+  if (!norm(node.textContent)) {
+    for (let p = node.parentElement, up = 0; p && up < 2; p = p.parentElement, up++) {
+      const near = norm(p.textContent);
+      if (near) return near.length <= 160 && near.includes(t);
+    }
+  }
+  return false;
 }
 function pantheonPopupOpen() { return typeof document !== 'undefined' && !!document.querySelector(PANTHEON_OPEN_POPUPS); }
 (function () {

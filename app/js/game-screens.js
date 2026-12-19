@@ -80,7 +80,7 @@ function foundryScreen(redraw) {
     const n = t === 'All' ? all.length : PantheonFoundry.view(all, { tab: t }).length, label = t === 'All' ? 'ALL' : t === 'Building' ? 'IN PROGRESS' : t.toUpperCase();
     const icon = '/img/foundry/tabs/' + GSF_ICON[t] + '.png';
     return el('button', { class: 'gsf-tab' + (s.tab === t ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), 'aria-label': label + ', ' + n,
-      disabled: n || t === 'All' ? null : '', title: label + ' (' + n + ')', onclick: () => { s.tab = t; redraw(); } },
+      disabled: n || t === 'All' ? null : '', 'aria-description': label + ' (' + n + ')', onclick: () => { s.tab = t; redraw(); } },
       el('span', { class: 'gsf-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }),
       s.tab === t ? el('span', { class: 'gsf-tab-name' }, label) : null);
   }));
@@ -105,7 +105,7 @@ function relicTile(t, selected, pick) {
   return el('button', { class: 'gsr-tile gsr-' + t.refinement.toLowerCase() + (selected ? ' selected' : ''), type: 'button', 'aria-pressed': String(selected),
     'aria-label': t.name + ' ' + t.refinement + ', ' + t.count + ' owned', onclick: pick },
     el('span', { class: 'gsr-count' }, 'x' + t.count.toLocaleString()),
-    t.added > 0 ? el('span', { class: 'gsr-new', title: t.added + ' came in recently (' + (t.addedSources || []).map(relicSourceName).join(', ') + ')' }, '+' + t.added + ' NEW') : null,
+    t.added > 0 ? el('span', { class: 'gsr-new', 'aria-description': t.added + ' came in recently (' + (t.addedSources || []).map(relicSourceName).join(', ') + ')' }, '+' + t.added + ' NEW') : null,
     gameScreenPic(t.id, 'm', t.name), el('span', { class: 'gsr-name' }, t.name),
     t.refinement !== 'Intact' ? el('span', { class: 'gsr-ref' }, t.refinement) : null,
     t.vaulted ? el('span', { class: 'gsr-vaulted', }, 'VAULTED') : null);
@@ -145,7 +145,7 @@ function relicPanel(t, s, redraw) {
   const traces = ((account.resources || []).find(x => /VoidTearDrop$/.test(x.type)) || { count: 0 }).count;
   const cap = PantheonRelics.traceCap(account.summary && account.summary.mr);
   const reward = r => el('div', { class: 'gsr-reward gsr-' + r.rarity.toLowerCase(), tabindex: '0',
-    title: r.name + (r.owned ? ' · ' + r.owned + ' owned' : '') + (r.ducats ? ' · can be exchanged for ' + r.ducats + ' Ducats' : '') },
+    'aria-description': r.name + (r.owned ? ' · ' + r.owned + ' owned' : '') + (r.ducats ? ' · can be exchanged for ' + r.ducats + ' Ducats' : '') },
     r.owned ? el('span', { class: 'gsr-have' }, '✓ ' + r.owned.toLocaleString()) : null,
     gameScreenPic(r.id, 'm', r.name), el('span', { class: 'gsr-reward-name' }, (r.count > 1 ? r.count + ' x ' : '') + r.name),
     el('span', { class: 'gsr-chance' }, r.chance + '%'));
@@ -242,7 +242,7 @@ function relicScreen(redraw) {
     const name = (window.prompt('Name this view:', '') || '').trim().slice(0, 40); if (!name) return;
     const view = {}; for (const k of RELIC_VIEW_KEYS) view[k] = Array.isArray(s[k]) ? s[k].slice() : s[k];
     relicViewsKeep(views.filter(v => v.name !== name).concat({ name, view })); redraw(); } }, 'SAVE VIEW');
-  const dropView = views.length ? el('button', { class: 'gsr-btn', type: 'button', title: 'Delete a saved view', onclick: () => {
+  const dropView = views.length ? el('button', { class: 'gsr-btn', type: 'button', 'aria-description': 'Delete a saved view', onclick: () => {
     const name = (window.prompt('Delete which view? (' + views.map(v => v.name).join(', ') + ')', '') || '').trim(); if (!name) return;
     relicViewsKeep(views.filter(v => v.name !== name)); redraw(); } }, 'DELETE VIEW') : null;
   draw();

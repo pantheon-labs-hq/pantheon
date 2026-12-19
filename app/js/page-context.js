@@ -51,7 +51,7 @@ function pageContextAsk(about, button) {
   const P = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext : null, a = P ? P.cleanAbout(about) : null;
   if (!a) return;
   if (typeof cephalonOn !== 'function' || !cephalonOn()) {
-    if (button) { button.textContent = 'The assistant is off (Settings)'; button.disabled = true; button.title = 'Cephalon Metis, the local AI, is switched off. Switch it on in Settings to ask about this.'; }
+    if (button) { button.textContent = 'The assistant is off (Settings)'; button.disabled = true; button.setAttribute('aria-description', 'Cephalon Metis, the local AI, is switched off. Switch it on in Settings to ask about this.'); }
     return;
   }
   // (BH3-044) A pop-up card the button sits on (Ebisu's ware callout) is closed first, so it does not stay over the panel.
@@ -71,7 +71,7 @@ function askAboutButton(about, label) {
   const a = typeof PantheonPageContext !== 'undefined' ? PantheonPageContext.cleanAbout(about) : null, name = a ? a.name : '';
   if (!name) return null;
   const b = el('button', { class: 'btn btn-quiet ask-about', type: 'button', 'data-ask-about': about.kind || 'item',
-    title: 'Open Cephalon Metis (your local AI) with this card and a question to start from', 'aria-label': 'Ask Cephalon Metis about ' + name,
+    'aria-label': 'Ask Cephalon Metis about ' + name,
     onclick: ev => { ev.stopPropagation(); pageContextAsk(about, b); } }, label || '\u25c8 Ask about this');
   return b;
 }

@@ -19,7 +19,7 @@ function mimirPictureId(row) {
   return row.id;
 }
 function mimirHit(row, onOpen) {
-  return el('button', { class: 'mm-hit', type: 'button', title: row.id, 'aria-pressed': String(mimirState.open === row), onclick: () => onOpen(row) },
+  return el('button', { class: 'mm-hit', type: 'button', 'aria-description': row.id, 'aria-pressed': String(mimirState.open === row), onclick: () => onOpen(row) },
     itemPicture(mimirPictureId(row), 'm', ''),
     el('span', { class: 'mm-hit-text' }, el('span', { class: 'mm-hit-name' }, mimirHitName(row)), el('span', { class: 'mm-hit-kind' }, row.category)));
 }
@@ -51,7 +51,7 @@ function itemHeader(row) {
   // (s57) A mod, arcane or weapon the last game update reworded after Pantheon's own rules for it were written.
   const name = String(row.name).replace(/<[^>]+>\s*/g, ''), stale = typeof updateItemWarning === 'function' ? updateItemWarning(name) : '';
   return el('div', { class: 'item-head' }, visual,
-    el('div', { class: 'item-head-text' }, el('h3', {}, name), el('p', { class: 'dim', title: row.id }, row.category + (note ? ' · ' + note : '')),
+    el('div', { class: 'item-head-text' }, el('h3', {}, name), el('p', { class: 'dim', 'aria-description': row.id }, row.category + (note ? ' · ' + note : '')),
       stale ? el('p', { role: 'status', 'data-stale-item': name }, '⚠ ' + stale) : null,
       // (Plan 56) Ask the local AI about this item (no button while the AI is off).
       typeof askAboutButton === 'function' ? askAboutButton({ kind: 'item', name, facts: [{ what: 'Kind', value: row.category }].concat(mimirCardNumbers(row)) }) : null));

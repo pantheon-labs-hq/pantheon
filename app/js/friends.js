@@ -433,7 +433,7 @@ function friendsAccountView(o) {
   if (contact) tabs.push({ id: 'with', label: 'Sharing with them', draw: () => socialSharingWithTab(contact) });
   const note = contact && PantheonContacts.noteOf(contact, Date.now());
   return [el('div', { class: 'row-actions' }, el('h2', { class: 'friend-name no-names' }, who),
-    contact ? el('span', { class: 'social-mark social-mark-ok', title: 'Signed with their key: it came from their Pantheon. Pantheon cannot check the game figures themselves.' }, 'from their Pantheon') : o.once ? el('span', { class: 'social-mark social-mark-dim' }, 'opened once, not kept') : el('span', { class: 'social-mark social-mark-dim' }, 'unsigned file'),
+    contact ? el('span', { class: 'social-mark social-mark-ok', 'aria-description': 'Signed with their key: it came from their Pantheon. Pantheon cannot check the game figures themselves.' }, 'from their Pantheon') : o.once ? el('span', { class: 'social-mark social-mark-dim' }, 'opened once, not kept') : el('span', { class: 'social-mark social-mark-dim' }, 'unsigned file'),
     el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => { friendView.open = null; show('friends'); } }, 'Back to the list')),
     note ? el('p', { class: 'social-note' }, note.kind === 'restored' ? 'Restored on a new PC on ' + formatFriendDate(note.at) + '. If that is a surprise, check with them.' : 'Added a PC on ' + formatFriendDate(note.at) + '.') : null,
     subTabs('friends', tabs)];

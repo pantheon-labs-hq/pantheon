@@ -173,8 +173,8 @@ function worldTabsSides(r) {
 }
 // `extra`: a button that belongs to the row (the arbitration's "Show next").
 function worldTabsRow(r, now, extra) {
-  const mark = r.done === true ? el('span', { class: 'world-done world-done-yes', title: 'Done', 'aria-label': 'done' }, '✓')
-    : r.done === false ? el('span', { class: 'world-done world-done-no', title: 'Not done yet', 'aria-label': 'not done yet' }) : null;
+  const mark = r.done === true ? el('span', { class: 'world-done world-done-yes', 'aria-label': 'done' }, '✓')
+    : r.done === false ? el('span', { class: 'world-done world-done-no', 'aria-label': 'not done yet' }) : null;
   const what = r.sides
     ? el('span', { class: 'world-what' }, el('b', {}, r.text), worldTabsSides(r), r.bar == null ? null : worldTabsBar(r.bar, r.text + ': the attackers\' share'), r.you ? el('span', { class: 'dim' }, r.you) : null)
     : el('span', { class: 'world-what' }, el('b', {}, r.text), r.detail ? el('span', { class: 'dim' }, r.detail) : null, r.bar == null ? null : worldTabsBar(r.bar, r.text));

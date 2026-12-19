@@ -398,7 +398,7 @@ function deskWorldGroup() {
     btn.setAttribute('aria-expanded', String(on));
     if (on && typeof infoCard !== 'undefined' && infoCard.anchor() === btn) infoCard.hide();   // its tip would cover the list
   };
-  const btn = el('button', { class: 'desk-tray-btn desk-world-btn', id: 'deskWorldBtn', type: 'button', title: 'World state: what is on in the game now',
+  const btn = el('button', { class: 'desk-tray-btn desk-world-btn', id: 'deskWorldBtn', type: 'button', 'aria-description': 'World state: what is on in the game now',
     'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop',
     onclick: e => { e.stopPropagation(); setOpen(!group.classList.contains('open')); } },
     el('span', { class: 'world-ico world-ico-nav', 'aria-hidden': 'true' }));
@@ -420,7 +420,7 @@ document.addEventListener('click', e => {
 
 // ---- The taskbar ----
 function deskTaskbar() {
-  const bell = el('button', { class: 'desk-tray-btn desk-bell', id: 'deskBell', type: 'button', title: 'Notifications', 'aria-label': 'Notifications', onclick: e => { e.stopPropagation(); deskBellOpen(); } }, '\u{1F514}', el('span', { class: 'desk-count', id: 'deskBellCount', hidden: true }));
+  const bell = el('button', { class: 'desk-tray-btn desk-bell', id: 'deskBell', type: 'button', 'aria-label': 'Notifications', onclick: e => { e.stopPropagation(); deskBellOpen(); } }, '\u{1F514}', el('span', { class: 'desk-count', id: 'deskBellCount', hidden: true }));
   const clock = el('button', { class: 'desk-tray-btn desk-clock', id: 'deskClock', type: 'button', onclick: e => { e.stopPropagation(); deskCalendarOpen(); } });
   return el('div', { class: 'taskbar', role: 'toolbar', 'aria-label': 'Taskbar' },
     el('div', { id: 'deskStartSpot', class: 'desk-start-spot' }),

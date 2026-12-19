@@ -156,7 +156,7 @@ function focusTreeScreen(school, opts) {
       const sc = Object.keys(FOCUS_TREES).find(s => FOCUS_TREES[s].nodes.some(x => x[0] === n)) || '';
       const w = sc ? focusTreeWays(sc).ways.get(n.toLowerCase()) : null;
       const tip = n + ' (' + sc + ')' + (w ? ': ' + words(w) : '') + (w && w.universal ? ' Made universal: counts in every school.' : got.account ? ' Not made universal: counts only in ' + sc + '.' : '');
-      return el('div', { class: 'ft-side-way' + (got.account ? (w && w.universal ? ' ft-unlocked' : ' ft-locked') : ''), title: tip, 'aria-label': tip }, focusIcon(n), el('span', {}, n));
+      return el('div', { class: 'ft-side-way' + (got.account ? (w && w.universal ? ' ft-unlocked' : ' ft-locked') : ''), 'aria-label': tip }, focusIcon(n), el('span', {}, n));
     }));
   const board = el('div', { class: 'ft-board ft-' + school.toLowerCase() + (withArtifact ? ' ft-with-artifact' : ''), style: 'aspect-ratio:' + T.w + ' / ' + T.h + ';background-image:url("/img/focus/bg-' + school.toLowerCase() + (withArtifact ? '-artifact' : '') + '.jpg")',
     role: 'group', 'aria-label': school + '\'s Focus ways as the game lays them out', 'data-focus-tree': school }, svg, ...nodes);

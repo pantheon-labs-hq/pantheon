@@ -154,7 +154,7 @@ function sfSpiralsOfDay(m, y, mo, d) {
 function sfFilterBar(m, prefs, redraw) {
   const f = prefs.filters, save = () => { sfSavePrefs(prefs); redraw(); };
   const toggle = (list, v) => { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v); save(); };
-  const chip = (on, label, act, title) => el('button', { class: 'sf-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), title: title || null, onclick: act }, label);
+  const chip = (on, label, act, title) => el('button', { class: 'sf-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), 'aria-description': title || null, onclick: act }, label);
   const group = (title, kids) => el('div', { class: 'sf-group' }, el('div', { class: 'sf-group-title' }, title), el('div', { class: 'sf-chips' }, ...kids));
   const names = new Set();
   for (const c of [3, 1, 0, 5]) for (const p of (m.lists[c] || []).concat(m.lists.unowned ? m.lists.unowned[c] || [] : [])) { const n = String(m.nameOf(p) || '').replace(/^<[^>]+>\s*/, ''); if (n) names.add(n); }
@@ -187,7 +187,7 @@ function sfFilterBar(m, prefs, redraw) {
     el('div', { class: 'sf-groups' },
       group('Hours', [...prefs.hours.map(([a, b]) => chip(true, sfHourName(a) + '\u2013' + sfHourName(b) + ' \u00d7', () => { prefs.hours = prefs.hours.filter(r => r[0] !== a || r[1] !== b); save(); }, 'Remove these hours')),
         el('span', { class: 'sf-hours-add' }, fromSel, el('span', { 'aria-hidden': 'true' }, '\u2013'), toSel,
-          el('button', { class: 'sf-chip', type: 'button', onclick: addHours, title: 'Only Spirals that can be played in these hours count as a match' }, '+ Add'))]),
+          el('button', { class: 'sf-chip', type: 'button', onclick: addHours, 'aria-description': 'Only Spirals that can be played in these hours count as a match' }, '+ Add'))]),
       group('Type', SF_KINDS.map(k => chip(f.kinds.includes(k), k, () => toggle(f.kinds, k)))),
       group('Version', SF_VERSIONS.map(v => chip(f.versions.includes(v), v, () => toggle(f.versions, v)))),
       group('Incarnon', [chip(f.incarnon === 'takes', 'Takes an adapter', () => { f.incarnon = f.incarnon === 'takes' ? '' : 'takes'; save(); }, 'A weapon whose family has an Incarnon Genesis, with no adapter on yours yet'),
@@ -197,7 +197,7 @@ function sfFilterBar(m, prefs, redraw) {
       el('div', { class: 'sf-group-title' }, 'Runs up to'),
       el('div', { class: 'sf-meds', role: 'radiogroup', 'aria-label': 'Runs up to' }, ...[0, 1, 2, 3, 4, 5].map(n => el('button', { class: 'sf-med' + (prefs.upTo === n ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(prefs.upTo === n), onclick: () => { prefs.upTo = n; save(); } }, String(n)))),
       el('div', { class: 'sf-match' }, 'Match ', el('b', {}, f.all ? 'all named items in one roll' : 'any item'), ' ',
-        el('button', { class: 'sf-chip', type: 'button', onclick: () => { f.all = !f.all; save(); }, title: 'With two or more names: any one of them, or all of them in the same roll' }, 'Switch'))), toggleBar);
+        el('button', { class: 'sf-chip', type: 'button', onclick: () => { f.all = !f.all; save(); }, 'aria-description': 'With two or more names: any one of them, or all of them in the same roll' }, 'Switch'))), toggleBar);
 }
 
 // ---------- layer 1: the month ----------
@@ -211,7 +211,7 @@ function sfMonth(m, prefs, now, world, redraw) {
     el('span', { class: 'sf-head-sub' }, 'The Cave\u2019s offers, Spiral by Spiral'),
     el('div', { class: 'cal-months', role: 'tablist', 'aria-label': 'Months' }, el('span', { class: 'cal-month-name' }, SF_MONTHS[mo]),
       ...months.map(d => [el('span', { class: 'cal-dash', 'aria-hidden': 'true' }),
-        el('button', { class: 'cal-tab', type: 'button', role: 'tab', 'aria-selected': String(d === shown), 'aria-label': SF_MONTHS[d.getMonth()], title: SF_MONTHS[d.getMonth()],
+        el('button', { class: 'cal-tab', type: 'button', role: 'tab', 'aria-selected': String(d === shown), 'aria-label': SF_MONTHS[d.getMonth()],
           onclick: () => { sfState.month = d.getFullYear() + '-' + d.getMonth(); redraw(); } }, calendarImg(d === shown ? 'tab-on' : 'tab-off'))]).flat()));
   const legend = el('div', { class: 'pom-sunken sf-legend' },
     el('div', {}, el('span', { class: 'sf-key' }, el('span', { class: 'sf-badge sf-badge-key' }, '3'), 'Spirals with a match'),
@@ -248,8 +248,8 @@ function sfMonth(m, prefs, now, world, redraw) {
     if (!w) continue;
     const isNow = now >= w.from && now < w.to;
     const frame = n => { const id = m.frameByName.get(n), have = m.ownedFamilies.has(m.C.family(id || '', m.nameOf)) && !!id;
-      return el('span', { class: 'sf-item' + (have ? ' have' : ''), title: n + (have ? ' (owned)' : ' (not owned)') }, id ? sfPic(id, 'sf-item-pic') : null, n); };
-    const adapter = n => { const has = m.adapters.has(n); return el('span', { class: 'sf-item' + (has ? ' have' : ''), title: n + ' Incarnon Genesis' + (has ? ' (installed on yours)' : '') }, n); };
+      return el('span', { class: 'sf-item' + (have ? ' have' : ''), 'aria-description': n + (have ? ' (owned)' : ' (not owned)') }, id ? sfPic(id, 'sf-item-pic') : null, n); };
+    const adapter = n => { const has = m.adapters.has(n); return el('span', { class: 'sf-item' + (has ? ' have' : ''), 'aria-description': n + ' Incarnon Genesis' + (has ? ' (installed on yours)' : '') }, n); };
     weeks.push(el('div', { class: 'pom-sunken sf-week' + (isNow ? ' now' : ''), style: 'top:' + (163 + row * 113) + 'px' },
       el('div', {}, el('div', { class: 'sf-week-head' }, 'The Circuit'), el('div', { class: 'sf-items' }, ...(w.normal.length ? w.normal.map(frame) : [el('span', { class: 'sf-unknown' }, 'not known yet')]))),
       el('div', {}, el('div', { class: 'sf-week-head' }, 'Steel Path \u00b7 Incarnon'), el('div', { class: 'sf-items' }, ...(w.hard.length ? w.hard.map(adapter) : [el('span', { class: 'sf-unknown' }, 'not known yet')]))),
@@ -343,7 +343,7 @@ function sfSpiral(m, prefs, now, redraw) {
   };
   const hideTip = () => { tip.classList.remove('on'); scene.classList.remove('hovering'); };
   const arch = (it, w, h) => {
-    const a = el('div', { class: 'sf-arch' + (hits.has(it.name) ? ' hit' : '') + (it.owned ? '' : ' unowned'), tabindex: '0', style: 'width:' + Math.max(w + 40, it.category === 3 ? 160 : 124) + 'px', title: it.name, 'aria-label': it.name + (it.owned ? '' : ', not owned') + (hits.has(it.name) ? ', a match' : '') },
+    const a = el('div', { class: 'sf-arch' + (hits.has(it.name) ? ' hit' : '') + (it.owned ? '' : ' unowned'), tabindex: '0', style: 'width:' + Math.max(w + 40, it.category === 3 ? 160 : 124) + 'px', 'aria-label': it.name + (it.owned ? '' : ', not owned') + (hits.has(it.name) ? ', a match' : '') },
       it.owned ? null : el('span', { class: 'sf-noown' }, 'NOT OWNED'),
       el('div', { class: 'sf-frame', style: 'width:' + w + 'px;height:' + h + 'px' }, el('div', { class: 'sf-arch-pic' }, sfPic(it.path, '') || el('span', { class: 'sf-ini' }, it.name.slice(0, 2)))),
       el('div', { class: 'sf-label' }, it.name),

@@ -56,8 +56,8 @@ function calendarTodoLine(season, code) {
 const CAL_HEX = ['Arthur', 'Eleanor', 'Lettie', 'Amir', 'Aoi', 'Quincy'];
 function calendarPortrait(name, cls) {
   const n = String(name || '');
-  if (CAL_HEX.includes(n)) return el('img', { class: cls || '', src: CAL_IMG + 'hex-' + n.toLowerCase() + '.png', alt: '', title: n });
-  return el('span', { class: (cls || '') + ' cal-initial', title: n, 'aria-hidden': 'true' }, n.charAt(0) || '?');
+  if (CAL_HEX.includes(n)) return el('img', { class: cls || '', src: CAL_IMG + 'hex-' + n.toLowerCase() + '.png', alt: n });
+  return el('span', { class: (cls || '') + ' cal-initial', 'aria-hidden': 'true' }, n.charAt(0) || '?');
 }
 function calendarImg(name, cls, alt) { return el('img', { class: cls || '', src: CAL_IMG + name + '.png', alt: alt || '', decoding: 'async' }); }
 
@@ -247,7 +247,7 @@ function calendarWindow(world, now) {
     el('div', { class: 'cal-deco cal-deco-' + c.season.toLowerCase(), 'aria-hidden': 'true' }),
     el('div', { class: 'cal-months', role: 'tablist', 'aria-label': 'Months' }, el('span', { class: 'cal-month-name' }, month.name),
       ...c.months.map(m => [el('span', { class: 'cal-dash', 'aria-hidden': 'true' }),
-        el('button', { class: 'cal-tab', type: 'button', role: 'tab', 'aria-selected': String(m === month), 'aria-label': m.name, title: m.name,
+        el('button', { class: 'cal-tab', type: 'button', role: 'tab', 'aria-selected': String(m === month), 'aria-label': m.name,
           onclick: () => { calendarState.month = m.month; calendarState.selected = null; redraw(); } }, calendarImg(c.finished ? 'tab-done' : m === month ? 'tab-on' : 'tab-off'))]).flat()),
     el('div', { class: 'cal-next' }, 'Next Season: ', calendarImg('icon-clock'), c.left ? PantheonKairos.span(c.left).replace(/(\d)[\s\u00a0]+([dhm])/g, '$1$2') : '—'   /* the game writes "1d 20h" */));
 
@@ -272,7 +272,7 @@ function calendarWindow(world, now) {
   const title = headOf ? [headOf[0], headOf[1] + (!day.done && !day.current ? ' (Preview)' : '')] : null;
   const showMembers = day && day.kind === 'override';
   const right = [
-    el('button', { class: 'pom-raised cal-overrides', type: 'button', disabled: c.overridesTaken.length ? null : '', title: c.overridesTaken.length ? 'The Hex Overrides you have taken this year' : 'No Hex Override taken yet this year',
+    el('button', { class: 'pom-raised cal-overrides', type: 'button', disabled: c.overridesTaken.length ? null : '', 'aria-description': c.overridesTaken.length ? 'The Hex Overrides you have taken this year' : 'No Hex Override taken yet this year',
       onclick: () => { calendarState.overrides = true; redraw(); } }, calendarImg('icon-overrides-button'), 'OVERRIDES'),
     showMembers ? el('div', { class: 'cal-members' }, ...CAL_HEX.map(m => el('span', { title: m }, calendarPortrait(m), String(c.perMember[m] || 0)))) : null,
     title ? el('div', { class: 'cal-panel-head' }, calendarImg(title[0]), el('span', {}, title[1].toUpperCase())) : null,
@@ -283,7 +283,7 @@ function calendarWindow(world, now) {
   // the taskbar opens it again where it was; the tools open the POM-2 Settings window over it (its background). The other
   // apps in the taskbar are the game's and open nothing here.
   const toggle = closed => { calendarState.closed = closed; redraw(); };
-  const app = (name, x, label, open) => open ? el('button', { class: 'cal-app', type: 'button', style: 'left:' + x + 'px', title: label, 'aria-label': label, onclick: open }, calendarImg('app-' + name))
+  const app = (name, x, label, open) => open ? el('button', { class: 'cal-app', type: 'button', style: 'left:' + x + 'px', 'aria-label': label, onclick: open }, calendarImg('app-' + name))
     : el('span', { class: 'cal-app', style: 'left:' + x + 'px', 'aria-hidden': 'true' }, calendarImg('app-' + name));
   const stage = el('div', { class: 'pom-stage no-names' },   // the game's own words: Pantheon's name links stay out
     el('div', { class: 'pom-desktop', 'aria-hidden': 'true', style: 'background-image:url(' + CAL_IMG + CAL_WALLPAPERS[calendarWallpaper() - 1] + ')' }),

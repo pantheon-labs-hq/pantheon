@@ -320,7 +320,7 @@ function drCard(sp, chosen, t, L, redraw) {
   const sw = (label, on, val) => el('button', { class: 'dr-switch-half' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: () => { s.steel = val; s.tip = null; redraw(); } }, label);
   out.push(ghPos(el('div', { class: 'dr-switch', role: 'group', 'aria-label': 'Normal or Steel Path' }, sw('NORMAL', !s.steel, false), sw('STEEL PATH', s.steel, true)), DR_CARD_X - 100, ry + 245, 563, 44),
     ghPos(drSvg(drEndStar(), 'dr-end-sw'), DR_CARD_X - 128, ry + 243, 48, 48), ghPos(drSvg(drEndStar(), 'dr-end-sw'), DR_CARD_X + 443, ry + 243, 48, 48),
-    ghPos(el('button', { class: 'dr-descend', type: 'button', title: 'Pantheon does not play: DESCEND is the game\'s.', 'aria-disabled': 'true' },
+    ghPos(el('button', { class: 'dr-descend', type: 'button', 'aria-description': 'Pantheon does not play: DESCEND is the game\'s.', 'aria-disabled': 'true' },
       drSvg(drJetSvg(), 'dr-jet dr-jet-l'), drSvg(drJetSvg(), 'dr-jet dr-jet-r'), drSvg(drEndStar(), 'dr-end dr-end-l'), drSvg(drEndStar(), 'dr-end dr-end-r'), 'DESCEND'), DR_CARD_X - 20, ry + 315, 403, 60),
     ghPos(el('div', { class: 'dr-reset', title: (s.steel ? 'Steel Path' : 'Normal') + ': enemies ' + t.levels + '. ' + (t.claimed ? 'Claimed this week up to Infernum ' + t.claimed + '.' : 'Nothing claimed this week.')
       + (t.boons.length ? ' Boons picked: ' + t.boons.map(b => b.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).join(', ') + '.' : '') }, 'REWARDS RESET IN: ', el('span', { class: 'dr-clock', 'aria-hidden': 'true' }), t.to ? drLeft(t.to - Date.now()) : '—'), DR_CARD_X - 40, ry + 400, 443),
@@ -494,7 +494,7 @@ function drPerita(stage, redraw) {
   stage.append(ghPos(el('div', { class: 'dr-focus-head' }, 'FOCUS SCHOOL'), 660, 742, 600),
     ghPos(drSvg('<svg viewBox="0 0 1060 120" width="1060" height="120"><path d="M70 4 H990 L1030 60 L990 116 H70 L30 60 Z" fill="rgba(14,22,38,.88)" stroke="#d8b46a" stroke-width="2"/><g fill="none" stroke="#d8b46a" stroke-width="1.6"><path d="M0 60 H30 M1030 60 H1060"/></g><path d="M4 60 l8 -7 8 7 -8 7z M1040 60 l8 -7 8 7 -8 7z" fill="#d8b46a"/></svg>', 'dr-focus-frame'), 450, 774, 1060, 120),
     ghPos(bar, 560, 774, 800, 120),
-    ghPos(el('button', { class: 'dr-steel' + (steel ? ' dr-on' : ''), type: 'button', 'aria-pressed': String(steel), 'aria-label': 'The Steel Path', title: 'The Steel Path: enemies +100 levels, 250% health and shields, more resources and mods drop.', onclick: () => { refractoryState.steel = !refractoryState.steel; redraw(); } },
+    ghPos(el('button', { class: 'dr-steel' + (steel ? ' dr-on' : ''), type: 'button', 'aria-pressed': String(steel), 'aria-label': 'The Steel Path', 'aria-description': 'The Steel Path: enemies +100 levels, 250% health and shields, more resources and mods drop.', onclick: () => { refractoryState.steel = !refractoryState.steel; redraw(); } },
       el('span', { class: 'dr-steel-chev', 'aria-hidden': 'true' })), 1778, 512, 44, 106),
     ghPos(el('span', { class: 'dr-btn dr-btn-flat', 'aria-hidden': 'true' }, 'THE GUILTY ', el('i', { class: 'dr-box' })), 1540, 985, 196, 40),
     // (s59) Not the game's: Pantheon's own page of every Recall run (drRecords).

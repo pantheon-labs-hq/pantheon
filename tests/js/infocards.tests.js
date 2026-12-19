@@ -277,6 +277,12 @@
       const sameNone = !over(same);
       const icon = add('button', { title: 'Notifications', 'aria-label': 'Notifications' }, '');
       const iconKept = over(icon); infoCard.hide();
+      // (round 2, "There's still too many hover info boxes") a picture beside its own name has none; one alone keeps it
+      const row = add('div', {}), pic = add('span', { role: 'img', title: 'Made-up Rifle' }, '', row);
+      add('span', {}, 'Made-up Rifle', row);
+      const grid = add('div', {}), lone = add('span', { role: 'img', title: 'Made-up Pistol' }, '', add('div', {}, '', grid));
+      add('b', {}, '3', grid);
+      const picNone = !over(pic) && pic.getAttribute('aria-label') === 'Made-up Rifle', loneKept = over(lone); infoCard.hide();
       const tasks = add('div', { id: 'deskTasks' }), task = add('button', { title: 'Hephaestus' }, 'H', tasks);
       const side = document.getElementById('sideMenu') || add('aside', { id: 'sideMenu', hidden: '' });
       const item = add('button', { title: 'Hephaestus (Greek). The smith of the gods.' }, 'Build', side);
@@ -286,7 +292,7 @@
       const menuNone = !over(under);
       menu.remove();
       const afterMenu = over(under);
-      return waits && shown && pressed && passedNone && sameNone && iconKept && barNone && menuNone && afterMenu && PANTHEON_TIP_DELAY >= 500;
+      return waits && shown && pressed && passedNone && sameNone && iconKept && picNone && loneKept && barNone && menuNone && afterMenu && PANTHEON_TIP_DELAY >= 500;
     } finally { infoCard.hide(); made.forEach(n => n.remove()); }
   });
 })(window.PantheonTest);

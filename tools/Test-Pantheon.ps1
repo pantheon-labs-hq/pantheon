@@ -744,7 +744,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $plainWorld -match 'position: absolute' -and $plainWorld -match 'top: 100%' -and
             $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%' -and $plainName -match 'display: none' -and
             $deskJs.Contains("move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'))") -and
-            $deskJs.Contains("title: 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
+            $deskJs.Contains("'aria-description': 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
             -not $tabsJs.Contains("title: inList") -and $tabsJs.Contains("'aria-label': label + '. Open the list',") -and $tabsJs.Contains("class: 'world-name'") -and
             $icon.Status -eq 200 -and $cssText.Contains('url(/img/world/world-nav.svg)') -and
             $iconSrc.files.'world-nav.svg'.sha256 -eq $iconHash -and $iconSrc.files.'world-nav.svg'.source -match 'Drawn for Pantheon'

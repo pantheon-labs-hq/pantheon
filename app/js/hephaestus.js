@@ -1601,7 +1601,7 @@ function renderHephaestus() {
       rows.push(el('tr', {},
         // (s57) A Sentinel, MOA or Hound weapon's build opens on the Companion tab, on a companion that can carry it.
         el('td', {}, (w && w.productCategory === 'SentinelWeapons' && typeof companionBench !== 'undefined')
-          ? el('button', { class: 'btn btn-quiet', type: 'button', title: 'Open this weapon build on the Companion tab, on a companion that can carry it', onclick: () => { if (companionBench.openWeaponBuild(b)) { forgeOpenTab = 'companion'; redrawForge(); } } }, b.name)
+          ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'Open this weapon build on the Companion tab, on a companion that can carry it', onclick: () => { if (companionBench.openWeaponBuild(b)) { forgeOpenTab = 'companion'; redrawForge(); } } }, b.name)
           : el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { forgeFromSaved(b); forgeOpenTab = 'build'; redrawForge(); } }, b.name)),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, w ? w.name : 'Unknown weapon (not in this game data)'),
@@ -1905,7 +1905,7 @@ function renderHephaestus() {
       const two = el('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Jade: two auras' });
       two.checked = !!forge.twoAuras;
       two.addEventListener('change', () => { forge.twoAuras = two.checked; if (!two.checked && forgeSlotOpen === 'frameaura2') forgeSlotOpen = null; drawSlots(); recompute(); });
-      jade = el('label', { class: 'sec-toggle sec-sub', title: 'Jade carries two auras. On: a second aura slot.' }, two, el('span', {}, 'Jade: two auras'));
+      jade = el('label', { class: 'sec-toggle sec-sub', 'aria-description': 'Jade carries two auras. On: a second aura slot.' }, two, el('span', {}, 'Jade: two auras'));
     }
     for (let i = 0; i < 2 && frameOn; i++) {
       const fa = forge.frameArcanes[i], a = fa && idx.arcaneById.get(fa.id);
@@ -2021,7 +2021,7 @@ function renderHephaestus() {
     const builds = (owned && owned.builds) || [];
     const tabs = el('div', { class: 'bench-tabs', role: 'group', 'aria-label': 'Your equipped configs of this weapon' },
       ...(builds.length ? builds.map(cfg => el('button', { class: 'bench-tab', type: 'button', 'aria-pressed': String(forge.configTab === cfg.config),
-        title: 'Open the build you have on config ' + CONFIG_LETTERS[cfg.config] + ' in the game (' + cfg.mods.filter(Boolean).length + ' mods).', onclick: () => {
+        'aria-description': 'Open the build you have on config ' + CONFIG_LETTERS[cfg.config] + ' in the game (' + cfg.mods.filter(Boolean).length + ' mods).', onclick: () => {
           const notes = forgeFromEquipped(idx, w, owned, cfg);
           redrawForge();
           if (notes.length) setTimeout(() => { const m = document.getElementById('forgeLoadMsg'); if (m) m.textContent = 'Left out: ' + notes.join('; ') + '.'; }, 0);
@@ -2031,7 +2031,7 @@ function renderHephaestus() {
     const kindOf = melee ? 'melee' : w.productCategory === 'Pistols' ? 'secondary' : 'primary';
     const title = el('div', { class: 'bench-title' }, el('span', { class: 'bench-name' }, 'UPGRADES / ' + w.name.toUpperCase(), el('span', { class: 'bench-rank-tag', title: owned ? 'Its rank, from your arsenal.' : 'Not yours: taken at rank 30.' }, '[' + (owned ? owned.rank : 30) + ']')), clearSelection('heph-weapon'), owned ? fittingsStrip(owned, kindOf, { incarnon: forgeIncarnonAdapter(w) }) : null,
       // Far right: name, describe and save this build (the box opens under this line).
-      el('button', { class: 'btn btn-secondary bench-save-btn', id: 'forgeSaveBtn', type: 'button', 'aria-expanded': String(forgeSaveOpen), title: 'Name this build, describe it and save it. Saved builds are on the "Saved builds" tab.',
+      el('button', { class: 'btn btn-secondary bench-save-btn', id: 'forgeSaveBtn', type: 'button', 'aria-expanded': String(forgeSaveOpen), 'aria-description': 'Name this build, describe it and save it. Saved builds are on the "Saved builds" tab.',
         onclick: () => { forgeSaveOpen = !forgeSaveOpen; drawSlots(); if (forgeSaveOpen) nameBox.focus(); } }, forge.buildId ? 'Saved build: rename, describe' : 'Save build: name, describe'));
     // Your configs are centred over the mod grid, and stay there however many there are.
     const center = el('div', { class: 'bench-center' }, tabs, benchCap, forgeTraitBox(w), grid);
@@ -2054,7 +2054,7 @@ function renderHephaestus() {
     const saved = savedSlotPolarities(w.uniqueName);
     const same = saved && saved.mods.join() === forge.polarities.mods.slice(0, FORGE_SLOTS).map(p => p || '').join() && (saved.exilus || '') === (forge.polarities.exilus || '') && (saved.stance || '') === (forge.polarities.stance || '');
     const polMsg = el('span', { class: 'dim', role: 'status' });
-    const remember = el('button', { class: 'btn btn-secondary', type: 'button', title: 'Keep these slot polarities for ' + w.name + ' in this browser. Hephaestus starts from them, and the build planner counts capacity and Forma with them.', onclick: () => {
+    const remember = el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Keep these slot polarities for ' + w.name + ' in this browser. Hephaestus starts from them, and the build planner counts capacity and Forma with them.', onclick: () => {
       if (!saveSlotPolarities(w.uniqueName, forge.polarities)) { polMsg.textContent = 'Could not save (this browser keeps no site data).'; return; }
       forge.polaritiesFrom = 'saved'; drawSlots();
     } }, saved ? 'Remember these instead' : 'Remember these slot polarities');
@@ -2283,8 +2283,8 @@ function renderHephaestus() {
   const aimingTick = tick('Aiming', 'aiming', 'Counts mod effects that need you to be aiming ("when Aiming").');
   const weakTick = tick('Count effects from weak point hits', 'weakPoint', 'Counts mod effects triggered by a weak point hit or headshot (Argon Scope, Galvanized Scope). With on-kill stacks, also the ones a weak point kill builds.');
   const otherTick = tick('Count other triggered effects', 'triggered', 'Counts every other triggered mod effect as up: after a reload, an ability cast, on equip, during a wall latch, while invisible, the first shot of a magazine spread over the magazine.');
-  const weakShare = el('input', { class: 'field field-small', type: 'number', min: '0', max: '100', value: String(forge.conditions.weakPointShare || 0), 'aria-label': 'Weak point hits, percent', title: 'How many of your hits land on a weak point, in percent. 0 leaves weak points out. Guns only.' });
-  const weakMult = el('input', { class: 'field field-small', type: 'number', min: '1', max: '10', step: '0.5', value: String(forge.conditions.weakPointMultiplier || 3), 'aria-label': 'Weak point multiplier', title: 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' });
+  const weakShare = el('input', { class: 'field field-small', type: 'number', min: '0', max: '100', value: String(forge.conditions.weakPointShare || 0), 'aria-label': 'Weak point hits, percent', 'aria-description': 'How many of your hits land on a weak point, in percent. 0 leaves weak points out. Guns only.' });
+  const weakMult = el('input', { class: 'field field-small', type: 'number', min: '1', max: '10', step: '0.5', value: String(forge.conditions.weakPointMultiplier || 3), 'aria-label': 'Weak point multiplier', 'aria-description': 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' });
   const weakHead = el('input', { type: 'checkbox', 'aria-label': 'The weak point is a head' }); weakHead.checked = forge.conditions.weakPointHead !== false;
   const condUpdate = () => { forge.conditions = { galvanizedStacks: Number(stacks.value) || 0, statusTypes: Number(statusTypes.value) || 0, arcaneStacks: Number(arcaneStacks.value) || 0, comboMultiplier: Number(comboBox.value) || 1, setPieces: forge.conditions.setPieces || {},
     aiming: aimingTick.box.checked, weakPoint: weakTick.box.checked, triggered: otherTick.box.checked,
@@ -2404,11 +2404,11 @@ function renderHephaestus() {
     frameCfg.addEventListener('change', () => { kataFrameConfig = Number(frameCfg.value) || 0; drawKata(w, build, mode); });
     const frameNote = el('span', { class: 'dim' }, !kataFrame ? '' : !frameRec.configs.length && !frameRec.frameShards.length ? 'Not in your account: only its name is recorded.'
       : 'Recorded with the check: ' + [frameRec.frameAura ? 'aura ' + frameRec.frameAura : 'no aura', frameRec.frameArcanes.length ? 'arcanes ' + frameRec.frameArcanes.join(' and ') : 'no arcanes', frameRec.frameShards.length ? frameRec.frameShards.length + ' Archon shards' : 'no shards'].join('; ') + '.');
-    const frameRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'Saved with the check, so the same conditions can be set up again. The arsenal counts the equipped Warframe\'s passive. Its config\'s aura and arcanes and its Archon shards are recorded from your account; they are not counted in the numbers.' }, 'Warframe equipped'), frameList, frameBox, frameCfg, frameNote);
+    const frameRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'Saved with the check, so the same conditions can be set up again. The arsenal counts the equipped Warframe\'s passive. Its config\'s aura and arcanes and its Archon shards are recorded from your account; they are not counted in the numbers.' }, 'Warframe equipped'), frameList, frameBox, frameCfg, frameNote);
     // What the arsenal should show for the Warframe itself with this config (plan 20 step 2a), to check by eye.
     const frameStatsRow = kataFrame && frameRec.frameStats ? el('p', { class: 'dim', title: 'Rank 30. Mods and arcanes from Digital Extremes\' own text, Azure Archon shards and a running utility invigoration added. Bonuses that need something to happen (on kill, when hit) are left out, as in the arsenal.' },
       kataFrame + ' in the arsenal with this config: ' + frameStatsLine(frameRec.frameStats.stats) + '.') : '';
-    const rerunBtn = el('button', { class: 'btn btn-secondary', type: 'button', title: 'Works out every saved check that kept its build with today\'s calculation and says which numbers changed. Nothing is saved.', onclick: () => {
+    const rerunBtn = el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Works out every saved check that kept its build with today\'s calculation and says which numbers changed. Nothing is saved.', onclick: () => {
       const all = forgeRerunChecks(idx);
       const able = all.filter(x => x.result), count = v => able.filter(x => x.result.verdict === v).length;
       const lines = [able.length + ' of ' + all.length + ' saved checks worked out again: ' + count('ok') + ' match as before, ' + count('broken') + ' broken, ' + count('fixed') + ' fixed, ' + count('off') + ' still off.'];
@@ -2424,7 +2424,7 @@ function renderHephaestus() {
     const mine = all.filter(c => c.weapon === w.uniqueName);
     const verdict = c => { const off = c.rows.filter(x => !(PantheonWeapon.kataCompare(x.expected, x.typed) || {}).match); return off.length ? off.length + ' off (' + off.map(x => (KATA_LABELS[x.key] || x.key) + ' ' + fmt((x.typed - x.expected) / (x.expected || 1) * 100, 1) + '%').join(', ') + ')' : 'all ' + c.rows.length + ' match'; };
     const offTotal = all.filter(c => c.rows.some(x => !(PantheonWeapon.kataCompare(x.expected, x.typed) || {}).match)).length;
-    const past = mine.length ? el('ul', {}, ...mine.slice(0, 10).map(c => el('li', { title: c.recipe ? 'To take it again: ' + c.recipe : '' }, formatLocal(c.at) + ' · ' + c.label + ' · ' + verdict(c) + ' ',
+    const past = mine.length ? el('ul', {}, ...mine.slice(0, 10).map(c => el('li', { 'aria-description': c.recipe ? 'To take it again: ' + c.recipe : '' }, formatLocal(c.at) + ' · ' + c.label + ' · ' + verdict(c) + ' ',
       el('span', { class: 'dim' }, (c.tags && c.tags.length ? c.tags.join(', ') : 'no build kept') + ' '),
       el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Delete check from ' + formatLocal(c.at), onclick: async () => { try { await postJson('/api/checks/delete', { id: c.id }); } catch (e) { return; } await loadForgeChecks(); drawKata(w, build, mode); } }, 'Delete'))))
       : el('p', { class: 'dim' }, 'No saved checks for this weapon yet.');
@@ -2480,7 +2480,7 @@ function renderHephaestus() {
       el('p', { class: 'dim' }, 'The enemies the game loaded in the Simulacrum, from its log. Pick one to check against it.'),
       el('div', { class: 'row-actions' }, ...hitSim.list.map(e => e.known
         ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-pressed': String(forge.target.name === e.key), onclick: () => { targetBox.value = e.key; targetUpdate(); } }, e.name + (e.faction ? ' (' + e.faction + ')' : ''))
-        : el('span', { class: 'dim', title: e.path }, e.name + ' (not in the wiki\'s enemy table)'))));
+        : el('span', { class: 'dim', 'aria-description': e.path }, e.name + ' (not in the wiki\'s enemy table)'))));
   }
   function drawHits(w, r) {
     const enemy = wiki && wiki.enemies && wiki.enemies[forge.target.name];
@@ -2862,19 +2862,19 @@ function renderHephaestus() {
   // Target and conditions (plain pages, s37): what most players set is shown; the rest is under "Advanced settings",
   // kept open across redraws. Every box keeps its default and its tooltip.
   buildTab.push(el('section', { class: 'section' }, el('h2', {}, 'Target and conditions'),
-    enemyList, el('div', { class: 'row-actions' }, targetBox, el('span', { class: 'dim', title: 'The level the game shows over the enemy. In a Steel Path mission that is 100 above the star chart\'s number.' }, 'Level'), level, el('label', { class: 'dim', title: 'Steel Path: the enemy has 2.5 times the health and shields. The level stays the one you set.' }, sp, ' Steel Path'), strip),
+    enemyList, el('div', { class: 'row-actions' }, targetBox, el('span', { class: 'dim', 'aria-description': 'The level the game shows over the enemy. In a Steel Path mission that is 100 above the star chart\'s number.' }, 'Level'), level, el('label', { class: 'dim', 'aria-description': 'Steel Path: the enemy has 2.5 times the health and shields. The level stays the one you set.' }, sp, ' Steel Path'), strip),
     el('div', { class: 'row-actions' }, aimingTick.node,
-      el('span', { class: 'dim', title: 'Weak points, for guns: the share of your hits that land on one. It changes the damage per second and the fight, not the damage per shot. A share above 0 also counts effects triggered by a weak point hit.' }, 'Headshots / weak point hits %'), weakShare,
-      el('span', { class: 'dim', title: 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (x13 Venka Prime). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.' }, 'Combo (melee)'), comboBox,
-      el('span', { class: 'dim', title: 'A Warframe passive that fits this weapon. One that is always on (Excalibur with swords, Mesa with sidearms, Kullervo with melee, Saryn) is part of the arsenal\'s numbers. One that needs something to be true in a mission (Zephyr in the air, Yareli moving, Nyx with confused enemies) is counted only when you say so, and never in the Kata numbers.' }, 'Warframe'), framePick, frameActive, frameAmount, frameAmountNote),
+      el('span', { class: 'dim', 'aria-description': 'Weak points, for guns: the share of your hits that land on one. It changes the damage per second and the fight, not the damage per shot. A share above 0 also counts effects triggered by a weak point hit.' }, 'Headshots / weak point hits %'), weakShare,
+      el('span', { class: 'dim', 'aria-description': 'Melee only: x2 after 20 hits, +1 per 20 more, x12 at 220 (x13 Venka Prime). It multiplies heavy attacks and drives Blood Rush and Weeping Wounds; it does not multiply normal hits.' }, 'Combo (melee)'), comboBox,
+      el('span', { class: 'dim', 'aria-description': 'A Warframe passive that fits this weapon. One that is always on (Excalibur with swords, Mesa with sidearms, Kullervo with melee, Saryn) is part of the arsenal\'s numbers. One that needs something to be true in a mission (Zephyr in the air, Yareli moving, Nyx with confused enemies) is counted only when you say so, and never in the Kata numbers.' }, 'Warframe'), framePick, frameActive, frameAmount, frameAmountNote),
     forgeDetails('advanced', 'Advanced settings',
       el('p', { class: 'dim' }, 'Most builds never need these. Hover a label for what it does.'),
-      el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'Stacks built by kills (Galvanized mods and the like) that you assume are up.' }, 'Kill stacks up'), stacks,
-        el('span', { class: 'dim', title: 'How many different status effects are on the enemy (Condition Overload, Galvanized Aptitude and the like).' }, 'Status effects on the enemy'), statusTypes,
-        el('span', { class: 'dim', title: 'How many stacks of the arcane\'s effect you assume are up (1 = active for arcanes that do not stack). 0 leaves the arcane\'s triggered effect out. Picking an arcane sets it to the most.' }, 'Arcane stacks up'), arcaneStacks),
+      el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'Stacks built by kills (Galvanized mods and the like) that you assume are up.' }, 'Kill stacks up'), stacks,
+        el('span', { class: 'dim', 'aria-description': 'How many different status effects are on the enemy (Condition Overload, Galvanized Aptitude and the like).' }, 'Status effects on the enemy'), statusTypes,
+        el('span', { class: 'dim', 'aria-description': 'How many stacks of the arcane\'s effect you assume are up (1 = active for arcanes that do not stack). 0 leaves the arcane\'s triggered effect out. Picking an arcane sets it to the most.' }, 'Arcane stacks up'), arcaneStacks),
       el('div', { class: 'row-actions' }, weakTick.node, otherTick.node),
-      el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' }, 'Weak point multiplier ×'), weakMult,
-        el('label', { class: 'dim', title: 'A head: critical hits count double and Weak Point Damage counts 1.5 times. Untick for a weak point that is not a head.' }, weakHead, ' the weak point is a head')))));
+      el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'The weak point\'s own multiplier: 3 on a usual humanoid head; some weak points are 1.5 or 1.' }, 'Weak point multiplier ×'), weakMult,
+        el('label', { class: 'dim', 'aria-description': 'A head: critical hits count double and Weak Point Damage counts 1.5 times. Untick for a weak point that is not a head.' }, weakHead, ' the weak point is a head')))));
   const damageTab = [results];
   // (s54, the owner's pick of 2026-11-30) The weapon stays in view. The page's own tabs say what is being built. A
   // picked weapon's six views (its mods, its damage, its grade and cost, the two checks against the game, its patch

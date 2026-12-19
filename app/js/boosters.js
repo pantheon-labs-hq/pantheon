@@ -135,7 +135,7 @@ function boosterDraw() {
     ? [el('span', { class: 'booster-cycle', 'aria-hidden': 'true' }, ...layers.map((m, i) => el('span', { class: 'booster-layer' + (i === boosterState.cycleAt % layers.length ? ' on' : '') }, m)))]
     : layers.length ? layers : [el('span', { class: 'booster-mark booster-mark-s booster-k-none', 'aria-hidden': 'true' }, '2×')];
   if (s.count) face.push(el('span', { class: 'booster-count', 'aria-hidden': 'true' }, String(s.count)));
-  const button = el('button', { class: 'booster-button', type: 'button', id: 'boosterButton', 'aria-expanded': String(boosterState.pinned), 'aria-controls': 'boosterPanel', 'aria-label': s.text + claimText + '. Open the boosters list', title: s.text + claimText,
+  const button = el('button', { class: 'booster-button', type: 'button', id: 'boosterButton', 'aria-expanded': String(boosterState.pinned), 'aria-controls': 'boosterPanel', 'aria-label': s.text + claimText + '. Open the boosters list',
     onclick: () => { boosterState.pinned = !boosterState.pinned; boosterDraw(); boosterSawClaims(); const b = document.getElementById('boosterButton'); if (b) b.focus(); } }, ...face, pip);
   spot.replaceChildren(button, boosterPanel(rows, claims));
   boosterCycle(layers.length);

@@ -136,7 +136,6 @@ function tourMuteDraw() {
   n.mute.replaceChildren(muted ? '\u{1F507}' : '\u{1F50A}');
   n.mute.setAttribute('aria-pressed', String(muted));
   n.mute.setAttribute('aria-label', muted ? 'Turn the guide\'s voice on' : 'Mute the guide\'s voice');
-  n.mute.title = muted ? 'The guide is muted. Click to hear him again.' : 'Mute the guide\'s voice';
 }
 
 function tourDraw(stop, index, info) {
@@ -365,7 +364,6 @@ function tourOfferMuteDraw(button) {
   const muted = PantheonTour.isMuted(tourStore());
   button.replaceChildren(muted ? '\u{1F507} Voice off' : '\u{1F50A} Voice on');
   button.setAttribute('aria-pressed', String(muted));
-  button.title = muted ? 'The tour will show its words without speaking. Click to hear it.' : 'The tour speaks aloud. Click to mute it.';
 }
 // The offer sits beside the assistant's mark, and steps aside while the assistant's panel is open (tour.css). Left
 // unanswered it comes back on the next starts, three times in all (bug hunt 3, BH3-017).
@@ -383,7 +381,7 @@ function tourOffer() {
       el('div', { class: 'tour-buttons' },
         mute,
         el('button', { class: 'btn btn-main', type: 'button', onclick: () => answer(true) }, 'Take the tour'),
-        el('button', { class: 'btn btn-quiet', type: 'button', title: 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
+        el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'It is not offered again. The tour stays at the bottom of the Start menu.', onclick: () => answer(false) }, 'No thanks'))),
     el('div', { class: 'tour-mark tour-mark-rest', 'aria-hidden': 'true' }, '\u25c8'));
   document.body.append(offer);
 }
