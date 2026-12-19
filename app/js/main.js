@@ -1234,7 +1234,9 @@ const LAZY_FILES = new Set(['Drops', 'DeDrops']);
 const DATA_NEEDS = {
   drops: ['ganesha', 'kairos', 'seshat', 'omoikane', 'mimir', 'huginn', 'lachesis', 'heimdall'],
   audit: ['lachesis', 'huginn'],
-  history: ['muninn', 'janus', 'heimdall']
+  // (bug hunt 4) Kairos (its Helminth tab: infusions from before the infusion log) and Seshat (the purchases checked
+  // against the inventory) read the history too; opened first, they went without it.
+  history: ['muninn', 'janus', 'heimdall', 'kairos', 'seshat']
 };
 const lazyLoads = {};
 function lazyLoad(name, stamp, read) {

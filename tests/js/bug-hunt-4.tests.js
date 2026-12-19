@@ -158,4 +158,22 @@
     if (src.indexOf("sw('liveOverlay', 'Alerts over the game'") < 0 || src.indexOf("sw('liveScreen', 'Read the game\\'s screen'") < 0) throw new Error('the switches it names are not called that');
     return true;
   });
+
+  // The lazy data's page lists (main.js is not loaded on this page): DATA_NEEDS read from the source.
+  const dataNeedsOf = () => { const src = read('/js/main.js'), at = src.indexOf('const DATA_NEEDS = {'); return new Function('return ' + src.slice(at + 'const DATA_NEEDS = '.length, src.indexOf('\n};', at) + 2))(); };
+
+  // BH4-07. Kairos's Helminth tab (infusions older than the infusion log) and Seshat's purchases (checked against the
+  // inventory) read the account history, but only Muninn, Janus and Heimdall asked for it: opened first, they went
+  // without (older infusions missing, no purchase checked).
+  T('every page that reads the account history asks for it', () => {
+    const needs = dataNeedsOf().history, problems = [];
+    for (const page of ['muninn', 'janus', 'heimdall', 'kairos', 'seshat']) if (needs.indexOf(page) < 0) problems.push(page);
+    // The readers: the Helminth panel (Kairos) and the purchases (Seshat) read accountHistory.
+    const src = read('/js/main.js');
+    const fn = name => { const at = src.indexOf('function ' + name + '('); return src.slice(at, src.indexOf('\nfunction ', at + 10)); };
+    if (fn('helminthPanel').indexOf('accountHistory') < 0 || fn('pricedPurchases').indexOf('accountHistory') < 0) problems.push('(the readers moved: look again at who reads accountHistory)');
+    if (read('/js/kairos.js').indexOf('helminthPanel(') < 0 || read('/js/seshat.js').indexOf('pricedPurchases(') < 0) problems.push('(Kairos or Seshat no longer draws them)');
+    if (problems.length) throw new Error('not asking for the history: ' + problems.join(', '));
+    return true;
+  });
 })(window.PantheonTest);
