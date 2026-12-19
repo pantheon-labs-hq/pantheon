@@ -97,6 +97,8 @@ html[data-theme="wash"] {
 }
 html[data-theme="wash"] .fx .paper { position: absolute; inset: 0; opacity: .35; background-image: radial-gradient(rgba(120, 100, 80, .18) .7px, transparent .7px); background-size: 4px 4px; }
 html[data-theme="wash"] .mote { --mote-o: .25; width: 6px; height: 6px; filter: blur(1px); }
+/* (2026-12-19, display audit) The desktop's icon names on the pale paper: a light halo, not the dark themes' shadow. */
+html[data-theme="wash"] .desk-icon-name, html[data-theme="wash"] .desk-icon-job { text-shadow: 0 0 3px rgba(255, 255, 255, .9), 0 1px 1px rgba(255, 255, 255, .9); }
 
 /* Quiet — the plain M0 look, for anyone who wants no decoration */
 html[data-theme="quiet"] {
@@ -127,15 +129,17 @@ html[data-theme="y1999"] {
   --radius: 2px; --tab-radius: 2px;
   --font: Tahoma, "Segoe UI", sans-serif; --display: "Lucida Console", "Courier New", monospace;
 }
+/* (2026-12-19, display audit) Title bars dark enough for their white words (5.5 and 4.9 : 1), and the icon names on a dark
+   backing as the old desktops had, so they read over the pale sky. */
 html[data-theme="y1999"] body { background-attachment: fixed; }
 html[data-theme="y1999"] .desk-win { border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; box-shadow: 1px 1px 0 #2a2a26; background: #ecece4; }
-html[data-theme="y1999"] .desk-title { background: #8c8c5a; color: #ffffff; border-bottom: 0; font-family: var(--display); }
-html[data-theme="y1999"] .desk-front .desk-title { background: #6f9a80; box-shadow: none; }
+html[data-theme="y1999"] .desk-title { background: #6b6b44; color: #ffffff; border-bottom: 0; font-family: var(--display); }
+html[data-theme="y1999"] .desk-front .desk-title { background: #4f7a60; box-shadow: none; }
 html[data-theme="y1999"] .desk-wbtn { background: #d8d8d0; color: #1b2a1e; border: 1px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; }
 html[data-theme="y1999"] .taskbar { background: #cfe6d6; border-top: 2px solid #ffffff; box-shadow: 0 -1px 0 #8a9c90; backdrop-filter: none; }
 html[data-theme="y1999"] .desk-start { background: #d8d8d0; color: #1b2a1e; border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; font-family: var(--display); }
 html[data-theme="y1999"] .desk-task-front { background: #b9d6c3; border-color: #6f6f68 #ffffff #ffffff #6f6f68; }
-html[data-theme="y1999"] .desk-icon-name, html[data-theme="y1999"] .desk-icon-job { color: #ffffff; text-shadow: 1px 1px 0 #1b2a1e; }
+html[data-theme="y1999"] .desk-icon-name, html[data-theme="y1999"] .desk-icon-job { color: #ffffff; text-shadow: 1px 1px 0 #1b2a1e; background: rgba(20, 40, 28, .65); padding: 0 3px; }
 html[data-theme="y1999"] .desk-mono { background: #ecece4; color: #2b6582; border-radius: 0; border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; }
 html[data-theme="y1999"] .desk-pop, html[data-theme="y1999"] .side-menu { border: 2px solid; border-color: #ffffff #6f6f68 #6f6f68 #ffffff; border-radius: 0; }
 html[data-theme="y1999"] .button[aria-pressed="true"] { background: #cfcfc6; border-color: #6f6f68 #ffffff #ffffff #6f6f68; font-weight: 700; }

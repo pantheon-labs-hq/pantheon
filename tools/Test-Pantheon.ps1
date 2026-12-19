@@ -12052,6 +12052,15 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         if ($daLow.Count) { Write-Host ('      under 4.5 : 1: ' + ($daLow -join '; ')) }
         $daSeen -ge 8 -and $daLow.Count -eq 0
     }
+    # (2026-12-19, display audit 2) The desktop's own words on the light themes: 1999's title bars dark enough for
+    # their white words and its icon names on a dark backing; Watercolour's icon names with a light halo.
+    Test-Check 'display audit 10: on the desktop the 1999 title bars and icon names, and Watercolour''s icon names, read on their backgrounds' {
+        $daThemes = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\themes.css'))
+        $daThemes.Contains('html[data-theme="y1999"] .desk-title { background: #6b6b44; color: #ffffff;') -and
+        $daThemes.Contains('html[data-theme="y1999"] .desk-front .desk-title { background: #4f7a60;') -and
+        $daThemes -match 'html\[data-theme="y1999"\] \.desk-icon-name, html\[data-theme="y1999"\] \.desk-icon-job \{[^}]*background: rgba\(20, 40, 28, \.65\)' -and
+        $daThemes -match 'html\[data-theme="wash"\] \.desk-icon-name, html\[data-theme="wash"\] \.desk-icon-job \{ text-shadow: 0 0 3px rgba\(255, 255, 255'
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
