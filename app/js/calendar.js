@@ -226,7 +226,13 @@ function calendarSettings(redraw) {
 function calendarFit(box) {
   const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth, null, () => { if (box.isConnected) calendarFit(box); }) : box.clientWidth;
   const stage = box ? box.querySelector('.pom-stage') : null;
-  if (stage && room > 0) { const z = Math.min(1, room / 1440); stage.style.setProperty('--pom-zoom', String(z)); box.style.height = Math.round(1080 * z) + 'px'; }
+  if (stage && room > 0) {
+    // (2026-12-19, display audit) never smaller than the floor (PantheonStageFit.FLOOR): below it the box scrolls sideways
+    const F = typeof PantheonStageFit !== 'undefined' && PantheonStageFit.zoom ? PantheonStageFit.zoom(room, 1440, PantheonStageFit.FLOOR.pom) : { zoom: Math.min(1, room / 1440), scroll: false };
+    stage.style.setProperty('--pom-zoom', String(F.zoom));
+    box.classList.toggle('stage-scroll', F.scroll);
+    box.style.height = Math.round(1080 * F.zoom) + (F.scroll ? Math.max(0, box.offsetHeight - box.clientHeight) : 0) + 'px';
+  }
 }
 // (bug hunt 4) A stage taken off the page is no longer watched (as ghFitWatch, app/js/game-helminth.js).
 const calendarFitSeen = new WeakSet();

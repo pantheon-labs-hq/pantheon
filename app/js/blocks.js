@@ -87,7 +87,11 @@
     const n = Array.isArray(item.levelStats) && item.levelStats.length ? item.levelStats.length - 1 : (Number(item.fusionLimit) || 0);
     return Math.max(0, Math.min(10, n));
   }
-  const clean = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\s*\r?\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  // DE's text as words: its colour tags (<DT_FIRE_COLOR>) taken out, and a number it fills in only in the game
+  // (|ARMOUR|, |STACKS|, |PERCENT|: Health Conversion's and Phoenix Spirit's lines) shown as "?" rather than raw
+  // (2026-12-19, display audit).
+  const deText = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\|[A-Za-z][A-Za-z0-9_]*\|/g, '?').replace(/\s*\r?\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = deText;
   // What a mod or arcane says at a rank: DE's own lines for that rank, else its description.
   function statLines(item, rank) {
     if (!item) return [];
@@ -305,7 +309,7 @@
     return false;
   }
 
-  const api = { RARITY_LOOK, OWN_BACKGROUND, HEADERS, FULL_LOOKS, FRAME_LABEL, SHARD_ID, SHARD_GIVES, shardGives, TAB_KEY, modLook, maxRank, statLines, modCardModel, setBonus, arcaneModel, shardId, shardHaloId, shardName, FACTION_EMBLEM, factionEmblem, factionEmblemId, syndicateEmblemId, SYNDICATE_NAMES,
+  const api = { RARITY_LOOK, OWN_BACKGROUND, HEADERS, FULL_LOOKS, FRAME_LABEL, SHARD_ID, SHARD_GIVES, shardGives, TAB_KEY, modLook, maxRank, deText, statLines, modCardModel, setBonus, arcaneModel, shardId, shardHaloId, shardName, FACTION_EMBLEM, factionEmblem, factionEmblemId, syndicateEmblemId, SYNDICATE_NAMES,
     gridPlan, slotLabel, gridFromBuild, capacityModel, pickTab, rememberedTab, rememberTab, tabByKey, dropIntoSlots };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonBlocks = api;
@@ -793,7 +797,8 @@ const cardFloat = (() => {
     if (!card) return;
     owner = node;
     box = el('div', { class: 'card-float', 'aria-hidden': 'true' }, card);
-    document.body.append(box);
+    // (2026-12-19, display audit) in a modal dialog (the slot picker) the card joins the dialog, or it is drawn under it
+    (typeof pantheonLayerOf === 'function' ? pantheonLayerOf(node) : document.body).append(box);
     const r = node.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, pad = 8;
     const x = Math.max(pad, Math.min(window.innerWidth - w - pad, r.left + r.width / 2 - w / 2));
     // In place, from the card's middle; a card in a bottom row grows upwards, one near the top downwards.

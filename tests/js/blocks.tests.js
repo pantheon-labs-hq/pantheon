@@ -525,4 +525,38 @@
       && !unknown && !self && !outside && three.b.mod0.id === 'a' && three.b.mod1 === null
       && off && four.b.mod0 === null && !offEmpty;
   });
+  // (2026-12-19, display audit) The words in a ring's middle fit inside it: Kairos's world dials showed "er a mir" of
+  // "under a minute" and "3h 11m" ran over the ring.
+  T('Charts: the words in a ring fit inside it, never under 10 px', () => {
+    const fits = (text, size) => {
+      const ring = K.scoreRing(50, 100, { size, text }), t = ring.querySelector('text'), c = ring.querySelector('circle');
+      const px = Number(t.getAttribute('font-size')), r = Number(c.getAttribute('r')), w = Number(c.getAttribute('stroke-width'));
+      return px >= 10 && (px * 0.58 * text.length <= 2 * r - w || px === 10);
+    };
+    return fits('18m', 64) && fits('3h 11m', 64) && fits('1d 13h', 58) && fits('100', 72)
+      && Number(K.scoreRing(7, 10).querySelector('text').getAttribute('font-size')) === Math.round(72 * 0.3);
+  });
+  // (2026-12-19, display audit) DE's text with a number only the game fills in (Health Conversion's |ARMOUR| and
+  // |STACKS|, Phoenix Spirit's |PERCENT|) shows "?" on its card, never the raw marker; colour tags still go.
+  T('Blocks: a mod card shows "?" for a number DE fills in only in the game, never |ARMOUR|', () => {
+    const hc = { name: 'Health Conversion', uniqueName: '/Lotus/Upgrades/Mods/Warframe/HealthConversion', rarity: 'RARE', baseDrain: 4, fusionLimit: 0,
+      levelStats: [{ stats: ['Health Orbs grant |ARMOUR| Armor, stacking up to |STACKS|x. Taking damage will consume a stack after |DURATION|s.'] }] };
+    const ps = { name: 'Phoenix Spirit', levelStats: [{ stats: ['<DT_FIRE_COLOR>Elemental Damage increased by |PERCENT|%.'] }] };
+    const a = B.modCardModel(hc, 0, {}).lines.join(' '), b = B.statLines(ps, 0).join(' ');
+    return !/\|/.test(a + b) && /grant \? Armor, stacking up to \?x/.test(a) && b === 'Elemental Damage increased by ?%.'
+      && B.deText('Press |LEFT_ATTACK| or <DT_FIRE>Heat') === 'Press ? or Heat' && B.deText('a | b') === 'a | b';
+  });
+  // (2026-12-19, display audit) A card pointed at inside a modal dialog (the slot picker) is drawn in the dialog: on the
+  // page's body it was under the dialog's top layer and never seen.
+  T('Blocks: a mod pointed at in a modal dialog grows into its open card inside the dialog, above it', () => {
+    const serration = { name: 'Serration', uniqueName: '/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod', rarity: 'UNCOMMON', polarity: 'AP_ATTACK', baseDrain: 4, fusionLimit: 10 };
+    const d = el('dialog', {}), slot = modGrows(el('button', {}, modCard(serration, 10, { compact: true, width: 118 })), serration, 10);
+    d.append(slot); document.body.append(d);
+    try {
+      if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
+      slot.dispatchEvent(new MouseEvent('mouseenter')); cardFloat.flush();
+      const f = document.querySelector('.card-float');
+      return !!f && d.contains(f) && pantheonLayerOf(slot) === d && pantheonLayerOf(document.body.firstElementChild) === document.body;
+    } finally { cardFloat.hide(); if (d.open && d.close) d.close(); d.remove(); }
+  });
 })(window.PantheonTest);

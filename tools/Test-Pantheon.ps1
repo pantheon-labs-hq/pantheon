@@ -11681,6 +11681,35 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'engine tests: every test file the page names is there, and in the browser every test passes (no file failed to load)' {
         $engMissing.Count -eq 0 -and (-not $engBrowser -or ($engTitle -match '^PASS \d+$' -and [int]($engTitle -replace '\D', '') -ge 1000))
     }
+    # (2026-12-19, display audit; the owner: "make sure the pages don't have weird display glitches because I'm still
+    # seeing them on some pages"; pantheon-notes/design/display-audit.md) Each cause found, guarded in the stylesheet
+    # and the renderers. $daCss is the stylesheet as served.
+    $daCss = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\pantheon.css'))
+    $daBody = [regex]::Match($daCss, '(?s)\nbody \{(.*?)\n\}').Groups[1].Value
+    Test-Check 'display audit 1: the page is one column as wide as the window, so no wide piece of a page (the Mods screen at 600 px) can push the header, the page and the footer past its edge; the Mods screen''s five panels share its width' {
+        $daBody -match 'grid-template-columns:\s*minmax\(0,\s*1fr\)' -and $daCss.Contains('.gm-panels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));')
+    }
+    Test-Check 'display audit 3: a slot''s half-size mod card and Riven tile set their name and drain large enough to read at about 10 px' {
+        $daCss -match '\.mc-compact \.mc-name \{ font-size: 2[1-9]px' -and $daCss -match '\.mc-compact \.mc-drain \{ font-size: (2\d|19)px' -and $daCss -match '\.gm-rc-compact \.gm-rc-drain \{[^}]*font-size: 2[4-9]px'
+    }
+    Test-Check 'display audit 4: no rule sets its words in var(--bg), a gradient in most themes (so the colour was dropped and the words took the page''s light text on a light pill)' {
+        $daBad = @(Get-ChildItem (Join-Path $repoRoot 'app\css') -Filter *.css | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?<![-\w])color:\s*var\(--bg\b' })
+        $daBad.Count -eq 0
+    }
+    Test-Check 'display audit 5: every Helminth tile''s name goes through ghTileName, which sets a long name a size smaller instead of cutting it' {
+        $daGh = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\game-helminth.js'))
+        $daGh.Contains('function ghTileName(') -and -not $daGh.Contains("class: 'gh-tile-name' }") -and $daCss.Contains('.gh-tile-name-l {')
+    }
+    Test-Check 'display audit 6: a missing item''s "where" note keeps its three clamped lines'' own height in its card''s grid, so no fourth line shows under the ellipsis' {
+        [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css')) -match '\.miss-where \{[^}]*-webkit-line-clamp: 3[^}]*align-self: start'
+    }
+    Test-Check 'display audit 7: the Archimedea screen moves each tip inside the 1920 x 1080 stage before it shows, so a tip low on the screen is not cut off at its foot' {
+        $daAr = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\archimedea.js'))
+        $daAr.Contains('function arTipKeep(') -and $daAr.Contains('arTipsKeptIn(stage);')
+    }
+    Test-Check 'display audit 8: in a narrow window the four-column mod grids (Plexus, Archwing, Necramech, a weapon''s) go to two columns, as the others do' {
+        $daCss -match '@media \(max-width: 700px\) \{ \.comp-mods\.plexus-grid, \.comp-mods\.comp-kind-archwing, \.comp-mods\.comp-kind-necramech, \.comp-mods\.comp-weapon \{ grid-template-columns: repeat\(2, 118px\)'
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text

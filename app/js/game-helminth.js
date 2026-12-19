@@ -122,11 +122,22 @@ function ghFit(box) {
   const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth, null, () => { if (box.isConnected) ghFit(box); }) : box.clientWidth;
   const stage = box ? box.querySelector('.gh-stage') : null;
   if (!stage || room <= 0) return;
-  const z = Math.min(1, room / 1920), light = document.documentElement.dataset.stageScale === 'transform';
+  // (2026-12-19, display audit) never smaller than the floor (PantheonStageFit.FLOOR): below it the box scrolls sideways
+  const F = typeof PantheonStageFit !== 'undefined' && PantheonStageFit.zoom ? PantheonStageFit.zoom(room, 1920, PantheonStageFit.FLOOR.stage) : { zoom: Math.min(1, room / 1920), scroll: false };
+  const z = F.zoom, light = document.documentElement.dataset.stageScale === 'transform';
   stage.style.setProperty('--gh-zoom', light ? '1' : String(z));
   stage.style.transformOrigin = light ? '0 0' : '';
   stage.style.transform = light && z < 1 ? 'scale(' + z + ')' : '';
-  box.style.height = Math.round(1080 * z) + 'px';
+  // (a transformed stage keeps its 1920 px box: the negative margin gives the scrolling box the scaled width)
+  stage.style.marginRight = light && z < 1 ? Math.round(-1920 * (1 - z)) + 'px' : '';
+  box.classList.toggle('stage-scroll', F.scroll);
+  box.style.height = Math.round(1080 * z) + (F.scroll ? Math.max(0, box.offsetHeight - box.clientHeight) : 0) + 'px';
+}
+// (2026-12-19, display audit) A tile's name, a size smaller when it is long: at the tile's 22 px "Energized Munitions"
+// was cut to "Energized Munitio…" (the tile holds about 15 letters at 22 px, 19 at 18, 21 at 18 set closer).
+function ghTileName(name) {
+  const n = String(name || '').length;
+  return el('span', { class: 'gh-tile-name' + (n > 18 ? ' gh-tile-name-xl' : n > 15 ? ' gh-tile-name-l' : '') }, name);
 }
 function ghRefit() { for (const box of document.querySelectorAll('.gh-fit')) ghFit(box); }
 // (bug hunt 4) A stage taken off the page (each redraw makes a new one) is no longer watched: the watcher let go of
@@ -366,7 +377,7 @@ function ghInfuse(stage, redraw) {
         + (a.augments.length ? '\nAugments: ' + a.augments.join(', ') : '') + (a.unlocked ? '' : '\nNot unlocked: subsume ' + a.frame + '.') + (a.infusedIn.length ? '\nInfused in ' + a.infusedIn.join(', ') + '.' : '') },
       el('span', { class: 'gh-tile-icon' }, a.id ? gameScreenPic(a.id, 'm', '') : null),
       a.infusedIn.length ? el('span', { class: 'gh-infused' }, 'INFUSED IN ' + a.infusedIn[0].toUpperCase()) : null,
-      el('span', { class: 'gh-tile-name' }, a.name))));
+      ghTileName(a.name))));
   };
   const search = el('input', { class: 'gh-search', type: 'search', placeholder: 'SEARCH...', value: s.words, 'aria-label': 'Search abilities' });
   search.addEventListener('input', () => { s.words = search.value; draw(); });
@@ -441,7 +452,7 @@ function ghFeed(stage, redraw) {
         (() => { if (!f || f.sentient) return null; const v = wants.get(key) || { state: 'liked' }; const look = GH_APPETITE_LOOK[v.state];
           const said = look[1] + (v.lastFed ? ', deduced: fed ' + new Date(v.lastFed).toLocaleString() + (v.upAt ? '; a step up ' + ghWhen(v.upAt) : '') : ' (not fed lately, as far as Pantheon has seen)');
           return el('span', { class: 'gh-want gh-want-' + v.state, role: 'img', title: said, 'aria-label': said }, look[0]); })(),
-        el('span', { class: 'gh-tile-icon' }, gameScreenPic(r.type, 'm', '')), el('span', { class: 'gh-tile-name' }, name));
+        el('span', { class: 'gh-tile-icon' }, gameScreenPic(r.type, 'm', '')), ghTileName(name));
     }));
   };
   const search = el('input', { class: 'gh-search', type: 'search', placeholder: 'SEARCH...', value: s.feedWords, 'aria-label': 'Search resources' });

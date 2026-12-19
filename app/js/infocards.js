@@ -257,6 +257,10 @@ const infoCard = (() => {
       if (!same) page = 0;
       page = Math.min(page, pages.length - 1);
       draw(info);
+      // (2026-12-19, display audit) Inside a modal dialog (the slot picker) the card joins the dialog: on the page it was
+      // under the dialog's top layer, so it was never seen.
+      const layer = pantheonLayerOf(node);
+      if (box.parentNode !== layer) layer.append(box);
       box.hidden = false;
       place();
     },
@@ -680,6 +684,12 @@ function pantheonIconName(n) {
 // Whether an element's words run past its box (cut off by an ellipsis or a line clamp).
 function pantheonCutOff(n) {
   return !!n && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+}
+// Where a floating card for `node` goes: the open modal dialog it is in (the browser draws that above everything on
+// the page, a card on the page included), else the page's body.
+function pantheonLayerOf(node) {
+  const d = node && node.closest ? node.closest('dialog[open]') : null;
+  return d || document.body;
 }
 function pantheonPopupOpen() { return typeof document !== 'undefined' && !!document.querySelector(PANTHEON_OPEN_POPUPS); }
 (function () {

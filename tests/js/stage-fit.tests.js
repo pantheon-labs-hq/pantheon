@@ -77,4 +77,17 @@
     try { return getComputedStyle(body).scrollbarGutter === 'stable'; }
     finally { body.remove(); document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet); }
   });
+
+  // (2026-12-19, display audit) A game screen is scaled no smaller than its floor: shrunk to any box, its smallest words
+  // fell to 5 px at a 600 px window. Below the floor it keeps the floor's size and its box scrolls sideways.
+  T('Stage fit: a game screen is never scaled below its floor; below it, its box scrolls', () => {
+    const a = F.zoom(3000, 1920, F.FLOOR.stage), b = F.zoom(1280, 1920, F.FLOOR.stage), c = F.zoom(560, 1920, F.FLOOR.stage);
+    const p = F.zoom(560, 1440, F.FLOOR.pom);
+    return a.zoom === 1 && !a.scroll && Math.abs(b.zoom - 1280 / 1920) < 1e-9 && !b.scroll
+      && c.zoom === F.FLOOR.stage && c.scroll && p.zoom === F.FLOOR.pom && p.scroll;
+  });
+  // The smallest words on the 1920 stages are 18 px, and on the Pom-2 window 14 px (its calendar cells and badges;
+  // checked in a browser), so at the floor they stay readable: 18 x 0.55 and 14 x 0.74 are both about 10 px.
+  T('Stage fit: the floors keep the stages\' smallest words about 10 px', () =>
+    18 * F.FLOOR.stage >= 9.9 && 14 * F.FLOOR.pom >= 9.9);
 })(window.PantheonTest);

@@ -45,5 +45,16 @@
     return fit;
   }
 
-  global.PantheonStageFit = { SETTLE_MS, next, room };
+  // (2026-12-19, display audit) How small a stage may be scaled. Shrunk to any box, the game screens' smallest words
+  // fell to 5 to 9 px (the 1920 stage at a 1,280 px window is scaled to 0.56; at 600 px, to 0.28). A stage is scaled no
+  // smaller than this; below it, it keeps this size and its box scrolls sideways. The stage's smallest words (18 px on
+  // the 1920 stage, 13.5 px on the Pom-2 window) stay about 10 px at the floor.
+  const FLOOR = { stage: 0.55, pom: 0.74 };
+  // The scale for a box `room` wide and a stage `width` wide: { zoom, scroll (the box scrolls sideways) }.
+  function zoom(room, width, floor) {
+    const fit = room > 0 && width > 0 ? room / width : 1, low = floor > 0 ? floor : 0;
+    return { zoom: Math.min(1, Math.max(low, fit)), scroll: fit < low };
+  }
+
+  global.PantheonStageFit = { SETTLE_MS, FLOOR, next, room, zoom };
 })(typeof window !== 'undefined' ? window : globalThis);
