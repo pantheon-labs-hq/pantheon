@@ -71,9 +71,49 @@
       heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallAsking = false;
     }
   };
-  T('Heimdall (bug hunt BH-001): a look waits for the one before it; an answer after Heimdall was left draws nothing', async () => {
+  // The looks share Heimdall's state: the test below waits for this one to end.
+  const bh001 = (async () => {
     const left = await heimdallLook(true), stayed = await heimdallLook(false);
     if (left.asked === 1 && left.shown === 0 && left.kept === false && stayed.asked === 1 && stayed.shown === 1 && stayed.kept === true) return true;
     throw new Error('left ' + JSON.stringify(left) + ', stayed ' + JSON.stringify(stayed));
+  })();
+  T('Heimdall (bug hunt BH-001): a look waits for the one before it; an answer after Heimdall was left draws nothing', () => bh001);
+  // (2026-12-18, the owner: "the Heimdall page keeps flashing every second") The page was drawn again every second
+  // because the second was part of what told a change. Now the same answer draws nothing again: the running times
+  // are written in place, and an answer that changed is drawn into the nodes already there.
+  T('Heimdall (2026-12-18): with the same answer a tick does not draw the page again, and the running time still moves', async () => {
+    await bh001.catch(() => null);
+    const base = Date.now(), realNow = Date.now;
+    const had = { cur: Object.prototype.hasOwnProperty.call(window, 'current'), show: window.show, render: window.renderHeimdall, data: heimdallData, sig: heimdallSig, problem: heimdallProblem };
+    const answer = squad => ({ setting: 'on', live: { found: true, writing: true, activity: { kind: 'mission', state: 'playing', name: 'Made-up mission', node: 'TestNode',
+      startedAt: base - 5000, squad, players: [], bosses: [], downs: [], challenges: [], objective: {} } } });
+    const main = el('div', { id: 'main' });
+    let shown = 0, drawn = 0, clock = base;
+    window.current = 'heimdall';
+    window.renderHeimdall = () => { drawn++; return heimdallActivityCards(heimdallData.live.activity, Date.now(), heimdallData.live); };
+    window.show = () => { shown++; main.dataset.view = 'heimdall'; main.replaceChildren(...renderHeimdall()); };
+    Date.now = () => clock;
+    document.body.append(main);
+    try {
+      heimdallSig = '';
+      await heimdallTick(() => Promise.resolve(answer(1)));
+      const running = () => [...main.querySelectorAll('.heimdall-tick')].find(n => /^Running for /.test(n.textContent));
+      const first = running(), title = main.querySelector('.card h2'), text0 = first && first.textContent;
+      clock = base + 5000;
+      await heimdallTick(() => Promise.resolve(answer(1)));
+      const text1 = running() && running().textContent;
+      const quiet = shown === 1 && drawn === 1 && running() === first;
+      clock = base + 6000;
+      await heimdallTick(() => Promise.resolve(answer(2)));   // a real change: drawn into the same nodes
+      const kept = shown === 1 && drawn === 2 && running() === first && main.querySelector('.card h2') === title && main.textContent.includes('2 players');
+      if (quiet && kept && text0 === 'Running for 0:05' && text1 === 'Running for 0:10' && running().textContent === 'Running for 0:11') return true;
+      throw new Error(JSON.stringify({ shown, drawn, quiet, kept, text0, text1, last: running() && running().textContent }));
+    } finally {
+      Date.now = realNow; main.remove();
+      if (had.cur) window.current = undefined; else delete window.current;
+      if (had.show) window.show = had.show; else delete window.show;
+      window.renderHeimdall = had.render;
+      heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallAsking = false;
+    }
   });
 })(window.PantheonTest);
