@@ -79,7 +79,7 @@ namespace Pantheon
         }
 
         // ---- the crop's points ------------------------------------------------------------------------------------
-        public class Points { public int ArrowPx; public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp, HpD; public bool[] Ok; public int W, H; public double Ax, Ay, R; internal float[] DBuf; }
+        public class Points { public int ArrowPx; public float[] Dx, Dy, V; public int Count; public float[] Lc, Hp, HpD; public bool[] Ok; internal float[] Z, ZD; internal byte[] K, KD; internal bool ZOk, ZDOk; public int W, H; public double Ax, Ay, R; internal float[] DBuf; }
 
         // (2026-12-18) Each look's pictures are large (at 1080 rows a 432 px crop: about 1.5 MB of arrays over 85 KB, on the
         // large object heap), 5 looks a second: a full collection every 10-20 s in the helper. With ReuseBuffers (the
@@ -93,7 +93,7 @@ namespace Pantheon
             if (candN == candPool.Count) candPool.Add(new double[5]);
             var o = candPool[candN++]; o[0] = a; o[1] = b; o[2] = c; o[3] = d; o[4] = e; return o;
         }
-        float[] bGrey, bLc, bHp, bRidge, bL, bDil; bool[] bOk, bOk2; double[] bInteg; byte[] bPx;
+        float[] bGrey, bLc, bHp, bRidge, bL, bDil, bZ, bZD; byte[] bK, bKD; bool[] bOk, bOk2; double[] bInteg; byte[] bPx;
         T[] Buf<T>(ref T[] slot, int n) { if (!ReuseBuffers) return new T[n]; if (slot == null || slot.Length != n) slot = new T[n]; return slot; }
 
         // Grey picture at map scale, with a mask of what is not map (saturated colour: enemy red, yellow and blue icons;
@@ -161,7 +161,7 @@ namespace Pantheon
             if (Ridge > 0) { var rg = RidgeMap(px, stride, cw, ch, s, w, h, ok2, arrowX, arrowY, (rOut + 2) * s); for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, rg[i]) : -1f; }
             else for (int i = 0; i < hp.Length; i++) hp[i] = ok2[i] ? Math.Min(HpCap, Math.Max(0f, lc[i])) : -1f;
             p.Hp = hp;
-            if (ReuseBuffers) p.DBuf = Buf(ref bDil, w * h);
+            if (ReuseBuffers) { p.DBuf = Buf(ref bDil, w * h); p.Z = Buf(ref bZ, w * h); p.K = Buf(ref bK, w * h); p.ZD = Buf(ref bZD, w * h); p.KD = Buf(ref bKD, w * h); }
             return p;
         }
 
@@ -577,6 +577,44 @@ namespace Pantheon
             return m >= 12 ? s / m : 0;
         }
 
+        // (2026-12-19, in-game cost) ScoreHp for a whole grid of shifts at once (sx0 + i * st, sy0 + j * st; i, j < ns): the
+        // points outer and the shifts inner, so the crop is read along its rows. Each shift adds the same values in the same
+        // order as ScoreHp, so every score and coverage is the very same number (the tuning set replays byte for byte).
+        double[] gridS = new double[0]; int[] gridM = new int[0];
+        // The line strength with masked pixels as 0, and 1 for an unmasked pixel, 0 for a masked one: the scan then adds
+        // without a test (adding 0 leaves a sum the very same number).
+        static void Split(float[] hp, ref float[] z, ref byte[] kk)
+        {
+            if (z == null || z.Length != hp.Length) z = new float[hp.Length];
+            if (kk == null || kk.Length != hp.Length) kk = new byte[hp.Length];
+            for (int i = 0; i < hp.Length; i++) { float v = hp[i]; bool ok = v >= 0; z[i] = ok ? v : 0f; kk[i] = ok ? (byte)1 : (byte)0; }
+        }
+        int ScoreGrid(float[] hp, Points p, int[] gx, int[] gy, int n, int sx0, int sy0, int st, int ns, int every)
+        {
+            float[] z; byte[] kk;
+            if (hp == p.HpD) { if (!p.ZDOk) { Split(hp, ref p.ZD, ref p.KD); p.ZDOk = true; } z = p.ZD; kk = p.KD; }
+            else { if (!p.ZOk) { Split(hp, ref p.Z, ref p.K); p.ZOk = true; } z = p.Z; kk = p.K; }
+            int cells = ns * ns; if (gridS.Length < cells) { gridS = new double[cells]; gridM = new int[cells]; }
+            var S = gridS; var Mc = gridM; Array.Clear(S, 0, cells); Array.Clear(Mc, 0, cells);
+            int w = p.W, h = p.H, ax = (int)Math.Round(p.Ax) + sx0, ay = (int)Math.Round(p.Ay) + sy0, tried = 0;
+            for (int k = 0; k < n; k += every)
+            {
+                tried++;
+                int x0 = ax + gx[k], y0 = ay + gy[k];
+                // the shifts i whose x falls in the crop: 0 <= x0 + i * st < w
+                int i0 = x0 >= 0 ? 0 : (-x0 + st - 1) / st, i1 = x0 >= w ? -1 : Math.Min(ns - 1, (w - 1 - x0) / st);
+                if (i0 > i1) continue;
+                for (int j = 0; j < ns; j++)
+                {
+                    int y = y0 + j * st; if ((uint)y >= (uint)h) continue;
+                    int row = y * w + x0, c = j * ns;
+                    for (int i = i0, q = row + i0 * st; i <= i1; i++, q += st) { S[c + i] += z[q]; Mc[c + i] += kk[q]; }
+                }
+            }
+            return tried;
+        }
+        static double GridScore(double s, int m, int tried, out double coverage) { coverage = tried > 0 ? (double)m / tried : 0; return m >= 12 ? s / m : 0; }
+
         TrailFix Locate2(Points p, double predDx, double predDy, double predYaw, double yawRange, double shiftRange)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -622,26 +660,58 @@ namespace Pantheon
             if (dil) { if (p.HpD == null) p.HpD = Dilate(p.Hp, p.W, p.H, p.DBuf); hpC = p.HpD; }
             double ystC = dil ? 2 * YawStep : YawStep; int sstC = dil ? 2 * sstep : sstep;
             var cand = candBuf; cand.Clear(); candN = 0;   // score, yaw, sx, sy, coverage
+            int ns = 0; for (int t = -sr; t <= sr; t += sstC) ns++;   // shifts -sr, -sr + sstC, ... up to sr
             for (double dyaw = -yr; dyaw <= yr + 1e-9; dyaw += ystC)
             {
-                TurnFeatures(-(cyaw + dyaw), gx, gy);
-                for (int ty = -sr; ty <= sr; ty += sstC) for (int tx = -sr; tx <= sr; tx += sstC)
+                TurnFeatures(-(cyaw + dyaw), gx, gy, everyC);
+                int tr0 = ScoreGrid(hpC, p, gx, gy, nf, -sr, -sr, sstC, ns, everyC);
+                for (int j = 0; j < ns; j++) for (int i = 0; i < ns; i++)
                 {
-                    double cov; double sc = ScoreHp(hpC, p, gx, gy, nf, tx, ty, everyC, out cov);
+                    int tx = -sr + i * sstC, ty = -sr + j * sstC;
+                    double cov; double sc = GridScore(gridS[j * ns + i], gridM[j * ns + i], tr0, out cov);
                     if (cov < MinCoverage * 0.8) continue;
                     cand.Add(NewCand(sc, cyaw + dyaw, tx, ty, cov));
                 }
             }
             PhaseMs[0] = sw.Elapsed.TotalMilliseconds;
             if (cand.Count == 0) { f.Why = "no known map near the prediction"; Misses++; f.Ms = sw.Elapsed.TotalMilliseconds; return f; }
-            cand.Sort((a, b) => b[0].CompareTo(a[0]));
-            var top = cand[0]; double second = 0;
+            // (2026-12-19, in-game cost) Only the best three candidates and the best score clearly away from the best are
+            // used. When the best four scores all differ, those three come first in that order however the list is sorted,
+            // and the first candidate clearly away in score order has the highest score of those away: both are found in one
+            // pass. A tie among the best four keeps the full sort (its order of equal scores is the sort's own).
+            List<double[]> seeds; double[] top; double second = 0;
+            double[] t1 = null, t2 = null, t3 = null, t4 = null;
             foreach (var c in cand)
             {
-                double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
-                if (dd > 3 * sstC || Math.Abs(c[1] - top[1]) > 3 * ystC) { second = c[0]; break; }
+                double v = c[0];
+                if (t1 == null || v > t1[0]) { t4 = t3; t3 = t2; t2 = t1; t1 = c; }
+                else if (t2 == null || v > t2[0]) { t4 = t3; t3 = t2; t2 = c; }
+                else if (t3 == null || v > t3[0]) { t4 = t3; t3 = c; }
+                else if (t4 == null || v > t4[0]) t4 = c;
             }
-            var seeds = cand.GetRange(0, Math.Min(3, cand.Count));
+            bool distinct = (t2 == null || t1[0] > t2[0]) && (t3 == null || t2[0] > t3[0]) && (t4 == null || t3[0] > t4[0]);
+            if (distinct)
+            {
+                top = t1; bool any = false; double far = 0;
+                foreach (var c in cand)
+                {
+                    double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
+                    if ((dd > 3 * sstC || Math.Abs(c[1] - top[1]) > 3 * ystC) && (!any || c[0] > far)) { far = c[0]; any = true; }
+                }
+                if (any) second = far;
+                seeds = new List<double[]>(3); seeds.Add(t1); if (t2 != null) seeds.Add(t2); if (t3 != null) seeds.Add(t3);
+            }
+            else
+            {
+                cand.Sort((a, b) => b[0].CompareTo(a[0]));
+                top = cand[0];
+                foreach (var c in cand)
+                {
+                    double dd = Math.Sqrt((c[2] - top[2]) * (c[2] - top[2]) + (c[3] - top[3]) * (c[3] - top[3]));
+                    if (dd > 3 * sstC || Math.Abs(c[1] - top[1]) > 3 * ystC) { second = c[0]; break; }
+                }
+                seeds = cand.GetRange(0, Math.Min(3, cand.Count));
+            }
             if (dil)
             {
                 // Middle: each of the best three, a step of yaw either way by half steps and sstep either way by 1, on the
@@ -652,10 +722,11 @@ namespace Pantheon
                     double mb = -1; double[] mc = null;
                     for (double dyaw = -YawStep; dyaw <= YawStep + 1e-9; dyaw += YawStep / 2)
                     {
-                        TurnFeatures(-(c[1] + dyaw), gx, gy);
+                        TurnFeatures(-(c[1] + dyaw), gx, gy, everyC);
+                        int nm = 2 * sstep + 1, trm = ScoreGrid(p.Hp, p, gx, gy, nf, (int)c[2] - sstep, (int)c[3] - sstep, 1, nm, everyC);
                         for (int ty = -sstep; ty <= sstep; ty++) for (int tx = -sstep; tx <= sstep; tx++)
                         {
-                            double cov; double sc = ScoreHp(p.Hp, p, gx, gy, nf, (int)c[2] + tx, (int)c[3] + ty, everyC, out cov);
+                            double cov; double sc = GridScore(gridS[(ty + sstep) * nm + tx + sstep], gridM[(ty + sstep) * nm + tx + sstep], trm, out cov);
                             if (cov < MinCoverage * 0.8) continue;
                             if (sc > mb) { mb = sc; mc = new double[] { sc, c[1] + dyaw, c[2] + tx, c[3] + ty, cov }; }
                         }
@@ -750,21 +821,37 @@ namespace Pantheon
         public bool CoarseDilate = false;   // the coarse search on a 3 x 3-spread picture with double steps (a wide turn search at the same cost)
 
         // The high-pass spread to each pixel's 3 x 3 neighbours (the largest), masked pixels staying -1.
+        [ThreadStatic] static float[] dilRow;
         static float[] Dilate(float[] hp, int w, int h, float[] buf)
         {
             var o = buf != null && buf.Length == hp.Length ? buf : new float[hp.Length];
+            // (2026-12-19, in-game cost) The largest of the 3 x 3 as the largest across of the largest along each row: the
+            // same values (a largest is a largest in any order), a third of the reads.
+            var r = dilRow; if (r == null || r.Length < hp.Length) dilRow = r = new float[hp.Length];
+            for (int y = 0; y < h; y++)
+            {
+                int b = y * w;
+                for (int x = 0; x < w; x++) { float m = hp[b + x]; if (x > 0 && hp[b + x - 1] > m) m = hp[b + x - 1]; if (x + 1 < w && hp[b + x + 1] > m) m = hp[b + x + 1]; r[b + x] = m; }
+            }
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 int i = y * w + x; if (hp[i] < 0) { o[i] = -1; continue; }
-                float m = hp[i];
-                for (int dy = -1; dy <= 1; dy++) { int yy = y + dy; if (yy < 0 || yy >= h) continue; for (int dx = -1; dx <= 1; dx++) { int xx = x + dx; if (xx < 0 || xx >= w) continue; float v = hp[yy * w + xx]; if (v > m) m = v; } }
+                float m = r[i]; if (y > 0 && r[i - w] > m) m = r[i - w]; if (y + 1 < h && r[i + w] > m) m = r[i + w];
                 o[i] = m;
             }
             return o;
         }
 
-        void TurnFeatures(double yawDeg, int[] gx, int[] gy)
+        void TurnFeatures(double yawDeg, int[] gx, int[] gy) { TurnFeatures(yawDeg, gx, gy, 1); }
+        // Only every every-th feature (the ones a search with that step reads): the same numbers for those.
+        void TurnFeatures(double yawDeg, int[] gx, int[] gy, int every)
         {
+            if (every > 1)
+            {
+                double a1 = yawDeg * Math.PI / 180, c1 = Math.Cos(a1), s1 = Math.Sin(a1);
+                for (int k = 0; k < fx.Length; k += every) { gx[k] = (int)Math.Floor(c1 * fx[k] - s1 * fy[k] + 0.5); gy[k] = (int)Math.Floor(s1 * fx[k] + c1 * fy[k] + 0.5); }
+                return;
+            }
             double a = yawDeg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
             for (int k = 0; k < fx.Length; k++) { gx[k] = (int)Math.Floor(c * fx[k] - s * fy[k] + 0.5); gy[k] = (int)Math.Floor(s * fx[k] + c * fy[k] + 0.5); }
         }
