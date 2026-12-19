@@ -3863,7 +3863,7 @@ $ok = [bool](
         return [pscustomobject]$out
     }
     $incOut = & $incRun
-    Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 }
+    Test-Check 'EE.log read in parts (2026-12-18): a made-up log grown in six pieces (cut inside a line, inside a two-byte character, at a line end, by nothing) gives the same text, session and extract as the file read whole, reading only the new part and keeping the matches found before (2026-12-19: and the extract''s search answered from the parse''s, at each reading)' { if ($incOut.problems.Count) { throw ('not the same: ' + ($incOut.problems -join '; ')) }; $incOut.steps -eq 9 -and $incOut.same -eq 9 -and $incOut.stats.full -eq 1 -and $incOut.stats.part -eq 5 -and $incOut.stats.kept -gt 10 -and $incOut.stats.missed -eq 0 -and $incOut.stats.again -ge 5 }
     Test-Check 'EE.log read in parts (2026-12-18): a change where the last reading ended, a shorter file and a new game start are each read whole, and still give what a whole reading gives' { $incOut.full -eq 4 -and $incOut.same -eq 9 }
     Test-Check 'EE.log read in parts (2026-12-18): the main line pattern keeps its matches (its reach is told: white space and the two name sets that stop at a quote); the trade pattern, whose "." takes in line feeds, keeps none' { $r = & (Get-Module Pantheon.EeLog) { [pscustomobject]@{ main = (Get-PantheonEeReach -Pattern $script:EeLineRx); trade = @($script:EeRules.Keys | Where-Object { $_ -like '(?ms)*accept this trade*' } | ForEach-Object { Get-PantheonEeReach -Pattern $_ }) } }; $null -ne $r.main -and @($r.main.stops).Count -eq 2 -and @($r.main.stops) -ccontains '"' -and $r.trade.Count -ge 1 -and @($r.trade | Where-Object { $null -ne $_ }).Count -eq 0 }
     # (2026-12-18, the session-records rework, step 2) The parse goes on from where the last reading of the same log
@@ -7857,7 +7857,9 @@ info={
     Test-Check 'Helper (2026-12-18): /api/perf records tell how the last EE.log reading went (whole or part, length, each step''s ms), with no text of the log' {
         $lh = $perfRoute.records.last
         $perfRoute.records.PSObject.Properties.Name -contains 'last' -and ($null -eq $lh -or (@('whole', 'part', 'none') -contains $lh.read -and $lh.chars -gt 0 -and $null -ne $lh.ms.parse -and $null -ne $lh.ms.kinds -and
-            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'ms', 'parse', 'parseWhy', 'keptNext', 'ledgerDid', 'ledgerWhy') -notcontains $_ }).Count -eq 0)) }
+            @($lh.PSObject.Properties.Name | Where-Object { @('chars', 'read', 'kept', 'missed', 'again', 'ms', 'mb', 'parse', 'parseWhy', 'keptNext', 'ledgerDid', 'ledgerWhy') -notcontains $_ }).Count -eq 0 -and
+            # (2026-12-19, the pauses) searches answered from the reading's own; each step's memory made (MB) while the helper counts it
+            $null -ne $lh.again -and ($null -eq $lh.mb -or $null -ne $lh.mb.parse))) }
     # (2026-12-15, the owner: "more resilient to freezing") The answers that are slow to make (the kept sessions, the
     # mission ledger, the account's baseline) are kept as sent while the files they are made from are the same, and made
     # again when one changes. /api/perf counts both.
@@ -7901,7 +7903,7 @@ info={
         $kaB1 -and $kaB1 -ceq $kaB2 -and $kaBA.kept -ge 1 -and $kaB3 -ceq $kaB1 -and $kaBB.made -eq $kaBA.made + 1 -and
         (Invoke-TestRequest -Path '/api/account/baseline?key=nope' -Headers $auth).Status -eq 404 -and (Invoke-TestRequest -Path "/api/account/baseline?key=$('0' * 64)" -Headers $auth).Status -eq 404 }
     Test-Check 'Helper (2026-12-15): /api/perf gives its lists as lists, also with one entry or none, and what the helper holds in memory' {
-        $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+\}' }
+        $kaRaw -match '"slow":\[' -and $kaRaw -match '"overlayFaults":\[' -and $kaRaw -match '"answers":\[\{' -and $kaRaw -match '"memory":\{"workingSetMb":[1-9]\d*,"managedMb":\d+,"fullCollections":\d+,"gen1Collections":\d+,"gen0Collections":\d+,"pauses":\{"count":\d+,"totalMs":\d+,"withFullMs":\d+,"recent":\[' }   # (2026-12-19, the pauses: the helper stopped whole, PantheonClock.cs)
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the last reading of the log for the records took, how long the next one waits and whether one runs' {
         $kaRaw -match '"records":\{"tookMs":\d+,"everyMs":\d+,"reading":(true|false),"last":(null|\{"chars":\d+,"read":"(whole|part|none)",)' }   # (2026-12-18: and how the last went, see below)
     # (2026-12-15, the owner: "more resilient to freezing") A world state source that does not answer (a listener that
@@ -9621,6 +9623,61 @@ try {
     $ajLed += & $ajCmp $ajKey 0; $ajLed += & $ajCmp ('cd' * 32) 0; $ajLed += & $ajCmp 'not a key' 0
     Test-Check 'The page''s answers (2026-12-18, the session-records rework): the mission ledger''s answer put together from each line''s kept JSON is ConvertTo-Json''s answer to the byte (odd lines, the same start, limits, a line added, no ledger, no key)' {
         $ajLed.Count -eq 8 -and @($ajLed | Where-Object { $_ -ne $true }).Count -eq 0 }
+    # --- (2026-12-19, the pauses) /api/eelog's answer written straight into its bytes from each kept session's part,
+    # made once and kept with it (ConvertTo-PantheonEeAnswerBody): the UTF-8 bytes of the answer the helper made before
+    # (the lists gathered through the pipeline, ConvertTo-PantheonEeAnswerJson). On made-up kept sessions: read from
+    # files as the helper reads them, an ordered one and an object; lists empty, null, missing, a lone item, items
+    # that are no item to the pipeline (0, '', $null, $false, an empty list), an item past the depth's cut-off, text
+    # with letters past ASCII; 23 sessions (the first 20 sent), 3, none; made again (nothing made a second time), and
+    # with one session read again from its changed file. ---
+    $abDir = Join-Path $scratch 'answer-body'; New-Item -ItemType Directory -Path $abDir -Force | Out-Null
+    $abWord = '"Caf\u00e9 \ud83d\ude00 Made-up"' | ConvertFrom-Json
+    $abFiles = @(for ($i = 0; $i -lt 20; $i++) {
+        $p = Join-Path $abDir "$(1795412081000 + $i).json"
+        $body = switch ($i % 5) {
+            0 { '{"startedAt":' + (1795412081000 + $i) + ',"activities":[{"kind":"hub","startedAt":1},{"kind":"mission","startedAt":2,"endedAt":3}],"missions":[{"n":1}],"conquests":[{"week":' + $i + '}],"purchases":[],"trades":[{"with":"MadeUpTrader","items":["Made-up Part"]},0,"",null,false,[]]}' }
+            1 { '{"startedAt":' + (1795412081000 + $i) + ',"activities":null,"missions":[],"conquests":null,"purchases":{"item":"Made-up lone purchase"}}' }
+            2 { '{"startedAt":' + (1795412081000 + $i) + ',"missions":[{"kind":"mission","startedAt":5}],"trades":[{"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":"past the cut"}}}}}}}}}}]}' }
+            3 { '{"startedAt":' + (1795412081000 + $i) + ',"name":' + (ConvertTo-Json -InputObject $abWord) + ',"purchases":[{"item":' + (ConvertTo-Json -InputObject $abWord) + '}]}' }
+            default { '{"startedAt":' + (1795412081000 + $i) + ',"activities":[],"conquests":[],"purchases":[{"item":"Made-up A"},{"item":"Made-up B"}],"trades":[]}' }
+        }
+        [IO.File]::WriteAllText($p, $body, (New-Object System.Text.UTF8Encoding($false))); $p })
+    $abBoth = {
+        param($kept, $head, $first)
+        & $ajMod {
+            param($kept, $head, $first)
+            $sessions = @($kept | Select-Object -First $first | ForEach-Object { Get-PantheonEeSessionLight -Session $_ })
+            $conquests = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'conquests') } | Where-Object { $_ })
+            $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
+            $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
+            $d = [ordered]@{}; foreach ($k in $head.Keys) { $d[$k] = $head[$k] }
+            $d.sessions = @($sessions); $d.conquests = @($conquests); $d.purchases = @($purchases); $d.trades = @($trades)
+            $old = (New-Object System.Text.UTF8Encoding($false)).GetBytes((ConvertTo-PantheonEeAnswerJson -Data $d -Lists @('sessions', 'conquests', 'purchases', 'trades')))
+            $made = $script:EeJsonStats.made
+            $new = ConvertTo-PantheonEeAnswerBody -Head $head -Kept $kept -First $first
+            [pscustomobject]@{ same = ($old.Length -eq $new.Length -and [Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($new)); madeAfter = $script:EeJsonStats.made - $made; bytes = $new.Length }
+        } $kept $head $first
+    }
+    $abRead = { param($p) & $ajMod { param($p) Read-PantheonEeSessionFile -Path $p } $p }
+    $abKept = [System.Collections.ArrayList]@($abFiles | ForEach-Object { & $abRead $_ })
+    [void]$abKept.Add([ordered]@{ startedAt = 1; activities = @([ordered]@{ kind = 'mission'; startedAt = 9 }); trades = @([ordered]@{ with = $abWord }) })
+    [void]$abKept.Add([pscustomobject]@{ startedAt = 2; missions = $null; conquests = @([pscustomobject]@{ week = 3 }); purchases = $null })
+    [void]$abKept.Add([ordered]@{ startedAt = 3 })
+    $abHead = [ordered]@{ setting = 'on'; found = $true; reading = $false; lastResult = [pscustomobject]@{ ok = $true; how = [ordered]@{ chars = 5; ms = [ordered]@{ read = 1 } } } }
+    $abR = [ordered]@{}
+    $abR['23'] = & $abBoth @($abKept) $abHead 20
+    $abR['23 again'] = & $abBoth @($abKept) $abHead 20
+    $abR['reading'] = & $abBoth @($abKept) ([ordered]@{ setting = 'on'; found = $false; reading = $true; lastResult = $null }) 20
+    $abR['3'] = & $abBoth @($abKept | Select-Object -Last 3) $abHead 20
+    $abR['none'] = & $abBoth @() ([ordered]@{ setting = 'off'; found = $false; reading = $false; lastResult = $null }) 20
+    # (2026-12-19, merged with bug-hunt-5) no sessions as the helper's route hands them on: $null (a $( ) of an empty list)
+    $abR['null'] = & $abBoth $null ([ordered]@{ setting = 'off'; found = $false; reading = $false; lastResult = $null }) 20
+    $abR['a null among them'] = & $abBoth @($abKept[0], $null, $abKept[1]) $abHead 20
+    [IO.File]::WriteAllText($abFiles[0], ([IO.File]::ReadAllText($abFiles[0]) -replace '"week":0', '"week":7'), (New-Object System.Text.UTF8Encoding($false)))
+    $abKept[0] = & $abRead $abFiles[0]
+    $abR['changed'] = & $abBoth @($abKept) $abHead 20
+    Test-Check "/api/eelog's answer (2026-12-19, the pauses): written into its bytes from each kept session's kept part, it is the answer gathered and made as before, to the byte ($(@($abR.Keys | ForEach-Object { $_ + '=' + $abR[$_].same }) -join ', '); nothing made a second time: $($abR['23 again'].madeAfter))" {
+        @($abR.Values | Where-Object { -not $_.same }).Count -eq 0 -and $abR['23 again'].madeAfter -eq 0 -and $abR['23'].bytes -gt 1000 }
     # --- (2026-12-19, the sessions answer split) A session's light copy (Get-PantheonEeSessionLight) is the session
     # with `activities` given as `places` (how many) and `stays`, and `missions` as `missionCount` (how many); `stays`
     # is each place (with no places, each mission) but the hubs and nulls: startedAt, endedAt, outcomeAt. Proof that
@@ -13224,12 +13281,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         (ConvertTo-PantheonVersion 'v0.0.7') -gt (ConvertTo-PantheonVersion '0.0.6') -and $null -eq (ConvertTo-PantheonVersion 'next') -and (Test-PantheonDeveloperCopy -RepoRoot $repoRoot) }
 
     # (2026-12-15) See the top of this file: every text a reader was given in this run was read both ways.
-    Test-Check 'EE.log read fast: every text the checks and the helper gave the readers in this run was also read the old way, every rule on every line, and each time the matches were the same' {
+    Test-Check 'EE.log read fast: every text the checks and the helper gave the readers in this run was also read the old way, every rule on every line, and each time the matches were the same (and each search answered from a reading''s own first one was done again: the same)' {
         [System.Threading.Monitor]::Enter($eeBothWays)
-        try { $made = [int]$eeBothWays['compared']; $diff = @($eeBothWays['different'].ToArray()) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
+        try { $made = [int]$eeBothWays['compared']; $again = [int]$eeBothWays['againCompared']; $diff = @($eeBothWays['different'].ToArray()) } finally { [System.Threading.Monitor]::Exit($eeBothWays) }
         # how many comparisons the run made is kept in the run's folder
-        [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
-        if ($diff.Count -or $made -lt 300) { throw ("$made comparisons (300 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
+        # (2026-12-19) again: searches answered from the reading's own first one, searched again and compared
+        [System.IO.File]::WriteAllText((Join-Path $scratch 'ee-both-ways.txt'), ("$made comparisons, $again searches answered again compared, $($diff.Count) different" + [Environment]::NewLine + ($diff -join [Environment]::NewLine)))
+        if ($diff.Count -or $made -lt 300 -or $again -lt 5) { throw ("$made comparisons (300 at least), $again searches answered again compared (5 at least), $($diff.Count) different: " + (@($diff | Select-Object -First 3) -join '; ')) }
         $true }
 
     # (2026-12-15) The same for the mission ledger: wherever in this run a kept answer was met with the table in place,

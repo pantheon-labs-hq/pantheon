@@ -365,10 +365,11 @@ function Send-PantheonJsonKept {
     # others and lets none of them go: before, keeping it let every other kept answer go each time it was made again
     # (the mission ledger's too, which was then made again as well).
     # -MadeMs: how long making -Json took, for /api/perf.
-    param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null, [string]$Json = $null, [long]$MadeMs = 0)
+    # -Body: (2026-12-19) the answer's UTF-8 bytes already made (no byte order mark), sent and kept as they are.
+    param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null, [string]$Json = $null, [long]$MadeMs = 0, [byte[]]$Body = $null)
     $made0 = [System.Diagnostics.Stopwatch]::StartNew()
     # (assigned in each branch: an if inside $( ) would give the bytes one by one, as a list of objects)
-    if ($Json) { $body = $script:Utf8NoBom.GetBytes($Json) } else { $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10)) }
+    if ($null -ne $Body) { $body = $Body } elseif ($Json) { $body = $script:Utf8NoBom.GetBytes($Json) } else { $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10)) }
     $madeMs = $made0.ElapsedMilliseconds + $MadeMs   # (2026-12-18) for /api/perf: how long turning it into JSON took, and its size
     $tag = Get-PantheonAnswerTag -Body $body
     if ($State.PSObject.Properties['Answers']) {
@@ -1039,20 +1040,31 @@ function Add-PantheonPerf {
     # live companion up (they run one after the other on one thread: a slow step stops the overlay's news). State.Perf:
     # per step its count, total and longest (ms) and how often it took SlowMs or more, and the last 60 such; shown by
     # /api/perf. Watch: a running stopwatch, read and started again (so the next step is timed from here); or Ms.
-    param($State, [string]$Name, $Watch = $null, [int]$Ms = -1, [int]$SlowMs = 400)
+    # (2026-12-19, the pauses) Each step also counts the full collections of memory (generation 2) that came while it
+    # ran (since the step timed before it); a slow one notes them, and -Extra's fields (a request's wait).
+    param($State, [string]$Name, $Watch = $null, [int]$Ms = -1, [int]$SlowMs = 400, $Extra = $null)
     if (-not $State -or -not $State.PSObject.Properties['Perf']) { return }
     if ($Watch) { $Ms = [int]$Watch.ElapsedMilliseconds; $Watch.Restart() }
     if ($Ms -lt 0) { return }
     $p = $State.Perf
-    if (-not $p) { $p = @{ since = (Get-PantheonNowMs); steps = @{}; slow = (New-Object System.Collections.ArrayList) }; $State.Perf = $p }
+    if (-not $p) { $p = @{ since = (Get-PantheonNowMs); steps = @{}; slow = (New-Object System.Collections.ArrayList); gen2 = [GC]::CollectionCount(2) }; $State.Perf = $p }
+    $g2 = [GC]::CollectionCount(2); $full = $g2 - [int]$p.gen2; $p.gen2 = $g2
+    # and the memory made (all threads; AppDomain monitoring, on once the pause clock runs), in MB
+    $made = 0.0
+    if ([AppDomain]::MonitoringIsEnabled) { $all = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize; if ($p.ContainsKey('alloc')) { $made = ($all - [long]$p.alloc) / 1MB }; $p.alloc = $all }
     if (-not $p.steps.ContainsKey($Name)) {
         if ($p.steps.Count -ge 200) { $Name = 'other' }
-        if (-not $p.steps.ContainsKey($Name)) { $p.steps[$Name] = @{ n = 0; total = [long]0; max = 0; maxAt = [long]0; slow = 0 } }
+        if (-not $p.steps.ContainsKey($Name)) { $p.steps[$Name] = @{ n = 0; total = [long]0; max = 0; maxAt = [long]0; slow = 0; gen2 = 0; madeMb = 0.0 } }
     }
     $s = $p.steps[$Name]
-    $s.n++; $s.total += $Ms
+    $s.n++; $s.total += $Ms; $s.gen2 += $full; $s.madeMb += $made
     if ($Ms -gt $s.max) { $s.max = $Ms; $s.maxAt = (Get-PantheonNowMs) }
-    if ($Ms -ge $SlowMs) { $s.slow++; [void]$p.slow.Add(@{ at = (Get-PantheonNowMs); step = $Name; ms = $Ms }); while ($p.slow.Count -gt 60) { $p.slow.RemoveAt(0) } }
+    if ($Ms -ge $SlowMs) {
+        $s.slow++
+        $e = @{ at = (Get-PantheonNowMs); step = $Name; ms = $Ms; gen2 = $full }
+        if ($Extra) { foreach ($k in @($Extra.Keys)) { $e[$k] = $Extra[$k] } }
+        [void]$p.slow.Add($e); while ($p.slow.Count -gt 60) { $p.slow.RemoveAt(0) }
+    }
 }
 
 function Update-PantheonLiveWatch {
@@ -1170,13 +1182,15 @@ function Update-PantheonLiveWatch {
     try { Save-PantheonDuviriSeen -State $State } catch { Write-Host "Duviri seen: $($_.Exception.Message)" }
     Add-PantheonPerf -State $State -Name 'live: reading the log' -Watch $sw
     Sync-PantheonLiveClues -State $State
+    Add-PantheonPerf -State $State -Name 'live: clues' -Watch $sw
     if ($State.LogWatch) {
         # (2026-12-13) Each game launch's EE.log is mirrored before Warframe's next start writes over it.
         try { Update-PantheonLogWatchArchive -Watch $State.LogWatch -LogPath $State.Live.path -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } catch { Write-Host "Log mirror: $($_.Exception.Message)" }
+        Add-PantheonPerf -State $State -Name 'live: the log mirror' -Watch $sw
         try { Update-PantheonLogWatch -Watch $State.LogWatch -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
         catch { Write-Host "Log watcher: $($_.Exception.Message)$(if ($env:PANTHEON_DEBUG) { " | " + (($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join " < ") })" }
     }
-    Add-PantheonPerf -State $State -Name 'live: clues and the log watcher' -Watch $sw
+    Add-PantheonPerf -State $State -Name 'live: the log watcher' -Watch $sw
     # The next boss and Black Rain: a warning once their window opens (only once the log is read up to now).
     Update-PantheonLiveForecast -Live $State.Live -NowMs ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
     Add-PantheonPerf -State $State -Name 'live: the forecast' -Watch $sw
@@ -3015,27 +3029,19 @@ function Invoke-PantheonApi {
                 # all 50 kept sessions, newest first, so a week of many game launches still has its setup.
                 # (2026-12-18) The kept sessions are dictionaries now (Read-PantheonEeSessionFile): fields by Get-PantheonEeField.
                 $kept = $(if ($k) { @(Get-PantheonEeSessionsForAccount -Settings $State.Settings -Key $k -Limit 50) } else { @(Get-PantheonEeSessions -Settings $State.Settings -Limit 50) })
-                # (2026-12-19) each as its light copy: the places come from /api/eelog/places (Get-PantheonEeSessionLight)
-                $sessions = @($kept | Select-Object -First 20 | ForEach-Object { Get-PantheonEeSessionLight -Session $_ })
-                $conquests = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'conquests') } | Where-Object { $_ })
-                # (s59) purchases from vendors, from every kept session (the page prices them from the shop table).
-                $purchases = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'purchases') } | Where-Object { $_ })
-                # (2026-12-12) trades with players, from every kept session, for Seshat
-                $trades = @($kept | ForEach-Object { @(Get-PantheonEeField $_ 'trades') } | Where-Object { $_ })
-                # (2026-12-18) Each kept session's (and trade's, purchase's, conquest's) JSON is made once and kept with it
-                # (ConvertTo-PantheonEeAnswerJson): the same bytes, without turning all of them into JSON again each time.
-                $eeData = [ordered]@{
+                # The answer: these fields, then sessions (the first 20, each as its light copy: the places come from
+                # /api/eelog/places), conquests, purchases from vendors (s59: the page prices them from the shop table) and
+                # trades with players (for Seshat), from every kept session. (2026-12-19, the pauses) Each kept session's
+                # part made once and kept with it, the answer written straight into its bytes (ConvertTo-PantheonEeAnswerBody):
+                # the bytes ConvertTo-PantheonEeAnswerJson gave.
+                $eeHead = [ordered]@{
                     setting    = $user.eelog
                     found      = [bool]$State.EeWatch.found
                     reading    = $eeReading
                     lastResult = $State.EeWatch.lastResult
-                    sessions   = @($sessions)
-                    conquests  = @($conquests)
-                    purchases  = @($purchases)
-                    trades     = @($trades)
                 }
-                $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeJson = ConvertTo-PantheonEeAnswerJson -Data $eeData -Lists @('sessions', 'conquests', 'purchases', 'trades')
-                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Json $eeJson -MadeMs $eeMade.ElapsedMilliseconds
+                $eeMade = [System.Diagnostics.Stopwatch]::StartNew(); $eeBody = ConvertTo-PantheonEeAnswerBody -Head $eeHead -Kept $kept -First 20
+                Send-PantheonJsonKept -State $State -Response $response -Request $request -Name "eelog|$k" -Stamp $eeStamp -Body $eeBody -MadeMs $eeMade.ElapsedMilliseconds
             }
         }
         '/api/eelog/places' {
@@ -3059,7 +3065,7 @@ function Invoke-PantheonApi {
             # ?reset=1 starts the count again after answering.
             $p = $State.Perf
             $steps = @()
-            if ($p) { foreach ($k in @($p.steps.Keys | Sort-Object)) { $s = $p.steps[$k]; $steps += [ordered]@{ step = $k; n = $s.n; avgMs = [math]::Round($s.total / [math]::Max(1, $s.n), 1); maxMs = $s.max; maxAt = $s.maxAt; slow = $s.slow } } }
+            if ($p) { foreach ($k in @($p.steps.Keys | Sort-Object)) { $s = $p.steps[$k]; $steps += [ordered]@{ step = $k; n = $s.n; avgMs = [math]::Round($s.total / [math]::Max(1, $s.n), 1); maxMs = $s.max; maxAt = $s.maxAt; slow = $s.slow; gen2 = [int]$s.gen2; madeMb = [math]::Round([double]$s.madeMb, 1) } } }
             # (Lists built outside $( ): one entry, or none, came out of it as an object instead of a list.)
             $slow = @(); if ($p) { $slow = @($p.slow) }
             $faults = @(); if ($State.OverlayFaults) { $faults = @($State.OverlayFaults) }
@@ -3075,7 +3081,13 @@ function Invoke-PantheonApi {
             }
             # memory: what the helper holds (a helper grown large is halted longer by its own tidying up of memory).
             $me = [System.Diagnostics.Process]::GetCurrentProcess()
-            $memory = [ordered]@{ workingSetMb = [int]($me.WorkingSet64 / 1MB); managedMb = [int]([GC]::GetTotalMemory($false) / 1MB); fullCollections = [GC]::CollectionCount(2) }
+            $memory = [ordered]@{ workingSetMb = [int]($me.WorkingSet64 / 1MB); managedMb = [int]([GC]::GetTotalMemory($false) / 1MB); fullCollections = [GC]::CollectionCount(2); gen1Collections = [GC]::CollectionCount(1); gen0Collections = [GC]::CollectionCount(0) }
+            # (2026-12-19) the whole process stopped (Pantheon.Pauses, helper/PantheonClock.cs): each time a thread that
+            # sleeps 20 ms woke 50 ms or more late, with the collections of each generation in that time; the last 120
+            if ('Pantheon.Pauses' -as [type]) {
+                $memory.pauses = [ordered]@{ count = [Pantheon.Pauses]::Count; totalMs = [Pantheon.Pauses]::TotalMs; withFullMs = [Pantheon.Pauses]::Gen2Ms
+                    recent = @([Pantheon.Pauses]::Recent() | ForEach-Object { [ordered]@{ at = $_.At; ms = $_.Ms; gen0 = $_.Gen0; gen1 = $_.Gen1; gen2 = $_.Gen2 } }) }
+            }
             $me.Dispose()
             # (2026-12-15) The reading of EE.log for the session records runs beside the helper's own steps: how long the
             # last one took, how long the next one waits by that, and whether one runs now.
@@ -4370,9 +4382,24 @@ function Start-PantheonHelper {
         # Session 6: the Desktop and Start menu shortcuts, once (Settings has a button to make them again).
         try { [void](Invoke-PantheonFirstShortcuts -State $state) } catch { Write-Host "Shortcuts: $($_.Exception.Message)" }
         try { Update-PantheonGameFilesWatch -State $state -Force } catch { Write-Host "Game files: $($_.Exception.Message)" }   # (plan 62) before the first look at either file
+        # (2026-12-19, the pauses) A request's wait before its route starts (the helper answers one at a time, between its
+        # watches) and the whole process stopped by the collection of memory, measured for /api/perf
+        # (helper/PantheonClock.cs). Without it (not compiled), the helper runs as before.
+        $clock = $false
+        try {
+            if (-not ('Pantheon.Arrival' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonClock.cs'), [System.Text.Encoding]::UTF8)) -Language CSharp }
+            [Pantheon.Pauses]::Start(); $clock = $true
+            [AppDomain]::MonitoringIsEnabled = $true   # the memory each step makes (/api/perf); it cannot be turned off again
+        } catch { Write-Host "Pause clock: $($_.Exception.Message)" }
+        # The next request is listened for before the live look that follows each request (that look can take seconds),
+        # so a request that comes during it is noted when it came, not when the loop got back to listening.
+        $pending = $null; $askedFrom = 0
         while ($state.Running) {
             # Wait in short steps so a stop request or a closing runspace ends the loop promptly.
-            $pending = $listener.BeginGetContext($null, $null)
+            if (-not $pending) {
+                $askedFrom = $(if ($clock) { [Pantheon.Arrival]::Now } else { 0 })
+                $pending = $(if ($clock) { $listener.BeginGetContext([Pantheon.Arrival]::Callback, $null) } else { $listener.BeginGetContext($null, $null) })
+            }
             while (-not $pending.AsyncWaitHandle.WaitOne(500)) {
                 if (-not $state.Running) { break }
                 $sw = [System.Diagnostics.Stopwatch]::StartNew()   # (2026-12-15) each step timed: /api/perf
@@ -4404,19 +4431,30 @@ function Start-PantheonHelper {
             }
             if (-not $pending.IsCompleted) { break }
             # Busy periods must not starve the watches (each limits itself to one check per 2 s).
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
             try { Update-PantheonAlecaWatch -State $state } catch { Write-Host "AlecaFrame watch: $($_.Exception.Message)" }
             try { Update-PantheonEeLogWatch -State $state } catch { Write-Host "EE.log watch: $($_.Exception.Message)" }
             try { Update-PantheonWindowState -State $state } catch { Write-Host "Window: $($_.Exception.Message)" }   # a closed window or an "open" ask must not wait for a quiet moment
-            $context = $listener.EndGetContext($pending)
-            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            Add-PantheonPerf -State $state -Name 'watches before a request' -Watch $sw
+            $context = $listener.EndGetContext($pending); $pending = $null
+            # how long it waited since the listener got it (-1: not known)
+            $waitMs = -1
+            if ($clock) { $got = [Pantheon.Arrival]::Last; if ($got -ge $askedFrom) { $waitMs = [int][Pantheon.Arrival]::Ms($got, [Pantheon.Arrival]::Now) } }
+            $askedPath = ([string]$context.Request.RawUrl -split '\?', 2)[0]
+            if ($waitMs -ge 0) { Add-PantheonPerf -State $state -Name 'a request waiting to be answered' -Ms $waitMs -Extra @{ path = $askedPath } }
+            $sw.Restart()
             try {
                 Invoke-PantheonRequest -Context $context -State $state
             } catch {
                 try { Send-PantheonJson -Response $context.Response -Status 500 -Data @{ error = 'Internal error' } } catch { }
                 Write-Host "Request failed: $($_.Exception.Message)"
             }
-            $askedPath = ([string]$context.Request.RawUrl -split '\?', 2)[0]
-            Add-PantheonPerf -State $state -Name $(if ($askedPath.StartsWith('/api/')) { "request $askedPath" } else { 'request (a file)' }) -Watch $sw
+            # (a slow one notes how long it had waited first; a long wait is noted by itself, above)
+            Add-PantheonPerf -State $state -Name $(if ($askedPath.StartsWith('/api/')) { "request $askedPath" } else { 'request (a file)' }) -Watch $sw -Extra @{ waitMs = $waitMs }
+            if ($clock -and $state.Running) {
+                $askedFrom = [Pantheon.Arrival]::Now
+                $pending = $listener.BeginGetContext([Pantheon.Arrival]::Callback, $null)
+            }
             # (2026-12-15, the owner: "more resilient to freezing") The live companion too (it limits itself to one look
             # per 450 ms): a page asking once a second (Heimdall's own does) left it one look a second instead of two.
             try { Update-PantheonLiveWatch -State $state } catch { Write-Host "Live companion: $($_.Exception.Message)" }
