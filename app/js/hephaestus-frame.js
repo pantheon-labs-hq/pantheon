@@ -355,7 +355,7 @@ function frameForgeDraw() {
   // (The saved Warframe builds are listed on Hephaestus's "Saved builds" tab: frameSavedBuildsSection.)
   // Naming and saving this build: a box under the bench's title line, opened by the button at its far right.
   const message = frameForge.message;
-  const saveBtn = el('button', { class: 'btn btn-secondary bench-save-btn', type: 'button', 'aria-expanded': String(!!frameForge.saveOpen), title: 'Name this build, describe it and save it. Saved builds are on the "Saved builds" tab.',
+  const saveBtn = el('button', { class: 'btn btn-secondary bench-save-btn', type: 'button', 'aria-expanded': String(!!frameForge.saveOpen), 'aria-description': 'Name this build, describe it and save it. Saved builds are on the "Saved builds" tab.',
     onclick: () => { frameForge.saveOpen = !frameForge.saveOpen; redraw(); } }, frameForge.buildId ? 'Saved build: rename, describe' : 'Save build: name, describe');
   const saveForm = frameForge.saveOpen ? el('div', { class: 'bench-save', role: 'group', 'aria-label': 'Save this Warframe build' },
     el('div', { class: 'row-actions' }, nameBox, save, fresh), notesBox) : null;
@@ -633,7 +633,7 @@ function frameForgeDraw() {
   const sameAsSaved = mine && mine.mods.join() === frameForge.polarities.mods.map(p => p || '').join() && (mine.exilus || '') === (frameForge.polarities.exilus || '') && (mine.aura || '') === (frameForge.polarities.aura || '');
   const fromText = { saved: 'your correction for ' + f.name + ' (saved in this browser)', account: 'your Forma from your account, and the Warframe\'s own put under the mods they fit', wiki: 'the Warframe\'s own (wiki), put under the mods they fit',
     none: 'none known for this Warframe', planner: 'as the planner fitted them, its Forma included', build: 'as saved with this build', changed: 'changed by you' }[frameForge.polaritiesFrom] || '';
-  const remember = el('button', { class: 'btn btn-secondary', type: 'button', title: 'Keep these slot polarities for ' + f.name + ' in this browser. This page starts from them, and the Warframe planner counts capacity and Forma with them.',
+  const remember = el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Keep these slot polarities for ' + f.name + ' in this browser. This page starts from them, and the Warframe planner counts capacity and Forma with them.',
     onclick: () => { frameForge.message = saveSlotPolarities(f.id, frameForge.polarities) ? '' : 'Couldn\'t save: this browser keeps no site data.'; frameForge.polaritiesFrom = 'saved'; redraw(); } }, mine ? 'Remember these instead' : 'Remember these slot polarities');
   const forget = el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { saveSlotPolarities(f.id, null); frameForgeTakePolarities(f); redraw(); } }, 'Forget my correction');
   // Your own configs of this Warframe, as tabs (read from your account file; nothing is sent anywhere).
@@ -643,7 +643,7 @@ function frameForgeDraw() {
   const configs = (benchOwn && benchOwn.builds) || [];
   const configTabs = el('div', { class: 'bench-tabs', role: 'group', 'data-config-of': swapped ? otherBody.id : f.id, 'aria-label': 'Your equipped configs of ' + (bodies ? shownName : 'this Warframe') },
     ...(configs.length ? configs.map(cfg => el('button', { class: 'bench-tab', type: 'button', 'aria-pressed': String(frameForge.config === cfg.config),
-      title: 'Open the build you have on config ' + CONFIG_LETTERS[cfg.config] + ' in the game.', onclick: () => {
+      'aria-description': 'Open the build you have on config ' + CONFIG_LETTERS[cfg.config] + ' in the game.', onclick: () => {
         if (swapped) { frameForgeBodyConfig(idx, frameForge, cfg); frameForge.polaritiesFrom = 'changed'; frameForge.message = ''; redraw(); return; }
         const notes = frameForgeFromConfig(idx, f, own, cfg);
         frameForge.message = notes.length ? 'Left out: ' + notes.join('; ') + '.' : '';
@@ -656,7 +656,7 @@ function frameForgeDraw() {
   ownTick.addEventListener('change', () => { frameForge.ownedOnly = ownTick.checked; redraw(); });
   // The mods moved to the slots where they drain least; the slots' polarities stay as they are.
   const slotMods = frameForge.mods.map(s => { const m = s && idx.modById.get(s.id); return m ? { mod: m, rank: s.rank } : null; });
-  const arrange = el('button', { class: 'btn btn-secondary', type: 'button', title: 'Moves the mods between the eight slots so they drain as little as they can on the polarities the slots have now. No polarity is changed.', onclick: () => {
+  const arrange = el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Moves the mods between the eight slots so they drain as little as they can on the polarities the slots have now. No polarity is changed.', onclick: () => {
     const r = C.bestSlots(frameForge.polarities.mods, slotMods);
     if (!r.moved || r.after >= r.before) { frameForge.message = 'The mods already sit on their best slots.'; redraw(); return; }
     const before = cap.remaining;
@@ -772,11 +772,11 @@ function frameForgeDraw() {
     second && frameForge.aurab ? el('p', { class: 'dim' }, f.name + ' has two aura slots: both auras are counted.') : null,
     bodies ? el('p', { class: 'dim' }, 'Each brother has his own aura slot, and both benefit from both auras: ' + bodies[0] + '\'s and ' + bodies[1] + '\'s numbers each count the two. They share the Archon shards; arcanes and the Helminth ability are each brother\'s own.') : null,
     lacking.length ? el('p', {}, el('b', {}, 'You don\'t have: '), lacking.map(m => m.name + (m.have == null ? '' : ' (yours is rank ' + m.have + ', this wants ' + m.rank + ')')).join(', ') + '.') : null,
-    el('div', { class: 'row-actions' }, el('label', { title: account ? 'On: the lists offer only the mods and arcanes you own, at your highest rank, and the Helminth abilities yours has. Off: everything, and what you lack is marked.' : 'Import your account (Muninn) to use this.' }, ownTick, ' Only what I own'),
+    el('div', { class: 'row-actions' }, el('label', { 'aria-description': account ? 'On: the lists offer only the mods and arcanes you own, at your highest rank, and the Helminth abilities yours has. Off: everything, and what you lack is marked.' : 'Import your account (Muninn) to use this.' }, ownTick, ' Only what I own'),
       arrange, forma ? el('span', { class: 'dim' }, 'Giving every mod a slot of its own polarity would take ' + forma + ' Forma.') : el('span', { class: 'dim' }, 'Every mod sits on a slot of its own polarity.')),
     el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Helminth'), helmSel, slotSel),
     frameForge.helminth && typeof guardSubsumeNote === 'function' ? guardSubsumeNote(frameForge.helminth.ability) : null,
-    el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'This week\'s Helminth invigoration, if this Warframe has one.' }, 'Invigorations'), invSel('offense'), invSel('utility')),
+    el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'This week\'s Helminth invigoration, if this Warframe has one.' }, 'Invigorations'), invSel('offense'), invSel('utility')),
     el('div', { class: 'row-actions' }, el('span', {}, 'Slot polarities: ' + fromText + '. If they differ from the game, click the name under a slot to set its polarity, then remember them. '),
       ...(mine && sameAsSaved ? [] : [remember]), ...(mine ? [forget] : [])),
     plainDetails('frameforge.upgrades', 'How the upgrade screen works',

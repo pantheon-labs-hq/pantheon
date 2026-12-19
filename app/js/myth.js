@@ -59,7 +59,7 @@ function mythParts(name) {
   const m = MYTH[name];
   if (!m) return [null, null];
   const open = mythOpen === name;
-  const button = el('button', { class: 'info-dot', type: 'button', 'aria-label': 'About the name ' + name, 'aria-expanded': String(open), title: 'About the name ' + name,
+  const button = el('button', { class: 'info-dot', type: 'button', 'aria-label': 'About the name ' + name, 'aria-expanded': String(open),
     onclick: () => { mythOpen = open ? '' : name; decorateMythTitle(true); } }, 'i');
   const note = open ? el('div', { class: 'info-note', role: 'note' },
     el('p', {}, el('b', {}, 'Where the name comes from (' + m.from + '): '), m.origin),

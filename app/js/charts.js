@@ -131,7 +131,7 @@
       svg('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', 'stroke-width': w, class: 'ch-ring-rail' }),
       a.share > 0 ? svg('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-dasharray': a.dash, transform: 'rotate(-90 ' + size / 2 + ' ' + size / 2 + ')', style: 'stroke:' + (o.colour || seriesColour(0)) }) : null,
       svg('text', { x: size / 2, y: size / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.round(size * 0.3), class: 'ch-ring-text' }, text));
-    return el('figure', { class: 'ch ch-ring', role: 'img', 'aria-label': (o.label ? o.label + ': ' : '') + (text === '—' ? 'no score' : text + ' out of ' + top), title: (o.label ? o.label + ': ' : '') + (text === '—' ? 'no score' : text + ' / ' + top) },
+    return el('figure', { class: 'ch ch-ring', role: 'img', 'aria-label': (o.label ? o.label + ': ' : '') + (text === '—' ? 'no score' : text + ' out of ' + top) },
       ring, o.label ? el('figcaption', {}, o.label) : null);
   }
 

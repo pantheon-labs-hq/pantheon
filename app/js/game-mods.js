@@ -240,7 +240,7 @@ function gmRivenCard(x, spliced, compact) {
   const words = compact ? el('span', { class: 'gm-rc-name' }, x.name) : el('div', { class: 'gm-rc-words' }, el('div', { class: 'gm-rc-name' }, x.name), ...lines);
   const pic = art ? el('img', { class: 'gm-rc-art', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null;
   if (pic) pic.addEventListener('error', () => pic.remove(), { once: true });
-  return el('div', { class: 'gm-rc ' + (compact ? 'gm-rc-compact' : 'gm-rc-open') + (veiled ? ' veiled' : '') + (spliced ? ' spliced' : ''), title: veiled ? null : 'Rank ' + (x.rank || 0) + ' of 8' + ((x.splices || []).length ? '\nA Riven Splicer could make: ' + x.splices.join(', ') : '') },
+  return el('div', { class: 'gm-rc ' + (compact ? 'gm-rc-compact' : 'gm-rc-open') + (veiled ? ' veiled' : '') + (spliced ? ' spliced' : ''), 'aria-description': veiled ? null : 'Rank ' + (x.rank || 0) + ' of 8' + ((x.splices || []).length ? '\nA Riven Splicer could make: ' + x.splices.join(', ') : '') },
     el('div', { class: 'gm-rc-win' }, pic, words),
     img('gm-rc-frame', compact ? 'riven-card-compact.png' : 'riven-card-frame.png'),
     spliced ? img('gm-rc-ice', compact ? 'riven-ice-compact.png' : 'riven-ice.png') : null,
@@ -309,7 +309,7 @@ function modsScreen(redraw) {
     el('div', { class: 'gm-panels', 'aria-hidden': 'true' }, panel('FUSION', 'Select Only 1 Mod'), panel('TRANSMUTE', 'Select 4 More Mods'), panel('SELL', 'Select Mods to Preview Value'),
       panel('DISSOLVE', 'Select Mods to Preview Value'), panel('AYATAN TREASURES', 'Socket Stars into Treasures', true)),
     gmGuard(mods),
-    el('div', { class: 'gm-counts' }, 'TOTAL: ', el('b', {}, total.toLocaleString()), '   DUPLICATES: ', el('b', {}, dupes.toLocaleString()), '   ▼ ', ...(cap ? ['RIVEN CAPACITY: ', el('b', { title: 'Rivens held of the most the account may hold' }, held.toLocaleString() + '/' + cap.toLocaleString())] : ['RIVENS: ', el('b', {}, held.toLocaleString())])),
+    el('div', { class: 'gm-counts' }, 'TOTAL: ', el('b', {}, total.toLocaleString()), '   DUPLICATES: ', el('b', {}, dupes.toLocaleString()), '   ▼ ', ...(cap ? ['RIVEN CAPACITY: ', el('b', { 'aria-description': 'Rivens held of the most the account may hold' }, held.toLocaleString() + '/' + cap.toLocaleString())] : ['RIVENS: ', el('b', {}, held.toLocaleString())])),
     el('div', { class: 'gm-tools' }, search, el('div', { class: 'gm-tabs-box' }, tabName, tabs), sort),
     grid, filter,
     el('div', { class: 'gm-foot' }, el('span', { class: 'dim' }, 'Pantheon fuses, transmutes, sells and dissolves nothing: the game does.'), filterBtn));

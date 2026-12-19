@@ -333,7 +333,7 @@ function ghPanelHead(stage, h, filters) {
   stage.append(ghPos(el('div', { class: 'gh-panel' }), 60, 108, 885, 895),
     ghPos(ghImg('metamorphosis', 'gh-meta-pic'), 98, 203, 110, 110),
     // (s57, as the game: "15TH METAMORPHOSIS" and VIEW UNLOCKS, which opens the ranks' list below it)
-    ghPos(el('div', { class: 'gh-meta', title: (h.subsumed || []).length + ' Warframes subsumed · Helminth XP ' + Number(h.xp || 0).toLocaleString() },
+    ghPos(el('div', { class: 'gh-meta', 'aria-description': (h.subsumed || []).length + ' Warframes subsumed · Helminth XP ' + Number(h.xp || 0).toLocaleString() },
       el('div', { class: 'gh-meta-a' }, ghOrdinal(ghRank(h.xp)).toUpperCase() + ' METAMORPHOSIS'),
       el('button', { class: 'gh-meta-b gh-unlocks-btn', type: 'button', 'aria-expanded': String(!!gameHelminthState.unlocks), onclick: () => { gameHelminthState.unlocks = !gameHelminthState.unlocks; ghRedrawHead(); } }, 'VIEW UNLOCKS')), 220, 226),
     ghPos(ghImg('eye', 'gh-eye'), 566, 236, 44, 40),
@@ -382,7 +382,7 @@ function ghInfuse(stage, redraw) {
     const own = account.arsenal.find(a => a.group === 'Warframes' && a.name === n);
     let id = own ? own.picture || own.type : null;
     if (!id && typeof catalogueById !== 'undefined' && catalogueById) for (const [k, r] of catalogueById) if (r && r.category === 'Warframe' && r.name === n) { id = k; break; }
-    stage.append(ghPos(el('div', { class: 'gh-invig', tabindex: '0', title: 'Invigoration for ' + n + ' · lasts for 7 days' }, ghSvg(ghDiamondSvg(), 'gh-diamond'),
+    stage.append(ghPos(el('div', { class: 'gh-invig', tabindex: '0', 'aria-description': 'Invigoration for ' + n + ' · lasts for 7 days' }, ghSvg(ghDiamondSvg(), 'gh-diamond'),
       id ? gameScreenPic(id, 'l', n) : el('span', { class: 'gh-invig-name' }, n)), X + 80 + i * 163, 712, 140, 180));
   });
   const applied = Math.max(0, Math.min(10, Number(h.invigorationsApplied) || 0));
@@ -507,7 +507,7 @@ function ghShards(stage, redraw) {
     if (sh && GH_SHARD_EMBLEM[sh.colour]) stage.append(ghPos(el('span', { class: 'gh-slot-emblem', 'aria-hidden': 'true' }, ghImg('shard-emblem-' + GH_SHARD_EMBLEM[sh.colour])), x - 80, y + 128, 160, 150));
     const rm = sh ? PantheonScreens.shardRemoval(sh, (account.summary.helminth || {}).secretions) : null;
     stage.append(ghPos(el('div', { class: 'gh-slot' + (sh ? ' filled' : ''), tabindex: '0', role: sh ? 'button' : null, 'aria-label': sh ? B.shardName(sh) + ': ' + gives + '. Remove shard' : 'Empty shard slot',
-      title: sh ? null : 'Empty shard slot', onclick: sh ? () => ghRemoveDialog(stage, sh, rm) : null, onkeydown: sh ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ghRemoveDialog(stage, sh, rm); } } : null },
+      'aria-label': sh ? null : 'Empty shard slot', onclick: sh ? () => ghRemoveDialog(stage, sh, rm) : null, onkeydown: sh ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ghRemoveDialog(stage, sh, rm); } } : null },
       ghSvg(ghSlotSvg(!!sh, sh && sh.colour), 'gh-slot-frame'), sh ? ghShard(sh.colour, sh.tauforged, 'l', '') : null, sh ? ghShardCard(sh, rm, Math.min(120, 1080 - 430 - (y - 110))) : null), x - 118, y - 110, 236, 220));
     if (sh) stage.append(ghPos(el('div', { class: 'gh-gives' }, sh.tauforged ? el('span', { class: 'gh-up', title: 'Tauforged' }, '≙ ') : null,
       ...String(gives).split(/([+-]?\d[\d.,]*%?)/).map((t, k) => k % 2 ? el('i', {}, t) : t)), x - 125, y + 122, 250));
@@ -524,8 +524,8 @@ function ghShards(stage, redraw) {
       ghPos(el('div', { class: 'gh-count', tabindex: '0', title: 'TAUFORGED ' + c.colour.toUpperCase() + ' ARCHON SHARD\n' + c.tauforged.toLocaleString() + ' held' },
         el('span', { class: 'gh-count-hex tau' }, c.id ? ghShard(c.colour, true, 's', '') : null), el('b', {}, c.tauforged.toLocaleString())), x - 14, 182, 100, 42));
   });
-  stage.append(ghPos(el('span', { class: 'gh-fusion', tabindex: '0', title: 'Coalescent Fusion: 2 different Archon Shards make 1 Coalescent Shard (in the game; FUSE costs 50).' }, ghImg('fusion-coalescent')), 1720, 292, 100, 96),
-    ghPos(el('span', { class: 'gh-fusion', tabindex: '0', title: 'Ascent Fusion: 3 Archon Shards of the same colour make 1 Tauforged Archon Shard (in the game; FUSE costs 100).' }, ghImg('fusion-ascent')), 1720, 432, 100, 96));
+  stage.append(ghPos(el('span', { class: 'gh-fusion', tabindex: '0', 'aria-description': 'Coalescent Fusion: 2 different Archon Shards make 1 Coalescent Shard (in the game; FUSE costs 50).' }, ghImg('fusion-coalescent')), 1720, 292, 100, 96),
+    ghPos(el('span', { class: 'gh-fusion', tabindex: '0', 'aria-description': 'Ascent Fusion: 3 Archon Shards of the same colour make 1 Tauforged Archon Shard (in the game; FUSE costs 100).' }, ghImg('fusion-ascent')), 1720, 432, 100, 96));
   // the stats panel: the Warframe's numbers with its first saved config and its shards
   const st = ghStats(pick);
   const row = (label, value) => el('div', { class: 'gh-stat' }, el('span', {}, label), el('b', {}, value));

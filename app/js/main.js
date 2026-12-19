@@ -146,9 +146,9 @@ function textSizeStep(now, up) {
 function textSizeButtons() {
   const size = Number(userSettings.textSize) || 100;
   return el('span', { class: 'text-size', role: 'group', 'aria-label': 'Text size' },
-    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', title: 'Smaller text', 'aria-label': 'Smaller text', disabled: size <= 50 ? '' : null, onclick: () => saveSettings({ textSize: textSizeStep(size, false) }) }, 'A−'),
-    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', title: 'Back to the normal text size', 'aria-label': 'Text size ' + size + ' percent. Back to normal', onclick: () => saveSettings({ textSize: 100 }) }, size + '%'),
-    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', title: 'Larger text', 'aria-label': 'Larger text', disabled: size >= 300 ? '' : null, onclick: () => saveSettings({ textSize: textSizeStep(size, true) }) }, 'A+'));
+    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'aria-label': 'Smaller text', disabled: size <= 50 ? '' : null, onclick: () => saveSettings({ textSize: textSizeStep(size, false) }) }, 'A−'),
+    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'aria-label': 'Text size ' + size + ' percent. Back to normal', onclick: () => saveSettings({ textSize: 100 }) }, size + '%'),
+    el('button', { class: 'btn btn-secondary btn-tiny', type: 'button', 'aria-label': 'Larger text', disabled: size >= 300 ? '' : null, onclick: () => saveSettings({ textSize: textSizeStep(size, true) }) }, 'A+'));
 }
 function drawTextSize() {
   const spot = document.getElementById('textSize');
@@ -736,7 +736,7 @@ function renderNav() {
   // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page
   // keeps its god's name as its title once it is open, and the name is in the button's tooltip.
   tabs.replaceChildren(...PantheonPages.row().map(m => el('button', {
-    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, title: m.name,
+    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
     onclick: () => show(m.id)
   }, m.menu || m.name)));
   const side = document.getElementById('sideNav');
@@ -1609,7 +1609,7 @@ function accountBar() {
   if (eeOn && lastSession) eeLine += ' Last session: ' + formatLocal(lastSession.startedAt) + ', ' + (lastSession.missions || []).length + ((lastSession.missions || []).length === 1 ? ' mission' : ' missions') + ', ' + (lastSession.trades || []).length + ((lastSession.trades || []).length === 1 ? ' trade.' : ' trades.');
   const eeFailed = eeOn && play.lastResult && play.lastResult.ok === false;
   if (eeFailed) eeLine += ' The last read didn\'t work.';
-  const eeRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', title: 'The game\'s log is EE.log, read only.' + (eeFailed ? ' Details: ' + play.lastResult.problem : '') }, eeLine),
+  const eeRow = el('div', { class: 'row-actions' }, el('span', { class: 'dim', 'aria-description': 'The game\'s log is EE.log, read only.', title: eeFailed ? 'Details: ' + play.lastResult.problem : null }, eeLine),
     el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => saveSettings({ eelog: eeOn ? 'off' : 'on' }).then(refreshAccounts) }, eeOn ? 'Turn mission tracking off' : 'Turn mission tracking on'));
   if (eeOn) eeRow.append(el('button', { class: 'btn btn-quiet', type: 'button', onclick: async () => { await api('/api/eelog/read', { method: 'POST' }).catch(() => {}); setTimeout(refreshAccounts, 2500); } }, 'Read the log now'));
 
@@ -1631,7 +1631,7 @@ function accountBar() {
       await fetch('/api/account/rename', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: meta.key, name }) });
       refreshAccounts();
     } }, 'Rename');
-    parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { title: formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
+    parts.unshift(el('p', {}, el('strong', {}, meta.name), el('span', { 'aria-description': formatLocal(meta.importedAt) }, ' · read from ' + (meta.source === 'aleca' ? 'AlecaFrame' : 'a JSON file') + ' ' + fmtAge(meta.importedAt)), ' ', rename));
   }
   return el('section', { class: 'card' }, ...parts);
 }
@@ -1824,7 +1824,7 @@ function renderMuninn() {
   const bp = accountBaseline && accountBaseline.platinum;
   const platNow = bp && bp.source === 'eelog' ? Number(bp.value) : s.platinum;
   const fresh = accountBaseline && accountBaseline.freshness;
-  if (fresh && fresh.stale) tab.overview.push(el('p', { class: 'dim', title: 'The game pulled your inventory from Digital Extremes at ' + formatLocal(fresh.gameRefreshedAt) + ', after AlecaFrame\'s last read (' + formatLocal(fresh.inventoryAt) + '). AlecaFrame writes its file again at login or a loading screen.' }, 'Counts may be a little behind. They update at your next loading screen.'));
+  if (fresh && fresh.stale) tab.overview.push(el('p', { class: 'dim', 'aria-description': 'The game pulled your inventory from Digital Extremes at ' + formatLocal(fresh.gameRefreshedAt) + ', after AlecaFrame\'s last read (' + formatLocal(fresh.inventoryAt) + '). AlecaFrame writes its file again at login or a loading screen.' }, 'Counts may be a little behind. They update at your next loading screen.'));
   // (Redesign, s57) The overview as pictures: Mastery Rank large with how much of the arsenal is mastered as a ring,
   // the currencies as figures, the Helminth's Override as a ring, the Focus schools as bars, and each arsenal group
   // as a bar of mastered against not yet mastered. The words of the old cards stay as notes.
@@ -1900,10 +1900,10 @@ function renderMuninn() {
         const details = detailsOf(a), frameLike = /^(Warframes|Archwing|Necramech|Companion)$/.test(a.group);
         const marks = [];
         if (boosted(a)) marks.push(typeof coreItem === 'function' ? coreItem(frameLike ? 'reactor' : 'catalyst', 's', frameLike ? 'Orokin Reactor fitted' : 'Orokin Catalyst fitted') : null);
-        if (a.forma) marks.push(el('span', { class: 'ars-mark', title: a.forma + ' Forma used' }, typeof coreItem === 'function' ? coreItem('forma', 's', '') : null, '\u00d7' + a.forma));
+        if (a.forma) marks.push(el('span', { class: 'ars-mark', 'aria-description': a.forma + ' Forma used' }, typeof coreItem === 'function' ? coreItem('forma', 's', '') : null, '\u00d7' + a.forma));
         if (a.shards.length) marks.push(el('span', { class: 'ars-mark', }, a.shards.length + ' shards'));
         if (a.incarnonRank != null) marks.push(el('span', { class: 'ars-mark' }, 'Incarnon'));
-        return el('div', { class: 'ars-tile' + (a.mastered ? '' : ' ars-new'), role: 'listitem', title: details.join(' \u00b7 ') },
+        return el('div', { class: 'ars-tile' + (a.mastered ? '' : ' ars-new'), role: 'listitem', 'aria-description': details.join(' \u00b7 ') },
           itemPicture(a.picture || a.type, 'm', ''),
           el('div', { class: 'ars-name' }, a.name), a.customName ? el('div', { class: 'ars-custom dim' }, '\u201c' + a.customName + '\u201d') : null,
           el('div', { class: 'ars-meta dim', title: logTip(a) }, 'Rank ' + a.rank + (a.xpFromLog > 0 ? ' \u00b7 from the game\'s log' : '') + (a.mastered ? '' : ' \u00b7 not mastered')),
@@ -1997,10 +1997,10 @@ function playLogParts() {
     for (const a of acts) {
       const inMission = MISSION_KINDS.includes(a.kind) && a.inMissionMs ? ' (' + spanLabel(a.inMissionMs) + ' in the mission)' : '';
       const screens = (a.screens || []).slice(0, 3).map(x => x.name).join(', ');
-      t.append(el('tr', { title: screens ? 'Screens: ' + screens : '' }, el('td', {}, new Date(a.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('td', {}, KIND_LABEL[a.kind] || a.kind),
+      t.append(el('tr', { 'aria-description': screens ? 'Screens: ' + screens : '' }, el('td', {}, new Date(a.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('td', {}, KIND_LABEL[a.kind] || a.kind),
         el('td', {}, placeLabel(a)), el('td', {}, missionTypeLabel(a.missionType)), el('td', {}, spanLabel(a.durationMs) + inMission)));
     }
-    const kids = [el('h3', { title: sess.build ? 'Game build ' + sess.build : '' }, formatLocal(sess.startedAt) + ' · ' + spanLabel((sess.endedAt || sess.startedAt) - sess.startedAt) + ' · ' + (sess.missions || []).length + ((sess.missions || []).length === 1 ? ' mission' : ' missions')),
+    const kids = [el('h3', { 'aria-description': sess.build ? 'Game build ' + sess.build : '' }, formatLocal(sess.startedAt) + ' · ' + spanLabel((sess.endedAt || sess.startedAt) - sess.startedAt) + ' · ' + (sess.missions || []).length + ((sess.missions || []).length === 1 ? ' mission' : ' missions')),
       el('div', { class: 'table-wrap' }, t)];
     const trades = sess.trades || [];
     if (trades.length) {
@@ -2027,7 +2027,7 @@ function nornsTabs() {
   else {
     const itemName = id => { const row = account.arsenal.find(a => a.id === id); return row ? (row.customName || row.name) : null; };
     const signed = (n, u) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString() + (u || '');
-    const lineEl = l => el('li', { class: 'reward-item', title: l.before.toLocaleString() + (l.unit || '') + ' → ' + l.after.toLocaleString() + (l.unit || '') }, changePicture(l), (l.kind === 'invig' || l.kind === 'nwact') ? l.label : signed(l.change, l.unit) + ' ' + l.label.replace(/ \(%\)$/, ''));
+    const lineEl = l => el('li', { class: 'reward-item', 'aria-description': l.before.toLocaleString() + (l.unit || '') + ' → ' + l.after.toLocaleString() + (l.unit || '') }, changePicture(l), (l.kind === 'invig' || l.kind === 'nwact') ? l.label : signed(l.change, l.unit) + ' ' + l.label.replace(/ \(%\)$/, ''));
     // Each read's lines, worked out once; the controls only choose among them.
     const reads = accountHistory.slice(0, 20).map(record => ({ at: record.at, first: !!record.first,
       lines: record.first ? [] : PantheonAccount.describeChanges(record, catalogue, 0, { itemName, guess: guessedName }).filter(l => l.change !== 0) }));
@@ -2038,7 +2038,7 @@ function nornsTabs() {
       const shown = picked.filter(p => (filtering ? p.any : true));
       // The glance list: one row a read, a bar for how much came in and went out (against the busiest read shown).
       const busiest = Math.max(1, ...shown.map(p => p.gained.length + p.lost.length));
-      glanceWrap.replaceChildren(...shown.filter(p => !p.read.first).map(p => el('li', {}, el('button', { class: 'tl-jump', type: 'button', title: 'Go to this read',
+      glanceWrap.replaceChildren(...shown.filter(p => !p.read.first).map(p => el('li', {}, el('button', { class: 'tl-jump', type: 'button', 'aria-description': 'Go to this read',
         onclick: () => { const card = document.getElementById('norns-read-' + p.read.at); if (card) { card.scrollIntoView({ block: 'start', behavior: 'smooth' }); card.focus({ preventScroll: true }); } } },
         el('span', { class: 'tl-when' }, formatLocal(p.read.at)),
         el('span', { class: 'tl-bar', role: 'img', 'aria-label': p.gained.length + ' kinds of thing gained, ' + p.lost.length + ' spent or used up' },
@@ -2199,7 +2199,7 @@ function missionBoostCell(m, how) {
     return src ? el('img', { class: 'boost-chip-pic' + (r.blessing ? ' booster-blessing' : ''), src, alt: how === 'icons' ? words : '', title: words, decoding: 'async' })
       : el('span', { class: 'boost-chip-mark', title: words, 'aria-label': how === 'icons' ? words : null }, r.short);
   };
-  if (how === 'icons') return el('span', { class: 'boost-chips', title: b.text }, ...b.rows.map(mark));
+  if (how === 'icons') return el('span', { class: 'boost-chips', 'aria-description': b.text }, ...b.rows.map(mark));
   return el('span', { class: 'boost-chips' }, ...b.rows.map(r => el('span', { class: 'boost-chip no-names' + (r.whole ? '' : ' boost-part') }, mark(r), r.name + (r.whole ? '' : ' (part of the mission)'))));
 }
 
@@ -2367,11 +2367,11 @@ function renderExplorer(all) {
     el('p', { class: 'dim' }, 'Make your own table of missions: filter, group, sort, and save it by name.')];
 
   // Views: ready-made ones for the common questions, then the ones you saved.
-  const viewBtns = X.BUILT_IN.map(b => el('button', { class: 'btn btn-secondary', type: 'button', title: b.ref, onclick: () => { exploreSpec = X.cleanSpec(b.spec); redraw(); } }, b.name));
+  const viewBtns = X.BUILT_IN.map(b => el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': b.ref, onclick: () => { exploreSpec = X.cleanSpec(b.spec); redraw(); } }, b.name));
   kids.push(el('div', { class: 'row-actions' }, ...viewBtns));
   if (savedViews.length) kids.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Saved:'), ...savedViews.map(v => el('span', {},
     el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => { exploreSpec = X.cleanSpec(v.spec); redraw(); } }, v.name),
-    el('button', { class: 'btn btn-secondary', type: 'button', 'aria-label': 'Delete the view ' + v.name, title: 'Delete', onclick: async () => {
+    el('button', { class: 'btn btn-secondary', type: 'button', 'aria-label': 'Delete the view ' + v.name, onclick: async () => {
       try { await postJson('/api/views/delete', { id: v.id }); savedViews = savedViews.filter(x => x.id !== v.id); } catch (e) { }
       redraw();
     } }, '×')))));
@@ -2508,11 +2508,11 @@ function renderLachesis() {
   if (last.confidence && last.confidence !== 'no-snapshot') {
     lastRows.push([last.confidence === 'shared-window' ? 'Earned (together with the missions next to it)' : 'Earned', lastCh.gained.length ? changeChips(lastCh.gained, 20) : 'nothing']);
     if (last.notFromMission) lastRows.push(['Probably not from this mission', el('div', {}, el('ul', { class: 'plain' }, ...last.notFromMission.map(i => rewardCallItem(last, i, 'moved'))),
-      el('span', { class: 'dim', title: 'Earned between the same two inventory checks, but DE\'s drop tables place them elsewhere.' + (last.noTable ? ' DE lists no drop table for this node, so this rests on where the item does drop.' : '') },
+      el('span', { class: 'dim', 'aria-description': 'Earned between the same two inventory checks, but DE\'s drop tables place them elsewhere.' + (last.noTable ? ' DE lists no drop table for this node, so this rests on where the item does drop.' : '') },
         last.notFromMission.some(i => !i.called) ? 'They drop somewhere else, so they\'re left out of this mission\'s rewards.' : 'Left out because you said so.'))]);
     // R146 option 3: gains on no drop table at all, kept out of the totals until you say where they came from.
     if (last.unclear) lastRows.push(['Where did this come from?', el('div', {}, el('ul', { class: 'plain' }, ...last.unclear.map(i => rewardCallItem(last, i, 'unclear'))),
-      el('span', { class: 'dim', title: 'It may have been crafted, bought or traded in between, or be a quest, junction, invasion, Lich or event reward.' }, 'It isn\'t on any drop table. Not counted until you say.'))]);
+      el('span', { class: 'dim', 'aria-description': 'It may have been crafted, bought or traded in between, or be a quest, junction, invasion, Lich or event reward.' }, 'It isn\'t on any drop table. Not counted until you say.'))]);
     if (last.calledMission) lastRows.push(['From this mission (you said)', el('ul', { class: 'plain' }, ...last.calledMission.map(i => rewardCallItem(last, i, 'called')))]);
     if (rewardCallNote) lastRows.push(['', rewardCallNote]);
     if (lastCh.spent.length) lastRows.push(['Spent or used up', changeChips(lastCh.spent, 20)]);
@@ -2595,7 +2595,7 @@ function renderLachesis() {
       list.append(li);
     }
     parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Where did these come from?'),
-      el('p', { class: 'dim', title: 'Pantheon can\'t tell whether a mission gave them (a quest, junction, invasion, Lich or event reward) or they came from crafting, buying or trading in between.' }, 'These aren\'t on any drop table. Say whether the mission gave them, and Pantheon remembers.'),
+      el('p', { class: 'dim', 'aria-description': 'Pantheon can\'t tell whether a mission gave them (a quest, junction, invasion, Lich or event reward) or they came from crafting, buying or trading in between.' }, 'These aren\'t on any drop table. Say whether the mission gave them, and Pantheon remembers.'),
       list, toSort.length > 40 ? el('p', { class: 'dim' }, '…and ' + (toSort.length - 40) + ' more.') : '', rewardCallNote ? el('p', { role: 'status' }, rewardCallNote) : ''));
   }
 
@@ -2695,7 +2695,7 @@ function renderLachesis() {
   const relicCol = ms.slice(0, 100).some(m => relicCell(m));
   const mt = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Mode'), el('th', {}, 'Squad'), el('th', {}, 'Time'), el('th', {}, 'Outcome'), el('th', {}, 'Objective'), el('th', {}, 'Credits'), el('th', {}, 'Earned'), el('th', {}, 'Boosted'), relicCol ? el('th', {}, 'Relic rewards') : null));
   for (const m of ms.slice(0, 100)) mt.append(el('tr', {}, el('td', {}, formatLocal(m.startedAt)), el('td', {}, missionPlace(m)), el('td', {}, missionTypeLabel(m.missionType)),
-    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome || '—'), el('td', { title: P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
+    el('td', {}, spTag(m)), el('td', {}, P.isSolo(m) ? 'Solo' : String(m.squadMax)), el('td', {}, spanLabel(m.durationMs)), el('td', {}, m.outcome || '—'), el('td', { 'aria-description': P.objectiveText(m.objective, true, m.outcome, missionObjectiveExtra(m)) }, P.objectiveText(m.objective, false, m.outcome, missionObjectiveExtra(m)) || '—'), el('td', {}, m.creditsReward ? m.creditsReward.toLocaleString() : '—'),
     el('td', {}, m.confidence === 'full' ? (changeLines(m.changes, 3).gainedText || 'nothing') : m.confidence === 'shared-window' ? 'together with ' + ((m.windowMissions || 2) - 1) + ' other mission' + ((m.windowMissions || 2) > 2 ? 's' : '') : '—'),
     el('td', {}, missionBoostCell(m, 'icons') || '—'), relicCol ? (relicCell(m) || el('td', {}, '\u2014')) : null));
   parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Missions' +(ms.length > 100 ? ' (newest 100 of ' + ms.length + ')' : '')), el('div', { class: 'table-wrap' }, mt)));
@@ -2751,7 +2751,7 @@ function frameBaseHow(b) {
 function renderItemDetail(row) {
   // The picture header (plan 22 step 3, app/js/mimir.js): a mod as its card, an arcane on its device, any other
   // thing's own picture, an enemy's faction emblem.
-  const parts = typeof itemHeader === 'function' ? [itemHeader(row)] : [el('h3', {}, row.name), el('p', { class: 'dim', title: row.id }, row.category)];
+  const parts = typeof itemHeader === 'function' ? [itemHeader(row)] : [el('h3', {}, row.name), el('p', { class: 'dim', 'aria-description': row.id }, row.category)];
   const how = [];   // "How we worked it out" for this card (plain pages, s38)
   const frameBase = row.category === 'Warframe' && typeof PantheonFrameStats !== 'undefined' ? PantheonFrameStats.forRow(row) : null;
   if (frameBase) {
@@ -2898,7 +2898,7 @@ function frameTagLine(frameName) {
   return el('p', {}, el('strong', {}, 'Tags: '),
     ft.playstyle.length ? 'playstyle (wiki) ' + ft.playstyle.join(', ') : '',
     ft.playstyle.length && ft.abilities.length ? ' · ' : '',
-    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { title: x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
+    ...ft.abilities.flatMap((x, i) => [i ? ', ' : 'abilities: ', el('span', { 'aria-description': x.abilities.join(', ') }, x.tag + ' ×' + x.abilities.length)]));
 }
 
 // Frames by tag (session s32): every Warframe whose wiki playstyle names the tag or whose abilities carry it.
@@ -2916,7 +2916,7 @@ function renderFramesByTag() {
       } }, r.frame);
       t.append(el('tr', {}, el('td', {}, b), el('td', {}, r.playstyle ? tag : ''), el('td', {}, r.abilities.join(', '))));
     }
-    out.replaceChildren(el('p', { class: 'dim', title: 'A tag on an ability comes from the wiki\'s ability lists, its page\'s categories or its number rows (hover a tag on a frame\'s page to see which).' }, rows.length + ' Warframes.'),
+    out.replaceChildren(el('p', { class: 'dim', 'aria-description': 'A tag on an ability comes from the wiki\'s ability lists, its page\'s categories or its number rows (hover a tag on a frame\'s page to see which).' }, rows.length + ' Warframes.'),
       el('div', { class: 'table-wrap' }, t), shown);
   };
   return el('div', {}, el('div', { class: 'row-actions' }, ...PantheonAbilities.TAGS.map(tag => el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { await loadWiki(); pick(tag); } }, tag))), out);
@@ -3170,7 +3170,7 @@ function renderAbilities(frame) {
       const gives = ['strength', 'duration', 'range'].filter(k => res.reactor[k]).map(k => STAT_LABEL[k] + ' +' + (Math.round(res.reactor[k] * 10) / 10) + '%');
       reactorLine = el('div', {}, el('p', {}, el('strong', {}, 'Your fitted reactor: '), fitted.house + ' ' + fitted.mark + (rolled.length ? ', rolls ' + rolled.join(', ') : '') + ' → ' + (gives.join(', ') || 'no bonus') + '. ',
         el('button', { class: 'btn btn-secondary', type: 'button', onclick: useFitted }, 'Use your reactor'),
-        el('span', { class: 'dim', title: 'A roll is read as a share of the wiki\'s range for its House and Mk.' }, ' (from your inventory)')), reactorLine);
+        el('span', { class: 'dim', 'aria-description': 'A roll is read as a share of the wiki\'s range for its House and Mk.' }, ' (from your inventory)')), reactorLine);
     } else if (account && account.summary && account.summary.railjack && account.summary.railjack.hasShip === false) {
       reactorLine = el('div', {}, el('p', { class: 'dim' }, 'No Railjack on this account.'), reactorLine);
     }
@@ -3250,7 +3250,7 @@ function renderAbilities(frame) {
       detail.replaceChildren(all.length ? list : el('p', { class: 'dim' }, 'Nothing in this build changes these stats.'),
         el('p', {}, el('strong', {}, 'This build: '), total),
         fr ? el('p', {}, el('strong', {}, 'Health and more: '), frameStatsLine(fr.stats) + (fr.regen.health ? ' · heals ' + fr.regen.health + ' health a second' : '') + (fr.regen.energy ? ' · ' + fr.regen.energy + ' energy a second' : '')) : '',
-        res.unread.length ? el('p', { class: 'dim', title: res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
+        res.unread.length ? el('p', { class: 'dim', 'aria-description': res.unread.map(u => u.name + ': ' + u.text.replace(/\s+/g, ' ')).join('\n') }, 'Not counted yet: ' + res.unread.map(u => u.name).join(', ') + '.') : '',
         unknown ? el('p', { class: 'dim' }, unknown + (unknown === 1 ? ' mod or arcane in this build is' : ' mods or arcanes in this build are') + ' too new for Pantheon\'s game data. Update it at the top of Mímir.') : '',
         plainDetails('mimir.build', 'How we worked it out',
           el('p', { class: 'dim' }, 'Mods and arcanes are read from Digital Extremes\' own text. Archon shards: Crimson +10% (Tauforged +15%) Strength or Duration. An invigoration adds +200% Strength, +100% Duration or Range (offense), or +75% Efficiency (utility) (WARFRAME Wiki). Frame passives and other abilities\' buffs are not counted.'),
@@ -3422,7 +3422,7 @@ function renderMimir() {
     status.append(el('div', { class: 'ebisu-left mm-data' },
       typeof PantheonCharts !== 'undefined' ? PantheonCharts.scoreRing(okN, d.files.length, { size: 72, text: okN + '/' + d.files.length, label: 'files checked', colour: okN === d.files.length ? 'var(--ok)' : 'var(--fail)' }) : null,
       el('div', { class: 'figures' },
-        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Game version'), el('div', { class: 'figure-value mm-small', title: d.current ? d.current.buildLabel : '' }, d.current ? String(d.current.buildLabel).split('/')[0] : 'none')),
+        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Game version'), el('div', { class: 'figure-value mm-small', 'aria-description': d.current ? d.current.buildLabel : '' }, d.current ? String(d.current.buildLabel).split('/')[0] : 'none')),
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Entries'), el('div', { class: 'figure-value' }, d.files.reduce((s, f) => s + (Number(f.entries) || 0), 0).toLocaleString())),
         d.deDrops && d.deDrops.ok ? el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Drop tables from'), el('div', { class: 'figure-value mm-small' }, d.deDrops.lastUpdate || 'an unknown date')) : null)));
   }

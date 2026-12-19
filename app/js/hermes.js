@@ -206,7 +206,7 @@ function renderHermes() {
       el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Read'), el('div', { class: 'figure-value' }, String(tally.good))),
       el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Off, or shown elsewhere'), el('div', { class: 'figure-value' }, String(tally.quiet))),
       el('div', { class: 'figure' + (tally.bad ? ' cov-gap' : '') }, el('div', { class: 'figure-name' }, 'Not read'), el('div', { class: 'figure-value' + (tally.bad ? ' bad' : '') }, String(tally.bad))))));
-  parts.push(el('p', { class: 'dim', title: 'The full index, with which part of Pantheon reads each source and how they are joined, is docs/reference/data-sources.md.' }, 'Pantheon never reads the game\'s memory or touches the game.'));
+  parts.push(el('p', { class: 'dim', 'aria-description': 'The full index, with which part of Pantheon reads each source and how they are joined, is docs/reference/data-sources.md.' }, 'Pantheon never reads the game\'s memory or touches the game.'));
   // Plan 22 (s48): the three kinds of source under sub-tabs (the open one is remembered); the rest stays as it was.
   if (typeof subTabs === 'function') {
     const TAB = { 'The game\'s own data': 'game', 'Log lines after an update': 'game', 'Possibly out of date': 'wiki', 'Tables from the WARFRAME Wiki': 'wiki', 'Your own data': 'yours', 'Checked against DE\'s profile': 'yours' };

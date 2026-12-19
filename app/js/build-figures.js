@@ -16,7 +16,7 @@ function figureText(n) {
 function countChips(includes) {
   return el('ul', { class: 'counts', 'aria-label': 'What this figure counts' }, ...PantheonLadder.INCLUDES.map(i => {
     const word = includes[i.key] || 'no', state = word === 'yes' ? 'yes' : word === 'no' ? 'no' : 'part';
-    return el('li', { class: 'count-chip', 'data-state': state, title: i.label + ': ' + (state === 'yes' ? 'counted' : state === 'no' ? 'not counted' : word) }, i.label + (state === 'part' ? ' (' + word + ')' : ''));
+    return el('li', { class: 'count-chip', 'data-state': state, 'aria-description': i.label + ': ' + (state === 'yes' ? 'counted' : state === 'no' ? 'not counted' : word) }, i.label + (state === 'part' ? ' (' + word + ')' : ''));
   }));
 }
 
@@ -72,7 +72,7 @@ function heroFigures(p, t, o) {
 function rampLengthPicker(seconds, onPick) {
   return el('div', { class: 'ramp-pick', role: 'group', 'aria-label': 'How long the ramp fight runs' },
     el('span', { class: 'ramp-pick-label' }, 'Fight length'),
-    ...PantheonLadder.RAMP_CHOICES.map(s => el('button', { class: 'ramp-pick-btn', type: 'button', 'aria-pressed': String(s === seconds), title: 'Work the ramped figure out over ' + s + ' seconds of firing' + (s === PantheonLadder.RAMP_SECONDS ? ' (the default)' : ''),
+    ...PantheonLadder.RAMP_CHOICES.map(s => el('button', { class: 'ramp-pick-btn', type: 'button', 'aria-pressed': String(s === seconds), 'aria-description': 'Work the ramped figure out over ' + s + ' seconds of firing' + (s === PantheonLadder.RAMP_SECONDS ? ' (the default)' : ''),
       onclick: () => { if (s !== seconds) onPick(s); } }, s + ' s')));
 }
 // The ramp length picked, kept in this browser (the default when nothing is kept or the browser keeps nothing).

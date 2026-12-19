@@ -143,7 +143,7 @@ function focusTreeScreen(school, opts) {
     const tip = name + (w ? ': ' + words(w) : '') + (w && held >= 0 ? ' (rank ' + (held + 1) + ' of ' + ranks + (w.universal ? ', made universal' : '') + ')' : got.account ? ' (not unlocked)' : '')
       + (aim > held ? ' Planned: rank ' + (aim + 1) + '.' : '') + (planned && planned.unbind.includes(name) && !(w && w.universal) ? ' Planned: made universal.' : '');
     const node = el('button', { type: 'button', class: 'ft-node' + (big ? ' ft-tauron' : '') + (wb ? ' ft-waybound' : '') + (got.account ? (held < 0 ? ' ft-locked' : ' ft-unlocked') : '') + (w && w.universal ? ' ft-universal' : '') + (aim > held ? ' ft-planned' : ''),
-      style: 'left:' + (x / T.w * 100).toFixed(2) + '%;top:' + (y / T.h * 100).toFixed(2) + '%', title: tip, 'aria-label': tip, 'data-way': name, onclick: () => show(name) },
+      style: 'left:' + (x / T.w * 100).toFixed(2) + '%;top:' + (y / T.h * 100).toFixed(2) + '%', 'aria-label': tip, 'data-way': name, onclick: () => show(name) },
       focusIcon(name), marks, el('span', { class: 'ft-name' }, name));
     return node;
   });
@@ -156,7 +156,7 @@ function focusTreeScreen(school, opts) {
       const sc = Object.keys(FOCUS_TREES).find(s => FOCUS_TREES[s].nodes.some(x => x[0] === n)) || '';
       const w = sc ? focusTreeWays(sc).ways.get(n.toLowerCase()) : null;
       const tip = n + ' (' + sc + ')' + (w ? ': ' + words(w) : '') + (w && w.universal ? ' Made universal: counts in every school.' : got.account ? ' Not made universal: counts only in ' + sc + '.' : '');
-      return el('div', { class: 'ft-side-way' + (got.account ? (w && w.universal ? ' ft-unlocked' : ' ft-locked') : ''), title: tip, 'aria-label': tip }, focusIcon(n), el('span', {}, n));
+      return el('div', { class: 'ft-side-way' + (got.account ? (w && w.universal ? ' ft-unlocked' : ' ft-locked') : ''), 'aria-label': tip }, focusIcon(n), el('span', {}, n));
     }));
   const board = el('div', { class: 'ft-board ft-' + school.toLowerCase() + (withArtifact ? ' ft-with-artifact' : ''), style: 'aspect-ratio:' + T.w + ' / ' + T.h + ';background-image:url("/img/focus/bg-' + school.toLowerCase() + (withArtifact ? '-artifact' : '') + '.jpg")',
     role: 'group', 'aria-label': school + '\'s Focus ways as the game lays them out', 'data-focus-tree': school }, svg, ...nodes);

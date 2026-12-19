@@ -331,8 +331,8 @@ function ebisuNewItems(rep) {
       g.entry.each > 0 ? el('span', { class: 'dim' }, ' = ' + ebisuNumber(g.gain * g.entry.each) + ' standing') : null];
     const shops = takers(g.entry.type);
     if (!shops.length) return el('span', { class: 'need-chip' }, ...inner);
-    if (shops.length === 1) return el('button', { class: 'need-chip notice-open', type: 'button', title: 'Open ' + shops[0].name + ', which takes it', onclick: () => ebisuShopOpen(shops[0].tag, '') }, ...inner);
-    return el('details', { class: 'notice-pick' }, el('summary', { class: 'need-chip', title: shops.length + ' shops take it: pick one' }, ...inner),
+    if (shops.length === 1) return el('button', { class: 'need-chip notice-open', type: 'button', 'aria-description': 'Open ' + shops[0].name + ', which takes it', onclick: () => ebisuShopOpen(shops[0].tag, '') }, ...inner);
+    return el('details', { class: 'notice-pick' }, el('summary', { class: 'need-chip', 'aria-description': shops.length + ' shops take it: pick one' }, ...inner),
       el('div', { class: 'shop-drop-body' }, el('p', { class: 'dim' }, 'Taken by:'), el('ul', { class: 'plain' }, ...shops.map(r => el('li', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => ebisuShopOpen(r.tag, '') }, 'Open ' + r.name + ' →'))))));
   };
   return el('section', { class: 'card ebisu-notice', role: 'status' },
@@ -587,7 +587,7 @@ function ebisuCalloutOpen(tileNode, t, tag) {
         { what: 'Rank needed', value: w.rank != null ? String(w.rank) + (w.rankTitle ? ' (' + w.rankTitle + ')' : '') : '' }, { what: 'You can pay now', value: t.afford === true ? 'yes' : t.afford === false ? 'no' : '' },
         { what: 'Your rank is high enough', value: w.rank != null ? (t.locked ? 'no' : 'yes') : '' }, { what: 'You own it', value: t.owned ? 'yes' : 'no' }].concat(c.lines.map(l => ({ what: l.label, value: l.value }))) }) : null,
       // (plan 33 step 4) Hide it everywhere: every shop, search and Can buy now.
-      el('button', { class: 'btn btn-quiet', type: 'button', title: 'Hide ' + w.name + ' in every shop, in search and in Can buy now; Show again on the Shops tab, under Hidden', onclick: () => { ebisuCalloutClose(); ebisuHideItem(w.name, true); } }, 'Hide everywhere')));
+      el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'Hide ' + w.name + ' in every shop, in search and in Can buy now; Show again on the Shops tab, under Hidden', onclick: () => { ebisuCalloutClose(); ebisuHideItem(w.name, true); } }, 'Hide everywhere')));
   box.ebisuFrom = tileNode;
   document.body.append(box);
   // Under the tile, kept inside the window.
@@ -667,11 +667,11 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
   if (t.reusable) icons.push(ebisuGlyph('reusable', 'ware-g-trade', 'Reusable blueprint: it stays after you build'));
   if (t.mastery) icons.push(ebisuGlyph('star', t.mastery.mastered ? 'ware-g-on-gold' : 'ware-g-off', t.mastery.mastered ? 'Mastered (rank ' + t.mastery.max + ')' : t.mastery.started ? 'Not mastered: rank ' + t.mastery.rank + ' of ' + t.mastery.max : 'Not mastered', !!t.mastery.mastered));
   // The corner: a tick (with the count) when owned, else the count you hold; under it, the wiki page.
-  const mark = t.owned ? el('span', { class: 'ware-tick', title: 'You own it' }, '\u2713' + (t.count > 1 ? ' ' + ebisuShort(t.count) : '')) : t.count > 0 ? el('span', { class: 'ware-count', title: 'You have ' + fmt(t.count) }, '\u00d7' + ebisuShort(t.count)) : null;
+  const mark = t.owned ? el('span', { class: 'ware-tick', 'aria-description': 'You own it' }, '\u2713' + (t.count > 1 ? ' ' + ebisuShort(t.count) : '')) : t.count > 0 ? el('span', { class: 'ware-count', title: 'You have ' + fmt(t.count) }, '\u00d7' + ebisuShort(t.count)) : null;
   const url = t.wikiName ? ebisuWikiUrl(t.wikiName) : null;
-  const wiki = url ? el('a', { class: 'ware-wiki', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open ' + t.wikiName + ' on the WARFRAME Wiki', 'aria-label': 'Open ' + t.wikiName + ' on the WARFRAME Wiki', onclick: ev => ev.stopPropagation() }, ebisuGlyph('wiki', '', 'Wiki')) : null;
+  const wiki = url ? el('a', { class: 'ware-wiki', href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open ' + t.wikiName + ' on the WARFRAME Wiki', onclick: ev => ev.stopPropagation() }, ebisuGlyph('wiki', '', 'Wiki')) : null;
   const listed = ebisuOnList(tag, w);
-  const listBtn = el('button', { class: 'btn btn-quiet ware-list-btn' + (listed ? ' ware-listed' : ''), type: 'button', 'aria-pressed': String(listed), title: listed ? 'Take it off your shopping list' : 'Put it on your shopping list',
+  const listBtn = el('button', { class: 'btn btn-quiet ware-list-btn' + (listed ? ' ware-listed' : ''), type: 'button', 'aria-pressed': String(listed), 'aria-description': listed ? 'Take it off your shopping list' : 'Put it on your shopping list',
     'aria-label': (listed ? 'Take ' : 'Put ') + w.name + (listed ? ' off your shopping list' : ' on your shopping list'), onclick: ev => { ev.stopPropagation(); ebisuToggleList(tag, w); } }, listed ? '\u2713 On list' : '+ List');
   const lead = ebisuCalloutLines(t);
   if (lead.lines.length) tip.push(t.isBlueprint ? 'Click for what it builds.' : 'Click for your copies at each rank.');
@@ -679,7 +679,7 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
   // or rotating stock the game does not publish.
   const cls = 'ware-tile' + (t.owned ? ' ware-have' : t.productOwned ? ' ware-prod' : '') + (t.locked || t.state === 'out' ? ' ware-faded' : t.state === 'unknown' ? ' ware-unknown' : '') + (t.locked ? ' ware-locked' : '');
   if (onOpen) tip.push('Click to open its shop at it.');
-  const node = el('div', { class: cls, role: 'group', 'aria-label': String(w.name), title: tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n'), tabindex: '0', 'data-ware-key': PantheonShops.wareKey(tag, w) },
+  const node = el('div', { class: cls, role: 'group', 'aria-label': String(w.name), 'aria-description': tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n'), tabindex: '0', 'data-ware-key': PantheonShops.wareKey(tag, w) },
     el('div', { class: 'ware-icons' }, ...icons), pic,
     el('div', { class: 'ware-text' }, el('div', { class: 'ware-name' }, String(w.name)), price, t.valence ? ebisuValenceBadge(t.valence) : null, where ? el('div', { class: 'dim ware-where' }, where) : null,
       el('div', { class: 'ware-marks' }, listBtn)),
@@ -762,7 +762,7 @@ setInterval(() => {
 // (s57) One open at a time: opening one, or a click anywhere else, closes the others.
 document.addEventListener('click', e => { for (const d of document.querySelectorAll('details.shop-drop[open], details.notice-pick[open]')) if (!d.contains(e.target)) d.open = false; });
 function ebisuDrop(cls, summary, title, ...body) {
-  return el('details', { class: 'shop-drop ' + (cls || '') }, el('summary', { title: title || '' }, ...summary), el('div', { class: 'shop-drop-body' }, ...body));
+  return el('details', { class: 'shop-drop ' + (cls || '') }, el('summary', { 'aria-description': title || '' }, ...summary), el('div', { class: 'shop-drop-body' }, ...body));
 }
 // The currencies the wares in view cost, with what you hold of each: the main one on the button, the rest under it.
 function ebisuCurrencyButton(tag, row, list, ctx) {
@@ -773,9 +773,9 @@ function ebisuCurrencyButton(tag, row, list, ctx) {
   const held = c => c.held == null ? '?' : ebisuNumber(c.held);
   const head = c => [pic(c), el('span', { class: 'shop-cur-text' }, el('b', {}, held(c)), el('small', {}, name(c)))];
   const tip = c => name(c) + ': ' + held(c) + ' held; ' + c.wares + (c.wares === 1 ? ' ware here costs it' : ' wares here cost it') + (c.held == null ? ' (Pantheon cannot count it)' : '');
-  if (cur.length === 1) return el('div', { class: 'shop-drop shop-cur shop-cur-one', title: tip(cur[0]) }, ...head(cur[0]));
+  if (cur.length === 1) return el('div', { class: 'shop-drop shop-cur shop-cur-one', 'aria-description': tip(cur[0]) }, ...head(cur[0]));
   return ebisuDrop('shop-cur', [...head(cur[0]), el('span', { class: 'shop-more' }, '+' + (cur.length - 1))], 'Every currency the wares shown here cost, with what you hold',
-    el('ul', { class: 'plain shop-drop-list' }, ...cur.map(c => el('li', { title: tip(c) }, pic(c) || el('span', { class: 'shop-cur-pic' }), el('span', {}, name(c)), el('b', {}, held(c)),
+    el('ul', { class: 'plain shop-drop-list' }, ...cur.map(c => el('li', { 'aria-description': tip(c) }, pic(c) || el('span', { class: 'shop-cur-pic' }), el('span', {}, name(c)), el('b', {}, held(c)),
       el('span', { class: 'dim' }, c.wares + (c.wares === 1 ? ' ware' : ' wares'))))));
 }
 // What a syndicate takes in trade for standing: what you hold of each, what each gives, and the total.
@@ -1164,7 +1164,7 @@ function ebisuListTab(rep) {
       if (!id || typeof PantheonGoals === 'undefined' || typeof ganeshaNewId !== 'function') return null;
       const isGoal = (goalsNow || []).some(x => !x.done && plainOf(x.item) === plainOf(id));
       if (isGoal) return el('span', { class: 'dim', 'data-ware-goal': 'yes' }, '\u2713 A goal of yours');
-      return el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-ware-goal': 'no', title: 'Set this as a goal in Ganesha, which works out everything it takes',
+      return el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-ware-goal': 'no', 'aria-description': 'Set this as a goal in Ganesha, which works out everything it takes',
         onclick: async () => { try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: PantheonGoals.plainId(id), count: 1 }); if (typeof loadGaneshaGoals === 'function') await loadGaneshaGoals(); } catch (e) { /* the list stays as it is */ } ebisuRedraw(); } }, 'Make it a goal');
     };
     listKids.push(el('div', { class: 'ware-grid' }, ...mine.rows.map(r => el('div', { class: 'ware-hideable' }, ebisuWareTile(r.tile, r.tag, r.row, ctx, r.shop + (r.tile.ware.vendor ? ' \u00b7 ' + r.tile.ware.vendor : '')), goalBit(r)))));
@@ -1186,7 +1186,7 @@ function ebisuListTab(rep) {
   // (s52: a ware you do not want can be hidden from this list; plan 33 step 4: hidden by name everywhere, kept by the helper.)
   const hidden = ebisuHiddenKeys(), nHidden = ebisuHiddenState().items.length;
   const can = S.canBuyNow(ctx, hidden), shops = new Set(can.map(c => c.tag)).size;
-  const hide = c => el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-hide-ware': '1', title: 'Hide ' + c.tile.ware.name + ' everywhere in the shops (Show again on the Shops tab, under Hidden)', onclick: () => ebisuHideItem(c.tile.ware.name, true) }, 'Hide');
+  const hide = c => el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-hide-ware': '1', 'aria-description': 'Hide ' + c.tile.ware.name + ' everywhere in the shops (Show again on the Shops tab, under Hidden)', onclick: () => ebisuHideItem(c.tile.ware.name, true) }, 'Hide');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Can buy now', el('span', { class: 'subtab-count' }, String(can.length))),
     nHidden ? el('p', { class: 'dim' }, nHidden + (nHidden === 1 ? ' item you hid is' : ' items you hid are') + ' left out here and in every shop. ',
       el('button', { class: 'btn btn-quiet btn-tiny', type: 'button', 'data-show-wares': '1', onclick: () => ebisuSaveHidden({ items: [], cats: ebisuHiddenState().cats }) }, 'Show them all again')) : null,
@@ -1235,7 +1235,7 @@ function ebisuNightwaveTab(rep) {
       for (let k = 1; k <= top; k++) tiers.push({ rank: last + k, prestige: k, label: 'Prestige ' + k + ': ' + nw.prestigeCreds + ' creds', pic: () => cur.credType ? itemPicture(cur.credType, 'm', '') : pictureBlank('m', '') });
       const strip = el('ol', { class: 'plain nw-strip no-names', tabindex: '0', 'aria-label': 'Rank rewards, ' + tiers.length + ' tiers; scroll sideways' }, ...tiers.map(t => {
         const state = t.rank <= cur.rank ? 'nw-done' : t.rank === cur.rank + 1 ? 'nw-next' : '';
-        return el('li', { class: 'nw-card ' + state + (t.prestige ? ' nw-prestige' : ''), 'data-rank': String(t.rank), title: (t.prestige ? 'Prestige rank ' + t.prestige + ' (rank ' + t.rank + ')' : 'Rank ' + t.rank) + ': ' + t.label + (state === 'nw-done' ? ' (reached)' : state === 'nw-next' ? ' (your next rank)' : '') },
+        return el('li', { class: 'nw-card ' + state + (t.prestige ? ' nw-prestige' : ''), 'data-rank': String(t.rank), 'aria-description': (t.prestige ? 'Prestige rank ' + t.prestige + ' (rank ' + t.rank + ')' : 'Rank ' + t.rank) + ': ' + t.label + (state === 'nw-done' ? ' (reached)' : state === 'nw-next' ? ' (your next rank)' : '') },
           el('span', { class: 'nw-card-rank' }, (state === 'nw-done' ? '\u2713 ' : '') + (t.prestige ? 'P' + t.prestige : t.rank)), el('span', { class: 'nw-card-pic' }, t.pic()), el('span', { class: 'nw-card-name' }, t.label));
       }));
       // A mouse wheel scrolls the row sideways; when the tab is drawn, the row starts a little before your next rank.

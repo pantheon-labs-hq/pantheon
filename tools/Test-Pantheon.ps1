@@ -567,7 +567,7 @@ try {
     Test-Check 'a shop ware tile is named by the ware and its tip keeps its lines apart (not "?Critical Precision20 Nightwave Creds+ List")' {
         $eb = Get-Content (Join-Path $repoRoot 'app\js\ebisu.js') -Raw
         -not $eb.Contains("tip = [w.name];") -and $eb.Contains("tip.push('Price: ' + S.priceText(t.prices))") -and
-        $eb.Contains("role: 'group', 'aria-label': String(w.name), title: tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n')")
+        $eb.Contains("role: 'group', 'aria-label': String(w.name), 'aria-description': tip.map(s => /[.!?]$/.test(s) ? s : s + '.').join('\n')")
     }
     # (s59) A faction's daily standing limit is read from the saved inventory, which keeps only the helper's listed
     # fields: every "daily" in the standing table must be one of them (the Tau pair was missing on 2026-12-10).
@@ -744,7 +744,7 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
             $plainWorld -match 'position: absolute' -and $plainWorld -match 'top: 100%' -and
             $plainBoost -match 'position: absolute' -and $plainBoost -match 'top: 100%' -and $plainName -match 'display: none' -and
             $deskJs.Contains("move(document.getElementById('worldTabs'), document.getElementById('deskWorldPop'))") -and
-            $deskJs.Contains("title: 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
+            $deskJs.Contains("'aria-description': 'World state: what is on in the game now'") -and $deskJs.Contains("'aria-label': 'World state', 'aria-expanded': 'false', 'aria-controls': 'deskWorldPop'") -and
             -not $tabsJs.Contains("title: inList") -and $tabsJs.Contains("'aria-label': label + '. Open the list',") -and $tabsJs.Contains("class: 'world-name'") -and
             $icon.Status -eq 200 -and $cssText.Contains('url(/img/world/world-nav.svg)') -and
             $iconSrc.files.'world-nav.svg'.sha256 -eq $iconHash -and $iconSrc.files.'world-nav.svg'.source -match 'Drawn for Pantheon'

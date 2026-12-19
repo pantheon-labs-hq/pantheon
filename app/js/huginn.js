@@ -111,7 +111,7 @@ function huginnChangeLine(c, withItem) {
     const fields = ck.state === 'confirmed' ? ck.field : ck.state === 'differs' ? ck.fields.slice(0, 3).map(f => f.path).join(', ') : '';
     li.append(' ', el('span', { class: ck.state === 'confirmed' ? '' : 'dim', title: fields ? 'In the game files: ' + fields : '' }, '· ' + HUGINN_CHECK[ck.state] + extra));
   }
-  li.append(el('div', { class: 'dim', title: c.via && c.via !== 'line' ? 'Item taken from the ' + c.via : '' }, (c.version ? c.version + ' · ' : '') + (c.section ? c.section + ' · ' : '') + '"' + c.x + '"'));
+  li.append(el('div', { class: 'dim', 'aria-description': c.via && c.via !== 'line' ? 'Item taken from the ' + c.via : '' }, (c.version ? c.version + ' · ' : '') + (c.section ? c.section + ' · ' : '') + '"' + c.x + '"'));
   return li;
 }
 
@@ -185,7 +185,7 @@ function huginnDropBox() {
   (async () => {
     try { if (!dataStatus) dataStatus = gameDataStatus(await api('/api/gamedata')); await loadCatalogue(); } catch (e) { /* below */ }
     const diff = await loadDropDiff();
-    if (!diff) { box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', title: 'An older copy is kept after the next game update, or when the daily check finds DE changed the drop tables.' }, 'No older drop tables to compare with yet.')); return; }
+    if (!diff) { box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', 'aria-description': 'An older copy is kept after the next game update, or when the daily check finds DE changed the drop tables.' }, 'No older drop tables to compare with yet.')); return; }
     box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', title: dropDiffSource(diff) }, diff.changes.length ? diff.changes.length + (diff.changes.length === 1 ? ' drop chance changed' : ' drop chances changed') + ' (Mímir lists them all).' : 'No drop chances changed.'),
       ...(diff.changes.length ? renderDropMine(diff, dropInterest(), 20) : []));
   })().catch(() => box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim' }, 'Couldn\'t compare the drop tables.')));
@@ -491,7 +491,7 @@ function renderHuginnPost(p) {
     };
     parts.push(subTabs('huginn-post', tabs.map(t => ({ id: t.id, label: t.label, draw: t.earlier ? () => huginnEarlierTab(p, t.earlier) : draw[t.id] })), { open: huginnPostTab }));
   } else parts.push(...huginnCopy(p));
-  parts.push(el('p', { class: 'dim', title: 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, p.hasMarkup && huginnForumLook() ? 'As Digital Extremes posted it. Pictures and videos load from where DE posted them, only while you look at the post.' : 'Text as Digital Extremes posted it. Pictures are links.'));
+  parts.push(el('p', { class: 'dim', 'aria-description': 'Kept as Digital Extremes posted it, cleaned to headings, paragraphs and lists.' + (p.via === 'wayback' ? ' This copy comes from the Internet Archive\'s Wayback Machine.' : '') }, p.hasMarkup && huginnForumLook() ? 'As Digital Extremes posted it. Pictures and videos load from where DE posted them, only while you look at the post.' : 'Text as Digital Extremes posted it. Pictures are links.'));
   return parts;
 }
 
@@ -651,12 +651,12 @@ function renderHuginn() {
         action = p.relevant === false
           ? el('button', { class: 'btn btn-quiet', onclick: () => huginnChoose(p.id, true) }, 'Show')
           : el('button', { class: 'btn btn-quiet', onclick: () => huginnChoose(p.id, false) }, 'Hide');
-        if (p.chosen !== null && p.chosen !== undefined) action = el('span', {}, action, ' ', el('button', { class: 'btn btn-quiet', title: 'Let Pantheon decide again', onclick: () => huginnChoose(p.id, null) }, 'Undo'));
+        if (p.chosen !== null && p.chosen !== undefined) action = el('span', {}, action, ' ', el('button', { class: 'btn btn-quiet', 'aria-description': 'Let Pantheon decide again', onclick: () => huginnChoose(p.id, null) }, 'Undo'));
       }
       t.append(el('article', { class: 'post-card post-' + (MARK[p.kind] ? p.kind : 'other') + (p.relevant === false ? ' post-hidden' : '') },
         el('span', { class: 'post-mark', 'aria-hidden': 'true' }, MARK[p.kind] || '\u2022'),
         el('div', { class: 'post-text' }, el('div', { class: 'post-title' }, titleLink),
-          el('div', { class: 'dim post-meta' }, N.label(p), ' \u00b7 ', el('span', { title: formatLocal(p.publishedAt) }, N.relative(p.publishedAt, now)), ' \u00b7 ' + from),
+          el('div', { class: 'dim post-meta' }, N.label(p), ' \u00b7 ', el('span', { 'aria-description': formatLocal(p.publishedAt) }, N.relative(p.publishedAt, now)), ' \u00b7 ' + from),
           p.relevant === false && p.relevanceWhy ? el('div', { class: 'dim' }, 'Hidden: ' + p.relevanceWhy) : null),
         action ? el('div', { class: 'post-action' }, action) : null));
     }

@@ -96,7 +96,7 @@ function kairosRelicRewards(id) { return PantheonWatch.relicRewards(catalogueByI
 function kairosBar(share, label, ticks) {
   const pct = Math.round(share * 1000) / 10;
   return el('div', { class: 'progress', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) },
-    el('i', { style: 'width:' + pct + '%' }), ...(ticks || []).map(t => el('span', { class: 'tick' + (t.reached ? ' reached' : ''), style: 'left:' + Math.round(t.share * 1000) / 10 + '%', title: t.title })));
+    el('i', { style: 'width:' + pct + '%' }), ...(ticks || []).map(t => el('span', { class: 'tick' + (t.reached ? ' reached' : ''), style: 'left:' + Math.round(t.share * 1000) / 10 + '%', 'aria-label': t.title })));
 }
 function kairosRewardList(list) {
   if (!list || !list.length) return el('span', { class: 'dim' }, 'no reward listed');
@@ -248,7 +248,7 @@ function kairosWatchLine(now) {
   if (w.lastRound) bits.push('Last check ' + PantheonKairos.span(now - w.lastRound) + ' ago: ' + (w.lastFound ? w.lastFound + (w.lastFound === 1 ? ' thing' : ' things') + ' for your goals' : 'nothing for your goals'));
   if (w.lastSentAt) bits.push('last alert sent ' + kairosWhen(w.lastSentAt));
   if (w.problem) bits.push('problem: ' + w.problem);
-  return bits.length ? el('p', { class: 'dim', title: w.listAt ? 'Your goals\' needs were worked out ' + kairosWhen(w.listAt) : '' }, bits.join(' · ') + '.') : '';
+  return bits.length ? el('p', { class: 'dim', 'aria-description': w.listAt ? 'Your goals\' needs were worked out ' + kairosWhen(w.listAt) : '' }, bits.join(' · ') + '.') : '';
 }
 
 // Duviri's Cave (2026-12-16): the Warframes and weapons Teshin's Cave offers this Spiral and in the next four, worked
@@ -345,7 +345,7 @@ function renderKairos() {
     const first = soon[0];
     const dials = el('div', { class: 'world-dials no-names' }, ...K.cycles(world, now).slice(0, 6).map(c => {
       const share = c.length > 0 ? Math.max(0, Math.min(1, 1 - (c.to - now) / c.length)) : null;
-      return el('div', { class: 'world-dial', title: c.name + ': ' + c.state + ', changes ' + kairosIn(c.to, now) + ' (then ' + c.next + ')' },
+      return el('div', { class: 'world-dial', 'aria-description': c.name + ': ' + c.state + ', changes ' + kairosIn(c.to, now) + ' (then ' + c.next + ')' },
         share == null ? el('span', { class: 'clock-dial-none', 'aria-hidden': 'true' }) : PantheonCharts.scoreRing(Math.round(share * 100), 100, { size: 58, text: K.span(c.to - now).replace(/ min$/, 'm').replace(/ h /, 'h ').replace(/ h$/, 'h').replace(/ d /, 'd ').replace(/ d$/, 'd'), colour: 'var(--accent)' }),
         el('span', { class: 'world-dial-where' }, c.name), el('span', { class: 'world-dial-state' }, c.state));
     }));
@@ -371,7 +371,7 @@ function renderKairos() {
     const plan = K.weekPlan(found, list, now);
     const dayName = d => new Date(d).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
     // (Redesign, s57) Each day a card, each thing on it a chip (gold for a goal's).
-    const line = a => el('span', { class: 'world-task' + (a.kind === 'goal' ? ' world-task-goal' : ''), title: a.kind === 'goal' ? 'For a goal' + (a.to ? ', ends ' + kairosIn(a.to, now) : '') : '' }, a.text + (a.kind === 'goal' && a.to ? ' \u00b7 ends ' + kairosIn(a.to, now) : ''));
+    const line = a => el('span', { class: 'world-task' + (a.kind === 'goal' ? ' world-task-goal' : ''), 'aria-description': a.kind === 'goal' ? 'For a goal' + (a.to ? ', ends ' + kairosIn(a.to, now) : '') : '' }, a.text + (a.kind === 'goal' && a.to ? ' \u00b7 ends ' + kairosIn(a.to, now) : ''));
     const day = (title, items, empty) => el('div', { class: 'figure world-day' }, el('div', { class: 'figure-name' }, title), items.length ? el('div', { class: 'world-tasks' }, ...items.map(line)) : el('div', { class: 'figure-note' }, empty));
     const rows = plan.days.filter(d => d.today || d.items.length).map(d => day(d.today ? 'Today, ' + dayName(d.day) : dayName(d.day), d.items, 'Nothing has to be done today.'));
     parts.push(el('section', { class: 'section' }, el('h2', {}, 'Your week'), el('div', { class: 'world-week' }, ...rows,

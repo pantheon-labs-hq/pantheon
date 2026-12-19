@@ -214,7 +214,7 @@ function videosHostFor(p) {
   const title = 'YouTube player: ' + (p.title || p.id || p.list);
   const frame = videosFrame(src, title);
   const titleNode = el('span', { class: 'vid-host-title' }, p.title || 'Video');
-  const btn = (label, text, fn, extra) => el('button', Object.assign({ class: 'vid-host-btn', type: 'button', 'aria-label': label, title: label, onclick: e => { e.stopPropagation(); fn(); } }, extra || {}), text);
+  const btn = (label, text, fn, extra) => el('button', Object.assign({ class: 'vid-host-btn', type: 'button', 'aria-label': label, onclick: e => { e.stopPropagation(); fn(); } }, extra || {}), text);
   const bar = el('div', { class: 'vid-host-bar', tabindex: '0', role: 'group', 'aria-label': 'Mini player: ' + (p.title || 'video') + '. Drag it, or move it with the arrow keys' },
     titleNode,
     el('span', { class: 'vid-host-btns' },
@@ -222,7 +222,7 @@ function videosHostFor(p) {
       btn('Pause', '❚❚', () => videosCommand('pauseVideo')),
       btn('Expand the player (i)', '⤢', videosExpand),
       btn('Close the player', '✕', videosClose)));
-  bar.title = p.title || '';
+  if (p.title) bar.setAttribute('aria-description', p.title);
   const node = el('div', { class: 'vid-host', role: 'region', 'aria-label': 'Video player' }, bar, el('div', { class: 'vid-host-frame' }, frame));
   videosMiniDragOn(bar);
   videosHostParent().append(node);
@@ -438,7 +438,7 @@ function videosWatchParts() {
   }
   const next = v ? V.upNext(vids.context.length ? vids.context : V.filter(d.videos, videosStore(), {}), v.id, 12) : [];
   return [
-    el('div', { class: 'vid-watch-back' }, el('button', { class: 'btn btn-quiet', type: 'button', onclick: videosMinimise, title: 'The video keeps playing in the mini player' }, '← Back to videos')),
+    el('div', { class: 'vid-watch-back' }, el('button', { class: 'btn btn-quiet', type: 'button', onclick: videosMinimise, 'aria-description': 'The video keeps playing in the mini player' }, '← Back to videos')),
     el('div', { class: 'vid-watch-grid' },
       el('div', { class: 'vid-watch-main' },
         // The player's box sits over this place (it is never moved into it: moving a frame reloads it). YouTube's
@@ -626,9 +626,9 @@ function videosCard(v, own, opts) {
   const b = V.badge(v), meta = V.metaText(v, Date.now());
   const thumb = el('div', { class: 'vid-thumb-box' }, videosThumb(v.id, 'hq'),
     b ? el('span', { class: 'vid-badge vid-badge-' + b.kind }, b.text) : null,
-    v.watched ? el('span', { class: 'vid-watched-bar', title: 'Watched' }) : null);
+    v.watched ? el('span', { class: 'vid-watched-bar' }) : null);
   const text = el('div', { class: 'vid-card-text' },
-    el('h3', { class: 'vid-card-title', title: v.title || '' }, v.title || v.id),
+    el('h3', { class: 'vid-card-title', 'aria-description': v.title || '' }, v.title || v.id),
     o.noChannel ? null : el('div', { class: 'vid-card-channel' }, v.creator || 'Unknown creator'),
     el('div', { class: 'vid-card-stats' }, meta + (v.watched ? ' · watched' : '')));
   const link = el('a', { class: 'vid-card-link', href: V.watchUrl(v.id), onclick: videosCardClick(v, o.list), 'data-channel': v.channelId || '' },
@@ -641,8 +641,8 @@ function videosShortCard(v, list) {
   const V = PantheonVideos;
   return el('article', { class: 'vid-card vid-short' + (v.watched ? ' vid-watched' : ''), 'data-id': v.id },
     el('a', { class: 'vid-card-link', href: 'https://www.youtube.com/shorts/' + v.id, onclick: videosCardClick(v, list), 'data-channel': v.channelId || '' },
-      el('div', { class: 'vid-thumb-box vid-thumb-tall' }, videosThumb(v.id, 'hq'), v.watched ? el('span', { class: 'vid-watched-bar', title: 'Watched' }) : null),
-      el('div', { class: 'vid-card-text' }, el('h3', { class: 'vid-card-title', title: v.title || '' }, v.title || v.id),
+      el('div', { class: 'vid-thumb-box vid-thumb-tall' }, videosThumb(v.id, 'hq'), v.watched ? el('span', { class: 'vid-watched-bar' }) : null),
+      el('div', { class: 'vid-card-text' }, el('h3', { class: 'vid-card-title', 'aria-description': v.title || '' }, v.title || v.id),
         el('div', { class: 'vid-card-stats' }, V.viewsText(v.views) || V.agoText(v.publishedAt)))),
     videosCardMenu(v, (vids.data && vids.data.ownTags) || []));
 }
@@ -662,10 +662,10 @@ function videosCardMenu(v, own) {
     'The title says "' + s.word + '": ',
     el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosSetVideoTags(v, (v.own || []).concat([s.tag])) }, 'Tag as ' + V.tagLabel(s.tag, own)),
     ' ', el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', 'aria-label': 'Not ' + V.tagLabel(s.tag, own), onclick: () => videosDecline(v, s.tag) }, 'No')));
-  const tags = (v.tags || []).filter(t => t !== V.WATCH_LATER).map(t => el('span', { class: 'vid-tag' + ((v.own || []).indexOf(t) >= 0 ? ' vid-tag-own' : ''), title: (v.own || []).indexOf(t) >= 0 ? 'Your tag on this video' : 'The channel\'s tag' }, V.tagLabel(t, own)));
+  const tags = (v.tags || []).filter(t => t !== V.WATCH_LATER).map(t => el('span', { class: 'vid-tag' + ((v.own || []).indexOf(t) >= 0 ? ' vid-tag-own' : ''), 'aria-description': (v.own || []).indexOf(t) >= 0 ? 'Your tag on this video' : 'The channel\'s tag' }, V.tagLabel(t, own)));
   const item = (text, fn, attrs) => el('button', Object.assign({ class: 'vid-menu-item', type: 'button', onclick: fn }, attrs || {}), text);
   const menu = el('details', { class: 'vid-menu' },
-    el('summary', { class: 'vid-menu-btn', 'aria-label': 'More for ' + (v.title || 'this video'), title: 'More' }, '⋮'),
+    el('summary', { class: 'vid-menu-btn', 'aria-label': 'More for ' + (v.title || 'this video') }, '⋮'),
     el('div', { class: 'vid-menu-pop' },
       item(later ? 'Remove from Watch later' : 'Save to Watch later', () => videosSetVideoTags(v, later ? (v.own || []).filter(t => t !== V.WATCH_LATER) : (v.own || []).concat([V.WATCH_LATER]))),
       item(v.watched ? 'Mark not watched' : 'Mark watched', () => videosPost('/api/videos/watched', { id: v.id, watched: !v.watched })),
@@ -781,7 +781,7 @@ function videosCreatorCards(all, following) {
   return list.map(c => el('li', { class: 'card vid-creator' },
     el('div', { class: 'vid-creator-head' }, videosIcon(c.id, c.name), el('strong', {}, c.name),
       c.official ? el('span', { class: 'vid-tag' }, 'Digital Extremes') : null,
-      c.creatorProgram ? el('span', { class: 'vid-tag', title: 'Listed in Digital Extremes\' Creator Program' }, 'Creator Program') : null,
+      c.creatorProgram ? el('span', { class: 'vid-tag', 'aria-description': 'Listed in Digital Extremes\' Creator Program' }, 'Creator Program') : null,
       c.own ? el('span', { class: 'vid-tag' }, 'Added by you') : null),
     c.about ? el('p', { class: 'dim' }, c.about) : null,
     c.tags.length ? el('div', { class: 'chip-row' }, ...c.tags.map(t => el('span', { class: 'vid-tag' }, V.creatorTagLabel(t)))) : null,
@@ -793,7 +793,7 @@ function videosCreatorCards(all, following) {
           videosFollowDone(c.name)) }, 'Follow'),
       c.hidden ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: false }, c.name + ' is shown again.') }, 'Show again')
         : el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/creator-hide', { id: c.id, hidden: true }, c.name + ' is hidden. "Hidden" shows them again.') }, 'Hide'),
-      c.own || c.alsoOwn ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', title: c.alsoOwn ? 'Remove the copy you added (the listed creator stays)' : null, onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.alsoOwn ? 'Your copy of ' + c.name + ' is removed.' : c.name + ' is off your list.') }, c.alsoOwn ? 'Remove your copy' : 'Remove') : null)));
+      c.own || c.alsoOwn ? el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', 'aria-description': c.alsoOwn ? 'Remove the copy you added (the listed creator stays)' : null, onclick: () => videosPost('/api/videos/creator-remove', { id: c.id }, c.alsoOwn ? 'Your copy of ' + c.name + ' is removed.' : c.name + ' is off your list.') }, c.alsoOwn ? 'Remove your copy' : 'Remove') : null)));
 }
 function videosCreatorAddSection() {
   const V = PantheonVideos;
@@ -848,7 +848,7 @@ function videosCreatorsTab() {
         (ch.tags || []).length ? el('div', { class: 'vid-chead-tags' }, ...(ch.tags || []).map(t => el('span', { class: 'vid-tag' }, V.tagLabel(t, own)))) : null,
         el('div', { class: 'vid-chead-actions' },
           el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosPlayList({ id: ch.id, name }) }, 'Watch uploads'),
-          el('button', { class: 'btn btn-quiet', type: 'button', title: 'Stop following ' + name, onclick: () => videosPost('/api/videos/unfollow', { id: ch.id }, 'No longer following ' + name + '.') }, 'Unfollow'),
+          el('button', { class: 'btn btn-quiet', type: 'button', 'aria-description': 'Stop following ' + name, onclick: () => videosPost('/api/videos/unfollow', { id: ch.id }, 'No longer following ' + name + '.') }, 'Unfollow'),
           el('a', { class: 'btn btn-quiet', href: V.channelUrl(ch.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open the channel on YouTube')))));
   const tabBtn = (id, label) => el('button', { class: 'vid-ctab' + (vids.creatorTab === id ? ' vid-ctab-on' : ''), type: 'button', 'aria-pressed': String(vids.creatorTab === id),
     onclick: () => { vids.creatorTab = id; vids.page.creator = 1; videosRedraw(); } }, label + (kinds[id] ? ' (' + kinds[id].length + ')' : ''));

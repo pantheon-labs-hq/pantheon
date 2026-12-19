@@ -725,7 +725,7 @@ function framePlannerCard(r, i, prof) {
       ...kitLines,
       el('p', { class: 'dim' }, 'Based on the game files and the wiki. ' + src.judgement.length + ' numbers are estimates (listed under "How we worked it out").'),
       r.folded && r.folded.length ? el('p', { class: 'dim' }, r.folded.length + ' almost the same build' + (r.folded.length === 1 ? '' : 's') + ' (one change away) left out.') : '',
-      typeof frameForgeFromPlanner === 'function' ? el('p', {}, el('button', { class: 'btn btn-secondary', type: 'button', title: 'Open this build on Hephaestus\'s Warframe tab, to change it and save it.', onclick: () => {
+      typeof frameForgeFromPlanner === 'function' ? el('p', {}, el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Open this build on Hephaestus\'s Warframe tab, to change it and save it.', onclick: () => {
         frameForgeFromPlanner(r.frame, r.build, framePlannerRoom(r.frame, r.ownedOnly).grid(r.build));
         // Its exalted weapons' builds go into their own configs there.
         if (typeof plannerFillExtra === 'function') for (const x of r.exalted || []) plannerFillExtra(x.weapon, x.build);

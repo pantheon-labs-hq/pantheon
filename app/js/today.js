@@ -267,7 +267,7 @@ const TODAY_WIDGETS = {
     const s = lastStatus;
     const oks = [!!s, !!(s && s.worldOk), !!(dataStatus && dataStatus.current), !!account];
     d.facts.states = { ok: oks.filter(Boolean).length, of: oks.length };
-    const dot = (ok, words, title) => el('span', { class: 'today-state', 'data-ok': ok ? '1' : '0', title: title || '' }, words);
+    const dot = (ok, words, title) => el('span', { class: 'today-state', 'data-ok': ok ? '1' : '0', 'aria-description': title || '' }, words);
     return el('div', { class: 'today-states', role: 'group', 'aria-label': 'How Pantheon is doing' },
       dot(!!s, s ? 'Helper connected' : 'Helper not connected', s ? 'Started ' + formatLocal(s.startedAt) : 'Start Pantheon with Start-Pantheon.cmd'),
       dot(!!(s && s.worldOk), s && s.worldOk ? 'World state read' : 'World state not read', s ? (s.worldOk ? 'From ' + formatLocal(s.worldAt) : (s.problem || 'no answer')) : ''),
@@ -447,7 +447,7 @@ function renderToday() {
       todayArrange.undo ? el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'undo', onclick: todayUndo }, 'Undo reset') : null,
       el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'reset', disabled: H.same(layout, H.fresh()) ? '' : null, onclick: todayReset }, 'Reset to default'),
       el('button', { class: 'btn btn-main btn-small', type: 'button', 'data-ctl': 'done', onclick: () => { todayArrangeOff('Arranging is off.'); todayArrange.focus = ['', 'arrange']; todayRedraw(); } }, 'Done'))
-      : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', title: 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
+      : el('button', { class: 'btn btn-secondary btn-small', type: 'button', 'data-ctl': 'arrange', 'aria-pressed': 'false', 'aria-description': 'Move, resize, hide and add the parts of this page', onclick: () => { todayArrange.on = true; todayArrange.said = 'Arranging Home. Move a part with its handle and the arrow keys, or drag it.'; todayArrange.focus = ['', 'done']; todayRedraw(); } }, 'Arrange')));
   if (!account) out.push(el('p', { role: 'status', 'data-no-account': '1' }, 'No account loaded, so the pages cannot show what you own. Load your account in Muninn.'));
   if (editing) out.push(el('p', { class: 'dim home-hint' }, 'Drag a part by its handle, or put the keyboard on the handle and use the arrow keys (Home and End for first and last). Escape or Done when finished. Changes are kept at once.'));
 

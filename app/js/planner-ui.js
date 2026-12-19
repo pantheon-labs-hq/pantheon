@@ -1137,7 +1137,7 @@ function plannerSection() {
         // Armour already removed by something outside the weapon's build (plan 20 11b item 11).
         const st = el('input', { class: 'field field-small', type: 'number', min: '0', max: '100', step: '1', value: String(plannerStrip()), 'aria-label': 'Enemy armour already removed, in percent' });
         st.addEventListener('change', () => { planner.scoring.fight.strip = Math.max(0, Math.min(100, Math.round(Number(st.value) || 0))); plannerStore.set('scoring', planner.scoring); planner.results = null; plannerRedraw(); });
-        return el('label', { title: 'What your Warframe, your squad or an aura already takes off the enemy\'s armour before the weapon hits: Corrosive Projection, an armour-stripping ability. 100 is no armour left. Armour the weapon\'s own Corrosive statuses remove is counted with "Include damage over time".' }, 'Enemy armour already removed ', st, ' % \u00b7 ');
+        return el('label', { 'aria-description': 'What your Warframe, your squad or an aura already takes off the enemy\'s armour before the weapon hits: Corrosive Projection, an armour-stripping ability. 100 is no armour left. Armour the weapon\'s own Corrosive statuses remove is counted with "Include damage over time".' }, 'Enemy armour already removed ', st, ' % \u00b7 ');
       })(),
       box('Include damage over time (slower)', () => !!planner.scoring.fight.status, v => { planner.scoring.fight.status = v; plannerStore.set('scoring', planner.scoring); })),
     (() => {
