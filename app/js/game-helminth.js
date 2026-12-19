@@ -122,11 +122,16 @@ function ghFit(box) {
   const room = !box ? 0 : typeof PantheonStageFit !== 'undefined' ? PantheonStageFit.room(box, box.clientWidth) : box.clientWidth;
   const stage = box ? box.querySelector('.gh-stage') : null;
   if (!stage || room <= 0) return;
-  const z = Math.min(1, room / 1920), light = document.documentElement.dataset.stageScale === 'transform';
+  // (2026-12-19, display audit) never smaller than the floor (PantheonStageFit.FLOOR): below it the box scrolls sideways
+  const F = typeof PantheonStageFit !== 'undefined' && PantheonStageFit.zoom ? PantheonStageFit.zoom(room, 1920, PantheonStageFit.FLOOR.stage) : { zoom: Math.min(1, room / 1920), scroll: false };
+  const z = F.zoom, light = document.documentElement.dataset.stageScale === 'transform';
   stage.style.setProperty('--gh-zoom', light ? '1' : String(z));
   stage.style.transformOrigin = light ? '0 0' : '';
   stage.style.transform = light && z < 1 ? 'scale(' + z + ')' : '';
-  box.style.height = Math.round(1080 * z) + 'px';
+  // (a transformed stage keeps its 1920 px box: the negative margin gives the scrolling box the scaled width)
+  stage.style.marginRight = light && z < 1 ? Math.round(-1920 * (1 - z)) + 'px' : '';
+  box.classList.toggle('stage-scroll', F.scroll);
+  box.style.height = Math.round(1080 * z) + (F.scroll ? Math.max(0, box.offsetHeight - box.clientHeight) : 0) + 'px';
 }
 function ghRefit() { for (const box of document.querySelectorAll('.gh-fit')) ghFit(box); }
 const ghFitWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(entries => { for (const e of entries) ghFit(e.target); }) : null;

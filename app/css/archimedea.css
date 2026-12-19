@@ -46,7 +46,7 @@
 
 /* ---------- the top row ---------- */
 .ar-icons { display: flex; gap: 6px; }
-.ar-icons span { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #b8860b; color: #ffd25a; font-size: 16px; background: rgba(20, 14, 10, .8); }
+.ar-icons span { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #b8860b; color: #ffd25a; font-size: 18px; background: rgba(20, 14, 10, .8); }
 .ar-open .ar-icons { animation: ar-fade .12s ease-out .08s both; }
 .ar-title { margin: 0; font: 300 46px/54px 'Pom Roboto', sans-serif; letter-spacing: 18px; color: #fd8402; white-space: nowrap; transform: scaleX(.62); transform-origin: left center; }
 .ar-title-rule { background: linear-gradient(90deg, rgba(253, 132, 2, .2), #b86a10 30%, rgba(184, 106, 16, .6) 80%, transparent); }
@@ -139,7 +139,7 @@
 .ar-lab { color: #f0b860; }
 .ar-val { color: #ff4a10; }
 .ar-empty { font-size: 20px; color: #f0b860; opacity: .8; }
-.ar-pix { display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 23px !important; gap: 2px; color: #7a5520 !important; font-size: 16px !important;
+.ar-pix { display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 23px !important; gap: 2px; color: #7a5520 !important; font-size: 18px !important;
   border: 1px solid #3a2a18 !important; background: rgba(18, 26, 38, .72) !important; }
 /* The Peely Pix slot pointed at: the sticker outline brightens to orange in a red frame; no tooltip. */
 .ar-pix:hover, .ar-pix:focus-visible { color: #fd8402 !important; border-color: #b32a08 !important; outline: none; }
@@ -206,8 +206,8 @@
 /* Left: the outline flashes gold and settles to orange in about 150 ms. */
 .ar-unlock.left { animation: ar-unlock-left .15s ease-out; }
 @keyframes ar-unlock-left { from { border-color: #ffe27a; color: #ffd04a; } to { border-color: #fd8402; color: #fd8402; } }
-.ar-note { font-size: 17px; line-height: 22px; color: #f0d890; text-align: center; background: rgba(8, 12, 20, .85); padding: 6px 10px !important; border: 1px solid #3a2a18; }
-.ar-where { font-size: 16px; line-height: 21px; color: #e8d2b0; opacity: .7; text-align: center; }
+.ar-note { font-size: 18px; line-height: 23px; color: #f0d890; text-align: center; background: rgba(8, 12, 20, .85); padding: 6px 10px !important; border: 1px solid #3a2a18; }
+.ar-where { font-size: 18px; line-height: 23px; color: #e8d2b0; opacity: .7; text-align: center; }
 .ar-foot { display: flex; gap: 26px; align-items: center; font: 700 20px/1 'Pom Roboto', sans-serif; color: #fd8402; }
 
 /* The app's reduced-motion setting stops every animation here, as it does the other ambient effects. */

@@ -1728,9 +1728,9 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-ticks i.off { opacity: .3; }
 .sf-badge { position: absolute; left: 8px; top: 8px; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; background: #f0592a; color: #fff;
   font: 700 18px/1 'Pom Roboto', sans-serif; border: 2px solid #7a2a10; box-shadow: 2px 2px 0 rgba(0, 0, 0, .25); }
-.sf-key .sf-badge-key, .sf-key .sf-new-key { position: static; min-width: 22px; height: 22px; font-size: 13px; padding: 0 4px; }
-.sf-new { position: absolute; right: 8px; bottom: 26px; padding: 1px 5px; background: var(--sf-new); color: #fff; font: 700 13px/1.2 'Pom Roboto', sans-serif; border: 2px solid #1d5a34; }
-.sf-stamp { position: absolute; left: 8px; bottom: 46px; font: 700 12px/1 'Pom Roboto', sans-serif; color: #6a6a66; }
+.sf-key .sf-badge-key, .sf-key .sf-new-key { position: static; min-width: 22px; height: 22px; font-size: 14px; padding: 0 4px; }
+.sf-new { position: absolute; right: 8px; bottom: 26px; padding: 1px 5px; background: var(--sf-new); color: #fff; font: 700 14px/1.2 'Pom Roboto', sans-serif; border: 2px solid #1d5a34; }
+.sf-stamp { position: absolute; left: 8px; bottom: 46px; font: 700 14px/1 'Pom Roboto', sans-serif; color: #6a6a66; }
 .sf-stamp-seen { color: #2f5c3a; } .sf-stamp-seen.differs { color: #a5401c; }
 .sf-stamp-key { font: 700 16px/1 'Pom Roboto', sans-serif; color: #2f5c3a; }
 .cal-cell.sf-seen { background: #c3cfc6; }
@@ -1742,13 +1742,13 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .sf-runs .sf-med { position: relative; }
 /* the margin: each week row's Circuit offers */
 .sf-week { left: 838px; width: 532px; height: 108px; background: #e2e3e2; padding: 6px 10px; font-size: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; overflow: hidden; }
-.sf-week-head { margin: 0 0 4px; font: 700 13px/1 'Pom Roboto', sans-serif; letter-spacing: .5px; color: #333; text-transform: uppercase; }
+.sf-week-head { margin: 0 0 4px; font: 700 14px/1 'Pom Roboto', sans-serif; letter-spacing: .5px; color: #333; text-transform: uppercase; }
 .sf-items { display: flex; flex-wrap: wrap; gap: 3px 4px; }
 .sf-item { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 1px; background: #f4d3bd; border: 2px solid; border-color: #f6b07c #a5401c #a5401c #f6b07c; font-size: 14px; line-height: 1.15; }
 .sf-item.have { background: #d4d5d4; border-color: #fbfbfa #8d8d8b #8d8d8b #fbfbfa; opacity: .6; }
 .pom-stage .sf-item-pic { width: 24px; height: 24px; object-fit: contain; image-rendering: auto; }
-.sf-unknown { color: #777; font-size: 13px; }
-.sf-when { position: absolute; right: 8px; top: 5px; font-size: 12px; color: #666; }
+.sf-unknown { color: #777; font-size: 14px; }
+.sf-when { position: absolute; right: 8px; top: 5px; font-size: 14px; color: #666; }
 .sf-week.now { background: #d3e0d8; }
 
 /* ---------- the day: a 24-hour circle and the Spirals' first rolls ---------- */
@@ -2027,6 +2027,9 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
    #fd8402 of names and labels, the red-orange #ff3500 of the chosen tab, the Metamorphosis line and the search
    underline, the dark navy #0c1420 of the left panel and #111923 of its tiles. */
 .gh-fit { width: 100%; max-width: 1920px; overflow: hidden; contain: inline-size; border-radius: 6px; }
+/* (2026-12-19, display audit) Below its smallest scale (PantheonStageFit.FLOOR) a game screen keeps that size, readable,
+   and its box scrolls sideways rather than shrinking the words to 5 px. */
+.gh-fit.stage-scroll, .pom-fit.stage-scroll { overflow-x: auto; overflow-y: hidden; }
 /* A stage's height follows its width, so the box it scrolls in keeps the scrollbar's room whether or not one shows:
    else a scrollbar that came with the taller stage narrowed it, shortened it and went away again, over and over
    ("it glitches very quickly while resizing"). engine/stage-fit.js guards any other scrolling box. */
@@ -2059,10 +2062,10 @@ html:not([data-layout="desktop"]):has(.gh-fit, .pom-fit), .desk-body:has(.gh-fit
 .gh-stage > .gh-unlocks { z-index: 6; overflow-y: auto; padding: 10px 14px; background: rgba(16, 22, 32, .96); border: 1px solid #3a4660; border-right: 4px solid #e0a020; }
 .gh-unlock { margin-bottom: 10px; }
 .gh-unlock-head { display: flex; align-items: center; gap: 8px; font: 700 21px/26px 'Pom Roboto', 'Segoe UI', sans-serif; color: #fd8402; }
-.gh-unlock-box { width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid #fd8402; font-size: 15px; color: #fd8402; }
+.gh-unlock-box { width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid #fd8402; font-size: 18px; color: #fd8402; }
 .gh-unlock:not(.done) .gh-unlock-head { color: #8a96a8; } .gh-unlock:not(.done) .gh-unlock-box { border-color: #8a96a8; }
 .gh-unlock-name { margin-top: 2px; font: 700 18px/22px 'Pom Roboto', 'Segoe UI', sans-serif; color: #fff; }
-.gh-unlock-text { font-size: 17px; line-height: 21px; color: #fd8402; }
+.gh-unlock-text { font-size: 18px; line-height: 22px; color: #fd8402; }
 .gh-all { font: 700 22px/1 'Pom Roboto', 'Segoe UI', sans-serif; color: #fd8402; }
 .gh-filter { display: grid; place-items: center; border: 2px solid #fd8402; font-size: 24px; color: #fd8402; background: rgba(20, 24, 32, .8); }
 .gh-filter.on { border-color: #ff3500; color: #ff3500; }
@@ -2171,7 +2174,7 @@ button.gh-btn:hover { color: #fff; }
 .gh-dlg-btns { display: flex; gap: 6px; width: 100%; margin-top: 18px; }
 .gh-dlg-btn { flex: 1; padding: 4px 0; background: none; border: 0; border-bottom: 1.5px solid #e09a1a; color: #ffd21a; font: 700 22px/28px 'Pom Roboto', 'Segoe UI', sans-serif; cursor: pointer; }
 .gh-dlg-btn:hover, .gh-dlg-btn:focus-visible { background: linear-gradient(to top, rgba(255, 90, 20, .7), transparent); outline: none; }
-.gh-dlg-note { margin-top: 12px !important; color: #8a96a8; font-size: 17px; }
+.gh-dlg-note { margin-top: 12px !important; color: #8a96a8; font-size: 18px; }
 .gh-count { display: flex; align-items: center; gap: 4px; outline: none; }
 .gh-count b { font: 700 28px/1 'Pom Roboto', 'Segoe UI', sans-serif; color: #fd8402; }
 .gh-count-hex { position: relative; width: 46px; height: 42px; display: grid; place-items: center; }
@@ -2224,7 +2227,7 @@ button.gh-btn:hover { color: #fff; }
 .gn-tier .gn-tick { position: absolute; left: 10px; top: 10px; }
 .gn-lock { position: absolute; left: 10px; top: 8px; width: 24px; height: 30px; }
 .gn-tier .pic { position: absolute; left: 14px; top: 10px; width: 140px; height: 130px; object-fit: contain; }
-.gn-tier-text { position: absolute; left: 10px; right: 10px; top: 40px; text-align: center; font-size: 17px; color: #e9e2d0; }
+.gn-tier-text { position: absolute; left: 10px; right: 10px; top: 40px; text-align: center; font-size: 18px; color: #e9e2d0; }
 .gn-wing { position: absolute; top: 120px; width: 64px; height: 58px; } .gn-wing.l { left: 2px; } .gn-wing.r { right: 2px; }
 .gn-diamond { position: absolute; left: 62px; top: 126px; width: 44px; height: 44px; transform: rotate(45deg); background: #141c28; border: 2px solid #ff3500; }
 .gn-tier:not(.claimed) .gn-diamond { border-color: #6a4a20; }
