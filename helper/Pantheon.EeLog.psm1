@@ -429,6 +429,9 @@ function Get-PantheonEeWordLines {
 # where it was read, cannot be decoded in parts, or the parser changed.
 $script:EeLogKept = $null   # @{ path; bytes (read up to the last line feed); head; tail (the bytes there); text; cut (characters up to the last line feed); version }
 $script:EeLogScan = $null   # @{ text; settled (where its whole lines end); lines (word -> line starts); matches (pattern -> what was found up to a cut); base (the same of the reading before) }
+$script:EeParseKept = $null   # (2026-12-18, step 2) the parse's state where the last reading stopped (ConvertFrom-PantheonEeLog)
+$script:EeParseStats = @{ resumed = 0; whole = 0 }; $script:EeParseLast = ''; $script:EeParseWhy = ''; $script:EeCopyFast = $null
+$script:EeLogScanId = 0   # (2026-12-18, step 2) each text read gets a number: a parse kept from one text is resumed only on the text read after it
 $script:EeLogStats = @{ full = 0; part = 0; kept = 0; missed = 0 }   # whole readings, readings of the new part, patterns that kept their matches, patterns that found them changed
 $script:EeReach = [System.Collections.Hashtable]::new()
 $script:EeReachWhy = New-Object System.Collections.Hashtable   # a pattern that keeps nothing -> why
@@ -616,7 +619,7 @@ function Get-PantheonEeMatches {
                     if (-not $m.Success -or $m.Index -ne $d.index -or $m.Length -ne $d.length) { $ok = $false; break }
                     [void]$found.Add($m); [void]$desc.Add($d)
                 }
-                if ($ok) { $fromCut = [int]$was.cut; $pos = [int]$was.pos; $script:EeLogStats.kept++ }
+                if ($ok) { $fromCut = [int]$was.cut; $pos = [int]$was.pos; $script:EeLogStats.kept++; $log.resumed[$Pattern] = $found.Count }   # (step 2: how many were kept, for the parse)
                 else { $found.Clear(); $desc.Clear(); $script:EeLogStats.missed++ }
             }
             # which words each line holds: the line's start -> the words' numbers, rising ("3,41")
@@ -814,6 +817,42 @@ function ConvertFrom-PantheonEeJsonInfo {
     }
     [void]$sb.Append('}')
     return $sb.ToString()
+}
+
+function Get-PantheonEeInfoBlockReach {
+    # (2026-12-18, step 2) How far Get-PantheonEeInfoBlock at -From reads the text, at most: [int]::MaxValue when what it
+    # gives could change as more text comes (it read to the text's end). Each step as Get-PantheonEeInfoBlock and
+    # ConvertFrom-PantheonEeJsonInfo take it; where a step's exact end is not worked out, one past it is given (a
+    # reach too far only makes the parse kept for the next reading end sooner).
+    param([string]$Text, [int]$From)
+    $max = [int]::MaxValue; $lf = [char]"`n"
+    $nl1 = $Text.IndexOf($lf, $From); if ($nl1 -lt 0) { return $max }
+    $s = $script:EeInfoStartRx.Match($Text, $From)
+    if ($s.Success) {
+        $depth = 1; $j = $s.Index + $s.Length
+        while ($depth -gt 0) {
+            if ($j -ge $Text.Length) { return $max }
+            $q = $Text.IndexOfAny($script:EeBraces, $j); if ($q -lt 0) { return $max }
+            if ($Text[$q] -eq [char]'{') { $depth++ } else { $depth-- }
+            $j = $q + 1
+        }
+        return $j
+    }
+    # the brace form failed: it read on to the first character after the line that is not white space, and "info={"
+    $q = $nl1 + 1; while ($q -lt $Text.Length -and [char]::IsWhiteSpace($Text[$q])) { $q++ }
+    if ($q + 6 -gt $Text.Length) { return $max }
+    $reach = $q + 6
+    # the JSON form: this line and the next, then its block
+    $nl2 = $Text.IndexOf($lf, $nl1 + 1); if ($nl2 -lt 0) { return $max }
+    if ($nl2 + 1 -gt $reach) { $reach = $nl2 + 1 }
+    $js = $script:EeJsonInfoStartRx.Match($Text, $From)
+    if (-not $js.Success) { return $reach }
+    $open = $js.Index + $js.Length - 1
+    while ($open -gt 0 -and $Text[$open] -ne '{') { $open-- }
+    $je = Get-PantheonEeJsonBlockEnd -Text $Text -From ($open + 1)
+    if ($je -lt 0) { return $max }
+    if ($je -gt $reach) { $reach = $je }
+    return $reach
 }
 
 function Get-PantheonEeInfoBlock {
@@ -1024,7 +1063,8 @@ function Read-PantheonEeLogTextKept {
     if ($keep) { $keep.path = $Path; $keep.text = $text; $keep.cut = $cut; $keep.version = $script:EeParserVersion; $script:EeLogKept = $keep }
     $base = $null
     if ($same -and $prev -and [object]::ReferenceEquals($prev.text, $k.text) -and [int]$prev.settled -eq [int]$k.cut) { $base = @{ settled = $prev.settled; lines = $prev.lines; matches = $prev.matches } }
-    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base }
+    $script:EeLogScanId++
+    $script:EeLogScan = @{ text = $text; settled = $cut; lines = @{}; matches = @{}; base = $base; id = $script:EeLogScanId; baseId = $(if ($base) { $prev.id } else { 0 }); resumed = @{} }
     return $text
 }
 
@@ -1032,8 +1072,11 @@ function Get-PantheonEeLogReadStats {
     # (2026-12-18) For the test suite: how the log was read so far in this runspace (see $script:EeLogStats). -Reset
     # also forgets the log kept.
     param([switch]$Reset)
-    if ($Reset) { $script:EeLogKept = $null; $script:EeLogScan = $null; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
-    return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
+    if ($Reset) { $script:EeLogKept = $null; $script:EeLogScan = $null; $script:EeParseKept = $null; $script:EeParseStats.resumed = 0; $script:EeParseStats.whole = 0; foreach ($n in @($script:EeLogStats.Keys)) { $script:EeLogStats[$n] = 0 } }
+    # (2026-12-18, step 2) resumed: parses that went on from the last reading's; whole: parses that had one kept and read
+    # it all (why: the last reason, or why no state could be kept)
+    return [pscustomobject]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed
+        resumed = $script:EeParseStats.resumed; whole = $script:EeParseStats.whole; last = $script:EeParseLast; why = $script:EeParseWhy }
 }
 
 function ConvertFrom-PantheonEeTradeItems {
@@ -1302,7 +1345,71 @@ function ConvertFrom-PantheonEeLog {
         $c.steelPath = $null; $c.steelPathEvidence = @(); $c.alert = $null; $c.invasion = $null
         if ($c.Contains('joinedInProgress')) { $c.Remove('joinedInProgress') }
     }
-    foreach ($m in (Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine)) {
+    # (2026-12-18, the session-records rework, step 2) The loop over the lines goes on from where the last reading of the
+    # same log stopped. A reading keeps the loop's state (copied: the passes after the loop change the places) as it
+    # stood before the first match that the next reading's search will look for again (Get-PantheonEeMatches keeps
+    # the ones before it, proved the same), or before an earlier match whose settings block was read up to the text's
+    # end (it could read differently with more text). The next reading of that log, when its search kept exactly those
+    # matches, the log's start time is the same and the hub names the whole text gives are too, takes the state and
+    # goes on from that match. The loop's only other reading of the text is those settings blocks. Anything else, or a
+    # copy that cannot be made: the whole log, as before. The result is the same (the test suite compares the two).
+    $allM = Get-PantheonEeMatches -Text $Text -Pattern $rx -EveryLine:$EveryLine
+    $fromMi = 0; $snapAt = -1; $checkFrom = 0; $scanId = 0
+    # (only for the text as the log was last read: a parse of another text, an older log's or a test's, leaves it be)
+    $kept = $null
+    $log = $script:EeLogScan
+    if (-not $EveryLine -and $log -and [object]::ReferenceEquals($Text, $log.text) -and $log.ContainsKey('id')) {
+        $kept = $script:EeParseKept; $script:EeParseKept = $null
+        $script:EeParseLast = 'whole'
+        $scanId = [int]$log.id
+        if ($log.matches.ContainsKey($rx)) { $snapAt = @($log.matches[$rx].found).Count }
+        if ($kept) {
+            $why = $null
+            if ($kept.version -ne $script:EeParserVersion) { $why = 'parser version' }
+            elseif (-not $log.base -or [int]$log.baseId -ne [int]$kept.scanId) { $why = 'not the text read after it' }
+            elseif (-not $log.resumed.ContainsKey($rx) -or [int]$log.resumed[$rx] -ne [int]$kept.n -or $allM.Count -lt [int]$kept.n) { $why = 'matches not kept' }
+            elseif ([long]$kept.startMs -ne $startMs) { $why = 'start time' }
+            else {
+                if ($kept.places.Count -ne $placeNames.Count) { $why = 'hub names' }
+                else { foreach ($pk in $placeNames.Keys) { $pv = $kept.places[$pk]; if ($null -eq $pv -or @($pv).Count -ne @($placeNames[$pk]).Count -or ((@($pv) -join "`n") -cne (@($placeNames[$pk]) -join "`n"))) { $why = 'hub names'; break } } }
+            }
+            if (-not $why) {
+                $ks = $kept.state
+                $refreshes = $ks.refreshes; $activities = $ks.activities; $cur = $ks.cur; $pending = $ks.pending; $lastT = $ks.lastT; $squadNow = $ks.squadNow
+                $nextSpawn = $ks.nextSpawn; $lastAgent = $ks.lastAgent; $lastBoost = $ks.lastBoost; $arbitration = $ks.arbitration
+                $awaiting = $ks.awaiting; $awaitingUntil = $ks.awaitingUntil; $road = $ks.road; $held = $ks.held; $drive = $ks.drive; $lastLoad = $ks.lastLoad; $drives = $ks.drives
+                $fromMi = [int]$kept.n; $checkFrom = [int]$kept.n; $script:EeParseLast = 'resumed'; $script:EeParseStats.resumed++
+            } else { $script:EeParseLast = 'whole: ' + $why; $script:EeParseStats.whole++ }
+        }
+        # the first settings block from here on that was read up to the text's end (a reach past its whole lines)
+        if ($snapAt -ge 0) {
+            for ($bi = $checkFrom; $bi -lt $snapAt -and $bi -lt $allM.Count; $bi++) {
+                $bm = $allM[$bi]; $bg = $null
+                if ($bm.Groups['host'].Success) { $bg = $bm.Groups['host'] } elseif ($bm.Groups['plains'].Success) { $bg = $bm.Groups['plains'] }
+                if ($bg -and (Get-PantheonEeInfoBlockReach -Text $Text -From $bg.Index) -gt [int]$log.settled) { $snapAt = $bi; break }
+            }
+        }
+    }
+    $keepAt = {
+        param([int]$n)
+        if ($null -eq $script:EeCopyFast) {
+            $script:EeCopyFast = $false
+            try {
+                if (-not ('Pantheon.StateCopy' -as [type])) { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonCopy.cs'), $script:EeUtf8)) -Language CSharp }
+                $script:EeCopyFast = $true
+            } catch { $script:EeParseWhy = 'copy not compiled: ' + $_.Exception.Message }
+        }
+        if (-not $script:EeCopyFast) { return }
+        try {
+            $state = [Pantheon.StateCopy]::Copy(@{ refreshes = $refreshes; activities = $activities; cur = $cur; pending = $pending; lastT = $lastT; squadNow = $squadNow
+                nextSpawn = $nextSpawn; lastAgent = $lastAgent; lastBoost = $lastBoost; arbitration = $arbitration; awaiting = $awaiting; awaitingUntil = $awaitingUntil
+                road = $road; held = $held; drive = $drive; lastLoad = $lastLoad; drives = $drives })
+            $script:EeParseKept = @{ version = $script:EeParserVersion; scanId = $scanId; n = $n; startMs = $startMs; places = $placeNames.Clone(); state = $state }
+        } catch { $script:EeParseWhy = 'not copied: ' + $_.Exception.Message }
+    }
+    for ($mi = $fromMi; $mi -lt $allM.Count; $mi++) {
+        if ($mi -eq $snapAt) { & $keepAt $mi }
+        $m = $allM[$mi]
         $t = $startMs + [long][Math]::Round([double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * 1000)   # (& $at, inline: a call a line is about 30 KB made)
         $lastT = $t
         if ($m.Groups['level'].Success) {
@@ -1745,6 +1852,7 @@ function ConvertFrom-PantheonEeLog {
             if ($cur.screens.ContainsKey($leaf)) { $cur.screens[$leaf]++ } else { $cur.screens[$leaf] = 1 }
         }
     }
+    if ($snapAt -ge 0 -and $snapAt -eq $allM.Count -and $snapAt -ge $fromMi) { & $keepAt $snapAt }
     # The last activity is still running when the log was read: its time so far counts up to the last line.
     if ($cur -and $cur.missionStartedAt) { $cur.inMissionMs += ($lastT - $cur.missionStartedAt); $cur.missionStartedAt = $null }
     if ($cur) { $cur.durationMs = $lastT - $cur.startedAt }
@@ -2602,6 +2710,7 @@ function Update-PantheonEeLogRead {
     $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }) }
     $session = ConvertFrom-PantheonEeLog -Text $text
     $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart()
+    $how.parse = $(if ($script:EeParseLast -eq 'resumed') { 'resumed' } else { 'whole' })   # (step 2) the parse went on from the last reading's, or read it all
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
     $ms.save = $sw.ElapsedMilliseconds; $sw.Restart()
