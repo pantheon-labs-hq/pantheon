@@ -125,3 +125,11 @@
     return heimdallNewestFirst(ev).map(e => e.text).join() === 'c,b,trade written late,a' && heimdallNewestFirst(null).length === 0;
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 4) A trade is not listed twice.
+(function (T) {
+  T('Heimdall: trades and purchases are left out of what happened where their own table shows them', () => {
+    if (typeof heimdallFeed !== 'function') return false;
+    const ev = [{ at: 1, kind: 'mission', text: 'm' }, { at: 2, kind: 'trade', text: 't' }, { at: 3, kind: 'purchase', text: 'p' }];
+    return heimdallFeed(ev, true).map(e => e.text).join() === 'm' && heimdallFeed(ev, false).map(e => e.text).join() === 'p,t,m';
+  });
+})(window.PantheonTest);
