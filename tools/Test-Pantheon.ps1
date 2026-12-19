@@ -12696,7 +12696,7 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $code = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1'))
         $starts = [regex]::Matches($code, '(?m)^(?!\s*#).*Start-Process').Count   # (a comment saying so is not a call)
         $html -match 'href="https://overframe.gg/"' -and $html -match '&lt;img src=x onerror=alert\(1\)&gt;' -and $html -notmatch '<img src=x' -and $html -match 'https://wiki.warframe.com/favicon.ico' -and
-            $html -match "Content-Security-Policy" -and $starts -eq 1 -and $code -match "if \(\`$Uri -notmatch '\^https\?://\[A-Za-z0-9\]'\) \{ return \}" -and $code -match 'OutsideDry' -and
+            $html -match "Content-Security-Policy" -and $starts -eq 1 -and $code -match "if \(\`$Uri -notmatch '\^https\?://\[A-Za-z0-9\]' -or \`$Uri -ne \(Get-PantheonSiteHandOff -Uri \`$Uri\)\) \{ return \}" -and $code -match 'OutsideDry' -and
             $code -match 'add_DownloadStarting' -and $code -match '\$e\.Cancel = \$true; \$e\.Handled = \$true' -and $code -notmatch 'ExecuteScriptAsync|WebMessageReceived|CapturePreviewAsync|-EncodedCommand|Invoke-Expression' -and
             $code -match "Join-Path \`$root 'profile'" -and (Get-PantheonSiteBrowserDir -Settings ([pscustomobject]@{ DataRoot = 'C:\d' })) -eq 'C:\d\site-browser'
     }
@@ -12753,6 +12753,40 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $code -match 'add_WindowCloseRequested' -and $code -match 'if \(\$v -and \$v\.Popup\)' -and
             $code -match 'Test-PantheonSiteSignInExpired -SignIn \$v\.SignIn -NowMs \$nowMs' -and $code -match '\$script:SbSignInMs = 300000' -and
             [regex]::Matches($code, '(?m)^(?!\s*#).*Start-Process').Count -eq 1
+    }
+    Test-Check 'Site browser review (F5, F6): only a public web address goes to the normal browser, rebuilt from the parsed address; loopback, LAN, IP, other ports, user names and addresses with quotes, spaces, backslashes or control characters are not handed out' {
+        $ok = @{ 'https://evil-site.net/ok?q=1#f' = 'https://evil-site.net/ok?q=1#f'; 'http://evil-site.net/a%20b' = 'http://evil-site.net/a%20b'; 'https://Evil-Site.NET/%22x' = 'https://evil-site.net/%22x'; 'https://accounts.google.com/o' = 'https://accounts.google.com/o' }
+        $no = @('http://127.0.0.1:47811/', 'http://127.0.0.1/api/stop', 'http://localhost/', 'https://localhost:47811/', 'https://intranet/', 'http://printer.local/', 'http://router.lan/reboot', 'https://192.0.2.7/', 'https://[::1]/',
+            'https://0x7f.1/', 'https://evil-site.net:8080/', 'https://u@evil-site.net/', 'https://evil-site.net/a b', 'https://evil-site.net/"--flag', 'https://evil-site.net/x" --new-window "y', "https://evil-site.net/`tx",
+            'https://evil-site.net\x', 'https://evil-site.net/<x>', 'https://evil-site.net/`x', ('https://evil-site.net/' + ('a' * 2030)), 'steam://run/230410', 'mailto:x@evil-site.net', 'file:///C:/x', 'javascript:alert(1)', '')
+        @($ok.Keys | Where-Object { (Get-PantheonSiteHandOff -Uri $_) -ne $ok[$_] }).Count -eq 0 -and @($no | Where-Object { Get-PantheonSiteHandOff -Uri $_ }).Count -eq 0
+    }
+    Test-Check 'Site browser review (F1): a link goes out only when the player started the navigation (or a redirect within 15 s of one), at most once every 2 s and 6 a minute' {
+        $n = [long]1800000000000
+        $go = { param($user, $redir, $at, $past) Test-PantheonSiteHandOffAllowed -UserInitiated $user -Redirected $redir -UserNavAtMs $at -PastMs $past -NowMs $n }
+        $six = @(($n - 50000), ($n - 40000), ($n - 30000), ($n - 20000), ($n - 10000), ($n - 5000))
+        $sixOld = @(($n - 60000), ($n - 40000), ($n - 30000), ($n - 20000), ($n - 10000), ($n - 5000))
+        (& $go $true $false 0 @()).ok -and (& $go $false $false 0 @()).why -eq 'no-click' -and (& $go $false $false ($n - 1000) @()).why -eq 'no-click' -and
+            (& $go $false $true ($n - 15000) @()).ok -and (& $go $false $true ($n - 15001) @()).why -eq 'no-click' -and (& $go $false $true 0 @()).why -eq 'no-click' -and
+            (& $go $true $false 0 @(($n - 1999))).why -eq 'too-often' -and (& $go $true $false 0 @(($n - 2000))).ok -and
+            (& $go $true $false 0 $six).why -eq 'too-often' -and (& $go $true $false 0 $sixOld).ok
+    }
+    Test-Check 'Site browser review (F8): a list entry that would allow a whole shared domain (co.uk, com.au, github.io, netlify.app...) is refused with a reason; a site under one is kept' {
+        $refused = @('https://www.co.uk/', 'https://co.uk/', 'https://www.com.au/', 'https://github.io/', 'https://www.github.io/', 'https://netlify.app/', 'https://pages.dev/x/') | Where-Object { (ConvertTo-PantheonSiteList -Value @(@{ url = $_ })).ok }
+        $why = (ConvertTo-PantheonSiteList -Value @(@{ url = 'https://www.co.uk/' })).error
+        @($refused).Count -eq 0 -and $why -match 'every site under co\.uk' -and (ConvertTo-PantheonSiteList -Value @(@{ url = 'https://someone.github.io/tools/' }, @{ url = 'https://www.bbc.co.uk/' })).ok -and
+            -not (Test-PantheonSiteSharedSuffix -HostName 'warframe.com') -and -not (Test-PantheonSiteSharedSuffix -HostName 'co.com') -and (Test-PantheonSiteSharedSuffix -HostName 'GitHub.io.')
+    }
+    Test-Check 'Site browser review (F1-F4, F7, F9): the window hands out only through the checks, refuses pop-ups nobody clicked, every permission (not kept) and links to other programs, switches host objects and web messages off, and reloads a crashed page once' {
+        $code = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1'))
+        $code -match "elseif \(\`$d\.action -eq 'outside'\) \{ Request-SbHandOff \`$d\.url \(\[bool\]\`$e\.IsUserInitiated\) \(\[bool\]\`$e\.IsRedirected\) \(\[long\]\`$v\.UserAt\) \}" -and
+            $code -match 'Test-PantheonSiteHandOffAllowed -UserInitiated \$User' -and $code -match "-ne \(Get-PantheonSiteHandOff -Uri \`$Uri\)\) \{ return \}" -and
+            $code -match 'if \(-not \$e\.IsUserInitiated\) \{' -and $code -match 'if \(\$seen\.offer\) \{ \$u = \[string\]\$seen\.offer' -and
+            $code -match 'CoreWebView2PermissionState\]::Deny' -and $code -match '\$e\.SavesInProfile = \$false' -and $code -match 'add_PermissionRequested\(\$onPermission\)' -and
+            $code -match 'add_LaunchingExternalUriScheme\(\$onExternal\)' -and $code -match '(?s)\$onExternal = \{.{0,200}\$e\.Cancel = \$true' -and
+            $code -match 'AreHostObjectsAllowed = \$false' -and $code -match 'IsWebMessageEnabled = \$false' -and
+            $code -match 'add_ProcessFailed\(\$onCrash\)' -and $code -match 'if \(-not \$v\.Reloaded\) \{ \$v\.Reloaded = \$true' -and
+            [regex]::Matches($code, '(?m)^(?!\s*#).*Start-Process').Count -eq 1 -and $code -notmatch 'AddHostObjectToScript|add_WebMessageReceived|PostWebMessage'
     }
     Test-Check 'Plan 25: Pantheon started again while it runs asks the running one to show itself (one window, not two)' {
         $before = ((Invoke-TestRequest -Path '/api/settings' -Headers $auth).Body | ConvertFrom-Json).window.shows

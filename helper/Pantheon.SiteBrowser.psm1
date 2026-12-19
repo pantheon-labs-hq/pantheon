@@ -19,6 +19,12 @@
 # sign-in hosts until it comes back to a listed site, or for 5 minutes at most. A sign-in pop-up opened by a listed
 # site becomes a tab that keeps its link to the page that opened it (so the site hears the sign-in finished), and is
 # closed when the sign-in page closes itself. After the 5 minutes a tab still on a sign-in page goes Home.
+# Hardening (2026-12-19 security self-review, pantheon-notes\design\site-browser-review.md): a link goes to the normal
+# browser only when the player started that navigation (or it is a redirect within 15 s of one), at most once every
+# 2 s and 6 times a minute, and only a public web address, rebuilt and checked; otherwise a note offers it on a click.
+# Pop-ups nobody clicked are refused. Every permission request (camera, location, notifications...) is refused and
+# not kept; links to other programs (steam:, mailto:...) are cancelled; host objects and web messages are off; an
+# entry that would cover a whole shared domain (co.uk, github.io) is refused; a crashed page is reloaded once.
 # Sends:   nothing of Pantheon's; the window's pages are the sites' own (and each site's /favicon.ico on the home page).
 # Reads:   nothing of the pages: Pantheon never reads, scrapes or records what a page shows.
 # Writes:  <PANTHEON_HOME>\site-browser\profile (WebView2's own profile: cookies, so sign-ins last) and
@@ -95,6 +101,52 @@ function Get-PantheonSiteSignInStep {
         $out.signIn = @{ since = $NowMs; until = $NowMs + $script:SbSignInMs; host = (Get-PantheonSiteHost -Address $From) }
     }
     return $out
+}
+
+# Domains under which anyone can have a site: a list entry that would allow all of one is refused.
+$script:SbSharedSuffixes = @('github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com',
+    'appspot.com', 'herokuapp.com', 'azurewebsites.net', 'cloudfront.net', 'blogspot.com', 'wordpress.com', 'neocities.org', 'glitch.me')
+$script:SbSecondLevel = @('co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'ne', 'or', 'go')
+$script:SbHandOffGapMs = 2000      # at most one link to the normal browser every 2 s
+$script:SbHandOffPerMinute = 6     # and 6 a minute
+$script:SbRedirectGraceMs = 15000  # a redirect counts as the player's within 15 s of a navigation they started
+
+function Test-PantheonSiteSharedSuffix {
+    # True for a host under which anyone can have a site (co.uk, com.au, github.io...): allowing it allows them all.
+    param([string]$HostName)
+    $h = ([string]$HostName).ToLowerInvariant().TrimEnd('.')
+    if ($script:SbSharedSuffixes -contains $h) { return $true }
+    $labels = $h -split '\.'
+    return ($labels.Count -eq 2 -and $script:SbSecondLevel -contains $labels[0] -and $labels[1] -match '^[a-z]{2}$')
+}
+
+function Get-PantheonSiteHandOff {
+    # The exact text Start-Process may be given for a link to the normal browser, or '' when it is not one: http or
+    # https, a public DNS host (no IP, localhost, LAN or reserved name), the default port, no user name; rebuilt from
+    # the parsed address, and refused with a quote, angle bracket, backtick, backslash, space or control character,
+    # or over 2048 characters.
+    param([string]$Uri)
+    if (-not $Uri -or $Uri.Length -gt 2048 -or $Uri -match '["<>`\\\s\x00-\x1f\x7f]') { return '' }
+    $u = Get-PantheonSiteUri -Address $Uri -AllowHttp
+    if (-not $u) { return '' }
+    $h = ([string]$u.IdnHost).ToLowerInvariant().TrimEnd('.')
+    if (-not (Test-PantheonSiteHostName $h)) { return '' }
+    $abs = [string]$u.AbsoluteUri
+    if ($abs.Length -gt 2048 -or $abs -match '["<>`\\\s\x00-\x1f\x7f]' -or $abs -notmatch '^https?://[a-z0-9]') { return '' }
+    return $abs
+}
+
+function Test-PantheonSiteHandOffAllowed {
+    # Whether a link may go to the normal browser now: @{ ok; why (no-click, too-often) }. UserInitiated: the player
+    # started this navigation; Redirected with UserNavAtMs: a redirect of one they started (within 15 s); PastMs: when
+    # earlier links went out.
+    param([bool]$UserInitiated, [bool]$Redirected, [long]$UserNavAtMs, $PastMs, [long]$NowMs)
+    $byPlayer = $UserInitiated -or ($Redirected -and $UserNavAtMs -gt 0 -and ($NowMs - $UserNavAtMs) -le $script:SbRedirectGraceMs)
+    if (-not $byPlayer) { return @{ ok = $false; why = 'no-click' } }
+    $recent = @(@($PastMs) | Where-Object { $null -ne $_ -and ($NowMs - [long]$_) -lt 60000 })
+    if (@($recent | Where-Object { ($NowMs - [long]$_) -lt $script:SbHandOffGapMs }).Count -gt 0) { return @{ ok = $false; why = 'too-often' } }
+    if ($recent.Count -ge $script:SbHandOffPerMinute) { return @{ ok = $false; why = 'too-often' } }
+    return @{ ok = $true; why = '' }
 }
 
 function Get-PantheonSiteDefaults {
@@ -224,6 +276,8 @@ function ConvertTo-PantheonSiteList {
         $name = $(if ($nameRaw) { $nameRaw.Trim() } else { '' })
         if (-not $name) { $name = Get-PantheonSiteHost -Address $url }
         if ($name.Length -gt 40 -or $name -match '[<>\x00-\x1f\x7f]') { return (& $fail "Site ${n}: a name is up to 40 characters, without < or >") }
+        $base = Get-PantheonSiteBase -Url $url
+        if (Test-PantheonSiteSharedSuffix -HostName $base) { return (& $fail "Site ${n}: that address would allow every site under $base; add the site's own address instead") }
         $key = $url.ToLowerInvariant()
         if ($seen.ContainsKey($key)) { return (& $fail "Site ${n}: that address is on the list already") }
         $seen[$key] = $true
@@ -313,7 +367,7 @@ $script:SiteWindowScript = {
         $views = New-Object System.Collections.ArrayList     # one per tab: Page, Ctl (controller), Web
         $pending = New-Object System.Collections.ArrayList   # tabs whose web view is being made
         $jobs = New-Object System.Collections.ArrayList      # what handlers asked for, done on the next tick
-        $seen = @{ noteUntil = [DateTime]::MinValue; clear = $null; env = $null }
+        $seen = @{ noteUntil = [DateTime]::MinValue; clear = $null; env = $null; handoffs = @(); offer = '' }
 
         $form = New-Object System.Windows.Forms.Form
         $form.Text = 'Sites - Pantheon'
@@ -390,16 +444,28 @@ $script:SiteWindowScript = {
             return (Find-SbView $page)
         }
         function Show-SbNote([string]$Text) {
-            $note.Text = $Text; $note.Visible = $true; $seen.noteUntil = [DateTime]::UtcNow.AddSeconds(7)
+            $note.Text = $Text; $note.Visible = $true; $seen.noteUntil = [DateTime]::UtcNow.AddSeconds(7); $seen.offer = ''
         }
         function Send-SbOutside([string]$Uri) {
-            # Only web addresses go to the normal browser.
-            if ($Uri -notmatch '^https?://[A-Za-z0-9]') { return }
+            # Only a checked public web address goes to the normal browser (Get-PantheonSiteHandOff rebuilt it).
+            if ($Uri -notmatch '^https?://[A-Za-z0-9]' -or $Uri -ne (Get-PantheonSiteHandOff -Uri $Uri)) { return }
+            $seen.handoffs = @(@($seen.handoffs) + (Get-SbNowMs) | Select-Object -Last 10)
             $Box.Outside = $Uri
             $Box.OutsideCount = [int]$Box.OutsideCount + 1
             if (-not $Box.OutsideDry) { try { Start-Process $Uri } catch { } }
             $shown = $(try { ([Uri]$Uri).Host } catch { 'another site' })
             Show-SbNote ('Opened in your normal browser: ' + $shown + ' is not on the site list.')
+        }
+        function Request-SbHandOff([string]$Uri, [bool]$User, [bool]$Redirected, [long]$UserAt) {
+            # A link to another site: out to the normal browser when the player asked for it (F1), else a note that
+            # opens it on the player's own click.
+            $clean = Get-PantheonSiteHandOff -Uri $Uri
+            $shown = $(try { ([Uri]$Uri).Host } catch { 'another address' })
+            if (-not $clean) { Show-SbNote ('Not opened: ' + $shown + ' is not a public web address.'); return }
+            $ok = Test-PantheonSiteHandOffAllowed -UserInitiated $User -Redirected $Redirected -UserNavAtMs $UserAt -PastMs $seen.handoffs -NowMs (Get-SbNowMs)
+            if ($ok.ok) { Send-SbOutside $clean; return }
+            Show-SbNote ('The page tried to open ' + $shown + ' (not on the site list). Click here to open it in your normal browser.')
+            $seen.offer = $clean
         }
         function Update-SbBar {
             $v = Get-SbCurrent
@@ -455,17 +521,26 @@ $script:SiteWindowScript = {
             # The tab's sign-in (if any) is carried from page to page: started from a listed site, over when it is back.
             $d = Get-PantheonSiteSignInStep -Uri $uri -From ([string]$v.LastNav) -Sites $Box.Sites -SignIn $v.SignIn -NowMs (Get-SbNowMs)
             $v.SignIn = $d.signIn
+            if ($e.IsUserInitiated) { $v.UserAt = Get-SbNowMs }
             Show-SbSignInNote $d $uri
             if ($d.action -eq 'allow' -or $d.action -eq 'signin') { $v.LastNav = $uri; return }
             $e.Cancel = $true
             if ($d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'go'; web = $s; url = $d.url }) }
-            elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
+            elseif ($d.action -eq 'outside') { Request-SbHandOff $d.url ([bool]$e.IsUserInitiated) ([bool]$e.IsRedirected) ([long]$v.UserAt) }
         }
         $onNewWindow = {
             param($s, $e)
             $e.Handled = $true
             $uri = [string]$e.Uri
             $v = Find-SbView $s
+            if (-not $e.IsUserInitiated) {
+                # A pop-up nobody clicked (F2): refused; one to another site is offered on the note.
+                $shown = $(try { ([Uri]$uri).Host } catch { 'a page' })
+                $clean = Get-PantheonSiteHandOff -Uri $uri
+                if ($clean -and -not (Test-PantheonSiteAllowed -Uri $uri -Sites $Box.Sites)) { Show-SbNote ('A pop-up to ' + $shown + ' was blocked. Click here to open it in your normal browser.'); $seen.offer = $clean }
+                else { Show-SbNote ('A pop-up was blocked (' + $shown + ').') }
+                return
+            }
             $d = Get-PantheonSiteSignInStep -Uri $uri -From ([string]$s.Source) -Sites $Box.Sites -SignIn $(if ($v) { $v.SignIn } else { $null }) -NowMs (Get-SbNowMs)
             if ($d.action -eq 'signin') {
                 # A sign-in pop-up: a tab of ours given to the page as its pop-up (the site keeps its link to it), the
@@ -474,7 +549,7 @@ $script:SiteWindowScript = {
                 Show-SbSignInNote $d $uri
             }
             elseif ($d.action -eq 'allow' -or $d.action -eq 'upgrade') { [void]$jobs.Add(@{ kind = 'new'; url = $d.url }) }
-            elseif ($d.action -eq 'outside') { Send-SbOutside $d.url }
+            elseif ($d.action -eq 'outside') { Request-SbHandOff $d.url $true $false 0 }
         }
         $onTitle = {
             param($s, $e)
@@ -491,6 +566,32 @@ $script:SiteWindowScript = {
             # A page closing itself (a sign-in pop-up when it is done): only a tab opened as a pop-up is closed.
             $v = Find-SbView $s
             if ($v -and $v.Popup) { [void]$jobs.Add(@{ kind = 'close'; view = $v }) }
+        }
+        $onPermission = {
+            param($s, $e)
+            # Every permission a page asks for (camera, microphone, location, notifications, clipboard read...) is
+            # refused and not kept (F3). Copy and paste by keys and the menu need none.
+            $e.State = [Microsoft.Web.WebView2.Core.CoreWebView2PermissionState]::Deny
+            try { $e.SavesInProfile = $false } catch { }
+            try { $e.Handled = $true } catch { }
+            Show-SbNote ('The page asked for ' + [string]$e.PermissionKind + '; the site browser does not give it.')
+        }
+        $onExternal = {
+            param($s, $e)
+            # Links that would start another program (steam:, mailto:, discord:...), from the page or a frame (F4).
+            $e.Cancel = $true
+            Show-SbNote 'Links that open other programs are off in the site browser.'
+        }
+        $onCrash = {
+            param($s, $e)
+            # (F9) A page's process ended: that tab is loaded again, once; the browser's own process: say so.
+            $kind = [string]$e.ProcessFailedKind
+            if ($kind -eq 'BrowserProcessExited') { Show-SbNote 'The site browser stopped working: close it and open it again.'; return }
+            if ($kind -notmatch '^RenderProcess') { return }
+            $v = Find-SbView $s
+            if (-not $v) { return }
+            if (-not $v.Reloaded) { $v.Reloaded = $true; [void]$jobs.Add(@{ kind = 'reload'; view = $v }); Show-SbNote 'The page stopped working and is loaded again.' }
+            else { Show-SbNote 'The page stopped working again. Press Reload to try once more.' }
         }
         $onChanged = { param($s, $e) $v = Get-SbCurrent; if ($v -and [object]::ReferenceEquals($v.Web, $s)) { Update-SbBar } }
         $onDownload = {
@@ -525,10 +626,12 @@ $script:SiteWindowScript = {
             $w.Settings.IsPasswordAutosaveEnabled = $false
             $w.Settings.IsGeneralAutofillEnabled = $false
             $w.Settings.IsStatusBarEnabled = $true
+            $w.Settings.AreHostObjectsAllowed = $false   # (F7) nothing is shared with these pages
+            $w.Settings.IsWebMessageEnabled = $false
             $w.SetVirtualHostNameToFolderMapping([string]$Box.HomeHost, [string]$Box.HomeFolder, [Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind]::DenyCors)
             $popup = $Pending.Popup
             [void]$views.Add([pscustomobject]@{ Page = $page; Ctl = $Ctl; Web = $w; Popup = [bool]$popup
-                SignIn = $(if ($popup) { $popup.signIn } else { $null }); LastNav = $(if ($popup) { [string]$popup.from } else { '' }) })
+                SignIn = $(if ($popup) { $popup.signIn } else { $null }); LastNav = $(if ($popup) { [string]$popup.from } else { '' }); UserAt = [long]0; Reloaded = $false })
             $w.add_NavigationStarting($onStarting)
             $w.add_NewWindowRequested($onNewWindow)
             $w.add_DocumentTitleChanged($onTitle)
@@ -537,6 +640,9 @@ $script:SiteWindowScript = {
             $w.add_DownloadStarting($onDownload)
             $w.add_ContextMenuRequested($onMenu)
             $w.add_WindowCloseRequested($onCloseAsked)
+            $w.add_PermissionRequested($onPermission)
+            $w.add_LaunchingExternalUriScheme($onExternal)
+            $w.add_ProcessFailed($onCrash)
             $Ctl.add_AcceleratorKeyPressed($onKey)
             if ($popup) {
                 # The page's own pop-up: the sign-in page loads in it, and it keeps its link to the page that opened it.
@@ -547,6 +653,10 @@ $script:SiteWindowScript = {
             Update-SbBar
         }
 
+        $note.add_Click({
+            # The player's own click on "Click here to open it in your normal browser".
+            if ($seen.offer) { $u = [string]$seen.offer; $seen.offer = ''; Send-SbOutside $u }
+        })
         $btnBack.add_Click({ $v = Get-SbCurrent; if ($v -and $v.Web.CanGoBack) { $v.Web.GoBack() } })
         $btnForward.add_Click({ $v = Get-SbCurrent; if ($v -and $v.Web.CanGoForward) { $v.Web.GoForward() } })
         $btnReload.add_Click({ $v = Get-SbCurrent; if ($v) { $v.Web.Reload() } })
@@ -619,6 +729,7 @@ $script:SiteWindowScript = {
                 try {
                     switch ([string]$j.kind) {
                         'new' { Add-SbTab ([string]$j.url) }
+                        'reload' { if ($views.Contains($j.view)) { $j.view.Web.Reload() } }
                         'popup' { Add-SbTab ([string]$j.url) $j.popup }
                         'go' { $j.web.Navigate([string]$j.url) }
                         'close' { if ($j.ContainsKey('view')) { Close-SbTab $j.view } else { Close-SbTab (Get-SbCurrent) } }
@@ -641,7 +752,7 @@ $script:SiteWindowScript = {
                     Show-SbNote 'The sign-in took longer than 5 minutes: start it again from the site.'
                 }
             }
-            if ($note.Visible -and [DateTime]::UtcNow -gt $seen.noteUntil) { $note.Visible = $false }
+            if ($note.Visible -and [DateTime]::UtcNow -gt $seen.noteUntil) { $note.Visible = $false; $seen.offer = '' }
         })
         $timer.Start()
         $Box.Ready = $true
@@ -769,7 +880,7 @@ function Get-PantheonSiteBrowserStatus {
     }
 }
 
-Export-ModuleMember -Function Get-PantheonSiteSignInHosts, Test-PantheonSiteSignInHost, Test-PantheonSiteSignInExpired, Get-PantheonSiteSignInStep, Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
+Export-ModuleMember -Function Test-PantheonSiteSharedSuffix, Get-PantheonSiteHandOff, Test-PantheonSiteHandOffAllowed, Get-PantheonSiteSignInHosts, Test-PantheonSiteSignInHost, Test-PantheonSiteSignInExpired, Get-PantheonSiteSignInStep, Get-PantheonSiteDefaults, Get-PantheonSiteHomeUrl, Test-PantheonSiteHostName, Get-PantheonSiteHost, Get-PantheonSiteBase,
     Test-PantheonSiteAllowed, Get-PantheonSiteNavigation, ConvertTo-PantheonSiteUrl, ConvertTo-PantheonSiteList, ConvertTo-PantheonSiteHomeHtml,
     Get-PantheonSiteBrowserDir, Write-PantheonSiteHome, Test-PantheonSiteBrowserDry, Get-PantheonSiteBrowserPlan, Start-PantheonSiteBrowser,
     Stop-PantheonSiteBrowser, Test-PantheonSiteBrowserOpen, Invoke-PantheonSiteBrowserOpen, Update-PantheonSiteBrowserSites,
