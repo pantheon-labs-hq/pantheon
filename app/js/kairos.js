@@ -252,7 +252,7 @@ function kairosDuviriCave(now) {
     }
     kairosCaveMemo = { key, list: C.forecast({ inventory: inv, nameOf, gameItems, now, runs, runsAt: now, count: 5 }) };
   }
-  const name = p => String(kairosItemName(p) || p.split('/').pop()).replace(/^<[^>]+>\s*/, '');
+  const name = p => String(kairosItemName(p) || PantheonLabels.name(p)).replace(/^<[^>]+>\s*/, '');
   // A weapon of a family the account owns more than one of is marked: the Cave may show another of them.
   const word = it => name(it.path) + (it.owned === false ? ' (not owned)' : it.category != null && it.sure === false ? '*' : '');
   const SLOT = { 1: 'Primary', 0: 'Secondary', 5: 'Melee' };

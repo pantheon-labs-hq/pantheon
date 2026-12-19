@@ -244,7 +244,7 @@ function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
 function ganeshaName(id) {
   const row = typeof catalogueById !== 'undefined' && catalogueById && (catalogueById.get(id) || catalogueById.get(String(id).replace('/Lotus/', '/Lotus/StoreItems/')));
-  return row ? row.name : ((typeof guessedName === 'function' && guessedName(id)) || String(id).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return row ? row.name : ((typeof guessedName === 'function' && guessedName(id)) || PantheonLabels.name(id));
 }
 // Where a missing thing is sold: the first two offers (always-sold and cheapest first), as short text.
 function ganeshaSold(id) {

@@ -335,7 +335,7 @@ function forgeFrameRecord(idx, name, configNo) {
   const mine = account.arsenal.filter(a => a.source === 'Suits' && a.name.toLowerCase() === key).sort((a, b) => (b.xp || 0) - (a.xp || 0))[0];
   if (!mine) return out;
   const tidy = (s, n) => String(s || '').replace(/[^\w .,'()&+/:%-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const nameOf = type => { const m = idx.modById.get(type) || idx.arcaneById.get(type) || (account.mods || []).find(x => x.type === type); return m ? m.name : String(type).split('/').pop(); };
+  const nameOf = type => { const m = idx.modById.get(type) || idx.arcaneById.get(type) || (account.mods || []).find(x => x.type === type); return m ? m.name : PantheonLabels.name(type); };
   out.configs = (mine.builds || []).map(c => ({ config: c.config, label: CONFIG_LETTERS[c.config] + (c.name ? ' (' + c.name + ')' : '') }));
   const cfg = (mine.builds || []).find(c => c.config === configNo) || (mine.builds || [])[0];
   if (cfg) {
@@ -537,7 +537,7 @@ function forgeFromEquipped(idx, w, owned, cfg) {
       return { id: rivenType.uniqueName, rank: 0, riven: true };
     }
     const m = idx.modById.get(slot.type);
-    if (!m) { notes.push('a mod not in this game data (' + slot.type.split('/').pop() + ')'); return null; }
+    if (!m) { notes.push('a mod not in this game data (' + PantheonLabels.name(slot.type) + ')'); return null; }
     return { id: m.uniqueName, rank: Math.min(slot.rank, m.levelStats.length - 1) };
   });
   const ex = cfg.exilus && idx.modById.get(cfg.exilus.type);
@@ -1188,7 +1188,7 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
     forgeShare.busy = false;
     draw();
   } }, 'Add this build') : null;
-  const names = list => list.map(p => ctx.nameOf(p) || p.split('/').pop()).join(', ');
+  const names = list => list.map(p => ctx.nameOf(p) || PantheonLabels.name(p)).join(', ');
   out.push(el('p', { class: 'dim' }, 'A link Overframe\'s build page shows while you make or edit a build carries the whole build in it, so Pantheon reads it here without asking Overframe anything.'),
     area, el('div', { class: 'row-actions' }, read, save),
     r ? el('p', { role: 'status', 'data-overframe-read-result': String(r.placed.length) }, 'Read: ' + (ctx.nameOf(r.item) || 'the item') + ' with ' + names(r.placed) + '.'
@@ -1272,7 +1272,7 @@ function forgeOverframePageSection(idx, draw, onAdded) {
   const r = S.read;
   if (r) {
     const ctx = forgeOfPageCtx(idx), b = r.build;
-    const nm = x => (x && x.id ? (ctx.nameOf(x.id) || x.id.split('/').pop()) + (x.rank != null ? ' (rank ' + x.rank + ')' : '') : null);
+    const nm = x => (x && x.id ? (ctx.nameOf(x.id) || PantheonLabels.name(x.id)) + (x.rank != null ? ' (rank ' + x.rank + ')' : '') : null);
     const what = { F: 'Warframe', W: 'weapon', G: b.kind === 'companion' ? 'companion' : 'Archwing or Necramech' }[r.kind];
     const lines = [];
     const mods = (b.mods || []).map(nm).filter(Boolean);
@@ -1306,7 +1306,7 @@ function forgeOverframePageSection(idx, draw, onAdded) {
       el('dl', { class: 'kv' }, ...lines.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
       r.byName.length ? el('p', { class: 'dim' }, 'Matched by the name Overframe shows (newer than Pantheon\'s list of Overframe\'s numbers): ' + r.byName.map(x => x.name).join(', ') + '.') : null,
       r.unknown.length ? el('p', { role: 'alert', 'data-overframe-page-unknown': String(r.unknown.length) }, 'Not matched, left empty (fix them after adding the build): ' + r.unknown.map(x => x.name).join(', ') + '.') : null,
-      r.left.length ? el('p', { role: 'alert' }, 'Left out, as they do not fit where Overframe put them: ' + r.left.map(p => ctx.nameOf(p) || p.split('/').pop()).join(', ') + '.') : null,
+      r.left.length ? el('p', { role: 'alert' }, 'Left out, as they do not fit where Overframe put them: ' + r.left.map(p => ctx.nameOf(p) || PantheonLabels.name(p)).join(', ') + '.') : null,
       r.notCarried.length ? el('p', { class: 'dim' }, 'On Overframe but not kept with this kind of build: ' + r.notCarried.join(', ') + '.') : null,
       el('label', {}, 'Name ', name),
       el('div', { class: 'row-actions' }, add)));

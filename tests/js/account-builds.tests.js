@@ -258,7 +258,8 @@
     const by = id => rows.find(r => r.id.endsWith(id));
     return rows.length === 3 && by('MadeUpBackground').category === 'Cosmetic' && by('MadeUpBackground').name === 'Made-Up Background' &&
       by('MadeUpFusionBundle').name === '1,500 Endo' && by('MadeUpFusionBundle').category === 'Endo' && by('MadeUpFusionBundle').entry.fusionPoints === 1500 &&
-      by('MadeUpEmptyBundle').name === 'MadeUpEmptyBundle';
+      // (2026-12-18, labels) a thing DE leaves unnamed is shown as words, never its code (was 'MadeUpEmptyBundle')
+      by('MadeUpEmptyBundle').name === 'Made Up Empty Bundle';
   });
 
   T('game data: things accounts hold that DE lists nowhere get a name: the 25 Peely Pix, the Legendary Core, old precepts; a Helminth ability recipe is named after its ability', () => {

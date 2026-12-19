@@ -15,7 +15,7 @@
   }
   function itemName(byId, id) {
     const row = rowOf(byId, id);
-    return row ? row.name : String(id).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
+    return row ? row.name : (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(id) : String(id).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'));   // (2026-12-18, labels) one resolver
   }
   // What a relic can hold (game ids), from the game data: Varzia's relics are matched by what is inside them.
   function relicRewards(byId, id) {

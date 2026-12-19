@@ -1,0 +1,24 @@
+{
+  "_source": "Pantheon's curated names for game things DE's Public Export does not name (hubs, NPCs, places, a few items), read by the page (app/js/engine/labels.js) and the helper (Pantheon.Live.psm1). Each entry names its public source. Checked on the WARFRAME Wiki 2026-12-18.",
+  "_keys": "names[key]: { name, source }. A key is a game id (/Lotus/...), a level or hub code as the game's log writes it (FornaxDocksHub1), or a code's last part. icons[game id]: { id (a game id whose picture stands for it) | file (a WARFRAME Wiki file the shop table names) | glyph, source }.",
+  "names": {
+    "FornaxDocksHub1": { "name": "Manifold 90-BF", "source": "https://wiki.warframe.com/w/Manifold_90-BF" },
+    "FornaxJunkyardHub2": { "name": "Elder Rustgarden", "source": "https://wiki.warframe.com/w/Elder_Rustgarden" },
+    "FornaxCasinoHub": { "name": "Lastbloom Lounge", "source": "https://wiki.warframe.com/w/Lastbloom_Lounge" },
+    "PraghasaHUB3": { "name": "Natahgasa", "source": "The game's own star chart and log, 2026-12-18: \"Cached mission name=Natahgasa (Fornax) (PraghasaHUB3)\", the Sentient vendor's hub of Update 45 (pantheon-notes design/vendor-natahgasa.md)" },
+    "PeritaHub": { "name": "World-Seeder Oasis", "source": "The game's own hub screen, read 2026-12-09 (app/data/shops-seen.json); the WARFRAME Wiki's Tau System navigation box, 2026-12-18" },
+    "ZarimanHub": { "name": "Chrysalith", "source": "https://wiki.warframe.com/w/Chrysalith" },
+    "EntratiLabHub": { "name": "Sanctum Anatomica", "source": "https://wiki.warframe.com/w/Sanctum_Anatomica" },
+    "HexHub": { "name": "Höllvania Central Mall", "source": "https://wiki.warframe.com/w/H%C3%B6llvania_Central_Mall" },
+    "IceBladeHUB": { "name": "Yuvan Peak", "source": "https://wiki.warframe.com/w/Yuvan_Peak (the level the game's log names after a login, 2026-12-16)" },
+    "DeimosHub": { "name": "Necralisk", "source": "https://wiki.warframe.com/w/Necralisk" },
+    "CetusHub4": { "name": "Cetus", "source": "https://wiki.warframe.com/w/Cetus" },
+    "CetusHub": { "name": "Cetus", "source": "https://wiki.warframe.com/w/Cetus" },
+    "SolarisUnitedHub1": { "name": "Fortuna", "source": "https://wiki.warframe.com/w/Fortuna" },
+    "SolarisUnitedHub": { "name": "Fortuna", "source": "https://wiki.warframe.com/w/Fortuna" },
+    "Achimedean": { "name": "Archimedean Yonta", "source": "https://wiki.warframe.com/w/Archimedean_Yonta (the game's log spells her script 'Achimedean')" },
+    "MT_PVP": { "name": "Conclave", "source": "https://wiki.warframe.com/w/Conclave (MT_PVP is the Conclave's mission type; hubs also write it)" },
+    "LotusHub": { "name": "Relay", "source": "https://wiki.warframe.com/w/Relay (the relays' shared level)" }
+  },
+  "icons": {}
+}

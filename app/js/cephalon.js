@@ -316,7 +316,7 @@ function cephalonFoundry() {
   return list.map(b => {
     const r = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById.get(b.type) : null;
     const recipe = gameFiles && gameFiles.ExportRecipes ? (gameFiles.ExportRecipes.ExportRecipes || []).find(x => x.uniqueName === b.type) : null;
-    const made = recipe && cephalonTypeName(recipe.resultType), name = made ? (recipe.num > 1 ? recipe.num + ' x ' : '') + made : (r && r.name) || String(b.type || '').split('/').pop();
+    const made = recipe && cephalonTypeName(recipe.resultType), name = made ? (recipe.num > 1 ? recipe.num + ' x ' : '') + made : (r && r.name) || PantheonLabels.name(b.type);
     const ready = !(b.doneAt > now);
     return { name, ready, left: ready ? '' : (typeof kairosIn === 'function' ? kairosIn(b.doneAt, now) : 'later') };
   });

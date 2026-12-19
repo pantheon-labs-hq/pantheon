@@ -178,7 +178,7 @@
       for (const c of f.currencies || []) if (c.type) tracked.add(c.type);
     }
     const possible = [...counts.keys()].sort().filter(t => !tracked.has(t) && /DogTag|Standing\w*Item/i.test(t) && count(t) > 0)
-      .map(t => ({ type: t, name: nameOf(t) || t.split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'), kind: 'Item', tier: '', count: count(t), each: 0, value: 0 }));
+      .map(t => ({ type: t, name: nameOf(t) || (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(t) : t.split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2')), kind: 'Item', tier: '', count: count(t), each: 0, value: 0 }));
     if (possible.length) rows.push({
       group: 'New', name: 'Possible new trade-ins', tag: 'NewTradeIns', rank: 0, maxRank: 0, location: null, eventMatch: null, standing: 0, accountCap: 0, roomToCap: 0, maxed: false, hostile: false,
       noDailyLimit: true, noStanding: true, shopOnly: false, currencies: [], hasDailyLimit: false, rankStanding: null, rankLimit: null, shop: null, countsTowardLimit: false,

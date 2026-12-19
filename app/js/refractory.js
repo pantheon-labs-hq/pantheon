@@ -258,7 +258,7 @@ function drMedalFrame() {
 }
 function drItemName(id) {
   const row = gameScreenRow(String(id).replace('/StoreItems/', '/')) || gameScreenRow(id);
-  return (row && row.name) || (typeof PantheonAccount !== 'undefined' ? String(id).split('/').pop().replace(/([a-z0-9])([A-Z])/g, '$1 $2') : id);
+  return (row && row.name) || PantheonLabels.name(id);
 }
 function drOwned(id) {
   const plain = String(id).replace('/StoreItems/', '/');

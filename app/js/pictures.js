@@ -83,12 +83,50 @@ function pictureImg(src, size, label) {
 // The game's picture of a thing by its DE id. size: 's' (24 px), 'm' (48), 'l' (96) or 'xl' (192).
 // (s57, the owner: "Fix the icons for the arcanes, they're missing their backgrounds") An arcane is drawn as the game
 // draws it: its symbol on the device of its rarity (arcanePicture in blocks.js), sized as the picture would be.
-function itemPicture(id, size, label) {
-  const sz = size || 'm', row = pictureArcaneRow(id);
+// (2026-12-18, the owner: "Also too many missing icons in stores.") opts: { file (a wiki file the shop table names),
+// product (what a blueprint makes), category }. The picture is the first of these that can be had: the game's picture
+// of the thing (also in its form without /StoreItems/), of the curated stand-in, of what a blueprint makes, then the
+// wiki's picture of a ware; none at all is the kind's glyph, never a broken picture (PantheonLabels.icon).
+function itemPicture(id, size, label, opts) {
+  const sz = size || 'm', row = id ? pictureArcaneRow(id) : null;
   if (row && typeof arcanePicture === 'function') {
     return el('span', { class: 'pic pic-' + sz + ' pic-arcane', role: 'img', 'aria-label': label || row.name || '', title: label || '' }, arcanePicture(row.entry, { s: 24, m: 48, l: 96, xl: 192 }[sz] || 48));
   }
-  return pictureImg(PantheonPictures.pictureUrl(id), sz, label);
+  const ic = typeof PantheonLabels !== 'undefined' ? PantheonLabels.icon(id, opts) : { ids: id ? [id] : [], file: null, glyph: 'item' };
+  const srcs = [];
+  for (const x of ic.ids) { const u = PantheonPictures.pictureUrl(x); if (u && !srcs.includes(u)) srcs.push(u); }
+  if (ic.file && !(typeof userSettings !== 'undefined' && userSettings && userSettings.wikiData === 'off')) srcs.push('/wikipic?file=' + pictureFileQuery(ic.file));
+  return pictureChain(srcs, sz, label, ic.glyph);
+}
+function pictureFileQuery(file) { return encodeURIComponent(String(file)).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()); }
+// The kinds' glyphs for a thing with no picture (pantheon.css .pic-glyph).
+const PICTURE_GLYPH = { blueprint: '\u25A6', mod: '\u25C6', arcane: '\u25CE', relic: '\u2B22', weapon: '\u2694', warframe: '\u25B2', resource: '\u25CF', cosmetic: '\u2726', key: '\u25C7', item: '\u25A1' };
+function pictureGlyph(size, label, glyph) {
+  const g = PICTURE_GLYPH[glyph] ? glyph : 'item';
+  return el('span', { class: 'pic pic-none pic-glyph pic-' + size, role: 'img', 'aria-label': label || 'no picture', title: label || '', 'data-glyph': g, 'data-mark': PICTURE_GLYPH[g] });
+}
+// The first picture of srcs that loads; none: the glyph. A picture that could not be had right now (the helper busy,
+// the picture host not answering, the wiki's pace) is asked for again a few times while it is on the page, so a busy
+// moment does not leave a shop's tiles blank until the page is drawn again.
+const PICTURE_RETRY_MS = [60000, 240000, 660000];
+function pictureChain(srcs, size, label, glyph, attempt) {
+  const list = (srcs || []).filter(Boolean), n = Number(attempt) || 0;
+  const giveUp = () => {
+    const blank = pictureGlyph(size, label, glyph);
+    if (list.length && n < PICTURE_RETRY_MS.length) setTimeout(() => { if (blank.isConnected) blank.replaceWith(pictureChain(list, size, label, glyph, n + 1)); }, PICTURE_RETRY_MS[n]);
+    return blank;
+  };
+  if (!list.length) return giveUp();
+  const img = el('img', { class: 'pic pic-' + size, src: list[0], alt: label || '', loading: 'lazy', decoding: 'async' });
+  if (label) img.title = label;
+  let at = 0;
+  img.addEventListener('error', function next() {
+    at++;
+    if (at < list.length) { img.src = list[at]; return; }
+    img.removeEventListener('error', next);
+    if (img.parentNode) img.replaceWith(giveUp());
+  });
+  return img;
 }
 // The catalogue row of an arcane by its id (any form of it), or null for anything else.
 function pictureArcaneRow(id) {

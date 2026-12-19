@@ -165,7 +165,7 @@ function renderLugh() {
 // Railjack crew, Duviri runs and Specters. Names come from the game data where it has them.
 function lughPathName(id) {
   const row = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById.get(id) : null;
-  return (row && row.name) || (typeof guessedName === 'function' ? guessedName(id) : null) || String(id || '').split('/').pop().replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  return (row && row.name) || (typeof guessedName === 'function' ? guessedName(id) : null) || PantheonLabels.name(id);
 }
 function lughRecords() {
   const out = [], r = account.records || {}, C = typeof PantheonCharts !== 'undefined' ? PantheonCharts : null;

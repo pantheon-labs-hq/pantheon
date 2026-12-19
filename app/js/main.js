@@ -842,7 +842,7 @@ function goToLater(text, cat, names) {
     if (s) out.push(s);
     if (!first && shown.length) first = () => open(shown[0]);
   };
-  const goalName = g => (typeof ganeshaName === 'function' ? ganeshaName(g.item) : names.get(g.item) || String(g.item).split('/').pop());
+  const goalName = g => (typeof ganeshaName === 'function' ? ganeshaName(g.item) : names.get(g.item) || PantheonLabels.name(g.item));
   const goals = (goToGoalList || []).map(g => ({ id: g.id, name: goalName(g), count: Number(g.count) || 1, done: !!g.done }));
   add('Goals', F.goals(text, goals), g => [g.name + (g.count > 1 ? ' ×' + g.count : ''), 'Ganesha · ' + (g.done ? 'finished goal' : 'goal')], goToOpenGoal);
   const chart = goToChartLists(cat), hasAccount = typeof account !== 'undefined' && !!account;
@@ -1032,6 +1032,8 @@ let auditIndex = null;     // P2.5: DE's own drop tables (DeDrops), indexed for 
 let communityDrops = null; // WFCD's copy (Drops), kept to compare with DE's tables
 let catalogueById = null;  // game-data row by unique name
 let namerModel = null;     // (s57) PantheonNamer's model of DE's naming, learned from the catalogue
+// (2026-12-18, labels) Pantheon's curated names (app/data/labels.json) for the one name resolver, read once at start.
+fetch('/data/labels.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonLabels.setTable(t); }).catch(() => {});
 // A guessed name for a path the catalogue does not name, marked as a guess; null when there is none.
 function guessedName(id) {
   const g = namerModel && id ? PantheonNamer.guess(namerModel, id) : null;
@@ -1849,7 +1851,7 @@ function placeLabel(a) {
     const row = catalogue.find(r => r.id === node && r.category === 'Star chart node');
     if (row) return row.name + (row.entry && row.entry.systemName ? ' (' + PantheonExplore.planetName(row.entry.systemName) + ')' : '');
   }
-  return node || a.hub || '';
+  return node || a.hub ? PantheonLabels.name(node || a.hub) : '';   // (2026-12-18, labels) a hub or node code as words, never the code
 }
 function spanLabel(ms) { if (ms == null) return '—'; const m = ms / 60000; return m < 1 ? '<1 min' : (m < 60 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h'); }
 function playLogParts() {
@@ -1982,7 +1984,7 @@ function ruleSetTag(m) { return m.variant && m.variant !== 'normal' && !MODE_VAR
 // An item's name from its type path (catalogue row id = unique name), else the path's last part.
 function itemTypeName(t) {
   const row = catalogue ? catalogue.find(r => r.id === t) : null;
-  return row ? row.name : (guessedName(t) || String(t || '').split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return row ? row.name : (guessedName(t) || PantheonLabels.name(t));
 }
 function fixedRewardText(m) {
   const list = items => (items || []).map(it => (it.count || 1).toLocaleString() + ' ' + itemTypeName(it.itemType)).join(', ');

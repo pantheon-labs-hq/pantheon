@@ -117,7 +117,7 @@ function relicSourceName(src) { return { vendor: 'from vendors', mission: 'from 
 function relicAdditionsPanel(batches, seenAt, nameOf, redraw) {
   if (!batches.length) return el('p', { class: 'gsr-none' }, 'Nothing new between AlecaFrame\'s recent copies. Relics show here once a copy after they came in is read.');
   const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  const buyText = p => (Number(p.count) > 1 ? p.count + ' x ' : '') + (p.name || (typeof purchaseName === 'function' && p.item ? purchaseName(p.item.replace('/StoreItems/', '/')) : null) || String(p.item || '').split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2'))
+  const buyText = p => (Number(p.count) > 1 ? p.count + ' x ' : '') + (p.name || (typeof purchaseName === 'function' && p.item ? purchaseName(p.item.replace('/StoreItems/', '/')) : null) || PantheonLabels.name(p.item || ''))
     + (typeof PantheonPurchases !== 'undefined' && typeof purchaseShops === 'function' ? (n => n ? ' at ' + n : '')(PantheonPurchases.price(p, purchaseShops(), null, typeof purchaseGame === 'function' ? purchaseGame() : null).shopName) : '');
   const rows = batches.map(b => el('div', { class: 'gsr-batch' + (b.at > seenAt ? ' unseen' : ''), role: 'listitem' },
     el('div', { class: 'gsr-batch-head' }, el('b', {}, when(b.at)), ' · ', relicSourceName(b.source).toUpperCase(),
@@ -174,7 +174,7 @@ function relicScreen(redraw) {
   const mastered = new Set((account.arsenal || []).filter(a => a.mastered).map(a => a.name));
   const onSale = new Set(typeof kairosVarziaRelics === 'function' ? kairosVarziaRelics() : []);
   PantheonRelics.enrich(r.tiles, { row: gameScreenRow, owned, mastered, onSale, added: PantheonRelics.newCounts(batches, seenAt) });
-  const nameOf = id => { const row = gameScreenRow(id); return row && row.name ? row.name : String(id).split('/').pop(); };
+  const nameOf = id => { const row = gameScreenRow(id); return row && row.name ? row.name : PantheonLabels.name(id); };
   const unseen = batches.filter(b => b.at > seenAt);
   const selected = r.tiles.find(t => t.id === s.selected) || null;
   const grid = el('div', { class: 'gsr-grid', role: 'list', 'aria-label': 'Relics' });
