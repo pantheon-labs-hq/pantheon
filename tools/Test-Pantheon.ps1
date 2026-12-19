@@ -8129,6 +8129,22 @@ info={
     Test-Check 'Log watcher (2026-12-18, helper memory): player names are taken out as before, each name''s pattern made once' {
         $lwSame -and (ConvertTo-PantheonLogWatchType -Line '1.0 Net [Info]: AddSquadMember: Abc, then AbcD at 0x1F' -Names $lwNames) -ceq 'Net [Info]: AddSquadMember: <player>, then <player>D at <hex>'
     }
+    # (2026-12-18, helper memory) The live reader's lines wait for the watcher as UTF-8 (a long log held as lines was almost
+    # three times its size): taken back in any batches, they are the same strings in the same order as a list gives,
+    # with empty lines, accents, a character beyond 16 bits, a lone surrogate, a carriage return, a line break inside and lines longer than a piece.
+    $lqRnd = New-Object Random 11; $lqBad = 0; $lqTaken = 0
+    $lqPieces = @('plain ascii', '', 'caf' + [char]0xE9, ([char]0xD83D + [string][char]0xDE00), 'lone ' + [char]0xD800, 'tail' + [char]0xDC00, "cr`rinside", "nl`ninside", ' spaced ', [string][char]0xFFFD, ('y' * 7000), ('z' * 17000))
+    $lq = New-PantheonLogWatchQueue; $lqList = New-Object System.Collections.Generic.List[string]
+    for ($r = 0; $r -lt 400; $r++) {
+        if ($lqRnd.Next(3) -gt 0) { $n = $lqRnd.Next(0, 30); $b = [string[]]@(for ($i = 0; $i -lt $n; $i++) { $lqPieces[$lqRnd.Next($lqPieces.Count)] + [string]$lqRnd.Next(100) }); $lq.AddRange($b); $lqList.AddRange($b) }
+        else { $k = [math]::Min($lqList.Count, $lqRnd.Next(1, 40)); $a = $lqList.GetRange(0, $k).ToArray(); $lqList.RemoveRange(0, $k); $t = $lq.Take($k); $lqTaken += $k
+            if ($a.Count -ne $t.Count) { $lqBad++ } else { for ($i = 0; $i -lt $a.Count; $i++) { if (-not [string]::Equals($a[$i], $t[$i], [StringComparison]::Ordinal)) { $lqBad++ } } } }
+        if ($lq.Count -ne $lqList.Count) { $lqBad++ }
+    }
+    Test-Check 'Log watcher (2026-12-18, helper memory): the lines waiting for the watcher are kept as UTF-8 and given back the same; the helper''s dev copy uses that queue' {
+        if ($lqBad) { Write-Host "    $lqBad different of $lqTaken" }
+        $lqBad -eq 0 -and $lqTaken -gt 1000 -and (Select-String -LiteralPath (Join-Path $repoRoot 'helper\Pantheon.Helper.psm1') -SimpleMatch -Pattern 'watchBuffer = New-PantheonLogWatchQueue').Count -eq 1
+    }
     Test-Check 'Log watcher (2026-12-18, wave C): what the catalog says of a type is looked up once and kept; the lines are sorted as before' {
         $cw = New-PantheonLogWatchState -Root (Join-Path $scratch 'wavec-logwatch') -CatalogPath (Join-Path $repoRoot 'helper\logwatch-catalog.json')
         $cl = @('1.0 Sys [Info]: a made-up line nothing reads 1', '2.0 Sys [Info]: a made-up line nothing reads 2')

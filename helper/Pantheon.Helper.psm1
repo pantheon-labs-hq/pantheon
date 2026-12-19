@@ -1016,7 +1016,7 @@ function Update-PantheonLiveWatch {
         if ($State.LogWatch -and $State.LogWatch['duviri'] -and (Get-Command Stop-PantheonDuviriRecorder -ErrorAction SilentlyContinue)) { try { Stop-PantheonDuviriRecorder -Rec $State.LogWatch['duviri'] } catch { } }
         $State.LogWatch = $null
         if (Test-PantheonDevBuild -Settings $State.Settings) {
-            $State.Live.watchBuffer = New-Object System.Collections.Generic.List[string]
+            $State.Live.watchBuffer = New-PantheonLogWatchQueue   # (2026-12-18, helper memory) kept as UTF-8 until sorted
             try { $State.LogWatch = New-PantheonLogWatchState -Root (Join-Path $State.Settings.DataRoot 'dev-logwatch') -CatalogPath (Join-Path $PSScriptRoot 'logwatch-catalog.json') }
             catch { Write-Host "Log watcher: $($_.Exception.Message)"; $State.Live.watchBuffer = $null }
             # (2026-12-16, asked: "the dev build needs a duviri roll recorder") The Duviri Cave roll recorder, from
