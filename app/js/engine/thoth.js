@@ -187,7 +187,18 @@
     };
   }
 
-  const api = { audit, frameAudit, LETTERS, GRADE_STEPS, weaponGrades, statusWord };
+  // (2026-12-19, polish pass 3) A time in seconds as a player reads it: "4.25 s", "38 s", "3.1 min", "33 min", "5.6 h".
+  // Thoth's pages wrote "2,001 s to kill" where Athena writes minutes.
+  function span(x) {
+    if (x == null || !isFinite(x)) return '\u2014';
+    const one = v => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('en');
+    if (x < 10) return (Math.round(x * 100) / 100).toLocaleString('en') + ' s';
+    if (x < 60) return Math.round(x).toLocaleString('en') + ' s';
+    if (x < 3600) return one(x / 60) + ' min';
+    return one(x / 3600) + ' h';
+  }
+
+  const api = { audit, frameAudit, LETTERS, GRADE_STEPS, weaponGrades, statusWord, span };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonThoth = api;
 })(typeof window !== 'undefined' ? window : globalThis);

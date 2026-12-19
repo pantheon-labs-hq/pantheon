@@ -120,3 +120,10 @@
     return A.statusWord(0.1) === 'Direct hits' && A.statusWord(0.5) === 'Mixed' && A.statusWord(0.8) === 'Status' && z.single.ttk === null && z.single.grade === '—' && near(A.weaponGrades({ statusShare: 0.3 }).split.direct, 0.7);
   });
 })(window.PantheonTest);
+// (2026-12-19, polish pass 3) Thoth's times: seconds under a minute, then minutes, then hours.
+(function (T) {
+  T('Thoth: a time to kill reads "33 min" or "5.6 h", not "2,001 s"', () => {
+    const A = window.PantheonThoth;
+    return [4.254, 38.4, 186, 2001, 20009].map(A.span).join('|') === '4.25 s|38 s|3.1 min|33 min|5.6 h' && A.span(null) === '\u2014';
+  });
+})(window.PantheonTest);

@@ -12537,6 +12537,13 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $ppMain = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\main.js'))
         $ppMain -match "function formatLocal\(ms\) \{\r?\n  if \(!ms\) return 'never';\r?\n  return new Date\(ms\)\.toLocaleString\(undefined, \{ year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' \}\);"
     }
+    # (2026-12-19, polish pass 3.2) Thoth's times in seconds under a minute, then minutes and hours: "33 min to kill",
+    # not "2,001 s to kill" (PantheonThoth.span; thoth.tests.js runs it on made-up times).
+    Test-Check 'polish pass 3.2: Thoth gives long times in minutes and hours' {
+        $ppT = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\thoth.js'))
+        $ppE = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\thoth.js'))
+        $ppT.Contains('const s1 = x => PantheonThoth.span(x);') -and $ppE.Contains("if (x < 3600) return one(x / 60) + ' min';")
+    }
     # (2026-12-19, the owner: "There's too many hover info boxes, they need to be removed from places where they're too
     # redundant or get in the way of clicking on things.") The rules in the code (the audit:
     # pantheon-notes/design/tooltips-audit.md; the page's own rules are tested in infocards.tests.js): no hover text
