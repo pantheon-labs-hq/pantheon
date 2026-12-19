@@ -381,4 +381,28 @@
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });
+
+  // BH4-21. A long list drawn again (a switch, a new answer, the account read again) fell back to its first 60:
+  // a player 300 tiles down Muninn's arsenal or an Ebisu shop lost the rest. A list with the same key (the list and
+  // its search words) shows as many as before; new search words start again from 60.
+  T('a long list drawn again shows as many as it showed before', () => {
+    const items = Array.from({ length: 200 }, (_, i) => 'made-up ' + i), made = [];
+    const draw = key => { const box = growList(el('div', {}), items, t => el('div', { class: 'bh4n-item' }, t), { keep: key }); document.body.append(box); made.push(box); return box; };
+    try {
+      const problems = [];
+      const a = draw('bh4n|made-up list|');
+      a.querySelector('.grow-more').click(); a.querySelector('.grow-more').click();
+      if (a.querySelectorAll('.bh4n-item').length !== 180) problems.push('pressed twice: ' + a.querySelectorAll('.bh4n-item').length);
+      const again = draw('bh4n|made-up list|');
+      if (again.querySelectorAll('.bh4n-item').length !== 180) problems.push('drawn again: ' + again.querySelectorAll('.bh4n-item').length);
+      const searched = draw('bh4n|made-up list|lex');
+      if (searched.querySelectorAll('.bh4n-item').length !== 60) problems.push('a search: ' + searched.querySelectorAll('.bh4n-item').length);
+      const plain = growList(el('div', {}), items, t => el('div', { class: 'bh4n-item' }, t));
+      if (plain.querySelectorAll('.bh4n-item').length !== 60) problems.push('no key: ' + plain.querySelectorAll('.bh4n-item').length);
+      const src = read('/js/main.js') + read('/js/ebisu.js');
+      if (!/keep: 'muninn\|' \+ muninnView\.tab \+ '\|' \+ words/.test(src) || !/keep: 'ebisu\|' \+ tag/.test(src)) problems.push('Muninn or Ebisu passes no key');
+      if (problems.length) throw new Error(problems.join('; '));
+      return true;
+    } finally { made.forEach(n => n.remove()); growListShown.clear(); }
+  });
 })(window.PantheonTest);

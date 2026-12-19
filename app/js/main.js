@@ -1938,7 +1938,7 @@ function renderMuninn() {
           el('div', { class: 'ars-name' }, a.name), a.customName ? el('div', { class: 'ars-custom dim' }, '\u201c' + a.customName + '\u201d') : null,
           el('div', { class: 'ars-meta dim', title: logTip(a) }, 'Rank ' + a.rank + (a.xpFromLog > 0 ? ' \u00b7 from the game\'s log' : '') + (a.mastered ? '' : ' \u00b7 not mastered')),
           marks.length ? el('div', { class: 'ars-marks' }, ...marks) : null);
-      });
+      }, { keep: 'muninn|' + muninnView.tab + '|' + words });
       tableWrap.replaceChildren(rows.length ? grid : el('p', { class: 'dim' }, 'Nothing here matches.'));
       return;
     }
