@@ -5671,15 +5671,30 @@ info={
     # (what the void relics read). One
     # session's places come from /api/eelog/places, the same bytes they had inside the session's own JSON; kept and
     # tagged as /api/eelog is, with the same token check.
+    # (2026-12-19, suite flakes) The suite's EE.log wait is 0 (PANTHEON_EELOG_EVERY_MS), and /api/eelog/read clears the
+    # watch's note of what it read: once the reading asked for ends, the watch starts another on its next look (2 s),
+    # which writes the session files again. One that landed between the two places requests changed their tag (a 200
+    # where a 304 was meant) or the file read beside them; under load it did, twice in one evening. The requests are
+    # made again until no reading ran and no session file changed while they were made: the check is of the route, not
+    # of when the watch reads.
     $spMod = (Get-Command Get-PantheonEePlacesJson).Module
-    $spFile = @(Get-ChildItem (Join-Path $env:PANTHEON_HOME 'eelog\sessions') -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })
-    $spSess = $(if ($spFile.Count) { & $spMod { param($p) Read-PantheonEeSessionFile -Path $p } $spFile[0].FullName })
+    $spDir = Join-Path $env:PANTHEON_HOME 'eelog\sessions'
+    $spFilesNow = { @(Get-ChildItem $spDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Length):$($_.LastWriteTimeUtc.Ticks)" }) -join '|' }
+    $spReading = { [bool](((Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body | ConvertFrom-Json).reading) }
     $spStart = [string]$eeOn.sessions[0].startedAt
-    $spA = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers $auth
-    $spB = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers ($auth + @{ 'If-None-Match' = [string]$spA.Headers['ETag'] })
+    for ($spTry = 0; $spTry -lt 40; $spTry++) {
+        for ($i = 0; $i -lt 240 -and (& $spReading); $i++) { Start-Sleep -Milliseconds 250 }
+        $spBefore = & $spFilesNow
+        $spFile = @(Get-ChildItem $spDir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' })
+        $spSess = $(if ($spFile.Count) { & $spMod { param($p) Read-PantheonEeSessionFile -Path $p } $spFile[0].FullName })
+        $spA = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers $auth
+        $spB = Invoke-TestRequest -Path "/api/eelog/places?key=$($profBody.key)&session=$spStart" -Headers ($auth + @{ 'If-None-Match' = [string]$spA.Headers['ETag'] })
+        $spWhole = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body
+        if (-not (& $spReading) -and (& $spFilesNow) -ceq $spBefore) { break }
+        Start-Sleep -Milliseconds 500
+    }
     $spFullJson = ConvertTo-Json -InputObject $spSess -Compress -Depth 8
     $spInner = $(if ($spA.Body) { $spA.Body.Substring(1, $spA.Body.Length - 2) } else { 'none' })
-    $spWhole = (Invoke-TestRequest -Path "/api/eelog?key=$($profBody.key)" -Headers $auth).Body
     Test-Check 'The sessions answer split (2026-12-19): /api/eelog sends no places or missions but their counts and the non-hub stays; /api/eelog/places gives one session''s places, the bytes they had in the session''s JSON, tagged (304 when unchanged), refused without the token, for another account, or for no such session' {
         $spSess -and $spA.Status -eq 200 -and @(($spA.Body | ConvertFrom-Json).activities).Count -eq 7 -and $spA.Body -ceq (Get-PantheonEePlacesJson -Session $spSess) -and $spFullJson.Contains(',' + $spInner + ',') -and
             $spB.Status -eq 304 -and $spWhole -notmatch '"activities"|"missions"' -and $eeOn.sessions[0].missionCount -eq @($spSess['missions']).Count -and @($eeOn.sessions[0].stays).Count -eq @(($spA.Body | ConvertFrom-Json).activities | Where-Object { $_.kind -ne 'hub' }).Count -and
