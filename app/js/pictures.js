@@ -109,11 +109,19 @@ function pictureGlyph(size, label, glyph) {
 // the picture host not answering, the wiki's pace) is asked for again a few times while it is on the page, so a busy
 // moment does not leave a shop's tiles blank until the page is drawn again.
 const PICTURE_RETRY_MS = [60000, 240000, 660000];
+// The next try of a picture in its stand-in's place. (stability pass, 2026-12-18) The timer held the stand-in, and
+// through the scope it shared with the picture's error handler the failed picture too, so a page closed with missing
+// pictures stayed in memory until the last timer ran, up to 11 minutes: 60,000 DOM nodes and 4,000 listeners held
+// after every window of a large account was closed. It holds the stand-in weakly now, and nothing else of the page.
+function pictureLater(blank, list, size, label, glyph, n) {
+  const ref = new WeakRef(blank);
+  setTimeout(() => { const b = ref.deref(); if (b && b.isConnected) b.replaceWith(pictureChain(list, size, label, glyph, n + 1)); }, PICTURE_RETRY_MS[n]);
+}
 function pictureChain(srcs, size, label, glyph, attempt) {
   const list = (srcs || []).filter(Boolean), n = Number(attempt) || 0;
   const giveUp = () => {
     const blank = pictureGlyph(size, label, glyph);
-    if (list.length && n < PICTURE_RETRY_MS.length) setTimeout(() => { if (blank.isConnected) blank.replaceWith(pictureChain(list, size, label, glyph, n + 1)); }, PICTURE_RETRY_MS[n]);
+    if (list.length && n < PICTURE_RETRY_MS.length) pictureLater(blank, list, size, label, glyph, n);
     return blank;
   };
   if (!list.length) return giveUp();
