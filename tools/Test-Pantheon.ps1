@@ -6013,6 +6013,25 @@ info={
         $all = @($crCrLf, $crLfS, $crCrLfS, $crLfS4, $crCrLfS4)
         $crLf.lines.Count -gt 20 -and $crLf.view.Length -gt 200 -and $crLfS.stops -ge 1 -and $crCrLfS.stops -ge 1 -and $crLfS4.stops -gt 5 -and $crCrLfS4.stops -gt 5 -and $crLf.stops -eq 0 -and
             @($all | Where-Object { ($_.lines -join "`n") -cne ($crLf.lines -join "`n") -or $_.view -cne $crLf.view -or @($_.lines | Where-Object { $_.EndsWith("`r") }).Count }).Count -eq 0 }
+    # (2026-12-19) The rule a line goes to is found in C# (Pantheon.LiveKeys): the same first key as the PowerShell loop,
+    # on the fixture log and on lines that hold several keys, and so the same view.
+    $lkOut = & (Get-Module Pantheon.Live) { param($logPath)
+        $keys = $script:LiveKeys
+        $lines = @([IO.File]::ReadAllLines($logPath))
+        $rnd = New-Object Random 23
+        $mixed = @(1..300 | ForEach-Object { '1.000 Sys [Info]: ' + $keys[$rnd.Next($keys.Count)] + ' x ' + $keys[$rnd.Next($keys.Count)] + ' ' + $keys[$rnd.Next($keys.Count)] }) + @('', 'nothing here at all')
+        $firstPs = { param($line) $k = 0; foreach ($key in $keys) { if ($line.Contains($key)) { return $k }; $k++ }; return -1 }
+        $agree = @($lines + $mixed | Where-Object { (& $firstPs $_) -ne [Pantheon.LiveKeys]::First($_, $keys) }).Count
+        $views = foreach ($inPs in $true, $false) {
+            $script:LiveKeysInPs = $inPs
+            try { $l = New-PantheonLiveState -Path 'none'; Add-PantheonLiveLines -Live $l -Lines ($lines + $mixed); $v = Get-PantheonLiveView -Live $l -NowMs 1797013000000 }
+            finally { $script:LiveKeysInPs = $false }
+            ConvertTo-Json -InputObject ([ordered]@{ v = $v; t = $l.tradeText.ToString() }) -Depth 10 -Compress
+        }
+        [pscustomobject]@{ differ = $agree; lines = $lines.Count + $mixed.Count; same = ($views[0] -ceq $views[1]); len = $views[0].Length; finder = [bool]$script:LiveKeyFinder }
+    } (Join-Path $repoRoot 'tests\fixtures\eelog\EE.log')
+    Test-Check 'Live (2026-12-19): a line''s rule is found in C#, the same first key as the PowerShell loop (the fixture log, lines with several keys), and the same view' {
+        $lkOut.finder -and $lkOut.differ -eq 0 -and $lkOut.lines -gt 300 -and $lkOut.same -and $lkOut.len -gt 500 }
     # --- Plan 46 C2: downs, revives, companions, leaving, migrations, Jesters, Bypasses, gear XP ---
     $c2 = New-PantheonLiveState -Path 'none'
     $g = [char]0xE000
