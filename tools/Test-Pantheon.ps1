@@ -5535,7 +5535,12 @@ info={
     $lv = New-PantheonLiveState -Path $liveLog
     [void](Update-PantheonLiveFile -Live $lv)
     $v1 = Get-PantheonLiveView -Live $lv -NowMs 1797013000000
+    $v1Times = @(Get-PantheonLiveViewTimes)
     $a1 = $v1.activity
+    # (2026-12-18) The view's parts are timed, for /api/perf: an answer of 4.4 s told nothing of where its time went.
+    Test-Check 'Live (2026-12-18): the view tells how long each of its parts took (the activity, the one before, the clues, the rest), in ms' {
+        (@($v1Times | ForEach-Object { $_.name }) -join '|') -eq 'the activity|the activity before|the clues|the rest (trades, purchases, Portau, events)' -and
+            @($v1Times | Where-Object { $_.ms -isnot [int] -or $_.ms -lt 0 }).Count -eq 0 }
     Test-Check 'Live: the mission is followed as it is written (name, node, Steel Path off, squad and names, the relic picked before it, survival reward, fissure round)' {
         $a1.kind -eq 'mission' -and $a1.node -eq 'TauNode999' -and $a1.missionType -eq 'MT_SURVIVAL' -and $a1.state -eq 'playing' -and -not $a1.steelPath -and $a1.squad -eq 2 -and
         (@($a1.players) -join ',') -eq 'TestTenno,OtherTenno' -and (@($a1.relics) -join ',') -eq 'Lith A1 Relic,Meso B2 Relic' -and $a1.objective.tier -eq 1 -and $a1.relicRounds -eq 1 -and $v1.previous.kind -eq 'hub' -and $v1.previous.name -eq 'Elder Rustgarden' }
@@ -7661,6 +7666,9 @@ info={
     Test-Check 'Live (2026-12-15): life support''s time left and a timed bounty''s carry when they run out (for the overlay to count down itself)' {
         $lsL.seconds -eq 135 -and $lsL.until -eq 1180000 -and $bcL.seconds -eq 60 -and $bcL.until -eq 1360000 }
     $perfRoute = (Invoke-TestRequest -Path '/api/perf' -Headers $auth).Body | ConvertFrom-Json
+    $perfLive = @($perfRoute.steps | Where-Object { [string]$_.step -like 'request /api/live: *' } | ForEach-Object { [string]$_.step })
+    Test-Check "Helper (2026-12-18): /api/perf times /api/live's parts: settings, the view (its parts when there is one), JSON, sending, and the size sent [$($perfLive -join '; ')]" {
+        @('settings', 'the view', 'JSON', 'sending', 'kilobytes sent' | Where-Object { $perfLive -notcontains ('request /api/live: ' + $_) }).Count -eq 0 }
     Test-Check 'Helper (2026-12-15): /api/perf tells how long the helper''s own steps take, and needs the token' {
         @($perfRoute.steps | Where-Object { $_.step -eq 'AlecaFrame watch' -and $_.n -ge 1 }).Count -eq 1 -and $perfRoute.since -gt 0 -and (Invoke-TestRequest -Path '/api/perf').Status -eq 401 }
     # (2026-12-18, the session-records rework) An answer over 12 MB on its own is kept beside the others and lets none

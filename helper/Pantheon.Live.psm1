@@ -4008,10 +4008,17 @@ function Update-PantheonLiveFile {
     return $true
 }
 
+# (2026-12-18) How long the last Get-PantheonLiveView's parts took (ms): the helper records them for /api/perf.
+$script:LiveViewTimes = [System.Collections.ArrayList]::new()
+function Get-PantheonLiveViewTimes { return @($script:LiveViewTimes) }
+
 function Get-PantheonLiveView {
     # What the companion page is sent: plain values only.
     param($Live, [long]$NowMs = 0)
     if (-not $NowMs) { $NowMs = Get-PantheonLiveNowMs }
+    $script:LiveViewTimes = [System.Collections.ArrayList]::new()
+    $vSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $vTime = { param([string]$Part) [void]$script:LiveViewTimes.Add(@{ name = $Part; ms = [int]$vSw.ElapsedMilliseconds }); $vSw.Restart() }
     $shape = {
         param($a)
         if (-not $a) { return $null }
@@ -4056,11 +4063,15 @@ function Get-PantheonLiveView {
         }
     }
     $writing = ($Live.lastWriteMs -gt 0) -and (($NowMs - $Live.lastWriteMs) -lt 120000)
-    return [ordered]@{
+    # each part made apart, in the answer's order, so that each is timed
+    $vActivity = & $shape $Live.activity; & $vTime 'the activity'
+    $vPrevious = & $shape $Live.previous; & $vTime 'the activity before'
+    $vClues = Get-PantheonLiveClues -Live $Live; & $vTime 'the clues'
+    $view = [ordered]@{
         found = [bool]($Live.fileLength -gt 0); self = $Live.self; writing = [bool]$writing; build = $Live.build; logStartMs = $Live.logStartMs
         lastLineMs = $Live.lastLineMs; caughtUp = [bool]($Live.offset -ge $Live.fileLength); escMenu = [bool]$Live.escMenuAt; inputSet = $Live.inputSet; inventoryScreen = $(if ($Live.inventoryScreen) { [ordered]@{ name = $Live.inventoryScreen.name; at = $Live.inventoryScreen.at } } else { $null })
-        activity = (& $shape $Live.activity); previous = (& $shape $Live.previous)
-        clues = (Get-PantheonLiveClues -Live $Live)
+        activity = $vActivity; previous = $vPrevious
+        clues = $vClues
         screen = $(if ($Live.screen) { [ordered]@{ name = $Live.screen.name; at = $Live.screen.at } } else { $null })
         # (s59) This game session's trades with players (who with, 2026-12-12) and purchases from vendors.
         trades = @($Live.trades | ForEach-Object { [ordered]@{ at = $_.at; doneAt = $_.doneAt; outcome = $_.outcome; with = $_['with']; gave = @($_.gave); got = @($_.got); platinumGave = $_.platinumGave; platinumGot = $_.platinumGot; creditsGave = $_.creditsGave; creditsGot = $_.creditsGot } })
@@ -4071,6 +4082,8 @@ function Get-PantheonLiveView {
             mine = @($g.mine); theirs = @($g.theirs); seenAt = $g.seenAt; advice = @($g.advice) } } else { $null })
         events = @($Live.events | Select-Object -Last 60 | ForEach-Object { [ordered]@{ id = $_.id; at = $_.at; kind = $_.kind; text = $_.text; notify = $_.notify } })
     }
+    & $vTime 'the rest (trades, purchases, Portau, events)'
+    return $view
 }
 
-Export-ModuleMember -Function Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
+Export-ModuleMember -Function Add-PantheonLiveCaveLine, Update-PantheonLiveBossBar, Get-PantheonLiveKillRate, Get-PantheonLiveKillOverlay, Set-PantheonLiveWeaponNames, ConvertTo-PantheonLiveWords, Get-PantheonLiveBoosterColumn, Get-PantheonLiveBlessingSpans, Set-PantheonLiveNodeNames, ConvertTo-PantheonLiveNodeName, New-PantheonLiveState, Get-PantheonLiveFissureBonus, Get-PantheonLiveClues, Merge-PantheonLiveClues, Set-PantheonLiveFrameNames, Get-PantheonLiveSquadFrames, Get-PantheonLiveBountyClock, Get-PantheonLiveLineRule, Get-PantheonLiveLifeSupportLeft, Get-PantheonLiveCryopodRing, Get-PantheonPortauState, Get-PantheonPortauPoints, ConvertTo-PantheonPortauCard, ConvertTo-PantheonLiveMissionName, ConvertTo-PantheonLiveWeaponText, ConvertTo-PantheonLiveChallengeName, Get-PantheonLiveChallengeTarget, Add-PantheonLiveLines, Update-PantheonLiveFile, Get-PantheonLiveView, Get-PantheonLiveViewTimes, Test-PantheonLiveBossWindow, Add-PantheonLiveBarSample, Test-PantheonLivePanelWindow, Add-PantheonLivePanelSample, ConvertTo-PantheonPanelValues, Test-PantheonLiveSquadWindow, Add-PantheonLiveSquadSample, Get-PantheonLiveForecast, Update-PantheonLiveForecast, Format-PantheonLiveMinutes, ConvertTo-PantheonLiveItemName, Get-PantheonLiveBossChance, Get-PantheonLiveBossRing, Get-PantheonLiveRainRing, Get-PantheonLiveAssassinRings
