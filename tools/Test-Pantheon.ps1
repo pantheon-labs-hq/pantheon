@@ -9853,6 +9853,24 @@ $noted = & $mod { $script:EeSessionSameAs.Count }
         }
     }
 
+    # (Bug hunt 6) A session file's two marks are taken from one copy of its bytes (no copy of the text without its head,
+    # no UTF-16 copy): files that differ only in their time of reading are still noted as the same, others are not.
+    Test-Check 'The reading on a quiet ship (bug hunt 6): a file written again with only its time of reading changed is noted as the same, one with another change is not; its marks come from one copy of its bytes' {
+        & (Get-Module Pantheon.EeLog) {
+            $keepNotes = $script:EeSessionSameAs.Clone(); $keepLast = $script:EeSessionLastWrite.Clone()
+            try {
+                $script:EeSessionSameAs.Clear(); $script:EeSessionLastWrite.Clear()
+                $p = 'made-up\bh6.json'; $text = { param([long]$at, [string]$name) '{"source":"eelog","readAt":' + $at + ',"displayName":"' + $name + '","startedAt":1}' }
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 1000 'MadeUpTenno')
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 2000 'MadeUpTenno')
+                $same = $script:EeSessionSameAs.ContainsKey((Get-PantheonEeTextBytesMark -Text (& $text 2000 'MadeUpTenno')))
+                Set-PantheonEeSessionSameAs -Path $p -Json (& $text 3000 "MadeUpTenno$([char]0x00e9)")
+                $other = $script:EeSessionSameAs.ContainsKey((Get-PantheonEeTextBytesMark -Text (& $text 3000 "MadeUpTenno$([char]0x00e9)")))
+                $src = (Get-Command Set-PantheonEeSessionSameAs).Definition
+                $same -and -not $other -and $script:EeSessionSameAs.Count -eq 1 -and $src -notmatch 'Get-PantheonEeTextMark' -and $src -notmatch 'Substring'
+            } finally { $script:EeSessionSameAs = $keepNotes; $script:EeSessionLastWrite = $keepLast }
+        }
+    }
     # The windows' counts and the fields set on a mission judged, against the count the replaced statement made and the
     # order one Add-Member a field gave: the fields not set where they were, then those set in the order they were set.
     $mrTimes = @(Get-PantheonSnapshotTimeline -Settings $lkBase -Key $lkKey -SinceMs 0 | ForEach-Object { [long]$_.t })
