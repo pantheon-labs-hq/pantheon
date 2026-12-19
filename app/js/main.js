@@ -688,6 +688,8 @@ function formatLocal(ms) {
 // data arriving, or a button on it), what the player was doing is kept: the scroll position, the sections they opened
 // and the box they were typing in. What a page's settings and searches hold is the page's own state, drawn again from
 // it (Mímir's search is kept by swapping only its game-data section). Moving to another page starts it fresh.
+// What can take the keyboard's focus on a page (a11y pass: swapMain keeps it over a redraw).
+const FOCUSABLE_SEL = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 function swapMain(main, nodes, view) {
   nodes = pageNodes(nodes);   // (s54) an empty entry is left out, not written as the word "null"
   const same = main.dataset.view === view && main.childNodes.length > 0;
@@ -701,11 +703,24 @@ function swapMain(main, nodes, view) {
   const open = new Set(keyed(main, 'details', detKey).filter(([, d]) => d.open).map(([k]) => k));
   const active = document.activeElement && main.contains(document.activeElement) ? keyed(main, 'input, textarea', boxKey).find(([, n]) => n === document.activeElement) : null;
   const caret = active ? [active[1].selectionStart, active[1].selectionEnd] : null;
+  // (a11y pass) And a button, tab, toggle, link, summary or other control that had the keyboard's focus: matched by its
+  // name, or else by its place among the page's controls. Before, focus fell to the page's start at every redraw (a tab
+  // or toggle pressed, Kairos's minute, Home's refresh), and the next Tab began again from the top.
+  const had = !active && document.activeElement && document.activeElement !== main && main.contains(document.activeElement) ? document.activeElement : null;
+  const ctlKey = n => 'c:' + n.tagName + '|' + (n.getAttribute('role') || '') + '|' + (n.getAttribute('aria-label') || n.textContent || n.title || '').trim().slice(0, 80);
+  const ctls = root => [...root.querySelectorAll(FOCUSABLE_SEL)].filter(n => !n.closest('[hidden]'));
+  const hadKey = had ? keyed(main, FOCUSABLE_SEL, ctlKey).find(([, n]) => n === had) : null;
+  const hadAt = had ? ctls(main).indexOf(had) : -1;
   main.replaceChildren(...nodes);
   for (const [k, d] of keyed(main, 'details', detKey)) if (open.has(k) && !d.open) d.open = true;
   if (active) {
     const again = keyed(main, 'input, textarea', boxKey).find(([k]) => k === active[0]);
     if (again) { again[1].focus({ preventScroll: true }); try { if (caret[0] != null) again[1].setSelectionRange(caret[0], caret[1]); } catch (e) { /* a number box has no caret */ } }
+  } else if (had) {
+    const again = hadKey && keyed(main, FOCUSABLE_SEL, ctlKey).find(([k]) => k === hadKey[0]);
+    const list = again ? null : ctls(main);
+    const to = again ? again[1] : (hadAt >= 0 && list.length ? list[Math.min(hadAt, list.length - 1)] : null);
+    if (to) to.focus({ preventScroll: true });
   }
   window.scrollTo(0, y);
   requestAnimationFrame(() => { if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
@@ -734,20 +749,25 @@ function renderNav() {
   if (typeof pageContextFrontChanged === 'function') pageContextFrontChanged();
   const myth = name => (typeof mythText === 'function' ? mythText(name) : '');
   const tabs = document.getElementById('tabs');
+  // (a11y pass) The row and the panel are drawn anew: the button that had the keyboard's focus is given it back (a page
+  // opened from either left focus at the page's start).
+  const navFocus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav || null : null;
+  const navIn = navFocus ? (tabs.contains(document.activeElement) ? 'tabs' : 'side') : null;
   // (Redesign, s57: the owner's pick of 2026-12-01) A button says what the page is for ("Build", "World"); the page
   // keeps its god's name as its title once it is open, and the name is in the button's tooltip.
   tabs.replaceChildren(...PantheonPages.row().map(m => el('button', {
-    class: 'tab tab-plain', type: 'button', 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
+    class: 'tab tab-plain', type: 'button', 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null, 'aria-description': m.name,
     onclick: () => show(m.id)
   }, m.menu || m.name)));
   const side = document.getElementById('sideNav');
   side.replaceChildren(...PantheonPages.GROUPS.map(g => el('div', { class: 'page-group', 'data-group': g.id },
     el('h2', { class: 'page-group-name' }, g.name),
     ...g.pages.map(m => el('button', {
-      class: 'side-item', type: 'button', 'data-page': m.id, 'aria-current': m.id === current ? 'page' : null,
+      class: 'side-item', type: 'button', 'data-page': m.id, 'data-nav': m.id, 'aria-current': m.id === current ? 'page' : null,
       onclick: () => { show(m.id); toggleMenu(false); }
     }, m.menu || m.name, el('span', { class: 'job' }, m.name + ' · ' + m.does))))));
   filterPages();
+  if (navFocus) { const back = (navIn === 'tabs' ? tabs : side).querySelector('[data-nav="' + navFocus + '"]'); if (back && !back.closest('[hidden]')) back.focus({ preventScroll: true }); }
 }
 
 // "Go to": only the pages the text finds are left in the panel, the best one marked as the one Enter opens.

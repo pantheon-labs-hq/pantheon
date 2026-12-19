@@ -1,0 +1,41 @@
+// Tests for the accessibility pass (2026-12-19): keyboard-only use, names and roles, reduced motion, colour-only signs.
+// Every account and page here is made up.
+'use strict';
+
+(function (T0) {
+  const T = (name, fn) => T0('a11y: ' + name, fn);
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText.replace(/\r\n/g, '\n') : ''; };
+  // One top-level function of a page script, by its name, as source text.
+  const fnSrc = (src, name) => { const at = src.indexOf('function ' + name + '('); return at < 0 ? '' : src.slice(at, src.indexOf('\n}\n', at) + 2); };
+  const flush = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+
+  // A redraw of a page (a tab or toggle pressed, Kairos's minute, Home's refresh) put focus on the page's start unless
+  // it was in a text box: the next Tab began again from the top.
+  T('a page drawn again gives the keyboard\'s focus back to the same control, or to the one in its place', async () => {
+    const src = read('/js/main.js');
+    const sel = (src.match(/const FOCUSABLE_SEL = ('[^\n]*');/) || [])[1];
+    const swapMain = new Function('pageNodes', 'FOCUSABLE_SEL', fnSrc(src, 'swapMain') + '\nreturn swapMain;')(n => (Array.isArray(n) ? n : [n]), eval(sel));
+    const main = el('div', {}); document.body.append(main);
+    const page = (names, extra) => [el('h2', {}, 'Made-up page'), ...names.map(n => el('button', { type: 'button' }, n)), extra || null].filter(Boolean);
+    const problems = [];
+    try {
+      swapMain(main, page(['One', 'Two', 'Three']), 'madeup');
+      main.querySelectorAll('button')[1].focus();
+      swapMain(main, page(['One', 'Two', 'Three']), 'madeup');
+      if (document.activeElement.textContent !== 'Two' || !main.contains(document.activeElement)) problems.push('the same button: ' + document.activeElement.tagName);
+      // its name changed (a toggle that says its state): the control in its place
+      swapMain(main, page(['One', 'Two (on)', 'Three']), 'madeup');
+      if (document.activeElement.textContent !== 'Two (on)') problems.push('the one in its place: ' + document.activeElement.textContent);
+      // a summary
+      const det = () => el('details', {}, el('summary', {}, 'More'), el('p', {}, 'made up'));
+      swapMain(main, page(['One'], det()), 'madeup'); main.querySelector('summary').focus();
+      swapMain(main, page(['One'], det()), 'madeup');
+      if (document.activeElement.tagName !== 'SUMMARY') problems.push('the summary: ' + document.activeElement.tagName);
+      // another page: started fresh, focus is not moved into it
+      swapMain(main, page(['A']), 'other');
+    } finally { main.remove(); }
+    if (!/'data-nav': m\.id/.test(src) || !/if \(navFocus\) \{ const back = /.test(src)) problems.push('the page buttons are not given focus back when drawn again');
+    if (problems.length) throw new Error(problems.join('; '));
+    return true;
+  });
+})(window.PantheonTest);
