@@ -2591,17 +2591,29 @@ function Update-PantheonEeLogRead {
     # Reads EE.log now and stores its session. Returns @{ ok; startedAt; missions; trades; problem }.
     param($Settings, [long]$NowMs = 0)
     $now = $(if ($NowMs -gt 0) { $NowMs } else { Get-PantheonNowMsA })
+    # (2026-12-18, the session-records rework) How the reading went, for the helper's /api/perf: the log's size, whether
+    # the text was read whole or only its new part, how many searches kept what they found before, and each step's ms.
+    $st0 = [ordered]@{ full = $script:EeLogStats.full; part = $script:EeLogStats.part; kept = $script:EeLogStats.kept; missed = $script:EeLogStats.missed }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew(); $ms = [ordered]@{}
     $path = Get-PantheonEeLogPath
     $text = Read-PantheonEeLogTextKept -Path $path   # (2026-12-18) only what was added since the last reading is read
+    $ms.read = $sw.ElapsedMilliseconds; $sw.Restart()
     if ($null -eq $text) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log was not found or could not be read' } }
+    $how = [ordered]@{ chars = $text.Length; read = $(if ($script:EeLogStats.full -gt $st0.full) { 'whole' } elseif ($script:EeLogStats.part -gt $st0.part) { 'part' } else { 'none' }) }
     $session = ConvertFrom-PantheonEeLog -Text $text
+    $ms.parse = $sw.ElapsedMilliseconds; $sw.Restart()
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
+    $ms.save = $sw.ElapsedMilliseconds; $sw.Restart()
     try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
+    $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart()
     $reread = Update-PantheonEeReread -Settings $Settings
+    $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart()
     $ledger = Update-PantheonMissionLedger -Settings $Settings
+    $ms.ledger = $sw.ElapsedMilliseconds
+    $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.ms = $ms
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
-        checks = $session.checks; reread = $reread }
+        checks = $session.checks; reread = $reread; how = $how }
 }
 
 # ---------------------------------------------------------------------------------------------------------------

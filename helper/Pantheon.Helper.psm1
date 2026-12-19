@@ -361,7 +361,9 @@ function Send-PantheonJsonKept {
     # Sends -Data as Send-PantheonJson does, and keeps what was sent under -Name with -Stamp (at most 24 answers and
     # 12 MB of them: past that all are let go, and made again when next asked for).
     param($State, $Response, [string]$Name, [string]$Stamp, $Data, $Request = $null)
+    $made0 = [System.Diagnostics.Stopwatch]::StartNew()
     $body = $script:Utf8NoBom.GetBytes(($Data | ConvertTo-Json -Compress -Depth 10))
+    $madeMs = $made0.ElapsedMilliseconds   # (2026-12-18) for /api/perf: how long turning it into JSON took, and its size
     $tag = Get-PantheonAnswerTag -Body $body
     if ($State.PSObject.Properties['Answers']) {
         if (-not $State.Answers) { $State.Answers = @{} }
@@ -369,7 +371,7 @@ function Send-PantheonJsonKept {
         if ($State.Answers.ContainsKey($Name)) { $made += [int]$State.Answers[$Name].made; $kept = [int]$State.Answers[$Name].kept }
         $held = [long]0; foreach ($n in @($State.Answers.Keys)) { if ($n -ne $Name) { $held += $State.Answers[$n].body.Length } }
         if ($State.Answers.Count -ge 24 -or $held + $body.Length -gt 12MB) { $State.Answers.Clear() }
-        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0 }
+        $State.Answers[$Name] = @{ stamp = $Stamp; body = $body; made = $made; kept = $kept; tag = $tag; same = 0; ms = $madeMs }
     }
     # Made again (its files changed) but the same bytes as the page holds: "not changed".
     if (Test-PantheonNotModified -Request $Request -Response $Response -Tag $tag) { return }
@@ -2966,8 +2968,10 @@ function Invoke-PantheonApi {
             $answers = @()
             if ($State.PSObject.Properties['Answers'] -and $State.Answers) {
                 foreach ($g in @($State.Answers.Keys | Group-Object { ([string]$_ -split '\|', 2)[0] } | Sort-Object Name)) {
-                    $made = 0; $keptN = 0; foreach ($n in $g.Group) { $made += [int]$State.Answers[$n].made; $keptN += [int]$State.Answers[$n].kept }
-                    $answers += [ordered]@{ answer = $g.Name; made = $made; kept = $keptN }
+                    $made = 0; $keptN = 0; $lastMs = 0; $ansBytes = 0
+                    foreach ($n in $g.Group) { $ans = $State.Answers[$n]; $made += [int]$ans.made; $keptN += [int]$ans.kept; $ansBytes += $ans.body.Length; if ($ans.ContainsKey('ms') -and [long]$ans.ms -gt $lastMs) { $lastMs = [long]$ans.ms } }
+                    # (2026-12-18) and, of those kept now, the longest time the last making took (ms) and their size (bytes)
+                    $answers += [ordered]@{ answer = $g.Name; made = $made; kept = $keptN; lastMs = $lastMs; bytes = $ansBytes }
                 }
             }
             # memory: what the helper holds (a helper grown large is halted longer by its own tidying up of memory).
@@ -2981,6 +2985,12 @@ function Invoke-PantheonApi {
             $trailNow = $null
             if ($State.PSObject.Properties['Trail'] -and $State.Trail) { $tb = $State.Trail.Box; $tt = $tb['Trip']; $trailNow = [ordered]@{ on = [bool]$tb.On; looks = $(if ($tt) { $tt.Looks } else { 0 }); fixed = $(if ($tt) { $tt.Fixed } else { 0 }); reseeds = [int]$tb['Reseeds']; relocated = [int]$tb['Relocated']; why = [string]$tb.Why; ms = $tb.Ms; error = [string]$tb.Error } }
             $records = [ordered]@{ tookMs = [long]$State.EeWatch.tookMs; everyMs = [long](Get-PantheonEeLogReadEvery -Live $State.Live -LastTookMs ([long]$State.EeWatch.tookMs)); reading = [bool]($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) }
+            # (2026-12-18, the session-records rework) The last reading's own account: the log's length in characters, the text
+            # read whole or only its new part, the searches that kept what they found before (kept) or searched again
+            # (missed), and each step's ms (read, parse, save, kinds, reread, ledger). Sizes and times only.
+            $lastHow = $null; $lr = $State.EeWatch.lastResult
+            if ($lr -and $lr.PSObject.Properties['how']) { $lastHow = $lr.how }
+            $records.last = $lastHow
             Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ now = (Get-PantheonNowMs); since = $(if ($p) { $p.since } else { $null }); steps = @($steps); slow = $slow; overlayFaults = $faults; answers = $answers; memory = $memory; records = $records; trail = $trailNow })
             if ((Get-PantheonQuery -RawUrl $request.RawUrl)['reset']) { $State.Perf = $null }
         }
