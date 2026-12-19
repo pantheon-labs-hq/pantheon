@@ -116,7 +116,7 @@ const GM_VEILED = { LotusRifleRandomModRare: 'Rifle Riven Mod', LotusShotgunRand
 function gmGuard(mods) {
   if (typeof guardContext !== 'function') return null;
   const ctx = guardContext(() => { if (typeof current !== 'undefined' && typeof show === 'function') show(current); }), used = ctx.modsInUse;
-  const rows = mods.filter(m => used[m.type] && used[m.type].length).map(m => ({ m, name: (gameScreenRow(m.type) || {}).name || m.name || String(m.type).split('/').pop(), builds: used[m.type] }));
+  const rows = mods.filter(m => used[m.type] && used[m.type].length).map(m => ({ m, name: (gameScreenRow(m.type) || {}).name || m.name || PantheonLabels.name(m.type), builds: used[m.type] }));
   if (!rows.length) return null;
   const last = rows.filter(x => x.m.copies <= 1).sort((a, b) => a.name.localeCompare(b.name));
   return el('p', { class: last.length ? 'lo-message guard-note gm-guard' : 'dim guard-note gm-guard', role: 'note', 'data-guard-mods': String(last.length) },

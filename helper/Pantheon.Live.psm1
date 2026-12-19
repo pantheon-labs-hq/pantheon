@@ -2055,15 +2055,57 @@ function Get-PantheonLiveObjectiveMode {
     return ($MissionType -replace '^MT_', '').ToLower()
 }
 
+# (2026-12-18, labels: the owner, "There's too many items and NPCs with bad labelling in Pantheon.") Hub and place
+# names come from the one curated table the page uses too (app\data\labels.json, each name with its public source);
+# a code the table does not know is shown as words ("NatahgasaHub" -> "Natahgasa"), never as the code itself.
+$script:LiveLabels = $null
+function Get-PantheonLiveLabels {
+    if ($null -ne $script:LiveLabels) { return $script:LiveLabels }
+    $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+    try {
+        $doc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\app\data\labels.json'), (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
+        foreach ($p in $doc.names.PSObject.Properties) { if ($p.Value.name) { $map[[string]$p.Name] = [string]$p.Value.name } }
+    } catch { }
+    $script:LiveLabels = $map
+    return $map
+}
+
+function ConvertTo-PantheonReadableName {
+    # A code as words, as PantheonLabels.readable does on the page: the last part of a path, DE's MT_/FC_ prefixes
+    # dropped, CamelCase and CODE_CASE split ("PraghasaVendor" -> "Praghasa Vendor", "MT_DEFENSE" -> "Defense").
+    param([string]$Code)
+    $s = ([string]$Code).TrimEnd('/', '\'); $s = $s.Substring($s.LastIndexOf('/') + 1) -replace '^(MT|FC|SC|CMC|ACC)_', ''
+    if (-not $s) { return '' }
+    if ($s -cmatch '^[A-Z0-9_]+$' -and $s -cmatch '[A-Z]{2}') { $parts = @($s -split '_+' | Where-Object { $_ } | ForEach-Object { $_.Substring(0, 1) + $_.Substring(1).ToLowerInvariant() }) }
+    else { $parts = @([regex]::Matches(($s -replace '_', ' '), '[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|[A-Z]+|\d+') | ForEach-Object { $w = $_.Value; $w.Substring(0, 1).ToUpperInvariant() + $w.Substring(1) }) }
+    $kept = @($parts | Where-Object { @('Lotus', 'Types', 'Type', 'Store', 'Items', 'Item', 'Tn', 'Tenno', 'Player', 'Base', 'Default', 'Gameplay', 'Resources', 'Misc') -cnotcontains $_ })
+    if (-not $kept.Count) { $kept = $parts }
+    $out = ($kept -join ' ').Trim()
+    if ($out) { return $out } else { return $s }
+}
+
+function Get-PantheonLiveHubKey {
+    # (2026-12-18, labels) The hub code the curated table gives this place name ("Natahgasa" -> PraghasaHUB3), or $null.
+    # Only hub codes count (a key with "hub" in it, not the relays' shared level).
+    param([string]$Name)
+    if (-not $Name) { return $null }
+    $labels = Get-PantheonLiveLabels
+    foreach ($k in $labels.Keys) { if ($k -match '(?i)hub' -and $k -ne 'LotusHub' -and $labels[$k] -eq $Name) { return $k } }
+    return $null
+}
+
 function Get-PantheonLiveHubName {
-    param([string]$Location)
-    $base = $Location -replace '_HUB$', ''
-    $names = @{ FornaxDocksHub1 = 'Manifold 90-BF'; FornaxJunkyardHub2 = 'Elder Rustgarden'; FornaxCasinoHub = 'Lastbloom Lounge'; PeritaHub = 'World-Seeder Oasis'
-        ZarimanHub = 'Chrysalith'; EntratiLabHub = 'Sanctum Anatomica'; HexHub = 'Hollvania Central Mall'
-        IceBladeHUB = 'Yuvan Peak'   # (2026-12-16) the Yuvan Peak relay: after a login its log names it only so
-        DeimosHub = 'Necralisk'; CetusHub4 = 'Cetus'; CetusHub = 'Cetus'; SolarisUnitedHub1 = 'Fortuna'; SolarisUnitedHub = 'Fortuna' }   # (2026-12-15) the open worlds' towns
-    if ($names.ContainsKey($base)) { return $names[$base] }
-    return $base
+    # -KnownOnly: $null for a hub the table does not name, so the caller can use the name the game's own line gave
+    # ("Natahgasa (Fornax)", "Dojo") before falling back to the code's words.
+    param([string]$Location, [switch]$KnownOnly)
+    $base = $Location -replace '(?i)_HUB$', ''
+    $labels = Get-PantheonLiveLabels
+    foreach ($k in @($Location, $base)) { if ($k -and $labels.ContainsKey($k)) { return $labels[$k] } }
+    if ($KnownOnly) { return $null }
+    if (-not $base) { return $base }
+    # An unknown hub: its code without the "Hub" word and number, as words.
+    $words = ConvertTo-PantheonReadableName -Code ($base -replace '(?i)Hub\d*$', '')
+    if ($words) { return $words } else { return (ConvertTo-PantheonReadableName -Code $base) }
 }
 
 # (s59) Portau. A card's log id: 1-52 four suits of A..K, 53-56 Jokers. Slots 1-13 are A..K.
@@ -2395,10 +2437,20 @@ function Add-PantheonLiveLines {
                 $hs = $(if ($Live.Contains('sector')) { $Live['sector'] } else { $null })
                 if ($hs -and $hs.name -match '^(?<n>\w+)_HUB$' -and ($at - [long]$hs.at) -lt 60000 -and $m.Groups['name'].Value -notmatch '\bRelay \(') {
                     $hn = $Matches['n']
-                    $hubName = Get-PantheonLiveHubName -Location $hn
-                    if ($hubName -eq $hn) { $hubName = $name }
+                    $hubName = Get-PantheonLiveHubName -Location $hn -KnownOnly
+                    if (-not $hubName) { $hubName = $name }
                     $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name $hubName -At $at
                     $act.node = $hn; $act.state = 'loading'
+                    Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Heading to $name"
+                    break
+                }
+                # (2026-12-18, labels: Natahgasa showed as a mission loading for 5 s) A hub reached with no "Confirm sector"
+                # line before its "Mission name" (Natahgasa from another Fornax hub): a place the curated table names as a
+                # hub is a hub trip from here, so nothing that starts with a mission fires. Its arrival lines find it.
+                $hk = Get-PantheonLiveHubKey -Name (($name -replace '\s*-\s*THE STEEL PATH$', '') -replace '\s*\([^()]*\)\s*$', '')
+                if ($hk -and $name -notmatch '\bRelay \(') {
+                    $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name (Get-PantheonLiveHubName -Location $hk) -At $at
+                    $act.node = $hk; $act.state = 'loading'
                     Add-PantheonLiveEvent -Live $Live -At $at -Kind 'mission' -Text "Heading to $name"
                     break
                 }
@@ -2448,12 +2500,13 @@ function Add-PantheonLiveLines {
                         Add-PantheonLiveEvent -Live $Live -At $at -Kind 'hub' -Text "In $($a.name)"
                         break
                     }
-                    $hub = Get-PantheonLiveHubName -Location $loc
+                    $hub = Get-PantheonLiveHubName -Location $loc -KnownOnly
                     # (2026-12-12, the EE.log watcher) A hub without a name of ours keeps the name its "Mission name" line
-                    # gave ("Dojo"); a clan dojo's location is the clan's id.
-                    if ($hub -eq ($loc -replace '_HUB$', '')) {
+                    # gave ("Dojo"); a clan dojo's location is the clan's id. (2026-12-18, labels) Else its code as words.
+                    if (-not $hub) {
                         if ($a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and $a.name -and $a.name -ne $loc) { $hub = $a.name }
                         elseif ($loc -match '^[0-9a-f]{24}$') { $hub = 'Dojo' }
+                        else { $hub = Get-PantheonLiveHubName -Location $loc }
                     }
                     $act = Start-PantheonLiveActivity -Live $Live -Kind 'hub' -Name $hub -At $at
                     $act.node = $loc; $act.state = 'playing'
@@ -2997,8 +3050,8 @@ function Add-PantheonLiveLines {
                 $lvl = $m.Groups['s'].Value
                 if ($lvl -match '^(?<loc>\w+)_HUB$' -and $a -and $a.kind -eq 'mission' -and $a.state -eq 'loading' -and ($at - [long]$a.startedAt) -lt 60000) {
                     $loc = $Matches['loc']
-                    $hub = Get-PantheonLiveHubName -Location $loc
-                    if ($hub -eq $loc -and $a.name) { $hub = ($a.name -replace '\s*\([^()]*\)\s*$', '') }
+                    $hub = Get-PantheonLiveHubName -Location $loc -KnownOnly
+                    if (-not $hub) { $hub = $(if ($a.name) { ($a.name -replace '\s*\([^()]*\)\s*$', '') } else { Get-PantheonLiveHubName -Location $loc }) }
                     $a.kind = 'hub'; $a.name = $hub; $a.node = $loc
                 }
             }

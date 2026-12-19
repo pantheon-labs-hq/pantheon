@@ -71,7 +71,7 @@ function boosterSawClaims() {
 }
 function boosterClaimName(type) {
   const row = typeof gameScreenRow === 'function' ? gameScreenRow(type) : null;
-  return String((row && row.name) || String(type).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2')).replace(/ Blueprint$/i, '');
+  return String((row && row.name) || PantheonLabels.name(type)).replace(/ Blueprint$/i, '');
 }
 
 // (s57, the owner: "collapsed by default, just the title") A row shows the booster's or blessing's name only; a

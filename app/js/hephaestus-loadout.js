@@ -533,7 +533,7 @@ function forgeLoadoutMods(idx, cfg) {
     if (!slot) return el('span', { class: 'lo-mod-hole', 'aria-label': 'empty slot' });
     if (slot.riven) return el('span', { class: 'lo-mod-text' }, 'Riven');
     const m = idx.modById.get(slot.type) || idx.stanceById.get(slot.type) || idx.auraById.get(slot.type);
-    if (!m) return el('span', { class: 'lo-mod-text' }, String(slot.type).split('/').pop());
+    if (!m) return el('span', { class: 'lo-mod-text' }, PantheonLabels.name(slot.type));
     // Pointed at, it grows into its open card, as on the game's upgrade screen (s57).
     try { const rank = Math.min(Number(slot.rank) || 0, PantheonBlocks.maxRank(m)); return modGrows(modCard(m, rank, { compact: true, width: 118 }), m, rank); } catch (e) { return el('span', { class: 'lo-mod-text' }, m.name); }
   };
@@ -541,7 +541,7 @@ function forgeLoadoutMods(idx, cfg) {
   // What sits past the eight mods on something whose layout Pantheon has not seen (a companion's ninth and tenth
   // mod, a Parazon's): shown after them, in the file's order.
   for (const s of cfg.extra || []) cards.push(card(s));
-  const named = (what, s, byId) => { if (!s) return; const m = byId.get(s.type); extra.push(el('li', {}, el('span', { class: 'dim' }, what + ': '), m ? m.name : String(s.type).split('/').pop())); };
+  const named = (what, s, byId) => { if (!s) return; const m = byId.get(s.type); extra.push(el('li', {}, el('span', { class: 'dim' }, what + ': '), m ? m.name : PantheonLabels.name(s.type))); };
   named('Aura', cfg.aura, idx.auraById); named('Stance', cfg.stance, idx.stanceById); named('Exilus', cfg.exilus, idx.modById);
   for (const a of cfg.arcanes || []) named('Arcane', a, idx.arcaneById);
   if (cfg.helminth && cfg.helminth.ability) extra.push(el('li', {}, el('span', { class: 'dim' }, 'Helminth: '), cfg.helminth.ability));
@@ -977,7 +977,7 @@ function forgeLoadoutOverframe(idx) {
       box.append(el('div', { class: 'row-actions' }, out, el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { out.focus(); out.select(); try { await navigator.clipboard.writeText(r.url); forgeLoadoutOf.note = 'Copied the Overframe link.'; } catch (e) { forgeLoadoutOf.note = 'The link is selected: press Ctrl+C to copy it.'; } note.textContent = forgeLoadoutOf.note; } }, 'Copy the Overframe link')),
         el('p', { class: 'dim' }, 'This loadout as one Overframe link: ' + r.items + (r.items === 1 ? ' item' : ' items') + ', each with its mods, ranks and arcanes (a slot of yours with the config the loadout uses on it; slot polarities only where the loadout came from a link).'
           + (r.skipped.length ? ' Not in the link (Overframe\'s list, as Pantheon holds it, lacks them, or Overframe has no such slot): ' + r.skipped.map(s => PantheonLoadout.SLOT_LABEL[s]).join(', ') + '.' : '')
-          + (r.missing.length ? ' Mods left out, as Overframe\'s list lacks them: ' + r.missing.map(m => ctx.nameOf(m) || m.split('/').pop()).join(', ') + '.' : '')
+          + (r.missing.length ? ' Mods left out, as Overframe\'s list lacks them: ' + r.missing.map(m => ctx.nameOf(m) || PantheonLabels.name(m)).join(', ') + '.' : '')
           + ' Not carried: the Focus school, Parazon, exalted weapons, Archon shards and Helminth, which an Overframe link has no place for.'));
     } else box.append(el('p', { class: 'dim' }, 'No Overframe link for this loadout: ' + r.error));
   }
@@ -997,7 +997,7 @@ function forgeLoadoutOverframe(idx) {
       const r = of ? O.itemBuild(of, it.parsed, tbl, ctx) : { ok: false, error: 'an item Pantheon cannot place' };
       if (!r.ok) { skipped.push(r.error); continue; }
       out.slots[r.slot] = { itemId: '', type: r.item, config: null, configFrom: '', at: 0, older: false, build: PantheonLoadout.cleanBuild(r.build) };
-      said.push(PantheonLoadout.SLOT_LABEL[r.slot] + ' ' + (ctx.nameOf(r.item) || r.item.split('/').pop()) + ' (' + r.placed.length + (r.placed.length === 1 ? ' mod' : ' mods') + (r.unknown.length ? ', ' + r.unknown.length + ' not in the list' : '') + ')');
+      said.push(PantheonLoadout.SLOT_LABEL[r.slot] + ' ' + (ctx.nameOf(r.item) || PantheonLabels.name(r.item)) + ' (' + r.placed.length + (r.placed.length === 1 ? ' mod' : ' mods') + (r.unknown.length ? ', ' + r.unknown.length + ' not in the list' : '') + ')');
     }
     // An exalted weapon's mods also go on the Warframe's own build, so opening the Warframe shows them (the bench's extras).
     if (out.slots.frame && out.slots.frame.build) {

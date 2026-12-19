@@ -506,7 +506,7 @@
     if (o.standing && o.standing.cost > 0) price.push(num(o.standing.cost) + ' standing');
     if (o.credits > 0) price.push(num(o.credits) + ' credits');
     if (o.platinum > 0) price.push(num(o.platinum) + ' platinum');
-    for (const it of o.items || []) if (it && it.type) price.push(num(typeof it.count === 'object' ? it.count.max : it.count) + ' × ' + ((nameOf && nameOf(it.type)) || String(it.type).split('/').pop()));
+    for (const it of o.items || []) if (it && it.type) price.push(num(typeof it.count === 'object' ? it.count.max : it.count) + ' × ' + ((nameOf && nameOf(it.type)) || (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(it.type) : String(it.type).split('/').pop())));
     const when = o.when === 'nightwave' ? ', while that Nightwave offering is up' : o.when === 'event' ? ', during its event' : o.when === 'baro' ? ', when Baro brings it' : '';
     return 'Sold by ' + gameShopName(o.at, shopNames) + (o.rank > 0 ? ', rank ' + o.rank + (price.length ? ',' : '') : '') + (price.length ? ' for ' + price.join(' and ') : '') + (o.weekly ? ' (once a week)' : '') + when;
   }
@@ -553,7 +553,7 @@
   // A way in plain words, for the kinds the page does not word itself (it words the wiki's shop offers and the drops).
   // nameOf(id) -> name; shopNames: the wiki's shop names by tag.
   function wayText(w, nameOf, shopNames) {
-    const nm = id => (nameOf && nameOf(id)) || String(id).split('/').pop();
+    const nm = id => (nameOf && nameOf(id)) || (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(id) : String(id).split('/').pop());
     const num = n => Math.round(Number(n) || 0).toLocaleString('en-US');
     switch (w && w.kind) {
       case 'with': return 'Comes with ' + w.ids.map(nm).join(' or ') + ': owning ' + (w.ids.length > 1 ? 'any of them' : 'it') + ' finishes this';

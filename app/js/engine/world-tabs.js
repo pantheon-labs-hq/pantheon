@@ -150,7 +150,7 @@
     const bonusOf = a => {
       const b = o.arbitrationBonus;
       if (!b || b.node !== a.node || !b.suit || !(Number(b.at) >= Number(a.from) - 3600000 && Number(b.at) < Number(a.to))) return '';
-      const nm = id => (o.itemName && o.itemName(id)) || String(id).split('/').pop();
+      const nm = id => (o.itemName && o.itemName(id)) || (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(id) : String(id).split('/').pop());
       const weps = (Array.isArray(b.weapons) ? b.weapons : []).map(nm).filter(Boolean);
       // Each player gets a bonus of their own (the wiki, 2026-12-08; the log wrote other suits for the owner's squad
       // mates), so it is "your" bonus.

@@ -6785,6 +6785,37 @@ info={
         '65.468 Game [Info]: Atomicycle was downed by 18 / 17 damage using a ChemicalTypeAScriptDamageTrigger',
         '65.492 Game [Info]: Atomicycle was killed by 19 / 466 damage using a ChemicalTypeAScriptDamageTrigger')
     $atcEv = @($atc.events | ForEach-Object { $_.text })
+    # (2026-12-18, labels: the owner, "There's too many items and NPCs with bad labelling in Pantheon.") The live
+    # reader's hub names come from the curated table the page uses (app\data\labels.json); a hub it does not know is
+    # shown as words, never as its code.
+    $lbHubs = & (Get-Module Pantheon.Live) { param($root)
+        $doc = [IO.File]::ReadAllText((Join-Path $root 'app\data\labels.json'), (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
+        $same = @($doc.names.PSObject.Properties | Where-Object { $_.Name -match 'Hub' } | Where-Object { (Get-PantheonLiveHubName -Location $_.Name) -cne [string]$_.Value.name }).Count
+        @{ same = $same; mall = (Get-PantheonLiveHubName -Location 'HexHub'); upper = (Get-PantheonLiveHubName -Location 'IceBladeHUB'); suffix = (Get-PantheonLiveHubName -Location 'ZarimanHub_HUB')
+           unknown = (Get-PantheonLiveHubName -Location 'MadeUpPlaceHub3'); vendor = (ConvertTo-PantheonReadableName -Code '/Lotus/Made/Up/PraghasaVendor'); mt = (ConvertTo-PantheonReadableName -Code 'MT_DEFENSE') }
+    } $repoRoot
+    Test-Check 'Live (2026-12-18, labels): hubs are named from the curated table (H\u00f6llvania Central Mall, Yuvan Peak, Chrysalith); an unknown hub is shown as words, never its code' {
+        $lbHubs.same -eq 0 -and $lbHubs.mall -ceq ('H' + [char]0xF6 + 'llvania Central Mall') -and $lbHubs.upper -ceq 'Yuvan Peak' -and $lbHubs.suffix -ceq 'Chrysalith' -and
+        $lbHubs.unknown -ceq 'Made Up Place' -and $lbHubs.vendor -ceq 'Praghasa Vendor' -and $lbHubs.mt -ceq 'Defense'
+    }
+    # (2026-12-18, labels: the vendor note design/vendor-natahgasa.md) Natahgasa's hub, PraghasaHUB3 (Update 45), reached
+    # from another Fornax hub: its "Mission name" line comes with no "Confirm sector" line before it. It is a hub trip from
+    # that line, never a mission loading for the seconds before its hub line, so nothing that starts with a mission fires.
+    $ngL = New-PantheonLiveState -Path 'none'
+    Add-PantheonLiveLines -Live $ngL -Lines @('0.500 Sys [Diag]: Current time: Fri Dec 18 11:00:00 2026 [UTC: Fri Dec 18 18:00:00 2026]',
+        '10.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location FornaxCasinoHub',
+        '20.000 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Natahgasa (Fornax) (PraghasaHUB3)',
+        '20.100 Script [Info]: ThemedSquadOverlay.lua: Mission name: Natahgasa (Fornax)')
+    $ngLoading = (Get-PantheonLiveView -Live $ngL).activity
+    Add-PantheonLiveLines -Live $ngL -Lines @('25.000 Script [Info]: ThemedSquadOverlay.lua: Host loading {"difficulty":0.5,"name":"PraghasaHUB3_HUB"}',
+        '26.000 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_PVP with location PraghasaHUB3')
+    $ngIn = Get-PantheonLiveView -Live $ngL
+    Test-Check 'Live (2026-12-18, labels): a load into PraghasaHUB3 reads as the hub Natahgasa from its first line, never a mission loading; it arrives once' {
+        $ngLoading.kind -eq 'hub' -and $ngLoading.name -ceq 'Natahgasa' -and $ngLoading.node -eq 'PraghasaHUB3' -and
+        $ngIn.activity.kind -eq 'hub' -and $ngIn.activity.name -ceq 'Natahgasa' -and $ngIn.activity.state -eq 'playing' -and
+        @($ngIn.events | Where-Object { $_.text -like 'Mission chosen*' }).Count -eq 0 -and @($ngIn.events | Where-Object { $_.text -eq 'In Natahgasa' }).Count -eq 1 -and
+        (& (Get-Module Pantheon.Live) { Get-PantheonLiveHubName -Location 'PraghasaHUB3' }) -ceq 'Natahgasa'
+    }
     Test-Check 'Live (2026-12-18): the Atomicycle (Hollvania''s motorbike) downed and wrecked is told as his bike, not a companion; his hound still a companion' {
         if (-not (@($atcEv | Where-Object { $_ -like 'Your Atomicycle was downed*' }).Count -eq 1 -and @($atcEv | Where-Object { $_ -like 'Your Atomicycle was wrecked*' }).Count -eq 1)) { Write-Host "    $($atcEv -join ' | ')" }
         @($atcEv | Where-Object { $_ -like 'Your Atomicycle was downed*' }).Count -eq 1 -and @($atcEv | Where-Object { $_ -like 'Your Atomicycle was wrecked*' }).Count -eq 1 -and

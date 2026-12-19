@@ -206,6 +206,9 @@ function Get-PantheonPicture {
     param($Settings, [string]$Id, [string]$Build)
     if ($Id -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return $null }
     $map = Get-PantheonPictureList -Settings $Settings -Build $Build
+    # (2026-12-18, labels) A shop or the inventory may name a thing in its /StoreItems/ form; DE's image list has
+    # the plain one.
+    if ($map -and -not $map.ContainsKey($Id)) { $plainId = $Id -replace '^/Lotus/StoreItems/', '/Lotus/' -replace '/Types/StoreItems/', '/Types/'; if ($map.ContainsKey($plainId)) { $Id = $plainId } }
     if (-not $map -or -not $map.ContainsKey($Id)) { return $null }
     $location = $map[$Id]
     if (-not (Test-PantheonPictureLocation -Location $location)) { return $null }

@@ -71,7 +71,10 @@
           const endo = fileKey === 'ExportFusionBundles' && !entry.name && Number(entry.fusionPoints) > 0 ? Number(entry.fusionPoints).toLocaleString('en-US') + ' Endo' : '';
           // (BH2-011) DE's mod set list carries no names either: a set is named after its folder ("Ashen set").
           const set = listName === 'ExportModSet' && !entry.name ? modSetName(id) : '';
-          const name = tidyName(entry.name || entry.abilityName || endo || set || id.split('/').pop());
+          // (2026-12-18, labels) A name DE leaves out, or writes as a code or in capitals, goes through the one resolver
+          // (PantheonLabels): never the id's last part as it stands ("HexSyndicateDogTag", "NIGHTWAVE STANDING").
+          const deName = tidyName(entry.name || entry.abilityName || endo || set);
+          const name = typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(id, deName) : (deName || id.split('/').pop());
           rows.push({ id, name, category: categoryOf(fileKey, listName, entry), file: fileKey, list: listName, entry });
         }
       }

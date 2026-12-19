@@ -465,7 +465,7 @@ function ebisuContext(rep) {
   const valence = PantheonShops.valence(ebisuStock ? ebisuStock.valence : null, now);
   return { owned: PantheonOwned.index(accountInventory, ebisuConfig), traits: ebisuTraits, config: ebisuConfig, table: ebisuShops, report: rep, rot, now, valence };
 }
-function ebisuShopName(tag) { return ebisuShops && ebisuShops.shops[tag] ? ebisuShops.shops[tag].name : tag; }
+function ebisuShopName(tag) { return ebisuShops && ebisuShops.shops[tag] ? ebisuShops.shops[tag].name : PantheonLabels.name(String(tag || '').replace(/Manifest$/, '')); }
 
 // ---------- A ware's tile (plan 33 step 1, s57: what S&V's tiles show) ----------
 // The wiki's page names for wares whose page is called something else (app/data/wiki/wiki-pages.json).
@@ -651,7 +651,7 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
   } else price = el('div', { class: 'ware-price dim' }, /^Price not published/.test(String(w.extra || '')) ? 'Price unknown' : /^Price varies/.test(String(w.extra || '')) ? 'Price varies' : /^Random price/.test(String(w.extra || '')) ? 'Random price' : 'No price listed');
   // The game's own picture of the thing; for a ware with no game item, the wiki's picture of it. Its badges: the
   // rank it needs, Now or ? for rotating stock, and the buy limit.
-  const picture = t.ids.length ? itemPicture(t.ids[0], 'm', '') : w.file ? ebisuWikiPicture(w.file, 'm') : pictureBlank('m', '');
+  const picture = itemPicture(t.ids[0] || '', 'm', '', { file: w.file, product: w.product, category: w.cat || '' });   // (2026-12-18) the game's picture, else the wiki's, else the kind's glyph
   const pic = el('div', { class: 'ware-pic' }, picture,
     w.rank != null ? el('span', { class: 'ware-badge ware-b-rank' + (t.locked ? ' ware-b-locked' : ''), 'aria-hidden': 'true' }, String(w.rank)) : null,
     t.state === 'now' ? el('span', { class: 'ware-badge ware-b-now', 'aria-hidden': 'true' }, 'NOW') : t.state === 'unknown' ? el('span', { class: 'ware-badge ware-b-unknown', 'aria-hidden': 'true' }, '?') : null,
@@ -1046,7 +1046,7 @@ function ebisuSuggestions(ctx, rep, typing) {
     const shops = [...new Set(list.map(x => x.shopName))];
     let sub = shops.length === 1 ? shops[0] : shops.length + ' shops: ' + shops.slice(0, 2).join(', ') + (shops.length > 2 ? '…' : '');
     if (/\baugment\b/.test(e.label)) sub = ebisuResultNotes(e, t, row)[0] + ' · ' + sub;
-    return { name, sub, have: t.owned ? '✓' + (t.count > 1 ? ' ' + ebisuShort(t.count) : '') : t.count > 0 ? '×' + ebisuShort(t.count) : '', pic: t.ids.length ? itemPicture(t.ids[0], 's', '') : e.ware.file ? ebisuWikiPicture(e.ware.file, 's') : pictureBlank('s', '') };
+    return { name, sub, have: t.owned ? '✓' + (t.count > 1 ? ' ' + ebisuShort(t.count) : '') : t.count > 0 ? '×' + ebisuShort(t.count) : '', pic: itemPicture(t.ids[0] || '', 's', '', { file: e.ware.file, product: e.ware.product, category: e.ware.cat || '' }) };
   });
 }
 

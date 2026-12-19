@@ -151,7 +151,7 @@ function mimirRecipeParts(row) {
     for (const r of list) for (const g of (r && r.ingredients) || []) { const k = PantheonGoals.plainId(g.ItemType); if (!mimirUsedIn.has(k)) mimirUsedIn.set(k, []); mimirUsedIn.get(k).push(r); }
     mimirRecipesFor = catalogueBuild;
   }
-  const out = [], id = PantheonGoals.plainId(row.id), name = x => (typeof ganeshaName === 'function' ? ganeshaName(x) : String(x).split('/').pop());
+  const out = [], id = PantheonGoals.plainId(row.id), name = x => (typeof ganeshaName === 'function' ? ganeshaName(x) : PantheonLabels.name(x));
   const chip = (x, count) => el('span', { class: 'need-chip', role: 'listitem' }, itemPicture(x, 's', ''), name(x) + (count > 1 ? ' \u00d7' + Number(count).toLocaleString('en') : ''));
   const recipe = (mimirRecipes.byResult.get(id) || [])[0];
   if (recipe) {
