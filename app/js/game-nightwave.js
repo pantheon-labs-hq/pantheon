@@ -208,7 +208,7 @@ function gnCred(stage, redraw) {
   const s = gameNightwaveState;
   let tiles = [];
   try {
-    if (typeof ebisuShops !== 'undefined' && ebisuShops === null && typeof ebisuLoadShops === 'function') ebisuLoadShops().then(() => redraw());
+    if (typeof ebisuWantShops === 'function') { const p = ebisuWantShops(); if (p) p.then(() => redraw()); }
     if (typeof ebisuShops !== 'undefined' && ebisuShops && typeof ebisuReport === 'function') tiles = PantheonShops.tiles('NightwaveShop', ebisuContext(ebisuReport()));
   } catch (e) { tiles = []; }
   const kindOf = t => gnCredKind(t);

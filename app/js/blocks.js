@@ -337,6 +337,60 @@ const warmCoreCards = (() => {
   };
 })();
 
+// (Index plan step 6, 2026-12-19) A game thing as the one codex card every index draws (Muninn's arsenal, Lugh's
+// "what's left", Mimir's search, Mitra): its picture, name, kind, state chips, one key fact for the page, and a click
+// (or Enter) that opens its item page in Mimir. Buttons on the card (Set as a goal) keep their own click.
+// o: { id (game id), name, picture (game id of the picture, else id), kind (words), custom (the player's own name for
+// it), states (ids of PantheonStates, or { id: value }: levelling { rank, max }, mrLocked 12), fact (text or a node:
+// the one thing this page is about), marks ([nodes], small marks such as Forma), actions ([nodes]), tip (hover text),
+// open (what a click does; default openItemPage), size ('m'), pressed (true for the one picked) }.
+// (2026-12-19, resilience) Any o is drawn: no name, or a raw game path for one, reads "Unknown item" (the raw id
+// kept in the hover text); a fact that is not text or a node, marks or actions that are not lists, are left out.
+function codexCard(opts) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const S = typeof PantheonStates !== 'undefined' ? PantheonStates : null;
+  const given = Array.isArray(o.states) ? Object.fromEntries(o.states.filter(s => typeof s === 'string').map(s => [s, true])) : (o.states && typeof o.states === 'object' ? o.states : {});
+  const ids = S ? S.ordered(Object.keys(given).filter(k => given[k] != null && given[k] !== false)).filter(id => S.info(id)) : [];
+  const shown = typeof PantheonCodex !== 'undefined' ? PantheonCodex.display(o.id, o.name) : { name: String(o.name || '').replace(/<[^>]+>\s*/g, '') || 'Unknown item', known: !!o.name, raw: String(o.id || '') };
+  const name = shown.name;
+  const nodeOrText = v => (typeof v === 'string' || typeof v === 'number' ? String(v) : v && typeof v === 'object' && typeof v.nodeType === 'number' ? v : null);
+  const listOf = v => (Array.isArray(v) ? v.map(nodeOrText).filter(Boolean) : []);
+  const fact = nodeOrText(o.fact), marks = listOf(o.marks), actions = listOf(o.actions);
+  const open = typeof o.open === 'function' ? o.open : (() => { if (typeof openItemPage === 'function') openItemPage(o.id, name); });
+  const chips = ids.map(id => el('span', { class: 'cx-chip cx-' + id + ' cx-tone-' + ((S.info(id) || {}).tone || 'dim') }, S.chipText(id, given[id])));
+  const unowned = given.notOwned && !given.owned;
+  const card = el('div', { class: 'ars-tile codex-card' + (unowned ? ' ars-new' : ''), role: 'listitem', tabindex: '0', 'data-item': String(o.id || ''),
+    'aria-label': name + (o.kind ? ', ' + o.kind : '') + (chips.length ? ', ' + chips.map(c => c.textContent).join(', ') : ''),
+    'aria-description': (typeof o.tip === 'string' && o.tip) || (!shown.known && shown.raw) || null, 'aria-current': o.pressed ? 'true' : null, title: 'Open ' + name + ' in Mímir' },
+    typeof itemPicture === 'function' ? itemPicture(o.picture || o.id || '', o.size || 'm', '') : null,
+    el('div', { class: 'ars-name' }, name),
+    typeof o.custom === 'string' && o.custom ? el('div', { class: 'ars-custom dim' }, '\u201c' + o.custom + '\u201d') : null,
+    typeof o.kind === 'string' && o.kind ? el('div', { class: 'cx-kind dim' }, o.kind) : null,
+    chips.length ? el('div', { class: 'cx-chips' }, ...chips) : null,
+    fact != null && fact !== '' ? el('div', { class: 'ars-meta cx-fact' }, fact) : null,
+    marks.length ? el('div', { class: 'ars-marks' }, ...marks) : null,
+    actions.length ? el('div', { class: 'cx-actions' }, ...actions) : null);
+  // A click on the card opens the page; one on a button, link or field inside it is that control's own.
+  card.addEventListener('click', e => { const t = e.target && e.target.closest ? e.target.closest('button, a, input, select, label') : null; if (t && card.contains(t)) return; open(); });
+  card.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); open(); } });
+  return card;
+}
+
+// (2026-12-19, resilience) One panel's state when it has no content to show yet, or none at all: loading ("Reading
+// the drop tables..."), empty ("No saved builds use it."), stale (shown, but from older data: says how old) or error
+// (could not be read: what, a Try again button when retry is given, the details in the hover text). The words are the
+// page's; this only draws them the same way everywhere. o: { state, text, detail, retry, retryLabel }.
+function panelState(opts) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const state = ['loading', 'empty', 'stale', 'error'].indexOf(o.state) >= 0 ? o.state : 'error';
+  const text = typeof o.text === 'string' && o.text ? o.text : state === 'loading' ? 'Reading\u2026' : state === 'empty' ? 'Nothing to show.' : state === 'stale' ? 'This may be out of date.' : 'Couldn\u2019t show this.';
+  const detail = o.detail == null ? '' : String((o.detail && o.detail.message) || o.detail);
+  const box = el('div', { class: 'panel-state panel-' + state, role: 'status', 'data-panel-state': state, title: detail ? 'Details: ' + detail : null },
+    el('p', { class: state === 'error' ? 'bad' : 'dim' }, text));
+  if (typeof o.retry === 'function') box.append(el('button', { type: 'button', class: 'btn btn-secondary btn-small', onclick: () => { try { o.retry(); } catch (e) { /* the panel stays as it is */ } } }, o.retryLabel || 'Try again'));
+  return box;
+}
+
 // Rank pips as on a card: one per rank the thing has, lit up to its rank.
 function cardPips(rank, max, extra) {
   const box = el('span', { class: 'mc-pips' + (extra ? ' ' + extra : ''), role: 'img', 'aria-label': 'rank ' + rank + ' of ' + max });

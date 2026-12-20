@@ -15,19 +15,39 @@
 let gearBuilds = null;
 async function loadGearBuilds() { try { gearBuilds = (await api('/api/gearbuilds')).builds || []; } catch (e) { gearBuilds = []; } }
 
+// (2026-12-19, walkthrough B6) Your own copy of a bench item: the account's arsenal entry of one of the bench's sources
+// (sources: a RegExp) that the bench knows by id (benchId: a MOA or Hound by its head part), and its first config
+// (config A, else the first one kept; null with none). -> { own, cfg }, both null when it is not yours.
+function gearOwnCopy(arsenal, sources, id, benchId) {
+  const none = { own: null, cfg: null };
+  if (!id || !Array.isArray(arsenal) || !sources || typeof benchId !== 'function') return none;
+  const own = arsenal.find(a => { try { return !!a && sources.test(String(a.source || '')) && benchId(a) === id; } catch (e) { return false; } }) || null;
+  if (!own) return none;
+  const builds = Array.isArray(own.builds) ? own.builds.filter(Boolean) : [];
+  return { own, cfg: builds.find(b => b.config === 0) || builds[0] || null };
+}
+
 function gearBench(def) {
   // buildId, name: the saved build on the bench ('' for one not saved yet); saveMsg: what the last save said.
-  const state = { id: '', mods: new Array(10).fill(null), frame: { name: '', health: 0, shields: 0, armor: 0 }, open: null, query: '', from: '', wrap: null, buildId: '', name: '', saveMsg: '', core: '', gyro: '', weaponId: '', wmods: new Array(8).fill(null) };
+  const state = { id: '', mods: new Array(10).fill(null), frame: { name: '', health: 0, shields: 0, armor: 0 }, open: null, query: '', from: '', wrap: null, buildId: '', name: '', saveMsg: '', core: '', gyro: '', weaponId: '', wmods: new Array(8).fill(null), pols: new Array(10).fill('') };
   weakNodeFields(state, 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
   const C = () => PantheonCompanion;
   const nameOf = c => String(c.name || '').replace(/^<ARCHWING> /, '');
   // (s52, the large gaps) The wiki's companion table (app/data/wiki/gear.json): MOA and Hound models, slot polarities,
   // a beast's attacks. Asked for once; the bench draws again when it is there.
   const gear = () => { if (typeof wiki !== 'undefined' && wiki) return wiki.gear || null; if (!state.wikiAsked && typeof loadWiki === 'function') { state.wikiAsked = true; loadWiki().then(() => redraw()); } return null; };
-  const list = () => forgeList(def.file).filter(c => c && c.name && c.uniqueName && def.kinds.includes(C().kindOf(c))).concat(def.robots ? C().robots(gear()) : []).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  // (2026-12-19) Venari is a beast to the engine (PantheonCompanion.isVenari) but goes with Khora, not in a companion slot.
+  const list = () => forgeList(def.file).filter(c => c && c.name && c.uniqueName && def.kinds.includes(C().kindOf(c)) && !C().isVenari(c)).concat(def.robots ? C().robots(gear()) : []).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   // The thing on the bench; a MOA with the numbers its core and gyro give.
   const now = () => { const c = state.id ? list().find(x => x.uniqueName === state.id) || null : null; return c && C().kindOf(c) === 'moa' ? Object.assign({}, c, C().moaStats(gear(), state.core, state.gyro) || {}) : c && C().kindOf(c) === 'hound' ? Object.assign({}, c, C().houndStats(gear(), state.core, state.gyro) || {}) : c; };
   const empty = c => new Array(c ? C().slotsOf(c) : 10).fill(null);
+  const noPols = c => new Array(c ? C().slotsOf(c) : 10).fill('');
+  // (2026-12-19) A companion's mods: DE's, and the three Sentinel precepts its export leaves out (Warrior, Striker,
+  // Scan Aquatic Lifeforms: PantheonCompanion.MISSING_PRECEPTS), found by id the same way.
+  const modOf = (idx, id) => (id ? idx.modById.get(id) || C().missingPrecept(id) : null) || null;
+  const allMods = idx => C().withMissingPrecepts(idx.mods);
+  // (2026-12-19) Which of the account's items is this bench's thing: a MOA or Hound by its head part (benchId).
+  const mineIds = () => new Set((account && account.arsenal ? account.arsenal : []).filter(a => def.sources.test(a.source)).map(a => C().benchId(a)));
   // (s57, the owner: "all companions' weapons should be handled under their mod screen, with compatible weapons being
   // interchangeable") The companion's weapon, modded under its own mods: a beast's claws (buildForgeIndex keeps one a
   // beast, "<beast id>#claws"), else the robotic weapon picked from those it can carry (PantheonCompanion.weaponsFor:
@@ -49,7 +69,7 @@ function gearBench(def) {
   const isPosture = m => !!m && m.type === 'STANCE' && m.compatName === 'Claws';
   const slotsFrom = list => Array.from({ length: 8 }, (_, i) => { const s = (list || [])[i]; return s && s.id ? { id: s.id, rank: Number(s.rank) || 0 } : null; });
   const redraw = () => { if (state.wrap && state.wrap.isConnected) state.wrap.replaceWith(render()); };
-  const clear = () => { Object.assign(state, { id: '', mods: empty(null), open: null, query: '', from: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' }, noWeapon()); redraw(); };
+  const clear = () => { Object.assign(state, { id: '', mods: empty(null), pols: noPols(null), open: null, query: '', from: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' }, noWeapon()); redraw(); };
   // Saving: the build as the helper keeps it (ids, ranks, the Warframe's three numbers), checked there field by field.
   // weapon: { id (the robotic weapon's game id; '' for a beast's claws), mods }, or null with no weapon.
   const save = async asNew => {
@@ -61,7 +81,9 @@ function gearBench(def) {
     try {
       const data = await postJson('/api/gearbuilds/save', { id, name: state.name.trim(), kind: def.id, item: c.uniqueName, mods: state.mods.map(s => (s ? { id: s.id, rank: s.rank } : null)),
         weapon: w ? { id: isBeast(c) ? '' : w.uniqueName, mods: state.wmods.map(s => (s ? { id: s.id, rank: s.rank } : null)).concat(isBeast(c) && state.wposture ? [{ id: state.wposture.id, rank: state.wposture.rank }] : []) } : null,
-        frame: { health: Math.round(state.frame.health) || 0, shields: Math.round(state.frame.shields) || 0, armor: Math.round(state.frame.armor) || 0 }, parts: { core: state.core || '', gyro: state.gyro || '' } });
+        frame: { health: Math.round(state.frame.health) || 0, shields: Math.round(state.frame.shields) || 0, armor: Math.round(state.frame.armor) || 0 }, parts: { core: state.core || '', gyro: state.gyro || '' },
+        // (2026-12-19) Its slot polarities (Forma), one a slot, '' for none set.
+        polarities: C().heldPolarities(state.pols, C().slotsOf(c)) });
       state.buildId = id; state.saveMsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + '.';
       await loadGearBuilds();
     } catch (e) { state.saveMsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
@@ -72,7 +94,7 @@ function gearBench(def) {
     if (!c) { state.saveMsg = 'That build\'s ' + def.words.one.toLowerCase() + ' is not in this game data.'; redraw(); return; }
     const w = b.weapon || null;
     Object.assign(state, { id: c.uniqueName, open: null, query: '', from: 'Your saved build “' + b.name + '”.', buildId: b.id, name: b.name, saveMsg: '', core: (b.parts && b.parts.core) || '', gyro: (b.parts && b.parts.gyro) || '',
-      mods: Array.from({ length: C().slotsOf(c) }, (_, i) => { const s = (b.mods || [])[i]; return s && s.id ? { id: s.id, rank: Number(s.rank) || 0 } : null; }),
+      mods: Array.from({ length: C().slotsOf(c) }, (_, i) => { const s = (b.mods || [])[i]; return s && s.id ? { id: s.id, rank: Number(s.rank) || 0 } : null; }), pols: C().heldPolarities(b.polarities, C().slotsOf(c)),
       weaponId: w && w.id ? w.id : '', wmods: slotsFrom(w && w.mods), wposture: isBeast(c) && w && w.mods && w.mods[8] && w.mods[8].id ? { id: w.mods[8].id, rank: Number(w.mods[8].rank) || 0 } : null, wbuildId: '', wname: '', wmsg: '' });
     if (def.link && b.frame) state.frame = { name: '', health: Number(b.frame.health) || 0, shields: Number(b.frame.shields) || 0, armor: Number(b.frame.armor) || 0 };
     redraw();
@@ -96,10 +118,12 @@ function gearBench(def) {
   // names of what was fitted in the game but does not go on this kind of thing here.
   // weapon: { type (the robotic weapon's game id; ignored for a beast), cfg (its config: a beast's claws' config) } or
   // null: the loadout's companion weapon or Claws slot, whose mods go in the weapon's slots.
-  const fromConfig = (idx, c, cfg, from, weapon) => {
+  // more (2026-12-19): { own (your copy from the account: a MOA's or Hound's built parts by name, its Forma), polarities
+  // (a build's slot polarities: an Overframe link's) } or null.
+  const fromConfig = (idx, c, cfg, from, weapon, more) => {
     const fitted = [], left = [], every = x => ((x && x.mods) || []).concat((x && x.extra) || [], x && x.exilus ? [x.exilus] : [], x && x.aura ? [x.aura] : []).filter(Boolean);
     for (const s of every(cfg)) {
-      const m = idx.modById.get(s.type);
+      const m = modOf(idx, s.type);
       if (m && C().modFits(m, c)) fitted.push({ id: m.uniqueName, rank: Math.min(Number(s.rank) || 0, PantheonBlocks.maxRank(m)) }); else left.push(m ? m.name : String(s.type).split('/').pop());
     }
     let rec = null, weaponId = '';
@@ -112,7 +136,12 @@ function gearBench(def) {
       if (m && rec.claws && isPosture(m)) { if (!posture) posture = { id: m.uniqueName, rank: Math.min(Number(s.rank) || 0, PantheonBlocks.maxRank(m)) }; continue; }
       if (m && PantheonWeapon.modFits(m, rec)) wfit.push({ id: m.uniqueName, rank: Math.min(Number(s.rank) || 0, PantheonBlocks.maxRank(m)) }); else left.push((m ? m.name : String(s.type).split('/').pop()) + ' (' + rec.name + ')');
     }
+    // (2026-12-19) Your MOA's or Hound's own parts (DE's names: "Alcrom Core", "Atheca Gyro", "Adlet Core", "Zubb
+    // Bracket") set its core and gyro or bracket; its Forma (the account's, else the build's) its slot polarities.
+    const own = more && more.own, parts = own && Array.isArray(own.parts) ? C().partsFrom(gear(), c, own.parts) : { core: '', gyro: '' };
+    const pols = more && more.polarities ? C().heldPolarities(more.polarities, C().slotsOf(c)) : own && Array.isArray(own.polarity) ? C().slotsFromAccount(c, own.polarity) : noPols(c);
     Object.assign(state, { id: c.uniqueName, open: null, from: from || '', buildId: '', name: '', saveMsg: '', mods: Array.from({ length: C().slotsOf(c) }, (_, i) => fitted[i] || null),
+      core: parts.core, gyro: parts.gyro, pols,
       weaponId, wmods: Array.from({ length: 8 }, (_, i) => wfit[i] || null), wposture: posture, wbuildId: '', wname: '', wmsg: '' });
     return left;
   };
@@ -132,7 +161,10 @@ function gearBench(def) {
     if (!String(state.wname || '').trim()) { state.wmsg = 'Give the weapon build a name.'; redraw(); return; }
     const id = asNew || !state.wbuildId ? newBuildId() : state.wbuildId;
     try {
-      const data = await postJson('/api/builds/save', weaponBuildSaved(w, id, String(state.wname).trim()));
+      // (2026-12-19) Saved again under the same id: the fields this bench does not edit (notes, riven, polarities,
+      // valence, Exilus, arcane...) stay as they were (PantheonCompanion.keepWeaponBuild).
+      const old = id === state.wbuildId && typeof forgeBuilds !== 'undefined' ? (forgeBuilds || []).find(b => b && b.id === id) || null : null;
+      const data = await postJson('/api/builds/save', C().keepWeaponBuild(old, weaponBuildSaved(w, id, String(state.wname).trim())));
       state.wbuildId = id; state.wmsg = 'Saved ' + formatLocalMinute(data.build.savedAt) + ' as a weapon build: it is on the Saved builds tab and can be shared there.';
       if (typeof loadForgeBuilds === 'function') await loadForgeBuilds();
     } catch (e) { state.wmsg = 'Not saved (' + ((e && e.message) || e) + '). Check the name and try again.'; }
@@ -154,9 +186,9 @@ function gearBench(def) {
     if (!w) return false;
     const can = list().filter(x => C().weaponFits(x, w));
     if (!can.length) return false;
-    const mine = new Set((account && account.arsenal ? account.arsenal : []).filter(a => def.sources.test(a.source)).map(a => a.type));
+    const mine = mineIds();
     const cur = now(), c = cur && C().weaponFits(cur, w) ? cur : can.find(x => mine.has(x.uniqueName)) || can[0];
-    if (!cur || cur.uniqueName !== c.uniqueName) Object.assign(state, { id: c.uniqueName, mods: empty(c), open: null, query: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' });
+    if (!cur || cur.uniqueName !== c.uniqueName) Object.assign(state, { id: c.uniqueName, mods: empty(c), pols: noPols(c), open: null, query: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' });
     state.from = 'The weapon build “' + b.name + '” on ' + nameOf(c) + '.';
     return useWeaponBuild(idx, b);
   };
@@ -168,7 +200,7 @@ function gearBench(def) {
     const c = w && list().find(x => x.uniqueName === beastId);
     if (!c) return false;
     const cur = now();
-    if (!cur || cur.uniqueName !== c.uniqueName) Object.assign(state, { id: c.uniqueName, mods: empty(c), open: null, query: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' });
+    if (!cur || cur.uniqueName !== c.uniqueName) Object.assign(state, { id: c.uniqueName, mods: empty(c), pols: noPols(c), open: null, query: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' });
     Object.assign(state, noWeapon(), { weaponId: w.uniqueName });
     state.wmods = Array.from({ length: 8 }, (_, i) => { const s = (build.mods || [])[i]; return s && s.mod && PantheonWeapon.modFits(s.mod, w) ? { id: s.mod.uniqueName, rank: s.rank } : null; });
     state.from = from || '';
@@ -300,13 +332,27 @@ function gearBench(def) {
 
   function render() {
     const idx = buildForgeIndex(), all = list(), c = now(), parts = [];
-    const mine = new Set((account && account.arsenal ? account.arsenal : []).filter(a => def.sources.test(a.source)).map(a => a.type));
+    const mine = mineIds();
     const pick = el('select', { class: 'field', 'aria-label': def.words.one }, el('option', { value: '' }, '— ' + def.words.pick + ' —'),
       ...all.map(x => el('option', { value: x.uniqueName }, nameOf(x) + (mine.has(x.uniqueName) ? ' (yours)' : ''))));
     pick.value = state.id;
     // (A weapon the new companion can carry too stays on, with its mods: Sentinels and MOAs share theirs, Hounds theirs.)
+    // (2026-12-19, walkthrough B6) One of yours comes on as the Loadout tab puts it on: its built parts (a MOA's core and
+    // gyro, a Hound's core and bracket), its Forma and its first config (gearOwnCopy, fromConfig).
     pick.addEventListener('change', () => { const x = all.find(y => y.uniqueName === pick.value) || null, w = state.weaponId ? idx.byId.get(state.weaponId) : null, keep = !!(x && w && C().weaponFits(x, w));
-      Object.assign(state, { id: pick.value, mods: empty(x), open: null, from: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' }, keep ? {} : noWeapon()); redraw(); });
+      const held = keep ? { weaponId: state.weaponId, wmods: state.wmods, wposture: state.wposture, wbuildId: state.wbuildId, wname: state.wname, wmsg: state.wmsg } : noWeapon();
+      const mine = x ? gearOwnCopy(account && account.arsenal, def.sources, x.uniqueName, C().benchId) : { own: null, cfg: null };
+      let left = [];
+      if (x && mine.own) {
+        const took = [Array.isArray(mine.own.parts) && mine.own.parts.length > 1 ? 'its parts' : '', Array.isArray(mine.own.polarity) && mine.own.polarity.length ? 'its Forma' : '',
+          mine.cfg ? 'config ' + (typeof CONFIG_LETTERS !== 'undefined' && CONFIG_LETTERS[mine.cfg.config] || 'A') : ''].filter(Boolean);
+        const said = took.length ? ': ' + (took.length > 1 ? took.slice(0, -1).join(', ') + ' and ' + took[took.length - 1] : took[0]) : '';
+        try { left = fromConfig(idx, x, mine.cfg, 'Your ' + nameOf(x) + ' from your account' + said + '.', null, { own: mine.own }); }
+        catch (e) { left = []; Object.assign(state, { id: pick.value, mods: empty(x), pols: noPols(x), open: null, from: 'Your ' + nameOf(x) + ': its parts and Forma could not be read (' + ((e && e.message) || e) + ').', buildId: '', name: '', saveMsg: '', core: '', gyro: '' }); }
+        Object.assign(state, held);
+        if (left.length) state.from += ' Left out, since Pantheon does not place them here: ' + left.join(', ') + '.';
+      } else Object.assign(state, { id: pick.value, mods: empty(x), pols: noPols(x), open: null, from: '', buildId: '', name: '', saveMsg: '', core: '', gyro: '' }, held);
+      redraw(); });
     parts.push(el('div', { class: 'row-actions' }, pick, typeof clearSelection === 'function' ? clearSelection(def.clearId) : null));
     const savedBox = savedList();
     if (!c) {
@@ -323,7 +369,7 @@ function gearBench(def) {
     parts.push(el('div', { class: 'row-actions' }, nameBox, el('button', { class: 'btn btn-main', type: 'button', 'data-gear-save': def.id, onclick: () => save(false) }, state.buildId ? 'Save' : 'Save build'),
       state.buildId ? el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => save(true) }, 'Save as new') : null, el('span', { class: 'dim', role: 'status' }, state.saveMsg)));
     if (savedBox) parts.push(savedBox);
-    const slots = state.mods.map(s => { const m = s && idx.modById.get(s.id); return m ? { mod: m, rank: s.rank } : null; });
+    const slots = state.mods.map(s => { const m = s && modOf(idx, s.id); return m ? { mod: m, rank: s.rank } : null; });
     const kind = C().kindOf(c), G = gear();
     // A MOA's parts: its core and gyro set its three numbers.
     if (kind === 'moa' && G && G.moa && G.moa.base) {
@@ -381,22 +427,24 @@ function gearBench(def) {
     // ---- The slots ----
     // Drag and drop (redesign, s57), by the shared rule (PantheonBlocks.dropIntoSlots): mods swap between slots, come
     // from the tray under the slots, and go back to it to come off. Every slot takes every mod that fits this one.
-    const fitsHere = idx.mods.filter(m => C().modFits(m, c)).sort((a, b) => a.name.localeCompare(b.name));
+    const fitsHere = allMods(idx).filter(m => C().modFits(m, c)).sort((a, b) => a.name.localeCompare(b.name));
     const fitIds = new Set(fitsHere.map(m => m.uniqueName));
     const rule = { keys: state.mods.map((_, i) => 'slot' + i),
       get: k => state.mods[Number(k.slice(4))] || null,
       set: (k, v) => { state.mods = state.mods.map((s, j) => (j === Number(k.slice(4)) ? v : s)); },
-      fits: (k, s) => { const m = idx.modById.get(s.id); return !!m && C().modFits(m, c); },
-      make: id => { const m = fitIds.has(id) && idx.modById.get(id); return m ? { id: m.uniqueName, rank: PantheonBlocks.maxRank(m) } : null; } };
+      fits: (k, s) => { const m = modOf(idx, s.id); return !!m && C().modFits(m, c); },
+      make: id => { const m = fitIds.has(id) && modOf(idx, id); return m ? { id: m.uniqueName, rank: PantheonBlocks.maxRank(m) } : null; } };
     const dropOn = (to, what) => { if (PantheonBlocks.dropIntoSlots(to, what, rule)) { state.open = null; redraw(); } };
     // Laid out as the game's upgrade screen (s57): a companion's ten slots in two rows of five, an Archwing's eight in two
     // rows of four, a Necramech's twelve in three rows of four.
     const grid = el('div', { class: 'lo-mods comp-mods comp-kind-' + C().kindOf(c) }, ...state.mods.map((s, i) => {
-      const m = s && idx.modById.get(s.id);
+      const m = s && modOf(idx, s.id);
       let inner;
       try { inner = m ? modCard(m, s.rank, { compact: true, width: 118 }) : el('span', { class: 'lo-mod-hole' }); } catch (e) { inner = el('span', { class: 'lo-mod-text' }, m ? m.name : ''); }
-      const slot = el('button', { class: 'comp-slot' + (state.open === i ? ' sel' : ''), type: 'button', 'data-comp-slot': String(i), 'aria-label': 'Slot ' + (i + 1) + (m ? ': ' + m.name : ', empty'),
-        onclick: () => { state.open = state.open === i ? null : i; state.query = ''; redraw(); } }, inner);
+      // (2026-12-19) The slot's polarity set by Forma (held), named with it and marked over it.
+      const held = state.pols[i] || '', heldName = held ? PantheonCapacity.polarityName(held) || held : '';
+      const slot = el('button', { class: 'comp-slot' + (state.open === i ? ' sel' : ''), type: 'button', 'data-comp-slot': String(i), 'data-comp-polarity': held, 'aria-label': 'Slot ' + (i + 1) + (heldName ? ' (' + heldName + ')' : '') + (m ? ': ' + m.name : ', empty'),
+        onclick: () => { state.open = state.open === i ? null : i; state.query = ''; redraw(); } }, held ? el('span', { class: 'dim comp-slot-pol', title: heldName + ' (Forma)', 'aria-hidden': 'true' }, PantheonCapacity.polarityMark(held) || heldName) : null, inner);
       if (m) { modGrows(slot, m, s.rank); dragSource(slot, () => ({ slot: 'slot' + i, name: m.name, mod: m, rank: s.rank })); }
       dropTarget(slot, { cls: 'bg-drop-ok', accept: what => what.slot !== 'slot' + i, drop: what => dropOn('slot' + i, what) });
       return slot;
@@ -411,21 +459,30 @@ function gearBench(def) {
     // companion's from the wiki's companion table. The wiki says which polarities, not which slots.
     const polRow = def.id === 'vehicle' ? ((typeof wiki !== 'undefined' && wiki && wiki.frameSlots && wiki.frameSlots[c.uniqueName]) || null) : (G && G.companions ? G.companions[c.uniqueName] : null);
     const pols = polRow ? (def.id === 'vehicle' ? polRow.mods : polRow.polarities) : null;
-    const fit = C().fitCapacity(c, slots, Array.isArray(pols) ? pols : null);
+    // (2026-12-19) With slot polarities held here (Forma: from your account, a build or an Overframe link, or set below),
+    // each mod is costed on its own slot and the item's own polarities go on the slots with none set (fitSlots).
+    if (!Array.isArray(state.pols) || state.pols.length !== C().slotsOf(c)) state.pols = C().heldPolarities(state.pols, C().slotsOf(c));
+    const heldAny = state.pols.some(Boolean);
+    const fit = heldAny ? C().fitSlots(c, slots, state.pols, Array.isArray(pols) ? pols : null) : C().fitCapacity(c, slots, Array.isArray(pols) ? pols : null);
+    // The slots' polarities to set (Forma), one box a slot.
+    const polPick = el('div', { class: 'row-actions comp-pols', role: 'group', 'aria-label': 'Slot polarities (Forma)' }, el('span', { class: 'dim' }, 'Slot polarities (Forma):'),
+      ...state.pols.map((p, i) => { const b = el('select', { class: 'field field-small', 'aria-label': 'Polarity of slot ' + (i + 1), 'data-comp-pol': String(i) }, el('option', { value: '' }, (i + 1) + ': none'),
+        ...PantheonCapacity.PICKABLE.map(x => el('option', { value: x }, (i + 1) + ': ' + PantheonCapacity.polarityName(x))));
+        b.value = p || ''; b.addEventListener('change', () => { state.pols = state.pols.map((x, j) => (j === i ? b.value : x)); redraw(); }); return b; }));
     const polWords = Array.isArray(pols) ? (pols.length ? pols.map(p => PantheonCapacity.polarityName(p) || p).join(', ') : 'none') : '';
     // What each mod adds (redesign, s57): C the companion's own toughness (health and shields, armour counted as for a
     // Warframe), and for a companion with a Warframe on the Warframe tab, E and H: the energy and health a second it
     // gives that Warframe's loadout (PantheonEconomy: Synth Deconstruct's orbs, Medi-Ray, Equilibrium on the Warframe).
     const tough = (list, link) => { const x = C().evaluate(c, list, link), g = k => (x.stats[k] ? Number(x.stats[k].value) || 0 : 0); return g('health') * (g('armor') + 300) / 300 + g('shields') * 2; };
-    const filled = state.mods.map((s, i) => ({ s, i })).filter(x => x.s && idx.modById.get(x.s.id));
+    const filled = state.mods.map((s, i) => ({ s, i })).filter(x => x.s && modOf(idx, x.s.id));
     const fr = def.link && typeof frameForgeFrame === 'function' ? frameForgeFrame() : null;
     setTimeout(() => {
       if (!grid.isConnected || !filled.length) return;
       let econ = null;
       try {
         if (fr && typeof PantheonEconomy !== 'undefined' && typeof framePlannerCtx === 'function') {
-          const names = state.mods.map(s => { const m = s && idx.modById.get(s.id); return m ? m.name : null; });
-          econ = PantheonEconomy.slotShares(Object.assign({}, framePlannerCtx(fr), { companionMods: names }), frameForgeEngineBuild(idx), filled.map(x => ({ key: 'comp' + x.i, page: String(x.i), name: idx.modById.get(x.s.id).name })));
+          const names = state.mods.map(s => { const m = s && modOf(idx, s.id); return m ? m.name : null; });
+          econ = PantheonEconomy.slotShares(Object.assign({}, framePlannerCtx(fr), { companionMods: names }), frameForgeEngineBuild(idx), filled.map(x => ({ key: 'comp' + x.i, page: String(x.i), name: modOf(idx, x.s.id).name })));
         }
       } catch (e) { econ = null; }
       // The Link mods take the Warframe's numbers: the ones typed here, else the Warframe tab's (worked out above).
@@ -435,7 +492,7 @@ function gearBench(def) {
       const list = filled.map(x => {
         const e = econ ? econ.list.find(y => y.page === String(x.i)) : null;
         const lost = toughAll ? toughAll - tough(slots.map((y, j) => (j === x.i ? null : y)), link) : 0;
-        return { name: idx.modById.get(x.s.id).name, page: String(x.i), toughShare: toughAll ? lost / toughAll : null,
+        return { name: modOf(idx, x.s.id).name, page: String(x.i), toughShare: toughAll ? lost / toughAll : null,
           energy: e ? e.energy : null, energyShare: e ? e.energyShare : null, health: e ? e.health : null, healthShare: e ? e.healthShare : null,
           // (s57) Shields and Overguard for the Warframe, from the companion's mods (Overguard only when the loadout gains any).
           shield: e ? e.shield : null, shieldShare: e ? e.shieldShare : null, overguard: e ? e.overguard : null, overguardShare: e && econ.base.overguard > 1e-9 ? e.overguardShare : null };
@@ -448,19 +505,22 @@ function gearBench(def) {
       slotBars(grid, list, figs, x => grid.querySelector('[data-comp-slot="' + x.page + '"]'),
         econ ? 'E, H, Sh' + (econ.base.overguard > 1e-9 ? ', O' : '') + ': for the whole loadout with ' + fr.name + ' from the Warframe tab' + (known ? '.' : '; the Link mods take its numbers from there too.') : def.link ? 'Put a Warframe on the Warframe tab to see the energy, health and shields each mod gives it.' : '');
     }, 30);
-    parts.push(el('h3', {}, 'Mods'), grid, tray,
-      fit.known ? el('p', { class: fit.fits ? 'dim' : 'lo-message', role: 'status', 'data-gear-capacity': fit.fits ? 'fits' : 'over' }, 'Capacity: ' + fit.used + ' of ' + fit.total + ' used, ' + (fit.fits ? fit.remaining + ' to spare.' : (fit.used - fit.total) + ' too many: lower a rank, take a mod out or add a Forma.')
-          + ' Its own slot polarities: ' + polWords + '. Each mod is counted on its best slot' + (fit.matched ? ' (' + fit.matched + ' on a matching one' + (fit.mismatched ? ', ' + fit.mismatched + ' on a clashing one' : '') + ')' : '') + '. ' + room + ' Forma you added are not known.')
-        : el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities. ' + room + ' Pantheon has no slot polarities for it' + (kind === 'moa' || kind === 'hound' ? ' (a MOA\'s and a Hound\'s come from its parts, and the wiki\'s table has none)' : '') + ', so it cannot say whether they fit.'));
+    // (2026-12-19, walkthrough B6) The capacity bar over the slots, as on the weapon and Laika screens (blocks.js), when
+    // the slot polarities are known.
+    parts.push(el('h3', {}, 'Mods'), fit.known && typeof capacityBar === 'function' ? capacityBar(fit) : null, grid, tray, polPick,
+      fit.known ? el('p', { class: fit.fits ? 'dim' : 'lo-message', role: 'status', 'data-gear-capacity': fit.fits ? 'fits' : 'over', 'data-gear-held': String(fit.held || 0) }, 'Capacity: ' + fit.used + ' of ' + fit.total + ' used, ' + (fit.fits ? fit.remaining + ' to spare.' : (fit.used - fit.total) + ' too many: lower a rank, take a mod out or add a Forma.')
+          + (heldAny ? ' ' + fit.held + (fit.held === 1 ? ' slot has its polarity' : ' slots have their polarity') + ' set here (Forma), and each mod is counted on its own slot' + (Array.isArray(pols) ? '; its own slot polarities (' + polWords + ') go on the others, where they fit best' : '') + '.'
+            : ' Its own slot polarities: ' + polWords + '. Each mod is counted on its best slot.') + (fit.matched ? ' ' + fit.matched + ' on a matching slot' + (fit.mismatched ? ', ' + fit.mismatched + ' on a clashing one' : '') + '.' : '') + ' ' + room + (heldAny ? '' : ' Set your Forma above to count them.'))
+        : el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities. ' + room + ' Pantheon has no slot polarities for it' + (kind === 'moa' || kind === 'hound' ? ' (a MOA\'s and a Hound\'s come from its parts, and the wiki\'s table has none)' : '') + ', so it cannot say whether they fit. Set its slot polarities above to count them.'));
 
     // ---- (s57) Its weapon (a beast's claws, a robot's Sentinel, MOA or Hound weapon): its own slots and numbers ----
     if (def.link) parts.push(...weaponSection(idx, c));
 
     // ---- Choosing a mod for the open slot ----
     if (state.open != null && state.open < state.mods.length) {
-      const i = state.open, cur = state.mods[i], curMod = cur && idx.modById.get(cur.id);
+      const i = state.open, cur = state.mods[i], curMod = cur && modOf(idx, cur.id);
       const used = new Set(state.mods.filter((s, j) => s && j !== i).map(s => s.id));
-      const fits = idx.mods.filter(m => C().modFits(m, c) && !used.has(m.uniqueName)).sort((a, b) => a.name.localeCompare(b.name));
+      const fits = allMods(idx).filter(m => C().modFits(m, c) && !used.has(m.uniqueName)).sort((a, b) => a.name.localeCompare(b.name));
       const search = el('input', { class: 'field', type: 'search', placeholder: 'Type a mod name', 'aria-label': 'Find a mod for slot ' + (i + 1), value: state.query });
       const found = el('div', { class: 'lo-pick-list' });
       const put = v => { state.mods = state.mods.map((s, j) => (j === i ? v : s)); if (!v) state.open = null; redraw(); };
@@ -482,7 +542,7 @@ function gearBench(def) {
     // ---- What the mods do besides, and what is not counted ----
     if (r.other.length) parts.push(plainDetails(def.id + '.other', 'What its other mods do (' + r.other.length + ')', el('ul', { class: 'lo-extra' }, ...r.other.map(o => el('li', {}, el('b', {}, o.mod + ': '), o.lines.join(' ')))),
       el('p', { class: 'dim' }, 'These are the mods\' own words. Pantheon does not turn them into numbers yet.')));
-    const own = C().precepts(c, idx.mods);
+    const own = C().precepts(c, allMods(idx));
     if (own.length) parts.push(plainDetails(def.id + '.precepts', (def.link ? 'Its own precepts (' : 'Its own mods (') + own.length + ')', el('ul', { class: 'lo-extra' }, ...own.map(o => el('li', {}, el('b', {}, o.name + ': '), o.lines.join(' ')))),
       el('p', { class: 'dim' }, 'The mods only ' + nameOf(c) + ' takes, in their own words at the top rank' + (def.link ? '. A companion uses a precept only while its mod is fitted' : '') + '. Pantheon does not turn them into numbers.')));
     parts.push(plainDetails(def.id + '.how', 'How we worked it out', el('p', { class: 'dim' }, 'Each number is its own figure from the game data, times one plus the percent mods that raise it'
@@ -499,7 +559,7 @@ function gearBench(def) {
     picked: () => !!state.id, clear,
     pick: async () => {
       const c = list()[0];
-      state.id = c ? c.uniqueName : ''; state.mods = empty(c);
+      state.id = c ? c.uniqueName : ''; state.mods = empty(c); state.pols = noPols(c);
       forgeOpenTab = def.id;
       const main = document.getElementById('main'); main.dataset.view = ''; show('hephaestus');
     }
@@ -530,14 +590,14 @@ function gearSavedSection(onOpen) {
   return box;
 }
 
-const companionBench = gearBench({ id: 'companion', file: 'ExportSentinels', kinds: ['sentinel', 'beast'], robots: true, sources: /^(Sentinels|KubrowPets)$/, link: true, clearId: 'heph-companion',
+const companionBench = gearBench({ id: 'companion', file: 'ExportSentinels', kinds: ['sentinel', 'beast'], robots: true, sources: /^(Sentinels|KubrowPets|MoaPets)$/, link: true, clearId: 'heph-companion',
   words: { one: 'Companion', pick: 'pick a companion', none: 'Pick a Sentinel, a beast, a MOA or a Hound to fit its mods and see its health, shields and armour. A MOA\'s numbers come from its core and gyro, a Hound\'s from its core and bracket.' } });
 const vehicleBench = gearBench({ id: 'vehicle', file: 'ExportWarframes', kinds: ['archwing', 'necramech'], sources: /^(SpaceSuits|MechSuits)$/, link: false, clearId: 'heph-vehicle',
   words: { one: 'Archwing or Necramech', pick: 'pick an Archwing or a Necramech', none: 'Pick an Archwing or a Necramech to fit its mods and see its health, shields, armour, energy and ability stats. K-Drives have no numbers: their mods change speed and tricks.' } });
 // (The names the loadout screen and the forge use.)
 const companionForge = companionBench.state, vehicleForge = vehicleBench.state;
 function companionForgeList() { return companionBench.list(); }
-function companionForgeFromConfig(idx, c, cfg, from, weapon) { return companionBench.fromConfig(idx, c, cfg, from, weapon); }
+function companionForgeFromConfig(idx, c, cfg, from, weapon, more) { return companionBench.fromConfig(idx, c, cfg, from, weapon, more); }
 function renderCompanionForge() { return companionBench.render(); }
 function renderVehicleForge() { return vehicleBench.render(); }
 

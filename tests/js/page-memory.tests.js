@@ -8,8 +8,17 @@
 
 (function (T) {
   const tick = () => new Promise(r => setTimeout(r, 0));
-  // Collects twice, each after the current job (a WeakRef keeps its node until the job that read it ends).
-  const collect = async () => { await tick(); window.gc(); await tick(); window.gc(); await tick(); };
+  // Collects until cond() holds, at most 20 times, each after the current job (a WeakRef keeps its node until the job
+  // that read it ends). Two collections in a row let Bragi's page go in 19 runs of 20 (2026-12-19): a major collection,
+  // asked for and waited on, until the page is gone. Gives whether cond() came to hold.
+  const collect = async cond => {
+    for (let i = 0; i < 20; i++) {
+      await tick();
+      await window.gc({ type: 'major', execution: 'async' });
+      if (cond()) return true;
+    }
+    return false;
+  };
   const canCollect = () => typeof window.gc === 'function';
   // Every node a state object reaches through its own data fields (not through a weak field), a few levels down.
   const strongNodes = (obj, depth, seen) => {
@@ -43,7 +52,7 @@
       return p;
     })();
     if (canCollect()) {
-      await collect();
+      await collect(() => probe.deref() === undefined && state.wrap === null);
       if (probe.deref() !== undefined || state.wrap !== null) problems.push('the closed page is still held');
     }
     state.wrap = el('div', {}); state.wrap = null;
@@ -79,7 +88,7 @@
     })();
     for (const [name, [obj]] of Object.entries(holders)) if (strongNodes(obj, 3).length) problems.push(name.split('.')[0] + ' holds a node in another field');
     if (canCollect()) {
-      await collect();
+      await collect(() => probe.deref() === undefined && Object.values(holders).every(([obj, key]) => obj[key] === null));
       if (probe.deref() !== undefined) problems.push('the closed Hephaestus page is still held');
       for (const [name, [obj, key]] of Object.entries(holders)) if (obj[key] !== null) problems.push(name + ' still gives the closed page');
     }
@@ -111,7 +120,7 @@
       const left = strongNodes(vids, 4).filter(n => !(vids.host && vids.host.node && vids.host.node.contains(n)));
       if (left.length) problems.push('vids holds ' + left.length + ' node(s) of the closed page');
       if (canCollect()) {
-        await collect();
+        await collect(() => probe.deref() === undefined && vids.tabs === null);
         if (probe.deref() !== undefined || vids.tabs !== null) problems.push('the closed videos page is still held');
       }
     } finally { window.api = had.api; if (had.current === undefined) delete window.current; else window.current = had.current; vids.data = null; vids.loading = null; if (box) box.remove(); if (theirs) theirPlace[0].insertBefore(theirs, theirPlace[1]); }

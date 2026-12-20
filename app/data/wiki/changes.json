@@ -1,31 +1,121 @@
 {
  "_about": "What the wiki changed since Pantheon's hand-written maths was last gone over. Written by tools/data/compare_wiki_tables.py; an ability stays listed until a person has gone over its maths (--reviewed). Times are unix milliseconds.",
- "comparedAt": 1797592040731,
+ "comparedAt": 1797705712934,
  "base": "git HEAD",
  "abilities": {},
  "tables": {
-  "abilities": {
-   "added": 1,
+  "gear": {
+   "added": 2,
    "removed": 0,
-   "changed": 16,
+   "changed": 1,
    "names": [
-    "amps: Cantic Prism",
-    "amps: Dissic Scaffold",
-    "amps: Exard Scaffold",
-    "amps: Granmu Prism",
-    "amps: Klamora Prism",
-    "amps: Klebrik Scaffold",
-    "amps: Lega Prism",
-    "amps: Mote Amp",
-    "amps: Pencha Scaffold",
-    "amps: Phahd Scaffold",
-    "amps: Propa Scaffold",
-    "amps: Rahn Prism",
-    "amps: Raplak Prism",
-    "amps: Shraksun Scaffold",
-    "amps: Shwaak Prism",
-    "amps: Sirocco",
-    "operatorArcanes: Magus Phase"
+    "companions: /Lotus/Types/Sentinels/SentinelPowersuits/WyrmPowerSuit",
+    "companions: /Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit",
+    "companions: /Lotus/Types/Sentinels/SentinelPowersuits/PrimeWyrmPowerSuit"
+   ]
+  },
+  "weapon-attacks": {
+   "added": 10,
+   "removed": 3,
+   "changed": 1,
+   "names": [
+    "/Lotus/Weapons/ClanTech/Energy/Railgun",
+    "/Lotus/Weapons/Tenno/LongGuns/TnInkRifle/TnInkRifleWeapon",
+    "/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer",
+    "/Lotus/Powersuits/Brysko/BryskoRevolver",
+    "/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon",
+    "/Lotus/Weapons/Grineer/KuvaLich/Melee/Ghoulsaw/KuvaGhoulSaw",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/PrimeQuassus/PrimeQuassusWeapon",
+    "/Lotus/Weapons/Sentients/SentEntBryskoFists/SentEntBryskoFistWeaponPlayer",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon",
+    "/Lotus/Weapons/Tenno/Melee/Swords/PrimeVitrica/PrimeVitrica",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/TnConcreteArchgun/TnConcreteArchgunWeapon",
+    "/Lotus/Weapons/Grineer/Melee/GrnGhoulSaw/GrnKuvaGhoulSawPlayer",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/TnBrokenFrameWarfan/TnBrokenFramePrimeWarfanWeapon",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon"
+   ]
+  },
+  "weapon-extras": {
+   "added": 10,
+   "removed": 2,
+   "changed": 1,
+   "names": [
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon",
+    "/Lotus/Weapons/Tenno/LongGuns/TnInkRifle/TnInkRifleWeapon",
+    "/Lotus/Weapons/Tenno/LongGuns/PrimeRauta/PrimeRauta",
+    "/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer",
+    "/Lotus/Powersuits/Brysko/BryskoRevolver",
+    "/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon",
+    "/Lotus/Weapons/Grineer/KuvaLich/Melee/Ghoulsaw/KuvaGhoulSaw",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/PrimeQuassus/PrimeQuassusWeapon",
+    "/Lotus/Weapons/Sentients/SentEntBryskoFists/SentEntBryskoFistWeaponPlayer",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon",
+    "/Lotus/Weapons/Tenno/Melee/Swords/PrimeVitrica/PrimeVitrica",
+    "/Lotus/Weapons/Grineer/Melee/GrnGhoulSaw/GrnKuvaGhoulSawPlayer",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/TnBrokenFrameWarfan/TnBrokenFramePrimeWarfanWeapon"
+   ]
+  },
+  "weapon-melee": {
+   "added": 6,
+   "removed": 3,
+   "changed": 0,
+   "names": [
+    "/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon",
+    "/Lotus/Weapons/Grineer/KuvaLich/Melee/Ghoulsaw/KuvaGhoulSaw",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/PrimeQuassus/PrimeQuassusWeapon",
+    "/Lotus/Weapons/Sentients/SentEntBryskoFists/SentEntBryskoFistWeaponPlayer",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon",
+    "/Lotus/Weapons/Tenno/Melee/Swords/PrimeVitrica/PrimeVitrica",
+    "/Lotus/Weapons/Grineer/Melee/GrnGhoulSaw/GrnKuvaGhoulSawPlayer",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/TnBrokenFrameWarfan/TnBrokenFramePrimeWarfanWeapon",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon"
+   ]
+  },
+  "weapon-rates": {
+   "added": 2,
+   "removed": 0,
+   "changed": 1,
+   "names": [
+    "/Lotus/Weapons/Tenno/Archwing/Primary/LaunchGrenade/ArchCannon",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/PrimeCorvas/PrimeCorvasWeapon",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/TnConcreteArchgun/TnConcreteArchgunWeapon"
+   ]
+  },
+  "weapon-slots": {
+   "added": 53,
+   "removed": 3,
+   "changed": 4,
+   "names": [
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/NokkoArchGun/NokkoArchGun",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/LaunchGrenade/ArchCannon",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/PrimeCorvas/PrimeCorvasWeapon",
+    "/Lotus/Weapons/Tenno/LongGuns/TnInkRifle/TnInkRifleWeapon",
+    "/Lotus/Weapons/Tenno/LongGuns/PrimeRauta/PrimeRauta",
+    "/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer",
+    "/Lotus/Powersuits/Brysko/BryskoRevolver",
+    "/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon",
+    "/Lotus/Weapons/Grineer/KuvaLich/Melee/Ghoulsaw/KuvaGhoulSaw",
+    "/Lotus/Weapons/Tenno/Melee/Warfan/PrimeQuassus/PrimeQuassusWeapon",
+    "/Lotus/Weapons/Sentients/SentEntBryskoFists/SentEntBryskoFistWeaponPlayer",
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon",
+    "/Lotus/Weapons/Tenno/Melee/Swords/PrimeVitrica/PrimeVitrica",
+    "/Lotus/Weapons/Tenno/Archwing/Primary/TnConcreteArchgun/TnConcreteArchgunWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/Gremlin",
+    "/Lotus/Types/Sentinels/SentinelWeapons/BurstLaserPistol",
+    "/Lotus/Types/Sentinels/SentinelWeapons/PrimeBurstLaserPistol",
+    "/Lotus/Types/Friendly/Pets/MoaPets/MoaPetComponents/CryoxionWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/SentGlaiveWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/DeconstructorPrime/PrimeHeliosGlaiveWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/DethMachineRifle",
+    "/Lotus/Types/Sentinels/SentinelWeapons/PrimeDethMachineRifle",
+    "/Lotus/Types/Friendly/Pets/MoaPets/MoaPetComponents/SwarmerWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/LaserRifle",
+    "/Lotus/Types/Friendly/Pets/MoaPets/MoaPetComponents/HextraWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/PrimeLaserRifle",
+    "/Lotus/Types/Sentinels/SentinelWeapons/PrismaBurstLaserPistol",
+    "/Lotus/Types/Sentinels/SentinelWeapons/SentBioWeapon",
+    "/Lotus/Types/Sentinels/SentinelWeapons/SentShotgun"
    ]
   }
  }

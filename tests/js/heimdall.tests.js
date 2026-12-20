@@ -116,6 +116,41 @@
       heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallAsking = false;
     }
   });
+  // (2026-12-19, resilience) With the helper not answering, the looks back off (5 s, 15 s, a minute) and the page says
+  // live data is paused; the first answer goes back to once a second. Runs after the tests above (they share the state).
+  const earlier = window.PantheonTestPending.slice();
+  T('Heimdall (resilience): no answer backs off 5 s, 15 s, then a minute, saying live data is paused; Try again asks at once; an answer goes back to every second', async () => {
+    await Promise.all(earlier.map(p => p.catch(() => null)));
+    const realNow = Date.now, had = { cur: Object.prototype.hasOwnProperty.call(window, 'current'), show: window.show, data: heimdallData, sig: heimdallSig, problem: heimdallProblem, miss: heimdallMiss };
+    let clock = 1000000, asked = 0, up = false;
+    Date.now = () => clock; window.current = 'heimdall'; window.show = () => {};
+    const ask = () => { asked++; return up ? Promise.resolve({ setting: 'off' }) : Promise.reject(new Error('down')); };
+    try {
+      heimdallMiss = { count: 0, nextAt: 0 };
+      await heimdallTick(ask);                       // 1st miss: next in 5 s
+      const p1 = heimdallProblem, wait1 = heimdallMiss.nextAt - clock;
+      clock += 4000; await heimdallTick(ask);         // too soon: not asked
+      const quiet = asked === 1;
+      clock += 1000; await heimdallTick(ask);         // 2nd miss: next in 15 s
+      const wait2 = heimdallMiss.nextAt - clock;
+      clock += 15000; await heimdallTick(ask);        // 3rd miss: a minute
+      const wait3 = heimdallMiss.nextAt - clock;
+      clock += 60000; await heimdallTick(ask);        // 4th miss: still a minute
+      const wait4 = heimdallMiss.nextAt - clock;
+      const drawn = renderHeimdall().map(n => n.textContent).join(' ');
+      up = true; heimdallMiss.nextAt = 0; await heimdallTick(ask);   // Try again: at once, and it answers
+      const back = heimdallMiss.count === 0 && heimdallMiss.nextAt === 0 && heimdallProblem === null;
+      clock += 1000; const n0 = asked; await heimdallTick(ask);
+      const r = { p1, wait1, quiet, wait2, wait3, wait4, back, again: asked === n0 + 1, paused: /Live data paused/.test(drawn) && /Try again/.test(drawn) && /Asking again in 60 s/.test(drawn) };
+      if (/Live data paused/.test(p1) && wait1 === 5000 && quiet && wait2 === 15000 && wait3 === 60000 && wait4 === 60000 && back && r.again && r.paused) return true;
+      throw new Error(JSON.stringify(r));
+    } finally {
+      Date.now = realNow; clearInterval(heimdallTimer); heimdallTimer = null;
+      if (had.cur) window.current = undefined; else delete window.current;
+      if (had.show) window.show = had.show; else delete window.show;
+      heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallMiss = had.miss; heimdallAsking = false;
+    }
+  });
 })(window.PantheonTest);
 // (2026-12-19, polish pass 3) "What happened" newest first by time, a trade written late placed by its own time.
 (function (T) {

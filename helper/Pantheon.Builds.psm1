@@ -5,13 +5,31 @@
 # fields is stored. A build holds item ids (DE uniqueNames), ranks, settings and riven stat values (and rolls).
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxBuilds = 500
 $script:BuildSlots = 8
+# (2026-12-19) A companion carried by a Warframe (Brysko's hound Laika) has ten mod slots in a build's extras.
+$script:CompanionSlots = 10
 $script:FramePassives = @('', 'excalibur', 'mesa', 'kullervo', 'saryn', 'ash', 'qorvex', 'zephyr', 'yareli', 'nyx', 'styanax', 'garuda', 'valkyr', 'vauban', 'dante', 'cyte09', 'volt', 'narin')
+# The polarities a mod slot can have, by the game's names: Madurai, Vazarin, Naramon, Zenurik, Unairu, Penjaga, Umbra
+# and Omni (AP_ANY, an Omni or Stance Forma's; Dante's aura slot has it from the start), '' for none. The page keeps the
+# same list (app/js/engine/loadout.js POLARITIES); tests/fixtures/polarities.js holds the cases both sides check.
 $script:Polarities = @('', 'AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY')
 $script:ValenceElements = @('', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation')
+
+# (2026-12-19) One slot's polarity, checked: one of the list above, or '' (none). AP_UNIVERSAL is the game's own "no
+# polarity" (a slot set back to none, a Riven still veiled, DE's export and account data) and reads as none; anything
+# else (AP_FUSION, the retired Koneksi that no slot has, or a name the game never used) is dropped for that slot alone.
+# Before, one such value refused the whole build.
+function ConvertTo-PantheonPolarity {
+    param($Value)
+    if ($Value -isnot [string]) { return '' }
+    $upper = $Value.Trim().ToUpperInvariant()
+    if ($script:Polarities -ccontains $upper) { return $upper }
+    return ''
+}
 
 function Get-PantheonBuildsPath {
     param($Settings)
@@ -91,12 +109,15 @@ function ConvertTo-PantheonBuild {
     $val = Get-PantheonProperty $Value 'valence'
     $element = [string](Get-PantheonProperty $val 'element')
     $percent = Get-PantheonProperty $val 'percent'
-    if ($script:ValenceElements -notcontains $element) { return (& $fail 'Unknown bonus element') }
+    # (2026-12-19) An element the game does not give as a Valence bonus (Puncture or Slash, which an Overframe link can
+    # name) is dropped, not the whole build: DE's export lists the seven of $script:ValenceElements only (InnateDamage).
+    if ($script:ValenceElements -notcontains $element) { $element = ''; $percent = 0 }
     if ($null -eq $percent) { $percent = 0 }
     if (-not (Test-PantheonNumber $percent 0 100)) { return (& $fail 'Bonus percent is 0 to 100') }
     # Exilus slot, arcane, an Arch-gun's second (Secondary) arcane (s57) and (melee) stance: { id, rank } or nothing.
     $extra = [ordered]@{}
-    foreach ($slotName in 'exilus', 'arcane', 'arcane2', 'stance', 'aura') {
+    # (2026-12-19) aura2: a Warframe with two aura slots (Jade), its second aura.
+    foreach ($slotName in 'exilus', 'arcane', 'arcane2', 'stance', 'aura', 'aura2') {
         $s = Get-PantheonProperty $Value $slotName
         if ($null -eq $s) { $extra[$slotName] = $null; continue }
         $sId = [string](Get-PantheonProperty $s 'id')
@@ -105,14 +126,29 @@ function ConvertTo-PantheonBuild {
         if (-not (Test-PantheonNumber $sRank 0 30)) { return (& $fail 'Mod ranks are 0 to 30') }
         $extra[$slotName] = [ordered]@{ id = $sId; rank = [int]$sRank }
     }
+    # (2026-12-19) Whether the second aura slot is shown (true or false; missing = false), and the page's switches for
+    # what of the Warframe counts with the weapon: evo (the Incarnon evolutions), frame (the Warframe's aura, arcanes
+    # and passive), shards (its Archon shards); each true, false or null (null: the page decides).
+    $twoAuras = Get-PantheonProperty $Value 'twoAuras'
+    if ($null -ne $twoAuras -and $twoAuras -isnot [bool]) { return (& $fail 'Two auras is true or false') }
+    $useIn = Get-PantheonProperty $Value 'use'
+    $cleanUse = [ordered]@{ evo = $null; frame = $null; shards = $null }
+    if ($null -ne $useIn) {
+        if ($useIn -isnot [pscustomobject] -and $useIn -isnot [System.Collections.IDictionary]) { return (& $fail 'The switches must be an object') }
+        foreach ($k in @($cleanUse.Keys)) {
+            $uv = Get-PantheonProperty $useIn $k
+            if ($null -ne $uv -and $uv -isnot [bool]) { return (& $fail 'The switches are true, false or null') }
+            $cleanUse[$k] = $uv
+        }
+    }
     # Slot polarities: { mods: up to 8, exilus, stance }, each '' (none) or one of the game's polarity names.
     $polIn = Get-PantheonProperty $Value 'polarities'
     $polMods = @(for ($i = 0; $i -lt $script:BuildSlots; $i++) { '' }); $polExtra = [ordered]@{ exilus = ''; stance = '' }
     if ($null -ne $polIn) {
         $pm = @(Get-PantheonProperty $polIn 'mods')
         if ($pm.Count -gt $script:BuildSlots) { return (& $fail "At most $($script:BuildSlots) slot polarities") }
-        for ($i = 0; $i -lt $pm.Count; $i++) { $pv = [string]$pm[$i]; if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $polMods[$i] = $pv }
-        foreach ($slotName in 'exilus', 'stance') { $pv = [string](Get-PantheonProperty $polIn $slotName); if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $polExtra[$slotName] = $pv }
+        for ($i = 0; $i -lt $pm.Count; $i++) { $polMods[$i] = ConvertTo-PantheonPolarity $pm[$i] }
+        foreach ($slotName in 'exilus', 'stance') { $polExtra[$slotName] = ConvertTo-PantheonPolarity (Get-PantheonProperty $polIn $slotName) }
     }
     # The Warframe passive counted with the weapon: '' or a known key.
     $framePassive = [string](Get-PantheonProperty $Value 'framePassive')
@@ -140,8 +176,7 @@ function ConvertTo-PantheonBuild {
             $cleanStats += [ordered]@{ tag = $tag; value = [double]$v; curse = [bool]$curse; roll = $(if ($null -eq $roll) { $null } else { [double]$roll }) }
         }
         # (s57) Its own polarity (DE's AP_ name, or none), for its drain and for an Overframe link.
-        $rPol = [string](Get-PantheonProperty $riven 'polarity')
-        if ($rPol -ne '' -and $rPol -notmatch '^AP_[A-Z]{3,10}$') { return (& $fail 'Bad riven polarity') }
+        $rPol = ConvertTo-PantheonPolarity (Get-PantheonProperty $riven 'polarity')
         $cleanRiven = [ordered]@{ rank = [int]$rRank; stats = $cleanStats; polarity = $rPol }
     }
     # Warframe arcanes: two slots, each { id, rank, active } or nothing. residual (optional): for Theorem Demulcent,
@@ -236,7 +271,7 @@ function ConvertTo-PantheonBuild {
     return [pscustomobject][ordered]@{
         id = $id; name = $name; weapon = $weapon; mods = $cleanMods
         valence = [ordered]@{ element = $element; percent = [double]$percent }
-        exilus = $extra['exilus']; arcane = $extra['arcane']; arcane2 = $extra['arcane2']; stance = $extra['stance']; aura = $extra['aura']
+        exilus = $extra['exilus']; arcane = $extra['arcane']; arcane2 = $extra['arcane2']; stance = $extra['stance']; aura = $extra['aura']; aura2 = $extra['aura2']; twoAuras = [bool]$twoAuras; use = $cleanUse
         polarities = [ordered]@{ mods = $polMods; exilus = $polExtra['exilus']; stance = $polExtra['stance'] }
         framePassive = $framePassive; framePassiveActive = [int]$framePassiveActive; frameArcanes = $cleanFrame; perks = $cleanPerks; shards = $cleanWShards; riven = $cleanRiven
         conditions = [ordered]@{ galvanizedStacks = [int]$stacks; statusTypes = [int]$types; arcaneStacks = [int]$arcStacks; comboMultiplier = [int]$combo; setPieces = $cleanPieces; aiming = $flags.aiming; weakPoint = $flags.weakPoint; triggered = $flags.triggered; weakPointShare = [double]$wpShare; weakPointMultiplier = [double]$wpMult; weakPointHead = [bool]$wpHead }
@@ -338,9 +373,10 @@ function ConvertTo-PantheonFrameBuild {
         if ($item -notmatch $idPattern -or $seenItems.ContainsKey($item)) { return (& $fail 'Bad exalted item id') }
         $seenItems[$item] = $true
         $exMods = @(Get-PantheonProperty $ex 'mods')
-        if ($exMods.Count -gt $script:BuildSlots) { return (& $fail "At most $($script:BuildSlots) mods") }
+        if ($exMods.Count -gt $script:CompanionSlots) { return (& $fail "At most $($script:CompanionSlots) mods") }
+        $exSlots = [Math]::Max($script:BuildSlots, $exMods.Count)
         $exClean = @()
-        for ($i = 0; $i -lt $script:BuildSlots; $i++) {
+        for ($i = 0; $i -lt $exSlots; $i++) {
             $m = $null
             if ($i -lt $exMods.Count) { $m = $exMods[$i] }
             $r = & $slot $m 'mod'
@@ -354,12 +390,15 @@ function ConvertTo-PantheonFrameBuild {
             $exSingle[$slotName] = $r.value
         }
         $exPolIn = Get-PantheonProperty $ex 'polarities'
-        $exPolMods = @(for ($i = 0; $i -lt $script:BuildSlots; $i++) { '' }); $exPol = [ordered]@{ aura = ''; exilus = '' }
+        # (2026-12-19) The slot polarities are counted on their own, up to a companion's ten: a config with its last
+        # mod slots empty (fewer mods sent) keeps the polarities of those slots.
+        $pm = @(); if ($null -ne $exPolIn) { $pm = @(Get-PantheonProperty $exPolIn 'mods') }
+        if ($pm.Count -gt $script:CompanionSlots) { return (& $fail "At most $($script:CompanionSlots) slot polarities") }
+        $exPolSlots = [Math]::Max($exSlots, $pm.Count)
+        $exPolMods = @(for ($i = 0; $i -lt $exPolSlots; $i++) { '' }); $exPol = [ordered]@{ aura = ''; exilus = '' }
         if ($null -ne $exPolIn) {
-            $pm = @(Get-PantheonProperty $exPolIn 'mods')
-            if ($pm.Count -gt $script:BuildSlots) { return (& $fail "At most $($script:BuildSlots) slot polarities") }
-            for ($i = 0; $i -lt $pm.Count; $i++) { $pv = [string]$pm[$i]; if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $exPolMods[$i] = $pv }
-            foreach ($slotName in 'aura', 'exilus') { $pv = [string](Get-PantheonProperty $exPolIn $slotName); if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $exPol[$slotName] = $pv }
+            for ($i = 0; $i -lt $pm.Count; $i++) { $exPolMods[$i] = ConvertTo-PantheonPolarity $pm[$i] }
+            foreach ($slotName in 'aura', 'exilus') { $exPol[$slotName] = ConvertTo-PantheonPolarity (Get-PantheonProperty $exPolIn $slotName) }
         }
         $exOut = [ordered]@{ item = $item; mods = $exClean; aura = $exSingle['aura']; exilus = $exSingle['exilus']; arcane = $exSingle['arcane']; polarities = [ordered]@{ mods = $exPolMods; aura = $exPol['aura']; exilus = $exPol['exilus'] } }
         $exArcIn = @(Get-PantheonProperty $ex 'arcanes')
@@ -376,8 +415,7 @@ function ConvertTo-PantheonFrameBuild {
         # An exalted melee weapon with a stance slot of its own (Garuda's Talons): its stance and that slot's polarity.
         if ($null -ne $exSingle['stance']) { $exOut.stance = $exSingle['stance'] }
         if ($null -ne $exPolIn) {
-            $pv = [string](Get-PantheonProperty $exPolIn 'stance')
-            if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }
+            $pv = ConvertTo-PantheonPolarity (Get-PantheonProperty $exPolIn 'stance')
             if ($pv) { $exOut.polarities.stance = $pv }
         }
         $exHelm = Get-PantheonProperty $ex 'helminth'
@@ -432,8 +470,8 @@ function ConvertTo-PantheonFrameBuild {
     if ($null -ne $polIn) {
         $pm = @(Get-PantheonProperty $polIn 'mods')
         if ($pm.Count -gt $script:BuildSlots) { return (& $fail "At most $($script:BuildSlots) slot polarities") }
-        for ($i = 0; $i -lt $pm.Count; $i++) { $pv = [string]$pm[$i]; if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $polMods[$i] = $pv }
-        foreach ($slotName in 'aura', 'aurab', 'exilus') { $pv = [string](Get-PantheonProperty $polIn $slotName); if ($script:Polarities -notcontains $pv) { return (& $fail 'Unknown polarity') }; $polExtra[$slotName] = $pv }
+        for ($i = 0; $i -lt $pm.Count; $i++) { $polMods[$i] = ConvertTo-PantheonPolarity $pm[$i] }
+        foreach ($slotName in 'aura', 'aurab', 'exilus') { $polExtra[$slotName] = ConvertTo-PantheonPolarity (Get-PantheonProperty $polIn $slotName) }
     }
     $notes = [string](Get-PantheonProperty $Value 'notes')
     if ($notes.Length -gt 2000) { return (& $fail 'Notes are at most 2,000 characters') }
@@ -576,8 +614,19 @@ function ConvertTo-PantheonGearBuild {
         }
         $cleanWeapon = [ordered]@{ id = $wId; mods = @($cleanWMods) }
     }
+    # (2026-12-19) The item's slot polarities, one a mod slot (up to twelve), each '' (none) or one of the game's
+    # polarity names; as long as its mod slots when fewer are given. A build saved before this has none ([]).
+    $cleanPols = @()
+    $givenPols = Get-PantheonProperty $Value 'polarities'
+    if ($null -ne $givenPols) {
+        if ($givenPols -is [string] -or $givenPols -isnot [System.Collections.IEnumerable]) { return (& $fail 'Slot polarities are a list') }
+        $polList = @($givenPols)
+        if ($polList.Count -gt $script:GearSlots) { return (& $fail "At most $($script:GearSlots) slot polarities") }
+        foreach ($pv in $polList) { $cleanPols += ConvertTo-PantheonPolarity $pv }
+        while ($cleanPols.Count -lt $cleanMods.Count) { $cleanPols += '' }
+    }
     $savedAt = Get-PantheonProperty $Value 'savedAt'
-    return [ordered]@{ id = $id; name = $name; kind = $kind; item = $item; mods = @($cleanMods); weapon = $cleanWeapon; frame = $frame; parts = $parts
+    return [ordered]@{ id = $id; name = $name; kind = $kind; item = $item; mods = @($cleanMods); polarities = @($cleanPols); weapon = $cleanWeapon; frame = $frame; parts = $parts
         savedAt = $(if (Test-PantheonNumber $savedAt 0 9999999999999) { [long]$savedAt } else { [long]0 }) }
 }
 
@@ -637,7 +686,13 @@ function Remove-PantheonGearBuild {
 $script:BenchNamePattern = "^[A-Za-z0-9 '&.\-]{0,60}\z"
 $script:PlexusGroups = [ordered]@{ aura = 1; integrated = 8; battle = 3; tactical = 3 }
 
-function Get-PantheonBenchesPath { param($Settings) return (Join-Path $Settings.ConfigRoot 'benches.json') }
+# (2026-12-19, data convergence step 2c) One benches file per account (<config>\accounts\<key>\benches.json, the
+# account chosen in Pantheon; Pantheon.AccountStores.psm1). Saved builds and loadouts stay shared by every account.
+function Get-PantheonBenchesPath {
+    param($Settings, [switch]$Read)
+    if ($Read) { return (Get-PantheonAccountStoreReadPath -Settings $Settings -Name 'benches.json') }
+    return (Get-PantheonAccountStorePath -Settings $Settings -Name 'benches.json')
+}
 
 function ConvertTo-PantheonBench {
     # Checks one bench ('operator', 'railjack' or 'focus') and returns a clean copy, or $null with the reason in
@@ -681,6 +736,9 @@ function ConvertTo-PantheonBench {
         }
         $out['artifactMods'] = @($list)
         $out['focusOff'] = ((Get-PantheonProperty $Value 'focusOff') -eq $true)
+        # (2026-12-19) Whether the four arcanes are counted as if each had just triggered (the tab's "Count the arcanes").
+        $arcOn = Get-PantheonProperty $Value 'arcanesOn'
+        $out['arcanesOn'] = ($arcOn -is [bool] -and $arcOn)
         return $out
     }
     if ($Bench -eq 'railjack') {
@@ -700,6 +758,38 @@ function ConvertTo-PantheonBench {
                 $list += [ordered]@{ id = $mId; rank = [int]$mRank }
             }
             $out[$g] = @($list)
+        }
+        # (2026-12-19) The ship under the Plexus, as picked on the tab ('' = as your ship has it): each part and the
+        # reactor a House and Mk ("Zetki|Mk III"), each gun seat a gun's game id, the Gunnery Intrinsic's rank (0-10 or
+        # none), the enemy shot at (its name) and its level (1-9999 or none). A bench kept before this has none.
+        $shipIn = Get-PantheonProperty $Value 'ship'
+        if ($null -ne $shipIn) {
+            if ($shipIn -isnot [pscustomobject] -and $shipIn -isnot [System.Collections.IDictionary]) { return (& $fail 'The ship must be an object') }
+            $ship = [ordered]@{}
+            foreach ($k in 'shield', 'engines', 'plating', 'reactor') {
+                $s = Get-PantheonProperty $shipIn $k
+                if ($null -eq $s) { $s = '' }
+                if ($s -isnot [string] -or ($s -ne '' -and $s -cnotmatch '^(Zetki|Vidar|Lavan|Sigma)\|Mk (I|II|III)\z')) { return (& $fail 'A part is a House and Mk') }
+                $ship[$k] = $s
+            }
+            foreach ($k in 'pilot', 'ordnance', 'port', 'starboard') {
+                $s = Get-PantheonProperty $shipIn $k
+                if ($null -eq $s) { $s = '' }
+                if ($s -isnot [string] -or ($s -ne '' -and $s -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}\z')) { return (& $fail 'Bad gun id') }
+                $ship[$k] = $s
+            }
+            $gun = Get-PantheonProperty $shipIn 'gunnery'
+            if ($gun -is [string] -and $gun -eq '') { $gun = $null }
+            if ($null -ne $gun -and -not (Test-PantheonNumber $gun 0 10)) { return (& $fail 'The Gunnery rank is 0 to 10') }
+            $ship['gunnery'] = $(if ($null -eq $gun) { $null } else { [int]$gun })
+            $foe = Get-PantheonProperty $shipIn 'enemy'
+            if ($null -eq $foe) { $foe = '' }
+            if ($foe -isnot [string] -or $foe.Length -gt 80 -or $foe -match '[<>\x00-\x1f]') { return (& $fail 'Bad enemy name') }
+            $ship['enemy'] = $foe
+            $lvl = Get-PantheonProperty $shipIn 'level'
+            if ($null -ne $lvl -and -not (Test-PantheonNumber $lvl 1 9999)) { return (& $fail 'The enemy level is 1 to 9999') }
+            $ship['level'] = $(if ($null -eq $lvl) { $null } else { [int]$lvl })
+            $out['ship'] = $ship
         }
         return $out
     }
@@ -740,7 +830,7 @@ function Get-PantheonBenches {
     # Returns @{ operator; railjack }, each $null until it was kept once. A damaged file falls back to its .prev
     # copy, then to nothing.
     param($Settings)
-    $path = Get-PantheonBenchesPath -Settings $Settings
+    $path = Get-PantheonBenchesPath -Settings $Settings -Read
     foreach ($candidate in @($path, ($path + '.prev'))) {
         if (-not (Test-Path -LiteralPath $candidate)) { continue }
         try {
@@ -764,7 +854,8 @@ function Save-PantheonBench {
     $all = Get-PantheonBenches -Settings $Settings
     $all[$Bench] = $clean
     $path = Get-PantheonBenchesPath -Settings $Settings
-    if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
+    $folder = Split-Path $path
+    if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; savedAt = $NowMs; operator = $all.operator; railjack = $all.railjack; focus = $all.focus }) -Depth 10
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)
@@ -1121,7 +1212,7 @@ function Remove-PantheonSample {
     return $true
 }
 
-Export-ModuleMember -Function Get-PantheonBuilds, Save-PantheonBuild, Remove-PantheonBuild, ConvertTo-PantheonBuild,
+Export-ModuleMember -Function Get-PantheonBuilds, Save-PantheonBuild, Remove-PantheonBuild, ConvertTo-PantheonBuild, ConvertTo-PantheonPolarity,
     Get-PantheonFrameBuilds, Save-PantheonFrameBuild, Remove-PantheonFrameBuild, ConvertTo-PantheonFrameBuild,
     Get-PantheonGearBuilds, Save-PantheonGearBuild, Remove-PantheonGearBuild, ConvertTo-PantheonGearBuild,
     Get-PantheonBenches, Save-PantheonBench, ConvertTo-PantheonBench,

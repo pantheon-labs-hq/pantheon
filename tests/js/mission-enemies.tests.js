@@ -60,4 +60,11 @@
       Math.abs(rare.atLeastOne - (1 - Math.pow(0.9999, 1000))) < 1e-9 && Math.abs(common.expected - 0.25) < 1e-9 &&
       r.others.length === 1 && r.others[0].kind === 'DaxHorse' && r.enemies.length === 4 && r.enemies.find(e => e.kind === 'Unknown').how === 'words' && r.enemies.find(e => e.kind === 'Unknown').drops.length === 0;
   });
+  // (Index plan step 8) Mímir's enemy page and Lachesis read one list: the matcher's drop tables, by the enemy's name.
+  T('Enemy drops: an enemy page\'s list is the drop tables\' by name, most likely first, the same Lachesis counts from', () => {
+    const arcus = P.dropsFor(id, 'Test Arcus'), boss = P.dropsFor(id, 'Test Boss'), none = P.dropsFor(id, 'Nobody'), noMatch = P.dropsFor(null, 'Test Arcus');
+    const lachesis = P.expectDrops([{ kind: 'AnarchTestDaxArcherAgent', count: 1 }], id).items.map(i => i.item + '@' + i.chance).join();
+    return arcus.map(d => d.item + '@' + d.chance + '/' + d.table).join() === 'Rare Mod@0.01/mod' && boss.map(d => d.item).join() === 'Boss Essence' && none.length === 0 && noMatch.length === 0 &&
+      lachesis === arcus.map(d => d.item + '@' + d.chance).join();
+  });
 })(window.PantheonTest);

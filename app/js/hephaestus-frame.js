@@ -197,14 +197,18 @@ function frameForgeSnapshot() {
   return { id: frameForge.buildId || 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), name: frameForge.name, notes: String(frameForge.notes || '').slice(0, 2000), frame: frameForge.frameId,
     mods: frameForge.mods, aura: frameForge.aura, exilus: frameForge.exilus, arcanes: frameForge.arcanes, shards: frameForge.shards, helminth: frameForge.helminth,
     invigorations: frameForge.invigorations, polarities: frameForge.polarities, aurab: frameForge.aurab,
-    // Only the configs that hold something are kept.
-    extras: Object.entries(frameForge.extras).filter(([, x]) => x.aura || x.exilus || x.arcane || x.stance || x.mods.some(Boolean) || (x.arcanes || []).some(Boolean) || x.helminth)
+    // Only the configs that hold something are kept: a mod, an arcane, a Helminth ability, or (2026-12-19) a slot
+    // polarity (Forma on an exalted weapon you have not modded yet).
+    extras: Object.entries(frameForge.extras).filter(([, x]) => x.aura || x.exilus || x.arcane || x.stance || x.mods.some(Boolean) || (x.arcanes || []).some(Boolean) || x.helminth
+      || (x.polarities && (((x.polarities.mods || []).some(Boolean)) || x.polarities.aura || x.polarities.exilus || x.polarities.stance)))
       .map(([item, x]) => Object.assign({ item, mods: x.mods, aura: x.aura, exilus: x.exilus, arcane: x.arcane || null, polarities: x.polarities }, x.stance ? { stance: x.stance } : {},
         (x.arcanes || []).some(Boolean) ? { arcanes: [x.arcanes[0] || null, x.arcanes[1] || null] } : {}, x.helminth && x.helminth.ability ? { helminth: x.helminth } : {})).slice(0, 8) };
 }
 function frameForgeOpenSaved(b) {
   const ref = s => (s && typeof s.id === 'string' ? { id: s.id, rank: Number(s.rank) || 0 } : null);
   const eight = a => { const out = (Array.isArray(a) ? a : []).slice(0, 8); while (out.length < 8) out.push(null); return out; };
+  // A carried companion (Brysko's Laika) keeps its ten slots; everything else has eight.
+  const slotsOf = a => { const n = Math.max(8, Math.min(10, Array.isArray(a) ? a.length : 0)), out = (Array.isArray(a) ? a : []).slice(0, n); while (out.length < n) out.push(null); return out; };
   frameForge.frameId = String(b.frame || '');
   frameForgeEmpty();
   Object.assign(frameForge, { buildId: b.id, name: b.name || '', notes: typeof b.notes === 'string' ? b.notes : '', mods: eight(b.mods).map(ref), aura: ref(b.aura), exilus: ref(b.exilus),
@@ -218,9 +222,9 @@ function frameForgeOpenSaved(b) {
   for (const x of Array.isArray(b.extras) ? b.extras : []) {
     if (!x || typeof x.item !== 'string') continue;
     const xp = x.polarities || {};
-    Object.assign(frameForgeExtra(x.item), { mods: eight(x.mods).map(ref), aura: ref(x.aura), exilus: ref(x.exilus), arcane: ref(x.arcane),
+    Object.assign(frameForgeExtra(x.item), { mods: slotsOf(x.mods).map(ref), aura: ref(x.aura), exilus: ref(x.exilus), arcane: ref(x.arcane),
       stance: ref(x.stance), arcanes: [ref((x.arcanes || [])[0]), ref((x.arcanes || [])[1])], helminth: x.helminth && x.helminth.ability ? { ability: String(x.helminth.ability), slot: Number(x.helminth.slot) || 1 } : null,
-      polarities: { mods: eight(xp.mods).map(v => v || ''), aura: xp.aura || '', exilus: xp.exilus || '', stance: xp.stance || '' }, from: 'build' });
+      polarities: { mods: slotsOf(xp.mods).map(v => v || ''), aura: xp.aura || '', exilus: xp.exilus || '', stance: xp.stance || '' }, from: 'build' });
   }
   frameForge.polaritiesFrom = 'build';
 }
@@ -285,6 +289,15 @@ function frameForgeAbilityBuffs(idx, f) {
   const focus = typeof frameFocusWeaponBuffs === 'function' ? frameFocusWeaponBuffs() : [];
   const keyOf = b => b.id || b.ability + '|' + b.kind;
   return frameForgeBuffCache.list.concat(focus).map(b => Object.assign({}, b, { on: !!on[keyOf(b)] }, b.points && points[keyOf(b)] ? { point: points[keyOf(b)] } : {}));
+}
+// (2026-12-19, walkthrough B5) The stance slot of an exalted melee weapon whose stance is built in (Valkyr's Talons):
+// the built-in stance at its rank, on the polarity Forma (or a saved build) gave the slot, else the stance's own. The
+// stance's own polarity used to win over the account's Forma. stance: PantheonCapacity.builtInStance's answer; held:
+// the slot's polarity as the bench holds it ('' for none). -> the slot, or null with no stance.
+function frameBuiltInStanceSlot(stance, held) {
+  if (!stance || !stance.mod) return null;
+  const p = typeof held === 'string' && /^AP_[A-Z]+$/.test(held) && held !== 'AP_UNIVERSAL' ? held : '';
+  return { mod: stance.mod, rank: stance.rank, polarity: p || stance.polarity || '' };
 }
 function frameForgeBuffTicks(idx, f, redraw) {
   const buffs = frameForgeAbilityBuffs(idx, f);
@@ -367,7 +380,10 @@ function frameForgeDraw() {
   if (!f) { wrap.replaceChildren(...parts); return; }
 
   // What the Warframe carries besides itself (its exalted weapons, its other body), each with a config of its own.
-  const carried = PantheonAbilities.associated(wiki.abilities, f, typeof forgeList === 'function' ? forgeList('ExportWeapons') : []);
+  // (2026-12-19) With DE's own list of its exalted items and the companions' export: Brysko's hound Laika and her Stena-Zix.
+  const deFrame = typeof forgeList === 'function' ? forgeList('ExportWarframes').find(z => z && z.uniqueName === f.id) : null;
+  const carried = PantheonAbilities.associated(wiki.abilities, Object.assign({}, f, { exalted: deFrame && Array.isArray(deFrame.exalted) ? deFrame.exalted : [] }),
+    typeof forgeList === 'function' ? forgeList('ExportWeapons').concat(forgeList('ExportSentinels')) : []);
   // A Warframe of two bodies that swap in a mission (Sirius & Orion: the table's `bodies`): the bench shows one of
   // them, the other is further down, and "swap brothers" (left of the aura) changes which is which.
   const tableRow = wiki.abilities.frames[f.name] || {};
@@ -416,7 +432,10 @@ function frameForgeDraw() {
     try {
       const weapons = typeof forgeList === 'function' ? forgeList('ExportWeapons') : [];
       for (const [id, st] of Object.entries(frameForge.extras || {})) {
-        const w = weapons.find(x => x.uniqueName === id);
+        // (2026-12-19) A carried weapon with no entry in DE's export (Temple's Lizzie, Laika's Stena-Zix) is looked at
+        // too, on its own record or the wiki's numbers (carriedWeapon).
+        const de = weapons.find(x => x.uniqueName === id), cx = carried.find(x => x.id === id && x.kind === 'weapon');
+        const w = de && Array.isArray(de.damagePerShot) ? de : cx && PantheonAbilities.carriedWeapon ? (PantheonAbilities.carriedWeapon(wiki.abilities, weapons, cx) || {}).weapon : null;
         if (!w || !Array.isArray(w.damagePerShot)) continue;
         // (the owner, 2026-11-27) An exalted weapon whose ability was subsumed off meets nothing, unless another
         // ability of the kit still summons it (Dante's Final Verse and Noctua).
@@ -796,12 +815,14 @@ function frameForgeDraw() {
     let w = null, list, exList, auraList = [], arcList = [];
     if (body) { const c = framePlannerCandidates(idx, x.name, ownedOnly); list = c.mods.concat(c.exilus); exList = c.exilus; auraList = c.auras; }
     else {
-      const e = (typeof forgeList === 'function' ? forgeList('ExportWeapons') : []).find(z => z.uniqueName === x.id);
+      // (A companion's weapon DE's export leaves out, Laika's Stena-Zix, brings its own record from the wiki.)
+      const e = (typeof forgeList === 'function' ? forgeList('ExportWeapons') : []).find(z => z.uniqueName === x.id) || x.record || null;
       w = Object.assign({}, e || { name: x.name, uniqueName: x.id }, { productCategory: { Primary: 'LongGuns', Secondary: 'Pistols', Melee: 'Melee' }[x.slot] });
       // Plan 23 (s48): its damage as the ability deals it (the wiki's attack at the ability's top rank, times this
       // build's Ability Strength), not the inner number of DE's entry; the planner works on the same record.
       const A = PantheonAbilities, strength = mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.abilityStats ? Number(mainStats.measured.detail.abilityStats.stats.strength) : NaN;
-      const xr = A.exaltedWeapon && e ? A.exaltedWeapon(wiki.abilities, [e], x, { strength: Number.isFinite(strength) && strength > 0 ? strength : 1 }) : null;
+      // (2026-12-19) Also with no entry in DE's export (Temple's Lizzie): the wiki's numbers alone (carriedWeapon).
+      const xr = A.carriedWeapon ? A.carriedWeapon(wiki.abilities, e ? [e] : [], x, { strength: Number.isFinite(strength) && strength > 0 ? strength : 1 }) : null;
       if (xr && xr.weapon.totalDamage > 0) w = xr.weapon;
       const refused = m => !!(A.exaltedRefuses && A.exaltedRefuses(x.name, m));
       list = idx.mods.filter(m => m.type !== 'STANCE' && m.type !== 'AURA' && PantheonWeapon.modFits(m, w) && !refused(m)).map(m => ({ mod: m, rank: ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m) })).filter(c => c.rank != null);
@@ -812,6 +833,14 @@ function frameForgeDraw() {
     if (FRAME_AUTO_POLARITIES.includes(st.from)) {
       const modPols = st.mods.map(s => { const m = s && idx.modById.get(s.id); return m ? (m.polarity || '') : null; });
       const sp = body ? frameSlotPolarities(x.id, mine, modPols) : weaponSlotPolarities(w, modPols);
+      // (2026-12-19) Your Forma on its Exilus and stance slots: the account's exalted item laid out as the weapon it
+      // is (a gun's Exilus at 8; a melee weapon's stance at 8 and Exilus at 9, or its Exilus at 8 with no stance slot).
+      if (!body && sp.from === 'account' && mine && (mine.polarity || []).length) {
+        const lay = C.slotPolarities(mine.polarity, mine.source, { kind: x.slot, stance: x.slot !== 'Melee' || PantheonAbilities.exaltedSlots(x.name).exilus });
+        const shown = p => (p && p !== 'AP_UNIVERSAL' ? p : '');
+        if (lay.exilus !== null) sp.exilus = shown(lay.exilus);
+        if (lay.stance !== null) sp.stance = shown(lay.stance);
+      }
       st.polarities = { mods: pad8(sp.mods), aura: body ? sp.aura || '' : '', exilus: sp.exilus || '', stance: st.polarities.stance || sp.stance || '' };
       st.from = sp.from === 'saved' ? 'saved' : sp.from;
     }
@@ -819,20 +848,25 @@ function frameForgeDraw() {
     const slots = st.mods.map((s, i) => at(s, idx.modById, st.polarities.mods[i]));
     const auraSlot = body ? at(st.aura, idx.auraById, st.polarities.aura) : null, exSlot = at(st.exilus, idx.modById, st.polarities.exilus);
     // An exalted melee weapon's own stance is built in, on a matching polarity: it adds capacity like any stance.
-    const stance = !body && x.slot === 'Melee' ? C.builtInStance(x.name, wiki.stances) : null;
-    // Garuda's Talons have a real stance slot instead (claws stances), picked like any stance.
-    const stanceClass = !body && x.slot === 'Melee' && !stance ? C.exaltedStanceClass(x.name) : null;
+    // (2026-12-19) A beast's claws that are part of the Warframe (Khora's Venari: associated()'s `posture`) have a
+    // posture slot over their eight mods, as on the Companion tab, and no Exilus or arcane slot.
+    const posture = !body && !!x.posture;
+    const stance = !body && x.slot === 'Melee' && !posture ? C.builtInStance(x.name, wiki.stances) : null;
+    // Garuda's Talons have a real stance slot instead (claws stances), picked like any stance; a beast's claws a posture
+    // (DE: a Claws stance of polarity AP_PRECEPT).
+    const stanceClass = posture ? 'Claws' : !body && x.slot === 'Melee' && !stance ? C.exaltedStanceClass(x.name) : null;
+    const stanceFits = m => !!m && m.compatName === stanceClass && (posture ? m.polarity === 'AP_PRECEPT' : m.polarity !== 'AP_PRECEPT');
     const ownStance = stanceClass && st.stance ? idx.stanceById.get(st.stance.id) : null;
-    const stanceSlot = stance ? { mod: stance.mod, rank: stance.rank, polarity: stance.polarity }
+    const stanceSlot = stance ? frameBuiltInStanceSlot(stance, st.polarities.stance)
       : stanceClass ? (ownStance ? { mod: ownStance, rank: st.stance.rank, polarity: st.polarities.stance || '' } : (st.polarities.stance ? { polarity: st.polarities.stance } : null)) : null;
     const capX = C.capacity({ rank: mine ? mine.rank : 30, masteryRank: account && account.summary ? account.summary.mr : 0, doubled: mine ? (mine.features || []).includes('Catalyst/Reactor') : true,
       slots: slots.concat([auraSlot, exSlot, stanceSlot]).filter(s => s && s.mod) });
     const arcItem = !body && st.arcane && idx.arcaneById.get(st.arcane.id);
     // An exalted gun is laid out as a gun (the arcane, and the Exilus slot under it, beside the mods), an exalted melee
     // weapon as a melee weapon with no stance slot.
-    const g = buildGrid({ kind: body ? 'warframe' : x.slot === 'Melee' ? 'melee' : 'gun', noStance: !stance && !stanceClass, stance: stanceSlot, capacity: capX, aura: auraSlot, exilus: exSlot, mods: slots,
+    const g = buildGrid({ kind: body ? 'warframe' : x.slot === 'Melee' ? 'melee' : 'gun', noStance: !stance && !stanceClass, noExilus: posture, stance: stanceSlot, capacity: capX, aura: auraSlot, exilus: posture ? null : exSlot, mods: slots,
       // (Another body has two arcane slots of its own: a brother of Sirius & Orion, and Sevagoth's Shadow; the owner, 2026-11-26.)
-      arcanes: body ? [0, 1].map(i => { const s = (st.arcanes || [])[i], a = s && idx.arcaneById.get(s.id); return a ? { arcane: a, rank: s.rank } : null; }) : [arcItem ? { arcane: arcItem, rank: st.arcane.rank } : null], selected: st.open, width: 130,
+      arcanes: body ? [0, 1].map(i => { const s = (st.arcanes || [])[i], a = s && idx.arcaneById.get(s.id); return a ? { arcane: a, rank: s.rank } : null; }) : posture ? [] : [arcItem ? { arcane: arcItem, rank: st.arcane.rank } : null], selected: st.open, width: 130,
       // Another body has the Warframe's own Archon shards (the brothers, and Sevagoth's Shadow: the owner, 2026-11-26): it shows the same five.
       shards: body ? frameForge.shards : [], shardsHead: body ? 'Archon shards (shared with ' + (bodies ? shownName : f.name) + ')' : null,
       onSlot: key => { if (key === 'stance' && !stanceClass) return; if (/^shard/.test(key)) { for (const o of Object.values(frameForge.extras)) o.open = null; frameForge.open = key; redraw(); return; } frameForge.open = null; for (const o of Object.values(frameForge.extras)) o.open = null; st.open = key; redraw(); },
@@ -840,7 +874,7 @@ function frameForgeDraw() {
     // Its numbers, left of its mods as on the bench above: a body's like a Warframe's (with the pair's arcanes, shards
     // and invigorations), an exalted weapon's like a weapon's (with the Warframe's arcanes and aura that buff it and
     // the shards that act on it; Ability Strength is not in them).
-    let stats = null;
+    let stats = null, extraTicks = null;
     if (body) {
       const fr = x.stateId ? { name: x.name, id: x.id, base: f.base } : bodyFrameOf(x);
       if (fr) {
@@ -864,15 +898,16 @@ function frameForgeDraw() {
       stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString('en') + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
         : ' The weapon\'s own numbers with these mods, as an upgrade screen lists them: ' + f.name + '\'s Ability Strength is not in them.') + ' "All on" also counts ' + f.name + '\'s arcanes and aura that buff it.'
         + (stance ? ' Its stance, ' + stance.name + ', is built in and adds ' + stance.capacity + ' capacity.' : '')]);
-      const ticks = frameForgeBuffTicks(idx, f, redraw);
-      if (ticks) stats = el('div', {}, stats, ticks);
+      // (2026-12-19, walkthrough B4) The ticks are a row of their own under the numbers and the slots: in the numbers'
+      // column a long tick ran on under the taller melee grid's slots 5 to 8 (Stena-Zix, Venari's claws).
+      extraTicks = frameForgeBuffTicks(idx, f, redraw);
     }
     if (!Array.isArray(st.arcanes)) st.arcanes = [null, null];
     const mineIds = new Set([st.aura, st.exilus, st.arcane].concat(st.mods, body ? st.arcanes : []).filter(Boolean).map(s => s.id));
     const touched = () => { st.from = 'changed'; };
     const eds = { exilus: () => modEditor(x.name + ': Exilus', exList, () => st.exilus, v => { st.exilus = v; }, idx.modById, { get: () => st.polarities.exilus, set: v => { st.polarities.exilus = v; }, touched }, mineIds) };
     if (!body) eds.arcane0 = () => modEditor(x.name + ': arcane', arcList, () => st.arcane, v => { st.arcane = v; }, idx.arcaneById, null, mineIds);
-    if (stanceClass) eds.stance = () => modEditor(x.name + ': stance', idx.stances.filter(m => m.compatName === stanceClass && m.polarity !== 'AP_PRECEPT').map(m => ({ mod: m, rank: ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m) })).filter(c => c.rank != null),
+    if (stanceClass) eds.stance = () => modEditor(x.name + ': stance', idx.stances.filter(stanceFits).map(m => ({ mod: m, rank: ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m) })).filter(c => c.rank != null),
       () => st.stance, v => { st.stance = v; }, idx.stanceById, { get: () => st.polarities.stance || '', set: v => { st.polarities.stance = v; }, touched }, mineIds);
     if (body) for (let i = 0; i < 2; i++) eds['arcane' + i] = () => modEditor(x.name + ': arcane ' + (i + 1), cand.arcanes, () => st.arcanes[i], v => { st.arcanes[i] = v; }, idx.arcaneById, null, mineIds);
     if (body) eds.aura = () => modEditor(x.name + ': aura', auraList, () => st.aura, v => { st.aura = v; }, idx.auraById, { get: () => st.polarities.aura, set: v => { st.polarities.aura = v; }, touched }, mineIds);
@@ -891,7 +926,8 @@ function frameForgeDraw() {
       // Arcanes are told by their path wherever they sit: the first that fits the weapon.
       st.arcane = body ? null : ref((cfg.arcanes || []).find(a => { const d = idx.arcaneById.get(a.type); return d && PantheonWeapon.arcaneFits(d, w); }), idx.arcaneById);
       // A real stance slot's stance is told by being a stance.
-      if (stanceClass) st.stance = ref([cfg.stance].concat(rest).filter(Boolean).find(s => idx.stanceById.get(s.type)), idx.stanceById);
+      // (A beast's claws keep their posture past the eight mods: Venari's claws at file place 8.)
+      if (stanceClass) st.stance = ref([cfg.stance].concat(rest).filter(Boolean).find(s => stanceFits(idx.stanceById.get(s.type))), idx.stanceById);
       if (body) {
         const arcs = (cfg.arcanes || []).map(a => ref(a, idx.arcaneById)).filter(Boolean);
         st.arcanes = [arcs[0] || null, arcs[1] || null];
@@ -905,7 +941,7 @@ function frameForgeDraw() {
     } }, (cfg.name || 'Config ' + CONFIG_LETTERS[cfg.config]).toUpperCase()))) : null;
     return el('div', { class: 'bench extra-build' },
       el('div', { class: 'bench-title extra-head' }, itemPicture(x.id, 'm', x.name), el('span', { class: 'bench-name' }, x.name.toUpperCase(), el('span', { class: 'bench-rank-tag' }, '[' + (mine ? mine.rank : 30) + ']')),
-        el('span', { class: 'dim' }, body ? (bodies ? 'The other brother of ' + f.name : 'Another body of ' + f.name) : 'Exalted weapon' + (x.from ? ' · from ' + x.from : '')),
+        el('span', { class: 'dim' }, body ? (bodies ? 'The other brother of ' + f.name : 'Another body of ' + f.name) : x.of ? x.of + '\'s weapon' : 'Exalted weapon' + (x.from ? ' · from ' + x.from : '')),
         mine ? fittingsStrip(mine, body ? 'warframe' : x.slot.toLowerCase()) : null),
       el('div', { class: 'bench-body' }, stats, el('div', { class: 'bench-center' }, tabs, g, body && bodies ? (() => {
         // This brother's own Helminth ability (each brother has his own).
@@ -926,13 +962,64 @@ function frameForgeDraw() {
           el('div', { class: 'bg-more-title' }, 'Archon shards from ' + f.name),
           mineShards.length ? el('div', { class: 'extra-shard-list' }, ...mineShards.map(sh => el('span', { class: 'extra-shard' }, shardPicture(sh, 's'), el('span', {}, wordsOf(sh)))))
             : el('span', { class: 'dim' }, 'None of ' + f.name + '\'s shards acts on this weapon.'));
-      })())));
+      })())), extraTicks ? el('div', { class: 'extra-buffs' }, extraTicks) : null);
+  };
+  // (2026-12-19) A companion that is part of the Warframe (Brysko's hound Laika, Khora's Venari): ten slots of companion
+  // mods (the ones a Hound or a Kavat takes), its numbers from DE's entry with these mods, and your configs of it as tabs.
+  const drawCompanionExtra = x => {
+    const st = frameForgeExtra(x.id), CP = PantheonCompanion;
+    while (st.mods.length < 10) st.mods.push(null);
+    while (st.polarities.mods.length < 10) st.polarities.mods.push('');
+    // (2026-12-19, later) A Hound as the bench's MOAs and Hounds are kept; a beast (Khora's Venari) as DE's own record,
+    // which PantheonCompanion knows by its `venari` mark: companion, beast and Kavat mods, ten slots.
+    const c = x.robot ? { name: x.name, uniqueName: x.id, productCategory: 'MoaPets', robot: x.robot, health: x.health, shield: x.shield, armor: x.armor }
+      : { name: x.name, uniqueName: x.id, productCategory: 'SpecialItems', venari: !!x.venari, health: x.health, shield: x.shield, armor: x.armor };
+    const mine = (account && account.arsenal.find(a => a.type === x.id)) || null;
+    const list = idx.mods.filter(m => CP.modFits(m, c)).map(m => ({ mod: m, rank: ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m) })).filter(z => z.rank != null);
+    const at = (z, pol) => { const m = z && idx.modById.get(z.id); return m ? { mod: m, rank: z.rank, polarity: pol || '', lacking: lack(m.uniqueName, z.rank) } : (pol ? { polarity: pol } : null); };
+    // (2026-12-19) Your Forma on its slots, from the account (its ten mod slots in reverse, as a companion's), until you
+    // set a slot's polarity yourself; the wiki lists no polarities of its own for it.
+    if (FRAME_AUTO_POLARITIES.includes(st.from)) {
+      const sp = mine && (mine.polarity || []).length ? C.slotPolarities(mine.polarity, mine.source, 'companion') : null;
+      st.polarities.mods = Array.from({ length: 10 }, (_, i) => { const p = sp ? sp.mods[i] : null; return p && p !== 'AP_UNIVERSAL' ? p : ''; });
+      st.from = sp ? 'account' : 'none';
+    }
+    const slots = st.mods.map((z, i) => at(z, st.polarities.mods[i]));
+    // Its capacity as the Companion tab counts a companion's: rank 30, doubled by its Orokin Reactor (yours: only when it
+    // has one), against these slots' polarities.
+    const capX = C.capacity({ rank: 30, masteryRank: 0, doubled: mine ? (mine.features || []).includes('Catalyst/Reactor') : true, slots: slots.filter(z => z && z.mod) });
+    const g = buildGrid({ kind: 'plain', mods: slots, arcanes: [], selected: st.open, width: 104, capacity: capX,
+      onSlot: key => { frameForge.open = null; for (const o of Object.values(frameForge.extras)) o.open = null; st.open = key; redraw(); },
+      onPolarity: (key, pol) => { const n = /^mod(\d+)$/.exec(key); if (n) { st.polarities.mods[Number(n[1])] = pol; st.from = 'changed'; redraw(); } } });
+    const mineIds = new Set(st.mods.filter(Boolean).map(z => z.id));
+    const eds = {};
+    for (let i = 0; i < 10; i++) eds['mod' + i] = () => modEditor(x.name + ': slot ' + (i + 1), list, () => st.mods[i], v => { st.mods[i] = v; }, idx.modById, { get: () => st.polarities.mods[i], set: v => { st.polarities.mods[i] = v; }, touched: () => { st.from = 'changed'; } }, mineIds);
+    if (!eds[st.open]) st.open = null;
+    if (st.open && !overlay) overlay = { title: B.slotLabel(st.open) + ' · ' + x.name, card: g.openCard(st.open, 190), pickers: eds[st.open](), closed: () => { st.open = null; redraw(); } };
+    const ev = CP.evaluate(c, st.mods.map(z => { const m = z && idx.modById.get(z.id); return m ? { mod: m, rank: z.rank } : null; }), null);
+    const stats = el('div', { class: 'bench-stats' }, el('table', { class: 'bench-table' }, el('tbody', {},
+      ...Object.values(ev.stats).map(v => el('tr', {}, el('td', {}, v.label), el('td', {}, Math.round(v.value).toLocaleString()))))),
+      el('p', { class: 'dim bench-note' }, 'Its own numbers from the game data with these mods' + (ev.needsFrame ? ', without what it takes from ' + f.name : '') + '.'));
+    const cfgs = (mine && mine.builds) || [];
+    const tabs = cfgs.length ? el('div', { class: 'bench-tabs', role: 'group', 'aria-label': 'Your configs of ' + x.name }, ...cfgs.map(cfg => el('button', { class: 'bench-tab', type: 'button', 'aria-pressed': String(st.config === cfg.config), onclick: () => {
+      const ref = z => { const m = z && idx.modById.get(z.type); return m && CP.modFits(m, c) ? { id: m.uniqueName, rank: Math.min(Number(z.rank) || 0, B.maxRank(m)) } : null; };
+      // A companion's ten slots, in the game's order: the account reads all ten in reverse of the file, as a
+      // companion's (account.js `equipped`); anything past them is kept in `extra`.
+      const all = (cfg.mods || []).slice(0, 10).concat(new Array(Math.max(0, 10 - (cfg.mods || []).length)).fill(null), cfg.extra || []);
+      st.mods = Array.from({ length: 10 }, (_, i) => ref(all[i]));
+      st.config = cfg.config; st.from = 'none';
+      redraw();
+    } }, (cfg.name || 'Config ' + CONFIG_LETTERS[cfg.config]).toUpperCase()))) : null;
+    return el('div', { class: 'bench extra-build' },
+      el('div', { class: 'bench-title extra-head' }, itemPicture(x.id, 'm', x.name), el('span', { class: 'bench-name' }, x.name.toUpperCase(), el('span', { class: 'bench-rank-tag' }, '[' + (mine ? mine.rank : 30) + ']')),
+        el('span', { class: 'dim' }, 'Companion of ' + f.name)),
+      el('div', { class: 'bench-body' }, stats, el('div', { class: 'bench-center' }, tabs, g)));
   };
   if (carried.length) parts.push(el('section', { class: 'section' }, el('h2', {}, 'Exalted weapons and other bodies'),
     el('p', { class: 'dim' }, f.name + ' carries ' + (carried.length === 1 ? 'one thing' : carried.length + ' things') + ' with a mod config of its own. They are saved with this build. '
       + (carried.some(x => x.kind === 'body') && /&/.test(f.name) ? 'The build above is the first body\'s. ' : '')
       + 'Each shows its own numbers beside its mods; they are not counted in "What it does" yet.'),
-    ...carried.map(x => drawExtra(swapped && x === otherBody ? Object.assign({}, x, { name: bodies[0], id: f.id, stateId: x.id }) : x))));
+    ...carried.map(x => x.kind === 'companion' ? drawCompanionExtra(x) : drawExtra(swapped && x === otherBody ? Object.assign({}, x, { name: bodies[0], id: f.id, stateId: x.id }) : x))));
 
   // ---- What the build does ----
   const build = engineBuild;

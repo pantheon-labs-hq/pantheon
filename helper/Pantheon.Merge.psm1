@@ -1,7 +1,8 @@
 # Pantheon account merge (Mimir of the sources): composes one account picture from every source Pantheon
 # has for an account, choosing each value on its own. Windows PowerShell 5.1.
 #
-# The rule (plan docs/planning/17-account-sources.md section 3): for each value, the newest reading wins,
+# The rule (plan docs/planning/17-account-sources.md section 3): for each value, the newest reading wins (newest by
+# when the data was made: an inventory copy's sourceTime, the DE profile's fetchedAt; never when it was imported),
 # and when two readings are equally new the one from the shorter chain of custody wins. So a fresh reading
 # from a short chain (a screen read, the DE public profile) beats a stale one from a long chain (an old
 # AlecaFrame file), but a newer long-chain reading is never thrown away for an older short-chain one.
@@ -12,7 +13,7 @@
 #
 # Reads (never writes): accounts/<key>/meta.json and summary.json (the inventory snapshot's mastery rank,
 # mastered-item count and time) and accounts/<key>/source-de-profile.json (the DE public profile).
-# Values with two sources today: mastery rank and mastered-item count. More sources slot in here later.
+# Values with two sources today: mastery rank and mastered-item count (mastered as Lugh counts it, Pantheon.Mastery.psm1). More sources slot in here later.
 # Also reads the EE.log sessions (S3) for the account: whether the game has pulled a newer inventory than the
 # snapshot (freshness) and platinum moved by trades finished after the snapshot.
 #
@@ -21,6 +22,7 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -Force   # S3 sessions: freshness, trade deltas
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Mastery.psm1') -Force   # (step 1b) what "mastered" means, as Lugh counts it
 
 $script:ChainLength = @{ screen = 0; manual = 0; eelog = 1; 'de-profile' = 1; json = 2; aleca = 3 }
 
@@ -28,6 +30,16 @@ function Get-PantheonSourceChain {
     param([string]$Source)
     if ($Source -and $script:ChainLength.ContainsKey($Source)) { return $script:ChainLength[$Source] }
     return 9
+}
+
+function Get-PantheonMetaSourceTime {
+    # When an account copy's data was made (unix ms): meta.sourceTime when kept, else meta.importedAt, else 0. The one
+    # place the merge reads a copy's time, so every value it chooses compares the same kind of time.
+    param($Meta)
+    if (-not $Meta) { return [long]0 }
+    if ($null -ne $Meta.PSObject.Properties['sourceTime'] -and $Meta.sourceTime -and [long]$Meta.sourceTime -gt 0) { return [long]$Meta.sourceTime }
+    if ($null -ne $Meta.PSObject.Properties['importedAt'] -and $Meta.importedAt) { return [long]$Meta.importedAt }
+    return [long]0
 }
 
 function Resolve-PantheonMergeField {
@@ -50,6 +62,22 @@ function Resolve-PantheonMergeField {
     }
 }
 
+function Get-PantheonInventoryMasteredCount {
+    # (step 1b) How many things an inventory copy has mastered: its XPInfo, each raised to the XP its own gear item
+    # holds when that is higher (as PantheonAccount's arsenal does), counted by the one rule. $null when unreadable.
+    param($Settings, [string]$Path)
+    try { $inv = (New-PantheonSerializer).DeserializeObject([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)) } catch { return $null }
+    if (-not ($inv -is [System.Collections.IDictionary]) -or -not $inv.ContainsKey('XPInfo')) { return $null }
+    $xp = @{}
+    foreach ($x in @($inv['XPInfo'])) { if ($x -is [System.Collections.IDictionary] -and $x.ContainsKey('ItemType')) { $k = [string]$x['ItemType']; $v = $(if ($x.ContainsKey('XP')) { [double]$x['XP'] } else { 0 }); if (-not $xp.ContainsKey($k) -or $v -gt $xp[$k]) { $xp[$k] = $v } } }
+    foreach ($list in 'Suits', 'LongGuns', 'Pistols', 'Melee', 'SpaceSuits', 'SpaceGuns', 'SpaceMelee', 'MechSuits', 'Sentinels', 'SentinelWeapons', 'KubrowPets', 'MoaPets', 'OperatorAmps') {
+        if (-not $inv.ContainsKey($list)) { continue }
+        foreach ($it in @($inv[$list])) { if ($it -is [System.Collections.IDictionary] -and $it.ContainsKey('ItemType') -and $it.ContainsKey('XP')) { $k = [string]$it['ItemType']; if ($xp.ContainsKey($k) -and [double]$it['XP'] -gt $xp[$k]) { $xp[$k] = [double]$it['XP'] } } }
+    }
+    $readings = @(foreach ($k in $xp.Keys) { [pscustomobject]@{ id = $k; xp = $xp[$k] } })
+    return (Get-PantheonMasteredCount -Rule (Get-PantheonMasteryRule -Settings $Settings) -Readings $readings)
+}
+
 function Get-PantheonAccountBaseline {
     # Composes the cross-source baseline for one account. Returns $null for a bad key or an unknown account.
     param($Settings, [string]$Key)
@@ -69,15 +97,21 @@ function Get-PantheonAccountBaseline {
 
     if ($meta) {
         $metaSource = $(if ($null -ne $meta.PSObject.Properties['source'] -and $meta.source) { [string]$meta.source } else { 'json' })
-        $metaAt = $(if ($null -ne $meta.PSObject.Properties['importedAt'] -and $meta.importedAt) { [long]$meta.importedAt } else { 0 })
+        # (2026-12-19, step 1a) A reading counts from when its data was made (sourceTime: the game's sync time or the
+        # file's time), not from when Pantheon imported it: an old AlecaFrame file imported today must not beat a newer
+        # reading of DE's profile. A meta from before sourceTime was kept (or a pasted import then, 0) uses importedAt.
+        $metaAt = Get-PantheonMetaSourceTime -Meta $meta
         $provides = New-Object System.Collections.ArrayList
         if ($hasInventory) { [void]$provides.Add('inventory') }
         if (($null -ne $meta.PSObject.Properties['mr']) -and ($null -ne $meta.mr)) {
             [void]$mrCandidates.Add([pscustomobject]@{ value = [int]$meta.mr; source = $metaSource; at = $metaAt })
             [void]$provides.Add('masteryRank')
         }
-        if ($hasInventory -and $summary -and ($null -ne $summary.PSObject.Properties['count:mastered'])) {
-            [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$summary.'count:mastered'; source = $metaSource; at = $metaAt })
+        # (2026-12-19, step 1b) Mastered as Lugh counts it (Pantheon.Mastery.psm1): XP at the rank that gives full
+        # mastery. Before, this was summary.json's count:mastered, every thing that ever gained XP ("Items levelled").
+        $invMastered = $(if ($hasInventory) { Get-PantheonInventoryMasteredCount -Settings $Settings -Path (Join-Path $dir 'inventory.json') } else { $null })
+        if ($null -ne $invMastered) {
+            [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]$invMastered; source = $metaSource; at = $metaAt })
             [void]$provides.Add('masteredCount')
         }
         if ($provides.Count -gt 0) { [void]$sources.Add([ordered]@{ source = $metaSource; at = $metaAt; chain = (Get-PantheonSourceChain $metaSource); provides = @($provides) }) }
@@ -97,7 +131,9 @@ function Get-PantheonAccountBaseline {
             [void]$provides.Add('equippedLoadout')
         }
         if ($null -ne $profile.PSObject.Properties['mastered'] -and $null -ne $profile.mastered) {
-            [void]$masteredCandidates.Add([pscustomobject]@{ value = [long]@($profile.mastered).Count; source = 'de-profile'; at = $pAt })
+            # (step 1b) DE's list is every thing with XP; counted by the same rule as the inventory's.
+            $pReadings = @(foreach ($x in @($profile.mastered)) { if ($x -and $null -ne $x.PSObject.Properties['item']) { [pscustomobject]@{ id = [string]$x.item; xp = $(if ($null -ne $x.PSObject.Properties['xp']) { [double]$x.xp } else { 0 }) } } })
+            [void]$masteredCandidates.Add([pscustomobject]@{ value = [long](Get-PantheonMasteredCount -Rule (Get-PantheonMasteryRule -Settings $Settings) -Readings $pReadings); source = 'de-profile'; at = $pAt })
             [void]$provides.Add('masteredCount')
         }
         if ($null -ne $profile.PSObject.Properties['stats'] -and $profile.stats) {
@@ -112,7 +148,7 @@ function Get-PantheonAccountBaseline {
     # from trades is the only count it can move).
     $inventoryAt = [long]0
     if ($meta -and $hasInventory) {
-        $inventoryAt = $(if (($null -ne $meta.PSObject.Properties['sourceTime']) -and [long]$meta.sourceTime -gt 0) { [long]$meta.sourceTime } else { $metaAt })
+        $inventoryAt = $metaAt
     }
     $platCandidates = New-Object System.Collections.ArrayList
     $invPlat = $null
@@ -245,7 +281,7 @@ function Get-PantheonAccountBaselineStamp {
     if ($Key -notmatch '^[0-9a-f]{64}$') { return '' }
     $dir = Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key
     $parts = @(foreach ($n in 'meta.json', 'summary.json', 'source-de-profile.json', 'inventory.json') { Get-PantheonFileStamp -Path (Join-Path $dir $n) })
-    return ($parts -join '|') + '|' + (Get-PantheonEeSessionsStamp -Settings $Settings -Key $Key)
+    return ($parts -join '|') + '|' + (Get-PantheonEeSessionsStamp -Settings $Settings -Key $Key) + '|' + (Get-PantheonMasteryRuleStamp -Settings $Settings)
 }
 
-Export-ModuleMember -Function Get-PantheonAccountBaseline, Get-PantheonAccountBaselineStamp, Resolve-PantheonMergeField, Get-PantheonSourceChain
+Export-ModuleMember -Function Get-PantheonInventoryMasteredCount, Get-PantheonMetaSourceTime, Get-PantheonAccountBaseline, Get-PantheonAccountBaselineStamp, Resolve-PantheonMergeField, Get-PantheonSourceChain

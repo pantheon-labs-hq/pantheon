@@ -12,7 +12,7 @@
 
 (function (global) {
   const DAY = 86400000;
-  const plainId = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/');
+  const plainId = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
 
   // ---------- Costs ----------
   // planResult: PantheonGoals.plan's result. Returns { rows: [per goal that is not finished], totals }.

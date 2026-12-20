@@ -1,12 +1,13 @@
-// The daily check against DE's public profile, on the page (plan 52). Asked: "run a daily check against what DE's
+// The check against DE's public profile, on the page (plan 52). Asked: "run a daily check against what DE's
 // player profile looks like against what Pantheon has so we can correct any discrepancies, fill any gaps, and
 // improve Pantheon's accuracy", then "On by default. Filled from DE's data, opt-out."
-// The helper reads the profile once a local day (Update-PantheonDeWatch); when the account is loaded, this compares
+// The helper reads the profile every two hours after the game was played on this PC, or at the interval the player
+// chose (2026-12-19; once a local day before) (Update-PantheonDeWatch); when the account is loaded, this compares
 // it with the inventory (engine/de-check.js), lays DE's values over it unless that is switched off, and sends the
 // report to the helper once for each reading. Hermes's "Your data" tab shows the report; Settings has both switches.
 // (2026-12-18, asked: "Correct these issues") Differences an older reading of DE's explains (standing, the Warframe
 // equipped) are their own closed group, "Older in DE's reading", not disagreements; a reading more than 2 days old is
-// said plainly, with why the helper's own daily read did not happen when it knows (the "watch" of /api/account/de-check).
+// said plainly, with why the helper's own read did not happen when it knows (the "watch" of /api/account/de-check).
 'use strict';
 
 // ranAt: when this page last ran the check (the account line goes by it, not by when DE's profile was read).
@@ -98,12 +99,12 @@ function deCheckBox() {
   const r = deCheckState.report, kinds = { disagree: 'Disagreements', gap: 'Filled gaps', behind: 'Behind DE', older: 'Older in DE\'s reading' }, order = ['disagree', 'gap', 'behind', 'older'];
   const parts = [el('h2', {}, 'Checked against DE\'s profile')];
   if (userSettings.deCheck === 'off') return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Off (Settings, Data and sites).'));
-  if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn), and the check runs once a day after that.'));
+  if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn); after that the check runs every ' + deCheckHours() + ' after you\'ve played.'));
   // (Bug hunt 3, BH3-060) The same moment, or a copy with no time, is said as such, not as "older".
   const age = { newer: ', newer than Pantheon\'s copy. ', older: ', older than Pantheon\'s copy. ', same: ', at the same moment as Pantheon\'s copy. ', unknown: '; when Pantheon\'s copy was read is not known. ' }[r.when || (r.newer ? 'newer' : 'older')];
   parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + age +
     (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + (deCheckState.filled === 1 ? '' : 's') + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
-  const stale = PantheonDeCheck.stale ? PantheonDeCheck.stale(r.at, Date.now(), deCheckState.watch) : null;
+  const stale = PantheonDeCheck.stale ? PantheonDeCheck.stale(r.at, Date.now(), deCheckState.watch, deCheckHours()) : null;
   if (stale) parts.push(el('p', { class: 'de-check-stale' }, stale));
   parts.push(el('div', { class: 'de-check-counts' }, ...order.map(k => el('span', { class: 'chip ' + (k === 'disagree' && r.counts[k] ? 'chip-warn' : '') }, kinds[k] + ': ' + (r.counts[k] || 0)))));
   for (const k of order) {
@@ -118,6 +119,12 @@ function deCheckBox() {
   }
   if (!r.lines.length) parts.push(el('p', {}, 'Pantheon and DE\'s profile agree on everything compared.'));
   return el('section', { class: 'section de-check' }, ...parts);
+}
+
+// The profile read interval as words: "two hours", "1.5 hours".
+function deCheckHours() {
+  const h = (Number(userSettings.deCheckMinutes) || 120) / 60;
+  return h === 2 ? 'two hours' : h === 1 ? 'hour' : (Math.round(h * 100) / 100) + ' hours';
 }
 
 function deCheckValue(v) { return v == null ? '-' : typeof v === 'number' ? v.toLocaleString() : String(v); }

@@ -1,5 +1,70 @@
 # Version history
 
+## 0.1.88
+**In short**
+- Iris shows your Warframe sites inside Pantheon, with Pop out for a window of their own
+- Iris blocks ads and trackers; a shield counts them and can allow ads on a site you choose
+- Khora's Venari and Brysko's hound Laika are on their Warframe screens, with their mods and Forma
+- Railjack starts from your own Plexus, and saved builds and companions keep more of your setup
+- Two accounts on one PC each keep their own goals, trails, relic reads and page settings
+- "Mastered" means the same on every page, and your Mastery Rank comes from the newest reading
+- Item pages and search are clearer: one card per thing, Vaulted and Varzia marked, no false "Doesn't drop"
+- DE's public profile is read every two hours after you play, instead of once a day
+- Pantheon uses almost no CPU while you're in the game: its background effects pause when it isn't in front
+
+**All changes**
+- Pantheon's theme effects (Dune's sun, the drifting motes and the rest) pause while another program is in front or covers Pantheon, now on by default (Settings > Look > Performance; a choice you saved is kept): Pantheon's page then uses about no CPU instead of about a fifth of a core, and the friend-link and forum-check checks wait until you are back
+- Iris pauses its pages a few seconds after another program covers Pantheon or its pop-out window (not only when minimised), shows a still picture in their place, and brings the live page back as soon as you return; a page brought back from its own window no longer stays empty, and the shield's hover says that Windows' tracking prevention blocks more than it counts
+- Iris shows your Warframe sites inside its own window in Pantheon, with its own tabs, Back, Forward, Reload, Home and the address; Pop out moves the tabs to a window of their own and Bring it back returns them; Settings > Data and sites > Site browser chooses which
+- A Prime part or Prime gear no relic in the drop tables gives any more reads "Vaulted"; while Varzia sells its relics (Prime Resurgence) it reads "Vaulted · at Varzia now", or "until" the day her rotation ends when that is known.
+- When Pantheon's helper isn't answering, pages wait instead of asking again and again: Heimdall says live data is paused and tries again after 5 s, 15 s, then every minute (back to every second at the first answer); Mímir's search and Settings' shortcuts say they couldn't read it, with a Try again button, and wait 15 s before asking by themselves.
+- An item's page never says "Doesn't drop" while the drop tables are still being read: it says it is reading them, or that they couldn't be read with a Try again button; a part of the page that can't be worked out says so in its place and the rest stands; a thing Pantheon doesn't know shows as "Unknown item", on its page and on its card
+- One broken entry in the game data no longer loses all of it: the entry is left out and counted, and every other page keeps working; when the shop table can't be read, Ebisu says so with a Try again button and tries again by itself after a minute (three times), instead of asking on every redraw
+- A game thing is the same thing on every page: one rule for its id (with or without the shop part), one for comparing names (accents count as their plain letters, so "Mímir" finds "Mimir"), one for what a Prime or Vandal is of, and a thing Pantheon doesn't know shows as "Unknown item", never a raw path; the names DE's export leaves out, the things it does not list (Peely Pix, old precepts) and the log's names for a few enemies are in one list with their sources (app/data/aliases.json), read before the game data is put together, and a mod knows the one frame or weapon it is an augment for
+- One set of kinds for game things, the game's Codex order (Equipment, Mods, Arcanes, Void Relics, Resources, Enemies, Quests, Places, Cosmetics and other): Mímir's search tabs use it, with narrower kinds under Equipment and Resources and the game's mod tabs under Mods; a blueprint is listed with what it builds; Mitra lists a friend's arsenal in that order
+- A game thing's name opens its page in Mímir from Ganesha's and Seshat's tables, the Foundry's cards and a relic's rewards; Ebisu's wares keep their wiki link and have a Page button beside it
+- One card for a game thing in every list: its picture, name, kind, its state for you (Owned, Mastered, Blueprint, Vaulted and the rest, each worded once) and one fact; a click opens its page. Mímir's search results use it, and Mitra shows a friend's arsenal as these cards
+- DE's public profile is read every two hours after you've played on this PC instead of once a day; Settings > Data and sites sets the interval (1.5 hours at the shortest), and the day's report is updated with each read
+- Iris blocks ads and trackers: EasyList, EasyPrivacy and uBlock Origin's fixes (downloaded at most once a day) and a small built-in list, checked on every request, ad frames and pop-ups stopped, leftover ad boxes hidden, strict tracking prevention, third-party cookies blocked and no autoplay; a shield in its bar counts what was blocked and allows ads on a site you choose, and Settings > Data and sites > Site browser has the switches
+- Iris no longer stops Pantheon with an error box when a page's process fails, pauses a page shortly after you switch to another program (no more CPU spent on a hidden site), and keeps the chosen tab, Back and Forward and all tabs when pages move to their own window and back; "Address copied." goes when you press Home
+- Brysko on his Warframe screen: his abilities and passive from the wiki, his Corecracker, and his hound Laika with her Stena-Zix, each with its own mods and your configs; Laika shows her ten mods in the game's order, your Forma on her slots, a capacity bar and her rank as a companion's
+- Khora's Venari (Venari Prime for Khora Prime) on her Warframe screen: Venari with her ten companion, beast and Kavat mods, and her claws with their eight mods and a posture, each with your configs and Forma
+- Railjack: the tab starts from your own Plexus, its mods count in your ship's numbers, and the ship you pick under the Plexus is remembered
+- Iris opens again when Pantheon's own window was opened first
+- Saved builds keep more: a weapon build keeps Jade's second aura and the Incarnon, Warframe and Archon shard switches; a companion's weapon build keeps its notes, riven, polarities, Exilus and arcane; companion, Archwing and Necramech builds keep their slot polarities; a Warframe build keeps all ten of a companion's polarities and the Forma of an exalted weapon you have not modded; a build with a Puncture or Slash Valence bonus (which the game never gives) saves without it, and Overframe links agree
+- Companion tab: your MOAs and Hounds open as yours, with their configs and built parts; Predasites and Vulpaphylas keep their own precepts and their kind's mods, with Swipe or Mecha Overdrive on their claws; Warrior, Striker and Scan Aquatic Lifeforms are named and fit their Sentinels; Archwing augments fit their Archwing (Odonata Prime takes Energy Field); companion, Archwing and Necramech Forma is shown, saved and counted in capacity
+- Loadout tab: the card names a Warframe's second body and exalted items; the satisfies check counts exalted weapons; saving a loadout from an Overframe link says its mods are not kept and offers to save the slot builds; "Display last used equipment" fills the Arch-gun, and an Arch-gun's config fills both arcane slots
+- Warframe tab: Forma on an exalted weapon's Exilus and stance slots shows; Temple's Lizzie shows her damage; Whipclaw, Shattered Lash, Landslide Fists and Shadow Clones take Galvanized Steel, Melee Elementalist and Focus Energy; Stena-Zix, Sevagoth's Shadow, Predasites and Vulpaphylas show their game names; a Necramech's twelve mods are read in the game's order
+- Weapon tab: Garuda Talons are among the exalted weapons, the Mausolon is listed once, Vinquibus's melee half has its own entry, the stance picker lists the stances of the weapon's class, Noctua takes the Tome mods, Shadow Clones the dagger mods and the Deconstructors the Thrown Melee mods, and an exalted weapon's Exilus and stance Forma show
+- The weapon tables read again from the wiki: Rain & Shine, Dabormu, Vondar, the Mandonel and the Deconstructors have their rows, and Wyrm and Wyrm Prime each their own
+- Operator tab: it starts from the Amp your Operator carries, your Mote Amp opens there (and is called the Mote Amp, not "Mote Brace"), and "Count the arcanes" is remembered
+- Your Mastery Rank and mastered count are taken from the newest reading by when the game made it, so an old AlecaFrame file read today no longer beats a newer reading of DE's profile
+- Mastered means one thing everywhere: at the rank that gives full mastery (40 for Kuva, Tenet, Coda, Paracesis and Necramechs). Muninn's ring and count, Lugh and the account baseline all count by it
+- Janus's All time shows DE's lifetime missions and hours played instead of only the missions since tracking began, and each figure says whether it comes from Pantheon's mission log or DE's totals
+- Muninn's Mastery Rank and the note under it come from the same reading; when another source says otherwise, the note says what it says
+- A new reading of DE's profile is recorded in the account's own record (meta.json) too, so nothing goes on comparing an older reading
+- Each EE.log session is kept with its account when it is read, also without a DE profile linked, and 50 are kept per account instead of 50 for the whole PC
+- Relic reward reads, Duviri offers seen, movement trails, Ganesha's goals and Hephaestus's benches are kept with each account (moved once, with a backup); two accounts on one PC no longer share them, and a switch shows the other account's. Saved builds stay shared
+- What the page keeps in the browser for one player (Guided path answers, Focus plans, Foundry and relics seen, Athena's times, Hephaestus's loadout, Operator, Railjack and slot polarities) is kept per account, moved once with a backup; switching accounts shows the other account's at once
+- After an account switch Ganesha's goals, the Spiral Forecast's seen offers and Lachesis's trails are asked again, so they show the new account's
+- The per-account move keeps each .prev copy beside the moved file, never rewrites a store or session file that does not read (and says so), keeps its backup in backups\account-stores-<ms>; reading the sessions writes nothing, and the browser's backup copies go at the next start
+- The overlay starts and stops with time limits: a thread that does not answer no longer holds the helper (or the test suite) for ever
+- The DE check report is kept again: with a real profile time every save failed, so no report was ever saved
+- Weapon tab: a heavy attack's and a slam's damage types show the right "was ▸ now" (each type was compared with the attack's total)
+- Companion and Archwing tabs: your own MOA, Hound, Archwing or Necramech picked from the list comes with its parts, Forma and first config, as from the Loadout tab, and both tabs have the capacity bar
+- Warframe tab: Forma on the stance slot of an exalted melee weapon with a built-in stance (Valkyr's Talons) is used, and counted in its capacity
+- An info card no longer stays on the screen: it closes when the page or the box under it scrolls, and when its stat is drawn away or hidden (another Warframe, another tab)
+- Warframe tab: the "Ability buffs" ticks of an exalted or carried melee weapon (Stena-Zix, Venari's claws, Whipclaw) no longer run under its slots
+- Companion tab: a slot's Forma polarity mark sits inside the slot's corner instead of half over its top edge
+- Weapon tab: the kill-time summary now says it counts status effects and reloads, and gives the hits-only time beside it
+- Loadout tab: while a search filters the list, the count says how many it shows ("3 of 20 loadouts")
+- An ability card tells apart two numbers the wiki names the same (Brysko's Deadman's Hand: "Electricity Hit Damage (1 of 2)" and "(2 of 2)")
+- A picture Pantheon has none of (beast claws, Lizzie, Yareli's board) is asked for once a page, not on every view, and shows its stand-in at once
+- The mod picker lays the cards a search found out in full rows instead of two to a row
+- Goals and purchases count Cavia's Archon Shards against your Cavia standing, and Roathe's Honorias and the credit-priced wares of Cephalon Simaris and Baro Ki'Teer against your credits (the shop tables spelled standing and credits two ways)
+- Farming times for Infested Salvage drops are measured from your own Infested Salvage runs, no longer from Ayatan Treasure Hunts (the two places named a mission type two ways)
+- Builds read from an Overframe link keep an Omni polarity (Dante's aura slot, an Omni or Stance Forma) instead of losing it, an aura with no polarity goes back to Overframe as none rather than Omni, and a build carrying a polarity no slot can have is saved without that one polarity instead of being refused
+
 ## 0.1.87
 - A desktop of windows: search finds goals, quests, nodes and news and runs typed commands; pages pin to the taskbar; windows redraw when the game data or account arrives
 - Home is made of widgets you arrange (drag or keys, sizes, hide, reset), with Lifetime stats, Build of the day and the DE check line kept current

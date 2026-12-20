@@ -5,16 +5,16 @@
 // own storage (localStorage, key below); nothing is sent anywhere. Uses the engine PantheonUnlocks.
 'use strict';
 
-const GUIDED_ANSWERS_KEY = 'pantheon.guidedAnswers';
+const GUIDED_ANSWERS_KEY = 'pantheon.guidedAnswers';   // (2026-12-19) one per account (PantheonAccountStorage)
 const guidedState = { scope: 'mine', all: false };
 
 function guidedAnswers() {
-  try { const v = JSON.parse(localStorage.getItem(GUIDED_ANSWERS_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; }
+  try { const v = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(GUIDED_ANSWERS_KEY)) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; }
 }
 function guidedAnswer(key, value) {
   const a = guidedAnswers();
   if (value === null) delete a[key]; else a[key] = !!value;
-  try { localStorage.setItem(GUIDED_ANSWERS_KEY, JSON.stringify(a)); } catch (e) { /* kept for this visit only */ }
+  try { localStorage.setItem(PantheonAccountStorage.name(GUIDED_ANSWERS_KEY), JSON.stringify(a)); } catch (e) { /* kept for this visit only */ }
   if (typeof kairosRedraw === 'function') kairosRedraw();
 }
 // The table, built once per pair of files.

@@ -108,6 +108,20 @@
       frame.aura.polarity === 'AP_ATTACK' && frame.arcanes.length === 2 && frame.arcanes[1] === null && frame.shards.length === 1 && frame.mods.length === 8 && frame.exilus === null &&
       B.gridFromBuild(null, null).mods.length === 8;
   });
+  T('Warframe build page: a carried item with Forma but no mods is saved with the build (its slot polarities come back); one with nothing at all is not', () => {
+    const F = frameForge;
+    frameForgeEmpty();
+    F.frameId = '/Lotus/Powersuits/Made/UpFrame';
+    Object.assign(frameForgeExtra('/Made/Up/ExaltedGun'), { polarities: { mods: ['', 'AP_ATTACK', '', '', '', '', '', ''], aura: '', exilus: '', stance: '' } });
+    Object.assign(frameForgeExtra('/Made/Up/ExaltedSword'), { polarities: { mods: new Array(8).fill(''), aura: '', exilus: '', stance: 'AP_TACTIC' } });
+    frameForgeExtra('/Made/Up/Nothing');
+    const snap = JSON.parse(JSON.stringify(frameForgeSnapshot())), items = snap.extras.map(x => x.item).sort().join();
+    frameForgeEmpty(); F.frameId = '';
+    frameForgeOpenSaved(snap);
+    const ok = items === '/Made/Up/ExaltedGun,/Made/Up/ExaltedSword' && frameForgeExtra('/Made/Up/ExaltedGun').polarities.mods[1] === 'AP_ATTACK' && frameForgeExtra('/Made/Up/ExaltedSword').polarities.stance === 'AP_TACTIC';
+    frameForgeEmpty(); F.frameId = '';
+    return ok;
+  });
   T('Warframe build page: a saved build comes back as it was saved, and a damaged one opens as far as it can be read', () => {
     const F = frameForge;   // the page's own state (a top-level const of hephaestus-frame.js)
     frameForgeEmpty();
@@ -186,6 +200,52 @@
       of('Sevagoth', '/f/Wraith') === "weapon:Shadow Claws:/w/Claws:Melee:Exalted Shadow | body:Sevagoth's Shadow:/f/Reaper" &&
       of('Sirius & Orion', '/f/SiriusSuit') === 'body:Orion:/f/OrionSuit' && of('Rhino', '/f/Rh') === '' && A.associated(null, null).length === 0;
   });
+  T('Exalted: an exalted item the wiki does not list yet is taken from the Warframe\'s own folder in DE\'s data (Brysko\'s Corecracker), its own variant only, a revolver as a Secondary', () => {
+    const A = window.PantheonAbilities, P = '/Lotus/Powersuits/';
+    const table = { frames: { Brysko: { id: null, abilities: ['Brysko ability 4'], _wiki: { placeholder: true } }, Excalibur: { id: P + 'Excalibur/Excalibur', abilities: ['Exalted Blade'] } },
+      abilities: { 'Exalted Blade': { exalted: ['Exalted Blade'] } }, weapons: { 'Exalted Blade': { id: P + 'Excalibur/DoomSword', slot: 'Melee' } } };
+    const exported = [{ name: 'Corecracker', uniqueName: P + 'Brysko/BryskoRevolver', productCategory: 'SpecialItems', trigger: 'SEMI', description: 'Speaks louder than words.' },
+      { name: 'Corecracker Prime', uniqueName: P + 'Brysko/BryskoRevolverPrime', productCategory: 'SpecialItems', trigger: 'SEMI' },
+      { name: 'Brysko Fists', uniqueName: P + 'Brysko/BryskoFists', productCategory: 'SpecialItems' },
+      { name: 'Hound Gun', uniqueName: P + 'Brysko/Hound/HoundGun', productCategory: 'SpecialItems', trigger: 'AUTO' },
+      { name: 'Exalted Blade', uniqueName: P + 'Excalibur/DoomSword', productCategory: 'SpecialItems' }, { name: 'Exalted Prime Blade', uniqueName: P + 'Excalibur/DoomSwordPrime', productCategory: 'SpecialItems' }];
+    const of = (name, id) => A.associated(table, { name, id }, exported).map(x => x.name + ':' + x.slot).join(' | ');
+    return of('Brysko', P + 'Brysko/Brysko') === 'Brysko Fists:Melee | Corecracker:Secondary'
+      && of('Excalibur', P + 'Excalibur/Excalibur') === 'Exalted Blade:Melee' && of('Brysko', 'Brysko') === 'Brysko Fists:Melee';
+  });
+  T('Exalted: a Hound in a Warframe\'s own exalted list (Brysko\'s Laika, filed with the companions) is a companion of its own, with its weapon the export leaves out (the Stena-Zix, a melee weapon)', () => {
+    const A = window.PantheonAbilities, P = '/Lotus/Powersuits/';
+    const exported = [{ name: 'Corecracker', uniqueName: P + 'Brysko/BryskoRevolver', productCategory: 'SpecialItems', trigger: 'SEMI' },
+      { name: 'Laika', uniqueName: P + 'Brysko/Hound/BryskoHoundSuit', productCategory: 'SpecialItems', health: 750, shield: 275, armor: 500 },
+      { name: 'Venari', uniqueName: P + 'Khora/Kavat/KhoraKavatPowerSuit', productCategory: 'SpecialItems', health: 100 }];
+    const of = (name, id, exalted) => A.associated({ frames: {}, abilities: {}, weapons: {} }, { name, id, exalted }, exported)
+      .map(x => x.kind + ':' + x.name + (x.slot ? ':' + x.slot : '') + (x.of ? ':of ' + x.of : '') + (x.kind === 'companion' ? ':' + (x.robot || (x.venari ? 'venari' : '')) + ':' + x.health + '/' + x.shield + '/' + x.armor : '')).join(' | ');
+    const brysko = of('Brysko', P + 'Brysko/Brysko', [P + 'Brysko/BryskoRevolver', P + 'Brysko/Hound/BryskoHoundSuit']);
+    const stena = A.associated({}, { name: 'Brysko', id: P + 'Brysko/Brysko', exalted: [P + 'Brysko/Hound/BryskoHoundSuit'] }, exported).find(x => x.name === 'Stena-Zix');
+    // (2026-12-19, later) Khora's Venari is shown the same way: a beast, with her claws (her own test is below).
+    return brysko === 'weapon:Corecracker:Secondary | companion:Laika:hound:750/275/500 | weapon:Stena-Zix:Melee:of Laika'
+      && stena.record.totalDamage === 375 && stena.record.productCategory === 'Melee' && !stena.posture
+      && of('Brysko', P + 'Brysko/Brysko', []) === 'weapon:Corecracker:Secondary' && of('Khora', P + 'Khora/Khora', [P + 'Khora/Kavat/KhoraKavatPowerSuit']) === 'companion:Venari:venari:100/0/0 | weapon:Venari claws:Melee:of Venari';
+  });
+  T('Exalted: Khora\'s Venari (Venari Prime for Khora Prime) in her exalted list is a beast of her own (companion, beast and Kavat mods), with her claws as her weapon: the wiki\'s row, filed under the account\'s claws id, with a posture slot', () => {
+    const A = window.PantheonAbilities, CP = window.PantheonCompanion, P = '/Lotus/Powersuits/', BW = '/Lotus/Types/Friendly/Pets/BeastWeapons/';
+    const exported = [{ name: 'Whipclaw', uniqueName: P + 'Khora/KhoraWhipclawWeapon', productCategory: 'SpecialItems' },
+      { name: 'Venari', uniqueName: P + 'Khora/Kavat/KhoraKavatPowerSuit', productCategory: 'SpecialItems', health: 900, shield: 0, armor: 350 },
+      { name: 'Venari Prime', uniqueName: P + 'Khora/Kavat/KhoraPrimeKavatPowerSuit', productCategory: 'SpecialItems', health: 1050, shield: 0, armor: 450 },
+      { name: 'Kavat Thing', uniqueName: P + 'Khora/Kavat/Other', productCategory: 'Sentinels' }];
+    const list = (name, id, exalted) => A.associated({ frames: {}, abilities: {}, weapons: {} }, { name, id, exalted }, exported);
+    const khora = list('Khora', P + 'Khora/Khora', [P + 'Khora/Kavat/KhoraKavatPowerSuit', P + 'Khora/KhoraWhipclawWeapon']);
+    const prime = list('Khora Prime', P + 'Khora/KhoraPrime', [P + 'Khora/Kavat/KhoraPrimeKavatPowerSuit']);
+    const ve = khora.find(x => x.kind === 'companion'), claws = khora.find(x => x.of === 'Venari'), pc = prime.find(x => x.of === 'Venari Prime');
+    // The Warframe screen builds her record as DE's (SpecialItems, venari): a beast with the Kavat words.
+    const c = { name: ve.name, uniqueName: ve.id, productCategory: 'SpecialItems', venari: ve.venari };
+    return khora.map(x => x.name).join() === 'Whipclaw,Venari,Venari claws' && ve.venari === true && !ve.robot && ve.health === 900 && ve.armor === 350 &&
+      CP.kindOf(c) === 'beast' && CP.compats(c).join() === 'COMPANION,Venari,BEAST,Kavat' &&
+      claws.id === BW + 'VenariPetWeapon' && claws.slot === 'Melee' && claws.posture === true && claws.record.uniqueName === BW + 'VenariPetWeapon' &&
+      claws.record.totalDamage === 40 && claws.record.claws.compats.join() === 'Claws,Kavat Claws' &&
+      pc.id === BW + 'VenariPrimePetWeapon' && pc.record.totalDamage === 55 && pc.name === 'Venari Prime claws' &&
+      list('Khora', P + 'Khora/Khora', [P + 'Khora/Kavat/Other']).map(x => x.name).join() === 'Whipclaw';
+  });
   T('Exalted: the account lists exalted items with their configs; what sits past the eight mods is kept in order, and a Warframe\'s second aura too', () => {
     const A = window.PantheonAccount, up = (id, type, lvl) => ({ ItemId: { $oid: id }, ItemType: type, UpgradeFingerprint: JSON.stringify({ lvl }) }), M = '/Lotus/Upgrades/Mods/';
     const inv = { Upgrades: [up('m1', M + 'Melee/WeaponMeleeDamageMod', 10), up('m2', M + 'Melee/MeleeReach', 5), up('f1', M + 'Warframe/AvatarHealthMaxMod', 10), up('f2', M + 'Aura/EnergySiphon', 5), up('f3', M + 'Aura/PlayerMeleeDamageAuraMod', 5), up('f4', M + 'Warframe/Exilus', 3)],
@@ -195,6 +255,31 @@
     return !!blade && blade.group === 'Exalted' && blade.source === 'SpecialItems' && blade.forma === 2 && blade.features.includes('Catalyst/Reactor') && blade.builds.length === 1 &&
       blade.builds[0].mods[7].type.endsWith('WeaponMeleeDamageMod') && blade.builds[0].extra.length === 1 && blade.builds[0].extra[0].type.endsWith('MeleeReach') && blade.builds[0].exilus === null &&
       jade.builds[0].aura.type.endsWith('EnergySiphon') && jade.builds[0].exilus.type.endsWith('Exilus') && jade.builds[0].extra.length === 1 && jade.builds[0].extra[0].type.endsWith('PlayerMeleeDamageAuraMod');
+  });
+  T('Exalted Forma: an exalted item\'s Exilus and stance slots keep their polarities, laid out as the weapon it is (a gun\'s Exilus at 8; a melee weapon\'s stance at 8 and Exilus at 9, or Exilus at 8 without a stance slot; a body as a Warframe; a carried Hound ten mod slots); with no kind only the mods, as before', () => {
+    const C = window.PantheonCapacity, list = [{ Slot: 0, Value: 'AP_ATTACK' }, { Slot: 8, Value: 'AP_TACTIC' }, { Slot: 9, Value: 'AP_DEFENSE' }];
+    const gun = C.slotPolarities(list, 'SpecialItems', 'Primary'), pistol = C.slotPolarities(list, 'SpecialItems', { kind: 'Secondary' });
+    const melee = C.slotPolarities(list, 'SpecialItems', { kind: 'Melee', stance: true }), whip = C.slotPolarities(list, 'SpecialItems', { kind: 'Melee', stance: false });
+    const body = C.slotPolarities(list, 'SpecialItems', 'body'), hound = C.slotPolarities(list, 'SpecialItems', 'companion'), none = C.slotPolarities(list, 'SpecialItems');
+    return gun.mods.length === 8 && gun.mods[7] === 'AP_ATTACK' && gun.exilus === 'AP_TACTIC' && gun.stance === null && pistol.exilus === 'AP_TACTIC' &&
+      melee.stance === 'AP_TACTIC' && melee.exilus === 'AP_DEFENSE' && whip.exilus === 'AP_TACTIC' && whip.stance === null &&
+      body.aura === 'AP_TACTIC' && body.exilus === 'AP_DEFENSE' &&
+      hound.mods.length === 10 && hound.mods[9] === 'AP_ATTACK' && hound.mods[1] === 'AP_TACTIC' && hound.mods[0] === 'AP_DEFENSE' && hound.exilus === null &&
+      none.mods.length === 8 && none.exilus === null && none.stance === null && C.slotPolarities(list, 'MechSuits').mods.length === 12 && C.slotPolarities(list, 'MechSuits').mods[11] === 'AP_ATTACK';
+  });
+  T('Carried Hound: its Forma from the account land on its ten slots in reverse (file slots 7, 8 and 6 are the game\'s slots 3, 2 and 4), and its capacity is a companion\'s, 60 at rank 30 with a Reactor, mods on matching slots draining half', () => {
+    const A = window.PantheonAccount, C = window.PantheonCapacity, T2 = '/Lotus/Powersuits/MadeUp/Hound/MadeUpHoundSuit';
+    const acc = A.buildAccount({ SpecialItems: [{ ItemId: { $oid: 'h1' }, ItemType: T2, XP: 0, Features: 1, Polarized: 3,
+      Polarity: [{ Slot: 7, Value: 'AP_ATTACK' }, { Slot: 8, Value: 'AP_ATTACK' }, { Slot: 6, Value: 'AP_ANY' }] }] }, []);
+    const own = acc.arsenal.find(a => a.type === T2), sp = C.slotPolarities(own.polarity, own.source, 'companion');
+    const mod = (pol, base) => ({ mod: { name: 'm', polarity: pol, baseDrain: base }, rank: 5 });
+    // Slot 2 (index 1) Madurai under a Madurai mod: (4 + 5) / 2 rounded up = 5; slot 4 (index 3) Omni under a Vazarin mod: 5;
+    // slot 6 (index 5) no polarity: 9; slot 7 (index 6) no polarity under an 11-drain mod: 16. 5 + 5 + 9 + 16 = 35 of 60.
+    const slots = sp.mods.map((p, i) => (i === 1 ? Object.assign(mod('AP_ATTACK', 4), { polarity: p }) : i === 3 ? Object.assign(mod('AP_DEFENSE', 4), { polarity: p })
+      : i === 5 ? Object.assign(mod('AP_TACTIC', 4), { polarity: p }) : i === 6 ? Object.assign(mod('', 11), { polarity: p }) : null)).filter(Boolean);
+    const cap = C.capacity({ rank: 30, masteryRank: 0, doubled: own.features.includes('Catalyst/Reactor'), slots });
+    return sp.mods.length === 10 && sp.mods[1] === 'AP_ATTACK' && sp.mods[2] === 'AP_ATTACK' && sp.mods[3] === 'AP_ANY' && sp.mods.filter(Boolean).length === 3 &&
+      cap.total === 60 && cap.used === 35 && cap.remaining === 25;
   });
   T('Build grid: a Warframe with two aura slots gets a second aura slot beside the first', () => {
     const rows = B.gridPlan('warframe', { auras: 2 }).map(r => r.row + ':' + r.keys.join(',')).join(' | ');
@@ -620,5 +705,37 @@
       const r = tip.getBoundingClientRect(), s = stage.getBoundingClientRect();
       return Math.round(r.height) === 200 && Math.round(r.top - s.top) === 8;
     } finally { host.remove(); }
+  });
+  // (Index plan step 6) The codex card: picture, name, kind, state chips in the one order, one fact, a click opens the item page.
+  T('Codex card: chips in the one order with their words, the fact, a click or Enter opens the page, a button on it keeps its own click', () => {
+    const S = window.PantheonStates, opened = [];
+    let goal = 0;
+    const card = codexCard({ id: '/Lotus/Weapons/Tenno/Rifle/Braton', name: 'Braton', kind: 'Primary', states: { mastered: true, owned: true, levelling: null, mrLocked: 12 },
+      fact: 'Rank 30', actions: [el('button', { type: 'button', onclick: () => { goal++; } }, 'Set as a goal')], open: () => opened.push('Braton') });
+    const chips = [...card.querySelectorAll('.cx-chip')].map(c => c.textContent).join('|');
+    card.querySelector('.cx-actions button').click();
+    card.click();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const none = codexCard({ id: 'x', name: 'Something', states: ['notOwned'] });
+    return chips === 'Owned|Mastered|Needs Mastery Rank 12' && card.querySelector('.cx-fact').textContent === 'Rank 30' && card.querySelector('.cx-kind').textContent === 'Primary' &&
+      goal === 1 && opened.join() === 'Braton,Braton' && /Owned, Mastered/.test(card.getAttribute('aria-label')) && none.classList.contains('ars-new') && !card.classList.contains('ars-new') &&
+      S.ordered(['spare', 'owned', 'nope', 'owned', 'vaulted']).join() === 'owned,vaulted,spare' && S.chipText('levelling', { rank: 12, max: 30 }) === 'Rank 12 of 30' && S.label('setAside') === 'Set aside' &&
+      S.chipText('resurgence', true) === 'Vaulted \u00b7 at Varzia now' && /^Vaulted \u00b7 at Varzia until \d{1,2} [A-Z][a-z]{2,}/.test(S.chipText('resurgence', 1800000000000)) && S.chipText('resurgence', 'x') === 'Vaulted \u00b7 at Varzia now' &&
+      S.ordered(['resurgence', 'vaulted']).join() === 'vaulted,resurgence';
+  });
+  T('Codex card (resilience): any input is drawn; no name or a raw path reads "Unknown item" with the raw id in the hover; odd facts, marks, actions and states are left out', () => {
+    const bad = [null, undefined, 5, 'x', [], {}, { id: '/Lotus/X/NewThing' }, { name: '/Lotus/X/Raw' }, { name: 'Made', fact: { a: 1 }, marks: 'no', actions: { x: 1 }, states: ['owned', 7, 'noSuchState'], kind: 3, custom: {}, open: 'no' }];
+    const cards = bad.map(o => codexCard(o)), txt = c => c.textContent;
+    return cards.every(c => c && c.classList.contains('codex-card') && !/undefined|NaN|null|\[object Object\]|\/Lotus\//.test(txt(c))) &&
+      /Unknown item/.test(txt(cards[0])) && cards[6].getAttribute('aria-description') === '/Lotus/X/NewThing' && /Unknown item/.test(txt(cards[7])) &&
+      /^Made/.test(txt(cards[8])) && cards[8].querySelectorAll('.cx-chip').length === 1 && !cards[8].querySelector('.cx-fact, .ars-marks, .cx-actions, .cx-kind, .ars-custom');
+  });
+  T('Panel state (resilience): loading, empty, stale and error drawn the same way; an odd state is an error; Try again only with a retry, and a failing retry stays quiet', () => {
+    let tried = 0;
+    const a = panelState({ state: 'loading', text: 'Reading the drop tables\u2026' }), b = panelState({ state: 'error', text: 'Couldn\u2019t read it.', detail: new Error('HTTP 500'), retry: () => { tried++; throw new Error('again'); } });
+    const c = panelState(null), d = panelState({ state: 'nope' }), e = panelState({ state: 'empty' });
+    b.querySelector('button').click();
+    return a.dataset.panelState === 'loading' && !a.querySelector('button') && b.dataset.panelState === 'error' && b.title === 'Details: HTTP 500' && tried === 1 &&
+      c.dataset.panelState === 'error' && d.dataset.panelState === 'error' && e.textContent === 'Nothing to show.' && [a, b, c, d, e].every(x => x.getAttribute('role') === 'status' && !/undefined|null|NaN/.test(x.textContent));
   });
 })(window.PantheonTest);

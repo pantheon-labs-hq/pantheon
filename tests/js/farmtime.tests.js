@@ -33,6 +33,14 @@
       F.modeOf({ missionType: 'MT_DEFENSE' }) === 'Defense' && F.modeOf({ missionType: 'MT_INTEL' }) === 'Spy' && F.modeOf({}) === '';
   });
 
+  T('(2026-12-19) mission types are named as Kairos names them, from its one map: MT_PURIFY is Infested Salvage (timed as an endless mode), MT_SALVAGE the Ayatan Treasure Hunt', () => {
+    const K = window.PantheonKairos;
+    const codes = Object.keys(K.MISSION_TYPES).concat(['MT_CAPTURE', 'MT_SURVIVAL', 'MT_MOBILE_DEFENSE', 'MT_ALCHEMY', 'MT_MADE_UP_MODE']);
+    return F.modeOf({ missionType: 'MT_PURIFY' }) === 'Infested Salvage' && F.modeOf({ missionType: 'MT_SALVAGE' }) === 'Ayatan Treasure Hunt' &&
+      K.missionType('MT_SALVAGE') === 'Ayatan Treasure Hunt' && !!F.TYPICAL['Infested Salvage'].reward &&
+      codes.every(c => F.modeOf({ missionType: c }) === K.missionType(c)) && F.modeOf({ missionType: 'MT_DEFAULT' }) === '';
+  });
+
   T('without missions of your own, typical values: a Survival\'s rotation C is one try in 20 minutes (a reward every 5, C once in A A B C)', () => {
     const len = F.tryLength(SRC['Test Part'][0], { missions: [] });
     const cap = F.tryLength(SRC['Test Part'][1], { missions: [] });

@@ -1453,6 +1453,24 @@
     Thrown: ['Pistols', 'Thrown'], Tome: ['Pistols', 'Tome'],
     // DE marks Adhesive Blast (the one mod so marked) 'Unique': it goes on grenade and rocket launchers.
     Unique: ['LongGuns', 'Launcher'] };
+  // (2026-12-19) Weapons the wiki's tables file under a class no kind of mod names ("Exalted Weapon"), or under none,
+  // that the game treats as one kind: game id -> the wiki's word for the kind. Taken only where the table gives no
+  // class of its own or gives "Exalted Weapon", and only when the tables are given (as above). The evidence, from the
+  // WARFRAME Wiki, read 2026-12-19 (not checked in the game):
+  const CLASS_OF = {
+    // Noctua (Dante's exalted tome): its page, "allowing it to equip all Tome Mods" (the Canticles and Invocations,
+    // which DE marks Tome).
+    '/Lotus/Powersuits/Pagemaster/ExaltedBook': 'Tome',
+    // Shadow Clones (Ash's Blade Storm): the Exalted Weapon page quotes the update notes, "Shadow Clones is considered a
+    // Dagger, allowing you to equip weapon-specific mods like Covert Lethality"; the Blade Storm page says the same.
+    '/Lotus/Powersuits/Ninja/NinjaStormWeapon': 'Dagger', '/Lotus/Powersuits/Ninja/NinjaStormWeaponPrime': 'Dagger',
+    // The Helios' Deconstructor and its Prime: their page, "a glaive type melee weapon and therefore accepts thrown melee
+    // weapon exclusive mods like Power Throw and Whirlwind" (the wiki's companion weapon table says Glaive too; it is in
+    // weapon-slots.json since 2026-12-19). A Hound's weapons are "Melee" there and take the melee mods, no kind's.
+    '/Lotus/Types/Sentinels/SentinelWeapons/SentGlaiveWeapon': 'Glaive', '/Lotus/Types/Sentinels/SentinelWeapons/DeconstructorPrime/PrimeHeliosGlaiveWeapon': 'Glaive'
+  };
+  // The Deconstructor's page again: it "cannot equip Volatile Rebound and Volatile Quick Return" (removed in an update).
+  const COMPANION_REFUSES = /^Volatile (Rebound|Quick Return)$/;
   // (s53, audit findings N1 and N3) What the wiki's weapon tables say of a melee weapon beyond its normal attack
   // (app/data/wiki/weapon-melee.json: base, heavy, slide, slam, heavySlam, radii, reach, windUp). The game data's own
   // heavy, slide and slam numbers are placeholders for many weapons (Exalted Blade: 175 where the wiki has 1,250) and
@@ -1595,6 +1613,29 @@
     if (thrown) return Object.assign(meleeFactsOf(f, w, de, wk), { heavy: flat(thrown.ratio), heavyThrown: true, heavyRadius: thrown.radius });
     return meleeFactsOf(f, w, de, wk);
   }
+  // (2026-12-19) A weapon record shaped as DE's export has them, for a weapon a player holds that the export does not
+  // list (Vinquibus's melee half): from the wiki's rows for it. item: { id, name, productCategory }; attacks: its
+  // weapon-attacks.json row ({ attacks: [...] }: the first is its normal attack); melee: its weapon-melee.json row
+  // (reach, combo time, heavy and slam numbers, which meleeFacts reads by the id too). null when the wiki has no attack.
+  function wikiWeapon(item, attacks, melee) {
+    const a = item && attacks && Array.isArray(attacks.attacks) ? attacks.attacks[0] : null;
+    if (!a || !a.damage || typeof a.damage !== 'object') return null;
+    const dmg = TYPES.map(t => Math.max(0, Number(a.damage[t]) || 0)), total = dmg.reduce((x, y) => x + y, 0);
+    if (!(total > 0)) return null;
+    const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d), m = melee || {};
+    const w = { name: String(item.name || attacks.name || ''), uniqueName: String(item.id || ''), productCategory: item.productCategory || 'Melee', damagePerShot: dmg, totalDamage: total,
+      criticalChance: num(a.critChance, 0), criticalMultiplier: num(a.critMultiplier, 1), procChance: num(a.statusChance, 0), fireRate: num(a.fireRate, 1), multishot: num(a.multishot, 1),
+      wikiOnly: true };
+    if (w.productCategory === 'Melee') {
+      if (Number(m.reach) > 0) w.range = Number(m.reach);
+      if (Number(m.comboDur) > 0) w.comboDuration = Number(m.comboDur);
+      if (Number(m.followThrough) > 0) w.followThrough = Number(m.followThrough);
+      if (Number(m.windUp) > 0) w.windUp = Number(m.windUp);
+      // DE's own fields for the other attacks, as the export has them (meleeFacts takes the wiki's row first anyway).
+      for (const [src, dst] of [['heavy', 'heavyAttackDamage'], ['slide', 'slideAttack'], ['slam', 'slamRadialDamage'], ['heavySlam', 'heavySlamRadialDamage'], ['slamRadius', 'slamRadius'], ['heavySlamRadius', 'heavySlamRadius']]) if (Number(m[src]) > 0) w[dst] = Number(m[src]);
+    }
+    return w;
+  }
   function meleeFactsOf(f, w, de, wk) {
     // (s54) The slide attack is the game data's where it has one: the game's Arsenal lists that number (read
     // 2026-11-30: a Skana 120 where the wiki's table has 75; a Prisma Skana 170 and a Glaive Prime 328, where the two
@@ -1628,6 +1669,7 @@
         if (row && row.class && typeof row.class === 'string' && !raw.has(id)) raw.set(id, row.class);
       }
     }
+    if (raw.size) for (const [id, c] of Object.entries(CLASS_OF)) if (!raw.has(id) || raw.get(id) === 'Exalted Weapon') raw.set(id, c);
     CLASS_TABLE = m.size ? m : null;
     WIKI_CLASSES = raw.size ? raw : null;
     return !!CLASS_TABLE;
@@ -1672,13 +1714,26 @@
     if (/Sniper/i.test(p)) return 'Sniper';
     return 'Rifle';
   }
+  // (2026-12-19) The stances a melee weapon takes: those of its class. DE marks a stance with its kind in the plural or
+  // the singular ("Polearms", "Staves", "Heavy Blade", "Sword And Shield"); the wiki's class is the singular
+  // ("Polearm", "Staff", "Sword and Shield"); a Zaw's is both of its kinds ("Zaw Machete / Polearm"). A weapon whose
+  // class names no stance (none known, "Exalted Weapon") keeps them all, as before.
+  function stanceKind(word) { return String(word || '').toLowerCase().replace(/\bstaves\b/g, 'staff').replace(/s$/, '').trim(); }
+  function stancesFor(stances, weapon) {
+    const list = Array.isArray(stances) ? stances : [];
+    const cls = WIKI_CLASSES && weapon ? WIKI_CLASSES.get(String(weapon.uniqueName || '')) : null;
+    if (!cls) return list.slice();
+    const kinds = new Set(String(cls).replace(/^Zaw /, '').split(/\s*\/\s*/).map(stanceKind));
+    const own = list.filter(s => s && kinds.has(stanceKind(s.compatName)));
+    return own.length ? own : list.slice();
+  }
   // (2026-12-18) Which of a Warframe's slots takes a mod: 'aura', 'exilus', 'mod' or null. A Warframe mod is one DE files
   // as type WARFRAME and either for every frame (compatName WARFRAME) or for this frame by its name (an augment: its
   // Prime and Umbra take it too). Nothing here lists mods by name, so a new update's mods fit with no change here.
   function frameModSlot(mod, frameName) {
     if (!mod || !Array.isArray(mod.levelStats) || !mod.levelStats.length) return null;
     if (mod.type === 'AURA') return 'aura';
-    const base = String(frameName || '').replace(/ (Prime|Umbra)$/, '');
+    const base = PantheonCodex.frameBaseOf(frameName);
     if (mod.type !== 'WARFRAME' || (mod.compatName !== 'WARFRAME' && mod.compatName !== base)) return null;
     return mod.isUtility ? 'exilus' : 'mod';
   }
@@ -1696,7 +1751,12 @@
       const k = weaponClass(weapon);
       return c === 'Pistol (No Aoe)' ? k === 'Pistol' : k === 'Rifle' || k === 'Sniper' || k === 'Bow';
     }
-    if (MOD_KIND[c]) return !!WIKI_CLASSES && weapon.productCategory === MOD_KIND[c][0] && WIKI_CLASSES.get(String(weapon.uniqueName || '')) === MOD_KIND[c][1];
+    if (MOD_KIND[c]) {
+      // (2026-12-19) A companion's melee weapon (the Deconstructor) takes a melee kind's mods as a Warframe's would.
+      const k = MOD_KIND[c], companionMelee = k[0] === 'Melee' && weapon.productCategory === 'SentinelWeapons' && weaponClass(weapon) === 'Melee';
+      if (companionMelee && COMPANION_REFUSES.test(String(mod.name || ''))) return false;
+      return !!WIKI_CLASSES && (weapon.productCategory === k[0] || companionMelee) && WIKI_CLASSES.get(String(weapon.uniqueName || '')) === k[1];
+    }
     const cls = weaponClass(weapon);
     if (c === cls) return true;
     if (cls === 'Bow' || cls === 'Sniper') return c === 'Rifle' || c === 'PRIMARY' || c === 'Primary';
@@ -2105,7 +2165,7 @@
     return { same: !onlyPicture.length && !onlyBuild.length, onlyPicture, onlyBuild, complete };
   }
 
-  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
+  const api = { TYPES, DT_TAG, SUM_ZERO, SHELL_RELOAD, SPOOL, EXCLUSIVE_PAIRS, WEAPON_SHARDS, gearGifts, giftSum, shardsFor, shardSum, READ_ONLY, auditMod, auditMods, auditPattern, auraFits, parseStatLines, hitNumbers, parseHitNumber, matchHits, modConflicts, useIncompatible, useArcaneTypes, arcaneType, useWeaponClasses, useAreaWeapons, RESIDUAL_ELEMENTS, arcaneRule, arcaneStacksMeaning, conditionalTimes, FRAME_PASSIVES, framePassive, passiveForFrame, arcaneFits, arcaneSlotFits, arcaneSlotCount, frameArcaneFits, frameArcaneTarget, kataExpected, arsenalDamage, arsenalBuild, fullBuild, kataCompare, kataFromArsenal, kataName, kataModsDiffer, kataTags, kataRecipe, kataRerun, parseStatLine, baneFor, bypasses, modEffects, computeWeapon, combineElements, quantize, scaleEnemy, simulacrumSpawn, quantCritMultiplier, settings, typeMultiplier, versusTarget, weaponClass, isMelee, hasCombo, modFits, stancesFor, frameModSlot, useMeleeFacts, useThrownHeavy, meleeFacts, wikiWeapon, useFinishers, finisherRow, useRateFacts, useConditionOverload, conditionOverloadRule, coAttackKind, coStanceShare, burstFacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonWeapon = api;
 })(typeof window !== 'undefined' ? window : globalThis);

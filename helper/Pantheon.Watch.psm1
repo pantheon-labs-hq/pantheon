@@ -17,8 +17,8 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-1
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The engine files the watch runs, in load order. They must keep to the syntax chakra.dll reads (see watch.js).
 # (s57: owned and shops for the rotating shops' alerts in the list; rotations for them in the round)
-$script:WatchEngineFiles = @('gamedata', 'drops', 'account', 'goals', 'kairos', 'owned', 'shops', 'watch')
-$script:RoundEngineFiles = @('kairos', 'owned', 'shops', 'rotations', 'watch')
+$script:WatchEngineFiles = @('codex', 'kinds', 'gamedata', 'drops', 'account', 'goals', 'kairos', 'owned', 'shops', 'watch')
+$script:RoundEngineFiles = @('codex', 'kairos', 'owned', 'shops', 'rotations', 'watch')
 # The engine's memory cap for the watch list (the game data is tens of megabytes as JSON).
 $script:ListMaxMegabytes = 1536
 
@@ -38,6 +38,9 @@ function Invoke-PantheonEngine {
     $scripts = New-Object System.Collections.Generic.List[string]
     $names = New-Object System.Collections.Generic.List[string]
     $scripts.Add('var globalThis = this;'); $names.Add('shim')
+    # (Index plan step 4b) The alias names (app/data/aliases.json) for engine/codex.js, read when it loads.
+    $aliasPath = Join-Path $AppRoot 'data\aliases.json'
+    if ($Files -contains 'codex' -and (Test-Path -LiteralPath $aliasPath -PathType Leaf)) { $scripts.Add('var __pantheonAliases = ' + [System.IO.File]::ReadAllText($aliasPath, $script:Utf8NoBom) + ';'); $names.Add('aliases.json') }
     foreach ($f in $Files) {
         if ($f -notmatch '^[a-z]{2,20}$') { throw "Not an engine file: $f" }
         $scripts.Add([System.IO.File]::ReadAllText((Join-Path $AppRoot "js\engine\$f.js"), $script:Utf8NoBom)); $names.Add("$f.js")

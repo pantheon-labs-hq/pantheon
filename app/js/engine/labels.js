@@ -5,7 +5,8 @@
 //   1. DE's Public Export (the catalogue row's own name), when it is a real name and not a code;
 //   2. Pantheon's curated table (app/data/labels.json), for the things the export does not name (hubs, NPCs and
 //      vendors, places, a few items), each with its public source;
-//   3. a readable fallback: the code's last part as words ("PraghasaVendor" -> "Praghasa Vendor"), never the raw path,
+//   3. the names DE's export leaves out (app/data/aliases.json, through PantheonCodex), each with its public source;
+//   4. a readable fallback: the code's last part as words ("PraghasaVendor" -> "Praghasa Vendor"), never the raw path,
 //      a language key or a CamelCase code.
 // looksBad(text) tells a name still shown as a code; the test suite walks the fixtures with it.
 'use strict';
@@ -32,7 +33,8 @@
     return c ? c.name || null : null;
   }
 
-  const plain = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/').replace('/Types/StoreItems/', '/Types/');
+  // (Index plan step 4b) The one plain id: PantheonCodex.idOf (engine/codex.js, loaded first).
+  const plain = id => PantheonCodex.looseIdOf(id);
   const tail = id => { const s = String(id || '').replace(/[\/\\]+$/, ''); return s.slice(s.lastIndexOf('/') + 1); };
   // Internal words dropped from a code's words (they name the code's kind, not the thing).
   const NOISE = new Set(['Lotus', 'Types', 'Type', 'Store', 'Items', 'Item', 'Tn', 'Tenno', 'Player', 'Base', 'Default', 'Gameplay', 'Resources', 'Misc']);
@@ -48,7 +50,8 @@
     s = s.replace(/^(MT|FC|SC|CMC|ACC)_/, '');                      // DE's prefixes for mission types, factions and the like
     let parts;
     if (/^[A-Z0-9_]+$/.test(s) && /[A-Z]{2}/.test(s)) parts = s.split(/_+/).filter(Boolean).map(w => w.charAt(0) + w.slice(1).toLowerCase());
-    else parts = s.split(/[_\s]+/).flatMap(w => w.match(/[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|[A-Z]+|\d+/g) || []).map(w => w.length > 1 && w === w.toUpperCase() && !/\d/.test(w) && w.length > 3 ? w.charAt(0) + w.slice(1).toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1));
+    // (no flatMap: the helper runs this in Windows' own JavaScript engine, which lacks it)
+    else parts = [].concat.apply([], s.split(/[_\s]+/).map(w => w.match(/[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|[A-Z]+|\d+/g) || [])).map(w => w.length > 1 && w === w.toUpperCase() && !/\d/.test(w) && w.length > 3 ? w.charAt(0) + w.slice(1).toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1));
     const kept = parts.filter(w => !NOISE.has(w));
     const words = (kept.length ? kept : parts).map(w => WORD[w] || w);
     return words.join(' ').trim() || s;
@@ -88,7 +91,8 @@
     const own = usable(rowName);
     if (own && own !== tail(k) && own !== String(rowName).trim()) return own;   // DE's own name, put in the usual case
     if (own && own !== tail(k)) return curated(k) || own;
-    return curated(k) || own || readable(k);
+    // (Index plan step 4b) Then the names DE's export leaves out (app/data/aliases.json, PantheonCodex): after DE's own.
+    return curated(k) || own || (typeof PantheonCodex !== 'undefined' && PantheonCodex.aliasName(k)) || readable(k);
   }
 
   // The pictures to try for a game thing, best first (each one the page asks the helper for in turn), and the glyph

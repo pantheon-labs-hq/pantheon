@@ -19,14 +19,24 @@ function heimdallStart() {
 // the one before it, and an answer that comes back after Heimdall was left draws nothing. Before, looks piled up while
 // the helper was busy (it answers one request at a time), and each late answer put Heimdall back on the screen over
 // the page opened since. ask: the request (api by default; the tests give their own).
+// (2026-12-19, resilience) While the helper does not answer, the looks back off: 5 s, then 15 s, then every minute,
+// and the page says live data is paused (with Try again); the first answer goes back to once a second. The running
+// times on the page still move each second in between.
 let heimdallAsking = false;
+const HEIMDALL_BACKOFF = [5000, 15000, 60000];
+let heimdallMiss = { count: 0, nextAt: 0 };
 async function heimdallTick(ask) {
   if (current !== 'heimdall') { clearInterval(heimdallTimer); heimdallTimer = null; return; }
   if (heimdallAsking) return;
+  if (heimdallMiss.nextAt && Date.now() < heimdallMiss.nextAt) { heimdallClockTick(); return; }
   heimdallAsking = true;
   let data = heimdallData, problem = null;
-  try { data = await (ask || api)('/api/live'); }
-  catch (e) { problem = 'Pantheon\'s helper did not answer.'; }
+  try { data = await (ask || api)('/api/live'); heimdallMiss = { count: 0, nextAt: 0 }; }
+  catch (e) {
+    problem = 'Live data paused: Pantheon\'s helper isn\'t answering.';
+    const n = heimdallMiss.count + 1;
+    heimdallMiss = { count: n, nextAt: Date.now() + HEIMDALL_BACKOFF[Math.min(n, HEIMDALL_BACKOFF.length) - 1] };
+  }
   finally { heimdallAsking = false; }
   if (current !== 'heimdall') return;
   heimdallData = data; heimdallProblem = problem;
@@ -123,6 +133,14 @@ function enemyMatcher(onReady) {
   return heimdallMatch;
 }
 
+// (Index plan step 8) One enemy's drops as a table, the same for Mímir's enemy page (renderItemDetail) and the rows
+// Lachesis counts from (PantheonEnemies.dropsFor over enemyMatcher's drop tables). Each item opens its own page.
+function enemyDropTable(drops) {
+  return el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Item'), el('th', {}, 'Per kill'), el('th', {}, 'Kind')),
+    ...drops.map(d => el('tr', {}, el('td', {}, typeof itemPageName === 'function' ? itemPageName('', d.item, 's') : d.item), el('td', {}, heimdallPct(d.chance)),
+      el('td', { class: 'dim' }, ({ mod: 'Mod', item: 'Item', resource: 'Resource' })[d.table] || ''))));
+}
+
 // A mission's creatures ([{ kind, count }], or { kind: count } as a mission record keeps them) as two tables: the
 // enemies made and what they can drop, rarest first. opts: live (Heimdall: "so far"), h ('h2' or 'h3'), onReady.
 function enemyDropParts(creatures, opts) {
@@ -151,7 +169,7 @@ function enemyDropParts(creatures, opts) {
   out.push(el(h, {}, 'What they can drop'),
     el('p', { class: 'dim' }, 'Rarest first. The chance per kill is the drop tables\' (before boosters); the rest is if every enemy made' + so + ' is killed. "Region Resource" is the planet\'s own resource.'),
     el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Per kill'), el('th', {}, 'Item'), el('th', {}, 'Expected'), el('th', {}, 'At least one'), el('th', {}, 'From')),
-      ...r.items.map(i => el('tr', {}, el('td', {}, heimdallPct(i.chance)), el('td', {}, i.item),
+      ...r.items.map(i => el('tr', {}, el('td', {}, heimdallPct(i.chance)), el('td', {}, typeof itemPageName === 'function' ? itemPageName('', i.item, 's') : i.item),
         el('td', {}, i.expected >= 10 ? Math.round(i.expected).toLocaleString() : i.expected.toFixed(2)), el('td', {}, heimdallPct(i.atLeastOne * 100)),
         el('td', { class: 'dim' }, i.from.join(', '))))));
   return out;
@@ -633,7 +651,12 @@ function heimdallDue(what, w, now) {
 function renderHeimdall() {
   heimdallStart();
   const parts = [el('h1', {}, 'Heimdall'), el('p', { class: 'lead' }, 'What the game is doing now, read from its log as it is written. Put it on a second screen beside the game.')];
-  if (heimdallProblem) parts.push(el('p', { role: 'status' }, heimdallProblem));
+  if (heimdallProblem) {
+    const box = panelState({ state: 'error', text: heimdallProblem, retry: () => { heimdallMiss.nextAt = 0; heimdallTick(); } });
+    // When it asks again by itself, written in place each second (no redraw).
+    box.append(heimdallTimed('span', 'dim', { timed: now => (heimdallMiss.nextAt > now ? 'Asking again in ' + Math.ceil((heimdallMiss.nextAt - now) / 1000) + ' s.' : 'Asking again\u2026'), now: Date.now() }));
+    parts.push(box);
+  }
   const d = heimdallData;
   if (!d) { parts.push(el('p', { role: 'status' }, 'Asking the helper…')); return parts; }
   if (d.setting !== 'on') { parts.push(el('p', { role: 'status' }, 'Mission tracking is off. Turn it on in Muninn (Account), beside your account, to follow your missions live.')); return parts; }

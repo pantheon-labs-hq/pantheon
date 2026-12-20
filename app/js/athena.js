@@ -91,6 +91,7 @@ function athenaReach(idx, entry, name) {
 // it is thrown away when the game data, Pantheon's version, the level, the mode or the picked modifiers change.
 // Bump ATHENA_MEMO_VERSION when the weapon maths changes in a way a version number does not show.
 const ATHENA_MEMO_KEY = 'pantheon.athena.times', ATHENA_MEMO_VERSION = 2;   // 2 (s54): the level is the one the game shows; Steel Path no longer adds 100 to it
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { athenaMemo = null; });   // (2026-12-19) one per account
 let athenaMemo = null;   // { settings, times: { <the build's key>: [mark, seconds or null for each enemy] } }
 function athenaHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 // What a build is made of, as a short mark: a saved build's whole record, or a config of yours with the weapon's own state.
@@ -98,11 +99,11 @@ function athenaMark(e) {
   try { const o = e.owned || {}; return athenaHash(JSON.stringify(e.saved || [e.cfg, o.rank, o.xp, o.features, o.polarized, o.valence, o.incarnon, o.upgradeType, o.fingerprint])); } catch (x) { return ''; }
 }
 function athenaMemoFor(settings) {
-  if (!athenaMemo) { try { athenaMemo = JSON.parse(localStorage.getItem(ATHENA_MEMO_KEY) || 'null'); } catch (e) { athenaMemo = null; } }
+  if (!athenaMemo) { try { athenaMemo = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(ATHENA_MEMO_KEY)) || 'null'); } catch (e) { athenaMemo = null; } }
   if (!athenaMemo || athenaMemo.settings !== settings || !athenaMemo.times || typeof athenaMemo.times !== 'object') athenaMemo = { settings: settings, times: {} };
   return athenaMemo;
 }
-function athenaMemoKeep() { try { localStorage.setItem(ATHENA_MEMO_KEY, JSON.stringify(athenaMemo)); } catch (e) { /* this visit only */ } }
+function athenaMemoKeep() { try { localStorage.setItem(PantheonAccountStorage.name(ATHENA_MEMO_KEY), JSON.stringify(athenaMemo)); } catch (e) { /* this visit only */ } }
 function athenaRun(idx, list, targets, key) {
   athenaState.key = key; athenaState.rows = []; athenaState.running = { done: 0, total: list.length, kept: 0 };
   // Saved builds first: they are the ones a player made on purpose.

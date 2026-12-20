@@ -19,6 +19,7 @@
 Set-StrictMode -Version 2.0
 # (Not -Force: the helper has it loaded already; this makes Invoke-PantheonEngine known here.)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:RelicUtf8 = New-Object System.Text.UTF8Encoding($false)
 # The shot: this long after the log's "Got rewards" (the cards slide in), and not after this (the screen's timer).
@@ -197,10 +198,12 @@ function Format-PantheonRelicOverlay {
 }
 
 function Add-PantheonRelicReadLine {
-    # (2026-12-18) A reward screen's reading kept for the Missions table: one JSON line in <data>\relic-reads.jsonl (the
+    # (2026-12-18) A reward screen's reading kept for the Missions table: one JSON line in
+    # <data>\accounts\<key>\relic-reads.jsonl (the account playing, step 2c; <data>\relic-reads.jsonl with no account) (the
     # newest 500). Only names, prices, Ducats and times: nothing of the picture.
     param($Settings, $Record)
-    $path = Join-Path $Settings.DataRoot 'relic-reads.jsonl'
+    $path = Get-PantheonAccountStorePath -Settings $Settings -Name 'relic-reads.jsonl' -Play
+    $folder = Split-Path $path; if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
     $lines = New-Object System.Collections.Generic.List[string]
     if (Test-Path -LiteralPath $path) { foreach ($l in [System.IO.File]::ReadAllLines($path)) { if ($l) { $lines.Add($l) } } }
     $lines.Add(([ordered]@{ round = $Record.round; at = $Record.at; rewards = @($Record.rewards); pick = $Record.pick; why = $Record.why } | ConvertTo-Json -Compress -Depth 4))
@@ -213,7 +216,7 @@ function Add-PantheonRelicReadLine {
 function Get-PantheonRelicReadLines {
     # The kept readings, newest first (Add-PantheonRelicReadLine). A line that does not read is left out.
     param($Settings)
-    $path = Join-Path $Settings.DataRoot 'relic-reads.jsonl'
+    $path = Get-PantheonAccountStoreReadPath -Settings $Settings -Name 'relic-reads.jsonl'   # (step 2c) the chosen account's
     if (-not (Test-Path -LiteralPath $path)) { return @() }
     $out = @(foreach ($l in [System.IO.File]::ReadAllLines($path)) { if ($l) { try { $l | ConvertFrom-Json } catch { } } })
     [array]::Reverse($out)

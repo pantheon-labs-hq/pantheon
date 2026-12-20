@@ -27,7 +27,7 @@
   function subsumeCheck(o) {
     const frame = String((o && o.frame) || ''), ability = String((o && o.ability) || '');
     if (!frame || frame === 'Helminth') return { needed: false, level: 'none', text: '' };
-    const plain = n => String(n || '').replace(/ (Prime|Umbra)$/, '');
+    const plain = n => PantheonCodex.frameBaseOf(n);
     if (((o && o.subsumed) || []).some(n => plain(n) === frame)) return { needed: false, level: 'none', text: frame + ' is already subsumed: ' + ability + ' is ready to put on.' };
     const lose = STEPS.subsume.loses;
     // A keep-rule of the player's own (Settings: the owner, 2026-11-27, "allow user configuration"): a warning whatever else holds.
@@ -51,7 +51,7 @@
   // PantheonAbilities.helminth gives it; subsumed: the Warframes already subsumed. The Helminth's own abilities and
   // a Warframe already subsumed are left out.
   function subsumeWanted(builds, table, subsumed) {
-    const out = {}, plain = n => String(n || '').replace(/ (Prime|Umbra)$/, '');
+    const out = {}, plain = n => PantheonCodex.frameBaseOf(n);
     const done = new Set((subsumed || []).map(plain)), from = new Map();
     for (const a of table || []) if (a && a.name && a.frame) from.set(String(a.name).toLowerCase(), String(a.frame));
     const take = (h, name) => {

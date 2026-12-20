@@ -225,7 +225,7 @@ function drTier(f, t, L) {
       'aria-label': 'Infernum ' + n + ' reward: ' + (item ? item.count + ' x ' + drItemName(item.id) : 'not known yet'),
       onmouseenter: () => drShowTip({ kind: 'reward', floor: f, item }), onmouseleave: drHideTip, onfocus: () => drShowTip({ kind: 'reward', floor: f, item }), onblur: drHideTip },
       drSvg(drMedalFrame(), 'dr-medal-frame'),
-      el('span', { class: 'dr-medal-pic' }, item ? gameScreenPic(item.id.replace('/StoreItems/', '/'), 'l', drItemName(item.id)) : el('span', { class: 'dr-medal-blank' }, '?')),
+      el('span', { class: 'dr-medal-pic' }, item ? gameScreenPic(PantheonCodex.looseIdOf(item.id), 'l', drItemName(item.id)) : el('span', { class: 'dr-medal-blank' }, '?')),
       f.done ? drSvg('<svg viewBox="0 0 34 26" width="34" height="26"><path d="M3 14 L12 23 L31 3" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'dr-tick') : null,
       locked ? drSvg('<svg viewBox="0 0 24 40" width="24" height="40"><circle cx="12" cy="7" r="5" fill="none" stroke="#f4f0ea" stroke-width="2.5"/><path d="M12 12 C21 12 22 22 12 38 C2 22 3 12 12 12Z" fill="#f4f0ea"/><circle cx="12" cy="21" r="3" fill="#2a1010"/><path d="M12 22 V29" stroke="#2a1010" stroke-width="2.4"/></svg>', 'dr-pin') : null);
     parts.push(ghPos(medal, mx - 64, my - 64, 128, 128));
@@ -257,11 +257,11 @@ function drMedalFrame() {
   return drMedalCache;
 }
 function drItemName(id) {
-  const row = gameScreenRow(String(id).replace('/StoreItems/', '/')) || gameScreenRow(id);
+  const row = gameScreenRow(PantheonCodex.looseIdOf(id)) || gameScreenRow(id);
   return (row && row.name) || PantheonLabels.name(id);
 }
 function drOwned(id) {
-  const plain = String(id).replace('/StoreItems/', '/');
+  const plain = PantheonCodex.looseIdOf(id);
   let n = 0;
   for (const list of [account.resources, account.consumables, account.blueprints]) for (const r of list || []) if (r.type === plain || r.type === id) n += Number(r.count) || 0;
   for (const m of account.mods || []) if (m.type === plain) n += Number(m.count) || 1;

@@ -26,4 +26,22 @@
     return n === 1 && on[0][0] === 'Meso B2 (Intact, Varzia sells it now)' && on[0][1] === false && on[0][2] && on[1][1] === true &&
       n2 === 0 && off.every(x => x[1] === true && !x[2] && / vaulted\)$/.test(x[0])) && D.markOnSale(null, ['x']) === 0;
   });
+  T('drops: vaulted is "every source a vaulted relic"; Varzia selling its relics makes it resurgence (still vaulted, until her rotation ends); one still dropping, a mission or no sources is not; bad input is not', () => {
+    const all = {
+      missionRewards: { Void: { Hepit: { gameMode: 'Capture', rewards: [{ itemName: 'Lith A1 Relic', chance: 14 }, { itemName: 'Made Resource', chance: 5 }] } } },
+      relics: [
+        { tier: 'Lith', relicName: 'A1', state: 'Intact', rewards: [{ itemName: 'Braton Prime Barrel', chance: 2 }] },
+        { tier: 'Axi', relicName: 'Z9', state: 'Intact', rewards: [{ itemName: 'Braton Prime Barrel', chance: 25.33 }, { itemName: 'Paris Prime Grip', chance: 11 }] }]
+    };
+    const idx = D.buildDropIndex(all);
+    const before = D.vaultedOf(idx, 'Paris Prime Grip') && D.vaultOf(idx, 'Paris Prime Grip').state === 'vaulted' && !D.vaultedOf(idx, 'Braton Prime Barrel') &&
+      D.vaultOf(idx, 'Braton Prime Barrel').state === 'available' && !D.vaultedOf(idx, 'Made Resource') && D.vaultOf(idx, 'Nothing At All').state === '' && !D.vaultedOf(idx, 'Nothing At All');
+    D.markOnSale(idx, ['Axi Z9 Relic'], { until: 1800000000000 });
+    const sale = D.vaultOf(idx, 'Paris Prime Grip'), onSale = sale.state === 'resurgence' && sale.until === 1800000000000 && D.vaultedOf(idx, 'Paris Prime Grip') && D.vaultOf(idx, 'Braton Prime Barrel').state === 'available';
+    D.markOnSale(idx, ['Axi Z9 Relic'], { until: 'soon' });
+    const noEnd = D.vaultOf(idx, 'Paris Prime Grip').state === 'resurgence' && D.vaultOf(idx, 'Paris Prime Grip').until === null;
+    D.markOnSale(idx, []);
+    return before && onSale && noEnd && D.vaultOf(idx, 'Paris Prime Grip').state === 'vaulted' && D.vaultedOf(idx, 'Paris Prime Grip') && [null, 5, {}].every(v => D.vaultState(v) === '') && D.vaultOf(null, 'x').state === '' && [null, undefined, 5, 'x', {}, [null, 5], [{ kind: 'Relic' }]].every(v => D.isVaulted(v) === false) &&
+      D.isVaulted([{ kind: 'Relic', vaulted: true }, null]) === true && D.sourcesFor(null, 'x').length === 0 && D.sourcesFor({}, 'x').length === 0 && D.vaultedOf(undefined, null) === false;
+  });
 })(window.PantheonTest);

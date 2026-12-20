@@ -260,7 +260,7 @@ function ebisuStandingTab(rep) {
   }
 
   // Every syndicate and vendor, group by group (plan 33 step 2: the cards are the way into the shops, as in S&V).
-  if (ebisuShops === null) ebisuLoadShops();
+  ebisuWantShops();
   const ctx = ebisuShops ? ebisuContext(rep) : null;
   for (const g of S.groups(rep)) {
     const rows = g.rows;
@@ -373,8 +373,29 @@ function ebisuOperationsTab(rep, ops) {
 // ---------- The Shops tab (plan 24 step 2) ----------
 let ebisuBuild = null;       // /api/ebisu/shops: { own, running, progress, report, setting }; null = not asked yet
 let ebisuBuildPoll = null;
+// (2026-12-19, resilience) Asking for the shop table: the first time, and after a failed read only once a minute
+// has gone by, three tries at most (then only the Try again button asks). Every page that needs the table asks
+// through ebisuWantShops(), so no draw asks again at once; ebisuShopsState() is what a panel shows meanwhile.
+let ebisuShopsTry = { loading: false, failedAt: 0, tries: 0, problem: '' };
+const EBISU_SHOPS_RETRY_MS = 60000, EBISU_SHOPS_TRIES = 3;
+// Starts a read when one is due; returns the read's promise, or null when none was started.
+function ebisuWantShops() {
+  const t = ebisuShopsTry;
+  if (ebisuShops || t.loading) return null;
+  if (ebisuShops === false && !(t.failedAt && t.tries < EBISU_SHOPS_TRIES && Date.now() - t.failedAt >= EBISU_SHOPS_RETRY_MS)) return null;
+  return ebisuLoadShops();
+}
+// The panel for a table not (yet) there: reading, or could not be read with a Try again button.
+function ebisuShopsState(redraw) {
+  const t = ebisuShopsTry;
+  if (ebisuShops || t.loading || !t.problem) return el('p', { class: 'dim', role: 'status' }, 'Reading the shop table\u2026');
+  return el('div', { class: 'lo-message', role: 'status', 'data-shops-failed': '1' },
+    el('p', { class: 'bad' }, t.problem + (t.tries < EBISU_SHOPS_TRIES ? ' Pantheon tries again in a minute.' : '')),
+    el('button', { type: 'button', onclick: () => { t.tries = 0; ebisuShops = null; const p = ebisuLoadShops(); if (typeof redraw === 'function') p.then(redraw); } }, 'Try again'));
+}
 async function ebisuLoadShops() {
   ebisuShops = false;
+  ebisuShopsTry.loading = true;
   try {
     // A table built on this PC (the button below) comes first; the one that ships with Pantheon otherwise.
     let table = null;
@@ -387,7 +408,11 @@ async function ebisuLoadShops() {
     // (s59) Shops read from the game's screens that the wiki does not list yet (the Tau vendors).
     try { const s = await fetch('/data/shops-seen.json'); if (s.ok) PantheonShops.addSeen(table, await s.json()); } catch (e) { /* the table stands without them */ }
     ebisuShops = PantheonShops.prepare(table);
-  } catch (e) { ebisuShops = false; ebisuProblem = 'The shop table could not be read (' + ((e && e.message) || e) + ').'; }
+    ebisuShopsTry = { loading: false, failedAt: 0, tries: 0, problem: '' };
+  } catch (e) {
+    ebisuShops = false;
+    ebisuShopsTry = { loading: false, failedAt: Date.now(), tries: ebisuShopsTry.tries + 1, problem: 'The shop table could not be read (' + ((e && e.message) || e) + ').' };
+  }
   ebisuRedraw();
 }
 // The state of the shop table and of a build of it; while a build runs it is asked again every two seconds, and
@@ -687,7 +712,8 @@ function ebisuWareTile(t, tag, row, ctx, where, onOpen) {
     el('div', { class: 'ware-icons' }, ...icons), pic,
     el('div', { class: 'ware-text' }, el('div', { class: 'ware-name' }, String(w.name)), price, t.valence ? ebisuValenceBadge(t.valence) : null, where ? el('div', { class: 'dim ware-where' }, where) : null,
       el('div', { class: 'ware-marks' }, listBtn)),
-    el('div', { class: 'ware-corner' }, mark, wiki));
+    // (Index plan step 4) Its item page in Mimir, beside the wiki link, for a ware matched to a game item.
+    el('div', { class: 'ware-corner' }, mark, wiki, t.ids[0] && typeof itemPageButton === 'function' ? itemPageButton(t.ids[0], String(w.name)) : null));
   // (a search result opens its shop instead of the pop-up)
   const open = onOpen || (() => ebisuCalloutOpen(node, t, tag));
   node.addEventListener('click', open);
@@ -737,9 +763,11 @@ const EBISU_CATS = [
   { key: 'consumables', label: 'Consumables', d: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9' },
   { key: 'mods', label: 'Mods', d: 'M6 3h12v18H6zM9 7.5h6M9 11h6M9 14.5h4' },
   { key: 'arcanes', label: 'Arcanes', d: 'M12 2.5l2.4 7.1 7.1 2.4-7.1 2.4-2.4 7.1-2.4-7.1L2.5 12l7.1-2.4z' },
-  { key: 'frames', label: 'Warframes', note: 'also Archwings, Necramechs and K-Drives', d: 'M12 3a5 5 0 0 1 5 5v3l-2 3H9l-2-3V8a5 5 0 0 1 5-5zM9.5 9h5M6 21c1-4 3.3-6 6-6s5 2 6 6' },
+  // (Index plan step 2) The gear categories' names and order are the one kind tree's (PantheonKinds: Warframes,
+  // weapons, Companions); the wares in each are S&V's rule, so Vehicles stay with Warframes here, as its note says.
+  { key: 'frames', label: PantheonKinds.subLabel('warframes'), note: 'also Vehicles: Archwings, Necramechs and K-Drives', d: 'M12 3a5 5 0 0 1 5 5v3l-2 3H9l-2-3V8a5 5 0 0 1 5-5zM9.5 9h5M6 21c1-4 3.3-6 6-6s5 2 6 6' },
   { key: 'weapons', label: 'Weapons', d: 'M4 4l11 11M14.5 19.5l5-5M17 17l3 3M20 4L9 15M4.5 14.5l5 5M7 17l-3 3' },
-  { key: 'companions', label: 'Companions', d: 'M8 15.5a4 3.5 0 1 0 8 0 4 3.5 0 1 0-8 0M3.5 10a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M7.5 5.5a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M13.5 5.5a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M17.5 10a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0' },
+  { key: 'companions', label: PantheonKinds.subLabel('companions'), d: 'M8 15.5a4 3.5 0 1 0 8 0 4 3.5 0 1 0-8 0M3.5 10a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M7.5 5.5a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M13.5 5.5a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0M17.5 10a1.5 2 0 1 0 3 0 1.5 2 0 1 0-3 0' },
   { key: 'weaponcos', label: 'Weapon cosmetics', d: 'M14 3.5l6.5 6.5-8 8L6 11.5zM6 11.5L3 21l9.5-3' },
   { key: 'framecos', label: 'Warframe cosmetics', d: 'M8.5 3L3 7l3 3.5 2-1V21h8V9.5l2 1L21 7l-5.5-4a3.5 3.5 0 0 1-7 0z' },
   { key: 'othercos', label: 'Other cosmetics', d: 'M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-2 0-1.4-1.2-2.2 0-3h3a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 11h.01M10 7h.01M15 7h.01' },
@@ -1076,8 +1104,7 @@ function ebisuHiddenSection() {
 }
 
 function ebisuShopsTab(rep) {
-  if (ebisuShops === null) { ebisuLoadShops(); return [el('p', { class: 'dim' }, 'Reading the shop table…')]; }
-  if (!ebisuShops) return [el('p', { class: ebisuProblem ? 'bad' : 'dim' }, ebisuProblem || 'Reading the shop table…')];
+  if (!ebisuShops) { ebisuWantShops(); return [ebisuShopsState(ebisuRedraw)]; }
   const ctx = ebisuContext(rep), parts = [];
   if (ebisuState.shop && !ebisuShops.shops[ebisuState.shop]) ebisuState.shop = '';
   if (ebisuState.shop) return ebisuShopScreen(rep, ctx, ebisuState.shop);
@@ -1148,8 +1175,7 @@ if (typeof clearPlace === 'function') clearPlace({
 
 // ---------- The Shopping list tab (plan 24 step 4): your list, what your goals can be bought for, what you can buy now ----------
 function ebisuListTab(rep) {
-  if (ebisuShops === null) { ebisuLoadShops(); return [el('p', { class: 'dim' }, 'Reading the shop table\u2026')]; }
-  if (!ebisuShops) return [el('p', { class: ebisuProblem ? 'bad' : 'dim' }, ebisuProblem || 'Reading the shop table\u2026')];
+  if (!ebisuShops) { ebisuWantShops(); return [ebisuShopsState(ebisuRedraw)]; }
   const S = PantheonShops, ctx = ebisuContext(rep), parts = [];
   // Your list.
   const mine = S.shoppingList(ebisuList || [], ctx);
@@ -1283,7 +1309,7 @@ function ebisuRotationSection(redraw) {
   if (typeof account === 'undefined' || !account || !accountInventory) return null;
   const again = () => { if (typeof redraw === 'function') redraw(); };
   if (ebisuConfig === null) { ebisuLoad().then(again); return null; }
-  if (ebisuShops === null) { ebisuLoadShops().then(again); return null; }
+  if (!ebisuShops) { const p = ebisuWantShops(); if (p) p.then(again); return null; }
   if (!ebisuConfig || !ebisuShops) return null;
   // (2026-12-19, page speed) Kept for the same account, shop table, world and minute: Kairos draws this on every
   // draw (twice when it opens, then each minute), and it works out every ware of every shop (some 70 ms).

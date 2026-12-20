@@ -117,18 +117,27 @@ function pictureLater(blank, list, size, label, glyph, n) {
   const ref = new WeakRef(blank);
   setTimeout(() => { const b = ref.deref(); if (b && b.isConnected) b.replaceWith(pictureChain(list, size, label, glyph, n + 1)); }, PICTURE_RETRY_MS[n]);
 }
+// (2026-12-19, walkthrough) The pictures that failed on this page, by address, kept for the page's life: the helper has
+// none of a beast's claws, Lizzie or Yareli's board, and each view of Muninn asked for them again (404 after 404). A
+// later picture skips them and shows the stand-in at once; the first view's retries (a busy moment) still try them,
+// and one that loads then is taken off the list.
+const PICTURE_FAILED = new Set();
+function pictureFailedKnown(src) { return PICTURE_FAILED.has(String(src)); }
 function pictureChain(srcs, size, label, glyph, attempt) {
-  const list = (srcs || []).filter(Boolean), n = Number(attempt) || 0;
+  const all = (srcs || []).filter(Boolean), n = Number(attempt) || 0;
+  const list = n ? all : all.filter(s => !PICTURE_FAILED.has(s));
   const giveUp = () => {
     const blank = pictureGlyph(size, label, glyph);
-    if (list.length && n < PICTURE_RETRY_MS.length) pictureLater(blank, list, size, label, glyph, n);
+    if (list.length && n < PICTURE_RETRY_MS.length) pictureLater(blank, all, size, label, glyph, n);
     return blank;
   };
   if (!list.length) return giveUp();
   const img = el('img', { class: 'pic pic-' + size, src: list[0], alt: label || '', loading: 'lazy', decoding: 'async' });
   if (label) img.title = label;
   let at = 0;
+  img.addEventListener('load', () => { PICTURE_FAILED.delete(list[at]); }, { once: true });
   img.addEventListener('error', function next() {
+    PICTURE_FAILED.add(list[at]);
     at++;
     if (at < list.length) { img.src = list[at]; return; }
     img.removeEventListener('error', next);

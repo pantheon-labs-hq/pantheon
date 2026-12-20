@@ -94,9 +94,9 @@
     const it = itemHits[0].entry, item = { id: it.id, name: it.name, kind: it.kind === 'F' ? 'F' : 'W' };
     const arcSeen = new Set(), arcanes = [];
     for (const h of arcHits) if (!arcSeen.has(h.entry.name)) { arcSeen.add(h.entry.name); arcanes.push({ name: h.entry.name, ids: h.entry.ids.slice() }); }
-    const base = item.name.replace(/ (Prime|Umbra)$/, '');
+    const base = PantheonCodex.frameBaseOf(item.name);
     const exalted = [];
-    if (item.kind === 'F') for (const h of exHits) { const e = h.entry; if (!exalted.some(x => x.id === e.id) && (!e.frame || e.frame === item.name || e.frame === base || e.frame.replace(/ (Prime|Umbra)$/, '') === base)) exalted.push({ id: e.id, name: e.name }); }
+    if (item.kind === 'F') for (const h of exHits) { const e = h.entry; if (!exalted.some(x => x.id === e.id) && (!e.frame || e.frame === item.name || e.frame === base || PantheonCodex.frameBaseOf(e.frame) === base)) exalted.push({ id: e.id, name: e.name }); }
     // Archon shards: a colour word, then a stat of that colour on its line; "tauforged" just before the colour.
     const shards = [];
     if (item.kind === 'F') {

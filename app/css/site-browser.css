@@ -5,3 +5,39 @@
 .site-tile:hover, .site-tile:focus-visible { border-color: var(--accent); }
 .site-tile .dim { font-size: .85em; overflow-wrap: anywhere; }
 [data-site-settings] .row-actions { flex-wrap: wrap; }
+
+/* (2026-12-19) Iris's view inside Pantheon: tabs, the bar, and the part of the window Pantheon lays the pages over
+   ([data-iris-view]; the pages are a view of Pantheon's window above this page, so nothing here may sit over it). */
+.desk-body:has(> .iris) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.main:has(> .iris) { max-width: none; }
+html:not([data-layout="desktop"]) .iris { height: calc(100vh - 120px); min-height: 360px; }
+.iris { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+.iris-tabs { display: flex; flex-wrap: nowrap; gap: 2px; padding: 4px 6px 0; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.iris-tab { display: flex; align-items: center; min-width: 0; max-width: 220px; border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--panel); }
+.iris-tab.on { border-color: var(--accent); background: var(--panel-solid); }
+.iris-tab-name, .iris-tab-x, .iris-tab-new { background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; padding: 4px 8px; }
+.iris-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; text-align: left; }
+.iris-tab-x { padding: 4px 6px; opacity: .7; }
+.iris-tab-x:hover, .iris-tab-x:focus-visible { opacity: 1; }
+.iris-tab-new { padding: 2px 10px; font-size: 1.1em; }
+.iris-tab-new:disabled { opacity: .4; cursor: default; }
+.iris-bar { display: flex; align-items: center; gap: 4px; padding: 6px; flex-wrap: nowrap; }
+.iris-bar .btn { white-space: nowrap; }
+.iris-address { flex: 1; min-width: 80px; }
+.iris-view { position: relative; flex: 1; min-height: 120px; overflow: hidden; background: var(--panel-solid); }
+.iris-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; max-width: none; }
+.iris-shot[hidden] { display: none; }
+.iris-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-dim); text-align: center; padding: 16px; }
+.iris-cover:empty { display: none; }
+.iris-note { margin: 0; min-height: 1.6em; padding: 2px 8px; font-size: .9em; color: var(--text-dim); }
+.iris-note.iris-offer { cursor: pointer; text-decoration: underline; color: var(--accent); }
+.site-modes { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; }
+.site-modes legend { padding: 0 4px; }
+.site-mode { display: block; margin: 4px 0; cursor: pointer; }
+/* The window's own edges size it (2 px in, 6 px at the corners): the view keeps off them, or it would cover them. */
+.desk-body > .iris .iris-view { margin: 0 4px; }
+/* (2026-12-19) Ads and trackers: the shield's row under Iris's bar (part of the layout, never over the view). */
+.iris-shield-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 8px 6px; font-size: .9em; color: var(--text-dim); }
+.iris-shield-row[hidden] { display: none; }
+.iris-shield-allow { display: inline-flex; align-items: center; gap: 4px; color: var(--text); cursor: pointer; }
+.iris-bar .iris-shield-on { border-color: var(--accent); }

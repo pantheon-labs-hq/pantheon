@@ -40,7 +40,8 @@
 #   four Equipped Bonuses, three suggested items a loadout slot, the missions' deviations); see
 #   ConvertFrom-PantheonEeConquests. Kept as the session's `conquests`, without the player's name or the seed.
 #
-# Writes: <DataRoot>\eelog\sessions\<session start unix ms>.json (newest 50 kept). Each holds the start and
+# Writes: <DataRoot>\eelog\sessions\<session start unix ms>.json (newest 50 kept per account, step 2a; and
+#   <DataRoot>\eelog\session-accounts.json, which account each belongs to). Each holds its account key, the start and
 #   end time, build, the player's own display name, inventory refresh times, the activity timeline (kind,
 #   level, node, mission name, planet, mission type, faction, rule set, reward deck, tier, enemy levels, Steel
 #   Path with its evidence, hub, squad size, outcome, credits, standing, items used with XP, time there, time
@@ -2332,6 +2333,215 @@ function Get-PantheonEeActivityKind {
 function Get-PantheonEeSessionsDir { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'eelog') 'sessions') }
 function Get-PantheonEeEvidenceDir { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'eelog') 'evidence') }
 
+# ---------------------------------------------------------------------------------------------------------------
+# (2026-12-19, data convergence step 2a) Each session belongs to an account, decided when it is read and kept with it:
+# the session record's `accountKey`, and an index beside the sessions, <DataRoot>\eelog\session-accounts.json:
+#   { v: 1, sessions: { "<startedAt>": { name, key, file } }, names: { "<login name, plain>": key } }
+# `name` is the session's login name, `key` the account it is placed with now ('' while none can be told), `file` the
+# key the session file itself carries ('' none). `names` are the login names learned for an account (below). The
+# accounts are those Pantheon has (the list, and each account folder). Where a session goes
+# (Resolve-PantheonEeAccountKey), in this order:
+#   1. the account whose DE profile has that display name (compared without the platform symbol and spaces): DE's
+#      name is the truth, and wins over the rules below;
+#   2. else the key the session file carries (it was placed when it was read), else the account that login name was
+#      learned for, else, when there is only one account, that one (and the name is learned for it, so a second
+#      account added later does not take its sessions) -- but never an account whose DE profile names someone else.
+# The placing is done again whenever the index is brought up to the files, so a profile linked, changed or put back
+# moves a session as it says. A session no rule places keeps key '' (it is looked at again each time). Nothing is
+# dropped: the newest 50 are kept per account, and 50 of those with no account. The index is a cache of what the
+# session files hold and is made again from them when it is lost. Fornax's clues (Pantheon.Helper.psm1) use the
+# same rule.
+$script:EeIndexCache = $null   # @{ stamp; data }
+$script:EeSessionKeyProblems = @{}   # session files Update-PantheonEeSessionAccounts found damaged (said once each)
+
+function ConvertTo-PantheonEePlainName {
+    # A login or display name compared as the game writes it in EE.log: no platform symbol (a private-use character), no
+    # spaces, lower case.
+    param([string]$Name)
+    if (-not $Name) { return '' }
+    $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
+    return (($Name -replace $pua, '').ToLowerInvariant())
+}
+
+function Get-PantheonEeIndexPath { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'eelog') 'session-accounts.json') }
+
+function Read-PantheonEeIndex {
+    # The index as @{ sessions = @{ startedAt -> @{ name; key; file } }; names = @{ plain -> key } } (empty when none).
+    param($Settings)
+    $path = Get-PantheonEeIndexPath -Settings $Settings
+    $stamp = $path + '|' + (Get-PantheonFileStamp -Path $path)
+    if ($script:EeIndexCache -and $script:EeIndexCache.stamp -ceq $stamp) { return $script:EeIndexCache.data }
+    $data = @{ sessions = @{}; names = @{} }
+    $doc = Read-PantheonJsonFile -Path $path
+    if ($doc) {
+        if ($null -ne $doc.PSObject.Properties['sessions'] -and $doc.sessions) {
+            foreach ($p in $doc.sessions.PSObject.Properties) {
+                if ($p.Name -notmatch '^\d+$') { continue }
+                $v = $p.Value; $k = [string](Get-PantheonEeField $v 'key'); $fk = [string](Get-PantheonEeField $v 'file')
+                $data.sessions[$p.Name] = @{ name = [string](Get-PantheonEeField $v 'name'); key = $(if ($k -match '^[0-9a-f]{64}$') { $k } else { '' }); file = $(if ($fk -match '^[0-9a-f]{64}$') { $fk } else { '' }); broken = [bool](Get-PantheonEeField $v 'broken') }
+            }
+        }
+        if ($null -ne $doc.PSObject.Properties['names'] -and $doc.names) {
+            foreach ($p in $doc.names.PSObject.Properties) { if ([string]$p.Value -match '^[0-9a-f]{64}$') { $data.names[$p.Name] = [string]$p.Value } }
+        }
+    }
+    $script:EeIndexCache = @{ stamp = $stamp; data = $data }
+    return $data
+}
+
+function Save-PantheonEeIndex {
+    param($Settings, $Index)
+    $path = Get-PantheonEeIndexPath -Settings $Settings
+    $dir = Split-Path $path
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $s = [ordered]@{}; foreach ($k in @($Index.sessions.Keys | Sort-Object { [long]$_ })) { $e = $Index.sessions[$k]; $s[$k] = [ordered]@{ name = $e.name; key = $e.key; file = $e.file; broken = [bool]$e.broken } }
+    $n = [ordered]@{}; foreach ($k in @($Index.names.Keys | Sort-Object)) { $n[$k] = $Index.names[$k] }
+    Write-PantheonJsonFile -Path $path -Json (([ordered]@{ v = 1; sessions = $s; names = $n }) | ConvertTo-Json -Depth 4 -Compress)
+    $script:EeIndexCache = @{ stamp = ($path + '|' + (Get-PantheonFileStamp -Path $path)); data = $Index }
+}
+
+function Get-PantheonEePlaceContext {
+    # What the placing goes by: the accounts Pantheon has (the list and the account folders) and the display name each
+    # one's DE profile gives. -Told: a list told each profile read (the mission ledger's kept answer goes by them);
+    # -TellOnly: told only, not taken apart (no names then).
+    param($Settings, $Told = $null, [switch]$TellOnly)
+    $keys = New-Object System.Collections.Generic.List[string]
+    foreach ($a in @(Get-PantheonAccounts -Settings $Settings)) { if ($a -and [string]$a.key -match '^[0-9a-f]{64}$' -and -not $keys.Contains([string]$a.key)) { $keys.Add([string]$a.key) } }
+    $root = Get-PantheonAccountsRoot -Settings $Settings
+    if (Test-Path -LiteralPath $root) { foreach ($d in (New-Object IO.DirectoryInfo $root).GetDirectories()) { if ($d.Name -match '^[0-9a-f]{64}$' -and -not $keys.Contains($d.Name)) { $keys.Add($d.Name) } } }
+    $byKey = @{}; $byName = @{}
+    foreach ($k in $keys) {
+        $plain = ConvertTo-PantheonEePlainName (Get-PantheonAccountDisplayName -Settings $Settings -Key $k -Told $Told -TellOnly:$TellOnly)
+        if (-not $plain) { continue }
+        $byKey[$k] = $plain
+        $byName[$plain] = $(if ($byName.ContainsKey($plain)) { '' } else { $k })   # two accounts with one name: neither by rule 1
+    }
+    return @{ keys = @($keys); byKey = $byKey; byName = $byName }
+}
+
+function Resolve-PantheonEeAccountKey {
+    # The account a login name belongs to ('' when none can be told), by the rules above. -Hint: the key the session
+    # file carries. -Index: the index to learn into (the caller saves it); without it the index this runspace holds is
+    # learned into, and saved only where the index is written (a reading of EE.log, Update-PantheonEeSessionAccounts):
+    # placing a name never writes. -Context: Get-PantheonEePlaceContext's, when placing many.
+    param($Settings, [string]$DisplayName, $Index = $null, [string]$Hint = '', $Context = $null)
+    $plain = ConvertTo-PantheonEePlainName $DisplayName
+    $ctx = $(if ($Context) { $Context } else { Get-PantheonEePlaceContext -Settings $Settings })
+    if ($ctx.keys.Count -eq 0) { return '' }
+    # A session with no login name (an old or hand-made one) is the only account's when it has no DE profile (as before
+    # step 2a); none is learned for it.
+    if (-not $plain) { if ($ctx.keys.Count -eq 1 -and -not $ctx.byKey.ContainsKey([string]$ctx.keys[0])) { return [string]$ctx.keys[0] }; return '' }
+    if ($ctx.byName.ContainsKey($plain) -and $ctx.byName[$plain]) { return [string]$ctx.byName[$plain] }
+    $own = ($null -eq $Index)
+    if ($own) { $Index = Read-PantheonEeIndex -Settings $Settings }
+    $k = ''; $learn = $false
+    if ($Hint -match '^[0-9a-f]{64}$' -and $ctx.keys -contains $Hint) { $k = $Hint }
+    elseif ($Index.names.ContainsKey($plain) -and $ctx.keys -contains $Index.names[$plain]) { $k = [string]$Index.names[$plain] }
+    elseif ($ctx.keys.Count -eq 1) { $k = [string]$ctx.keys[0]; $learn = $true }
+    if (-not $k) { return '' }
+    if ($ctx.byKey.ContainsKey($k) -and $ctx.byKey[$k] -cne $plain) { return '' }   # that account's profile names someone else
+    if ($learn) { $Index.names[$plain] = $k }
+    return $k
+}
+
+function Read-PantheonEeSessionHead {
+    # The login name and account key a session file holds, read from its first few KB (both sit near its start):
+    # @{ name; key }, or $null when the file cannot be read.
+    param([string]$Path)
+    try {
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { $buf = New-Object char[] 8192; $sr = New-Object IO.StreamReader($fs, $script:EeUtf8); $n = $sr.Read($buf, 0, $buf.Length); $head = New-Object string($buf, 0, $n) } finally { $fs.Dispose() }
+    } catch { return $null }
+    $name = ''
+    $m = [regex]::Match($head, '"displayName"\s*:\s*("(?:[^"\\]|\\.)*")')
+    if ($m.Success) { try { $name = [string]($m.Groups[1].Value | ConvertFrom-Json) } catch { $name = '' } }
+    $k = [regex]::Match($head, '"accountKey"\s*:\s*"([0-9a-f]{64})"')
+    return @{ name = $name; key = $(if ($k.Success) { $k.Groups[1].Value } else { '' }) }
+}
+
+function Update-PantheonEeSessionIndex {
+    # Brings the index up to the session files: a file not in it is read (its first few KB), a session file gone leaves
+    # it, and every session is placed again (a profile linked or changed moves it). Returns the index (held in this
+    # runspace). -Save: written when anything changed (only the writers ask it: the reading of EE.log and
+    # Update-PantheonEeSessionAccounts; a reader such as Get-PantheonEeSessionFileList never writes). -Context: as
+    # Resolve-PantheonEeAccountKey's.
+    param($Settings, $Context = $null, [switch]$Save)
+    $index = Read-PantheonEeIndex -Settings $Settings
+    $dir = Get-PantheonEeSessionsDir -Settings $Settings
+    $files = @(); if (Test-Path -LiteralPath $dir) { $files = @((New-Object IO.DirectoryInfo $dir).GetFiles('*.json') | Where-Object { $_.BaseName -match '^\d+$' }) }
+    $changed = $false
+    $here = @{}
+    foreach ($f in $files) {
+        $here[$f.BaseName] = $true
+        $was = $index.sessions[$f.BaseName]
+        if ($was -and -not $was.broken) { continue }
+        $h = Read-PantheonEeSessionHead -Path $f.FullName
+        if (-not $h) { continue }
+        # A file with no login name is taken apart once to tell an old nameless session from a damaged file: a damaged one
+        # is looked at again each time, and every account's list holds it (it is met, and its error with it, as before).
+        $broken = $false
+        if (-not $h.name) { try { $null = [IO.File]::ReadAllText($f.FullName, $script:EeUtf8) | ConvertFrom-Json } catch { $broken = $true } }
+        if ($was -and $was.name -ceq $h.name -and $was.file -ceq $h.key -and [bool]$was.broken -eq $broken) { continue }
+        $index.sessions[$f.BaseName] = @{ name = $h.name; key = $h.key; file = $h.key; broken = $broken }
+        $changed = $true
+    }
+    foreach ($k in @($index.sessions.Keys)) { if (-not $here.ContainsKey($k)) { $index.sessions.Remove($k); $changed = $true } }
+    if ($index.sessions.Count -gt 0) {
+        $ctx = $(if ($Context) { $Context } else { Get-PantheonEePlaceContext -Settings $Settings })
+        $placed = @{}
+        foreach ($k in @($index.sessions.Keys)) {
+            $e = $index.sessions[$k]
+            $memo = $e.name + '|' + $e.file
+            if (-not $placed.ContainsKey($memo)) { $before = $index.names.Count; $placed[$memo] = Resolve-PantheonEeAccountKey -Settings $Settings -DisplayName $e.name -Index $index -Hint $e.file -Context $ctx; if ($index.names.Count -ne $before) { $changed = $true } }
+            if ($e.key -ne $placed[$memo]) { $e.key = $placed[$memo]; $changed = $true }
+        }
+    }
+    if ($changed -and $Save) { Save-PantheonEeIndex -Settings $Settings -Index $index }
+    return $index
+}
+
+function Get-PantheonEeSessionFileList {
+    # The session files, newest first: the newest -Limit of all, or with -Key the newest -Limit of that account's.
+    param($Settings, [string]$Key = '', [int]$Limit = 50, $Context = $null)
+    $dir = Get-PantheonEeSessionsDir -Settings $Settings
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $all = @((New-Object IO.DirectoryInfo $dir).GetFiles('*.json') | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending)
+    if (-not $Key) { return @($all | Select-Object -First $Limit) }
+    $index = Update-PantheonEeSessionIndex -Settings $Settings -Context $Context
+    return @($all | Where-Object { $e = $index.sessions[$_.BaseName]; $e -and ($e.key -eq $Key -or $e.broken) } | Select-Object -First $Limit)
+}
+
+function Update-PantheonEeSessionAccounts {
+    # Writes the account key into each kept session file placed with an account it does not carry yet (the sessions
+    # read before 2026-12-19, once each; or one DE's profile moved). Run by the helper at start and after each reading.
+    # Returns how many were written. A file that does not read whole (cut short, say) is never rewritten: it is said
+    # once on the helper's console (and in $script:EeSessionKeyProblems) and left as it is.
+    param($Settings)
+    $index = Update-PantheonEeSessionIndex -Settings $Settings -Save
+    $dir = Get-PantheonEeSessionsDir -Settings $Settings
+    $n = 0; $changed = $false
+    foreach ($k in @($index.sessions.Keys)) {
+        $e = $index.sessions[$k]
+        if (-not $e.key -or $e.file -eq $e.key) { continue }
+        $path = Join-Path $dir ($k + '.json')
+        try { $text = [IO.File]::ReadAllText($path, $script:EeUtf8) } catch { continue }
+        $had = [regex]::Match($text, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,\s*"accountKey"\s*:\s*(?:"[0-9a-f]{64}"|null)\s*,')
+        $m = $(if ($had.Success) { $had } else { [regex]::Match($text, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,') })
+        if (-not $m.Success) { continue }
+        $readsWhole = $true; try { $null = $text | ConvertFrom-Json } catch { $readsWhole = $false }
+        if (-not $readsWhole) {
+            if (-not $script:EeSessionKeyProblems.ContainsKey($path)) { $script:EeSessionKeyProblems[$path] = $true; Write-Host ("EE.log session $k.json does not read whole: its account key was not written into it") }
+            continue
+        }
+        $text = '{"source":"eelog","accountKey":"' + $e.key + '",' + $text.Substring($m.Length)
+        Write-PantheonJsonFile -Path $path -Json $text
+        $prev = $path + '.prev'; if (Test-Path -LiteralPath $prev) { Remove-Item -LiteralPath $prev -Force }
+        $e.file = $e.key; $changed = $true; $n++
+    }
+    if ($changed) { Save-PantheonEeIndex -Settings $Settings -Index $index }
+    return $n
+}
+
 function Get-PantheonEeInfoBlockText {
     # The raw "info={ ... }" block right after the line at -From, as written ('' when there is none).
     param([string]$Text, [int]$From)
@@ -2571,10 +2781,14 @@ function ConvertTo-PantheonEeSessionJson {
 function Save-PantheonEeSession {
     # Stores (or replaces) one session record; keeps the newest sessions only.
     # Evidence (layer 4): the log's evidence extract, kept beside the session so a later parser can read it again.
-    param($Settings, $Session, [long]$ReadAt, [string]$Evidence = '')
+    # (2026-12-19, step 2a) -AccountKey: the account it belongs to (a session read again keeps its own); without it, the
+    # account the login name places it with (Resolve-PantheonEeAccountKey), or '' for none yet.
+    param($Settings, $Session, [long]$ReadAt, [string]$Evidence = '', [string]$AccountKey = $null)
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $record = [ordered]@{ source = 'eelog'; readAt = $ReadAt; startedAt = $Session.startedAt; endedAt = $Session.endedAt; build = $Session.build; displayName = $Session.displayName
+    $index = Update-PantheonEeSessionIndex -Settings $Settings
+    if ($AccountKey -notmatch '^[0-9a-f]{64}$') { $AccountKey = Resolve-PantheonEeAccountKey -Settings $Settings -DisplayName ([string]$Session.displayName) -Index $index }
+    $record = [ordered]@{ source = 'eelog'; accountKey = $(if ($AccountKey) { $AccountKey } else { $null }); readAt = $ReadAt; startedAt = $Session.startedAt; endedAt = $Session.endedAt; build = $Session.build; displayName = $Session.displayName
         inventoryRefreshes = @($Session.inventoryRefreshes); activities = @($Session.activities); missions = @($Session.missions); trades = @($Session.trades)
         parserVersion = (Get-PantheonEeField $Session 'parserVersion'); checks = (Get-PantheonEeField $Session 'checks')
         arbitration = (Get-PantheonEeField $Session 'arbitration')   # s58 (plan 40 phase 4): the Arbitration's bonus gear
@@ -2601,7 +2815,17 @@ function Save-PantheonEeSession {
         if (Test-Path -LiteralPath $evPath) { Remove-Item -LiteralPath $evPath -Force }
         Move-Item -LiteralPath $part -Destination $evPath
     }
-    @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -Skip $script:EeKeepSessions) | Remove-Item -Force
+    $index.sessions[[string]$Session.startedAt] = @{ name = [string]$Session.displayName; key = [string]$AccountKey; file = [string]$AccountKey; broken = $false }
+    # (step 2a) The newest 50 kept for each account, and 50 of the sessions no account is known for yet (before, 50 in
+    # all, shared by every account on the PC).
+    $groups = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending)) {
+        $e0 = $index.sessions[$f.BaseName]; $g = $(if ($e0) { [string]$e0.key } else { '' })
+        if (-not $groups.ContainsKey($g)) { $groups[$g] = 0 }
+        $groups[$g]++
+        if ($groups[$g] -gt $script:EeKeepSessions) { Remove-Item -LiteralPath $f.FullName -Force; $index.sessions.Remove($f.BaseName) }
+    }
+    Save-PantheonEeIndex -Settings $Settings -Index $index
     @(Get-ChildItem -LiteralPath $dir -Filter '*.prev' -ErrorAction SilentlyContinue) | Remove-Item -Force
     # An extract is kept exactly as long as its session.
     if (Test-Path -LiteralPath $evDir) {
@@ -2675,7 +2899,7 @@ function Update-PantheonEeReread {
         if ($s.displayName -and (@(& $primeNames $old) -contains [string]$s.displayName)) { $s.displayName = $agreed }
         $s.trades = @(Get-PantheonEeField $old 'trades' | Where-Object { $_ })
         $readAt = [long]0; $r = Get-PantheonEeField $old 'readAt'; if ($null -ne $r) { $readAt = [long]$r }
-        Save-PantheonEeSession -Settings $Settings -Session $s -ReadAt $readAt
+        Save-PantheonEeSession -Settings $Settings -Session $s -ReadAt $readAt -AccountKey ([string](Get-PantheonEeField $old 'accountKey'))
         $n++
     }
     return $n
@@ -2732,12 +2956,13 @@ function Get-PantheonEeSessions {
     # answer. Every file is then read afresh: what is kept by a file's size and time of writing is not used, because a
     # file written again with the same size in the same instant must count as changed there. Each entry also gets the
     # session read from its file (`data`). With -TellOnly the files are read and told but not taken apart.
-    param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly)
+    # (2026-12-19, step 2a) -Key: that account's newest -Limit sessions (Get-PantheonEeSessionFileList), not the newest of all.
+    param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly, [string]$Key = '')
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     $out = [System.Collections.ArrayList]::new()
     $seen = @{}
-    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
+    foreach ($f in @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)) {
         if ($null -ne $Told) {
             $data = Read-PantheonJsonFile -Path $f.FullName -Told $Told -TellOnly:$TellOnly
             $Told[$Told.Count - 1].data = $data
@@ -2776,16 +3001,16 @@ function Get-PantheonEeSessionsStamp {
     # file, which Get-PantheonEeSessionsForAccount goes by. The same text: the same sessions.
     param($Settings, [string]$Key = '', [int]$Limit = 50)
     $sb = [System.Text.StringBuilder]::new()
-    $dir = Get-PantheonEeSessionsDir -Settings $Settings
-    if (Test-Path -LiteralPath $dir) {
-        foreach ($f in @((New-Object IO.DirectoryInfo $dir).GetFiles('*.json') | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)) {
-            [void]$sb.Append("$($f.Name):$($f.Length):$($f.LastWriteTimeUtc.Ticks)|")
-        }
+    # (step 2a) with -Key, the account's own sessions, and the index that says which they are
+    foreach ($f in @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)) {
+        [void]$sb.Append("$($f.Name):$($f.Length):$($f.LastWriteTimeUtc.Ticks)|")
     }
     if ($Key) {
+        [void]$sb.Append('index:' + (Get-PantheonFileStamp -Path (Get-PantheonEeIndexPath -Settings $Settings)) + '|')
         $root = Get-PantheonAccountsRoot -Settings $Settings
         [void]$sb.Append('accounts:' + (Get-PantheonFileStamp -Path (Join-Path $root 'accounts.json')) + '|')
-        if ($Key -match '^[0-9a-f]{64}$') { [void]$sb.Append('name:' + (Get-PantheonFileStamp -Path (Join-Path (Join-Path $root $Key) 'source-de-profile.json')) + '|') }
+        # (step 2a) every account's profile places sessions (a reading does not write the index, so it is not enough)
+        if (Test-Path -LiteralPath $root) { foreach ($d in @((New-Object IO.DirectoryInfo $root).GetDirectories() | Where-Object { $_.Name -match '^[0-9a-f]{64}$' } | Sort-Object Name)) { [void]$sb.Append('name:' + $d.Name.Substring(0, 8) + ':' + (Get-PantheonFileStamp -Path (Join-Path $d.FullName 'source-de-profile.json')) + '|') } }
     }
     return $sb.ToString()
 }
@@ -2824,8 +3049,8 @@ function Get-PantheonAccountDisplayName {
 }
 
 function Get-PantheonEeSessionsForAccount {
-    # Sessions whose login name is this account's display name. With a single account and no display name
-    # known, every session belongs to it.
+    # The account's own sessions: those whose account key is this account's (step 2a, 2026-12-19: kept on each session
+    # when it is read, Resolve-PantheonEeAccountKey; before, picked here by the login name each time).
     # (2026-12-15) -Told: @{ sessions; profile; accounts }, three lists that are told what was read (see
     # Read-PantheonJsonFile), for the mission ledger's kept answer.
     # (2026-12-18) -Digests: each session as its digest (Get-PantheonEeSessionDigests), for the mission ledger; picked
@@ -2833,17 +3058,13 @@ function Get-PantheonEeSessionsForAccount {
     param($Settings, [string]$Key, [int]$Limit = 50, $Told = $null, [switch]$Digests)
     $toldSessions = $null; $toldProfile = $null; $toldAccounts = $null
     if ($null -ne $Told) { $toldSessions = $Told['sessions']; $toldProfile = $Told['profile']; $toldAccounts = $Told['accounts'] }
-    if ($Digests) { $all = @(Get-PantheonEeSessionDigests -Settings $Settings -Limit $Limit -Told $toldSessions) }
-    else { $all = @(Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $toldSessions) }
-    $name = Get-PantheonAccountDisplayName -Settings $Settings -Key $Key -Told $toldProfile
-    # (s59) DE's profile writes the name with the platform's symbol after it (a private-use character), EE.log without
-    # it: both are compared without such symbols and spaces (before, such players' sessions never matched).
-    $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
-    $plain = { param([string]$n) return (($n -replace $pua, '').ToLowerInvariant()) }
-    # (2026-12-19) A session saved with no name field at all is passed over (read by name, it stopped the whole list).
-    if ($name) { $want = & $plain $name; return @($all | Where-Object { $dn = Get-PantheonEeField $_ 'displayName'; $dn -and (& $plain ([string]$dn)) -eq $want }) }
-    if (@(Get-PantheonAccounts -Settings $Settings -Told $toldAccounts).Count -eq 1) { return $all }
-    return @()
+    if ($Key -notmatch '^[0-9a-f]{64}$') { return @() }
+    # (the kept answer of the ledger goes by the profiles and the list of accounts too: the account a session is placed
+    # with depends on them; each account's profile is told, the list as before)
+    if ($null -ne $toldProfile) { [void](Get-PantheonEePlaceContext -Settings $Settings -Told $toldProfile) } else { [void](Get-PantheonAccountDisplayName -Settings $Settings -Key $Key) }
+    if ($null -ne $toldAccounts) { [void](Get-PantheonAccounts -Settings $Settings -Told $toldAccounts) }
+    if ($Digests) { return @(Get-PantheonEeSessionDigests -Settings $Settings -Limit $Limit -Told $toldSessions -Key $Key) }
+    return @(Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $toldSessions -Key $Key)
 }
 
 function Update-PantheonEeLogRead {
@@ -2873,6 +3094,8 @@ function Update-PantheonEeLogRead {
     $how.keptNext = [string]$(if ($script:EeParseKept) { 'kept' } elseif ($script:EeParseWhy -cmatch '^not copied: a [A-Za-z0-9_.`+\[\], ]{1,200}$') { $script:EeParseWhy } elseif ($script:EeParseWhy) { ($script:EeParseWhy -split ': ', 2)[0] } else { 'none' })
     if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
+    # (2026-12-19, step 2a) kept sessions an account can now be told for carry its key from now on
+    try { [void](Update-PantheonEeSessionAccounts -Settings $Settings) } catch { }
     $ms.save = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'save'
     try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
     $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'kinds'
@@ -3264,7 +3487,7 @@ function Get-PantheonEeAnswerKeptParts {
     if (-not (Test-Path -LiteralPath $dir)) { return , @() }
     $partsDir = Join-Path $dir 'parts'
     $out = [System.Collections.ArrayList]::new()
-    $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | Sort-Object { [long]$_.BaseName } -Descending | Select-Object -First $Limit)
+    $files = @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)   # (step 2a) with -Key, the account's own
     $wrote = $false
     foreach ($f in $files) {
         $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
@@ -3297,14 +3520,7 @@ function Get-PantheonEeAnswerKeptParts {
         foreach ($pf in [System.IO.Directory]::GetFiles($partsDir, '*.part')) { if (-not [System.IO.File]::Exists((Join-Path $dir ([System.IO.Path]::GetFileNameWithoutExtension($pf) + '.json')))) { try { [System.IO.File]::Delete($pf) } catch { } } }
     }
     if ($script:EeDiskParts.Count -gt 60) { $keep = @{}; foreach ($f in $files) { $keep[$f.FullName] = $true }; foreach ($k in @($script:EeDiskParts.Keys)) { if (-not $keep.ContainsKey($k)) { $script:EeDiskParts.Remove($k) } } }
-    if (-not $Key) { return , @($out) }
-    # the account's own, as Get-PantheonEeSessionsForAccount picks them
-    $name = Get-PantheonAccountDisplayName -Settings $Settings -Key $Key
-    $pua = '[' + [char]0xE000 + '-' + [char]0xF8FF + '\s]'
-    $plain = { param([string]$n) return (($n -replace $pua, '').ToLowerInvariant()) }
-    if ($name) { $want = & $plain $name; return , @($out | Where-Object { $_.displayName -and (& $plain ([string]$_.displayName)) -eq $want }) }
-    if (@(Get-PantheonAccounts -Settings $Settings).Count -eq 1) { return , @($out) }
-    return , @()
+    return , @($out)
 }
 
 function ConvertTo-PantheonEeAnswerBody {
@@ -3980,11 +4196,12 @@ function Set-PantheonEeSessionSameAs {
         # rest's of those after its time of reading (the head is plain ASCII, so its letters are its bytes). Before, a
         # second copy of the text was made, with the head cut off, and then a third as UTF-16 bytes, for each write:
         # some four times the session's size in memory at every reading.
-        $m = [regex]::Match($Json, '^\{"source":"eelog","readAt":-?[0-9]+,')
+        # (step 2a) the account key, when the file carries one, sits before readAt: it counts with the rest
+        $m = [regex]::Match($Json, '^\{"source":"eelog",("accountKey":(?:"[0-9a-f]{64}"|null),)?"readAt":-?[0-9]+,')
         if (-not $m.Success) { $script:EeSessionLastWrite.Remove($Path); return }
         $bytes = $script:EeUtf8.GetBytes($Json)
         $sha = [System.Security.Cryptography.SHA256]::Create()
-        try { $fileMark = [Convert]::ToBase64String($sha.ComputeHash($bytes)); $rest = [Convert]::ToBase64String($sha.ComputeHash($bytes, $m.Length, $bytes.Length - $m.Length)) } finally { $sha.Dispose() }
+        try { $fileMark = [Convert]::ToBase64String($sha.ComputeHash($bytes)); $rest = [Convert]::ToBase64String($sha.ComputeHash($bytes, $m.Length, $bytes.Length - $m.Length)) + '|' + $m.Groups[1].Value } finally { $sha.Dispose() }
         $last = $script:EeSessionLastWrite[$Path]
         if ($last -and [string]$last.rest -ceq $rest -and [string]$last.file -cne $fileMark) {
             # the earliest file of the run of such writes: the one whose digest was made. (Bug hunt 5) Found before the
@@ -4039,10 +4256,10 @@ function Get-PantheonEeSessionDigests {
     # The kept sessions as Get-PantheonEeSessions -Told reads them (the same files, newest first, -Limit; -Told is
     # told each file and keeps its bytes), each as its digest (Get-PantheonEeSessionDigest). Files that gave no
     # session are left out, as there.
-    param($Settings, [int]$Limit = 50, $Told = $null)
+    param($Settings, [int]$Limit = 50, $Told = $null, [string]$Key = '')
     if ($null -eq $Told) { $Told = [System.Collections.ArrayList]::new() }
     $from = $Told.Count
-    [void](Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $Told -TellOnly)
+    [void](Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $Told -TellOnly -Key $Key)
     $out = [System.Collections.ArrayList]::new()
     for ($i = $from; $i -lt $Told.Count; $i++) {
         $digest = Get-PantheonEeSessionDigest -One $Told[$i]
@@ -4090,7 +4307,7 @@ function New-PantheonLedgerCall {
         $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
         if ($both -and $both['ledgerSkip']) { $both = $null }
         return @{ world = $world; store = $store; compare = $both; expect = $null; why = ''; errors = $null; invasions = $null
-            accounts = ([System.Collections.ArrayList]::new()); accountsMark = $null; sessionsMark = $null
+            accounts = ([System.Collections.ArrayList]::new()); accountsMark = $null; sessionsMarks = @{}
             seen = ([System.Collections.Hashtable]::new()); fresh = ([System.Collections.Hashtable]::new())
             records = ([System.Collections.Hashtable]::new()); boosted = ([System.Collections.Hashtable]::new()); did = ([System.Collections.ArrayList]::new()) }
     } catch { return $null }
@@ -4113,15 +4330,16 @@ function Get-PantheonLedgerKept {
         if ([string]$rec['accounts'] -cne $Call.accountsMark) { return $null }
         $Call.why = 'the file the name comes from'
         $list = [System.Collections.ArrayList]::new()
-        [void](Get-PantheonAccountDisplayName -Settings $Settings -Key $Key -Told $list -TellOnly)
+        [void](Get-PantheonEePlaceContext -Settings $Settings -Told $list -TellOnly)   # (step 2a) every account's profile places sessions
         if ((Get-PantheonEeToldMark -Told $list) -cne [string]$rec['profile']) { return $null }
         $Call.why = 'the sessions'
-        if ($null -eq $Call.sessionsMark) {
+        # (step 2a) each account has sessions of its own now: one mark for each account in this call
+        if (-not $Call.sessionsMarks.ContainsKey($Key)) {
             $list = [System.Collections.ArrayList]::new()
-            [void](Get-PantheonEeSessions -Settings $Settings -Limit 50 -Told $list -TellOnly)
-            $Call.sessionsMark = Get-PantheonEeSessionsMark -Call $Call -Told $list
+            [void](Get-PantheonEeSessions -Settings $Settings -Limit 50 -Told $list -TellOnly -Key $Key)
+            $Call.sessionsMarks[$Key] = Get-PantheonEeSessionsMark -Call $Call -Told $list
         }
-        if ($Call.sessionsMark -cne [string]$rec['sessions']) { return $null }
+        if ($Call.sessionsMarks[$Key] -cne [string]$rec['sessions']) { return $null }
         if ($rec['none']) {
             # the account has no session: the whole way does nothing for it
             if (-not (Test-PantheonEeErrorMark -Mark $errorsAt)) { $Call.why = 'an error on the way'; return $null }
@@ -4505,4 +4723,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

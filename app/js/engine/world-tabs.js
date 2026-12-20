@@ -223,7 +223,7 @@
     // Live extras (s48, opt-in: o.extras is the helper's /api/oracle answer, browse.wf's live service): the two
     // missions each side of an invasion asks for, matched to a side by the reward it pays (else by its faction).
     const extras = o.extras && o.extras.setting === 'on' ? o.extras : null;
-    const sameItem = (a, b) => String(a || '').replace('/Lotus/StoreItems/', '/Lotus/') === String(b || '').replace('/Lotus/StoreItems/', '/Lotus/');
+    const sameItem = (a, b) => PantheonCodex.idOf(a) === PantheonCodex.idOf(b);
     const sideMissions = (v, list, code) => {
       if (!extras) return '';
       const rows = (extras.invasions || []).filter(r => r && r.id === String(v.id || '').toLowerCase());

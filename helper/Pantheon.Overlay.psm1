@@ -1137,8 +1137,13 @@ function Start-PantheonOverlay {
     # The parts first, in a call of their own that has ended before the overlay's script starts: they stay known on
     # the thread, and the script calls them. (As two statements of one call, AddStatement, the script never came up:
     # tried on 2026-12-15, 15 seconds without a word and no error.)
-    try { [void]$shell.AddScript($script:OverlayParts.ToString()).Invoke() }
-    catch { $why = $_.Exception.Message; try { $shell.Dispose(); $runspace.Dispose() } catch { }; throw "The overlay could not start: $why" }
+    # (2026-12-19) With a time limit: a call that never came back held the test suite for 100 minutes.
+    try {
+        $partsCall = $shell.AddScript($script:OverlayParts.ToString()).BeginInvoke()
+        if (-not $partsCall.AsyncWaitHandle.WaitOne(15000)) { throw 'its parts did not load in 15 s' }
+        [void]$shell.EndInvoke($partsCall)
+    }
+    catch { $why = $_.Exception.Message; try { [void]$shell.BeginStop($null, $null) } catch { }; throw "The overlay could not start: $why" }
     $shell.Commands.Clear()
     [void]$shell.AddScript($script:OverlayScript.ToString()).AddArgument($box)
     $handle = $shell.BeginInvoke()
@@ -1146,7 +1151,7 @@ function Start-PantheonOverlay {
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     if (-not $box.Ready) {
         $why = $(if ($box.Error) { $box.Error } else { 'it did not start in time' })
-        try { $shell.Stop(); $shell.Dispose(); $runspace.Dispose() } catch { }
+        try { if ($shell.BeginStop($null, $null).AsyncWaitHandle.WaitOne(5000)) { $shell.Dispose(); $runspace.Dispose() } } catch { }
         throw "The overlay could not start: $why"
     }
     return [pscustomobject]@{ Box = $box; Shell = $shell; Runspace = $runspace; Handle = $handle }
@@ -1158,7 +1163,11 @@ function Stop-PantheonOverlay {
     $Overlay.Box.Stop = $true
     $deadline = [DateTime]::UtcNow.AddSeconds(3)
     while (-not $Overlay.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-    try { if (-not $Overlay.Handle.IsCompleted) { $Overlay.Shell.Stop() } } catch { }
+    # (2026-12-19) Stopped with a time limit too: Stop() waits for ever on a thread that does not answer (a test run sat
+    # 100 minutes here). A shell that has not stopped in 5 s is left to end with the process, not disposed (that waits too).
+    $stopped = $Overlay.Handle.IsCompleted
+    if (-not $stopped) { try { $stopped = $Overlay.Shell.BeginStop($null, $null).AsyncWaitHandle.WaitOne(5000) } catch { } }
+    if (-not $stopped) { try { $Overlay.Box.Error = 'it did not stop in time' } catch { }; return }
     try { $Overlay.Shell.Dispose(); $Overlay.Runspace.Dispose() } catch { }
 }
 

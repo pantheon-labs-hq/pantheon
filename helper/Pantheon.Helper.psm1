@@ -1,4 +1,4 @@
-﻿# Pantheon local helper (Windows PowerShell 5.1).
+# Pantheon local helper (Windows PowerShell 5.1).
 #
 # What it does: serves the Pantheon page from the app folder and a small JSON API,
 # listening on 127.0.0.1 only.
@@ -36,6 +36,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Overframe.psm1') -Force   # (20
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.NewsBrowser.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Videos.psm1') -Force   # (plan 58) the Videos app
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Goals.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1') -Force   # (2026-12-19, step 2c) the stores kept per account
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Expected.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Kairos.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Schedules.psm1') -Force
@@ -59,7 +60,7 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Trail.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AppUpdate.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1') -Force   # (2026-12-19) the site browser: a locked-down browser of the player's sites
 
-$script:PantheonVersion = '0.1.87'
+$script:PantheonVersion = '0.1.88'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -262,13 +263,23 @@ function Send-PantheonResponse {
 # cave.found), kept one a line in <data>\duviri-seen.jsonl, each once (by its seed and offers: the reader reads the
 # whole log again when the helper starts), for the Spiral Forecast's seen days (/api/duviri/seen). The player's own
 # offers on this PC only; never sent anywhere.
-function Get-PantheonDuviriSeenPath { param($Settings) return (Join-Path $Settings.DataRoot 'duviri-seen.jsonl') }
+# (2026-12-19, data convergence step 2c) One file per account, <data>\accounts\<key>\duviri-seen.jsonl: written for the
+# account playing, read for the one chosen (Pantheon.AccountStores.psm1); <data>\duviri-seen.jsonl with no account.
+function Get-PantheonDuviriSeenPath {
+    param($Settings, [switch]$Play)
+    if ($Play) { return (Get-PantheonAccountStorePath -Settings $Settings -Name 'duviri-seen.jsonl' -Play) }
+    return (Get-PantheonAccountStoreReadPath -Settings $Settings -Name 'duviri-seen.jsonl')
+}
 function Get-PantheonDuviriSeenKey { param($Roll) return ([string]$Roll.seed + '|' + (@($Roll.picks | ForEach-Object { [string]$_.path }) -join ',')) }
 function Save-PantheonDuviriSeen {
     param($State)
     $live = $State.Live
     if (-not $live -or -not $live.ContainsKey('cave') -or -not $live['cave'].found.Count) { return }
-    $fp = Get-PantheonDuviriSeenPath -Settings $State.Settings
+    $fp = Get-PantheonDuviriSeenPath -Settings $State.Settings -Play
+    $fpDir = Split-Path $fp; if (-not (Test-Path -LiteralPath $fpDir)) { New-Item -ItemType Directory -Path $fpDir -Force | Out-Null }
+    # (the offers already kept are those of this file: read again when the account playing changes)
+    if ($State.PSObject.Properties['DuviriSeenFor'] -and [string]$State.DuviriSeenFor -ne $fp) { $State.DuviriSeenKeys = $null }
+    $State | Add-Member -NotePropertyName DuviriSeenFor -NotePropertyValue $fp -Force
     if (-not $State.PSObject.Properties['DuviriSeenKeys'] -or $null -eq $State.DuviriSeenKeys) {
         $keys = @{}
         if (Test-Path -LiteralPath $fp) { foreach ($ln in [IO.File]::ReadAllLines($fp)) { if ($ln.Trim()) { try { $keys[(Get-PantheonDuviriSeenKey -Roll ($ln | ConvertFrom-Json))] = $true } catch { } } } }
@@ -654,7 +665,7 @@ function ConvertTo-PantheonBoosters {
 function Get-PantheonUserSettings {
     # Defaults merged with %APPDATA%\Pantheon\settings.json (or PANTHEON_CONFIG). Unknown or bad values fall back to defaults.
     param($Settings)
-    $result = [ordered]@{ theme = 'vitruvian'; motion = 'auto'; gameLook = 'game'; fxRate = 'full'; fxPause = 'off'; stageScale = 'zoom'; account = $null; alecaframe = 'on'; eelog = 'off'   # EE.log is opt-in (planning Q10)
+    $result = [ordered]@{ theme = 'vitruvian'; motion = 'auto'; gameLook = 'game'; fxRate = 'full'; fxPause = 'on'; stageScale = 'zoom'; account = $null; alecaframe = 'on'; eelog = 'off'   # EE.log is opt-in (planning Q10)
         news = 'on'; newsBackfillMonths = 12; newsRegularHours = 6; newsAnticipationMinutes = 10; newsAlerts = 'off'; newsBrowser = 'off'
         videos = 'on'   # (plan 58) the Videos app's hourly channel checks
         videosPageSize = 25   # (2026-12-18) Bragi's videos a page: 10, 25, 50 or 100
@@ -662,7 +673,8 @@ function Get-PantheonUserSettings {
         boosters = @()
         invigorationLookup = 'off'; invigorationName = ''   # s47: asking browse.wf for the next invigorations is opt-in
         liveExtras = 'off'   # s48: invasion mission types and bounties from browse.wf's live service are opt-in
-        deCheck = 'on'; deFill = 'on'   # (plan 52, asked: "On by default. Filled from DE's data, opt-out.") the daily DE profile check; DE's values filled in
+        deCheck = 'on'; deFill = 'on'   # (plan 52, asked: "On by default. Filled from DE's data, opt-out.") the DE profile check; DE's values filled in
+        deCheckMinutes = 120   # (2026-12-19, asked) the profile read interval: every 2 hours after play at first, 90 minutes at least (Pantheon.DeCheck.psm1)
         liveOverlay = 'on'   # s59, plan 46 C6 (owner: overlay only for mission notifications): short toasts over the game
         liveTrail = 'off'   # (plan 55, asked 2026-12-18) the last seconds of movement drawn on the game's map (off until turned on)
         liveTrailColour = 'cyan'   # (plan 55, the owner's defaults 2026-12-18) the last 10 seconds' line: cyan, green, yellow or magenta
@@ -718,6 +730,7 @@ function Get-PantheonUserSettings {
             if ($null -ne $saved.PSObject.Properties['eelog'] -and @('on', 'off') -contains $saved.eelog) { $result.eelog = [string]$saved.eelog }
             foreach ($k in 'eelogPath', 'alecaPath') { if ($null -ne $saved.PSObject.Properties[$k] -and $saved.$k -is [string] -and $saved.$k.Length -le 400) { $result[$k] = [string]$saved.$k } }
             foreach ($k in 'deCheck', 'deFill') { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
+            if ($null -ne $saved.PSObject.Properties['deCheckMinutes'] -and (Test-PantheonDeCheckMinutes $saved.deCheckMinutes)) { $result.deCheckMinutes = [int][string]$saved.deCheckMinutes }
             # Huginn (plan 19): on by default; back-fill months, regular hours, anticipation minutes; alerts off for now.
             foreach ($k in @('news', 'newsAlerts', 'newsBrowser', 'videos')) { if ($null -ne $saved.PSObject.Properties[$k] -and @('on', 'off') -contains $saved.$k) { $result[$k] = [string]$saved.$k } }
             if ($null -ne $saved.PSObject.Properties['videosPageSize'] -and $script:VideosPageSizes -contains [string]$saved.videosPageSize) { $result.videosPageSize = [int][string]$saved.videosPageSize }
@@ -832,10 +845,14 @@ function Start-PantheonAccountJob {
 }
 
 function Update-PantheonDeWatch {
-    # (Plan 52) Once a local day, each linked account's public profile is read again (the same lookup Muninn's profile
-    # button makes, within Pantheon.Profile.psm1's limits), in a background runspace; the page compares it with its
-    # own copy when it next loads the account (engine/de-check.js). One account at a time, checked once a minute,
-    # the first a minute after start. Off with the deCheck setting.
+    # (Plan 52) Each linked account's public profile is read again (the same lookup Muninn's profile button makes,
+    # within Pantheon.Profile.psm1's limits), in a background runspace; the page compares it with its own copy when it
+    # next loads the account (engine/de-check.js). One account at a time, checked once a minute, the first a minute
+    # after start. Off with the deCheck setting.
+    # (2026-12-19, asked: "every 2 hours (if there has been any gameplay detected on that machine) ... no more than 1.5
+    # hour intervals") Not once a local day any more: at the deCheckMinutes interval (120 at first, 90 at least), and
+    # only after the game was played on this PC since the last read (Get-PantheonDeCheckPlayedAt: the EE.log's time of
+    # writing the game-files watch already keeps, and the EE.log reader's newest session when that reading is on).
     # (2026-12-18, asked: "Correct these issues") Due by the linked profile itself, a try the limits turned away made
     # again when they allow (Get-PantheonDeCheckDue, Register-PantheonDeCheckTry), the lookup written to the request
     # log as the button's is. -NowMs and -Sync (the read in this runspace) are for the tests.
@@ -850,10 +867,13 @@ function Update-PantheonDeWatch {
         try { $w.job.Shell.Dispose() } catch { }
         $w.job = $null
     }
-    if ((Get-PantheonUserSettings -Settings $State.Settings).deCheck -ne 'on') { return }
-    $key = Get-PantheonDeCheckDue -Settings $State.Settings -NowMs $now -Tried $w.tried -NotBefore $w.notBefore
+    $user = Get-PantheonUserSettings -Settings $State.Settings
+    if ($user.deCheck -ne 'on') { return }
+    $logFile = $(if ($State.PSObject.Properties['GameFiles'] -and $State.GameFiles -and $State.GameFiles.PSObject.Properties['eelog']) { $State.GameFiles.eelog } else { $null })
+    $played = Get-PantheonDeCheckPlayedAt -Settings $State.Settings -LogFile $logFile -EeLogOn ($user.eelog -eq 'on')
+    $key = Get-PantheonDeCheckDue -Settings $State.Settings -NowMs $now -Tried $w.tried -NotBefore $w.notBefore -IntervalMs ([double]$user.deCheckMinutes * 60000) -PlayedAt $played
     if (-not $key) { return }
-    $w.tried[$key] = Get-PantheonLocalDay -Ms $now   # while the try runs; Register-PantheonDeCheckTry settles it
+    $w.tried[$key] = $now   # while the try runs; Register-PantheonDeCheckTry settles it
     if ($Sync) {
         $res = $null
         try { $res = Import-PantheonProfile -Settings $State.Settings -Key $key -NowMs $now } catch { $res = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
@@ -871,11 +891,12 @@ function Update-PantheonDeWatch {
 }
 
 function Complete-PantheonDeWatchTry {
-    # (2026-12-18) A finished try of the daily read: kept for the page and the next try, and a lookup made written to
-    # the request log (the address without the id, as Muninn's button writes it).
+    # (2026-12-18) A finished try of the helper's own read: kept for the page and the next try, and a lookup made
+    # written to the request log (the address without the id, as Muninn's button writes it).
     param($State, [string]$Key, $Result, [long]$NowMs)
     $State.DeWatch.lastResult = $Result
-    [void](Register-PantheonDeCheckTry -Watch $State.DeWatch -Key $Key -Result $Result -NowMs $NowMs)
+    $minutes = [double](Get-PantheonUserSettings -Settings $State.Settings).deCheckMinutes
+    [void](Register-PantheonDeCheckTry -Watch $State.DeWatch -Key $Key -Result $Result -NowMs $NowMs -IntervalMs ($minutes * 60000))
     if ($Result -and $null -ne $Result.PSObject.Properties['network'] -and $Result.network -and $Result.url) {
         try { Write-PantheonRequestLog -Settings $State.Settings -Url $Result.url -Ok $Result.ok -Bytes $Result.bytes -Problem $Result.problem } catch { }
     }
@@ -1025,12 +1046,13 @@ function Sync-PantheonLiveClues {
     try {
         if (-not $lv.Contains('clueFile')) {
             $lv['clueFile'] = $null
-            # The list's name is a label ("Name (MR 30)"), not always the in-game name: one account is that account; with
-            # more, the one whose label (without its MR) the logged-in name starts with.
-            $accs = @(Get-PantheonAccounts -Settings $State.Settings)
-            $acc = $(if ($accs.Count -eq 1) { $accs[0] } else { @($accs | Where-Object { $nm = ([string]$_.name -replace '\s*\(MR \d+\)\s*$', ''); $nm -and ([string]$lv.self).StartsWith($nm, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1 })
-            if ($acc -and ([string]$acc.key -match '^[0-9a-f]{64}$')) {
-                $dir = Join-Path (Get-PantheonAccountsRoot -Settings $State.Settings) ([string]$acc.key)
+            # (2026-12-19, data convergence step 2b) The account the logged-in name belongs to, by the rule EE.log's
+            # sessions are kept with (Resolve-PantheonEeAccountKey: DE's display name, a name learned for an account, the
+            # only account). Before, the account list's label was compared with the name. None told: no clue file yet.
+            $clueKey = Resolve-PantheonEeAccountKey -Settings $State.Settings -DisplayName ([string]$lv.self)
+            Set-PantheonPlayAccountKey -Key $clueKey   # (step 2c) the stores play fills go to this account
+            if ($clueKey -match '^[0-9a-f]{64}$') {
+                $dir = Join-Path (Get-PantheonAccountsRoot -Settings $State.Settings) $clueKey
                 if (Test-Path -LiteralPath $dir -PathType Container) { $lv['clueFile'] = Join-Path $dir 'fornax-clues.json' }
             }
         }
@@ -1110,7 +1132,7 @@ function Update-PantheonLiveWatch {
         }
     }
     # (2026-12-15) How long since the last look (about half a second when nothing holds the helper up): /api/perf.
-    if ($State.Live -and $State.Live.checkedAt) { Add-PantheonPerf -State $State -Name 'live: gap since the last look' -Ms ([int][math]::Min(600000, [math]::Abs($now - $State.Live.checkedAt))) -SlowMs 1500 }
+    if ($State.Live -and $State.Live.checkedAt) { Add-PantheonPerf -State $State -Name 'live: gap since the last look' -Ms ([int][math]::Min(600000.0, [math]::Abs([double]$now - [double]$State.Live.checkedAt))) -SlowMs 1500 }
     if (-not $State.Live) {
         $State.Live = New-PantheonLiveState -Path (Get-PantheonEeLogPath)
         # (2026-12-13) The squad's Warframes are named from the game data: each Warframe's folder ("/Lotus/Powersuits/
@@ -2845,6 +2867,11 @@ function Invoke-PantheonApi {
                     'alecaframe' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.alecaframe = [string]$p.Value }
                     'eelog' { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes.eelog = [string]$p.Value }
                     { $_ -eq 'deCheck' -or $_ -eq 'deFill' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
+                    'deCheckMinutes' {
+                        # (2026-12-19, asked: "no more than 1.5 hour intervals") The profile read interval: 90 to 1440 minutes.
+                        if (-not (Test-PantheonDeCheckMinutes $p.Value)) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use a whole number of minutes from 90 (1.5 hours) to 1440 (24 hours)' }; return }
+                        $changes.deCheckMinutes = [int][string]$p.Value
+                    }
                     'icon' { if ((Get-PantheonIconStyles) -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Unknown icon' }; return }; $changes.icon = [string]$p.Value }
                     { $_ -eq 'news' -or $_ -eq 'newsAlerts' -or $_ -eq 'newsBrowser' -or $_ -eq 'videos' } { if (@('on', 'off') -notcontains $p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use on or off' }; return }; $changes[$p.Name] = [string]$p.Value }
                     'videosPageSize' { if ($script:VideosPageSizes -notcontains [string]$p.Value) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Use 10, 25, 50 or 100' }; return }; $changes.videosPageSize = [int][string]$p.Value }
@@ -2914,7 +2941,38 @@ function Invoke-PantheonApi {
         '/api/sitebrowser' {
             # (2026-12-19) The site browser: its list, the owner's defaults, and whether its window is open or can open.
             if ($request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
-            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ sites = @((Get-PantheonUserSettings -Settings $State.Settings).siteBrowser); defaults = @(Get-PantheonSiteDefaults); status = (Get-PantheonSiteBrowserStatus -State $State) })
+            $sbSites = @((Get-PantheonUserSettings -Settings $State.Settings).siteBrowser)
+            # Iris's view inside Pantheon's window gets the list and folders now (nothing of it runs before this ask).
+            $sbIris = Get-PantheonIrisBox -State $State
+            if ($sbIris -and -not $sbIris.Configured) { try { [void](Set-PantheonIrisConfig -State $State -Sites $sbSites) } catch { Write-Host "Iris: $($_.Exception.Message)" } }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ sites = $sbSites; defaults = @(Get-PantheonSiteDefaults); status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/mode' {
+            # (2026-12-19) Where Iris shows the sites: { mode: 'inside' } (its own window in Pantheon) or 'window'.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 1024 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            if (-not (Set-PantheonSiteBrowserMode -Settings $State.Settings -Mode (Get-PantheonBodyField -Body $body -Name 'mode'))) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'The mode is inside or window' }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $true; status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/popout' {
+            # (2026-12-19) "Pop out" in Iris: { urls } (its tabs, each checked against the list again) open in the
+            # separate window. The page has let go of its own view first. Tests: opens nothing.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 65536 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $askProp = $body.PSObject.Properties['urls']   # (not Get-PantheonBodyField: a list of one would come back as its one address)
+            $askUrls = $null; if ($askProp) { $askUrls = $askProp.Value }
+            if ($null -ne $askUrls -and $askUrls -isnot [array]) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'The addresses are a list' }; return }
+            $user = Get-PantheonUserSettings -Settings $State.Settings
+            $askSel = Get-PantheonBodyField -Body $body -Name 'sel'   # (Iris check) the tab chosen in Iris, shown first in the window
+            $selAt = $(if ($askSel -is [int] -and $askSel -ge 0 -and $askSel -lt 20) { [int]$askSel } else { -1 })
+            $popped = Invoke-PantheonSiteBrowserPopOut -State $State -Sites $user.siteBrowser -Urls @($askUrls) -IconPath (Get-PantheonIconPath -Settings $State.Settings -Style $user.icon) -Select $selAt
+            Send-PantheonJson -Response $response -Status $(if ($popped.ok) { 200 } else { 400 }) -Data ([ordered]@{ ok = $popped.ok; action = $popped.action; dry = $popped.dry; error = $popped.error; urls = @($popped.urls); status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/bringback' {
+            # (2026-12-19) "Bring it back": the separate window closes and its pages (checked again) are handed to Iris.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            $back = Invoke-PantheonSiteBrowserBringBack -State $State -Sites (Get-PantheonUserSettings -Settings $State.Settings).siteBrowser
+            Send-PantheonJson -Response $response -Status 200 -Data ([ordered]@{ ok = $back.ok; urls = @($back.urls); sel = $(if ($back.Contains('sel')) { [int]$back.sel } else { 0 }); dry = $back.dry; closed = $back.closed; status = (Get-PantheonSiteBrowserStatus -State $State) })
         }
         '/api/sitebrowser/open' {
             # Opens the window, or brings it to the front (with { url } in a new tab: a listed site only). Tests: opens nothing.
@@ -2925,6 +2983,22 @@ function Invoke-PantheonApi {
             $user = Get-PantheonUserSettings -Settings $State.Settings
             $opened = Invoke-PantheonSiteBrowserOpen -State $State -Sites $user.siteBrowser -Url ([string]$askUrl) -IconPath (Get-PantheonIconPath -Settings $State.Settings -Style $user.icon)
             Send-PantheonJson -Response $response -Status $(if ($opened.ok) { 200 } else { 400 }) -Data ([ordered]@{ ok = $opened.ok; action = $opened.action; dry = $opened.dry; error = $opened.error; status = (Get-PantheonSiteBrowserStatus -State $State) })
+        }
+        '/api/sitebrowser/filters' {
+            # (2026-12-19) Iris's ad and tracker blocking: GET its switches, lists and counts; POST { on, lists { id: bool },
+            # allow [hosts] } (each optional) changes them.
+            if ($request.HttpMethod -eq 'GET') { Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonSiteFilterStatus -State $State); return }
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET or POST' }; return }
+            try { $body = Read-PantheonJsonBody -Request $request -MaxBytes 16384 } catch { Send-PantheonJson -Response $response -Status 400 -Data @{ error = 'Send a small JSON object' }; return }
+            $changed = Set-PantheonSiteFilterConfig -Settings $State.Settings -Changes $body
+            if (-not $changed.ok) { Send-PantheonJson -Response $response -Status 400 -Data @{ error = $changed.error }; return }
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonSiteFilterStatus -State $State)
+        }
+        '/api/sitebrowser/filters/update' {
+            # (2026-12-19) "Update the lists now": downloaded on the helper's next turn (in the background), whatever their age.
+            if ($request.HttpMethod -ne 'POST') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use POST' }; return }
+            [void](Request-PantheonSiteFilterUpdate -State $State)
+            Send-PantheonJson -Response $response -Status 200 -Data (Get-PantheonSiteFilterStatus -State $State)
         }
         '/api/sitebrowser/signout' {
             # "Sign out of all sites": the site browser's cookies and saved site data are cleared.
@@ -4316,6 +4390,7 @@ function Start-PantheonHelper {
         AlecaWatch = [pscustomobject]@{ checkedAt = 0; stamp = $null; changedAt = 0; importedStamp = $null; handled = $true; found = $false; lastResult = $null }
         NewsJob    = $null
         OverframeJob = $null; RelicRead = $null   # (2026-12-18) the relic reward screen being read (Pantheon.RelicScreen.psm1)
+        DuviriSeenKeys = $null; DuviriSeenFor = $null   # (2026-12-19) the Cave offers already kept, and the file they are of (Save-PantheonDuviriSeen)
         NewsWatch  = [pscustomobject]@{ checkedAt = 0; handled = $true; lastRun = $null }
         VideosJob  = $null   # (plan 58) the Videos app's channel checks
         VideosWatchAt = [long](Get-PantheonNowMs) - 240000   # first look a minute after start
@@ -4373,6 +4448,10 @@ function Start-PantheonHelper {
     $url = "$($state.Origin)/"
     Write-Host "Pantheon $($script:PantheonVersion) is running at $url"
     Write-Host 'Pantheon keeps running with an icon near the clock (Quit Pantheon there stops it). Closing this window also stops it.'
+    # (2026-12-19, data convergence step 2) Once: the stores kept for the whole PC move to the chosen account (a copy is
+    # kept in <data>\backups\account-stores-<ms>), and EE.log's kept sessions are given their account where it can be told.
+    try { $storesMoved = Invoke-PantheonAccountStoreMigration -Settings $settings; if ($storesMoved -and @($storesMoved.moved).Count) { Write-Host ('Kept with your account now: ' + (@($storesMoved.moved) -join ', ')) } } catch { Write-Host "The account's stores were not moved: $($_.Exception.Message)" }
+    try { [void](Update-PantheonEeSessionAccounts -Settings $settings) } catch { Write-Host "EE.log sessions not given their account: $($_.Exception.Message)" }
     try {
         if ($settings.DryRun) { return 0 }
         # Refresh game data in the background when the game has been updated since the last download.

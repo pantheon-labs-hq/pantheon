@@ -13,8 +13,8 @@
   const STACK_LISTS = ['MiscItems', 'Consumables', 'FusionTreasures', 'CrewShipRawSalvage', 'CrewShipAmmo', 'LevelKeys'];
   // Lists that say something about an item without holding it.
   const NOT_HELD_COUNT = ['XPInfo', 'EvolutionProgress', 'LoreFragmentScans', 'PersonalTechProjects', 'FocusUpgrades'];
-  const plain = id => String(id || '').replace(/^\/Lotus\/StoreItems\//, '/Lotus/');
-  const nameKey = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const plain = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
+  const nameKey = s => PantheonCodex.nameKey(s);   // (index plan step 4b: the one name key)
 
   // A pattern from the table (written for .NET: "(?i)" in front means any case).
   function pattern(text) {

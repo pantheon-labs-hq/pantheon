@@ -251,7 +251,7 @@ function renderSeshat() {
     else {
       const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'What you own'), el('th', {}, 'You have'), el('th', {}, 'Set aside'), el('th', {}, 'Free'), el('th', {}, 'For')));
       const shown = seshatShowAll ? marks.rows : marks.rows.slice(0, 40);
-      for (const r of shown) t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + ganeshaName(r.id)), el('td', {}, ganeshaNumber(r.held)), el('td', {}, ganeshaNumber(r.reserved)),
+      for (const r of shown) t.append(el('tr', {}, el('td', {}, itemPageName(r.id, ganeshaName(r.id), 's')), el('td', {}, ganeshaNumber(r.held)), el('td', {}, ganeshaNumber(r.reserved)),
         el('td', {}, r.free ? ganeshaNumber(r.free) : 'none'), el('td', { class: 'dim' }, goalsOf(r.by))));
       markParts.push(plainDetails('seshat.asideTable', 'As a table, with the goals each is for', el('div', { class: 'table-wrap' }, t),
         marks.rows.length > 40 ? el('p', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { seshatShowAll = !seshatShowAll; seshatRedraw(); } }, seshatShowAll ? 'Show the first 40' : 'Show all ' + marks.rows.length)) : null));
@@ -370,7 +370,7 @@ function renderSeshat() {
       // (Wave G [58]) The selling check on each row: what the part builds, whether you hold it built and mastered.
       const sellNote = r => { if (typeof guardSellAdvice !== 'function') return ''; const a = guardSellAdvice(r.id, r.name, r.count); return el('span', { class: a.verdict === 'fine' ? 'dim' : null, 'data-sell-check': a.verdict, title: a.text }, (a.verdict === 'fine' ? '' : '⚠ ') + a.lines[0]); };
       const shown = seshatSellAll ? worth.rows : worth.rows.slice(0, 40);
-      for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, pic(r.id), ' ' + r.name), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
+      for (const r of shown) { const p = seshatPrices[r.name]; t.append(el('tr', {}, el('td', {}, itemPageName(r.id, r.name, 's')), el('td', {}, ganeshaNumber(r.free) + (r.count > r.free ? ' of ' + ganeshaNumber(r.count) : '')),
         el('td', {}, r.each != null ? (Math.round(r.each * 10) / 10).toLocaleString('en-US') + ' platinum' + (p && p.kept ? ' (older: read ' + new Date(p.fetchedAt).toLocaleString() + ')' : '') : r.asked ? 'no trades found' : '—'), el('td', {}, r.each != null ? ganeshaNumber(r.worth) + ' platinum' : '—'),
         el('td', {}, ducatByName.get(r.name) ? ganeshaNumber(ducatByName.get(r.name)) : '—'),
         el('td', { class: 'dim', title: p && p.from === 'daily' ? 'Yesterday\'s average on warframe.market, from the daily list WFCD publishes' : null },

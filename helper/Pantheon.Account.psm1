@@ -407,6 +407,33 @@ function Get-PantheonOperatorLoadouts {
     return ,$out.ToArray()
 }
 
+function Get-PantheonPlexusConfigs {
+    # (2026-12-19, the owner: "the railjack screen not loading my configs or stats") The Plexus, CrewShipHarnesses:
+    # each one's game id and its configs' fitted mods (the ids in Upgrades, in the game's slot order), nothing else
+    # (the configs' names are the player's own words and are left behind). $null when the inventory has no such list.
+    # Kept here, the list is left out of OtherHeld (its game ids are read from it, as from any kept list).
+    param($Inventory)
+    if (-not $Inventory.ContainsKey('CrewShipHarnesses')) { return $null }
+    $list = $Inventory['CrewShipHarnesses']
+    if ($null -eq $list -or $list -is [string] -or $list -isnot [System.Collections.IList]) { return $null }
+    $out = New-Object System.Collections.ArrayList
+    foreach ($e in $list) {
+        if ($e -isnot [System.Collections.IDictionary] -or $e['ItemType'] -isnot [string] -or $e['ItemType'] -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { continue }
+        $configs = New-Object System.Collections.ArrayList
+        if ($e.ContainsKey('Configs') -and $e['Configs'] -is [System.Collections.IList]) {
+            foreach ($c in $e['Configs']) {
+                $ups = New-Object System.Collections.ArrayList
+                if ($c -is [System.Collections.IDictionary] -and $c.ContainsKey('Upgrades') -and $c['Upgrades'] -is [System.Collections.IList]) {
+                    foreach ($u in $c['Upgrades']) { if ($u -is [string] -and $u -match '^[A-Za-z0-9_/]{0,200}$') { [void]$ups.Add($u) } else { [void]$ups.Add('') } }
+                }
+                [void]$configs.Add([ordered]@{ Upgrades = $ups.ToArray() })
+            }
+        }
+        [void]$out.Add([ordered]@{ ItemType = $e['ItemType']; Configs = $configs.ToArray() })
+    }
+    return ,$out.ToArray()
+}
+
 function Get-PantheonOtherHeld {
     # For every inventory list that is not kept: { <list name>: { <game id>: count } }. Only entries with a plain game
     # id count (an ItemCount where the game gives one, else 1 an entry). Names, colours, positions, dates and
@@ -414,7 +441,7 @@ function Get-PantheonOtherHeld {
     param($Inventory)
     $out = [ordered]@{}
     foreach ($k in @($Inventory.Keys)) {
-        if ($script:KeptFields -contains $k -or $script:OperatorLoadoutFields -contains $k -or [string]$k -notmatch '^[A-Za-z0-9]{1,60}$') { continue }
+        if ($script:KeptFields -contains $k -or $script:OperatorLoadoutFields -contains $k -or $k -eq 'CrewShipHarnesses' -or [string]$k -notmatch '^[A-Za-z0-9]{1,60}$') { continue }
         $list = $Inventory[$k]
         if ($null -eq $list -or $list -is [string] -or $list -isnot [System.Collections.IList]) { continue }
         $ids = [ordered]@{}
@@ -560,6 +587,8 @@ function Import-PantheonInventory {
     # Plan 24 (Ebisu): of the lists dropped above (cosmetics, decorations, glyphs and the like) only "which game
     # ids, and how many of each" is kept, so a shop can say whether you already have a ware. Nothing else of them.
     foreach ($k in $script:OperatorLoadoutFields) { $ops = Get-PantheonOperatorLoadouts -Inventory $inventory -Field $k; if ($null -ne $ops) { $trimmed[$k] = $ops } }
+    $plexus = Get-PantheonPlexusConfigs -Inventory $inventory
+    if ($null -ne $plexus) { $trimmed['CrewShipHarnesses'] = $plexus }
     $other = Get-PantheonOtherHeld -Inventory $inventory
     if ($other.Count) { $trimmed['OtherHeld'] = $other }
     $serializer = New-PantheonSerializer
@@ -669,7 +698,11 @@ function Import-PantheonInventory {
         $chosen = $(if ($wasNamed) { [bool]$existing[0].named } else { [string]$existing[0].name -notmatch '^Account \(MR [0-9?]+\)$' })
         if ($chosen) { $name = $existing[0].name }
     }
-    $meta = [ordered]@{ key = $key; name = $name; source = $Source; importedAt = $now; sourceTime = $SourceTime; mr = $(if ($inventory.ContainsKey('PlayerLevel')) { [int]$inventory['PlayerLevel'] } else { $null }) }
+    # (2026-12-19, data convergence step 1a) The times, the same in meta.json and in history (see "Which time means what"
+    # in docs/reference/data-sources.md section 7): sourceTime is when the data was made (the game's sync time, else the
+    # file's time, else now: the snapshot's time, as each history record has it); fileTime is the file's own time (0 for
+    # a pasted import); importedAt is when Pantheon read it. Merge chooses values by sourceTime, never by importedAt.
+    $meta = [ordered]@{ key = $key; name = $name; source = $Source; importedAt = $now; sourceTime = $snapTime; fileTime = $SourceTime; mr = $(if ($inventory.ContainsKey('PlayerLevel')) { [int]$inventory['PlayerLevel'] } else { $null }) }
     if ($chosen) { $meta.named = $true }
     # (2026-12-18) When DE's public profile was last read (Pantheon.Profile.psm1) is kept: each import used to drop it,
     # so the page never saw a new reading and the daily check went on comparing an old one (asked: "Correct these issues").

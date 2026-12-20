@@ -24,7 +24,7 @@
   // The kinds other things are built from: their codes are learned as whole items.
   const BASE_CATEGORIES = new Set(['Warframe', 'Archwing', 'Necramech', 'Primary', 'Secondary', 'Melee', 'Arch-gun', 'Arch-melee', 'Amp',
     'Companion weapon', 'Companion', 'Resource', 'Component', 'Gear', 'Quest or key', 'Special']);
-  const plain = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/');
+  const plain = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
   const camel = s => String(s || '').match(/[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|[A-Z]+|\d+/g) || [];
   const tokens = id => camel(plain(id).split('/').pop()).filter(t => !NOISE.has(t));
   const words = name => String(name || '').match(/[A-Za-z0-9'&\-]+/g) || [];

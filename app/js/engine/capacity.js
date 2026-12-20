@@ -73,14 +73,31 @@
   // (file slot 0 is the game's slot 8), like the mods themselves; then the extra slots (see EXTRA).
   // Shown by the owner's AX-52 and Braton snapshots: with this order every green (halved) drain sits on a matching
   // slot. A slot the file does not list keeps the item's own polarity, which the file does not say: null here.
-  function slotPolarities(list, category) {
-    const out = { mods: new Array(8).fill(null), exilus: null, stance: null, aura: null };
-    const extra = EXTRA[category] || [];
+  // (2026-12-19) A companion has ten mod slots and a Necramech twelve, all of them in reverse (file slot 0 is the
+  // game's last), with nothing after them (account.js `equipped`). An exalted item (SpecialItems) is laid out as the
+  // thing it is: kind (its slot or category: 'Primary', 'Secondary', 'Melee', 'LongGuns', 'Pistols', 'Suits', or
+  // 'body' for another body, 'companion' for a Hound or Kavat that is part of a Warframe), or { kind, stance: false }
+  // for a melee one with no stance slot (Whipclaw, Shattered Lash, Landslide Fists, Shadow Clones: Exilus at 8). One
+  // with no kind given keeps only its eight mod slots, as before.
+  const MANY = { Sentinels: 10, KubrowPets: 10, MoaPets: 10, MechSuits: 12 };
+  const KIND_OF = { Primary: 'LongGuns', Secondary: 'Pistols', LongGuns: 'LongGuns', Pistols: 'Pistols', Melee: 'Melee', Suits: 'Suits', body: 'Suits', companion: 'companion' };
+  function layoutOf(category, kind) {
+    if (category !== 'SpecialItems') return { slots: MANY[category] || 8, extra: EXTRA[category] || [] };
+    const k = kind && typeof kind === 'object' ? kind : { kind };
+    const as = KIND_OF[k.kind] || null;
+    if (as === 'companion') return { slots: 10, extra: [] };
+    if (as === 'Melee' && k.stance === false) return { slots: 8, extra: ['exilus'] };
+    return { slots: 8, extra: as ? EXTRA[as] : [] };
+  }
+  function slotPolarities(list, category, kind) {
+    const lay = layoutOf(category, kind), n0 = lay.slots;
+    const out = { mods: new Array(n0).fill(null), exilus: null, stance: null, aura: null };
+    const extra = lay.extra;
     for (const e of list || []) {
       const n = Number(e && e.Slot), v = e && e.Value;
       if (!Number.isInteger(n) || n < 0 || typeof v !== 'string' || !(v in POLARITY)) continue;
-      if (n < 8) out.mods[7 - n] = v;
-      else if (extra[n - 8]) out[extra[n - 8]] = v;
+      if (n < n0) out.mods[n0 - 1 - n] = v;
+      else if (extra[n - n0]) out[extra[n - n0]] = v;
     }
     return out;
   }

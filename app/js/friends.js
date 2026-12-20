@@ -302,6 +302,17 @@ function friendsTable(title, rows, heads, rowEl, filterLabel) {
     el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))), body)));
 }
 const friendsTd = v => el('td', {}, v == null ? '' : String(v));
+// (Index plan step 5) A list of game things as codex cards (blocks.js codexCard), with the same filter as the tables;
+// a card opens the thing's page in Mímir. card(row) gives codexCard's options.
+function friendsCards(title, rows, card, filterLabel) {
+  const grid = el('div', { class: 'ars-grid', role: 'list', 'aria-label': title }), f = el('input', { class: 'field', type: 'search', placeholder: filterLabel || 'Filter', 'aria-label': filterLabel || 'Filter' });
+  const draw = () => {
+    const w = f.value.trim().toLowerCase(), shown = rows.filter(r => !w || JSON.stringify(Object.values(r).filter(v => typeof v !== 'object')).toLowerCase().includes(w));
+    grid.replaceChildren(...(shown.length ? shown.slice(0, 600).map(r => codexCard(card(r))) : [el('p', { class: 'dim' }, 'Nothing here matches.')]));
+  };
+  f.addEventListener('input', draw); draw();
+  return el('section', { class: 'section' }, el('h2', {}, title + ' (' + rows.length.toLocaleString() + ')'), rows.length > 12 ? el('div', { class: 'row-actions' }, f) : null, grid);
+}
 const friendsBest = m => Math.max(0, ...Object.keys(m.ranks || {}).map(Number).filter(Number.isFinite));
 
 function friendsFigures(facts) {
@@ -395,8 +406,11 @@ function friendsAccountView(o) {
   ];
   const tabs = [{ id: 'overview', label: 'Overview', draw: () => overview }];
   if (picks.includes('arsenal')) {
-    const items = a.arsenal.slice().sort((x, y) => String(x.group).localeCompare(String(y.group)) || String(x.name).localeCompare(String(y.name)));
-    tabs.push({ id: 'arsenal', label: 'Arsenal', count: items.length, draw: () => [friendsTable('Arsenal', items, ['Item', 'Kind', 'Rank', 'Mastered'], i => el('tr', {}, friendsTd(i.name), friendsTd(i.group), friendsTd(i.rank), friendsTd(i.mastered ? 'yes' : '')), 'Filter the arsenal')] });
+    // (Index plan step 2) In the one kind tree's order and words (PantheonKinds): Warframes, Primary ... Vehicles.
+    const K = PantheonKinds, items = K.sortArsenal(a.arsenal);
+    // (Index plan step 5) Drawn as codex cards: picture, name, kind, mastered or the rank it is at; a card opens Mímir.
+    tabs.push({ id: 'arsenal', label: 'Arsenal', count: items.length, draw: () => [friendsCards('Arsenal', items, i => ({ id: i.type, picture: i.picture || i.type, name: i.name, custom: i.customName,
+      kind: K.label(K.arsenalCategory(i)), states: i.mastered ? { mastered: true } : { levelling: { rank: i.rank, max: i.maxRank } }, fact: i.mastered ? 'Rank ' + i.rank : '' }), 'Filter the arsenal')] });
   }
   if (picks.includes('mods')) {
     tabs.push({ id: 'mods', label: 'Mods', count: a.mods.length, draw: () => [friendsTable('Mods and arcanes', a.mods.slice().sort((x, y) => String(x.name).localeCompare(String(y.name))), ['Name', 'Kind', 'Copies', 'Best rank'],

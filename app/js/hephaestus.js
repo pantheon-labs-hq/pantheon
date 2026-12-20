@@ -75,8 +75,16 @@ function forgeHeadline(r, v, sim, targetName, targetLevel, steelPath) {
   const bits = ['About ' + fmt(r.burstDps, 0) + ' damage a second while firing, hits only'];
   if (v) {
     const who = 'a level ' + targetLevel + ' ' + targetName + (steelPath ? ' (Steel Path)' : '');
-    const ttk = sim && sim.ttk != null ? sim.ttk : sim ? null : v.ttk;
-    bits.push(ttk == null ? 'Takes over ' + fmt(sim.seconds, 0) + ' s to kill ' + who : 'Kills ' + who + ' in ' + fmt(ttk, ttk < 10 ? 1 : 0) + ' s');
+    // (2026-12-19, walkthrough) The fight's time counts status effects and reloads; the target card's ("Kills it in 18
+    // s") hits only. The line said neither, and read as a disagreement (say 6.2 s here, 18 s on the card): it
+    // now says which it is, with the hits-only time beside it.
+    const secs = t => fmt(t, t < 10 ? 1 : 0) + ' s';
+    const hitsOnly = Number.isFinite(Number(v.ttk)) && v.ttk > 0 ? Number(v.ttk) : null;
+    if (!sim) { if (hitsOnly != null) bits.push('Kills ' + who + ' in ' + secs(hitsOnly) + ' on hits alone'); }
+    else {
+      const also = hitsOnly != null ? ' (' + secs(hitsOnly) + ' on hits alone)' : '';
+      bits.push(sim.ttk == null ? 'Takes over ' + fmt(sim.seconds, 0) + ' s to kill ' + who + ' with status effects and reloads' + also : 'Kills ' + who + ' in ' + secs(sim.ttk) + ' with status effects and reloads' + also);
+    }
   }
   const types = r.attacks ? r.attacks.reduce((acc, p) => { for (const [k, n] of Object.entries(p.result.perType || {})) acc[k] = (acc[k] || 0) + n; return acc; }, {}) : (r.perType || {});
   const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0];
@@ -84,6 +92,21 @@ function forgeHeadline(r, v, sim, targetName, targetLevel, steelPath) {
   if (top && all > 0) bits.push(top[1] / all >= 0.5 ? 'Mostly ' + top[0] + ' damage' : 'Mixed damage, most of it ' + top[0]);
   if (sim && sim.statusShare >= 0.1) bits.push(fmt(sim.statusShare * 100, 0) + '% from status effects');
   return bits;
+}
+
+// (2026-12-19, walkthrough B8) A bench row's number in other worked-out modes (the weapon with nothing fitted, or
+// without its shards or evolutions): { value, full } of the same row of the same attack, or null. shown: the mode on
+// the bench; a: its attack; key: 'damage' (the total), 'type:<damage type>' or a stat's key. A damage type is the
+// same type of the same attack for every attack: a heavy attack's or a slam's type rows were given the attack's total,
+// so each showed "<total> ▸ <type>" with nothing fitted. Those attacks have no stat rows of their own, only types and a total.
+function forgeBenchSameIn(other, shown, a, key) {
+  if (!Array.isArray(other) || !other.length || !shown || !Array.isArray(shown.attacks) || !a) return null;
+  const m = other.find(x => x && x.index === shown.index) || other[0], b = m && Array.isArray(m.attacks) ? m.attacks[shown.attacks.indexOf(a)] : null;
+  if (!b) return null;
+  if (/^type:/.test(key)) { const t = (b.types || []).find(x => x.type === key.slice(5)); return t ? { value: t.value, full: t.full } : { value: 0, full: 0 }; }
+  if (key === 'damage' || a.kind !== 'normal') return { value: b.total, full: b.totalFull };
+  const stats = m.stats || [], r = (shown.attacks.indexOf(a) ? b.own || [] : stats).find(x => x.key === key) || stats.find(x => x.key === key);
+  return r ? { value: r.value, full: r.full } : null;
 }
 
 function forgeList(file) {
@@ -118,22 +141,43 @@ function forgeWikiAlias() {
   if (typeof PantheonWeapon !== 'undefined' && PantheonWeapon.useAreaWeapons) PantheonWeapon.useAreaWeapons(wiki.weaponAttacks);
   return added;
 }
+// (2026-12-19) Weapons a player holds that DE's export does not list, made from the wiki's rows for them
+// (PantheonWeapon.wikiWeapon). Vinquibus's melee half: the game keeps it in a player's Melee list under its own id, and
+// the wiki's tables have it there since 2026-12-19 (tools/data/update_wiki_tables.py WIKI_ONLY_IDS).
+const FORGE_WIKI_ONLY = [{ id: '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon', name: 'Vinquibus (Melee)', productCategory: 'Melee' }];
+function forgeWikiOnlyWeapons() {
+  if (typeof wiki === 'undefined' || !wiki || !wiki.weaponAttacks || typeof PantheonWeapon === 'undefined' || !PantheonWeapon.wikiWeapon) return [];
+  const listed = new Set(forgeList('ExportWeapons').map(w => w && w.uniqueName));
+  return FORGE_WIKI_ONLY.filter(x => !listed.has(x.id)).map(x => PantheonWeapon.wikiWeapon(x, wiki.weaponAttacks[x.id], wiki.weaponMelee ? wiki.weaponMelee[x.id] : null)).filter(Boolean);
+}
+// The weapons of the bench's list from DE's export: one record for each game id (the export lists the Mausolon three
+// times, 2026-12-19), the Doppelganger Grimoire only when held (see below).
+function forgeBenchWeapons(list, held) {
+  const seen = new Set();
+  return (list || []).filter(w => forgeIsBenchWeapon(w) && Array.isArray(w.damagePerShot) && w.totalDamage > 0 && (!/Doppelganger/.test(w.uniqueName || '') || held.has(w.uniqueName))
+    && !seen.has(w.uniqueName) && !!seen.add(w.uniqueName));
+}
 function buildForgeIndex() {
   forgeWikiAlias();
-  const indexKey = catalogueBuild + '|' + (account ? account.mods.length + '|' + (account.arsenal || []).length : 0) + '|' + (typeof wiki !== 'undefined' && wiki && wiki.modular ? 'm' : '') + (typeof wiki !== 'undefined' && wiki && wiki.gear ? 'g' : '');
+  const indexKey = catalogueBuild + '|' + (account ? account.mods.length + '|' + (account.arsenal || []).length : 0) + '|' + (typeof wiki !== 'undefined' && wiki && wiki.modular ? 'm' : '') + (typeof wiki !== 'undefined' && wiki && wiki.gear ? 'g' : '') + (typeof wiki !== 'undefined' && wiki && wiki.weaponAttacks ? 'a' : '');
   if (forgeIndex && forgeIndex.build === indexKey) return forgeIndex;
   // DE's export lists a second Grimoire (its path says Doppelganger: a copy an enemy double carries, with other numbers);
   // it is left out unless the account holds one, so the list has one Grimoire.
   const held = new Set(account ? (account.arsenal || []).map(a => a.type) : []);
   for (const w of forgeList('ExportWeapons')) if (w && typeof w.name === 'string' && /^<ARCHWING> /.test(w.name)) w.name = w.name.replace(/^<ARCHWING> /, '');
-  const weapons = forgeList('ExportWeapons').filter(w => forgeIsBenchWeapon(w) && Array.isArray(w.damagePerShot) && w.totalDamage > 0 && (!/Doppelganger/.test(w.uniqueName || '') || held.has(w.uniqueName)))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const weapons = forgeBenchWeapons(forgeList('ExportWeapons'), held);
+  for (const w of forgeWikiOnlyWeapons()) if (!weapons.some(x => x.uniqueName === w.uniqueName)) weapons.push(w);
+  weapons.sort((a, b) => a.name.localeCompare(b.name));
   // (s57) The account's Kitguns and Zaws, each worked out from its parts (PantheonModular, the wiki's part table):
   // one record for each set of parts, which the game does not list as a weapon of its own.
   for (const w of forgeModularWeapons()) if (!weapons.some(x => x.uniqueName === w.uniqueName)) weapons.push(w);
   weapons.sort((a, b) => a.name.localeCompare(b.name));
   // (s54) With the mods the game data leaves out (PantheonGameData.MISSING_MODS: Quick Thinking).
-  let mods = (typeof PantheonGameData !== 'undefined' && PantheonGameData.withMissingMods ? PantheonGameData.withMissingMods(forgeList('ExportUpgrades')) : forgeList('ExportUpgrades')).filter(m => m.compatName && Array.isArray(m.levelStats) && !/\/Randomized\//.test(m.uniqueName || ''));
+  // (2026-12-19) And the three Sentinel precepts DE's export leaves out (PantheonCompanion.MISSING_PRECEPTS: Warrior,
+  // Striker, Scan Aquatic Lifeforms), so they are named and fit wherever a mod is looked up, not on the Companion tab only.
+  let mods = (typeof PantheonGameData !== 'undefined' && PantheonGameData.withMissingMods ? PantheonGameData.withMissingMods(forgeList('ExportUpgrades')) : forgeList('ExportUpgrades'));
+  if (typeof PantheonCompanion !== 'undefined' && PantheonCompanion.withMissingPrecepts) mods = PantheonCompanion.withMissingPrecepts(mods);
+  mods = mods.filter(m => m.compatName && Array.isArray(m.levelStats) && !/\/Randomized\//.test(m.uniqueName || ''));
   // DE's export also lists "Intermediate"/"Expert" copies that share a normal mod's name (most hidden from
   // the Codex; Primed mods have their own names). Hide those copies unless the account owns one.
   const normalNames = new Set(mods.filter(m => !/\/(Beginner|Intermediate|Expert)\//.test(m.uniqueName)).map(m => m.name));
@@ -223,13 +267,15 @@ function forgeOwnedIds() {
   return new Set(typeof account !== 'undefined' && account && Array.isArray(account.arsenal) ? account.arsenal.map(forgeRecordId) : []);
 }
 // (s57) The claws of every beast in DE's list (Kubrows, Kavats, Predasites, Vulpaphylas, the Helminth Charger), as
-// weapon records keyed "<beast id>#claws". A beast the wiki gives no attack for has none.
+// weapon records keyed "<beast id>#claws". A beast the wiki gives no attack for has none. (2026-12-19) And Venari's and
+// Venari Prime's (PantheonCompanion.venariClaws: DE files her under SpecialItems, and her row is kept in companion.js).
 function forgeClawsWeapons() {
-  if (typeof PantheonCompanion === 'undefined' || typeof wiki === 'undefined' || !wiki || !wiki.gear) return [];
-  const out = [];
+  if (typeof PantheonCompanion === 'undefined') return [];
+  const gear = typeof wiki !== 'undefined' && wiki ? wiki.gear : null, out = [];
   for (const c of forgeList('ExportSentinels')) {
-    if (!c || c.productCategory !== 'KubrowPets' || !c.name) continue;
-    const rec = PantheonCompanion.clawsRecord(wiki.gear, c, PantheonDamage.SLOTS);
+    if (!c || !c.name) continue;
+    const rec = PantheonCompanion.isVenari(c) ? PantheonCompanion.venariClaws(c, PantheonDamage.SLOTS)
+      : c.productCategory === 'KubrowPets' && gear ? PantheonCompanion.clawsRecord(gear, c, PantheonDamage.SLOTS) : null;
     if (rec) out.push(rec);
   }
   return out;
@@ -476,16 +522,16 @@ function forgeOwnSlots(w) {
 
 // Slot polarities a player corrected by hand, per weapon (DE id), kept in this browser:
 // { mods: [8 polarities, '' none], exilus, stance, at }. Hephaestus and the build planner use them before any guess.
-const SLOT_POLARITY_KEY = 'pantheon.slotPolarities';
+const SLOT_POLARITY_KEY = 'pantheon.slotPolarities';   // (2026-12-19) one per account (PantheonAccountStorage)
 function savedSlotPolaritiesAll() {
-  try { const v = JSON.parse(localStorage.getItem(SLOT_POLARITY_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+  try { const v = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(SLOT_POLARITY_KEY)) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
 }
 function savedSlotPolarities(id) { const v = savedSlotPolaritiesAll()[id]; return v && Array.isArray(v.mods) ? v : null; }
 function saveSlotPolarities(id, v) {
   const all = savedSlotPolaritiesAll();
   // (aura: a Warframe's aura slot; the Warframe build page saves a Warframe's correction here under its game id.)
   if (v) all[id] = { mods: v.mods.slice(0, FORGE_SLOTS).map(p => p || ''), exilus: v.exilus || '', stance: v.stance || '', aura: v.aura || '', at: Date.now() }; else delete all[id];
-  try { localStorage.setItem(SLOT_POLARITY_KEY, JSON.stringify(all)); return true; } catch (e) { return false; }
+  try { localStorage.setItem(PantheonAccountStorage.name(SLOT_POLARITY_KEY), JSON.stringify(all)); return true; } catch (e) { return false; }
 }
 
 // What a weapon's slots carry. from: 'saved' (your correction), 'account' (your Forma from the account file, the
@@ -498,7 +544,11 @@ function weaponSlotPolarities(w, modPols) {
   if (saved) return { mods: Array.from({ length: FORGE_SLOTS }, (_, i) => saved.mods[i] || ''), exilus: saved.exilus || '', stance: saved.stance || '', from: 'saved' };
   const own = forgeOwnSlots(w);
   const owned = typeof account !== 'undefined' && account && account.arsenal ? forgeOwnedFor(w) : null;
-  const sp = owned ? C.slotPolarities(owned.polarity, owned.source) : null;
+  // (2026-12-19) An exalted weapon (SpecialItems) is laid out as the weapon it is, so its Exilus and stance Forma are
+  // read too (on a gun the Exilus at 8; on a melee weapon the stance at 8 and Exilus at 9, or Exilus at 8 with no stance slot).
+  const kind = owned && owned.source === 'SpecialItems' ? { kind: { LongGuns: 'Primary', Pistols: 'Secondary', Melee: 'Melee' }[w.productCategory],
+    stance: w.productCategory !== 'Melee' || !(typeof PantheonAbilities !== 'undefined' && PantheonAbilities.exaltedSlots) || PantheonAbilities.exaltedSlots(w.name).exilus } : undefined;
+  const sp = owned ? C.slotPolarities(owned.polarity, owned.source, kind) : null;
   const r = C.placeOwn(sp ? sp.mods : new Array(FORGE_SLOTS).fill(null), own.mods || [], modPols);
   return { mods: r.mods.map(shown), exilus: sp && sp.exilus !== null ? shown(sp.exilus) : (own.exilus || ''), stance: sp && sp.stance !== null ? shown(sp.stance) : (own.stance || ''),
     from: owned && (owned.polarity || []).length ? 'account' : 'wiki' };
@@ -515,6 +565,24 @@ function forgePlaceOwn(idx, w, rivenType) {
   const r = weaponSlotPolarities(w, modPols);
   forge.polaritiesFrom = r.from;
   return { mods: r.mods, exilus: r.exilus, stance: r.stance };
+}
+
+// The exalted weapons the weapon picker lists, each with the Warframe that carries it: those the Warframe tab lists for
+// each Warframe (PantheonAbilities.associated: the wiki's abilities and DE's own exalted items by the Warframe's name,
+// which brings in Garuda's Talons, not in the wiki's weapon list, 2026-12-19). [{ label, frame }]
+function forgeExaltedPick() {
+  try {
+    if (typeof wiki === 'undefined' || !wiki || !wiki.abilities || typeof PantheonAbilities === 'undefined' || !PantheonAbilities.associated || typeof framePlannerFrames !== 'function') return [];
+    const exported = forgeList('ExportWeapons'), ids = new Set(exported.map(w => w && w.uniqueName)), seen = new Set(), out = [];
+    for (const f of framePlannerFrames()) {
+      for (const x of PantheonAbilities.associated(wiki.abilities, f, exported)) {
+        if (!x || x.kind !== 'weapon' || !ids.has(x.id) || seen.has(x.id)) continue;
+        seen.add(x.id);
+        out.push({ label: x.name + ' · Exalted (' + f.name + ')', frame: f });
+      }
+    }
+    return out.sort((a, b) => a.label.localeCompare(b.label));
+  } catch (e) { return []; }
 }
 
 // One of your equipped configs (account.js "builds") -> the forge. Returns a list of what could not be placed.
@@ -549,10 +617,16 @@ function forgeFromEquipped(idx, w, owned, cfg) {
   // Slot polarities: your correction, else your Forma plus the weapon's own (weaponSlotPolarities).
   forge.polarities = forgePlaceOwn(idx, w, rivenType);
   forge.configTab = cfg.config;
-  const arc = cfg.arcanes.map(a => idx.arcaneById.get(a.type) && { a, def: idx.arcaneById.get(a.type) }).find(x => x && PantheonWeapon.arcaneFits(x.def, w));
-  forge.arcane = arc ? { id: arc.def.uniqueName, rank: Math.min(arc.a.rank, arc.def.levelStats.length - 1) } : null;
-  if (arc) {
-    const most = Math.max(0, ...PantheonWeapon.modEffects(arc.def, forge.arcane.rank).conditional.map(c => c.stacks));
+  // Its arcanes, each in the slot that takes it: an Arch-gun has two, a Primary arcane's and a Secondary one's (s57), and
+  // the second is set (or emptied) too, so one from the build open before does not stay (2026-12-19).
+  const arcs = cfg.arcanes.map(a => idx.arcaneById.get(a.type) && { a, def: idx.arcaneById.get(a.type) }).filter(Boolean);
+  const arcIn = (slot, not) => arcs.find(x => x !== not && PantheonWeapon.arcaneSlotFits(x.def, w, slot)) || null;
+  const arc = arcIn(0, null), arc2 = PantheonWeapon.arcaneSlotCount(w) > 1 ? arcIn(1, arc) : null;
+  const arcSlot = x => (x ? { id: x.def.uniqueName, rank: Math.min(x.a.rank, x.def.levelStats.length - 1) } : null);
+  forge.arcane = arcSlot(arc);
+  forge.arcane2 = arcSlot(arc2);
+  if (arc || arc2) {
+    const most = Math.max(0, ...[forge.arcane, forge.arcane2].filter(Boolean).map(s => Math.max(0, ...PantheonWeapon.modEffects(idx.arcaneById.get(s.id), s.rank).conditional.map(c => c.stacks))));
     forge.conditions = Object.assign({}, forge.conditions, { arcaneStacks: most });
   }
   forge.valence = owned.valence ? { element: owned.valence.element, percent: owned.valence.percent } : { element: '', percent: 0 };
@@ -723,7 +797,8 @@ function forgeFromLoadout(idx, w, owned, configNo, presetId) {
       if (key === 'companion') {
         const facts = {};
         try {
-          const c = typeof companionForgeList === 'function' ? companionForgeList().find(x => x.uniqueName === item.type) : null;
+          // (2026-12-19) Your MOA or Hound by the bench's id for it (its head part: PantheonCompanion.benchId), not its generic type.
+          const c = typeof companionForgeList === 'function' ? companionForgeList().find(x => x.uniqueName === PantheonCompanion.benchId(item)) : null;
           if (c) {
             const ev = PantheonCompanion.evaluate(c, src.mods, null);
             if (ev && ev.stats && ev.stats.shields && !ev.needsFrame) facts.shields = ev.stats.shields.value;
@@ -1123,7 +1198,7 @@ function forgeOverframeCtx(idx) {
   const frames = typeof framePlannerFrames === 'function' ? framePlannerFrames() : [];
   const modOf = id => idx.modById.get(id) || (idx.auraById && idx.auraById.get(id)) || (idx.stanceById && idx.stanceById.get(id));
   return {
-    kindOf: path => { if (frames.some(f => f.id === path)) return 'F'; const w = idx.byId.get(path); return w ? (w.productCategory === 'Melee' ? 'M' : 'G') : null; },
+    kindOf: path => { if (frames.some(f => f.id === path)) return 'F'; const w = idx.byId.get(path); return w ? (w.productCategory === 'Melee' ? 'M' : 'R') : null; },
     nameOf: path => { const f = frames.find(x => x.id === path); if (f) return f.name; const w = idx.byId.get(path) || modOf(path) || (idx.arcaneById && idx.arcaneById.get(path)); if (w) return w.name;
       // (companions, Archwings and Necramechs: DE's own lists)
       for (const file of ['ExportSentinels', 'ExportWarframes', 'ExportWeapons']) { const x = forgeList(file).find(y => y && y.uniqueName === path); if (x && x.name) return String(x.name).replace(/^<ARCHWING> /, '').replace(/^(\w+)PetWeapon$/, (m, b) => b.replace(/([a-z])([A-Z])/g, '$1 $2') + ' Claws'); }
@@ -1150,8 +1225,8 @@ function forgeOverframeCtx(idx) {
       const lo = PantheonRiven.statValue(base, rank, Math.max(2, Math.min(3, buffs)), Math.min(1, curses), isCurse, 0), hi = PantheonRiven.statValue(base, rank, Math.max(2, Math.min(3, buffs)), Math.min(1, curses), isCurse, 1);
       return lo == null || hi === lo ? null : Math.max(0, Math.min(1, (Number(value) - lo) / (hi - lo)));
     },
-    // An exalted weapon's kind on Overframe's page: 'M' a melee one, 'G' a gun; null when the path is none (the wiki's list).
-    exaltedKind: path => { const A = typeof PantheonAbilities !== 'undefined' ? PantheonAbilities : null, x = A && A.exaltedList && wiki && wiki.abilities ? A.exaltedList(wiki.abilities).find(e => e.id === path) : null; return x ? (x.slot === 'Melee' ? 'M' : 'G') : null; },
+    // An exalted weapon's kind on Overframe's page: 'M' a melee one, 'R' a gun; null when the path is none (the wiki's list).
+    exaltedKind: path => { const A = typeof PantheonAbilities !== 'undefined' ? PantheonAbilities : null, x = A && A.exaltedList && wiki && wiki.abilities ? A.exaltedList(wiki.abilities).find(e => e.id === path) : null; return x ? (x.slot === 'Melee' ? 'M' : 'R') : null; },
     newId: PantheonShare.newId()
   };
 }
@@ -1163,7 +1238,7 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
   const picked = (all || []).find(x => x.key === forgeShare.pick);
   if (picked && picked.kind !== 'G') {
     const w = picked.kind === 'W' ? idx.byId.get(picked.build.weapon) : null;
-    const r = O.toLink(picked.kind, picked.build, tbl, w && w.productCategory === 'Melee' ? 'M' : 'G', { slug: ctx.nameOf(picked.kind === 'F' ? picked.build.frame : picked.build.weapon), perkTiers: ctx.perkTiers, rivenRoll: ctx.rivenRoll });
+    const r = O.toLink(picked.kind, picked.build, tbl, w && w.productCategory === 'Melee' ? 'M' : 'R', { slug: ctx.nameOf(picked.kind === 'F' ? picked.build.frame : picked.build.weapon), perkTiers: ctx.perkTiers, rivenRoll: ctx.rivenRoll });
     const box = el('input', { class: 'field', type: 'text', readonly: 'readonly', 'aria-label': 'Overframe link', 'data-overframe-link': '' });
     box.value = r.ok ? r.url : '';
     out.push(r.ok ? el('div', { class: 'row-actions' }, box, el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { box.focus(); box.select(); try { await navigator.clipboard.writeText(r.url); forgeShare.ofNote = 'Copied the Overframe link.'; } catch (e) { forgeShare.ofNote = 'The link is selected: press Ctrl+C to copy it.'; } note.textContent = forgeShare.ofNote; } }, 'Copy the Overframe link'))
@@ -1641,13 +1716,7 @@ function renderHephaestus() {
   // Weapon picker: a search box with the full list of weapon names.
   // Exalted weapons are in the list too (plan 23 step 3): choosing one opens its Warframe on the Warframe tab, where
   // the weapon has its bench (its numbers follow that Warframe build's Ability Strength).
-  const exaltedPick = (() => {
-    try {
-      if (typeof wiki === 'undefined' || !wiki || !wiki.abilities || typeof PantheonAbilities === 'undefined' || !PantheonAbilities.exaltedList || typeof framePlannerFrames !== 'function') return [];
-      const ids = new Set(forgeList('ExportWeapons').map(w => w.uniqueName)), frames = framePlannerFrames();
-      return PantheonAbilities.exaltedList(wiki.abilities).filter(x => ids.has(x.id) && x.frame && frames.some(f => f.name === x.frame)).map(x => ({ label: x.name + ' · Exalted (' + x.frame + ')', frame: frames.find(f => f.name === x.frame) }));
-    } catch (e) { return []; }
-  })();
+  const exaltedPick = forgeExaltedPick();
   const list = el('datalist', { id: 'forgeWeapons' }, ...idx.weapons.map(w => el('option', { value: w.name + ' · ' + WEAPON_PRODUCTS[w.productCategory] })), ...exaltedPick.map(x => el('option', { value: x.label })));
   const current0 = forge.weaponId && idx.byId.get(forge.weaponId);
   const weaponBox = el('input', { class: 'field', type: 'search', list: 'forgeWeapons', placeholder: 'Type a weapon name', 'aria-label': 'Weapon', value: current0 ? current0.name + ' · ' + WEAPON_PRODUCTS[current0.productCategory] : '' });
@@ -1674,6 +1743,7 @@ function renderHephaestus() {
     if (forge.arcane2 && !PantheonWeapon.arcaneSlotFits(idx.arcaneById.get(forge.arcane2.id), w, 1)) forge.arcane2 = null;
     forge.frameArcanes = forge.frameArcanes.map(a => a && PantheonWeapon.frameArcaneFits(idx.arcaneById.get(a.id), w) ? a : null);
     if (w.productCategory !== 'Melee') forge.stance = null;
+    else if (forge.stance && !PantheonWeapon.stancesFor(idx.stances, w).some(st => st.uniqueName === forge.stance.id)) forge.stance = null;   // (another class's stance)
     forge.perks = forgePerkTiers(w).map((choices, i) => (choices.some(c => c.id === (forge.perks || [])[i]) ? forge.perks[i] : null));
     if (forge.aura && !(idx.auraById.get(forge.aura.id) && PantheonWeapon.auraFits(idx.auraById.get(forge.aura.id), w))) forge.aura = null;
     if (forge.aura2 && !(idx.auraById.get(forge.aura2.id) && PantheonWeapon.auraFits(idx.auraById.get(forge.aura2.id), w))) forge.aura2 = null;
@@ -1759,14 +1829,7 @@ function renderHephaestus() {
     const cardOf = a => { const c = (a && a.card) || {}; return Object.assign({}, c, { magazine: magRow.counts || magRow.value || c.magazine, full: c.full ? Object.assign({}, c.full, { magazine: magRow.counts ? c.full.magazine : (magRow.full || c.full.magazine) }) : null }); };
     // What adds to a number of an attack: every fitted thing taken out in turn (PantheonAttacks.contributions), and the
     // Archon shards and the Incarnon evolutions as two more lines (the same number worked out without them).
-    const sameIn = (other, a, key) => {
-      const m = other.find(x => x.index === shown.index) || other[0], b = m && m.attacks[shown.attacks.indexOf(a)];
-      if (!b) return null;
-      if (key === 'damage' || a.kind !== 'normal') return { value: b.total, full: b.totalFull };
-      if (/^type:/.test(key)) { const t = b.types.find(x => x.type === key.slice(5)); return t ? { value: t.value, full: t.full } : { value: 0, full: 0 }; }
-      const r = (shown.attacks.indexOf(a) ? b.own : m.stats).find(x => x.key === key) || m.stats.find(x => x.key === key);
-      return r ? { value: r.value, full: r.full } : null;
-    };
+    const sameIn = (other, a, key) => forgeBenchSameIn(other, shown, a, key);
     const sourcesOf = (a, key) => () => {
       const now = sameIn(modes, a, key), list = a.build ? PantheonAttacks.contributions(PantheonWeapon, a.build, a.kind, key) : [];
       for (const [name, getModes] of [['Archon shards', alt && alt.noShards], ['Incarnon evolutions', alt && alt.noPerks]]) {
@@ -1827,7 +1890,9 @@ function renderHephaestus() {
     const C = PantheonCapacity;
     const melee = w.productCategory === 'Melee';
     const owned = account && forgeOwnedFor(w);
-    const fits = idx.mods.filter(m => PantheonWeapon.modFits(m, w)).sort((a, b) => a.name.localeCompare(b.name) || a.uniqueName.localeCompare(b.uniqueName));
+    // (A stance goes in the stance slot only: DE marks the polearm, whip and dagger stances with the kind of weapon, as
+    // their mods, so they fitted the mod slots too.)
+    const fits = idx.mods.filter(m => m.type !== 'STANCE' && PantheonWeapon.modFits(m, w)).sort((a, b) => a.name.localeCompare(b.name) || a.uniqueName.localeCompare(b.uniqueName));
     const rivenType = forgeRivenType(idx, w);
     const rivenAt = forge.mods.findIndex(s => s && s.riven);
     const topRank = m => Array.isArray(m.levelStats) && m.levelStats.length ? m.levelStats.length - 1 : (Number(m.fusionLimit) || 0);
@@ -1872,7 +1937,8 @@ function renderHephaestus() {
     for (let i = 0; i < FORGE_SLOTS; i++) {
       editors['mod' + i] = () => slotPick(fits, () => forge.mods[i], v => { forge.mods[i] = v; }, idx.modById, 'mod slot ' + (i + 1), { riven: !!rivenType && (rivenAt === -1 || rivenAt === i) });
     }
-    if (melee) editors.stance = () => slotPick(idx.stances.slice().sort((a, b) => a.name.localeCompare(b.name)), () => forge.stance, v => { forge.stance = v; }, idx.stanceById, 'the stance slot');
+    // (2026-12-19) The stances of the weapon's class only (PantheonWeapon.stancesFor); all of them where its class is not known.
+    if (melee) editors.stance = () => slotPick(PantheonWeapon.stancesFor(idx.stances, w).sort((a, b) => a.name.localeCompare(b.name)), () => forge.stance, v => { forge.stance = v; }, idx.stanceById, 'the stance slot');
     // A newly picked arcane starts with its effect fully up (all stacks); change "Arcane stacks up" to test less.
     const arcanePicked = v => {
       const a = v && idx.arcaneById.get(v.id);

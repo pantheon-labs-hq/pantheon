@@ -19,19 +19,21 @@ async function loadKairosWorld() {
   kairosWorldAsked = Date.now();
   try { const a = await shared('/api/world', () => api('/api/world')); kairosWorld = a && a.world ? a : false; } catch (e) { kairosWorld = false; }
   // (s57) The relics Varzia sells now no longer read vaulted in the drop lists.
-  if (typeof dropIndex !== 'undefined' && dropIndex) PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics());
+  if (typeof dropIndex !== 'undefined' && dropIndex) PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics(), { until: kairosVarziaUntil() });
 }
 // The relics in Varzia's stock now, by name ("Lith S20 Relic"), from the world view; [] when it is not read.
 function kairosVarziaRelics() {
   const v = kairosWorld && kairosWorld.world && kairosWorld.world.vault, out = [];
   for (const w of (v && Array.isArray(v.wares) ? v.wares : [])) {
-    const id = String((w && w.item) || '').replace('/Lotus/StoreItems/', '/Lotus/');
+    const id = PantheonCodex.idOf(w && w.item);
     if (!/\/Projections\//.test(id)) continue;
     const row = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById.get(id) : null;
     if (row && row.name) out.push(row.name);
   }
   return out;
 }
+// When Varzia's Prime Resurgence rotation ends (ms), or null.
+function kairosVarziaUntil() { const v = kairosWorld && kairosWorld.world && kairosWorld.world.vault; return v && Number(v.to) > 0 ? Number(v.to) : null; }
 async function loadKairosState() {
   try { kairosState = (await api('/api/kairos')).state || {}; } catch (e) { kairosState = {}; kairosMessage = plainProblem('Couldn\'t read your checklist.', e); }
 }
@@ -111,15 +113,15 @@ function kairosBar(share, label, ticks) {
 function kairosRewardList(list) {
   if (!list || !list.length) return el('span', { class: 'dim' }, 'no reward listed');
   // (Plan 22, s48: each reward with its picture.)
-  const pic = id => (typeof itemPicture === 'function' && id ? itemPicture(String(id).replace('/Lotus/StoreItems/', '/Lotus/'), 's', '') : null);
+  const pic = id => (typeof itemPicture === 'function' && id ? itemPicture(PantheonCodex.idOf(id), 's', '') : null);
   return el('span', { class: 'reward-list' }, ...list.map((r, i) => el('span', { class: 'reward-item' + (r.wanted ? ' wanted' : '') }, pic(r.item), (r.count > 1 ? r.count.toLocaleString() + ' ' : '') + kairosItemName(r.item) + (r.wanted ? ' (a goal needs it)' : ''))));
 }
 // A faction by its emblem and name (plan 22), or its name alone where the emblem helper is not loaded.
 function kairosFactionMark(code) { const n = kairosFaction(code); return typeof factionBadge === 'function' ? factionBadge(n, 's') : n; }
 function kairosFaction(code) { return code ? PantheonKairos.factionName(code) : '?'; }
 function kairosProgressSection(world, now) {
-  const wantedIds = new Set(kairosWanted().map(w => String(w.id).replace('/Lotus/StoreItems/', '/Lotus/')));
-  const p = PantheonKairos.progress(world, now, { isWanted: id => wantedIds.has(String(id).replace('/Lotus/StoreItems/', '/Lotus/')) });
+  const wantedIds = new Set(kairosWanted().map(w => PantheonCodex.idOf(w.id)));
+  const p = PantheonKairos.progress(world, now, { isWanted: id => wantedIds.has(PantheonCodex.idOf(id)) });
   // Your own part in each invasion, from the missions Lachesis recorded (R146 4a).
   const ledger = typeof PantheonAudit !== 'undefined' && typeof accountMissions !== 'undefined' && accountMissions && accountMissions.length ? PantheonAudit.invasionLedger(accountMissions) : null;
   const mine = id => ledger && id ? ledger.invasions.find(i => i.id === id) : null;
@@ -217,20 +219,20 @@ function kairosGame(world, now) {
 let kairosEnemyIndex = null;
 function kairosEnemyName(path) {
   if (!kairosEnemyIndex && typeof wiki !== 'undefined' && wiki && wiki.enemies) { kairosEnemyIndex = new Map(); for (const [name, e] of Object.entries(wiki.enemies)) { const id = e && e.General && e.General.InternalName; if (id && !kairosEnemyIndex.has(id)) kairosEnemyIndex.set(id, name); } }
-  return kairosEnemyIndex ? kairosEnemyIndex.get(String(path || '').replace('/Lotus/StoreItems/', '/Lotus/')) || null : null;
+  return kairosEnemyIndex ? kairosEnemyIndex.get(PantheonCodex.idOf(path)) || null : null;
 }
 // The Circuit's tiers as small marks: filled when reached, a diamond for an Incarnon adapter reward (named on hover).
 function kairosTiers(tiers) {
   return el('span', { class: 'tiers', role: 'img', 'aria-label': tiers.filter(x => x.reached).length + ' of ' + tiers.length + ' tiers reached' + (tiers.some(x => x.adapter) ? '; diamonds are Incarnon adapters, hollow until reached' : '') },
     ...tiers.map((x, i) => {
-      const names = x.items.map(id => kairosItemName(String(id).replace('/Lotus/StoreItems/', '/Lotus/'))).join(', ');
+      const names = x.items.map(id => kairosItemName(PantheonCodex.idOf(id))).join(', ');
       return el('span', { class: 'tier' + (x.reached ? ' reached' : '') + (x.adapter ? ' adapter' : ''), title: 'Tier ' + (i + 1) + ' (' + x.xp.toLocaleString() + '): ' + names + (x.reached ? (x.claimed ? ' · claimed' : ' · reached, not claimed yet') : '') }, x.adapter ? (x.reached ? '◆' : '◇') : x.reached ? '●' : '○');
     }));
 }
 function kairosAdapters(tiers) {
   const list = tiers.filter(x => x.adapter);
   if (!list.length) return '';
-  return el('span', { class: 'dim' }, ' · Incarnon adapters: ' + list.map(x => x.items.filter(PantheonKairos.isAdapter).map(id => kairosItemName(String(id).replace('/Lotus/StoreItems/', '/Lotus/'))).join(', ') + (x.reached ? ' ✓' : ' (tier ' + (tiers.indexOf(x) + 1) + ')')).join('; '));
+  return el('span', { class: 'dim' }, ' · Incarnon adapters: ' + list.map(x => x.items.filter(PantheonKairos.isAdapter).map(id => kairosItemName(PantheonCodex.idOf(id))).join(', ') + (x.reached ? ' ✓' : ' (tier ' + (tiers.indexOf(x) + 1) + ')')).join('; '));
 }
 function kairosFound(world, now) {
   return world ? PantheonKairos.alerts(world, kairosWanted(), now, { nodeName: kairosNode, itemName: kairosItemName, relicRewards: kairosRelicRewards }) : [];

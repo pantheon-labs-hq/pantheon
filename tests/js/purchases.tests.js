@@ -75,7 +75,7 @@
     const tot = c => (a.totals.find(t => t.currency === c) || {}).cost;
     return d.name === 'Arcane pack: Duviri' && d.cost === 2000 && d.currency === 'Vosfor' && d.sure && P.priceText(d) === '2,000 Vosfor + 500,000 Credits' &&
       h.name === 'Arcane pack: H\u00f6llvania' && h.cost === 200 && voca.name === 'Echo Voca (Loid\'s commission)' && voca.cost === null && !voca.sure && voca.shopName === 'Cavia' &&
-      tot('Vosfor') === 2200 && tot('Credits') === 550000 && tot('standing') === 30000 && P.priceText(shard) === '30,000 Cavia standing';
+      tot('Vosfor') === 2200 && tot('credits') === 550000 && tot('standing') === 30000 && P.priceText(shard) === '30,000 Cavia standing';
   });
   T('purchases (2026-12-12): Dagath\'s Rakhali\'s Charge is 25,000 standing of the shop it was bought at; Garvon\'s trades are named with no price; Nightwave\'s screen is its shop', () => {
     const d = P.price({ at: 30, item: '/Lotus/StoreItems/Powersuits/Dagath/DagathHorseAugmentCard', via: '/Lotus/Syndicates/RedVeilManifest', outcome: 'done' }, table, null);
@@ -115,7 +115,7 @@
     const [c, d] = a.rows;
     return d.fromGame && d.name === 'Arcane pack: Duviri' && P.priceText(d) === '2,000 Vosfor + 500,000 Credits' && d.shopName === 'Cavia' &&
       c.name === 'Shrill Voca (Loid\'s commission)' && c.cost === null && /^Two of 150\u2013200 Entrati Obols, 1 Zariman Misc Item B \(the vendor picks again every 8 hours\)$/.test(c.extra) &&
-      a.totals.some(t => t.currency === 'Vosfor' && t.cost === 2000) && a.totals.some(t => t.currency === 'Credits' && t.cost === 500000);
+      a.totals.some(t => t.currency === 'Vosfor' && t.cost === 2000) && a.totals.some(t => t.currency === 'credits' && t.cost === 500000);
   });
   T('purchases (2026-12-12): a price the vendor rolls is shown as its range, not as a price', () => {
     const r = P.price({ at: 46, item: '/Lotus/StoreItems/Types/Items/Test/Rolled', outcome: 'done', count: 2 }, table, null, game);
@@ -167,5 +167,27 @@
       && at('Tau/Prequel/RoatheHonoriaVendorManifest') === 'DevilsTriad' && at('Hubs/MelicaVendorManifest') === 'CephalonMelica' && at('Hubs/TeshinHardModeVendorManifest') === 'SteelPath'
       && at('Events/RadioLegionIntermission16VendorManifest') === 'NightwaveShop' && at('Ostron/MaskSalesmanManifest') === null && at('Solaris/DebtTokenVendorManifest') === null
       && at('FocusSchools/MaduraiVendorManifest') === null && at('Hubs/EliteAlertVendorManifest') === null && P.shopOf(V + 'Kahl/ChipperVendorManifest', {}) === null;
+  });
+})(window.PantheonTest);
+(function (T) {
+  // (2026-12-19) Credits and standing are one currency each, however a shop table or the log spells them.
+  const P = window.PantheonPurchases;
+  T('purchases (2026-12-19): credits are one currency however the shop table spells them: each is checked against the inventory\'s credits and they add up as one total; Standing is standing', () => {
+    const t3 = { shops: {
+      LibrarySyndicate: { name: 'Made Up Library', wares: [{ name: 'Made Up Scanner', cost: 5000, currency: 'credits', types: ['/Lotus/Types/Test/Scanner'] }] },
+      DevilsTriad: { name: 'Made Up Triad', wares: [{ name: 'Made Up Honoria', cost: 100000, currency: 'Credits', vendor: 'Roathe', types: ['/Lotus/Types/Test/Honoria'] }] },
+      EntratiLabSyndicate: { name: 'Made Up Lab', wares: [{ name: 'Made Up Shard', cost: 30000, currency: 'Standing', types: ['/Lotus/Types/Test/Shard'] }] } } };
+    const a = P.priceAll([
+      { at: 50, item: '/Lotus/StoreItems/Types/Test/Scanner', outcome: 'done' },
+      { at: 51, item: '/Lotus/StoreItems/Types/Test/Honoria', via: '/Lotus/Language/CircleOfHell/BrowseCosmetics', outcome: 'done' },
+      { at: 52, item: '/Lotus/StoreItems/Types/Test/Shard', via: '/Lotus/Language/EntratiLab/EntratiGeneral/EntratiLabVendor', outcome: 'done' },
+      { at: 53, name: 'Made Up Thing', priceAmount: 700, priceCurrency: 'CREDITS', outcome: 'done' }], t3, null);
+    const [log, shard, honoria, scanner] = a.rows;
+    const credits = a.totals.filter(t => /^credits$/i.test(t.currency));
+    return scanner.parts[0].key === 'cur:RegularCredits' && honoria.parts[0].key === 'cur:RegularCredits' && log.parts[0].key === 'cur:RegularCredits' &&
+      shard.parts[0].key === 'standing|EntratiLabSyndicate' && P.priceText(shard) === '30,000 Made Up Lab standing' &&
+      P.priceText(scanner) === '5,000 Credits' && P.priceText(honoria) === '100,000 Credits' && credits.length === 1 && credits[0].currency === 'credits' && credits[0].cost === 105700 &&
+      P.currencyName('Credits') === 'credits' && P.currencyName('Standing') === 'standing' && P.currencyName('Vosfor') === 'Vosfor' &&
+      window.PantheonGoals.currencyName('Credits') === P.currencyName('Credits');
   });
 })(window.PantheonTest);

@@ -18,20 +18,10 @@
   // counter on their creature line goes up with each one.
   const NOT_ENEMY = /VoidClone|Pet$|SiriusOrion|Sentinel|Horse|GenericDisarmed|Charm|PickupGuide|Specterball|Kavat$|Predasite|Vulpaphyla|^Brysko|Defense$|^Defense(Agent)?Moving$|KuvaExtractor$|^AllyNemesis$|^StrainMaggot$|^PodMinion$/;
 
-  // (2026-12-12) Types the wiki's enemy data does not have yet, named from other sources:
-  // - "Tsc" types are the Fornax Drowners (the wiki's "Damage/Fornax Drowners" list: Drowner Soldato, Drowner
-  //   Brachiolyst, ... and Fornax Vulchie): "Tsc" + X is "Drowner X", with the renames below.
-  // - The Hokra brothers are "TscEsoptrolystAgent" + a letter: on the owner's log every lettered spawn followed its
-  //   brother's spawn bark, the same letter for the same brother in four missions (A Gef, B Sten, C Skrot, D Ruuv,
-  //   E Vekk; the barks write Gef and Skrot where the drop tables have Zef and Skoth).
-  const ALIASES = {
-    TscVulchie: 'Fornax Vulchie', TscVomalyst: 'Drowner Vomvalyst',
-    // (2026-12-12, the owner's Kuva Fortress survival) the Fortress's cameras and Grineer turrets: the wiki's turret
-    // names would only guess (Corpus and Orokin sentries among them)
-    GfsSecurityCamera: 'Security Camera', GfsSecurityCameraTop: 'Security Camera', GfsSecurityCameraWallMounted: 'Security Camera',
-    GrineerAutoTurret: 'Grineer Auto Turret', GrineerAutoTurretRocket: 'Grineer Rocket Turret', GrineerAutoTurretFlame: 'Grineer Flame Turret',
-    TscEsoptrolystA: 'Hokra-Zef', TscEsoptrolystB: 'Hokra-Sten', TscEsoptrolystC: 'Hokra-Skoth', TscEsoptrolystD: 'Hokra-Ruuv', TscEsoptrolystE: 'Hokra-Vekk'
-  };
+  // (2026-12-12; index plan step 4b) Types the wiki's enemy data does not have yet are named in app/data/aliases.json
+  // (the entries marked enemy, each with its source), read through PantheonCodex.aliasName: the Fornax Drowners' Tsc
+  // types the list does not cover by rule ("Tsc" + X is "Drowner X", below), the Hokra brothers and the Kuva
+  // Fortress's cameras and turrets.
   // Leading words a type carries that are not part of a name (High Moon, Fornax Drowners as Tsc is read above).
   const TYPE_PREFIX = { HM: 'High Moon', Tau: null };
 
@@ -119,7 +109,8 @@
       }
       const named = n => { const hit = table.get(nameKey(n)); return { names: [hit ? hit.name : n], drops: hit ? hit.drops : [] }; };
       let r = null;
-      if (ALIASES[kind]) r = Object.assign(named(ALIASES[kind]), { how: 'alias' });
+      const alias = typeof PantheonCodex !== 'undefined' ? PantheonCodex.aliasName(kind) : null;
+      if (alias) r = Object.assign(named(alias), { how: 'alias' });
       // A Kuva Lich ("KuvaLichFemaleA"): what it gives comes from Mercy or its vanquishing, not a drop table.
       if (!r && /^KuvaLich/.test(kind)) r = { names: ['Kuva Lich'], how: 'alias', drops: [] };
       if (!r) r = direct(kind);
@@ -192,7 +183,15 @@
     return { enemies, others, items: list };
   }
 
-  const api = { matcher, expectDrops, dropTable, typeIndex, tokens, plainKind, plainName, NOT_ENEMY };
+  // (Index plan step 8, 2026-12-19) What one enemy can drop, by the name its item page carries: the same drop tables
+  // and the same name rule Lachesis's mission enemies use (matcher's byName), most likely first. identify: a matcher.
+  // Returns [{ item, chance (per kill, %), table ('mod', 'item', 'resource') }]; [] for an enemy the tables lack.
+  function dropsFor(identify, name) {
+    const hit = identify && typeof identify.byName === 'function' ? identify.byName(name) || identify.byName(String(name || '').replace(/^(Arid|Frontier|Kuva|Corrupted|Eximus) /, '')) : null;
+    return hit ? hit.drops.slice().sort((a, b) => b.chance - a.chance || a.item.localeCompare(b.item)) : [];
+  }
+
+  const api = { matcher, expectDrops, dropsFor, dropTable, typeIndex, tokens, plainKind, plainName, NOT_ENEMY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonEnemies = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -117,6 +117,7 @@ function sfSpiralMatch(m, spiral, prefs) {
 // where they differ from the forecast, it says so.
 let sfSeen = null;   // null: not asked yet; false: being read; [rolls]
 let sfSeenIndex = null;   // { key, bySpiral: Map(spiral -> Map(runs -> { picks, same, missing, extra })) }
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { sfSeen = null; sfSeenIndex = null; });   // (2026-12-19, step 2e) the offers seen are the account's: asked again after a switch
 function sfLoadSeen(redraw) {
   if (sfSeen !== null || typeof api !== 'function') return;
   sfSeen = false;

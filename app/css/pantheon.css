@@ -286,7 +286,10 @@ details.booster-what[open] > summary::after { transform: rotate(90deg); }
    desktop layout) still had the four columns pushing sideways. Four columns and their gaps need about 520 px. */
 .comp-forge { container: comp-forge / inline-size; }
 @container comp-forge (max-width: 540px) { .comp-mods.plexus-grid, .comp-mods.comp-kind-archwing, .comp-mods.comp-kind-necramech, .comp-mods.comp-weapon { grid-template-columns: repeat(2, 118px); } }
-.comp-slot { padding: 0; background: none; border: 2px solid transparent; border-radius: 8px; cursor: pointer; line-height: 0; }
+.comp-slot { position: relative; padding: 0; background: none; border: 2px solid transparent; border-radius: 8px; cursor: pointer; line-height: 0; }
+/* (2026-12-19, walkthrough B7) The polarity Forma gave a companion's slot, in the slot's top left corner (the card's drain
+   is at its right): as an inline line of a slot with line-height 0 it sat half over the slot's top edge. */
+.comp-slot-pol { position: absolute; top: 4px; left: 6px; z-index: 2; line-height: 1.2; padding: 1px 4px; border-radius: 4px; background: rgba(0, 0, 0, .55); color: var(--text); font-size: var(--fs-0); pointer-events: none; }
 .comp-slot:hover, .comp-slot.sel { border-color: var(--accent-hot); }
 .comp-slot:focus-visible { outline: 2px solid var(--accent-hot); outline-offset: 2px; }
 .comp-editor { margin-top: 10px; }
@@ -721,6 +724,9 @@ dialog.slot-overlay::backdrop { background: rgba(4, 4, 12, .62); }
 .sp-rows { position: relative; display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: max-content; gap: 4px 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); scrollbar-color: var(--accent) var(--track); }
 .sp-item { display: grid; justify-items: center; align-content: start; gap: 0; border: 1px solid transparent; border-radius: var(--radius); padding: 2px 3px 2px; }
 .sp-item[hidden] { display: none; }
+/* (2026-12-19, walkthrough) While a search hides some cards, the found ones run left to right and wrap (in the two
+   sideways lines, three found made two columns), scrolling down when there are many. */
+.sp-rows:has(> .sp-item[hidden]) { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; overflow-x: hidden; overflow-y: auto; max-height: min(60vh, 520px); }
 .sp-item.sp-on { border-color: var(--accent-hot); background: var(--panel-solid); }
 .sp-card { display: block; background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; line-height: 0; cursor: pointer; border-radius: var(--radius); }
 .sp-card .arcane-card { line-height: 1.2; }
@@ -897,13 +903,18 @@ html[data-theme="wash"] { --ch-1: #eda100; --ch-2: #2a78d6; --ch-3: #1baf7a; --c
 .filter-tab[aria-pressed="true"] .subtab-count { color: var(--on-accent); border-color: currentColor; }
 .filter-tab:disabled { opacity: .4; cursor: default; }
 .filter-tab:focus-visible, .mm-hit:focus-visible { outline: 2px solid var(--accent-hot); outline-offset: 2px; }
-.mm-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.mm-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .mm-hit { display: flex; align-items: center; gap: 10px; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; font: inherit; cursor: pointer; min-width: 0; }
 .mm-hit:hover { border-color: var(--accent); background: var(--panel-2); }
 .mm-hit[aria-pressed="true"] { border-color: var(--accent-hot); }
 .mm-hit .pic { flex: none; object-fit: contain; }
 .mm-hit-text { display: grid; min-width: 0; }
 .mm-hit-name { overflow-wrap: anywhere; } .mm-hit-kind { font-size: var(--fs-0); color: var(--text-dim); }
+/* (Index plan step 4) A game thing's name that opens its item page: reads as text with its picture, underlined when pointed at. */
+.item-link { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.item-link:hover span, .item-link:focus-visible span { text-decoration: underline; color: var(--accent); }
+.item-link .pic { flex: none; }
+.item-page-btn { padding: 0 6px; }
 .item-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 18px; margin-bottom: 8px; }
 .item-head .pic { object-fit: contain; }
 .item-head-text h3 { font-size: var(--fs-2); margin: 2px 0 2px; }
@@ -986,6 +997,10 @@ html[data-motion="reduced"] .bg-pop { animation: none; }
 .bg-row-shards .bg-pop { pointer-events: none; }
 
 .extra-build .bench-body { margin-top: 8px; }
+/* (2026-12-19, walkthrough B4) An extra weapon's ability-buff ticks: a row of their own under its numbers and slots, a
+   long tick wrapping inside it (in the numbers' column one ran on under a melee grid's lower slots). */
+.extra-buffs { margin-top: 8px; }
+.extra-buffs .lo-buff { white-space: normal; }
 
 /* s46: a shard's own card (no mod frame), and a tauforged shard's effects made plainer to see: the game's halo larger
    and brighter, a glow of the shard's own colour round it, and a slow pulse (still under "reduce motion"). */
@@ -1028,6 +1043,20 @@ html[data-motion="reduced"] .shard-tau .shard-halo, html[data-motion="reduced"] 
 .ars-new { border-style: dashed; }
 .ars-marks { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 8px; font-size: 0.85em; }
 .ars-mark { display: inline-flex; align-items: center; gap: 2px; }
+/* (Index plan step 6) The codex card (blocks.js codexCard): an arsenal tile that opens the item page, with state chips. */
+/* (2026-12-19, resilience) One panel's loading, empty, stale or error state (panelState, blocks.js). */
+.panel-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.panel-state p { margin: 0; }
+.codex-card { cursor: pointer; }
+.codex-card:hover, .codex-card:focus-visible { border-color: var(--accent); background: var(--panel-2); }
+.codex-card[aria-current="true"] { border-color: var(--accent-hot); }
+.cx-kind { font-size: var(--fs-0); }
+.cx-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.cx-chip { font-size: var(--fs-0); padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); color: var(--text-dim); white-space: nowrap; }
+.cx-tone-good { color: var(--ok); border-color: var(--ok); }
+.cx-tone-info { color: var(--info); border-color: var(--info); }
+.cx-tone-warn { color: var(--wait); border-color: var(--wait); }
+.cx-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 
 /* The browser's own progress bars (Lugh) in the theme's colours (s48 audit: they were the browser's blue). */
 progress { appearance: none; -webkit-appearance: none; height: 8px; width: 160px; max-width: 100%; border: 0; border-radius: 4px; background: var(--track); overflow: hidden; vertical-align: middle; }
@@ -2449,7 +2478,7 @@ html[data-motion="reduced"] .gm-rc-ice { animation: none; }
 .janus-gear span { display: grid; }
 .janus-items li { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
 
-/* (Plan 52) The daily check against DE's profile (Hermes, "Your data"). */
+/* (Plan 52) The check against DE's profile (read every two hours after play) (Hermes, "Your data"). */
 .de-check-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip-warn { border-color: var(--wait); color: var(--wait); }
 .de-check-kind { margin: 8px 0; }

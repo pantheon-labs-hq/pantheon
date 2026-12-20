@@ -54,7 +54,7 @@ function framePlannerHelminthOwned() {
 }
 // What a frame can take, at top rank (everything) or the account's highest owned rank (only what I own).
 function framePlannerCandidates(idx, frame, ownedOnly) {
-  const base = frame.replace(/ (Prime|Umbra)$/, '');
+  const base = PantheonCodex.frameBaseOf(frame);
   const top = m => Math.max(0, (m.levelStats || []).length - 1);
   const rankOf = m => (ownedOnly ? plannerOwnedRank(m.uniqueName) : top(m));
   const mods = [], exilus = [], auras = [], arcanes = [];

@@ -90,6 +90,10 @@
 
   T('Names: named() gives the picture and the name for an id, a name, a damage type, a faction; an unknown name keeps its place', () => {
     const keepIdx = namesIdx, keepKey = namesKey;
+    // An earlier test's picture that failed over file:// (Mimir's cards draw a Braton Prime) is not this test's matter:
+    // it starts with no failed pictures and puts the list back after.
+    const failed = typeof PICTURE_FAILED !== 'undefined' ? PICTURE_FAILED : null, keepFailed = failed ? [...failed] : [];
+    if (failed) failed.clear();
     try {
       namesIdx = Object.assign({}, IDX, { size: 100 });
       let build = ''; try { build = String(catalogueBuild); } catch (e) { build = ''; }
@@ -101,7 +105,7 @@
         byId.textContent === 'my Braton' && !!byId.querySelector('img.pic-t') && !!dmg.querySelector('.sym.dmg-Heat') && dmg.textContent === 'Heat' &&
         fac.textContent === 'Grineer' && !!fac.querySelector('.pic') && odd.textContent === 'Something Else' && !!odd.querySelector('.pic-none') &&
         text.length === 3 && text[0].textContent === 'Braton' && text[1] === ' and ' && text[2].textContent === 'Heat';
-    } finally { namesIdx = keepIdx; namesKey = keepKey; }
+    } finally { namesIdx = keepIdx; namesKey = keepKey; if (failed) keepFailed.forEach(x => failed.add(x)); }
   });
   T('names: a count before a name does not part it from its picture: "33 Ã— ", "+1,200 ", "3x " and nothing at all are only a count; words, or a count with words, are not', () => {
     const N = window.PantheonNames;

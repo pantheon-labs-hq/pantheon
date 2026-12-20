@@ -2302,4 +2302,13 @@
   R['Amp Spike'] = { notes: ['It does not use up the Combo Multiplier.'] };
   R['Tempered Benison'] = { notes: ['It shares its stack limit with Health Conversion: 5 motes between the two buffs.'] };
   R['Inner Might'] = { notes: ['It seems to cast as if at 200% Efficiency, once per recharge; it does nothing for Lavos, who uses no energy.'] };
+  // ---- Brysko (2026-12-19, the wiki's pages as read that day) -----------------------------------------------------
+  R['Blood Gambit'] = {
+    caps: [{ row: /^Damage Distribution/, max: 90, note: 'reached at 180% Strength' }, { row: /^Multishot Max/, max: 200, note: 'reached at 267% Strength' },
+      { row: /^Corecracker Multishot/, max: 400, note: 'reached at 267% Strength' }],
+    notes: ['Its Multishot adds to Multishot mods such as Barrel Diffusion.'],
+    helminthNotes: ['A Helminth Eclipse, Roar or Xata\'s Whisper on Brysko can only replace Blood Gambit.']
+  };
+  R.Takedown = { caps: [{ row: /^damage redirection/, max: 100, note: 'reached at 200% Strength' }] };
+  R['No Quarter'] = { notes: ['When the buff times out, one stack is lost and the buff starts again.'] };
 })(typeof window !== 'undefined' ? window : globalThis);

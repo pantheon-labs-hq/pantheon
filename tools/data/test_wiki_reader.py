@@ -66,7 +66,30 @@ hint_checks = [
 for ok, name in hint_checks:
     if not ok:
         errors.append(name)
+# (2026-12-19) Which game id a wiki entry's row goes under (game_id_for), on made-up ids: with DE's export (the made-up
+# map below stands for it) and without it.
+g = w.game_id_for
+w.WARNINGS.clear()
+w._DE_IDS[:] = [{"ids": {"/Lotus/T/Wyrm": "Wyrm", "/Lotus/T/PrimeWyrm": "Wyrm Prime", "/Lotus/T/Rifle": "Bayo"},
+                 "names": {"wyrm": "/Lotus/T/Wyrm", "wyrm prime": "/Lotus/T/PrimeWyrm", "bayo": "/Lotus/T/Rifle"}, "cats": {}, "build": "test"}]
+claimed = {"/Lotus/T/Wyrm": "Wyrm"}
+id_checks = [
+    (g("Wyrm Prime", "/Lotus/T/Wyrm", claimed, "t") == "/Lotus/T/PrimeWyrm", "a Prime filed under its base's id goes under DE's id for its name"),
+    (g("Wyrm", "/Lotus/T/Wyrm", {}, "t") == "/Lotus/T/Wyrm", "a right id is kept"),
+    (g("Bayo (Other Half)", "/Lotus/T/Rifle", {"/Lotus/T/Rifle": "Bayo"}, "t") is None, "an id held under DE's name for it stays its holder's"),
+    (g("Vinquibus (Melee)", "/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon", {}, "t") == "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon", "Vinquibus's melee half goes under the game's own id"),
+]
+w._DE_IDS[:] = [None]
+id_checks += [
+    (g("Wyrm Prime", "/Lotus/T/Wyrm", {"/Lotus/T/Wyrm": "Wyrm"}, "t") is None, "without DE's export, a Prime under its base's held id is left out"),
+    (g("Wyrm", "/Lotus/T/Wyrm", {"/Lotus/T/Wyrm": "Wyrm Prime"}, "t") == "/Lotus/T/Wyrm", "without DE's export, a base takes its id back from a Prime"),
+    (len(w.WARNINGS) == 3, "each move or leaving out is warned of"),
+]
+w._DE_IDS[:] = []
+for ok, name in id_checks:
+    if not ok:
+        errors.append(name)
 if errors:
     print("FAIL: " + "; ".join(errors))
     sys.exit(1)
-print("ok: Lua table reader (%d checks), release hints (%d checks)" % (len(checks) + 1, len(hint_checks)))
+print("ok: Lua table reader (%d checks), release hints (%d checks), game ids (%d checks)" % (len(checks) + 1, len(hint_checks), len(id_checks)))

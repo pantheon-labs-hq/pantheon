@@ -9,7 +9,8 @@
 
 (function (global) {
   const MAX_DEPTH = 8;
-  const plainId = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/');
+  // (Index plan step 4b) The one plain id: PantheonCodex.idOf (engine/codex.js).
+  const plainId = id => PantheonCodex.idOf(id);
 
   // recipes: the game's ExportRecipes list. Returns { byResult: Map(item -> [recipe...]), byId: Map(blueprint -> recipe) }.
   function recipeIndex(recipes) {
@@ -197,6 +198,13 @@
   // ---------- Where a thing is sold (app/data/wiki/vendors.json) ----------
   // The wiki's syndicate and vendor shops, each ware linked to its game ids. Store ids and plain ids are the same item.
   const vendorKey = id => plainId(id).replace('/Lotus/Types/StoreItems/', '/Lotus/Types/');
+  // (2026-12-19) A shop table's currency in its one spelling: standing and credits lowercase, whatever the page wrote
+  // (the tools write it so: tools/data/update_vendor_table.py, helper/Pantheon.ShopBuilder.ps1); every other currency
+  // as named. purchases.js keeps the same rule.
+  function currencyName(c) {
+    const s = String(c == null ? '' : c).trim();
+    return /^(standing|credits)$/i.test(s) ? s.toLowerCase() : s;
+  }
   // Headings a shop page groups its wares under: not a vendor's name.
   const NOT_A_VENDOR = /^(Earlier visits|Rotating weekly|General offerings|Always available|Daily offer|Rotating offer)$/i;
   // table: the file's data ({ shops: { tag: { name } }, wares: [{ s, n, ids, a, p, c, u, r, t, v, o, x, m }] }).
@@ -210,7 +218,7 @@
     for (const w of (table && table.wares) || []) {
       if (!w) continue;
       const offer = { shop: (shops[w.s] && shops[w.s].name) || String(w.s || ''), vendor: w.v && !NOT_A_VENDOR.test(w.v) ? String(w.v) : '', name: String(w.n || ''),
-        cost: typeof w.c === 'number' ? w.c : null, currency: String(w.u || ''), rank: Number(w.r) || 0, rankTitle: String(w.t || ''), when: String(w.o || ''),
+        cost: typeof w.c === 'number' ? w.c : null, currency: currencyName(w.u), rank: Number(w.r) || 0, rankTitle: String(w.t || ''), when: String(w.o || ''),
         note: String(w.x || ''), set: !!w.a, mastery: Number(w.m) || 0 };
       for (const id of w.ids || []) put(byId, vendorKey(id), offer);
       if (w.p) put(byProduct, vendorKey(w.p), offer);
@@ -566,7 +574,7 @@
     }
   }
 
-  const api = { acquisitionIndex, comesWithIndex, waysOf, reachable, wayText, gameShopOffers, gameShopText, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
+  const api = { acquisitionIndex, comesWithIndex, waysOf, reachable, wayText, gameShopOffers, gameShopText, recipeIndex, stockOf, plan, nextSteps, rows, duration, plainId, vendorIndex, currencyName, offersFor, offerText, marketOffer, purchases, baroNow, researchText, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonGoals = api;
 })(typeof window !== 'undefined' ? window : globalThis);

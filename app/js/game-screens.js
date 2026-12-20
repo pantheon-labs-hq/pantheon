@@ -10,12 +10,12 @@ const gameScreenState = { foundry: { tab: 'All', words: '', sort: 'name' }, reli
   refinements: [], vaulted: 'any', set: '', needed: false, minCount: 0, maxCount: 0, added: 'any', filters: false } };
 // (s59) What a relic view keeps when saved, and the stored views and "seen up to" time (this browser only).
 const RELIC_VIEW_KEYS = ['era', 'words', 'sort', 'refinements', 'vaulted', 'set', 'needed', 'minCount', 'maxCount', 'added'];
-const RELIC_VIEWS_KEY = 'pantheon.relicViews', RELIC_SEEN_KEY = 'pantheon.relicsSeenAt';
+const RELIC_VIEWS_KEY = 'pantheon.relicViews', RELIC_SEEN_KEY = 'pantheon.relicsSeenAt';   // (2026-12-19) the seen mark one per account (PantheonAccountStorage); the views shared
 function relicViewsKept() { try { const v = JSON.parse(localStorage.getItem(RELIC_VIEWS_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x && typeof x.name === 'string' && x.view) : []; } catch (e) { return []; } }
 function relicViewsKeep(list) { try { localStorage.setItem(RELIC_VIEWS_KEY, JSON.stringify(list)); } catch (e) { /* this visit only */ } }
 // Until something is marked seen, "new" is the last seven days.
-function relicSeenAt() { try { const n = Number(localStorage.getItem(RELIC_SEEN_KEY)); if (n > 0) return n; } catch (e) { /* none kept */ } return Date.now() - 7 * 86400000; }
-function relicSeenKeep(at) { try { localStorage.setItem(RELIC_SEEN_KEY, String(at)); } catch (e) { /* this visit only */ } }
+function relicSeenAt() { try { const n = Number(localStorage.getItem(PantheonAccountStorage.name(RELIC_SEEN_KEY))); if (n > 0) return n; } catch (e) { /* none kept */ } return Date.now() - 7 * 86400000; }
+function relicSeenKeep(at) { try { localStorage.setItem(PantheonAccountStorage.name(RELIC_SEEN_KEY), String(at)); } catch (e) { /* this visit only */ } }
 function gameScreenRow(id) { try { return typeof catalogueById !== 'undefined' && catalogueById ? PantheonWatch.rowOf(catalogueById, id) : null; } catch (e) { return null; } }
 function gameScreenPic(id, size, alt) { return typeof itemPicture === 'function' ? itemPicture(id, size || 's', alt || '') : el('span', {}, ''); }
 
@@ -33,7 +33,11 @@ function foundryCard(c) {
   const share = c.state === 'claim' ? 1 : PantheonFoundry.progress(c, now);
   const left = Math.max(0, c.doneAt - now) / 1000;
   const leftText = left >= 3600 ? Math.floor(left / 3600) + 'h ' + Math.floor(left % 3600 / 60) + 'm' : left >= 60 ? Math.floor(left / 60) + 'm ' + Math.floor(left % 60) + 's' : Math.ceil(left) + 's';
-  return el('div', { class: 'gsf-card gsf-st-' + c.state, role: 'listitem', tabindex: '0', 'aria-label': c.name + ': ' + right.toLowerCase() },
+  // (Index plan step 4) A card opens the item page of what it builds (click, Enter or Space); the game's own card
+  // does nothing on a click that Pantheon could copy, so this adds nothing the screen copy has to drop.
+  const openIt = () => { if (typeof openItemPage === 'function') openItemPage(c.result, c.plainName); };
+  return el('div', { class: 'gsf-card gsf-st-' + c.state, role: 'listitem', tabindex: '0', 'aria-label': c.name + ': ' + right.toLowerCase(), title: 'Open ' + c.plainName + ' in Mímir',
+    onclick: openIt, onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); openIt(); } } },
     el('div', { class: 'gsf-pic' }, gameScreenPic(c.result, 'm', c.plainName),
       c.owned ? el('span', { class: 'gsf-owned' }, '✓ ' + c.owned.toLocaleString() + ' OWNED') : null,
       c.mastered ? el('span', { class: 'gsf-mastered' }, 'MASTERED') : null),
@@ -121,7 +125,7 @@ function relicSourceName(src) { return { vendor: 'from vendors', mission: 'from 
 function relicAdditionsPanel(batches, seenAt, nameOf, redraw) {
   if (!batches.length) return el('p', { class: 'gsr-none' }, 'Nothing new between AlecaFrame\'s recent copies. Relics show here once a copy after they came in is read.');
   const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  const buyText = p => (Number(p.count) > 1 ? p.count + ' x ' : '') + (p.name || (typeof purchaseName === 'function' && p.item ? purchaseName(p.item.replace('/StoreItems/', '/')) : null) || PantheonLabels.name(p.item || ''))
+  const buyText = p => (Number(p.count) > 1 ? p.count + ' x ' : '') + (p.name || (typeof purchaseName === 'function' && p.item ? purchaseName(PantheonCodex.looseIdOf(p.item)) : null) || PantheonLabels.name(p.item || ''))
     + (typeof PantheonPurchases !== 'undefined' && typeof purchaseShops === 'function' ? (n => n ? ' at ' + n : '')(PantheonPurchases.price(p, purchaseShops(), null, typeof purchaseGame === 'function' ? purchaseGame() : null).shopName) : '');
   const rows = batches.map(b => el('div', { class: 'gsr-batch' + (b.at > seenAt ? ' unseen' : ''), role: 'listitem' },
     el('div', { class: 'gsr-batch-head' }, el('b', {}, when(b.at)), ' · ', relicSourceName(b.source).toUpperCase(),
@@ -148,14 +152,17 @@ function relicPanel(t, s, redraw) {
   const rewards = PantheonRelics.rewards(base, s.refinement, { row: gameScreenRow, owned });
   const traces = ((account.resources || []).find(x => /VoidTearDrop$/.test(x.type)) || { count: 0 }).count;
   const cap = PantheonRelics.traceCap(account.summary && account.summary.mr);
-  const reward = r => el('div', { class: 'gsr-reward gsr-' + r.rarity.toLowerCase(), tabindex: '0',
+  // (Index plan step 4) A reward opens its item page.
+  const openIt = (id, name) => () => { if (typeof openItemPage === 'function') openItemPage(id, name); };
+  const reward = r => el('div', { class: 'gsr-reward gsr-' + r.rarity.toLowerCase(), tabindex: '0', title: 'Open ' + r.name + ' in Mímir', onclick: openIt(r.id, r.name),
+    onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(r.id, r.name)(); },
     'aria-description': r.name + (r.owned ? ' · ' + r.owned + ' owned' : '') + (r.ducats ? ' · can be exchanged for ' + r.ducats + ' Ducats' : '') },
     r.owned ? el('span', { class: 'gsr-have' }, '✓ ' + r.owned.toLocaleString()) : null,
     gameScreenPic(r.id, 'm', r.name), el('span', { class: 'gsr-reward-name' }, (r.count > 1 ? r.count + ' x ' : '') + r.name),
     el('span', { class: 'gsr-chance' }, r.chance + '%'));
   return el('div', { class: 'gsr-panel' },
     el('div', { class: 'gsr-big' }, gameScreenPic(t.id, 'l', t.name)),
-    el('div', { class: 'gsr-title' }, el('b', {}, t.name), ' - Possible Rewards'),
+    el('div', { class: 'gsr-title' }, el('b', {}, t.name), ' - Possible Rewards', typeof itemPageButton === 'function' ? itemPageButton(t.id, t.name) : null),
     el('div', { class: 'gsr-rewards' }, ...rewards.map(reward)),
     el('div', { class: 'gsr-refs', role: 'radiogroup', 'aria-label': 'Refinement' }, ...PantheonRelics.REFINEMENTS.map(r => el('button', {
       class: 'gsr-diamond' + (r === s.refinement ? ' on' : '') + (r === t.refinement ? ' current' : ''), type: 'button', role: 'radio', 'aria-checked': String(r === s.refinement),

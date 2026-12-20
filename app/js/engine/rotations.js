@@ -6,8 +6,8 @@
 
 (function (global) {
   const DAY = 86400000;
-  const key = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
-  const plain = id => String(id || '').replace(/^\/Lotus\/StoreItems\//, '/Lotus/');
+  const key = s => PantheonCodex.nameKey(s);   // (index plan step 4b: the one name key)
+  const plain = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
   // Monday 00:00 UTC of the week holding `now`.
   function weekStart(now) { const d = new Date(now), today = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); return today - ((d.getUTCDay() + 6) % 7) * DAY; }
 

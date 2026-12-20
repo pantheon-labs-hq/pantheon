@@ -3,6 +3,7 @@
 'use strict';
 
 let ganeshaGoals = null;      // /api/goals, in their order; null = not loaded yet
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { ganeshaGoals = null; });   // (2026-12-19, step 2e) the goals are the account's: asked again after a switch
 let ganeshaSearch = '';       // what is typed in the "add a goal" box
 let ganeshaOpen = {};         // goal id -> its "what it takes" table is open
 let ganeshaMessage = '';
@@ -247,7 +248,7 @@ function ganeshaNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefg
 function ganeshaNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 function ganeshaOr(list) { const a = (list || []).slice(); return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : a.join(''); }
 function ganeshaName(id) {
-  const row = typeof catalogueById !== 'undefined' && catalogueById && (catalogueById.get(id) || catalogueById.get(String(id).replace('/Lotus/', '/Lotus/StoreItems/')));
+  const row = typeof catalogueById !== 'undefined' && catalogueById && (catalogueById.get(id) || catalogueById.get(PantheonCodex.storeIdOf(id)));
   return row ? row.name : ((typeof guessedName === 'function' && guessedName(id)) || PantheonLabels.name(id));
 }
 // Where a missing thing is sold: the first two offers (always-sold and cheapest first), as short text.
@@ -275,7 +276,8 @@ function ganeshaDrops(id) {
   // (s52) Only vaulted relics hold it: said, since no mission gives those relics now.
   if (list.every(s => s.vaulted)) return 'only in vaulted relics, which no mission gives now (' + list.slice(0, 3).map(s => s.relic).filter((x, i, a) => a.indexOf(x) === i).join(', ') + '): trade for it or the relic, or wait for Varzia\'s Prime Resurgence';
   const text = list.slice(0, 3).map(s => s.where + (s.rotation ? ' (rotation ' + s.rotation + ')' : '') + (s.chance != null ? ' ' + (Math.round(Number(s.chance) * 100) / 100) + '%' : '')).join('; ');
-  return text + (list.length > 3 ? '; and ' + (list.length - 3) + ' more (see Mímir)' : '');
+  // (Index plan step 4) The name beside this text opens its item page, which lists every source.
+  return text + (list.length > 3 ? '; and ' + (list.length - 3) + ' more (click its name for all)' : '');
 }
 
 // A goal's headline (plain pages, s38): where it stands in one line, one fact per part.
@@ -407,7 +409,7 @@ function renderGanesha() {
         const n = row.node;
         const where = n.missing <= 0 ? '' : n.via ? 'Comes with ' + ganeshaOr((n.viaAll || [n.via]).map(ganeshaName)) + ': get ' + ganeshaName(n.via) : n.market ? 'Buy it built from the Market: ' + ganeshaNumber(n.market.credits) + ' credits' : n.recipe ? 'Build it: ' + ganeshaNumber(n.recipe.credits) + ' credits, ' + PantheonGoals.duration(n.recipe.seconds) + (n.recipe.crafts > 1 ? ' each, ' + n.recipe.crafts + ' builds' : '')
           : (ganeshaSources(n.id) || (n.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : GANESHA_NO_SOURCE)) + (n.alsoBuildable ? ' (the Foundry can also build it)' : '');
-        table.append(el('tr', {}, el('td', {}, '   '.repeat(row.depth), pic(n.id, 's', ''), ' ' + ganeshaName(n.id)), el('td', {}, ganeshaNumber(n.need)), el('td', {}, ganeshaNumber(n.have)),
+        table.append(el('tr', {}, el('td', {}, '   '.repeat(row.depth), itemPageName(n.id, ganeshaName(n.id), 's')), el('td', {}, ganeshaNumber(n.need)), el('td', {}, ganeshaNumber(n.have)),
           el('td', {}, n.missing > 0 ? ganeshaNumber(n.missing) : n.building ? 'in the Foundry' : '✓'), el('td', { class: 'dim' }, where)));
       }
     }
@@ -449,7 +451,7 @@ function renderGanesha() {
     let shopLine = null;
     try {
       if (!g.done && typeof PantheonShops !== 'undefined' && typeof ebisuShops !== 'undefined') {
-        if (ebisuShops === null && typeof ebisuLoadShops === 'function' && !ganeshaShopAsked.shops) { ganeshaShopAsked.shops = true; ebisuLoadShops().then(ganeshaRedraw); }
+        if (!ebisuShops && typeof ebisuWantShops === 'function' && !ganeshaShopAsked.shops) { const p = ebisuWantShops(); if (p) { ganeshaShopAsked.shops = true; p.then(ganeshaRedraw); } }
         const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
         if (meta && meta.key && typeof ebisuLoadList === 'function' && (ebisuList === null || ebisuListFor !== meta.key) && ganeshaShopAsked.list !== meta.key) { ganeshaShopAsked.list = meta.key; ebisuLoadList(meta.key).then(ganeshaRedraw); }
         const hits = ebisuShops ? PantheonShops.waresFor(goal.item, { table: ebisuShops }) : [];
@@ -536,7 +538,7 @@ function renderGanesha() {
   if (known.missing.length || plan.credits.needed) {
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Still to get'), el('th', {}, 'How many'), el('th', {}, 'For'), el('th', {}, 'Where from')));
     for (const m of known.missing.slice(0, 200)) {
-      t.append(el('tr', {}, el('td', {}, pic(m.id, 's', ''), ' ' + ganeshaName(m.id)), el('td', {}, ganeshaNumber(m.count)), el('td', {}, m.goals + (m.goals === 1 ? ' goal' : ' goals')),
+      t.append(el('tr', {}, el('td', {}, itemPageName(m.id, ganeshaName(m.id), 's')), el('td', {}, ganeshaNumber(m.count)), el('td', {}, m.goals + (m.goals === 1 ? ' goal' : ' goals')),
         el('td', { class: 'dim' }, ganeshaSources(m.id) || (m.blueprint ? 'No drop listed: usually the Market, a dojo lab, a quest or a vendor' : GANESHA_NO_SOURCE))));
     }
     // (Redesign, s57) Each thing still to get as a card: its picture, how many, for how many goals, where from.

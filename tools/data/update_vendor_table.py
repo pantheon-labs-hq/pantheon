@@ -26,6 +26,17 @@ DEFAULT_IN = os.path.abspath(os.path.join(ROOT, '..', 'syndicates-vendors', 'dat
 ROTATIONS = {'permanent': '', 'baro': 'baro', 'event': 'event', 'unknown': 'rotating', 'acrithis': 'rotating', 'steelpath': 'rotating'}
 
 
+# (2026-12-19) The two currencies every reader asks about by name are written one way, lowercase, whatever the shop
+# page wrote ("Standing" at Bird 3, "Credits" at Roathe): goals.js and purchases.js compare 'standing' and 'credits'.
+# Every other currency keeps the page's name (Orokin Ducats, Vosfor).
+CANONICAL_CURRENCIES = ('standing', 'credits')
+
+
+def canonical_currency(name):
+    text = str(name or '').strip()
+    return text.lower() if text.lower() in CANONICAL_CURRENCIES else text
+
+
 def plain(item_id):
     return str(item_id or '').replace('/Lotus/StoreItems/', '/Lotus/').replace('/Lotus/Types/StoreItems/', '/Lotus/Types/')
 
@@ -50,7 +61,7 @@ def convert(details):
             if isinstance(cost, (int, float)) and not isinstance(cost, bool):
                 row['c'] = cost
             if w.get('currency'):
-                row['u'] = str(w['currency'])
+                row['u'] = canonical_currency(w['currency'])
             if isinstance(w.get('rank'), int) and w['rank'] > 0:
                 row['r'] = w['rank']
                 if w.get('rankTitle'):

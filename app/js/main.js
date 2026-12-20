@@ -48,7 +48,7 @@ const ICONS = [
   { id: 'disc', name: 'Disc', about: 'Dark temple on a gold disc' },
   { id: 'temple', name: 'Temple', about: 'Gold temple, no background' }
 ];
-let userSettings = { theme: 'vitruvian', motion: 'auto', icon: 'tile', fxRate: 'full', fxPause: 'off', stageScale: 'zoom' };
+let userSettings = { theme: 'vitruvian', motion: 'auto', icon: 'tile', fxRate: 'full', fxPause: 'on', stageScale: 'zoom' };
 // The helper's settings file is the record; this browser copy only avoids a flash of the default theme on start.
 try { const cached = JSON.parse(localStorage.getItem('pantheon.look') || 'null'); if (cached && cached.theme) userSettings = Object.assign(userSettings, cached); } catch (e) { /* storage unavailable */ }
 
@@ -74,8 +74,16 @@ function fxStep() {
     a.currentTime = a._fx.base + (now - a._fx.t0);
   }
 }
+// (0.1.88) Whether Pantheon is the window in use. Pantheon's own window says so itself (window.pantheonActive, with a
+// 'pantheon:active' event when it changes: false while another program is in front or covers it, or it is minimised);
+// WebView2's document.hasFocus() was often wrong there. In a browser: the tab shown and focused.
+function pantheonActiveNow() {
+  if (document.hidden) return false;
+  if (typeof window.pantheonActive === 'boolean') return window.pantheonActive;
+  return typeof document.hasFocus !== 'function' || document.hasFocus();
+}
 function fxApply() {
-  const rate = fxRateNow(), away = userSettings.fxPause === 'on' && (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+  const rate = fxRateNow(), away = userSettings.fxPause === 'on' && !pantheonActiveNow();
   document.documentElement.dataset.fxPaused = away ? 'yes' : 'no';
   clearInterval(fxClock.timer); fxClock.timer = 0;
   if (typeof document.getAnimations !== 'function') return;
@@ -88,7 +96,7 @@ function fxApply() {
   }
   if (!away && rate) fxClock.timer = setInterval(fxStep, 1000 / rate);
 }
-for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => { if (userSettings.fxPause === 'on') fxApply(); });
+for (const ev of ['focus', 'blur', 'pantheon:active']) window.addEventListener(ev, () => { if (userSettings.fxPause === 'on') fxApply(); });
 document.addEventListener('visibilitychange', () => { if (userSettings.fxPause === 'on') fxApply(); });
 
 function applyTheme() {
@@ -211,11 +219,11 @@ function renderSettings() {
     return row;
   };
   const perfSection = () => el('section', { class: 'section' }, el('h2', {}, 'Performance'),
-    el('p', { class: 'dim' }, 'Moving effects cost CPU while they are on screen, because the page redraws up to 60 times a second (The Descendia: about a third to a half of one CPU core). Each first choice is how Pantheon draws them now.'),
+    el('p', { class: 'dim' }, 'Moving effects cost CPU while they are on screen, because the page redraws up to 60 times a second (The Descendia: about a third to a half of one CPU core). The first choice is the default, except "When Pantheon is not in front", which now pauses by default.'),
     el('h3', {}, 'Moving effects'), el('p', { class: 'dim' }, 'Sparks, embers, fire and glows on the re-created screens, and the theme\'s dust. A slower rate keeps every effect, a little less smooth, and uses less CPU (The Descendia: about half as much at 30 a second, about 40 per cent at 15).'),
     perfRow('Moving effects', 'fxRate', [['full', 'Smooth'], ['30', '30 a second'], ['15', '15 a second']], 'full'),
     el('h3', {}, 'When Pantheon is not in front'), el('p', { class: 'dim' }, 'Stop the moving effects while Pantheon\'s window is hidden or another window has the focus.'),
-    perfRow('When Pantheon is not in front', 'fxPause', [['off', 'Keep moving'], ['on', 'Pause']], 'off'),
+    perfRow('When Pantheon is not in front', 'fxPause', [['off', 'Keep moving'], ['on', 'Pause']], 'on'),
     el('h3', {}, 'Re-created screens\' scaling'), el('p', { class: 'dim' }, 'How a 1920 x 1080 game screen is shrunk to the window. Lighter uses less CPU when the window is small (The Descendia: about a third less), and can look a little softer.'),
     perfRow('Re-created screens\' scaling', 'stageScale', [['zoom', 'Exact'], ['transform', 'Lighter']], 'zoom'));
   for (const m of MOTION) {
@@ -452,8 +460,10 @@ function renderOutsideSites() {
       'On at first, and nothing is asked until you press "Get prices" in Seshat. Then Pantheon downloads WFCD\'s daily list of Prime prices (kept for twelve hours) and asks warframe.market by name, one at a time, only about parts the list doesn\'t have (kept for six hours).',
       'Nothing about you or your account is sent: a request only names the item. Off: the button is greyed out.']));
 }
-// (Plan 52) Settings > Data and sites: the daily check against DE's profile, and filling from it. Both on at first
+// (Plan 52) Settings > Data and sites: the check against DE's profile, and filling from it. Both on at first
 // (asked: "On by default. Filled from DE's data, opt-out.").
+// (2026-12-19, asked: "every 2 hours (if there has been any gameplay detected on that machine). This can be configured,
+// but no more than 1.5 hour intervals.") How often, beside the switch: hours, 1.5 to 24 (kept in minutes, 90 to 1440).
 function renderDeCheckSettings() {
   const onOff = (key, label, about) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
@@ -462,11 +472,27 @@ function renderDeCheckSettings() {
     return el('div', { class: 'setting-row' }, el('label', { class: 'sec-toggle' }, box, el('strong', {}, label)), ...about.map(t => el('p', { class: 'dim' }, t)));
   };
   return el('section', { class: 'section' }, el('h2', {}, 'Checked against DE\'s profile'),
-    onOff('deCheck', 'Check against DE\'s profile once a day', [
-      'Once a day Pantheon reads the public profile of each account you linked in Muninn (the same single request Muninn\'s profile button sends) and compares it with its own copy: Mastery Rank, mastery XP item by item, standing, the star chart and the Warframe you have on. The result is on Hermes\'s "Your data" tab.',
+    onOff('deCheck', 'Check against DE\'s profile after you play', [
+      'Every two hours after you\'ve played on this PC (or at the interval you choose below), Pantheon reads the public profile of each account you linked in Muninn (the same single request Muninn\'s profile button sends) and compares it with its own copy: Mastery Rank, mastery XP item by item, standing, the star chart and the Warframe you have on. The result is on Hermes\'s "Your data" tab.',
       'Nothing is sent but the account\'s id, as for the profile button. Off: the profile is read only when you ask.']),
+    deCheckIntervalRow(),
     onOff('deFill', 'Use DE\'s values where Pantheon has none or an older one', [
       'Where DE\'s reading is newer than Pantheon\'s copy, or Pantheon has no value, DE\'s is used across Pantheon. Values the two disagree on for another reason are never changed, only reported.']));
+}
+// The profile read interval (deCheckMinutes): hours on the page, minutes in the settings; less than 1.5 hours is refused
+// here and by the helper.
+function deCheckIntervalRow() {
+  const minutes = Number(userSettings.deCheckMinutes) || 120;
+  const note = el('p', { class: 'dim', role: 'status' }, '');
+  const box = el('input', { type: 'number', min: '1.5', max: '24', step: '0.5', value: String(minutes / 60), style: 'width:5em', 'aria-label': 'Read DE\'s profile every (hours)' });
+  if (userSettings.deCheck === 'off') box.disabled = true;
+  box.addEventListener('change', async () => {
+    const m = Math.round(Number(box.value) * 60);
+    if (!isFinite(m) || m < 90 || m > 1440) { note.textContent = 'Choose from 1.5 to 24 hours.'; box.value = String(minutes / 60); return; }
+    await saveSettings({ deCheckMinutes: m });
+  });
+  return el('div', { class: 'setting-row' }, el('p', {}, 'Read it every ', el('label', { class: 'field-small' }, box, ' hours'), ' at most, and only once you\'ve played since the last read'),
+    el('p', { class: 'dim' }, 'Two hours at first; 1.5 hours is the shortest. How Pantheon knows you played: the game\'s log file (EE.log) was written since the last read, or, with EE.log reading on, a session in it. If this PC has no log file Pantheon can find, the interval alone decides.'), note);
 }
 // (2026-12-18, plan 62, the owner: "One thing I want to work is Pantheon able to work on other peoples' computer setups.
 // like, connect to alecaframe and find the EE.log for the game properly") Settings > Data and sites > Game files: where
@@ -577,6 +603,9 @@ function renderOwnWindow() {
     el('div', { class: 'choice-row' }, textSizeButtons()));
 }
 
+// (2026-12-19, resilience) The shortcuts' last answer, kept between redraws of Settings: the page shows it at once and
+// asks again only when it is older than 15 s; after a failed look it waits 15 s (Try again asks at once).
+let shortcutsLook = { status: null, at: 0, failedAt: 0, asking: null };
 function renderIconAndShortcuts() {
   // Session 6: one icon for the tray, this tab and the shortcuts; the Desktop and Start menu shortcuts.
   const iconGrid = el('div', { class: 'theme-grid', role: 'radiogroup', 'aria-label': 'Icon' });
@@ -599,13 +628,23 @@ function renderIconAndShortcuts() {
     result.textContent = 'Making the shortcuts...';
     try {
       const r = await api('/api/shortcuts', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN } });
-      show(r.status);
+      show(r.status); shortcutsLook = { status: r.status, at: Date.now(), failedAt: 0, asking: null };
       userSettings = r.settings;
       result.textContent = r.problems.length ? 'Not all made: ' + r.problems.join('; ') : 'Made on the desktop and in the Start menu.';
     } catch (e) { result.textContent = 'The shortcuts could not be made (' + e.message + ').'; }
     make.disabled = false;
   } }, userSettings.shortcutsAt ? 'Make the shortcuts again' : 'Make the shortcuts');
-  api('/api/shortcuts').then(r => show(r.status)).catch(() => status.replaceChildren(el('li', { class: 'dim' }, 'Could not look for the shortcuts.')));
+  const failed = () => status.replaceChildren(el('li', {}, panelState({ state: 'error', text: 'Could not look for the shortcuts: Pantheon\u2019s helper didn\u2019t answer.', retry: () => { shortcutsLook.failedAt = 0; look(); } })));
+  const look = () => {
+    if (!shortcutsLook.asking) shortcutsLook.asking = api('/api/shortcuts')
+      .then(r => { shortcutsLook = { status: r.status, at: Date.now(), failedAt: 0, asking: null }; })
+      .catch(() => { shortcutsLook.failedAt = Date.now(); shortcutsLook.asking = null; });
+    shortcutsLook.asking.then(() => { if (shortcutsLook.status && !shortcutsLook.failedAt) show(shortcutsLook.status); else failed(); });
+  };
+  const now = Date.now();
+  if (shortcutsLook.status) show(shortcutsLook.status);
+  if (shortcutsLook.failedAt && now - shortcutsLook.failedAt < 15000) { if (!shortcutsLook.status) failed(); }
+  else if (!shortcutsLook.status || now - shortcutsLook.at > 15000) look();
   return el('section', { class: 'section' }, el('h2', {}, 'Icon and shortcuts'),
     el('p', { class: 'dim' }, 'One icon for the tray, this browser tab and the shortcuts. A taskbar pin may keep the old picture until Windows next starts.'), iconGrid,
     el('h3', {}, 'Shortcuts'),
@@ -1180,7 +1219,11 @@ let communityDrops = null; // WFCD's copy (Drops), kept to compare with DE's tab
 let catalogueById = null;  // game-data row by unique name
 let namerModel = null;     // (s57) PantheonNamer's model of DE's naming, learned from the catalogue
 // (2026-12-18, labels) Pantheon's curated names (app/data/labels.json) for the one name resolver, read once at start.
-fetch('/data/labels.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonLabels.setTable(t); }).catch(() => {});
+// (Index plan step 4b) And the names DE's export leaves out or does not list (app/data/aliases.json), for the one
+// identity layer. The catalogue is built after both are in (or have failed: then without them), never before.
+const namesReady = Promise.all([
+  fetch('/data/labels.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonLabels.setTable(t); }).catch(() => {}),
+  fetch('/data/aliases.json').then(r => (r.ok ? r.json() : null)).then(t => { if (t) PantheonCodex.setAliases(t); }).catch(() => {})]);
 // A guessed name for a path the catalogue does not name, marked as a guess; null when there is none.
 function guessedName(id) {
   const model = id ? namerModelNow() : null, g = model ? PantheonNamer.guess(model, id) : null;
@@ -1293,6 +1336,7 @@ async function loadCatalogueNow(d) {
     files[f.key] = await api('/api/gamedata/file?build=' + encodeURIComponent(d.current.build) + '&key=' + encodeURIComponent(f.key));
   }
   const w = await loadWiki();
+  await namesReady;
   catalogue = PantheonGameData.buildCatalogue(files).concat(PantheonDrops.enemyRows(w.enemies));
   catalogue.sort((a, b) => a.name.localeCompare(b.name));
   const hadLazy = !!(lazyLoads.drops || lazyLoads.audit);
@@ -1384,7 +1428,7 @@ async function loadDrops() {
     dropIndex = PantheonDrops.buildDropIndex(drops);
     communityDrops = drops;
     // (s57) Varzia's relics, when her stock has been read already (kairos.js does it again whenever it is read).
-    if (typeof kairosVarziaRelics === 'function') PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics());
+    if (typeof kairosVarziaRelics === 'function') PantheonDrops.markOnSale(dropIndex, kairosVarziaRelics(), { until: typeof kairosVarziaUntil === 'function' ? kairosVarziaUntil() : null });
     return dropIndex;
   });
 }
@@ -1577,6 +1621,10 @@ async function accountReadNow() { await api('/api/account/refresh', { method: 'P
 async function refreshAccounts() {
   try { accountsStatus = await api('/api/accounts'); } catch (e) { accountsStatus = null; }
   const metaNow = currentAccountMeta();
+  // (2026-12-19, data convergence step 2e) What the page keeps in this browser for one account follows the account
+  // chosen: the pages holding it are told (PantheonAccountStorage.onSwitch) before anything is drawn again. Not when
+  // the helper could not be asked (the account is not known then, not changed).
+  if (accountsStatus && typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.use(metaNow ? metaNow.key : '');
   try { accountPlay = await apiKept('/api/eelog' + (metaNow ? '?key=' + metaNow.key : '')); } catch (e) { accountPlay = null; }
   accountPlayAsked = true;
   accountPlayKey = metaNow ? metaNow.key : '';
@@ -1793,6 +1841,19 @@ function provNote(field, fieldName) {
   const conflict = fieldName && accountBaseline && (accountBaseline.conflicts || []).some(c => c.field === fieldName);
   return 'from ' + sourceLabel(field.source) + (field.at ? ' · ' + fmtAge(field.at) : '') + (conflict ? ' · sources differ' : '');
 }
+// (2026-12-19, data convergence step 1d) The Mastery Rank as shown, with where it comes from, from ONE reading: the
+// figure is the account in hand (its copy, with DE's newer values laid over it when that setting is on), and the note
+// names that same reading. The merge's choice is quoted only when it is the same number; when it is not, the note says
+// which copy the figure is from and what the other source says. Returns { value, note }.
+function masteryRankShown() {
+  const s = account && account.summary, b = accountBaseline && accountBaseline.masteryRank, meta = currentAccountMeta();
+  const value = s && s.mr != null ? s.mr : b ? b.value : null;
+  if (value == null) return { value: null, note: '' };
+  if (b && Number(b.value) === Number(value)) return { value, note: provNote(b, 'masteryRank') };
+  const at = meta ? Number(meta.sourceTime) || Number(meta.importedAt) || 0 : 0;
+  const own = meta ? 'from ' + sourceLabel(meta.source) + (at ? ' · ' + fmtAge(at) : '') : '';
+  return { value, note: own + (b ? (own ? ' · ' : '') + sourceLabel(b.source) + ' says ' + b.value : '') };
+}
 function sourcesLine() {
   const b = accountBaseline;
   if (!b || !b.sources || !b.sources.length) return null;
@@ -1802,8 +1863,9 @@ function leafName(t) { return String(t).split('/').pop(); }
 // (s59) Purchases the game logged, priced from Ebisu's shop table (read once, when first needed; the page that asked
 // is drawn again when it is in). The game's name for an item, or null when Pantheon only has its id.
 function purchaseShops() {
-  if (typeof ebisuShops === 'undefined' || typeof ebisuLoadShops !== 'function') return null;
-  if (ebisuShops === null) ebisuLoadShops().then(() => { if (current === 'muninn' || current === 'seshat') show(current); });
+  if (typeof ebisuShops === 'undefined' || typeof ebisuWantShops !== 'function') return null;
+  const asked = ebisuWantShops();
+  if (asked) asked.then(() => { if (current === 'muninn' || current === 'seshat') show(current); });
   return ebisuShops || null;
 }
 function purchaseName(id) { const n = typeof kairosItemName === 'function' ? kairosItemName(id) : null; return n && String(n).indexOf('/') < 0 ? n : null; }
@@ -1837,7 +1899,8 @@ function baselinePanel() {
   const card = (t, v, n) => el('section', { class: 'card' }, el('h2', {}, t), el('div', { class: 'value' }, v), el('div', { class: 'note' }, n || ''));
   const cards = [];
   if (b.masteryRank) cards.push(card('Mastery Rank', String(b.masteryRank.value ?? '?'), provNote(b.masteryRank, 'masteryRank')));
-  if (b.masteredCount) cards.push(card('Items levelled', Number(b.masteredCount.value).toLocaleString(), provNote(b.masteredCount, 'masteredCount')));
+  // (2026-12-19, step 1b) The helper counts mastered by Lugh's rule now (helper/Pantheon.Mastery.psm1), not every thing levelled.
+  if (b.masteredCount) cards.push(card('Things mastered', Number(b.masteredCount.value).toLocaleString(), provNote(b.masteredCount, 'masteredCount')));
   if (b.lifetimeStats && b.lifetimeStats.value) {
     const st = b.lifetimeStats.value;
     const bits = [];
@@ -1938,7 +2001,7 @@ function helminthPanel(h) {
 
 function renderMuninn() {
   const parts = [el('h1', {}, 'Muninn'), el('p', { class: 'lead' }, 'Your account: everything you own, read from AlecaFrame. Nothing is sent anywhere.'), accountBar(),
-    typeof deCheckLine === 'function' ? deCheckLine(false) : null];   // (plan 52) the daily check against DE's profile
+    typeof deCheckLine === 'function' ? deCheckLine(false) : null];   // (plan 52) the check against DE's profile
   if (!dataStatus || !dataStatus.current) { parts.push(gameDataWaiting()); return parts; }
   if (!account) {
     const b = accountBaseline;
@@ -1959,7 +2022,8 @@ function renderMuninn() {
   // (Bug hunt 2026-12-17, BH-002) Mastered as Lugh counts it, from the game data: every masterable thing at its top
   // rank, owned or not. Before, this was every thing that had ever gained XP.
   const masteredCount = typeof catalogue !== 'undefined' && catalogue && typeof PantheonProgress !== 'undefined' ? PantheonProgress.mastery(catalogue, account).mastered : null;
-  const mrNote = (masteredCount != null ? masteredCount.toLocaleString() + ' things mastered · ' : '') + s.questsDone + ' quests done' + (accountBaseline && accountBaseline.masteryRank ? ' · ' + provNote(accountBaseline.masteryRank, 'masteryRank') : '');
+  const mrShown = masteryRankShown();
+  const mrNote = (masteredCount != null ? masteredCount.toLocaleString() + ' things mastered · ' : '') + s.questsDone + ' quests done' + (mrShown.note ? ' · Mastery Rank ' + mrShown.note : '');
   // Platinum moved by trades after the snapshot (EE.log) wins over the snapshot's own number.
   const bp = accountBaseline && accountBaseline.platinum;
   const platNow = bp && bp.source === 'eelog' ? Number(bp.value) : s.platinum;
@@ -1975,7 +2039,7 @@ function renderMuninn() {
   tab.overview.push(el('div', { class: 'hero section' },
     el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Mastery'),
       el('div', { class: 'ebisu-left' }, C1 && ownedAll ? C1.scoreRing(masteredAll, ownedAll, { size: 84, text: Math.round(masteredAll / ownedAll * 100) + '%', label: 'of what you own is mastered', colour: 'var(--ok)' }) : null,
-        el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, String(s.mr ?? '?')), el('span', {}, 'Mastery Rank')),
+        el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, String(mrShown.value ?? '?')), el('span', {}, 'Mastery Rank')),
           el('div', { class: 'hero-sub' }, masteredAll.toLocaleString() + ' of the ' + ownedAll.toLocaleString() + ' things you own are mastered'),
           el('div', { class: 'hero-sub dim' }, mrNote)))),
     el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Helminth'),
@@ -2378,7 +2442,7 @@ function changeLines(changes, limit) {
 // of change lines as chips with their pictures ("+3 Orokin Cell").
 function changePicture(l) {
   const id = l && typeof l.key === 'string' && l.key.includes('|') ? l.key.split('|')[1] : '';
-  return typeof itemPicture === 'function' && /^\/Lotus\//.test(id) ? itemPicture(id.replace('/Lotus/StoreItems/', '/Lotus/'), 's', '') : null;
+  return typeof itemPicture === 'function' && /^\/Lotus\//.test(id) ? itemPicture(PantheonCodex.idOf(id), 's', '') : null;
 }
 function changeChips(lines, limit) {
   const n = limit || 12, list = (lines || []).slice(0, n);
@@ -2972,7 +3036,22 @@ function frameBaseHow(b) {
       : 'That is the usual for most Warframes (WARFRAME Wiki).') + ' Sprint speed never grows with rank, and armour only does for a few Warframes.');
 }
 
+// (2026-12-19, resilience) An item page is always drawn: an odd row gets a page saying what is missing, a panel that
+// cannot be worked out says so in its place (panelState, blocks.js) and the rest of the page stands; where it drops
+// says when the drop tables are still being read or could not be read, instead of "Doesn't drop".
 function renderItemDetail(row) {
+  const r = row && typeof row === 'object' ? (typeof row.category === 'string' && typeof row.name === 'string' ? row
+    : Object.assign({}, row, { category: String(row.category || ''), name: (typeof PantheonCodex !== 'undefined' ? PantheonCodex.display(row.id, row.name).name : String(row.name || 'Unknown item')) })) : null;
+  if (!r) return el('section', { class: 'card detail' }, el('h3', {}, 'Unknown item'), panelState({ state: 'empty', text: 'There is nothing to show for this.' }));
+  try { return renderItemDetailNow(r); }
+  catch (e) {
+    return el('section', { class: 'card detail' }, el('h3', {}, r.name), el('p', { class: 'dim' }, r.category),
+      panelState({ state: 'error', text: 'Couldn\u2019t draw this item\u2019s page.', detail: e }));
+  }
+}
+// A panel that could not be worked out: its place says so, the page goes on.
+function itemPanelProblem(what, e) { return panelState({ state: 'error', text: 'Couldn\u2019t show ' + what + '.', detail: e }); }
+function renderItemDetailNow(row) {
   // The picture header (plan 22 step 3, app/js/mimir.js): a mod as its card, an arcane on its device, any other
   // thing's own picture, an enemy's faction emblem.
   const parts = typeof itemHeader === 'function' ? [itemHeader(row)] : [el('h3', {}, row.name), el('p', { class: 'dim', 'aria-description': row.id }, row.category)];
@@ -2984,7 +3063,7 @@ function renderItemDetail(row) {
   }
   const sources = dropIndex ? PantheonDrops.sourcesFor(dropIndex, row.matchName || row.name) : [];
   // A weapon's own numbers (plan 22 step 3, the rest; app/js/mimir.js).
-  if (typeof mimirWeaponNumbers === 'function') { try { parts.push(...mimirWeaponNumbers(row)); } catch (e) { /* the page goes on without them */ } }
+  if (typeof mimirWeaponNumbers === 'function') { try { parts.push(...mimirWeaponNumbers(row)); } catch (e) { parts.push(itemPanelProblem('its numbers', e)); } }
   if (row.category.startsWith('Enemy')) {
     const s = (row.entry && row.entry.Stats) || {};
     const g = (row.entry && row.entry.General) || {};
@@ -2996,6 +3075,8 @@ function renderItemDetail(row) {
     if (weak) {
       parts.push(damageChips('Weak to', weak.vulnerable), damageChips('Resists', weak.resistant));
       how.push(el('p', { class: 'dim' }, 'Weak to: takes 1.5× damage. Resists: takes 0.5× damage. From the wiki\'s damage-type table for ' + fac.damageClass + '.'));
+    } else if (!wiki || wiki.failed) {
+      parts.push(panelState({ state: 'error', text: 'The wiki\u2019s tables couldn\u2019t be read, so its weaknesses aren\u2019t shown.' }));
     } else {
       parts.push(el('p', { class: 'dim' }, 'No weaknesses known.'));
       how.push(el('p', { class: 'dim' }, 'The wiki\'s damage-type table has no entry for ' + fac.damageClass + '.'));
@@ -3051,7 +3132,7 @@ function renderItemDetail(row) {
   // What the kept patch notes changed on it (Huginn N-D); not inside Huginn's own release view.
   if (typeof huginnItemHistory === 'function' && current !== 'huginn' && !row.category.startsWith('Enemy')) parts.push(huginnItemHistory(row));
   // What it is built from and what it goes into, with pictures.
-  if (typeof mimirRecipeParts === 'function' && !row.category.startsWith('Enemy')) { try { parts.push(...mimirRecipeParts(row)); } catch (e) { /* the page goes on without them */ } }
+  if (typeof mimirRecipeParts === 'function' && !row.category.startsWith('Enemy')) { try { parts.push(...mimirRecipeParts(row)); } catch (e) { parts.push(itemPanelProblem('what it is built from', e)); } }
   if (sources.length) {
     const table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Where'), el('th', {}, 'Type'), el('th', {}, 'Rotation'), el('th', {}, 'Amount'), el('th', {}, 'Chance')));
     for (const s of sources.slice(0, 40)) {
@@ -3061,6 +3142,12 @@ function renderItemDetail(row) {
     }
     parts.push(el('h3', {}, 'Where to get it'), el('div', { class: 'table-wrap' }, table));
     if (sources.length > 40) parts.push(el('p', { class: 'dim' }, '…and ' + (sources.length - 40) + ' more sources.'));
+  } else if (!row.category.startsWith('Enemy') && !dropIndex && lazyState('drops') === 'failed') {
+    parts.push(el('h3', {}, 'Where to get it'), panelState({ state: 'error', text: 'The drop tables couldn\u2019t be read, so where it drops isn\u2019t shown.',
+      retry: () => { delete lazyFailed.drops; loadDrops().catch(() => { /* the page says so again */ }); } }));
+  } else if (!row.category.startsWith('Enemy') && !dropIndex) {
+    parts.push(el('h3', {}, 'Where to get it'), panelState({ state: 'loading', text: 'Reading the drop tables to see where it drops\u2026' }));
+    loadDrops().catch(() => { /* drawn again as failed */ });
   } else if (!row.category.startsWith('Enemy')) {
     parts.push(el('p', { class: 'dim' }, 'Doesn\'t drop. It\'s probably bought, built or a reward the drop tables don\'t cover.'));
   }

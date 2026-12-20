@@ -138,17 +138,34 @@
       missions: m && m.count ? m : null, account: a && a.reads ? a : null, profile: profileStats(s.profile, p) };
   }
 
-  // The headline figures (as the page and the card show them): [{ key, label, value (number), text }], only those
-  // with a source. Hours come from the ledger, else from DE's copies.
+  // Which source gives the span's hours and missions (2026-12-19, data convergence step 1c): 'ledger' (Pantheon's
+  // mission log) when it covers the whole span; else 'de-profile' (DE's lifetime totals, or their change over the span)
+  // when they cover it; else whichever has something, the ledger first; null when neither has. All time is never
+  // covered by the ledger (it starts when tracking began), so all time shows DE's lifetime totals when there are any.
+  function playSource(st) {
+    const pv = st.profile ? st.profile.values : {}, deHas = pv.TimePlayedSec != null || pv.MissionsCompleted != null;
+    const deCovers = deHas && (st.period.kind === 'all' || !st.profile.partial);
+    if (st.missions && st.covers.missions) return 'ledger';
+    if (deCovers) return 'de-profile';
+    return st.missions ? 'ledger' : deHas ? 'de-profile' : null;
+  }
+
+  // The headline figures (as the page and the card show them): [{ key, label, value (number), text, from, partial }],
+  // only those with a source. Hours and missions come from one source (playSource): `from` says which ('ledger' or
+  // 'de-profile') and `partial` is true when that source starts inside the span (it covers only part of it).
   function headline(st) {
-    const out = [], add = (key, label, value, text) => out.push({ key, label, value, text: text != null ? text : Number(value).toLocaleString('en-US') });
     const pv = st.profile ? st.profile.values : {};
-    const hours = st.missions ? st.missions.timeMs / 3600000 : pv.TimePlayedSec != null ? pv.TimePlayedSec / 3600 : null;
+    const from = playSource(st), led = from === 'ledger';
+    const partial = led ? !st.covers.missions : from === 'de-profile' ? st.period.kind !== 'all' && !!st.profile.partial : false;
+    const tag = from ? { from, partial } : null;
+    // (hours and missions carry their source's tag)
+    const out = [], add = (key, label, value, text) => out.push(Object.assign({ key, label, value, text: text != null ? text : Number(value).toLocaleString('en-US') }, (key === 'hours' || key === 'missions') && tag ? tag : {}));
+    const hours = led ? st.missions.timeMs / 3600000 : from && pv.TimePlayedSec != null ? pv.TimePlayedSec / 3600 : null;
     // (2026-12-19, polish pass 3) Under an hour, in minutes ("Time in missions: 12 min"), not "Hours in missions 0.2".
-    if (hours != null && hours < 1) add('hours', st.missions ? 'Time in missions' : 'Time played', hours, Math.round(hours * 60) + ' min');
-    else if (hours != null) add('hours', st.missions ? 'Hours in missions' : 'Hours played', hours, (hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10).toLocaleString('en-US'));
-    const missions = st.missions ? st.missions.count : pv.MissionsCompleted;
-    if (missions != null) add('missions', 'Missions', missions);
+    if (hours != null && hours < 1) add('hours', led ? 'Time in missions' : 'Time played', hours, Math.round(hours * 60) + ' min');
+    else if (hours != null) add('hours', led ? 'Hours in missions' : 'Hours played', hours, (hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10).toLocaleString('en-US'));
+    const missions = led ? st.missions.count : from ? pv.MissionsCompleted : null;
+    if (missions != null) add('missions', led ? 'Missions' : 'Missions completed', missions, null);
     if (st.account) add('mr', 'Mastery Rank', st.account.mrGain, (st.account.mrGain > 0 ? '+' : '') + st.account.mrGain);
     if (st.account) add('maxed', 'Items maxed', st.account.maxed.length);
     if (st.account) add('new', 'New items', st.account.newItems.length);
@@ -184,7 +201,7 @@
     };
   }
 
-  const api = { KINDS, periodOf, previous, periodStats, headline, shareable, cleanShared, dayKey };
+  const api = { KINDS, periodOf, previous, periodStats, headline, playSource, shareable, cleanShared, dayKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonStats = api;
 })(typeof window !== 'undefined' ? window : globalThis);

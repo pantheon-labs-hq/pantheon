@@ -1,20 +1,26 @@
 # Pantheon goals (Ganesha). Windows PowerShell 5.1.
 #
-# Goals live in %APPDATA%\Pantheon\goals.json (or PANTHEON_CONFIG), written atomically with a .prev copy.
+# Goals live in %APPDATA%\Pantheon\accounts\<account>\goals.json (or PANTHEON_CONFIG; one list per account since
+# 2026-12-19, Pantheon.AccountStores.psm1: the account chosen in Pantheon; %APPDATA%\Pantheon\goals.json with no
+# account, and until the move at start), written atomically with a .prev copy.
 # A goal is "have this many of this item": an item id (DE uniqueName), a count, a place in the order, an optional
 # note and whether it is finished. Every field is checked and copied into a fresh object, so nothing the page sends
 # beyond the known fields is stored. What a goal takes is worked out in the page from the game data; nothing of
 # that is stored here.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxGoals = 200
 $script:LastGoalProblem = $null
 
 function Get-PantheonGoalsPath {
-    param($Settings)
-    return (Join-Path $Settings.ConfigRoot 'goals.json')
+    # The chosen account's goals file (Pantheon.AccountStores.psm1); -Read: where they are read from (the old place
+    # until the move has been made).
+    param($Settings, [switch]$Read)
+    if ($Read) { return (Get-PantheonAccountStoreReadPath -Settings $Settings -Name 'goals.json') }
+    return (Get-PantheonAccountStorePath -Settings $Settings -Name 'goals.json')
 }
 
 function Get-PantheonGoalValue {
@@ -64,7 +70,7 @@ function ConvertTo-PantheonGoal {
 function Get-PantheonGoals {
     # The saved goals in their order (first = served first). A damaged file falls back to its .prev copy, then to none.
     param($Settings)
-    $path = Get-PantheonGoalsPath -Settings $Settings
+    $path = Get-PantheonGoalsPath -Settings $Settings -Read
     foreach ($candidate in @($path, ($path + '.prev'))) {
         if (-not (Test-Path -LiteralPath $candidate)) { continue }
         try {
@@ -80,7 +86,8 @@ function Get-PantheonGoals {
 function Save-PantheonGoalList {
     param($Settings, $Goals)
     $path = Get-PantheonGoalsPath -Settings $Settings
-    if (-not (Test-Path -LiteralPath $Settings.ConfigRoot)) { [void](New-Item -ItemType Directory -Path $Settings.ConfigRoot -Force) }
+    $folder = Split-Path $path
+    if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force) }
     $json = ConvertTo-Json -InputObject ([ordered]@{ version = 1; goals = @($Goals) }) -Depth 4
     $tmp = $path + '.tmp'
     [System.IO.File]::WriteAllText($tmp, $json, $script:Utf8NoBom)

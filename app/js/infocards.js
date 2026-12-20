@@ -65,7 +65,7 @@
   function evolutionLines(table, page, weapon, name) {
     const t = table && table.text && table.text[page] ? table.text[page][name] : null;
     if (!t || !Array.isArray(t.d)) return [];
-    const variants = (table.variants && table.variants[page]) || [], norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const variants = (table.variants && table.variants[page]) || [], norm = x => PantheonCodex.nameKey(x);
     const at = variants.findIndex(v => norm(v) === norm(weapon)), values = Array.isArray(t.v) ? t.v : [];
     const mine = values.length === 1 ? values[0] : at >= 0 && values.length === variants.length ? values[at] : null;
     const set = {};
@@ -191,7 +191,19 @@
   // A number as the game's cards write it: cut to one decimal, not rounded (a 0.25 s delay shows as 0.2).
   function cut1(v) { return Math.floor((Number(v) || 0) * 10 + 1e-9) / 10; }
 
-  const api = { COMBOS, STATUS, PRIMARY, evolutionLines, scaleAugment, ehpLayers, adaptationOf, regenSources, regenTotal, cut1, efficacy, combinations, statusByType, critTiers, costShare, gameRound, hitWords, rankBonuses, plain, abilityRow };
+  // (2026-12-19, walkthrough) Rows of an ability card that share a name: the wiki's table gives some abilities two
+  // numbers in the same words (Brysko's Deadman's Hand: "Electricity Hit Damage" 500-800 and 1,000-1,750). Such rows
+  // are told apart by their place, "(1 of 2)", "(2 of 2)", within each part of the ability (tabs: each row's part, or
+  // null); only rows that are shown (a name and a number) count. The rows are copied, not changed.
+  function labelsApart(list, tabs) {
+    const rows = (Array.isArray(list) ? list : []).map(r => Object.assign({}, r));
+    const keyOf = (r, i) => (r && r.label && r.base != null ? String(r.label).toLowerCase() + '\u0000' + String((tabs && tabs[i]) || '') : null);
+    const total = new Map(), seen = new Map();
+    rows.forEach((r, i) => { const k = keyOf(r, i); if (k) total.set(k, (total.get(k) || 0) + 1); });
+    rows.forEach((r, i) => { const k = keyOf(r, i), n = k ? total.get(k) : 0; if (n > 1) { const at = (seen.get(k) || 0) + 1; seen.set(k, at); r.label = r.label + ' (' + at + ' of ' + n + ')'; } });
+    return rows;
+  }
+  const api = { COMBOS, STATUS, PRIMARY, evolutionLines, scaleAugment, ehpLayers, adaptationOf, regenSources, regenTotal, cut1, efficacy, combinations, statusByType, critTiers, costShare, gameRound, hitWords, rankBonuses, plain, abilityRow, labelsApart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonInfo = api;
 })();
@@ -201,8 +213,17 @@
 // The one info card of the page. show(anchor, make, how): make() gives { title, icon (a node), sub (a line under the
 // title), pages: [[nodes]] }; how is 'hover' or 'focus'.
 const infoCard = (() => {
-  let box = null, anchor = null, pages = [], page = 0, how = '', timer = null, head = null, body = null;
-  const hide = () => { clearTimeout(timer); timer = null; if (box) box.hidden = true; anchor = null; };
+  let box = null, anchor = null, pages = [], page = 0, how = '', timer = null, head = null, body = null, watch = null;
+  const hide = () => { clearTimeout(timer); timer = null; clearInterval(watch); watch = null; if (box) box.hidden = true; anchor = null; };
+  // (2026-12-19, walkthrough B2) Is the stat still on the page and shown? A card shown by the keyboard's or a click's
+  // focus left only on blur, which a stat drawn away (a Warframe picked, a tab changed) or hidden never sends: Khora's
+  // "Total damage" card stayed over the Weapon tab. While a card is open it looks four times a second.
+  const anchorShown = n => {
+    if (!n || !n.isConnected) return false;
+    try { if (typeof n.checkVisibility === 'function') return n.checkVisibility({ visibilityProperty: true }); } catch (e) { /* the rectangles below */ }
+    return !!(n.getClientRects && n.getClientRects().length);
+  };
+  const check = () => { if (anchor && !anchorShown(anchor)) hide(); return !!(anchor && box && !box.hidden); };
   const place = () => {
     if (!anchor || !box) return;
     const r = anchor.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
@@ -243,7 +264,17 @@ const infoCard = (() => {
       if (e.key === 'Tab' && how === 'hover' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(page + (e.shiftKey ? -1 : 1)); }
       else if (how === 'focus' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); turn(page + (e.key === 'ArrowRight' ? 1 : -1)); }
     }, true);
-    window.addEventListener('scroll', () => { if (anchor) place(); }, true);
+    // (2026-12-19, walkthrough B2) A scroll that moves the stat (the page, or a box that holds it) puts the card away, as
+    // the game's does; a scroll of anything else (the card's own text, another list) leaves it.
+    window.addEventListener('scroll', e => {
+      if (!anchor) return;
+      const t = e.target;
+      if (box && t && t.nodeType === 1 && box.contains(t)) return;
+      if (t === document || t === window || t === document.documentElement || t === document.body || (t && t.nodeType === 1 && t.contains(anchor))) hide();
+    }, true);
+    window.addEventListener('hashchange', hide);
+    window.addEventListener('popstate', hide);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
   };
   return {
     show(node, make, by) {
@@ -263,8 +294,10 @@ const infoCard = (() => {
       if (box.parentNode !== layer) layer.append(box);
       box.hidden = false;
       place();
+      if (!watch) watch = setInterval(check, 250);
     },
-    hide, turn, isOpen() { return !!(box && !box.hidden); }, page() { return page; }, anchor() { return anchor; }
+    // check(): the look made while a card is open, now (tests call it): closes a card whose stat is gone; true while open.
+    hide, turn, check, isOpen() { return !!(box && !box.hidden); }, page() { return page; }, anchor() { return anchor; }
   };
 })();
 
@@ -535,10 +568,10 @@ function abilityInfo(o) {
   let rows = [];
   try { const res = A.withRules(a, rank, o.stats, { helminth: !!o.helminth }); rows = (res && res.rows) || A.scaled(a, rank, o.stats).rows; } catch (e) { rows = A.scaled(a, rank, o.stats).rows; }
   let rowsOn = [];
-  if (o.statsOn) { try { const res = A.withRules(a, rank, o.statsOn, { helminth: !!o.helminth }); rowsOn = ((res && res.rows) || []).map(I.abilityRow); } catch (e) { rowsOn = []; } }
+  if (o.statsOn) { try { const res = A.withRules(a, rank, o.statsOn, { helminth: !!o.helminth }), onRows = (res && res.rows) || []; rowsOn = I.labelsApart(onRows.map(I.abilityRow), onRows.map(r => r.tab || '')); } catch (e) { rowsOn = []; } }
   let legend = false;
   const fmt = (v, unit) => (v == null ? '' : (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100).toLocaleString('en') + (unit === '%' || unit === 'm' || unit === 's' ? unit : unit ? ' ' + unit : ''));
-  const lines = rows.map(I.abilityRow).map((r, i) => Object.assign(r, { on: rowsOn[i] && rowsOn[i].label === r.label && rowsOn[i].value != null && Math.abs(rowsOn[i].value - r.value) > 1e-6 * Math.max(1, Math.abs(r.value)) ? rowsOn[i].value : null, onMax: rowsOn[i] && rowsOn[i].label === r.label ? rowsOn[i].valueMax : null }))
+  const lines = I.labelsApart(rows.map(I.abilityRow), rows.map(r => r.tab || '')).map((r, i) => Object.assign(r, { on: rowsOn[i] && rowsOn[i].label === r.label && rowsOn[i].value != null && Math.abs(rowsOn[i].value - r.value) > 1e-6 * Math.max(1, Math.abs(r.value)) ? rowsOn[i].value : null, onMax: rowsOn[i] && rowsOn[i].label === r.label ? rowsOn[i].valueMax : null }))
     .filter(r => r.label && r.base != null).map(r => {
       // A number with a low and a high end: both, "10 - 40" (what it starts at, and what it grows to).
       const span = (lo, hi, unit) => (hi == null ? fmt(lo, unit) : fmt(lo, '') + ' \u2013 ' + fmt(hi, unit));

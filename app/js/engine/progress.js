@@ -10,9 +10,85 @@
   const KINDS = { 'Warframe': 1000, 'Archwing': 1000, 'Necramech': 1000, 'Companion': 1000,
     'Primary': 500, 'Secondary': 500, 'Melee': 500, 'Arch-gun': 500, 'Arch-melee': 500, 'Companion weapon': 500, 'Amp': 500 };
   const ORDER = ['Warframe', 'Primary', 'Secondary', 'Melee', 'Companion', 'Companion weapon', 'Archwing', 'Arch-gun', 'Arch-melee', 'Necramech', 'Amp'];
-  // Rank 40 gear: Necramechs, Kuva / Tenet / Coda weapons, Paracesis.
-  function maxRank(row) { return row.category === 'Necramech' || /^(Kuva|Tenet|Coda) /.test(row.name) || row.name === 'Paracesis' ? 40 : 30; }
-  function rankOf(xp, per, max) { return Math.max(0, Math.min(max, Math.floor(Math.sqrt((Number(xp) || 0) / per)))); }
+  // (2026-12-19, data convergence step 1b) THE rule for "mastered", used by every page (Lugh, Muninn's ring and its
+  // count, the arsenal's `mastered` in PantheonAccount) and, in the helper, by helper/Pantheon.Mastery.psm1: a thing is
+  // mastered once its mastery XP reaches the XP of the rank that gives its full mastery (per x top x top).
+  // The top rank: the game data's maxLevelCap when it gives one (40 on every Kuva, Tenet and Coda weapon and the
+  // Paracesis, 52 things on 2026-12-18); 40 for Necramechs; else 30. Without the game data's row (an arsenal item), the
+  // name says it: Kuva, Tenet, Coda, Dual Coda, Paracesis, and the Kuva/Tenet weapons' innate-damage upgrade.
+  function topRank(row) {
+    const r = row || {}, cap = Number(r.maxLevelCap != null ? r.maxLevelCap : r.entry && r.entry.maxLevelCap) || 0;
+    if (cap > 30) return cap;
+    return r.category === 'Necramech' || r.source === 'MechSuits' || /^(Kuva|Tenet|Coda|Dual Coda) /.test(r.name || '') || /Paracesis/.test(r.name || '') ||
+      /InnateDamageRandomMod/.test(r.upgradeType || '') ? 40 : 30;
+  }
+  // Rank 40 gear: Necramechs, Kuva / Tenet / Coda weapons, Paracesis (topRank).
+  function maxRank(row) { return topRank(row); }
+  // XP a rank squared by an arsenal list's key (the inventory's own list names), for things with no catalogue row.
+  const PER_BY_SOURCE = { Suits: 1000, SpaceSuits: 1000, MechSuits: 1000, Sentinels: 1000, KubrowPets: 1000, MoaPets: 1000, Horses: 1000,
+    LongGuns: 500, Pistols: 500, Melee: 500, SpaceGuns: 500, SpaceMelee: 500, OperatorAmps: 500, SentinelWeapons: 500 };
+  // The rule for a catalogue row: { per, top }, or null when the row is nothing that gives mastery.
+  function masteryRule(row) { return masterable(row) ? { per: KINDS[row.category], top: topRank(row) } : null; }
+  // The rule for an arsenal item ({ source: the inventory list, name, upgradeType }) or, given, its catalogue row.
+  function arsenalRule(item, row) {
+    const byRow = row ? masteryRule(row) : null;
+    if (byRow) return byRow;
+    const i = item || {};
+    return { per: Number(i.perRank) || PER_BY_SOURCE[i.source] || 500, top: topRank(i) };
+  }
+  function isMastered(xp, rule) { return !!rule && (Number(xp) || 0) >= rule.per * rule.top * rule.top; }
+  // Each game id's mastery XP: the account's XPInfo, raised to its gear item's XP when that is higher (the arsenal's
+  // XP carries what EE.log saw since the copy), so every count starts from the same XP.
+  function xpByType(account) {
+    const xp = new Map();
+    for (const x of (account && account.progress && account.progress.xp) || []) if (x && x.type) xp.set(x.type, Math.max(xp.get(x.type) || 0, Number(x.xp) || 0));
+    for (const a of (account && account.arsenal) || []) if (a && a.type && xp.has(a.type) && Number(a.xp) > xp.get(a.type)) xp.set(a.type, Number(a.xp));
+    return xp;
+  }
+  // (2026-12-19, the lead's normalising plan) THE rule from mastery XP to rank: every page and the helper's copy of the
+  // account (engine/account.js) call this one. rank = floor(sqrt(XP / affinity per rank)), within 0 and the cap.
+  // Affinity per rank is 1,000 for Warframes, companions, Archwings, Necramechs, K-Drives (and the Atomicycle and Kaithe,
+  // which the game files with them) and for a Warframe's own hound or kavat (Brysko's Laika, Khora's Venari: a
+  // SpecialItems entry that is not a weapon); 500 for everything else. WARFRAME Wiki, Affinity, Level Requirements
+  // (https://wiki.warframe.com/w/Affinity, read 2026-12-19, [S]): "a Warframe or Companion needs 1000 x level2".
+  // kind: the inventory list ('Suits', 'LongGuns', 'SpecialItems' ...), a catalogue category ('Warframe', 'Primary' ...),
+  // a game id, or { source|category, id } (a SpecialItems entry needs its id to tell a hound from a weapon); an older
+  // caller's number (affinity per rank) is taken as it is. cap: the top rank; else topRank's rule for that kind.
+  // Total: unknown kinds count 500, XP that is missing, negative or not a number is rank 0, a bad cap is the default.
+  const PER_1000_LISTS = new Set(['Suits', 'SpaceSuits', 'MechSuits', 'Sentinels', 'KubrowPets', 'MoaPets', 'Hoverboards', 'Motorcycles', 'Horses']);
+  const PER_1000_CATEGORIES = new Set(['Warframe', 'Archwing', 'Necramech', 'Companion', 'K-Drive', 'Atomicycle', 'Kaithe']);
+  // An exalted weapon's (or a second body's) id under /Lotus/Powersuits/ by its last part, read off every SpecialItems
+  // entry in DE's export of 2026-12-18 (36 of them: DoomSword, ExaltedBow, BryskoRevolver, OrionSuit ...).
+  const EXALTED_PART = /Weapon|Melee|Claws|Bow|Book|Fist|Staff|Sniper|Pistols|Sword|Revolver|Erupt|Punch|Shank|Whip|Blade|Lash|Talons|Gun|Rifle|Glaive|OrionSuit/;
+  function perRankOf(kind) {
+    if (typeof kind === 'number') return Number.isFinite(kind) && kind > 0 ? kind : 500;
+    const k = kind && typeof kind === 'object' ? kind : { source: kind, id: kind };
+    const list = String(k.source || k.category || ''), id = String(k.id || ''), last = id.split('/').pop();
+    if (PER_1000_LISTS.has(list) || PER_1000_CATEGORIES.has(list)) return 1000;
+    if (!id.startsWith('/Lotus/')) return 500;
+    // A Warframe's own companion (SpecialItems: Brysko's Laika BryskoHoundSuit, Khora's Venari KhoraKavatPowerSuit).
+    if (/\/(Hound|Kavat)\//.test(id) && /Suit$/.test(last)) return 1000;
+    // Parts of modular gear (Moa, Hound, K-Drive parts) are filed with the secondaries: 500, the built thing has its own id.
+    if (/Parts\//.test(id)) return 500;
+    // Companions and vehicles by their folders (Sentinels, Kubrows, Kavats, Vulpaphylas, Predasites, Moas, Hounds, K-Drives,
+    // the Atomicycle and the Kaithe); their own weapons (Moa and Hound guns) are 500.
+    if (/\/(SentinelPowersuits|KubrowPet|CatbrowPet|CreaturePets|MoaPets|ZanukaPets|Hoverboard|Motorcycle|ErsatzHorse)\b/.test(id)) return /Weapon/.test(last) ? 500 : 1000;
+    // Warframes, Archwings and Necramechs; the exalted weapons that share the folder are 500.
+    if (/^\/Lotus\/Powersuits\//.test(id)) return EXALTED_PART.test(last) ? 500 : 1000;
+    return 500;
+  }
+  function rankOf(xp, kind, cap) {
+    const per = perRankOf(kind);
+    let top = Number(cap);
+    if (!Number.isFinite(top) || top <= 0) {
+      const k = kind && typeof kind === 'object' ? kind : { source: typeof kind === 'string' ? kind : '', id: typeof kind === 'string' ? kind : '' };
+      top = topRank({ category: k.category || (k.source === 'MechSuits' || /EntratiMech|\/Mech\//.test(String(k.id || '')) ? 'Necramech' : ''), source: k.source || '', name: k.name || '', maxLevelCap: k.maxLevelCap, upgradeType: k.upgradeType || '' });
+    }
+    top = Math.max(0, Math.min(1000, Math.floor(top)));
+    const x = Number(xp);
+    if (!Number.isFinite(x) || x <= 0) return 0;
+    return Math.max(0, Math.min(top, Math.floor(Math.sqrt(x / per))));
+  }
 
   // Is this catalogue row something a player can level for mastery? Left out: Conclave copies, things the game hides
   // from the codex, and anything with no name.
@@ -31,17 +107,17 @@
   // its top rank), unowned: [{ id, name, masteryReq }] (never levelled to the top and not owned) }], total, mastered }.
   // "Mastered" = its mastery XP has reached the top rank's, owned or not (a mastered thing you sold stays mastered).
   function mastery(catalogue, account) {
-    const xp = new Map(((account && account.progress && account.progress.xp) || []).map(x => [x.type, x.xp]));
+    const xp = xpByType(account);
     const owned = new Set(((account && account.arsenal) || []).map(a => a.type));
     const byKind = new Map(ORDER.map(k => [k, { name: k, total: 0, mastered: 0, levelling: [], unowned: [] }]));
     const seen = new Set();
     for (const row of catalogue || []) {
       if (!masterable(row) || seen.has(row.id)) continue;
       seen.add(row.id);
-      const kind = byKind.get(row.category), per = KINDS[row.category], max = maxRank(row);
+      const kind = byKind.get(row.category), rule = masteryRule(row), per = rule.per, max = rule.top;
       const rank = rankOf(xp.get(row.id), per, max);
       kind.total++;
-      if (rank >= max) { kind.mastered++; continue; }
+      if (isMastered(xp.get(row.id), rule)) { kind.mastered++; continue; }
       if (owned.has(row.id)) kind.levelling.push({ id: row.id, name: row.name, rank, max });
       else kind.unowned.push({ id: row.id, name: row.name, masteryReq: Number(row.entry.masteryReq) || 0, rank });
     }
@@ -82,7 +158,7 @@
     return { total: sum('total'), done: sum('done'), steel: sum('steel'), planets: list };
   }
 
-  const api = { mastery, quests, starChart, masterable, maxRank, rankOf, KINDS };
+  const api = { mastery, quests, starChart, masterable, maxRank, rankOf, perRankOf, KINDS, topRank, masteryRule, arsenalRule, isMastered, xpByType, PER_BY_SOURCE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonProgress = api;
 })(typeof window !== 'undefined' ? window : globalThis);

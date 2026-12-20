@@ -6,12 +6,12 @@
 'use strict';
 
 (function (global) {
-  function plainId(id) { return String(id || '').replace('/Lotus/StoreItems/', '/Lotus/'); }
+  function plainId(id) { return PantheonCodex.idOf(id); }
   // A catalogue row by game id, with or without the /StoreItems/ part.
   function rowOf(byId, id) {
     if (!byId) return null;
     const plain = plainId(id);
-    return byId.get(id) || byId.get(plain) || byId.get(plain.replace('/Lotus/', '/Lotus/StoreItems/')) || null;
+    return byId.get(id) || byId.get(plain) || byId.get(PantheonCodex.storeIdOf(plain)) || null;
   }
   function itemName(byId, id) {
     const row = rowOf(byId, id);

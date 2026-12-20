@@ -564,6 +564,7 @@ function cephalonCheckFast(on) {
 async function cephalonCheckPoll() {
   const K = cephalonCheck;
   if (K.busy) return;
+  if (typeof pantheonActiveNow === 'function' && !pantheonActiveNow()) return;   // (0.1.88) asked again once Pantheon is in use
   const wanted = typeof userSettings !== 'undefined' && userSettings && userSettings.newsBrowser === 'on';
   if (!wanted && K.state !== 'needed') return;
   K.busy = true;

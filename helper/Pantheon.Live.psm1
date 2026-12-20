@@ -448,7 +448,7 @@ function Get-PantheonLiveBossChance {
             $script:LiveChanceCurves[$curveKey] = $Curve
         }
     }
-    $at = [Math]::Max(0, ($NowMs - [long]$Window.base) / 1000.0)
+    $at = [Math]::Max(0.0, ($NowMs - [long]$Window.base) / 1000.0)   # (0.0: a whole-number 0 made the seconds whole too)
     $i = [int][Math]::Min($Curve.Count - 1, [Math]::Floor($at / 5))
     return @{ now = [Math]::Max([double]$Curve[$i], (& $p $at)); at = $at; end = $end; curve = $Curve }
 }
@@ -3739,7 +3739,7 @@ function Add-PantheonLivePanelSample {
         }
         # Two looks in a row; three for a jump faster than the panel can move (15 points of a %, or 15% of a health,
         # and 3 points or 5% more for each second since the last value), which a misread can make.
-        $secs = $(if ($old) { [math]::Max(0, ($At - $old.at) / 1000.0) } else { 0 })
+        $secs = $(if ($old) { [math]::Max(0.0, ($At - $old.at) / 1000.0) } else { 0 })
         $big = $old -and $(if ($name -in 'lifeSupport', 'tenno', 'opponent', 'conversion', 'alert') { [math]::Abs($nv.value - $old.value) -gt 15 + 3 * $secs } else { [math]::Abs($nv.value - $old.value) -gt (0.15 + 0.05 * $secs) * [math]::Max([double]$old.value, [double]$o.panelMax[$name]) })
         if ($agree -lt $(if ($big) { 3 } else { 2 })) { continue }
         $o.panel[$name] = @{ value = $nv.value; of = $nv.of; at = $At; since = $At; x = $nv.x; y = $nv.y }
@@ -3814,7 +3814,7 @@ function Get-PantheonLiveLifeSupportLeft {
     $j = 0; for ($i = $n - 1; $i -ge 1; $i--) { if ($st[$i].value -ge $st[$i - 1].value + 3) { $j = $i; break } }
     $last = $st[$n - 1]
     # Too short a stretch since the last capsule: the rate from the last stretch that had one (kept on the objective).
-    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Max(0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0)); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $o.lsRate) } }; return $null }
+    $useKept = { if ($o.Contains('lsRate') -and $o.lsRate -gt 0) { return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($last.value / $o.lsRate - ($NowMs - $last.at) / 1000.0))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $o.lsRate) } }; return $null }
     # A line fitted through every step since the top, over 15 s at least: on a bright background the panel is read on
     # few looks, a step is taken late, and two steps alone gave 1:44 for several minutes (the owner's fissure Kuva
     # survival, 2026-12-12: 93% held 20 s, then 85, 81, 80 within 7 s, the screen going 88 down steadily).
@@ -3832,7 +3832,7 @@ function Get-PantheonLiveLifeSupportLeft {
     $left = $last.value / $rate - ($NowMs - $last.at) / 1000.0
     if ($left -gt 900) { return $null }
     # (2026-12-15) until: when it runs out (Unix ms), for the overlay to count down by itself between the helper's looks.
-    return @{ seconds = [int][math]::Max(0, [math]::Round($left)); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $rate) }
+    return @{ seconds = [int][math]::Min(2147483647.0, [math]::Max(0.0, [math]::Round($left))); pct = $last.value; x = $ls.x; y = $ls.y; until = [long]($last.at + 1000.0 * $last.value / $rate) }
 }
 
 function Add-PantheonLiveSiphonSample {

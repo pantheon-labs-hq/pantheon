@@ -14,7 +14,8 @@ Set-StrictMode -Version 2.0
 $script:ShopUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:WareKeys = @('name', 'cost', 'currency', 'extra', 'rank', 'rankTitle', 'mr', 'vendor', 'group', 'blueprint', 'types', 'allTypes', 'product', 'rotation', 'rotIndex', 'rotMatch', 'lastSeen', 'alsoAt', 'file', 'trade', 'cat', 'terms')
 
-function Get-PantheonShopKey { param([string]$Text) return ($Text.ToLowerInvariant() -replace '[^a-z0-9]', '') }
+# (Index plan step 4b) The same key as the page's PantheonCodex.nameKey (app/js/engine/codex.js): accents folded first.
+function Get-PantheonShopKey { param([string]$Text) return ([string]$Text).Normalize([Text.NormalizationForm]::FormD).ToLowerInvariant() -replace '[^a-z0-9]', '' }
 
 function Read-PantheonShopJson {
     param([string]$Path)

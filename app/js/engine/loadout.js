@@ -38,8 +38,9 @@
   const MORE_SLOTS = ['companion', 'companionWeapon', 'companionClaws', 'parazon', 'archwing', 'archwingGun', 'archwingMelee'];
   const VEHICLE_SLOTS = ['necramech', 'necramechGun', 'necramechExalted', 'kdrive', 'archwing', 'archwingGun', 'archwingMelee'];
   // The mission history's own slot names (seen in the owner's records, 2026-11-27: these six; SPECIAL_C by the
-  // saved loadouts' third exalted item).
-  const LOG_SLOT = { SUIT_SLOT: 'frame', LONG_GUN_SLOT: 'primary', PISTOL_SLOT: 'secondary', MELEE_SLOT: 'melee', SPECIAL_A_SLOT: 'exalted', SPECIAL_B_SLOT: 'exalted2', SPECIAL_C_SLOT: 'exalted3' };
+  // saved loadouts' third exalted item). (2026-12-19) HEAVY_GUN_SLOT too, the Arch-gun a mission was flown with: the
+  // history records it (app/js/engine/play.js and refractory.js read it), and "Display last used equipment" left it out.
+  const LOG_SLOT = { SUIT_SLOT: 'frame', LONG_GUN_SLOT: 'primary', PISTOL_SLOT: 'secondary', MELEE_SLOT: 'melee', HEAVY_GUN_SLOT: 'archgun', SPECIAL_A_SLOT: 'exalted', SPECIAL_B_SLOT: 'exalted2', SPECIAL_C_SLOT: 'exalted3' };
   const EXALTED = ['exalted', 'exalted2', 'exalted3'];
   const ALL_SLOTS = [].concat.apply([], TABS.map(function (t) { return [].concat.apply([], t.groups.map(function (g) { return g.slots; })); }));
 
@@ -99,9 +100,9 @@
   // What your last missions used. missions: the mission history, any order ([{ endedAt, startedAt, used: [{ slot,
   // itemId }] }]); presets: your in-game loadouts (for the configs). Each slot comes from the newest mission that
   // used it; the exalted slots only from a mission flown with the same Warframe (they belong to it).
-  // The mission history records the Warframe, the three weapons and the exalted items only (the owner's records
-  // hold no other slot, 2026-11-27). The rest (companion, Parazon, Arch-gun, Archwing set, Focus school) is taken
-  // from the in-game loadout with the same Warframe that holds most of the same gear, and marked `assumed`.
+  // The mission history records the Warframe, the three weapons, the Arch-gun and the exalted items (2026-12-19: the
+  // Arch-gun too). The rest (companion, Parazon, Archwing set, Focus school, and the Arch-gun when no mission had one)
+  // is taken from the in-game loadout with the same Warframe that holds most of the same gear, and marked `assumed`.
   function lastUsed(missions, presets, vehicles) {
     const out = empty();
     const when = function (m) { return Number(m && (m.endedAt || m.startedAt)) || 0; };
@@ -146,10 +147,17 @@
 
   // (s57) A slot may carry its own build (a loadout read from an Overframe link): the saved-build shape of its kind,
   // kept as it is but checked field by field: game paths, ranks 0-30, polarities by DE's AP_ names. null when unusable.
-  const PATH = /^\/Lotus\/[A-Za-z0-9_/]{1,200}$/, POL = /^(AP_[A-Z]{3,10})?$/;
+  const PATH = /^\/Lotus\/[A-Za-z0-9_/]{1,200}$/;
+  // (2026-12-19) The polarities a mod slot can have, by the game's names: Madurai, Vazarin, Naramon, Zenurik, Unairu,
+  // Penjaga, Umbra and Omni (AP_ANY: an Omni or Stance Forma's; Dante's aura slot has it from the start). The helper
+  // keeps the same list (helper/Pantheon.Builds.psm1, ConvertTo-PantheonPolarity); tests/fixtures/polarities.js holds
+  // the cases both sides check. AP_UNIVERSAL is the game's "no polarity" (a slot set back to none, a veiled Riven) and
+  // reads as none; anything else (AP_FUSION, the retired Koneksi no slot has, a name the game never used) is dropped
+  // for that slot alone. Before, any AP_ name passed here and the helper then refused the whole build.
+  const POLARITIES = ['AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY'];
   function cleanRef(r) { return r && typeof r === 'object' && typeof r.id === 'string' && PATH.test(r.id) ? { id: r.id, rank: Math.max(0, Math.min(30, Math.floor(Number(r.rank) || 0))) } : null; }
   function cleanList(a, n) { const out = []; for (let i = 0; i < n; i++) out.push(cleanRef(Array.isArray(a) ? a[i] : null)); return out; }
-  function cleanPol(p) { return typeof p === 'string' && POL.test(p) ? p : ''; }
+  function cleanPol(p) { const s = typeof p === 'string' ? p.trim().toUpperCase() : ''; return POLARITIES.indexOf(s) >= 0 ? s : ''; }
   function cleanBuild(b) {
     if (!b || typeof b !== 'object') return null;
     const name = typeof b.name === 'string' ? b.name.replace(/[<>\u0000-\u001f]/g, ' ').slice(0, 60) : '';
@@ -167,7 +175,9 @@
       return f;
     }
     if (typeof b.weapon === 'string' && PATH.test(b.weapon)) {
-      const w = { name, weapon: b.weapon, mods: cleanList(b.mods, 8), exilus: cleanRef(b.exilus), stance: cleanRef(b.stance), arcane: cleanRef(b.arcane), valence: b.valence && ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation', 'Puncture', 'Slash'].indexOf(b.valence.element) >= 0 ? { element: b.valence.element, percent: Math.max(0, Math.min(60, Number(b.valence.percent) || 0)) } : { element: '', percent: 0 }, polarities: pols(['exilus', 'stance']) };
+      // (2026-12-19) A Valence bonus is one of the seven the game gives (DE's InnateDamage mods), as the helper keeps
+      // (Pantheon.Builds.psm1 ValenceElements): Puncture or Slash reads as none.
+      const w = { name, weapon: b.weapon, mods: cleanList(b.mods, 8), exilus: cleanRef(b.exilus), stance: cleanRef(b.stance), arcane: cleanRef(b.arcane), valence: b.valence && ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation'].indexOf(b.valence.element) >= 0 ? { element: b.valence.element, percent: Math.max(0, Math.min(60, Number(b.valence.percent) || 0)) } : { element: '', percent: 0 }, polarities: pols(['exilus', 'stance']) };
       // An Incarnon weapon's chosen evolutions (perk ids, one a tier) and whether its Incarnon form is on.
       if (Array.isArray(b.perks)) w.perks = b.perks.slice(0, 6).map(x => (typeof x === 'string' && x.length < 80 && /^[\w :'.,&()-]+$/.test(x) ? x : null));
       if (b.use && b.use.evo === true) w.use = { evo: true, frame: null, shards: null };
@@ -639,7 +649,7 @@
     return list.slice().sort(byName);
   }
 
-  const api = { cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  const api = { cleanBuild: cleanBuild, POLARITIES: POLARITIES, cleanPol: cleanPol, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

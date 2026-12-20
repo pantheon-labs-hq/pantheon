@@ -5,7 +5,7 @@
 
 (function (global) {
   function norm(name) {
-    return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return PantheonCodex.nameKey(name);   // (index plan step 4b: the one name key)
   }
 
   // Drop tables write amounts into the name: "10X Rubedo", "2X 3,000 Credits Cache", "1500 Endo".
@@ -96,9 +96,11 @@
   }
 
   // (s57) The relics Varzia sells now (relicNames: "Lith S20" or "Lith S20 Relic", from the world's vault wares): a
-  // relic out of the drop tables that she sells reads "Varzia sells it now" and is not vaulted (it can be had); the
-  // rest read vaulted again. Called again whenever her stock is read, so last week's relics go back.
-  function markOnSale(dropIndex, relicNames) {
+  // relic out of the drop tables that she sells reads "Varzia sells it now" and can be had (its source's vaulted is
+  // false; the thing itself is still vaulted, Prime Resurgence: vaultState); the rest read vaulted again. Called again
+  // whenever her stock is read, so last week's relics go back. opts.until: when her rotation ends (ms), kept on the source.
+  function markOnSale(dropIndex, relicNames, opts) {
+    const until = opts && Number(opts.until) > 0 ? Number(opts.until) : null;
     if (!dropIndex) return 0;
     const sale = new Set((relicNames || []).map(n => norm(String(n || '').replace(/ Relic$/i, ''))));
     let marked = 0;
@@ -108,6 +110,7 @@
         if (!s.dropsGone) continue;
         const on = sale.has(norm(s.relic));
         if (on) marked++;
+        s.varziaUntil = on ? until : null;
         if (on === !!s.varzia) continue;
         s.varzia = on; s.vaulted = !on; changed = true;
         s.where = String(s.plainWhere || s.where).replace(/\)$/, on ? ', Varzia sells it now)' : ', vaulted)');
@@ -118,9 +121,33 @@
   }
 
   function sourcesFor(dropIndex, itemName) {
-    const hit = dropIndex.get(norm(itemName));
-    return hit ? hit.sources : [];
+    const hit = dropIndex && typeof dropIndex.get === 'function' ? dropIndex.get(norm(itemName)) : null;
+    return hit && Array.isArray(hit.sources) ? hit.sources : [];
   }
+  // (Index plan, the shared states, 2026-12-19) Where a thing stands with the Prime Vault, from its sources:
+  //   'vaulted'    every source is a relic no table gives any more;
+  //   'resurgence' the same, but Varzia sells some of those relics now (Prime Resurgence: still vaulted, back for a
+  //                while; until is when her rotation ends, when known);
+  //   'available'  some source still gives it (a mission, a relic still dropping);
+  //   ''           no sources at all (bought, built, or a reward the tables don't cover).
+  // vaultOf gives { state, until }; isVaulted is true for both vaulted states.
+  function vaultState(sources) {
+    const list = Array.isArray(sources) ? sources.filter(s => s && typeof s === 'object') : [];
+    if (!list.length) return '';
+    if (!list.every(s => s.kind === 'Relic' && (s.vaulted === true || s.varzia === true))) return 'available';
+    return list.some(s => s.varzia === true) ? 'resurgence' : 'vaulted';
+  }
+  function vaultUntil(sources) {
+    let until = null;
+    for (const s of Array.isArray(sources) ? sources : []) if (s && s.varzia === true && Number(s.varziaUntil) > 0) until = Math.max(until || 0, Number(s.varziaUntil));
+    return until;
+  }
+  function isVaulted(sources) { const v = vaultState(sources); return v === 'vaulted' || v === 'resurgence'; }
+  function vaultOf(dropIndex, itemName) {
+    const src = sourcesFor(dropIndex, itemName), state = vaultState(src);
+    return { state, until: state === 'resurgence' ? vaultUntil(src) : null };
+  }
+  function vaultedOf(dropIndex, itemName) { return isVaulted(sourcesFor(dropIndex, itemName)); }
 
   // Drop names that match nothing in the game-data catalogue (for the data review).
   function unmatchedNames(dropIndex, catalogue) {
@@ -187,7 +214,7 @@
     return rows;
   }
 
-  const api = { buildDropIndex, markOnSale, sourcesFor, unmatchedNames, factionTable, enemyRows, enemyFaction, applyEnemyCorrections, norm, splitAmount };
+  const api = { buildDropIndex, markOnSale, sourcesFor, vaultState, vaultOf, isVaulted, vaultedOf, unmatchedNames, factionTable, enemyRows, enemyFaction, applyEnemyCorrections, norm, splitAmount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDrops = api;
 })(typeof window !== 'undefined' ? window : globalThis);

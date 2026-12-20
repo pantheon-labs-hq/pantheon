@@ -64,7 +64,11 @@ function janusSpan(kind) {
   // (Plan 56) The figures on screen, for the assistant's card of this page.
   if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.remember('janus', { filters: [{ what: 'Span', value: p.label }], numbers: h.map(f => ({ what: f.label, value: f.text })) });
   if (!h.length) { out.push(el('p', { class: 'dim' }, 'Nothing recorded in ' + (kind === 'all' ? 'Pantheon yet.' : 'this ' + kind + '.'))); return out; }
+  // (2026-12-19, data convergence step 1c) Hours and missions say where they come from: Pantheon's mission log only
+  // when it covers the span; all time (and a span before tracking began) is DE's lifetime numbers when there are any.
+  const fromNote = f => f.from === 'ledger' ? 'Pantheon\'s mission log' + (f.partial && s.missions ? ', since ' + janusDate(s.missions) : '') : f.from === 'de-profile' ? (kind === 'all' ? 'DE\'s lifetime totals' : 'DE\'s lifetime numbers' + (f.partial && st.profile ? ', since ' + janusDate(st.profile.since) : '')) : null;
   out.push(el('div', { class: 'figures section' }, ...h.map(f => el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, f.label), el('div', { class: 'figure-value' }, f.text),
+    f.from ? el('div', { class: 'figure-note' }, fromNote(f)) : null,
     before.has(f.key) ? el('div', { class: 'figure-note' }, P.previous(p, now).label + ': ' + before.get(f.key).text) : null))));
   const pic = (id, size) => { const a = ((account && account.arsenal) || []).find(x => x.id === id); return a && typeof itemPicture === 'function' ? itemPicture(a.picture || a.type, size, a.name) : null; };
   const m = st.missions;

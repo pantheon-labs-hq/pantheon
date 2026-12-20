@@ -44,7 +44,7 @@
   function addSeen(table, seen) {
     const t = table || {}, add = (seen && seen.shops) || {};
     t.shops = t.shops || {};
-    const key = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const key = s => PantheonCodex.nameKey(s);
     const have = new Set();
     for (const tag of Object.keys(t.shops)) { const s = t.shops[tag] || {}; have.add(key(tag)); if (s.name) have.add(key(s.name)); if (s.wikiTitle) have.add(key(s.wikiTitle)); }
     for (const tag of Object.keys(add)) {
@@ -531,7 +531,7 @@
   // ---- Hiding and rotation alerts (plan 33 step 4) ----
   // The key an item is hidden by: its name in lowercase letters and digits (S&V's rule: hidden everywhere by name,
   // at every shop that sells it).
-  function hiddenKey(name) { return String(name == null ? '' : name).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function hiddenKey(name) { return PantheonCodex.nameKey(name); }
   // What the rotating shops have on sale now: [{ tag, name, now (wares in stock), lack (of those, not yours),
   // until (unix ms when the stock changes, or null) }], the shops with the most you lack first. S&V's rotation
   // alert ("Baro Ki'Teer: 12 new in stock, 9 you don't own").

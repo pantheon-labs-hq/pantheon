@@ -4,6 +4,7 @@
 // standing still and with no fix, and the distance on the map). Here: a "Movement" row on the last mission's card,
 // when a trail was kept for it (/api/trails?near= pairs it by the mission's start).
 const lachesisTrailCache = {};   // mission start (ms) -> { row, picture } once asked (null while asking)
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { for (const k of Object.keys(lachesisTrailCache)) delete lachesisTrailCache[k]; });   // (2026-12-19, step 2e) the trails are the account's
 
 function lachesisTrailSpan(s) {
   s = Math.max(0, Math.round(Number(s) || 0));

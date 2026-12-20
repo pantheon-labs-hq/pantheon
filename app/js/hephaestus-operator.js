@@ -9,14 +9,18 @@
 'use strict';
 
 const OPERATOR_KEY = 'pantheon.operator';
-const operatorForge = (() => {
+// (2026-12-19) Kept one per account (PantheonAccountStorage, and the helper's benches): read again for the account
+// switched to, and the helper asked again.
+function operatorForgeRead(blank) {
   // (s54) school, artifactMods, artifactArcane: the Tektolyst Artifact; focusOff: leave the Focus ways out.
-  const blank = { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '', wrap: null, wikiAsked: false };
-  try { const kept = JSON.parse(localStorage.getItem(OPERATOR_KEY) || 'null'); if (kept && typeof kept === 'object') for (const k of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) if (typeof kept[k] === 'string') blank[k] = kept[k].slice(0, 60);
+  Object.assign(blank, { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '', fromAccount: false, touched: false, helperAsked: false });
+  try { const kept = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(OPERATOR_KEY)) || 'null'); if (kept && typeof kept === 'object') for (const k of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) if (typeof kept[k] === 'string') blank[k] = kept[k].slice(0, 60);
     if (kept && Array.isArray(kept.artifactMods)) blank.artifactMods = [0, 1, 2, 3, 4].map(i => String(kept.artifactMods[i] || '').slice(0, 60)); if (kept) { blank.focusOff = kept.focusOff === true; blank.arcanesOn = kept.arcanesOn === true; }
     if (kept && Array.isArray(kept.ampArcanes)) blank.ampArcanes = [0, 1].map(i => String(kept.ampArcanes[i] || '').slice(0, 60)); if (kept && Array.isArray(kept.opArcanes)) blank.opArcanes = [0, 1].map(i => String(kept.opArcanes[i] || '').slice(0, 60)); } catch (e) { /* a fresh bench */ }
-  return weakNodeFields(blank, 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
-})();
+  return blank;
+}
+const operatorForge = weakNodeFields(operatorForgeRead({ wrap: null, wikiAsked: false }), 'wrap');   // (2026-12-18, page memory) the bench's box, held weakly (dom.js)
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { benchesAsked = null; operatorForgeRead(operatorForge); });
 // (s53, audit N10) Both this tab and the Railjack tab are kept by the helper (/api/benches: benches.json in the
 // config folder), so they survive the browser's site data being cleared and follow Pantheon into its own window.
 // The browser's copy stays as the quick first paint; the helper's copy wins when it has one, and a browser copy
@@ -26,23 +30,24 @@ function benchesLoad() { if (!benchesAsked) benchesAsked = api('/api/benches').t
 function benchKeep(bench, value) { try { postJson('/api/benches/save', { bench, value }).catch(() => {}); } catch (e) { /* no helper: the browser's copy is all there is */ } }
 function operatorForgeValue() { const s = operatorForge; return { prism: s.prism, scaffold: s.scaffold, whole: s.whole, brace: s.brace, ampArcanes: s.ampArcanes, opArcanes: s.opArcanes, school: s.school, artifactMods: s.artifactMods, artifactArcane: s.artifactArcane, focusOff: !!s.focusOff, arcanesOn: !!s.arcanesOn }; }
 function operatorForgePicked() { const s = operatorForge; return !!(s.prism || s.scaffold || s.whole || s.ampArcanes.some(Boolean) || s.opArcanes.some(Boolean) || s.artifactMods.some(Boolean) || s.artifactArcane); }
-function operatorForgeKeep() { operatorForge.touched = true; try { localStorage.setItem(OPERATOR_KEY, JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ } benchKeep('operator', operatorForgeValue()); }
+function operatorForgeKeep() { operatorForge.touched = true; operatorForge.fromAccount = false; try { localStorage.setItem(PantheonAccountStorage.name(OPERATOR_KEY), JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ } benchKeep('operator', operatorForgeValue()); }
 function operatorForgeFromHelper() {
   if (operatorForge.helperAsked) return;
   operatorForge.helperAsked = true;
   benchesLoad().then(b => {
     const k = b && b.operator, s = operatorForge;
-    if (!k) { if (operatorForgePicked()) benchKeep('operator', operatorForgeValue()); return; }
+    if (!k) { if (operatorForgePicked() && !s.fromAccount) benchKeep('operator', operatorForgeValue()); return; }
     if (s.touched) return;   // changed while the answer was on its way: what the player just set stays
     for (const f of ['prism', 'scaffold', 'whole', 'brace', 'school', 'artifactArcane']) s[f] = typeof k[f] === 'string' ? k[f].slice(0, 60) : '';
     for (const f of ['ampArcanes', 'opArcanes']) s[f] = [0, 1].map(i => String((Array.isArray(k[f]) && k[f][i]) || '').slice(0, 60));
     s.artifactMods = [0, 1, 2, 3, 4].map(i => String((Array.isArray(k.artifactMods) && k.artifactMods[i]) || '').slice(0, 60)); s.focusOff = k.focusOff === true; s.arcanesOn = k.arcanesOn === true;
-    try { localStorage.setItem(OPERATOR_KEY, JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ }
+    if (s.fromAccount) { s.fromAccount = false; s.from = ''; }
+    try { localStorage.setItem(PantheonAccountStorage.name(OPERATOR_KEY), JSON.stringify(operatorForgeValue())); } catch (e) { /* this visit only */ }
     operatorForgeRedraw();
   });
 }
 function operatorForgeRedraw() { if (operatorForge.wrap && operatorForge.wrap.isConnected) operatorForge.wrap.replaceWith(renderOperatorForge()); }
-function operatorForgeClear() { Object.assign(operatorForge, { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '' }); operatorForgeKeep(); operatorForgeRedraw(); }
+function operatorForgeClear() { Object.assign(operatorForge, { prism: '', scaffold: '', whole: '', brace: '', ampArcanes: ['', ''], opArcanes: ['', ''], school: '', artifactMods: ['', '', '', '', ''], artifactArcane: '', focusOff: false, arcanesOn: false, from: '', fromAccount: false }); operatorForgeKeep(); operatorForgeRedraw(); }
 
 function renderOperatorForge() {
   const S = operatorForge, A = typeof PantheonAmp !== 'undefined' ? PantheonAmp : null, parts = [];
@@ -52,6 +57,18 @@ function renderOperatorForge() {
   const amps = wiki.abilities && wiki.abilities.amps, arcTable = wiki.abilities && wiki.abilities.operatorArcanes;
   if (!A || !amps || !Object.keys(amps).length) return wrap([el('p', { class: 'dim' }, 'The Amp table is not loaded.')]);
   const names = A.parts(amps), num = n => Math.round(n).toLocaleString('en-US');
+  // (2026-12-19, review) Nothing kept or picked here: the Amp and config the Operator's loadout carries, with that
+  // config's arcanes and the Operator's own (PantheonAmp.fromLoadout), as the Railjack tab starts from the account's
+  // Plexus. Not kept until changed; the helper's kept copy wins when it comes.
+  const loadGear = (typeof account !== 'undefined' && account && account.summary && account.summary.operator) || null;
+  if (loadGear && !S.touched && !S.fromAccount && !operatorForgePicked()) {
+    const L = A.fromLoadout(amps, wiki.abilities && wiki.abilities.operatorArcanes, ((account && account.arsenal) || []).filter(a => a.source === 'OperatorAmps'), loadGear);
+    if (L && (L.prism || L.scaffold || L.whole || L.ampArcanes.some(Boolean) || L.opArcanes.some(Boolean))) {
+      const letter = (typeof CONFIG_LETTERS !== 'undefined' && CONFIG_LETTERS[L.config]) || String(L.config + 1);
+      Object.assign(S, { prism: L.prism, scaffold: L.scaffold, whole: L.whole, brace: L.brace, ampArcanes: L.ampArcanes, opArcanes: L.opArcanes, fromAccount: true,
+        from: L.amp ? 'The Amp your ' + (loadGear.drifter ? 'Drifter' : 'Operator') + ' carries (config ' + letter + '), with its arcanes, from your account.' : 'Your ' + (loadGear.drifter ? 'Drifter' : 'Operator') + '\'s arcanes, from your account.' });
+    }
+  }
   const set = change => { Object.assign(S, change); operatorForgeKeep(); operatorForgeRedraw(); };
   const sel = (label, list, value, onPick, none) => { const b = el('select', { class: 'field', 'aria-label': label }, el('option', { value: '' }, none), ...list.map(n => el('option', { value: n }, n))); b.value = list.includes(value) ? value : ''; b.addEventListener('change', () => onPick(b.value)); return b; };
   parts.push(el('div', { class: 'row-actions' },

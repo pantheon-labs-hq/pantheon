@@ -67,7 +67,7 @@ const HERMES_TABLES = {
 function hermesStaleBox(byTable) {
   const box = el('section', { class: 'section' }, el('h2', {}, 'Possibly out of date'), el('p', { class: 'dim' }, 'Comparing the kept patch notes with the wiki tables…'));
   if (typeof huginnReads !== 'function') { box.replaceChildren(); return box; }
-  const plainId = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/');
+  const plainId = id => PantheonCodex.idOf(id);
   Promise.all([huginnReads(), loadWiki()]).then(([reads, w]) => {
     const head = [el('h2', {}, 'Possibly out of date')];
     if (!reads) { box.replaceChildren(...head, el('p', { class: 'dim' }, 'No patch notes kept yet (Huginn reads them), so nothing to compare.')); return; }
@@ -193,7 +193,7 @@ function renderHermes() {
   row(t3, 'Labelled pictures (the trainer)', 'Numbers read from your screenshots of the Arsenal, the upgrade screen and the Simulacrum (Kata and the hit check in Hephaestus).', 'see the trainer', 'when you take them');
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Your own data'), t3,
     el('p', { class: 'dim' }, 'Your account can come from several places (AlecaFrame\'s saved file, Digital Extremes\' public profile, the game\'s log, a file you import); Muninn shows which one each value came from. Nothing of yours leaves this PC.')));
-  // (Plan 52) The daily check against DE's public profile: what differs, filled, and disagrees.
+  // (Plan 52) The check against DE's public profile (read every two hours after play): what differs, filled, and disagrees.
   if (typeof deCheckBox === 'function') parts.push(deCheckBox());
 
   // (Redesign, s57) The sources at a glance, at the top: how many are read, off or elsewhere, and not read.

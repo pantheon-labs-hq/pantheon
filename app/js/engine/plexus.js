@@ -76,8 +76,26 @@
   }
   // An empty build of the game's layout.
   function empty() { const out = {}; for (const g of LAYOUT) out[g.id] = new Array(g.count).fill(null); return out; }
+  // (2026-12-19) The account's Plexus (PantheonAccount.railjack().plexus: [{ at, type, rank }], `at` the slot's place in
+  // the game's list: Battle 0-2, Tactical 3-5, then the Integrated ones with the aura among them) as a build of this
+  // layout: { <group>: [{ id, rank } | null] }. A Battle or Tactical mod keeps its slot where it fits there; a mod
+  // not in `mods` (DE's ExportAvionics) is left out. null when nothing could be placed.
+  function fromAccount(slots, mods) {
+    const byId = new Map((mods || []).filter(m => m && m.uniqueName).map(m => [m.uniqueName, m])), b = empty();
+    let placed = 0;
+    for (const s of (Array.isArray(slots) ? slots : []).slice().sort((x, y) => (Number(x && x.at) || 0) - (Number(y && y.at) || 0))) {
+      const m = s && byId.get(s.type), gid = groupOf(m);
+      if (!m || !b[gid]) continue;
+      const own = gid === 'battle' ? Number(s.at) : gid === 'tactical' ? Number(s.at) - 3 : -1;
+      const at = own >= 0 && own < b[gid].length && !b[gid][own] && slotFits(m, gid, own) ? own : b[gid].findIndex((x, j) => !x && slotFits(m, gid, j));
+      if (at < 0) continue;
+      b[gid][at] = { id: m.uniqueName, rank: Math.max(0, Math.min(maxRank(m), Number(s.rank) || 0)) };
+      placed++;
+    }
+    return placed ? b : null;
+  }
 
-  const api = { LAYOUT, KINDS, groupOf, kindOf, slotFits, maxRank, linesAt, evaluate, empty };
+  const api = { LAYOUT, KINDS, groupOf, kindOf, slotFits, maxRank, linesAt, evaluate, empty, fromAccount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPlexus = api;
 })(typeof window !== 'undefined' ? window : globalThis);

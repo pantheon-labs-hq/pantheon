@@ -566,7 +566,7 @@
   }
 
   // ---------- What a release means for this account (N-D) ----------
-  const plain = id => String(id || '').replace('/Lotus/StoreItems/', '/Lotus/');
+  const plain = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
 
   // The account read for N-D. account: PantheonAccount.buildAccount's result (or null); wanted: what the goals hold
   // and still need ([{ id, goal (true: the goal's own thing), count }], Kairos' kairosWanted). Returns

@@ -295,6 +295,33 @@
       Math.abs(f.rolls.range - 0.5) < 1e-6 && f.rolls.duration === undefined && rj.reactors[1].mark === 'Mk II' && rj.reactors[1].trait === 1 &&
       !rj.reactors[1].fitted && none.fitted === null && none.hasShip === false;
   });
+  // (2026-12-19, the owner: "the railjack screen not loading my configs or stats") The Plexus: CrewShipHarnesses[0],
+  // its Configs[0].Upgrades the fitted mods' ids in the game's slot order (Battle 0-2, Tactical 3-5, then Integrated
+  // with the aura among them), as the helper keeps it. Made-up ids and ranks.
+  T('account: the Railjack\'s Plexus is read from the account and placed in its slots, and its Integrated lines reach the ship\'s numbers', () => {
+    const P = window.PantheonPlexus, R = window.PantheonRailship, RJ = '/Lotus/Upgrades/Mods/Railjack/';
+    const mod = (path, name, stats) => ({ uniqueName: RJ + path, name, baseDrain: 2, levelStats: stats.map(s => ({ stats: [s] })) });
+    const mods = [mod('Abilities/MadeUpRam', 'Particle Ram', ['x', 'y']), mod('Abilities/MadeUpPulse', 'Blackout Pulse', ['x']),
+      mod('Tactical/MadeUpCloak', 'Void Cloak', ['x']), mod('Piloting/MadeUpSpeed', 'Made-up Speed', ['+5% Railjack Speed', '+10% Railjack Speed']),
+      mod('Engineering/MadeUpMatrix', 'Made-up Matrix', ['+1% Hull'])];
+    const up = (id, path, lvl) => ({ ItemId: { $oid: id }, ItemType: RJ + path, UpgradeFingerprint: JSON.stringify({ lvl }) });
+    const inv = {
+      Upgrades: [up('u1', 'Abilities/MadeUpRam', 1), up('u2', 'Tactical/MadeUpCloak', 0), up('u3', 'Piloting/MadeUpSpeed', 1), up('u4', 'Engineering/MadeUpMatrix', 0)],
+      // Slot 1 (Battle, Offensive) holds the Ram, slot 5 (Tactical, Super) the Cloak; the aura sits among the Integrated.
+      CrewShipHarnesses: [{ ItemType: '/Lotus/Types/Game/CrewShip/RailJack/DefaultHarness', Configs: [{ Upgrades: ['', 'u1', '', '', '', 'u2', 'u4', '', 'u3', 'gone'] }, { Upgrades: ['u3'] }] }]
+    };
+    const rj = A.railjack(inv), b = P.fromAccount(rj.plexus, mods);
+    const plexusOk = Array.isArray(rj.plexus) && rj.plexus.length === 4 && rj.plexus[0].at === 1 && rj.plexus.find(s => s.at === 8).rank === 1 &&
+      b && b.battle[1] && b.battle[1].id === RJ + 'Abilities/MadeUpRam' && b.battle[1].rank === 1 && !b.battle[0] && b.tactical[2] && b.tactical[2].id === RJ + 'Tactical/MadeUpCloak' &&
+      b.aura[0] && b.aura[0].id === RJ + 'Engineering/MadeUpMatrix' && b.integrated[0] && b.integrated[0].id === RJ + 'Piloting/MadeUpSpeed' && b.integrated.filter(Boolean).length === 1;
+    // The Integrated and aura lines (as the Railjack tab passes them) count in the ship: speed 150 x 1.10.
+    const byId = new Map(mods.map(m => [m.uniqueName, m])), full = {};
+    for (const g of P.LAYOUT) full[g.id] = b[g.id].map(s => (s ? { mod: byId.get(s.id), rank: s.rank } : null));
+    const lines = P.evaluate(full).lines.filter(l => l.group === 'integrated' || l.group === 'aura').map(l => l.text);
+    const s = R.ship({ table: {}, parts: {}, plexusLines: lines, guns: {} });
+    return plexusOk && Math.abs(s.speed - 165) < 1e-9 && Math.abs(s.hull - 1050 * 1.01) < 1e-9 &&
+      A.railjack({}).plexus === null && P.fromAccount([], mods) === null && P.fromAccount(null, mods) === null;
+  });
   // ---- Helminth invigorations and secretions (s32). The shape copies the owner's file (2026-11-25): a Warframe in
   // Suits gains OffensiveUpgrade, DefensiveUpgrade and UpgradesExpiry; InfestedFoundry.Resources counts are tenths of
   // a percent (310 = 31%). Made-up values. ----
@@ -571,5 +598,63 @@
       LongGuns: [it('/Lotus/Weapons/MadeUp/Rifle', 4)], Suits: [it('/Lotus/Powersuits/MadeUp/Frame', 5)], SpaceSuits: [it('/Lotus/Powersuits/MadeUp/Wing', 6)] }, []);
     const kinds = [...new Set(acc.arsenal.map(a => a.group))], melee = acc.arsenal.filter(a => a.group === 'Melee').map(a => a.name);
     return kinds.join() === 'Warframes,Primary,Secondary,Melee,Archwing' && melee.join() === 'Axe,Zed';
+  });
+})(window.PantheonTest);
+// (2026-12-19) Items with more than eight mod slots: the whole list in reverse, by the item's own count (made-up items).
+(function (T) {
+  const A = window.PantheonAccount;
+  T('Account: a Hound that is part of a Warframe has ten mod slots and a Necramech twelve, each read in reverse of the file as a companion is (the file\'s first is the game\'s last); its weapon keeps eight', () => {
+    const up = (id, type) => ({ ItemId: { $oid: id }, ItemType: type, UpgradeFingerprint: JSON.stringify({ lvl: 1 }) });
+    const ids = n => Array.from({ length: n }, (_, i) => 'u' + i);
+    const inv = { Upgrades: ids(12).map((id, i) => up(id, '/Lotus/Upgrades/Mods/MadeUp/Mod' + i)),
+      SpecialItems: [{ ItemId: { $oid: 'h1' }, ItemType: '/Lotus/Powersuits/MadeUp/Hound/MadeUpHoundSuit', XP: 0, Configs: [{ Upgrades: ids(10) }] },
+        { ItemId: { $oid: 'k1' }, ItemType: '/Lotus/Powersuits/MadeUp/Kavat/MadeUpKavatPowerSuit', XP: 0, Configs: [{ Upgrades: ids(10) }] },
+        { ItemId: { $oid: 'h2' }, ItemType: '/Lotus/Powersuits/MadeUp/Hound/MadeUpHoundWeapon', XP: 0, Configs: [{ Upgrades: ids(10) }] }],
+      MechSuits: [{ ItemId: { $oid: 'n1' }, ItemType: '/Lotus/Powersuits/MadeUp/MadeUpMech', XP: 0, Configs: [{ Upgrades: ids(12) }] }] };
+    const acc = A.buildAccount(inv, []), cfg = t => acc.arsenal.find(a => a.type === t).builds[0], n = s => (s ? Number(s.type.replace(/^.*Mod/, '')) : null);
+    const hound = cfg('/Lotus/Powersuits/MadeUp/Hound/MadeUpHoundSuit'), kavat = cfg('/Lotus/Powersuits/MadeUp/Kavat/MadeUpKavatPowerSuit');
+    const weapon = cfg('/Lotus/Powersuits/MadeUp/Hound/MadeUpHoundWeapon'), mech = cfg('/Lotus/Powersuits/MadeUp/MadeUpMech');
+    return hound.mods.map(n).join() === '9,8,7,6,5,4,3,2,1,0' && !hound.extra && kavat.mods.length === 10 && kavat.mods[0].type.endsWith('Mod9') &&
+      mech.mods.map(n).join() === '11,10,9,8,7,6,5,4,3,2,1,0' && !mech.extra &&
+      weapon.mods.map(n).join() === '7,6,5,4,3,2,1,0' && weapon.extra.map(n).join() === '8,9';
+  });
+})(window.PantheonTest);
+// (2026-12-19) Names the account fell back to the path for (made-up items, DE's public paths).
+(function (T) {
+  const A = window.PantheonAccount;
+  T('Account: plain Sevagoth\'s Shadow and Laika\'s Stena-Zix have their game names; a Predasite or Vulpaphyla is named after its own type, not its antigen, and its parts are still listed; a MOA still after its head', () => {
+    const P = '/Lotus/Types/Friendly/Pets/CreaturePets/', D = P + 'CreaturePetParts/Deimos/', it = (t, n, more) => Object.assign({ ItemType: t, XP: 0, ItemId: { $oid: 'n' + n } }, more || {});
+    const cat = [{ id: P + 'MadeUpPredatorKubrowPetPowerSuit', name: 'Made Up Predasite', category: 'Companion' }, { id: D + 'MadeUpAntigen', name: 'MADE UP ANTIGEN', category: 'Companion part' },
+      { id: D + 'MadeUpMutagen', name: 'MADE UP MUTAGEN', category: 'Companion part' }, { id: '/Made/Up/MoaPetHeadA', name: 'Made Up Moa', category: 'Companion part' }];
+    const acc = A.buildAccount({ SpecialItems: [it('/Lotus/Powersuits/Wraith/Reaper', 1), it('/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon', 2)],
+      KubrowPets: [it(P + 'MadeUpPredatorKubrowPetPowerSuit', 3, { ModularParts: [D + 'MadeUpAntigen', D + 'MadeUpMutagen'] })],
+      MoaPets: [it('/Made/Up/MoaPetPowerSuit', 4, { ModularParts: ['/Made/Up/MoaPetLegA', '/Made/Up/MoaPetHeadA'] })] }, cat);
+    const by = t => acc.arsenal.find(a => a.type === t) || {}, pred = by(P + 'MadeUpPredatorKubrowPetPowerSuit');
+    return by('/Lotus/Powersuits/Wraith/Reaper').name === 'Sevagoth\'s Shadow' && by('/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon').name === 'Stena-Zix' &&
+      pred.name === 'Made Up Predasite' && pred.parts.join() === 'MADE UP ANTIGEN,MADE UP MUTAGEN' && pred.picture === P + 'MadeUpPredatorKubrowPetPowerSuit' &&
+      by('/Made/Up/MoaPetPowerSuit').name === 'Made Up Moa';
+  });
+  T('Account: an Amp goes by its prism wherever DE files it, and the Mote Amp (its own prism, scaffold and brace, all "Mote") is named as the whole Amp, which the Operator tab opens', () => {
+    const A2 = window.PantheonAccount, AMP = '/Lotus/Weapons/Sentients/';
+    const cat = [[AMP + 'SentTrainingAmplifier/SentAmpTrainingGrip', 'Mote Brace'], [AMP + 'SentTrainingAmplifier/SentAmpTrainingChassis', 'Mote Scaffold'], [AMP + 'SentTrainingAmplifier/SentAmpTrainingBarrel', 'Mote Prism'],
+      ['/L/Amp/Set1/Grip/A', 'Certus Brace'], ['/L/Amp/Set1/Chassis/A', 'Propa Scaffold'], ['/L/Amp/Set1/Barrel/A', 'Raplak Prism'], ['/L/Amp/Odd/Thing', 'Odd Prism']].map(([id, name]) => ({ id, name, category: 'Weapon', entry: {} }));
+    const acc = A2.buildAccount({ OperatorAmps: [
+      { ItemType: AMP + 'SentTrainingAmplifier/OperatorTrainingAmpWeapon', XP: 0, ModularParts: [AMP + 'SentTrainingAmplifier/SentAmpTrainingGrip', AMP + 'SentTrainingAmplifier/SentAmpTrainingChassis', AMP + 'SentTrainingAmplifier/SentAmpTrainingBarrel'] },
+      { ItemType: AMP + 'OperatorAmplifiers/OperatorAmpWeapon', XP: 0, ModularParts: ['/L/Amp/Set1/Grip/A', '/L/Amp/Set1/Chassis/A', '/L/Amp/Set1/Barrel/A'] },
+      { ItemType: AMP + 'OperatorAmplifiers/OperatorAmpWeapon', XP: 0, ModularParts: ['/L/Amp/Set1/Grip/A', '/L/Amp/Odd/Thing'] }] }, cat).arsenal;
+    const by = p => acc.find(a => a.parts.includes(p)) || {}, mote = by('Mote Prism'), raplak = by('Propa Scaffold'), odd = by('Odd Prism');
+    const amps = { 'Mote Amp': { part: 'whole', attacks: [{ name: 'Normal Attack', damage: { Void: 100 } }] }, 'Raplak Prism': { part: 'prism' }, 'Propa Scaffold': { part: 'scaffold' } };
+    return mote.name === 'Mote Amp' && mote.parts[0] === 'Mote Prism' && mote.picture === AMP + 'SentTrainingAmplifier/SentAmpTrainingBarrel' &&
+      raplak.name === 'Raplak Prism' && odd.name === 'Odd Prism' && window.PantheonAmp.fromOwned(amps, mote.parts, mote.name).whole === 'Mote Amp' &&
+      window.PantheonAmp.fromOwned(amps, raplak.parts, raplak.name).prism === 'Raplak Prism';
+  });
+  T('Account: a companion that is part of a Warframe (a Hound or Kavat SpecialItem) ranks as a companion, 1000 x rank squared; its weapon and exalted weapons at 500', () => {
+    const A2 = window.PantheonAccount, P = '/Lotus/Powersuits/';
+    const item = (type, XP) => ({ ItemId: { $oid: type.split('/').pop() }, ItemType: type, XP });
+    // 100,000 affinity: rank 10 at 1000 (sqrt 100), rank 14 at 500 (sqrt 200).
+    const acc = A2.buildAccount({ SpecialItems: [item(P + 'Made/Hound/MadeHoundSuit', 100000), item(P + 'Made/Kavat/MadeKavatPowerSuit', 100000),
+      item(P + 'Made/Hound/MadeHoundWeapon', 100000), item(P + 'Made/MadeBlade', 100000)], Sentinels: [item('/Lotus/Types/Sentinels/Made/MadeSentinel', 100000)] }, []).arsenal;
+    const rank = t => (acc.find(a => a.type.endsWith(t)) || {}).rank;
+    return rank('MadeHoundSuit') === 10 && rank('MadeKavatPowerSuit') === 10 && rank('MadeHoundWeapon') === 14 && rank('MadeBlade') === 14 && rank('MadeSentinel') === 10;
   });
 })(window.PantheonTest);

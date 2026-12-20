@@ -23,6 +23,7 @@
 #                       where it breaks); arrow; seconds }, TrailAt.
 
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
 $script:TrailScript = {
     param($Box)
@@ -150,15 +151,23 @@ function Get-PantheonTrailKeys {
 }
 
 # ---- phase 3: each mission's picture and numbers, kept on this PC for Lachesis ------------------------------------------
-# <DataRoot>\trails\index.json (rows, newest first) and <startedAt>.png beside it; the last TrailKeep missions only.
+# <DataRoot>\accounts\<key>\trails\index.json (rows, newest first) and <startedAt>.png beside it; the last TrailKeep
+# missions only. (2026-12-19, step 2c) One folder per account: written for the account playing, read for the one chosen
+# in Pantheon (Pantheon.AccountStores.psm1); <DataRoot>\trails with no account.
 $script:TrailKeep = 300
 
-function Get-PantheonTrailFolder { param($Settings) Join-Path $Settings.DataRoot 'trails' }
+function Get-PantheonTrailFolder {
+    param($Settings, [switch]$Play)
+    if ($Play) { return (Get-PantheonAccountStorePath -Settings $Settings -Name 'trails' -Play) }
+    return (Get-PantheonAccountStoreReadPath -Settings $Settings -Name 'trails')
+}
 
 function Get-PantheonTrailRecords {
-    # The kept missions' rows, newest first (an empty list when there are none or the index cannot be read).
-    param($Settings)
-    $path = Join-Path (Get-PantheonTrailFolder -Settings $Settings) 'index.json'
+    # The kept missions' rows, newest first (an empty list when there are none or the index cannot be read). -Folder:
+    # that trails folder (Save-PantheonTrailRecord's), else the chosen account's.
+    param($Settings, [string]$Folder = '')
+    if (-not $Folder) { $Folder = Get-PantheonTrailFolder -Settings $Settings }
+    $path = Join-Path $Folder 'index.json'
     if (-not (Test-Path -LiteralPath $path)) { return @() }
     try { return @(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) | Where-Object { $_ }) } catch { return @() }
 }
@@ -168,7 +177,7 @@ function Save-PantheonTrailRecord {
     # of the same mission (its start, ms). Returns the row, or $null when there was nothing to keep.
     param($Settings, $Trip, [string]$Name, [long]$StartedAt, [int]$MaxSide = 480, [int]$Keep = $script:TrailKeep)
     if (-not $Trip -or $Trip.Looks -le 0 -or $StartedAt -le 0) { return $null }
-    $dir = Get-PantheonTrailFolder -Settings $Settings
+    $dir = Get-PantheonTrailFolder -Settings $Settings -Play
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $file = "$StartedAt.png"
     $pic = $Trip.Picture($MaxSide)
@@ -180,7 +189,7 @@ function Save-PantheonTrailRecord {
     $row = [ordered]@{ startedAt = $StartedAt; name = $Name; savedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); levels = @($Trip.Pages | Where-Object { $_.BandCount -gt 0 }).Count
         distance = [math]::Round($Trip.Length); movingS = [math]::Round($Trip.MovingMs / 1000); stillS = [math]::Round($Trip.StillMs / 1000); lostS = [math]::Round($Trip.LostMs / 1000)
         looks = $Trip.Looks; fixed = $Trip.Fixed; picture = $file }
-    $rows = @(@($row) + @(Get-PantheonTrailRecords -Settings $Settings | Where-Object { [long]$_.startedAt -ne $StartedAt }) | Sort-Object { [long]$_.startedAt } -Descending)
+    $rows = @(@($row) + @(Get-PantheonTrailRecords -Settings $Settings -Folder $dir | Where-Object { [long]$_.startedAt -ne $StartedAt }) | Sort-Object { [long]$_.startedAt } -Descending)
     $kept = @($rows | Select-Object -First $Keep)
     foreach ($old in @($rows | Select-Object -Skip $Keep)) { if ($old.picture -and $old.picture -match '^\d+\.png$') { Remove-Item -LiteralPath (Join-Path $dir $old.picture) -Force -ErrorAction SilentlyContinue } }
     $tmpI = Join-Path $dir 'index.json.tmp'
@@ -211,4 +220,4 @@ function Get-PantheonTrailPicture {
     'data:image/png;base64,' + [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path))
 }
 
-Export-ModuleMember -Function Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture
+Export-ModuleMember -Function Get-PantheonTrailFolder, Start-PantheonTrailReader, Stop-PantheonTrailReader, Get-PantheonTrailKeys, Get-PantheonTrailRecords, Get-PantheonTrailRecordNear, Save-PantheonTrailRecord, Get-PantheonTrailPicture

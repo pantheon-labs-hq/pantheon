@@ -160,7 +160,7 @@ function plannerFillExtra(weapon, build) {
 function plannerForgeStrength(frameName) {
   try {
     if (typeof frameForgeFrame !== 'function' || typeof frameForgeEngineBuild !== 'function' || typeof framePlannerCtx !== 'function') return null;
-    const fr = frameForgeFrame(), base = n => String(n || '').replace(/ (Prime|Umbra)$/, '');
+    const fr = frameForgeFrame(), base = n => PantheonCodex.frameBaseOf(n);
     if (!fr || !frameName || base(fr.name) !== base(frameName)) return null;
     const m = PantheonFramePlanner.measure(framePlannerCtx(fr), frameForgeEngineBuild(buildForgeIndex()));
     const s = Number(m.detail.abilityStats.stats.strength);
@@ -248,7 +248,7 @@ function plannerIncarnonNeed(w) {
   if (!w || w.exalted || planner.owned || plannerHasIncarnon(w, true)) return '';
   if (!(plannerIncarnonMode(w) || plannerMeleeForm(w))) return '';
   if (PLANNER_OWN_INCARNONS.includes(w.name)) return 'Its Incarnon form is counted: ' + w.name + ' is an Incarnon by itself (no adapter), and its own challenges unlock the form and its perks.' + plannerIncarnonCosts(w);
-  const squash = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const squash = s => PantheonCodex.nameKey(s);
   const family = squash(w.name.replace(/\b(Prime|Vandal|Wraith|Prisma|Kuva|Tenet|Coda|Mara|Sancti|Synoid|Telos|Rakta|Secura|Vaykor|Dex|MK1-)/gi, ''));
   const world = typeof boosterState !== 'undefined' && boosterState ? boosterState.world : null;
   const circuit = world && world.circuit && Number(world.circuit.to) > Date.now() && (world.circuit.hard || []).length ? world.circuit : null;

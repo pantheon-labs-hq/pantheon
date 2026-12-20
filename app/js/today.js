@@ -188,7 +188,7 @@ function todayTile(page, title, value, note, picture, valuePic, open) {
 }
 
 const TODAY_WIDGETS = {
-  // (Plan 52) Disagreements with DE's profile found by the daily check: only when there are any.
+  // (Plan 52) Disagreements with DE's profile found by the check (every two hours after play): only when there are any.
   'de-check': d => { const line = typeof deCheckLine === 'function' ? deCheckLine(true) : null; d.facts.deCheck = !!line; return line; },
   // (Plan 53) In late December and January: your year in review is ready.
   year: () => (typeof yearHomeLine === 'function' ? yearHomeLine() : null),

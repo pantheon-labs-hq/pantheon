@@ -5,21 +5,45 @@
 'use strict';
 
 const RAILJACK_KEY = 'pantheon.railjack';
-const railjackForge = weakNodeFields({ build: null, open: null, query: '', wrap: null, touched: false, helperAsked: false }, 'wrap');   // (2026-12-18, page memory) the box, held weakly (dom.js)
+const railjackForge = weakNodeFields({ build: null, open: null, query: '', wrap: null, touched: false, helperAsked: false, fromAccount: false }, 'wrap');   // (2026-12-18, page memory) the box, held weakly (dom.js)
 function railjackMods() { return ((gameFiles && gameFiles.ExportUpgrades && gameFiles.ExportUpgrades.ExportAvionics) || []).filter(m => m && m.uniqueName && m.name && PantheonPlexus.groupOf(m)); }
-function railjackForgeKeep() {
-  const out = {};
-  for (const g of PantheonPlexus.LAYOUT) out[g.id] = (railjackForge.build[g.id] || []).map(s => (s ? { id: s.id, rank: s.rank } : null));
-  railjackForge.touched = true;
-  try { localStorage.setItem(RAILJACK_KEY, JSON.stringify(out)); } catch (e) { /* this visit only */ }
+// shipOnly (2026-12-19): only a pick of the ship under the Plexus changed. The Plexus is then kept as it is, except one
+// shown from the account (not kept until changed), which is kept empty so the account's goes on being shown.
+function railjackForgeKeep(shipOnly) {
+  const out = {}, keepPlexus = !(shipOnly && railjackForge.fromAccount);
+  for (const g of PantheonPlexus.LAYOUT) out[g.id] = keepPlexus ? ((railjackForge.build && railjackForge.build[g.id]) || []).map(s => (s ? { id: s.id, rank: s.rank } : null)) : new Array(g.count).fill(null);
+  out.ship = railjackShipValue();
+  if (!shipOnly) { railjackForge.touched = true; railjackForge.fromAccount = false; }
+  try { localStorage.setItem(PantheonAccountStorage.name(RAILJACK_KEY), JSON.stringify(out)); } catch (e) { /* this visit only */ }
   // (s53, audit N10) Kept by the helper too (benches.json): see hephaestus-operator.js.
   if (typeof benchKeep === 'function') benchKeep('railjack', out);
+}
+// (2026-12-19, review: the ship's picks were never kept) The ship's picks as kept (helper: ConvertTo-PantheonBench):
+// shield, engines, plating, reactor ('' or 'House|Mk'), the four gun seats ('' or a gun's game id), gunnery (a rank or
+// null), enemy (a name or ''), level (a number or null).
+const RAILJACK_SHIP_TEXT = ['shield', 'engines', 'plating', 'reactor', 'pilot', 'ordnance', 'port', 'starboard', 'enemy'];
+function railjackShipValue() {
+  const p = railjackShip.pick, out = {};
+  for (const k of RAILJACK_SHIP_TEXT) out[k] = typeof p[k] === 'string' ? p[k] : '';
+  out.gunnery = p.gunnery != null && p.gunnery !== '' && Number.isFinite(Number(p.gunnery)) ? Number(p.gunnery) : null;
+  out.level = p.level != null && Number.isFinite(Number(p.level)) ? Number(p.level) : null;
+  return out;
+}
+// The kept picks back (a copy from before this has none: nothing changes). Not over picks made on this visit.
+function railjackShipFromKept(ship) {
+  if (!ship || typeof ship !== 'object' || railjackShip.touched) return;
+  const p = {};
+  for (const k of RAILJACK_SHIP_TEXT) if (typeof ship[k] === 'string' && ship[k]) p[k] = ship[k].slice(0, 210);
+  if (ship.gunnery != null && Number.isFinite(Number(ship.gunnery))) p.gunnery = String(Math.max(0, Math.min(10, Math.round(Number(ship.gunnery)))));
+  if (ship.level != null && Number.isFinite(Number(ship.level))) p.level = Math.max(1, Math.min(9999, Math.round(Number(ship.level))));
+  railjackShip.pick = p;
 }
 // given: the helper's copy; without one, the browser's own.
 function railjackForgeLoad(given) {
   const b = PantheonPlexus.empty();
   try {
-    const kept = given || JSON.parse(localStorage.getItem(RAILJACK_KEY) || 'null'), byId = new Map(railjackMods().map(m => [m.uniqueName, m]));
+    const kept = given || JSON.parse(localStorage.getItem(PantheonAccountStorage.name(RAILJACK_KEY)) || 'null'), byId = new Map(railjackMods().map(m => [m.uniqueName, m]));
+    if (kept && typeof kept === 'object') railjackShipFromKept(kept.ship);
     // (s57) A Battle or Tactical mod goes in its own type's slot (Defensive, Offensive, Super), wherever it was kept.
     if (kept && typeof kept === 'object') for (const g of PantheonPlexus.LAYOUT) (Array.isArray(kept[g.id]) ? kept[g.id] : []).slice(0, g.count).forEach((s, i) => {
       const m = s && typeof s.id === 'string' ? byId.get(s.id) : null;
@@ -39,15 +63,19 @@ function renderRailjackForge() {
   const all = P ? railjackMods() : [];
   if (!P || !all.length) return wrap([el('p', { class: 'dim' }, 'The game data lists no Railjack mods.')]);
   if (!S.build) S.build = railjackForgeLoad();
+  const any = b => PantheonPlexus.LAYOUT.some(g => (b[g.id] || []).some(Boolean));
+  // (2026-12-19, the owner: "the railjack screen not loading my configs or stats") Nothing kept or picked here: the
+  // Plexus as the account has it (and so its lines in the ship's numbers below). Not kept until changed.
+  const ownPlexus = typeof account !== 'undefined' && account && account.summary && account.summary.railjack ? P.fromAccount(account.summary.railjack.plexus, all) : null;
+  if (ownPlexus && !S.touched && !any(S.build)) { S.build = ownPlexus; S.fromAccount = true; }
   if (!S.helperAsked && typeof benchesLoad === 'function') {
     S.helperAsked = true;
-    const any = b => PantheonPlexus.LAYOUT.some(g => (b[g.id] || []).some(Boolean));
     benchesLoad().then(b => {
       const k = b && b.railjack;
-      if (!k) { if (any(S.build)) railjackForgeKeep(); return; }
+      if (!k) { if (any(S.build) && !S.fromAccount) railjackForgeKeep(); else if (Object.keys(railjackShip.pick).length) railjackForgeKeep(true); return; }
       if (S.touched) return;   // changed while the answer was on its way
-      S.build = railjackForgeLoad(k);
-      try { localStorage.setItem(RAILJACK_KEY, JSON.stringify(k)); } catch (e) { /* this visit only */ }
+      S.build = railjackForgeLoad(k); S.fromAccount = false;
+      try { localStorage.setItem(PantheonAccountStorage.name(RAILJACK_KEY), JSON.stringify(k)); } catch (e) { /* this visit only */ }
       railjackForgeRedraw();
     });
   }
@@ -55,7 +83,9 @@ function renderRailjackForge() {
   const full = {};
   for (const g of P.LAYOUT) full[g.id] = S.build[g.id].map(s => { const m = s && byId.get(s.id); return m ? { mod: m, rank: s.rank } : null; });
   const r = P.evaluate(full), fitted = P.LAYOUT.reduce((n, g) => n + S.build[g.id].filter(Boolean).length, 0);
-  parts.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, fitted + ' of 15 slots filled.'), typeof clearSelection === 'function' ? clearSelection('heph-railjack') : null));
+  parts.push(el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, fitted + ' of 15 slots filled' + (S.fromAccount ? ', as your Plexus has them (from your account).' : '.')),
+    ownPlexus && !S.fromAccount ? el('button', { class: 'btn btn-quiet', type: 'button', 'data-plexus-own': '', onclick: () => { S.build = P.fromAccount(account.summary.railjack.plexus, all); S.open = null; railjackForgeKeep(); railjackForgeRedraw(); } }, 'Put in your Plexus') : null,
+    typeof clearSelection === 'function' ? clearSelection('heph-railjack') : null));
   const put = (gid, i, v) => { S.build[gid] = S.build[gid].map((s, j) => (j === i ? v : s)); if (!v) S.open = null; railjackForgeKeep(); railjackForgeRedraw(); };
   // Drag and drop as on the other benches (s57, the game's upgrade screen): a mod from the tray under the Plexus onto a
   // slot of its own group, between slots of one group to move or swap, back onto the tray to come off. A click on a slot
@@ -133,14 +163,17 @@ function renderRailjackForge() {
   parts.push(plainDetails('railjack.how', 'How we worked it out',
     el('p', { class: 'dim' }, 'The mods are the game\'s own list of Railjack mods. A Battle mod goes in a Battle slot, a Tactical mod in a Tactical slot, a mod named "... Matrix" in the aura slot and the rest in the Integrated slots. The number of slots (one, eight, three, three) is the game\'s layout as the WARFRAME Wiki describes it; it is not in the game data.'),
     el('p', { class: 'dim' }, 'The cards add up lines of the same wording ("+N% Turret Damage") across the Integrated mods and the aura. Lines worded otherwise, and every Battle and Tactical mod, stay in their own words.'),
-    el('p', { class: 'dim' }, 'Your Railjack (under the Plexus) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. The reactor gives the Battle mods their strength, duration and range; the Gunnery Intrinsic changes the turrets\' heat. Not here: crew, the other Intrinsics, the Mk III parts\' unique traits (in words on the wiki), status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build is kept with your saved builds.')));
+    el('p', { class: 'dim' }, 'Your Railjack (under the Plexus) adds the ship\'s own parts and guns from the WARFRAME Wiki\'s tables, with your account\'s rolls. The reactor gives the Battle mods their strength, duration and range; the Gunnery Intrinsic changes the turrets\' heat. Not here: crew, the other Intrinsics, the Mk III parts\' unique traits (in words on the wiki), status effects in the guns\' numbers. Mímir\'s ability view works out the Battle abilities with your reactor. The Plexus build and the ship\'s picks are kept with your saved builds.')));
   return wrap(parts);
 }
 // ---- (s57) The ship itself: its parts and guns -----------------------------------------------------------------------
 // Each part and gun seat starts as your ship has it (the account: the fitted parts with their rolls, the guns in their
 // seats with their innate bonus) and can be set to any House and Mk (taken at the top of its range). The numbers are
 // PantheonRailship's over the wiki's tables (app/data/wiki/railjack.json), with the Plexus above counted.
-const railjackShip = { pick: {} };   // part or seat -> '' (yours) | 'House|Mk' (a part) | DE path (a gun)
+const railjackShip = { pick: {}, touched: false };   // part or seat -> '' (yours) | 'House|Mk' (a part) | DE path (a gun); kept with the Plexus (2026-12-19)
+// (2026-12-19) Kept one per account (PantheonAccountStorage, and the helper's benches): the Plexus and the ship read
+// again for the account switched to.
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { Object.assign(railjackForge, { build: null, open: null, touched: false, helperAsked: false, fromAccount: false }); railjackShip.pick = {}; railjackShip.touched = false; });
 const RAILJACK_PARTS = [['shield', 'Shield Array'], ['engines', 'Engines'], ['plating', 'Plating']];
 const RAILJACK_SEATS = [['pilot', 'Pilot\'s gun', 'turret'], ['ordnance', 'Ordnance', 'ordnance'], ['port', 'Port turret', 'turret'], ['starboard', 'Starboard turret', 'turret']];
 function railjackShipSection(plexusLines) {
@@ -149,6 +182,7 @@ function railjackShipSection(plexusLines) {
   const mine = account && account.summary ? account.summary.railjack : null, S = railjackShip.pick;
   const n0 = v => Math.round(v).toLocaleString('en-US'), n1 = v => (Math.round(v * 10) / 10).toLocaleString('en-US');
   const parts = {}, guns = {}, rows = [];
+  const keep = () => { railjackShip.touched = true; railjackForgeKeep(true); railjackForgeRedraw(); };
   // Parts.
   const partChoice = kind => {
     const own = mine && (mine.parts || []).find(p => p.part === kind && p.fitted);
@@ -156,7 +190,7 @@ function railjackShipSection(plexusLines) {
     sel.append(el('option', { value: '' }, own ? 'Yours: ' + own.house + ' ' + own.mark : mine && mine.hasShip ? 'Yours: none fitted (the bare ship)' : 'The bare ship (Sigma)'));
     for (const mark of ['Mk III', 'Mk II', 'Mk I']) for (const house of ['Zetki', 'Vidar', 'Lavan', 'Sigma']) if (((T.parts[kind] || {})[mark] || {})[house]) sel.append(el('option', { value: house + '|' + mark }, house + ' ' + mark + ' (at its most)'));
     sel.value = S[kind] || '';
-    sel.addEventListener('change', () => { S[kind] = sel.value; railjackForgeRedraw(); });
+    sel.addEventListener('change', () => { S[kind] = sel.value; keep(); });
     if (S[kind]) { const [house, mark] = S[kind].split('|'); parts[kind] = { house, mark, rolls: {} }; } else if (own) parts[kind] = own;
     return sel;
   };
@@ -168,7 +202,7 @@ function railjackShipSection(plexusLines) {
     sel.append(el('option', { value: '' }, ownGun ? 'Yours: ' + (rec ? rec.name : ownGun.type.split('/').pop()) : 'None'));
     Object.entries(T.guns).filter(([, g]) => g.kind === kind).sort((a, b) => a[1].name.localeCompare(b[1].name)).forEach(([path, g]) => sel.append(el('option', { value: path }, g.name)));
     sel.value = S[seat] || '';
-    sel.addEventListener('change', () => { S[seat] = sel.value; railjackForgeRedraw(); });
+    sel.addEventListener('change', () => { S[seat] = sel.value; keep(); });
     if (S[seat]) guns[seat] = { type: S[seat], innate: null }; else if (ownGun) guns[seat] = ownGun;
     return sel;
   };
@@ -185,7 +219,7 @@ function railjackShipSection(plexusLines) {
     reactorSel.append(el('option', { value: '' }, own ? 'Yours: ' + own.house + ' ' + own.mark : 'The bare ship (Sigma)'));
     for (const mark of ['Mk III', 'Mk II', 'Mk I']) for (const house of ['Zetki', 'Vidar', 'Lavan', 'Sigma']) if ((RT[mark] || {})[house]) reactorSel.append(el('option', { value: house + '|' + mark }, house + ' ' + mark + ' (at its most)'));
     reactorSel.value = S.reactor || '';
-    reactorSel.addEventListener('change', () => { S.reactor = reactorSel.value; railjackForgeRedraw(); });
+    reactorSel.addEventListener('change', () => { S.reactor = reactorSel.value; keep(); });
     const pickR = S.reactor ? { house: S.reactor.split('|')[0], mark: S.reactor.split('|')[1], roll: 1 } : own || { house: 'Sigma', mark: 'starter' };
     reactor = PantheonAbilities.railjackStats(wiki.abilities, pickR, intr('Railjack Tactical'));
   }
@@ -193,14 +227,14 @@ function railjackShipSection(plexusLines) {
   const gunnerySel = el('select', { class: 'field field-small', 'aria-label': 'Gunnery Intrinsic rank', 'data-rj-gunnery': '' },
     el('option', { value: '' }, gunneryOwn != null ? 'Yours: rank ' + gunneryOwn : 'Rank 0 (no account)'), ...Array.from({ length: 11 }, (_, i) => el('option', { value: String(i) }, 'Rank ' + i)));
   gunnerySel.value = S.gunnery != null ? String(S.gunnery) : '';
-  gunnerySel.addEventListener('change', () => { S.gunnery = gunnerySel.value; railjackForgeRedraw(); });
+  gunnerySel.addEventListener('change', () => { S.gunnery = gunnerySel.value; keep(); });
   const foes = wiki.enemies ? R.spaceEnemies(wiki.enemies) : [];
   const foeSel = el('select', { class: 'field field-small', 'aria-label': 'Enemy to shoot at', 'data-rj-enemy': '' }, el('option', { value: '' }, 'None'), ...foes.map(n => el('option', { value: n }, n)));
   foeSel.value = S.enemy && foes.includes(S.enemy) ? S.enemy : '';
-  foeSel.addEventListener('change', () => { S.enemy = foeSel.value; S.level = null; railjackForgeRedraw(); });
+  foeSel.addEventListener('change', () => { S.enemy = foeSel.value; S.level = null; keep(); });
   const foeRec = foeSel.value ? wiki.enemies[foeSel.value] : null, foeLevel = S.level != null ? S.level : foeRec ? Number(foeRec.Stats.SpawnLevel) || Number(foeRec.Stats.BaseLevel) || 1 : 1;
   const levelBox = el('input', { class: 'field field-small', type: 'number', min: '1', max: '9999', value: String(foeLevel), 'aria-label': 'Enemy level', 'data-rj-level': '' });
-  levelBox.addEventListener('change', () => { S.level = Math.max(1, Number(levelBox.value) || 1); railjackForgeRedraw(); });
+  levelBox.addEventListener('change', () => { S.level = Math.max(1, Math.min(9999, Number(levelBox.value) || 1)); keep(); });
   const target = foeRec && typeof PantheonWeapon !== 'undefined' ? PantheonWeapon.scaleEnemy(foeRec, foeLevel, false) : null;
   const s = R.ship({ table: T, parts, plexusLines, guns, gunnery });
   const card = (name, value, note) => el('div', { class: 'card' }, el('h2', {}, name), el('div', { class: 'value' }, value), note ? el('div', { class: 'dim' }, note) : null);

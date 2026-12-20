@@ -91,7 +91,7 @@
   // nothing fits at its most: a resource that would fit if the game shows no arrow on it), also (two more that fit, to
   // spread the feeds: the Helminth tires of one fed again and again) }.
   const FEED_ORDER = ['Oxides', 'Calx', 'Biotics', 'Synthetics', 'Pheromones', 'Bile'];
-  function feedKey(name) { return String(name || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function feedKey(name) { return PantheonCodex.nameKey(name); }
   function feedPlan(table, owned, secretions, appetite) {
     const t = table || {}, ap = t.appetite || {}, cap = Number(ap.cap) || 100;
     const share = { liked: Number(ap.liked) || 30, neutral: Number(ap.neutral) || 15, disliked: Number(ap.disliked) || 3 };

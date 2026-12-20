@@ -426,8 +426,8 @@
   // Circuit's choices by name; a booster for everyone when anything at all is still to gather.
   // Not yet weighed by time saved (plan 10, section 5 asks for 10% of a goal's remaining time): Pantheon has no
   // time model for a goal, so everything that matches is shown, with how much of the need a reward covers.
-  function itemKey(id) { return String(id || '').replace('/Lotus/StoreItems/', '/Lotus/'); }
-  function squash(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function itemKey(id) { return PantheonCodex.idOf(id); }
+  function squash(s) { return PantheonCodex.nameKey(s); }
   //   opts.nodeName(code): the name of a star chart node, when the caller knows it ('' otherwise). (A function in
   //     place of opts is taken as nodeName.)
   //   opts.itemName(id), opts.relicRewards(id): the name of a thing Varzia sells, and what a relic she sells can

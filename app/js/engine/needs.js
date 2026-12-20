@@ -37,7 +37,7 @@
   // holds abilities that only blind or silence, so it is not used as a whole).
   const INVISIBLE_ABILITIES = ['Metronome', 'Cloud Walker'];
   const plain = s => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-  const baseName = n => String(n || '').replace(/ (Prime|Umbra)$/, '');
+  const baseName = n => PantheonCodex.frameBaseOf(n);
   const list = names => (names.length <= 2 ? names.join(' and ') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
 
   // An item's text at its top rank, tags and line breaks removed.

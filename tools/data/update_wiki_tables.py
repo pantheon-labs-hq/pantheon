@@ -254,6 +254,110 @@ def is_game_id(value):
     return isinstance(value, str) and value.startswith("/Lotus/")
 
 
+# (2026-12-19) Things the wiki files under another thing's game id, whose own id the game has but DE's export does not
+# list: the wiki's name -> the game's id. Vinquibus's melee half: the wiki's melee table gives it the rifle's id
+# (TnBayonetRifleWeapon); the game keeps it in a player's Melee list as TnBayonetMeleeWeapon (seen in an account file,
+# 2026-12-19, read only; app/js/engine/account.js names it "Vinquibus (melee)").
+# (Index plan step 4b) Read from app/data/aliases.json, the entries marked "wiki", by the name key the page uses
+# (PantheonCodex.nameKey: accents folded, lower case, letters and digits only).
+def name_key(text):
+    import unicodedata
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", str(text or "")).lower())
+
+
+def _wiki_only_ids():
+    try:
+        with open(os.path.join(ROOT, "app", "data", "aliases.json"), encoding="utf-8") as f:
+            aliases = json.load(f).get("aliases") or {}
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for gid, entry in aliases.items():
+        if isinstance(entry, dict) and entry.get("wiki") and str(gid).startswith("/Lotus/"):
+            for n in entry.get("names") or []:
+                if name_key(n):
+                    out.setdefault(name_key(n), gid)
+    return out
+
+
+WIKI_ONLY_IDS = _wiki_only_ids()
+
+_DE_IDS = []
+
+
+def de_game_ids():
+    """DE's own names and ids for weapons, companions and Warframes, from the Public Export Pantheon keeps on this PC
+    (<PANTHEON_HOME or %LOCALAPPDATA%\\Pantheon>\\gamedata\\<the build current.json names>\\raw: ExportWeapons,
+    ExportSentinels, ExportWarframes). Returns {"ids": {id: name}, "names": {lower-case name: id}, "cats": {id: DE's
+    productCategory}, "build": build} or
+    None when there is no such copy. Read only; nothing of it is written but the ids the wiki's rows go under."""
+    if _DE_IDS:
+        return _DE_IDS[0]
+    home = os.environ.get("PANTHEON_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Pantheon")
+    found = None
+    try:
+        with open(os.path.join(home, "gamedata", "current.json"), encoding="utf-8-sig") as f:
+            build = json.load(f).get("build") or ""
+        raw = os.path.join(home, "gamedata", build, "raw")
+        ids, names, cats = {}, {}, {}
+        for file in ("ExportWeapons.json", "ExportSentinels.json", "ExportWarframes.json"):
+            with open(os.path.join(raw, file), encoding="utf-8") as f:
+                doc = json.load(f)
+            for value in doc.values():
+                for x in value if isinstance(value, list) else []:
+                    if isinstance(x, dict) and is_game_id(x.get("uniqueName")) and isinstance(x.get("name"), str):
+                        n = x["name"].replace("<ARCHWING> ", "")
+                        ids[x["uniqueName"]] = n
+                        # (a weapon one can equip has a slot; a Kitgun's or a Hound's part, filed as a pistol, has none)
+                        cats[x["uniqueName"]] = (x.get("productCategory") or "") if x.get("slot") is not None else ""
+                        names.setdefault(n.lower(), x["uniqueName"])
+        if len(ids) > 100:
+            found = {"ids": ids, "names": names, "cats": cats, "build": build}
+    except (OSError, ValueError, AttributeError):
+        found = None
+    if not found:
+        print("note: no copy of DE's Public Export was found (PANTHEON_HOME or %LOCALAPPDATA%\\Pantheon\\gamedata); "
+              "the wiki's game ids are checked against each other only")
+    else:
+        print("checking the wiki's game ids against DE's export, build " + found["build"])
+    _DE_IDS.append(found)
+    return found
+
+
+def game_id_for(display, internal, claimed, label):
+    """(2026-12-19) The game id a wiki entry's row goes under, or None to leave it out. The wiki's InternalName is not
+    always the thing's own: it files Wyrm Prime under Wyrm's id and Corvas Prime under the Corvas's, and a later entry
+    then took the earlier one's place (Wyrm got Wyrm Prime's numbers). So: a name the wiki files under a game id it does
+    not own (WIKI_ONLY_IDS) goes under its own; a name DE's export gives another id goes under DE's id; an id another
+    entry of this table already holds under DE's name for it (or, without DE's export, under the name this one is a
+    Prime of) stays that entry's, and this one is left out; an entry with no game id takes DE's id for its name.
+    claimed: id -> the name of the entry that holds it."""
+    if name_key(display) in WIKI_ONLY_IDS:
+        return WIKI_ONLY_IDS[name_key(display)]
+    de = de_game_ids()
+    if not is_game_id(internal):
+        # (The wiki gives a few entries no InternalName, the Mandonel among them, so they had no row: DE's id for the
+        # name, when DE lists the name once.)
+        own = de["names"].get(str(display).lower()) if de and isinstance(display, str) else None
+        if own and own not in claimed and not str(display).endswith(GROUND_SUFFIX):
+            WARNINGS.append("%s: %s has no game id in the wiki; filed under DE's id for its name" % (label, display))
+            return own
+        return None
+    if de and de["ids"].get(internal, "").lower() != str(display).lower():
+        # (DE lists some names twice, a Zaw strike and its part: the wiki's id is kept when DE's name for it is the same.)
+        own = de["names"].get(str(display).lower())
+        if own and own != internal:
+            WARNINGS.append("%s: %s has the game id of %s in the wiki; filed under DE's id for its name" % (label, display, de["ids"].get(internal, internal)))
+            return own
+    holder = claimed.get(internal)
+    if holder is not None and holder != display:
+        de_name = de["ids"].get(internal) if de else None
+        if (de_name and de_name.lower() == str(holder).lower()) or (not de_name and str(display) == str(holder) + " Prime"):
+            WARNINGS.append("%s: %s has the game id of %s; left out" % (label, display, holder))
+            return None
+    return internal
+
+
 WEAPON_MODULES = ["primary", "secondary", "melee", "archwing", "modular"]
 GROUND_SUFFIX = " (Atmosphere)"   # the wiki's second entry for an Arch-gun: its numbers on the ground
 GROUND_INDEX = 100                # added to those attacks' index and parent, so they stay apart from the first entry's
@@ -264,7 +368,7 @@ ATTACK_FIELDS = {"CritChance": "critChance", "CritMultiplier": "critMultiplier",
 def weapon_attacks():
     """Weapons with more than one attack: which damage types belong to which attack (wiki Module:Weapons/data/*).
     Pantheon keeps DE's own numbers and uses these only to split them by attack; see app/data/wiki/README.md."""
-    out, sources = {}, []
+    out, sources, claimed = {}, [], {}
     now_ms = int(time.time() * 1000)
     before = 0
     # (s54) The companion module too: a MOA's Helstrum has a hit and an explosion, which the game's Arsenal lists apart.
@@ -287,8 +391,14 @@ def weapon_attacks():
             attacks = w.get("Attacks") if isinstance(w, dict) else None
             internal = w.get("InternalName") if isinstance(w, dict) else None
             on_ground = isinstance(name, str) and name.endswith(GROUND_SUFFIX)
-            if not is_game_id(internal) or not isinstance(attacks, list) or (len(attacks) < 2 and part != "archwing"):
+            if not isinstance(attacks, list) or (len(attacks) < 2 and part != "archwing"):
                 continue
+            if on_ground:
+                internal = internal if is_game_id(internal) else ""   # (paired with its own entry by name below)
+            else:
+                internal = game_id_for(w.get("Name") or name, internal, claimed, "Weapons/" + part)
+                if not internal:
+                    continue
             rows = []
             for a in attacks:
                 if not isinstance(a, dict) or not isinstance(a.get("Damage"), dict):
@@ -314,6 +424,7 @@ def weapon_attacks():
                     continue
                 internal = other
             out[internal] = {"name": w.get("Name") or name, "attacks": rows}
+            claimed[internal] = w.get("Name") or name
             placed[name] = out[internal]
             hints = release_hints(w)
             if hints:
@@ -351,9 +462,10 @@ POLARITY_CODES = {"Madurai": "AP_ATTACK", "Vazarin": "AP_DEFENSE", "Naramon": "A
 def weapon_slots():
     """Every weapon's own slot polarities (wiki Module:Weapons/data/*): the Exilus slot's, the stance slot's, and the
     list of polarities on its mod slots (the wiki gives which polarities, not which slots). DE's export has none of this."""
-    out, sources = {}, []
+    out, sources, claimed = {}, [], {}
     now_ms = int(time.time() * 1000)
-    for part in WEAPON_MODULES:
+    # (2026-12-19) The companion module too: a Deconstructor's class (Glaive) is there, and the Thrown Melee mods ask it.
+    for part in WEAPON_MODULES + ["companion"]:
         url, text = fetch("Weapons/data/" + part)
         table = read_table(text, "return", "Module:Weapons/data/" + part)
         if not table:
@@ -361,7 +473,10 @@ def weapon_slots():
         kept = 0
         for name, w in table.items():
             internal = w.get("InternalName") if isinstance(w, dict) else None
-            if not is_game_id(internal):
+            if not isinstance(w, dict) or (isinstance(name, str) and name.endswith(GROUND_SUFFIX)):
+                continue
+            internal = game_id_for(w.get("Name") or name, internal, claimed, "Weapons/" + part)
+            if not internal:
                 continue
             row = {}
             for src, dst in (("ExilusPolarity", "exilus"), ("StancePolarity", "stance")):
@@ -382,6 +497,7 @@ def weapon_slots():
                 if hints:
                     row["_wiki"] = hints
                 out[internal] = row
+                claimed[internal] = w.get("Name") or name
                 kept += 1
         sources.append({"table": "weapon-slots", "module": "Module:Weapons/data/" + part, "url": url, "readAt": now_ms,
                         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": kept})
@@ -397,7 +513,7 @@ def weapon_extras():
     incarnonSeconds (melee) = how long the Incarnon form lasts (IncarnonDuration);
     spread = [MinSpread, MaxSpread] of the first attack in degrees (pellets of a shotgun landing on several enemies);
     class = the wiki's weapon class (stance combos are listed per class)."""
-    out, sources = {}, []
+    out, sources, claimed = {}, [], {}
     now_ms = int(time.time() * 1000)
     for part in ("primary", "secondary", "melee"):
         url, text = fetch("Weapons/data/" + part)
@@ -407,7 +523,10 @@ def weapon_extras():
         kept = 0
         for name, w in table.items():
             internal = w.get("InternalName") if isinstance(w, dict) else None
-            if not is_game_id(internal):
+            if not isinstance(w, dict):
+                continue
+            internal = game_id_for(w.get("Name") or name, internal, claimed, "Weapons/" + part)
+            if not internal:
                 continue
             row = {"name": w.get("Name") or name}
             attacks = [a for a in (w.get("Attacks") or []) if isinstance(a, dict)] if isinstance(w.get("Attacks"), list) else []
@@ -428,6 +547,7 @@ def weapon_extras():
                 row["class"] = w["Class"]
             if len(row) > 1:
                 out[internal] = row
+                claimed[internal] = row["name"]
                 kept += 1
         sources.append({"table": "weapon-extras", "module": "Module:Weapons/data/" + part, "url": url, "readAt": now_ms,
                         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": kept})
@@ -632,10 +752,14 @@ def gear_table():
     now_ms = int(time.time() * 1000)
     url, text = fetch("Companions/data")
     table = (read_table(text, "return", "Module:Companions/data") or {}).get("Companions") or {}
-    companions = {}
+    companions, claimed = {}, {}
     for name, c in table.items():
         internal = c.get("InternalName") if isinstance(c, dict) else None
-        if not is_game_id(internal):
+        if not isinstance(c, dict):
+            continue
+        # (2026-12-19) The wiki files Wyrm Prime under Wyrm's id: checked against DE's export (game_id_for).
+        internal = game_id_for(c.get("Name") or name, internal, claimed, "Companions/data")
+        if not internal:
             continue
         row = {"name": c.get("Name") or name, "type": c.get("Type") or ""}
         pols = [POLARITY_CODES[x] for x in (c.get("Polarities") or []) if x in POLARITY_CODES]
@@ -653,6 +777,7 @@ def gear_table():
             if isinstance(c.get(src), (int, float)):
                 row[dst] = c[src]
         companions[internal] = row
+        claimed[internal] = row["name"]
     sources = [{"table": "gear", "module": "Module:Companions/data", "url": url, "readAt": now_ms,
                 "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": len(companions)}]
     time.sleep(1)
@@ -719,7 +844,7 @@ def weapon_melee():
     throw), slide (SlideAttack; absent on a few), slam and heavySlam (their attack rows, added up) with each one's
     radius (the row's falloff end), reach (MeleeRange), comboDur, windUp, followThrough, class. Pantheon turns these
     into multiples of the normal attack; DE's own numbers are used where the wiki has none."""
-    out, sources = {}, []
+    out, sources, claimed = {}, [], {}
     now_ms = int(time.time() * 1000)
 
     def total(a):
@@ -733,7 +858,10 @@ def weapon_melee():
         kept = 0
         for name, w in table.items():
             internal = w.get("InternalName") if isinstance(w, dict) else None
-            if not is_game_id(internal) or not isinstance(w.get("MeleeRange"), (int, float)):
+            if not isinstance(w, dict) or not isinstance(w.get("MeleeRange"), (int, float)):
+                continue
+            internal = game_id_for(w.get("Name") or name, internal, claimed, "Weapons/" + part)
+            if not internal:
                 continue
             attacks = [a for a in (w.get("Attacks") or []) if isinstance(a, dict)] if isinstance(w.get("Attacks"), list) else []
             normal = next((a for a in attacks if a.get("AttackName") == "Normal Attack"), attacks[0] if attacks else None)
@@ -754,6 +882,7 @@ def weapon_melee():
             if isinstance(w.get("Class"), str) and 0 < len(w["Class"]) <= 40:
                 row["class"] = w["Class"]
             out[internal] = row
+            claimed[internal] = row["name"]
             kept += 1
         sources.append({"table": "weapon-melee", "module": "Module:Weapons/data/" + part, "url": url, "readAt": now_ms,
                         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": kept})
@@ -766,7 +895,7 @@ def weapon_rates():
     Pantheon's damage a second against Damage/Calculation): chargeTime (seconds a charged shot must be held: the first
     "Charged Shot" attack, else the first attack that has one), ammoCost (rounds one shot or tick uses, when it is not 1), burst (count and the delay between
     its shots; kept for reference, Pantheon uses DE's own rate for bursts). Only weapons with one of these."""
-    out, sources = {}, []
+    out, sources, claimed = {}, [], {}
     now_ms = int(time.time() * 1000)
     for part in ("primary", "secondary", "archwing"):
         url, text = fetch("Weapons/data/" + part)
@@ -777,10 +906,13 @@ def weapon_rates():
         for name, w in table.items():
             internal = w.get("InternalName") if isinstance(w, dict) else None
             attacks = [a for a in (w.get("Attacks") or []) if isinstance(a, dict)] if isinstance(w, dict) and isinstance(w.get("Attacks"), list) else []
-            if not is_game_id(internal) or not attacks or isinstance(w.get("MeleeRange"), (int, float)):
+            if not isinstance(w, dict) or not attacks or isinstance(w.get("MeleeRange"), (int, float)):
                 continue
             if isinstance(name, str) and name.endswith(GROUND_SUFFIX):
                 continue   # (s54) an Arch-gun's entry for the ground has the same game id; its own entry is the one kept
+            internal = game_id_for(w.get("Name") or name, internal, claimed, "Weapons/" + part)
+            if not internal:
+                continue
             row = {"name": w.get("Name") or name}
             # (s54) The full charge, which the game's Arsenal lists as Charge Time: the attack named "Charged Shot"
             # when it has one (a Lanka 1 s; its partly charged shot's 0.33 s came first and was taken, as a Daikyu
@@ -799,6 +931,7 @@ def weapon_rates():
                                 "rate": first.get("FireRate")}
             if len(row) > 1:
                 out[internal] = row
+                claimed[internal] = row["name"]
                 kept += 1
         sources.append({"table": "weapon-rates", "module": "Module:Weapons/data/" + part, "url": url, "readAt": now_ms,
                         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "entries": kept})
@@ -847,7 +980,7 @@ def main_table(name, builder, minimum):
     sources = [s for s in old.get("sources", []) if s.get("table") != name] + new_sources
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"_licence": note, "readAt": old.get("readAt", now_ms), "sources": sources,
-                   "warnings": old.get("warnings", []) + WARNINGS}, f, ensure_ascii=False, indent=1)
+                   "warnings": list(dict.fromkeys(old.get("warnings", []) + WARNINGS))}, f, ensure_ascii=False, indent=1)
     print("%s: %d entries; %d warnings" % (name, count, len(WARNINGS)))
     for w in WARNINGS:
         print("  warning: " + w)
@@ -869,6 +1002,15 @@ def main_slots():
         json.dump({"_licence": note, "readAt": old.get("readAt", now_ms), "sources": sources,
                    "warnings": old.get("warnings", [])}, f, ensure_ascii=False, indent=1)
     print("weapon slots: %d weapons with a slot polarity" % len(slots))
+    # (2026-12-19) A weapon in DE's export with no row here gets no slot polarities and no class (the class decides which
+    # kind mods fit and which stances a melee weapon takes): said here, so a lagging wiki table is seen at the refresh.
+    de = de_game_ids()
+    if de:
+        kinds = ("LongGuns", "Pistols", "Melee", "SpaceGuns", "SpaceMelee", "SentinelWeapons")
+        missing = sorted("%s (%s)" % (n, de["cats"][i]) for i, n in de["ids"].items() if de["cats"].get(i) in kinds and i not in slots and "/Doppelganger" not in i)
+        print("weapons in DE's export with no row here: %d%s" % (len(missing), (": " + ", ".join(missing)) if missing else ""))
+    for w in WARNINGS:
+        print("  warning: " + w)
 
 
 def market_prices():
@@ -2206,7 +2348,7 @@ def main_weapons():
     sources = [s for s in old.get("sources", []) if s.get("table") != "weapon-attacks"] + new_sources
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"_licence": note, "readAt": old.get("readAt", now_ms), "sources": sources,
-                   "warnings": old.get("warnings", []) + WARNINGS}, f, ensure_ascii=False, indent=1)
+                   "warnings": list(dict.fromkeys(old.get("warnings", []) + WARNINGS))}, f, ensure_ascii=False, indent=1)
     print("weapon attacks: %d weapons with several attacks; %d warnings" % (len(attacks), len(WARNINGS)))
 
 

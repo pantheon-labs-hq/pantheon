@@ -172,21 +172,24 @@ function focusTreeScreen(school, opts) {
 // resources) that costs with the ways that must come first, a plan per school, and optionally count the plan in the
 // Warframe and Operator numbers. The working out is PantheonFocusPlan (app/js/engine/focus-plan.js; costs from the
 // WARFRAME Wiki, read 2026-12-18). Kept in this browser and by the helper (/api/benches, bench "focus").
-const FOCUS_PLAN_KEY = 'pantheon.focusPlans';
-const focusPlanState = (() => {
-  const s = { plans: {}, count: false, touched: false, asked: false };
+const FOCUS_PLAN_KEY = 'pantheon.focusPlans';   // (2026-12-19) one per account (PantheonAccountStorage), as the helper's bench is
+// The plans kept in this browser for the account chosen (read again when it changes).
+function focusPlanRead(s) {
+  s.plans = {}; s.count = false; s.touched = false; s.asked = false;
   try {
-    const kept = JSON.parse(localStorage.getItem(FOCUS_PLAN_KEY) || 'null');
+    const kept = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(FOCUS_PLAN_KEY)) || 'null');
     if (kept && typeof kept === 'object' && typeof PantheonFocusPlan !== 'undefined') { s.plans = PantheonFocusPlan.cleanPlans(kept.plans); s.count = kept.count === true; }
   } catch (e) { /* a fresh plan */ }
   return s;
-})();
+}
+const focusPlanState = focusPlanRead({});
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => focusPlanRead(focusPlanState));
 function focusPlanValue() { return { plans: focusPlanState.plans, count: !!focusPlanState.count }; }
 function focusPlanOf(school) { const p = focusPlanState.plans[school]; return { want: Object.assign({}, p && p.want), unbind: ((p && p.unbind) || []).slice() }; }
 // A short key that changes whenever a plan or the "count the plan" choice changes (for the pages' kept results).
 function focusPlanSig() { return focusPlanState.count ? JSON.stringify(focusPlanState.plans) : 'off'; }
 function focusPlanKeep() {
-  try { localStorage.setItem(FOCUS_PLAN_KEY, JSON.stringify(focusPlanValue())); } catch (e) { /* this visit only */ }
+  try { localStorage.setItem(PantheonAccountStorage.name(FOCUS_PLAN_KEY), JSON.stringify(focusPlanValue())); } catch (e) { /* this visit only */ }
   if (typeof benchKeep === 'function') benchKeep('focus', focusPlanValue());
 }
 function focusPlanSet(school, plan, redraw) {
@@ -206,7 +209,7 @@ function focusPlanFromHelper(redraw) {
     if (!k) { if (Object.keys(focusPlanState.plans).length) focusPlanKeep(); return; }
     if (focusPlanState.touched || typeof PantheonFocusPlan === 'undefined') return;
     focusPlanState.plans = PantheonFocusPlan.cleanPlans(k.plans); focusPlanState.count = k.count === true;
-    try { localStorage.setItem(FOCUS_PLAN_KEY, JSON.stringify(focusPlanValue())); } catch (e) { /* this visit only */ }
+    try { localStorage.setItem(PantheonAccountStorage.name(FOCUS_PLAN_KEY), JSON.stringify(focusPlanValue())); } catch (e) { /* this visit only */ }
     if (typeof redraw === 'function') redraw();
   });
 }

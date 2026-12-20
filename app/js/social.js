@@ -455,6 +455,7 @@ function socialWatchIncoming(on) {
 }
 async function socialCheckIncoming() {
   if (document.visibilityState !== 'visible') return;
+  if (typeof pantheonActiveNow === 'function' && !pantheonActiveNow()) return;   // (0.1.88) not while Pantheon is not in use
   let r;
   try { r = await api('/api/social/incoming'); } catch (e) { return; }
   if (!r || !r.link) return;

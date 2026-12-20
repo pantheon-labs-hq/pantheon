@@ -160,7 +160,7 @@ function Remove-Templates([string]$t) {
     }
     $t
 }
-function Get-Key([string]$s) { ($s.ToLowerInvariant() -replace '[^a-z0-9]', '') }
+function Get-Key([string]$s) { ($s.Normalize([Text.NormalizationForm]::FormD).ToLowerInvariant() -replace '[^a-z0-9]', '') }   # (as PantheonCodex.nameKey)
 
 # AlecaFrame items: name -> uniqueName, and "<item> <part>" -> part, so wares can be matched to ids.
 $byName = @{}; $bpOf = @{}
@@ -644,6 +644,9 @@ foreach ($f in $factionList) {
         $kept.Add($w)
     }
     $wares = @($kept.ToArray())
+    # (2026-12-19) Standing and credits are written one way, lowercase, whatever the page wrote ("Standing" at Bird 3,
+    # "Credits" at Roathe): the readers (purchases.js, goals.js, Ebisu) compare 'standing' and 'credits'.
+    foreach ($w in $wares) { if ([string]$w.currency -match '^\s*(standing|credits)\s*$') { $w.currency = $Matches[1].ToLowerInvariant() } }
     # The same ware sold for one currency or another (Hunhow's Sirius & Orion blueprints: 275 Emerald or
     # 275 Crimson Talent) is one ware with an "or" price, not two wares
     $kept = [System.Collections.Generic.List[object]]::new(); $firstOf = @{}

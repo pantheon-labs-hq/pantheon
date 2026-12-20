@@ -1,11 +1,48 @@
 // Mímir's search and item pages (plan 22, step 3; docs/planning/22-graphics-ui.md): the search box with its filter
-// tabs (All, Warframes & abilities, Weapons, Mods ...), results as pictures, and the picture header of an item's page
+// tabs (All, then the one kind tree's: Equipment, Mods, Arcanes ..., engine/kinds.js), results as pictures, and the picture header of an item's page
 // (a mod as its card, an arcane on its device, a relic with its refinement, an enemy with its faction's emblem).
 // The page itself (renderMimir, its sub-tabs) and the rest of an item's page (renderItemDetail) are in main.js.
 // What is being searched lives in mimirState, so the page can be drawn again without losing it.
 'use strict';
 
+// group: a top kind of the one kind tree (PantheonKinds), one of its subs, or "mod:<TAB>", a game mod tab.
 const mimirState = { query: '', group: 'all', open: null };   // open: the catalogue row whose page is shown
+// The top kind a filter belongs to ('all' for All).
+function mimirTopOf(group) {
+  if (!group || group === 'all') return 'all';
+  if (/^mod:/.test(group)) return 'mods';
+  const t = PantheonKinds.TREE.find(x => x.id === group || (x.subs || []).some(s => s.id === group));
+  return t ? t.id : 'all';
+}
+
+// (Index plan step 4, 2026-12-19) Every index entry opens the item page. The catalogue row for a game id (DE's
+// "/Lotus/StoreItems/" form too) or, with no id, a name; null before the game data is loaded or for a thing it lacks.
+function itemPageRow(id, name) {
+  const byId = typeof catalogueById !== 'undefined' && catalogueById ? catalogueById : null, s = String(id || '');
+  const row = byId && s ? byId.get(s) || byId.get(PantheonCodex.idOf(s)) : null;
+  if (row || !name || typeof catalogue === 'undefined' || !catalogue) return row || null;
+  const want = String(name).toLowerCase();
+  return catalogue.find(r => String(r.name).replace(/<[^>]+>\s*/g, '').toLowerCase() === want) || null;
+}
+// Opens a thing's item page in Mímir; a thing the game data lacks (or before it is loaded) is searched for by name.
+function openItemPage(id, name) {
+  const row = itemPageRow(id, name);
+  if (typeof goToOpenItem === 'function') goToOpenItem(row, row ? '' : String(name || ''));
+}
+// A game thing's picture and name as a button that opens its item page (Ganesha's, Seshat's and Lugh's rows, the
+// Foundry's and relics' cards). size: the picture's size ('s' by default); label: the name shown (else the row's).
+function itemPageName(id, label, size) {
+  // (With no id, the name finds the row, for its picture: Lachesis's drops are named only.)
+  if (!id && label) { const row = itemPageRow('', label); if (row) id = row.id; }
+  const name = String(label || (itemPageRow(id) || {}).name || '').replace(/<[^>]+>\s*/g, '');
+  return el('button', { class: 'item-link', type: 'button', title: 'Open ' + name + ' in Mímir', 'data-item-page': String(id || ''),
+    onclick: ev => { ev.stopPropagation(); openItemPage(id, name); } }, typeof itemPicture === 'function' && id ? itemPicture(id, size || 's', '') : null, el('span', {}, name));
+}
+// A small button that opens the item page, for a tile or card that does something else when clicked.
+function itemPageButton(id, name) {
+  return el('button', { class: 'btn btn-quiet btn-small item-page-btn', type: 'button', 'aria-label': 'Open ' + name + ' in Mímir', title: 'Its page in Mímir',
+    onclick: ev => { ev.stopPropagation(); openItemPage(id, name); } }, 'Page');
+}
 
 // A hit's name as listed: a relic says its refinement (the export lists each relic four times under one name).
 function mimirHitName(row) {
@@ -18,10 +55,33 @@ function mimirPictureId(row) {
   if (/^Enemy\b/.test(row.category || '')) return PantheonBlocks.factionEmblemId(PantheonDrops.enemyFaction(row.entry).display);
   return row.id;
 }
+// (Index plan step 6) A hit is the one codex card (blocks.js codexCard): picture, name, kind, the account's states.
 function mimirHit(row, onOpen) {
-  return el('button', { class: 'mm-hit', type: 'button', 'aria-description': row.id, 'aria-pressed': String(mimirState.open === row), onclick: () => onOpen(row) },
-    itemPicture(mimirPictureId(row), 'm', ''),
-    el('span', { class: 'mm-hit-text' }, el('span', { class: 'mm-hit-name' }, mimirHitName(row)), el('span', { class: 'mm-hit-kind' }, row.category)));
+  return codexCard({ id: row.id, picture: mimirPictureId(row), name: mimirHitName(row), kind: mimirKindText(row), states: mimirStatesOf(row),
+    pressed: mimirState.open === row, open: () => onOpen(row), tip: (PantheonKinds.of(row).note ? PantheonKinds.of(row).note + ' ' : '') + row.id });
+}
+// The states a hit shows: a blueprint says so (a state, not a kind); with an account loaded, the account's own
+// (owned, mastered, levelling ...) from the one index (indexStatesOf, main.js) when it is there.
+let mimirCatFailed = { at: 0, detail: null };   // the last failed read of the game data (Mimir's search)
+function mimirStatesOf(row) {
+  const out = typeof indexStatesOf === 'function' ? Object.assign({}, indexStatesOf(row.id)) : {};
+  if (PantheonKinds.isBlueprint(row)) out.blueprint = true;
+  // Vaulted (every source a vaulted relic), or vaulted and at Varzia now (Prime Resurgence, until her rotation ends),
+  // once the drop tables are read; before that the chip is left off.
+  if (typeof dropIndex !== 'undefined' && dropIndex) {
+    const v = PantheonDrops.vaultOf(dropIndex, row.matchName || row.name);
+    if (v.state === 'vaulted') out.vaulted = true;
+    else if (v.state === 'resurgence') out.resurgence = v.until || true;
+  }
+  return out;
+}
+
+// A hit's kind as listed: its leaf in the kind tree ("Primary", "Vehicles"); an enemy's faction.
+function mimirKindText(row) {
+  const K = PantheonKinds, k = K.of(row), leaf = k.sub ? K.subLabel(k.sub) : K.topLabel(k.top);
+  if (/^Enemy\b/.test((row && row.category) || '')) return row.category.replace(/^Enemy \((.*)\)$/, 'Enemy · $1');
+  // (2026-12-19) A kind the tree does not know yet says so: "Other (not sorted yet)", the note in the hover of the card.
+  return k.unsorted ? 'Other (not sorted yet)' : leaf;
 }
 
 // A rank slider under a card: draw(rank) makes the card for that rank.
@@ -68,24 +128,38 @@ function mimirSearchTab() {
   const input = el('input', { class: 'field', type: 'search', placeholder: 'Search items, mods, relics, enemies…', 'aria-label': 'Search game data' });
   input.value = S.query;
   const filters = el('div', { class: 'filter-tabs', role: 'group', 'aria-label': 'Kind of thing' });
+  const subFilters = el('div', { class: 'filter-tabs filter-subtabs', role: 'group', 'aria-label': 'Narrower kind' });
   const count = el('p', { class: 'dim', role: 'status' });
   const detail = el('div', {});
-  const results = el('div', { class: 'mm-results' });
+  const results = el('div', { class: 'mm-results ars-grid', role: 'list', 'aria-label': 'Found' });
   const clearSpot = clearSelectionSpot('mimir');
   let turn = 0;
   const open = row => {
     S.open = row;
     clearSpot.refresh();
     detail.replaceChildren(renderItemDetail(row));
-    for (const b of results.querySelectorAll('.mm-hit')) b.setAttribute('aria-pressed', String(b.title === row.id && b.querySelector('.mm-hit-name').textContent === mimirHitName(row)));
+    for (const c of results.querySelectorAll('.codex-card')) { if (c.dataset.item === row.id) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); }
     detail.scrollIntoView({ block: 'nearest' });
   };
   const drawFilters = counts => {
     filters.replaceChildren(...G.GROUPS.map(g => {
       const n = counts ? counts[g.id] : null;
-      const b = el('button', { class: 'filter-tab', type: 'button', 'aria-pressed': String(S.group === g.id), onclick: () => { S.group = g.id; run(); } }, g.label,
+      const b = el('button', { class: 'filter-tab', type: 'button', 'aria-pressed': String(mimirTopOf(S.group) === g.id), onclick: () => { S.group = g.id; run(); } }, g.label,
         n == null ? null : el('span', { class: 'subtab-count' }, n.toLocaleString()));
-      if (n === 0 && S.group !== g.id) b.disabled = true;
+      if (n === 0 && mimirTopOf(S.group) !== g.id) b.disabled = true;
+      return b;
+    }));
+    // (Index plan step 2) The picked kind's narrower kinds: Equipment's (Warframes, Primary ... Railjack), Resources'
+    // (Resources, Components, Ayatan, Misc), and the game's own mod tabs under Mods.
+    const top = mimirTopOf(S.group), K = PantheonKinds;
+    const subs = top === 'mods' ? K.MOD_TABS.filter(t => t !== 'DUPLICATES' && t !== 'INCOMPLETE').map(t => ({ id: 'mod:' + t, label: t === 'ALL' ? 'All mods' : K.modTabLabel(t) }))
+      : K.subsOf(top).length ? [{ id: top, label: 'All ' + K.topLabel(top).toLowerCase() }].concat(K.subsOf(top)) : [];
+    subFilters.hidden = !subs.length;
+    subFilters.replaceChildren(...subs.map(g => {
+      const n = counts ? counts[g.id === top ? top : g.id] : null, on = S.group === g.id || (g.id === 'mod:ALL' && S.group === 'mods');
+      const b = el('button', { class: 'filter-tab', type: 'button', 'aria-pressed': String(on), title: g.note || '', onclick: () => { S.group = g.id; run(); } }, g.label,
+        n == null ? null : el('span', { class: 'subtab-count' }, n.toLocaleString()));
+      if (n === 0 && !on) b.disabled = true;
       return b;
     }));
   };
@@ -98,10 +172,17 @@ function mimirSearchTab() {
       results.replaceChildren();
       return;
     }
+    // (2026-12-19, resilience) After a failed read of the game data a redraw does not ask again at once: for 15 s
+    // the results say it couldn't be read, with Try again.
+    const failed = msg => { count.textContent = ''; results.replaceChildren(panelState({ state: 'error', text: msg, detail: mimirCatFailed.detail, retry: () => { mimirCatFailed = { at: 0, detail: null }; run(); } })); };
+    if (!catalogue && mimirCatFailed.at && Date.now() - mimirCatFailed.at < 15000) { failed('The game data couldn\u2019t be read. Pantheon tries again shortly.'); return; }
     if (!catalogue) count.textContent = 'Loading game data…';
-    const cat = await loadCatalogue();
+    let cat = null;
+    try { cat = await loadCatalogue(); }
+    catch (e) { if (mine === turn) { mimirCatFailed = { at: Date.now(), detail: e }; failed('The game data couldn\u2019t be read. Pantheon tries again shortly.'); } return; }
     if (mine !== turn) return;   // a newer search has started
-    if (!cat) { count.textContent = 'The game data could not be read.'; return; }
+    if (!cat) { failed('There is no game data yet: it is read when the helper has it.'); return; }
+    mimirCatFailed = { at: 0, detail: null };
     const counts = G.groupCounts(cat, S.query), total = counts[S.group] || 0, hits = G.search(cat, S.query, 100, S.group);
     drawFilters(counts);
     count.textContent = !total ? 'Nothing found' + (S.group !== 'all' && counts.all ? ' here: ' + counts.all.toLocaleString() + ' under All.' : '.')
@@ -115,7 +196,7 @@ function mimirSearchTab() {
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { S.query = input.value; run(); }, 250); });
   if (S.open) detail.replaceChildren(renderItemDetail(S.open));
   run();
-  return [el('p', { class: 'dim' }, 'Pick a name to see where it drops and what it does.'), input, filters, el('div', { class: 'row-actions' }, count, clearSpot), detail, results];
+  return [el('p', { class: 'dim' }, 'Pick a name to see where it drops and what it does.'), input, filters, subFilters, el('div', { class: 'row-actions' }, count, clearSpot), detail, results];
 }
 
 // ---- The item page below its header (plan 22 step 3, the rest; s48) ----
@@ -152,7 +233,8 @@ function mimirRecipeParts(row) {
     mimirRecipesFor = catalogueBuild;
   }
   const out = [], id = PantheonGoals.plainId(row.id), name = x => (typeof ganeshaName === 'function' ? ganeshaName(x) : PantheonLabels.name(x));
-  const chip = (x, count) => el('span', { class: 'need-chip', role: 'listitem' }, itemPicture(x, 's', ''), name(x) + (count > 1 ? ' \u00d7' + Number(count).toLocaleString('en') : ''));
+  // (Index plan step 4) Each part opens its own item page.
+  const chip = (x, count) => el('span', { class: 'need-chip', role: 'listitem' }, itemPageName(x, name(x) + (count > 1 ? ' \u00d7' + Number(count).toLocaleString('en') : ''), 's'));
   const recipe = (mimirRecipes.byResult.get(id) || [])[0];
   if (recipe) {
     out.push(el('h3', {}, 'Built from'), el('div', { class: 'need-chips', role: 'list' }, chip(recipe.uniqueName, 1), ...(recipe.ingredients || []).map(g => chip(PantheonGoals.plainId(g.ItemType), g.ItemCount))),
@@ -161,6 +243,60 @@ function mimirRecipeParts(row) {
   const used = (mimirUsedIn.get(id) || []).map(r => PantheonGoals.plainId(r.resultType)).filter((x, i, all) => all.indexOf(x) === i);
   if (used.length) out.push(el('h3', {}, 'Used to build'), el('div', { class: 'need-chips', role: 'list' }, ...used.slice(0, 24).map(x => chip(x, 1)), used.length > 24 ? el('span', { class: 'dim' }, 'and ' + (used.length - 24) + ' more') : null));
   return out;
+}
+
+// ---- Your copy (index plan step 3, 2026-12-19) ----
+// The item page's section about the player's own copy: owned (how many), each copy's rank, Forma and mastery, the
+// saved builds that use it, and Set as a goal. What counts as owned and mastered is the engine's one rule
+// (PantheonProgress.copyOf, engine/progress.js). Saved builds are read once a page (the helper's three lists).
+let mimirBuildsRead = null;   // a promise of [{ kind, b, name, kindName }] (goToReadBuilds, main.js)
+let mimirCopyNote = '';       // what the last Set as a goal did, shown once
+function mimirYourCopy(rowIn) {
+  const row = rowIn && typeof rowIn === 'object' ? rowIn : { id: '', name: 'Unknown item' };
+  const box = el('section', { class: 'section mimir-copy', 'data-your-copy': '1' }, el('h3', {}, 'Your copy'));
+  if (typeof account === 'undefined' || !account) { box.append(el('p', { class: 'dim' }, 'Load your account in Muninn to see your copy here.')); return box; }
+  const P = typeof PantheonProgress !== 'undefined' ? PantheonProgress : null;
+  const c = P && P.copyOf ? P.copyOf(account, row.id, row) : null;
+  const facts = [];
+  if (c) {
+    facts.push(c.owned ? 'You have ' + (c.count > 1 ? c.count.toLocaleString('en') : 'it') + (c.count > 1 && c.copies.length ? ' copies' : '') + '.' : c.builtBefore ? 'Not owned now. You have had one (it has mastery from before).' : 'You don\'t have it.');
+    for (const x of c.copies) facts.push((x.custom ? '\u201c' + x.custom + '\u201d: ' : c.copies.length > 1 ? 'A copy: ' : '') + 'rank ' + x.rank + ' of ' + x.max + (x.forma ? ', ' + x.forma + ' Forma' : '') + (x.mastered ? ', mastered' : '') + '.');
+    if (c.masterable && !c.copies.length) facts.push(c.mastered ? 'Mastered.' : c.rank > 0 ? 'Levelled to rank ' + c.rank + ' before, not mastered.' : 'Not mastered yet.');
+  }
+  const states = c ? c.states || {} : {};
+  if (P && P.copyOf && typeof PantheonStates !== 'undefined') {
+    const ids = PantheonStates.ordered(Object.keys(states).filter(k => states[k]));
+    if (ids.length) box.append(el('div', { class: 'cx-chips mimir-copy-chips' }, ...ids.map(id => el('span', { class: 'cx-chip cx-tone-' + ((PantheonStates.info(id) || {}).tone || 'dim') }, PantheonStates.chipText(id, states[id])))));
+  }
+  box.append(...facts.map(f => el('p', {}, f)));
+  // The saved builds that use it (its own builds, or builds that carry it as a mod or arcane).
+  const builds = el('div', { class: 'mimir-copy-builds' }, el('p', { class: 'dim' }, 'Looking for your saved builds\u2026'));
+  box.append(builds);
+  if (!mimirBuildsRead && typeof goToReadBuilds === 'function') mimirBuildsRead = goToReadBuilds().finally(() => setTimeout(() => { mimirBuildsRead = null; }, 30000));
+  (mimirBuildsRead || Promise.resolve([])).then(list => {
+    const uses = mimirBuildsUsing(list, row.id);
+    builds.replaceChildren(uses.length ? el('p', {}, el('strong', {}, 'Saved builds that use it: '), ...uses.slice(0, 12).map((x, i) => el('span', {}, i ? ', ' : '',
+      el('button', { class: 'btn btn-quiet btn-small', type: 'button', onclick: () => { if (typeof goToOpenBuild === 'function') goToOpenBuild(x); } }, x.name)))) : el('p', { class: 'dim' }, 'No saved build uses it.'));
+  }, e => builds.replaceChildren(panelState({ state: 'error', text: 'Couldn\u2019t read your saved builds, so the ones that use it aren\u2019t shown.', detail: e,
+    retry: () => { mimirBuildsRead = null; const again = mimirYourCopy(row); box.replaceWith(again); } })));
+  // Set as a goal (Ganesha): any item can be one.
+  if (!c || !c.owned || c.masterable) {
+    const note = el('span', { class: 'dim', role: 'status' }, mimirCopyNote); mimirCopyNote = '';
+    box.append(el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
+      try {
+        await postJson('/api/goals/save', { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), item: PantheonGoals.plainId(row.id), count: 1 });
+        note.textContent = String(row.name).replace(/<[^>]+>\s*/g, '') + ' is now a goal in Ganesha.';
+        if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null;
+      } catch (e) { note.replaceChildren(typeof plainProblem === 'function' ? plainProblem('Couldn\'t save the goal.', e) : 'Couldn\'t save the goal.'); }
+    } }, 'Set as a goal'), note));
+  }
+  return box;
+}
+// The saved builds ([{ kind, b }]) that use a game id: built on it, or carrying it in a slot. Pure; tested.
+function mimirBuildsUsing(list, id) {
+  const plain = PantheonCodex.idOf(id), store = PantheonCodex.storeIdOf(plain);
+  if (!plain) return [];
+  return (list || []).filter(x => { const s = JSON.stringify(x && x.b || {}); return s.includes('"' + plain + '"') || s.includes('"' + store + '"'); });
 }
 
 // Plan 22 rule 2: Mimir's search back to its start: no item page open, nothing typed, every kind.

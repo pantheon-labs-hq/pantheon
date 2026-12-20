@@ -19,13 +19,24 @@
   const BASE_KEY = { health: 'health', shields: 'shield', armor: 'armor', energy: 'power' };
 
   function plain(s) { return String(s || '').replace(/<[^>]+>/g, '').trim(); }
-  // 'sentinel' or 'beast' ('' for anything else: Venari, a MOA, a Hound). Later the same day: the same maths serves
+  // (2026-12-19) What a mod says it goes on, as one word: DE writes the three Archwing augments' compatName with a
+  // space in front (" Odonata", " Elytron", " Itzal"), which matched nothing.
+  function compatOf(mod) { return String((mod && mod.compatName) || '').trim(); }
+  // (2026-12-19) Venari and Venari Prime, Khora's kavat. DE files her under SpecialItems in ExportSentinels
+  // (/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit, .../KhoraPrimeKavatPowerSuit); in the game she takes companion
+  // mods, Kavat mods, and Claws mods and a posture on her claws. The marker: `venari: true` on any record, or DE's
+  // own record (SpecialItems under /Powersuits/Khora/Kavat/).
+  function isVenari(c) {
+    return !!c && (c.venari === true || (c.productCategory === 'SpecialItems' && /^\/Lotus\/Powersuits\/Khora\/Kavat\//.test(String(c.uniqueName || ''))));
+  }
+  // 'sentinel' or 'beast' ('' for anything else: a K-Drive, a weapon). (2026-12-19: Venari is a beast.) Later the same day: the same maths serves
   // an Archwing ('archwing': DE's SpaceSuits, 5 of them) and a Necramech ('necramech': MechSuits, 2), whose mods DE
   // files under "Archwing" (12 mods) and "Necramech" (28) and words the same way ("+100% Health", "+100% Shield
   // Capacity", "+100% Armor", "+100% Energy Max", "+30% Ability Strength"...). A K-Drive has no entry in the export
   // and its 23 mods change speed and tricks, not these numbers: it has none here.
   function kindOf(c) {
     const p = c && c.productCategory;
+    if (isVenari(c)) return 'beast';
     // (s52, later: a MOA or a Hound, made here from the wiki's list of models: robots(). Both are filed as MoaPets.)
     if (p === 'MoaPets') return c.robot === 'hound' ? 'hound' : 'moa';
     return p === 'Sentinels' ? 'sentinel' : p === 'KubrowPets' ? 'beast' : p === 'SpaceSuits' ? 'archwing' : p === 'MechSuits' ? 'necramech' : '';
@@ -54,7 +65,8 @@
   // The words a mod's compatName may hold for this companion.
   function compats(c) {
     const kind = kindOf(c), name = String((c && c.name) || '').replace(/^<ARCHWING> /, '');
-    if (kind === 'archwing') return ['Archwing', name];
+    // (2026-12-19) An Archwing takes its plain cousin's augment too (Odonata Prime takes Odonata's Energy Field).
+    if (kind === 'archwing') { const cousin = name.replace(/ Prime$/, ''); return cousin !== name ? ['Archwing', name, cousin] : ['Archwing', name]; }
     if (kind === 'necramech') return ['Necramech', name];
     if (kind === 'moa') return ['COMPANION', 'ROBOTIC', 'Moa', name];
     if (kind === 'hound') return ['COMPANION', 'ROBOTIC', 'Hound', name];
@@ -67,14 +79,27 @@
       // (Claws mods are not here: they go on the beast's own weapon, a separate item in the game. Seen on the
       // owner's loadouts, 2026-11-27, read only: a beast's loadout holds a second item, "...PetWeapon".)
       out.push('BEAST');
-      if (/ Kubrow$/.test(name) || name === 'Helminth Charger') out.push('Kubrow');
-      if (/ Kavat$/.test(name)) out.push('Kavat');
+      // (2026-12-19) DE files a Predasite's own precepts as type KUBROW and a Vulpaphyla's as KAVAT, and in the game a
+      // Predasite takes the Kubrow mods (Mecha Recharge) and a Vulpaphyla the Kavat mods (the Tek set); their kind's
+      // own precept carries a compatName of its own: PREDASITE (Volatile Parasite), VULPAPHYLA (Martyr Symbiosis).
+      if (/ Predasite$/.test(name)) out.push('PREDASITE');
+      if (/ Vulpaphyla$/.test(name)) out.push('VULPAPHYLA');
+      if (beastKind(c) === 'kubrow') out.push('Kubrow');
+      if (beastKind(c) === 'kavat') out.push('Kavat');
     }
     return out;
   }
+  // Which beast mods a beast takes: 'kubrow' (Kubrows, the Helminth Charger, Predasites), 'kavat' (Kavats,
+  // Vulpaphylas, Venari) or ''.
+  function beastKind(c) {
+    const name = String((c && c.name) || '').trim();
+    if (isVenari(c) || / (Kavat|Vulpaphyla)$/.test(name)) return 'kavat';
+    if (/ (Kubrow|Predasite)$/.test(name) || name === 'Helminth Charger') return 'kubrow';
+    return '';
+  }
   function modFits(mod, c) {
-    if (!mod || !mod.compatName || !Array.isArray(mod.levelStats) || !mod.levelStats.length || !kindOf(c)) return false;
-    return compats(c).indexOf(mod.compatName) >= 0;
+    if (!mod || !compatOf(mod) || !Array.isArray(mod.levelStats) || !mod.levelStats.length || !kindOf(c)) return false;
+    return compats(c).indexOf(compatOf(mod)) >= 0;
   }
   // What one mod's lines at a rank give. { percent: { health, shields, armor } (0.25 = +25%), link: { ... } (a share
   // of the Warframe's figure), regen (health a second), overguard (the most it can hold), other: [lines not read] }.
@@ -189,7 +214,12 @@
     const total = (kindOf(c) === 'necramech' ? 40 : 30) * 2;
     const list = (mods || []).filter(s => s && s.mod).map(s => ({ size: Math.abs(Number(s.mod.baseDrain) || 0) + Math.max(0, Number(s.rank) || 0), pol: s.mod.polarity || '' })).sort((a, b) => b.size - a.size);
     if (!Array.isArray(polarities)) return { known: false, total, used: list.reduce((n, m) => n + m.size, 0), remaining: null, fits: null, matched: 0, mismatched: 0 };
-    const n = slotsOf(c), free = polarities.slice(0, n).filter(p => p && p !== 'AP_UNIVERSAL');
+    const r = bestFit(list, slotsOf(c), polarities);
+    return { known: true, total, used: r.used, remaining: total - r.used, fits: r.used <= total, matched: r.matched, mismatched: r.mismatched };
+  }
+  // list: [{ size, pol }] dearest first; n slots carrying `polarities` (which, not where). -> { used, matched, mismatched }.
+  function bestFit(list, n, polarities) {
+    const free = polarities.slice(0, n).filter(p => p && p !== 'AP_UNIVERSAL');
     let plain = n - free.length, used = 0, matched = 0, mismatched = 0;
     const rest = [];
     for (const m of list) {
@@ -201,7 +231,53 @@
       else if (!m.pol || m.pol === 'AP_UNIVERSAL') { used += m.size; free.pop(); }
       else { free.pop(); used += Math.round(m.size * 1.25); mismatched++; }
     }
-    return { known: true, total, used, remaining: total - used, fits: used <= total, matched, mismatched };
+    return { used, matched, mismatched };
+  }
+  // (2026-12-19) Capacity with the slots' own polarities known slot by slot (Forma from an Overframe build, a saved build
+  // or the account): mods: the slots in order (null for an empty one); held: each slot's polarity ('' = none set here);
+  // own: the item's own polarities from the wiki (which, not where), or null. A mod in a slot with a polarity is costed
+  // there (halved on a match, a quarter more on a clash); the slots with none set share the item's own polarities by
+  // best fit, less one of each polarity already held (a Forma may sit where an own polarity was: ASSUMED so).
+  // Returns fitCapacity's shape plus held (how many slots carry a polarity set here).
+  function fitSlots(c, mods, held, own) {
+    const total = (kindOf(c) === 'necramech' ? 40 : 30) * 2, n = slotsOf(c), pols = Array.isArray(held) ? held : [];
+    const size = s => Math.abs(Number(s.mod.baseDrain) || 0) + Math.max(0, Number(s.rank) || 0);
+    let used = 0, matched = 0, mismatched = 0, heldCount = 0, open = 0;
+    const rest = [], left = (Array.isArray(own) ? own : []).filter(p => p && p !== 'AP_UNIVERSAL');
+    for (let i = 0; i < n; i++) {
+      const p = pols[i] && pols[i] !== 'AP_UNIVERSAL' ? String(pols[i]) : '';
+      if (p) { heldCount++; const k = left.indexOf(p); if (k >= 0) left.splice(k, 1); } else open++;
+    }
+    for (let i = 0; i < n; i++) {
+      const s = (mods || [])[i], p = pols[i] && pols[i] !== 'AP_UNIVERSAL' ? String(pols[i]) : '';
+      if (!s || !s.mod) continue;
+      const m = { size: size(s), pol: s.mod.polarity || '' };
+      if (!p) { rest.push(m); continue; }
+      const mp = m.pol && m.pol !== 'AP_UNIVERSAL' ? m.pol : '';
+      if (!mp) used += m.size;
+      else if (mp === p || (p === 'AP_ANY' && mp !== 'AP_UMBRA') || (mp === 'AP_ANY' && p !== 'AP_UMBRA')) { used += Math.ceil(m.size / 2); matched++; }
+      else { used += Math.round(m.size * 1.25); mismatched++; }
+    }
+    const r = bestFit(rest.sort((a, b) => b.size - a.size), open, Array.isArray(own) ? left : []);
+    used += r.used; matched += r.matched; mismatched += r.mismatched;
+    return { known: true, total, used, remaining: total - used, fits: used <= total, matched, mismatched, held: heldCount };
+  }
+  // (2026-12-19) The account's Forma on a companion, Archwing or Necramech ({ Slot, Value } as account.js keeps them) as
+  // the bench's slots: the file counts the mod slots in reverse (its slot 0 is the last one), as on a weapon; a slot set
+  // back to no polarity (AP_UNIVERSAL) is ''. Returns one polarity a slot ('' where none is set).
+  function slotsFromAccount(c, list) {
+    const n = slotsOf(c), out = new Array(n).fill('');
+    for (const e of list || []) {
+      const k = Number(e && e.Slot), v = e && e.Value;
+      if (Number.isInteger(k) && k >= 0 && k < n && typeof v === 'string' && /^AP_[A-Z]+$/.test(v)) out[n - 1 - k] = v === 'AP_UNIVERSAL' ? '' : v;
+    }
+    return out;
+  }
+  // (2026-12-19) A build's slot polarities as the bench holds them, n of them: a saved gear build keeps an array, a
+  // build from an Overframe link { mods: [...] }. Anything that is not a polarity is ''.
+  function heldPolarities(given, n) {
+    const list = Array.isArray(given) ? given : given && Array.isArray(given.mods) ? given.mods : [];
+    return Array.from({ length: n }, (_, i) => { const p = list[i]; return typeof p === 'string' && /^AP_[A-Z]+$/.test(p) && p !== 'AP_UNIVERSAL' ? p : ''; });
   }
   // A beast's own attacks (its claws before any Claws mod), from the wiki's list: per attack the damage by type, the
   // total, and the average hit with critical hits counted (total x (1 + chance x (multiplier - 1))).
@@ -229,9 +305,10 @@
       claws: { of: c && c.uniqueName ? c.uniqueName : '', compats: clawsCompats(c) } };
   }
   function clawsCompats(c) {
-    const name = String((c && c.name) || ''), out = ['Claws'];
-    if (/ Kavat$/.test(name)) out.push('Kavat Claws');
-    if (/ Kubrow$/.test(name) || name === 'Helminth Charger') out.push('Kubrow Claws');
+    const name = String((c && c.name) || '').trim(), out = ['Claws'];
+    // (2026-12-19) A Vulpaphyla's and Venari's claws take Swipe, a Predasite's Mecha Overdrive, as their kind's do.
+    if (beastKind(c) === 'kavat') out.push('Kavat Claws');
+    if (beastKind(c) === 'kubrow') out.push('Kubrow Claws');
     if (name === 'Helminth Charger') out.push('Helminth Claws');
     return out;
   }
@@ -239,7 +316,7 @@
   // rank. These are a companion's abilities; Pantheon shows what they say and does not turn them into numbers.
   function precepts(c, mods) {
     const own = compats(c).filter(x => ['COMPANION', 'ROBOTIC', 'BEAST', 'Sentinel', 'Kubrow', 'Kavat', 'Archwing', 'Necramech'].indexOf(x) < 0);
-    return (mods || []).filter(m => m && own.indexOf(m.compatName) >= 0 && Array.isArray(m.levelStats) && m.levelStats.length)
+    return (mods || []).filter(m => m && own.indexOf(compatOf(m)) >= 0 && Array.isArray(m.levelStats) && m.levelStats.length)
       .map(m => ({ id: m.uniqueName, name: m.name, top: m.levelStats.length - 1, lines: ((m.levelStats[m.levelStats.length - 1] || {}).stats || []).map(plain).filter(Boolean) }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -263,7 +340,96 @@
   }
   function weaponsFor(c, weapons) { return (weapons || []).filter(w => weaponFits(c, w)).sort((a, b) => String(a.name).localeCompare(String(b.name))); }
 
-  const api = { slotsOf, vehicle, SLOTS, STATS, LABEL, OUTSIDE_MODS, kindOf, compats, modFits, modGives, evaluate, robots, moaStats, houndStats, fitCapacity, attacksOf, clawsRecord, precepts, weaponFits, weaponsFor };
+  // ---- (2026-12-19) Your own MOAs and Hounds, Venari, and the precepts DE's export leaves out ----
+  // The account files a MOA or a Hound under a generic type (MoaPets/MoaPetPowerSuit, ZanukaPets/ZanukaPetA/B/C
+  // PowerSuit) with its parts in ModularParts; the bench lists the models by head part (robots()). account.js keeps the
+  // head's path as the item's picture. item: an account arsenal entry ({ type, picture }). -> the id the bench knows it by.
+  const MODULAR_ROBOT = /\/(MoaPets\/MoaPetPowerSuit|ZanukaPets\/ZanukaPet[A-Z]?PowerSuit)$/;
+  const ROBOT_HEAD = /\/(MoaPetParts\/MoaPetHead|ZanukaPetParts\/ZanukaPetPartHead)[A-Za-z]*$/;
+  function benchId(item) {
+    const type = String((item && item.type) || ''), pic = String((item && item.picture) || '');
+    return MODULAR_ROBOT.test(type) && ROBOT_HEAD.test(pic) ? pic : type;
+  }
+  // A MOA's or Hound's built parts by DE's names (account.js: its parts by name, "Alcrom Core", "Atheca Gyro", "Adlet
+  // Core", "Zubb Bracket"...) as the bench's two choices: { core, gyro } (a Hound's bracket goes in gyro, as the bench
+  // keeps it), each '' when the wiki's table (gear.json) has no such part. c: the bench's record (its kind says which).
+  function partsFrom(gear, c, names) {
+    const k = kindOf(c), out = { core: '', gyro: '' };
+    const t = k === 'moa' ? gear && gear.moa : k === 'hound' ? gear && gear.hound : null;
+    if (!t) return out;
+    for (const raw of names || []) {
+      const m = /^(\S+) (Core|Gyro|Bracket)$/.exec(String(raw || '').trim());
+      if (!m) continue;
+      if (m[2] === 'Core' && t.cores && t.cores[m[1]]) out.core = m[1];
+      else if (k === 'moa' && m[2] === 'Gyro' && t.gyros && t.gyros[m[1]]) out.gyro = m[1];
+      else if (k === 'hound' && m[2] === 'Bracket' && t.brackets && t.brackets[m[1]]) out.gyro = m[1];
+    }
+    return out;
+  }
+  // Venari's claws: her first attack from the WARFRAME Wiki's companion table (app/data/wiki/gear.json, Module:
+  // Companions/data, https://wiki.warframe.com/index.php?title=Module:Companions/data&action=raw, read 2026-11-30, [S]).
+  // DE's export has no entry for her claws; the account names them /Lotus/Types/Friendly/Pets/BeastWeapons/
+  // VenariPetWeapon (VenariPrimePetWeapon for the Prime).
+  const VENARI_CLAWS = {
+    source: { url: 'https://wiki.warframe.com/index.php?title=Module:Companions/data&action=raw', read: '2026-11-30', tag: '[S]' },
+    'Venari': { weapon: '/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPetWeapon', attack: { name: 'Venari Claws', damage: { Slash: 40 }, critChance: 0.2, critMultiplier: 2, statusChance: 0.2 } },
+    'Venari Prime': { weapon: '/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPrimePetWeapon', attack: { name: 'Venari Prime Claws', damage: { Slash: 55 }, critChance: 0.2, critMultiplier: 2, statusChance: 0.2 } }
+  };
+  // Her claws as clawsRecord makes a beast's: a melee record named "<her name> claws", id "<her id>#claws", with
+  // claws.compats (Claws, Kavat Claws) and petWeapon (the account's type for them). slots: the damage types in the
+  // game's order (PantheonDamage.SLOTS). null for anything that is not Venari.
+  function venariClaws(c, slots) {
+    if (!isVenari(c)) return null;
+    const name = String(c.name || '').trim() || (/Prime/.test(String(c.uniqueName || '')) ? 'Venari Prime' : 'Venari');
+    const row = VENARI_CLAWS[/Prime$/.test(name) ? 'Venari Prime' : 'Venari'];
+    const who = Object.assign({}, c, { name, uniqueName: c.uniqueName || (/Prime$/.test(name) ? '/Lotus/Powersuits/Khora/Kavat/KhoraPrimeKavatPowerSuit' : '/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit') });
+    const rec = clawsRecord({ companions: { [who.uniqueName]: { attacks: [row.attack] } } }, who, slots);
+    return rec ? Object.assign(rec, { petWeapon: row.weapon, venari: true }) : null;
+  }
+  // Three Sentinel precepts the game still keeps on older configs and DE's export leaves out (their paths came in
+  // named by path). Each from its WARFRAME Wiki page, read 2026-12-19, [S] (the page's table, not seen in the game):
+  //   Warrior https://wiki.warframe.com/w/Warrior: Wyrm; Penjaga, drain 0, rank 5, +17.5m to +30m range; archived,
+  //     replaced by Assault Mode in Update 24.0.
+  //   Striker https://wiki.warframe.com/w/Striker: Carrier; Penjaga, drain 0, rank 5, +5.8m to +10m range; archived the same.
+  //   Scan Aquatic Lifeforms https://wiki.warframe.com/w/Scan_Aquatic_Lifeforms: Oxylus; Penjaga, drain 0, rank 3;
+  //     hotspots within 25m to 100m, Luminous Dye on fish within 10m to 40m.
+  const PRECEPT_SOURCE = page => ({ url: 'https://wiki.warframe.com/w/' + page, read: '2026-12-19', tag: '[S]' });
+  const precept = (path, name, compat, lines, page) => ({ uniqueName: '/Lotus/Types/Sentinels/SentinelPrecepts/' + path, name, polarity: 'AP_PRECEPT', rarity: 'COMMON', codexSecret: false, baseDrain: 0,
+    fusionLimit: lines.length - 1, compatName: compat, type: 'SENTINEL', addedByPantheon: true, source: PRECEPT_SOURCE(page), levelStats: lines.map(l => ({ stats: [l] })) });
+  const MISSING_PRECEPTS = [
+    precept('Warrior', 'Warrior', 'Wyrm', [17.5, 20, 22.5, 25, 27.5, 30].map(r => 'Wyrm attacks enemies within +' + r + 'm.'), 'Warrior'),
+    precept('BoomStick', 'Striker', 'Carrier', [5.8, 6.6, 7.5, 8.3, 9.1, 10].map(r => 'Carrier attacks the first visible enemy within +' + r + 'm.'), 'Striker'),
+    precept('LocateCreatures', 'Scan Aquatic Lifeforms', 'Oxylus', [[25, 10], [50, 20], [75, 30], [100, 40]].map(([a, b]) => 'Reveals hotspots within ' + a + 'm and applies Luminous Dye to fish within ' + b + 'm.'), 'Scan_Aquatic_Lifeforms')
+  ];
+  const MISSING_BY_ID = new Map(MISSING_PRECEPTS.map(m => [m.uniqueName, m]));
+  // The list with the missing precepts added (each only when the list does not have it); one of them by id.
+  function withMissingPrecepts(list) { const have = new Set((list || []).map(m => m && m.uniqueName)); return (list || []).concat(MISSING_PRECEPTS.filter(m => !have.has(m.uniqueName))); }
+  function missingPrecept(id) { return MISSING_BY_ID.get(String(id || '')) || null; }
+
+  // (2026-12-19) A companion's weapon build saved again from the Companion tab, which edits only its name and its eight
+  // mods: the saved build's other fields (notes, riven, slot polarities, valence, Exilus, arcane, Incarnon choices,
+  // conditions, the target) are kept, where the save wiped them. old: the build as saved (the same id), or null;
+  // fresh: { id, name, weapon, mods } and the fresh fields for a build not saved before. A riven the old build had
+  // (a riven type in a slot: the bench does not show it) stays in its slot when that slot is empty now, else in the
+  // first empty one, and goes only when the eight are full. Another weapon than the old build's: fresh as it is.
+  function keepWeaponBuild(old, fresh) {
+    if (!old || typeof old !== 'object' || !fresh || old.weapon !== fresh.weapon) return fresh;
+    const out = Object.assign({}, old, { id: fresh.id, name: fresh.name, weapon: fresh.weapon });
+    const mods = (fresh.mods || []).slice(0, 8);
+    while (mods.length < 8) mods.push(null);
+    const isRiven = s => !!s && /\/Randomized\//.test(String(s.id || ''));
+    const at = (old.mods || []).findIndex(isRiven);
+    if (at >= 0 && !mods.some(isRiven)) {
+      const k = !mods[at] ? at : mods.findIndex(s => !s);
+      if (k >= 0) mods[k] = old.mods[at]; else out.riven = null;
+    }
+    out.mods = mods;
+    delete out.savedAt;
+    return out;
+  }
+
+  const api = { keepWeaponBuild, slotsOf, vehicle, SLOTS, STATS, LABEL, OUTSIDE_MODS, kindOf, compats, modFits, modGives, evaluate, robots, moaStats, houndStats, fitCapacity, fitSlots, slotsFromAccount, heldPolarities, attacksOf, clawsRecord, precepts, weaponFits, weaponsFor,
+    compatOf, isVenari, beastKind, benchId, partsFrom, VENARI_CLAWS, venariClaws, MISSING_PRECEPTS, withMissingPrecepts, missingPrecept };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonCompanion = api;
 })(typeof window !== 'undefined' ? window : globalThis);

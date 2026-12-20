@@ -1,0 +1,622 @@
+{
+  "about": "Names for game things that DE's Public Export gives no name, does not list, or that are known by more than one; also the log's codes for a few enemies. Read by engine/codex.js (PantheonCodex) on the page and in the helper. names[0] is the name shown; the rest are other names that find it. category (and about): a thing DE's export does not list, added to the catalogue as a row of that category. enemy: a code from the game's log, named for the enemy reader. wiki: the wiki files the thing under another id; tools/data/update_wiki_tables.py puts its row under this one. Each entry has its public source.",
+  "_licence": "Entries whose source is the wiki: WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0. The others name their own public source.",
+  "aliases": {
+    "/Lotus/Upgrades/CosmeticEnhancers/Antiques/StatusChanceOnUltimateHit": {
+      "names": [
+        "Zid-An Asheir"
+      ],
+      "source": "The wiki's arcane data (InternalName to name), the Tektolyst Artifacts' arcanes"
+    },
+    "/Lotus/Upgrades/CosmeticEnhancers/Antiques/AmmoEfficencyDuringUltimate": {
+      "names": [
+        "Zid-An Haras"
+      ],
+      "source": "The wiki's arcane data (InternalName to name), the Tektolyst Artifacts' arcanes"
+    },
+    "/Lotus/Upgrades/CosmeticEnhancers/Antiques/VoidSlingsOverguardStrip": {
+      "names": [
+        "Zid-An Osbok"
+      ],
+      "source": "The wiki's arcane data (InternalName to name), the Tektolyst Artifacts' arcanes"
+    },
+    "/Lotus/Upgrades/CosmeticEnhancers/Antiques/UltimateInvisibilty": {
+      "names": [
+        "Zid-An Sek-Eel"
+      ],
+      "source": "The wiki's arcane data (InternalName to name), the Tektolyst Artifacts' arcanes"
+    },
+    "/Lotus/Upgrades/CosmeticEnhancers/Antiques/HeatStatusProcOnUltimateKill": {
+      "names": [
+        "Zid-An Uskos"
+      ],
+      "source": "The wiki's arcane data (InternalName to name), the Tektolyst Artifacts' arcanes"
+    },
+    "/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon": {
+      "names": [
+        "Vinquibus (melee)"
+      ],
+      "wiki": true,
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one); the wiki files it under the rifle half's id (TnBayonetRifleWeapon), so the wiki tool puts its row under this one"
+    },
+    "/Lotus/Powersuits/Yareli/BoardSuit": {
+      "names": [
+        "Merulina"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Powersuits/Temple/ExaltedGuitar": {
+      "names": [
+        "Lizzie"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Powersuits/Wraith/SevagothShadowPrime": {
+      "names": [
+        "Sevagoth Prime's Shadow"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Powersuits/Wraith/Reaper": {
+      "names": [
+        "Sevagoth's Shadow"
+      ],
+      "source": "The wiki (Module:Weapons/data/companion and Sevagoth's page, InternalName), read 2026-12-19; DE's export leaves it out"
+    },
+    "/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon": {
+      "names": [
+        "Stena-Zix"
+      ],
+      "source": "The wiki (Module:Weapons/data/companion and Sevagoth's page, InternalName), read 2026-12-19; DE's export leaves it out"
+    },
+    "/Lotus/Types/Vehicles/Motorcycle/MotorcyclePowerSuit": {
+      "names": [
+        "Atomicycle"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/Hammer/DaxDuviriHammer/DaxDuviriHammerPlayerWeapon": {
+      "names": [
+        "Sampotes (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/Swords/DaxDuviriKatana/DaxDuviriKatanaPlayerWeapon": {
+      "names": [
+        "Syam (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/SwordsAndBoards/DaxDuviriMaceShieldPlayerWeapon": {
+      "names": [
+        "Argo & Vel (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/Polearms/DaxDuviriPolearm/DaxDuviriPolearmSpearPlayerWeapon": {
+      "names": [
+        "Edun (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/Swords/DaxDuviriTwoHandedKatana/DaxDuviriTwoHandedKatanaPlayerWeapon": {
+      "names": [
+        "Azothane (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Types/Friendly/PlayerControllable/Weapons/DuviriDualSwords": {
+      "names": [
+        "Sun & Moon (Drifter)"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Upgrades/Mods/Warframe/AvatarPowerToHealthOnDeathMod": {
+      "names": [
+        "Quick Thinking"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Weapons/Tenno/Melee/MeleeTrees/StaffCmbOneMeleeTree": {
+      "names": [
+        "Clashing Forest"
+      ],
+      "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/AdarzaPetWeapon": {
+      "names": [
+        "Claws (Adarza Kavat)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/SmeetaPetWeapon": {
+      "names": [
+        "Claws (Smeeta Kavat)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/VascaPetWeapon": {
+      "names": [
+        "Claws (Vasca Kavat)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/ChesaPetWeapon": {
+      "names": [
+        "Claws (Chesa Kubrow)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/HurasPetWeapon": {
+      "names": [
+        "Claws (Huras Kubrow)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/RaksaPetWeapon": {
+      "names": [
+        "Claws (Raksa Kubrow)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/SahasaPetWeapon": {
+      "names": [
+        "Claws (Sahasa Kubrow)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/SunikaPetWeapon": {
+      "names": [
+        "Claws (Sunika Kubrow)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/HelminthPetWeapon": {
+      "names": [
+        "Claws (Helminth Charger)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/CrescentVulpaphylaPetWeapon": {
+      "names": [
+        "Claws (Crescent Vulpaphyla)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/PanzerVulpaphylaPetWeapon": {
+      "names": [
+        "Claws (Panzer Vulpaphyla)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/SlyVulpaphylaPetWeapon": {
+      "names": [
+        "Claws (Sly Vulpaphyla)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/MedjayPredasitePetWeapon": {
+      "names": [
+        "Claws (Medjay Predasite)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/PharaohPredasitePetWeapon": {
+      "names": [
+        "Claws (Pharaoh Predasite)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/VizierPredasitePetWeapon": {
+      "names": [
+        "Claws (Vizier Predasite)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPetWeapon": {
+      "names": [
+        "Claws (Venari)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPrimePetWeapon": {
+      "names": [
+        "Claws (Venari Prime)"
+      ],
+      "source": "The game's own name for a beast's claws, with the beast in brackets where several share one (DE's export leaves the weapon out)"
+    },
+    "/Lotus/Upgrades/Stickers/AllowNecramechSummonSticker": {
+      "names": [
+        "Vintage Tech"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): summon a Necramech.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/StickerEnemySmg": {
+      "names": [
+        "Doktor's Orders"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): an EFV-8 Mars as your secondary weapon.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/RemoveStatusesOnHeavyAttackSticker": {
+      "names": [
+        "Reverse-O"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): a heavy attack hit moves your status effects onto enemies near you.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/CreateChasingAntiMatterDropSticker": {
+      "names": [
+        "It Sees You"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): an Anti-Matter Drop chases you; a Pix Chip on success.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/NPCReviveSticker": {
+      "names": [
+        "Panic Call"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Minerva or Velimir revive you.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/FreezePlayerOverTimeSticker": {
+      "names": [
+        "Optimism"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Cold builds up on you until you freeze; a Pix Chip on success.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/EjectButtonSticker": {
+      "names": [
+        "Slippery Customer"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): the first time you are downed you are moved to safety and revived.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/StickerSporePrimer": {
+      "names": [
+        "Catscratch Fever"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Saryn's Spores on an enemy near you every so often.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/ElementalAmmoChanceOnEximusKillSticker": {
+      "names": [
+        "Super Scavenger"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Eximus kills may drop an Elemental Ammo Pack.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/StickerEnemyMelee": {
+      "names": [
+        "Only Knives"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Dual Viciss as your melee weapon.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/DropSpecialItemChanceOnWeakpointKillSticker": {
+      "names": [
+        "Argon Combo #2"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): weak-point kills drop more orbs, ammo and pickups.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/WeaponColdDamageSticker": {
+      "names": [
+        "XL Frosty"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): Cold damage on primary and secondary weapons.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/ToxinProcOnDamageSticker": {
+      "names": [
+        "Old Pizza"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): a chance of Toxin on you when hit; a Pix Chip on success.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/AllowThermianRpgSummonSticker": {
+      "names": [
+        "Wakeup Call"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): a Thermian RPG on the Gear Wheel.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/DropHealingBurgerChanceSticker": {
+      "names": [
+        "Burgerfest"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): enemies may drop Argon Burger Boxes that heal.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/NullStarOnWeakpointKillSticker": {
+      "names": [
+        "Spinnin' Around"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): weak-point kills give Null Stars.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/DeathPreventionOnKillsSticker": {
+      "names": [
+        "Hi-Score"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): points for kills buy bonus revives.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/StickerEnemyShotgun": {
+      "names": [
+        "Resolutions"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): a Purgator 1 as your primary weapon.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/CreateShieldOnHeavySlamSticker": {
+      "names": [
+        "Crushing Chills"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): heavy slams make Snow Globes.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/DropEfervonGrenadeChanceSticker": {
+      "names": [
+        "Fly, Fly!"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): enemies may drop grenades that clear Hell-Scrubbers.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/ToxinGasResistanceOnHealthOrbSticker": {
+      "names": [
+        "Breathless"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): resistance to Gas and Toxin, longer with Health Orbs.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/StickerEnemyRifle": {
+      "names": [
+        "Through My Heart"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): an EFV-5 Jupiter as your primary weapon.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/AvatarKnockdownResistanceSticker": {
+      "names": [
+        "Going Steady"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): chance to resist knockdown.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/DecoyOnDamagedSticker": {
+      "names": [
+        "Too Hot"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): a Molt clone when you are hurt at low health.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Stickers/SuperGlideParkourSticker": {
+      "names": [
+        "Walking on Air"
+      ],
+      "category": "Peely Pix",
+      "about": "A Peely Pix (Temporal Archimedea): longer aim glide and wall latch.",
+      "source": "Peely Pix: the icon file (StickerNN.png, as the wiki's Temporal Archimedea table shows) and the game's package files (calamity-inc/warframe-packages-bin-data)"
+    },
+    "/Lotus/Upgrades/Mods/Fusers/LegendaryModFuser": {
+      "names": [
+        "Legendary Core"
+      ],
+      "category": "Resource",
+      "about": "Raises a mod to its highest rank.",
+      "source": "The game's own text for its tag (Public Export Plus, SpaceNinjaServer's dictionary)"
+    },
+    "/Lotus/Types/Keys/TestKeyErisBoss": {
+      "names": [
+        "Jordas Golem Assassinate"
+      ],
+      "category": "Quest or key",
+      "about": "The key to the Jordas Golem's assassination, from The Jordas Precept.",
+      "source": "The game's own text for its tag (Public Export Plus, SpaceNinjaServer's dictionary)"
+    },
+    "/Lotus/Types/Keys/VeyHekKeyBlueprint": {
+      "names": [
+        "Vay Hek Frequency Triangulator Blueprint"
+      ],
+      "category": "Blueprint",
+      "about": "",
+      "source": "The game's own text for its tag (Public Export Plus, SpaceNinjaServer's dictionary)"
+    },
+    "/Lotus/Types/NeutralCreatures/ErsatzHorse/ErsatzHorsePowerSuit": {
+      "names": [
+        "Kaithe"
+      ],
+      "category": "Special",
+      "about": "The Drifter's steed in Duviri.",
+      "source": "The game's own text for its tag (Public Export Plus, SpaceNinjaServer's dictionary)"
+    },
+    "/Lotus/Types/Game/CrewShip/RailJack/DefaultHarness": {
+      "names": [
+        "Plexus"
+      ],
+      "category": "Special",
+      "about": "The Railjack's Plexus.",
+      "source": "The game's own text for its tag (Public Export Plus, SpaceNinjaServer's dictionary)"
+    },
+    "/Lotus/Types/Sentinels/SentinelPrecepts/SwiftDeth": {
+      "names": [
+        "Swift Deth"
+      ],
+      "category": "Mod",
+      "about": "Dethcube's old attack precept, replaced by Assault Mode in Update 24.0.",
+      "source": "The wiki's list of the old sentinel precepts"
+    },
+    "/Lotus/Types/Sentinels/SentinelPrecepts/BoomStick": {
+      "names": [
+        "Striker"
+      ],
+      "category": "Mod",
+      "about": "Carrier's old attack precept, replaced by Assault Mode in Update 24.0.",
+      "source": "The wiki's list of the old sentinel precepts"
+    },
+    "/Lotus/Types/Sentinels/SentinelPrecepts/Warrior": {
+      "names": [
+        "Warrior"
+      ],
+      "category": "Mod",
+      "about": "Wyrm's old attack precept, replaced by Assault Mode in Update 24.0.",
+      "source": "The wiki's list of the old sentinel precepts"
+    },
+    "/Lotus/Types/Sentinels/SentinelPrecepts/TnCrossAttack": {
+      "names": [
+        "Taxon's attack precept"
+      ],
+      "category": "Mod",
+      "about": "Taxon's old attack precept. Its name tag (Mods/TnCrossAttackName) has no English text in any export read.",
+      "source": "The wiki's list of the old sentinel precepts"
+    },
+    "/Lotus/Types/Items/MiscItems/BasicMiscItem": {
+      "names": [
+        "Mastery test pickup"
+      ],
+      "category": "Special",
+      "about": "The item picked up in Mastery Rank tests that have you collect things (MasteryChallenge/CollectPickup). The game keeps a count with no name or picture of its own (tag Game/MasteryCollectPoints).",
+      "source": "The game's package files (calamity-inc/warframe-packages-bin-data, read 2026-12-18); the name is Pantheon's, the tag has no English text"
+    },
+    "/Lotus/Types/Gameplay/InfestedMicroplanet/EncounterObjects/TestPartItem": {
+      "names": [
+        "Cambion Drift encounter part"
+      ],
+      "category": "Special",
+      "about": "The parts picked up in the Cambion Drift's assassination encounters (Juggernaut, drone, femur, Ashen and Undazoa parts) and its half-digested truffle escort. The game keeps a count (tag InfestedMicroplanet/AssassinatePartName).",
+      "source": "The game's package files (calamity-inc/warframe-packages-bin-data, read 2026-12-18); the name is Pantheon's, the tag has no English text"
+    },
+    "/Lotus/Types/Restoratives/Consumable/GuildGlyphConsumableNoCharges": {
+      "names": [
+        "Clan Glyph (Captura)"
+      ],
+      "category": "Special",
+      "about": "The clan glyph the Captura scenes and Kahl's photo booth place without using up a charge (tag Glyphs/GuildGlyphName).",
+      "source": "The game's package files (calamity-inc/warframe-packages-bin-data, read 2026-12-18); the name is Pantheon's, the tag has no English text"
+    },
+    "TscVulchie": {
+      "names": [
+        "Fornax Vulchie"
+      ],
+      "enemy": true,
+      "source": "The wiki's Fornax Drowners list (Tsc + X is Drowner X)"
+    },
+    "TscVomalyst": {
+      "names": [
+        "Drowner Vomvalyst"
+      ],
+      "enemy": true,
+      "source": "The wiki's Fornax Drowners list (Tsc + X is Drowner X)"
+    },
+    "GfsSecurityCamera": {
+      "names": [
+        "Security Camera"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "GfsSecurityCameraTop": {
+      "names": [
+        "Security Camera"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "GfsSecurityCameraWallMounted": {
+      "names": [
+        "Security Camera"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "GrineerAutoTurret": {
+      "names": [
+        "Grineer Auto Turret"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "GrineerAutoTurretRocket": {
+      "names": [
+        "Grineer Rocket Turret"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "GrineerAutoTurretFlame": {
+      "names": [
+        "Grineer Flame Turret"
+      ],
+      "enemy": true,
+      "source": "The Kuva Fortress's cameras and Grineer turrets, as the game's log names them"
+    },
+    "TscEsoptrolystA": {
+      "names": [
+        "Hokra-Zef"
+      ],
+      "enemy": true,
+      "source": "The Hokra brothers: each lettered log type follows its brother's spawn line; names as the drop tables write them"
+    },
+    "TscEsoptrolystB": {
+      "names": [
+        "Hokra-Sten"
+      ],
+      "enemy": true,
+      "source": "The Hokra brothers: each lettered log type follows its brother's spawn line; names as the drop tables write them"
+    },
+    "TscEsoptrolystC": {
+      "names": [
+        "Hokra-Skoth"
+      ],
+      "enemy": true,
+      "source": "The Hokra brothers: each lettered log type follows its brother's spawn line; names as the drop tables write them"
+    },
+    "TscEsoptrolystD": {
+      "names": [
+        "Hokra-Ruuv"
+      ],
+      "enemy": true,
+      "source": "The Hokra brothers: each lettered log type follows its brother's spawn line; names as the drop tables write them"
+    },
+    "TscEsoptrolystE": {
+      "names": [
+        "Hokra-Vekk"
+      ],
+      "enemy": true,
+      "source": "The Hokra brothers: each lettered log type follows its brother's spawn line; names as the drop tables write them"
+    },
+    "/Lotus/Types/BoosterPacks/RandomSyndicateProjectionPack": {
+      "names": [
+        "Relic Pack"
+      ],
+      "source": "The syndicates' wares list it as a Relic Pack"
+    }
+  }
+}

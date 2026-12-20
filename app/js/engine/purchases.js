@@ -38,8 +38,9 @@
     if (hub === 'Hubs') return ({ AspirantZorbaVendorManifest: 'AspirantZorba', HunhowVendorManifest: 'Hunhow', MelicaVendorManifest: 'CephalonMelica', TeshinHardModeVendorManifest: 'SteelPath' })[list] || '';
     return '';
   }
-  // Wares the shop table lists by name only: the store item's game id -> a pattern on the ware's name.
-  const ALIAS = { '/Lotus/StoreItems/Types/BoosterPacks/RandomSyndicateProjectionPack': /Relic Pack/i };
+  // Wares the shop table lists by name only (the syndicates' Relic Pack): the store item's other names, in
+  // app/data/aliases.json (index plan step 4b). A ware fits when its name holds one of them.
+  const aliasKeys = item => (typeof PantheonCodex !== 'undefined' ? PantheonCodex.aliasesOf(item) : []).map(n => PantheonCodex.nameKey(n)).filter(Boolean);
   // (2026-12-12) Names and prices for wares neither price table has, by the store item's id: { re, shop, shopName,
   // vendor, name(m), parts ([{ currency, cost }], null: not known), extra }. The game's own prices
   // (app/data/game/vendor-prices.json) come first when they have the ware; these name it and stand in when they don't.
@@ -57,7 +58,7 @@
     { re: /\/Tasks\/TauFornax\/GarvonTask([A-Z])$/, shopName: 'Fornax Alliance', vendor: 'Garvon',
       name: m => 'Portau cards (Garvon\'s trade ' + m[1] + ')', parts: null, extra: 'Paid in Fornax resources; the amounts are not known' },
     { re: /\/BoosterPacks\/EntratiLabsArcanePack([A-Za-z]+)$/, shop: 'EntratiLabSyndicate', vendor: 'Loid',
-      name: m => 'Arcane pack: ' + (PACK_NAMES[m[1]] || words(m[1])), parts: [{ currency: 'Vosfor', cost: 200 }, { currency: 'Credits', cost: 50000 }] },
+      name: m => 'Arcane pack: ' + (PACK_NAMES[m[1]] || words(m[1])), parts: [{ currency: 'Vosfor', cost: 200 }, { currency: 'credits', cost: 50000 }] },
     { re: /\/Tasks\/EntratiLabs\/LoidTask([ABC])$/, shop: 'EntratiLabSyndicate', vendor: 'Loid',
       name: m => ({ A: 'Shrill', B: 'Bellow', C: 'Echo' })[m[1]] + ' Voca (Loid\'s commission)', parts: null, extra: 'Paid in Albrecht\'s Laboratories materials; the amounts are not known' }
   ];
@@ -69,13 +70,20 @@
   // Currencies the game data names by id, where the page's names may not have them.
   const CURRENCY = { DistillPoints: 'Vosfor', SteelEssence: 'Steel Essence' };
 
+  // (2026-12-19) A currency in its one spelling: standing and credits lowercase, whatever the shop table, the game's
+  // log or this file wrote (goals.js keeps the same rule); every other currency as named. Shown capitalised.
+  function currencyName(c) {
+    const s = String(c == null ? '' : c).trim();
+    return /^(standing|credits)$/i.test(s) ? s.toLowerCase() : s;
+  }
+  const currencyLabel = c => (c === 'credits' ? 'Credits' : c);
   function words(s) { return String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2'); }
   function shopOf(via, shops) {
     for (const [re, tag] of VIA) { const m = re.exec(String(via || '')); if (m) { const t = tag(m); return shops && shops[t] ? t : null; } }
     return null;
   }
   // The store item's id as the tables write it (/Lotus/StoreItems/Types/... -> /Lotus/Types/...).
-  function typeOf(item) { return String(item || '').replace(/^\/Lotus\/StoreItems\//, '/Lotus/'); }
+  function typeOf(item) { return PantheonCodex.idOf(item); }
   function offerShop(o) {
     if (o.standing) return o.standing.tag;
     for (const [re, tag] of MANIFEST_SHOP) if (re.test(o.at)) return tag;
@@ -92,7 +100,7 @@
     if (o.standing) out.push({ currency: 'standing', cost: o.standing.cost, shopName: shops[o.standing.tag] ? shops[o.standing.tag].name || o.standing.tag : words(o.standing.tag.replace(/Syndicate$/, '')), key: 'standing|' + o.standing.tag });
     if (o.platinum != null) out.push({ currency: 'Platinum', cost: o.platinum, key: 'cur:PremiumCredits' });
     for (const i of o.items || []) out.push({ currency: cur(i.type), cost: i.count, key: 'MiscItems|' + i.type });
-    if (o.credits != null) out.push({ currency: 'Credits', cost: o.credits, key: 'cur:RegularCredits' });
+    if (o.credits != null) out.push({ currency: 'credits', cost: o.credits, key: 'cur:RegularCredits' });
     return out.length ? out : null;
   }
   const partsKey = ps => JSON.stringify(ps);
@@ -116,14 +124,14 @@
   // table: the wiki's shop table; nameOf(id): the game's name or null; game: the game's prices (vendor-prices.json).
   function price(p, table, nameOf, game) {
     const shops = (table && table.shops) || {};
-    const id = typeOf(p && p.item), alias = ALIAS[p && p.item] || null;
+    const id = typeOf(p && p.item), alias = p && p.item ? aliasKeys(p.item) : [];
     const given = p && p.name ? String(p.name) : nameOf && p && p.item ? nameOf(id) : null, plain = given ? String(given).toLowerCase() : null;
-    const fits = w => (p && p.item && Array.isArray(w.types) && w.types.includes(id)) || (alias && alias.test(String(w.name))) || (plain && String(w.name).toLowerCase() === plain);
+    const fits = w => (p && p.item && Array.isArray(w.types) && w.types.includes(id)) || (alias.length > 0 && alias.some(k => PantheonCodex.nameKey(w.name).includes(k))) || (plain && String(w.name).toLowerCase() === plain);
     const look = only => {
       const out = [];
       for (const t of Object.keys(shops)) {
         if (only && t !== only) continue;
-        for (const w of shops[t].wares || []) if (w && fits(w)) out.push({ shop: t, shopName: shops[t].name || t, vendor: w.vendor || null, name: w.name, cost: w.cost == null ? null : Number(w.cost), currency: w.currency || null, extra: w.extra || null });
+        for (const w of shops[t].wares || []) if (w && fits(w)) out.push({ shop: t, shopName: shops[t].name || t, vendor: w.vendor || null, name: w.name, cost: w.cost == null ? null : Number(w.cost), currency: w.currency ? currencyName(w.currency) : null, extra: w.extra || null });
       }
       return out;
     };
@@ -132,11 +140,11 @@
     const known = p && p.item ? EXTRA.map(x => ({ x, m: x.re.exec(String(p.item)) })).find(z => z.m) || null : null;
     const base = { at: p && p.at, item: p && p.item || null, outcome: p && p.outcome, via: p && p.via || null, count, fromLog: false, fromGame: false, choices: [] };
     const finish = (r, parts, shop, shopName) => {
-      const whole = parts ? parts.map(x => Object.assign({}, x, { key: x.key || (x.currency === 'standing' && shop ? 'standing|' + shop : x.currency === 'Credits' ? 'cur:RegularCredits' : undefined) }, { cost: isRange(x.cost) ? { min: x.cost.min * count, max: x.cost.max * count } : x.cost * count, shopName: x.shopName || (x.currency === 'standing' ? shopName : undefined) })) : null;
+      const whole = parts ? parts.map(x => Object.assign({}, x, { currency: currencyName(x.currency) }, { key: x.key || (currencyName(x.currency) === 'standing' && shop ? 'standing|' + shop : currencyName(x.currency) === 'credits' ? 'cur:RegularCredits' : undefined) }, { cost: isRange(x.cost) ? { min: x.cost.min * count, max: x.cost.max * count } : x.cost * count, shopName: x.shopName || (currencyName(x.currency) === 'standing' ? shopName : undefined) })) : null;
       const exact = whole && !whole.some(x => isRange(x.cost));
       return Object.assign(base, r, {
         shop, shopName, parts: whole, each: exact ? parts[0].cost : null, cost: exact ? whole[0].cost : null, currency: whole ? whole[0].currency : null,
-        sure: !!(r.sure && exact), extra: r.extra != null ? r.extra : whole && !exact ? 'Between ' + whole.map(x => amount(x.cost) + ' ' + (x.currency === 'standing' ? (x.shopName || 'syndicate') + ' standing' : x.currency)).join(' + ') : null
+        sure: !!(r.sure && exact), extra: r.extra != null ? r.extra : whole && !exact ? 'Between ' + whole.map(x => amount(x.cost) + ' ' + (x.currency === 'standing' ? (x.shopName || 'syndicate') + ' standing' : currencyLabel(x.currency))).join(' + ') : null
       });
     };
     const nameIt = first => first ? first.name : known ? known.x.name(known.m) : given || words(String((p && p.item) || '').split('/').pop());
@@ -171,13 +179,14 @@
     const first = found[0] || null;
     const shop = found.length && found.every(f => f.shop === first.shop) ? first.shop : tag;
     const shopName = shop && shops[shop] ? shops[shop].name || shop : null;
-    const parts = same ? [{ currency: String(first.currency).toLowerCase() === 'standing' ? 'standing' : first.currency, cost: first.cost }] : null;
+    const parts = same ? [{ currency: first.currency, cost: first.cost }] : null;
     return finish({ name: nameIt(first), sure: same && (found.length === 1 || !!tag), extra: same ? first.extra : null, choices: same ? [] : found }, parts, shop, shopName);
   }
   // A price in words: "150 Maphica", "20,000 Steel Meridian standing", "2,000 Vosfor + 500,000 Credits" (the whole
   // purchase, all its packs); null when it is not known exactly.
   function partText(x, shopName) {
-    return amount(x.cost) + ' ' + (String(x.currency).toLowerCase() === 'standing' ? (x.shopName || shopName || 'syndicate') + ' standing' : x.currency || '');
+    const c = currencyName(x.currency);
+    return amount(x.cost) + ' ' + (c === 'standing' ? (x.shopName || shopName || 'syndicate') + ' standing' : currencyLabel(c) || '');
   }
   function priceText(r) {
     if (!r || r.cost == null) return null;
@@ -199,9 +208,9 @@
     for (const r of rows) {
       if (r.cost == null || r.outcome !== 'done') continue;
       for (const x of r.parts || []) {
-        const standing = String(x.currency || '').toLowerCase() === 'standing';
-        const key = standing ? 'standing|' + (x.shopName || r.shopName) : String(x.currency);
-        const s = sum.get(key) || { currency: standing ? 'standing' : x.currency, shopName: standing ? x.shopName || r.shopName : null, cost: 0 };
+        const c = currencyName(x.currency), standing = c === 'standing';
+        const key = standing ? 'standing|' + (x.shopName || r.shopName) : c;
+        const s = sum.get(key) || { currency: c, shopName: standing ? x.shopName || r.shopName : null, cost: 0 };
         s.cost += x.cost; sum.set(key, s);
       }
     }
@@ -291,7 +300,7 @@
     return '';
   }
 
-  const api = { price, priceAll, priceText, shopOf, typeOf, checkInventory, inventoryText };
+  const api = { price, priceAll, priceText, currencyName, shopOf, typeOf, checkInventory, inventoryText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.PantheonPurchases = api;
 })(typeof window !== 'undefined' ? window : globalThis);

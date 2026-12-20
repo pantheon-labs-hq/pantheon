@@ -14,7 +14,7 @@
     [626, 'Upgrades/Mods/Rifle/WeaponDamageAmountMod'], [642, 'Upgrades/Mods/Rifle/WeaponNoiseReductionMod'], [878, 'Upgrades/Mods/Stances/NikanaStance'], [5505, 'Upgrades/CosmeticEnhancers/Primary/PrimaryOnKillCritChance'], 'bad', [9, 7]] });
   const L = p => '/Lotus/' + p;
   const ctx = {
-    kindOf: p => (p === L('Powersuits/Duelist/Duelist') ? 'F' : /Melee/.test(p) ? 'M' : /Rifle\/Braton/.test(p) ? 'G' : null),
+    kindOf: p => (p === L('Powersuits/Duelist/Duelist') ? 'F' : /Melee/.test(p) ? 'M' : /Rifle\/Braton/.test(p) ? 'R' : null),
     nameOf: p => ({ [L('Powersuits/Duelist/Duelist')]: 'Narin' })[p] || '',
     isAura: p => /\/Aura\//.test(p), isArcane: p => /CosmeticEnhancers/.test(p),
     topRank: p => (/Umbra|Corrupted|Kahl|Expert|WeaponDamageAmount/.test(p) ? 10 : 5), newId: 'x1'
@@ -27,7 +27,7 @@
       && b.mods[0].id === L('Upgrades/Mods/Warframe/Expert/AvatarAbilityDurationModExpert') && b.mods[0].rank === 10 && b.mods[7].id === L('Upgrades/Mods/Sets/Umbra/WarframeUmbraModC')
       && b.mods[2].id === L('Upgrades/Mods/Warframe/AvatarAbilityRangeMod') && b.aura.id === L('Upgrades/Mods/Aura/EnemyArmorReductionAuraMod') && b.aura.rank === 5
       && b.exilus.id === L('Upgrades/Mods/OrokinChallenge/OrokinChallengeModCunning') && b.arcanes[0].id === L('Upgrades/CosmeticEnhancers/Offensive/AbilityPowerOnFreeze') && b.arcanes[1].rank === 5
-      && b.polarities.mods.join() === 'AP_ATTACK,AP_TACTIC,,AP_TACTIC,,AP_DEFENSE,AP_ATTACK,' && b.polarities.aura === '' && b.polarities.exilus === ''
+      && b.polarities.mods.join() === 'AP_ATTACK,AP_TACTIC,,AP_TACTIC,,AP_DEFENSE,AP_ATTACK,' && b.polarities.aura === 'AP_ANY' && b.polarities.exilus === ''
       && r.placed.length === 12 && r.unknown.length === 0 && r.left.length === 0;
   });
 
@@ -39,7 +39,7 @@
   T('overframe: a gun has Exilus at 8 and its arcane at 9; a melee weapon its stance at 8, Exilus at 9 and arcane at 10; an empty slot keeps its polarity', () => {
     const gun = { weapon: L('Weapons/Tenno/Rifle/BratonPrime'), mods: [{ id: L('Upgrades/Mods/Rifle/WeaponDamageAmountMod'), rank: 10 }, null, null, null, null, null, null, null],
       exilus: { id: L('Upgrades/Mods/Rifle/WeaponNoiseReductionMod'), rank: 3 }, arcane: { id: L('Upgrades/CosmeticEnhancers/Primary/PrimaryOnKillCritChance'), rank: 5 }, polarities: { mods: ['', 'AP_TACTIC'], exilus: 'AP_TACTIC' } };
-    const g = O.toLink('W', gun, tbl, 'G', {}), back = O.parseLink(g.url), gb = O.toBuild(back, tbl, ctx).build;
+    const g = O.toLink('W', gun, tbl, 'R', {}), back = O.parseLink(g.url), gb = O.toBuild(back, tbl, ctx).build;
     const melee = { weapon: L('Weapons/Tenno/Melee/Nikana/PrimeNikana'), mods: [], stance: { id: L('Upgrades/Mods/Stances/NikanaStance'), rank: 3 } };
     const m = O.parseLink(O.toLink('W', melee, tbl, 'M', { reactor: false, rank: 25 }).url);
     return g.ok && back.slots.length === 10 && back.slots[7][0] === 626 && back.slots[6].join() === '0,0,3' && back.slots[8].join() === '642,3,3' && back.slots[9][0] === 5505
@@ -112,9 +112,9 @@
   T('overframe: an Incarnon weapon\'s evolutions travel: Overframe\'s [null, null, [1, 2, 3]] (each tier\'s perk by its place) is Daring Reverie, Void\'s Guidance, Survivor\'s Edge with the Incarnon form on, and back the same; a tier left empty is 0', () => {
     // Made on Overframe's page 2026-12-04: Braton Prime, Incarnon on, those three picked.
     const p = O.parseLink('?bs=' + btoa(JSON.stringify([1, 1225, 30, 1, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [626, 10, 0], [0, 0, 3], [0, 0, 0]], null, null, [1, 2, 3]])));
-    const b = O.toBuild(p, tbl, Object.assign({ kindOf: () => 'G' }, ctx)).build;
-    const back = O.parseLink(O.toLink('W', b, tbl, 'G', { perkTiers: ctx.perkTiers }).url), half = O.parseLink(O.toLink('W', Object.assign({}, b, { perks: [null, "evo3:Void's Guidance", null] }), tbl, 'G', { perkTiers: ctx.perkTiers }).url);
-    const plain = O.parseLink(O.toLink('W', { weapon: b.weapon, mods: [] }, tbl, 'G', { perkTiers: ctx.perkTiers }).url);
+    const b = O.toBuild(p, tbl, Object.assign({ kindOf: () => 'R' }, ctx)).build;
+    const back = O.parseLink(O.toLink('W', b, tbl, 'R', { perkTiers: ctx.perkTiers }).url), half = O.parseLink(O.toLink('W', Object.assign({}, b, { perks: [null, "evo3:Void's Guidance", null] }), tbl, 'R', { perkTiers: ctx.perkTiers }).url);
+    const plain = O.parseLink(O.toLink('W', { weapon: b.weapon, mods: [] }, tbl, 'R', { perkTiers: ctx.perkTiers }).url);
     const kept = Lo.cleanBuild(b);
     return p.incarnon && p.evo.join() === '1,2,3' && b.perks.join('|') === "evo2:Daring Reverie|evo3:Void's Guidance|evo4:Survivor's Edge" && b.use.evo === true
       && back.incarnon && back.evo.join() === '1,2,3' && half.evo.join() === '0,2,0' && !plain.incarnon && plain.evo.length === 0
@@ -138,14 +138,23 @@
   const b64 = a => btoa(JSON.stringify(a));
   T('overframe: a Warframe\'s Helminth ability ([its slot from 0, Overframe\'s number]: Roar in slot 2 is [1, 7782]) and a weapon\'s Valence bonus (["3", 0.6] is Heat 60%) come in and go out', () => {
     const f = O.toBuild(O.parseLink('bs=' + b64([1, 20, 30, 1, [], [1, 7782]])), tbl, Object.assign({ kindOf: () => 'F' }, ctx)).build;
-    const w = O.toBuild(O.parseLink('bs=' + b64([1, 4245, 30, 1, [[626, 5, 0]], ['3', 0.6]])), tbl, Object.assign({ kindOf: () => 'G' }, ctx)).build;
+    const w = O.toBuild(O.parseLink('bs=' + b64([1, 4245, 30, 1, [[626, 5, 0]], ['3', 0.6]])), tbl, Object.assign({ kindOf: () => 'R' }, ctx)).build;
     const fb = JSON.parse(atob(decodeURIComponent(O.toLink('F', f, tbl, null, {}).url.split('bs=')[1])));
-    const wb = JSON.parse(atob(decodeURIComponent(O.toLink('W', w, tbl, 'G', {}).url.split('bs=')[1])));
-    const both = JSON.parse(atob(decodeURIComponent(O.toLink('W', Object.assign({}, w, { perks: ['a'], use: { evo: true } }), tbl, 'G', { perkTiers: () => [['a', 'b']] }).url.split('bs=')[1])));
-    const none = JSON.parse(atob(decodeURIComponent(O.toLink('W', Object.assign({}, w, { perks: ['b'], valence: { element: '' } }), tbl, 'G', { perkTiers: () => [['a', 'b']] }).url.split('bs=')[1])));
+    const wb = JSON.parse(atob(decodeURIComponent(O.toLink('W', w, tbl, 'R', {}).url.split('bs=')[1])));
+    const both = JSON.parse(atob(decodeURIComponent(O.toLink('W', Object.assign({}, w, { perks: ['a'], use: { evo: true } }), tbl, 'R', { perkTiers: () => [['a', 'b']] }).url.split('bs=')[1])));
+    const none = JSON.parse(atob(decodeURIComponent(O.toLink('W', Object.assign({}, w, { perks: ['b'], valence: { element: '' } }), tbl, 'R', { perkTiers: () => [['a', 'b']] }).url.split('bs=')[1])));
     return f.helminth.ability === 'Roar' && f.helminth.slot === 2 && JSON.stringify(fb[5]) === '[1,7782]' && w.valence.element === 'Heat' && w.valence.percent === 60 && JSON.stringify(wb[5]) === '["3",0.6]'
       && JSON.stringify(both.slice(5)) === '[["3",0.6],null,[1]]' && JSON.stringify(none.slice(5)) === '[null,null,[2]]'
       && Lo.cleanBuild(f).helminth.ability === 'Roar' && Lo.cleanBuild(w).valence.element === 'Heat';
+  });
+  T('overframe and saved builds agree on the Valence bonus: the seven the game gives (Magnetic is 10, Impact 0); a link\'s Puncture (1) or Slash (2) reads as none, and a saved build drops them', () => {
+    const read = v => O.toBuild(O.parseLink('bs=' + b64([1, 4245, 30, 1, [[626, 5, 0]], v])), tbl, Object.assign({ kindOf: () => 'R' }, ctx)).build;
+    const mag = read(['10', 0.5]), imp = read(['0', 0.6]), pun = read(['1', 0.6]), sla = read(['2', 0.6]);
+    const out = el => JSON.parse(atob(decodeURIComponent(O.toLink('W', Object.assign({}, mag, { valence: { element: el, percent: 60 } }), tbl, 'R', {}).url.split('bs=')[1])))[5];
+    const kept = el => Lo.cleanBuild({ name: 'x', weapon: '/Lotus/W/Gun', mods: [], valence: { element: el, percent: 60 } }).valence.element;
+    return mag.valence.element === 'Magnetic' && imp.valence.element === 'Impact' && pun.valence.element === '' && sla.valence.element === '' &&
+      JSON.stringify(out('Radiation')) === '["8",0.6]' && out('Puncture') == null && out('Slash') == null &&
+      ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation'].every(e => kept(e) === e) && kept('Puncture') === '' && kept('Slash') === '';
   });
   T('overframe: a loadout\'s exalted weapon (Exalted1, laid out as a melee weapon) and a beast\'s claws (in the companion weapon\'s place, its Posture mod at 8) go to their own slots, and back', () => {
     const link = 'https://overframe.gg/build/new/20/x/?bs=' + b64([1, 20, 30, 1, []]) + '&slot=Suits&loadout=Exalted1:' + encodeURIComponent(b64([1, 2398, 30, 1, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [345, 3, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]]))
@@ -165,11 +174,11 @@
     // Made in Overframe's riven editor on a Braton Prime, 2026-12-04: Damage 185.6 (roll 0.4994), Electricity 100, Multishot at its most, Zoom -50; Mastery Rank 12, Madurai, 5 rerolls.
     const slot = [2499, 8, 0, [[37, 0.49941749782655936], [26, 0.43827160493827144], [38, 1]], [46, 0.13009263889351924], 12, 1, 5];
     const tbl = O.table({ prefix: '/Lotus/', ids: [[1225, 'Weapons/Tenno/Rifle/BratonPrime']] });
-    const ctx = { kindOf: () => 'G', isArcane: () => false, rivenStat: (type, short, rank, b, c, curse, roll) => ({ tag: 'Weapon' + short + 'Mod', value: (curse ? -1 : 1) * (1 + roll) }) };
+    const ctx = { kindOf: () => 'R', isArcane: () => false, rivenStat: (type, short, rank, b, c, curse, roll) => ({ tag: 'Weapon' + short + 'Mod', value: (curse ? -1 : 1) * (1 + roll) }) };
     const r = O.toBuild(O.parseLink('bs=' + btoa(JSON.stringify([1, 1225, 30, 1, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], slot, [0, 0, 0], [0, 0, 0]]]))), tbl, ctx), b = r.build;
-    const back = JSON.parse(atob(decodeURIComponent(O.toLink('W', b, tbl, 'G', {}).url.split('bs=')[1])))[4][7];
+    const back = JSON.parse(atob(decodeURIComponent(O.toLink('W', b, tbl, 'R', {}).url.split('bs=')[1])))[4][7];
     const typed = Object.assign({}, b, { riven: Object.assign({}, b.riven, { stats: b.riven.stats.map((s, i) => (i === 0 ? Object.assign({}, s, { roll: null }) : s)) }) });
-    const viaValue = JSON.parse(atob(decodeURIComponent(O.toLink('W', typed, tbl, 'G', { rivenRoll: () => 0.25 }).url.split('bs=')[1])))[4][7];
+    const viaValue = JSON.parse(atob(decodeURIComponent(O.toLink('W', typed, tbl, 'R', { rivenRoll: () => 0.25 }).url.split('bs=')[1])))[4][7];
     const kept = Lo.cleanBuild(b);
     return b.mods[0].id === '/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare' && b.mods[0].riven && b.riven.rank === 8 && b.riven.polarity === 'AP_ATTACK' && b.riven.mr === 12 && b.riven.rerolls === 5
       && b.riven.stats.map(s => s.tag).join() === 'WeaponDamageAmountMod,WeaponElectricityDamageMod,WeaponFireIterationsMod,WeaponZoomFovMod' && b.riven.stats[3].curse && Math.abs(b.riven.stats[0].roll - 0.4994) < 1e-3
@@ -297,5 +306,20 @@
     return window.PantheonOverframeReady(check) === 'check' && window.PantheonOverframeReady(turn) === 'check' && ['other', 'wait'].indexOf(window.PantheonOverframeReady(none)) >= 0
       && JSON.parse(lost).problem === 'not found' && JSON.parse(other).problem === 'no page data' && JSON.parse(nf).problem === 'not found'
       && /no build at that address/.test(O.fromPage(JSON.parse(lost), tbl, ctx).error) && O.fromPage(JSON.parse(other), tbl, ctx).changed;
+  });
+})(window.PantheonTest);
+(function (T) {
+  // (2026-12-19) 'G' meant a gun in a link's layout and a gear build (companion, Archwing, Necramech) in what fromPage
+  // returns. A gun's layout is 'R' now; 'G' is only the kind of saved build, as the page's saved builds and share codes use it.
+  const O = window.PantheonOverframe;
+  T('overframe (2026-12-19): a gun\'s layout is R and G is only a gear build: no layout or slot is G, every gun slot is R, a kind of G is not taken for a gun', () => {
+    const tbl = O.table({ prefix: '/Lotus/', ids: [[1, 'Weapons/MadeUp/MadeUpRifle'], [2, 'Upgrades/Mods/MadeUp/ModA']] });
+    const link = 'bs=' + btoa(JSON.stringify([1, 1, 30, 1, [[2, 3, 0]]]));
+    const ctx = k => ({ kindOf: () => k, isArcane: () => false, nameOf: () => 'Made up' });
+    const gun = O.toBuild(O.parseLink(link), tbl, ctx('R')), old = O.toBuild(O.parseLink(link), tbl, ctx('G'));
+    const guns = O.SLOTS.filter(x => /Guns$|^Pistols$|^HeavyWeapons$/.test(x.of));
+    return !O.LAYOUT.G && O.LAYOUT.R && O.LAYOUT.R.size === 10 && O.SLOTS.every(x => x.kind !== 'G') && guns.length === 5 && guns.every(x => x.kind === 'R') &&
+      gun.ok && gun.kind === 'W' && gun.build.weapon === '/Lotus/Weapons/MadeUp/MadeUpRifle' && gun.build.mods[7].id === '/Lotus/Upgrades/Mods/MadeUp/ModA' && !old.ok &&
+      O.toLink('W', gun.build, tbl, 'R', {}).ok && JSON.parse(atob(decodeURIComponent(O.toLink('W', gun.build, tbl, 'R', {}).url.split('bs=')[1])))[4].length === 10;
   });
 })(window.PantheonTest);

@@ -15,12 +15,15 @@
 <pre id="out">running…</pre>
 <script src="harness.js"></script>
 <script src="../../app/js/dom.js"></script>
+<script src="../../app/js/engine/codex.js"></script>
+<script src="aliases-load.js"></script>
 <script src="../../app/js/engine/labels.js"></script>
 <script src="../../app/js/engine/damage.js"></script>
 <script src="../../app/js/engine/weapon.js"></script>
 <script src="exact-crit.js"></script>
 <script src="../../app/js/engine/riven.js"></script>
 <script src="../../app/js/engine/capacity.js"></script>
+<script src="../../app/js/engine/account-storage.js"></script>
 <script src="../../app/js/engine/account.js"></script>
 <script src="../../app/js/engine/attacks.js"></script>
 <script src="../../app/js/engine/drops.js"></script>
@@ -36,6 +39,7 @@
 <script src="../../app/js/engine/de-check.js"></script>
 <script src="../../app/js/engine/year-review.js"></script>
 <script src="../../app/js/engine/desktop.js"></script>
+<script src="../../app/js/engine/iris.js"></script>
 <script src="../../app/js/engine/stage-fit.js"></script>
 <script src="../../app/js/engine/home-layout.js"></script>
 <script src="../../app/js/engine/import-text.js"></script>
@@ -66,7 +70,10 @@
 <script src="../../app/js/blocks.js"></script>
 <script src="../../app/js/infocards.js"></script>
 <script src="../../app/js/charts.js"></script>
+<script src="../../app/js/mimir.js"></script>
 <script src="../../app/js/hephaestus-frame.js"></script>
+<script src="../../app/js/engine/kinds.js"></script>
+<script src="../../app/js/engine/states.js"></script>
 <script src="../../app/js/engine/gamedata.js"></script>
   <script src="../../app/js/engine/namer.js"></script>
 <script src="../../app/js/engine/update.js"></script>
@@ -130,6 +137,7 @@
 <script src="pictures.tests.js"></script>
 <script src="blocks.tests.js"></script>
 <script src="infocards.tests.js"></script>
+<script src="codex.tests.js"></script>
 <script src="mimir.tests.js"></script>
 <script src="attacks.tests.js"></script>
 <script src="enemies.tests.js"></script>
@@ -216,6 +224,7 @@
 <script src="bounty-runs.tests.js"></script>
 <script src="helminthfeed.tests.js"></script>
 <script src="world-tabs.tests.js"></script>
+<script src="../fixtures/polarities.js"></script>
 <script src="loadout.tests.js"></script>
 <script src="ability-buffs.tests.js"></script>
 <script src="weapon-mods-r2.tests.js"></script>
@@ -284,6 +293,12 @@
 <script src="../../app/js/engine/social-contacts.js"></script>
 <script src="social-scopes-contacts.tests.js"></script>
 <script src="social-flow.tests.js"></script>
+<!-- (2026-12-19) Data convergence, steps 1 and 2 -->
+<script src="convergence.tests.js"></script>
+<!-- (2026-12-19) What the walkthrough on a copy of a real account found (B1 to B8 and the smaller ones). -->
+<script src="walkfix.tests.js"></script>
+<!-- (2026-12-19) Iris inside Pantheon: engine/iris.js above, and the page code it reads. -->
+<script src="iris.tests.js"></script>
 <!-- (2026-12-18) Page memory: last, as it loads the Hephaestus files into this page. -->
 <script src="page-memory.tests.js"></script>
 <script src="report.js"></script>

@@ -445,7 +445,36 @@
       else if (/Brace/i.test(s)) out.brace = s;
     }
     if (!out.prism && !out.scaffold && itemName && amps && amps[itemName] && amps[itemName].part !== 'prism' && amps[itemName].part !== 'scaffold') out.whole = itemName;
+    // (2026-12-19, review) An Amp the table lists whole (the Mote Amp) is made in the game of its own prism, scaffold
+    // and brace: DE names them "Mote Prism", "Mote Scaffold" and "Mote Brace", and the account calls the Amp by the
+    // first ("Mote Brace"). Any part named "<X> Prism|Scaffold|Brace" with a whole "<X> Amp" (or "<X>") in the table is
+    // that whole Amp, and nothing else of it is kept.
+    if (!out.whole && !out.prism && !out.scaffold) {
+      for (const n of [itemName].concat(names || [])) {
+        const stem = String(n || '').replace(/ (Prism|Scaffold|Brace|Amp)$/, '');
+        const hit = stem && [stem + ' Amp', stem].find(t => amps && amps[t] && Array.isArray(amps[t].attacks) && amps[t].part !== 'prism' && amps[t].part !== 'scaffold');
+        if (hit) { out.whole = hit; out.brace = ''; break; }
+      }
+    }
     return out;
+  }
+  // (2026-12-19, review) What the Operator's loadout carries, for the Operator tab to start from: the Amp it has on
+  // (gear.amp: that Amp's arsenal id; gear.ampConfig: its config) found in `owned` (the account's Amps: { id, name,
+  // parts, builds: [{ config, arcanes: [{ type }] }] }), its parts matched by fromOwned and that config's arcanes by
+  // the arcane table's ids; and the Operator's (or Drifter's) own arcanes (gear.arcanes: [{ type }]).
+  // Returns { prism, scaffold, whole, brace, ampArcanes: [two names], opArcanes: [two names], amp (the owned entry),
+  // config } or null when the loadout's Amp is not among `owned` and it carries no arcanes either.
+  function fromLoadout(amps, arcTable, owned, gear) {
+    if (!gear) return null;
+    const nameOf = (kind, t) => { const hit = arcanes(arcTable, kind).find(x => x.id && x.id === t); return hit ? hit.name : ''; };
+    const two = (kind, list) => [0, 1].map(i => (list && list[i] ? nameOf(kind, list[i].type) : ''));
+    const amp = gear.amp ? (owned || []).find(a => a && a.id && a.id === gear.amp) || null : null;
+    const config = Number(gear.ampConfig) || 0;
+    const opArcanes = two('Operator', gear.arcanes);
+    if (!amp && !opArcanes.some(Boolean)) return null;
+    const got = amp ? fromOwned(amps, amp.parts || [], amp.name) : { prism: '', scaffold: '', brace: '', whole: '' };
+    const cfg = amp ? (amp.builds || []).find(b => b && Number(b.config) === config) || null : null;
+    return Object.assign(got, { ampArcanes: two('Amp', cfg && cfg.arcanes), opArcanes, amp, config });
   }
   // The arcanes of one kind ('Amp' or 'Operator'), by name: [{ name, maxRank, rarity, description, id }].
   function arcanes(table, type) {
@@ -453,7 +482,7 @@
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  const api = { attack, parts, part, build, convert, sustained, arcaneEffects, arcaneSum, addSums, versusEnemy, fromOwned, arcanes, braces, operatorSum, operatorStats, focusWays, focusForWarframe, artifactMods, artifactFromAccount, artifactRank, SCHOOLS, SCHOOL_OF, ARTIFACT_ARCANES, ARTIFACT_ARCANE_ID, OPERATOR_BASE };
+  const api = { attack, parts, part, build, convert, sustained, arcaneEffects, arcaneSum, addSums, versusEnemy, fromOwned, fromLoadout, arcanes, braces, operatorSum, operatorStats, focusWays, focusForWarframe, artifactMods, artifactFromAccount, artifactRank, SCHOOLS, SCHOOL_OF, ARTIFACT_ARCANES, ARTIFACT_ARCANE_ID, OPERATOR_BASE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAmp = api;
 })(typeof window !== 'undefined' ? window : globalThis);

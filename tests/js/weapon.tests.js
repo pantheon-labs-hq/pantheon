@@ -570,3 +570,162 @@
     return ok;
   });
 })(window.PantheonTest);
+
+// (2026-12-19) The reviewers' findings of 2026-12-19, one test each: the wiki weapon tables read again (rows the old
+// copies lacked, rows filed under another thing's id), the kind of an exalted or companion weapon, an Arch-gun's two
+// arcanes from an equipped config, Vinquibus's melee half, the Arch-gun of "last used equipment", one Mausolon in the
+// list, Garuda's Talons among the exalted weapons, and the stances of a weapon's class. The game ids are DE's own
+// (public game data); the weapons, mods, arcanes, loadouts and missions built here are made up. Parts of
+// app/js/hephaestus.js are read from the file and run against made-up state, as hephaestus-speed.tests.js does.
+(function (T0) {
+  const T = (name, fn) => T0('weapon fixes 12-19: ' + name, fn);
+  const W = window.PantheonWeapon, L = window.PantheonLoadout, A = window.PantheonAbilities;
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText.replace(/\r\n/g, '\n') : ''; };
+  const table = name => { try { return JSON.parse(read('/data/wiki/' + name + '.json')).data || {}; } catch (e) { return {}; } };
+  const src = read('/js/hephaestus.js');
+  // A top-level function of hephaestus.js (from "function name(" to the closing brace at the start of a line), or a
+  // top-level const line.
+  const fn = name => { const i = src.indexOf('\nfunction ' + name + '('), j = i < 0 ? -1 : src.indexOf('\n}\n', i); return i < 0 || j < 0 ? '' : src.slice(i, j + 3); };
+  const constLine = name => (new RegExp('^const ' + name + ' = .*$', 'm').exec(src) || [''])[0];
+  const run = (code, names, state) => new Function('S', 'with (S) { ' + code + '\nreturn { ' + names.join(', ') + ' }; }')(new Proxy(state, { has: (t, k) => k in t }));
+  const st = [{ stats: ['+1'] }];
+
+  // ---- 1. The wiki's weapon tables hold the weapons the old copies lacked ----
+  // The weapon-slots table must have a row for every weapon in DE's export (its class decides which kind mods and
+  // stances fit): an engine test cannot read the export, so it checks a short list the table must hold (update_wiki_
+  // tables.py --slots prints every weapon of DE's export it lacks).
+  const ID = {
+    rainShine: '/Lotus/Weapons/Sentients/SentEntBryskoFists/SentEntBryskoFistWeaponPlayer', dabormu: '/Lotus/Weapons/Sentients/SentEntTonfa/SentEntTonfaWeapon',
+    vondar: '/Lotus/Weapons/Sentients/SentBryskoShotgun/SentBryskoShotgunPlayer', vitricaPrime: '/Lotus/Weapons/Tenno/Melee/Swords/PrimeVitrica/PrimeVitrica',
+    rautaPrime: '/Lotus/Weapons/Tenno/LongGuns/PrimeRauta/PrimeRauta', mandonel: '/Lotus/Weapons/Tenno/Archwing/Primary/TnConcreteArchgun/TnConcreteArchgunWeapon',
+    decon: '/Lotus/Types/Sentinels/SentinelWeapons/SentGlaiveWeapon', deconPrime: '/Lotus/Types/Sentinels/SentinelWeapons/DeconstructorPrime/PrimeHeliosGlaiveWeapon',
+    vinqRifle: '/Lotus/Weapons/Tenno/Bayonet/TnBayonetRifleWeapon', vinqMelee: '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon',
+    noctua: '/Lotus/Powersuits/Pagemaster/ExaltedBook', clones: '/Lotus/Powersuits/Ninja/NinjaStormWeapon', clonesPrime: '/Lotus/Powersuits/Ninja/NinjaStormWeaponPrime',
+    wyrm: '/Lotus/Types/Sentinels/SentinelPowersuits/WyrmPowerSuit', wyrmPrime: '/Lotus/Types/Sentinels/SentinelPowersuits/PrimeWyrmPowerSuit'
+  };
+  T('the weapon tables hold Rain & Shine, Dabormu, Vondar, Vitrica Prime, Rauta Prime, the Mandonel and both Deconstructors (rows the old copies lacked)', () => {
+    const slots = table('weapon-slots'), extras = table('weapon-extras'), melee = table('weapon-melee'), attacks = table('weapon-attacks');
+    const mustSlots = ['rainShine', 'dabormu', 'vondar', 'vitricaPrime', 'rautaPrime', 'mandonel', 'decon', 'deconPrime', 'vinqRifle', 'vinqMelee'];
+    const missing = mustSlots.filter(k => !slots[ID[k]]).concat(['rainShine', 'dabormu', 'vondar'].filter(k => !extras[ID[k]] || !attacks[ID[k]]).map(k => k + ' (extras or attacks)'),
+      ['rainShine', 'dabormu'].filter(k => !melee[ID[k]]).map(k => k + ' (melee)'));
+    if (missing.length) return 'no row for ' + missing.join(', ');
+    return slots[ID.decon].class === 'Glaive' && slots[ID.deconPrime].class === 'Glaive' && slots[ID.mandonel].class === 'Archgun';
+  });
+  T('Vinquibus: the rifle keeps its own rows, and its melee half has its own under the game\'s id for it', () => {
+    const slots = table('weapon-slots'), extras = table('weapon-extras'), melee = table('weapon-melee'), attacks = table('weapon-attacks');
+    return slots[ID.vinqRifle].class !== 'Bayonet' && !slots[ID.vinqRifle].stance && extras[ID.vinqRifle].name === 'Vinquibus (Primary)' && !melee[ID.vinqRifle] &&
+      slots[ID.vinqMelee].class === 'Bayonet' && melee[ID.vinqMelee].name === 'Vinquibus (Melee)' && attacks[ID.vinqMelee].attacks[0].name === 'Normal Attack';
+  });
+
+  // ---- 2. Wyrm and Wyrm Prime each have their own companion row ----
+  T('gear.json: Wyrm\'s row is Wyrm\'s and Wyrm Prime has its own under its own id (the wiki files it under Wyrm\'s)', () => {
+    let gear = {};
+    try { gear = JSON.parse(read('/data/wiki/gear.json')).data.companions || {}; } catch (e) { return 'gear.json not read'; }
+    const byName = {};
+    for (const [k, v] of Object.entries(gear)) (byName[v.name] = byName[v.name] || []).push(k);
+    const twice = Object.keys(byName).filter(n => byName[n].length > 1);
+    return gear[ID.wyrm] && gear[ID.wyrm].name === 'Wyrm' && gear[ID.wyrmPrime] && gear[ID.wyrmPrime].name === 'Wyrm Prime' && !twice.length;
+  });
+
+  // ---- 3. Exalted and companion weapons of a kind take that kind's mods ----
+  T('Noctua takes the Tome mods, Shadow Clones the dagger mods, the Deconstructors the Thrown Melee mods (not the two Volatile ones)', () => {
+    const noctua = { name: 'Noctua', uniqueName: ID.noctua, productCategory: 'Pistols' };
+    const clones = { name: 'Shadow Clones', uniqueName: ID.clones, productCategory: 'Melee' }, clonesPrime = Object.assign({}, clones, { name: 'Shadow Clones Prime', uniqueName: ID.clonesPrime });
+    const decon = { name: 'Deconstructor', uniqueName: ID.decon, productCategory: 'SentinelWeapons' }, deconPrime = { name: 'Deconstructor Prime', uniqueName: ID.deconPrime, productCategory: 'SentinelWeapons' };
+    const sword = { name: 'Test Sword', uniqueName: '/Lotus/Weapons/Tenno/Melee/TestSword', productCategory: 'Melee' };
+    const canticle = { name: 'Test Canticle', compatName: 'Tome', levelStats: st }, covert = { name: 'Covert Lethality', compatName: 'Daggers', levelStats: st };
+    const power = { name: 'Power Throw', compatName: 'Thrown Melee', levelStats: st }, volatile = { name: 'Volatile Rebound', compatName: 'Thrown Melee', levelStats: st };
+    const off = [W.modFits(canticle, noctua), W.modFits(covert, clones), W.modFits(power, decon)];
+    // The wiki's tables as they stand: the exalted ones are "Exalted Weapon"; the Deconstructor Prime is left out to
+    // show the class comes with no row too.
+    W.useWeaponClasses({ [ID.noctua]: { class: 'Exalted Weapon' }, [ID.clones]: { class: 'Exalted Weapon' }, [ID.clonesPrime]: { class: 'Exalted Weapon' }, [ID.decon]: { class: 'Glaive' }, [sword.uniqueName]: { class: 'Sword' } });
+    const on = [W.modFits(canticle, noctua), W.modFits(covert, clones), W.modFits(covert, clonesPrime), W.modFits(power, decon), W.modFits(power, deconPrime),
+      W.modFits(volatile, decon), W.modFits(covert, sword), W.modFits(canticle, clones), W.modFits(power, clones)];
+    W.useWeaponClasses(null);
+    return off.join() === 'false,false,false' && on.join() === 'true,true,true,true,true,false,false,false,false';
+  });
+
+  // ---- 4. An Arch-gun's equipped config fills both arcane slots ----
+  T('opening an Arch-gun config puts the Primary arcane in the first slot and the Secondary one in the second; another weapon\'s config empties the second', () => {
+    const code = fn('forgeFromEquipped');
+    if (!code) return 'forgeFromEquipped not found';
+    const arc = (name, id) => ({ name, uniqueName: '/Test/Arcanes/' + id, levelStats: [{ stats: ['+10% Damage'] }, { stats: ['+20% Damage'] }] });
+    const prim = arc('Primary Testing', 'Prim'), sec = arc('Secondary Testing', 'Sec');
+    const idx = { arcaneById: new Map([prim, sec].map(a => [a.uniqueName, a])), modById: new Map(), stanceById: new Map() };
+    const state = { forge: { conditions: {}, use: {}, arcane: null, arcane2: { id: '/Test/Arcanes/Stale', rank: 0 } }, account: { rivens: [] }, CONFIG_LETTERS: ['A', 'B', 'C'],
+      forgeRivenType: () => null, forgePlaceOwn: () => ({ mods: [], exilus: '', stance: '' }), forgeOwnPerks: () => null, forgeFromLoadout: () => null, PantheonWeapon: W };
+    const f = run(code, ['forgeFromEquipped'], state).forgeFromEquipped;
+    const cfg = { config: 0, mods: [], exilus: null, stance: null, arcanes: [{ type: sec.uniqueName, rank: 1 }, { type: prim.uniqueName, rank: 5 }] };
+    f(idx, { name: 'Test Arch-gun', uniqueName: '/Test/ArchGun', productCategory: 'SpaceGuns' }, {}, cfg);
+    const gun = [state.forge.arcane && state.forge.arcane.id, state.forge.arcane && state.forge.arcane.rank, state.forge.arcane2 && state.forge.arcane2.id, state.forge.arcane2 && state.forge.arcane2.rank];
+    state.forge.arcane2 = { id: '/Test/Arcanes/Stale', rank: 0 };
+    f(idx, { name: 'Test Rifle', uniqueName: '/Test/Rifle', productCategory: 'LongGuns' }, {}, Object.assign({}, cfg, { arcanes: [{ type: prim.uniqueName, rank: 1 }] }));
+    return gun.join() === [prim.uniqueName, 1, sec.uniqueName, 1].join() && state.forge.arcane.id === prim.uniqueName && state.forge.arcane2 === null;
+  });
+
+  // ---- 5. Vinquibus's melee half is a weapon of its own ----
+  T('Vinquibus (Melee): a record from the wiki\'s rows (its normal attack 182 Puncture + 78 Slash, heavy 2,600, reach 3 m), and the Weapon tab lists it when DE\'s export does not', () => {
+    const attacks = table('weapon-attacks'), melee = table('weapon-melee');
+    const item = { id: ID.vinqMelee, name: 'Vinquibus (Melee)', productCategory: 'Melee' };
+    const w = W.wikiWeapon(item, attacks[ID.vinqMelee], melee[ID.vinqMelee]);
+    const T_ = W.TYPES;
+    const ok = w && w.uniqueName === ID.vinqMelee && w.productCategory === 'Melee' && w.totalDamage === 260 && w.damagePerShot[T_.indexOf('Puncture')] === 182 && w.damagePerShot[T_.indexOf('Slash')] === 78 &&
+      w.criticalChance === 0.4 && w.criticalMultiplier === 3.2 && w.procChance === 0.2 && w.heavyAttackDamage === 2600 && w.range === 3 && W.isMelee(w) && W.weaponClass(w) === 'Melee' &&
+      W.wikiWeapon(item, null, null) === null && W.wikiWeapon(item, { attacks: [{ damage: {} }] }, null) === null;
+    if (!ok) return 'record: ' + JSON.stringify(w);
+    const code = constLine('FORGE_WIKI_ONLY') + '\n' + fn('forgeWikiOnlyWeapons');
+    const listWith = ids => run(code, ['forgeWikiOnlyWeapons'], { wiki: { weaponAttacks: attacks, weaponMelee: melee }, forgeList: () => ids.map(uniqueName => ({ uniqueName })), PantheonWeapon: W }).forgeWikiOnlyWeapons();
+    const without = listWith([ID.vinqRifle]), withIt = listWith([ID.vinqRifle, ID.vinqMelee]);
+    return without.length === 1 && without[0].name === 'Vinquibus (Melee)' && without[0].uniqueName === ID.vinqMelee && withIt.length === 0;
+  });
+
+  // ---- 6. "Display last used equipment" fills the Arch-gun from the mission history ----
+  T('last used equipment: the Arch-gun of the newest mission that had one (HEAVY_GUN_SLOT), not taken from a loadout', () => {
+    const id = n => String(n).repeat(24).slice(0, 24), FRAME = id('a'), GUN = id('1'), HEAVY = id('6'), HEAVY2 = id('7');
+    const presets = [{ id: id('c'), name: 'Made-up', items: { frame: FRAME, primary: GUN, archgun: HEAVY }, configs: { archgun: 1 } }];
+    const lo = L.lastUsed([{ endedAt: 2000, used: [{ slot: 'SUIT_SLOT', itemId: FRAME }, { slot: 'LONG_GUN_SLOT', itemId: GUN }] }, { endedAt: 1000, used: [{ slot: 'SUIT_SLOT', itemId: FRAME }, { slot: 'HEAVY_GUN_SLOT', itemId: HEAVY2 }] }], presets);
+    const same = L.lastUsed([{ endedAt: 2000, used: [{ slot: 'SUIT_SLOT', itemId: FRAME }, { slot: 'HEAVY_GUN_SLOT', itemId: HEAVY.toUpperCase() }] }], presets);
+    return L.LOG_SLOT.HEAVY_GUN_SLOT === 'archgun' && lo.slots.archgun.itemId === HEAVY2 && !lo.slots.archgun.assumed && lo.slots.archgun.older === true &&
+      same.slots.archgun.itemId === HEAVY && same.slots.archgun.config === 1 && !same.slots.archgun.assumed;
+  });
+
+  // ---- 7. One Mausolon in the weapon list ----
+  T('the Weapon tab\'s list has one record for each game id (DE\'s export lists the Mausolon three times)', () => {
+    const code2 = constLine('WEAPON_PRODUCTS') + '\n' + (/^function forgeIsBenchWeapon\(w\) .*$/m.exec(src) || [''])[0] + '\n' + fn('forgeBenchWeapons');
+    const gun = (name, uniqueName, more) => Object.assign({ name, uniqueName, productCategory: 'SpaceGuns', damagePerShot: [1], totalDamage: 1 }, more || {});
+    const maus = '/Lotus/Weapons/Tenno/Archwing/Primary/ThanoTechArchLongGun/ThanoTechLongGun';
+    const list = [gun('Mausolon', maus), gun('Mausolon', maus), gun('Test Gun', '/Test/Gun'), gun('Mausolon', maus), gun('Grimoire', '/Test/Doppelganger/Grimoire', { productCategory: 'Pistols' }), gun('Test Blade', '/Lotus/Powersuits/Test/Blade', { productCategory: 'SpecialItems' })];
+    const f = run(code2, ['forgeBenchWeapons'], {}).forgeBenchWeapons;
+    const out = f(list, new Set()), held = f(list, new Set(['/Test/Doppelganger/Grimoire']));
+    return !!fn('forgeBenchWeapons') && out.map(w => w.name).join() === 'Mausolon,Test Gun' && held.length === 3;
+  });
+
+  // ---- 8. Garuda's Talons are among the exalted weapons the Weapon tab lists ----
+  T('the weapon picker\'s exalted weapons are those the Warframe tab lists: Garuda Talons and Garuda Prime Talons (DE\'s, not in the wiki\'s list) with the wiki\'s', () => {
+    const code = fn('forgeExaltedPick');
+    const abilities = { frames: { Excalibur: { abilities: ['Exalted Blade'] }, Garuda: { abilities: ['Seeking Talons'] }, 'Garuda Prime': { abilities: ['Seeking Talons'] } },
+      abilities: { 'Exalted Blade': { exalted: ['Exalted Blade'] }, 'Seeking Talons': {} }, weapons: { 'Exalted Blade': { id: '/Lotus/Powersuits/Excalibur/DoomSword', slot: 'Melee' } } };
+    const exported = [{ name: 'Exalted Blade', uniqueName: '/Lotus/Powersuits/Excalibur/DoomSword', productCategory: 'SpecialItems' },
+      { name: 'Garuda Talons', uniqueName: '/Lotus/Powersuits/Garuda/GarudaClaws', productCategory: 'SpecialItems' },
+      { name: 'Garuda Prime Talons', uniqueName: '/Lotus/Powersuits/Garuda/GarudaPrimeClaws', productCategory: 'SpecialItems' }];
+    const frames = [{ name: 'Excalibur', id: '/Lotus/Powersuits/Excalibur/Excalibur' }, { name: 'Garuda', id: '/Lotus/Powersuits/Garuda/Garuda' }, { name: 'Garuda Prime', id: '/Lotus/Powersuits/Garuda/GarudaPrime' }];
+    const pick = run(code, ['forgeExaltedPick'], { wiki: { abilities }, forgeList: () => exported, framePlannerFrames: () => frames, PantheonAbilities: A }).forgeExaltedPick();
+    return pick.map(x => x.label + '>' + x.frame.name).join('|') === 'Exalted Blade \u00b7 Exalted (Excalibur)>Excalibur|Garuda Prime Talons \u00b7 Exalted (Garuda Prime)>Garuda Prime|Garuda Talons \u00b7 Exalted (Garuda)>Garuda';
+  });
+
+  // ---- 9. The stance picker lists the stances of the weapon's class ----
+  T('a melee weapon\'s stances are those of its class (Polearms, Staves, Sword And Shield, a Zaw\'s two kinds); all where its class is not known', () => {
+    const stance = (name, compatName) => ({ name, uniqueName: '/Test/Stances/' + name.replace(/\W/g, ''), type: 'STANCE', compatName });
+    const all = [stance('Pole One', 'Polearms'), stance('Pole Two', 'Polearms'), stance('Staff One', 'Staves'), stance('Shield One', 'Sword And Shield'), stance('Machete One', 'Machetes'), stance('Sword One', 'Swords'), stance('Bayonet One', 'Bayonet')];
+    const w = (name, cls) => ({ name, uniqueName: '/Test/Melee/' + name, productCategory: 'Melee', cls });
+    const pole = w('Pole', 'Polearm'), staff = w('Staff', 'Staff'), shield = w('Shield', 'Sword and Shield'), zaw = w('Zaw', 'Zaw Machete / Polearm'), ex = w('Ex', 'Exalted Weapon'), bayo = w('Bayo', 'Bayonet'), none = w('None', null);
+    const names = x => W.stancesFor(all, x).map(s => s.name).join();
+    const before = names(pole);
+    W.useWeaponClasses(Object.fromEntries([pole, staff, shield, zaw, ex, bayo].map(x => [x.uniqueName, { class: x.cls }])));
+    const got = [names(pole), names(staff), names(shield), names(zaw), names(ex), names(bayo), names(none)];
+    W.useWeaponClasses(null);
+    const every = all.map(s => s.name).join();
+    return before === every && got.join('|') === ['Pole One,Pole Two', 'Staff One', 'Shield One', 'Pole One,Pole Two,Machete One', every, 'Bayonet One', every].join('|') &&
+      /editors\.stance = \(\) => slotPick\(PantheonWeapon\.stancesFor\(idx\.stances, w\)/.test(src) && /idx\.mods\.filter\(m => m\.type !== 'STANCE' && PantheonWeapon\.modFits\(m, w\)\)/.test(src);
+  });
+})(window.PantheonTest);

@@ -24,22 +24,21 @@
     'Void Flood': { reward: 5 }, 'Void Cascade': { reward: 5 }, 'Void Armageddon': { reward: 5 }, Alchemy: { reward: 4 }
   };
   const TYPICAL_RUN = 5, TYPICAL_REWARD = 5, TYPICAL_FISSURE = 5, TYPICAL_BOUNTY = 12, TYPICAL_OTHER = 10;
-  // The game log's mission types (MT_...) as the drop tables name the mode.
-  const MT = { MT_CAPTURE: 'Capture', MT_EXTERMINATION: 'Exterminate', MT_INTEL: 'Spy', MT_RESCUE: 'Rescue', MT_SABOTAGE: 'Sabotage',
-    MT_MOBILE_DEFENSE: 'Mobile Defense', MT_ASSASSINATION: 'Assassination', MT_RETRIEVAL: 'Hijack', MT_HIVE: 'Hive', MT_ASSAULT: 'Assault',
-    MT_SURVIVAL: 'Survival', MT_DEFENSE: 'Defense', MT_TERRITORY: 'Interception', MT_EXCAVATE: 'Excavation', MT_ARTIFACT: 'Disruption',
-    MT_SALVAGE: 'Infested Salvage', MT_EVACUATION: 'Defection', MT_RACE: 'Rush', MT_PURSUIT: 'Pursuit', MT_ARENA: 'Arena',
-    MT_LANDSCAPE: 'Free Roam', MT_CORRUPTION: 'Void Flood', MT_VOID_CASCADE: 'Void Cascade', MT_ALCHEMY: 'Alchemy', MT_DEFAULT: '' };
+  // The game log's mission types (MT_...) as the drop tables name the mode: Kairos's one map (engine/kairos.js,
+  // MISSION_TYPES and missionType), read when asked, since this file loads first. (2026-12-19) This file kept its own
+  // copy, which called MT_SALVAGE "Infested Salvage" and did not know MT_PURIFY; the game's Infested Salvage is
+  // MT_PURIFY, and MT_SALVAGE is the Ayatan Treasure Hunt (the owner's ruling, kairos.js).
+  const kairos = () => global.PantheonKairos || (typeof require === 'function' ? require('./kairos.js') : null);
   const PER_CYCLE = { A: 2, B: 1, C: 1 };   // tries at each rotation in one A, A, B, C cycle
   const SURE = 0.9;                         // the pessimistic time: nine players in ten are done by then
-  const key = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = s => PantheonCodex.nameKey(s);   // (index plan step 4b: the one name key)
 
   // "Hydron, Sedna (Defense)" -> { node: 'Hydron', planet: 'Sedna', mode: 'Defense' }.
   function placeOf(where) {
     const m = /^(.+?),\s*([^,(]+?)\s*\(([^)]+)\)/.exec(String(where || ''));
     return m ? { node: m[1].trim(), planet: m[2].trim(), mode: m[3].trim() } : null;
   }
-  function modeOf(mission) { return MT[String((mission && mission.missionType) || '')] || ''; }
+  function modeOf(mission) { const K = kairos(), code = String((mission && mission.missionType) || ''); return code && K ? K.missionType(code) || '' : ''; }
   function median(list) { const s = list.filter(v => v > 0).sort((a, b) => a - b); if (!s.length) return null; const h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
   const isEndless = mode => !!(TYPICAL[mode] && TYPICAL[mode].reward);
 
@@ -254,7 +253,7 @@
     return d + ' days';
   }
 
-  const api = { TYPICAL, MT, SURE, placeOf, modeOf, ownLength, ownFissure, tries, gatherBoost, boostedTime, tryLength, farmOne, farmGoal, planTime, duration };
+  const api = { TYPICAL, SURE, placeOf, modeOf, ownLength, ownFissure, tries, gatherBoost, boostedTime, tryLength, farmOne, farmGoal, planTime, duration };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonFarmTime = api;
 })(typeof window !== 'undefined' ? window : globalThis);

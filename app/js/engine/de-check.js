@@ -1,4 +1,5 @@
-// Pantheon engine: the daily check of Pantheon's account copy against DE's public profile (plan 52). Asked: "run a
+// Pantheon engine: the check of Pantheon's account copy against DE's public profile (plan 52; the helper reads the
+// profile every two hours after play, or at the player's interval, since 2026-12-19). Asked: "run a
 // daily check against what DE's player profile looks like against what Pantheon has so we can correct any
 // discrepancies, fill any gaps, and improve Pantheon's accuracy", then "On by default. Filled from DE's data, opt-out."
 // Pure functions.
@@ -167,12 +168,13 @@
   }
 
   // (2026-12-18) A reading of DE's more than 2 days old, said plainly: how old, that the helper reads it again by
-  // itself once a day, and why its last try did not when it knows (watch: { triedAt, ok, problem, nextAt }, the
-  // helper's, from /api/account/de-check). null for a younger reading.
-  function stale(at, now, watch) {
+  // itself (every two hours after the game was played, or every `every`: the player's interval in words, 2026-12-19),
+  // and why its last try did not when it knows (watch: { triedAt, ok, problem, nextAt }, the helper's, from
+  // /api/account/de-check). null for a younger reading.
+  function stale(at, now, watch, every) {
     const age = num(now) - num(at), w = watch || {};
     if (!num(at) || age <= 2 * 86400000) return null;
-    let said = 'DE\'s profile is ' + Math.floor(age / 86400000) + ' days old; Pantheon reads it again by itself once a day';
+    let said = 'DE\'s profile is ' + Math.floor(age / 86400000) + ' days old; Pantheon reads it again by itself every ' + (every || 'two hours') + ' after you\'ve played';
     if (w.triedAt && w.ok === false && w.problem) said += '. The last try (' + new Date(w.triedAt).toLocaleString() + ') did not read it: ' + String(w.problem).replace(/\.$/, '');
     if (num(w.nextAt) > num(now)) said += '. Next try after ' + new Date(w.nextAt).toLocaleString();
     return said + '.';

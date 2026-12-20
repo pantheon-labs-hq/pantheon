@@ -105,6 +105,18 @@
       tot('standing').shop === 'Steel Meridian' && tot('standing').amount === 3000 && tot('standing').held === 5000 && tot('standing').short === 0 && tot('standing').rank.needed === 3 && tot('standing').rank.have === 2 &&
       tot('Tokens').amount === 8 && tot('Tokens').held === 10 && !tot('Orokin Ducats') && G.purchases(p, () => [], null).lines.length === 0;
   });
+  T('vendors (2026-12-19): a shop table that writes "Standing" or "Credits" is read as standing and credits, so a ware is counted against the standing and credits you hold', () => {
+    const v = G.vendorIndex({ shops: { Lab: { name: 'Made Up Lab' }, Triad: { name: 'Made Up Triad' } }, wares: [
+      { s: 'Lab', n: 'Made Up Shard', ids: ['/Lotus/Test/Shard'], c: 30000, u: 'Standing' },
+      { s: 'Triad', n: 'Made Up Title', ids: ['/Lotus/Test/Title'], c: 100000, u: 'Credits' },
+      { s: 'Triad', n: 'Made Up Glyph', ids: ['/Lotus/Test/Glyph'], c: 5, u: 'Made Up Tokens' }] });
+    const acct3 = { summary: { credits: 40000, standing: [{ name: 'Made Up Lab', rank: 5, standing: 12000 }] }, resources: [], blueprints: [], arsenal: [] };
+    const b = G.purchases({ missing: [{ id: '/Lotus/Test/Shard', count: 1 }, { id: '/Lotus/Test/Title', count: 1 }, { id: '/Lotus/Test/Glyph', count: 1 }] }, id => G.offersFor(v, id), acct3);
+    const tot = c => b.totals.find(x => x.currency === c);
+    return G.currencyName(' Standing ') === 'standing' && G.currencyName('CREDITS') === 'credits' && G.currencyName('Orokin Ducats') === 'Orokin Ducats' && G.currencyName(null) === '' &&
+      tot('standing') && tot('standing').shop === 'Made Up Lab' && tot('standing').held === 12000 && tot('standing').short === 18000 &&
+      tot('credits') && tot('credits').held === 40000 && tot('credits').short === 60000 && !tot('Standing') && !tot('Credits') && tot('Made Up Tokens').held === null;
+  });
   T('Baro today: here between his arrival and leaving, with what he brought; none when the world state has no trader', () => {
     const trader = { from: 1000, to: 5000, node: 'Relay', items: ['/Lotus/StoreItems/Test/Mod'] };
     const here = G.baroNow(trader, 2000), away = G.baroNow(trader, 6000), early = G.baroNow(trader, 10);

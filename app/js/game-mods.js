@@ -12,8 +12,8 @@
 'use strict';
 
 // The game's kind tabs, in its order (read off the screen's hover names).
-const GM_TABS = ['ALL', 'WARFRAME', 'AURA', 'AUGMENT', 'PRIMARY', 'SECONDARY', 'MELEE', 'STANCE', 'EXILUS', 'VEHICLES', 'ARCHGUN', 'ARCHMELEE',
-  'ROBOTIC', 'BEAST', 'RAILJACK', 'ANTIQUE', 'RIVEN', 'PARAZON', 'TOME', 'DUPLICATES', 'INCOMPLETE'];
+// (Index plan step 2) The one list, in the engine's kind tree (PantheonKinds.MOD_TABS), so Mimir's mod filters match.
+const GM_TABS = PantheonKinds.MOD_TABS;
 // SORT BY, in the game's order. RECENT: newest first, by when the newest copy at that rank was got (the time in its
 // ItemId or its stack's LastAdded; the groups and their order match the game's, 2026-12-06; cards got at the same
 // moment are by name here, in an order of the game's own there). PRICE: what a card sells for, lowest first (gmPrice).
@@ -45,29 +45,8 @@ function gmPrice(x) { const p = GM_PRICE[x.rarity] || GM_PRICE.COMMON; return Ma
 const GM_RARITY = { COMMON: 1, UNCOMMON: 2, RARE: 3, LEGENDARY: 4 };
 const GM_POLARITY = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu', AP_PRECEPT: 'Penjaga', AP_UMBRA: 'Umbra', AP_ANY: 'Aura' };
 
-// The kinds a mod is listed under (the game's tabs), from DE's entry: its type and what it fits (compatName), and its
-// game path for the kinds DE files under no type of their own (Antique, Tome, Railjack).
-function gmKinds(e, type) {
-  const t = String((e && e.type) || ''), c = String((e && e.compatName) || '').trim(), p = String(type || ''), k = new Set();
-  if (/\/Randomized\//.test(p)) k.add('RIVEN');
-  else if (/\/Antiques\//.test(p)) k.add('ANTIQUE');
-  // (the Grimoire's Canticles and Invocations: compatName "Tome", under /Upgrades/Grimoire/; seen in the game's TOME tab)
-  else if (/^Tome$/i.test(c) || /\/Grimoire\//.test(p)) k.add('TOME');
-  else if (/\/Railjack\/|\/CrewShip/.test(p)) k.add('RAILJACK');
-  // (the game's WARFRAME tab lists a Warframe's auras and augments too, beside their own tabs: Aerodynamic, Abating Link)
-  else if (t === 'AURA') { k.add('AURA'); k.add('WARFRAME'); }
-  else if (t === 'STANCE') k.add('STANCE');
-  else if (t === 'PARAZON') k.add('PARAZON');
-  else if (t === 'ARCH-GUN') k.add('ARCHGUN');
-  else if (t === 'ARCH-MELEE') k.add('ARCHMELEE');
-  else if (t === 'ARCHWING' || /^(K-Drive|Necramech|Archwing)$/i.test(c)) k.add('VEHICLES');
-  else if (/^(KAVAT|KUBROW|HELMINTH CHARGER)$/.test(t) || /^(BEAST|Claws|Kavat|Kubrow)$/i.test(c)) k.add('BEAST');
-  else if (t === 'SENTINEL') { if (/^COMPANION$/i.test(c)) { k.add('ROBOTIC'); k.add('BEAST'); } else k.add('ROBOTIC'); }
-  else if (t === 'WARFRAME') { k.add('WARFRAME'); if (c && !/^(WARFRAME|ANY)$/i.test(c)) k.add('AUGMENT'); }
-  else if (t === 'PRIMARY' || t === 'SECONDARY' || t === 'MELEE') k.add(t);
-  if (e && e.isUtility) k.add('EXILUS');
-  return k;
-}
+// The kinds a mod is listed under (the game's tabs): the engine's one rule (PantheonKinds.modTabs, engine/kinds.js).
+function gmKinds(e, type) { return PantheonKinds.modTabs(e, type); }
 
 // A Riven's name as the game gives it: PantheonRiven.name (the rule and where it was checked are there).
 function gmRivenName(r, entries) { return typeof PantheonRiven !== 'undefined' && PantheonRiven.name ? PantheonRiven.name(r, entries) : ''; }

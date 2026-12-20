@@ -103,6 +103,9 @@
     '/Lotus/Upgrades/CosmeticEnhancers/Antiques/HeatStatusProcOnUltimateKill': 'Zid-An Uskos',
     '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon': 'Vinquibus (melee)',
     '/Lotus/Powersuits/Yareli/BoardSuit': 'Merulina', '/Lotus/Powersuits/Temple/ExaltedGuitar': 'Lizzie', '/Lotus/Powersuits/Wraith/SevagothShadowPrime': 'Sevagoth Prime\'s Shadow',
+    // (2026-12-19) Plain Sevagoth's Shadow (DE's own skins for it are "Sevagoth's Shadow Helmet" and "Skin" under Wraith/Reaper)
+    // and Laika's Stena-Zix (the wiki's Module:Weapons/data/companion, InternalName, read 2026-12-19), which DE's export leaves out.
+    '/Lotus/Powersuits/Wraith/Reaper': 'Sevagoth\'s Shadow', '/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon': 'Stena-Zix',
     '/Lotus/Types/Vehicles/Motorcycle/MotorcyclePowerSuit': 'Atomicycle',
     '/Lotus/Weapons/Tenno/Melee/Hammer/DaxDuviriHammer/DaxDuviriHammerPlayerWeapon': 'Sampotes (Drifter)', '/Lotus/Weapons/Tenno/Melee/Swords/DaxDuviriKatana/DaxDuviriKatanaPlayerWeapon': 'Syam (Drifter)',
     '/Lotus/Weapons/Tenno/Melee/SwordsAndBoards/DaxDuviriMaceShieldPlayerWeapon': 'Argo & Vel (Drifter)', '/Lotus/Weapons/Tenno/Melee/Polearms/DaxDuviriPolearm/DaxDuviriPolearmSpearPlayerWeapon': 'Edun (Drifter)',
@@ -315,11 +318,12 @@
     return groupKey === 'MechSuits' ? 40 : Math.min(40, 30 + 2 * (Number(item.Polarized) || 0));
   }
 
-  // The rank an item is mastered at: 40 for Necramechs and rank-40 weapons (Kuva, Tenet, Coda, Paracesis), however
-  // many Forma this copy has; 30 for everything else.
-  function masteryTop(groupKey, name, item) {
-    return groupKey === 'MechSuits' || /InnateDamageRandomMod/.test((item && item.UpgradeType) || '') ||
-      /^(Kuva|Tenet|Coda|Dual Coda) /.test(name || '') || /Paracesis/.test(name || '') ? 40 : 30;
+  // Is this XP the full mastery of that arsenal item? The one rule is PantheonProgress's (engine/progress.js, loaded
+  // with this file on every page); the rank an item is mastered at is 40 for Necramechs and rank-40 weapons (Kuva,
+  // Tenet, Coda, Paracesis), however many Forma this copy has, and 30 for everything else.
+  function masteredByRule(xp, item) {
+    const P = global.PantheonProgress;
+    return !!(P && P.arsenalRule) && P.isMastered(xp, P.arsenalRule(item));
   }
 
   // (Bug hunt 2026-12-17, BH-006) XP below 0, which only a damaged file holds, is rank 0, not NaN.
@@ -350,6 +354,15 @@
   const EXTRA_LAYOUT = { LongGuns: ['exilus'], Pistols: ['exilus'], SpaceGuns: ['exilus'], Melee: ['stance', 'exilus'], Suits: ['aura', 'exilus'], SpecialItems: [], OperatorAmps: [],
     Sentinels: [], KubrowPets: [], MoaPets: [], SentinelWeapons: [], SpaceSuits: [], SpaceMelee: [], MechSuits: [], Motorcycles: [], Hoverboards: [], DataKnives: [] };
   const COMPANION_LISTS = new Set(['Sentinels', 'KubrowPets', 'MoaPets']);
+  // How many mod slots an item has: 10 for a companion (and a Hound or Kavat that is part of a Warframe), 12 for a
+  // Necramech, else 8.
+  function modSlotCount(item, groupKey) {
+    if (COMPANION_LISTS.has(groupKey)) return 10;
+    if (groupKey === 'MechSuits') return 12;
+    const type = String((item && item.ItemType) || '');
+    if (groupKey === 'SpecialItems' && /\/(Hound|Kavat)\//.test(type) && !/Weapon/i.test(tail(type))) return 10;
+    return 8;
+  }
   function upgradeIndex(inv) {
     const map = new Map();
     for (const u of inv.Upgrades || []) {
@@ -371,7 +384,12 @@
       // (s57, checked in the game) A companion has ten mod slots, and the file lists all ten in reverse of the game's
       // grid as it does a weapon's eight: a Helminth Charger's file order Link Fiber ... Fetch, Trample reads in the game
       // Trample, Fetch, ... Link Fiber (two rows of five); a Helios' Investigator and Guardian (the file's last two) lead.
-      const slots = COMPANION_LISTS.has(groupKey) ? 10 : 8;
+      // (2026-12-19) The same goes for every item with more than eight mod slots, by its real count: a Hound or Kavat
+      // that is part of a Warframe (Brysko's Laika: a SpecialItem in a /Hound/ or /Kavat/ folder, not its weapon) has
+      // ten, a Necramech twelve, the whole list reversed (file place 0 is the game's last slot). Before, only eight were
+      // reversed and the rest kept in `extra` in file order. [The Necramech's order follows the companions'; not yet
+      // seen on a game screenshot.]
+      const slots = modSlotCount(item, groupKey);
       const cfg = { config: ci, name: (c && typeof c.Name === 'string' && c.Name.trim()) ? c.Name.trim().slice(0, 40) : null, mods: new Array(slots).fill(null), exilus: null, stance: null, aura: null, arcanes: [], missing: 0 };
       // The Helminth ability this config puts in a slot (AbilityOverride: Index 0-3 is the slot).
       const ov = c && c.AbilityOverride;
@@ -414,27 +432,46 @@
         // A modular weapon (Kitgun, Zaw, Amp, K-Drive, MOA...) is one generic item type plus its parts (ModularParts):
         // unnamed, the game calls it by its main part (a Kitgun by its chamber, a Zaw by its strike, an Amp by its
         // prism: the part under /Barrel/ or /Tip/; a MOA or Hound by its head, a K-Drive by its board; else the first part
-        // the game data names).
+        // the game data names). (2026-12-19) A Predasite or Vulpaphyla is built from an antigen and a mutagen, but the
+        // game names it after its own type, which DE's export names ("Sly Vulpaphyla", not its antigen's name): an item
+        // with a name of its own and no head, barrel, tip or board among its parts keeps its own name; its parts are
+        // still listed.
         const parts = (Array.isArray(item.ModularParts) ? item.ModularParts : []).filter(p => typeof p === 'string').map(p => ({ type: p, name: names.name(p) })).filter(p => p.name);
-        const mainPart = parts.find(p => /\/(Barrel|Tip|Tips)\/|PetPartHead|PetHead|Deck$/.test(p.type)) || parts[0] || null;
+        // (2026-12-19, review) An Amp by its prism wherever DE files it: the Mote Amp's is SentTrainingAmplifier/
+        // SentAmpTrainingBarrel ("Mote Prism"), not under /Barrel/, so it was named by its first part, "Mote Brace".
+        const ampPrism = g.key === 'OperatorAmps' ? parts.find(p => / Prism$/.test(p.name) || /AmpTrainingBarrel$/.test(p.type)) || null : null;
+        const mainPart = ampPrism || parts.find(p => /\/(Barrel|Tip|Tips)\/|PetPartHead|PetHead|Deck$/.test(p.type)) || (names.name(item.ItemType) ? null : parts[0] || null);
+        // A whole Amp, which the wiki's Amp table lists as one row ("Mote Amp") and PantheonAmp.fromOwned works out whole,
+        // is built of its own three parts, all of one name ("Mote Prism", "Mote Scaffold", "Mote Brace"); no Amp put
+        // together from other parts is: it is called "<name> Amp", as the game does.
+        const ampStem = ampPrism ? ampPrism.name.replace(/ Prism$/, '') : '';
+        const wholeAmp = ampStem && ampStem !== ampPrism.name && parts.length > 1 && parts.every(p => p.name.replace(/ (Prism|Scaffold|Brace)$/, '') === ampStem) ? ampStem + ' Amp' : '';
         // (DE's export names an Arch-melee with "<ARCHWING> " in front: taken off.)
-        const itemName = String((mainPart && mainPart.name) || names.name(item.ItemType) || (g.key === 'OperatorAmps' ? 'Amp' : tail(item.ItemType))).replace(/^<ARCHWING> /, '');
+        const itemName = String(wholeAmp || (mainPart && mainPart.name) || names.name(item.ItemType) || (g.key === 'OperatorAmps' ? 'Amp' : tail(item.ItemType))).replace(/^<ARCHWING> /, '');
         const cap = maxRankOf(item, g.key, itemName);
+        // (2026-12-19, review) A companion that is part of a Warframe (Brysko's Laika, Khora's Venari: a SpecialItem with ten
+        // mod slots, modSlotCount) ranks as a companion, 1000 x rank squared, not as an exalted weapon (500). The WARFRAME
+        // Wiki's Affinity page (https://wiki.warframe.com/w/Affinity, Level Requirements, read 2026-12-19, [S]): "a Warframe
+        // or Companion needs 1000 x level2 Affinity in total", a weapon half that; its Companion page names Venari and
+        // Laika as companions that are part of a Warframe's kit.
+        const perRank = g.key === 'SpecialItems' && modSlotCount(item, g.key) === 10 ? 1000 : g.xp;
         const xpBase = Number(item.XP) || 0, xpGain = eeXp ? Number(eeXp[oid(item.ItemId)]) || 0 : 0;
-        const xpNow = xpGain > 0 ? Math.max(xpBase, Math.min(xpBase + xpGain, g.xp * cap * cap)) : xpBase;
+        const xpNow = xpGain > 0 ? Math.max(xpBase, Math.min(xpBase + xpGain, perRank * cap * cap)) : xpBase;
         out.push({
           group: g.label, source: g.key, type: item.ItemType,
           name: itemName, maxRank: cap,
-          // (a modular weapon's parts by name, main part first; [] for any other item)
-          parts: mainPart ? [mainPart.name].concat(parts.filter(p => p !== mainPart).map(p => p.name)) : [],
+          // (a modular weapon's parts by name, main part first; a Predasite's or Vulpaphyla's in file order; [] for any other item)
+          parts: mainPart ? [mainPart.name].concat(parts.filter(p => p !== mainPart).map(p => p.name)) : parts.map(p => p.name),
           // (the game id whose picture stands for the item: a modular weapon's main part, else the item itself)
           picture: mainPart ? mainPart.type : item.ItemType,
           // Lich/Sister weapons store "<game text key>|NAME"; only the name part is meant for people.
           customName: item.ItemName ? String(item.ItemName).split('|').pop() : null,
           // (s59, plan 43) XP EE.log saw since the copy, up to the rank cap: an estimate (a Forma since the copy, which
           // the log never shows, would make it too high until the next copy).
-          rank: rankOf(xpNow, g.xp, cap), xp: xpNow, xpFromLog: xpNow - xpBase,
-          mastered: Math.max(masteryXp.get(item.ItemType) || 0, xpNow) >= g.xp * masteryTop(g.key, itemName, item) * masteryTop(g.key, itemName, item),
+          rank: rankOf(xpNow, perRank, cap), xp: xpNow, xpFromLog: xpNow - xpBase,
+          // (2026-12-19, data convergence step 1b) Mastered by the one rule (PantheonProgress.arsenalRule / isMastered),
+          // the same Lugh, Muninn and the helper count by.
+          mastered: masteredByRule(Math.max(masteryXp.get(item.ItemType) || 0, xpNow), { source: g.key, name: itemName, upgradeType: item.UpgradeType, perRank }),
           forma: Number(item.Polarized) || 0,
           // Slot polarities Forma set, as the file lists them ({ Slot, Value }); engine/capacity.js turns them into the game's slots.
           polarity: (Array.isArray(item.Polarity) ? item.Polarity : []).filter(p => p && Number.isInteger(p.Slot) && typeof p.Value === 'string').map(p => ({ Slot: p.Slot, Value: p.Value })),
@@ -624,7 +661,18 @@
       const s = W[group] && W[group][seat];
       if (s) seats[group === 'PILOT' ? (seat === 'PRIMARY_A' ? 'pilot' : 'ordnance') : group === 'PORT_GUNS' ? 'port' : 'starboard'] = { id: oid(s.ItemId) || null, type: String(s.ItemType || '') };
     }
-    return { hasShip: !!ship, reactors: reactors.map(r => Object.assign({}, r, { fitted: r === fitted })), fitted, parts, guns, seats };
+    // (2026-12-19, the owner: "the railjack screen not loading my configs or stats") The Plexus's mods: the first
+    // config of CrewShipHarnesses[0] (the one the ship's own parts are read from too), its Upgrades the ids of the fitted
+    // mods in the game's slot order (seen so: three Battle, three Tactical, then nine Integrated with the aura among
+    // them). [{ at (the slot's place in that list), type, rank }]; null when the account has no Plexus list.
+    const harness = Array.isArray(inv.CrewShipHarnesses) ? inv.CrewShipHarnesses[0] : null;
+    let plexus = null;
+    if (harness) {
+      const index = upgradeIndex(inv), ups = (harness.Configs && harness.Configs[0] && Array.isArray(harness.Configs[0].Upgrades)) ? harness.Configs[0].Upgrades : [];
+      plexus = [];
+      ups.forEach((ref, at) => { const u = ref && index.get(oid(ref)); if (u) plexus.push({ at, type: u.type, rank: u.rank }); });
+    }
+    return { hasShip: !!ship, reactors: reactors.map(r => Object.assign({}, r, { fitted: r === fitted })), fitted, parts, guns, seats, plexus };
   }
 
   // (s54) What the Operator has fitted, for the Operator tab:

@@ -60,9 +60,10 @@
     const old = D.stale(now - 11 * day, now, null);
     const why = D.stale(now - 11 * day, now, { triedAt: now - 3600000, ok: false, problem: 'DE is limiting requests from this network.', nextAt: now + 3600000 });
     const fine = D.stale(now - 3 * day, now, { triedAt: now - 60000, ok: true, problem: '', nextAt: now - 1 });
-    return fresh === null && none === null && old === 'DE\'s profile is 11 days old; Pantheon reads it again by itself once a day.'
-      && /^DE's profile is 11 days old; Pantheon reads it again by itself once a day\. The last try \(.+\) did not read it: DE is limiting requests from this network\. Next try after .+\.$/.test(why)
-      && fine === 'DE\'s profile is 3 days old; Pantheon reads it again by itself once a day.';
+    return fresh === null && none === null && old === 'DE\'s profile is 11 days old; Pantheon reads it again by itself every two hours after you\'ve played.'
+      && /^DE's profile is 11 days old; Pantheon reads it again by itself every two hours after you\'ve played\. The last try \(.+\) did not read it: DE is limiting requests from this network\. Next try after .+\.$/.test(why)
+      && fine === 'DE\'s profile is 3 days old; Pantheon reads it again by itself every two hours after you\'ve played.'
+      && D.stale(now - 3 * day, now, null, '1.5 hours') === 'DE\'s profile is 3 days old; Pantheon reads it again by itself every 1.5 hours after you\'ve played.';   // (2026-12-19) the player's interval
   });
 
   T('DE check (plan 52): DE\'s values are laid over a copy of the inventory for behind and gap lines; an older DE reading only fills what Pantheon lacks; the inventory is not changed', () => {

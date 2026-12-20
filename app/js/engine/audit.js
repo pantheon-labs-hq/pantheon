@@ -29,7 +29,7 @@
     [/arbitration|elitealert/i, ['transientRewards|~Arbitration']]
   ];
 
-  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const norm = s => PantheonCodex.nameKey(s);   // (index plan step 4b: the one name key)
 
   // R146 4a: the kinds of mission whose own rewards DE's drop tables don't list (a quest's, an invasion's, a
   // Lich or Sister's, Railjack's, a junction's, an event's). A gain on no table in such a mission is kept as the

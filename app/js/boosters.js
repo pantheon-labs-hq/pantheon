@@ -56,8 +56,8 @@ function boosterRows() { return PantheonBoosters.active(boosterState.world, [], 
 // "N Item(s) Ready To Claim" with the boosters (its notices, top right); so does this panel, from the account copy's
 // Foundry builds whose finish time has passed (PantheonFoundry.readyToClaim). A red pip on the icon marks ready items
 // not yet seen here; opening the list (pointing at it or clicking it) counts them as seen, kept in this browser.
-const BOOSTER_SEEN_KEY = 'pantheon.foundrySeen';
-function boosterSeen() { try { const v = JSON.parse(localStorage.getItem(BOOSTER_SEEN_KEY) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); } catch (e) { return new Set(); } }
+const BOOSTER_SEEN_KEY = 'pantheon.foundrySeen';   // (2026-12-19) one per account (PantheonAccountStorage)
+function boosterSeen() { try { const v = JSON.parse(localStorage.getItem(PantheonAccountStorage.name(BOOSTER_SEEN_KEY)) || '[]'); return new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []); } catch (e) { return new Set(); } }
 function boosterClaims() {
   const building = typeof account !== 'undefined' && account && account.progress ? account.progress.building || [] : [];
   return typeof PantheonFoundry !== 'undefined' ? PantheonFoundry.readyToClaim(building, Date.now(), boosterSeen()) : { ready: [], fresh: [], next: 0 };
@@ -66,7 +66,7 @@ function boosterSawClaims() {
   const c = boosterClaims();
   if (!c.fresh.length) return;
   const keep = [...boosterSeen(), ...c.fresh.map(r => r.key)].slice(-200);
-  try { localStorage.setItem(BOOSTER_SEEN_KEY, JSON.stringify(keep)); } catch (e) { /* this visit only */ }
+  try { localStorage.setItem(PantheonAccountStorage.name(BOOSTER_SEEN_KEY), JSON.stringify(keep)); } catch (e) { /* this visit only */ }
   boosterDraw();
 }
 function boosterClaimName(type) {

@@ -186,4 +186,142 @@
     return on.length === 4 && gunSum.critChance === 0.5 && gunSum.critChanceFlat === 0.25 && gunSum.critDamage === 0.5 && gunSum.critDamageFinal === 1 && !('critDamageFinal' in meleeSum) &&
       Math.abs(buffed.critChance - 0.55) < 1e-9 && Math.abs(buffed.critMultiplier - 6) < 1e-9 && Math.abs(bare.critMultiplier - 2) < 1e-9;
   });
+  // ---- (2026-12-19) The Loadout tab's own helpers (app/js/hephaestus-loadout.js). That page file is not loaded on this
+  // test page, so each pure helper is read from its source and run alone, with what it would take from the page given.
+  const readApp = p => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + p, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText : ''; };
+  const pageSrc = readApp('/js/hephaestus-loadout.js'), companionSrc = readApp('/js/hephaestus-companion.js');
+  // The text of "function <name>(...) { ... }" or "async function ..." (strings skipped while counting braces).
+  const fnText = (src, name) => {
+    const plainAt = src.indexOf('\nfunction ' + name + '('), asyncAt = src.indexOf('\nasync function ' + name + '(');
+    const at = (plainAt >= 0 ? plainAt : asyncAt) + 1;
+    if (!at) return '';
+    for (let i = src.indexOf('{', at), depth = 0, q = null; i < src.length; i++) {
+      const ch = src[i];
+      if (q) { if (ch === '\\') i++; else if (ch === q) q = null; continue; }
+      if (ch === '\'' || ch === '"' || ch === '`') q = ch; else if (ch === '{') depth++; else if (ch === '}' && --depth === 0) return src.slice(at, i + 1);
+    }
+    return '';
+  };
+  const pageFns = (names, deps) => { const d = deps || {}; return new Function(...Object.keys(d), names.map(n => fnText(pageSrc, n)).join('\n') + '\nreturn {' + names.join(',') + '};')(...Object.values(d)); };
+
+  T('a loadout read from an Overframe link: its save step names the slot builds a Pantheon loadout does not keep, and offers to save each as a build of its own', () => {
+    const F = pageFns(['forgeLoadoutLinkBuilds', 'forgeLoadoutLinkBuildToSave']);
+    const lo = { name: 'From Overframe', slots: {
+      frame: { itemId: '', type: '/Lotus/F/Made', build: { frame: '/Lotus/F/Made', mods: [{ id: '/Lotus/M/A', rank: 3 }, null] } },
+      primary: { itemId: '', type: '/Lotus/W/Gun', build: { name: '', weapon: '/Lotus/W/Gun', mods: [{ id: '/Lotus/M/B', rank: 5 }, { id: '/Lotus/M/C', rank: 1 }, null] } },
+      companion: { itemId: '', type: '/Lotus/C/Pet', build: { kind: 'companion', item: '/Lotus/C/Pet', mods: new Array(10).fill(null).map((x, i) => (i < 2 ? { id: '/Lotus/M/P' + i, rank: 1 } : null)), polarities: { mods: ['AP_PRECEPT', '', 'AP_ATTACK'] } } },
+      melee: { itemId: 'abc', type: '/Lotus/W/Sword', config: 0 } } };
+    const list = F.forgeLoadoutLinkBuilds(lo, L.SLOT_LABEL), by = s => list.find(x => x.slot === s);
+    const gun = F.forgeLoadoutLinkBuildToSave(by('primary'), lo.name, 'newid0001'), pet = F.forgeLoadoutLinkBuildToSave(by('companion'), lo.name, 'newid0002');
+    const row = fnText(pageSrc, 'forgeLoadoutSaveRow'), save = fnText(pageSrc, 'forgeLoadoutSaveOwn');
+    return list.length === 3 && by('frame').kind === 'F' && by('frame').save === '/api/framebuilds/save' && by('primary').kind === 'W' && by('primary').save === '/api/builds/save' && by('primary').mods === 2 &&
+      by('companion').kind === 'G' && by('companion').save === '/api/gearbuilds/save' && by('primary').label === L.SLOT_LABEL.primary && !by('melee') &&
+      gun.id === 'newid0001' && gun.name === 'From Overframe · ' + L.SLOT_LABEL.primary && gun.mods.length === 3 && /Overframe/.test(gun.notes) && lo.slots.primary.build.name === '' &&
+      Array.isArray(pet.polarities) && pet.polarities.length === 10 && pet.polarities[0] === 'AP_PRECEPT' && pet.polarities[2] === 'AP_ATTACK' && !('notes' in pet) &&
+      F.forgeLoadoutLinkBuilds({ slots: {} }).length === 0 && F.forgeLoadoutLinkBuilds(null).length === 0 &&
+      /forgeLoadoutLinkBuilds\(/.test(row) && /data-lo-save-link-builds/.test(row) && /does not keep its mods/.test(row) && /forgeLoadoutLinkBuilds\(/.test(save) && /not in it/.test(save);
+  });
+
+  T('the Loadout tab\'s "satisfies" check counts the exalted weapons: DE\'s SpecialItems record, else one PantheonAbilities.associated gives with a record', () => {
+    const blade = { name: 'Made Blade', uniqueName: '/Lotus/Powersuits/Made/MadeBlade', productCategory: 'SpecialItems', damagePerShot: [0, 0, 100], totalDamage: 100, criticalChance: 0.3, procChance: 0.1 };
+    const rec = { name: 'Made Hound Gun', uniqueName: '/Lotus/Powersuits/Made/HoundGun', productCategory: 'SpecialItems', trigger: 'AUTO', damagePerShot: [10], totalDamage: 10 };
+    const A = { associated: (t, f) => (f && f.name === 'Made' ? [{ kind: 'weapon', id: rec.uniqueName, name: 'Made Hound Gun', record: rec }, { kind: 'weapon', id: '/Lotus/Powersuits/Made/NoRecord', name: 'X' }] : []) };
+    const F = pageFns(['forgeLoadoutSpecialRecord']), frame = { id: '/Lotus/Powersuits/Made/Made', name: 'Made' };
+    const got = F.forgeLoadoutSpecialRecord(blade.uniqueName, frame, {}, [blade], A), viaWiki = F.forgeLoadoutSpecialRecord(rec.uniqueName, frame, {}, [blade], A);
+    const d = window.PantheonNeeds.describe({ whole: true, items: [{ slot: 'exalted', name: got.name, weapon: got, fitted: [] }, { slot: 'exalted2', name: viaWiki.name, weapon: viaWiki, fitted: [] }] });
+    const item = fnText(pageSrc, 'forgeLoadoutGearItem');
+    return got === blade && viaWiki === rec && F.forgeLoadoutSpecialRecord('/Lotus/Powersuits/Made/NoRecord', frame, {}, [blade], A) === null && F.forgeLoadoutSpecialRecord('', frame, {}, [blade], A) === null &&
+      F.forgeLoadoutSpecialRecord(rec.uniqueName, null, {}, [blade], A) === null && d.list.length === 2 && d.list.every(x => x.exalted) && d.list[0].melee && d.list[1].gun &&
+      /EXALTED\.includes\(slot\)/.test(item) && /forgeLoadoutSpecialRecord\(/.test(item) && /weapon: weaponRec/.test(item);
+  });
+
+  T('the Loadout card names what the account leaves with an internal name: the wiki\'s Warframe table (a second body), what goes with the Warframe, DE\'s list, else the words spaced', () => {
+    const F = pageFns(['forgeLoadoutInternalName', 'forgeLoadoutSpaced', 'forgeLoadoutWikiName']);
+    const table = { frames: { Made: { id: '/Lotus/Powersuits/Made/Made' }, 'Made\'s Shadow': { id: '/Lotus/Powersuits/Made/Shade', partOf: 'Made' } }, abilities: {} };
+    const exported = [{ name: 'Made Claws', uniqueName: '/Lotus/Powersuits/Made/MadeClaws', productCategory: 'SpecialItems' }, { name: 'Other Gun', uniqueName: '/Lotus/W/OtherGun' }];
+    const frame = { id: '/Lotus/Powersuits/Made/Made', name: 'Made' }, A = window.PantheonAbilities;
+    const thing = fnText(pageSrc, 'forgeLoadoutThing');
+    return F.forgeLoadoutInternalName('Shade', '/Lotus/Powersuits/Made/Shade') && F.forgeLoadoutInternalName('MadeHoundWeapon', '/Lotus/Powersuits/Made/MadeHoundWeapon') && !F.forgeLoadoutInternalName('Braton', '/Lotus/Weapons/Tenno/Rifle/Rifle') && !F.forgeLoadoutInternalName('', '/x') &&
+      F.forgeLoadoutWikiName('/Lotus/Powersuits/Made/Shade', frame, table, exported, A) === 'Made\'s Shadow' && F.forgeLoadoutWikiName('/Lotus/Powersuits/Made/MadeClaws', frame, table, exported, A) === 'Made Claws' &&
+      F.forgeLoadoutWikiName('/Lotus/W/OtherGun', null, table, exported, A) === 'Other Gun' && F.forgeLoadoutWikiName('/Lotus/Powersuits/Made/MadeHoundWeapon', frame, table, exported, A) === '' &&
+      F.forgeLoadoutSpaced('MadeHoundWeapon') === 'Made Hound Weapon' && F.forgeLoadoutWikiName('', frame, table, exported, A) === '' &&
+      /forgeLoadoutInternalName\(n, type\)/.test(thing) && /forgeLoadoutWikiName\(/.test(thing) && /forgeLoadoutSpaced\(n\)/.test(thing);
+  });
+
+  T('the Loadout tab opens your MOA or Hound on the Companion tab as yours (benchId), with its parts and Forma; the Companion tab keeps and saves slot polarities', () => {
+    const open = fnText(pageSrc, 'forgeLoadoutOpen'), side = fnText(pageSrc, 'forgeLoadoutSide');
+    return /PantheonCompanion\.benchId\(\{ type: thing\.type, picture: thing\.picture \}\)/.test(open) && /c\.uniqueName === compId/.test(open) && /\{ own: thing\.own, polarities: thing\.s\.build \? thing\.s\.build\.polarities : null \}/.test(open) &&
+      /PantheonCompanion\.benchId\(/.test(side) && /sources: \/\^\(Sentinels\|KubrowPets\|MoaPets\)\$\//.test(companionSrc) && /C\(\)\.partsFrom\(gear\(\), c, own\.parts\)/.test(companionSrc) &&
+      /C\(\)\.slotsFromAccount\(c, own\.polarity\)/.test(companionSrc) && /polarities: C\(\)\.heldPolarities\(state\.pols, C\(\)\.slotsOf\(c\)\)/.test(companionSrc) && /C\(\)\.fitSlots\(c, slots, state\.pols/.test(companionSrc) &&
+      /pols: C\(\)\.heldPolarities\(b\.polarities/.test(companionSrc) && /C\(\)\.keepWeaponBuild\(old, weaponBuildSaved\(/.test(companionSrc) && /C\(\)\.withMissingPrecepts\(idx\.mods\)/.test(companionSrc) && /!C\(\)\.isVenari\(c\)/.test(companionSrc);
+  });
+})(window.PantheonTest);
+// (2026-12-19, later) The bench's own wiring in app/js/hephaestus.js, read from its source and run alone like the
+// Loadout tab's helpers above: an exalted weapon's Exilus and stance Forma, Venari's claws, the precepts DE's export
+// leaves out, and your MOA or Hound found by its head part.
+(function (T) {
+  const readApp = p => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + p, false); x.send(); return x.status === 200 || x.status === 0 ? x.responseText : ''; };
+  const src = readApp('/js/hephaestus.js');
+  const fnText = name => {
+    const at = src.indexOf('\nfunction ' + name + '(') + 1;
+    if (!at) return '';
+    for (let i = src.indexOf('{', at), depth = 0, q = null; i < src.length; i++) {
+      const ch = src[i];
+      if (q) { if (ch === '\\') i++; else if (ch === q) q = null; continue; }
+      if (ch === '\'' || ch === '"' || ch === '`') q = ch; else if (ch === '{') depth++; else if (ch === '}' && --depth === 0) return src.slice(at, i + 1);
+    }
+    return '';
+  };
+  const run = (name, deps) => new Function(...Object.keys(deps), fnText(name) + '\nreturn ' + name + ';')(...Object.values(deps));
+  T('Hephaestus wiring: an exalted weapon\'s Exilus and stance Forma are read as the weapon it is; Venari\'s claws are among the beasts\' claws; the missing precepts are in the mod index; a MOA or Hound is found by its head', () => {
+    const owned = {};
+    const slots = run('weaponSlotPolarities', { savedSlotPolarities: () => null, FORGE_SLOTS: 8, forgeOwnSlots: () => ({ mods: [] }), account: { arsenal: [] }, forgeOwnedFor: w => owned[w.uniqueName] || null });
+    const pols = list => list.map(([Slot, Value]) => ({ Slot, Value }));
+    owned['/X/Blade'] = { source: 'SpecialItems', polarity: pols([[0, 'AP_ATTACK'], [8, 'AP_DEFENSE'], [9, 'AP_TACTIC']]) };
+    owned['/X/Lash'] = { source: 'SpecialItems', polarity: pols([[8, 'AP_TACTIC']]) };
+    owned['/X/Gun'] = { source: 'SpecialItems', polarity: pols([[8, 'AP_TACTIC']]) };
+    owned['/X/Rifle'] = { source: 'LongGuns', polarity: pols([[8, 'AP_TACTIC']]) };
+    const blade = slots({ uniqueName: '/X/Blade', name: 'Exalted Blade', productCategory: 'Melee' }, new Array(8).fill(null));
+    const lash = slots({ uniqueName: '/X/Lash', name: 'Shattered Lash', productCategory: 'Melee' }, new Array(8).fill(null));
+    const gun = slots({ uniqueName: '/X/Gun', name: 'Regulators', productCategory: 'Pistols' }, new Array(8).fill(null));
+    const rifle = slots({ uniqueName: '/X/Rifle', name: 'Braton', productCategory: 'LongGuns' }, new Array(8).fill(null));
+    const ok1 = blade.mods[7] === 'AP_ATTACK' && blade.stance === 'AP_DEFENSE' && blade.exilus === 'AP_TACTIC' && blade.from === 'account' &&
+      lash.exilus === 'AP_TACTIC' && lash.stance === '' && gun.exilus === 'AP_TACTIC' && rifle.exilus === 'AP_TACTIC';
+    const sentinels = [{ name: 'Venari', uniqueName: '/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit', productCategory: 'SpecialItems' },
+      { name: 'Laika', uniqueName: '/Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit', productCategory: 'SpecialItems' },
+      { name: 'Made Kavat', uniqueName: '/Lotus/Types/Game/CatbrowPet/Made', productCategory: 'KubrowPets' }];
+    const claws = run('forgeClawsWeapons', { forgeList: () => sentinels, wiki: { gear: { companions: { '/Lotus/Types/Game/CatbrowPet/Made': { attacks: [{ name: 'Claws', damage: { Slash: 10 } }] } } } } })();
+    const noWiki = run('forgeClawsWeapons', { forgeList: () => sentinels, wiki: null })();
+    const ok2 = claws.map(r => r.uniqueName).join() === '/Lotus/Powersuits/Khora/Kavat/KhoraKavatPowerSuit#claws,/Lotus/Types/Game/CatbrowPet/Made#claws' &&
+      claws[0].totalDamage === 40 && claws[1].totalDamage === 10 && noWiki.map(r => r.name).join() === 'Venari claws';
+    const ok3 = /PantheonCompanion\.withMissingPrecepts\(mods\)/.test(src.slice(src.indexOf('\nfunction buildForgeIndex('), src.indexOf('\nfunction forgeModularWeapon('))) && /companionForgeList\(\)\.find\(x => x\.uniqueName === PantheonCompanion\.benchId\(item\)\)/.test(src) &&
+      !/companionForgeList\(\)\.find\(x => x\.uniqueName === item\.type\)/.test(src);
+    return ok1 && ok2 && ok3;
+  });
+})(window.PantheonTest);
+(function (T) {
+  // (2026-12-19) Slot polarities: the page, Overframe links and the helper keep one list (tests/fixtures/polarities.js,
+  // which the helper's own test reads too). Omni (AP_ANY) is kept; AP_UNIVERSAL, AP_FUSION and unknown names become
+  // none for that slot alone, never the whole build.
+  const C = window.PantheonPolarityCases, Lo = window.PantheonLoadout, O = window.PantheonOverframe;
+  T('polarities (2026-12-19): the page keeps the shared list and turns every shared case into what the helper keeps', () =>
+    Lo.POLARITIES.join() === C.kept.join() && C.cases.every(([sent, kept]) => Lo.cleanPol(sent) === kept) && O.POLARITY.join() === C.overframe.join() &&
+    O.POLARITY.every(p => p === '' || Lo.POLARITIES.indexOf(p) >= 0) && C.kept.every(p => O.POLARITY.indexOf(p) > 0));
+  T('polarities (2026-12-19): a build with AP_FUSION or an unknown name in one slot keeps the build and its other polarities, Omni included', () => {
+    const b = Lo.cleanBuild({ name: 'Made up', frame: '/Lotus/Powersuits/MadeUp/MadeUpFrame', mods: [],
+      polarities: { mods: ['AP_FUSION', 'AP_ANY', 'AP_UNIVERSAL', 'AP_NOPE', 'AP_UMBRA', '', 'AP_ATTACK', 'AP_WARD'], aura: 'AP_ANY', exilus: 'AP_FUSION' } });
+    return !!b && b.polarities.mods.join() === ',AP_ANY,,,AP_UMBRA,,AP_ATTACK,AP_WARD' && b.polarities.aura === 'AP_ANY' && b.polarities.exilus === '';
+  });
+  T('polarities (2026-12-19): an Overframe link\'s 9 is Omni and its 6 (Fusion) is none; Omni goes back as 9 and an aura with none as 0', () => {
+    const tbl = O.table({ prefix: '/Lotus/', ids: [[1, 'Powersuits/MadeUp/MadeUpFrame']] });
+    const ctx = { kindOf: p => (/Powersuits/.test(p) ? 'F' : null), nameOf: () => 'Made up', newId: 'x2' };
+    const raw = [1, 1, 30, 1, [[0, 0, 9], [0, 0, 6], [0, 0, 1], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 6], [0, 0, 9], [0, 0, 0], [0, 0, 0]]];
+    const link = 'https://overframe.gg/build/new/1/x/?bs=' + btoa(JSON.stringify(raw));
+    const b = O.toBuild(O.parseLink(link), tbl, ctx).build;
+    const none = Object.assign({}, b, { polarities: Object.assign({}, b.polarities, { aura: '' }) });
+    const back = s => JSON.parse(atob(decodeURIComponent(s.url.split('?bs=')[1])))[4];
+    const out = O.toLink('F', b, tbl, null, { slug: 'x' }), out2 = O.toLink('F', none, tbl, null, { slug: 'x' });
+    return b.polarities.mods[7] === 'AP_ANY' && b.polarities.mods[6] === '' && b.polarities.mods[5] === 'AP_ATTACK' && b.polarities.aura === '' && b.polarities.exilus === 'AP_ANY' &&
+      back(out)[0][2] === 9 && back(out)[1][2] === 0 && back(out)[9][2] === 9 && back(out2)[8][2] === 0;
+  });
 })(window.PantheonTest);

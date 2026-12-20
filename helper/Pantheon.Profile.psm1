@@ -401,6 +401,14 @@ function Import-PantheonProfile {
         $hasMr = $null -ne $entry.PSObject.Properties['mr']
         if (($null -ne $norm.masteryRank) -and (-not $hasMr -or $null -eq $entry.mr)) { $entry | Add-Member -NotePropertyName mr -NotePropertyValue $norm.masteryRank -Force }
         Save-PantheonAccountList -Settings $Settings -Accounts $accounts
+        # (2026-12-19, data convergence step 1e) meta.json says when the profile was last read too, as accounts.json
+        # does: before, only the list was updated and meta.json kept the profileAt of the last inventory import.
+        $metaPath = Join-Path $dir 'meta.json'
+        $metaNow = Read-PantheonJsonFile -Path $metaPath
+        if ($metaNow) {
+            $metaNow | Add-Member -NotePropertyName profileAt -NotePropertyValue $now -Force
+            Write-PantheonJsonFile -Path $metaPath -Json ($metaNow | ConvertTo-Json -Depth 5)
+        }
     } else {
         $name = 'Account (MR ' + $(if ($null -ne $norm.masteryRank) { $norm.masteryRank } else { '?' }) + ')'
         $meta = [ordered]@{ key = $key; name = $name; source = 'de-profile'; importedAt = $now; profileAt = $now; mr = $norm.masteryRank }

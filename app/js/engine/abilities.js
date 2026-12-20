@@ -125,8 +125,19 @@
   // its exalted weapons (the abilities' `exalted` lists, the Prime or Umbra variant for such a frame; and the exalted
   // items of DE's export named after the frame, which no ability lists: Garuda's Talons) and its other bodies (the
   // table's frames that are `partOf` it: Sevagoth's Shadow, and Orion beside Sirius). frame: { name, id }; exported:
-  // DE's ExportWeapons list (optional). Returns [{ kind: 'weapon' | 'body', name, id, slot ('Primary' | 'Secondary' |
-  // 'Melee', weapons only), from (the ability that gives it, or null) }], weapons first.
+  // DE's ExportWeapons list, with ExportSentinels for a Hound (optional); frame.exalted: DE's own list for the frame
+  // (optional). Returns [{ kind: 'weapon' | 'companion' | 'body', name, id, slot ('Primary' | 'Secondary' | 'Melee',
+  // weapons only), from (the ability that gives it, or null); a companion also robot, health, shield, armor; a
+  // companion's weapon also `of` (its companion's name) }], weapons first.
+  // A companion's own weapon that DE's export leaves out, by the companion's game id: its name and the mods it takes.
+  // Source: https://wiki.warframe.com/index.php?title=Module:Weapons/data/companion&action=raw (Stena-Zix: InternalName
+  // /Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon, Users Laika), read 2026-12-19 [V]; it takes melee mods (a config
+  // seen in the game, read only). `record`: its numbers in the shape of DE's ExportWeapons (damagePerShot in DE's order:
+  // Impact, Puncture, Slash first), from the wiki's Normal Attack (Impact 75, Puncture 75, Slash 225, crit 30% x3,
+  // status 25%, 1 attack a second).
+  const COMPANION_WEAPONS = { '/Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit': { name: 'Stena-Zix', id: '/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon', slot: 'Melee',
+    record: { name: 'Stena-Zix', uniqueName: '/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon', productCategory: 'Melee', damagePerShot: [75, 75, 225].concat(new Array(20).fill(0)), totalDamage: 375,
+      criticalChance: 0.3, criticalMultiplier: 3, procChance: 0.25, fireRate: 1, masteryReq: 0 } } };
   function associated(table, frame, exported) {
     const t = table || {}, name = (frame && frame.name) || '', out = [], seen = new Set([frame && frame.id]);
     const entry = (t.frames || {})[name] || {};
@@ -135,10 +146,47 @@
       const an = typeof a === 'string' ? a : a && a.name, ability = (t.abilities || {})[an];
       for (const w of exaltedFor(t, ability, name)) add({ kind: 'weapon', name: w.name, id: w.id, slot: /^(Primary|Secondary|Melee)$/.test(w.slot || '') ? w.slot : 'Melee', from: an });
     }
-    const prime = /\bPrime$/.test(name), base = name.replace(/ (Prime|Umbra)$/, '');
+    const prime = /\bPrime$/.test(name), base = PantheonCodex.frameBaseOf(name);
     for (const w of exported || []) {
       if (!w || w.productCategory !== 'SpecialItems' || !w.name || !/^\/Lotus\/Powersuits\//.test(w.uniqueName || '')) continue;
       if (prime ? w.name.startsWith(name + ' ') : (w.name.startsWith(base + ' ') && !/\bPrime\b/.test(w.name))) add({ kind: 'weapon', name: w.name, id: w.uniqueName, slot: 'Melee', from: null });
+    }
+    // (2026-12-19) DE keeps a Warframe's exalted items in its own folder (/Lotus/Powersuits/Brysko/BryskoRevolver beside
+    // /Lotus/Powersuits/Brysko/Brysko). One the wiki does not list yet (a new frame's page still a placeholder: Brysko's
+    // Corecracker) is taken from there, the frame's own variant only (Prime, Umbra or neither). A gun is a Secondary when
+    // DE's text or its own name calls it a revolver or pistol (BryskoRevolver), else a Primary; one with no trigger is a melee weapon.
+    const folderOf = u => String(u || '').split('/').slice(0, -1).join('/');
+    const home = /^\/Lotus\/Powersuits\//.test((frame && frame.id) || '') ? folderOf(frame.id) : '';
+    const variant = (/\b(Prime|Umbra)$/.exec(name) || [])[1] || '';
+    const named = new Set(out.map(x => x.name));
+    for (const w of home ? exported || [] : []) {
+      if (!w || w.productCategory !== 'SpecialItems' || !w.name || folderOf(w.uniqueName) !== home || named.has(w.name)) continue;
+      if ((/\bPrime\b/.test(w.name) ? 'Prime' : /\bUmbra\b/.test(w.name) ? 'Umbra' : '') !== variant) continue;
+      const slot = !w.trigger ? 'Melee' : /(revolver|pistol|sidearm)/i.test((w.description || '') + ' ' + w.uniqueName) ? 'Secondary' : 'Primary';
+      add({ kind: 'weapon', name: w.name, id: w.uniqueName, slot, from: null });
+      named.add(w.name);
+    }
+    // (2026-12-19) A Hound that is part of a Warframe (Brysko's Laika): DE lists it in the frame's own `exalted` list
+    // (ExportWarframes) and files it with the companions (ExportSentinels), in a Hound folder. It is a companion with a
+    // config of its own (companion, robotic and Hound mods, as a Hound takes), and so is its weapon, which DE's export
+    // leaves out (COMPANION_WEAPONS). (2026-12-19, later) Khora's Venari (Venari Prime for Khora Prime) the same way: DE
+    // files her in a Kavat folder; she is a beast (companion, beast and Kavat mods: PantheonCompanion.compats) and
+    // carries `venari: true`. Her claws are her weapon (PantheonCompanion.venariClaws: the wiki's row), under the id the
+    // account files them by (VenariPetWeapon), with a posture slot (`posture: true`: a Claws stance of polarity
+    // AP_PRECEPT, as any beast's claws take).
+    const CP = global.PantheonCompanion || null;
+    for (const id of (frame && frame.exalted) || []) {
+      const c = (exported || []).find(z => z && z.uniqueName === id);
+      const venari = !!(c && CP && CP.isVenari(c));
+      if (!c || !c.name || !(/\/Hound\//.test(id) || venari) || named.has(c.name)) continue;
+      add(Object.assign({ kind: 'companion', name: c.name, id }, venari ? { venari: true } : { robot: 'hound' }, { health: Number(c.health) || 0, shield: Number(c.shield) || 0, armor: Number(c.armor) || 0, from: null }));
+      named.add(c.name);
+      let cw = COMPANION_WEAPONS[id] || null;
+      if (!cw && venari) {
+        const rec = CP.venariClaws(c, EX_TYPES);
+        if (rec) cw = { name: rec.name, id: rec.petWeapon, slot: 'Melee', record: Object.assign({}, rec, { uniqueName: rec.petWeapon }), posture: true };
+      }
+      if (cw && !named.has(cw.name)) { add(Object.assign({ kind: 'weapon', name: cw.name, id: cw.id, slot: cw.slot, of: c.name, record: cw.record, from: null }, cw.posture ? { posture: true } : {})); named.add(cw.name); }
     }
     for (const [n, f] of Object.entries(t.frames || {})) if (f && f.partOf === name) add({ kind: 'body', name: n, id: f.id, from: null });
     return out;
@@ -769,10 +817,23 @@
     if (rows.length > 1) sources.push({ kind: 'judgement', what: 'only ' + name + '\'s ' + main.name + ' is counted (' + (rows.length - 1) + ' other attack' + (rows.length === 2 ? '' : 's') + ' not: ' + rows.filter((r, i) => i !== ai).map(r => r.name).join(', ') + ')' });
     return { weapon, rows, sources };
   }
+  // (2026-12-19) The record a weapon a Warframe carries (associated()'s entry: { name, id, slot, record }) is modded and
+  // measured on: the ability's damage from the wiki where the wiki lists the weapon (exaltedWeapon), else DE's entry as
+  // it is, else the entry's own record (a companion's weapon DE leaves out: Laika's Stena-Zix). DE's export has no
+  // entry for some exalted weapons (Temple's Lizzie): the wiki's numbers are used without one. exported: DE's
+  // ExportWeapons; o: exaltedWeapon's. Returns { weapon, sources } or null when no source has it.
+  function carriedWeapon(table, exported, item, o) {
+    const id = (item && item.id) || '';
+    const e = (id && (exported || []).find(x => x && x.uniqueName === id)) || (item && item.record) || null;
+    const xr = exaltedWeapon(table, e ? [e] : [], item, o);
+    if (xr && xr.weapon.totalDamage > 0) return { weapon: xr.weapon, sources: xr.sources };
+    if (!e) return null;
+    return { weapon: Object.assign({}, e, { productCategory: EX_CATEGORY[item && item.slot] || e.productCategory || 'Melee' }), sources: [{ kind: 'export', what: (item && item.name) + '\'s own numbers' }] };
+  }
   // Plan 23 step 2: what an exalted weapon will not take, beyond a normal weapon of its kind. From the wiki's Exalted
   // Weapon page (read 2026-11-27) and the update notes it quotes (38.5, 38.5.3, 38.6): Riven Mods are never made for
   // them; the four cast-as-ability ones (Whipclaw, Shattered Lash, Landslide Fists, Shadow Clones) cannot block or
-  // heavy attack, so take no mod about those and have no Exilus slot, and the first three no Melee Crescendo (no
+  // heavy attack, so take no mod that is all about those and have no Exilus slot, and the first three no Melee Crescendo (no
   // finishers); Diwata takes no Tennokai or finisher mod; a mod whose condition the weapon cannot meet is refused
   // (the notes' example: Hydraulic Crosshairs, "when aiming", on Mesa's Regulators); Energizing Shot not on Glory,
   // Balefire or Noctua (area weapons). Acolyte, Amalgam, combo and set mods are allowed since 38.5.
@@ -785,7 +846,14 @@
     const ls = Array.isArray(m.levelStats) ? m.levelStats : [];
     const text = [m.name || '', m.description || ''].concat(...ls.slice(-1).map(l => (l && l.stats) || [])).join(' ');
     if (EX_CAST.test(base)) {
-      if (/heavy attack|tennokai|\bblock|parry/i.test(text)) return base + ' cannot block or heavy attack';
+      // (2026-12-19) Only a mod whose main effect is a heavy attack, a block, a parry or Tennokai: every one of its
+      // effects (DE's stat lines at its top rank, else its description) is about those, a part in brackets left out.
+      // A mod that only mentions one (Galvanized Steel's "x2 for Heavy Attacks", Melee Elementalist's and Focus
+      // Energy's second line) still does its main work, and the game takes it (the owner's own configs hold them).
+      const lines = [].concat(...ls.slice(-1).map(l => (l && l.stats) || [])).map(String).filter(x => x.trim());
+      const effects = lines.length ? lines : [].concat(m.description || []).map(String).filter(x => x.trim());
+      const about = x => /heavy attack|tennokai|\bblock(s|ing)?\b|parry/i.test(String(x).replace(/\([^)]*\)/g, ''));
+      if (effects.length && effects.every(about)) return base + ' cannot block or heavy attack';
       if (m.name === 'Melee Crescendo' && base !== 'Shadow Clones') return base + ' cannot perform finishers';
     }
     if (base === 'Diwata' && /tennokai|finisher/i.test(text)) return 'Diwata cannot use Tennokai or finishers';
@@ -850,7 +918,7 @@
     };
   }
 
-  const api = { kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
+  const api = { kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, carriedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilities = api;
 })(typeof window !== 'undefined' ? window : globalThis);

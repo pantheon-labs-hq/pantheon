@@ -933,6 +933,28 @@
       B.exaltedRefuses('Regulators', mod('Air Recon', '-100% Recoil during Aim Glide')) === '' && B.exaltedRefuses('Dex Pixia', mod('Hydraulic Crosshairs', 'On Headshot: +135% Critical Chance when Aiming for 9s')) === '' &&
       /area/.test(B.exaltedRefuses('Glory', mod('Energizing Shot', 'x'))) && B.exaltedRefuses('Regulators', mod('Energizing Shot', 'x')) === '';
   });
+  T('carried weapon: Temple\'s Lizzie, which DE\'s export does not list, gets the wiki\'s numbers (85 Heat x 1.25 at the top rank = 106.25 a hit, 35% crit, 8 a second, a primary); a companion\'s weapon brings its own record; DE\'s entry alone stays as it is; nothing known is null', () => {
+    const table = { frames: {}, abilities: { 'Exalted Solo': { frame: 'Temple', exalted: ['Lizzie'], stats: [{ field: 'strength', scalesWith: 'strength', values: [1, 1.08, 1.15, 1.25], unit: 'x', label: 'damage multiplier' }] } },
+      weapons: { Lizzie: { slot: 'Primary', id: '/Lotus/Powersuits/Temple/ExaltedGuitar', attacks: [{ name: 'Normal Attack', damage: { Heat: 85 }, critChance: 0.35, critMultiplier: 2.3, statusChance: 0.35, fireRate: 8, multishot: 1 }] } } };
+    const liz = B.carriedWeapon(table, [], { name: 'Lizzie', id: '/Lotus/Powersuits/Temple/ExaltedGuitar', slot: 'Primary' });
+    const rec = { name: 'Made Up Bite', uniqueName: '/T/Bite', productCategory: 'Melee', damagePerShot: [10, 0, 30], totalDamage: 40, criticalChance: 0.2, criticalMultiplier: 2, procChance: 0.1, fireRate: 1 };
+    const bite = B.carriedWeapon(table, [], { name: 'Made Up Bite', id: '/T/Bite', slot: 'Melee', record: rec });
+    const de = B.carriedWeapon(table, [{ name: 'Made Up Claws', uniqueName: '/T/Claws', productCategory: 'SpecialItems', damagePerShot: [5, 5, 5], totalDamage: 15 }], { name: 'Made Up Claws', id: '/T/Claws', slot: 'Melee' });
+    return !!liz && close(liz.weapon.totalDamage, 106.25) && liz.weapon.criticalChance === 0.35 && liz.weapon.fireRate === 8 && liz.weapon.productCategory === 'LongGuns' && liz.weapon.name === 'Lizzie' &&
+      bite.weapon.totalDamage === 40 && bite.weapon.productCategory === 'Melee' && de.weapon.totalDamage === 15 && de.weapon.productCategory === 'Melee' &&
+      B.carriedWeapon(table, [], { name: 'Nothing', id: '/T/None', slot: 'Melee' }) === null;
+  });
+  T('exalted weapons refuse a mod only when its main effect is a heavy attack, block or parry: Galvanized Steel, Melee Elementalist and Focus Energy (which only mention heavy attacks) fit Whipclaw, Shattered Lash, Landslide Fists and Shadow Clones; Killing Blow, Reflex Coil, Life Strike and Parry do not', () => {
+    const mod = (name, stats, description) => ({ name, uniqueName: '/T/' + name, description: description || '', levelStats: [{ stats: ['x'] }, { stats }] });
+    const galv = mod('Galvanized Steel', ['+110% Critical Chance (x2 for Heavy Attacks)', 'On Melee Kill:\r\n+30% Critical Damage for 20s. Stacks up to 4x.']);
+    const elem = mod('Melee Elementalist', ['+90% Status Damage', '+60% Heavy Attack Wind Up Speed']);
+    const focus = mod('Focus Energy', ['+40% Heavy Attack Efficiency', '+60% <DT_ELECTRICITY_COLOR>Electricity']);
+    const refused = [mod('Killing Blow', ['+120% Melee Damage on Heavy Attack', '+60% Heavy Attack Wind Up Speed']), mod('Reflex Coil', ['+60% Heavy Attack Efficiency']),
+      mod('Life Strike', ['+20% Life Steal on Heavy Attack']), mod('Parry', ['+96% chance to open enemies to Finisher Attacks after Warframe blocks Melee'])];
+    const plain = { name: 'Plain', uniqueName: '/T/Plain', description: ['Blocking does nothing here'], levelStats: [{ stats: [] }] };
+    return ['Whipclaw', 'Shattered Lash Prime', 'Landslide Fists', 'Shadow Clones'].every(w => [galv, elem, focus].every(m => B.exaltedRefuses(w, m) === '')
+      && refused.every(m => /heavy attack/.test(B.exaltedRefuses(w, m)))) && /heavy attack/.test(B.exaltedRefuses('Whipclaw', plain)) && B.exaltedRefuses('Exalted Blade', refused[0]) === '';
+  });
 
   // ---- Batch 8 (real table rows; worked by hand) ----
   T('ability rules: the last one-line abilities: Crush 3,380 a tick (page), shields capped per enemy; Infernalis 10,250, Catenach 95%; Tharros 100%; Thumper 500 x 4, 135 blasts; Vial Rush 4000; Warding Halo 4,127.5 (page)', () => {

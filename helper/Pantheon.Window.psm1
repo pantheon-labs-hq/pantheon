@@ -16,6 +16,11 @@
 # own page asks for; links that would start another program are cancelled; a download goes through only when it is
 # Pantheon's own page saving a file it made; host objects and web messages are off; the developer tools are off
 # unless PANTHEON_DEVTOOLS=1 (a development copy).
+#
+# (2026-12-19) Iris's view: the site browser's pages inside Iris's window on Pantheon's desktop, as web views of this
+# window laid over the part of the page Iris keeps for them (see "Iris's view" in the window script). They run the
+# site browser's own lock and handlers (Pantheon.SiteBrowser.psm1, Get-PantheonSiteViewCore) on its own profile; this
+# window reads where Iris is by running one short script of its own in its page, so web messages stay off here too.
 
 Set-StrictMode -Version 2.0
 
@@ -121,7 +126,9 @@ $script:WindowScript = {
         [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
         # The site browser's hand-off checks (Get-PantheonWindowHandOff: the same rules its window uses, and the tests check).
         Import-Module (Join-Path ([string]$Box.ModuleFolder) 'Pantheon.SiteBrowser.psm1')
-        [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath([string]$Box.FilesFolder)
+        # WebView2 lets its loader folder be set only before its first use in a process: when the other window (Pantheon's
+        # own or the site browser) came first, it already loaded the same loader from the same folder, so a refusal here is fine.
+        try { [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath([string]$Box.FilesFolder) } catch { }
         [System.Windows.Forms.Application]::EnableVisualStyles()
         # (s57) A dev build is its own taskbar group and says so in its title, beside an installed Pantheon.
         $appName = $(if ($Box.Name) { [string]$Box.Name } else { 'Pantheon' })
@@ -163,7 +170,13 @@ $script:WindowScript = {
         $controller.Bounds = $form.ClientRectangle
         $controller.IsVisible = $true
         $zoom = [int]$Box.Zoom
-        $controller.ZoomFactor = $zoom / 100.0
+        function Set-PantheonViewZoom($Ctl, [double]$Factor) {
+            # (Iris check) A web view's text size, within WebView2's range (0.25 to 5); a view that has just died is let be.
+            if ([double]::IsNaN($Factor) -or $Factor -le 0) { return }
+            $f = [Math]::Max(0.25, [Math]::Min(5.0, $Factor))
+            try { if ([Math]::Abs($Ctl.ZoomFactor - $f) -gt 0.001) { $Ctl.ZoomFactor = $f } } catch { }
+        }
+        Set-PantheonViewZoom $controller ($zoom / 100.0)
         $web = $controller.CoreWebView2
         $web.Settings.IsStatusBarEnabled = $false
         $web.Settings.AreHostObjectsAllowed = $false
@@ -218,9 +231,11 @@ $script:WindowScript = {
         # A text size changed in the window itself (Ctrl and the mouse wheel) is handed to the helper to keep; one the
         # helper set is not handed back.
         $controller.add_ZoomFactorChanged({
-            $now = [int][Math]::Round($controller.ZoomFactor * 100)
-            $Box.ZoomNow = $now
-            if ($now -ne $seen.zoom -and $now -ge 50 -and $now -le 300) { $seen.zoom = $now; $Box.Zoom = $now; $Box.ZoomUser = $now }
+            try {
+                $now = [int][Math]::Round($controller.ZoomFactor * 100)
+                $Box.ZoomNow = $now
+                if ($now -ne $seen.zoom -and $now -ge 50 -and $now -le 300) { $seen.zoom = $now; $Box.Zoom = $now; $Box.ZoomUser = $now }
+            } catch { }
         })
 
         $notePlace = {
@@ -231,9 +246,11 @@ $script:WindowScript = {
             $Box.PlaceChanged = $true
         }
         $form.add_Resize({
-            if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { $controller.IsVisible = $false; return }
-            $controller.IsVisible = $true
-            $controller.Bounds = $form.ClientRectangle
+            try {
+                if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { $controller.IsVisible = $false; return }
+                $controller.IsVisible = $true
+                $controller.Bounds = $form.ClientRectangle
+            } catch { }
         })
         $form.add_ResizeEnd({ & $notePlace })
         $form.add_Move({ try { $controller.NotifyParentWindowPositionChanged() } catch { } })
@@ -249,7 +266,9 @@ $script:WindowScript = {
         $timer = New-Object System.Windows.Forms.Timer
         $timer.Interval = 200
         $timer.add_Tick({
-            if ($Box.Stop) { $timer.Stop(); try { $form.Close() } catch { }; [System.Windows.Forms.Application]::ExitThread(); return }
+            if ($Box.Stop) { $timer.Stop(); try { $irisTimer.Stop() } catch { }; try { $form.Close() } catch { }; [System.Windows.Forms.Application]::ExitThread(); return }
+            # (Iris check, 2026-12-19: an "Unhandled exception" box with a Quit button) nothing of a tick gets out.
+            try {
             if ($Box.Show) {
                 $Box.Show = $false
                 $form.Show()
@@ -267,13 +286,352 @@ $script:WindowScript = {
                 $seen.task = $null
             }
             # (A handler runs in its own scope, so what it remembers between ticks is kept in a table.)
-            if ([int]$Box.Zoom -ne $seen.zoom) { $seen.zoom = [int]$Box.Zoom; $controller.ZoomFactor = $seen.zoom / 100.0; $Box.ZoomNow = $seen.zoom }
+            if ([int]$Box.Zoom -ne $seen.zoom) { $seen.zoom = [int]$Box.Zoom; Set-PantheonViewZoom $controller ($seen.zoom / 100.0); $Box.ZoomNow = $seen.zoom }
             if ([string]$Box.IconPath -ne $seen.icon) {
                 $seen.icon = [string]$Box.IconPath
                 if ($seen.icon -and (Test-Path -LiteralPath $seen.icon -PathType Leaf)) { try { $form.Icon = New-Object System.Drawing.Icon $seen.icon } catch { } }
             }
+            } catch { }
         })
         $seen = @{ zoom = $zoom; icon = [string]$Box.IconPath; task = $null; handoffs = @() }
+
+        # ---- Iris's view (2026-12-19): the site browser inside Iris's own window on Pantheon's desktop ----
+        # The owner: "I want the web page to exist inside of pantheon, but also have a button that pops it out", "the
+        # same window as Iris". Most of the listed sites refuse to be shown in a frame, so the pages are not in this
+        # page at all: a panel of this form, above the page's web view, holds a web view per tab on the site browser's
+        # own profile (shared with its pop-out window; one of the two holds the pages at a time). The page keeps a part
+        # of Iris's window for it; when this window asks (a short script, every 50 ms while Iris is open and this window in front, 200 ms behind; the page
+        # cannot send anything by itself: host objects and web messages stay off) it says whether Iris is open, whether
+        # the view should show (Iris in front, not minimised, nothing of the page over that part, not moving) and where
+        # that part is, plus the player's presses on Iris's own buttons and tabs. The panel is moved and sized to that
+        # part (Get-PantheonIrisBounds: the page's text size and the screen's DPI included) and hidden at once when the
+        # page says so; the tabs' titles and addresses and the notes go back the same way, with a still picture of the
+        # page now and then that the page shows under the view, so whatever covers Iris covers a picture. The lock, the
+        # hand-offs and the refusals are the pop-out window's own handlers (Get-PantheonSiteViewCore). Nothing here
+        # moves the keyboard's focus: only the player's click into the view does.
+        $irisBox = $Box.Iris
+        $irisSeen = @{ noteUntil = [DateTime]::MinValue; clear = $null; env = $null; envTask = $null; handoffs = @(); offer = ''; gen = 0; n = 0
+            note = ''; open = $false; show = $false; shown = $false; bounds = $null; asking = $null; askedAt = [DateTime]::MinValue; current = $null; want = $null
+            dirty = $true; pushing = $null; pushedAt = [DateTime]::MinValue; start = $null; shot = $null; shotStream = $null; shotAt = [DateTime]::MinValue
+            navAt = [DateTime]::MinValue; failed = ''; active = $true; lastText = ''; onScreen = $false; awayAt = [DateTime]::MinValue; startSel = 0; trailsDirty = $false; selDirty = $false
+            away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; actSent = ''; actAt = [DateTime]::MinValue; actTask = $null }
+        $homeUrl = Get-PantheonSiteHomeUrl
+        $views = New-Object System.Collections.ArrayList     # one per tab: Page (@{ N; Title }), Ctl, Web
+        $pending = New-Object System.Collections.ArrayList   # tabs whose web view is being made
+        $jobs = New-Object System.Collections.ArrayList      # what the handlers asked for, done on the next tick
+        $irisPanel = New-Object System.Windows.Forms.Panel
+        $irisPanel.Visible = $false
+        $irisPanel.TabStop = $false
+        $irisPanel.BackColor = $form.BackColor
+        $form.Controls.Add($irisPanel)
+        # <site view core>   (Start-PantheonWindow puts the handlers the pop-out window runs here, the same text: Get-PantheonSiteViewCore)
+        # The shared handlers read $Box and $seen, which in this script are Pantheon's window's own; each is called
+        # through a wrapper that names Iris's for it (and for whatever it calls).
+        $irisCore = @{ starting = $onStarting; newWindow = $onNewWindow; title = $onTitle; closeAsked = $onCloseAsked; permission = $onPermission
+            external = $onExternal; crash = $onCrash; changed = $onChanged; download = $onDownload; menu = $onMenu; key = $onKey; frame = $onFrame }
+        $onStarting = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.starting $s $e } catch { } }
+        $onNewWindow = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.newWindow $s $e } catch { } }
+        $onTitle = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.title $s $e } catch { } }
+        $onCloseAsked = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.closeAsked $s $e } catch { } }
+        $onPermission = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.permission $s $e } catch { } }
+        $onExternal = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.external $s $e } catch { } }
+        $onCrash = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.crash $s $e } catch { } }
+        $onChanged = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.changed $s $e } catch { } }
+        $onDownload = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.download $s $e } catch { } }
+        $onMenu = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.menu $s $e } catch { } }
+        $onKey = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.key $s $e } catch { } }
+        $onFrame = { param($s, $e) try { $Box = $irisBox; $seen = $irisSeen; & $irisCore.frame $s $e } catch { } }
+
+        # Iris's own parts of the shared code: its tabs and note are drawn by the page, so these mark what changed.
+        function Get-IrisTabs { return @($views | Sort-Object { [int]$_.Page.N }) }
+        function Get-SbCurrent {
+            if ($seen.current -and $views.Contains($seen.current)) { return $seen.current }
+            $all = @(Get-IrisTabs)
+            if ($all.Count) { return $all[0] }
+            return $null
+        }
+        function Show-SbNote([string]$Text) { $seen.note = $Text; $seen.noteUntil = [DateTime]::UtcNow.AddSeconds(7); $seen.offer = ''; $seen.dirty = $true }
+        function Clear-SbNote { if ($seen.note) { $seen.note = ''; $seen.offer = ''; $seen.dirty = $true } }
+        function Update-SbBar { $seen.dirty = $true }
+        function Add-SbTab([string]$Url, $Popup = $null) {
+            if (($views.Count + $pending.Count) -ge 20) { Show-SbNote 'Twenty tabs at most: close one first.'; if ($Popup) { try { $Popup.deferral.Complete() } catch { } }; return }
+            $seen.n = [int]$seen.n + 1
+            $page = [pscustomobject]@{ N = [int]$seen.n; Title = 'New tab' }
+            [void]$pending.Add([pscustomobject]@{ Page = $page; Task = $seen.env.CreateCoreWebView2ControllerAsync($irisPanel.Handle); Url = $(if ($Url) { $Url } else { $homeUrl }); Popup = $Popup; Gen = [int]$seen.gen })
+            $seen.want = $page   # shown when it is made, as a new tab is in the pop-out window
+            $seen.dirty = $true
+        }
+        function Close-SbTab($View) {
+            if (-not $View) { return }
+            if ($views.Count -le 1) { $View.Web.Navigate($homeUrl); return }   # the last tab goes home
+            $all = @(Get-IrisTabs)
+            $at = [array]::IndexOf($all, $View)
+            [void]$views.Remove($View)
+            try { $View.Ctl.Close() } catch { }
+            if ([object]::ReferenceEquals($seen.current, $View)) { $left = @(Get-IrisTabs); $seen.current = $left[[Math]::Max(0, [Math]::Min($at, $left.Count - 1))] }
+            Set-IrisShown
+            $seen.dirty = $true
+        }
+        function Set-SbTitle($View, [string]$Title) { $View.Page.Title = $Title; $seen.dirty = $true }
+        function Mount-SbView($Pending, $Ctl) {
+            # Made hidden; Set-IrisShown shows the chosen tab where the page says, at the page's own text size.
+            try { $Ctl.Bounds = $irisPanel.ClientRectangle } catch { }
+            try { $Ctl.IsVisible = $false } catch { }
+            Set-PantheonViewZoom $Ctl ([double]$controller.ZoomFactor)
+        }
+        function Complete-SbView($View) {
+            $View.Web.add_NavigationCompleted({ $irisSeen.navAt = [DateTime]::UtcNow; $irisSeen.dirty = $true })
+            if (-not $seen.current -or -not $views.Contains($seen.current) -or [object]::ReferenceEquals($seen.want, $View.Page)) { $seen.current = $View }
+            $Box.Live = $true
+            Set-IrisShown
+            $seen.dirty = $true
+        }
+        function Step-SbTab([bool]$Back) {
+            $all = @(Get-IrisTabs)
+            if ($all.Count -lt 2) { return }
+            $at = [array]::IndexOf($all, (Get-SbCurrent))
+            $seen.current = $all[$(if ($Back) { ($at + $all.Count - 1) % $all.Count } else { ($at + 1) % $all.Count })]
+            $seen.navAt = [DateTime]::UtcNow
+            Set-IrisShown
+            $seen.dirty = $true
+        }
+        function Focus-SbAddress { }   # Iris's address box is the page's own
+        function Remove-SbPage($Page) { $seen.dirty = $true }
+
+        function Set-IrisShown {
+            # The chosen tab's view where the page said, or the panel hidden: only while Iris is open, the page says
+            # show, the place is known, and this window is on screen.
+            $cur = Get-SbCurrent
+            $b = $seen.bounds
+            # (Iris check: CPU) Pantheon's window covered for 5 s counts as hidden: the still picture shows, and the view is
+            # suspended 5 s later (Update-SbSuspend); it wakes when Pantheon is uncovered. Worked out by Update-IrisAway
+            # (2026-12-19: it was worked out only here, so a window covered with nothing changing never hid, and one
+            # brought back to the front stayed hidden until something else changed: an empty view).
+            $away = [bool]$seen.away
+            $want = [bool]($seen.open -and $seen.show -and $b -and $cur -and -not $away -and $form.Visible -and $form.WindowState -ne [System.Windows.Forms.FormWindowState]::Minimized)
+            if ($want) {
+                $r = New-Object System.Drawing.Rectangle ([int]$b.x), ([int]$b.y), ([int]$b.width), ([int]$b.height)
+                try { if ($irisPanel.Bounds -ne $r) { $irisPanel.Bounds = $r } } catch { }
+                foreach ($v in @($views)) {
+                    # (A view whose page process just failed can refuse any of these: that view is let be, the others go on.)
+                    try {
+                        $on = [object]::ReferenceEquals($v, $cur)
+                        if ($on) {
+                            Resume-SbView $v
+                            if ($v.Ctl.Bounds -ne $irisPanel.ClientRectangle) { $v.Ctl.Bounds = $irisPanel.ClientRectangle }
+                            Set-PantheonViewZoom $v.Ctl ([double]$controller.ZoomFactor)
+                        }
+                        if ($v.Ctl.IsVisible -ne $on) { $v.Ctl.IsVisible = $on }
+                    } catch { }
+                }
+                try { if (-not $irisPanel.Visible) { $irisPanel.Visible = $true; $irisPanel.BringToFront() } } catch { }
+            } else {
+                try { if ($irisPanel.Visible) { $irisPanel.Visible = $false } } catch { }
+                foreach ($v in @($views)) { try { if ($v.Ctl.IsVisible) { $v.Ctl.IsVisible = $false } } catch { } }
+            }
+            $seen.shown = $want
+        }
+        function Clear-IrisViews {
+            # Iris closed, or its pages popped out or brought back afresh: every tab's web view is closed (a view still
+            # being made is closed when it comes: Update-SbPending, by gen).
+            $seen.gen = [int]$seen.gen + 1
+            foreach ($j in @($jobs)) { if ($j.ContainsKey('popup')) { try { $j.popup.deferral.Complete() } catch { } } }
+            $jobs.Clear()
+            foreach ($v in @($views)) { try { $v.Ctl.Close() } catch { } }
+            $views.Clear()
+            $seen.current = $null; $seen.want = $null; $seen.note = ''; $seen.offer = ''
+            $Box.Live = $false
+            Set-IrisShown
+            $seen.dirty = $true
+        }
+        function Invoke-IrisAct($Act) {
+            # A press on Iris's own buttons and tabs in the page (only the player's: the page sends nothing else).
+            $cur = Get-SbCurrent
+            switch ([string]$Act.kind) {
+                'open' { $seen.start = Get-PantheonIrisUrls -Urls $Act.urls -Sites $Box.Sites; $seen.startSel = $(if ($Act.ContainsKey('i')) { [int]$Act.i } else { 0 }); if ($views.Count -or $pending.Count) { Clear-IrisViews } }
+                'back' { if ($cur) { Invoke-SbHistory $cur $true } }
+                'forward' { if ($cur) { Invoke-SbHistory $cur $false } }
+                'reload' { if ($cur) { Resume-SbView $cur; $cur.Web.Reload() } }
+                'home' { if ($cur) { Clear-SbNote; Resume-SbView $cur; $cur.Web.Navigate($homeUrl) } }
+                'ads' { if ($cur) { Set-SbAdsAllowed $cur ([bool]$Act.allow) } }
+                'new' { [void]$jobs.Add(@{ kind = 'new'; url = '' }) }
+                'close' { $all = @(Get-IrisTabs); if ($Act.i -lt $all.Count) { [void]$jobs.Add(@{ kind = 'close'; view = $all[$Act.i] }) } }
+                'select' { $all = @(Get-IrisTabs); if ($Act.i -lt $all.Count) { $seen.current = $all[$Act.i]; $seen.navAt = [DateTime]::UtcNow; Set-IrisShown; $seen.dirty = $true } }
+                'copy' {
+                    $src = $(if ($cur) { [string]$cur.Web.Source } else { '' })
+                    if ($src -and -not $src.StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase)) { try { [System.Windows.Forms.Clipboard]::SetText($src); Show-SbNote 'Address copied.' } catch { } }
+                }
+                'offer' { if ($seen.offer) { $u = [string]$seen.offer; $seen.offer = ''; Send-SbOutside $u } }
+            }
+        }
+        function Invoke-IrisAsk($Raw) {
+            $a = ConvertTo-PantheonIrisAsk -Value $Raw
+            if (-not $Box.Configured) { $a.open = $false }
+            if (-not $a.open) {
+                if ($seen.open -or $views.Count -or $pending.Count) { Clear-IrisViews }
+                $seen.open = $false; $seen.show = $false; $seen.start = $null
+                Set-IrisShown
+                return
+            }
+            if (-not $seen.open) { $seen.dirty = $true }
+            $seen.open = $true
+            foreach ($act in @($a.acts)) { try { Invoke-IrisAct $act } catch { Show-SbNote ('Iris: ' + $_.Exception.Message) } }
+            if (-not $seen.env -and -not $seen.envTask -and -not $seen.failed) {
+                # The same profile folder and options as the pop-out window, so the two share sign-ins.
+                try { $seen.envTask = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, (New-PantheonSiteEnvOptions)) } catch { $seen.failed = $_.Exception.Message }
+                $seen.dirty = $true
+            }
+            $seen.show = [bool]$a.show
+            $hb = $controller.Bounds
+            $seen.bounds = $(if ($a.show) { Get-PantheonIrisBounds -Rect $a.rect -ViewWidth $a.vw -ViewHeight $a.vh -HostX $hb.X -HostY $hb.Y -HostWidth $hb.Width -HostHeight $hb.Height } else { $null })
+            Set-IrisShown
+        }
+        function Send-IrisState {
+            # The tabs, the chosen one and the note, for the page to draw Iris's bar (at most 10 times a second).
+            $now = [DateTime]::UtcNow
+            # (Iris check) A send the page never answered is let go after 5 s, so it cannot hold back every later one.
+            if ($seen.pushing -and -not $seen.pushing.IsCompleted -and ($now - $seen.pushedAt).TotalSeconds -gt 5) { $seen.pushing = $null; $seen.dirty = $true }
+            if (-not $seen.dirty -or ($seen.pushing -and -not $seen.pushing.IsCompleted)) { return }
+            if (($now - $seen.pushedAt).TotalMilliseconds -lt 100) { return }
+            $seen.dirty = $false; $seen.pushedAt = $now
+            $all = @(Get-IrisTabs)
+            $cur = Get-SbCurrent
+            $tabList = @(foreach ($v in $all) {
+                $src = [string]$v.Web.Source
+                $sh = Get-SbShield $v
+                [ordered]@{ title = [string]$v.Page.Title; url = $(if ($src.StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase) -or $src -eq 'about:blank') { '' } else { $src })
+                    back = [bool]($v.Web.CanGoBack -or (Test-SbTrailStep $v $true)); fwd = [bool]($v.Web.CanGoForward -or (Test-SbTrailStep $v $false))
+                    shield = [ordered]@{ on = [bool]$sh.on; n = [int]$sh.n; host = [string]$sh.host; allowed = [bool]$sh.allowed; ready = [bool]$sh.ready } }
+            })
+            $state = [ordered]@{ v = 1; open = [bool]$seen.open; live = [bool]($views.Count -or $pending.Count); loading = [bool]($pending.Count -or ($seen.open -and -not $seen.env -and -not $seen.failed))
+                failed = [string]$seen.failed; tabs = $tabList;  sel = $(if ($cur) { [array]::IndexOf($all, $cur) } else { -1 }); note = [string]$seen.note; offer = [bool]$seen.offer }
+            try { $seen.pushing = $web.ExecuteScriptAsync('(typeof irisFromHost === "function") && irisFromHost(' + ($state | ConvertTo-Json -Depth 4 -Compress) + ')') } catch { $seen.pushing = $null }
+        }
+        function Update-IrisShot {
+            # A still picture of the tab shown (now and then, and soon after a page loads), for the page to put under
+            # the view: what shows in Iris's window while something covers it or Iris is behind.
+            if ($seen.shot) {
+                if (-not $seen.shot.IsCompleted) { return }
+                $t = $seen.shot; $ms = $seen.shotStream; $seen.shot = $null; $seen.shotStream = $null
+                try {
+                    if (-not $t.IsFaulted -and $ms.Length -gt 0 -and $ms.Length -lt 4MB) {
+                        $pic = '{"v":1,"shot":"data:image/jpeg;base64,' + [Convert]::ToBase64String($ms.ToArray()) + '"}'   # (base64 needs no escaping)
+                        [void]$web.ExecuteScriptAsync('(typeof irisFromHost === "function") && irisFromHost(' + $pic + ')')
+                    }
+                } catch { }
+                try { $ms.Dispose() } catch { }
+                return
+            }
+            if (-not $seen.shown) { return }
+            if (-not $seen.active -and $seen.shotAt -ge $seen.awayAt) { return }   # (only while the player may be looking, and once as Pantheon goes behind)
+            $cur = Get-SbCurrent
+            if (-not $cur) { return }
+            $now = [DateTime]::UtcNow
+            if ($seen.active -and ($now - $seen.shotAt).TotalMilliseconds -lt 6000 -and -not ($seen.navAt -gt $seen.shotAt -and ($now - $seen.navAt).TotalMilliseconds -ge 800)) { return }
+            $seen.shotAt = $now
+            $seen.shotStream = New-Object System.IO.MemoryStream
+            try { $seen.shot = $cur.Web.CapturePreviewAsync([Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat]::Jpeg, $seen.shotStream) } catch { $seen.shotStream.Dispose(); $seen.shotStream = $null; $seen.shot = $null }
+        }
+        function Update-IrisAway([DateTime]$Now, [bool]$OnScreen) {
+            # (Iris check, 2026-12-19: covering Pantheon with another program never hid or paused Iris's pages; only
+            # minimising did) Ten times a second while Iris holds pages: covered (Test-PantheonWindowCovered: another
+            # program in front, or Pantheon wholly behind other windows; its own dialogs, overlay and pop-out window in
+            # front do not count) for 5 s in a row, the view is hidden and the still picture shows; uncovered, it is back.
+            if (-not ($views.Count -or $pending.Count)) { $seen.coveredSince = [DateTime]::MinValue; if ($seen.away) { $seen.away = $false }; return }
+            if (($Now - $seen.coverAt).TotalMilliseconds -lt 100) { return }
+            $seen.coverAt = $Now
+            $st = Step-PantheonWindowAway -Covered (Test-PantheonWindowCovered -OnScreen $OnScreen -Flags (Get-SbCoverFlags $form.Handle)) -Since $seen.coveredSince -Now $Now
+            $seen.coveredSince = $st.since
+            if ([bool]$st.away -ne [bool]$seen.away) { $seen.away = [bool]$st.away; Set-IrisShown; $seen.dirty = $true }
+        }
+        function Update-PantheonActive([DateTime]$Now, [bool]$OnScreen) {
+            # (0.1.88, a profile: Pantheon's own page spent about a quarter of a CPU core on its theme's effects even while
+            # the game was in front) Whether Pantheon is the window in use, told to its page (window.pantheonActive and a
+            # 'pantheon:active' event, main.js pantheonActiveNow) when it changes: on screen and not covered
+            # (Test-PantheonWindowCovered: another program in front, or wholly behind other windows; Pantheon's own
+            # dialogs and windows in front count as in use). Four times a second, and at once when the window is
+            # activated or left. Without WindowCover (not compiled), Windows Forms' own Activated and Deactivate decide.
+            if (($Now - $seen.actAt).TotalMilliseconds -lt 250) { return }
+            if ($seen.actTask -and -not $seen.actTask.IsCompleted -and ($Now - $seen.actAt).TotalSeconds -lt 5) { return }
+            $seen.actAt = $Now; $seen.actTask = $null
+            $flags = Get-SbCoverFlags $form.Handle
+            $act = $(if ($flags -lt 0) { $OnScreen -and [bool]$seen.active } else { -not (Test-PantheonWindowCovered -OnScreen $OnScreen -Flags $flags) })
+            $word = $(if ($act) { 'true' } else { 'false' })
+            if ($word -eq [string]$seen.actSent) { return }
+            try {
+                $seen.actTask = $web.ExecuteScriptAsync('window.pantheonActive = ' + $word + '; window.dispatchEvent(new CustomEvent("pantheon:active", { detail: ' + $word + ' })); ' + $word)
+                $seen.actSent = $word
+            } catch { $seen.actSent = '' }
+        }
+        function Invoke-IrisTick {
+            $now = [DateTime]::UtcNow
+            $onScreen = ($form.Visible -and $form.WindowState -ne [System.Windows.Forms.FormWindowState]::Minimized)
+            if ($seen.asking) {
+                if ($seen.asking.IsCompleted) {
+                    $t = $seen.asking; $seen.asking = $null
+                    $text = $(if ($t.IsFaulted) { '' } else { [string]$t.Result })
+                    # The same answer as last time, with no presses in it: nothing to do (most asks, while nothing moves).
+                    if ($text -ne $seen.lastText -or $text -notmatch '"acts":\[\]') {
+                        $seen.lastText = $text
+                        $raw = $null
+                        if ($text) { try { $raw = $text | ConvertFrom-Json } catch { $raw = $null } }
+                        Invoke-IrisAsk $raw
+                    }
+                } elseif (($now - $seen.askedAt).TotalSeconds -gt 5) { $seen.asking = $null }
+            } elseif ($Box.Configured -and $onScreen -and ($seen.open -or $seen.actSent -eq 'true') -and ($now - $seen.askedAt).TotalMilliseconds -ge $(if (-not $seen.open) { 500 } elseif ($seen.active) { 50 } else { 200 })) {
+                # (Not before the page first asked about the site browser: until then nothing here runs. 0.1.88: with Iris
+                # closed, asked only while Pantheon is in use, twice a second: Iris is opened by the player's own click.)
+                $seen.askedAt = $now
+                try { $seen.asking = $web.ExecuteScriptAsync('(typeof irisHostAsk === "function") ? irisHostAsk() : null') } catch { $seen.asking = $null }
+            }
+            if ($onScreen -ne [bool]$seen.onScreen) { $seen.onScreen = $onScreen; Set-IrisShown }   # hidden with the window, back with it
+            Update-IrisAway $now $onScreen
+            Update-PantheonActive $now $onScreen
+            if ($seen.envTask -and $seen.envTask.IsCompleted) {
+                if ($seen.envTask.IsFaulted) { $seen.failed = [string]$seen.envTask.Exception.InnerException.Message } else { $seen.env = $seen.envTask.Result }
+                $seen.envTask = $null; $seen.dirty = $true
+            }
+            Update-SbPending
+            if ($seen.env -and ($seen.open -or $views.Count -or $pending.Count)) {   # (0.1.88) nothing to look after while Iris is closed
+                if ($seen.open -and $views.Count -eq 0 -and $pending.Count -eq 0) {
+                    # Iris opened (or its pages came back): its tabs, or the home page.
+                    $list = @($seen.start); $seen.start = $null
+                    if ($list.Count -eq 0) { Add-SbTab $homeUrl } else { foreach ($u in $list) { Add-SbTab ([string]$u) } }
+                    # (Iris check) The tab that was chosen in the pop-out window is the one shown.
+                    $pick = [int]$seen.startSel; $seen.startSel = 0
+                    if ($pending.Count) { $seen.want = $pending[$(if ($pick -ge 0 -and $pick -lt $pending.Count) { $pick } else { 0 })].Page }
+                }
+                Invoke-SbJobs
+                Update-SbSignIns
+                Update-SbData
+                Update-SbGuard
+                Update-SbSuspend
+                if ($seen.trailsDirty -or $seen.dirty) {
+                    # The tabs' trails and the chosen tab, for "Pop out" (the helper reads them here, never from the page).
+                    $seen.trailsDirty = $false; $seen.selDirty = $false
+                    $Box.Trails = @(Get-SbTrails)
+                    $Box.SelIndex = [Math]::Max(0, [array]::IndexOf(@(Get-IrisTabs | Where-Object { [string]$_.Web.Source -and -not ([string]$_.Web.Source).StartsWith($homeUrl, [StringComparison]::OrdinalIgnoreCase) }), (Get-SbCurrent)))
+                }
+            }
+            if ($seen.note -and $now -gt $seen.noteUntil) { $seen.note = ''; $seen.offer = ''; $seen.dirty = $true }
+            Update-IrisShot
+            Send-IrisState
+            # (0.1.88, a profile: the page and this timer cost CPU every moment Pantheon was open) 40 times a second only
+            # while Iris is open and Pantheon on screen; else 4 times a second.
+            $iv = $(if ($onScreen -and ($seen.open -or $views.Count -or $pending.Count -or $seen.envTask)) { 25 } else { 250 })
+            if ($irisTimer.Interval -ne $iv) { $irisTimer.Interval = $iv }
+        }
+        $form.add_Resize({ try { $Box = $irisBox; $seen = $irisSeen; $seen.show = $false; $seen.lastText = ''; Set-IrisShown } catch { } })   # shown again where the page says next
+        $form.add_Activated({ $irisSeen.active = $true; $irisSeen.awayAt = [DateTime]::MinValue; $irisSeen.actAt = [DateTime]::MinValue })
+        $form.add_Deactivate({ $irisSeen.active = $false; $irisSeen.awayAt = [DateTime]::UtcNow; $irisSeen.actAt = [DateTime]::MinValue })
+        # (0.1.88) A page loaded afresh is told again whether Pantheon is in use.
+        $web.add_NavigationCompleted({ $irisSeen.actSent = ''; $irisSeen.actAt = [DateTime]::MinValue })   # (asked less often while another window is in front; hidden after 5 s)
+        $form.add_Move({ foreach ($v in @($views)) { try { $v.Ctl.NotifyParentWindowPositionChanged() } catch { } } })
+        $irisTimer = New-Object System.Windows.Forms.Timer
+        $irisTimer.Interval = 25
+        $irisTimer.add_Tick({ $Box = $irisBox; $seen = $irisSeen; try { Invoke-IrisTick } catch { $seen.note = ('Iris: ' + $_.Exception.Message); $seen.noteUntil = [DateTime]::UtcNow.AddSeconds(7); $seen.dirty = $true } })
+        $irisTimer.Start()
+
         $timer.Start()
         $web.Navigate([string]$Box.Url)
         $Box.Ready = $true
@@ -282,6 +640,7 @@ $script:WindowScript = {
     } catch {
         $Box.Error = $_.Exception.Message
     } finally {
+        try { foreach ($v in @($views)) { try { $v.Ctl.Close() } catch { } } } catch { }   # Iris's tabs, if any were made
         $Box.Ended = $true
     }
 }
@@ -295,14 +654,20 @@ function Start-PantheonWindow {
     $box = [hashtable]::Synchronized(@{ Url = $Url; Origin = $Origin; Name = $Name; DataFolder = $DataFolder; IconPath = $IconPath; CoreDll = $files.Core; FilesFolder = $files.Folder
         Place = $Place; PlaceChanged = $false; Zoom = $Zoom; ZoomNow = $Zoom; ZoomUser = 0; KeepRunning = $KeepRunning
         Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
-        OutsideRefused = ''; Refused = ''; ModuleFolder = $PSScriptRoot; DevTools = ($env:PANTHEON_DEVTOOLS -eq '1') })
+        OutsideRefused = ''; Refused = ''; ModuleFolder = $PSScriptRoot; DevTools = ($env:PANTHEON_DEVTOOLS -eq '1')
+        # Iris's view inside this window (the site browser's table: the helper fills in the list and folders when the
+        # page first asks about the site browser, Set-PantheonIrisConfig).
+        Iris = [hashtable]::Synchronized(@{ Configured = $false; Sites = @(); DataFolder = ''; HomeFolder = ''; HomeHost = ''; HomeUrl = ''; Live = $false
+            HomeChanged = $false; ClearData = $false; ClearedAt = 0; ClearProblem = ''; Outside = ''; OutsideCount = 0; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1') }) })
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
     $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
     $runspace.Open()
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
-    [void]$shell.AddScript($script:WindowScript.ToString()).AddArgument($box)
+    Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1')   # (already loaded by the helper: not loaded again)
+    [void](Initialize-PantheonWindowCoverType)   # (Iris check: CPU) Iris's pages are paused while Pantheon is covered
+    [void]$shell.AddScript((Join-PantheonSiteViewCore -Script $script:WindowScript.ToString())).AddArgument($box)
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }

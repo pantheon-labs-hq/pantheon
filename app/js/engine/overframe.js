@@ -9,19 +9,33 @@
 // Overframe's [7 - k], the flip account.js makes for the game's configs), then by kind:
 //   Warframe: 8 aura, 9 Exilus, 10 and 11 arcanes      melee: 8 stance, 9 Exilus, 10 arcane      gun: 8 Exilus, 9 arcane
 // An empty slot is [0, 0, <polarity>] (the slot keeps its polarity). Polarities are Overframe's own numbers, DE's AP_
-// names in order: 0 none, 1 AP_ATTACK, 2 AP_DEFENSE, 3 AP_TACTIC, 4 AP_POWER, 5 AP_PRECEPT, 6 AP_FUSION, 7 AP_WARD,
-// 8 AP_UMBRA, 9 AP_ANY (the "*" an aura slot shows when it has none set).
+// names in order: 0 none (AP_UNIVERSAL), 1 AP_ATTACK, 2 AP_DEFENSE, 3 AP_TACTIC, 4 AP_POWER, 5 AP_PRECEPT, 6 AP_FUSION,
+// 7 AP_WARD, 8 AP_UMBRA, 9 AP_ANY (Omni, the "*": an Omni or Stance Forma's, and Dante's aura slot from the start).
+// (2026-12-19) 6 is read as none: AP_FUSION is the retired Koneksi, which no slot has (DE's export never names it); 9
+// is read as Omni, which was read as none before. The slot polarities are the ones PantheonLoadout.POLARITIES lists.
+// (2026-12-19) Pantheon's letters for kinds are its own, in two vocabularies kept apart (Overframe's data has no
+// letters: its pages name an item's slot by slotType, "Suits", "LongGuns", "Pistols", "Melee", "Sentinels", "MechSuits",
+// "SpaceGuns" ..., and its categories, "warframe", "primary", "pet", "archwing", "mech"):
+//   an item's link layout (LAYOUT, SLOTS, ctx.kindOf, ctx.exaltedKind, toLink's weaponKind): F a Warframe, M a melee
+//     weapon, R a gun (ranged), K a beast's claws, X an exalted weapon (M or R), C a companion, V an Archwing or
+//     Necramech, A a weapon with mods only;
+//   the kind of saved build (fromPage's kind, the page's saved builds and its PAN1 share codes): F a Warframe build,
+//     W a weapon build, G a gear build (a companion, Archwing or Necramech, kept by /api/gearbuilds).
+// A gun was 'G' in the first, so 'G' meant a gun here and gear there.
 // Overframe's ids are its own: app/data/overframe/ids.json pairs each with DE's unique name, read from Overframe's pages
 // (a program cannot ask overframe.gg: it answers with a browser check). Not in a link: Archon shards, Helminth, Focus.
 'use strict';
 
 (function (global) {
-  const POLARITY = ['', 'AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_PRECEPT', 'AP_FUSION', 'AP_WARD', 'AP_UMBRA', ''];
+  const POLARITY = ['', 'AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_PRECEPT', '', 'AP_WARD', 'AP_UMBRA', 'AP_ANY'];
   const MAX_LINK = 12000;   // a whole loadout of twelve items is about 3,000
   // (K: a beast's claws, 8 mods and its Posture mod at 8, seen on a saved Huras Claws build; kept in the Exilus place.)
-  const LAYOUT = { F: { size: 12, aura: 8, exilus: 9, arcanes: [10, 11] }, M: { size: 11, stance: 8, exilus: 9, arcanes: [10] }, G: { size: 10, exilus: 8, arcanes: [9] }, K: { size: 9, exilus: 8, arcanes: [] } };
+  const LAYOUT = { F: { size: 12, aura: 8, exilus: 9, arcanes: [10, 11] }, M: { size: 11, stance: 8, exilus: 9, arcanes: [10] }, R: { size: 10, exilus: 8, arcanes: [9] }, K: { size: 9, exilus: 8, arcanes: [] } };
   // (s57) Overframe's damage-type numbers (its scripts' DT_ enum, DE's order) for a Valence bonus, by Pantheon's element names.
-  const VALENCE = { 0: 'Impact', 1: 'Puncture', 2: 'Slash', 3: 'Heat', 4: 'Cold', 5: 'Electricity', 6: 'Toxin', 8: 'Radiation', 10: 'Magnetic' };
+  // (2026-12-19) The seven the game gives as a Valence bonus only (DE's InnateDamage mods: Heat, Cold, Electricity,
+  // Toxin, Impact, Magnetic, Radiation), as the helper keeps (Pantheon.Builds.psm1 ValenceElements) and
+  // PantheonLoadout.cleanBuild: a link naming Puncture (1) or Slash (2) reads as no bonus.
+  const VALENCE = { 0: 'Impact', 3: 'Heat', 4: 'Cold', 5: 'Electricity', 6: 'Toxin', 8: 'Radiation', 10: 'Magnetic' };
   // (s57) Rivens. Overframe's riven numbers (its own riven type records, the game's ...RandomModRare) and, for each, its
   // number for every stat the type can roll, by the game's stat tag without "Weapon" in front and "Mod" behind (read
   // from the __id Overframe puts on each of the game's UpgradeEntries, 2026-12-04). Kitgun and Zaw rivens are listed
@@ -110,7 +124,7 @@
     return { ok: true, itemId, rank: whole(data[2], 0, 40) == null ? 30 : whole(data[2], 0, 40), reactor: data[3] === 1 || data[3] === true, slots, incarnon, evo, sixth };
   }
 
-  // The parsed link as a saved build. tbl: table(); ctx: { kindOf(path) -> 'F' (Warframe) | 'M' (melee) | 'G' (gun) |
+  // The parsed link as a saved build. tbl: table(); ctx: { kindOf(path) -> 'F' (Warframe) | 'M' (melee) | 'R' (gun) |
   // null, isAura(path), isArcane(path), topRank(path) (a mod's or arcane's top rank), newId, nameOf(path), perkTiers(path)
   // (an Incarnon weapon's evolution tiers from the second: [[perk id, ...], ...], [] for none) }.
   // Returns { ok, kind ('F' | 'W'), item (path), build, placed: [paths], unknown: [Overframe ids not in the table],
@@ -177,15 +191,15 @@
     return { ok: true, kind: kind === 'F' ? 'F' : 'W', item, build, placed, unknown, left, rank: parsed.rank, reactor: parsed.reactor };
   }
 
-  // A saved build as an Overframe link. kind 'F' (a Warframe build) or 'W' (a weapon build); weaponKind 'M' or 'G' for a
+  // A saved build as an Overframe link. kind 'F' (a Warframe build) or 'W' (a weapon build); weaponKind 'M', 'R' or 'K' for a
   // weapon. opts: { rank (30), reactor (true), slug }. Returns { ok, url, missing: [paths Overframe's list lacks, left
   // out of the link] } or { ok: false, error }.
   function toLink(kind, build, tbl, weaponKind, opts) {
     const o = opts || {}, b = build || {}, missing = [];
     const item = kind === 'F' ? b.frame : b.weapon, itemId = tbl.byPath.get(item);
     if (!itemId) return { ok: false, error: 'Overframe\'s list (as Pantheon holds it) does not have this ' + (kind === 'F' ? 'Warframe' : 'weapon') + '.' };
-    const L = LAYOUT[kind === 'F' ? 'F' : weaponKind === 'M' ? 'M' : weaponKind === 'K' ? 'K' : 'G'];
-    const polNum = p => { if (p === 'AP_ANY') return 9; const i = POLARITY.indexOf(p || ''); return p && i > 0 ? i : 0; };   // (AP_ANY: an aura slot's "*")
+    const L = LAYOUT[kind === 'F' ? 'F' : weaponKind === 'M' ? 'M' : weaponKind === 'K' ? 'K' : 'R'];
+    const polNum = p => { const i = p ? POLARITY.indexOf(p) : -1; return i > 0 ? i : 0; };   // (AP_ANY, Omni: 9, the "*")
     const one = (ref, p) => {
       if (!ref || !ref.id) return [0, 0, polNum(p)];
       const rt = rivenTypeOf(ref.id);
@@ -206,7 +220,9 @@
     const P = b.polarities || {}, mp = Array.isArray(P.mods) ? P.mods : [];
     const slots = new Array(L.size);
     for (let k = 0; k < 8; k++) slots[7 - k] = one((b.mods || [])[k], mp[k]);
-    if (L.aura != null) { slots[L.aura] = one(b.aura, P.aura); if (!P.aura && slots[L.aura][2] === 0) slots[L.aura][2] = 9; }
+    // (2026-12-19) An aura slot with no polarity is written as none (0), no longer as the "*" (9): 9 is Omni, and a
+    // link read back gave the slot an Omni polarity it does not have.
+    if (L.aura != null) slots[L.aura] = one(b.aura, P.aura);
     if (L.stance != null) slots[L.stance] = one(b.stance, P.stance);
     slots[L.exilus] = one(b.exilus, P.exilus);
     const arcs = kind === 'F' ? (b.arcanes || []) : [b.arcane];
@@ -238,14 +254,14 @@
   // bs: Suits 12, LongGuns / Pistols / HeavyWeapons / MechGuns / SpaceGuns 10, Melee 11, Sentinels 10, SentinelWeapons 8,
   // MechSuits 12, SpaceSuits 8, SpaceMelee 8. An item with mods only lists them all in reverse (the last is the top
   // left slot): seen on a Carrier Prime's ten.
-  // Each Overframe slot -> Pantheon's loadout slot (PantheonLoadout) and how its bs is laid out: F, G, M as above;
+  // Each Overframe slot -> Pantheon's loadout slot (PantheonLoadout) and how its bs is laid out: F, R, M as above;
   // C a companion (its mods only), V an Archwing or Necramech (mods only), A a weapon with mods only.
   const SLOTS = [
-    { of: 'Suits', slot: 'frame', kind: 'F' }, { of: 'LongGuns', slot: 'primary', kind: 'G' }, { of: 'Pistols', slot: 'secondary', kind: 'G' },
-    { of: 'Melee', slot: 'melee', kind: 'M' }, { of: 'HeavyWeapons', slot: 'archgun', kind: 'G' }, { of: 'Sentinels', slot: 'companion', kind: 'C', size: 10 },
+    { of: 'Suits', slot: 'frame', kind: 'F' }, { of: 'LongGuns', slot: 'primary', kind: 'R' }, { of: 'Pistols', slot: 'secondary', kind: 'R' },
+    { of: 'Melee', slot: 'melee', kind: 'M' }, { of: 'HeavyWeapons', slot: 'archgun', kind: 'R' }, { of: 'Sentinels', slot: 'companion', kind: 'C', size: 10 },
     { of: 'SentinelWeapons', slot: 'companionWeapon', kind: 'A', size: 8 }, { of: 'MechSuits', slot: 'necramech', kind: 'V', size: 12 },
-    { of: 'MechGuns', slot: 'necramechGun', kind: 'G' }, { of: 'SpaceSuits', slot: 'archwing', kind: 'V', size: 8 },
-    { of: 'SpaceGuns', slot: 'archwingGun', kind: 'G' }, { of: 'SpaceMelee', slot: 'archwingMelee', kind: 'A', size: 8 },
+    { of: 'MechGuns', slot: 'necramechGun', kind: 'R' }, { of: 'SpaceSuits', slot: 'archwing', kind: 'V', size: 8 },
+    { of: 'SpaceGuns', slot: 'archwingGun', kind: 'R' }, { of: 'SpaceMelee', slot: 'archwingMelee', kind: 'A', size: 8 },
     // (s57) Exalted weapons (Exalted1-3; a melee one or a gun, told by ctx.exaltedKind) and a beast's claws, which
     // Overframe keeps in the companion weapon's slot (told by their path, Types/Friendly/Pets/BeastWeapons).
     { of: 'Exalted1', slot: 'exalted', kind: 'X' }, { of: 'Exalted2', slot: 'exalted2', kind: 'X' }, { of: 'Exalted3', slot: 'exalted3', kind: 'X' },
@@ -273,14 +289,14 @@
   }
 
   // One item of a loadout as the build Pantheon keeps for its slot: the saved-build shape of a Warframe (F), a weapon
-  // (G, M, A: { weapon, mods, exilus, stance, arcane, polarities }), a companion ({ kind: 'companion', item, mods }) or
+  // (R, M, A: { weapon, mods, exilus, stance, arcane, polarities }), a companion ({ kind: 'companion', item, mods }) or
   // an Archwing or Necramech ({ kind: 'vehicle', item, mods }). Returns { ok, slot, kind, build, placed, unknown, left }
   // or { ok: false, error }.
   function itemBuild(of, parsed, tbl, ctx) {
     let S = slotByOf(of);
     if (!S) return { ok: false, error: 'Overframe\'s slot "' + String(of).slice(0, 20) + '" is not one Pantheon knows.' };
     if (of === 'SentinelWeapons' && CLAWS.test(tbl.byId.get(parsed.itemId) || '')) S = slotByOurs('companionClaws');
-    if (S.kind === 'F' || S.kind === 'G' || S.kind === 'M' || S.kind === 'K' || S.kind === 'X') {
+    if (S.kind === 'F' || S.kind === 'R' || S.kind === 'M' || S.kind === 'K' || S.kind === 'X') {
       const k = S.kind === 'X' ? ((ctx && ctx.exaltedKind && ctx.exaltedKind(tbl.byId.get(parsed.itemId))) || 'M') : S.kind;
       const r = toBuild(parsed, tbl, Object.assign({}, ctx, { kindOf: () => k }));
       return r.ok ? Object.assign(r, { slot: S.slot }) : r;
@@ -312,7 +328,7 @@
   function itemCode(slot, build, tbl, opts, missing) {
     const S = slotByOurs(slot), b = build || {};
     if (!S) return null;
-    if (S.kind === 'F' || S.kind === 'G' || S.kind === 'M' || S.kind === 'K' || S.kind === 'X') {
+    if (S.kind === 'F' || S.kind === 'R' || S.kind === 'M' || S.kind === 'K' || S.kind === 'X') {
       const k = S.kind === 'X' ? ((opts && opts.exaltedKind && opts.exaltedKind(b.weapon)) || 'M') : S.kind;
       const r = toLink(S.kind === 'F' ? 'F' : 'W', b, tbl, k, opts);
       if (!r.ok) return null;
@@ -398,7 +414,7 @@
 
   // The page's answer (above) as a build for Pantheon. tbl: table(); ctx: as for toBuild, plus pathByName(name, 'mod' |
   // 'arcane') (Pantheon's id for a mod or arcane by its name) and shardStat(tail) (Pantheon's name for a shard buff).
-  // Returns { ok, kind ('F' a Warframe, 'W' a weapon, 'G' a companion, Archwing or Necramech), save (the helper's route that
+  // Returns { ok, kind ('F' a Warframe, 'W' a weapon, 'G' a gear build: a companion, Archwing or Necramech), save (the helper's route that
   // checks and keeps it), build, item, placed, unknown: [{ slot, name }], left, byName: [{ slot, name, path }], shards,
   // notCarried: [what the page holds that the build does not] } or { ok: false, error, changed (the page's shape is not
   // the one written down here) }.
@@ -444,7 +460,7 @@
     if (checked >= 3 && agree < checked * 0.6) return fail(CHANGED + ' (the names it shows no longer match the build\'s code: ' + agree + ' of ' + checked + ').', true);
     let of = typeof b.slotType === 'string' && slotByOf(b.slotType) ? b.slotType : '';
     if (!of) { const hit = CATEGORY_SLOT.find(([cat]) => cats.indexOf(cat) >= 0); of = hit ? hit[1] : ''; }
-    if (!of && c.kindOf) { const k = c.kindOf(b.item.path); of = k === 'F' ? 'Suits' : k === 'M' ? 'Melee' : k === 'G' ? 'LongGuns' : ''; }
+    if (!of && c.kindOf) { const k = c.kindOf(b.item.path); of = k === 'F' ? 'Suits' : k === 'M' ? 'Melee' : k === 'R' ? 'LongGuns' : ''; }
     if (!of) return fail('Pantheon does not know what kind of item ' + (itemName || 'this') + ' is (Overframe\'s categories: ' + (cats.join(', ') || 'none') + ').');
     const r = itemBuild(of, parsed, t, c);
     if (!r.ok) return fail(r.error);

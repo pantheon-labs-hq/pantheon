@@ -52,6 +52,8 @@ Wiki-derived tables (`app/data/wiki/`) are a committed snapshot; Pantheon never 
 
 ## Testing
 - `tools\Test-Pantheon.ps1` runs the suite against a scratch folder and fixtures. It never touches real user data, never opens a browser, and stops only what it started.
+- On a branch, `tools\Test-Pantheon.ps1 -Changed` runs the checks outside blocks and the blocks your changes touch; a merge into master needs the full run (the only one that writes `tests\last-pass.json`).
+- Tagging: add a check inside the block it belongs to (`if (Test-Block 'tag') {` ... `} # Test-Block end`), or outside every block, where it always runs. A new block or a new file gets its tags in `tools\test-map.json`, and a block that uses another block's values names it under `needs`.
 - Agents never start the maintainer's copy of Pantheon or other apps of the maintainer from their shell.
 - Say plainly what was tested on made-up data and what a person has confirmed in the game.
 

@@ -21,7 +21,7 @@
   const DROP = 15;
   const DAY = 86400000;
 
-  function key(name) { return String(name || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function key(name) { return PantheonCodex.nameKey(name); }
   function secretionOf(type) { const k = key(String(type || '').split('/').pop()); return FEED_ORDER.find(s => k.includes(key(s))) || null; }
   const timeOf = r => Number(r && r.sourceTime) || Number(r && r.at) || 0;
   const num = v => (v == null ? null : Number(v) || 0);
