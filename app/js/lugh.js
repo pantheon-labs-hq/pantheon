@@ -2,17 +2,82 @@
 // catalogueById, gameFiles, account, show) and the engines PantheonProgress and PantheonGoals.
 'use strict';
 
-let lughOpen = {};       // kind name -> its lists are open
+// (Index plan step 7) The view of the index shown under the kinds: a saved view (PantheonIndex.VIEWS) and a kind of the
+// tree (its sub id; null: every kind). A kind's "Show what is left" picks that kind.
+let lughView = { view: 'missing', sub: null };
+// The view is kept for each account on this PC (PantheonAccountStorage), read again when the account changes. A kept
+// value that is not a view or a kind any more falls back to Still to get, every kind.
+const LUGH_VIEW_KEY = 'pantheon.lughView';
+let lughViewFor = null;   // the storage name lughView was read for
+function lughViewKey() { return typeof PantheonAccountStorage !== 'undefined' && PantheonAccountStorage.name ? PantheonAccountStorage.name(LUGH_VIEW_KEY) : LUGH_VIEW_KEY; }
+function lughViewRead(index) {
+  const key = lughViewKey();
+  if (key === lughViewFor) return;
+  lughViewFor = key;
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { kept = null; }
+  const I = PantheonIndex, ok = kept && typeof kept === 'object';
+  const view = ok && I.VIEWS.some(x => x.id === kept.view) ? kept.view : 'missing';
+  const sub = ok && typeof kept.sub === 'string' && I.kinds(index).some(k => k.id === kept.sub) ? kept.sub : null;
+  lughView = { view, sub };
+}
+// (2026-12-20, Muninn and Lugh speed pass) What the "What is left" section was last drawn from (renderLugh): a view or
+// kind button draws that section again in place, and marks which kind is open on the cards and the table's buttons
+// (their data-lugh-sub), instead of the whole page.
+let lughViewDrawn = null;
+function lughSetView(next) {
+  lughView = { view: next.view, sub: next.sub || null };
+  try { localStorage.setItem(lughViewKey(), JSON.stringify(lughView)); } catch (e) { /* this visit only */ }
+  const box = typeof document !== 'undefined' ? document.querySelector('[data-lugh-view]') : null;
+  if (!box || !lughViewDrawn || typeof current === 'undefined' || current !== 'lugh') { lughRedraw(); return; }
+  box.replaceWith(lughViewSection(lughViewDrawn.index, lughViewDrawn.canBeGoal, lughViewDrawn.setGoal));
+  for (const n of document.querySelectorAll('[data-lugh-sub]')) {
+    const open = n.getAttribute('data-lugh-sub') === String(lughView.sub);
+    if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(open)); else n.classList.toggle('lugh-open', open);
+  }
+}
 let lughMessage = '';
 
 function lughRedraw() { if (typeof current !== 'undefined' && current === 'lugh') { const main = document.getElementById('main'); swapMain(main, renderLugh(), 'lugh'); } }
-function lughNumber(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
+function lughNumber(n) { return PantheonFormat.num(Math.round(Number(n) || 0)); }
 function lughShare(done, total) { return total ? Math.round(100 * done / total) + '%' : '-'; }
 function lughBar(done, total) {
   const bar = el('progress', { max: String(Math.max(1, total)), value: String(done), 'aria-label': done + ' of ' + total });
   return bar;
 }
 function lughNewId() { let s = ''; for (let i = 0; i < 16; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]; return s; }
+
+// The kind tree's id for one of Lugh's kinds ("Primary" -> "primary", "K-Drive" -> "vehicles").
+function lughSubOf(kind) { return typeof PantheonKinds !== 'undefined' ? PantheonKinds.of({ category: kind, id: '' }).sub : null; }
+function lughPickKind(k) {
+  lughSetView({ view: k.unowned.length ? 'missing' : 'levelling', sub: lughSubOf(k.name) });
+  const box = document.querySelector('[data-lugh-view]');
+  if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start' });
+}
+// One view of the index as codex cards: the saved views as buttons with their counts, a kind picker, and the first
+// 300 things of that view. A card opens the thing's page in Mimir; one not owned that has a Foundry recipe can be made
+// a goal.
+function lughViewSection(index, canBeGoal, setGoal) {
+  lughViewRead(index);
+  const I = PantheonIndex, mr = account && account.summary && account.summary.mr != null ? Number(account.summary.mr) : null;
+  const counts = I.counts(index, lughView.sub), v = I.VIEWS.find(x => x.id === lughView.view) || I.VIEWS[0];
+  const views = el('div', { class: 'subtabs', role: 'group', 'aria-label': 'Which things' }, ...I.VIEWS.map(x => el('button', { class: 'subtab', type: 'button', 'aria-pressed': String(x.id === v.id), title: x.about,
+    onclick: () => lughSetView({ view: x.id, sub: lughView.sub }) }, x.label, ' ', el('span', { class: 'subtab-count' }, PantheonFormat.num(counts[x.id])))));
+  const kinds = el('select', { class: 'field', 'aria-label': 'Kind', onchange: e => lughSetView({ view: v.id, sub: e.target.value || null }) },
+    el('option', { value: '' }, 'Every kind'), ...I.kinds(index).map(k => el('option', { value: k.id, selected: k.id === lughView.sub ? 'selected' : null }, k.label)));
+  const list = I.view(index, { view: v.id, sub: lughView.sub });
+  const cards = list.slice(0, 300).map(e => {
+    const locked = !!(e.masteryReq && mr != null && mr < e.masteryReq), states = Object.assign({}, e.states, { mrLocked: locked ? e.masteryReq : null });
+    if (v.id === 'missing' || v.id === 'buildable') delete states.notOwned;   // the view already says it
+    return codexCard({ id: e.id, name: e.name, kind: v.id === 'all' || !lughView.sub ? (PantheonKinds.label ? PantheonKinds.label(e.category) : e.category) : '', states,
+      fact: e.masteryReq && !locked && !e.states.owned ? 'Needs Mastery Rank ' + e.masteryReq : null, tip: locked ? 'You are Mastery Rank ' + mr : null,
+      actions: e.states.notOwned ? [canBeGoal(e.id) ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + e.name + ' as a goal', onclick: () => setGoal(e) }, 'Set as a goal') : el('span', { class: 'dim ars-meta' }, 'No Foundry recipe')] : [] });
+  });
+  return el('section', { class: 'section', 'data-lugh-view': '1' }, el('h3', {}, 'What is left'),
+    el('p', { class: 'dim' }, v.about + (lughView.sub ? ', ' + PantheonKinds.subLabel(lughView.sub) : '') + '.'), views, kinds,
+    list.length ? el('div', { class: 'ars-grid', role: 'list' }, ...cards) : panelState({ state: 'empty', text: v.id === 'missing' ? 'Nothing is left to get here.' : 'Nothing here.' }),
+    list.length > 300 ? el('p', { class: 'dim' }, 'The first 300 of ' + PantheonFormat.num(list.length) + '. Pick a kind to see the rest.') : null);
+}
 
 function renderLugh() {
   const parts = [el('h1', {}, 'Lugh'), el('p', { class: 'lead' }, 'Your progress: mastery, quests, the star chart and more.')];
@@ -27,32 +92,19 @@ function renderLugh() {
   const m = PantheonProgress.mastery(catalogue, account);
   const recipes = gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined' ? PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []) : null;
   const canBeGoal = id => !!(recipes && recipes.byResult.has(PantheonGoals.plainId(id)));
+  // (Index plan step 7) The one index of things that give mastery: "what is left" is a view of it (lughViewSection).
+  const index = typeof PantheonIndex !== 'undefined' ? PantheonIndex.build(catalogue, account, { recipes: (gameFiles.ExportRecipes && gameFiles.ExportRecipes.ExportRecipes) || [] }) : [];
   const setGoal = async item => {
     try { await postJson('/api/goals/save', { id: lughNewId(), item: PantheonGoals.plainId(item.id), count: 1 }); lughMessage = item.name + ' is now a goal in Ganesha.'; if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null; }
     catch (e) { lughMessage = plainProblem('Couldn\'t save the goal.', e); }
     lughRedraw();
   };
   const table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Kind'), el('th', {}, 'Mastered'), el('th', {}, ''), el('th', {}, 'Owned, still levelling'), el('th', {}, 'Not owned yet'), el('th', {}, '')));
-  const details = [];
   for (const k of m.kinds) {
-    const open = !!lughOpen[k.name];
+    const open = lughView.sub === lughSubOf(k.name);
     table.append(el('tr', {}, el('td', {}, k.name), el('td', {}, k.mastered + ' of ' + k.total + ' (' + lughShare(k.mastered, k.total) + ')'), el('td', {}, lughBar(k.mastered, k.total)),
       el('td', {}, String(k.levelling.length)), el('td', {}, String(k.unowned.length)),
-      el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' what is left for ' + k.name, onclick: () => { lughOpen[k.name] = !open; lughRedraw(); } }, open ? 'Hide' : 'Show what is left'))));
-    if (open) {
-      const mr = account.summary && account.summary.mr != null ? Number(account.summary.mr) : null;
-      details.push(el('section', { class: 'section' }, el('h3', {}, k.name + ': what is left'),
-        // Plan 22 (s48): what is left as pictures: what you own and are still levelling as chips, what you do not
-        // own yet as tiles (the first 300), each with what it asks for and a way to make it a goal.
-        k.levelling.length ? el('div', {}, el('p', {}, el('b', {}, 'Owned, still levelling:')), el('div', { class: 'need-chips', role: 'list' }, ...k.levelling.map(i => el('span', { class: 'need-chip', role: 'listitem' }, pic(i.id, 's', ''), i.name + ' · rank ' + i.rank + ' of ' + i.max))))
-          : el('p', { class: 'dim' }, 'Nothing you own is waiting to be levelled.'),
-        k.unowned.length ? el('div', {}, el('p', {}, el('b', {}, 'Not owned yet' + (k.unowned.length > 300 ? ' (the first 300 of ' + k.unowned.length + ')' : '') + ':')), el('div', { class: 'ars-grid', role: 'list' }, ...k.unowned.slice(0, 300).map(i => el('div', { class: 'ars-tile ars-new', role: 'listitem' },
-          pic(i.id, 'm', ''), el('div', { class: 'ars-name' }, i.name),
-          i.masteryReq ? el('div', { class: 'ars-meta dim' }, 'Needs Mastery Rank ' + i.masteryReq + (mr != null && mr < i.masteryReq ? ' (you are ' + mr + ')' : '')) : null,
-          i.rank ? el('div', { class: 'ars-meta dim' }, 'Levelled to rank ' + i.rank + ' before') : null,
-          canBeGoal(i.id) ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Set ' + i.name + ' as a goal', onclick: () => setGoal(i) }, 'Set as a goal') : el('span', { class: 'dim ars-meta' }, 'No Foundry recipe')))))
-          : el('p', { class: 'dim' }, 'Nothing is left to get.')));
-    }
+      el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'aria-pressed': String(open), 'data-lugh-sub': String(lughSubOf(k.name)), 'aria-label': 'Show what is left for ' + k.name, onclick: () => lughPickKind(k) }, 'Show what is left'))));
   }
   // (Redesign, s57) Mastery as pictures: a hero with the rank large and a ring of the share mastered, the three
   // counts as figures, and a card per kind with its share large and one bar of mastered, levelling and not owned.
@@ -60,27 +112,27 @@ function renderLugh() {
   const C = typeof PantheonCharts !== 'undefined' ? PantheonCharts : null;
   const levellingAll = m.kinds.reduce((n, k) => n + k.levelling.length, 0), unownedAll = m.kinds.reduce((n, k) => n + k.unowned.length, 0);
   const kindCards = el('div', { class: 'cov-cards' }, ...m.kinds.map(k => {
-    const open = !!lughOpen[k.name], w = v => (k.total ? v / k.total * 100 : 0).toFixed(1) + '%';
-    return el('section', { class: 'figure cov-card' + (open ? ' lugh-open' : '') },
+    const open = lughView.sub === lughSubOf(k.name), w = v => (k.total ? v / k.total * 100 : 0).toFixed(1) + '%';
+    return el('section', { class: 'figure cov-card' + (open ? ' lugh-open' : ''), 'data-lugh-sub': String(lughSubOf(k.name)) },
       el('div', { class: 'figure-name' }, k.name),
       el('div', { class: 'hero-num' }, el('b', {}, lughShare(k.mastered, k.total)), el('span', {}, k.mastered + ' of ' + k.total + ' mastered')),
       el('div', { class: 'lugh-meter', role: 'img', 'aria-label': k.mastered + ' mastered, ' + k.levelling.length + ' levelling, ' + k.unowned.length + ' not owned, of ' + k.total },
         el('i', { class: 'lugh-done', style: 'width:' + w(k.mastered) }), el('i', { class: 'lugh-lev', style: 'width:' + w(k.levelling.length) })),
       el('div', { class: 'figure-note' }, k.levelling.length + ' levelling · ' + k.unowned.length + ' not owned'),
-      k.levelling.length + k.unowned.length ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' what is left for ' + k.name, onclick: () => { lughOpen[k.name] = !open; lughRedraw(); } }, open ? 'Hide' : 'Show what is left') : null);
+      k.levelling.length + k.unowned.length ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-pressed': String(open), 'data-lugh-sub': String(lughSubOf(k.name)), 'aria-label': 'Show what is left for ' + k.name, onclick: () => lughPickKind(k) }, 'Show what is left') : null);
   }));
   const mrNow = account.summary && account.summary.mr != null ? account.summary.mr : '?';
   tabsOf.mastery.push(el('section', { class: 'section' }, el('h2', {}, 'Mastery'),
     el('div', { class: 'hero' }, el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Mastery Rank'),
       el('div', { class: 'ebisu-left' }, C ? C.scoreRing(m.mastered, m.total, { label: 'things mastered', size: 96, text: lughShare(m.mastered, m.total), colour: 'var(--ok)' }) : null,
         el('div', {}, el('div', { class: 'hero-num' }, el('b', {}, String(mrNow)), el('span', {}, 'Mastery Rank')),
-          el('div', { class: 'hero-sub' }, m.mastered.toLocaleString() + ' of about ' + m.total.toLocaleString() + ' things mastered'))))),
+          el('div', { class: 'hero-sub' }, PantheonFormat.num(m.mastered) + ' of about ' + PantheonFormat.num(m.total) + ' things mastered'))))),
     el('div', { class: 'figures section' },
-      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Mastered'), el('div', { class: 'figure-value' }, m.mastered.toLocaleString())),
-      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Owned, still levelling'), el('div', { class: 'figure-value' }, levellingAll.toLocaleString()), el('div', { class: 'figure-note' }, 'the quickest mastery: you have them')),
-      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Not owned yet'), el('div', { class: 'figure-value' }, unownedAll.toLocaleString()))),
+      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Mastered'), el('div', { class: 'figure-value' }, PantheonFormat.num(m.mastered))),
+      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Owned, still levelling'), el('div', { class: 'figure-value' }, PantheonFormat.num(levellingAll)), el('div', { class: 'figure-note' }, 'the quickest mastery: you have them')),
+      el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Not owned yet'), el('div', { class: 'figure-value' }, PantheonFormat.num(unownedAll)))),
     el('div', { class: 'lugh-key dim' }, el('i', { class: 'lugh-done' }), 'Mastered', el('i', { class: 'lugh-lev' }), 'Owned, levelling', el('i', {}), 'Not owned'),
-    kindCards, ...details,
+    kindCards, (lughViewDrawn = { index, canBeGoal, setGoal }, lughViewSection(index, canBeGoal, setGoal)),
     plainDetails('lugh.masteryTable', 'As a table', el('div', { class: 'table-wrap' }, table)),
     plainDetails('lugh.mastery', 'How we worked it out', el('p', { class: 'dim' }, 'A thing counts as mastered once its mastery XP reaches its top rank, whether or not you still own it. The totals come from the game data and are about right: a few entries there are parts or variants the game does not count.'))));
 
@@ -181,7 +233,7 @@ function lughRecords() {
   }
   if ((r.bounties || []).length || (r.chains || []).length) out.push(el('section', { class: 'section' }, el('h2', {}, 'Bounties'),
     (r.bounties || []).length ? bars(r.bounties.map(b => ({ label: b.place, value: b.done, text: b.done + (b.done === 1 ? ' bounty' : ' bounties') + ' with every stage done, ' + b.stages + ' stages in all' })), 'Bounties done by place') : null,
-    (r.chains || []).length ? el('p', {}, el('b', {}, 'Job chains: '), r.chains.map(c => c.name + ' (' + c.jobs + (c.jobs === 1 ? ' job' : ' jobs') + ')').join(', ') + '.') : null,
+    (r.chains || []).length ? el('p', {}, el('b', {}, 'Job chains: '), r.chains.map(c => c.name + ' (' + PantheonFormat.plural(c.jobs, 'job') + ')').join(', ') + '.') : null,
     el('p', { class: 'dim' }, 'The game keeps the bounties you have finished, not every one you started. Where a bounty was taken is read from its name.')));
   const crew = account.crew || [];
   if (crew.length) {

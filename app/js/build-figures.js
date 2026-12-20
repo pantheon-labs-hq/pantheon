@@ -9,7 +9,7 @@ function figureText(n) {
   const a = Math.abs(n);
   if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M';
   if (a >= 1e4) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'k';
-  return Math.round(n).toLocaleString('en-US');
+  return Math.round(n).toLocaleString(PantheonFormat.locale());
 }
 
 // The chips under a figure: every thing a figure can count, ticked, crossed or with its words ("as set", "all on").
@@ -86,7 +86,7 @@ function keepRampSeconds(s) { try { localStorage.setItem('pantheon.rampSeconds',
 function slotBars(root, list, figs, findSlot, legend) {
   if (!root) return;
   for (const old of root.querySelectorAll('.slot-shares, .shares-key')) old.remove();
-  const amount = (f, v) => (v > 0 ? '+' : v < 0 ? '−' : '') + (Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(f.digits == null ? 1 : f.digits));
+  const amount = (f, v) => (v > 0 ? '+' : v < 0 ? '−' : '') + (Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString(PantheonFormat.locale()) : Math.abs(v).toFixed(f.digits == null ? 1 : f.digits));
   for (const s of list) {
     const node = findSlot(s);
     if (!node) continue;

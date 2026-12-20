@@ -1,0 +1,36 @@
+{
+    "_what":  "How many of each hand-written form each file had (tools/data/Test-Guards.ps1). Down, never up.",
+    "locale":  {
+                   "app/js/ebisu.js":  9,
+                   "app/js/engine/de-check.js":  2,
+                   "app/js/engine/gamedata.js":  1,
+                   "app/js/engine/stats.js":  3,
+                   "app/js/engine/watch.js":  1,
+                   "app/js/ganesha.js":  1,
+                   "app/js/heimdall.js":  22,
+                   "app/js/janus.js":  10,
+                   "app/js/seshat.js":  12
+               },
+    "plural":  {
+                   "app/js/blocks.js":  2,
+                   "app/js/ebisu.js":  22,
+                   "app/js/ganesha.js":  7,
+                   "app/js/heimdall.js":  27,
+                   "app/js/janus.js":  3,
+                   "app/js/seshat.js":  9,
+                   "app/js/engine/watch.js":  1
+               },
+    "damage":  {
+                   "app/js/infocards.js":  1,
+                   "app/js/engine/ability-rules.js":  6,
+                   "app/js/engine/attacks.js":  1,
+                   "app/js/engine/weapon.js":  1
+               },
+    "polarity":  {
+                     "app/js/engine/account.js":  1
+                 },
+    "storeItems":  {
+                       "app/js/engine/account.js":  4,
+                       "app/js/engine/goals.js":  1
+                   }
+}

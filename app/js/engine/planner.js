@@ -75,7 +75,7 @@
 
   // Kuva, Tenet and Coda weapons carry a bonus element of 25-60% of their base damage (Valence Fusion raises it to
   // 60%). A fresh suggestion picks the element; an owned weapon (with "only what I own") keeps its own.
-  const VALENCE_ELEMENTS = ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation'];
+  const VALENCE_ELEMENTS = PantheonVocab.codes('valence');   // (normalise, 2026-12-19) the shared vocabulary
   const VALENCE_MAX = 60;
   function takesValence(w) { return !!(w && /(^|\s)(Kuva|Tenet|Coda)\s/.test(w.name || '')); }
   function valenceChoices(percent) { return VALENCE_ELEMENTS.map(element => ({ element, percent: percent > 0 ? percent : VALENCE_MAX })); }
@@ -359,8 +359,9 @@
   // direct damage keeps (o.single over the direct damage before the target): an estimate. Returned as crowdAdd (on
   // the other enemies) and singleAdd (Debilitate's extra statuses, which land on the target itself).
   const SPREAD_DAMAGING = ['Heat', 'Toxin', 'Electricity', 'Gas', 'Blast'];
-  const SPREAD_ELEMENTAL = ['Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral'];
-  const COMBINED_OF = { Blast: ['Heat', 'Cold'], Corrosive: ['Electricity', 'Toxin'], Gas: ['Heat', 'Toxin'], Magnetic: ['Cold', 'Electricity'], Radiation: ['Heat', 'Electricity'], Viral: ['Cold', 'Toxin'] };
+  // (normalise, 2026-12-19) From engine/damage.js, the one list.
+  const SPREAD_ELEMENTAL = PantheonDamage.ELEMENTAL;
+  const COMBINED_OF = PantheonDamage.COMBINED_FROM;
   function spreading(items, res, o) {
     const out = { crowdAdd: 0, singleAdd: 0, forced: {}, lines: [], sources: [] };
     const crowd = Object.assign({}, CROWD_DEFAULT, o && o.crowd), size = Math.max(1, Number(crowd.size) || 1), sp = Math.max(0.5, Number(crowd.spacing) || 4);
@@ -405,7 +406,7 @@
           for (const e of SPREAD_ELEMENTAL) { const rate = (procs[e] || 0) * up * n; addForced(e, rate); dmg += rate * statusDamage(e); }
           dmg = Math.min(dmg, cap(n));
           out.crowdAdd += dmg; if (dmg > 0) damageSpread = true;
-          out.lines.push(name + ': up ' + Math.round(up * 100) + '% of the time, its elemental statuses also land on ' + r2(n) + ' other enemies within ' + m[2] + ' m' + (dmg > 0 ? ', their damage with them (' + Math.round(dmg).toLocaleString('en') + ' a second)' : ''));
+          out.lines.push(name + ': up ' + Math.round(up * 100) + '% of the time, its elemental statuses also land on ' + r2(n) + ' other enemies within ' + m[2] + ' m' + (dmg > 0 ? ', their damage with them (' + Math.round(dmg).toLocaleString(PantheonFormat.locale()) + ' a second)' : ''));
         } else if (size > 1) out.lines.push(name + ': nothing, the build lands no Electricity status');
       } else if ((m = new RegExp('On Cold Status Effect: ' + N + '% chance to spread that status to other enemies within ' + N + 'm').exec(t))) {
         const n = others(Number(m[2]));
@@ -645,7 +646,7 @@
     const st = ev && ev.statusTypes;
     const stText = st ? '; Galvanized and Condition Overload counted with ' + r2(st.count) + ' status types on the target' + (st.types.length ? ' (' + st.types.map(x => x.type + (x.from === 'outside' ? ' from your Warframe or companion' : ' ' + Math.round(x.share * 100) + '% of the time')).join(', ') + ')' : '') : '';
     const rc = ev && ev.reach;
-    const reachText = !rc ? '' : '; ' + Math.round(rc.singleDps).toLocaleString('en') + ' against one target' + (rc.share > 0 ? ' and ' + Math.round(rc.crowdDps).toLocaleString('en') + ' against a crowd of ' + rc.size + ' (' + r2(rc.targets) + ' hit on average; blended ' + Math.round(rc.share * 100) + '% crowd)' : '') +
+    const reachText = !rc ? '' : '; ' + Math.round(rc.singleDps).toLocaleString(PantheonFormat.locale()) + ' against one target' + (rc.share > 0 ? ' and ' + Math.round(rc.crowdDps).toLocaleString(PantheonFormat.locale()) + ' against a crowd of ' + rc.size + ' (' + r2(rc.targets) + ' hit on average; blended ' + Math.round(rc.share * 100) + '% crowd)' : '') +
       (rc.style ? '; ' + rc.style : '') + (rc.incarnon ? '; ' + rc.incarnon : '') + (rc.lines && rc.lines.length ? ' [' + rc.lines.join('; ') + ']' : '');
     const caps = sc.caps || {};
     // Where each measure's numbers come from (E2, s36): the evaluation's own sources (ev.sources, from the page) on top

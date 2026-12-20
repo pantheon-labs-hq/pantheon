@@ -18,7 +18,7 @@ function lachesisTrailText(t) {
   const parts = ['moving ' + lachesisTrailSpan(t.movingS), 'standing still ' + lachesisTrailSpan(t.stillS)];
   if (t.lostS) parts.push('map not seen or place lost ' + lachesisTrailSpan(t.lostS));
   if (t.levels > 1) parts.push(t.levels + ' levels');
-  parts.push((Number(t.distance) || 0).toLocaleString() + ' map units walked');
+  parts.push((Number(t.distance) || 0).toLocaleString(PantheonFormat.locale()) + ' map units walked');
   return parts.join(' · ');
 }
 

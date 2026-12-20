@@ -175,7 +175,7 @@ function plannerExaltedEnergy(r) {
   const x = r.weapon.exalted, U = typeof PantheonUptime !== 'undefined' ? PantheonUptime : null;
   if (!x || x.plain || !x.ability || !U || !wiki.abilities || !wiki.abilities.abilities[x.ability]) return '';
   const dps = r.measures && r.measures.weaponPower ? r.measures.weaponPower.value : 0;
-  const n = v => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString('en');
+  const n = v => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale());
   const ab = Object.assign({ name: x.ability }, wiki.abilities.abilities[x.ability]), drain = U.CHANNEL_DRAIN[x.ability];
   let rate = 0;
   try { const ev = plannerEvaluator(r.weapon, null, r.ownedOnly)(r.build); rate = ev && ev.result ? (Number(ev.result.fireRate) || 0) : 0; } catch (e) { rate = 0; }
@@ -194,7 +194,7 @@ function plannerWhereFrom(w) {
   if (ganeshaResearch === null) loadGaneshaResearch().then(plannerRedraw);
   if (ganeshaVendors === null) loadGaneshaVendors().then(plannerRedraw);
   if (ganeshaMarket === null || ganeshaResearch === null || ganeshaVendors === null) return '';
-  const n = v => Math.round(v).toLocaleString('en'), bits = [];
+  const n = v => Math.round(v).toLocaleString(PantheonFormat.locale()), bits = [];
   const m = ganeshaMarket ? ganeshaMarket[w.name] : null;
   const lab = ganeshaResearch ? PantheonGoals.researchText(ganeshaResearch, w.name, m ? m.bp : 0) : '';
   if (lab) bits.push(lab);
@@ -238,7 +238,7 @@ function plannerValenceNeed(w, own, want) {
   const from = P.valenceCopySource(w), copies = plan.fusions === 1 ? 'one more copy of the weapon' : plan.fusions + ' more copies of the weapon, one a fusion';
   const head = 'Your ' + w.name + ' has ' + plannerValenceText(own) + '; this build counts ' + want.element + ' at ' + want.percent + '%. ';
   const body = plan.sameElement
-    ? 'Valence Fusion gets there in ' + plan.fusions + (plan.fusions === 1 ? ' fusion' : ' fusions') + ' (' + copies + '): each gives the higher of the two bonuses times 1.1' + (plan.steps.length > 1 ? ', so ' + plan.steps.map(p => p + '%').join(', then ') : '') + '.'
+    ? 'Valence Fusion gets there in ' + plan.fusions + PantheonFormat.word(plan.fusions, ' fusion', ' fusions') + ' (' + copies + '): each gives the higher of the two bonuses times 1.1' + (plan.steps.length > 1 ? ', so ' + plan.steps.map(p => p + '%').join(', then ') : '') + '.'
     : 'A Valence Fusion with a copy that has ' + want.element + ' lets you keep ' + want.element + ', at ' + plan.first + '% after that first fusion' + (plan.fusions > 1 ? '; reaching ' + want.percent + '% takes ' + plan.fusions + ' fusions in all (' + copies + ')' : '') + '. At rank 40 (5 Forma) Valence Override changes the element and keeps the percent.';
   const lost = typeof PantheonGuard !== 'undefined' ? ' Cannot be undone: ' + PantheonGuard.step('valenceFusion').loses : '';
   return head + body + (from ? ' A copy comes from ' + from + '.' : '') + ' A copy with a higher bonus than the lowest (25%) can save fusions.' + lost;
@@ -548,12 +548,12 @@ function plannerEvaluator(w, status, ownedOnly) {
     const c = inForm(b);
     if (!c || !c.reach) return done(a);
     // A form that does less than the normal attack here is not used (you choose when to transform).
-    if (!(c.dps > a.dps)) return done(Object.assign({}, a, { reach: Object.assign({}, a.reach, { incarnon: 'Incarnon form not counted: ' + Math.round(c.dps).toLocaleString('en') + ' a second in form, less than without it here' }) }));
+    if (!(c.dps > a.dps)) return done(Object.assign({}, a, { reach: Object.assign({}, a.reach, { incarnon: 'Incarnon form not counted: ' + Math.round(c.dps).toLocaleString(PantheonFormat.locale()) + ' a second in form, less than without it here' }) }));
     const up = uptime(a, c, perks), share = Math.max(0, Math.min(1, up.share));
     if (share <= 0) return done(Object.assign({}, a, { reach: Object.assign({}, a.reach, { incarnon: up.text }), sources: PantheonPlanner.mergeSources(a.sources, upSources(up)) }));
     const mix = k => (1 - share) * a.reach[k] + share * c.reach[k];
     const reach = Object.assign({}, a.reach, { singleDps: mix('singleDps'), crowdDps: mix('crowdDps'), targets: mix('targets'), stanceCc: mix('stanceCc'),
-      incarnon: up.text + ' (' + Math.round(c.reach.singleDps).toLocaleString('en') + ' a second in form against one target)' +
+      incarnon: up.text + ' (' + Math.round(c.reach.singleDps).toLocaleString(PantheonFormat.locale()) + ' a second in form against one target)' +
         (mForm ? ' (the form: ' + [mForm.sum.damage ? '+' + Math.round(mForm.sum.damage * 100) + '% melee damage' : '', mForm.sum.range ? '+' + mForm.sum.range + ' m range' : '', mForm.sum.fireRate ? '+' + Math.round(mForm.sum.fireRate * 100) + '% attack speed' : ''].filter(Boolean).join(', ') + '; entered at ' + mForm.entry + ', for ' + mForm.seconds + ' s' + (mForm.extra ? '; not counted: ' + mForm.extra : '') + ')' : '') +
         (planner.owned ? '' : '; needs its Incarnon (the Genesis adapter on a base weapon)'),
       lines: a.reach.lines.concat(c.reach.lines.map(x => 'in form, ' + x)) });
@@ -1074,7 +1074,7 @@ function plannerSourcesOf(r) {
 function plannerSourcesLine(r) {
   const g = plannerSourcesOf(r), n = g.judgement.length;
   if (!g.export.length && !g.wiki.length && !n) return '';
-  return el('p', { class: 'dim' }, 'Based on the game files and the wiki.' + (n ? ' ' + n + ' number' + (n === 1 ? ' is an estimate' : 's are estimates') + ' (listed under "How we worked it out").' : ''));
+  return el('p', { class: 'dim' }, 'Based on the game files and the wiki.' + (n ? ' ' + n + ' number' + PantheonFormat.word(n, ' is an estimate', 's are estimates') + ' (listed under "How we worked it out").' : ''));
 }
 function plannerSourcesList(r) {
   const P = PantheonPlanner, g = plannerSourcesOf(r);
@@ -1200,7 +1200,7 @@ function plannerSection() {
       if (!x) return '';
       if (x.plain) return el('p', { class: 'dim' }, xw.name + ' is not scaled by an ability: Ability Strength does not change it.');
       const box = el('input', { class: 'field field-small', type: 'number', min: '10', max: '1000', step: '1', value: String(planner.exStrength), 'aria-label': 'Ability Strength in percent' });
-      const n = v => (Math.round(v * 10) / 10).toLocaleString('en');
+      const n = v => (Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale());
       const setStrength = v => { planner.exStrength = Math.max(10, Math.min(1000, Math.round(Number(v) || 100))); plannerStore.set('exStrength', planner.exStrength); planner.results = null; plannerRedraw(); };
       box.addEventListener('change', () => setStrength(box.value));
       const fs = plannerForgeStrength(x.frame);
@@ -1229,7 +1229,7 @@ function plannerSection() {
     const save = () => { plannerStore.set('scoring', planner.scoring); planner.results = null; plannerRedraw(); };
     const outside = el('input', { type: 'checkbox' }); outside.checked = !!f.outsideOn;
     outside.addEventListener('change', () => { f.outsideOn = outside.checked; save(); });
-    const kinds = ['Viral', 'Corrosive', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Gas', 'Magnetic', 'Radiation', 'Blast', 'Slash', 'Impact', 'Puncture'];
+    const kinds = PantheonDamage.BASIC;   // (normalise, 2026-12-19) engine/damage.js, in its order
     const picks = f.outsideOn ? kinds.map(t => {
       const cb = el('input', { type: 'checkbox' }); cb.checked = (f.outsideStatuses || []).includes(t);
       cb.addEventListener('change', () => { const set = new Set(f.outsideStatuses || []); if (cb.checked) set.add(t); else set.delete(t); f.outsideStatuses = [...set]; save(); });
@@ -1295,7 +1295,7 @@ function plannerSection() {
         if (st.build.arcane) t.append(el('tr', {}, el('td', {}, 'Arcane'), el('td', {}, st.build.arcane.mod.name + ' (' + st.build.arcane.rank + ')'), el('td', {}, lock(null, () => st.locks.arcane, v => { st.locks.arcane = v; }))));
         const empty = st.build.mods.filter(s => !s).length;
         rowsStart.push(el('div', { class: 'table-wrap' }, t),
-          el('p', { class: 'dim' }, 'Keep: never changed. Prefer not to change: Pantheon swaps it only when the gain is worth more than ' + (planner.scoring.changeCost != null ? planner.scoring.changeCost : 0.5) + ' of fit (set under the scoring). Free: Pantheon fills it as it sees fit.' + (empty ? ' Your ' + empty + ' empty slot' + (empty === 1 ? ' is' : 's are') + ' free.' : '') + ' Your config as it is is shown first among the suggestions, to compare with.'));
+          el('p', { class: 'dim' }, 'Keep: never changed. Prefer not to change: Pantheon swaps it only when the gain is worth more than ' + (planner.scoring.changeCost != null ? planner.scoring.changeCost : 0.5) + ' of fit (set under the scoring). Free: Pantheon fills it as it sees fit.' + (empty ? ' Your ' + empty + ' empty slot' + PantheonFormat.word(empty, ' is', 's are') + ' free.' : '') + ' Your config as it is is shown first among the suggestions, to compare with.'));
       }
       kids.push(el('p', {}, 'Start from ', cSel), ...rowsStart);
     }
@@ -1404,7 +1404,7 @@ function plannerSection() {
     if (sensView && sensView.n > 1 && sensView.checks) kids.push(el('p', {}, sensView.steady ? el('b', {}, '✓ These suggestions hold up even if your missions play out differently.')
       : el('span', {}, el('b', {}, '⚠ Some of these are close calls. '), 'Which is best depends on how your missions play out; each card says what would change it.')));
     const hasAccountBests = Object.keys(((planner.bestsShown || {}).account) || {}).length > 0;
-    const n0 = x => Math.round(x).toLocaleString('en');
+    const n0 = x => Math.round(x).toLocaleString(PantheonFormat.locale());
     planner.results.forEach((r, i) => {
       const fg = r.fitGame, fa = r.fitAccount;
       const slotsText = r.build.mods.map((s, j) => s ? s.mod.name + ' (' + s.rank + ')' : null).filter(Boolean).join(', ');
@@ -1483,7 +1483,7 @@ function plannerSection() {
               let n = 0;
               for (const it of goals) { try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: PantheonGoals.plainId(it.uniqueName), count: 1 }); n++; } catch (e) { planner.message = 'Not saved: ' + e.message; } }
               if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null;
-              planner.message = n + ' goal' + (n === 1 ? '' : 's') + ' added in Ganesha (what is missing: ' + goals.map(g => g.name).join(', ') + ').'; plannerRedraw();
+              planner.message = n + ' goal' + PantheonFormat.s(n) + ' added in Ganesha (what is missing: ' + goals.map(g => g.name).join(', ') + ').'; plannerRedraw();
             } }, 'Add them as Ganesha goals') : '') : '',
           why && !why.findings.length && !(why.pairs || []).length ? el('p', { class: 'dim' }, 'No conflicts or special combos found in this build.')
           : why ? el('ul', {}, ...(why.pairs || []).slice(0, 4).map(p => el('li', {}, el('b', {}, (p.kind === 'lift' ? '✓ ' : '! ') + p.a + ' + ' + p.b + ' ×' + p.factor.toFixed(2) + '. '), p.why || 'Measured.')), ...why.findings.map(f => el('li', {}, el('b', {}, ({ bad: '✗', warn: '!', good: '✓', info: 'i' })[f.level] + ' ' + f.title + '. '), f.why)))

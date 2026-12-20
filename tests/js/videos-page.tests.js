@@ -30,7 +30,7 @@
     box.replaceChildren(...renderVideos());
     return box;
   }
-  function reset() { vids.data = null; vids.problem = ''; vids.message = ''; vids.loading = null; }
+  function reset() { vids.data = null; vids.problem = ''; vids.message = ''; vids.loading = null; vids.failedAt = 0; }
 
   T('Videos BH3-009: the list is read again on every visit, and a failed read can be tried again', withStub(async () => {
     reset();

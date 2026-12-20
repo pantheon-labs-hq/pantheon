@@ -23,13 +23,15 @@
   const familyOf = t => (FAMILIES.find(f => f.re.test(String(t || ''))) || { id: 'other' }).id;
 
   const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  const dayKey = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  const keyDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
-  const nextKey = k => { const d = keyDate(k); d.setDate(d.getDate() + 1); return dayKey(d.getTime()); };
+  // (normalise, 2026-12-19) Local days from engine/time.js, the one place for them.
+  const dayKey = ms => PantheonTime.localDay(ms);
+  const keyDate = k => new Date(PantheonTime.localDayOf(k));
+  const nextKey = k => PantheonTime.nextLocalDay(k);
   const yearSpan = y => ({ from: new Date(y, 0, 1).getTime(), to: new Date(y + 1, 0, 1).getTime() });
   const monthSpan = (y, m) => ({ from: new Date(y, m, 1).getTime(), to: new Date(y, m + 1, 1).getTime() });
   const xpUnit = item => (BIG_XP.includes(item && item.source) ? 1000 : 500);
-  const rankAt = (xp, unit, cap) => Math.min(cap, Math.floor(Math.sqrt(Math.max(0, num(xp)) / unit)));
+  // (the one XP-to-rank rule, PantheonProgress.rankOf; its own formula when progress.js is not loaded)
+  const rankAt = (xp, unit, cap) => (global.PantheonProgress && global.PantheonProgress.rankOf ? global.PantheonProgress.rankOf(num(xp), unit, cap) : Math.min(cap, Math.floor(Math.sqrt(Math.max(0, num(xp)) / unit))));
 
   // The change in one of DE's lifetime numbers between from and to (from the last copy before from, else the first copy
   // inside: partial). null when there are not two copies to compare.

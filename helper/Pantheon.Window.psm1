@@ -126,6 +126,8 @@ $script:WindowScript = {
         [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
         # The site browser's hand-off checks (Get-PantheonWindowHandOff: the same rules its window uses, and the tests check).
         Import-Module (Join-Path ([string]$Box.ModuleFolder) 'Pantheon.SiteBrowser.psm1')
+        # (0.1.89) Test-PantheonWindowSeen, for window.pantheonSeen (Update-PantheonActive).
+        Import-Module (Join-Path ([string]$Box.ModuleFolder) 'Pantheon.Window.psm1')
         # WebView2 lets its loader folder be set only before its first use in a process: when the other window (Pantheon's
         # own or the site browser) came first, it already loaded the same loader from the same folder, so a refusal here is fine.
         try { [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::SetLoaderDllFolderPath([string]$Box.FilesFolder) } catch { }
@@ -134,7 +136,9 @@ $script:WindowScript = {
         $appName = $(if ($Box.Name) { [string]$Box.Name } else { 'Pantheon' })
         try { [void][Pantheon.HelperWindow]::SetAppId($(if ($appName -ne 'Pantheon') { 'Pantheon.App.Dev' } else { 'Pantheon.App' })) } catch { }
 
-        $form = New-Object System.Windows.Forms.Form
+        # (2026-12-20) The test suite's off-screen switch (Get-PantheonSiteTestSwitch): never the focus, never seen.
+        if ($Box.Offscreen -and -not ('Pantheon.OffscreenForm' -as [type])) { throw 'The off-screen test window could not be made.' }
+        $form = $(if ($Box.Offscreen) { New-Object Pantheon.OffscreenForm } else { New-Object System.Windows.Forms.Form })
         $form.Text = $appName
         $form.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
         $form.MinimumSize = New-Object System.Drawing.Size 480, 360
@@ -153,6 +157,7 @@ $script:WindowScript = {
             $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
             $form.Size = New-Object System.Drawing.Size ([Math]::Min(1500, [int]($area.Width * 0.85))), ([Math]::Min(950, [int]($area.Height * 0.88)))
         }
+        if ($Box.Offscreen) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal; $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual; $form.Location = New-Object System.Drawing.Point -32000, -32000; $form.ShowInTaskbar = $false }
         $form.Show()
 
         # The web view is made on the form's handle. Its two steps answer through Windows messages, so the message
@@ -273,8 +278,14 @@ $script:WindowScript = {
                 $Box.Show = $false
                 $form.Show()
                 if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal }
-                $form.Activate()
+                if (-not $Box.Offscreen) { $form.Activate() }
                 $Box.Hidden = $false
+            }
+            # (2026-12-20) "Pop back in" in the site browser's separate window: the helper closed it and kept its pages;
+            # the page shows Iris in front with them (site-browser.js, irisPopBackIn).
+            if ($Box.IrisBackIn) {
+                $Box.IrisBackIn = $false
+                try { [void]$web.ExecuteScriptAsync('(typeof irisPopBackIn === "function") && irisPopBackIn()') } catch { }
             }
             # For developer trials only (nothing in Pantheon sets it): a line of page script to run, its answer put back.
             if ($Box.Script) {
@@ -314,7 +325,7 @@ $script:WindowScript = {
             note = ''; open = $false; show = $false; shown = $false; bounds = $null; asking = $null; askedAt = [DateTime]::MinValue; current = $null; want = $null
             dirty = $true; pushing = $null; pushedAt = [DateTime]::MinValue; start = $null; shot = $null; shotStream = $null; shotAt = [DateTime]::MinValue
             navAt = [DateTime]::MinValue; failed = ''; active = $true; lastText = ''; onScreen = $false; awayAt = [DateTime]::MinValue; startSel = 0; trailsDirty = $false; selDirty = $false
-            away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; actSent = ''; actAt = [DateTime]::MinValue; actTask = $null }
+            away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; actSent = ''; seenSent = ''; actAt = [DateTime]::MinValue; actTask = $null }
         $homeUrl = Get-PantheonSiteHomeUrl
         $views = New-Object System.Collections.ArrayList     # one per tab: Page (@{ N; Title }), Ctl, Web
         $pending = New-Object System.Collections.ArrayList   # tabs whose web view is being made
@@ -556,12 +567,16 @@ $script:WindowScript = {
             $seen.actAt = $Now; $seen.actTask = $null
             $flags = Get-SbCoverFlags $form.Handle
             $act = $(if ($flags -lt 0) { $OnScreen -and [bool]$seen.active } else { -not (Test-PantheonWindowCovered -OnScreen $OnScreen -Flags $flags) })
-            $word = $(if ($act) { 'true' } else { 'false' })
-            if ($word -eq [string]$seen.actSent) { return }
+            # (0.1.89, performance pass) Also whether it can still be seen (window.pantheonSeen, a 'pantheon:seen' event):
+            # on screen and not wholly behind other windows, though another program is in front, as Heimdall on a second
+            # monitor beside the game is (Test-PantheonWindowSeen). The page's loops sleep by these two (app/js/active.js).
+            $vis = $act -or (Test-PantheonWindowSeen -OnScreen $OnScreen -Flags $flags)
+            $word = $(if ($act) { 'true' } else { 'false' }); $seenWord = $(if ($vis) { 'true' } else { 'false' })
+            if ($word -eq [string]$seen.actSent -and $seenWord -eq [string]$seen.seenSent) { return }
             try {
-                $seen.actTask = $web.ExecuteScriptAsync('window.pantheonActive = ' + $word + '; window.dispatchEvent(new CustomEvent("pantheon:active", { detail: ' + $word + ' })); ' + $word)
-                $seen.actSent = $word
-            } catch { $seen.actSent = '' }
+                $seen.actTask = $web.ExecuteScriptAsync('window.pantheonSeen = ' + $seenWord + '; window.pantheonActive = ' + $word + '; window.dispatchEvent(new CustomEvent("pantheon:seen", { detail: ' + $seenWord + ' })); window.dispatchEvent(new CustomEvent("pantheon:active", { detail: ' + $word + ' })); ' + $word)
+                $seen.actSent = $word; $seen.seenSent = $seenWord
+            } catch { $seen.actSent = ''; $seen.seenSent = '' }
         }
         function Invoke-IrisTick {
             $now = [DateTime]::UtcNow
@@ -625,7 +640,7 @@ $script:WindowScript = {
         $form.add_Activated({ $irisSeen.active = $true; $irisSeen.awayAt = [DateTime]::MinValue; $irisSeen.actAt = [DateTime]::MinValue })
         $form.add_Deactivate({ $irisSeen.active = $false; $irisSeen.awayAt = [DateTime]::UtcNow; $irisSeen.actAt = [DateTime]::MinValue })
         # (0.1.88) A page loaded afresh is told again whether Pantheon is in use.
-        $web.add_NavigationCompleted({ $irisSeen.actSent = ''; $irisSeen.actAt = [DateTime]::MinValue })   # (asked less often while another window is in front; hidden after 5 s)
+        $web.add_NavigationCompleted({ $irisSeen.actSent = ''; $irisSeen.seenSent = ''; $irisSeen.actAt = [DateTime]::MinValue })   # (asked less often while another window is in front; hidden after 5 s)
         $form.add_Move({ foreach ($v in @($views)) { try { $v.Ctl.NotifyParentWindowPositionChanged() } catch { } } })
         $irisTimer = New-Object System.Windows.Forms.Timer
         $irisTimer.Interval = 25
@@ -645,6 +660,16 @@ $script:WindowScript = {
     }
 }
 
+function Test-PantheonWindowSeen {
+    # (0.1.89, performance pass) Whether Pantheon's window can still be seen: shown, not minimised or cloaked (flag 8)
+    # and not wholly behind other windows (flag 4), whoever's window is in front. Flags: Pantheon.WindowCover.Look's
+    # answer (-1: not known; then shown is enough). Heimdall keeps asking while it is seen; most loops only while in use.
+    param([bool]$OnScreen, [int]$Flags = -1)
+    if (-not $OnScreen) { return $false }
+    if ($Flags -lt 0) { return $true }
+    return -not (($Flags -band 8) -or ($Flags -band 4))
+}
+
 function Start-PantheonWindow {
     # Opens the window; returns @{ Box; Shell; Runspace; Handle } or throws when it did not come up (the caller then
     # opens the browser and says why).
@@ -655,6 +680,7 @@ function Start-PantheonWindow {
         Place = $Place; PlaceChanged = $false; Zoom = $Zoom; ZoomNow = $Zoom; ZoomUser = 0; KeepRunning = $KeepRunning
         Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Hidden = $false; Closed = $false; Script = ''; ScriptResult = $null; Outside = ''; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
         OutsideRefused = ''; Refused = ''; ModuleFolder = $PSScriptRoot; DevTools = ($env:PANTHEON_DEVTOOLS -eq '1')
+        Offscreen = ($env:PANTHEON_TEST_OFFSCREEN -eq '1')   # the test suite's off-screen switch (Get-PantheonSiteTestSwitch), read once here
         # Iris's view inside this window (the site browser's table: the helper fills in the list and folders when the
         # page first asks about the site browser, Set-PantheonIrisConfig).
         Iris = [hashtable]::Synchronized(@{ Configured = $false; Sites = @(); DataFolder = ''; HomeFolder = ''; HomeHost = ''; HomeUrl = ''; Live = $false
@@ -667,6 +693,7 @@ function Start-PantheonWindow {
     $shell.Runspace = $runspace
     Import-Module (Join-Path $PSScriptRoot 'Pantheon.SiteBrowser.psm1')   # (already loaded by the helper: not loaded again)
     [void](Initialize-PantheonWindowCoverType)   # (Iris check: CPU) Iris's pages are paused while Pantheon is covered
+    if ($box.Offscreen) { [void](Initialize-PantheonOffscreenFormType) }   # (2026-12-20) the test suite's off-screen switch only
     [void]$shell.AddScript((Join-PantheonSiteViewCore -Script $script:WindowScript.ToString())).AddArgument($box)
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
@@ -691,5 +718,5 @@ function Stop-PantheonWindow {
     try { $Window.Shell.Dispose(); $Window.Runspace.Dispose() } catch { }
 }
 
-Export-ModuleMember -Function Get-PantheonWindowFiles, Get-PantheonWebViewRuntime, Get-PantheonWindowPlan, Get-PantheonCloseAction, ConvertTo-PantheonWindowPlace,
+Export-ModuleMember -Function Test-PantheonWindowSeen, Get-PantheonWindowFiles, Get-PantheonWebViewRuntime, Get-PantheonWindowPlan, Get-PantheonCloseAction, ConvertTo-PantheonWindowPlace,
     Get-PantheonWindowPlace, Save-PantheonWindowPlace, Test-PantheonOutsideLink, Start-PantheonWindow, Stop-PantheonWindow

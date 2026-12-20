@@ -60,7 +60,11 @@
     const catalogue = global.PantheonGameData.buildCatalogue(files);
     const byId = new Map(catalogue.map(r => [r.id, r]));
     const dropIndex = i.drops ? global.PantheonDrops.buildDropIndex(i.drops) : null;
-    const account = i.inventory ? global.PantheonAccount.buildAccount(i.inventory, catalogue) : null;
+    // (data convergence, step 3) With the account record given: its values laid over the copy, as the page lays them
+    // (PantheonAccount.fromRecord), so the phone's list and the page agree. Without one, or one behind the copy: the copy.
+    const laid = i.inventory && i.record && global.PantheonAccount.fromRecord ? global.PantheonAccount.fromRecord(i.inventory, i.record, { copyAt: i.copyAt, knownItem: id => byId.has(id) }) : null;
+    const inventory = laid && laid.record ? laid.inv : i.inventory;
+    const account = inventory ? global.PantheonAccount.buildAccount(inventory, catalogue, laid && laid.record ? { eelog: { xp: laid.laid.xp } } : undefined) : null;
     const recipes = files.ExportRecipes && files.ExportRecipes.ExportRecipes;
     const GEAR = /^(Warframe|Primary|Secondary|Melee|Companion|Companion weapon|Archwing|Arch-gun|Arch-melee|Necramech|Amp)$/;
     const acq = i.acquisition ? global.PantheonGoals.acquisitionIndex(i.acquisition, catalogue.filter(r => GEAR.test(r.category))) : null;
@@ -77,8 +81,8 @@
     }
     const regions = files.ExportRegions && files.ExportRegions.ExportRegions;
     // (s57) With the shop table given (opt-in phone alerts for rotating shops): the shops' part too.
-    const shops = i.shops ? shopWatch({ table: i.shops.table, config: i.shops.config, inventory: i.inventory, now: i.now }, files, catalogue) : null;
-    return { wanted: list, relics, nodes: nodeNames(regions), account: account ? true : false, shops: shops };
+    const shops = i.shops ? shopWatch({ table: i.shops.table, config: i.shops.config, inventory: inventory, now: i.now }, files, catalogue) : null;
+    return { wanted: list, relics, nodes: nodeNames(regions), account: account ? true : false, record: laid && laid.record ? true : false, shops: shops };
   }
 
   // The world matched against a watch list (watchList's shape): PantheonKairos.alerts with the list's lookups.

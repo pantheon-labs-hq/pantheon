@@ -200,6 +200,12 @@ $script:EeLineRx = '(?m)^\s*(\d+\.\d+)\s(?:' +
 # One step of a pattern: an escape, a set, the start of a group, a repeat, a stretch of plain text, or one sign.
 $script:EeRuleStepRx = [regex]'\\[\s\S]|\[\^?(?:\\[\s\S]|[^\]\\\[])+\]|\(\?<[A-Za-z][A-Za-z0-9_]*>|\(\?[:=!]|[*+?]\??|\{\d+(?:,\d*)?\}\??|[^\\\[\]().|^$*+?{}\x00-\x1F]+|[\s\S]'
 $script:EeRules = New-Object System.Collections.Hashtable       # pattern -> its rules ($null: tried on every line)
+# (0.1.89, the helper's memory) A pattern's rx table (its rules' regexes, one for each set of words a line was found to
+# hold) grew with every new set a log showed, and was kept for as long as the reader's runspace: about 20 MB on a made-up
+# log with noise lines. It is emptied when it reaches this many, as EeFamilyOf and EeKindOf are; a regex let go is made
+# again when next needed (the same text, the same matches).
+$script:EeRuleRxMax = 256
+$script:EeRuleRxCleared = 0   # how many times one was emptied (for the checks)
 $script:EeEveryLinePatterns = New-Object System.Collections.ArrayList   # the patterns that had to be tried on every line (the test suite wants none)
 $script:EeEveryLineWhy = New-Object System.Collections.Hashtable         # such a pattern -> what in it could not be read
 $script:EeScanFor = $null                                       # the text the lines below were found in (held weakly: not kept in memory by this)
@@ -567,7 +573,7 @@ function Get-PantheonEeSettledCut {
 }
 
 function Get-PantheonEeMatches {
-    # The matches of a line pattern in a text: what [regex]::Matches($Text, $Pattern) gives, in the same order, each
+    # The matches of a line pattern in a text: what ([regex]::new($Pattern)).Matches($Text) gives, in the same order, each
     # from the same place to the same place with the same groups (by name; a group by number where the pattern is one
     # rule), found without trying every line.
     # -EveryLine: the old way, [regex]::Matches itself.
@@ -624,6 +630,7 @@ function Get-PantheonEeMatches {
                     $some = [System.Collections.ArrayList]::new()
                     for ($n = 0; $n -lt $rules.alts.Count; $n++) { foreach ($w in $rules.altWords[$n]) { if ($has.ContainsKey($w)) { [void]$some.Add($rules.alts[$n]); break } } }
                     $rx = New-Object regex ('\G(?:' + $rules.head + ($some -join '|') + $rules.tail + ')')
+                    if ($rules.rx.Count -ge $script:EeRuleRxMax) { $rules.rx.Clear(); $script:EeRuleRxCleared++ }
                     $rules.rx[$key] = $rx
                 }
                 return $rx
@@ -705,7 +712,7 @@ function Get-PantheonEeMatches {
             if ($both) { Compare-PantheonEeBothWays -Store $both -Text $Text -Pattern $Pattern -Found $null -Failed $_.Exception.Message }
         }
     }
-    return , [regex]::Matches($Text, $Pattern)
+    return , ([regex]::new($Pattern)).Matches($Text)
 }
 
 function Compare-PantheonEeSearchAgain {
@@ -758,7 +765,7 @@ function Compare-PantheonEeBothWays {
     $what = $null
     if ($Failed) { $what = 'the fast way failed: ' + $Failed }
     else { try {
-        $slow = [regex]::Matches($Text, $Pattern)
+        $slow = ([regex]::new($Pattern)).Matches($Text)
         if ($slow.Count -ne $Found.Count) { $what = "$($Found.Count) matches the fast way, $($slow.Count) the old way" }
         else {
             $names = @(([regex]$Pattern).GetGroupNames())
@@ -1029,8 +1036,12 @@ function Get-PantheonEeLogPath {
     # the log the helper found or the player chose (Pantheon.GameFiles.psm1 keeps it for every runspace), then the usual place.
     if ($env:PANTHEON_EELOG) { return $env:PANTHEON_EELOG }
     $inUse = [string][AppDomain]::CurrentDomain.GetData('Pantheon.GameFile.eelog')
-    if ($inUse) { return $inUse }
-    return (Join-Path $env:LOCALAPPDATA 'Warframe\EE.log')
+    $real = Join-Path $env:LOCALAPPDATA 'Warframe\EE.log'
+    $path = $(if ($inUse) { $inUse } else { $real })
+    # (0.1.89) A test run (PANTHEON_TEST, set by tools\Test-Pantheon.ps1 and the scratch harnesses) never reads the
+    # player's own log: tests use made-up data only.
+    if ($env:PANTHEON_TEST -and [string]::Equals([IO.Path]::GetFullPath($path).TrimEnd('\'), [IO.Path]::GetFullPath($real), [StringComparison]::OrdinalIgnoreCase)) { throw 'test run reading the real EE.log' }
+    return $path
 }
 
 function Read-PantheonEeLogText {
@@ -1260,14 +1271,14 @@ function ConvertFrom-PantheonEeLog {
     # is the same; it only takes far longer. For the test suite's comparison of the two ways.
     param([string]$Text, [switch]$EveryLine)
     if (-not $Text) { return $null }
-    $start = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')
+    $start = ([regex]::new('Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')).Match($Text)
     if (-not $start.Success) { return $null }
     $utc = [DateTime]::ParseExact(($start.Groups[1].Value -replace '\s+', ' '), 'ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
     $startMs = ([DateTimeOffset]$utc).ToUnixTimeMilliseconds()
     $at = { param([string]$secs) return ($startMs + [long][Math]::Round([double]::Parse($secs, [Globalization.CultureInfo]::InvariantCulture) * 1000)) }
 
-    $build = $null; $b = [regex]::Match($Text, 'Build Label: (\S+)'); if ($b.Success) { $build = $b.Groups[1].Value }
-    $who = $null; $w = [regex]::Match($Text, '(?m)^\s*\d+\.\d+ Sys \[Info\]: Logged in (\S+)\s*$'); if ($w.Success) { $who = $w.Groups[1].Value }
+    $build = $null; $b = ([regex]::new('Build Label: (\S+)')).Match($Text); if ($b.Success) { $build = $b.Groups[1].Value }
+    $who = $null; $w = ([regex]::new('(?m)^\s*\d+\.\d+ Sys \[Info\]: Logged in (\S+)\s*$')).Match($Text); if ($w.Success) { $who = $w.Groups[1].Value }
 
     # Activity timeline: every level the game loads starts a new activity (orbiter, hub, dojo, Railjack, open
     # world, Duviri, quest, mission). Identity lines written just before a load ("Mission name: X (Planet)",
@@ -1290,7 +1301,7 @@ function ConvertFrom-PantheonEeLog {
     # (s59) Each hub's name and planet as the game names them anywhere in this log ("Cached mission name=Elder
     # Rustgarden (FORNAX) (FornaxJunkyardHub2)"), for a hub reached by a Ringway ride, which names nothing.
     $placeNames = @{}
-    foreach ($pm in [regex]::Matches($Text, 'Cached mission name=(.+?) \(([^)\r\n]+)\) \(([A-Za-z][A-Za-z0-9_]*)\)\r?$', 'Multiline')) {
+    foreach ($pm in ([regex]::new('Cached mission name=(.+?) \(([^)\r\n]+)\) \(([A-Za-z][A-Za-z0-9_]*)\)\r?$', 'Multiline')).Matches($Text)) {
         if (-not $placeNames.ContainsKey($pm.Groups[3].Value)) { $placeNames[$pm.Groups[3].Value] = @($pm.Groups[1].Value.Trim(), $pm.Groups[2].Value.Trim()) }
     }
     foreach ($k in $script:EeHubNames.Keys) { if (-not $placeNames.ContainsKey($k)) { $placeNames[$k] = $script:EeHubNames[$k] } }   # the log's own name first
@@ -2525,8 +2536,9 @@ function Update-PantheonEeSessionAccounts {
         if (-not $e.key -or $e.file -eq $e.key) { continue }
         $path = Join-Path $dir ($k + '.json')
         try { $text = [IO.File]::ReadAllText($path, $script:EeUtf8) } catch { continue }
-        $had = [regex]::Match($text, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,\s*"accountKey"\s*:\s*(?:"[0-9a-f]{64}"|null)\s*,')
-        $m = $(if ($had.Success) { $had } else { [regex]::Match($text, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,') })
+        $head = $text.Substring(0, [Math]::Min(512, $text.Length))   # (0.1.89, see Set-PantheonEeSessionSameAs: the regex cache held the text)
+        $had = [regex]::Match($head, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,\s*"accountKey"\s*:\s*(?:"[0-9a-f]{64}"|null)\s*,')
+        $m = $(if ($had.Success) { $had } else { [regex]::Match($head, '^\s*\{\s*"source"\s*:\s*"eelog"\s*,') })
         if (-not $m.Success) { continue }
         $readsWhole = $true; try { $null = $text | ConvertFrom-Json } catch { $readsWhole = $false }
         if (-not $readsWhole) {
@@ -2564,11 +2576,11 @@ function Get-PantheonEeEvidence {
     # -EveryLine: as in ConvertFrom-PantheonEeLog (the same text, found the slow way).
     param([string]$Text, [switch]$EveryLine)
     if (-not $Text) { return '' }
-    $start = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: [A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}\]')
+    $start = ([regex]::new('Current time: [^\[\r\n]*\[UTC: [A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}\]')).Match($Text)
     if (-not $start.Success) { return '' }
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append('0.000 Sys [Diag]: ').Append($start.Value).Append("`n")
-    $b = [regex]::Match($Text, 'Build Label: (\S+)'); if ($b.Success) { [void]$sb.Append('0.001 Sys [Info]: Build Label: ').Append($b.Groups[1].Value).Append("`n") }
+    $b = ([regex]::new('Build Label: (\S+)')).Match($Text); if ($b.Success) { [void]$sb.Append('0.001 Sys [Info]: Build Label: ').Append($b.Groups[1].Value).Append("`n") }
     # (2026-12-19, the save step) The lines of the matches the line search kept from the reading before are taken as
     # they were then: on the log as just read (Read-PantheonEeLogTextKept) the text up to where the last reading's whole
     # lines ended is that reading's text, and each kept match was found again at the same place with the same rules, so
@@ -2709,7 +2721,7 @@ function Get-PantheonEeEvidence {
     }
     [void]$sb.Append($made.body)
     # (s58) The Archimedea setup, rebuilt from what was read: no player name, no seed.
-    $t0 = [regex]::Match($Text, 'Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')
+    $t0 = ([regex]::new('Current time: [^\[\r\n]*\[UTC: ([A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\]')).Match($Text)
     $utc0 = [DateTime]::ParseExact(($t0.Groups[1].Value -replace '\s+', ' '), 'ddd MMM d HH:mm:ss yyyy', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
     $ms0 = ([DateTimeOffset]$utc0).ToUnixTimeMilliseconds()
     foreach ($q in @(ConvertFrom-PantheonEeConquests -Text $Text -StartMs $ms0 -EveryLine:$EveryLine)) {
@@ -2910,6 +2922,11 @@ function Update-PantheonEeReread {
 # asked, and the helper does one thing at a time: the overlay's news waited. A file is now read again only when it has
 # changed. What is given out is shared between calls: its readers only read it.
 $script:EeSessionFiles = @{}
+# (0.1.89, the helper's memory) When a kept session was last asked for (Get-PantheonEeSessions, the answer's parts). They
+# held about 3.4 times their JSON (65 MB for 19 MB of made-up sessions) for as long as the helper ran; they are let go
+# once unused for a while (Clear-PantheonEeSessionFilesIdle, from the helper's watch of EE.log), and read again when next
+# asked for (about 0.3 s for fifty files; /api/eelog answers from the parts kept on disk meanwhile).
+$script:EeSessionFilesUsedAt = [long]0
 # (2026-12-18, the lead's roadmap) The sessions kept here took about fifteen times their JSON in memory as
 # ConvertFrom-Json's objects, and more each time one was turned into JSON again (an answer to the page): 25 made-up
 # files of 14 MB held 210 MB, and each session sent took 13 MB more. They are now read by helper/PantheonJson.cs
@@ -2960,6 +2977,7 @@ function Get-PantheonEeSessions {
     param($Settings, [int]$Limit = 50, $Told = $null, [switch]$TellOnly, [string]$Key = '')
     $dir = Get-PantheonEeSessionsDir -Settings $Settings
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $script:EeSessionFilesUsedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $out = [System.Collections.ArrayList]::new()
     $seen = @{}
     foreach ($f in @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)) {
@@ -2985,6 +3003,18 @@ function Get-PantheonEeSessions {
     # and a few (a parsed session takes about a third of a megabyte).
     if ($script:EeSessionFiles.Count -gt 60) { foreach ($k in @($script:EeSessionFiles.Keys)) { if (-not $seen.ContainsKey($k)) { $script:EeSessionFiles.Remove($k) } } }
     return @($out)
+}
+
+function Clear-PantheonEeSessionFilesIdle {
+    # (0.1.89, the helper's memory) Lets the kept sessions go when none was asked for in the last -IdleMs (ms) up to
+    # -NowMs. Returns how many were let go (0: none kept, or one was asked for lately). What was given out stays good: its
+    # readers hold it, and the next ask reads the files again.
+    param([long]$NowMs, [long]$IdleMs = 600000)
+    if ($script:EeSessionFiles.Count -eq 0) { return 0 }
+    if (($NowMs - $script:EeSessionFilesUsedAt) -lt $IdleMs) { return 0 }
+    $n = $script:EeSessionFiles.Count
+    $script:EeSessionFiles = @{}
+    return $n
 }
 
 function Get-PantheonFileStamp {
@@ -3067,6 +3097,40 @@ function Get-PantheonEeSessionsForAccount {
     return @(Get-PantheonEeSessions -Settings $Settings -Limit $Limit -Told $toldSessions -Key $Key)
 }
 
+function Update-PantheonEeLineKindsNow {
+    # (0.1.89, line kinds off the reading's path) The count a reading left due (Set-PantheonEeLineKindsDue): EE.log read
+    # again (shared, as the reader reads it), its kinds counted from where the last count ended, at below-normal
+    # priority. Nothing when no count is due. Returns the count's result, or $null.
+    param($Settings)
+    $due = Get-PantheonEeLineKindsDue -Settings $Settings
+    if (-not $due) { return $null }
+    $thread = [Threading.Thread]::CurrentThread; $was = $thread.Priority
+    try { $thread.Priority = [Threading.ThreadPriority]::BelowNormal } catch { }
+    try {
+        $text = Read-PantheonEeLogText -Path ([string]$due.log)
+        if ($null -eq $text) { Complete-PantheonEeLineKindsDue -Settings $Settings -Due $due; return [pscustomobject]@{ ok = $false; problem = 'EE.log was not found or could not be read' } }
+        $r = Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$due.build) -KnownWords @($due.words) -Names @($due.names) -NowMs ([long]$due.readAt)
+        $text = $null
+        Complete-PantheonEeLineKindsDue -Settings $Settings -Due $due
+        return $r
+    } catch {
+        # A count that fails lets its note go (Hermes would otherwise be told "counting" forever); the next reading leaves a new one.
+        Complete-PantheonEeLineKindsDue -Settings $Settings -Due $due
+        return [pscustomobject]@{ ok = $false; problem = $_.Exception.Message }
+    } finally { try { Clear-PantheonEeLineKindTexts } catch { }; try { $thread.Priority = $was } catch { } }
+}
+
+function Clear-PantheonEeRegexTexts {
+    # (0.1.89, the helper's memory) A regex keeps the last text it searched (the runner it keeps holds it). Those this
+    # module keeps (`$script:` regexes such as EeInfoStartRx, and the line rules' tables, EeRules) held a reading's whole
+    # log text after it, so through the next reading the last text stayed beside the new one; the 'line rules' of the
+    # memory diagnosis (20 MB) were that text. Each searches an empty text in its place. Called when a reading is done.
+    if ($null -eq $script:EeRegexNames) { $script:EeRegexNames = @(Get-Variable -Scope Script | Where-Object { $_.Value -is [regex] } | ForEach-Object { $_.Name }) }
+    foreach ($n in $script:EeRegexNames) { $x = Get-Variable -Scope Script -Name $n -ValueOnly -ErrorAction SilentlyContinue; if ($x -is [regex]) { [void]$x.Match('') } }
+    foreach ($r in @($script:EeRules.Values)) { if ($r) { foreach ($x in @($r.rx.Values)) { [void]$x.Match('') } } }
+}
+$script:EeRegexNames = $null
+
 function Update-PantheonEeLogRead {
     # Reads EE.log now and stores its session. Returns @{ ok; startedAt; missions; trades; problem }.
     param($Settings, [long]$NowMs = 0)
@@ -3092,12 +3156,14 @@ function Update-PantheonEeLogRead {
     $how.parseWhy = [string]$(if ($script:EeParseLast -like 'whole: *') { $script:EeParseLast.Substring(7) } elseif ($script:EeParseLast -eq 'whole') { 'none kept' } else { '' })
     # (the words only: an exception's message stays in the reader, Get-PantheonEeLogReadStats; a type the copy refused is told)
     $how.keptNext = [string]$(if ($script:EeParseKept) { 'kept' } elseif ($script:EeParseWhy -cmatch '^not copied: a [A-Za-z0-9_.`+\[\], ]{1,200}$') { $script:EeParseWhy } elseif ($script:EeParseWhy) { ($script:EeParseWhy -split ': ', 2)[0] } else { 'none' })
-    if (-not $session) { return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
+    if (-not $session) { Clear-PantheonEeRegexTexts; return [pscustomobject]@{ ok = $false; startedAt = $null; missions = 0; trades = 0; problem = 'EE.log has no session start yet' } }
     Save-PantheonEeSession -Settings $Settings -Session $session -ReadAt $now -Evidence (Get-PantheonEeEvidence -Text $text)
     # (2026-12-19, step 2a) kept sessions an account can now be told for carry its key from now on
     try { [void](Update-PantheonEeSessionAccounts -Settings $Settings) } catch { }
     $ms.save = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'save'
-    try { [void](Update-PantheonEeLineKinds -Settings $Settings -Text $text -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -NowMs $now) } catch { }
+    # (0.1.89, line kinds off the reading's path) the count is left for a quiet moment, or for when the page asks
+    # (Update-PantheonEeLineKindsNow): a note of what it goes by
+    try { Set-PantheonEeLineKindsDue -Settings $Settings -LogPath $path -Build ([string]$session.build) -KnownWords (Get-PantheonEeKnownWords) -Names @([string]$session.displayName) -ReadAt $now } catch { }
     $ms.kinds = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'kinds'
     $reread = Update-PantheonEeReread -Settings $Settings
     $ms.reread = $sw.ElapsedMilliseconds; $sw.Restart(); . $mbStep 'reread'
@@ -3110,6 +3176,7 @@ function Update-PantheonEeLogRead {
     $how.ledgerWhy = [string]$(if ($lgLast) { ([string]$lgLast.why -split ': ', 2)[0] } else { '' })
     $how.kept = $script:EeLogStats.kept - $st0.kept; $how.missed = $script:EeLogStats.missed - $st0.missed; $how.again = $script:EeLogStats.again - $st0.again; $how.ms = $ms
     if ($mbOn) { $how.mb = $mb }
+    Clear-PantheonEeRegexTexts   # (0.1.89) the regexes kept let go of this reading's text
     return [pscustomobject]@{ ok = $true; startedAt = $session.startedAt; missions = @($session.missions).Count; trades = @($session.trades).Count; ledgerMissions = $ledger; problem = ''
         checks = $session.checks; reread = $reread; how = $how }
 }
@@ -3248,7 +3315,23 @@ function ConvertTo-PantheonMissionRecord {
         checks = @(Get-PantheonEeField $Activity 'checks' | Where-Object { $_ })   # layer 2 (and 3, 4 at the ledger)
         squadMax = $Activity.squadMax; outcome = $Activity.outcome; outcomeAt = $Activity.outcomeAt; creditsReward = $Activity.creditsReward; standingXp = $Activity.standingXp
         used = @($Activity.used); usage = (Get-PantheonMissionUsage -Used $Activity.used)
+        # (data convergence, step 3) The weekly and daily missions the account record lays over the copy (plan 43): a
+        # sortie's or Archon Hunt's id ("<node>_<id>"), a periodic mission's tag and cooldown (seconds), from the settings.
+        periodic = (Get-PantheonMissionPeriodic -Activity $Activity)
     }
+}
+
+function Get-PantheonMissionPeriodic {
+    # A mission's sortie id and periodic tag from its settings ($null when it has neither): { sortieId; tag; cooldown }.
+    param($Activity)
+    $info = Get-PantheonEeField $Activity 'info'
+    if ($null -eq $info) { return $null }
+    $sid = [string](Get-PantheonEeField $info 'sortieId'); $tag = [string](Get-PantheonEeField $info 'periodicMissionTag')
+    if ($sid -notmatch '^[A-Za-z0-9_]+_[0-9a-f]{24}$') { $sid = '' }
+    if ($tag -notmatch '^[A-Za-z0-9_]{1,40}$') { $tag = '' }
+    if (-not $sid -and -not $tag) { return $null }
+    $cd = [long]0; $c0 = Get-PantheonEeField $info 'periodicMissionCooldown'; if ($null -ne $c0) { [void][long]::TryParse([string]$c0, [ref]$cd) }
+    return [ordered]@{ sortieId = $(if ($sid) { $sid } else { $null }); tag = $(if ($tag) { $tag } else { $null }); cooldown = $cd }
 }
 
 function Copy-PantheonMissionKept {
@@ -3256,9 +3339,13 @@ function Copy-PantheonMissionKept {
     # over the mission just made from its session (-To), in this order, each field the stored one has.
     # (2026-12-18) In one Add-Member: one for each field took about 2.6 ms a mission, the same in one 0.4 ms, and it
     # runs for every mission of the ledger at each working-out. -To never has these fields (a record has none).
+    # (0.1.89, wave C [70]) In the order the attribution lays them (Set-PantheonMissionAttribution: snapshots, boosted,
+    # confidence, ...): with 'boosted' after 'loadout' here, a mission's line came out with the same fields in another
+    # order once the attribution let it go (3 days after it), so each was written once more, and right after a ledger was
+    # first made every line older than 3 days was (246 of 300 on made-up data).
     param($From, $To)
     $add = [ordered]@{}
-    foreach ($f in 'snapshots', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout', 'boosted', 'loadoutLookedBack') {
+    foreach ($f in 'snapshots', 'boosted', 'confidence', 'windowMissions', 'changes', 'xpGained', 'loadout', 'loadoutLookedBack') {
         if ($From.PSObject.Properties[$f]) { $add[$f] = $From.$f }
     }
     if ($add.Count) { $To | Add-Member -NotePropertyMembers $add -Force }
@@ -3489,6 +3576,7 @@ function Get-PantheonEeAnswerKeptParts {
     $out = [System.Collections.ArrayList]::new()
     $files = @(Get-PantheonEeSessionFileList -Settings $Settings -Key $Key -Limit $Limit)   # (step 2a) with -Key, the account's own
     $wrote = $false
+    $script:EeSessionFilesUsedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     foreach ($f in $files) {
         $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
         $pp = Join-Path $partsDir ($f.BaseName + '.part')
@@ -3755,6 +3843,21 @@ function Get-PantheonSnapshotTimeline {
     return @($out | Sort-Object t)
 }
 
+# (0.1.89) What went wrong in the ledger's workings-out that it worked round (the booster log not read), the last 50,
+# each also told to the event notes (Write-PantheonEventNote) when those are loaded.
+$script:EeLedgerNotes = New-Object System.Collections.ArrayList
+
+function Add-PantheonMissionLedgerNote {
+    param([string]$Text)
+    [void]$script:EeLedgerNotes.Add([ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); text = $Text })
+    while ($script:EeLedgerNotes.Count -gt 50) { $script:EeLedgerNotes.RemoveAt(0) }
+    $ev = Get-Command Write-PantheonEventNote -ErrorAction SilentlyContinue
+    if ($ev) { try { [void](& $ev ('Mission ledger: ' + $Text)) } catch { } }
+    Write-Host "Mission ledger: $Text"
+}
+
+function Get-PantheonMissionLedgerNotes { return @($script:EeLedgerNotes) }
+
 function Set-PantheonMissionAttribution {
     # Adds snapshots, confidence, windowMissions, changes ({ key: [before, after] } as in history, gear XP left
     # out), xpGained ({ itemId: xp }) and loadout (the active preset at the mission's end, and whether its
@@ -3851,7 +3954,13 @@ function Set-PantheonMissionAttribution {
     if ($null -ne $Kept) { $Kept['loadoutFrom'] = [string]$brought['loadoutFrom'] }
     # A record given for its loadout alone marks no window: "before", "after" and the gains go by the others.
     $marks = @($snaps | Where-Object { -not $_.loadoutOnly })
-    $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $toldBoosters } catch { @{ startedAt = 0L; spans = @() } })   # (s57)
+    # (s57) (0.1.89) A booster log that cannot be read is read from its .prev (Get-PantheonBoosterLog); when neither
+    # can be, a mission keeps the boosters it was judged with (before, every one judged now got none), and either is noted
+    # (Add-PantheonMissionLedgerNote).
+    $boostLog = $(try { Get-PantheonBoosterLog -Settings $Settings -Key $Key -Told $toldBoosters } catch { @{ startedAt = 0L; spans = @(); read = 'bad'; problem = $_.Exception.Message } })
+    $boostKeepHad = $boostLog['read'] -eq 'bad'
+    if ($boostLog['read'] -eq 'prev') { Add-PantheonMissionLedgerNote -Text ("The booster log could not be read ($($boostLog['problem'])); the copy kept before its last save was used.") }
+    elseif ($boostKeepHad) { Add-PantheonMissionLedgerNote -Text ("The booster log could not be read ($($boostLog['problem'])), nor the copy before it; the missions judged now kept the boosters they had.") }
     $windowCounts = @{}; $windowStarts = $null; $windowEnds = $null
     foreach ($m in $todo) {
         $start = [long]$m.startedAt; $end = & $endOf $m
@@ -3871,7 +3980,10 @@ function Set-PantheonMissionAttribution {
         # now knows less (an event the world state no longer lists is still in the log, so this is rare).
         $boost = Get-PantheonMissionBoosts -Log $boostLog -Start $start -End $end -AfterSnapshot $(if ($after.Count) { $after[0].t } else { $null })
         $had = Get-PantheonEeField $m 'boosted'
-        if (-not ($had -and @(Get-PantheonEeField $had 'list').Count -gt @($boost.list).Count)) { & $set 'boosted' $boost }
+        # (0.1.89) set either way, what it had when that is kept: a field not set here stayed where it was on the record,
+        # before 'snapshots' (laid on again here), and the line came out in another order (written again)
+        $keepHad = [bool]($had -and ($boostKeepHad -or @(Get-PantheonEeField $had 'list').Count -gt @($boost.list).Count))
+        & $set 'boosted' $(if ($keepHad) { $had } else { $boost })
         if (-not $before.Count -or -not $after.Count) {
             & $set 'confidence' 'no-snapshot'; & $set 'windowMissions' 0; & $set 'changes' ([ordered]@{}); & $set 'xpGained' ([ordered]@{})
         } else {
@@ -4188,6 +4300,8 @@ function New-PantheonEeSessionDigest {
 $script:EeSessionLastWrite = @{}
 $script:EeSessionSameAs = @{}
 
+$script:EeSameAsHeadRx = [regex]'^\{"source":"eelog",("accountKey":(?:"[0-9a-f]{64}"|null),)?"readAt":-?[0-9]+,'
+
 function Set-PantheonEeSessionSameAs {
     # Notes a session file just written (-Json: its text, as Write-PantheonJsonFile wrote it). Never throws.
     param([string]$Path, [string]$Json)
@@ -4197,7 +4311,11 @@ function Set-PantheonEeSessionSameAs {
         # second copy of the text was made, with the head cut off, and then a third as UTF-16 bytes, for each write:
         # some four times the session's size in memory at every reading.
         # (step 2a) the account key, when the file carries one, sits before readAt: it counts with the rest
-        $m = [regex]::Match($Json, '^\{"source":"eelog",("accountKey":(?:"[0-9a-f]{64}"|null),)?"readAt":-?[0-9]+,')
+        # (0.1.89, the helper's memory) A regex of its own, told an empty text after: a static [regex]::Match keeps its
+        # regex in .NET's process-wide cache, and the regex the last text it searched, here a whole session's JSON (11.8
+        # million characters, 23 MB, found by the memory diagnosis). The other static calls on the log's whole text or a
+        # session's are made with a regex of their own for the same.
+        $m = $script:EeSameAsHeadRx.Match($Json); [void]$script:EeSameAsHeadRx.Match('')
         if (-not $m.Success) { $script:EeSessionLastWrite.Remove($Path); return }
         $bytes = $script:EeUtf8.GetBytes($Json)
         $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -4295,13 +4413,26 @@ function Get-PantheonEeSessionsMark {
     return (Get-PantheonEeTextMark -Text $sb.ToString())
 }
 
+function Get-PantheonLedgerKeptOf {
+    # (0.1.89, suite isolation) The process's kept table for one world: the table itself when it is of that world, else
+    # the one kept for it under 'others'. Readings of another world (the helper's own runspaces, where errors are met
+    # otherwise than in the test suite's) no longer put the table of this one out: before, each save of another world
+    # left only its own, and the next call of this world found no record.
+    param($Main, [string]$World)
+    if (-not ($Main -is [System.Collections.Hashtable])) { return $null }
+    if ([string]$Main['world'] -ceq $World) { return $Main }
+    $o = $Main['others']
+    if ($o -is [System.Collections.Hashtable] -and $o[$World] -is [System.Collections.Hashtable] -and [string]$o[$World]['world'] -ceq $World) { return $o[$World] }
+    return $null
+}
+
 function New-PantheonLedgerCall {
     # What one call of Update-PantheonMissionLedger goes by for its kept answers; $null when nothing can be kept.
     try {
         if (-not $script:EeCodeMark) { return $null }
         $world = $script:EeCodeMark + '|' + [Globalization.CultureInfo]::CurrentCulture.Name + '|' + [string]$ErrorActionPreference
         $store = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
-        if (-not ($store -is [System.Collections.Hashtable]) -or [string]$store['world'] -cne $world) { $store = $null }
+        $store = Get-PantheonLedgerKeptOf -Main $store -World $world
         # The test suite (see Compare-PantheonEeBothWays): with its table in place a kept answer is not used but
         # compared with what the whole way then finds; a check that wants the kept answer used sets `ledgerSkip`.
         $both = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.BothWays')
@@ -4439,8 +4570,14 @@ function Save-PantheonLedgerCall {
     try {
         $script:EeLedgerLast = @{ did = @($Call.did.ToArray()); why = [string]$Call.why }
         if ($Call.records.Count -eq 0 -and $Call.fresh.Count -eq 0) { return }
-        $old = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
-        if (-not ($old -is [System.Collections.Hashtable]) -or [string]$old['world'] -cne $Call.world) { $old = $null }
+        # One save at a time in the process (the helper's readings and its account job may end together): each takes the
+        # table as the last save left it, so neither drops what the other just kept.
+        $lock = New-Object Threading.Mutex($false, ('Local\PantheonLedgerKept-' + [Diagnostics.Process]::GetCurrentProcess().Id))
+        $held = $false
+        try { $held = $lock.WaitOne(5000) } catch [Threading.AbandonedMutexException] { $held = $true }
+        try {
+        $main = [AppDomain]::CurrentDomain.GetData('Pantheon.EeLog.LedgerKept')
+        $old = Get-PantheonLedgerKeptOf -Main $main -World ([string]$Call.world)
         $sessions = [System.Collections.Hashtable]::new(); $ledgers = [System.Collections.Hashtable]::new()
         if ($old) {
             if ($old['sessions'].Count -le 150) { foreach ($k in @($old['sessions'].Keys)) { $sessions[$k] = $old['sessions'][$k] } }
@@ -4450,7 +4587,20 @@ function Save-PantheonLedgerCall {
         foreach ($k in @($Call.records.Keys)) { if ($Call.records[$k]) { $ledgers[$k] = $Call.records[$k] } else { $ledgers.Remove($k) } }
         $new = [System.Collections.Hashtable]::new()
         $new['world'] = [string]$Call.world; $new['sessions'] = $sessions; $new['ledgers'] = $ledgers
+        # The other worlds' tables are kept beside it (three at most, each without its own others).
+        $others = [System.Collections.Hashtable]::new()
+        if ($main -is [System.Collections.Hashtable]) {
+            if ($main['others'] -is [System.Collections.Hashtable]) { foreach ($k in @($main['others'].Keys)) { if ([string]$k -cne [string]$Call.world -and $others.Count -lt 3) { $others[$k] = $main['others'][$k] } } }
+            $mw = [string]$main['world']
+            if ($mw -and $mw -cne [string]$Call.world) {
+                $bare = $main.Clone(); $bare.Remove('others')
+                if ($others.Count -ge 3) { $others.Remove(@($others.Keys)[0]) }
+                $others[$mw] = $bare
+            }
+        }
+        if ($others.Count) { $new['others'] = $others }
         [AppDomain]::CurrentDomain.SetData('Pantheon.EeLog.LedgerKept', $new)
+        } finally { if ($held) { $lock.ReleaseMutex() }; $lock.Dispose() }
     } catch { }
 }
 
@@ -4723,4 +4873,4 @@ function Update-PantheonMissionLedger {
     return $total
 }
 
-Export-ModuleMember -Function Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField
+Export-ModuleMember -Function Update-PantheonEeLineKindsNow, Clear-PantheonEeSessionFilesIdle, Get-PantheonMissionLedgerNotes, Resolve-PantheonEeAccountKey, Update-PantheonEeSessionIndex, Update-PantheonEeSessionAccounts, Get-PantheonEeSessionFileList, Read-PantheonEeIndex, ConvertTo-PantheonEePlainName, ConvertTo-PantheonEeAnswerJson, ConvertTo-PantheonEeAnswerBody, Get-PantheonEeAnswerKeptParts, Get-PantheonEeSessionLight, Get-PantheonEePlacesJson, Get-PantheonMissionsJson, Get-PantheonEeKnownWords, Read-PantheonEeSessionFile, Read-PantheonEeLogTextKept, Get-PantheonEeLogReadStats, Get-PantheonEeReach, Get-PantheonFileStamp, Get-PantheonEeSessionsStamp, Get-PantheonMissionsStamp, ConvertFrom-PantheonEeTrades, ConvertFrom-PantheonEePurchases, Get-PantheonMissionBoosts, Get-PantheonOtherBoosterSpans, ConvertFrom-PantheonEeLog, Update-PantheonEeLogRead, Get-PantheonEeSessions, Get-PantheonEeSessionsForAccount, Get-PantheonEeLogPath, Get-PantheonAccountDisplayName, Get-PantheonMissionUsage, Get-PantheonMissions, Update-PantheonMissionLedger, Set-PantheonMissionAttribution, Get-PantheonSnapshotTimeline, Get-PantheonEeInvasionRewards, Set-PantheonMissionInvasionReward, Get-PantheonEeEvidence, Update-PantheonEeReread, Repair-PantheonEeActivities, Test-PantheonMissionCredits, Get-PantheonEePlaceFamily, Set-PantheonMissionCheck, Get-PantheonEeField

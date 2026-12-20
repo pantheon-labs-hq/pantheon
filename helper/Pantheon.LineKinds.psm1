@@ -43,6 +43,10 @@ $script:KindNameRx = @(
     'will receive from (\S+) the following',
     'Chat message from (\S+)'
 )
+# (0.1.89, the helper's memory) Each made once, as [regex]::Matches made it (no options). [regex]::Matches($Text, ...) kept
+# the regex in .NET's process-wide cache, and with it the whole log text it last searched (its runner holds the text):
+# after a reading, and after the reader's runspace was let go. These search an empty text after each use instead.
+$script:KindNameRegex = @(foreach ($p in $script:KindNameRx) { [regex]::new($p) })
 $script:KindChat = New-Object regex('ChatRedux|Chat message|ChatMessage|\bwhisper', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 
 function Get-PantheonLineKindsPath { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'eelog') 'line-kinds.json') }
@@ -52,11 +56,12 @@ function Get-PantheonEeLogNames {
     # name inside another is taken out after it. Only names of 3 to 24 letters, digits, '_', '-', '.'.
     param([string]$Text, [string[]]$Extra = @())
     $names = New-Object 'System.Collections.Generic.HashSet[string]'
-    foreach ($p in $script:KindNameRx) {
-        foreach ($m in [regex]::Matches($Text, $p)) {
+    foreach ($rx in $script:KindNameRegex) {
+        foreach ($m in $rx.Matches($Text)) {
             $n = $m.Groups[1].Value.Trim('"', ',', ':', ';')
             if ($n -match '^[A-Za-z0-9_\-\.]{3,24}$' -and $n -notmatch '^\d+$') { [void]$names.Add($n) }
         }
+        [void]$rx.Match('')   # (it lets go of -Text)
     }
     foreach ($n in $Extra) { if ($n -and $n -match '^[A-Za-z0-9_\-\.]{3,24}$') { [void]$names.Add($n) } }
     return @($names | Sort-Object -Property Length -Descending)
@@ -84,10 +89,33 @@ function ConvertTo-PantheonLineKindText {
     return $t
 }
 
+# (0.1.89, line kinds off the reading's path) The table as the last count wrote it, kept for the process (AppDomain:
+# the readings' runspace is let go after a quiet while) with the file's stamp, so a count does not read and take apart
+# line-kinds.json again. A count takes it out while it works (a count that fails leaves none, and the next reads the
+# file); one whose file changed or went (Clear-PantheonEeLineKinds, another copy) is not used.
+function Get-PantheonLineKindsStore {
+    $s = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Kept')
+    if (-not ($s -is [System.Collections.Hashtable])) {
+        [AppDomain]::CurrentDomain.SetData('Pantheon.LineKinds.Kept', [System.Collections.Hashtable]::Synchronized([System.Collections.Hashtable]::new()))
+        $s = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Kept')
+    }
+    return $s
+}
+function Get-PantheonLineKindsStamp {
+    param([string]$Path)
+    try { $f = [IO.FileInfo]::new($Path); if ($f.Exists) { return ('{0}|{1}' -f $f.Length, $f.LastWriteTimeUtc.Ticks) } } catch { }
+    return ''
+}
+
 function Read-PantheonLineKinds {
     # The kept document, or a new one: { version, updatedAt, builds: [{ build, firstAt }], log: { head, chars }, kinds: { key: {...} } }.
     param($Settings)
     $path = Get-PantheonLineKindsPath -Settings $Settings
+    $store = Get-PantheonLineKindsStore
+    $kept = $null
+    [Threading.Monitor]::Enter($store.SyncRoot)
+    try { $kept = $store[$path]; $store.Remove($path) } finally { [Threading.Monitor]::Exit($store.SyncRoot) }
+    if ($kept -and [string]$kept.stamp -ceq (Get-PantheonLineKindsStamp -Path $path) -and $kept.stamp) { return $kept.state }
     $doc = $null
     if (Test-Path -LiteralPath $path) { try { $doc = [System.IO.File]::ReadAllText($path, $script:KindUtf8) | ConvertFrom-Json } catch { $doc = $null } }
     $kinds = New-Object System.Collections.Hashtable
@@ -129,7 +157,11 @@ function Update-PantheonEeLineKinds {
     $head = & $headOf $headLen
     # Only whole lines: up to the last line feed (a line still being written is counted next time).
     $end = $Text.LastIndexOf([char]"`n")
-    if ($end -lt $from) { $result.ok = $true; return [pscustomobject]$result }
+    if ($end -lt $from) {
+        $keepStamp = Get-PantheonLineKindsStamp -Path (Get-PantheonLineKindsPath -Settings $Settings)
+        if ($keepStamp) { (Get-PantheonLineKindsStore)[(Get-PantheonLineKindsPath -Settings $Settings)] = @{ stamp = $keepStamp; state = $state } }
+        $result.ok = $true; return [pscustomobject]$result
+    }
     $names = Get-PantheonEeLogNames -Text $Text -Extra $Names
     # The names' pattern for the samples, made once (ConvertTo-PantheonLineKindText's, without its call and pipeline
     # for each new kind).
@@ -230,6 +262,11 @@ function Update-PantheonEeLineKinds {
     [System.IO.File]::WriteAllText($path + '.part', ($out | ConvertTo-Json -Depth 5 -Compress), $script:KindUtf8)
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     Move-Item -LiteralPath ($path + '.part') -Destination $path
+    $state.log = @{ head = $head; headLen = $headLen; chars = [long]($end + 1) }
+    # as the file now gives it: the last 20 builds
+    $state.builds = [System.Collections.ArrayList]@($out.builds | ForEach-Object { @{ build = [string]$_.build; firstAt = [long]$_.firstAt } })
+    $keepStamp = Get-PantheonLineKindsStamp -Path $path
+    if ($keepStamp) { (Get-PantheonLineKindsStore)[$path] = @{ stamp = $keepStamp; state = $state } }
     $result.ok = $true; $result.lines = $n; $result.kinds = $kinds.Count
     $result.unknown = @($kinds.Values | Where-Object { -not $_.known }).Count
     return [pscustomobject]$result
@@ -247,7 +284,46 @@ function Clear-PantheonEeLineKinds {
     # Forgets every kind counted (the page's "Start counting again", e.g. after Pantheon learned to read the new lines).
     param($Settings)
     $path = Get-PantheonLineKindsPath -Settings $Settings
+    (Get-PantheonLineKindsStore).Remove($path)
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
 }
 
-Export-ModuleMember -Function Update-PantheonEeLineKinds, Get-PantheonEeLineKinds, Clear-PantheonEeLineKinds, Get-PantheonEeLogNames, ConvertTo-PantheonLineKindText
+# (0.1.89, line kinds off the reading's path) A reading no longer counts the kinds of line itself (on a first reading
+# of a 13 MB log that was 3.6 s of its 7.3 s): it leaves a note that a count is due (for the process, AppDomain), with
+# what the count goes by, and the helper counts at a quiet moment (no mission played, no reading running) or when the
+# page asks (Update-PantheonEeLineKindsNow, in Pantheon.EeLog). Keyed by the data folder's kinds file.
+function Clear-PantheonEeLineKindTexts {
+    # (0.1.89, the helper's memory) The regexes this module keeps hold the last text they searched (a whole log): each
+    # searches an empty text, so a count lets the log go.
+    foreach ($v in @(Get-Variable -Scope Script | Where-Object { $_.Value -is [regex] -or $_.Value -is [regex[]] -or $_.Value -is [object[]] })) {
+        foreach ($x in @($v.Value)) { if ($x -is [regex]) { [void]$x.Match('') } }
+    }
+}
+
+function Set-PantheonEeLineKindsDue {
+    param($Settings, [string]$LogPath, [string]$Build = '', [string[]]$KnownWords = @(), [string[]]$Names = @(), [long]$ReadAt = 0)
+    $d = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Due')
+    if (-not ($d -is [System.Collections.Hashtable])) {
+        [AppDomain]::CurrentDomain.SetData('Pantheon.LineKinds.Due', [System.Collections.Hashtable]::Synchronized([System.Collections.Hashtable]::new()))
+        $d = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Due')
+    }
+    $d[(Get-PantheonLineKindsPath -Settings $Settings)] = @{ log = $LogPath; build = $Build; words = @($KnownWords); names = @($Names); readAt = $ReadAt }
+}
+function Get-PantheonEeLineKindsDue {
+    # The note a reading left for this data folder, or $null when the count is fresh.
+    param($Settings)
+    $d = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Due')
+    if (-not ($d -is [System.Collections.Hashtable])) { return $null }
+    return $d[(Get-PantheonLineKindsPath -Settings $Settings)]
+}
+function Complete-PantheonEeLineKindsDue {
+    # The count of -Due is done: the note goes, unless a reading since left a new one.
+    param($Settings, $Due)
+    $d = [AppDomain]::CurrentDomain.GetData('Pantheon.LineKinds.Due')
+    if (-not ($d -is [System.Collections.Hashtable])) { return }
+    $p = Get-PantheonLineKindsPath -Settings $Settings
+    [Threading.Monitor]::Enter($d.SyncRoot)
+    try { if ([object]::ReferenceEquals($d[$p], $Due)) { $d.Remove($p) } } finally { [Threading.Monitor]::Exit($d.SyncRoot) }
+}
+
+Export-ModuleMember -Function Clear-PantheonEeLineKindTexts, Set-PantheonEeLineKindsDue, Get-PantheonEeLineKindsDue, Complete-PantheonEeLineKindsDue, Update-PantheonEeLineKinds, Get-PantheonEeLineKinds, Clear-PantheonEeLineKinds, Get-PantheonEeLogNames, ConvertTo-PantheonLineKindText

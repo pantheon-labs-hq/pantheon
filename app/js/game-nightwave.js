@@ -45,7 +45,7 @@ function gnActIconFile(icons, a) {
   return stem ? icons.byStem.get(stem) || null : null;
 }
 const GN_IMG = '/img/nightwave/';
-function gnImg(name, cls) { return el('img', { class: cls || '', src: GN_IMG + name + '.png', alt: '', decoding: 'async' }); }
+function gnImg(name, cls) { return el('img', { class: cls || '', src: pictureStamp(GN_IMG + name + '.png'), alt: '', decoding: 'async' }); }
 function gnLeft(ms) { const m = Math.max(0, Math.floor(ms / 60000)); return m >= 1440 ? Math.floor(m / 1440) + 'd ' + Math.floor(m % 1440 / 60) + 'h' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
 // A tick in a ring (the game's claimed and done mark), orange; red while an act is only partly done.
 function gnTick(size, colour) {
@@ -99,8 +99,8 @@ function nightwaveScreen(redraw) {
     ghPos(el('span', { class: 'gh-box' }), 95, 47, 42, 42), ghPos(el('span', { class: 'gh-box gh-plus' }, '+'), 145, 47, 42, 42),
     ghPos(el('div', { class: 'gh-title' }, el('span', { class: 'gh-title-a' }, 'NIGHTWAVE/'), el('span', { class: 'gh-title-b' }, cred ? 'CRED OFFERINGS' : 'ACTS')), 192, 40),
     ghPos(el('span', { class: 'gh-rule' }), 0, 100, cred ? 960 : 690, 2),
-    ghPos(el('div', { class: 'gh-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString()), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString()),
-      el('span', { class: 'gn-money-cred' }, gnImg('cred'), (credRow ? credRow.count : 0).toLocaleString())), 1428, 47, 392, 42),
+    ghPos(el('div', { class: 'gh-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString(PantheonFormat.locale())), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString(PantheonFormat.locale())),
+      el('span', { class: 'gn-money-cred' }, gnImg('cred'), (credRow ? credRow.count : 0).toLocaleString(PantheonFormat.locale()))), 1428, 47, 392, 42),
     ghPos(el('span', { class: 'gn-glow', 'aria-hidden': 'true' }), 1560, 140, 360, 840));
   if (cred) gnCred(stage, redraw); else gnActs(stage, redraw, season, table, world);
   const fit = el('div', { class: 'gh-fit' }, stage);
@@ -117,7 +117,7 @@ function gnActs(stage, redraw, season, table, world) {
     ghPos(ghSvg('<svg viewBox="0 0 80 72" width="80" height="72"><polygon points="40,6 72,36 40,66 8,36" fill="#141c28" stroke="#ff8a00" stroke-width="2.4"/><path d="M8 36 L0 30 M8 36 L0 42 M72 36 L80 30 M72 36 L80 42 M28 10 L40 0 L52 10" stroke="#ff8a00" stroke-width="2" fill="none"/></svg>', 'gn-rank-frame'), 497, 128, 80, 72),
     ghPos(el('div', { class: 'gn-rank' }, season ? String(season.rank) : '?'), 497, 150, 80),
     ghPos(el('div', { class: 'gn-name' }, season ? season.name.toUpperCase() : 'NO SEASON READ YET'), 578, 137),
-    ladder ? ghPos(el('div', { class: 'gn-standing' }, gnImg('standing', 'gn-st'), el('span', {}, ladder.into.toLocaleString()), el('b', {}, '/' + ladder.perRank.toLocaleString())), 578, 164) : el('span'),
+    ladder ? ghPos(el('div', { class: 'gn-standing' }, gnImg('standing', 'gn-st'), el('span', {}, ladder.into.toLocaleString(PantheonFormat.locale())), el('b', {}, '/' + ladder.perRank.toLocaleString(PantheonFormat.locale()))), 578, 164) : el('span'),
     ghPos(gnImg('wave'), 880, 128, 612, 70), ghPos(gnImg('logo'), 1494, 127, 118, 72),
     ghPos(el('div', { class: 'gn-label' }, 'PRESTIGE TIERS'), 419, 210));
   // the tiers: 168 px tiles 205.6 apart, joined by a red line with dots, scrolled to a few before the next rank
@@ -146,16 +146,16 @@ function gnActs(stage, redraw, season, table, world) {
     const x = 417 + (i % 5) * 238, y = 497 + Math.floor(i / 5) * 238;
     const share = a.done ? 1 : a.required ? Math.min(1, a.progress / a.required) : 0;
     stage.append(ghPos(el('div', { class: 'gn-act' + (a.done ? ' done' : ''), tabindex: '0',
-      title: a.name.toUpperCase() + '\n' + (a.standing ? a.standing.toLocaleString() + ' standing · ' : '') + (daily ? 'Daily' : a.elite ? 'Elite Weekly' : /Permanent/.test(a.short || '') || /\s[IVXLC]+$/.test(a.name || '') ? 'Permanent Weekly' : 'Weekly') + (a.task ? '\n' + a.task : '') + (a.required ? '\n' + Math.min(a.progress, a.required).toLocaleString() + ' / ' + a.required.toLocaleString() : '') + (a.done ? '\nDone' : '') },
+      title: a.name.toUpperCase() + '\n' + (a.standing ? a.standing.toLocaleString(PantheonFormat.locale()) + ' standing · ' : '') + (daily ? 'Daily' : a.elite ? 'Elite Weekly' : /Permanent/.test(a.short || '') || /\s[IVXLC]+$/.test(a.name || '') ? 'Permanent Weekly' : 'Weekly') + (a.task ? '\n' + a.task : '') + (a.required ? '\n' + Math.min(a.progress, a.required).toLocaleString(PantheonFormat.locale()) + ' / ' + a.required.toLocaleString(PantheonFormat.locale()) : '') + (a.done ? '\nDone' : '') },
       a.done ? gnDoneBg() : ghSvg('<svg viewBox="0 0 228 217" width="228" height="217"><polygon points="114,14 214,110 114,206 14,110" fill="none" stroke="#2a3a50" stroke-width="1.5"/></svg>', 'gn-act-bg'),
       gnImg(daily ? 'kind-daily' : a.elite ? 'kind-elite' : 'kind-weekly', 'gn-kind'),
       daily && !a.done ? el('span', { class: 'gn-left' }, gnLeft(a.to - now)) : null,
       // done: the tick in its ring (an act under way shows only its bar filling, as in the game)
       a.done ? gnTick(38) : null,
-      (() => { const f = gnActIconFile(icons, a); return f ? el('span', { class: 'gn-act-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + GN_IMG + 'acts/' + encodeURIComponent(f) + ');mask-image:url(' + GN_IMG + 'acts/' + encodeURIComponent(f) + ')' }) : gnEmblem(a.short || a.name, a.done); })(),
+      (() => { const f = gnActIconFile(icons, a); return f ? el('span', { class: 'gn-act-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + pictureStamp(GN_IMG + 'acts/' + encodeURIComponent(f)) + ');mask-image:url(' + GN_IMG + 'acts/' + encodeURIComponent(f) + ')' }) : gnEmblem(a.short || a.name, a.done); })(),
       // (s57, the owner: progress values on the tiles) how far an act under way has come, over its standing
-      !a.done && a.required > 1 ? el('span', { class: 'gn-act-progress' }, Math.min(a.progress, a.required).toLocaleString() + '/' + a.required.toLocaleString()) : null,
-      a.done ? null : el('span', { class: 'gn-act-standing' }, gnImg('standing', 'gn-st'), a.standing ? a.standing.toLocaleString() : '—')), x, y, 228, 217),
+      !a.done && a.required > 1 ? el('span', { class: 'gn-act-progress' }, Math.min(a.progress, a.required).toLocaleString(PantheonFormat.locale()) + '/' + a.required.toLocaleString(PantheonFormat.locale())) : null,
+      a.done ? null : el('span', { class: 'gn-act-standing' }, gnImg('standing', 'gn-st'), a.standing ? a.standing.toLocaleString(PantheonFormat.locale()) : '—')), x, y, 228, 217),
       ghPos(el('span', { class: 'gn-act-bar' }, el('i', { style: 'width:' + (share * 100).toFixed(1) + '%' })), x, y + 217, 228, 7));
   });
   if (!acts) stage.append(ghPos(el('p', { class: 'gn-note' }, 'The acts show once the live game info and your account are loaded.'), 419, 520));
@@ -227,7 +227,7 @@ function gnCred(stage, redraw) {
   const catLabel = el('div', { class: 'gh-all' }, catName(s.cat));
   stage.append(ghPos(catLabel, 95, 112));
   KINDS.forEach(([k, label], i) => {
-    const icon = '/img/nightwave/cred/' + k + '.png';
+    const icon = pictureStamp('/img/nightwave/cred/' + k + '.png');
     const b = el('button', { class: 'gh-filter gh-filter-pic' + (s.cat === k ? ' on' : ''), type: 'button', 'aria-label': label, 'aria-pressed': String(s.cat === k), onclick: () => { s.cat = k; redraw(); } },
       el('span', { class: 'gh-filter-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
     b.addEventListener('mouseenter', () => { catLabel.textContent = catName(k); });
@@ -245,8 +245,8 @@ function gnCred(stage, redraw) {
     const w = t.ware, id = t.ids && t.ids[0], row = id ? gameScreenRow(id) : null, mod = row && row.category === 'Mod';
     const have = t.count > 0 || t.owned;
     grid.append(el('div', { class: 'gn-ware' + (mod ? ' mod' : ''), role: 'listitem', tabindex: '0',
-      title: String(w.name).toUpperCase() + (w.cost != null ? '\n' + Number(w.cost).toLocaleString() + ' ' + (w.currency || 'Cred') : '') + (have ? '\n' + (t.count || 1).toLocaleString() + ' owned' : '') + (row && row.entry && row.entry.description ? '\n' + String(row.entry.description).replace(/<[^>]*>/g, '') : '') },
-      el('span', { class: 'gn-ware-top' }, ...(have ? [gnTick(26), el('span', {}, (t.count || 1).toLocaleString())] : [gnImg('cred', 'gn-ware-cred'), el('span', {}, w.cost != null ? Number(w.cost).toLocaleString() : '?')])),
+      title: String(w.name).toUpperCase() + (w.cost != null ? '\n' + Number(w.cost).toLocaleString(PantheonFormat.locale()) + ' ' + (w.currency || 'Cred') : '') + (have ? '\n' + (t.count || 1).toLocaleString(PantheonFormat.locale()) + ' owned' : '') + (row && row.entry && row.entry.description ? '\n' + String(row.entry.description).replace(/<[^>]*>/g, '') : '') },
+      el('span', { class: 'gn-ware-top' }, ...(have ? [gnTick(26), el('span', {}, (t.count || 1).toLocaleString(PantheonFormat.locale()))] : [gnImg('cred', 'gn-ware-cred'), el('span', {}, w.cost != null ? Number(w.cost).toLocaleString(PantheonFormat.locale()) : '?')])),
       mod && typeof modCard === 'function' ? el('span', { class: 'gn-ware-card' }, modCard(row.entry, 0, { compact: true, width: 160, name: String(w.name) }))
         : el('span', { class: 'gn-ware-pic' }, id ? gameScreenPic(id, 'l', String(w.name)) : null),
       mod ? null : el('span', { class: 'gn-ware-name' }, String(w.name))));

@@ -29,8 +29,10 @@
   const LB = 'Lyroic Bridge', RH = 'Ren Hypercore', AP = 'Ascaris Prime';
   const UNBIND = { focus: 750000, item: 'Brilliant Eidolon Shard', count: 1 };
   const SCHOOL_OPEN = 50000;
-  const SCHOOLS = ['Madurai', 'Vazarin', 'Naramon', 'Zenurik', 'Unairu'];
-  const POLARITY_SCHOOL = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu' };
+  // (normalise, 2026-12-19) The five schools and each one's polarity, from the shared vocabulary.
+  const SCHOOLS = PantheonVocab.codes('focusSchool');
+  const POLARITY_SCHOOL = {};
+  for (const s of PantheonVocab.list('focusSchool')) POLARITY_SCHOOL[s.polarity] = s.code;
   // Each way: [tier, resource] (resource only for the ways the artifact opens; 'tauron' for the Tauron Strike).
   const WAYS = {
     Madurai: { 'Phoenix Talons': ['centre'], 'Power Transfer': ['next'], 'Void Strike': ['next'], 'Void Fuel': ['outer'], 'Contamination Wave': ['next'],

@@ -5,16 +5,28 @@
 'use strict';
 
 let expectedData = null;   // /api/expected; null = not asked yet, false = failed
+let expectedFailed = { at: 0, detail: null };   // the last failed ask; Mimir asks again only 15 s after it
+let expectedAsking = null;   // the ask in flight, shared by every drawing that wants it
+let expectedAt = 0;          // when expectedData was answered (an answer is reused for 15 s)
 
-async function expectedLoad() {
-  try { expectedData = await api('/api/expected'); } catch (e) { expectedData = false; }
+// Asks the helper: an answer is reused for 15 s (a save replaces it), drawings while an ask is out share it, and after a
+// failure nothing is asked for 15 s (force: Try again).
+function expectedLoad(force) {
+  if (expectedData && !force && Date.now() - expectedAt < 15000) return Promise.resolve(expectedData);
+  if (expectedAsking) return expectedAsking;
+  if (!force && expectedFailed.at && Date.now() - expectedFailed.at < 15000) return Promise.resolve(false);
+  expectedAsking = api('/api/expected')
+    .then(j => { const kept = expectedData; expectedData = j && typeof j === 'object' ? j : kept || false; expectedAt = Date.now(); expectedFailed = expectedData ? { at: 0, detail: null } : { at: Date.now(), detail: 'The helper sent no list.' }; return expectedData; },
+      e => { expectedData = expectedData || false; expectedFailed = { at: Date.now(), detail: e }; return false; })
+    .then(v => { expectedAsking = null; return v; });
+  return expectedAsking;
 }
 async function expectedSave(mine, box) {
   try {
     const r = await fetch('/api/expected', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN }, body: JSON.stringify(mine) });
     const j = await r.json();
     if (!r.ok) throw new Error(j && j.error ? j.error : 'HTTP ' + r.status);
-    expectedData = j;
+    expectedData = j; expectedAt = Date.now();
   } catch (e) { box.prepend(el('p', { class: 'bad', role: 'alert' }, 'Not saved: ' + ((e && e.message) || e))); return; }
   expectedDraw(box);
 }
@@ -23,7 +35,13 @@ function expectedNames() {
 }
 function expectedDraw(box) {
   const E = PantheonExpected;
-  if (!expectedData) { box.replaceChildren(el('p', { class: 'dim' }, expectedData === false ? 'Could not ask the helper.' : 'Looking…')); return; }
+  if (!expectedData) {
+    box.replaceChildren(expectedData === false
+      ? panelState({ state: 'error', text: 'Pantheon\u2019s helper didn\u2019t answer, so the expected changes can\u2019t be shown. It asks again shortly.', detail: expectedFailed.detail,
+          retry: () => { box.replaceChildren(panelState({ state: 'loading', text: 'Looking\u2026' })); expectedLoad(true).then(() => expectedDraw(box)); } })
+      : panelState({ state: 'loading', text: 'Looking\u2026' }));
+    return;
+  }
   const mine = expectedData.mine || { items: [], marks: {} };
   const rows = E.merge(expectedData.shipped, mine);
   const hints = E.look(rows, expectedNames());
@@ -79,8 +97,8 @@ function expectedDraw(box) {
 // The section for Mímir's checks, beside "After a game update".
 function expectedSection() {
   const box = el('div', { 'data-expected-box': '' });
-  box.append(el('p', { class: 'dim' }, 'Looking…'));
-  expectedLoad().then(() => expectedDraw(box));
+  if (expectedData) { expectedDraw(box); if (Date.now() - expectedAt >= 15000) expectedLoad().then(v => { if (v && box.isConnected) expectedDraw(box); }); }
+  else { box.append(panelState({ state: 'loading', text: 'Looking\u2026' })); expectedLoad().then(() => expectedDraw(box)); }
   return el('section', { class: 'section' }, el('h3', {}, 'Expected in the coming update'),
     el('p', { class: 'dim' }, 'What devstreams and DE\'s news say the next update will change, checked off when it lands and you have seen it.'), box);
 }

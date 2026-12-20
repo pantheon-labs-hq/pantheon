@@ -9,7 +9,7 @@
 // engine/desktop.js.
 'use strict';
 
-const desk = { on: false, d: null, wins: {}, saveTimer: 0, notes: [], seen: {}, moved: [], pagesMain: null, pop: null, tick: 0 };
+const desk = { on: false, d: null, wins: {}, saveTimer: 0, notes: [], seen: {}, moved: [], pagesMain: null, pop: null, tick: 0, unseen: null, seenSoon: false };
 
 function deskWanted() { return typeof userSettings !== 'undefined' && userSettings && (userSettings.layout || 'desktop') === 'desktop'; }
 function deskActive() { return desk.on; }
@@ -83,11 +83,11 @@ function deskEnter() {
   else if (shown.length) for (const id of shown) show(id);
   else { deskSetMain(null); current = null; }
   deskWatch();
-  desk.tick = setInterval(deskWatch, 15000);
+  desk.tick = PantheonActive.every(15000, deskWatch);   // (0.1.89) asleep while Pantheon is not in use
 }
 
 function deskLeave() {
-  clearInterval(desk.tick);
+  if (desk.tick) desk.tick.stop(); desk.tick = null;
   if (desk.d) deskSaveNow();   // a change still waiting to be saved is kept (the layout may come back this run)
   deskPopClose();
   if (typeof toggleMenu === 'function') toggleMenu(false);
@@ -103,6 +103,7 @@ function deskLeave() {
   for (const w of Object.values(desk.wins)) w.body.removeAttribute('id');
   desk.wins = {};
   desk.on = false;
+  desk.unseen = null; PantheonActive.pagesChanged();   // (0.1.89) the Pages layout: a page's loops go by Pantheon's window alone
   desk.pagesMain.id = 'main';
   desk.pagesMain.hidden = false;
   desk.pagesMain.classList.remove('desk-sink');
@@ -208,7 +209,31 @@ function deskPlace(id) {
   if (n.maxBtn) { const label = w.max ? 'Restore' : 'Maximise'; n.maxBtn.setAttribute('aria-label', label); }
   n.win.hidden = !!w.min;
   n.win.style.zIndex = String(10 + desk.d.stack.indexOf(id));
+  deskSeenSoon();
 }
+
+// (0.1.89, page costs) A page's window minimised or wholly behind others is not seen: the loops of that page
+// (PantheonActive.every with { page }) go by their whenHidden rule, as when Pantheon itself is hidden. Worked out
+// once after a change of the windows (deskPlace, deskClose), not on every loop's run.
+function deskSeenSoon() {
+  if (desk.seenSoon) return;
+  desk.seenSoon = true;
+  Promise.resolve().then(() => { desk.seenSoon = false; desk.unseen = deskUnseen(); PantheonActive.pagesChanged(); });
+}
+function deskRect(id, area) { const w = desk.d.windows[id]; return w.max ? { x: 0, y: 0, w: area.w, h: area.h } : { x: w.x, y: w.y, w: w.w, h: w.h }; }
+function deskUnseen() {
+  const out = new Set();
+  if (!desk.on || !desk.d) return out;
+  const area = deskArea(), shown = desk.d.stack.filter(id => desk.d.windows[id] && desk.wins[id] && !desk.d.windows[id].min);
+  for (const id of Object.keys(desk.wins)) {
+    const w = desk.d.windows[id]; if (!w) continue;
+    if (w.min) { out.add(id); continue; }
+    const at = shown.indexOf(id);
+    if (at >= 0 && PantheonActive.covered(deskRect(id, area), shown.slice(at + 1).map(k => deskRect(k, area)))) out.add(id);
+  }
+  return out;
+}
+PantheonActive.setPageSeen(id => !(desk.on && desk.unseen && desk.unseen.has(id)));
 
 function deskFront() { const s = desk.d ? desk.d.stack.filter(id => desk.d.windows[id] && !desk.d.windows[id].min) : []; return s[s.length - 1] || null; }
 
@@ -355,6 +380,7 @@ function deskClose(id) {
   n.win.remove();
   delete desk.wins[id]; delete desk.d.windows[id];
   desk.d.stack = desk.d.stack.filter(s => s !== id);
+  deskSeenSoon();
   deskAfterGone(id);
   deskSaveSoon();
   deskFocusAfterGone(had);
@@ -550,8 +576,8 @@ function deskClockDraw() {
   const b = document.getElementById('deskClock'); if (!b || !desk.d) return;
   const now = Date.now(), r = PantheonDesktop.resets(now);
   b.textContent = PantheonDesktop.clockText(now, desk.d.clock24);
-  b.title = new Date(now).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-    + '\nDaily reset: ' + PantheonDesktop.clockText(r.day, desk.d.clock24) + '\nWeekly reset: ' + new Date(r.week).toLocaleDateString(undefined, { weekday: 'long' }) + ' ' + PantheonDesktop.clockText(r.week, desk.d.clock24);
+  b.title = new Date(now).toLocaleDateString(PantheonFormat.locale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    + '\nDaily reset: ' + PantheonDesktop.clockText(r.day, desk.d.clock24) + '\nWeekly reset: ' + new Date(r.week).toLocaleDateString(PantheonFormat.locale(), { weekday: 'long' }) + ' ' + PantheonDesktop.clockText(r.week, desk.d.clock24);
 }
 
 // (a11y pass) A pop-up takes the keyboard (its first button) and gives it back to what opened it on Escape; one drawn
@@ -587,11 +613,11 @@ function deskPopClose(giveBack) {
 function deskCalendarOpen(offset) {
   const now = Date.now(), t = new Date(now), at = new Date(t.getFullYear(), t.getMonth() + (offset || 0), 1);
   const weeks = PantheonDesktop.month(at.getFullYear(), at.getMonth(), now), r = PantheonDesktop.resets(now);
-  const inText = x => (typeof kairosIn === 'function' ? kairosIn(x, now) : new Date(x).toLocaleString());
+  const inText = x => (typeof kairosIn === 'function' ? kairosIn(x, now) : new Date(x).toLocaleString(PantheonFormat.locale()));
   const pop = el('div', { class: 'desk-calendar', role: 'dialog', 'aria-label': 'Calendar' },
     el('div', { class: 'desk-cal-head' },
       el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month before', onclick: () => deskCalendarOpen((offset || 0) - 1) }, '\u2039'),
-      el('strong', {}, at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })),
+      el('strong', {}, at.toLocaleDateString(PantheonFormat.locale(), { month: 'long', year: 'numeric' })),
       el('button', { type: 'button', class: 'button button-quiet', 'aria-label': 'Month after', onclick: () => deskCalendarOpen((offset || 0) + 1) }, '\u203a')),
     el('table', { class: 'desk-cal' }, el('thead', {}, el('tr', {}, ...['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => el('th', {}, d)))),
       el('tbody', {}, ...weeks.map(w => el('tr', {}, ...w.map(c => el('td', { class: c && c.today ? 'desk-cal-today' : '' }, c ? String(c.d) : '')))))),

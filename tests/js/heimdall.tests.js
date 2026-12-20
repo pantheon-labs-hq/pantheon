@@ -145,7 +145,7 @@
       if (/Live data paused/.test(p1) && wait1 === 5000 && quiet && wait2 === 15000 && wait3 === 60000 && wait4 === 60000 && back && r.again && r.paused) return true;
       throw new Error(JSON.stringify(r));
     } finally {
-      Date.now = realNow; clearInterval(heimdallTimer); heimdallTimer = null;
+      Date.now = realNow; if (heimdallTimer) heimdallTimer.stop(); heimdallTimer = null;
       if (had.cur) window.current = undefined; else delete window.current;
       if (had.show) window.show = had.show; else delete window.show;
       heimdallData = had.data; heimdallSig = had.sig; heimdallProblem = had.problem; heimdallMiss = had.miss; heimdallAsking = false;
@@ -171,5 +171,31 @@
     if (typeof heimdallSpanWords !== 'function') return false;
     const S = heimdallSpanWords;
     return S(80000) === '1 min 20 s' && S(45000) === '45 s' && S(12 * 60000 + 5000) === '12 min' && S(65 * 60000) === '1 h 5 min' && S(3600000) === '1 h' && S(-1) === '';
+  });
+})(window.PantheonTest);
+// (0.1.89, page costs C) A new line on top of "What happened" puts in one row: the rows already there are kept, with
+// their text as it was (matched by the event, not by their place); a line gone is taken out.
+(function (T) {
+  T('Heimdall (page costs C): a new event puts in one row and keeps the others as they are', () => {
+    if (typeof heimdallMorph !== 'function' || typeof heimdallKeyed !== 'function') return false;
+    const row = (id, text) => heimdallKeyed(el('tr', {}, el('td', { class: 'dim' }, String(id)), el('td', {}, text)), 'id' + id);
+    const table = el('table', { class: 'data' }, row(2, 'b'), row(1, 'a'));
+    const [b, a] = [...table.children];
+    let writes = 0;
+    const mo = new MutationObserver(l => { writes += l.length; });
+    mo.observe(table, { subtree: true, childList: true, characterData: true });
+    heimdallMorph(table, [row(3, 'c'), row(2, 'b'), row(1, 'a')]);
+    const records = mo.takeRecords().length + writes;
+    const kept = table.children.length === 3 && table.children[1] === b && table.children[2] === a && table.children[0].textContent === '3c';
+    heimdallMorph(table, [row(4, 'd'), row(3, 'c'), row(2, 'b, changed')]);   // a new one on top, one changed, the oldest gone
+    mo.disconnect();
+    const after = [...table.children].map(r => r.textContent).join();
+    return kept && records === 1 && after === '4d,3c,2b, changed' && table.children[2] === b && !a.isConnected;
+  });
+  T('Heimdall (page costs C): while the game writes, the time of the log\'s last line alone is no change; once it stops, it is', () => {
+    if (typeof heimdallSigOf !== 'function') return false;
+    const at = (writing, ms, text) => ({ setting: 'on', live: { found: true, writing, lastLineMs: ms, events: [{ id: 1, text }] } });
+    return heimdallSigOf(at(true, 1000, 'a')) === heimdallSigOf(at(true, 2000, 'a')) && heimdallSigOf(at(true, 1000, 'a')) !== heimdallSigOf(at(true, 1000, 'b')) &&
+      heimdallSigOf(at(false, 1000, 'a')) !== heimdallSigOf(at(false, 2000, 'a')) && heimdallSigOf(null) === 'null';
   });
 })(window.PantheonTest);

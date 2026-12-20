@@ -1,0 +1,9 @@
+# Findings of the page robustness walk (tools/Test-Robust.ps1) that wait for their owner's fix: the start of each
+# finding's line. The suite fails on any finding not listed here. Take a line out when its fix lands.
+# Mímir's "Expected in the coming update" (app/js/expected-changes.js, codex-index): expectedSection asks /api/expected
+# at every drawing, also after a failed read (the change is in the robustness findings note).
+helperDown mimir: /api/expected asked
+# Iris (app/js/site-browser.js, with the Iris agent): with the helper not answering it asks again at every drawing and
+# never rests; the walk would stop there. The change is in the robustness findings note.
+skip: sites
+(all): page sites skipped

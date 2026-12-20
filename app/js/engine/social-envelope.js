@@ -187,13 +187,16 @@
   const MAX_DEVICES = 8;
   function checkDeviceList(dl) {
     if (!OBJ(dl) || dl.p !== 'PNDL1' || !B64(dl.id, 32) || !INT(dl.seq, 1) || !INT(dl.made) || !Array.isArray(dl.devs) || !dl.devs.length || dl.devs.length > MAX_DEVICES || !B64(dl.sig, 64)) return false;
-    if (Object.keys(dl).some(k => !['p', 'id', 'seq', 'made', 'devs', 'sig'].includes(k))) return false;
+    if (dl.by !== undefined && !B64(dl.by, 32)) return false;
+    if (Object.keys(dl).some(k => !['p', 'id', 'seq', 'made', 'devs', 'by', 'sig'].includes(k))) return false;
     return dl.devs.every(d => OBJ(d) && B64(d.k, 32) && STR(d.label, 40) && INT(d.since) && Object.keys(d).every(k => ['k', 'label', 'since'].includes(k)))
       && new Set(dl.devs.map(d => d.k)).size === dl.devs.length;
   }
+  // Step 1's layout; a list signed by a device (social step 2, `by`) adds LP(by) after it, as the relay checks it.
   function deviceListBytes(dl) {
-    return concat(utf8('PNDL1'), lp(bytesOf(dl.id)), lp(num(dl.seq)), lp(num(dl.made)), lp(num(dl.devs.length)),
+    const base = concat(utf8('PNDL1'), lp(bytesOf(dl.id)), lp(num(dl.seq)), lp(num(dl.made)), lp(num(dl.devs.length)),
       ...dl.devs.map(d => concat(lp(bytesOf(d.k)), lp(utf8(d.label)), lp(num(d.since)))));
+    return dl.by ? concat(base, lp(bytesOf(dl.by))) : base;
   }
   const CARD_FIELDS = ['p', 'id', 'dl', 'dev', 'box', 'boxSince', 'seq', 'name', 'routes', 'made', 'sig'];
   function checkCard(card) {

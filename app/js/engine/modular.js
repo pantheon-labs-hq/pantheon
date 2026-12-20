@@ -16,8 +16,7 @@
 
 (function (global) {
   const D = global.PantheonDamage || (typeof require === 'function' ? require('./damage.js') : null);
-  const SLOTS = D ? D.SLOTS : ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Radiation', 'Gas',
-    'Magnetic', 'Viral', 'Corrosive', 'Void', 'Tau', 'Cinematic', 'ShieldDrain', 'HealthDrain', 'EnergyDrain', 'True'];
+  const SLOTS = D.SLOTS;   // (normalise, 2026-12-19) engine/damage.js is the one list
   // The primary Kitguns the wiki files as shotguns (Module:Weapons/data/modular, Class "Shotgun"): they take
   // shotgun mods. The Tombfinger's primary is a launcher there, which takes rifle mods.
   const PRIMARY_SHOTGUNS = ['Catchmoon', 'Sporelacer'];

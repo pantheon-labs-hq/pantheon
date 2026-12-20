@@ -24,7 +24,12 @@
     { id: 'resources', label: 'Resources and blueprints', holds: 'Resources, blueprints and gear items, with counts', on: false, fields: ['MiscItems', 'Recipes', 'Consumables'] },
     { id: 'helminth', label: 'Helminth, focus and intrinsics', holds: 'The Helminth, Focus schools and points, intrinsics', on: false,
       fields: ['InfestedFoundry', 'FocusAbility', 'FocusUpgrades', 'FocusXP', 'PlayerSkills'] },
-    { id: 'credits', label: 'Credits and platinum', holds: 'Credits and platinum on hand', on: false, fields: ['RegularCredits', 'PremiumCredits', 'PremiumCreditsFree'] }
+    { id: 'credits', label: 'Credits and platinum', holds: 'Credits and platinum on hand', on: false, fields: ['RegularCredits', 'PremiumCredits', 'PremiumCreditsFree'] },
+    // (Looks, step 4) From the public profile Pantheon read (source-de-profile.json's equippedLooks), never the inventory.
+    { id: 'looks', label: 'Equipped looks', holds: 'The parts and colours of your equipped Warframe and weapons, as your public profile shows them (game paths and colours only)', on: false, fields: ['EquippedLooks'] },
+    // (Looks, step 5; the owner: pictures in shares "only by their own tick, off by default") From the Look panel's
+    // pictures on this PC (the helper sends them drawn again and stripped), never the inventory.
+    { id: 'pictures', label: 'Look pictures', holds: 'Up to 4 pictures you took in the Look panel, each at most 100 KB: the picture only, no date, place or text', on: false, fields: ['LookPictures'] }
   ];
   const PICK_IDS = PICKS.map(p => p.id);
   // Never copied, at any depth: what points at an account, a clan, a trade or a login.
@@ -70,9 +75,94 @@
   function cleanPicks(picks) { const want = new Set(Array.isArray(picks) ? picks : []); return PICK_IDS.filter(id => want.has(id)); }
 
   // The import file's object for an inventory: only the ticked parts' fields. game: the game version it was read in.
+  // (Looks; the lead, 2026-12-19) A config's name is left out (no friend view shows it). A config's Skins entry that is an owned skin copy's ItemId (24 hex digits) is written
+  // as that skin's game path when the kept copy knows it (WeaponSkinIds), else as '' (the default): a share never
+  // carries a skin copy's ItemId.
+  function skinPaths(inv) {
+    const out = new Map(), map = inv.WeaponSkinIds && typeof inv.WeaponSkinIds === 'object' && !Array.isArray(inv.WeaponSkinIds) ? inv.WeaponSkinIds : {};
+    for (const id of Object.keys(map)) if (/^[0-9a-f]{24}$/i.test(id) && typeof map[id] === 'string' && /^\/Lotus\//.test(map[id])) out.set(id.toLowerCase(), map[id]);
+    return out;
+  }
+  function namedSkins(list, paths) {
+    if (!Array.isArray(list)) return list;
+    for (const item of list) {
+      for (const c of item && Array.isArray(item.Configs) ? item.Configs : []) {
+        // (Looks; the lead, 2026-12-19) A config's own name is the player's words and no friend view reads it: not shared.
+        if (c && typeof c === 'object' && !Array.isArray(c)) delete c.Name;
+        if (c && Array.isArray(c.Skins)) c.Skins = c.Skins.map(s => (typeof s === 'string' && /^[0-9a-f]{24}$/i.test(s) ? paths.get(s.toLowerCase()) || '' : s));
+      }
+    }
+    return list;
+  }
+  // (Looks, step 4) Equipped looks, written and read back the same strict way: at most 8, each { slot, item, config }
+  // with a known slot, a game path, Skins of game paths or '' (64 at most) and the 5 colour blocks' slots as whole
+  // numbers. Nothing else, so no ItemId and no config name can be in one.
+  const LOOK_SLOTS = ['frame', 'primary', 'secondary', 'melee'], LOOK_BLOCKS = ['pricol', 'attcol', 'syancol', 'sigcol', 'eyecol'];
+  const LOOK_COLOURS = ['t0', 't1', 't2', 't3', 'm0', 'm1', 'en', 'e1'], LOOK_PATH = /^\/Lotus\/[A-Za-z0-9_\/]{1,200}$/;
+  function cleanLooks(list) {
+    const out = [];
+    for (const x of Array.isArray(list) ? list.slice(0, 8) : []) {
+      if (!x || typeof x !== 'object' || !LOOK_SLOTS.includes(x.slot) || !LOOK_PATH.test(String(x.item || '')) || !x.config || typeof x.config !== 'object') continue;
+      const c = {}, src = x.config;
+      if (Array.isArray(src.Skins)) c.Skins = src.Skins.slice(0, 64).map(s => (typeof s === 'string' && LOOK_PATH.test(s) ? s : ''));
+      for (const b of LOOK_BLOCKS) {
+        const v = src[b];
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const blk = {};
+        for (const k of LOOK_COLOURS) if (Number.isInteger(v[k]) && v[k] >= -2147483648 && v[k] <= 4294967295) blk[k] = v[k];
+        if (Object.keys(blk).length) c[b] = blk;
+      }
+      if (Object.keys(c).length) out.push({ slot: x.slot, item: x.item, config: c });
+    }
+    return out;
+  }
+  // (Looks, step 5) A share's pictures: at most 4, each a known item and config (0-15) with a PNG of at most 100 KB that
+  // holds only the chunks that draw it (IHDR first, IEND last; PLTE, tRNS, IDAT between). A picture with a text, time,
+  // EXIF or any other chunk is left out, whoever made it.
+  const PICTURE_MAX = 4, PICTURE_BYTES = 102400, PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10], PNG_KEEP = ['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'];
+  // Base64 with whole groups of 4 (atob alone takes whitespace and missing padding): the regex, which V8 runs faster
+  // than a loop over the characters (2026-12-20, node: 0.4-1.8 ms against 1.2-4.4 ms for 4 x 130 KB, cold and warm).
+  const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+  function b64Strict(s) { return s.length > 0 && s.length % 4 === 0 && B64.test(s); }
+  function pngClean(b64) {
+    if (typeof b64 !== 'string' || b64.length > Math.ceil(PICTURE_BYTES / 3) * 4 || !b64Strict(b64) || typeof atob !== 'function') return false;
+    let bin;
+    try { bin = atob(b64); } catch (e) { return false; }
+    if (bin.length > PICTURE_BYTES || bin.length < 8 + 25 + 12) return false;
+    for (let i = 0; i < 8; i++) if (bin.charCodeAt(i) !== PNG_SIG[i]) return false;
+    const types = [];
+    let at = 8;
+    while (at + 12 <= bin.length) {
+      const len = ((bin.charCodeAt(at) << 24) >>> 0) + (bin.charCodeAt(at + 1) << 16) + (bin.charCodeAt(at + 2) << 8) + bin.charCodeAt(at + 3);
+      if (at + 12 + len > bin.length) return false;
+      types.push(bin.substr(at + 4, 4));
+      at += 12 + len;
+    }
+    return at === bin.length && types.length >= 3 && types[0] === 'IHDR' && types[types.length - 1] === 'IEND' &&
+      types.indexOf('IEND') === types.length - 1 && types.every(t => PNG_KEEP.includes(t)) && types.includes('IDAT');
+  }
+  function cleanPictures(list) {
+    const out = [];
+    for (const x of Array.isArray(list) ? list : []) {
+      if (out.length >= PICTURE_MAX) break;
+      if (!x || typeof x !== 'object' || !LOOK_PATH.test(String(x.item || '')) || !Number.isInteger(x.config) || x.config < 0 || x.config > 15 || !pngClean(x.png)) continue;
+      out.push({ item: x.item, config: x.config, png: x.png });
+    }
+    return out;
+  }
+  // The two fields that aren't copied as they are, each by its own strict shape.
+  function shaped(f, value) {
+    if (f === 'EquippedLooks') { const l = cleanLooks(value); return l.length ? l : undefined; }
+    if (f === 'LookPictures') { const l = cleanPictures(value); return l.length ? l : undefined; }
+    return null;
+  }
+  const SHAPED = new Set(['EquippedLooks', 'LookPictures']);
   function exportAccount(inventory, picks, name, now, game, stats) {
-    const inv = inventory && typeof inventory === 'object' ? inventory : {}, ids = cleanPicks(picks), data = {};
-    for (const p of PICKS) if (ids.includes(p.id)) for (const f of p.fields) if (inv[f] !== undefined) { const c = copy(inv[f], 0); if (c !== undefined) data[f] = c; }
+    const inv = inventory && typeof inventory === 'object' ? inventory : {}, ids = cleanPicks(picks), data = {}, paths = skinPaths(inv);
+    for (const p of PICKS) if (ids.includes(p.id)) for (const f of p.fields) if (inv[f] !== undefined) {
+      if (SHAPED.has(f)) { const l = shaped(f, inv[f]); if (l) data[f] = l; continue; }
+      const c = copy(inv[f], 0); if (c !== undefined) data[f] = namedSkins(c, paths);
+    }
     const file = { format: FORMAT, name: cleanName(name), madeAt: Number(now) || 0, game: String(game || '').slice(0, 200), picks: ids, data };
     const st = cleanStats(stats); if (st) file.stats = st;
     file.sum = sum(bodyText(file));
@@ -90,7 +180,10 @@
     if (!f || typeof f !== 'object' || Array.isArray(f) || f.format !== FORMAT) return { ok: false, error: 'This is not a Pantheon account file.' };
     if (typeof f.sum !== 'string' || f.sum !== sum(bodyText(f))) return { ok: false, error: 'The file was changed or cut short on the way: ask your friend to send it again.' };
     const picks = cleanPicks(f.picks), allowed = new Set([].concat(...PICKS.filter(p => picks.includes(p.id)).map(p => p.fields))), data = {};
-    for (const k of Object.keys(f.data && typeof f.data === 'object' ? f.data : {})) if (allowed.has(k)) { const c = copy(f.data[k], 0); if (c !== undefined) data[k] = c; }
+    for (const k of Object.keys(f.data && typeof f.data === 'object' ? f.data : {})) if (allowed.has(k)) {
+      if (SHAPED.has(k)) { const l = shaped(k, f.data[k]); if (l) data[k] = l; continue; }
+      const c = copy(f.data[k], 0); if (c !== undefined) data[k] = c;
+    }
     return { ok: true, file: { name: cleanName(f.name), madeAt: Number(f.madeAt) || 0, game: String(f.game || '').slice(0, 200), picks, data, stats: cleanStats(f.stats) } };
   }
 
@@ -100,8 +193,12 @@
   function exportPart(inventory, pickId, name, now, game) {
     const p = PICKS.find(x => x.id === pickId);
     if (!p) return null;
-    const inv = inventory && typeof inventory === 'object' ? inventory : {}, data = {};
-    for (const f of p.fields) if (inv[f] !== undefined) { const c = copy(inv[f], 0); if (c !== undefined) data[f] = c; }
+    const inv = inventory && typeof inventory === 'object' ? inventory : {}, data = {}, paths = skinPaths(inv);
+    // (Looks, 2026-12-19) As a share file: skin copies as game paths, no config names, equipped looks checked.
+    for (const f of p.fields) if (inv[f] !== undefined) {
+      if (SHAPED.has(f)) { const l = shaped(f, inv[f]); if (l) data[f] = l; continue; }
+      const c = copy(inv[f], 0); if (c !== undefined) data[f] = namedSkins(c, paths);
+    }
     return { pick: p.id, name: cleanName(name), made: Number(now) || 0, game: String(game || '').slice(0, 200), data };
   }
   // A part read back (from a friend): the pick's own fields only, checked again; null for an unknown pick.
@@ -109,7 +206,10 @@
     const p = part && PICKS.find(x => x.id === part.pick);
     if (!p) return null;
     const data = {}, src = part.data && typeof part.data === 'object' ? part.data : {};
-    for (const f of p.fields) if (src[f] !== undefined) { const c = copy(src[f], 0); if (c !== undefined) data[f] = c; }
+    for (const f of p.fields) if (src[f] !== undefined) {
+      if (SHAPED.has(f)) { const l = shaped(f, src[f]); if (l) data[f] = l; continue; }
+      const c = copy(src[f], 0); if (c !== undefined) data[f] = c;
+    }
     return { pick: p.id, name: cleanName(part.name), made: Number(part.made) || 0, game: String(part.game || '').slice(0, 200), data };
   }
   // A friend's parts put together into the object readAccountFile gives ({ ok, file }), so every view works the same.
@@ -132,7 +232,7 @@
     if (ids.includes('quests')) out.push([n(inv.QuestKeys), 'quests']);
     if (ids.includes('standing')) out.push([n(inv.Affiliations), 'syndicates']);
     if (ids.includes('resources')) out.push([n(inv.MiscItems) + n(inv.Recipes) + n(inv.Consumables), 'resources and blueprints']);
-    return out.map(([v, w]) => v.toLocaleString('en-US') + ' ' + w);
+    return out.map(([v, w]) => v.toLocaleString(PantheonFormat.locale()) + ' ' + w);
   }
 
   // ---- The readable file ----
@@ -142,8 +242,8 @@
     for (const r of rows) r.forEach((c, i) => { width[i] = Math.max(width[i] || 0, String(c).length); });
     return rows.map(r => r.map((c, i) => (i === r.length - 1 ? String(c) : String(c).padEnd(width[i] + 3))).join('').trimEnd());
   }
-  const num = v => (Number(v) || 0).toLocaleString('en-US');
-  const day = ms => { const d = new Date(Number(ms) || 0); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };   // (the player's own day)
+  const num = v => (Number(v) || 0).toLocaleString(PantheonFormat.locale());
+  const day = ms => PantheonTime.localDay(Number(ms) || 0);   // (the player's own day; engine/time.js since normalise, 2026-12-19)
 
   // The text for an account (as PantheonAccount.buildAccount makes it from the file's fields). o: { name, madeAt, game,
   // picks, mastery (PantheonProgress.mastery's answer, optional), quests (PantheonProgress.quests's, optional) }.
@@ -152,6 +252,10 @@
     const head = (title) => { out.push('', title, '='.repeat(title.length)); };
     out.push('Pantheon account: ' + (cleanName(o && o.name) || 'a player'), 'Made ' + day(o && o.madeAt) + (o && o.game ? ', game version ' + String(o.game).split('/')[0] : ''),
       'Shared: ' + (picks.length ? PICKS.filter(p => picks.includes(p.id)).map(p => p.label).join(', ') : 'nothing'));
+    // (Data convergence, step 6) You, as Muninn's overview tells it (PantheonYou.lines): only with the arsenal shared,
+    // each line plain text, never a game path.
+    const you = picks.includes('arsenal') && o && Array.isArray(o.you) ? o.you.filter(l => typeof l === 'string' && l.trim() && !/\/Lotus\/|undefined|NaN|\[object/.test(l)).map(l => l.slice(0, 300)).slice(0, 20) : [];
+    if (you.length) { head('You'); out.push(...you); }
     if (picks.includes('arsenal')) {
       head('Arsenal and mastery');
       out.push('Mastery Rank: ' + (s.mr == null ? 'unknown' : s.mr));
@@ -168,7 +272,7 @@
       const mods = (a.mods || []).slice().sort((x, y) => String(x.kind).localeCompare(String(y.kind)) || String(x.name).localeCompare(String(y.name)));
       head('Mods and arcanes (' + mods.length + ')');
       const best = m => Math.max(0, ...Object.keys(m.ranks || {}).map(Number).filter(Number.isFinite));
-      out.push(...table(mods.map(m => ['  ' + m.name, m.kind, (m.copies || 0) + (m.copies === 1 ? ' copy' : ' copies'), 'best rank ' + best(m)])));
+      out.push(...table(mods.map(m => ['  ' + m.name, m.kind, (m.copies || 0) + PantheonFormat.word(m.copies, ' copy', ' copies'), 'best rank ' + best(m)])));
       if ((a.rivens || []).length) out.push('', 'Rivens: ' + a.rivens.length);
     }
     if (picks.includes('quests')) {
@@ -219,7 +323,7 @@
   // A file name from the in-game name: letters, digits and # - _ only.
   function fileStem(name) { return (cleanName(name).replace(/[^A-Za-z0-9#_-]+/g, '-').replace(/^-+|-+$/g, '') || 'account') + '-pantheon'; }
 
-  const api = { FORMAT, PICKS, cleanName, cleanPicks, exportAccount, exportText, readAccountFile, exportPart, readPart, joinParts, counts, readableAccount, fileStem, sum };
+  const api = { cleanLooks, cleanPictures, FORMAT, PICKS, cleanName, cleanPicks, exportAccount, exportText, readAccountFile, exportPart, readPart, joinParts, counts, readableAccount, fileStem, sum };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAccountShare = api;
 })(typeof window !== 'undefined' ? window : globalThis);

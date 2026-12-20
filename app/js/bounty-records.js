@@ -13,8 +13,8 @@ function bountySections(missions) {
     presetOf: m => { try { return typeof accountPresets === 'function' ? P.presetOf(m, accountPresets()) : null; } catch (e) { return null; } },
     nameOf: (id, slot) => { try { return typeof itemNameById === 'function' ? itemNameById(id, slot) : null; } catch (e) { return null; } } };
   const runs = B.bountyRuns(missions, opts);
-  const num = n => n == null ? '—' : Number(n).toLocaleString();
-  const when = r => typeof formatLocal === 'function' ? formatLocal(r.at) : new Date(r.at).toLocaleString();
+  const num = n => n == null ? '—' : Number(n).toLocaleString(PantheonFormat.locale());
+  const when = r => typeof formatLocal === 'function' ? formatLocal(r.at) : new Date(r.at).toLocaleString(PantheonFormat.locale());
   const about = el('p', { class: 'dim' }, 'From the game\'s log: each stage\'s objective, how long it took from when its fight began, whether you earned its bonus, and the standing so far. Bounties played before this version have no stages. Squad sizes are kept apart, since a bigger squad faces more enemies.');
   if (!runs.length) return [el('section', { class: 'card section' }, el('h2', {}, 'Bounty records'), el('p', { class: 'dim' }, 'No bounties with stages recorded yet. Play a bounty and it shows here within a minute.'), about)];
 
@@ -38,7 +38,7 @@ function bountySections(missions) {
     for (const s of Object.values(b.stages).sort((x, y) => x.name.localeCompare(y.name))) lines.push(['Fastest ' + s.name, bountyMmss(s.seconds), runLine(s.run)]);
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Record'), el('th', {}, 'Best'), el('th', {}, 'Bounty')));
     for (const [what, best, where] of lines) t.append(el('tr', {}, el('td', {}, what), el('td', {}, best), el('td', {}, where)));
-    recKids.push(el('h3', {}, g.label + ' · ' + g.runs.length + (g.runs.length === 1 ? ' bounty' : ' bounties')), lines.length ? el('div', { class: 'table-wrap' }, t) : el('p', { class: 'dim' }, 'No finished stages yet.'));
+    recKids.push(el('h3', {}, g.label + ' · ' + g.runs.length + PantheonFormat.word(g.runs.length, ' bounty', ' bounties')), lines.length ? el('div', { class: 'table-wrap' }, t) : el('p', { class: 'dim' }, 'No finished stages yet.'));
   }
   recKids.push(about);
 
@@ -47,7 +47,7 @@ function bountySections(missions) {
   const playKids = [el('h2', {}, 'Bounties played' + (runs.length > 60 ? ' (60 of ' + runs.length + ')' : '')), el('div', { class: 'row-actions' }, choose('sort', 'Sort by', Object.entries(B.SORTS)))];
   for (const r of list) {
     const head = [marks.has(r.key) ? '★ ' : '', runLine(r), ' · ', r.squad <= 1 ? 'Solo' : 'Squad of ' + r.squad, r.steelPath ? ' · Steel Path' : '',
-      ' · ', r.stagesDone + ' of ' + r.stagesTotal + ' stages', r.bonuses ? ', ' + r.bonuses + ' bonus' + (r.bonuses === 1 ? '' : 'es') : '',
+      ' · ', r.stagesDone + ' of ' + r.stagesTotal + ' stages', r.bonuses ? ', ' + r.bonuses + ' bonus' + PantheonFormat.word(r.bonuses, '', 'es') : '',
       r.seconds != null ? ' · ' + bountyMmss(r.seconds) : '', r.standing != null ? ' · ' + num(r.standing) + ' standing' : ''].join('');
     const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Stage'), el('th', {}, 'Objective'), el('th', {}, 'Time'), el('th', {}, 'Getting there'), el('th', {}, 'Bonus'), el('th', {}, 'Standing')));
     r.stages.forEach((s, i) => t.append(el('tr', {}, el('td', {}, String(i + 1)), el('td', {}, s.name + (s.failed ? ' (failed)' : !s.done && !s.status ? ' (not finished)' : '')),

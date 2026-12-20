@@ -56,7 +56,7 @@ function renderOperatorForge() {
   if (typeof wiki === 'undefined' || !wiki) { if (!S.wikiAsked && typeof loadWiki === 'function') { S.wikiAsked = true; loadWiki().then(operatorForgeRedraw); } return wrap([el('p', { class: 'dim' }, 'Reading the tables…')]); }
   const amps = wiki.abilities && wiki.abilities.amps, arcTable = wiki.abilities && wiki.abilities.operatorArcanes;
   if (!A || !amps || !Object.keys(amps).length) return wrap([el('p', { class: 'dim' }, 'The Amp table is not loaded.')]);
-  const names = A.parts(amps), num = n => Math.round(n).toLocaleString('en-US');
+  const names = A.parts(amps), num = n => Math.round(n).toLocaleString(PantheonFormat.locale());
   // (2026-12-19, review) Nothing kept or picked here: the Amp and config the Operator's loadout carries, with that
   // config's arcanes and the Operator's own (PantheonAmp.fromLoadout), as the Railjack tab starts from the account's
   // Plexus. Not kept until changed; the helper's kept copy wins when it comes.
@@ -150,7 +150,7 @@ function renderOperatorForge() {
       el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'School:'), schoolSel),
       operatorArtifactScreen(S, A, antiques, gearAcc, set, school),
       S.artifactArcane && A.ARTIFACT_ARCANES[S.artifactArcane] ? el('p', { class: 'dim' }, S.artifactArcane + ' at rank 5: ' + A.ARTIFACT_ARCANES[S.artifactArcane] + ' It waits on something in a mission, so it is not in the numbers.') : null,
-      el('p', { class: 'dim' }, 'The artifact\'s mods take no capacity and are counted at the rank you hold them at (their top rank when your account has none fitted). Each belongs to a school, shown in brackets; your five come from ' + O.unique + (O.unique === 1 ? ' school.' : ' schools.')));
+      el('p', { class: 'dim' }, 'The artifact\'s mods take no capacity and are counted at the rank you hold them at (their top rank when your account has none fitted). Each belongs to a school, shown in brackets; your five come from ' + O.unique + PantheonFormat.word(O.unique, ' school.', ' schools.')));
     if (hasWays) { const tick = el('input', { type: 'checkbox', id: 'op-focus-on' }); tick.checked = !S.focusOff; tick.addEventListener('change', () => set({ focusOff: !tick.checked }));
       parts.push(el('p', {}, tick, el('label', { for: 'op-focus-on' }, (planOn ? ' Count the Focus ways of your plan (as if it were done): ' : ' Count the Focus ways you have unlocked: ') + (school ? school + '\'s, and every waybound you have made universal (' + ways.length + ' on).' : 'pick a school first.') + (knownWays && !knownWays.length && !planOn ? ' Your account has none unlocked yet.' : '')))); }
     else parts.push(el('p', { class: 'dim' }, 'Your Focus ways are read from your account data; there is none here yet, so no Focus way is counted.'));

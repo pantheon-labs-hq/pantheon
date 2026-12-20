@@ -150,4 +150,9 @@
     // Made up: no trade-ins held, so Steel Meridian, Red Veil and Ostrons are low (New Loka is hostile, so passed over).
     return lows.length === 3 && joint.length === 1 && single.length === 0 && joint[0].kind === 'low' &&
       lows.every(r => joint[0].text.includes(r.name + ' (' + r.stashValue.toLocaleString('en-US') + ')')) && /under one day's limit \(27,000\)/.test(joint[0].text);
-  });})(window.PantheonTest);
+  });  // (Index plan, the one rule) opts.owned (Ebisu: PantheonProgress.isOwned on the built account) also marks wares owned.
+  T('Standing: opts.owned marks a ware, or the gear it makes, owned (the one rule); the raw inventory stays the fallback', () => {
+    const k = row(run(null, { owned: id => id === '/Lotus/BpB' || id === '/Lotus/GearA' }), 'KahlTag').shop, plain = row(run(null, { owned: 'not a function' }), 'KahlTag').shop;
+    return k.wares[1].owned && k.wares[0].productOwned && plain.wares[0].owned && !plain.wares[1].owned;
+  });
+})(window.PantheonTest);

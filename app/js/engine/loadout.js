@@ -145,51 +145,10 @@
     return out;
   }
 
-  // (s57) A slot may carry its own build (a loadout read from an Overframe link): the saved-build shape of its kind,
-  // kept as it is but checked field by field: game paths, ranks 0-30, polarities by DE's AP_ names. null when unusable.
-  const PATH = /^\/Lotus\/[A-Za-z0-9_/]{1,200}$/;
-  // (2026-12-19) The polarities a mod slot can have, by the game's names: Madurai, Vazarin, Naramon, Zenurik, Unairu,
-  // Penjaga, Umbra and Omni (AP_ANY: an Omni or Stance Forma's; Dante's aura slot has it from the start). The helper
-  // keeps the same list (helper/Pantheon.Builds.psm1, ConvertTo-PantheonPolarity); tests/fixtures/polarities.js holds
-  // the cases both sides check. AP_UNIVERSAL is the game's "no polarity" (a slot set back to none, a veiled Riven) and
-  // reads as none; anything else (AP_FUSION, the retired Koneksi no slot has, a name the game never used) is dropped
-  // for that slot alone. Before, any AP_ name passed here and the helper then refused the whole build.
-  const POLARITIES = ['AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY'];
-  function cleanRef(r) { return r && typeof r === 'object' && typeof r.id === 'string' && PATH.test(r.id) ? { id: r.id, rank: Math.max(0, Math.min(30, Math.floor(Number(r.rank) || 0))) } : null; }
-  function cleanList(a, n) { const out = []; for (let i = 0; i < n; i++) out.push(cleanRef(Array.isArray(a) ? a[i] : null)); return out; }
-  function cleanPol(p) { const s = typeof p === 'string' ? p.trim().toUpperCase() : ''; return POLARITIES.indexOf(s) >= 0 ? s : ''; }
-  function cleanBuild(b) {
-    if (!b || typeof b !== 'object') return null;
-    const name = typeof b.name === 'string' ? b.name.replace(/[<>\u0000-\u001f]/g, ' ').slice(0, 60) : '';
-    const pol = b.polarities && typeof b.polarities === 'object' ? b.polarities : {};
-    const pols = keys => { const o = { mods: Array.from({ length: 8 }, (_, i) => cleanPol((pol.mods || [])[i])) }; for (const k of keys) o[k] = cleanPol(pol[k]); return o; };
-    if (typeof b.frame === 'string' && PATH.test(b.frame)) {
-      const f = { name, frame: b.frame, mods: cleanList(b.mods, 8), aura: cleanRef(b.aura), exilus: cleanRef(b.exilus), arcanes: cleanList(b.arcanes, 2), polarities: pols(['aura', 'exilus']) };
-      // (s57) Its Helminth ability (a name and its ability slot) and its exalted weapons' mods (the Warframe bench's extras).
-      if (b.helminth && typeof b.helminth.ability === 'string' && /^[\w :'.,&()-]{1,60}$/.test(b.helminth.ability)) f.helminth = { ability: b.helminth.ability, slot: Math.max(1, Math.min(4, Math.floor(Number(b.helminth.slot) || 1))) };
-      if (Array.isArray(b.extras)) f.extras = b.extras.slice(0, 3).filter(x => x && typeof x.item === 'string' && PATH.test(x.item)).map(x => {
-        const xp = x.polarities && typeof x.polarities === 'object' ? x.polarities : {};
-        return { item: x.item, mods: cleanList(x.mods, 8), aura: null, exilus: cleanRef(x.exilus), stance: cleanRef(x.stance), arcane: cleanRef(x.arcane),
-          polarities: { mods: Array.from({ length: 8 }, (_, i) => cleanPol((xp.mods || [])[i])), aura: '', exilus: cleanPol(xp.exilus), stance: cleanPol(xp.stance) } };
-      });
-      return f;
-    }
-    if (typeof b.weapon === 'string' && PATH.test(b.weapon)) {
-      // (2026-12-19) A Valence bonus is one of the seven the game gives (DE's InnateDamage mods), as the helper keeps
-      // (Pantheon.Builds.psm1 ValenceElements): Puncture or Slash reads as none.
-      const w = { name, weapon: b.weapon, mods: cleanList(b.mods, 8), exilus: cleanRef(b.exilus), stance: cleanRef(b.stance), arcane: cleanRef(b.arcane), valence: b.valence && ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation'].indexOf(b.valence.element) >= 0 ? { element: b.valence.element, percent: Math.max(0, Math.min(60, Number(b.valence.percent) || 0)) } : { element: '', percent: 0 }, polarities: pols(['exilus', 'stance']) };
-      // An Incarnon weapon's chosen evolutions (perk ids, one a tier) and whether its Incarnon form is on.
-      if (Array.isArray(b.perks)) w.perks = b.perks.slice(0, 6).map(x => (typeof x === 'string' && x.length < 80 && /^[\w :'.,&()-]+$/.test(x) ? x : null));
-      if (b.use && b.use.evo === true) w.use = { evo: true, frame: null, shards: null };
-      // A riven: rank, polarity and up to four stats { tag, value, curse, roll }.
-      if (b.riven && typeof b.riven === 'object') w.riven = { rank: Math.max(0, Math.min(8, Math.floor(Number(b.riven.rank) || 0))), polarity: cleanPol(b.riven.polarity),
-        stats: (Array.isArray(b.riven.stats) ? b.riven.stats : []).slice(0, 4).filter(s => s && typeof s.tag === 'string' && /^[A-Za-z]{1,80}$/.test(s.tag) && isFinite(Number(s.value)))
-          .map(s => ({ tag: s.tag, value: Number(s.value), curse: !!s.curse, roll: s.roll == null ? null : Math.max(0, Math.min(1, Number(s.roll))) })) };
-      return w;
-    }
-    if ((b.kind === 'companion' || b.kind === 'vehicle') && typeof b.item === 'string' && PATH.test(b.item)) return { name, kind: b.kind, item: b.item, mods: cleanList(b.mods, 12), polarities: { mods: Array.from({ length: 12 }, (_, i) => cleanPol((pol.mods || [])[i])) } };
-    return null;
-  }
+  // (s57) A slot may carry its own build (a loadout read from an Overframe link): the saved-build shape of its kind.
+  // (normalise step 6, 2026-12-19) The shape is the one build schema (app/data/build-schema.json), cleaned by
+  // engine/build-schema.js, which every edge that brings a build in uses; cleanBuild is that function.
+  const cleanBuild = b => PantheonBuildSchema.clean(b);
   // A build as the config shape the account gives an item's configs (PantheonAccount: mods by game path), so the
   // loadout screen lists, counts and opens it as it does one of yours.
   function configOf(b) {
@@ -321,8 +280,8 @@
     'Silken Stride': [{ kind: 'damage', how: 'instance', type: 'Toxin', only: 'gun', row: /^Toxin Weapon Damage/, points: [{ id: 'plain', label: 'on the ground' }, { id: 'wall', label: 'latched to a wall', row: /Wall Latch Toxin Weapon Damage/ }] }],
     // (Resupply: the extra hit is the element of the pack you took; twice as much on a sniper rifle. Which elements the
     // packs offer is from the page's words, to be checked in the game.)
-    'Resupply': [{ kind: 'damage', how: 'instance', only: 'gun', row: /^weapon damage bonus/, points: ['Heat', 'Cold', 'Electricity', 'Toxin'].map(t => ({ id: t.toLowerCase(), label: t + ' pack', type: t }))
-      .concat(['Heat', 'Cold', 'Electricity', 'Toxin'].map(t => ({ id: 'sniper' + t, label: t + ' pack on a sniper rifle', type: t, row: /sniper damage bonus/ }))) }],
+    'Resupply': [{ kind: 'damage', how: 'instance', only: 'gun', row: /^weapon damage bonus/, points: PantheonDamage.PRIMARY.map(t => ({ id: t.toLowerCase(), label: t + ' pack', type: t }))
+      .concat(PantheonDamage.PRIMARY.map(t => ({ id: 'sniper' + t, label: t + ' pack on a sniper rifle', type: t, row: /sniper damage bonus/ }))) }],
     'Plunder': [{ kind: 'damage', how: 'element', type: 'Corrosive', assumed: true, row: /^Corrosive bonus damage per enemy$/, cap: /Corrosive bonus damage cap/, points: [{ id: 'five', label: 'five enemies in view', x: 5 }, { id: 'cap', label: 'at its cap', row: /Corrosive bonus damage cap/ }] }],
     // (Absorb: the page's worked example takes the square root, (0.025% x Strength x damage absorbed) ^ 0.5, which its
     // 400% cap at 64,000 damage agrees with; its formula line leaves the root out. Pantheon follows the example.)
@@ -649,7 +608,9 @@
     return list.slice().sort(byName);
   }
 
-  const api = { cleanBuild: cleanBuild, POLARITIES: POLARITIES, cleanPol: cleanPol, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  // (2026-12-19) The slot polarities and their check are the build schema's (from the shared vocabulary).
+  const POLARITIES = PantheonBuildSchema.POLARITIES, cleanPol = PantheonBuildSchema.polarity;
+  const api = { POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

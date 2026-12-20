@@ -193,7 +193,7 @@
   // `extra` (the record's other parts): { endless: { rewards, rotations: ['A', 'A', 'B'], lastAtSec, rounds },
   // fissure: { relics: [game paths], rounds, rewards: [game paths] }, name: path -> name, arbitration: true when the
   // mission was an Arbitration (isArbitration) }.
-  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+  const plural = (n, one, many) => PantheonFormat.plural(n, one, many);   // (normalise step 8) format.js
   // Reward rotations an endless mode reached (the owner's wish, s58). Where the log writes each reward's rotation
   // (Survival, Excavation, Void Cascade, Void Armageddon, Alchemy: `endless.rotations`) those are counted as they
   // are. Otherwise: Defense gives a reward every 3 waves in the order A A B C, then again from A (two reward screens
@@ -239,8 +239,11 @@
     (full ? ' (rewards: ' + ['A', 'B', 'C'].filter(k => r[k]).map(k => r[k] + ' ' + k).join(', ') + ')' : '');
   // A relic from its game path (T2VoidProjectionGyrePrimeABronze): the name the game data gives it, else its era;
   // with its refinement (Bronze = Intact, Silver = Exceptional, Gold = Flawless, Platinum = Radiant).
-  const REFINEMENT = { Bronze: 'Intact', Silver: 'Exceptional', Gold: 'Flawless', Platinum: 'Radiant' };
-  const ERA = { 1: 'Lith', 2: 'Meso', 3: 'Neo', 4: 'Axi', 5: 'Requiem', 6: 'Omnia' };
+  // (normalise A, 2026-12-19) Both from the shared vocabulary (app/data/vocab.json), as the helper's live log reads them.
+  const V = global.PantheonVocab || (typeof require === 'function' ? require('./vocab.js') : null);
+  const REFINEMENT = V.map('relicRefinement', 'name');
+  const ERA = {};
+  for (const e of V.list('relicEra')) ERA[e.tier] = e.name;
   function relicName(path, name) {
     const leaf = String(path || '').split('/').pop(), m = /^T(\d)VoidProjection.*?(Bronze|Silver|Gold|Platinum)$/.exec(leaf);
     const own = name ? name(path) || name(String(path).replace(/(Bronze|Silver|Gold|Platinum)$/, 'Bronze')) : '';
@@ -373,9 +376,9 @@
     if (!j) return '';
     const steps = jobSteps(j), done = steps.filter(s => s.done).length, bonus = steps.filter(s => s.bonus).length;
     const head = jobTitle(j.name) || 'Bounty', parts = [];
-    if (steps.length) parts.push(done + ' of ' + plural(steps.length, 'stage') + (bonus ? ', ' + bonus + ' bonus' + (bonus === 1 ? '' : 'es') : ''));
+    if (steps.length) parts.push(done + ' of ' + plural(steps.length, 'stage') + (bonus ? ', ' + bonus + ' bonus' + PantheonFormat.word(bonus, '', 'es') : ''));
     if (full && steps.length) parts.push(steps.map(s => s.name + (s.seconds != null ? ' ' + Math.floor(s.seconds / 60) + ':' + String(s.seconds % 60).padStart(2, '0') : '') + (s.failed ? ' (failed)' : '')).join(', '));
-    if (full && j.standing) parts.push(Number(j.standing).toLocaleString('en-US') + ' standing');
+    if (full && j.standing) parts.push(Number(j.standing).toLocaleString(PantheonFormat.locale()) + ' standing');
     return parts.length ? head + ': ' + parts.join('; ') : head;
   }
 

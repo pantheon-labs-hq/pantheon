@@ -69,7 +69,7 @@
 
   const lower = s => String(s == null ? '' : s).toLowerCase().trim();
   const plainName = s => lower(s).replace(/^the\s+/, '').replace(/^(warframe|weapon|mod)\s+(?=\S)/, '').replace(/\s+(warframe|weapon|mod|blueprint)$/, '').replace(/[^a-z0-9&' -]/g, '').replace(/\s+/g, ' ');
-  const n0 = x => Math.round(Number(x) || 0).toLocaleString('en-US');
+  const n0 = x => Math.round(Number(x) || 0).toLocaleString(PantheonFormat.locale());
   const VARIANT = /\b(prime|umbra|vandal|wraith|prisma|kuva|tenet|coda|mara|sancti|synoid|telos|rakta|secura|vaykor|dex|mk1-)\b/g;
   const family = s => plainName(s).replace(VARIANT, '').replace(/\s+/g, ' ').trim();
 
@@ -104,7 +104,7 @@
       const best = o.exact.slice().sort((a, b) => (b.rank || 0) - (a.rank || 0))[0];
       words.push('Yes: you own ' + shown + (o.exact.length > 1 ? ' (' + o.exact.length + ' of them)' : '') + (best.rank != null ? ', at rank ' + best.rank : '') + (best.forma != null ? ', with ' + best.forma + ' Forma on it' : '') + '.');
     } else words.push('No: you do not own ' + shown + '.');
-    if (o.nearNames.length) words.push((o.exact.length ? 'You also own ' : 'You do own ') + o.nearNames.join(' and ') + ', which ' + (o.nearNames.length === 1 ? 'is a different item' : 'are different items') + '.');
+    if (o.nearNames.length) words.push((o.exact.length ? 'You also own ' : 'You do own ') + o.nearNames.join(' and ') + ', which ' + PantheonFormat.word(o.nearNames.length, 'is a different item', 'are different items') + '.');
     if (!known && !o.exact.length) words.push('Pantheon\'s game data has no item with exactly that name; "search_items" can search for it.');
     out.inWords = words;
     return out;
@@ -251,7 +251,7 @@
       const by = new Map();
       for (const b of all) by.set(b.item, (by.get(b.item) || 0) + 1);
       const rows = [...by].sort((a, b) => a[0].localeCompare(b[0]));
-      return { found: true, items: rows.map(([item, n]) => ({ item, builds: n })), inWords: ['You have ' + all.length + ' ' + (all.length === 1 ? 'build' : 'builds') + ' (saved in Pantheon, or configs on your own gear in the game): ' + rows.slice(0, 30).map(([item, n]) => item + ' (' + n + ')').join(', ') + (rows.length > 30 ? ', and more' : '') + '.'], source: 'Pantheon\'s saved builds and your account' };
+      return { found: true, items: rows.map(([item, n]) => ({ item, builds: n })), inWords: ['You have ' + all.length + ' ' + PantheonFormat.word(all.length, 'build', 'builds') + ' (saved in Pantheon, or configs on your own gear in the game): ' + rows.slice(0, 30).map(([item, n]) => item + ' (' + n + ')').join(', ') + (rows.length > 30 ? ', and more' : '') + '.'], source: 'Pantheon\'s saved builds and your account' };
     }
     const want = plainName(name), mine = all.filter(b => plainName(b.item) === want);
     if (!mine.length) { const near = all.filter(b => family(b.item) === family(name)).map(b => b.item).filter((n, i, a) => a.indexOf(n) === i);
@@ -323,7 +323,7 @@
     if (r.problem) return { found: false, inWords: [r.problem] };
     // The answer first, with its limit in the same sentence (a model repeats one sentence, not two).
     const rows = r.rows || [], nothing = r.nothing || [], least = rows[rows.length - 1], words = [];
-    if (least) words.push('Of the parts whose effect Pantheon can measure on ' + r.where + ', ' + least.name + ' adds the least (' + least.adds.join(', ') + ')' + (nothing.length ? '; ' + nothing.join(', ') + ' change none of the numbers measured, so Pantheon cannot rank ' + (nothing.length === 1 ? 'it' : 'them') + ' (' + (nothing.length === 1 ? 'its' : 'their') + ' effect may be one it does not measure, such as one ability\'s strength, orbs, status or a condition)' : '') + '.');
+    if (least) words.push('Of the parts whose effect Pantheon can measure on ' + r.where + ', ' + least.name + ' adds the least (' + least.adds.join(', ') + ')' + (nothing.length ? '; ' + nothing.join(', ') + ' change none of the numbers measured, so Pantheon cannot rank ' + PantheonFormat.word(nothing.length, 'it', 'them') + ' (' + PantheonFormat.word(nothing.length, 'its', 'their') + ' effect may be one it does not measure, such as one ability\'s strength, orbs, status or a condition)' : '') + '.');
     words.push('Measured ' + r.where + ': ' + r.measure);
     if (rows.length) words.push('What each one adds, taken out in turn (most first): ' + rows.map(x => x.name + ': ' + x.adds.join(', ')).join('; ') + '.');
     if (!least && nothing.length) words.push('None of its parts changes the numbers measured: ' + nothing.join(', ') + '.');
@@ -338,7 +338,7 @@
     if (!h) return { found: false, inWords: ['Your account has no Helminth, or Pantheon could not read it.'], source: 'the account copy Pantheon holds' };
     const pc = v => Math.round(Number(v) * 10) / 10 + '%';
     // What to feed first (the question asked most), then the rest.
-    const feed = (h.plan || []).filter(p => p.pick).map(p => p.secretion + ': feed ' + p.pick + ' ' + p.feeds + (p.feeds === 1 ? ' time' : ' times'));
+    const feed = (h.plan || []).filter(p => p.pick).map(p => p.secretion + ': feed ' + p.pick + ' ' + p.feeds + PantheonFormat.word(p.feeds, ' time', ' times'));
     const full = (h.plan || []).filter(p => !p.pick && p.full).map(p => p.secretion);
     const words = [feed.length ? 'What to feed your Helminth now, without passing 100%: ' + feed.join('; ') + '.' + (full.length ? ' Too full for a feed: ' + full.join(', ') + '.' : '')
       : full.length ? 'Nothing to feed your Helminth now: every secretion is too full for one more feed without passing 100% and wasting the resource (' + full.join(', ') + '). Secretions do not rise or fall by themselves: a feed fits again once a secretion is at 70% or less (85% for a resource with no arrow), after you spend it on infusing an ability, an invigoration or taking out an Archon Shard.' : 'Pantheon has no feeding plan for your Helminth now.'];
@@ -373,7 +373,7 @@
     const text = mins < 2 ? 'read just now' : mins < 90 ? 'read ' + mins + ' minutes ago' : mins < 48 * 60 ? 'read ' + Math.round(mins / 60) + ' hours ago' : 'read ' + Math.round(mins / 1440) + ' days ago';
     return { text: text + (old ? ', so it may be out of date' : ''), old };
   }
-  const platinum = x => { const r = Math.round(Number(x) * 10) / 10; return r.toLocaleString('en-US') + ' platinum'; };
+  const platinum = x => { const r = Math.round(Number(x) * 10) / 10; return r.toLocaleString(PantheonFormat.locale()) + ' platinum'; };
   function priceFor(asked, name) {
     const want = lower(name), keys = Object.keys(asked || {});
     const hit = keys.find(k => lower(k) === want) || keys.find(k => lower(k) === want + ' blueprint') || keys.find(k => plainName(k) === plainName(name));
@@ -403,7 +403,7 @@
       return { name: r.name, free: r.free, ducats: r.ducats || 0, asked: p !== undefined, each, worth: each != null ? Math.round(each * r.free) : 0, from: p ? (p.from || 'market') : '', fetchedAt: (p && p.fetchedAt) || 0 }; });
     const priced = rows.filter(r => r.each != null).sort((a, b) => b.worth - a.worth || a.name.localeCompare(b.name)), unasked = rows.filter(r => !r.asked), untraded = rows.filter(r => r.asked && r.each == null);
     const total = priced.reduce((t, r) => t + r.worth, 0), words = [];
-    words.push('You have ' + n0(rows.length) + (rows.length === 1 ? ' kind' : ' kinds') + ' of spare Prime part (not set aside for a goal, not on your keep list).');
+    words.push('You have ' + n0(rows.length) + PantheonFormat.word(rows.length, ' kind', ' kinds') + ' of spare Prime part (not set aside for a goal, not on your keep list).');
     if (priced.length) {
       words.push('The ' + n0(priced.length) + ' with a price are worth about ' + platinum(total) + ' together.');
       words.push('Worth the most: ' + priced.slice(0, 5).map(r => r.name + (r.free > 1 ? ' x' + r.free : '') + ' (' + platinum(r.worth) + (r.free > 1 ? ', ' + platinum(r.each) + ' each' : '') + ')').join('; ') + '.');
@@ -413,8 +413,8 @@
       words.push('The oldest of them was ' + priceAge(oldest, now).text + '.');
       if (ages.some(a => a.old)) words.push(n0(ages.filter(a => a.old).length) + ' of these prices are older than six hours; pressing "Get prices" again on the Seshat page reads them afresh.');
     } else words.push('None of them has a price yet.');
-    if (unasked.length) words.push(n0(unasked.length) + (unasked.length === 1 ? ' has' : ' have') + ' no price yet. ' + ASK_PRICES);
-    if (untraded.length) words.push(n0(untraded.length) + (untraded.length === 1 ? ' is' : ' are') + ' not traded on warframe.market lately, so ' + (untraded.length === 1 ? 'it has' : 'they have') + ' no price: ' + untraded.slice(0, 5).map(r => r.name).join(', ') + '.');
+    if (unasked.length) words.push(n0(unasked.length) + PantheonFormat.word(unasked.length, ' has', ' have') + ' no price yet. ' + ASK_PRICES);
+    if (untraded.length) words.push(n0(untraded.length) + PantheonFormat.word(untraded.length, ' is', ' are') + ' not traded on warframe.market lately, so ' + PantheonFormat.word(untraded.length, 'it has', 'they have') + ' no price: ' + untraded.slice(0, 5).map(r => r.name).join(', ') + '.');
     if (priced.length) words.push('Pantheon ranks them by what they would fetch; selling the ones worth the most gives the most platinum.');
     return { found: true, spare: rows.length, priced: priced.length, unasked: unasked.length, untraded: untraded.length, total, top: priced.slice(0, 10), inWords: words, source };
   }
@@ -479,7 +479,7 @@
     const saysNone = /no data|does not have|doesn't have|do not have|don't have|no information|not available/i.test(String(answer || '')) && String(answer || '').length < 220;
     const warning = noLookup && saysNone ? '' : noLookup ? 'This answer was given without looking anything up in Pantheon\'s data. Treat it as a guess.'
       : skipped.length ? 'Check this: the AI answered without looking up ' + skipped.map(n => '"' + n + '"').join(' and ') + '.'
-      : loose.length ? 'Check this: ' + (loose.length === 1 ? 'the number ' + loose[0] + ' is' : 'the numbers ' + loose.join(', ') + ' are') + ' not in what Pantheon looked up. The AI may have worked ' + (loose.length === 1 ? 'it' : 'them') + ' out or made ' + (loose.length === 1 ? 'it' : 'them') + ' up.' : '';
+      : loose.length ? 'Check this: ' + (loose.length === 1 ? 'the number ' + loose[0] + ' is' : 'the numbers ' + loose.join(', ') + ' are') + ' not in what Pantheon looked up. The AI may have worked ' + PantheonFormat.word(loose.length, 'it', 'them') + ' out or made ' + PantheonFormat.word(loose.length, 'it', 'them') + ' up.' : '';
     return { looseNumbers: loose, noLookup, notLookedUp: skipped, warning };
   }
 

@@ -7,17 +7,45 @@
 
 // ---------- windows ----------
 // A window in the share dialog's style: { dlg, box, status, close }.
-function socialWindow(title, onClose) {
+// beforeClose (optional): asked when the player closes the window (Close, Esc, or a click outside it); the window
+// stays open unless it answers true. close() itself always closes (a finished window).
+function socialWindow(title, onClose, beforeClose) {
   const dlg = el('dialog', { class: 'share-dialog social-window', 'aria-label': title });
   const status = el('p', { class: 'share-status', role: 'status' });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); if (onClose) onClose(); };
-  const box = el('div', { class: 'share-box' }, el('div', { class: 'share-head' }, el('h2', {}, title), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: close }, 'Close')));
+  const close = () => { if (!dlg.isConnected) return; if (dlg.open) dlg.close(); dlg.remove(); if (onClose) onClose(); };
+  let asking = false;
+  const ask = async () => {
+    if (!beforeClose) { close(); return; }
+    if (asking) return;
+    asking = true;
+    try { if (await beforeClose()) close(); } finally { asking = false; }
+  };
+  const box = el('div', { class: 'share-box' }, el('div', { class: 'share-head' }, el('h2', {}, title), el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: ask }, 'Close')));
   dlg.append(box);
-  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dlg.addEventListener('cancel', e => { e.preventDefault(); ask(); });
+  if (beforeClose) dlg.addEventListener('mousedown', e => { if (e.target === dlg) ask(); });   // a click outside the window
   document.body.append(dlg);
   if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
-  return { dlg, box, status, close };
+  return { dlg, box, status, close, ask };
 }
+// (0.1.89) Asks before a window is closed with something unfinished: true to close. "Keep going" is the default (it
+// has the keyboard, and Esc or a click outside means it).
+function socialAskClose(message) {
+  return new Promise(resolve => {
+    const dlg = el('dialog', { class: 'share-dialog social-window social-ask', 'aria-label': message });
+    const done = v => { if (!dlg.isConnected) return; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    const keep = el('button', { class: 'btn btn-main', type: 'button', 'data-ask': 'keep', onclick: () => done(false) }, 'Keep going');
+    const leave = el('button', { class: 'btn btn-secondary', type: 'button', 'data-ask': 'close', onclick: () => done(true) }, 'Close anyway');
+    dlg.append(el('div', { class: 'share-box' }, el('p', {}, message), el('div', { class: 'row-actions' }, keep, leave)));
+    dlg.addEventListener('cancel', e => { e.preventDefault(); done(false); });
+    dlg.addEventListener('mousedown', e => { if (e.target === dlg) done(false); });
+    document.body.append(dlg);
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    keep.focus();
+  });
+}
+const SOCIAL_KIT_UNSAVED = 'Your recovery code isn\'t saved yet. If you close now, this code is lost and you\'ll get a new one next time. Close anyway?';
+const SOCIAL_KIT_LEFT = 'A kit file from this try can\'t be opened without its code; delete it.';
 const socialErr = e => String((e && e.message) || e);
 const socialRedraw = () => { if (current === 'friends') show('friends'); };
 async function socialCopy(text, status, what) {
@@ -27,10 +55,18 @@ const socialFileName = ext => ((social.me.card || {}).name ? PantheonAccountShar
 
 // ---------- the recovery kit window ----------
 // recPkcs8: the recovery key from a kit just opened (after the first kit); none while the identity is pending.
+// (0.1.89) Closed before Done (the owner lost a code that way, 2026-12-19): it asks first (SOCIAL_KIT_UNSAVED); closed
+// anyway after the kit file was written, that file is noted (social.kitLeftOver, until Pantheon is restarted), since
+// it cannot be opened without the code just thrown away; Mitra's card then says to delete it.
 function socialKitWindow(recPkcs8) {
   const code = socialNewCode(), groups = code.text.split('-');
-  const w = socialWindow('Save your recovery kit', socialRedraw);
-  let saved = false;
+  let saved = false, savedAs = null, finished = false;
+  const w = socialWindow('Save your recovery kit', socialRedraw, async () => {
+    if (finished) return true;
+    const yes = await socialAskClose(SOCIAL_KIT_UNSAVED);
+    if (yes && saved) social.kitLeftOver = (social.kitLeftOver || []).concat([savedAs]);
+    return yes;
+  });
   const wrote = el('input', { type: 'checkbox' }), withFriends = el('input', { type: 'checkbox', checked: '' });
   const last = el('input', { class: 'field', type: 'text', maxlength: '6', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'The last group of your recovery code' });
   const done = el('button', { class: 'btn btn-main', type: 'button', disabled: '' }, 'Done');
@@ -42,12 +78,12 @@ function socialKitWindow(recPkcs8) {
       const text = await socialKitText(socialKitBody(recPkcs8, withFriends.checked), code);
       const how = await friendsSaveBlob(new Blob([text], { type: 'application/json' }), socialFileName('.pantheon-identity'), 'Pantheon recovery kit', 'application/json', '.pantheon-identity');
       if (how === 'cancelled') return;
-      saved = true;
+      saved = true; savedAs = { name: socialFileName('.pantheon-identity'), how, at: Date.now() };
       w.status.textContent = how === 'downloaded' ? 'The kit is in your Downloads folder. Move it somewhere safe (a USB stick, a cloud folder of your own).' : 'The kit file is saved.';
       ready();
     } catch (e) { w.status.textContent = 'Could not save the kit: ' + socialErr(e); }
   };
-  done.onclick = async () => { try { await socialKitDone(); w.close(); } catch (e) { w.status.textContent = 'Could not finish: ' + socialErr(e); } };
+  done.onclick = async () => { try { await socialKitDone(); finished = true; w.close(); } catch (e) { w.status.textContent = 'Could not finish: ' + socialErr(e); } };
   w.box.append(
     el('p', {}, 'Your recovery kit brings your identity back on a new PC, or after a reinstall. It is two things kept apart: the ', el('b', {}, 'kit file'), ' and this ', el('b', {}, 'code'), '. Neither works alone.'),
     el('h3', {}, '1. Write down your recovery code'),
@@ -195,20 +231,35 @@ function socialYouNone() {
   return el('section', { class: 'card section' }, el('h2', {}, 'Your Pantheon identity'),
     el('p', {}, 'Your Pantheon identity lets friends know a file or message really came from you. It is made on this PC and never sent anywhere.'),
     el('label', { class: 'share-pick' }, tick, el('span', {}, el('b', {}, 'I am 13 or older'), el('span', { class: 'dim' }, 'No birthdate is asked; the tick is kept on this PC only.'))),
-    el('div', { class: 'row-actions' }, make, el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialRestoreWindow }, 'Restore from a kit')),
+    el('div', { class: 'row-actions' }, make, el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialRestoreWindow }, 'Restore from a kit'),
+      ...(typeof relayPairNewWindow === 'function' ? [el('button', { class: 'btn btn-secondary', type: 'button', onclick: relayPairNewWindow }, 'Link to my other PC')] : [])),   // (social step 2, piece 5) relay.js
     status,
     el('p', { class: 'dim' }, 'You can still open friends\' files without one.'));
+}
+
+// The red card while no kit is saved, with a word on a kit file left from a try closed before Done (0.1.89).
+function socialNoBackupCard() {
+  return el('section', { class: 'card section social-alert', 'data-card': 'no-backup' },
+    el('h2', {}, el('span', { class: 'social-mark social-mark-bad' }, 'No backup'), ' Save your recovery kit'),
+    el('p', {}, 'Until you save a kit, anyone who can use this PC as you could take your identity, and losing this PC loses it.'),
+    socialKitLeftOverNote(),
+    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: () => socialKitWindow(null) }, 'Save my recovery kit')));
+}
+// Kit files written by tries closed before Done: they cannot be opened (their code is gone), so they should go.
+function socialKitLeftOverNote() {
+  const left = (social.kitLeftOver || []).filter(Boolean);
+  if (!left.length) return null;
+  const names = [...new Set(left.map(k => k.name))].join(', ');
+  const where = left.some(k => k.how === 'downloaded') ? ' It is in your Downloads folder' : ' It is where you saved it';
+  return el('p', { class: 'social-note', 'data-note': 'kit-left' }, SOCIAL_KIT_LEFT, el('span', { class: 'dim' }, where + (names ? ' (' + names + ').' : '.')));
 }
 
 function socialYouMade() {
   const now = Date.now(), v = social.vault, card = social.me.card || {}, status = el('p', { class: 'share-status', role: 'status' });
   const friends = (social.contacts.list || []).filter(c => c.state === 'friend').length;
   const parts = [];
-  if (socialPending()) parts.push(el('section', { class: 'card section social-alert' },
-    el('h2', {}, el('span', { class: 'social-mark social-mark-bad' }, 'No backup'), ' Save your recovery kit'),
-    el('p', {}, 'Until you save a kit, anyone who can use this PC as you could take your identity, and losing this PC loses it.'),
-    el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: () => socialKitWindow(null) }, 'Save my recovery kit'))));
-  if (socialCooling(now)) parts.push(el('p', { class: 'social-note' }, 'Restored on ' + formatFriendDate(v.restoredAt) + '. Removing a device and retiring this identity wait until ' + new Date(socialCoolEnds()).toLocaleString() + '.'));
+  if (socialPending()) parts.push(socialNoBackupCard());
+  if (socialCooling(now)) parts.push(el('p', { class: 'social-note' }, 'Restored on ' + formatFriendDate(v.restoredAt) + '. Removing a device and retiring this identity wait until ' + new Date(socialCoolEnds()).toLocaleString(PantheonFormat.locale()) + '.'));
   if (socialCheckDue(now)) parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Do you still have your recovery kit?'),
     el('p', { class: 'dim' }, 'Every 90 days Pantheon asks you to open your kit once, so you find out now, not on the day you need it.'),
     el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-main', type: 'button', onclick: socialCheckKitWindow }, 'Check my kit'),
@@ -234,7 +285,8 @@ function socialYouMade() {
 
   const kitWhen = social.me.kitAt ? 'Kit saved on ' + formatFriendDate(social.me.kitAt) + (social.me.kitCheckedAt ? ', last checked ' + formatFriendDate(social.me.kitCheckedAt) : '') + '.' : 'No kit saved yet.';
   parts.push(socialLinkSection());
-  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Recovery kit'), el('p', { class: 'dim' }, kitWhen),
+  if (typeof relayYouSection === 'function') parts.push(relayYouSection());   // (social step 2) relay.js
+  parts.push(el('section', { class: 'card section' }, el('h2', {}, 'Recovery kit'), el('p', { class: 'dim' }, kitWhen), socialPending() ? null : socialKitLeftOverNote(),
     el('div', { class: 'row-actions' },
       el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialAnotherKitWindow }, socialPending() ? 'Save my recovery kit' : 'Save another recovery kit'),
       socialPending() ? null : el('button', { class: 'btn btn-secondary', type: 'button', onclick: socialCheckKitWindow }, 'Check my kit'),

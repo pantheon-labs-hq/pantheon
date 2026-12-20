@@ -9,3 +9,7 @@ tests/fixtures/export*/** -text
 *.psm1 text eol=crlf
 # (Social step 1) The vendored QR libraries stay byte-exact: their SHA-256 is in app/js/vendor/LICENSES.txt.
 app/js/vendor/*.js -text
+# (Looks, step 5) The picture button's vendored runtime and model stay byte-exact: their SHA-256 is in helper/onnx/LICENSES.txt.
+helper/onnx/onnxruntime.dll -text
+helper/onnx/u2netp.onnx -text
+helper/onnx/*.txt -text

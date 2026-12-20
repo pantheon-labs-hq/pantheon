@@ -33,6 +33,7 @@ Every place Pantheon gets Warframe information from, which part reads it, what i
 - Downloaded by the helper from DE's content servers into the data folder, one folder per game build, with checks. Mimir shows each file and runs the update.
 - Files used: `ExportWarframes`, `ExportWeapons`, `ExportSentinels`, `ExportUpgrades` (mods), `ExportRelicArcane`, `ExportRecipes`, `ExportResources`, `ExportGear`, `ExportKeys` (quests), `ExportRegions` (star chart), `ExportSortieRewards`; and, where the update works without them, `ExportNightwave` (the season's acts), `ExportCustoms` and `ExportDrones` (names of skins, helmets and extractors), `ExportFlavour` (names of glyphs, palettes, UI backgrounds and other cosmetics) and `ExportFusionBundles` (each Endo stack's Endo value).
 - The page builds one catalogue from them (`app/js/engine/gamedata.js`); `catalogueById` maps a game id to its row.
+- Colour palettes (Hephaestus's Look panel, `PantheonLooks.palettes`): `ExportFlavour`'s `hexColours` lists (`[{ value: '0x00RRGGBB' }]`), the colours of 74 palettes in the build read 2026-12-19, tag [V]. Each is listed row by row; the 90-colour palettes are 5 colours wide (checked that day against the grids on https://wiki.warframe.com/w/Color_Palettes, CC BY-NC-SA 3.0, used only to confirm the layout, nothing copied). The Operator skin tones (108, 55 and 40 colours) have no confirmed width, so their colours are named by position. Which palettes the player owns: the inventory's `FlavourItems` (source 7).
 - What it does not carry, and where Pantheon gets it instead: Market prices and dojo research (source 5), shop wares (source 6), a weapon's slot polarities and punch through (source 5), which attack a damage type belongs to (source 5), drop locations (sources 2 and 3).
 
 ## 2 and 3. Drop tables
@@ -114,6 +115,30 @@ The merge (`Get-PantheonAccountBaseline`) compares readings by when their data w
 
 "The one chosen" is the account picked in Pantheon (`settings.json`'s `account`; with none, the only account, else the one read last). "The account playing" is told from the logged-in name by the rule EE.log's sessions use (section 8), else the one chosen. Saved builds and loadouts stay shared by every account on the PC. With no account yet, the stores stay in the old place (`<data>\relic-reads.jsonl`, `<config>\goals.json` and so on). **The move**: once, when the helper starts (or at the first write, when the first account came while it ran), each store still in its old place is copied to `<data>\backups\account-stores-<ms>\` (the config folder's in its `config\`) and moved to the chosen account, its `.prev` copy beside it; lines and trails the account already had are kept with the old ones added, and `accounts\stores-moved.json` records that it was done. A store that does not read (JSON, or a line of a .jsonl) is never rewritten: moved as it is when the account has none, else left where it was, and said on the helper's console. A session file that does not read whole is not given its account key either. Reading the sessions writes nothing: the session index is written only by a reading of EE.log and at the helper's start. Until then, readers read the old place.
 
+**The account's event log** (2026-12-19, `helper/Pantheon.Events.psm1`): everything Pantheon learns about an account is also kept as events, one JSON line each, in `<data>\accounts\<key>\events\<yyyy-mm>.jsonl` (the month, UTC, of when the data was made). An event is `{ v, id, at, kind, source, sourceTime, data, aside }` and is never changed once written; the same event read twice (its `id`, from its kind, source and what it is) is written once. The kinds: `import` (an inventory copy, as what changed since the last: the history record, plus the facts the history does not keep), `de-read` (a reading of DE's profile, likewise), `de-stats` (DE's lifetime numbers, one a day), `de-check` (the day's DE check), `ee-mission`, `ee-trade`, `ee-checkpoint`, `ee-purchase` (what EE.log saw), `feeding`, `infusion`, `booster`, `invigoration`. Facts are named as in the summary (`cur:PlayerLevel`, `xp|<item id>`, `standing|<syndicate>`, ...) plus `mxp|<type>` (mastery XP), `node|<tag>` and `tier|<tag>` (star chart), `title|<syndicate>`, `loadout|<slot>`, `stat|<name>`, `descent|<mode>|<week end>`, `sortie|<id>` and `periodic|<tag>`. A part of a store that cannot be read is set aside in the event's `aside` with the reason. The helper brings the log up to date in the background (once a minute, only when a store has changed, reading only what is new since `events\sync.json`'s cursor); a month file is written whole to a part file and moved into place, the last one kept as `.prev`; a line cut short is skipped with a note, a file that cannot be read at all is read from its `.prev`, and a file written by a newer Pantheon is read as far as this one knows and never written.
+
+A damaged log mends itself (2026-12-19, found by a dry run on a copy of real data): `events\sync.json` keeps each month file's size and SHA-256, and each month file has a `.prev` copy from its first write. A month that is no longer as it was written (cut short, changed, gone), or one that holds a line that cannot be read, makes the next sync read every store again from the start; an event already in the log is known by its id and not added twice. A mission ledger with fewer lines than the last sync read is read whole. A ledger mission with no end time is kept with its end worked out from its start and duration (`endEstimated`); one with neither waits, with a note. A sync that finds nothing new leaves `sync.json` as it was.
+
+**The account record** (2026-12-19, `Get-PantheonAccountRecord` in `helper/Pantheon.Merge.psm1`, served at `/api/account/record?key=`): one value per fact, made by replaying the event log, each as `{ value, source, at, chain, sure, alternatives }`. `sure` is `read` (a source said it), `worked-out` (the copy plus what EE.log saw since, as item XP and platinum after trades) or `estimate` (XP of an item the copy does not have). One rule set chooses, the rules the DE check's fill and the EE.log overlay used apart before:
+
+- the latest inventory copy is the base; DE's profile and what EE.log saw after the copy are laid over it;
+- facts that only go up (Mastery Rank, mastery and item XP, star chart nodes and Steel Path, syndicate rank, DE's lifetime numbers, the weekly records): a newer reading that is higher wins; a newer one that is lower never lowers it (kept as `lower`); an older one that is higher is a disagreement (kept as `disagree`, never applied);
+- the others (standing, currencies, loadout, counts): the newer reading wins;
+- a fact only one source has is filled whatever its age; equally new, the shorter chain wins (the merge's tie rule);
+- with `deFill` off, DE's readings stay alternatives (`off`).
+
+The page lays the record's winners over the copy (`PantheonAccount.fromRecord`, `app/js/engine/account.js`) and builds the account from that; the helper's watch list does the same (`Update-PantheonWatchList -RecordJson`), so the phone and the page agree. A record made from an older copy than the one in hand is not used, and before an account's log is first made the answer says `pending`: the copy is then laid as before (`PantheonDeCheck.fill`, then `PantheonAccount.withEeLog`). Muninn names where the Mastery Rank and platinum came from and how old they are, and lists the record's sources. The Foundry alerts read the copy's builds as before: no other source tells of them.
+
+**Play updates progress** (2026-12-19, data convergence step 4): after the copy, each mission EE.log saw won on a node adds one completion to it (`node|<tag>`: the copy's count plus the wins, worked out; a node the copy never had, an estimate), and a won Steel Path mission marks the node's Steel Path (`tier|<tag>`). A bounty's standing total (the last standing line of the job) goes to the syndicate of the open world it was played in (the job id's hub: Solaris United, Ostron, Entrati, Cavia, The Holdfasts, The Hex), only for a syndicate the copy already has, as an estimate (the daily cap and rank limits are not known from the log). Activity standing (`standingXp`) is never used. Mission events keep each bounty's hub from 2026-12-19; earlier ones give no standing.
+
+**DE's lists** (2026-12-19, `Save-PantheonProfileLists` in `helper/Pantheon.Profile.psm1`): the profile's lists per weapon, enemy, ability and scan are kept in `<data>\accounts\<key>\profile-lists.json` (each entry its game path and its numbers only; an entry with no readable path is counted in `aside`; at most 5,000 a list), its last copy as `.prev`, and one copy a day in `profile-lists.jsonl` (the day's later read replacing its earlier one, the newest 120 days kept). Mission high scores, races and PvP items stay only in the raw pull.
+
+**The account's timeline** (2026-12-19, data convergence step 5, `helper/Pantheon.Timeline.psm1`, served at `/api/account/timeline?key=&before=&limit=&kinds=`, shown in Janus's Timeline tab): every event of the account's log in plain words, newest first: inventory copies, DE's readings, its lifetime numbers (as the change since the day before), the DE checks, missions (won, failed, left; Steel Path, bounty standing, affinity, time), trades, purchases, Descendia floors, the Helminth's feedings and infusions, boosters and invigorations. Each entry is `{ at, kind, source, summary, refs }`: `at` is when it happened (the event's `sourceTime`, else when it was seen); a thing it names is a game path in `refs` (node, item, frame, booster), which the page names, never in `summary`. Paged by `before` (the `next` of the page before; 0 at the end), 50 an ask (1-200). Made once for each state of the log and kept in memory.
+
+**You** (2026-12-19, data convergence step 6, `app/js/engine/you.js`, drawn at the top of Muninn's overview by `app/js/muninn-you.js`): one summary of the player from the sources above: who (DE's display name, platforms and clan from `source-de-profile.json`; Mastery Rank from the account record, else the copy, else DE), what is owned and mastered (the account), what is left to master by kind (Lugh's count over the game data), DE's lifetime numbers (the newest line of `profile-stats.jsonl`), how they play (the most used Warframes and weapons by DE's equip time, the enemies most killed and the abilities most used, from `profile-lists.json`, which `/api/account/file` now serves), the last twelve weeks (missions, kills and hours as the change between DE's daily copies), and a line with each source's age. A part whose source is missing says so; it never shows 0, and a thing with no name is counted, never shown as its game path. The share file's readable text has the same lines as its You part when the arsenal is shared (`PantheonYou.lines`).
+
+**One mastery rule, run in two places** (0.1.89): the helper's mastered count (`helper/Pantheon.Mastery.psm1`, used by the merge for the inventory and DE's profile alike) no longer keeps a copy of Lugh's rule. It runs `app/js/engine/progress.js` itself (`PantheonProgress.masteryRule` over `PantheonGameData.buildCatalogue` of the build's raw `Export*.json`) in Windows' own JavaScript engine, once per game build and engine code, and keeps the table in `<data>\gamedata\<build>\mastery-rule.json` (with a `.prev`). So modular gear counts as on the page: a Zaw by its strike, a Kitgun by its chamber, an Amp by its prism, a MOA or Hound by its model, a K-Drive by its deck, and the Plexus. A thing the game data does not list is judged by the engine's rule for an id with no row. A table the engine cannot make is told on the helper's console (`Get-PantheonMasteryNotes`) and the count falls back to that rule. The background watch loads `progress.js` too, so the arsenal's ranks there come from `PantheonProgress.rankOf` (account.js no longer works them out itself), and the arsenal's groups take their kinds from `PantheonKinds` (`engine/kinds.js`).
+
 ## 8. The game's log
 
 - Read only when the player turns it on. Gives missions, what they rewarded and which gear was used; no inventory. See `docs/planning/18-play-analytics.md`.
@@ -141,6 +166,51 @@ The game's public world state lacks several things the game shows. browse.wf (op
 - **Arbitration tiers** (`ARBITRATION_TIERS` in `app/js/engine/world-tabs.js`): 41 nodes rated S to D by the Arbitration Goons (arbi.guide), as browse.wf's repository publishes them (`supplemental-data/arbyTiers.js`, read 2026-11-27); anything else is F. A list shipped with Pantheon: no request.
 - **Next invigorations, opt-in** (`helper/Pantheon.Invigorations.psm1`, `/api/invigorations`): browse.wf's server predicts next week's Helminth offers from the player's in-game name and the three Warframes offered before. Off until the player switches it on in Muninn; every prediction is kept beside what the game then offered.
 - **Live extras, opt-in** (`helper/Pantheon.Oracle.psm1`, `/api/oracle`): `https://oracle.browse.wf/invasions` (the two missions each side of an invasion asks for) and `/bounty-cycle` (the Zariman, Cavia and Hex bounties). The service states no terms, so nothing is asked until the player switches "live extras" on under the header's Invasions or Syndicate list; then at most every ten minutes, with nothing about the player sent.
+
+## Standard forms (normalise plan, 2026-12-19)
+
+Every source is read by an adapter, which turns it into one of the standard forms below. After that, nothing
+re-spells it. Each form has one home file, shared by the page and the helper.
+
+| Form | Home | Page | Helper |
+|---|---|---|---|
+| Polarities, Focus schools, rarities, mission types, factions, syndicates, currencies, Valence elements, shard colours | `app/data/vocab.json` | `PantheonVocab` (`engine/vocab.js`, a copy kept in step by `tools/data/Write-Vocab.ps1`) | `Pantheon.Vocab.psm1` |
+| Damage types (slots, physical, primary, combined, the combining rules) | `app/data/vocab.json` (`damage`) | `PantheonDamage` (`engine/damage.js`) | `Get-PantheonDamageTypes` |
+| A saved build (frame, weapon, companion, vehicle) and its limits | `app/data/build-schema.json` | `PantheonBuildSchema.clean` (`engine/build-schema.js`) | `Get-PantheonBuildSchema`, `Pantheon.Builds.psm1` |
+| Days, weeks and the game's resets (local day, UTC day, Monday 00:00 UTC) | `engine/time.js` | `PantheonTime` | `Pantheon.Time.psm1` |
+| How numbers, shares, lengths of time, dates and plurals are written, in one locale (setting `locale`) | `app/js/engine/format.js` | `PantheonFormat` | (the helper writes no numbers for people) |
+| The version of each file the player keeps, and the migrations between versions | `helper/Pantheon.Migrate.psm1` | n/a | `<data>\migrations.json`; backups in `<data>\backups\migrations\<id>` |
+
+A term the game spells several ways ("Ostrons" or "Ostron", `ACC_RED` or "Crimson", `DistillPoints` or
+Vosfor) is folded to its code with `PantheonVocab.code(kind, text)` or `ConvertTo-PantheonVocabCode`. The
+same made-up spellings are run through both sides: the fixtures are in `tests/fixtures/vocab`, `tests/fixtures/time`
+and `tests/fixtures/builds`. `tools/data/Test-Guards.ps1` fails the suite when a file gains a hand-written copy of
+one of these forms.
+
+Relic eras (`relicEra`) and refinements (`relicRefinement`) are vocabulary kinds as well, read by the page's
+mission text and the helper's live log.
+
+**The catalogue** (every game id with its name and kind) is built only by `PantheonGameData.buildCatalogue`
+(`engine/gamedata.js`). For each id, the sources are merged in this order:
+
+1. DE's export, which is the base.
+2. The wiki tables, which fill gaps only and never override.
+3. The `catalogue` part of `app/data/wiki/corrections.json`, which wins over both.
+4. The aliases (`app/data/aliases.json`), which add lookup names and never change the name shown.
+
+The helper runs that engine once for each game version (`helper/Pantheon.Catalogue.psm1`, through
+`Invoke-PantheonEngine`) and keeps the result in `<data>\gamedata\<build>\catalogue.json`:
+
+- It is written atomically, with a version, its build and a `.prev`.
+- Its rows are `{ id, name, kind, source, wikiAt }`, sorted by id. `source` says where the name came from: `export`,
+  `labels` (Pantheon's curated names), `alias` (the alias list), `wiki`, `correction`, or `readable` (made from the id).
+- It also records the wiki tables read more than 30 days ago, and the engine's report: rows skipped (with the first
+  reasons), rows hidden by a correction, corrections for unknown ids, names that differ from the wiki's, and wiki rows
+  it could not place.
+- Fixes to the catalogue are the `catalogue` part of `app/data/wiki/corrections.json`: by DE id, `{ name, kind, hide,
+  why, at }`. They win over the export and the wiki. An id the export lacks is added only with a kind and a name.
+
+`GET /api/catalogue` serves it. With no cache, or one of another version, readers fall back to the page's own build.
 
 ## What each module leans on
 
@@ -175,6 +245,19 @@ What players pay each other is in no data from DE. warframe.market publishes the
 - **The price kept**: over the last seven days with trades, the day's middle price weighted by how many sold, with the lowest and highest price and the number sold. A mod's or arcane's figures come once a rank: only rank 0 rows are read.
 - **Limits**: asked only when the player presses "Get prices", with the setting on (`marketPrices`); one item a request, 0.4 seconds apart; an answer kept six hours in `<data>\market\`, "no such item" a day; ten minutes of silence after a failure; an answer over 1 MB or of another shape is refused; every request is in `logs\requests.jsonl`.
 - **Tests** never reach the site: `PANTHEON_MARKET` points at a folder of made-up answers, or is `off`.
+- **Standard form** (normalise, 2026-12-19). An item is placed on DE's game id through one slug-to-id table, made from
+  the kept catalogue:
+  - A set is a variant of the item it makes.
+  - A relic is placed on its Intact id.
+  - A name no item has, or two items share, is kept aside with the reason (`unmatched`), never guessed.
+
+  Each answer's `form` holds:
+  - prices in platinum for each mod or arcane rank (0-based), with the window in the field name (`median7d`,
+    `volume7d`; `1d` for WFCD's daily list);
+  - the source and the read time in ms.
+
+  The kept files have a version and a `.prev`. Order types, platforms and player states are the vocabulary's
+  `marketOrder`, `marketPlatform` and `marketStatus`. The made-up answers are in `tests/fixtures/market`.
 - **Its terms** (warframe.market/tos, section 11 "API", read 2026-12-18 in a browser; the page refuses plain programs): requests no faster than 3 a second for listings (Pantheon: 0.4 s apart, so 2.5 a second at most, one item at a time); API data may be used for personal use, or else only to provide features the site does not have; site staff should be contacted before an application using the API is made public; applications may be blocked at the developers' discretion. Pantheon sends no copy/paste trade message, so that rule does not apply. **Before Pantheon is shared publicly, the maintainer should contact warframe.market's staff** (their Discord, named in the terms).
 
 ## Considered and not used

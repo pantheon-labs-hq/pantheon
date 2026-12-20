@@ -19,7 +19,7 @@ let huginnEvidenceCache = null;   // { stamp, ev }
 const huginnPostCache = new Map();  // full posts by id (patch notes do not change once kept, unless edited)
 async function huginnEvidence() {
   try {
-    const d = huginnData && huginnData.posts ? huginnData : await api('/api/news');
+    const d = await huginnNews();
     const heads = (d.posts || []).filter(p => PantheonNews.isPatchNotes(p) && (p.kind === 'update' || p.kind === 'hotfix'));
     const stamp = heads.map(p => p.id + ':' + (p.editedAt || '')).join(',');
     if (huginnEvidenceCache && huginnEvidenceCache.stamp === stamp) return huginnEvidenceCache.ev;
@@ -84,7 +84,7 @@ async function huginnCheckRelease(r) {
 // reading has kept no patch notes.
 async function huginnNewestChanges(alm) {
   try {
-    const d = huginnData && huginnData.posts ? huginnData : await api('/api/news');
+    const d = await huginnNews();
     const rel = PantheonNews.releases(d.posts || [])[0];
     if (!rel) return null;
     const posts = [];
@@ -146,7 +146,7 @@ function renderHuginnChanges(r) {
     // (Redesign, s57) The item's picture, and its buffs and nerfs as coloured pills.
     parts.push(el('div', { class: 'card' }, el('h3', { class: 'hg-head' }, k && typeof itemPicture === 'function' ? itemPicture(k, 's', '') : null, head,
       buffs ? el('span', { class: 'th-pill th-fine' }, '▲ ' + buffs + ' buff' + (buffs > 1 ? 's' : '')) : null, nerfs ? el('span', { class: 'th-pill th-bad' }, '▼ ' + nerfs + ' nerf' + (nerfs > 1 ? 's' : '')) : null,
-      !buffs && !nerfs ? el('span', { class: 'dim' }, ' · ' + list.length + (list.length === 1 ? ' change' : ' changes')) : null),
+      !buffs && !nerfs ? el('span', { class: 'dim' }, ' · ' + list.length + PantheonFormat.word(list.length, ' change', ' changes')) : null),
       el('ul', {}, ...list.slice(0, 60).map(c => huginnChangeLine(c, false)))));
   }
   if (keys.length > 150) parts.push(el('p', { class: 'dim' }, '…and ' + (keys.length - 150) + ' more items.'));
@@ -188,7 +188,7 @@ function huginnDropBox() {
     try { if (!dataStatus) dataStatus = gameDataStatus(await api('/api/gamedata')); await loadCatalogue(); } catch (e) { /* below */ }
     const diff = await loadDropDiff();
     if (!diff) { box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', 'aria-description': 'An older copy is kept after the next game update, or when the daily check finds DE changed the drop tables.' }, 'No older drop tables to compare with yet.')); return; }
-    box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', title: dropDiffSource(diff) }, diff.changes.length ? diff.changes.length + (diff.changes.length === 1 ? ' drop chance changed' : ' drop chances changed') + ' (Mímir lists them all).' : 'No drop chances changed.'),
+    box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim', title: dropDiffSource(diff) }, diff.changes.length ? diff.changes.length + PantheonFormat.word(diff.changes.length, ' drop chance changed', ' drop chances changed') + ' (Mímir lists them all).' : 'No drop chances changed.'),
       ...(diff.changes.length ? renderDropMine(diff, dropInterest(), 20) : []));
   })().catch(() => box.replaceChildren(el('h3', {}, 'Drop tables'), el('p', { class: 'dim' }, 'Couldn\'t compare the drop tables.')));
   return box;
@@ -218,7 +218,7 @@ function renderHuginnForYou(r) {
 // can say what the notes changed on it. huginnReads() -> [{ release, read }] or null (no notes kept, or no game data).
 let huginnReadsCache = null;   // { stamp, reads } or { stamp, pending: Promise }
 async function huginnReads() {
-  const d = huginnData && huginnData.posts ? huginnData : await api('/api/news');
+  const d = await huginnNews();
   const rels = PantheonNews.releases(d.posts || []);
   const stamp = rels.map(r => r.posts.map(p => p.id + ':' + (p.editedAt || '')).join(',')).join(';') + '|' + (typeof catalogueBuild !== 'undefined' ? catalogueBuild : '');
   if (huginnReadsCache && huginnReadsCache.stamp === stamp) return huginnReadsCache.reads || huginnReadsCache.pending;
@@ -250,7 +250,7 @@ function huginnItemHistory(row) {
     if (!reads) { box.replaceChildren(el('h3', {}, 'In the patch notes'), el('p', { class: 'dim' }, 'No patch notes yet. Huginn collects them while news reading is on (game data is needed too).')); return; }
     const hist = PantheonNews.itemHistory(reads, row.id);
     const out = [el('h3', {}, 'In the patch notes')];
-    if (!hist.length) out.push(el('p', { class: 'dim' }, 'Not mentioned in the last ' + reads.length + (reads.length === 1 ? ' update.' : ' updates.')));
+    if (!hist.length) out.push(el('p', { class: 'dim' }, 'Not mentioned in the last ' + reads.length + PantheonFormat.word(reads.length, ' update.', ' updates.')));
     for (const h of hist) {
       const card = el('div', { class: 'card' }, el('p', {}, el('strong', {}, 'Update ' + h.key + ': ' + h.name), el('span', { class: 'dim' }, ' · ' + formatLocal(h.at) + (h.also.length ? ' · ' + h.also.join(', ') : ''))));
       if (h.changes.length) card.append(el('ul', {}, ...h.changes.map(c => huginnChangeLine(c, false))));
@@ -297,7 +297,7 @@ function renderHuginnRelease(r) {
     const shown = r.read.items.filter(it => words.every(w => (it.name + ' ' + it.also.join(' ')).toLowerCase().includes(w)));
     for (const it of shown.slice(0, 150)) {
       const head = el('h3', {}, el('a', { href: '#', onclick: e => { e.preventDefault(); r.open = r.open === it.id ? null : it.id; huginnRedraw(); } }, it.name),
-        el('span', { class: 'dim' }, ' · ' + it.category + (it.also.length ? ' · ' + it.also.join(', ') : '') + ' · ' + it.count + (it.count === 1 ? ' line' : ' lines')));
+        el('span', { class: 'dim' }, ' · ' + it.category + (it.also.length ? ' · ' + it.also.join(', ') : '') + ' · ' + it.count + PantheonFormat.word(it.count, ' line', ' lines')));
       const box = el('div', { class: 'card' }, head);
       if (r.open === it.id && it.row && typeof renderItemDetail === 'function') box.append(renderItemDetail(it.row));
       const checked = r.check && r.check.state === 'done' ? r.check.result.changes.filter(c => c.id === it.id) : it.changes || [];
@@ -325,9 +325,21 @@ function renderHuginnRelease(r) {
   return parts;
 }
 
-async function loadHuginn() {
+// (2026-12-19, robustness walk) When a read of the news last failed: the news is asked for again only 15 s later
+// (HUGINN_RETRY_MS), by this page, Hermes or the release reads alike, so a helper that cannot answer is not asked at
+// every drawing. "Try again" asks at once.
+const HUGINN_RETRY_MS = 15000;
+let huginnFailedAt = 0;
+// The news list: the one read already, else a read now (refused within 15 s of a failed one).
+async function huginnNews() {
+  if (huginnData && huginnData.posts) return huginnData;
+  if (huginnFailedAt && Date.now() - huginnFailedAt < HUGINN_RETRY_MS) throw new Error('The news could not be read a moment ago.');
+  try { const d = await api('/api/news'); huginnFailedAt = 0; return d; } catch (e) { huginnFailedAt = Date.now(); throw e; }
+}
+async function loadHuginn(force) {
+  if (!force && huginnFailedAt && Date.now() - huginnFailedAt < HUGINN_RETRY_MS) return;
   huginnData = false;
-  try { huginnData = await api('/api/news'); huginnProblem = ''; } catch (e) { huginnData = false; huginnProblem = 'Couldn\'t read the news. Try again in a moment.'; }
+  try { huginnData = await api('/api/news'); huginnProblem = ''; huginnFailedAt = 0; } catch (e) { huginnData = false; huginnFailedAt = Date.now(); huginnProblem = 'Couldn\'t read the news.'; }
   // While a run is going, look again every 2 s.
   clearTimeout(huginnPoll);
   if (huginnData && huginnData.job && huginnData.job.running) huginnPoll = setTimeout(() => loadHuginn().then(huginnRedraw), 2000);
@@ -336,7 +348,7 @@ async function loadHuginn() {
 async function huginnCheckNow() {
   let problem = '';
   try { await postJson('/api/news/check', {}); } catch (e) { problem = 'Couldn\'t start a check. Is news reading switched on under Settings?'; }
-  await loadHuginn(); if (problem) huginnProblem = problem;   // (loadHuginn clears the line when the news reads fine)
+  await loadHuginn(true); if (problem) huginnProblem = problem;   // (loadHuginn clears the line when the news reads fine)
   huginnRedraw();
 }
 function huginnRedraw() {
@@ -377,7 +389,7 @@ async function huginnOpen(id, tab) {
 async function huginnChoose(id, relevant) {
   let problem = '';
   try { await postJson('/api/news/relevance', { id, relevant }); } catch (e) { problem = 'Couldn\'t save that. Try again.'; }
-  await loadHuginn(); if (problem) huginnProblem = problem;
+  await loadHuginn(true); if (problem) huginnProblem = problem;
   huginnRedraw();
 }
 function huginnLink(href, text) {
@@ -481,7 +493,7 @@ function renderHuginnPost(p) {
   parts.push(el('p', { class: 'dim' }, N.label(p)));
   const ann = (p.announced || []).filter(a => a && a.at);
   if (ann.length) {
-    parts.push(el('p', {}, el('strong', {}, 'Dates in this post: '), ann.map(a => '"' + a.text + '" = ' + (a.hasTime ? formatLocal(a.at) : new Date(a.at).toLocaleDateString(undefined, { timeZone: 'UTC' }))).join(' · ')));
+    parts.push(el('p', {}, el('strong', {}, 'Dates in this post: '), ann.map(a => '"' + a.text + '" = ' + (a.hasTime ? formatLocal(a.at) : new Date(a.at).toLocaleDateString(PantheonFormat.locale(), { timeZone: 'UTC' }))).join(' · ')));
   }
   const tabs = N.copyTabs(p);
   if (tabs.length >= 2) {
@@ -556,7 +568,7 @@ function renderHuginnSettings(d) {
   const save = async (k, v) => {
     let problem = '';
     try { await postJson('/api/settings', { [k]: v }); } catch (e) { problem = 'That number is outside what\'s allowed. Try another.'; }
-    await loadHuginn(); if (problem) huginnProblem = problem;
+    await loadHuginn(true); if (problem) huginnProblem = problem;
     huginnRedraw();
   };
   const on = el('input', { type: 'checkbox' }); on.checked = !!o.enabled;
@@ -593,7 +605,8 @@ function renderHuginnSettings(d) {
 function renderHuginn() {
   const parts = [el('h1', {}, 'Huginn'), el('p', { class: 'lead' }, 'Warframe news and patch notes, and what each update changes for you.')];
   if (huginnData === null) { loadHuginn().then(huginnRedraw); parts.push(el('p', { class: 'dim' }, 'Reading the news…')); return parts; }
-  if (huginnProblem) parts.push(el('p', {}, el('strong', {}, huginnProblem)));
+  if (huginnProblem) parts.push(el('p', {}, el('strong', {}, huginnProblem), ' ',
+    el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => loadHuginn(true).then(huginnRedraw) }, 'Try again')));
   if (!huginnData) { parts.push(el('p', { class: 'dim' }, 'Nothing to show yet.')); return parts; }
   if (huginnPost) return parts.concat(renderHuginnPost(huginnPost));
   if (huginnRelease) return parts.concat(renderHuginnRelease(huginnRelease));
@@ -612,8 +625,8 @@ function renderHuginn() {
         el('div', { class: 'hero-num' }, el('b', {}, r.key), el('span', {}, i === 0 ? 'newest' : '')),
         el('div', { class: 'hg-rel-name' }, r.name),
         el('div', { class: 'world-chips' }, el('span', { class: 'world-task' + (r.update ? ' lugh-started' : '') }, r.update ? 'update' : 'no update post'),
-          r.hotfixes.length ? el('span', { class: 'world-task' }, r.hotfixes.length + ' hotfix' + (r.hotfixes.length === 1 ? '' : 'es')) : null),
-        el('div', { class: 'figure-note' }, new Date(r.from).toLocaleDateString() + (new Date(r.to).toDateString() !== new Date(r.from).toDateString() ? ' – ' + new Date(r.to).toLocaleDateString() : ''))))));
+          r.hotfixes.length ? el('span', { class: 'world-task' }, r.hotfixes.length + ' hotfix' + PantheonFormat.word(r.hotfixes.length, '', 'es')) : null),
+        el('div', { class: 'figure-note' }, new Date(r.from).toLocaleDateString(PantheonFormat.locale()) + (new Date(r.to).toDateString() !== new Date(r.from).toDateString() ? ' – ' + new Date(r.to).toLocaleDateString(PantheonFormat.locale()) : ''))))));
     }
     parts.push(sec);
     parts.push(renderHuginnStatus(d));

@@ -1,0 +1,51 @@
+Third-party files for the Look panel's picture button (cosmetic looks, step 5: cutting a Warframe out of a picture
+of the game window, on this PC only). Added 2026-12-19 with the owner's go-ahead ("Approve as written", then "Yes,
+download both files for the picture button"). Both are unchanged; nothing from either package was run.
+
+onnxruntime.dll
+  ONNX Runtime 1.32.0, Copyright (c) Microsoft Corporation. MIT License (LICENSE-onnxruntime.txt); the notices for
+  the code it includes are in ThirdPartyNotices-onnxruntime.txt.
+  Source: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0
+    (https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg,
+    184,391,411 bytes, matching nuget.org's published SHA-512
+    fj2P9s5o2s5MvwwdDiCF4frwXUJed1gLh1wb0igCUnonbrvfoHMmAFtaj9atgYbBflcQtE3FQ6zGv/s75FQEsQ==)
+  From inside the package: runtimes/win-x64/native/onnxruntime.dll (64-bit Windows, CPU), 20,602,168 bytes.
+  Signed by Microsoft Corporation (Get-AuthenticodeSignature: Valid).
+  SHA-256: 348c3d29d6995eee37e3451825eaddb7ea7400be3afda6ca2286b12bc775f042
+  LICENSE-onnxruntime.txt          SHA-256: c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674
+  ThirdPartyNotices-onnxruntime.txt SHA-256: bf8073fd6a112ac2a656bb60799652127e881689e51d37ad20df446cd5188b2d
+  TELEMETRY (read from ONNX Runtime's source at tag v1.32.0, commit fab30a46, and this DLL's own bytes):
+  - This DLL makes no network connection of its own. It has no 1DS uploader compiled in (none of its strings),
+    and it neither imports nor names winhttp, wininet, ws2_32 or urlmon.
+  - It logs through Windows ETW TraceLogging, as the provider "Microsoft.ML.ONNXRuntime" in the Microsoft
+    telemetry group (onnxruntime/core/platform/windows/telemetry.cc). Windows itself may collect and upload
+    those events, depending on the PC's Windows diagnostic-data setting.
+  - ORT_DISABLE_TELEMETRY is not read on Windows: only the 1DS uploader reads it, and this build has none.
+  - The C API's DisableTelemetryEvents clears the provider's "enabled" flag, so ORT stops writing events.
+    But the ETW enable callback sets that flag again whenever a trace session turns the provider on or off.
+  - Pantheon's code must call DisableTelemetryEvents right after creating its OrtEnv, before any session.
+    A check must prove it was called and that no TCP connection is made during a cut-out. Until that code
+    exists, nothing loads this file.
+  - ORT_RUNNING_UNIT_TESTS=1, set before the first OrtEnv, stops the "Microsoft.ML.ONNXRuntime" provider
+    being registered at all, so no event can be written and no trace session can turn it back on
+    (core/platform/windows/telemetry.cc:274, read through IsRunningUnitTests in telemetry_environment.h:271).
+    Every read of the variable outside ORT's tests is in those two files plus 1DS, which this build lacks.
+    It changes nothing else: no threading, allocators, logging level or test-only checks. All it removes is
+    the ETW session rundown that a trace session could ask through that provider. ORT's separate debug-log
+    provider ("ONNXRuntimeTraceLoggingProvider", not in the telemetry group) is untouched; it writes only when
+    a local trace session asks.
+  - Pantheon's loading code sets ORT_RUNNING_UNIT_TESTS=1 just before CreateEnv and calls DisableTelemetryEvents
+    right after (the lead's ruling, 2026-12-19). Both findings hold for ONNX Runtime 1.32.0 only: a new version
+    must be read again before its DLL replaces this one (a suite check pins this file's SHA-256).
+
+u2netp.onnx
+  U^2-Net, the small model (u2netp), by Xuebin Qin et al. Apache License 2.0 (LICENSE-u2net.txt, from
+  https://github.com/xuebinqin/U-2-Net, commit ac7e1c817ecab7c7dff5ce6b1abba61cd213ff29).
+  The ONNX export as rembg (MIT) publishes it: https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+    (4,574,861 bytes, matching the MD5 rembg's own code checks it by, 8e83ca70e441ab06c318d82300c84806;
+    rembg/sessions/u2netp.py).
+  SHA-256: 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
+  LICENSE-u2net.txt SHA-256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+
+Neither file is in a release yet (tools/Pantheon.Release.psm1 ships nothing from this folder): they ship with the
+code that uses them.

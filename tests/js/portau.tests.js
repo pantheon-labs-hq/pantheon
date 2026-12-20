@@ -165,4 +165,18 @@
     return set.play.capture && set.style.kind === 'setup' && def.play.capture && def.style.kind === 'defensive';
   });
 
+  // (2026-12-20, the coach review) With no card to place, no list of paid trades before the free 'Trade all & end turn'
+  // (it advised three trades and then trading all). One trade at most, with the chance of a card to play.
+  T('portau: no card to place: at most one paid trade, with its chance, else trade all & end turn; none at 0 points or with the lead safe', () => {
+    const b = board({ 2: 'card', 5: 'card', 9: 'card', J: 'card' });
+    const one = P.advise({ board: b, mine: ['J', '2', '5', '9'], theirs: ['4', '7', 'Q', 'A'], myTurn: true, score: 6, theirScore: 4 });
+    const broke = P.advise({ board: b, mine: ['J', '2', '5', '9'], theirs: ['4', '7', 'Q', 'A'], myTurn: true, score: 0, theirScore: 4 });
+    const full = board({ A: 'card', 2: 'card', 3: 'card', 4: 'card', 5: 'card', 6: 'card', 7: 'card', 8: 'card', 10: 'card', J: 'card', Q: 'card', K: 'card' });
+    const won = P.advise({ board: full, mine: ['J', '10', '2', 'A'], theirs: ['4', '7', 'Q', 'A'], myTurn: true, score: 30, theirScore: 4 });
+    return one.play === null && one.trades.length === 1 && one.lines.length === 1 && /Trade J \(-1 point\) for a \d+% chance/.test(one.lines[0]) && !/Trade first/.test(one.lines.join(' '))
+      && broke.trades.length === 0 && broke.lines.join(' ') === 'No card can be placed: trade all & end turn.' && broke.notes.length === 0
+      && won.trades.length === 0 && won.lines.join(' ') === 'No card can be placed: trade all & end turn.'
+      && Math.abs(P.playChance(b, ['J', '2', '5', '9'], ['4', '7', 'Q', 'A']) - 0.82) < 0.01;
+  });
+
 })(window.PantheonTest);

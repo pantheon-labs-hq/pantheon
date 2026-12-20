@@ -420,12 +420,12 @@
   function dropChangeText(c) {
     const pct = x => (x == null ? '?' : (Math.round(x * 100) / 100) + '%');
     const where = (SECTION_LABEL[c.section] || c.section) + ': ' + c.title + (c.rotation ? ', rotation ' + c.rotation : '') + (c.stage ? ', ' + c.stage : '');
-    const amount = c.amount > 1 ? c.amount.toLocaleString('en-US') + ' × ' : '';
+    const amount = c.amount > 1 ? c.amount.toLocaleString(PantheonFormat.locale()) + ' × ' : '';
     if (c.kind === 'added') return where + ': new, ' + amount + pct(c.to);
     if (c.kind === 'removed') return where + ': removed (was ' + amount + pct(c.from) + ')';
     const parts = [];
     if (c.from !== c.to) parts.push(pct(c.from) + ' → ' + pct(c.to));
-    if (c.amountFrom != null && c.amountFrom !== c.amount) parts.push('amount ' + c.amountFrom.toLocaleString('en-US') + ' → ' + c.amount.toLocaleString('en-US'));
+    if (c.amountFrom != null && c.amountFrom !== c.amount) parts.push('amount ' + c.amountFrom.toLocaleString(PantheonFormat.locale()) + ' → ' + c.amount.toLocaleString(PantheonFormat.locale()));
     if (c.tableFrom !== c.tableTo) parts.push('table chance ' + pct(c.tableFrom) + ' → ' + pct(c.tableTo));
     return where + ': ' + parts.join(', ');
   }

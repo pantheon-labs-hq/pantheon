@@ -134,7 +134,7 @@ function updateWork(o) {
 }
 
 const updateJoin = (list, most) => list.slice(0, most).join(', ') + (list.length > most ? ' and ' + (list.length - most) + ' more' : '');
-const updateNumber = v => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en') : (Math.round(v * 100) / 100).toLocaleString('en'));
+const updateNumber = v => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString(PantheonFormat.locale()) : (Math.round(v * 100) / 100).toLocaleString(PantheonFormat.locale()));
 
 // (s57) The account's things nothing names, with guesses (PantheonNamer); [] without an account or a catalogue.
 function updateUnnamed() {
@@ -154,20 +154,20 @@ function updateDraw(r, versions) {
   // New kinds of thing.
   if (kinds.length) {
     out.push(el('h4', {}, haveBefore ? 'New kinds of thing' : 'Kinds of thing Pantheon has no name for'),
-      el('ul', { 'data-update-kinds': String(kinds.length) }, ...kinds.map(k => el('li', {}, el('b', {}, (haveBefore ? 'New ' : 'A ') + k.what + ': ' + k.value), ' (' + k.count + (k.count === 1 ? ' entry' : ' entries') + ', such as ' + updateJoin(k.examples, 3) + '). ', el('span', { class: 'dim' }, k.effect)))));
+      el('ul', { 'data-update-kinds': String(kinds.length) }, ...kinds.map(k => el('li', {}, el('b', {}, (haveBefore ? 'New ' : 'A ') + k.what + ': ' + k.value), ' (' + k.count + PantheonFormat.word(k.count, ' entry', ' entries') + ', such as ' + updateJoin(k.examples, 3) + '). ', el('span', { class: 'dim' }, k.effect)))));
   }
   // Damage Pantheon has no name for.
   if (dmg.slots.length || dmg.tags.length) {
     out.push(el('h4', {}, 'A new damage type'));
-    if (dmg.slots.length) out.push(el('p', { 'data-update-damage': String(dmg.slots.length) }, dmg.slots.length + (dmg.slots.length === 1 ? ' weapon deals' : ' weapons deal') + ' a kind of damage that is newer than this version of Pantheon: ' + updateJoin(dmg.slots.map(s => s.name), 12) + '. It is counted in the hit, but not its weaknesses or its status effect.'));
-    if (dmg.tags.length) out.push(el('ul', {}, ...dmg.tags.map(t => el('li', {}, 'Mod text names a damage type Pantheon does not know (' + t.tag + '): ' + t.count + (t.count === 1 ? ' mod or arcane' : ' mods and arcanes') + ', such as ' + updateJoin(t.examples, 4) + '. Those lines are left out of the numbers.'))));
+    if (dmg.slots.length) out.push(el('p', { 'data-update-damage': String(dmg.slots.length) }, dmg.slots.length + PantheonFormat.word(dmg.slots.length, ' weapon deals', ' weapons deal') + ' a kind of damage that is newer than this version of Pantheon: ' + updateJoin(dmg.slots.map(s => s.name), 12) + '. It is counted in the hit, but not its weaknesses or its status effect.'));
+    if (dmg.tags.length) out.push(el('ul', {}, ...dmg.tags.map(t => el('li', {}, 'Mod text names a damage type Pantheon does not know (' + t.tag + '): ' + t.count + PantheonFormat.word(t.count, ' mod or arcane', ' mods and arcanes') + ', such as ' + updateJoin(t.examples, 4) + '. Those lines are left out of the numbers.'))));
   }
   // What the update added, and how well Pantheon reads it.
   if (handled) {
     const readLine = (row, what) => {
       if (!row || !row.total) return null;
       const v = k => (row.read && row.read[k]) || 0;
-      const bits = [row.total + ' new ' + what + (row.total === 1 ? '' : 's') + '.'];
+      const bits = [row.total + ' new ' + what + PantheonFormat.s(row.total) + '.'];
       if (row.read) bits.push('Read in full: ' + (v('counted') + v('set') + v('handling')) + '. Partly: ' + v('partly') + '. Not counted: ' + v('not counted') + '.');
       if (row.otherKinds) bits.push(row.otherKinds + ' for Warframes, companions and other gear: not checked here.');
       if (row.conditions) bits.push('With a condition Pantheon does not understand: ' + row.conditions.notUnderstood.length + '.');
@@ -200,7 +200,7 @@ function updateDraw(r, versions) {
   if (game && game.length) {
     const KIND = { text: 'description changed', renamed: 'renamed', added: 'added', removed: 'taken out', passive: 'passive changed' };
     out.push(el('h4', {}, 'Abilities the update changed'),
-      el('p', { 'data-update-stale': String(stale.length) }, stale.length ? stale.length + (stale.length === 1 ? ' of them has' : ' of them have') + ' maths Pantheon wrote by hand from the old wording. Those are marked, and their pages say so until they are gone over.' : 'None of them has maths Pantheon wrote by hand.'),
+      el('p', { 'data-update-stale': String(stale.length) }, stale.length ? stale.length + PantheonFormat.word(stale.length, ' of them has', ' of them have') + ' maths Pantheon wrote by hand from the old wording. Those are marked, and their pages say so until they are gone over.' : 'None of them has maths Pantheon wrote by hand.'),
       el('details', { class: 'diff', open: stale.length ? '' : null }, el('summary', {}, 'The changes (' + game.length + ')'), el('ul', {}, ...game.slice(0, 200).map(c => {
         const s = stale.find(x => x.kind === c.kind && x.ability === c.ability && (c.kind !== 'passive' || x.frame === c.frame));
         const li = el('li', {}, s ? el('b', {}, '⚠ ') : '', c.frame + (c.ability ? ': ' + c.ability : '') + ' — ' + KIND[c.kind] + (c.kind === 'renamed' ? ' from ' + c.from : ''));
@@ -212,7 +212,7 @@ function updateDraw(r, versions) {
   if (wikiList.length) {
     const marked = wikiList.filter(x => x.parts.length);
     out.push(el('h4', {}, 'Abilities the wiki changed'),
-      el('p', {}, wikiList.length + (wikiList.length === 1 ? ' ability has' : ' abilities have') + ' other numbers on the wiki than when Pantheon\'s tables were last gone over. ' + (marked.length ? marked.length + ' of them ' + (marked.length === 1 ? 'has' : 'have') + ' maths Pantheon wrote by hand: marked.' : 'None has maths Pantheon wrote by hand, so the numbers shown are the new ones.')),
+      el('p', {}, wikiList.length + PantheonFormat.word(wikiList.length, ' ability has', ' abilities have') + ' other numbers on the wiki than when Pantheon\'s tables were last gone over. ' + (marked.length ? marked.length + ' of them ' + PantheonFormat.word(marked.length, 'has', 'have') + ' maths Pantheon wrote by hand: marked.' : 'None has maths Pantheon wrote by hand, so the numbers shown are the new ones.')),
       el('details', { class: 'diff' }, el('summary', {}, 'The abilities (' + wikiList.length + ')'), el('ul', {}, ...wikiList.slice(0, 200).map(x => {
         const li = el('li', {}, x.parts.length ? el('b', {}, '⚠ ') : '', x.ability);
         if (x.parts.length) li.append(el('div', { class: 'dim' }, 'Written by hand: ' + x.parts.join('; ') + '.'));
@@ -225,9 +225,9 @@ function updateDraw(r, versions) {
   if (unnamed.length) {
     const sure = unnamed.filter(u => u.guess && u.guess.sure === 'likely').length;
     out.push(el('h4', {}, 'In your account, not named in the game\'s lists'),
-      el('p', { 'data-update-unnamed': String(unnamed.length) }, unnamed.length + (unnamed.length === 1 ? ' thing you hold has' : ' things you hold have') + ' no name in the game\'s item lists, often because they are new. Pantheon guesses from how DE names things it already knows' + (sure ? ' (' + sure + ' likely right, the rest rough)' : '') + '; a guess is shown as one wherever the name appears.'),
+      el('p', { 'data-update-unnamed': String(unnamed.length) }, unnamed.length + PantheonFormat.word(unnamed.length, ' thing you hold has', ' things you hold have') + ' no name in the game\'s item lists, often because they are new. Pantheon guesses from how DE names things it already knows' + (sure ? ' (' + sure + ' likely right, the rest rough)' : '') + '; a guess is shown as one wherever the name appears.'),
       el('details', { class: 'diff' }, el('summary', {}, 'The things (' + unnamed.length + ')'), el('ul', {}, ...unnamed.slice(0, 200).map(u => el('li', {},
-        el('b', {}, u.guess ? u.guess.name : u.id.split('/').pop()), ' ×' + u.count.toLocaleString('en'),
+        el('b', {}, u.guess ? u.guess.name : u.id.split('/').pop()), ' ×' + u.count.toLocaleString(PantheonFormat.locale()),
         el('span', { class: 'dim' }, ' — ' + (u.guess && u.guess.kind ? u.guess.kind : 'kind not known') + ', ' + (u.guess ? (u.guess.sure === 'likely' ? 'likely' : 'rough guess') : 'no guess') + (u.guess && u.guess.from.length ? ' (' + u.guess.from.slice(0, 3).join('; ') + ')' : '')),
         el('div', { class: 'dim' }, u.id))))));
   }
@@ -235,7 +235,7 @@ function updateDraw(r, versions) {
   if (moved) {
     const changed = moved.filter(m => m.state === 'moved'), gone = moved.filter(m => m.state === 'gone'), same = moved.filter(m => m.state === 'same').length;
     out.push(el('h4', {}, 'Your builds'),
-      el('p', { 'data-builds-moved': String(changed.length) }, moved.length + (moved.length === 1 ? ' build' : ' builds') + ' worked out with the old and the new game data: ' + changed.length + (changed.length === 1 ? ' gives' : ' give') + ' other numbers, ' + same + ' the same' + (gone.length ? ', ' + gone.length + (gone.length === 1 ? ' uses' : ' use') + ' something the game no longer has' : '') + '.'));
+      el('p', { 'data-builds-moved': String(changed.length) }, moved.length + PantheonFormat.word(moved.length, ' build', ' builds') + ' worked out with the old and the new game data: ' + changed.length + PantheonFormat.word(changed.length, ' gives', ' give') + ' other numbers, ' + same + ' the same' + (gone.length ? ', ' + gone.length + PantheonFormat.word(gone.length, ' uses', ' use') + ' something the game no longer has' : '') + '.'));
     if (gone.length) out.push(el('ul', {}, ...gone.slice(0, 50).map(m => el('li', {}, m.label + ' — no longer in the game data: ' + m.missing.join(', ')))));
     if (changed.length) out.push(el('ul', {}, ...changed.slice(0, 60).map(m => el('li', {}, el('b', {}, m.label), el('div', { class: 'dim' }, m.changes.slice(0, 5).map(c => c.label + ' ' + updateNumber(c.from) + ' → ' + updateNumber(c.to) + ' (' + U.changeText(c) + ')').join(' · '))))),
       changed.length > 60 ? el('p', { class: 'dim' }, '…and ' + (changed.length - 60) + ' more.') : '');

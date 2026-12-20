@@ -412,8 +412,9 @@
   }
 
   // The elements each combined status is made of (wiki Damage), for Primary Debilitate.
-  const COMBINED_OF = { Blast: ['Heat', 'Cold'], Corrosive: ['Electricity', 'Toxin'], Gas: ['Heat', 'Toxin'], Magnetic: ['Cold', 'Electricity'], Radiation: ['Heat', 'Electricity'], Viral: ['Cold', 'Toxin'] };
-  const RANDOM_TYPES = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral'];
+  // (normalise, 2026-12-19) Both from engine/damage.js, the one list.
+  const COMBINED_OF = PantheonDamage.COMBINED_FROM;
+  const RANDOM_TYPES = PantheonDamage.BASIC;
   const api = { simulate, dotTick, blastBurst, RULES, viralMult, magneticMult, corrosiveStrip, coldCrit, punctureCrit, STEP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonStatus = api;

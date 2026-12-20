@@ -132,6 +132,8 @@ function renderJanus() {
     { id: 'all', label: 'All time', draw: () => janusSpan('all') },
     { id: 'review', label: 'Year in review', draw: () => { yearMarkSeen(); return renderYearReview(); } },   // (plan 53) app/js/year-review-page.js
     { id: 'changed', label: 'Changes (Norns)', draw: () => n.changed() },
+    // (data convergence, step 5) everything that happened to the account, from its event log (app/js/janus-timeline.js)
+    { id: 'timeline', label: 'Timeline', draw: () => (typeof renderJanusTimeline === 'function' ? renderJanusTimeline() : [el('p', { class: 'dim' }, 'The timeline is not loaded.')]) },
     { id: 'played', label: 'Where you played', draw: () => n.played() }
   ], { open: PantheonBlocks.rememberedTab('janus') ? null : 'month' }));   // (Month first, until a tab is picked)
   return parts;

@@ -23,8 +23,7 @@
   // Augmented Enemy Armor: +300% armour; Augmented Enemy Shields: +300% shields; Enemy Physical Enhancement: +85%
   // resistance to all physical damage; Enemy Elemental Enhancement: +85% resistance to all elemental damage.
   // { words, armor | shield (a multiplier), resist ('physical' | 'elemental'), keep (the share of damage left) }.
-  const PHYSICAL = ['Impact', 'Puncture', 'Slash'];
-  const ELEMENTAL = ['Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral'];
+  const PHYSICAL = PantheonDamage.PHYSICAL, ELEMENTAL = PantheonDamage.ELEMENTAL;   // (normalise, 2026-12-19) engine/damage.js
   const physical = { resist: 'physical', keep: 0.15, words: 'enemies resist 85% of Impact, Puncture and Slash' };
   const elemental = { resist: 'elemental', keep: 0.15, words: 'enemies resist 85% of elemental damage' };
   const CONDITION = {

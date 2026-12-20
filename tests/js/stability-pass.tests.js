@@ -33,13 +33,13 @@
     const x = new XMLHttpRequest(); x.open('GET', '../../app/js/kairos.js', false); x.send();
     const src = x.responseText;
     const render = src.slice(src.indexOf('function renderKairos('));
-    const realInterval = window.setInterval, made = [];
+    const realEvery = PantheonActive.every, made = [];
     const had = kairosTimer;
-    window.setInterval = (fn, ms) => { made.push(ms); return 777; };
+    PantheonActive.every = (ms, fn) => { made.push(ms); return 777; };
     try {
       kairosTimer = null;
       kairosStartTimer(); kairosStartTimer();
       return !/setInterval\(/.test(render) && /kairosStartTimer\(\)/.test(render) && made.length === 1 && made[0] === 60000 && kairosTimer === 777;
-    } finally { window.setInterval = realInterval; kairosTimer = had; }
+    } finally { PantheonActive.every = realEvery; kairosTimer = had; }
   });
 })(window.PantheonTest);

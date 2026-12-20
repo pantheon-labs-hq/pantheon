@@ -65,6 +65,8 @@ function mimirHit(row, onOpen) {
 let mimirCatFailed = { at: 0, detail: null };   // the last failed read of the game data (Mimir's search)
 function mimirStatesOf(row) {
   const out = typeof indexStatesOf === 'function' ? Object.assign({}, indexStatesOf(row.id)) : {};
+  // In a search, a card without "Owned" already says it is not owned: that chip is left to the index's own views.
+  delete out.notOwned;
   if (PantheonKinds.isBlueprint(row)) out.blueprint = true;
   // Vaulted (every source a vaulted relic), or vaulted and at Varzia now (Prime Resurgence, until her rotation ends),
   // once the drop tables are read; before that the chip is left off.
@@ -145,7 +147,7 @@ function mimirSearchTab() {
     filters.replaceChildren(...G.GROUPS.map(g => {
       const n = counts ? counts[g.id] : null;
       const b = el('button', { class: 'filter-tab', type: 'button', 'aria-pressed': String(mimirTopOf(S.group) === g.id), onclick: () => { S.group = g.id; run(); } }, g.label,
-        n == null ? null : el('span', { class: 'subtab-count' }, n.toLocaleString()));
+        n == null ? null : el('span', { class: 'subtab-count' }, PantheonFormat.num(n)));
       if (n === 0 && mimirTopOf(S.group) !== g.id) b.disabled = true;
       return b;
     }));
@@ -158,7 +160,7 @@ function mimirSearchTab() {
     subFilters.replaceChildren(...subs.map(g => {
       const n = counts ? counts[g.id === top ? top : g.id] : null, on = S.group === g.id || (g.id === 'mod:ALL' && S.group === 'mods');
       const b = el('button', { class: 'filter-tab', type: 'button', 'aria-pressed': String(on), title: g.note || '', onclick: () => { S.group = g.id; run(); } }, g.label,
-        n == null ? null : el('span', { class: 'subtab-count' }, n.toLocaleString()));
+        n == null ? null : el('span', { class: 'subtab-count' }, PantheonFormat.num(n)));
       if (n === 0 && !on) b.disabled = true;
       return b;
     }));
@@ -185,8 +187,8 @@ function mimirSearchTab() {
     mimirCatFailed = { at: 0, detail: null };
     const counts = G.groupCounts(cat, S.query), total = counts[S.group] || 0, hits = G.search(cat, S.query, 100, S.group);
     drawFilters(counts);
-    count.textContent = !total ? 'Nothing found' + (S.group !== 'all' && counts.all ? ' here: ' + counts.all.toLocaleString() + ' under All.' : '.')
-      : total > hits.length ? 'Showing the first ' + hits.length + ' of ' + total.toLocaleString() + '. Type more of the name to narrow it down.' : total.toLocaleString() + (total === 1 ? ' found.' : ' found.');
+    count.textContent = !total ? 'Nothing found' + (S.group !== 'all' && counts.all ? ' here: ' + PantheonFormat.num(counts.all) + ' under All.' : '.')
+      : total > hits.length ? 'Showing the first ' + hits.length + ' of ' + PantheonFormat.num(total) + '. Type more of the name to narrow it down.' : PantheonFormat.num(total) + (total === 1 ? ' found.' : ' found.');
     // The four refinements of one relic follow each other in the export's order of ids: put them Intact to Radiant.
     const step = r => ['Intact', 'Exceptional', 'Flawless', 'Radiant'].indexOf(G.relicRefinement(r.id));
     hits.sort((x, y) => (x.category === 'Relic' && y.category === 'Relic' && x.name === y.name ? step(x) - step(y) : 0));
@@ -204,7 +206,7 @@ function mimirSearchTab() {
 function mimirWeaponNumbers(row) {
   const e = row.entry || {}, dmg = Array.isArray(e.damagePerShot) ? e.damagePerShot.map(Number) : null;
   if (!dmg || !(Number(e.totalDamage) > 0) || typeof PantheonWeapon === 'undefined') return [];
-  const types = PantheonWeapon.TYPES, n = v => (Math.round(v * 10) / 10).toLocaleString('en');
+  const types = PantheonWeapon.TYPES, n = v => PantheonFormat.num(Math.round(v * 10) / 10);
   const chips = types.map((t, i) => (dmg[i] > 0 ? (PantheonPictures.damageUrl(t) ? damageChip(t, n(dmg[i])) : el('span', {}, t + ' ' + n(dmg[i]))) : null)).filter(Boolean);
   const pct = v => (Math.round(Number(v) * 1000) / 10) + '%';
   const facts = [e.criticalChance != null ? 'Critical chance ' + pct(e.criticalChance) : '', e.criticalMultiplier != null ? 'critical multiplier ' + (Math.round(e.criticalMultiplier * 100) / 100) + '\u00d7' : '',
@@ -234,11 +236,11 @@ function mimirRecipeParts(row) {
   }
   const out = [], id = PantheonGoals.plainId(row.id), name = x => (typeof ganeshaName === 'function' ? ganeshaName(x) : PantheonLabels.name(x));
   // (Index plan step 4) Each part opens its own item page.
-  const chip = (x, count) => el('span', { class: 'need-chip', role: 'listitem' }, itemPageName(x, name(x) + (count > 1 ? ' \u00d7' + Number(count).toLocaleString('en') : ''), 's'));
+  const chip = (x, count) => el('span', { class: 'need-chip', role: 'listitem' }, itemPageName(x, name(x) + (count > 1 ? ' \u00d7' + PantheonFormat.num(Number(count)) : ''), 's'));
   const recipe = (mimirRecipes.byResult.get(id) || [])[0];
   if (recipe) {
     out.push(el('h3', {}, 'Built from'), el('div', { class: 'need-chips', role: 'list' }, chip(recipe.uniqueName, 1), ...(recipe.ingredients || []).map(g => chip(PantheonGoals.plainId(g.ItemType), g.ItemCount))),
-      el('p', { class: 'dim' }, [recipe.buildPrice ? Number(recipe.buildPrice).toLocaleString('en') + ' credits' : '', recipe.buildTime ? PantheonGoals.duration(recipe.buildTime) + ' to build' : '', recipe.num > 1 ? 'makes ' + recipe.num : ''].filter(Boolean).join(' \u00b7 ') + '. Set it as a goal in Ganesha to see what you still need.'));
+      el('p', { class: 'dim' }, [recipe.buildPrice ? PantheonFormat.num(Number(recipe.buildPrice)) + ' credits' : '', recipe.buildTime ? PantheonGoals.duration(recipe.buildTime) + ' to build' : '', recipe.num > 1 ? 'makes ' + recipe.num : ''].filter(Boolean).join(' \u00b7 ') + '. Set it as a goal in Ganesha to see what you still need.'));
   }
   const used = (mimirUsedIn.get(id) || []).map(r => PantheonGoals.plainId(r.resultType)).filter((x, i, all) => all.indexOf(x) === i);
   if (used.length) out.push(el('h3', {}, 'Used to build'), el('div', { class: 'need-chips', role: 'list' }, ...used.slice(0, 24).map(x => chip(x, 1)), used.length > 24 ? el('span', { class: 'dim' }, 'and ' + (used.length - 24) + ' more') : null));
@@ -259,8 +261,8 @@ function mimirYourCopy(rowIn) {
   const c = P && P.copyOf ? P.copyOf(account, row.id, row) : null;
   const facts = [];
   if (c) {
-    facts.push(c.owned ? 'You have ' + (c.count > 1 ? c.count.toLocaleString('en') : 'it') + (c.count > 1 && c.copies.length ? ' copies' : '') + '.' : c.builtBefore ? 'Not owned now. You have had one (it has mastery from before).' : 'You don\'t have it.');
-    for (const x of c.copies) facts.push((x.custom ? '\u201c' + x.custom + '\u201d: ' : c.copies.length > 1 ? 'A copy: ' : '') + 'rank ' + x.rank + ' of ' + x.max + (x.forma ? ', ' + x.forma + ' Forma' : '') + (x.mastered ? ', mastered' : '') + '.');
+    facts.push(c.owned ? 'You have ' + (c.count > 1 ? PantheonFormat.num(c.count) : 'it') + (c.count > 1 && c.copies.length ? ' copies' : '') + '.' : c.builtBefore ? 'Not owned now. You have had one (it has mastery from before).' : 'You don\'t have it.');
+    for (const x of c.copies) facts.push((x.custom ? '\u201c' + x.custom + '\u201d: rank ' : c.copies.length > 1 ? 'A copy: rank ' : 'Rank ') + x.rank + ' of ' + x.max + (x.forma ? ', ' + x.forma + ' Forma' : '') + (x.mastered ? ', mastered' : '') + '.');
     if (c.masterable && !c.copies.length) facts.push(c.mastered ? 'Mastered.' : c.rank > 0 ? 'Levelled to rank ' + c.rank + ' before, not mastered.' : 'Not mastered yet.');
   }
   const states = c ? c.states || {} : {};

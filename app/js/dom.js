@@ -62,7 +62,7 @@ function growList(box, items, make, opts) {
     }
     if (shown < items.length) {
       const left = items.length - shown;
-      more = el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => add(step) }, 'Show more (' + left.toLocaleString() + ' left)');
+      more = el('button', { class: 'btn btn-quiet grow-more', type: 'button', onclick: () => add(step) }, 'Show more (' + left.toLocaleString(PantheonFormat.locale()) + ' left)');
       (o.moreIn || box).append(more);
       if (watch) watch.observe(more);
     } else if (watch) watch.disconnect();
@@ -91,9 +91,25 @@ function weakNodeFields(obj, ...names) {
 
 // One request at a time per key (s48 audit): callers that ask while an answer is on its way share it, so a page drawn
 // several times while it starts does not send the same request several times. fn returns a promise.
+// (2026-12-20, start requests) opts.keepMs (5 s at most): a caller that asks that soon after the answer came gets the
+// same answer without a request (the world view, asked by Kairos's checklist and the boosters at start, half a second
+// apart). Only callers that pass it are kept for; a failed request is not kept.
 const sharedInFlight = new Map();
-function shared(key, fn) {
-  if (!sharedInFlight.has(key)) sharedInFlight.set(key, Promise.resolve().then(fn).finally(() => sharedInFlight.delete(key)));
+const sharedKept = new Map();      // key -> { at, done }: only for keys a caller asked to keep (sharedKeepKeys)
+const sharedKeepKeys = new Set();
+const SHARED_KEEP_MAX_MS = 5000;
+function shared(key, fn, opts) {
+  const keepMs = opts && opts.keepMs > 0 ? Math.min(Number(opts.keepMs), SHARED_KEEP_MAX_MS) : 0;
+  if (keepMs) {
+    sharedKeepKeys.add(key);
+    const k = sharedKept.get(key);
+    if (k && Date.now() - k.at <= keepMs) return k.done;
+  }
+  if (!sharedInFlight.has(key)) {
+    const done = Promise.resolve().then(fn);
+    sharedInFlight.set(key, done.then(v => { if (sharedKeepKeys.has(key)) sharedKept.set(key, { at: Date.now(), done }); return v; },
+      e => { sharedKept.delete(key); throw e; }).finally(() => sharedInFlight.delete(key)));
+  }
   return sharedInFlight.get(key);
 }
 

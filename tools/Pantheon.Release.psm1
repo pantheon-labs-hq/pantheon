@@ -13,7 +13,17 @@ $script:ShipExtensions = @('.cmd', '.ps1', '.psm1', '.cs', '.html', '.css', '.js
 # other .dll or .txt can ever ship by accident.
 $script:ShipExact = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/webview2/LICENSE.txt', 'helper/webview2/NOTICE.txt',
     'app/data/game/LICENSE-public-export-plus.txt',   # (2026-12-12) the MIT notice of the game prices' source
-    'app/js/vendor/LICENSES.txt')   # (social step 1) the licences of the two QR libraries (qrcodegen MIT, jsQR Apache-2.0)
+    'app/js/vendor/LICENSES.txt',   # (social step 1) the licences of the two QR libraries (qrcodegen MIT, jsQR Apache-2.0)
+    # (Looks, step 5) The picture cut-out: ONNX Runtime 1.32.0 (MIT) and U^2-Net's small model (Apache-2.0), with their
+    # licences and notices; sources and SHA-256 in helper/onnx/LICENSES.txt. They ship with the Look panel's picture
+    # button (the lead, 2026-12-19: not before it is on the page).
+    'helper/onnx/onnxruntime.dll', 'helper/onnx/u2netp.onnx', 'helper/onnx/LICENSES.txt', 'helper/onnx/LICENSE-onnxruntime.txt',
+    'helper/onnx/ThirdPartyNotices-onnxruntime.txt', 'helper/onnx/LICENSE-u2net.txt')
+# The files that ship and are not text (the release's privacy scan reads every other one): unchanged from their source,
+# each with its SHA-256 pinned (helper/webview2/README.md, helper/onnx/LICENSES.txt).
+$script:ShipBinary = @('helper/webview2/Microsoft.Web.WebView2.Core.dll', 'helper/webview2/WebView2Loader.dll', 'helper/onnx/onnxruntime.dll', 'helper/onnx/u2netp.onnx')
+
+function Get-PantheonShippingBinaries { return @($script:ShipBinary) }
 
 function Get-PantheonShippingFiles {
     # Returns repo-relative paths with forward slashes, sorted, for every file that ships.
@@ -53,4 +63,4 @@ function Get-PantheonTreeHash {
     try { return (($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $sha.Dispose() }
 }
 
-Export-ModuleMember -Function Get-PantheonShippingFiles, Get-PantheonUnshippedFiles,Get-PantheonFileSha256, Get-PantheonTreeHash
+Export-ModuleMember -Function Get-PantheonShippingFiles, Get-PantheonUnshippedFiles,Get-PantheonFileSha256, Get-PantheonTreeHash, Get-PantheonShippingBinaries

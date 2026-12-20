@@ -56,10 +56,10 @@ function calendarTodoLine(season, code) {
 const CAL_HEX = ['Arthur', 'Eleanor', 'Lettie', 'Amir', 'Aoi', 'Quincy'];
 function calendarPortrait(name, cls) {
   const n = String(name || '');
-  if (CAL_HEX.includes(n)) return el('img', { class: cls || '', src: CAL_IMG + 'hex-' + n.toLowerCase() + '.png', alt: n });
+  if (CAL_HEX.includes(n)) return el('img', { class: cls || '', src: pictureStamp(CAL_IMG + 'hex-' + n.toLowerCase() + '.png'), alt: n });
   return el('span', { class: (cls || '') + ' cal-initial', 'aria-hidden': 'true' }, n.charAt(0) || '?');
 }
-function calendarImg(name, cls, alt) { return el('img', { class: cls || '', src: CAL_IMG + name + '.png', alt: alt || '', decoding: 'async' }); }
+function calendarImg(name, cls, alt) { return el('img', { class: cls || '', src: pictureStamp(CAL_IMG + name + '.png'), alt: alt || '', decoding: 'async' }); }
 
 // "1999" in the game's blocky digits (Pantheon's drawing of them: 6 x 8 cells, 3.5 x 4.5 px each, as tall and narrow as the game's).
 const CAL_DIGITS = { 1: ['XXXX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', 'XXXXXX'],
@@ -76,7 +76,7 @@ function calendarYear() {
 function calendarTaskLine(t, withCount, cls) {
   if (!t || !t.target || !withCount || t.count == null) return el('div', { class: cls }, t ? t.task : '');
   const m = /(\d[\d,]*)/.exec(t.task);
-  return el('div', { class: cls }, t.task.slice(0, m.index), el('span', { class: 'cal-count' }, t.count.toLocaleString() + '/' + t.target.toLocaleString()), t.task.slice(m.index + m[0].length));
+  return el('div', { class: cls }, t.task.slice(0, m.index), el('span', { class: 'cal-count' }, t.count.toLocaleString(PantheonFormat.locale()) + '/' + t.target.toLocaleString(PantheonFormat.locale())), t.task.slice(m.index + m[0].length));
 }
 const calendarBase = code => String(code || '').replace(/(Easy|Medium|Hard)$/, '');
 
@@ -135,7 +135,7 @@ function calendarOverridesWindow(c, redraw) {
   const detail = el('div', { class: 'ovw-detail' });
   const hint = () => { detail.replaceChildren(el('div', { class: 'ovw-hint' }, 'HOVER OVER A HEX TO VIEW DETAILS')); };
   const show = o => detail.replaceChildren(
-    CAL_HEX.includes(o.member) ? el('img', { class: 'ovw-big', alt: '', src: CAL_IMG + (CAL_BIG_SEEN.includes(o.member) ? 'hex-big-' : 'hex-') + o.member.toLowerCase() + '.png' }) : calendarPortrait(o.member, 'ovw-big'),
+    CAL_HEX.includes(o.member) ? el('img', { class: 'ovw-big', alt: '', src: pictureStamp(CAL_IMG + (CAL_BIG_SEEN.includes(o.member) ? 'hex-big-' : 'hex-') + o.member.toLowerCase() + '.png') }) : calendarPortrait(o.member, 'ovw-big'),
     el('div', { class: 'ovw-detail-name' }, o.name.toUpperCase(), calendarImg('icon-override-card')),
     el('div', { class: 'ovw-detail-effect' }, o.effect || ''));
   hint();
@@ -226,7 +226,7 @@ function calendarSettings(redraw) {
     el('div', { class: 'pom-settings-body' },
       el('b', {}, 'Background Selection'), el('div', {}, 'Choose from a variety of exciting background images!'),
       el('div', { class: 'pom-thumbs', role: 'radiogroup', 'aria-label': 'Background' }, ...CAL_WALLPAPERS.map((file, i) => el('button', { class: 'pom-thumb', type: 'button', role: 'radio', 'aria-checked': String(now === i + 1), 'aria-label': 'Background ' + (i + 1), onclick: () => pick(i + 1) },
-        el('span', { class: 'pom-thumb-pic', style: 'background-image:url(' + CAL_IMG + file + ')' }),
+        el('span', { class: 'pom-thumb-pic', style: 'background-image:url(' + pictureStamp(CAL_IMG + file) + ')' }),
         now === i + 1 ? calendarImg('icon-tick', 'pom-tick') : el('span', { class: 'pom-box' }))))));
 }
 
@@ -308,7 +308,7 @@ function calendarWindow(world, now) {
   const app = (name, x, label, open) => open ? el('button', { class: 'cal-app', type: 'button', style: 'left:' + x + 'px', 'aria-label': label, onclick: open }, calendarImg('app-' + name))
     : el('span', { class: 'cal-app', style: 'left:' + x + 'px', 'aria-hidden': 'true' }, calendarImg('app-' + name));
   const stage = el('div', { class: 'pom-stage no-names' },   // the game's own words: Pantheon's name links stay out
-    el('div', { class: 'pom-desktop', 'aria-hidden': 'true', style: 'background-image:url(' + CAL_IMG + CAL_WALLPAPERS[calendarWallpaper() - 1] + ')' }),
+    el('div', { class: 'pom-desktop', 'aria-hidden': 'true', style: 'background-image:url(' + pictureStamp(CAL_IMG + CAL_WALLPAPERS[calendarWallpaper() - 1]) + ')' }),
     calendarState.closed ? null : el('div', { class: 'pom-titlebar' }, calendarImg('icon-window'), el('span', {}, 'Calendar'),
       el('button', { class: 'pom-close', type: 'button', 'aria-label': 'Close the calendar', onclick: () => toggle(true) })),
     calendarState.closed ? null : el('div', { class: 'pom-body' }, head, gridbox, ...right),

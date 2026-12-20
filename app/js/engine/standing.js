@@ -12,7 +12,7 @@
   const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k) && o[k] != null;
   // (2026-12-19, polish pass 2) A syndicate's name in the middle of a tip: "best on the Quills" (PantheonLabels.inSentence).
   const mid = n => (global.PantheonLabels && global.PantheonLabels.inSentence ? global.PantheonLabels.inSentence(n) : n);
-  const fmt = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+  const fmt = n => Math.round(Number(n) || 0).toLocaleString(PantheonFormat.locale());
   // One decimal, halves to the even digit (as the tool this is checked against rounds).
   function round1(v) {
     const x = v * 10, f = Math.floor(x), d = x - f;
@@ -121,8 +121,11 @@
       let shop = null;
       if (f.shop) {
         const stock = currencies.length ? currencies[0].count : 0;
-        const isHeld = w => (w.type ? held.has(w.type) : [...held].some(t => t.endsWith(w.typeEndsWith || '\u0000')));
-        const wares = (f.shop.wares || []).map(w => ({ name: w.name, cost: num(w.cost), rank: num(w.rank), owned: isHeld(w), productOwned: !!w.product && (held.has(w.product) || mastered.has(w.product)), locked: num(w.rank) > rank }));
+        // (Index plan, the one rule) opts.owned(id), when given (Ebisu: PantheonProgress.isOwned on the built account), says
+        // whether a ware or the gear it makes is owned; the raw inventory's held and XP lists stay as the fallback (the helper).
+        const ownedBy = typeof o.owned === 'function' ? o.owned : null;
+        const isHeld = w => (w.type ? held.has(w.type) || !!(ownedBy && ownedBy(w.type)) : [...held].some(t => t.endsWith(w.typeEndsWith || '\u0000')));
+        const wares = (f.shop.wares || []).map(w => ({ name: w.name, cost: num(w.cost), rank: num(w.rank), owned: isHeld(w), productOwned: !!w.product && (held.has(w.product) || mastered.has(w.product) || !!(ownedBy && ownedBy(w.product))), locked: num(w.rank) > rank }));
         const need = wares.filter(w => !w.owned), fresh = need.filter(w => !w.productOwned);
         const needAll = need.reduce((s, w) => s + w.cost, 0), needNew = fresh.reduce((s, w) => s + w.cost, 0);
         const perWeek = num(f.shop.stockPerWeek) || 1;
@@ -248,7 +251,7 @@
       if (r.stashValue >= r.roomToCap && r.stashValue > 0) {
         // (BH2-018) No brackets inside brackets, and no "right away" when a rank-up stops the standing first.
         const rankFirst = r.roomBeforeRankUp != null && r.roomBeforeRankUp < Math.min(r.stashValue, r.roomToCap);
-        const how = r.countsTowardLimit ? ' (' + r.daysToCap + (r.daysToCap === 1 ? ' day' : ' days') + ' at the full daily limit).'
+        const how = r.countsTowardLimit ? ' (' + r.daysToCap + PantheonFormat.word(r.daysToCap, ' day', ' days') + ' at the full daily limit).'
           : '. Medallions skip the daily limit' + (rankFirst ? '.' : ', so it can all go in today.');
         tip(r.group, 'covered', r.name + ': your trade-ins cover the last ' + fmt(r.roomToCap) + ' to max, ' + r.timesOverMax + 'x over' + how);
       }

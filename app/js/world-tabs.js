@@ -188,7 +188,7 @@ function worldTabsFold(name, rows, now, redraw) {
   const left = rows.filter(r => r.done !== true).length, stance = rows[0].stance || '';
   const B = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks : null;
   const title = B && B.syndicateEmblemId(name) && typeof syndicateBadge === 'function' ? syndicateBadge(name, 's') : el('b', {}, name);
-  const words = [left === rows.length ? rows.length + (rows.length === 1 ? ' mission' : ' missions') : left + ' of ' + rows.length + ' left', stance === 'hostile' ? 'hostile, not counted' : stance].filter(Boolean).join(' · ');
+  const words = [left === rows.length ? rows.length + PantheonFormat.word(rows.length, ' mission', ' missions') : left + ' of ' + rows.length + ' left', stance === 'hostile' ? 'hostile, not counted' : stance].filter(Boolean).join(' · ');
   const to = rows[0].to || 0;
   const head = el('button', { class: 'world-fold', type: 'button', 'aria-expanded': String(open),
     onclick: e => { e.stopPropagation(); if (open) worldTabsState.openGroups.delete(name); else worldTabsState.openGroups.add(name); redraw(); } },
@@ -238,7 +238,7 @@ function worldTabsPanel(t, now, redraw) {
       parts.push(el('div', { class: 'world-group world-group-hostile' }, el('button', { class: 'world-fold', type: 'button', 'aria-expanded': String(open),
         onclick: e => { e.stopPropagation(); if (open) worldTabsState.openGroups.delete('|hostile'); else worldTabsState.openGroups.add('|hostile'); redraw(); } },
         el('span', { class: 'world-fold-mark', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('b', {}, 'Hostile to you'),
-        el('span', { class: 'dim world-fold-words' }, hostile.length + (hostile.length === 1 ? ' syndicate' : ' syndicates') + ', not counted')),
+        el('span', { class: 'dim world-fold-words' }, hostile.length + PantheonFormat.word(hostile.length, ' syndicate', ' syndicates') + ', not counted')),
         open ? el('div', { class: 'world-hostile-list' }, ...hostile.map(g => worldTabsFold(g.name || 'Missions', g.rows, now, redraw))) : null));
     }
     rows = [];
@@ -264,7 +264,7 @@ function worldTabsPanel(t, now, redraw) {
             redraw();
           } },
           el('span', { class: 'world-fold-mark', 'aria-hidden': 'true' }, open ? '▾' : '▸'), el('b', {}, group),
-          el('span', { class: 'dim world-fold-words' }, got ? 'you got ' + got.text : mine.length + (mine.length === 1 ? ' reward' : ' rewards'))), open ? list : null));
+          el('span', { class: 'dim world-fold-words' }, got ? 'you got ' + got.text : mine.length + PantheonFormat.word(mine.length, ' reward', ' rewards'))), open ? list : null));
         list.append(worldTabsRow(r, now));
         continue;
       }
@@ -347,12 +347,14 @@ function startWorldTabs() {
   if (worldTabsState.started || !document.getElementById('worldTabs') || typeof PantheonWorldTabs === 'undefined') return;
   worldTabsState.started = true;
   worldTabsDraw();
-  worldTabsState.tick = setInterval(worldTabsTick, 1000);
+  // (0.1.89) The clock and the two reads sleep while Pantheon is not in use, and are done once when it is back if one
+  // fell due meanwhile (PantheonActive).
+  worldTabsState.tick = PantheonActive.every(1000, worldTabsTick);
   // The live extras, when they are on: now (once the settings are read) and every ten minutes.
   setTimeout(worldTabsLoadExtras, 1500);
-  setInterval(() => { if (worldTabsExtrasOn()) worldTabsLoadExtras(); }, 10 * 60000);
+  PantheonActive.every(10 * 60000, () => { if (worldTabsExtrasOn()) return worldTabsLoadExtras(); });
   worldTabsLoadSchedule();
-  setInterval(worldTabsLoadSchedule, 30 * 60000);
+  PantheonActive.every(30 * 60000, worldTabsLoadSchedule);
   const box = document.getElementById('worldTabs');
   // The names come with the game data, which a page loads when it needs it (the Home page does not): ask for it the
   // first time a list is about to be looked at, and draw again with the names once it is there.

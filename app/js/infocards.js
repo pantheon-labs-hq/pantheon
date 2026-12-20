@@ -7,7 +7,8 @@
 
 (function () {
   // How two primary elements combine (the game's rule; PantheonWeapon.combineElements works the damage out).
-  const COMBOS = [['Heat', 'Cold', 'Blast'], ['Heat', 'Electricity', 'Radiation'], ['Heat', 'Toxin', 'Gas'], ['Cold', 'Electricity', 'Magnetic'], ['Cold', 'Toxin', 'Viral'], ['Electricity', 'Toxin', 'Corrosive']];
+  // (normalise, 2026-12-19) From engine/damage.js's table; each pair in the primary elements' own order (Heat first).
+  const COMBOS = Object.entries(PantheonDamage.COMBINE).map(([pair, c]) => pair.split('+').sort((a, b) => PantheonDamage.PRIMARY.indexOf(a) - PantheonDamage.PRIMARY.indexOf(b)).concat([c]));
   // What each damage type's status effect does, in Pantheon's own words (numbers: the WARFRAME Wiki's status pages).
   const STATUS = {
     Impact: 'Staggers the enemy. More stacks stagger harder and raise the chance of a Parazon finisher opening.',
@@ -26,7 +27,7 @@
     Void: 'Pulls bullets towards the spot that was hit for a few seconds.',
     Tau: 'The enemy is more likely to be given every other status effect.'
   };
-  const PRIMARY = ['Heat', 'Cold', 'Electricity', 'Toxin'];
+  const PRIMARY = PantheonDamage.PRIMARY;   // (normalise, 2026-12-19) engine/damage.js
 
   // The factions a damage type is strong and weak against, from the wiki's damage table (wiki.damage):
   // [{ faction, multiplier }], strong ones first.
@@ -319,7 +320,7 @@ function infoTip(node, make) {
 const infoP = (...kids) => el('p', {}, ...kids.flat(Infinity));
 const infoHead = text => el('div', { class: 'info-section' }, text);
 const infoPoint = (...kids) => el('div', { class: 'info-point' }, el('span', { class: 'info-dot', 'aria-hidden': 'true' }, '◆'), el('span', {}, ...kids.flat(Infinity)));
-const infoNum = (v, digits) => el('b', {}, typeof v === 'number' ? v.toLocaleString('en', { maximumFractionDigits: digits == null ? 1 : digits }) : String(v));
+const infoNum = (v, digits) => el('b', {}, typeof v === 'number' ? v.toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: digits == null ? 1 : digits }) : String(v));
 // "🔥 Heat": a damage type with its icon.
 const infoType = type => el('span', { class: 'info-type dmg-c-' + type }, damageIcon(type), ' ' + type);
 
@@ -361,11 +362,11 @@ function damageTypeInfo(type, o) {
 // A number of a card with its other end: the arsenal value, and "(all on: N)" in green when every conditional of
 // the config moves it. v, f: the two values (f null or the same: only the first is written); text: v => string.
 function infoBoth(v, f, text) {
-  const t = text || (x => x.toLocaleString('en', { maximumFractionDigits: 1 }));
+  const t = text || (x => x.toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: 1 }));
   const a = t(v), b = f == null ? a : t(f);
   return a === b ? [el('b', {}, a)] : [el('b', {}, a), el('span', { class: 'info-on' }, ' (all on: ', el('b', { class: 'info-good' }, b), ')')];
 }
-const infoFix = d => x => (Number(x) || 0).toLocaleString('en', { maximumFractionDigits: d });
+const infoFix = d => x => (Number(x) || 0).toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: d });
 // The line that says what the two numbers of a card are.
 const infoLegend = () => el('div', { class: 'info-line dim info-legend' }, 'First number: the arsenal\'s (nothing triggered). "All on": every conditional of this config turned on.');
 
@@ -382,7 +383,7 @@ function infoSources(list, text, multiply) {
       el('span', { class: 'info-src-cols' }, el('b', {}, cell(x.arsenal)), el('b', { class: x.full != null && x.arsenal != null && Math.abs(x.full - x.arsenal) < 1e-9 ? '' : 'info-good' }, cell(x.full))))),
     multiply ? el('div', { class: 'info-line dim' }, 'Each line is how much lower the number would be without that one thing. They multiply each other, so they need not add up.') : null].filter(Boolean);
 }
-const infoSigned = (digits, unit) => v => (v > 0 ? '+' : '') + (Number(v) || 0).toLocaleString('en', { maximumFractionDigits: digits }) + (unit || '');
+const infoSigned = (digits, unit) => v => (v > 0 ? '+' : '') + (Number(v) || 0).toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: digits }) + (unit || '');
 
 // A weapon stat's card. key: a row of the stats table; row: { label, value, full }; ctx: { attack (the attack's
 // numbers from PantheonAttacks.arsenalModes: status chance and weights, critical numbers, fire rate, magazine; its
@@ -570,7 +571,7 @@ function abilityInfo(o) {
   let rowsOn = [];
   if (o.statsOn) { try { const res = A.withRules(a, rank, o.statsOn, { helminth: !!o.helminth }), onRows = (res && res.rows) || []; rowsOn = I.labelsApart(onRows.map(I.abilityRow), onRows.map(r => r.tab || '')); } catch (e) { rowsOn = []; } }
   let legend = false;
-  const fmt = (v, unit) => (v == null ? '' : (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100).toLocaleString('en') + (unit === '%' || unit === 'm' || unit === 's' ? unit : unit ? ' ' + unit : ''));
+  const fmt = (v, unit) => (v == null ? '' : (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100).toLocaleString(PantheonFormat.locale()) + (unit === '%' || unit === 'm' || unit === 's' ? unit : unit ? ' ' + unit : ''));
   const lines = I.labelsApart(rows.map(I.abilityRow), rows.map(r => r.tab || '')).map((r, i) => Object.assign(r, { on: rowsOn[i] && rowsOn[i].label === r.label && rowsOn[i].value != null && Math.abs(rowsOn[i].value - r.value) > 1e-6 * Math.max(1, Math.abs(r.value)) ? rowsOn[i].value : null, onMax: rowsOn[i] && rowsOn[i].label === r.label ? rowsOn[i].valueMax : null }))
     .filter(r => r.label && r.base != null).map(r => {
       // A number with a low and a high end: both, "10 - 40" (what it starts at, and what it grows to).
@@ -590,7 +591,7 @@ function abilityInfo(o) {
     // Its numbers with this build's ability stats (a percentage by Strength, seconds by Duration, metres by Range), as
     // the game's own card shows them.
     let scaled = false;
-    const num = (v, unit) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString('en') + unit;
+    const num = (v, unit) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale()) + unit;
     for (const l of PantheonBlocks.statLines(g.mod, g.rank)) {
       const parts = I.scaleAugment(l, o.stats), partsOn = o.statsOn ? I.scaleAugment(l, o.statsOn) : null;
       augNodes.push(el('div', { class: 'info-line' }, ...parts.flatMap((x, i) => {

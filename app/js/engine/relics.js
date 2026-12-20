@@ -96,7 +96,7 @@
   // opts: { row(id), owned(id) -> count }.
   function rewards(relicRow, refinement, opts) {
     const o = opts || {}, row = o.row || (() => null), owned = o.owned || (() => 0);
-    const order = { COMMON: 0, UNCOMMON: 1, RARE: 2 };
+    const order = PantheonVocab.map('rarity', 'order');   // (normalise, 2026-12-19) the shared vocabulary's order
     const list = (relicRow && relicRow.entry && Array.isArray(relicRow.entry.relicRewards) ? relicRow.entry.relicRewards : []).filter(r => r && r.rewardName);
     const chance = CHANCE[refinement] || CHANCE.Intact;
     return list.map(r => {

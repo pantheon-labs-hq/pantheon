@@ -45,10 +45,13 @@
   // (Bug hunt 3, BH3-031) Ebisu showed New Loka at "0 / 5,000" after Hermes said DE's 1,500 was filled: the account was
   // built from the filled copy, but accountInventory (read by Ebisu, Kairos, the Spiral Forecast, the Friends share and
   // the update check) was the copy without DE's values. main.js is read as text (the test page does not load it).
+  // (2026-12-19, data convergence step 3) Two ways now: built from the account record, the copy with the record's values
+  // laid over it (byRec.inv); before the record is there, the copy the DE check filled. Either way the one built from.
   T('DE check page (BH3-031): main.js keeps the copy with DE\'s values filled in as accountInventory, the one the account is built from', () => {
     const x = new XMLHttpRequest(); x.open('GET', '../../app/js/main.js', false); x.send();
-    const src = x.responseText, from = src.indexOf('await deCheckRun(meta, inv)'), block = from < 0 ? '' : src.slice(from, src.indexOf('accountLoadedFor = stamp', from));
+    const src = x.responseText, from = src.indexOf('const byRec = '), block = from < 0 ? '' : src.slice(from, src.indexOf('accountLoadedFor = stamp', from));
     const set = block.match(/\baccountInventory = (\w+);/);
-    return from > 0 && !!set && set[1] === 'checked' && /const checked = [^;]*await deCheckRun\(meta, inv\)/.test(src);
+    return from > 0 && !!set && set[1] === 'checked' && /checked = byRec\.inv;/.test(block) && /buildAccount\(byRec\.inv,/.test(block) &&
+      /checked = typeof deCheckRun === 'function' \? await deCheckRun\(meta, inv\) : inv;/.test(block) && /withEeLog\(checked, ee\)/.test(block);
   });
 })(window.PantheonTest);

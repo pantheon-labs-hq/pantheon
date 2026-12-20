@@ -64,8 +64,9 @@
   function steelIndex(now) { return ((Math.floor((now - Date.UTC(2020, 10, 16)) / (7 * DAY)) % 8) + 8) % 8; }
   // The next change of a stock or a limit: tomorrow 00:00 UTC, next Monday 00:00 UTC, or the next 00 / 08 / 16 UTC.
   function rotationNext(every, now) {
-    const d = new Date(now), today = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-    if (every === 'week') { const dow = (d.getUTCDay() + 6) % 7; return today + (7 - dow) * DAY; }
+    // (normalise, 2026-12-19) The resets from engine/time.js.
+    const d = new Date(now), today = PantheonTime.utcDayStart(now);
+    if (every === 'week') return PantheonTime.nextWeekStart(now);
     if (every === '8h') { const h = d.getUTCHours(); return today + (Math.floor(h / 8) + 1) * 8 * 3600000; }
     return today + DAY;
   }
@@ -291,7 +292,7 @@
   }
   // A price in words: "5,000 standing", "100 Orokin Ducats + 25,000 credits", "10 Emerald Talent or 10 Crimson Talent".
   function priceText(p) {
-    const fmt = n => Math.round(n).toLocaleString('en-US');
+    const fmt = n => Math.round(n).toLocaleString(PantheonFormat.locale());
     return p.options.map(o => o.map(x => fmt(x.cost) + ' ' + x.currency).join(' + ')).join(' or ');
   }
 
@@ -447,7 +448,7 @@
       for (const it of r.items) {
         if (!it || !it.name || !(it.each > 0)) continue;
         add(r.tag, { name: it.name, vendor: r.tradeInVendor || '', types: it.kind === 'Fish' ? [] : [it.type], tradeIn: it.each, count: it.count,
-          note: 'Trade-in: ' + Math.round(it.each).toLocaleString('en-US') + ' standing each with ' + r.name + (r.tradeInVendor ? ' (at ' + r.tradeInVendor + ')' : '') + (r.countsTowardLimit ? '; counts toward the daily limit' : '; skips the daily limit') },
+          note: 'Trade-in: ' + Math.round(it.each).toLocaleString(PantheonFormat.locale()) + ' standing each with ' + r.name + (r.tradeInVendor ? ' (at ' + r.tradeInVendor + ')' : '') + (r.countsTowardLimit ? '; counts toward the daily limit' : '; skips the daily limit') },
           'trade in trade-in standing', 'tradein');
       }
     }
@@ -456,14 +457,14 @@
       const target = rep.factions.find(r => r.name === (x.bestTarget || (x.accepts || [])[0]));
       if (!target) continue;
       add(target.tag, { name: x.name, vendor: '', types: [x.type], tradeIn: x.each, count: x.count,
-        note: 'Trade-in: ' + Math.round(x.each).toLocaleString('en-US') + ' standing each with any of ' + (x.accepts || []).join(', ') + '; counts toward the daily limit' + (x.bestTarget ? '; best on ' + x.bestTarget + ' now' : '') },
+        note: 'Trade-in: ' + Math.round(x.each).toLocaleString(PantheonFormat.locale()) + ' standing each with any of ' + (x.accepts || []).join(', ') + '; counts toward the daily limit' + (x.bestTarget ? '; best on ' + x.bestTarget + ' now' : '') },
         'trade in trade-in standing ' + (x.accepts || []).join(' '), 'tradein');
     }
     for (const [tag, cu] of use) {
       for (const [c, n] of cu) {
         if (c === 'standing' || /^credits$/i.test(c)) continue;   // (standing is the syndicate's own; credits are spent everywhere)
         const id = currencyId(c, ctx), held = heldCurrency(tag, rowOf(tag), c, ctx);
-        add(tag, { name: c, vendor: '', types: id ? [id] : [], count: held, note: 'Currency: ' + n + (n === 1 ? ' ware' : ' wares') + ' here cost it' + (held != null ? '; you have ' + Math.round(held).toLocaleString('en-US') : '') },
+        add(tag, { name: c, vendor: '', types: id ? [id] : [], count: held, note: 'Currency: ' + n + PantheonFormat.word(n, ' ware', ' wares') + ' here cost it' + (held != null ? '; you have ' + Math.round(held).toLocaleString(PantheonFormat.locale()) : '') },
           'currency spend spent pay', 'currency');
       }
     }
@@ -558,7 +559,7 @@
   // Each turn lasts 4 days: Tenet's from 3 December 2015, Coda's from 18 March 2025, when batch A (even turns) and
   // batch B take turns. A table last edited before this turn began may still hold the last turn's values (stale).
   // Returns Map weapon name -> { element, pct, reported (unix ms of the page's last edit, or null), stale, until }.
-  const ELEMENTS = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void', 'Tau'];
+  const ELEMENTS = PantheonDamage.BASIC.concat(['Void', 'Tau']);   // (normalise, 2026-12-19) engine/damage.js
   function valence(v, now) {
     const out = new Map();
     if (!v) return out;

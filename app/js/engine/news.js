@@ -89,7 +89,7 @@
   // tab is then marked as the latest.
   function shortDate(ms) {
     const d = new Date(Number(ms));
-    return isNaN(d.getTime()) ? 'an earlier day' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return isNaN(d.getTime()) ? 'an earlier day' : d.toLocaleDateString(PantheonFormat.locale(), { month: 'short', day: 'numeric' });
   }
   function copyTabs(head) {
     if (!head) return [];
@@ -100,7 +100,7 @@
     const forum = copies.includes('forum') || (head.via !== 'site' && head.source !== 'world' && head.source !== 'steam');
     const both = site && forum;
     // A version's name is its day; versions of one copy on one day also get the time, and a number if even that is the same.
-    const when = e => { const d = new Date(Number(e.from)); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+    const when = e => { const d = new Date(Number(e.from)); return isNaN(d.getTime()) ? '' : d.toLocaleTimeString(PantheonFormat.locale(), { hour: 'numeric', minute: '2-digit' }); };
     const named = new Map(), count = (list, k) => list.filter(x => x === k).length;
     for (const of of ['site', 'forum']) {
       const mine = earlier.filter(e => (e.of === 'site' ? 'site' : 'forum') === of);
@@ -615,13 +615,13 @@
       let weight = 0;
       const own = mine.owned.get(id), fit = mine.fitted.get(id), want = mine.wanted.get(id), copies = mine.mods.get(id);
       const played = (mine.used && mine.used.get(id)) || 0;
-      if (played) { reasons.push({ kind: 'used', text: 'you took it on ' + played + (played === 1 ? ' recorded mission' : ' recorded missions') }); weight = Math.max(weight, 3); }
+      if (played) { reasons.push({ kind: 'used', text: 'you took it on ' + played + PantheonFormat.word(played, ' recorded mission', ' recorded missions') }); weight = Math.max(weight, 3); }
       if (fit) { reasons.push({ kind: 'fitted', text: 'fitted on ' + list(fit, 3) }); weight = Math.max(weight, 3); }
       for (const a of it.also || []) { const on = mine.infused.get(a); if (on) { reasons.push({ kind: 'infused', text: 'you infused ' + a + ' on ' + list(on, 3) }); weight = Math.max(weight, 3); } }
       if (want && want.goal) { reasons.push({ kind: 'goal', text: 'a Ganesha goal' }); weight = Math.max(weight, 3); }
-      else if (want) { reasons.push({ kind: 'needed', text: 'your goals still need ' + (want.count > 0 ? want.count.toLocaleString('en-US') : 'some') }); weight = Math.max(weight, 2); }
+      else if (want) { reasons.push({ kind: 'needed', text: 'your goals still need ' + (want.count > 0 ? want.count.toLocaleString(PantheonFormat.locale()) : 'some') }); weight = Math.max(weight, 2); }
       if (own) { reasons.push({ kind: own.set ? 'set' : 'owned', text: own.set ? 'you own it and have a config set up' : 'you own it' + (own.maxRank ? ' (rank ' + own.rank + ' of ' + own.maxRank + ')' : '') }); weight = Math.max(weight, own.set ? 3 : 2); }
-      if (copies && !fit) { reasons.push({ kind: 'mod', text: 'you have ' + copies + (copies === 1 ? ' copy' : ' copies') + ', fitted nowhere' }); weight = Math.max(weight, 1); }
+      if (copies && !fit) { reasons.push({ kind: 'mod', text: 'you have ' + copies + PantheonFormat.word(copies, ' copy', ' copies') + ', fitted nowhere' }); weight = Math.max(weight, 1); }
       if (!reasons.length) continue;
       out.push({ id: it.id, name: it.name, category: it.category, also: it.also || [], reasons, weight, played, changes: it.changes || [], lines: it.lines || [], count: it.count || 0 });
     }

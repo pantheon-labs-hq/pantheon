@@ -38,7 +38,7 @@ function refractoryScreen(redraw) {
   else if (s.view === 'records') drRecords(stage, redraw);
   else drHub(stage, redraw);
   // The corners as the game has them: the currencies top right, EXIT bottom right.
-  stage.append(ghPos(el('div', { class: 'gh-money dr-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString()), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString())), 1500, 40, 380, 42));
+  stage.append(ghPos(el('div', { class: 'gh-money dr-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString(PantheonFormat.locale())), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString(PantheonFormat.locale()))), 1500, 40, 380, 42));
   if (s.view !== 'hub') stage.append(ghPos(el('button', { class: 'dr-btn dr-exit', type: 'button', onclick: () => { s.view = s.view === 'records' ? 'perita' : 'hub'; s.tip = null; redraw(); } }, s.view === 'records' ? 'BACK' : 'EXIT'), 1770, 985, 110, 40));
   const fit = el('div', { class: 'gh-fit' }, stage);
   if (ghFitWatch) ghFitWatch.observe(fit); else requestAnimationFrame(() => ghFit(fit));
@@ -53,7 +53,7 @@ function drHub(stage, redraw) {
   // edges by a mask as the game's mist fades them; pic: [left, top, width, height] from the button's corner.
   const portal = (id, name, x, cls, pic) => {
     const b = el('button', { class: 'dr-portal ' + cls, type: 'button', 'aria-label': 'Open ' + name, onclick: () => { refractoryState.view = id; refractoryState.offset = null; redraw(); } },
-      el('img', { class: 'dr-portal-pic', src: '/img/refractory/portal-' + id + '.jpg', alt: '', decoding: 'async', style: 'left:' + pic[0] + 'px;top:' + pic[1] + 'px;width:' + pic[2] + 'px;height:' + pic[3] + 'px' }),
+      el('img', { class: 'dr-portal-pic', src: pictureStamp('/img/refractory/portal-' + id + '.jpg'), alt: '', decoding: 'async', style: 'left:' + pic[0] + 'px;top:' + pic[1] + 'px;width:' + pic[2] + 'px;height:' + pic[3] + 'px' }),
       el('span', { class: 'dr-portal-mist', 'aria-hidden': 'true' }),
       drSvg('<svg viewBox="0 0 400 90" width="460" height="104"><g fill="none" stroke="#d8b46a" stroke-width="2"><path d="M8 6 C30 30 40 40 40 40"/><path d="M392 6 C370 30 360 40 360 40"/><path d="M40 72 H180 L200 86 L220 72 H360"/><path d="M34 40 L46 40 M354 40 L366 40"/></g><path d="M200 80 l5 6 -5 6 -5 -6z" fill="#d8b46a"/></svg>', 'dr-scroll'),
       el('span', { class: 'dr-portal-name' }, name));
@@ -120,14 +120,14 @@ function drDescendia(stage, redraw) {
   drLayoutNow = L;
   const clampRow = v => Math.max(L.top, Math.min(L.bottom, v));
   s.offset = clampRow(s.offset == null ? L.focus : s.offset);
-  stage.append(el('img', { class: 'dr-wall', src: DR_PIC + 'wall.jpg', alt: '', 'aria-hidden': 'true', decoding: 'async' }));
+  stage.append(el('img', { class: 'dr-wall', src: pictureStamp(DR_PIC + 'wall.jpg'), alt: '', 'aria-hidden': 'true', decoding: 'async' }));
   // The fire, in bands (a chosen 7 or 14 pushes the part under its ring down); each band holds two frames that
   // cross-fade (drFireRun).
   const fire = el('div', { class: 'dr-layer dr-firelayer', 'aria-hidden': 'true' });
   for (const b of L.fire) fire.append(ghPos(el('div', { class: 'dr-band' }, el('div', { class: 'dr-band-in', style: 'top:' + (-b.from) + 'px' },
-    el('img', { class: 'dr-fire-a', alt: '', src: DR_PIC + 'fire-00.webp' }), el('img', { class: 'dr-fire-b', alt: '', src: DR_PIC + 'fire-01.webp' }))), G.left, b.y, G.width, b.to - b.from));
-  if (L.light) fire.append(ghPos(el('img', { class: 'dr-light', alt: '', src: DR_PIC + L.light.pic + '.jpg', decoding: 'async' }), G.left, L.light.y, G.width, 701));
-  const rocks = el('div', { class: 'dr-layer dr-rocklayer', 'aria-hidden': 'true' }, ghPos(el('img', { alt: '', src: DR_PIC + 'rocks.webp', decoding: 'async' }), G.left, 0, G.width, G.height));
+    el('img', { class: 'dr-fire-a', alt: '', src: pictureStamp(DR_PIC + 'fire-00.webp') }), el('img', { class: 'dr-fire-b', alt: '', src: pictureStamp(DR_PIC + 'fire-01.webp') }))), G.left, b.y, G.width, b.to - b.from));
+  if (L.light) fire.append(ghPos(el('img', { class: 'dr-light', alt: '', src: pictureStamp(DR_PIC + L.light.pic + '.jpg'), decoding: 'async' }), G.left, L.light.y, G.width, 701));
+  const rocks = el('div', { class: 'dr-layer dr-rocklayer', 'aria-hidden': 'true' }, ghPos(el('img', { alt: '', src: pictureStamp(DR_PIC + 'rocks.webp'), decoding: 'async' }), G.left, 0, G.width, G.height));
   const scene = el('div', { class: 'dr-layer dr-scene' });
   scene.style.height = L.height + 'px';
   for (const p of L.pieces) scene.append(drPiece(p, G));
@@ -167,14 +167,14 @@ function drDescendia(stage, redraw) {
 function drPiece(p, G) {
   const dark = p.dark ? ' dr-dark' : '';
   if (p.pic !== 'plate') {
-    const img = el('img', { class: 'dr-piece' + dark + (p.pic === 'floor' ? ' dr-lava' : ''), alt: '', 'aria-hidden': 'true', decoding: 'async', src: DR_PIC + p.pic + (p.pic === 'floor' ? '.jpg' : '.webp') });
+    const img = el('img', { class: 'dr-piece' + dark + (p.pic === 'floor' ? ' dr-lava' : ''), alt: '', 'aria-hidden': 'true', decoding: 'async', src: pictureStamp(DR_PIC + p.pic + (p.pic === 'floor' ? '.jpg' : '.webp')) });
     img.style.left = G.left + 'px'; img.style.top = p.y + 'px'; img.style.width = G.width + 'px';
     return img;
   }
   const inner = el('div', { class: 'dr-band-in', style: 'top:' + (-p.from) + 'px' });
   for (let i = 0; i * G.tile < G.height; i++) {
     if ((i + 1) * G.tile <= p.from || i * G.tile >= p.to) continue;
-    inner.append(ghPos(el('img', { alt: '', decoding: 'async', src: DR_PIC + 'plate-' + i + '.webp' }), 0, i * G.tile, G.width, G.tile));
+    inner.append(ghPos(el('img', { alt: '', decoding: 'async', src: pictureStamp(DR_PIC + 'plate-' + i + '.webp') }), 0, i * G.tile, G.width, G.tile));
   }
   return ghPos(el('div', { class: 'dr-band dr-plate' + dark, 'aria-hidden': 'true' }, inner), G.left, p.y, G.width, p.to - p.from);
 }
@@ -187,7 +187,7 @@ function drFireRun(stage) {
   const reduced = document.documentElement.dataset.motion === 'reduced'
     || (document.documentElement.dataset.motion !== 'full' && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   if (reduced) return;
-  if (!drFirePics.length) for (let k = 0; k < G.fireFrames; k++) { const im = new Image(); im.src = DR_PIC + 'fire-' + String(k).padStart(2, '0') + '.webp'; drFirePics.push(im); }
+  if (!drFirePics.length) for (let k = 0; k < G.fireFrames; k++) { const im = new Image(); im.src = pictureStamp(DR_PIC + 'fire-' + String(k).padStart(2, '0') + '.webp'); drFirePics.push(im); }
   let k = 1;
   drFireTimer = setInterval(() => {
     if (!stage.isConnected) { clearInterval(drFireTimer); return; }
@@ -275,7 +275,7 @@ function drShowTip(tip) {
   if (tip.kind === 'reward') {
     const it = tip.item;
     kids.push(el('div', { class: 'dr-tip-title' }, it ? (it.count > 1 ? it.count + ' X ' : '') + drItemName(it.id).toUpperCase() : 'INFERNUM ' + f.floor + ' REWARD'));
-    if (it) kids.push(el('div', { class: 'dr-tip-owned' }, '✓ ' + drOwned(it.id).toLocaleString() + ' Owned'));
+    if (it) kids.push(el('div', { class: 'dr-tip-owned' }, '✓ ' + drOwned(it.id).toLocaleString(PantheonFormat.locale()) + ' Owned'));
     kids.push(el('p', {}, it ? 'This week\'s reward for clearing Infernum ' + f.floor + (f.done ? ' (claimed).' : '.') : 'The game picks this week\'s reward here; your account shows it once you have opened The Descendia this week.'));
   } else {
     kids.push(el('div', { class: 'dr-tip-title' }, 'INFERNUM ' + f.floor + (f.start ? ': ' + f.start.toUpperCase() : '')));
@@ -306,7 +306,7 @@ function drCard(sp, chosen, t, L, redraw) {
   const openPic = sp.open && DR_CARD_OPEN.includes(sp.floor);
   const art = sp.floor === 1 ? sp.open : openPic || (DR_CARD_ART.includes(sp.floor) && !sp.open);
   const card = el('div', { class: 'dr-card dr-card-' + sp.floor + (sp.open ? '' : ' dr-card-locked') + (chosen ? ' dr-card-chosen' : '') + (art ? ' dr-card-art' : '') },
-    el('span', { class: 'dr-card-pic', 'aria-hidden': 'true', style: art ? 'background-image:url(/img/refractory/card-' + sp.floor + (openPic ? '-open' : '') + '.jpg)' : null }),
+    el('span', { class: 'dr-card-pic', 'aria-hidden': 'true', style: art ? 'background-image:url(' + pictureStamp('/img/refractory/card-' + sp.floor + (openPic ? '-open' : '') + '.jpg') + ')' : null }),
     drSvg('<svg viewBox="0 0 363 380" width="363" height="380"><path d="M22 4 H341 L359 22 V358 L341 376 H22 L4 358 V22Z" fill="none" stroke="#3e3430" stroke-width="7"/><path d="M22 4 H341 L359 22 V358 L341 376 H22 L4 358 V22Z" fill="none" stroke="#b8aca0" stroke-width="1.6"/><path d="M28 11 H335 L352 28 V352 L335 369 H28 L11 352 V28Z" fill="none" stroke="#7a6a5c" stroke-width="1.2"/>'
       + '<g fill="#4a3e36" stroke="#d8ccbe" stroke-width="1.4"><path d="M10 168 Q12 186 30 190 Q12 194 10 212 Q8 194 -10 190 Q8 186 10 168Z"/><path d="M353 168 Q355 186 373 190 Q355 194 353 212 Q351 194 333 190 Q351 186 353 168Z"/></g></svg>', 'dr-card-frame'),
     el('span', { class: 'dr-card-name' }, el('i', {}), sp.name.toUpperCase(), el('i', {})),
@@ -368,8 +368,8 @@ function drRecords(stage, redraw) {
     presetOf: m => { try { return typeof accountPresets === 'function' ? P.presetOf(m, accountPresets()) : null; } catch (e) { return null; } },
     nameOf: (id, slot) => { try { return typeof itemNameById === 'function' ? itemNameById(id, slot) : null; } catch (e) { return null; } } };
   const runs = R.recallRuns(all, only, opts), totals = R.recalls(all);
-  const num = n => n == null ? '' : Number(n).toLocaleString();
-  const date = r => new Date(r.at).toLocaleDateString();
+  const num = n => n == null ? '' : Number(n).toLocaleString(PantheonFormat.locale());
+  const date = r => new Date(r.at).toLocaleDateString(PantheonFormat.locale());
   stage.append(el('div', { class: 'dr-perita-bg dr-records-bg', 'aria-hidden': 'true' }));
   const chip = (on, label, go) => el('button', { class: 'dr-rec-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on), onclick: () => { go(); redraw(); } }, label);
   const head = el('div', { class: 'dr-rec-head' },
@@ -377,8 +377,8 @@ function drRecords(stage, redraw) {
     el('p', {}, 'Every Recall run in your recorded missions. Objectives, Primes, the finale and the Focus school come from the game’s log, read since Pantheon 0.1.32; earlier runs count toward totals, times and loadouts only.'),
     el('div', { class: 'dr-rec-sums' }, ...totals.map(t => el('div', { class: 'dr-rec-sum' },
       el('b', {}, 'RECALL: ' + t.id.toUpperCase()),
-      el('span', {}, t.runs ? t.runs + (t.runs === 1 ? ' run' : ' runs') + ', ' + t.done + ' completed' + (t.steelPath ? ', ' + t.steelPath + ' on the Steel Path' : '') : 'Not run yet'),
-      t.last ? el('span', { class: 'dim' }, 'Last: ' + new Date(t.last).toLocaleString()) : null))),
+      el('span', {}, t.runs ? t.runs + PantheonFormat.word(t.runs, ' run', ' runs') + ', ' + t.done + ' completed' + (t.steelPath ? ', ' + t.steelPath + ' on the Steel Path' : '') : 'Not run yet'),
+      t.last ? el('span', { class: 'dim' }, 'Last: ' + new Date(t.last).toLocaleString(PantheonFormat.locale())) : null))),
     el('div', { class: 'dr-rec-tabs', role: 'tablist', 'aria-label': 'Records' }, ...DR_REC_TABS.map(([id, label]) => el('button', { class: 'dr-rec-tab' + (tab === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { s.recordsTab = id; redraw(); } }, label))),
     el('div', { class: 'dr-rec-bar' },
       el('span', { class: 'dr-rec-label' }, 'RECALL'), chip(!only, 'ALL', () => { s.recordsOf = null; }), ...R.RECALLS.map(r => chip(only === r.id, r.id.toUpperCase(), () => { s.recordsOf = r.id; })),
@@ -391,7 +391,7 @@ function drRecords(stage, redraw) {
       ...(tab === 'runs' ? DR_REC_SORTS.map(([id, label]) => chip((s.recordsSort || 'newest') === id, label.toUpperCase(), () => { s.recordsSort = id; })) : [])));
   const empty = text => el('p', { class: 'dr-rec-line dim' }, text);
   const groups = R.groupRuns(runs, tab === 'loadouts' ? 'squad' : by);
-  const section = (g, ...body) => el('section', { class: 'dr-rec-group' }, el('h3', {}, g.label + ' — ' + g.runs.length + (g.runs.length === 1 ? ' run' : ' runs')), ...body);
+  const section = (g, ...body) => el('section', { class: 'dr-rec-group' }, el('h3', {}, g.label + ' — ' + g.runs.length + PantheonFormat.word(g.runs.length, ' run', ' runs')), ...body);
   const table = (cols, rows) => el('table', { class: 'dr-rec-table' }, el('thead', {}, el('tr', {}, ...cols.map(c => el('th', {}, c)))),
     el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, c == null ? '—' : String(c)))))));
   const where = r => 'Recall: ' + r.id + ', ' + date(r) + (r.steelPath ? ', Steel Path' : '');
@@ -455,7 +455,7 @@ function drRecordRun(r, marks, num) {
         (x.startedAt != null && x.endedAt != null ? ' (' + drMmss(Math.round((x.endedAt - x.startedAt) / 1000)) + ')' : '')))) : null
   ] : [el('div', { class: 'dr-rec-line dim' }, 'No step-by-step record: this run was read before the game’s log described Recalls.')];
   return el('article', { class: 'dr-rec-run' },
-    el('header', {}, el('b', {}, 'RECALL: ' + r.id.toUpperCase()), el('span', {}, new Date(r.at).toLocaleString()), el('span', { class: 'dr-rec-facts' }, facts.join(' · ')),
+    el('header', {}, el('b', {}, 'RECALL: ' + r.id.toUpperCase()), el('span', {}, new Date(r.at).toLocaleString(PantheonFormat.locale())), el('span', { class: 'dr-rec-facts' }, facts.join(' · ')),
       ...marks.map(m => el('span', { class: 'dr-rec-mark' }, '★ ' + m))),
     lo ? el('div', { class: 'dr-rec-line dr-rec-lo' }, (lo.preset ? lo.preset + ': ' : '') + lo.gear.join(', ') + (r.focus ? ' · Focus: ' + r.focus : '')) : (r.focus ? el('div', { class: 'dr-rec-line dr-rec-lo' }, 'Focus: ' + r.focus) : null),
     ...body);
@@ -467,8 +467,8 @@ function drPerita(stage, redraw) {
   stage.append(el('div', { class: 'dr-perita-bg', 'aria-hidden': 'true' }), drDiscs(), drGlyphs());
   const LOOK = { Hunhullus: 'dr-recall-a', Dactolyst: 'dr-recall-b', Vanguard: 'dr-recall-c' };
   runs.forEach((r, i) => {
-    const when = r.last ? new Date(r.last).toLocaleDateString() : null;
-    const mine = r.runs ? 'You ran it ' + r.runs + (r.runs === 1 ? ' time' : ' times') + (r.steelPath ? ' (' + r.steelPath + ' on the Steel Path)' : '') + (when ? ', last on ' + when : '') + '.' : 'Not in your recorded missions yet.';
+    const when = r.last ? new Date(r.last).toLocaleDateString(PantheonFormat.locale()) : null;
+    const mine = r.runs ? 'You ran it ' + r.runs + PantheonFormat.word(r.runs, ' time', ' times') + (r.steelPath ? ' (' + r.steelPath + ' on the Steel Path)' : '') + (when ? ', last on ' + when : '') + '.' : 'Not in your recorded missions yet.';
     stage.append(ghPos(el('div', { class: 'dr-recall ' + LOOK[r.id], tabindex: '0', 'aria-label': 'Recall: ' + r.id + '. ' + mine },
       el('span', { class: 'dr-recall-frame', 'aria-hidden': 'true' }, el('span', { class: 'dr-recall-pic' })),
       drSvg('<svg viewBox="0 0 330 110" width="330" height="110"><g fill="none" stroke="#d8b46a" stroke-width="1.6"><path d="M6 0 L40 34 M324 0 L290 34"/><path d="M40 34 H290 M40 92 H150 L165 104 L180 92 H290"/></g><path d="M165 98 l5 6 -5 6 -5 -6z" fill="#d8b46a"/></svg>', 'dr-recall-orn'),
@@ -482,11 +482,11 @@ function drPerita(stage, redraw) {
   // The Focus schools' bar: each school's Tauron Strike and Initiative on hover.
   const bar = el('div', { class: 'dr-focus', role: 'list', 'aria-label': 'Focus Initiatives' });
   for (const x of R.INITIATIVES) {
-    const glyph = '/img/focus/' + x.ability.toLowerCase().replace(/ /g, '-') + '.png';
+    const glyph = pictureStamp('/img/focus/' + x.ability.toLowerCase().replace(/ /g, '-') + '.png');
     bar.append(el('span', { class: 'dr-focus-item', role: 'listitem', tabindex: '0', 'aria-label': x.school + ': ' + x.ability + '. Initiative: ' + x.bonus },
       // (s58, owner) the row shows each school's own symbol, as the game does; the Tauron Strike stays in the tooltip.
       // (s59, owner) the school's own bare symbol (app/img/core/focus-school-*.png), not its mod polarity.
-      el('i', { class: 'dr-focus-ico', 'aria-hidden': 'true', style: '--dr-glyph:url("/img/core/focus-school-' + x.school.toLowerCase() + '.png")' }),
+      el('i', { class: 'dr-focus-ico', 'aria-hidden': 'true', style: '--dr-glyph:url("' + pictureStamp('/img/core/focus-school-' + x.school.toLowerCase() + '.png') + '")' }),
       el('span', { class: 'dr-tip dr-focus-tip', role: 'tooltip' }, el('b', {}, x.school.toUpperCase()), el('span', { class: 'dr-tip-sub' }, x.ability), el('span', {}, x.what),
         el('span', { class: 'dr-focus-init' }, el('i', { class: 'dr-focus-badge', 'aria-hidden': 'true', style: '--dr-glyph:url("' + glyph + '")' }),
           el('span', {}, el('b', {}, 'INITIATIVE'), ': complete orders and find pickups to boost your Warframe with ', el('span', { class: 'dr-tip-hot' }, x.bonus + '.'))))));

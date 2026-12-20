@@ -14,12 +14,14 @@
 'use strict';
 
 (function () {
-  const POLARITY = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu', AP_PRECEPT: 'Penjaga', AP_UMBRA: 'Umbra', AP_ANY: 'Any', AP_UNIVERSAL: '' };
+  // (normalise, 2026-12-19) The polarities' names, marks and the ones a slot can be given come from the shared
+  // vocabulary (app/data/vocab.json, PantheonVocab): the slot polarities and the universal one, not Overframe's Fusion.
+  const V = window.PantheonVocab;
+  const onSlot = e => e.pickable || e.code === 'AP_UNIVERSAL';
+  const POLARITY = V.map('polarity', 'name', onSlot);
   // Short marks for the polarities (the game draws symbols; these are letters people use for them).
-  const MARK = { AP_ATTACK: 'V', AP_DEFENSE: 'D', AP_TACTIC: '—', AP_POWER: '=', AP_WARD: 'R', AP_PRECEPT: 'Y', AP_UMBRA: 'U', AP_ANY: '✱', AP_UNIVERSAL: '' };
-  const PICKABLE = ['AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY'];
-  // Extra slots after the eight mod slots, in the account file's order (see account.js EXTRA_LAYOUT).
-  const EXTRA = { LongGuns: ['exilus'], Pistols: ['exilus'], SpaceGuns: ['exilus'], Melee: ['stance', 'exilus'], Suits: ['aura', 'exilus'] };
+  const MARK = V.map('polarity', 'mark', onSlot);
+  const PICKABLE = V.codes('polarity', e => e.pickable);
 
   function polarityName(p) { return POLARITY[p] || ''; }
   function polarityMark(p) { return MARK[p] || ''; }
@@ -70,7 +72,7 @@
   // The account file's slot polarities for one item -> the game's slots.
   // list: the item's Polarity entries [{ Slot, Value }]; they hold the slots Forma changed (a changed slot may be
   // listed as AP_UNIVERSAL: polarity removed). File slots 0-7 are the mod slots in REVERSE of the game's order
-  // (file slot 0 is the game's slot 8), like the mods themselves; then the extra slots (see EXTRA).
+  // (file slot 0 is the game's slot 8), like the mods themselves; then the extra slots (PantheonReader.slotLayout, engine/reader.js).
   // Shown by the owner's AX-52 and Braton snapshots: with this order every green (halved) drain sits on a matching
   // slot. A slot the file does not list keeps the item's own polarity, which the file does not say: null here.
   // (2026-12-19) A companion has ten mod slots and a Necramech twelve, all of them in reverse (file slot 0 is the
@@ -79,15 +81,12 @@
   // 'body' for another body, 'companion' for a Hound or Kavat that is part of a Warframe), or { kind, stance: false }
   // for a melee one with no stance slot (Whipclaw, Shattered Lash, Landslide Fists, Shadow Clones: Exilus at 8). One
   // with no kind given keeps only its eight mod slots, as before.
-  const MANY = { Sentinels: 10, KubrowPets: 10, MoaPets: 10, MechSuits: 12 };
-  const KIND_OF = { Primary: 'LongGuns', Secondary: 'Pistols', LongGuns: 'LongGuns', Pistols: 'Pistols', Melee: 'Melee', Suits: 'Suits', body: 'Suits', companion: 'companion' };
+  // (2026-12-19, data convergence) The slot table is the reader layer's (engine/reader.js, PantheonReader.slotLayout),
+  // which account.js reads too.
   function layoutOf(category, kind) {
-    if (category !== 'SpecialItems') return { slots: MANY[category] || 8, extra: EXTRA[category] || [] };
-    const k = kind && typeof kind === 'object' ? kind : { kind };
-    const as = KIND_OF[k.kind] || null;
-    if (as === 'companion') return { slots: 10, extra: [] };
-    if (as === 'Melee' && k.stance === false) return { slots: 8, extra: ['exilus'] };
-    return { slots: 8, extra: as ? EXTRA[as] : [] };
+    const R = typeof window !== 'undefined' ? window.PantheonReader : (typeof globalThis !== 'undefined' ? globalThis.PantheonReader : null);
+    if (R) return R.slotLayout(category, kind);
+    return { slots: 8, extra: [] };   // (reader.js not loaded: the eight mod slots only, never a wrong extra slot)
   }
   function slotPolarities(list, category, kind) {
     const lay = layoutOf(category, kind), n0 = lay.slots;

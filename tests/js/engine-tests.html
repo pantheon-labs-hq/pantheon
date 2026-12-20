@@ -14,7 +14,13 @@
 <body>
 <pre id="out">running…</pre>
 <script src="harness.js"></script>
+<script src="check.js"></script>
 <script src="../../app/js/dom.js"></script>
+<script src="../../app/js/active.js"></script>
+<script src="../../app/js/engine/vocab.js"></script>
+<script src="../../app/js/engine/time.js"></script>
+<script src="../../app/js/engine/build-schema.js"></script>
+<script src="../../app/js/engine/format.js"></script>
 <script src="../../app/js/engine/codex.js"></script>
 <script src="aliases-load.js"></script>
 <script src="../../app/js/engine/labels.js"></script>
@@ -22,6 +28,7 @@
 <script src="../../app/js/engine/weapon.js"></script>
 <script src="exact-crit.js"></script>
 <script src="../../app/js/engine/riven.js"></script>
+<script src="../../app/js/engine/reader.js"></script>
 <script src="../../app/js/engine/capacity.js"></script>
 <script src="../../app/js/engine/account-storage.js"></script>
 <script src="../../app/js/engine/account.js"></script>
@@ -86,6 +93,9 @@
 <script src="../../app/js/engine/explore.js"></script>
 <script src="../../app/js/engine/goals.js"></script>
 <script src="../../app/js/engine/progress.js"></script>
+<script src="../../app/js/engine/index-views.js"></script>
+<script src="../../app/js/engine/looks.js"></script>
+<script src="../../app/js/engine/look-code.js"></script>
 <script src="../../app/js/engine/kairos.js"></script>
 <script src="../../app/js/engine/unlocks.js"></script>
 <script src="../../app/js/engine/breadth.js"></script>
@@ -198,10 +208,23 @@
 <script src="explore.tests.js"></script>
 <script src="goals.tests.js"></script>
 <script src="progress.tests.js"></script>
+<script src="index-views.tests.js"></script>
+<script src="looks.tests.js"></script>
+<script src="look-code.tests.js"></script>
 <script src="kairos.tests.js"></script>
 <script src="duviri-cave.tests.js"></script>
 <script src="circuit.tests.js"></script>
 <script src="eelog-merge.tests.js"></script>
+<script src="account-record.tests.js"></script>
+<script src="../../app/js/janus-timeline.js"></script>
+<script src="janus-timeline.tests.js"></script>
+<script src="../../app/js/engine/you.js"></script>
+<script src="you.tests.js"></script>
+<script src="../../app/js/muninn-you.js"></script>
+<script src="convergence-panels.tests.js"></script>
+<script src="../../app/js/hermes.js"></script>
+<script src="hermes-kinds.tests.js"></script>
+<script src="reader.tests.js"></script>
 <script src="purchases.tests.js"></script>
 <script src="trades.tests.js"></script>
 <script src="mission-enemies.tests.js"></script>
@@ -249,6 +272,9 @@
 <script src="../../app/js/cephalon.js"></script>
 <script src="stability-pass.tests.js"></script>
 <script src="world-screens.tests.js"></script>
+<script src="game-mods.tests.js"></script>
+<script src="start-requests.tests.js"></script>
+<script src="wiki-load.tests.js"></script>
 <script src="bug-hunt-4.tests.js"></script>
 <script src="bug-hunt-5.tests.js"></script>
 <script src="bug-hunt-6.tests.js"></script>
@@ -291,8 +317,15 @@
 <script src="social-crypto.tests.js"></script>
 <script src="../../app/js/engine/social-scopes.js"></script>
 <script src="../../app/js/engine/social-contacts.js"></script>
+<script src="../../app/js/engine/social-relay.js"></script>
 <script src="social-scopes-contacts.tests.js"></script>
 <script src="social-flow.tests.js"></script>
+<script src="../../app/js/relay.js"></script>
+<script src="social-relay.tests.js"></script>
+<!-- (0.1.89) Mitra's recovery kit window closed before Done, on a made-up identity. -->
+<script src="kit-close-stubs.js"></script>
+<script src="../../app/js/friends-you.js"></script>
+<script src="kit-close.tests.js"></script>
 <!-- (2026-12-19) Data convergence, steps 1 and 2 -->
 <script src="convergence.tests.js"></script>
 <!-- (2026-12-19) What the walkthrough on a copy of a real account found (B1 to B8 and the smaller ones). -->
@@ -301,6 +334,15 @@
 <script src="iris.tests.js"></script>
 <!-- (2026-12-18) Page memory: last, as it loads the Hephaestus files into this page. -->
 <script src="page-memory.tests.js"></script>
+<script src="../fixtures/vocab/spellings.js"></script>
+<script src="../fixtures/time/cases.js"></script>
+<script src="time.tests.js"></script>
+<script src="format.tests.js"></script>
+<script src="malformed.tests.js"></script>
+<script src="../fixtures/builds/same-input.js"></script>
+<script src="build-schema.tests.js"></script>
+<script src="vocab.tests.js"></script>
+<script src="active.tests.js"></script>
 <script src="report.js"></script>
 </body>
 </html>

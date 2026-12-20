@@ -7,17 +7,25 @@
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.AccountStores.psm1')   # (2026-12-19, step 2c) one folder per account
 
+# (normalise, 2026-12-19) The fixed game words (Focus schools, Valence elements) come from the shared vocabulary
+# (app/data/vocab.json), the file the page's engine copies; this module keeps no list of its own.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1')
+
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:MaxBuilds = 500
-$script:BuildSlots = 8
+# (normalise step 6, 2026-12-19) The limits are the one build schema's (app/data/build-schema.json), which the page's
+# engine/build-schema.js reads too: slots, ranks, a riven's, counts and lengths.
+$script:SchemaLimits = (Get-PantheonBuildSchema).limits
+$script:BuildSlots = [int]$script:SchemaLimits.modSlots
+$script:RankLow = [int]$script:SchemaLimits.rank[0]; $script:RankHigh = [int]$script:SchemaLimits.rank[1]
+$script:NameMax = [int]$script:SchemaLimits.name
+$script:NotesMax = [int]$script:SchemaLimits.notes
 # (2026-12-19) A companion carried by a Warframe (Brysko's hound Laika) has ten mod slots in a build's extras.
-$script:CompanionSlots = 10
+$script:CompanionSlots = [int]$script:SchemaLimits.carriedCompanionSlots
 $script:FramePassives = @('', 'excalibur', 'mesa', 'kullervo', 'saryn', 'ash', 'qorvex', 'zephyr', 'yareli', 'nyx', 'styanax', 'garuda', 'valkyr', 'vauban', 'dante', 'cyte09', 'volt', 'narin')
-# The polarities a mod slot can have, by the game's names: Madurai, Vazarin, Naramon, Zenurik, Unairu, Penjaga, Umbra
-# and Omni (AP_ANY, an Omni or Stance Forma's; Dante's aura slot has it from the start), '' for none. The page keeps the
-# same list (app/js/engine/loadout.js POLARITIES); tests/fixtures/polarities.js holds the cases both sides check.
-$script:Polarities = @('', 'AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY')
-$script:ValenceElements = @('', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation')
+# The polarities a slot can have: none, or the shared vocabulary's pickable ones.
+$script:Polarities = @('') + @(Get-PantheonVocabCodes -Kind 'polarity' -Where { $_.pickable })
+$script:ValenceElements = @('') + @(Get-PantheonVocabCodes -Kind 'valence')
 
 # (2026-12-19) One slot's polarity, checked: one of the list above, or '' (none). AP_UNIVERSAL is the game's own "no
 # polarity" (a slot set back to none, a Riven still veiled, DE's export and account data) and reads as none; anything
@@ -90,7 +98,7 @@ function ConvertTo-PantheonBuild {
     $id = [string](Get-PantheonProperty $Value 'id')
     if ($id -notmatch '^[a-z0-9]{8,32}$') { return (& $fail 'Bad build id') }
     $name = ([string](Get-PantheonProperty $Value 'name')).Trim()
-    if ($name.Length -lt 1 -or $name.Length -gt 60) { return (& $fail 'Build names are 1 to 60 characters') }
+    if ($name.Length -lt 1 -or $name.Length -gt $script:NameMax) { return (& $fail 'Build names are 1 to 60 characters') }
     $weapon = [string](Get-PantheonProperty $Value 'weapon')
     if ($weapon -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$' -and $weapon -cnotmatch $script:ModularIdPattern) { return (& $fail 'Bad weapon id') }
     $mods = @(Get-PantheonProperty $Value 'mods')
@@ -103,7 +111,7 @@ function ConvertTo-PantheonBuild {
         $modId = [string](Get-PantheonProperty $m 'id')
         $rank = Get-PantheonProperty $m 'rank'
         if ($modId -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return (& $fail 'Bad mod id') }
-        if (-not (Test-PantheonNumber $rank 0 30)) { return (& $fail 'Mod ranks are 0 to 30') }
+        if (-not (Test-PantheonNumber $rank $script:RankLow $script:RankHigh)) { return (& $fail 'Mod ranks are 0 to 30') }
         $cleanMods += [ordered]@{ id = $modId; rank = [int]$rank }
     }
     $val = Get-PantheonProperty $Value 'valence'
@@ -113,7 +121,7 @@ function ConvertTo-PantheonBuild {
     # name) is dropped, not the whole build: DE's export lists the seven of $script:ValenceElements only (InnateDamage).
     if ($script:ValenceElements -notcontains $element) { $element = ''; $percent = 0 }
     if ($null -eq $percent) { $percent = 0 }
-    if (-not (Test-PantheonNumber $percent 0 100)) { return (& $fail 'Bonus percent is 0 to 100') }
+    if (-not (Test-PantheonNumber $percent $script:SchemaLimits.valencePercentKept[0] $script:SchemaLimits.valencePercentKept[1])) { return (& $fail 'Bonus percent is 0 to 100') }
     # Exilus slot, arcane, an Arch-gun's second (Secondary) arcane (s57) and (melee) stance: { id, rank } or nothing.
     $extra = [ordered]@{}
     # (2026-12-19) aura2: a Warframe with two aura slots (Jade), its second aura.
@@ -123,7 +131,7 @@ function ConvertTo-PantheonBuild {
         $sId = [string](Get-PantheonProperty $s 'id')
         $sRank = Get-PantheonProperty $s 'rank'
         if ($sId -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return (& $fail "Bad $slotName id") }
-        if (-not (Test-PantheonNumber $sRank 0 30)) { return (& $fail 'Mod ranks are 0 to 30') }
+        if (-not (Test-PantheonNumber $sRank $script:RankLow $script:RankHigh)) { return (& $fail 'Mod ranks are 0 to 30') }
         $extra[$slotName] = [ordered]@{ id = $sId; rank = [int]$sRank }
     }
     # (2026-12-19) Whether the second aura slot is shown (true or false; missing = false), and the page's switches for
@@ -160,9 +168,9 @@ function ConvertTo-PantheonBuild {
     $cleanRiven = $null
     if ($null -ne $riven) {
         $rRank = Get-PantheonProperty $riven 'rank'
-        if (-not (Test-PantheonNumber $rRank 0 8)) { return (& $fail 'Riven rank is 0 to 8') }
+        if (-not (Test-PantheonNumber $rRank $script:SchemaLimits.rivenRank[0] $script:SchemaLimits.rivenRank[1])) { return (& $fail 'Riven rank is 0 to 8') }
         $rStats = @(Get-PantheonProperty $riven 'stats' | Where-Object { $null -ne $_ })
-        if ($rStats.Count -gt 4) { return (& $fail 'A riven has at most 4 stats') }
+        if ($rStats.Count -gt [int]$script:SchemaLimits.rivenStats) { return (& $fail 'A riven has at most 4 stats') }
         $cleanStats = @()
         foreach ($st in $rStats) {
             $tag = [string](Get-PantheonProperty $st 'tag')
@@ -182,7 +190,7 @@ function ConvertTo-PantheonBuild {
     # Warframe arcanes: two slots, each { id, rank, active } or nothing. residual (optional): for Theorem Demulcent,
     # the element of the Residual arcane whose zone is meant (Heat, Cold, Electricity or Toxin).
     $frameIn = @(Get-PantheonProperty $Value 'frameArcanes')
-    if ($frameIn.Count -gt 2) { return (& $fail 'At most 2 Warframe arcanes') }
+    if ($frameIn.Count -gt [int]$script:SchemaLimits.frameArcanes) { return (& $fail 'At most 2 Warframe arcanes') }
     $cleanFrame = @($null, $null)
     for ($i = 0; $i -lt $frameIn.Count; $i++) {
         $fa = $frameIn[$i]
@@ -191,19 +199,19 @@ function ConvertTo-PantheonBuild {
         $faRank = Get-PantheonProperty $fa 'rank'
         $faOn = Get-PantheonProperty $fa 'active'
         if ($faId -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { return (& $fail 'Bad Warframe arcane id') }
-        if (-not (Test-PantheonNumber $faRank 0 30)) { return (& $fail 'Mod ranks are 0 to 30') }
+        if (-not (Test-PantheonNumber $faRank $script:RankLow $script:RankHigh)) { return (& $fail 'Mod ranks are 0 to 30') }
         if ($null -ne $faOn -and $faOn -isnot [bool]) { return (& $fail 'Arcane active is true or false') }
         $cleanFrame[$i] = [ordered]@{ id = $faId; rank = [int]$faRank; active = ($null -eq $faOn -or [bool]$faOn) }
         $faRes = Get-PantheonProperty $fa 'residual'
         if ($null -ne $faRes) {
-            if ($faRes -isnot [string] -or @('Heat', 'Cold', 'Electricity', 'Toxin') -cnotcontains $faRes) { return (& $fail 'Residual is Heat, Cold, Electricity or Toxin') }
+            if ($faRes -isnot [string] -or @((Get-PantheonDamageTypes).primary) -cnotcontains $faRes) { return (& $fail 'Residual is Heat, Cold, Electricity or Toxin') }
             $cleanFrame[$i].residual = $faRes
         }
     }
     # Incarnon evolutions chosen, one per tier that has a choice: "evo<tier>:<name>" or nothing; at most 6.
     $perksRaw = Get-PantheonProperty $Value 'perks'
     $perksIn = @(); if ($null -ne $perksRaw) { $perksIn = @($perksRaw) }
-    if ($perksIn.Count -gt 6) { return (& $fail 'At most 6 Incarnon evolutions') }
+    if ($perksIn.Count -gt [int]$script:SchemaLimits.perks) { return (& $fail 'At most 6 Incarnon evolutions') }
     $cleanPerks = @()
     foreach ($pk in $perksIn) {
         if ($null -eq $pk) { $cleanPerks += $null; continue }
@@ -213,7 +221,7 @@ function ConvertTo-PantheonBuild {
     # The Warframe's Archon shards that act on the weapon: five slots, each { colour, stat, tauforged } or nothing.
     $wShardRaw = Get-PantheonProperty $Value 'shards'
     $wShardIn = @(); if ($null -ne $wShardRaw) { $wShardIn = @($wShardRaw) }
-    if ($wShardIn.Count -gt 5) { return (& $fail 'At most 5 Archon shards') }
+    if ($wShardIn.Count -gt [int]$script:SchemaLimits.shards) { return (& $fail 'At most 5 Archon shards') }
     $cleanWShards = @($null, $null, $null, $null, $null)
     for ($i = 0; $i -lt $wShardIn.Count; $i++) {
         $sh = $wShardIn[$i]
@@ -221,7 +229,7 @@ function ConvertTo-PantheonBuild {
         $colour = [string](Get-PantheonProperty $sh 'colour')
         $stat = [string](Get-PantheonProperty $sh 'stat')
         $tau = Get-PantheonProperty $sh 'tauforged'
-        if (@('Crimson', 'Azure', 'Amber', 'Emerald', 'Topaz', 'Violet') -cnotcontains $colour) { return (& $fail 'Unknown Archon shard colour') }
+        if ($script:ShardColours -cnotcontains $colour) { return (& $fail 'Unknown Archon shard colour') }
         if ($stat -notmatch '^[A-Za-z][A-Za-z ]{0,39}$') { return (& $fail 'Bad Archon shard stat') }
         if ($null -ne $tau -and $tau -isnot [bool]) { return (& $fail 'Tauforged is true or false') }
         $cleanWShards[$i] = [ordered]@{ colour = $colour; stat = $stat; tauforged = [bool]$tau }
@@ -265,7 +273,7 @@ function ConvertTo-PantheonBuild {
     if (-not (Test-PantheonNumber $level 1 9999) -or -not (Test-PantheonNumber $strip 0 100)) { return (& $fail 'Target level is 1 to 9999, armour removed 0 to 100') }
     if ($null -ne $sp -and $sp -isnot [bool]) { return (& $fail 'Steel Path is true or false') }
     $notes = [string](Get-PantheonProperty $Value 'notes')
-    if ($notes.Length -gt 2000) { return (& $fail 'Notes are at most 2,000 characters') }
+    if ($notes.Length -gt $script:NotesMax) { return (& $fail 'Notes are at most 2,000 characters') }
     $savedAt = Get-PantheonProperty $Value 'savedAt'
     if (-not (Test-PantheonNumber $savedAt 0 9e15)) { $savedAt = 0 }
     return [pscustomobject][ordered]@{
@@ -317,7 +325,8 @@ function Remove-PantheonBuild {
 # into a fresh object, atomic write with a .prev copy. A Warframe build holds the Warframe's id, mod, aura, Exilus
 # and arcane ids with ranks, up to five Archon shards, a Helminth ability, two invigorations and the slot polarities.
 $script:MaxFrameBuilds = 500
-$script:ShardColours = @('Crimson', 'Azure', 'Amber', 'Emerald', 'Topaz', 'Violet')
+# (normalise, 2026-12-19) The shared vocabulary's Archon shard colours.
+$script:ShardColours = @(Get-PantheonVocabCodes -Kind 'shardColour')
 $script:InvigorationOffense = @('', 'strength', 'duration', 'range')
 $script:InvigorationUtility = @('', 'efficiency', 'health', 'armor', 'energy', 'sprint', 'healthRegen', 'energyRegen')
 
@@ -332,7 +341,7 @@ function ConvertTo-PantheonFrameBuild {
     $id = [string](Get-PantheonProperty $Value 'id')
     if ($id -notmatch '^[a-z0-9]{8,32}$') { return (& $fail 'Bad build id') }
     $name = ([string](Get-PantheonProperty $Value 'name')).Trim()
-    if ($name.Length -lt 1 -or $name.Length -gt 60) { return (& $fail 'Build names are 1 to 60 characters') }
+    if ($name.Length -lt 1 -or $name.Length -gt $script:NameMax) { return (& $fail 'Build names are 1 to 60 characters') }
     $frame = [string](Get-PantheonProperty $Value 'frame')
     if ($frame -notmatch $idPattern) { return (& $fail 'Bad Warframe id') }
     # One slot: { id, rank } or nothing.
@@ -342,7 +351,7 @@ function ConvertTo-PantheonFrameBuild {
         $sId = [string](Get-PantheonProperty $s 'id')
         $sRank = Get-PantheonProperty $s 'rank'
         if ($sId -notmatch $idPattern) { return @{ ok = $false; why = "Bad $what id" } }
-        if (-not (Test-PantheonNumber $sRank 0 30)) { return @{ ok = $false; why = 'Ranks are 0 to 30' } }
+        if (-not (Test-PantheonNumber $sRank $script:RankLow $script:RankHigh)) { return @{ ok = $false; why = 'Ranks are 0 to 30' } }
         return @{ ok = $true; value = [ordered]@{ id = $sId; rank = [int]$sRank } }
     }
     $mods = @(Get-PantheonProperty $Value 'mods')
@@ -474,7 +483,7 @@ function ConvertTo-PantheonFrameBuild {
         foreach ($slotName in 'aura', 'aurab', 'exilus') { $polExtra[$slotName] = ConvertTo-PantheonPolarity (Get-PantheonProperty $polIn $slotName) }
     }
     $notes = [string](Get-PantheonProperty $Value 'notes')
-    if ($notes.Length -gt 2000) { return (& $fail 'Notes are at most 2,000 characters') }
+    if ($notes.Length -gt $script:NotesMax) { return (& $fail 'Notes are at most 2,000 characters') }
     $savedAt = Get-PantheonProperty $Value 'savedAt'
     if (-not (Test-PantheonNumber $savedAt 0 9e15)) { $savedAt = 0 }
     return [pscustomobject][ordered]@{
@@ -554,7 +563,7 @@ function ConvertTo-PantheonGearBuild {
     $id = [string](Get-PantheonProperty $Value 'id')
     if ($id -notmatch '^[a-z0-9]{8,32}$') { return (& $fail 'Bad build id') }
     $name = ([string](Get-PantheonProperty $Value 'name')).Trim()
-    if ($name.Length -lt 1 -or $name.Length -gt 60) { return (& $fail 'Build names are 1 to 60 characters') }
+    if ($name.Length -lt 1 -or $name.Length -gt $script:NameMax) { return (& $fail 'Build names are 1 to 60 characters') }
     if ($name -match '[<>]') { return (& $fail 'Build names cannot hold < or >') }
     $kind = [string](Get-PantheonProperty $Value 'kind')
     if ($script:GearKinds -notcontains $kind) { return (& $fail 'Bad kind of build') }
@@ -568,7 +577,7 @@ function ConvertTo-PantheonGearBuild {
         $mId = [string](Get-PantheonProperty $m 'id')
         $mRank = Get-PantheonProperty $m 'rank'
         if ($mId -notmatch $idPattern) { return (& $fail 'Bad mod id') }
-        if (-not (Test-PantheonNumber $mRank 0 30)) { return (& $fail 'Ranks are 0 to 30') }
+        if (-not (Test-PantheonNumber $mRank $script:RankLow $script:RankHigh)) { return (& $fail 'Ranks are 0 to 30') }
         $cleanMods += [ordered]@{ id = $mId; rank = [int]$mRank }
     }
     $frame = [ordered]@{ health = 0; shields = 0; armor = 0 }
@@ -608,7 +617,7 @@ function ConvertTo-PantheonGearBuild {
                 $mId = [string](Get-PantheonProperty $m 'id')
                 $mRank = Get-PantheonProperty $m 'rank'
                 if ($mId -notmatch $idPattern) { return (& $fail 'Bad mod id') }
-                if (-not (Test-PantheonNumber $mRank 0 30)) { return (& $fail 'Ranks are 0 to 30') }
+                if (-not (Test-PantheonNumber $mRank $script:RankLow $script:RankHigh)) { return (& $fail 'Ranks are 0 to 30') }
                 $cleanWMods += [ordered]@{ id = $mId; rank = [int]$mRank }
             }
         }
@@ -754,7 +763,7 @@ function ConvertTo-PantheonBench {
                 $mId = [string](Get-PantheonProperty $m 'id')
                 $mRank = Get-PantheonProperty $m 'rank'
                 if ($mId -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}\z') { return (& $fail 'Bad mod id') }
-                if (-not (Test-PantheonNumber $mRank 0 30)) { return (& $fail 'Ranks are 0 to 30') }
+                if (-not (Test-PantheonNumber $mRank $script:RankLow $script:RankHigh)) { return (& $fail 'Ranks are 0 to 30') }
                 $list += [ordered]@{ id = $mId; rank = [int]$mRank }
             }
             $out[$g] = @($list)
@@ -798,7 +807,7 @@ function ConvertTo-PantheonBench {
         # and the waybound ways to make universal, by name; and whether the plans are counted in the numbers.
         $out = [ordered]@{ plans = [ordered]@{}; count = ((Get-PantheonProperty $Value 'count') -eq $true) }
         $plans = Get-PantheonProperty $Value 'plans'
-        foreach ($school in @('Madurai', 'Vazarin', 'Naramon', 'Zenurik', 'Unairu')) {
+        foreach ($school in @(Get-PantheonVocabCodes -Kind 'focusSchool')) {
             $p = $(if ($null -ne $plans) { Get-PantheonProperty $plans $school } else { $null })
             if ($null -eq $p) { continue }
             $want = [ordered]@{}
@@ -871,7 +880,7 @@ function Save-PantheonBench {
 $script:MaxLoadouts = 300
 $script:LoadoutSlots = @('frame', 'primary', 'secondary', 'melee', 'exalted', 'exalted2', 'exalted3', 'parazon', 'companion', 'companionWeapon', 'companionClaws', 'archgun',
     'archwing', 'archwingGun', 'archwingMelee', 'necramech', 'necramechGun', 'necramechExalted', 'kdrive')
-$script:FocusSchools = @('', 'Madurai', 'Vazarin', 'Naramon', 'Zenurik', 'Unairu')
+$script:FocusSchools = @('') + @(Get-PantheonVocabCodes -Kind 'focusSchool')
 
 function Get-PantheonLoadoutsPath { param($Settings) return (Join-Path $Settings.ConfigRoot 'loadouts.json') }
 

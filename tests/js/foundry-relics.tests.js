@@ -182,4 +182,13 @@
       && id('Wolf of Saturn Six - Glyph (Light) and Wolf of Saturn Six - Glyph (Dark)') === '/i/glyph' && id('Weapon Slots x2', 'Sigil') === null
       && G.nightwaveRewardId({ prestige: true }, { name: 'Series 1: The Wolf' }, rows) === null && G.nightwaveRewardNames({ prestige: true }, { name: 'Wolf: x' })[0] === 'wolf cred';
   });
+  // (Index plan, the one rule) The card's owned count and mastered mark come from PantheonProgress.copyOf: a gun sold
+  // after levelling it to the top still reads mastered.
+  T('Foundry: owned and mastered follow the one rule (mastered by its mastery XP when it is no longer held)', () => {
+    const recipes = [{ uniqueName: '/BP/Sold', resultType: '/Lotus/Weapons/Made/SoldGun', buildPrice: 0, buildTime: 1, ingredients: [] }];
+    const row = id => id === '/Lotus/Weapons/Made/SoldGun' ? { id, name: 'Sold Gun', category: 'Primary', file: 'ExportWeapons', entry: { name: 'Sold Gun', slot: 1 } } : null;
+    const acc = { summary: { credits: 0, mr: 10 }, resources: [], blueprints: [{ type: '/BP/Sold', count: 1 }], arsenal: [], progress: { building: [], xp: [{ type: '/Lotus/Weapons/Made/SoldGun', xp: 450000 }] } };
+    const c = window.PantheonFoundry.cards(recipes, acc, { row, now: 0 })[0];
+    return c.owned === 0 && c.mastered === true;
+  });
 })(window.PantheonTest);

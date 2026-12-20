@@ -77,7 +77,8 @@
         for (const w of ws) { const s = wordScore(w, [[[name], 4, 0], [name.split(/[\s\-]+/), 3, 2]]); if (!s) return; score += s; }
         if (name === whole) score += 10;
       }
-      out.push({ row, owned: have.get(row.id) || null, score, kind: kindRank(row.category), len: name.length, order });
+      const C = global.PantheonCodex;
+      out.push({ row, owned: have.get(row.id) || (C && C.idOf ? have.get(C.idOf(row.id)) : null) || null, score, kind: kindRank(row.category), len: name.length, order });
     });
     out.sort((a, b) => (b.owned ? 1 : 0) - (a.owned ? 1 : 0) || b.score - a.score || a.kind - b.kind || a.len - b.len || a.order - b.order);
     // One of each name and kind (the game data has three mods called Serration); the owned one is the one kept.
@@ -88,13 +89,21 @@
 
   // What the arsenal says of each owned thing: game id -> { rank, mastered } (the highest rank of its copies, and
   // mastered when any copy is).
-  function ownedMap(arsenal) {
-    const out = new Map();
-    for (const a of arsenal || []) {
+  // (Index plan, the one rule) Given the account, each held thing's copy by PantheonProgress.copyOf (ids by the one id
+  // rule, a modular thing under its main part too); given only the arsenal list (or with no progress.js), from it.
+  function ownedMap(accountOrArsenal) {
+    const out = new Map(), P = global.PantheonProgress, C = global.PantheonCodex;
+    const key = id => (C && C.idOf ? C.idOf(id) : id);
+    const account = accountOrArsenal && !Array.isArray(accountOrArsenal) && typeof accountOrArsenal === 'object' ? accountOrArsenal : null;
+    const arsenal = account ? account.arsenal : accountOrArsenal;
+    for (const a of Array.isArray(arsenal) ? arsenal : []) {
       if (!a || !a.type) continue;
-      const was = out.get(a.type), rank = Number(a.rank) || 0;
-      out.set(a.type, { rank: was ? Math.max(was.rank, rank) : rank, mastered: !!(a.mastered || (was && was.mastered)) });
+      for (const id of a.picture && a.picture !== a.type ? [a.type, a.picture] : [a.type]) {
+        const k = key(id), was = out.get(k), rank = Number(a.rank) || 0;
+        out.set(k, { rank: was ? Math.max(was.rank, rank) : rank, mastered: !!(a.mastered || (was && was.mastered)) });
+      }
     }
+    if (account && P && P.copyOf) for (const [k, v] of out) { const c = P.copyOf(account, k); if (c && c.mastered) v.mastered = true; }
     return out;
   }
 

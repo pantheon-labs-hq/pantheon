@@ -41,7 +41,7 @@
     let line;
     if (!all.length) line = 'No lines counted yet. They are counted each time Pantheon reads EE.log.';
     else if (!earlier) line = all.length + ' kinds of line counted on this game version; ' + unknown.length + ' of them no reader of Pantheon\'s looks for. Kinds that first appear after the next game update will be marked new.';
-    else line = fresh.length + (fresh.length === 1 ? ' kind of line is' : ' kinds of line are') + ' new on game version ' + build + (fresh.length ? ' (' + fresh.filter(k => !k.known).length + ' not read by Pantheon)' : '') + '; ' + unknown.length + ' of ' + all.length + ' kinds in all are not read.';
+    else line = fresh.length + PantheonFormat.word(fresh.length, ' kind of line is', ' kinds of line are') + ' new on game version ' + build + (fresh.length ? ' (' + fresh.filter(k => !k.known).length + ' not read by Pantheon)' : '') + '; ' + unknown.length + ' of ' + all.length + ' kinds in all are not read.';
     return { build, earlier, total: all.length, known: all.length - unknown.length, unknown: unknown.length, lines,
       fresh: fresh.slice(0, limit), freshCount: fresh.length, unknownTop: unknown.slice(0, limit), line };
   }

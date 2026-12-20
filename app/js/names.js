@@ -150,7 +150,8 @@ function startNames() {
   });
   namesWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
   // The game data arrives after the first pages are drawn: look again when it has.
-  setInterval(() => { namesIndex(); if (namesKey !== lastKey) ask(); }, 1500);
+  // (0.1.89) Not while Pantheon is not in use (PantheonActive): new nodes are still seen by the watch above.
+  PantheonActive.every(1500, () => { namesIndex(); if (namesKey !== lastKey) ask(); });
   ask();
 }
 

@@ -151,7 +151,9 @@
 
   // Drop names that match nothing in the game-data catalogue (for the data review).
   function unmatchedNames(dropIndex, catalogue) {
-    const known = new Set(catalogue.flatMap(r => r.matchName ? [norm(r.name), norm(r.matchName)] : [norm(r.name)]));
+    // (A loop, not flatMap: Windows' own JavaScript engine has no flatMap.)
+    const known = new Set();
+    for (const r of catalogue) { known.add(norm(r.name)); if (r.matchName) known.add(norm(r.matchName)); }
     const out = [];
     for (const [key, entry] of dropIndex) if (!known.has(key)) out.push(entry.name);
     return out.sort((a, b) => a.localeCompare(b));

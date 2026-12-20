@@ -29,12 +29,26 @@ ROTATIONS = {'permanent': '', 'baro': 'baro', 'event': 'event', 'unknown': 'rota
 # (2026-12-19) The two currencies every reader asks about by name are written one way, lowercase, whatever the shop
 # page wrote ("Standing" at Bird 3, "Credits" at Roathe): goals.js and purchases.js compare 'standing' and 'credits'.
 # Every other currency keeps the page's name (Orokin Ducats, Vosfor).
-CANONICAL_CURRENCIES = ('standing', 'credits')
+# (normalise) The rule is the shared vocabulary's: a currency marked spelledAsCode in app/data/vocab.json is written as
+# its code, matched by its code, name or an alias with case and spaces ignored; every other keeps the page's name.
+with open(os.path.join(ROOT, 'app', 'data', 'vocab.json'), encoding='utf-8') as _vf:
+    _VOCAB_CURRENCY = json.load(_vf)['currency']
+
+
+def _fold(text):
+    return ''.join(ch for ch in str(text).lower() if ch.isalnum())
+
+
+CANONICAL_CURRENCIES = {}
+for _c in _VOCAB_CURRENCY:
+    if _c.get('spelledAsCode'):
+        for _w in [_c['code'], _c['name']] + list(_c.get('aliases') or []):
+            CANONICAL_CURRENCIES.setdefault(_fold(_w), _c['code'])
 
 
 def canonical_currency(name):
     text = str(name or '').strip()
-    return text.lower() if text.lower() in CANONICAL_CURRENCIES else text
+    return CANONICAL_CURRENCIES.get(_fold(text), text) if text else text
 
 
 def plain(item_id):

@@ -14,12 +14,17 @@
 let deCheckState = { key: null, profileAt: 0, report: null, ranAt: 0, filled: 0, savedFor: null, days: [], problem: '', watch: null };
 
 // Called by loadAccounts with the inventory as the helper keeps it; returns the inventory to build the account from.
-async function deCheckRun(meta, inv) {
+// (2026-12-19, data convergence step 3) opts.fill === false: only the check (the report Hermes shows); the values are
+// laid by the account record (PantheonAccount.fromRecord), which says how many it filled from DE (opts.filled).
+async function deCheckRun(meta, inv, opts) {
   if (typeof PantheonDeCheck === 'undefined' || !meta || !inv) return inv;
   if (deCheckState.key !== meta.key) deCheckState = { key: meta.key, profileAt: 0, report: null, ranAt: 0, filled: 0, savedFor: null, days: [], problem: '', watch: null };
   if (userSettings.deCheck === 'off') { deCheckState.report = null; return inv; }
   let profile = null;
-  try { profile = await api('/api/account/file?key=' + meta.key + '&name=source-de-profile.json'); } catch (e) { profile = null; }
+  // (2026-12-20, start requests) Only for an account with a DE profile read: the helper marks the account's entry
+  // (profileAt) whenever it saves one (Pantheon.Profile.psm1), and the entry is read again at every refresh, so a
+  // profile read later is asked for on the next one. With none, nothing is asked (it was a 404 at every start).
+  if (meta.profileAt) { try { profile = await api('/api/account/file?key=' + meta.key + '&name=source-de-profile.json'); } catch (e) { profile = null; } }
   if (!profile || !profile.fetchedAt) { deCheckState.report = null; return inv; }
   let kept = null;
   try { kept = await api('/api/account/de-check?key=' + meta.key); } catch (e) { kept = null; }
@@ -39,7 +44,8 @@ async function deCheckRun(meta, inv) {
     syndicate: A && A.syndicateName ? A.syndicateName : null,
     activeFrame: deCheckActiveFrame(inv)
   });
-  const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
+  const byRecord = !!(opts && opts.fill === false);
+  const laid = userSettings.deFill === 'off' ? { inv, filled: 0 } : byRecord ? { inv, filled: Number(opts.filled) || 0 } : PantheonDeCheck.fill(inv, profile, snapshotAt, { knownItem });
   Object.assign(deCheckState, { profileAt: profile.fetchedAt, report, ranAt: Date.now(), filled: laid.filled, problem: '' });
   if (deCheckState.savedFor !== profile.fetchedAt + '|' + snapshotAt) deCheckSave(meta.key, report, laid.filled, kept, snapshotAt);
   return laid.inv;
@@ -87,10 +93,10 @@ function deCheckLine(forHome) {
   // (Bug hunt 3, BH3-061) "Today" is when the check ran; the reading's own date is named when it is from another day
   // (a check run today against an 11-day-old reading had said "Last checked" 11 days ago).
   const ran = Number(deCheckState.ranAt) || Number(r.at), day = t => new Date(t).toDateString();
-  const today = day(Date.now()) === day(ran), read = day(r.at) === day(ran) ? '' : ' (DE\'s profile read ' + new Date(r.at).toLocaleDateString() + ')';
+  const today = day(Date.now()) === day(ran), read = day(r.at) === day(ran) ? '' : ' (DE\'s profile read ' + new Date(r.at).toLocaleDateString(PantheonFormat.locale()) + ')';
   if (forHome && !r.counts.disagree) return null;
-  const said = r.counts.disagree ? r.counts.disagree + ' disagreement' + (r.counts.disagree === 1 ? '' : 's') + ' with DE\'s profile' : 'no disagreements';
-  return el('p', { class: 'dim de-check-line no-names' }, (today ? 'Checked against DE\'s profile today' : 'Last checked against DE\'s profile ' + new Date(ran).toLocaleDateString()) + read + ': ' + said + '. ',
+  const said = r.counts.disagree ? r.counts.disagree + ' disagreement' + PantheonFormat.s(r.counts.disagree) + ' with DE\'s profile' : 'no disagreements';
+  return el('p', { class: 'dim de-check-line no-names' }, (today ? 'Checked against DE\'s profile today' : 'Last checked against DE\'s profile ' + new Date(ran).toLocaleDateString(PantheonFormat.locale())) + read + ': ' + said + '. ',
     el('a', { href: '#', onclick: e => { e.preventDefault(); PantheonBlocks.rememberTab('hermes', 'yours'); show('hermes'); } }, 'See the check'));
 }
 
@@ -102,8 +108,8 @@ function deCheckBox() {
   if (!r) return el('section', { class: 'section de-check' }, ...parts, el('p', { class: 'dim' }, 'Not checked yet: the account needs its public profile linked (Muninn); after that the check runs every ' + deCheckHours() + ' after you\'ve played.'));
   // (Bug hunt 3, BH3-060) The same moment, or a copy with no time, is said as such, not as "older".
   const age = { newer: ', newer than Pantheon\'s copy. ', older: ', older than Pantheon\'s copy. ', same: ', at the same moment as Pantheon\'s copy. ', unknown: '; when Pantheon\'s copy was read is not known. ' }[r.when || (r.newer ? 'newer' : 'older')];
-  parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString() + age +
-    (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + (deCheckState.filled === 1 ? '' : 's') + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
+  parts.push(el('p', { class: 'dim' }, 'DE\'s profile read ' + new Date(r.at).toLocaleString(PantheonFormat.locale()) + age +
+    (userSettings.deFill === 'off' ? 'Filling from DE is off.' : deCheckState.filled + ' value' + PantheonFormat.s(deCheckState.filled) + ' filled from DE.') + (deCheckState.problem ? ' ' + deCheckState.problem : '')));
   const stale = PantheonDeCheck.stale ? PantheonDeCheck.stale(r.at, Date.now(), deCheckState.watch, deCheckHours()) : null;
   if (stale) parts.push(el('p', { class: 'de-check-stale' }, stale));
   parts.push(el('div', { class: 'de-check-counts' }, ...order.map(k => el('span', { class: 'chip ' + (k === 'disagree' && r.counts[k] ? 'chip-warn' : '') }, kinds[k] + ': ' + (r.counts[k] || 0)))));
@@ -127,7 +133,7 @@ function deCheckHours() {
   return h === 2 ? 'two hours' : h === 1 ? 'hour' : (Math.round(h * 100) / 100) + ' hours';
 }
 
-function deCheckValue(v) { return v == null ? '-' : typeof v === 'number' ? v.toLocaleString() : String(v); }
+function deCheckValue(v) { return v == null ? '-' : typeof v === 'number' ? v.toLocaleString(PantheonFormat.locale()) : String(v); }
 
 async function deCheckCopy(line, button) {
   const ver = typeof dataStatus !== 'undefined' && dataStatus && dataStatus.current ? dataStatus.current.build : '';

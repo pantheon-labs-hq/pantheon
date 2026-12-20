@@ -74,12 +74,18 @@ $script:XpLists = @('Suits', 'LongGuns', 'Pistols', 'Melee', 'SpecialItems', 'Sp
 # 2026-11-23: [0] NORMAL = the active "14. NOVA" preset whose frame matched the last mission's, [1] SENTINEL,
 # [2] ARCHWING, [7] DATAKNIFE). Preset slots: s frame, p secondary, l primary, m melee, h arch-gun, a exalted.
 $script:LoadOutOrder = @('NORMAL', 'SENTINEL', 'ARCHWING', 'NORMAL_PVP', 'LUNARO', 'OPERATOR', 'GEAR', 'DATAKNIFE', 'KDRIVE', 'MECH', 'OPERATOR_ADULT')
-$script:PresetSlots = [ordered]@{ s = 'frame'; l = 'primary'; p = 'secondary'; m = 'melee'; h = 'archgun'; a = 'exalted' }
+# (2026-12-19, normalise Addition A) b and c: a second and third exalted weapon, as engine/account.js's PRESET_SLOTS reads them.
+$script:PresetSlots = [ordered]@{ s = 'frame'; l = 'primary'; p = 'secondary'; m = 'melee'; h = 'archgun'; a = 'exalted'; b = 'exalted2'; c = 'exalted3' }
 
 function Test-PantheonKey {
     # Whether a dictionary (JavaScriptSerializer's Dictionary, a hashtable or an ordered one) has a key.
+    # (0.1.89, the import's garbage) The same answer as @($Dict.Keys) -contains $Key (a key of any case), without
+    # copying every key into a new array on each call: an import asked it three times for each of ~1,000 items.
     param($Dict, [string]$Key)
-    return ($Dict -is [System.Collections.IDictionary] -and @($Dict.Keys) -contains $Key)
+    if (-not ($Dict -is [System.Collections.IDictionary])) { return $false }
+    if ($Dict -is [System.Collections.Specialized.OrderedDictionary]) { if ($Dict.Contains($Key)) { return $true } }
+    elseif ($Dict -is [System.Collections.Hashtable] -or $Dict -is [System.Collections.Generic.Dictionary[string,object]]) { if ($Dict.ContainsKey($Key)) { return $true } }
+    return ($Dict.Keys -contains $Key)
 }
 
 function Get-PantheonOid {
@@ -311,7 +317,13 @@ function Get-PantheonInventorySummary {
         if (-not ($Inventory.ContainsKey($list) -and $Inventory[$list] -is [System.Collections.ICollection])) { continue }
         foreach ($e in $Inventory[$list]) {
             if (-not ($e -is [System.Collections.IDictionary] -and $e.ContainsKey('XP'))) { continue }
-            $iid = Get-PantheonOid -Value $e
+            # (0.1.89, the import's garbage) The usual item (the JSON's dictionary, ItemId: { $oid }, no $oid or $id
+            # key of its own in any case) read here: Get-PantheonOid's calls cost ~0.2 MB an item. Anything else asks it.
+            $iid = $null
+            if ($e -is [System.Collections.Generic.Dictionary[string,object]] -and -not ($e.Keys -contains '$oid') -and -not ($e.Keys -contains '$id') -and
+                $e.ContainsKey('ItemId') -and $e['ItemId'] -is [System.Collections.Generic.Dictionary[string,object]] -and $e['ItemId'].ContainsKey('$oid')) {
+                $iid = ([string]$e['ItemId']['$oid']).ToLowerInvariant()
+            } else { $iid = Get-PantheonOid -Value $e }
             if ($iid) { $sum["xp|$iid"] = [long]$e['XP'] }
         }
     }
@@ -361,6 +373,39 @@ function Read-PantheonJsonFile {
     }
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
     try { return ([System.IO.File]::ReadAllText($Path, $script:AccUtf8) | ConvertFrom-Json) } catch { return $null }
+}
+
+function Read-PantheonOldSummary {
+    # (0.1.89, the import's garbage) The previous summary: @{ values = a hashtable of key -> [long] (empty when there is
+    # none or it cannot be read); had = whether there was one, as the import's first-import test always took it (a
+    # ConvertFrom-Json result that is true) }. Read with the serializer into a dictionary when it is the usual summary, a flat object whose
+    # keys are all printable ASCII and whose values are whole numbers (~3 MB and ~10 ms instead of ~8 MB and ~30 ms
+    # for ConvertFrom-Json and a walk of its properties). Anything else is read as before, so every summary gives
+    # what it gave: two keys differing only in case made ConvertFrom-Json fail, which reads as no previous summary
+    # (a first import), and so it still does here.
+    param([string]$Path, $Serializer)
+    $old = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return @{ values = $old; had = $false } }
+    $text = $null; try { $text = [System.IO.File]::ReadAllText($Path, $script:AccUtf8) } catch { return @{ values = $old; had = $false } }
+    $read = $null; try { $read = $Serializer.DeserializeObject($text) } catch { $read = $null }
+    if ($read -is [System.Collections.Generic.Dictionary[string, object]]) {
+        $usual = $true
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $caseTwin = $false
+        foreach ($kv in $read.GetEnumerator()) {
+            $v = $kv.Value
+            if (-not ($v -is [int] -or $v -is [long]) -or $kv.Key -cnotmatch '^[\x20-\x7E]+$') { $usual = $false; break }
+            if (-not $seen.Add($kv.Key)) { $caseTwin = $true }
+        }
+        if ($usual) {
+            if ($caseTwin) { return @{ values = $old; had = $false } }
+            foreach ($kv in $read.GetEnumerator()) { $old[$kv.Key] = [long]$kv.Value }
+            return @{ values = $old; had = $true }
+        }
+    }
+    $oldSummary = $null; try { $oldSummary = $text | ConvertFrom-Json } catch { $oldSummary = $null }
+    if ($oldSummary) { foreach ($p in $oldSummary.PSObject.Properties) { $old[$p.Name] = [long]$p.Value } }
+    return @{ values = $old; had = [bool]$oldSummary }
 }
 
 function Write-PantheonJsonFile {
@@ -434,6 +479,38 @@ function Get-PantheonPlexusConfigs {
     return ,$out.ToArray()
 }
 
+# Problems a step of an import skipped (no silent catch): the last 50, one line each, for the helper's log and the checks.
+$script:AccountNotes = New-Object System.Collections.ArrayList
+function Add-PantheonAccountNote {
+    param([string]$Text)
+    [void]$script:AccountNotes.Add([ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); text = $Text })
+    while ($script:AccountNotes.Count -gt 50) { $script:AccountNotes.RemoveAt(0) }
+}
+
+function Get-PantheonWeaponSkinIds {
+    # (Looks, step 1; the lead, 2026-12-19) A config's Skins entry may be the ItemId of an owned skin copy rather than a
+    # game path. The raw WeaponSkins list says which game path each copy is; OtherHeld keeps only ids and counts, so
+    # this keeps that one link: { <24-hex ItemId>: <game path> }. Nothing else: an id that is not 24 hex digits, or a
+    # game path that is not a plain /Lotus/ path, is dropped. ItemIds are this account's own identifiers: they stay in
+    # the local kept copy, never in a share (account-share.js writes the game path in their place).
+    param($Inventory)
+    $out = [ordered]@{}
+    if ($Inventory -isnot [System.Collections.IDictionary] -or -not ($Inventory.Keys -contains 'WeaponSkins')) { return $out }
+    $list = $Inventory['WeaponSkins']
+    if ($null -eq $list -or $list -is [string] -or $list -isnot [System.Collections.IList]) { return $out }
+    foreach ($e in $list) {
+        if ($e -isnot [System.Collections.IDictionary] -or $e['ItemType'] -isnot [string] -or $e['ItemType'] -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { continue }
+        $iid = $e['ItemId']; $id = $null
+        # (The lead, 2026-12-19) .Keys -contains: the JSON reader's Dictionary, a Hashtable and an [ordered] dictionary
+        # alike (Contains and ContainsKey each fail on one of them).
+        if ($iid -is [System.Collections.IDictionary]) { foreach ($n in @('$oid', '$id')) { if (($iid.Keys -contains $n) -and $iid[$n] -is [string]) { $id = $iid[$n]; break } } }
+        elseif ($iid -is [string]) { $id = $iid }
+        if ($id -isnot [string] -or $id -cnotmatch '^[0-9a-f]{24}$') { continue }
+        $out[$id] = $e['ItemType']
+    }
+    return $out
+}
+
 function Get-PantheonOtherHeld {
     # For every inventory list that is not kept: { <list name>: { <game id>: count } }. Only entries with a plain game
     # id count (an ItemCount where the game gives one, else 1 an entry). Names, colours, positions, dates and
@@ -477,13 +554,25 @@ function Get-PantheonBoosterLog {
     # @{ startedAt; spans } (spans as objects); startedAt 0 and no spans when there is no log yet.
     # (2026-12-15) -Told, -TellOnly: a list that is told what was read, and reading without taking apart (see
     # Read-PantheonJsonFile).
+    # (0.1.89) read: 'ok', 'none' (no log yet), 'prev' (the log could not be read: the copy kept before its last save,
+    # its .prev, was read in its place) or 'bad' (neither could: what is given is no log, and must not be taken for
+    # one); problem: what went wrong then. Until that day a log that could not be read was given as no log at all: the
+    # ledger then judged every mission it went through as covered by no booster, and the next booster added saved the
+    # log again with only itself in it (the old one gone with its .prev at the save after).
     param($Settings, [string]$Key, $Told = $null, [switch]$TellOnly)
-    $out = @{ startedAt = 0L; spans = @() }
+    $out = @{ startedAt = 0L; spans = @(); read = 'none'; problem = '' }
     if ($Key -notmatch '^[0-9a-f]{64}$') { return $out }
-    $doc = Read-PantheonJsonFile -Path (Get-PantheonBoosterLogPath -Settings $Settings -Key $Key) -Told $Told -TellOnly:$TellOnly
-    if (-not $doc) { return $out }
-    if ($doc.PSObject.Properties['startedAt']) { $out.startedAt = [long]$doc.startedAt }
-    if ($doc.PSObject.Properties['spans']) { $out.spans = @(@($doc.spans) | Where-Object { $_ -and $_.PSObject.Properties['type'] -and $_.PSObject.Properties['to'] }) }
+    $path = Get-PantheonBoosterLogPath -Settings $Settings -Key $Key
+    $doc = $null
+    try { $doc = Read-PantheonJsonFile -Path $path -Told $Told -TellOnly:$TellOnly } catch { $out.problem = $_.Exception.Message }
+    if ($TellOnly) { return $out }
+    $fill = { param($d) if ($d.PSObject.Properties['startedAt']) { $out.startedAt = [long]$d.startedAt }; if ($d.PSObject.Properties['spans']) { $out.spans = @(@($d.spans) | Where-Object { $_ -and $_.PSObject.Properties['type'] -and $_.PSObject.Properties['to'] }) } }
+    if ($doc -and $doc.PSObject.Properties['startedAt']) { & $fill $doc; $out.read = 'ok'; return $out }
+    if (-not $out.problem -and -not [IO.File]::Exists($path)) { return $out }
+    if (-not $out.problem) { $out.problem = 'the file could not be read, or is not a booster log' }
+    $prev = $null
+    try { $prev = Read-PantheonJsonFile -Path ($path + '.prev') } catch { }
+    if ($prev -and $prev.PSObject.Properties['startedAt']) { & $fill $prev; $out.read = 'prev' } else { $out.read = 'bad' }
     return $out
 }
 
@@ -518,6 +607,9 @@ function Add-PantheonBoosterSpans {
     if ($Key -notmatch '^[0-9a-f]{64}$') { return $false }
     if (-not $NowMs) { $NowMs = Get-PantheonNowMsA }
     $log = Get-PantheonBoosterLog -Settings $Settings -Key $Key
+    # (0.1.89) a log that cannot be read is not saved over (it would be lost with what it held); one read from its .prev
+    # is saved with the new spans, good again
+    if ($log.read -eq 'bad') { Write-Host "Boosters: the booster log could not be read ($($log.problem)); nothing added, the file is left as it is."; return $false }
     $spans = New-Object System.Collections.ArrayList
     foreach ($s in $log.spans) { [void]$spans.Add([pscustomobject]@{ source = [string]$s.source; type = [string]$s.type; value = $(if ($s.PSObject.Properties['value']) { [double]$s.value } else { 0 }); since = [long]$s.since; to = [long]$s.to }) }
     $changed = $false
@@ -570,13 +662,16 @@ function Import-PantheonInventory {
     if (-not (Test-Path -LiteralPath $historyDir)) { New-Item -ItemType Directory -Path $historyDir -Force | Out-Null }
 
     $summary = Get-PantheonInventorySummary -Inventory $inventory
-    $oldSummary = Read-PantheonJsonFile -Path (Join-Path $dir 'summary.json')
-    $old = @{}
-    if ($oldSummary) { foreach ($p in $oldSummary.PSObject.Properties) { $old[$p.Name] = [long]$p.Value } }
+    $serializer = New-PantheonSerializer
+    $oldRead = Read-PantheonOldSummary -Path (Join-Path $dir 'summary.json') -Serializer $serializer
+    $old = $oldRead.values; $hadOldSummary = $oldRead.had
 
     # Shrink guard: if most resource stacks vanished at once, this read is wrong; keep the old snapshot.
-    $oldStacks = @($old.Keys | Where-Object { $_ -like 'MiscItems|*' }).Count
-    $newStacks = @($summary.Keys | Where-Object { $_ -like 'MiscItems|*' }).Count
+    # (0.1.89, the import's garbage) Counted in plain loops, and each test below written out where it was a script
+    # block called for each of ~3,000 keys, the feeding keys' list made unique in a set (Select-Object -Unique: 1.6 s
+    # and ~280 MB): the same results, an import ~0.8 GB less garbage.
+    $oldStacks = 0; foreach ($k in $old.Keys) { if ($k -like 'MiscItems|*') { $oldStacks++ } }
+    $newStacks = 0; foreach ($k in $summary.Keys) { if ($k -like 'MiscItems|*') { $newStacks++ } }
     if ($oldStacks -ge 20 -and $newStacks -lt ($oldStacks / 2)) {
         return [pscustomobject]@{ ok = $false; problem = "Only $newStacks resource stacks, less than half of the last import's $oldStacks; kept the previous snapshot"; key = $key; changed = 0 }
     }
@@ -591,7 +686,12 @@ function Import-PantheonInventory {
     if ($null -ne $plexus) { $trimmed['CrewShipHarnesses'] = $plexus }
     $other = Get-PantheonOtherHeld -Inventory $inventory
     if ($other.Count) { $trimmed['OtherHeld'] = $other }
-    $serializer = New-PantheonSerializer
+    # (The lead, 2026-12-19, the resilience standard) A fault in the skin-copy map costs only the map, never the import:
+    # one line kept in AccountNotes, and the inventory saved without WeaponSkinIds.
+    try {
+        $skinIds = Get-PantheonWeaponSkinIds -Inventory $inventory
+        if ($skinIds.Count) { $trimmed['WeaponSkinIds'] = $skinIds }
+    } catch { Add-PantheonAccountNote ('WeaponSkinIds skipped for this import: ' + $_.Exception.Message) }
     Write-PantheonJsonFile -Path (Join-Path $dir 'inventory.json') -Json ($serializer.Serialize($trimmed))
 
     # When the snapshot is from (P2): the game's own sync time when the inventory carries it, else the file's
@@ -614,8 +714,32 @@ function Import-PantheonInventory {
     # them would otherwise show every act ever done as done now. Acts leaving the list (a new season) are no change.
     # Snapshots from before session 15.5 held 1 per act, not its progress: those count as not knowing the acts.
     $actsKnown = $old.ContainsKey('nwact-v2')
+    # (0.1.89, the import's garbage) Each key's kind found once, from the text before its first '|' (pending, hability
+    # and shard: the feeding log's; nwact; helminth; invig), for the tests below that asked -like up to nine times a key
+    # (~3,000 keys: ~35 MB and ~0.1 s an import). A text before the '|' that is not plain ASCII is told by those -like
+    # tests themselves, so every key is told exactly as before.
+    $kindOfPrefix = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    foreach ($p in 'pending', 'hability', 'shard') { $kindOfPrefix[$p] = 'feed' }
+    foreach ($p in 'nwact', 'helminth', 'invig') { $kindOfPrefix[$p] = $p }
+    $notAscii = [regex]'[^\x00-\x7F]'
+    $keyKind = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    foreach ($keys in @($summary.Keys), @($old.Keys)) {
+        foreach ($k in $keys) {
+            $ks = [string]$k
+            if ($keyKind.ContainsKey($ks)) { continue }
+            $kind = ''; $bar = $ks.IndexOf('|')
+            if ($bar -gt 0) {
+                $pre = $ks.Substring(0, $bar)
+                if ($notAscii.IsMatch($pre)) {
+                    $kind = $(if ($ks -like 'pending|*' -or $ks -like 'hability|*' -or $ks -like 'shard|*') { 'feed' } elseif ($ks -like 'nwact|*') { 'nwact' } elseif ($ks -like 'helminth|*') { 'helminth' } elseif ($ks -like 'invig|*') { 'invig' } else { '' })
+                } else { $found = $null; if ($kindOfPrefix.TryGetValue($pre.ToLowerInvariant(), [ref]$found)) { $kind = $found } }
+            }
+            $keyKind[$ks] = $kind
+        }
+    }
     # Helminth keys (session s32) likewise: the first import that records them is no change in secretions.
-    $helminthKnown = @($old.Keys | Where-Object { $_ -like 'helminth|*' }).Count -gt 0
+    $helminthKnown = $false
+    foreach ($k in $old.Keys) { if ($keyKind[[string]$k] -ceq 'helminth') { $helminthKnown = $true; break } }
     # Invigoration ends ("invig|<frame type>", unix ms) are kept in the summary for the next comparison but never go
     # into `changes` (mission windows and the timeline add those up): a frame whose end is new or later than before
     # was infused, and goes into the record's own `invigorated` list (frame type -> end).
@@ -623,26 +747,28 @@ function Import-PantheonInventory {
     # (s57) The feeding log's own keys (Get-PantheonInventorySummary: pending|, hability|, shard|): compared only once
     # the previous summary held them too (a key missing then is 0), and kept out of `changes`.
     $feedKnown = $old.ContainsKey('feedlog-v1')
-    $isFeedKey = { param($k) $k -eq 'feedlog-v1' -or $k -like 'pending|*' -or $k -like 'hability|*' -or $k -like 'shard|*' }
     $feedExtra = [ordered]@{}
     if ($feedKnown) {
-        foreach ($k in @($summary.Keys) + @($old.Keys) | Select-Object -Unique) {
-            if ($k -eq 'feedlog-v1' -or -not (& $isFeedKey $k)) { continue }
+        $feedSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)   # (Select-Object -Unique: case counts)
+        foreach ($k in @($summary.Keys) + @($old.Keys)) {
+            if (-not $feedSeen.Add([string]$k)) { continue }
+            if ($k -eq 'feedlog-v1' -or $keyKind[[string]$k] -cne 'feed') { continue }
             $o = $(if ($old.ContainsKey($k)) { [long]$old[$k] } else { [long]0 }); $n = $(if ($summary.ContainsKey($k)) { [long]$summary[$k] } else { [long]0 })
             if ($o -ne $n) { $feedExtra[$k] = @($o, $n) }
         }
     }
     foreach ($k in $summary.Keys) {
-        if (& $isFeedKey $k) { continue }
-        if ($k -eq 'nwact-v2' -or ($k -like 'nwact|*' -and -not $actsKnown)) { continue }
-        if (($k -like 'helminth|*' -or $k -like 'invig|*') -and -not $helminthKnown) { continue }
-        if ($k -like 'invig|*') {
+        $kind = $keyKind[[string]$k]
+        if ($k -eq 'feedlog-v1' -or $kind -ceq 'feed') { continue }
+        if ($k -eq 'nwact-v2' -or ($kind -ceq 'nwact' -and -not $actsKnown)) { continue }
+        if (($kind -ceq 'helminth' -or $kind -ceq 'invig') -and -not $helminthKnown) { continue }
+        if ($kind -ceq 'invig') {
             if (-not $old.ContainsKey($k) -or [long]$summary[$k] -gt [long]$old[$k]) { $invigorated[$k.Substring(6)] = [long]$summary[$k] }
             continue
         }
         if (-not $old.ContainsKey($k) -or $old[$k] -ne $summary[$k]) { $delta[$k] = @($(if ($old.ContainsKey($k)) { $old[$k] } else { $null }), $summary[$k]) }
     }
-    foreach ($k in $old.Keys) { if ($k -notlike 'nwact*' -and $k -notlike 'invig|*' -and -not (& $isFeedKey $k) -and -not $summary.ContainsKey($k)) { $delta[$k] = @($old[$k], 0) } }
+    foreach ($k in $old.Keys) { $kind = $keyKind[[string]$k]; if ($k -notlike 'nwact*' -and $kind -cne 'invig' -and -not ($k -eq 'feedlog-v1' -or $kind -ceq 'feed') -and -not $summary.ContainsKey($k)) { $delta[$k] = @($old[$k], 0) } }
     # The infusion log (session s32): every import where the Helminth's counter changed or a frame was invigorated,
     # kept whole (history files are read 50 at a time), so the infusion costs per Warframe build up over months.
     # Same shape as a history record: the Helminth changes and the frames invigorated (always present, may be empty).
@@ -677,8 +803,8 @@ function Import-PantheonInventory {
         while ($feedLog.Count -gt 500) { $feedLog.RemoveAt(0) }
         Write-PantheonJsonFile -Path $feedPath -Json ($serializer.Serialize($feedLog.ToArray()))
     }
-    if ($delta.Count -gt 0 -or $invigorated.Count -gt 0 -or -not $oldSummary -or $loadoutChanged) {
-        $record = [ordered]@{ at = $now; sourceTime = $snapTime; source = $Source; first = (-not $oldSummary); changes = $delta }
+    if ($delta.Count -gt 0 -or $invigorated.Count -gt 0 -or -not $hadOldSummary -or $loadoutChanged) {
+        $record = [ordered]@{ at = $now; sourceTime = $snapTime; source = $Source; first = (-not $hadOldSummary); changes = $delta }
         if ($invigorated.Count -gt 0) { $record.invigorated = $invigorated }
         if ($loadoutChanged) { $record.loadout = $loadout }
         [System.IO.File]::WriteAllText((Join-Path $historyDir ("$now.json")), ($serializer.Serialize($record)), $script:AccUtf8)
@@ -730,7 +856,7 @@ function Import-PantheonAlecaFile {
 function Get-PantheonAccountFile {
     # Path of an account's stored file; refuses anything but a 64-hex key and known names.
     param($Settings, [string]$Key, [string]$Name)
-    if ($Key -notmatch '^[0-9a-f]{64}$' -or @('inventory.json', 'summary.json', 'meta.json', 'source-de-profile.json', 'infusions.json', 'feedings.json') -notcontains $Name) { return $null }
+    if ($Key -notmatch '^[0-9a-f]{64}$' -or @('inventory.json', 'summary.json', 'meta.json', 'source-de-profile.json', 'infusions.json', 'feedings.json', 'profile-lists.json') -notcontains $Name) { return $null }
     $path = Join-Path (Join-Path (Get-PantheonAccountsRoot -Settings $Settings) $Key) $Name
     if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
     return $null
@@ -759,4 +885,4 @@ function Set-PantheonAccountName {
 
 # Shared helpers reused by other sources (e.g. Pantheon.Profile.psm1) so every source derives the same
 # account key and writes files the same safe way.
-Export-ModuleMember -Function Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid
+Export-ModuleMember -Function Get-PantheonBoosterLog, Add-PantheonBoosterSpans, Update-PantheonBoosterLogFromInventory, ConvertTo-PantheonBoosterMs, Import-PantheonInventory,Import-PantheonAlecaFile, Get-PantheonAlecaPath, Get-PantheonAccounts, Get-PantheonAccountFile, Get-PantheonAccountHistory, Set-PantheonAccountName, Unprotect-PantheonAlecaBytes, Get-PantheonAccountKey, New-PantheonSerializer, Get-PantheonAccountsRoot, Save-PantheonAccountList, Write-PantheonJsonFile, Read-PantheonJsonFile, Get-PantheonBytesMark, ConvertFrom-PantheonJsonBytes, Get-PantheonNowMsA, Get-PantheonActiveLoadout, Get-PantheonInventorySyncTime, Get-PantheonOid, Get-PantheonInventorySummary

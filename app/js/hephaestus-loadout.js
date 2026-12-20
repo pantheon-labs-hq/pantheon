@@ -34,7 +34,7 @@ function forgeLoadoutRedraw() {
   if (forgeLoadout.wrap && forgeLoadout.wrap.isConnected) forgeLoadout.wrap.replaceWith(renderForgeLoadout());
 }
 function forgeLoadoutDay(ms) {
-  try { return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch (e) { return ''; }
+  try { return new Date(ms).toLocaleDateString(PantheonFormat.locale(), { day: 'numeric', month: 'short' }); } catch (e) { return ''; }
 }
 function forgeLoadoutOwn(itemId) {
   const want = String(itemId || '').toLowerCase();
@@ -276,7 +276,7 @@ function forgeLoadoutGiftsBox(idx, frameId) {
   ctx.gear = gear;
   const gifts = PantheonNeeds.weaponGifts(ctx);
   if (!gifts.length) return null;
-  const amount = x => (x.most == null ? x.what : (x.what === 'shields restored' ? x.value + '% of your shields restored' : '+' + x.most.toLocaleString('en-US') + ' ' + x.what + (x.stacks > 1 ? ' at ' + x.stacks + ' stacks' : '')));
+  const amount = x => (x.most == null ? x.what : (x.what === 'shields restored' ? x.value + '% of your shields restored' : '+' + x.most.toLocaleString(PantheonFormat.locale()) + ' ' + x.what + (x.stacks > 1 ? ' at ' + x.stacks + ' stacks' : '')));
   return el('div', { class: 'needs-box lo-gifts', role: 'note', 'data-gifts': String(gifts.length) }, el('b', {}, 'From your weapons, when their condition is met:'),
     el('ul', { class: 'needs-list' }, ...gifts.map(x => el('li', {}, el('b', { class: 'no-names' }, x.name), el('span', { class: 'dim' }, ' on ' + x.from + ': '), amount(x) + '. ',
       x.verdict === 'notMet' ? x.why : x.verdict === 'met' ? (x.by ? 'This loadout can set it off (' + x.by + ').' : 'Nothing more is needed.') : 'Pantheon cannot tell whether this loadout sets it off.'))),
@@ -306,14 +306,14 @@ function forgeLoadoutConditions(idx) {
   return el('section', { class: 'lo-conditions', 'data-conditions': String(total), 'data-not-met': String(L.notMet.length) },
     el('h3', {}, 'What this loadout satisfies'),
     el('p', {}, !total ? 'Nothing fitted here waits for anything the loadout must supply.'
-      : bad ? bad + (bad === 1 ? ' fitted thing has' : ' fitted things have') + ' something this loadout cannot give ' + (bad === 1 ? 'it' : 'them') + '. ' + L.met.length + (L.met.length === 1 ? ' condition is met.' : ' conditions are met.')
+      : bad ? bad + PantheonFormat.word(bad, ' fitted thing has', ' fitted things have') + ' something this loadout cannot give ' + PantheonFormat.word(bad, 'it', 'them') + '. ' + L.met.length + PantheonFormat.word(L.met.length, ' condition is met.', ' conditions are met.')
         : 'Everything Pantheon could check is met (' + L.met.length + ').'),
     group('Not met', L.notMet, 'lo-cond-bad', 'Their triggered bonuses are left out of the numbers when you open the weapon or the Warframe from here.'),
     group('Met', L.met, 'lo-cond-ok'),
     group('Cannot tell', L.cannotTell, 'lo-cond-unknown', 'Pantheon could not look at what these need: a weapon with no config chosen, a Kitgun or Zaw, or an exalted gun whose class is not in the game data. They are counted as before.'),
     plainDetails('loadout.conditions', 'How we worked it out',
       el('p', { class: 'dim' }, 'Each mod and arcane is read in the game\'s own words. "Met" means something in this loadout can do it, not how often it happens. Looked at: the Warframe and its abilities, its exalted weapons as they are modded, the three weapons, the Arch-gun, the companion. A companion\'s own weapon does not count as your kill or hit.'),
-      el('p', { class: 'dim' }, L.plain + ' fitted ' + (L.plain === 1 ? 'thing needs' : 'things need') + ' no check: they are always on, or wait for something anyone can do in any loadout (taking damage, casting, jumping, a pickup), or are about squadmates, which Pantheon leaves out.')));
+      el('p', { class: 'dim' }, L.plain + ' fitted ' + PantheonFormat.word(L.plain, 'thing needs', 'things need') + ' no check: they are always on, or wait for something anyone can do in any loadout (taking damage, casting, jumping, a pickup), or are about squadmates, which Pantheon leaves out.')));
 }
 function forgeLoadoutSetName(id) { return String(id || '').split('/').pop().replace(/SetMod$/, '').replace(/([a-z])([A-Z])/g, '$1 $2'); }
 // The buffs the loadout's Warframe gives its weapons with its abilities, on the config the loadout uses (its mods,
@@ -611,8 +611,8 @@ function forgeLoadoutSide(idx) {
     if (!f && !own) return el('div', { class: 'lo-side' }, el('h3', {}, 'Focus school'), el('p', { class: 'dim' }, 'Your Focus school comes from your account. Load it in Muninn.'));
     const pts = ((f && f.points) || []).filter(p => p.points > 0).sort((a, b) => b.points - a.points);
     return el('div', { class: 'lo-side' }, el('h3', {}, 'Focus school'),
-      el('p', {}, own ? 'This loadout uses ' + own + '.' : f.active ? 'The school you have on is ' + f.active + '.' : 'No school is chosen.', f ? ' ' + f.waysUnlocked + (f.waysUnlocked === 1 ? ' way' : ' ways') + ' unlocked in all.' : ''),
-      pts.length ? el('ul', { class: 'lo-extra' }, ...pts.map(p => el('li', {}, el('span', { class: 'dim' }, p.school + ': '), Number(p.points).toLocaleString('en-US') + ' Focus to spend'))) : null,
+      el('p', {}, own ? 'This loadout uses ' + own + '.' : f.active ? 'The school you have on is ' + f.active + '.' : 'No school is chosen.', f ? ' ' + f.waysUnlocked + PantheonFormat.word(f.waysUnlocked, ' way', ' ways') + ' unlocked in all.' : ''),
+      pts.length ? el('ul', { class: 'lo-extra' }, ...pts.map(p => el('li', {}, el('span', { class: 'dim' }, p.school + ': '), Number(p.points).toLocaleString(PantheonFormat.locale()) + ' Focus to spend'))) : null,
       forgeLoadoutFocusGives(),
       // (s57) The school's tree of ways, as in the game (focus-tree.js).
       (() => { const sc = own || (f && f.active) || ''; return sc && typeof focusTreeScreen === 'function' ? focusTreeScreen(sc, { compact: true }) : null; })(),
@@ -785,7 +785,7 @@ function forgeLoadoutPicker() {
 // (2026-12-19, walkthrough) The loadout picker's count: "20 loadouts", or "3 of 20 loadouts" while a search leaves some out.
 function forgeLoadoutCountText(shown, all) {
   const n = Math.max(0, Math.floor(Number(all) || 0)), s = Number(shown);
-  const words = n === 1 ? ' loadout' : ' loadouts';
+  const words = PantheonFormat.word(n, ' loadout', ' loadouts');
   return Number.isFinite(s) && s >= 0 && s < n ? Math.floor(s) + ' of ' + n + words : n + words;
 }
 function forgeLoadoutList() {
@@ -858,7 +858,7 @@ async function forgeLoadoutSaveLinkBuilds() {
     try { await postJson(x.save, forgeLoadoutLinkBuildToSave(x, forgeLoadout.lo.name, newBuildId())); saved.push(x.label); } catch (e) { failed.push(x.label + ' (' + ((e && e.message) || e) + ')'); }
   }
   try { if (typeof loadForgeBuilds === 'function') await loadForgeBuilds(); if (typeof loadGearBuilds === 'function') await loadGearBuilds(); if (typeof loadFrameBuilds === 'function') await loadFrameBuilds(); } catch (e) { /* the lists come with the next visit */ }
-  forgeLoadout.linkMsg = (saved.length ? 'Saved ' + saved.length + (saved.length === 1 ? ' build' : ' builds') + ' on the Saved builds tab: ' + saved.join(', ') + '.' : '') + (failed.length ? ' Not saved: ' + failed.join('; ') + '.' : '');
+  forgeLoadout.linkMsg = (saved.length ? 'Saved ' + saved.length + PantheonFormat.word(saved.length, ' build', ' builds') + ' on the Saved builds tab: ' + saved.join(', ') + '.' : '') + (failed.length ? ' Not saved: ' + failed.join('; ') + '.' : '');
   forgeLoadoutRedraw();
 }
 // The name box and Save button, shown while the screen holds a loadout.
@@ -868,7 +868,7 @@ function forgeLoadoutSaveRow() {
   // button that keeps them as builds of their own.
   const links = forgeLoadoutLinkBuilds(forgeLoadout.lo, PantheonLoadout.SLOT_LABEL);
   const warn = links.length ? el('div', { class: 'lo-message lo-link-warn', role: 'status', 'data-lo-link-builds': String(links.length) },
-    el('p', {}, el('b', {}, 'Saving this loadout does not keep its mods. '), links.length + (links.length === 1 ? ' slot holds' : ' slots hold') + ' mods from the Overframe link (' + links.map(x => x.label + ': ' + x.mods + (x.mods === 1 ? ' mod' : ' mods')).join(', ') + '). A Pantheon loadout keeps which item goes in each slot, so it opens again without them. Save the slot builds to keep the mods: each becomes a build of its own on the Saved builds tab.'),
+    el('p', {}, el('b', {}, 'Saving this loadout does not keep its mods. '), links.length + PantheonFormat.word(links.length, ' slot holds', ' slots hold') + ' mods from the Overframe link (' + links.map(x => x.label + ': ' + x.mods + PantheonFormat.word(x.mods, ' mod', ' mods')).join(', ') + '). A Pantheon loadout keeps which item goes in each slot, so it opens again without them. Save the slot builds to keep the mods: each becomes a build of its own on the Saved builds tab.'),
     el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', 'data-lo-save-link-builds': String(links.length), onclick: forgeLoadoutSaveLinkBuilds }, links.length === 1 ? 'Save the slot build' : 'Save the ' + links.length + ' slot builds'),
       el('span', { class: 'dim', role: 'status' }, forgeLoadout.linkMsg || ''))) : null;
   const box = el('input', { class: 'field lo-save-name', type: 'text', maxlength: '60', placeholder: 'Name for a Pantheon loadout', 'aria-label': 'Pantheon loadout name', value: forgeLoadout.saveName || '' });
@@ -942,7 +942,7 @@ function forgeLoadoutOperator() {
     // tab counts those), and the Operator's own health, shields and armour under the artifact.
     (() => { if (!amp) return null;
       const fitted = art ? art.artifactMods.map(n => antiques.find(x => x.name === n)).filter(Boolean).map(x => ({ mod: x.record, rank: A.artifactRank(op, x) })) : [];
-      const O = A.operatorSum(fitted, []), sum = fitted.length ? O.sum : null, b = A.build(amps, Object.assign({}, amp, { sum })), best = b.best, st = A.operatorStats(sum), n = v => Math.round(v).toLocaleString('en-US');
+      const O = A.operatorSum(fitted, []), sum = fitted.length ? O.sum : null, b = A.build(amps, Object.assign({}, amp, { sum })), best = b.best, st = A.operatorStats(sum), n = v => Math.round(v).toLocaleString(PantheonFormat.locale());
       const e = b.main || b.alt;
       return el('div', { 'data-lo-amp-numbers': '1' },
         best ? row('Amp numbers', 'best attack ' + best.name + ' ' + n(best.dps) + ' a second' + (best.sustainedDps != null ? ' (about ' + n(best.sustainedDps) + ' counting the wait to refill)' : '') + (e && e.energy != null ? ', ' + n(e.energy) + ' energy' : '')) : null,
@@ -1074,7 +1074,7 @@ function forgeLoadoutOverframe(idx) {
       const out = el('input', { class: 'field', type: 'text', readonly: 'readonly', 'aria-label': 'This loadout as an Overframe link', 'data-overframe-loadout': String(r.items) });
       out.value = r.url;
       box.append(el('div', { class: 'row-actions' }, out, el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => { out.focus(); out.select(); try { await navigator.clipboard.writeText(r.url); forgeLoadoutOf.note = 'Copied the Overframe link.'; } catch (e) { forgeLoadoutOf.note = 'The link is selected: press Ctrl+C to copy it.'; } note.textContent = forgeLoadoutOf.note; } }, 'Copy the Overframe link')),
-        el('p', { class: 'dim' }, 'This loadout as one Overframe link: ' + r.items + (r.items === 1 ? ' item' : ' items') + ', each with its mods, ranks and arcanes (a slot of yours with the config the loadout uses on it; slot polarities only where the loadout came from a link).'
+        el('p', { class: 'dim' }, 'This loadout as one Overframe link: ' + r.items + PantheonFormat.word(r.items, ' item', ' items') + ', each with its mods, ranks and arcanes (a slot of yours with the config the loadout uses on it; slot polarities only where the loadout came from a link).'
           + (r.skipped.length ? ' Not in the link (Overframe\'s list, as Pantheon holds it, lacks them, or Overframe has no such slot): ' + r.skipped.map(s => PantheonLoadout.SLOT_LABEL[s]).join(', ') + '.' : '')
           + (r.missing.length ? ' Mods left out, as Overframe\'s list lacks them: ' + r.missing.map(m => ctx.nameOf(m) || PantheonLabels.name(m)).join(', ') + '.' : '')
           + ' Not carried: the Focus school, Parazon, exalted weapons, Archon shards and Helminth, which an Overframe link has no place for.'));
@@ -1096,7 +1096,7 @@ function forgeLoadoutOverframe(idx) {
       const r = of ? O.itemBuild(of, it.parsed, tbl, ctx) : { ok: false, error: 'an item Pantheon cannot place' };
       if (!r.ok) { skipped.push(r.error); continue; }
       out.slots[r.slot] = { itemId: '', type: r.item, config: null, configFrom: '', at: 0, older: false, build: PantheonLoadout.cleanBuild(r.build) };
-      said.push(PantheonLoadout.SLOT_LABEL[r.slot] + ' ' + (ctx.nameOf(r.item) || PantheonLabels.name(r.item)) + ' (' + r.placed.length + (r.placed.length === 1 ? ' mod' : ' mods') + (r.unknown.length ? ', ' + r.unknown.length + ' not in the list' : '') + ')');
+      said.push(PantheonLoadout.SLOT_LABEL[r.slot] + ' ' + (ctx.nameOf(r.item) || PantheonLabels.name(r.item)) + ' (' + r.placed.length + PantheonFormat.word(r.placed.length, ' mod', ' mods') + (r.unknown.length ? ', ' + r.unknown.length + ' not in the list' : '') + ')');
     }
     // An exalted weapon's mods also go on the Warframe's own build, so opening the Warframe shows them (the bench's extras).
     if (out.slots.frame && out.slots.frame.build) {

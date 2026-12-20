@@ -82,7 +82,7 @@ function invigorationPanel(h) {
     if (invigorationUi.keptSig !== ks) { invigorationUi.keptSig = ks; invigorationKeep(h, Object.assign({ week: j.target.week, from: j.prediction.from }, j.prediction.raw)); }
   }
   // When the week starts on this PC's clock (the game's reset is Monday 00:00 UTC: Sunday afternoon in the Americas).
-  const weekStart = w => new Date(1391990400000 + w * 604800000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const weekStart = w => new Date(1391990400000 + w * 604800000).toLocaleString(PantheonFormat.locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
   out.push(el('p', {}, el('strong', {}, 'Your account shows: '), j.now.offers.length ? j.now.offers.map(x => x.name).join(', ') + (j.now.weeksOld === 0 ? ' (this week\'s)' : j.now.weeksOld === 1 ? ' (last week\'s: this week\'s load when you open the Helminth\'s Invigorations)' : ' (' + j.now.weeksOld + ' weeks old)') : 'no offers yet'));
   for (const w of j.warnings) out.push(el('p', { class: 'inv-warning', role: 'alert' }, el('b', {}, 'Check this. '), w));

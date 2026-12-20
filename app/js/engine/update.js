@@ -349,11 +349,11 @@
     c.moved = (p.moved || []).filter(m => m.state === 'moved' || m.state === 'gone').length;
     const bits = [];
     // (parts.haveBefore === false: no older version to compare with, so nothing is called new.)
-    if (c.kinds) bits.push(c.kinds + (p.haveBefore === false ? (c.kinds === 1 ? ' kind of thing' : ' kinds of thing') + ' Pantheon has no name for' : c.kinds === 1 ? ' new kind of thing' : ' new kinds of thing'));
-    if (c.damage) bits.push(c.damage + (c.damage === 1 ? ' sign' : ' signs') + ' of a new damage type');
-    if (c.unread) bits.push(c.unread + (c.unread === 1 ? ' new mod or arcane line' : ' new mod or arcane lines') + ' Pantheon cannot read');
-    if (c.stale) bits.push(c.stale + (c.stale === 1 ? ' ability' : ' abilities') + ' whose maths may be out of date');
-    if (c.moved) bits.push(c.moved + (c.moved === 1 ? ' build' : ' builds') + ' with other numbers');
+    if (c.kinds) bits.push(c.kinds + (p.haveBefore === false ? PantheonFormat.word(c.kinds, ' kind of thing', ' kinds of thing') + ' Pantheon has no name for' : c.kinds === 1 ? ' new kind of thing' : ' new kinds of thing'));
+    if (c.damage) bits.push(c.damage + PantheonFormat.word(c.damage, ' sign', ' signs') + ' of a new damage type');
+    if (c.unread) bits.push(c.unread + PantheonFormat.word(c.unread, ' new mod or arcane line', ' new mod or arcane lines') + ' Pantheon cannot read');
+    if (c.stale) bits.push(c.stale + PantheonFormat.word(c.stale, ' ability', ' abilities') + ' whose maths may be out of date');
+    if (c.moved) bits.push(c.moved + PantheonFormat.word(c.moved, ' build', ' builds') + ' with other numbers');
     return { level: bits.length ? 'look' : 'ok', counts: c, line: bits.length ? 'To look at: ' + bits.join(', ') + '.' : 'Nothing found that Pantheon does not understand.' };
   }
 

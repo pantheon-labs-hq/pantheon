@@ -86,7 +86,7 @@
     if (c.helminth && c.helminth.ability) kit.add(c.helminth.ability);
     const hits = Math.max(0, num(R.enemiesHitPerCast)), near = Math.max(0, num(R.enemiesNear)), kills = Math.max(0, num(R.killsPerMinute));
     const castsOf = n => (typeof c.castsOf === 'function' ? num(c.castsOf(n)) : num(R.castsPerMinute));
-    const r0 = x => Math.round(x).toLocaleString('en-US'), pct = x => Math.round(x * 100) + '%';
+    const r0 = x => Math.round(x).toLocaleString(PantheonFormat.locale()), pct = x => Math.round(x * 100) + '%';
     const sources = [];
 
     if (kit.has('Iron Skin')) {
@@ -155,7 +155,7 @@
       const a = A['Psychic Bolts'], steal = rowValue(a, /^Overguard steal$/i, S), cap = rowValue(a, /^Overguard steal cap$/i, S);
       const bolts = rowValue(a, /^number of bolts$/i, 1) || 6, og = Math.min(bolts, R.overguardedPerCast != null ? Math.max(0, num(R.overguardedPerCast)) : 1);
       if (steal) sources.push({ name: 'Psychic Bolts', kind: 'adds', pool: 0, perCast: steal * og, perSecond: steal * og * castsOf('Psychic Bolts') / 60, cap, refill: 'each cast takes Overguard once from each Overguarded enemy its bolts strike, up to the cap',
-        multipliers: ['Ability Strength ' + pct(S), og + ' Overguarded ' + (og === 1 ? 'enemy (an Eximus)' : 'enemies') + ' struck of ' + bolts + ' bolts'], how: r0(steal) + ' from each Overguarded enemy struck, once each; nothing from enemies without Overguard; cap ' + (cap ? r0(cap) : 'none') });
+        multipliers: ['Ability Strength ' + pct(S), og + ' Overguarded ' + PantheonFormat.word(og, 'enemy (an Eximus)', 'enemies') + ' struck of ' + bolts + ' bolts'], how: r0(steal) + ' from each Overguarded enemy struck, once each; nothing from enemies without Overguard; cap ' + (cap ? r0(cap) : 'none') });
     }
     if (kit.has('Recompense')) {
       // Kullervo: each dagger that strikes heals; at full health it gives Overguard instead. 10 daggers, at most 3 an enemy.

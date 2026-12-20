@@ -7,8 +7,8 @@
 const yearView = { offset: 0, view: 'timeline', name: null, friends: null, friendsBusy: false };
 
 const yearPct = v => (v == null ? '-' : v > 0 && v < 0.005 ? '<1%' : Math.round(v * 100) + '%');
-const yearNum = v => (v == null ? '-' : Number(v) >= 10 ? Math.round(v).toLocaleString() : (Math.round(v * 10) / 10).toLocaleString());
-const yearDate = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' });
+const yearNum = v => (v == null ? '-' : Number(v) >= 10 ? Math.round(v).toLocaleString(PantheonFormat.locale()) : (Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale()));
+const yearDate = ms => new Date(ms).toLocaleDateString(PantheonFormat.locale(), { weekday: 'short', day: 'numeric', month: 'long' });
 
 function yearReviewFor(offset) {
   const now = Date.now();
@@ -102,7 +102,7 @@ function renderYearReview() {
     out.push(el('section', { class: 'section' }, el('div', { class: 'yr-sec-head' }, el('h2', {}, 'Most played Warframes'), yearShareBtn('top')),
       el('p', { class: 'dim' }, 'By share of your mission time.'),
       el('div', { class: 'yr-top no-names' }, ...r.top.map(f => el('div', { class: 'yr-top-card' }, el('div', { class: 'yr-top-pic' }, yearPic(f.itemId, 'xl', f.name)), el('div', { class: 'yr-top-name' }, f.name),
-        el('div', { class: 'yr-top-nums' }, el('span', {}, el('b', {}, yearPct(f.share)), ' of mission time'), el('span', {}, el('b', {}, f.missions.toLocaleString()), f.missions === 1 ? ' mission' : ' missions'))))),
+        el('div', { class: 'yr-top-nums' }, el('span', {}, el('b', {}, yearPct(f.share)), ' of mission time'), el('span', {}, el('b', {}, f.missions.toLocaleString(PantheonFormat.locale())), PantheonFormat.word(f.missions, ' mission')))))),
       r.weapons.length ? el('div', { class: 'yr-weapons no-names' }, ...r.weapons.slice(0, 5).map(w => el('div', { class: 'yr-weapon' }, yearPic(w.itemId, 'l', w.name), el('span', { class: 'yr-tag' }, yearPct(w.share)), el('span', { class: 'yr-weapon-name' }, w.name)))) : null));
   }
   // 4. Against last year and your friends.
@@ -135,8 +135,8 @@ function renderYearReview() {
   if (r.numbers.length || r.gained.length) {
     const resName = t => (typeof itemTypeName === 'function' ? itemTypeName(t) : t);
     out.push(el('section', { class: 'section' }, el('h2', {}, 'By the numbers'), el('ul', { class: 'yr-leaders no-names' },
-      ...r.numbers.map(n => el('li', {}, el('span', {}, n.label), el('span', { class: 'yr-dots' }), el('b', {}, (n.value > 0 && /Credits|Platinum|Endo/.test(n.label) ? '+' : '') + Math.round(n.value).toLocaleString()))),
-      ...r.gained.slice(0, 3).map(g => el('li', {}, el('span', {}, resName(g.type) + ' gained'), el('span', { class: 'yr-dots' }), el('b', {}, g.n.toLocaleString()))))));
+      ...r.numbers.map(n => el('li', {}, el('span', {}, n.label), el('span', { class: 'yr-dots' }), el('b', {}, (n.value > 0 && /Credits|Platinum|Endo/.test(n.label) ? '+' : '') + Math.round(n.value).toLocaleString(PantheonFormat.locale())))),
+      ...r.gained.slice(0, 3).map(g => el('li', {}, el('span', {}, resName(g.type) + ' gained'), el('span', { class: 'yr-dots' }), el('b', {}, g.n.toLocaleString(PantheonFormat.locale())))))));
   }
   // 8. Hours by month, stacked by the top three Warframes.
   if (r.months.some(m => m.missionHours > 0 || m.gameHours)) {
@@ -157,10 +157,10 @@ function renderYearReview() {
   // 10. The longest streak.
   if (r.streak) {
     const ticks = Math.min(r.streak.days, 120);
-    out.push(el('section', { class: 'section yr-streak' }, el('div', { class: 'yr-sec-head' }, el('h2', {}, 'Longest daily streak: ' + r.streak.days + (r.streak.days === 1 ? ' day' : ' days')), yearShareBtn('streak')),
+    out.push(el('section', { class: 'section yr-streak' }, el('div', { class: 'yr-sec-head' }, el('h2', {}, 'Longest daily streak: ' + r.streak.days + PantheonFormat.word(r.streak.days, ' day', ' days')), yearShareBtn('streak')),
       el('div', { class: 'yr-ticks', 'aria-hidden': 'true' }, ...Array.from({ length: ticks }, () => el('span'))),
       el('div', { class: 'yr-tick-ends' }, el('span', {}, yearDate(r.streak.from)), el('span', {}, yearDate(r.streak.to))),
-      el('p', {}, r.streak.frames ? 'In that time you played ' + r.streak.frames + (r.streak.frames === 1 ? ' Warframe.' : ' different Warframes.') : ''),
+      el('p', {}, r.streak.frames ? 'In that time you played ' + r.streak.frames + PantheonFormat.word(r.streak.frames, ' Warframe.', ' different Warframes.') : ''),
       el('p', { class: 'dim' }, r.streak.source === 'de' ? 'From DE\'s daily numbers: a day counts when your missions completed went up since the day before.' : r.streak.source === 'both' ? 'From your mission records and DE\'s daily numbers.' : 'From your mission records.')));
   }
   // 11. Each top Warframe.
@@ -168,7 +168,7 @@ function renderYearReview() {
     const colour = ['var(--ch-1)', 'var(--ch-2)', 'var(--ch-3)'][i];
     out.push(el('section', { class: 'section yr-frame no-names' },
       el('div', { class: 'yr-frame-banner' }, yearPic(f.itemId, 'xl', f.name), el('div', {}, el('div', { class: 'yr-sec-head' }, el('h2', {}, f.name), yearShareBtn('frame:' + f.itemId)),
-        el('div', { class: 'yr-frame-nums' }, el('span', {}, el('b', {}, yearPct(f.share)), ' of mission time'), el('span', {}, el('b', {}, f.missions.toLocaleString()), ' missions'), el('span', {}, el('b', {}, String(f.streak ? f.streak.days : 0)), ' day streak')),
+        el('div', { class: 'yr-frame-nums' }, el('span', {}, el('b', {}, yearPct(f.share)), ' of mission time'), el('span', {}, el('b', {}, f.missions.toLocaleString(PantheonFormat.locale())), ' missions'), el('span', {}, el('b', {}, String(f.streak ? f.streak.days : 0)), ' day streak')),
         f.backUp >= 0 ? el('p', { class: 'dim' }, 'Picked back up in ' + PantheonYear.MONTHS[f.backUp] + '.') : null,
         f.maxed ? el('p', {}, 'Mastered this year.') : f.rankFrom != null && f.rankTo > f.rankFrom ? el('p', {}, 'Ranked from ' + f.rankFrom + ' to ' + f.rankTo + '.') : null)),
       yearColumns(f.months.map((ms, mi) => ({ label: PantheonYear.MONTHS[mi].slice(0, 3), parts: [{ value: ms / 3600000, colour }] })), { unit: ' h', label: f.name + ', hours by month' })));
@@ -281,15 +281,15 @@ async function drawYearCard(canvas, r, sizeKey, part, name) {
     const ticks = Math.min(r.streak.days, 120), tw = (W - 2 * pad) / Math.max(1, ticks);
     x.fillStyle = c.accent; for (let i = 0; i < ticks; i++) x.fillRect(pad + i * tw, y + 360 * k, Math.max(2, tw * 0.4), 50 * k);
     x.fillStyle = c.dim; x.font = font(24);
-    x.textAlign = 'left'; x.fillText(new Date(r.streak.from).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), pad, y + 450 * k);
-    x.textAlign = 'right'; x.fillText(new Date(r.streak.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), W - pad, y + 450 * k); x.textAlign = 'left';
+    x.textAlign = 'left'; x.fillText(new Date(r.streak.from).toLocaleDateString(PantheonFormat.locale(), { day: 'numeric', month: 'long' }), pad, y + 450 * k);
+    x.textAlign = 'right'; x.fillText(new Date(r.streak.to).toLocaleDateString(PantheonFormat.locale(), { day: 'numeric', month: 'long' }), W - pad, y + 450 * k); x.textAlign = 'left';
   } else if (/^frame:/.test(part)) {
     const f = r.top.find(q => 'frame:' + q.itemId === part) || r.top[0];
     if (f) {
       const img = await yearLoadImage(yearPicUrl(f.itemId)), s = Math.min(360 * k, H * 0.35);
       if (img) x.drawImage(img, pad, y, s, s);
       x.fillStyle = c.text; x.font = font(56, '800'); x.fillText(fit(f.name, W - 3 * pad - s), pad * 2 + s, y + 70 * k);
-      const nums = [[yearPct(f.share), 'of mission time'], [f.missions.toLocaleString(), 'missions'], [String(f.streak ? f.streak.days : 0), 'day streak']];
+      const nums = [[yearPct(f.share), 'of mission time'], [f.missions.toLocaleString(PantheonFormat.locale()), 'missions'], [String(f.streak ? f.streak.days : 0), 'day streak']];
       nums.forEach((n, i) => { const nx = pad * 2 + s, ny = y + 150 * k + i * 70 * k; x.fillStyle = c.accent; x.font = font(44, '800'); x.fillText(n[0], nx, ny); const w = x.measureText(n[0]).width; x.fillStyle = c.dim; x.font = font(26); x.fillText(n[1], nx + w + 16 * k, ny); });
       y += s + 60 * k;
       bars(f.months.map((ms, i) => ({ label: PantheonYear.MONTHS[i].slice(0, 1), value: ms })), y, H - y - 140 * k, series[0]);

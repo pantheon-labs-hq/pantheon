@@ -64,7 +64,8 @@
       { id: 'grade', label: 'Grade and cost', words: 'grade cost forma', inside: 'build', key: 'hephaestus.weapon' },
       { id: 'kata', label: 'Check against the game', words: 'check game arsenal compare', inside: 'build', key: 'hephaestus.weapon' },
       { id: 'hits', label: 'Hit check', words: 'hits check', inside: 'build', key: 'hephaestus.weapon' },
-      { id: 'notes', label: 'Patch notes', words: 'patch notes changes weapon', inside: 'build', key: 'hephaestus.weapon' }
+      { id: 'notes', label: 'Patch notes', words: 'patch notes changes weapon', inside: 'build', key: 'hephaestus.weapon' },
+      { id: 'look', label: 'Look', words: 'look cosmetics skins colours colors fashion appearance', inside: 'build', key: 'hephaestus.weapon' }
     ],
     athena: [
       { id: 'best', label: 'Your best against each', words: 'best build each enemy faction' },
@@ -133,7 +134,7 @@
       { id: 'settings', label: 'Settings', words: 'news settings' }
     ],
     muninn: [
-      { id: 'overview', label: 'Overview', words: 'overview summary account' },
+      { id: 'overview', label: 'Overview', words: 'overview summary account you profile play style most played lifetime what is left' },
       { id: 'arsenal', label: 'Arsenal', words: 'arsenal weapons warframes owned' },
       { id: 'mods', label: 'Mods and Rivens', words: 'mods rivens collection' },
       { id: 'resources', label: 'Resources', words: 'resources materials' },
@@ -166,7 +167,8 @@
       { id: 'year', label: 'Year', words: 'year yearly annual' },
       { id: 'review', label: 'Year in review', words: 'year in review replay wrapped recap highlights streak most played share picture' },
       { id: 'all', label: 'All time', words: 'all time lifetime total' },
-      { id: 'changed', label: 'Changes (Norns)', words: 'norns changes came in went out timeline history' },
+      { id: 'changed', label: 'Changes (Norns)', words: 'norns changes came in went out history' },
+      { id: 'timeline', label: 'Timeline', words: 'timeline everything that happened missions trades purchases helminth boosters log' },
       { id: 'played', label: 'Where you played', words: 'played missions places' }
     ],
     mimir: [
@@ -190,6 +192,7 @@
       { id: 'with', label: 'Sharing with them', words: 'stop sharing with friend parts' },
       { id: 'overview', label: 'Overview', words: 'friend summary mastery rank' },
       { id: 'arsenal', label: 'Arsenal', words: 'friend arsenal weapons warframes' },
+      { id: 'looks', label: 'Looks', words: 'friend looks skins colours colors fashion appearance' },
       { id: 'mods', label: 'Mods', words: 'friend mods arcanes' },
       { id: 'quests', label: 'Quests and star chart', words: 'friend quests star chart' },
       { id: 'standing', label: 'Standing', words: 'friend standing syndicates' },

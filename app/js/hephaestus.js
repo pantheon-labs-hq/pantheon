@@ -6,7 +6,7 @@
 'use strict';
 
 const FORGE_SLOTS = 8;
-const VALENCE_ELEMENTS = ['Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Magnetic', 'Radiation'];
+const VALENCE_ELEMENTS = PantheonVocab.codes('valence');   // (normalise, 2026-12-19) the shared vocabulary
 // (Plan 28 step 4, s52: companion weapons and Arch-melee are weapons in DE's export like the rest, so the bench
 // takes them too. An Arch-melee's name comes with "<ARCHWING> " in front in the export: buildForgeIndex takes it off.)
 // (s52, the large gaps: a Necramech's own two weapons, the Arquebex and the Ironbride, are SpecialItems in the export;
@@ -143,9 +143,10 @@ function forgeWikiAlias() {
 }
 // (2026-12-19) Weapons a player holds that DE's export does not list, made from the wiki's rows for them
 // (PantheonWeapon.wikiWeapon). Vinquibus's melee half: the game keeps it in a player's Melee list under its own id, and
-// the wiki's tables have it there since 2026-12-19 (tools/data/update_wiki_tables.py WIKI_ONLY_IDS).
-const FORGE_WIKI_ONLY = [{ id: '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon', name: 'Vinquibus (Melee)', productCategory: 'Melee' }];
+// the wiki's tables have it there since 2026-12-19 (tools/data/update_wiki_tables.py). The list is the aliases marked
+// wiki (app/data/aliases.json, PantheonCodex.wikiOnly), named as every other page names them.
 function forgeWikiOnlyWeapons() {
+  const FORGE_WIKI_ONLY = typeof PantheonCodex !== 'undefined' && PantheonCodex.wikiOnly ? PantheonCodex.wikiOnly() : [];
   if (typeof wiki === 'undefined' || !wiki || !wiki.weaponAttacks || typeof PantheonWeapon === 'undefined' || !PantheonWeapon.wikiWeapon) return [];
   const listed = new Set(forgeList('ExportWeapons').map(w => w && w.uniqueName));
   return FORGE_WIKI_ONLY.filter(x => !listed.has(x.id)).map(x => PantheonWeapon.wikiWeapon(x, wiki.weaponAttacks[x.id], wiki.weaponMelee ? wiki.weaponMelee[x.id] : null)).filter(Boolean);
@@ -448,24 +449,24 @@ function forgeIncarnonCostBox(w, redraw) {
     const pid = r => PantheonGoals.plainId(r.id), held = rows.find(r => stock && stock.get(pid(r)) > 0) || rows.find(r => r.category === 'Resource') || rows[0];
     return { id: pid(held), have: stock ? stock.get(pid(held)) || 0 : null };
   };
-  const h = PantheonIncarnon.costsHeld(c, find), n = x => Number(x).toLocaleString('en-US');
+  const h = PantheonIncarnon.costsHeld(c, find), n = x => Number(x).toLocaleString(PantheonFormat.locale());
   const t = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'To install it'), el('th', {}, 'Needed'), el('th', {}, 'You have'), el('th', {}, 'Still short')));
   for (const r of h.rows) t.append(el('tr', {}, el('td', {}, r.id && typeof itemPicture === 'function' ? itemPicture(r.id, 's', '') : null, ' ' + r.name), el('td', {}, n(r.count)),
     el('td', {}, r.have == null || !account ? '\u2014' : n(r.have)), el('td', {}, r.short == null || !account ? '\u2014' : r.short ? n(r.short) : 'none')));
   const toGoals = async () => {
     let made = 0;
     for (const r of h.short) { if (!r.id) continue; try { await postJson('/api/goals/save', { id: ganeshaNewId(), item: r.id, count: r.count }); made++; } catch (e) { forgeIncarnonNote = 'Not saved: ' + e.message; } }
-    if (made) { forgeIncarnonNote = made + (made === 1 ? ' goal' : ' goals') + ' added in Ganesha.'; if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null; }
+    if (made) { forgeIncarnonNote = made + PantheonFormat.word(made, ' goal', ' goals') + ' added in Ganesha.'; if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null; }
     if (redraw) redraw();
   };
   const canGoal = account && h.short.some(r => r.id) && typeof ganeshaNewId === 'function';
   return plainDetails('forge.incarnon', 'What its Incarnon costs',
     el('div', { class: 'table-wrap' }, t),
-    el('p', {}, !account ? 'Load your account in Muninn to see what you have.' : h.ready ? 'You have everything to install it.' : h.short.length ? 'You are short of ' + h.short.length + (h.short.length === 1 ? ' thing.' : ' things.') : '',
-      h.unknown ? ' ' + h.unknown + (h.unknown === 1 ? ' name is' : ' names are') + ' not in the game data Pantheon has, so not counted.' : ''),
+    el('p', {}, !account ? 'Load your account in Muninn to see what you have.' : h.ready ? 'You have everything to install it.' : h.short.length ? 'You are short of ' + h.short.length + PantheonFormat.word(h.short.length, ' thing.', ' things.') : '',
+      h.unknown ? ' ' + h.unknown + PantheonFormat.word(h.unknown, ' name is', ' names are') + ' not in the game data Pantheon has, so not counted.' : ''),
     canGoal ? el('div', { class: 'row-actions' }, el('button', { class: 'btn btn-secondary', type: 'button', 'data-incarnon-goals': '1', onclick: toGoals }, 'Add what is short to your goals'), el('span', { class: 'dim', role: 'status' }, forgeIncarnonNote)) : forgeIncarnonNote ? el('p', { class: 'dim', role: 'status' }, forgeIncarnonNote) : null,
     c.platinum ? el('p', { class: 'dim' }, 'Or ' + c.platinum + ' platinum once from Cavalero, with those resources included.') : null,
-    c.challenges.length ? el('p', { class: 'dim' }, (c.challenges.length === 1 ? 'Its challenge: ' : 'Its challenges, one for each step of evolutions: ') + c.challenges.map((x, i) => (c.challenges.length > 1 ? (i + 1) + '. ' : '') + x).join(' ')) : null,
+    c.challenges.length ? el('p', { class: 'dim' }, PantheonFormat.word(c.challenges.length, 'Its challenge: ', 'Its challenges, one for each step of evolutions: ') + c.challenges.map((x, i) => (c.challenges.length > 1 ? (i + 1) + '. ' : '') + x).join(' ')) : null,
     el('p', { class: 'dim' }, 'The list is the WARFRAME Wiki\'s page for this Incarnon. Pantheon cannot see whether yours is already installed. A goal is for the whole amount, so Ganesha counts what you already hold.'));
 }
 // (s52) The weapon as its stance makes it: the Dark Split-Sword with a Heavy Blade stance takes that form's numbers.
@@ -699,7 +700,7 @@ function needsLoadoutContext(idx, frameId, presetId) {
     }
   }
   const where = list.length === 1 ? 'the loadout \u201c' + list[0].name + '\u201d' : 'your ' + list.length + ' loadouts with this Warframe';
-  return { known: true, residual, archgun, what: 'no weapon in ' + where, whatArchgun: where + (list.length === 1 ? ' has' : ' have') + ' none in the heavy weapon slot' };
+  return { known: true, residual, archgun, what: 'no weapon in ' + where, whatArchgun: where + PantheonFormat.word(list.length, ' has', ' have') + ' none in the heavy weapon slot' };
 }
 // What each item fitted on the weapon bench needs, against this weapon's own build, the Warframe it was opened with
 // and (plan 29, s53) the rest of the loadout when the weapon was opened from the Loadout tab. Returns { warnings:
@@ -822,10 +823,10 @@ function forgeFromLoadout(idx, w, owned, configNo, presetId) {
 // What was taken from a Warframe, in words: "2 set pieces, 1 arcane that buffs this weapon, aura Steel Charge, ...".
 function forgeFrameGotText(got) {
   const parts = [];
-  if (got.pieces) parts.push(got.pieces + ' set piece' + (got.pieces === 1 ? '' : 's'));
-  if (got.arcanes) parts.push(got.arcanes + (got.arcanes === 1 ? ' arcane that buffs' : ' arcanes that buff') + ' this weapon');
+  if (got.pieces) parts.push(got.pieces + ' set piece' + PantheonFormat.s(got.pieces));
+  if (got.arcanes) parts.push(got.arcanes + PantheonFormat.word(got.arcanes, ' arcane that buffs', ' arcanes that buff') + ' this weapon');
   if (got.aura) parts.push('aura ' + got.aura);
-  if (got.shards) parts.push(got.shards + ' Archon shard' + (got.shards === 1 ? '' : 's') + ' that act' + (got.shards === 1 ? 's' : '') + ' on it');
+  if (got.shards) parts.push(got.shards + ' Archon shard' + PantheonFormat.s(got.shards) + ' that act' + PantheonFormat.word(got.shards, 's', '') + ' on it');
   for (const g of got.gifts || []) parts.push(g.name + ' on ' + g.from + ' (' + (g.met === false ? 'not counted: it needs that ' + g.needs : g.words + (g.needs ? (g.met === true ? '; ' + g.needs : '; counted as if ' + g.needs) : '')) + ')');
   return parts.length ? parts.join(', ') : 'nothing on it changes this weapon';
 }
@@ -979,7 +980,7 @@ function forgeFormaSection(idx) {
     if (r.ok) {
       kids.push(el('p', { role: 'status', 'data-forma-count': String(r.forma) }, el('b', {}, r.forma === 0 ? 'No Forma needed: ' : r.forma + ' Forma: '),
         r.forma === 0 ? (picked.length > 1 ? 'all ' + picked.length + ' builds fit the slots as they are' + (r.moved ? ', with some mods moved.' : '.') : 'the build fits the slots as they are' + (r.moved ? ', with mods moved.' : '.'))
-          : r.changes.map(c => slotWords(c.slot) + ' to ' + polWords(c.to) + (c.from ? ' (it is ' + polWords(c.from) + ' now)' : '')).join('; ') + '.' + (r.umbra ? ' ' + r.umbra + ' of them ' + (r.umbra === 1 ? 'is an Umbra Forma.' : 'are Umbra Forma.') : '')));
+          : r.changes.map(c => slotWords(c.slot) + ' to ' + polWords(c.to) + (c.from ? ' (it is ' + polWords(c.from) + ' now)' : '')).join('; ') + '.' + (r.umbra ? ' ' + r.umbra + ' of them ' + PantheonFormat.word(r.umbra, 'is an Umbra Forma.', 'are Umbra Forma.') : '')));
       kids.push(el('ul', { class: 'dim' }, ...r.builds.map((b, bi) => {
         const bs = builds[bi], nameAt = id => { const s = bs.slots.find(x => x.slot === id); return s ? s.mod.name : 'a mod'; };
         return el('li', { 'data-forma-moves': String((b.moves || []).length) }, b.name + ': ' + b.used + ' of ' + b.total + ' capacity used, ' + b.remaining + ' to spare.'
@@ -988,7 +989,7 @@ function forgeFormaSection(idx) {
     } else {
       const never = r.alone.filter(x => !x.fits).map(x => x.name);
       kids.push(el('p', { role: 'status', 'data-forma-count': 'none' }, el('b', {}, 'No layout fits ' + (picked.length > 1 ? 'all of them' : 'it') + '. '),
-        never.length ? never.join(' and ') + (never.length === 1 ? ' does' : ' do') + ' not fit even with every slot matching its own mods: lower a mod\'s rank or take one out.'
+        never.length ? never.join(' and ') + PantheonFormat.word(never.length, ' does', ' do') + ' not fit even with every slot matching its own mods: lower a mod\'s rank or take one out.'
           : 'Each build fits by itself, but they want different polarities on the same slots. Untick a build' + (P.move ? '.' : ', or let mods move to other slots.')));
     }
     kids.push(forgeFormaTry(C, g, builds, start, base, r, slotWords));
@@ -1066,7 +1067,7 @@ function forgeFormaTry(C, g, builds, start, base, r, slotWords) {
     el('h3', {}, 'Try it on the slots'),
     el('p', { class: 'dim' }, 'Pick a polarity over a slot to change it; click a mod and then another slot of the same build to swap them. The numbers are each mod\'s drain there (\u25BC green: the polarity matches, halved; \u25B2 red: it does not, raised).'),
     el('div', { class: 'forma-scroll' }, el('table', { class: 'forma-table' }, head, label, ...rows)),
-    el('p', { role: 'status' }, el('b', {}, changed + (changed === 1 ? ' Forma' : ' Forma')), ' against the slots as they are now; ' + (over ? over + (over === 1 ? ' build does' : ' builds do') + ' not fit.' : 'every build fits.'), ' ', reset));
+    el('p', { role: 'status' }, el('b', {}, changed + PantheonFormat.word(changed, ' Forma', ' Forma')), ' against the slots as they are now; ' + (over ? over + PantheonFormat.word(over, ' build does', ' builds do') + ' not fit.' : 'every build fits.'), ' ', reset));
 }
 if (typeof clearPlace === 'function') clearPlace({
   id: 'forma-plan', page: 'hephaestus', label: 'Hephaestus: the weapon picked for the Forma plan',
@@ -1273,7 +1274,7 @@ function forgeOverframeSection(idx, draw, onAdded, all) {
   out.push(el('p', { class: 'dim' }, 'A link Overframe\'s build page shows while you make or edit a build carries the whole build in it, so Pantheon reads it here without asking Overframe anything.'),
     area, el('div', { class: 'row-actions' }, read, save),
     r ? el('p', { role: 'status', 'data-overframe-read-result': String(r.placed.length) }, 'Read: ' + (ctx.nameOf(r.item) || 'the item') + ' with ' + names(r.placed) + '.'
-      + (r.unknown.length ? ' Not in Pantheon\'s list of Overframe\'s numbers (newer than the list): ' + r.unknown.length + (r.unknown.length === 1 ? ' slot' : ' slots') + ', left empty.' : '')
+      + (r.unknown.length ? ' Not in Pantheon\'s list of Overframe\'s numbers (newer than the list): ' + r.unknown.length + PantheonFormat.word(r.unknown.length, ' slot', ' slots') + ', left empty.' : '')
       + (r.left.length ? ' Left out, as they do not fit where the link puts them: ' + names(r.left) + '.' : '')) : null);
   const note = el('p', { class: 'dim', role: 'status' }, forgeShare.ofNote);
   out.push(note);
@@ -1446,7 +1447,7 @@ function forgeTextSection(idx, draw, onAdded) {
   return [el('h3', {}, 'Add a build from text'),
     el('p', { class: 'dim' }, 'For a build from a website or a friend\'s message. Select the build on the page, copy it, and paste it here; or type the names. Pantheon takes the first weapon or Warframe named and every mod named, at its top rank unless a rank is written right after it ("Serration R8", "Rank 8", "(8)", "8/10"). A polarity named on a mod\'s line ("Madurai Serration") goes on its slot. Arcanes named go on too, and on a Warframe its Archon shards ("Tauforged Crimson: Ability Strength") and its exalted weapon with the mods that fit it. The address of a build saved on Overframe can be pasted here too, or under "Add a build from an Overframe link" below: Pantheon then reads the build from its page.'),
     area, el('div', { class: 'row-actions' }, read, save),
-    r ? el('p', { role: 'status' }, 'Read: ' + r.item.name + ' with ' + r.placed.length + (r.placed.length === 1 ? ' mod' : ' mods') + ' (' + r.placed.join(', ') + ').'
+    r ? el('p', { role: 'status' }, 'Read: ' + r.item.name + ' with ' + r.placed.length + PantheonFormat.word(r.placed.length, ' mod', ' mods') + ' (' + r.placed.join(', ') + ').'
       + (r.left.length ? ' Left out, because they do not fit it or there was no slot left: ' + r.left.join(', ') + '.' : '')
       + (r.arcanes.length ? ' Arcanes: ' + r.arcanes.join(', ') + '.' : '') + (r.shards ? ' Archon shards: ' + r.shards + '.' : '') + (r.exalted.length ? ' On ' + r.exalted.join(', ') + ': the mods that fit it.' : '')
       + ' Check the build after opening it: a rank or polarity written in another way than above is not read.') : null,
@@ -1495,8 +1496,13 @@ function forgeFromSaved(b) {
   forge.target = Object.assign({ name: '', level: 1, steelPath: false, strip: 0 }, b.target);
 }
 
+// (2026-12-19, robustness walk) When a read of the saved checks or builds last failed: a draw that finds them unread
+// asks again only FORGE_RETRY_MS later, so a helper that cannot answer is not asked on every redraw.
+const FORGE_RETRY_MS = 15000;
+let forgeChecksFailedAt = 0, forgeBuildsFailedAt = 0;
+const forgeMayAsk = failedAt => !(failedAt && Date.now() - failedAt < FORGE_RETRY_MS);
 async function loadForgeChecks() {
-  try { forgeChecks = (await api('/api/checks')).checks || []; } catch (e) { forgeChecks = null; }
+  try { forgeChecks = (await api('/api/checks')).checks || []; forgeChecksFailedAt = 0; } catch (e) { forgeChecks = null; forgeChecksFailedAt = Date.now(); }
   return forgeChecks;
 }
 
@@ -1539,7 +1545,7 @@ async function forgeOpenSavedBuild(kind, b) {
 }
 
 async function loadForgeBuilds() {
-  try { forgeBuilds = (await api('/api/builds')).builds || []; } catch (e) { forgeBuilds = null; }
+  try { forgeBuilds = (await api('/api/builds')).builds || []; forgeBuildsFailedAt = 0; } catch (e) { forgeBuilds = null; forgeBuildsFailedAt = Date.now(); }
   return forgeBuilds;
 }
 
@@ -1554,7 +1560,7 @@ function redrawForge() {
 
 function fmt(n, digits) {
   if (n == null || !isFinite(n)) return '—';
-  return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits == null ? 1 : digits, minimumFractionDigits: 0 });
+  return Number(n).toLocaleString(PantheonFormat.locale(), { maximumFractionDigits: digits == null ? 1 : digits, minimumFractionDigits: 0 });
 }
 const pct = n => fmt(n * 100, 1) + '%';
 
@@ -1686,7 +1692,7 @@ function renderHephaestus() {
           : el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { forgeFromSaved(b); forgeOpenTab = 'build'; redrawForge(); } }, b.name)),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, w ? w.name : 'Unknown weapon (not in this game data)'),
-        el('td', {}, mods + (mods === 1 ? ' mod' : ' mods')),
+        el('td', {}, mods + PantheonFormat.word(mods, ' mod', ' mods')),
         el('td', {}, formatLocalMinute(b.savedAt)),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + b.name, onclick: del }, 'Delete'))));
     }
@@ -1706,7 +1712,7 @@ function renderHephaestus() {
     if (stripHook.draw) stripHook.draw();
     forgeFormaRedraw();
   }
-  if (forgeBuilds === null) loadForgeBuilds().then(drawLibrary);
+  if (forgeBuilds === null && forgeMayAsk(forgeBuildsFailedAt)) loadForgeBuilds().then(drawLibrary);
   drawLibrary();
 
   const results = el('div', { class: 'section forge-results' });
@@ -1717,9 +1723,17 @@ function renderHephaestus() {
   // Exalted weapons are in the list too (plan 23 step 3): choosing one opens its Warframe on the Warframe tab, where
   // the weapon has its bench (its numbers follow that Warframe build's Ability Strength).
   const exaltedPick = forgeExaltedPick();
-  const list = el('datalist', { id: 'forgeWeapons' }, ...idx.weapons.map(w => el('option', { value: w.name + ' · ' + WEAPON_PRODUCTS[w.productCategory] })), ...exaltedPick.map(x => el('option', { value: x.label })));
+  // (Index plan step 5) A weapon the account holds says "(yours)" beside it, by the one rule (PantheonProgress.isOwned);
+  // the label is shown beside the name and is not part of what is chosen.
+  const yours = w => typeof account !== 'undefined' && account && typeof PantheonProgress !== 'undefined' && PantheonProgress.isOwned(account, w.uniqueName);
+  // (2026-12-20, page leftovers) The weapon and enemy suggestion lists (datalists, one option for each weapon and each of
+  // the wiki's enemies, thousands) are filled the first time their box is used: before, every draw made them, and they
+  // were kept off the page with the bench while another tab was open.
+  const list = el('datalist', { id: 'forgeWeapons' });
+  const fillWeapons = () => { if (!list.childNodes.length) list.replaceChildren(...idx.weapons.map(w => el('option', { value: w.name + ' · ' + WEAPON_PRODUCTS[w.productCategory], label: yours(w) ? '(yours)' : null })), ...exaltedPick.map(x => el('option', { value: x.label }))); };
   const current0 = forge.weaponId && idx.byId.get(forge.weaponId);
   const weaponBox = el('input', { class: 'field', type: 'search', list: 'forgeWeapons', placeholder: 'Type a weapon name', 'aria-label': 'Weapon', value: current0 ? current0.name + ' · ' + WEAPON_PRODUCTS[current0.productCategory] : '' });
+  weaponBox.addEventListener('focus', fillWeapons); weaponBox.addEventListener('input', fillWeapons);
   weaponBox.addEventListener('change', () => {
     const [name, slot] = weaponBox.value.split(' · ');
     const ex = exaltedPick.find(x => x.label === weaponBox.value) || (!slot ? exaltedPick.find(x => x.label.split(' · ')[0] === name) : null);
@@ -2396,7 +2410,10 @@ function renderHephaestus() {
   strip.value = String(forge.target.strip);
   const targetUpdate = () => { forge.target = { name: targetBox.value, level: Number(level.value) || 1, steelPath: sp.checked, strip: Number(strip.value) || 0 }; recompute(); };
   [targetBox, level, sp, strip].forEach(n => n.addEventListener('change', targetUpdate));
-  loadWiki().then(w => { enemyList.replaceChildren(...Object.keys(w.enemies).sort().map(n => el('option', { value: n }))); recompute(); });
+  let enemyNames = null, enemyWanted = false;
+  const fillEnemies = () => { enemyWanted = true; if (enemyNames && !enemyList.childNodes.length) enemyList.replaceChildren(...enemyNames.map(n => el('option', { value: n }))); };
+  targetBox.addEventListener('focus', fillEnemies); targetBox.addEventListener('input', fillEnemies);
+  loadWiki().then(w => { enemyNames = Object.keys(w.enemies).sort(); if (enemyWanted) fillEnemies(); recompute(); });
 
   // Kata calibration (D3): the numbers the arsenal screen should show; type what the game shows to check Pantheon.
   const kataWrap = el('section', { class: 'section' });
@@ -2454,7 +2471,7 @@ function renderHephaestus() {
         return el('li', {}, formatLocal(a.at) + ' · ' + (a.screen === 'upgrade' ? 'upgrade screen' + (a.config ? ', config ' + a.config : '') : 'Arsenal') + ' · ' + n + ' of ' + rows.length + ' numbers · ' + (a.confirmed ? 'labels marked done' : 'labels not marked done yet') + modsNote + ' ',
           el('button', Object.assign({ class: 'btn btn-quiet', type: 'button', 'aria-label': 'Fill the boxes from the picture taken ' + formatLocal(a.at), onclick: () => {
             Object.assign(typed, found); kataSource[w.uniqueName] = { snapshot: a.id, screen: a.screen || 'arsenal', reader: a.reader || '' }; drawKata(w, build, mode);
-            kataWrap.querySelector('[data-kata-msg]').textContent = 'Filled ' + n + ' number' + (n === 1 ? '' : 's') + ' from the picture. Check them against the game before saving.';
+            kataWrap.querySelector('[data-kata-msg]').textContent = 'Filled ' + n + ' number' + PantheonFormat.s(n) + ' from the picture. Check them against the game before saving.';
           } }, n ? {} : { disabled: '' }), 'Fill from this picture'));
       }))
       : el('p', { class: 'dim' }, 'No labelled picture of ' + w.name + ' yet. Take one in the trainer\'s Snapshots tab, of this weapon\'s upgrade screen or of the Arsenal with its stats open, then label it.');
@@ -2514,8 +2531,8 @@ function renderHephaestus() {
       el('h3', {}, 'Saved checks for ' + w.name),
       el('p', { class: 'dim' }, 'Hover a check to see how to take its picture again.'), past,
       el('div', { class: 'row-actions' }, rerunBtn), rerunOut,
-      el('p', { class: 'dim' }, all.length ? all.length + ' saved check' + (all.length === 1 ? '' : 's') + ' in all; ' + offTotal + ' with a number off.' : ''));
-    if (forgeChecks === null) loadForgeChecks().then(() => { if (forgeChecks) drawKata(w, build, mode); });
+      el('p', { class: 'dim' }, all.length ? all.length + ' saved check' + PantheonFormat.s(all.length) + ' in all; ' + offTotal + ' with a number off.' : ''));
+    if (forgeChecks === null && forgeMayAsk(forgeChecksFailedAt)) loadForgeChecks().then(() => { if (forgeChecks) drawKata(w, build, mode); });
     if (forgeArsenal === null) loadForgeArsenal().then(() => drawKata(w, build, mode));
   }
 
@@ -2579,7 +2596,7 @@ function renderHephaestus() {
       const seen = m.seen[row.key] || 0;
       if (!(row.chance > 0) && !seen) continue; // a tier this build cannot reach is listed only when a number matched it
       table.append(el('tr', {}, el('td', {}, row.label), el('td', {}, fmt(row.value, 1)), el('td', {}, row.chance > 0 ? pct(row.chance) : 'not expected'),
-        el('td', {}, seen ? '✓ ' + seen + (seen === 1 ? ' number' : ' numbers') : total ? '—' : '')));
+        el('td', {}, seen ? '✓ ' + seen + PantheonFormat.word(seen, ' number', ' numbers') : total ? '—' : '')));
     }
     const box = el('textarea', { class: 'field', rows: '2', 'aria-label': 'Damage numbers the game showed', placeholder: 'Type the numbers you saw, with spaces between: 1,437 2,875 4.3K' });
     box.value = typedText;
@@ -2588,7 +2605,7 @@ function renderHephaestus() {
     // Nearest predicted hit for a number that matched none, so the size of the gap shows.
     const nearest = n => { let best = null; for (const row of rows) { if (!(row.value > 0)) continue; const off = (n.value - row.value) / row.value; if (!best || Math.abs(off) < Math.abs(best.off)) best = { row, off }; } return best; };
     const verdict = !total ? el('p', { class: 'dim' }, 'No numbers yet.')
-      : el('p', { role: 'status' }, m.matched.length + ' of ' + total + ' number' + (total === 1 ? '' : 's') + ' match a hit Pantheon predicts.'
+      : el('p', { role: 'status' }, m.matched.length + ' of ' + total + ' number' + PantheonFormat.s(total) + ' match a hit Pantheon predicts.'
         + (m.unmatched.length ? '' : ' Every number seen is explained.'));
     const misses = m.unmatched.length ? el('ul', {}, ...m.unmatched.slice(0, 20).map(n => { const b = nearest(n);
       return el('li', {}, n.text + (n.colour ? ' (' + n.colour + ')' : '') + ': no predicted hit fits' + (b ? '; the nearest is ' + b.row.label + ' at ' + fmt(b.row.value, 1) + ' (' + (b.off >= 0 ? '+' : '') + fmt(b.off * 100, 1) + '%)' : '') + '.'); })) : null;
@@ -2596,7 +2613,7 @@ function renderHephaestus() {
     // Numbers from a labelled picture (trainer, Snapshots tab, menu "Simulacrum: hits").
     const pics = forgeHits === null ? el('p', { class: 'dim' }, 'Looking for hit pictures…')
       : forgeHits.length ? el('ul', {}, ...forgeHits.slice(0, 6).map(h => { const mine = h.numbers.filter(n => n.by === 'owner').length;
-        return el('li', {}, formatLocal(h.at) + ' · ' + (h.layout || 'hits') + ' · ' + h.numbers.length + ' number' + (h.numbers.length === 1 ? '' : 's') + (mine ? ' (' + mine + ' typed or corrected by you)' : '')
+        return el('li', {}, formatLocal(h.at) + ' · ' + (h.layout || 'hits') + ' · ' + h.numbers.length + ' number' + PantheonFormat.s(h.numbers.length) + (mine ? ' (' + mine + ' typed or corrected by you)' : '')
           + ' · ' + (h.confirmed ? 'labels marked done' : 'labels not marked done yet') + (picture && picture.id === h.id ? ' · in use ' : ' '),
           el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Use the numbers of the picture taken ' + formatLocal(h.at), onclick: () => { hitPicture[w.uniqueName] = h; drawHits(w, r); } }, 'Use these numbers')); }))
       : el('p', { class: 'dim' }, 'No hit picture yet. In the trainer\'s Snapshots tab pick the menu "Simulacrum: hits", take a picture while the damage numbers are on screen, and correct the numbers it read.');
@@ -2901,7 +2918,7 @@ function renderHephaestus() {
       out.push(el('p', { class: 'dim' }, forge.target.name ? 'No enemy called "' + forge.target.name + '" in the wiki table.' : 'Pick a target enemy to see time to kill.'));
     }
     if (r.conflicts && r.conflicts.length) out.push(el('p', { role: 'status' }, '⚠ The game won\'t let you fit these together: ' + r.conflicts.join('; ') + '. The numbers count both, so they are higher than you can reach.'));
-    if (r.unknown.length) out.push(el('p', { class: 'dim' }, r.unknown.length + ' mod effect' + (r.unknown.length === 1 ? ' is' : 's are') + ' not counted yet (listed under "How we worked it out").'));
+    if (r.unknown.length) out.push(el('p', { class: 'dim' }, r.unknown.length + ' mod effect' + PantheonFormat.word(r.unknown.length, ' is', 's are') + ' not counted yet (listed under "How we worked it out").'));
     // (s54) Triggered parts Pantheon understands, left out because their setting is not ticked: each with its setting.
     if (r.waiting && r.waiting.length) {
       const LABEL = { aiming: 'Aiming', weakPoint: 'Count effects from weak point hits', triggered: 'Count other triggered effects' };
@@ -2952,7 +2969,7 @@ function renderHephaestus() {
   // picked weapon's six views (its mods, its damage, its grade and cost, the two checks against the game, its patch
   // notes) sit under a strip that names it, on the Weapon tab. With no weapon picked there is only the picker, so no
   // view is ever empty.
-  const WEAPON_VIEWS = ['mods', 'damage', 'grade', 'kata', 'hits', 'notes'];
+  const WEAPON_VIEWS = ['mods', 'damage', 'grade', 'kata', 'hits', 'notes', 'look'];
   const weaponStrip = el('div', { class: 'weapon-strip no-names' });
   const weaponArea = el('div', { class: 'weapon-area' });
   let weaponViews = null, weaponShown, weaponOpen = null;
@@ -2975,7 +2992,9 @@ function renderHephaestus() {
       { id: 'grade', label: 'Grade and cost', draw: () => [thothWrap, ledgerWrap] },
       { id: 'kata', label: 'Check against the game', draw: () => [kataWrap] },
       { id: 'hits', label: 'Hit check', draw: () => [hitWrap] },
-      { id: 'notes', label: 'Patch notes', draw: () => [historyWrap] }
+      { id: 'notes', label: 'Patch notes', draw: () => [historyWrap] },
+      // (Looks, step 1) Your copy's saved looks: drawn each time the tab is shown, for the weapon on the bench now.
+      { id: 'look', label: 'Look', draw: () => [typeof looksSection === 'function' ? looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null), null) : null] }
     ], { open: weaponOpen || undefined });
     weaponOpen = null;
     weaponArea.replaceChildren(weaponStrip, weaponViews);

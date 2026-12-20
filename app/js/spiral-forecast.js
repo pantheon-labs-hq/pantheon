@@ -75,8 +75,12 @@ function sfContext() {
   // Mastery from the account's own record of each item's affinity (XPInfo), Warframes 1000 a rank squared, weapons 500.
   const xp = new Map();
   for (const x of Array.isArray(inv.XPInfo) ? inv.XPInfo : []) if (x && typeof x.ItemType === 'string') xp.set(x.ItemType, Number(x.XP) || 0);
+  // (Index plan, the one rule) PantheonProgress's mastery rule for the item (its kind's XP a rank, its top rank); the
+  // plain formula below only when progress.js is not loaded or the item has no rule.
   const mastered = p => {
-    const row = catalogueById.get(p), frame = p.startsWith('/Lotus/Powersuits/'), max = row && /^(Kuva|Tenet|Coda)\s/.test(String(row.name || '')) ? 40 : 30;
+    const P = typeof PantheonProgress !== 'undefined' ? PantheonProgress : null, prow = catalogueById.get(p), rule = P && prow && P.masteryRule ? P.masteryRule(prow) : null;
+    if (rule) return P.isMastered(xp.get(p) || 0, rule);
+    const row = prow, frame = p.startsWith('/Lotus/Powersuits/'), max = row && /^(Kuva|Tenet|Coda)\s/.test(String(row.name || '')) ? 40 : 30;
     return (xp.get(p) || 0) >= (frame ? 1000 : 500) * max * max;
   };
   const ctx = { nameOf, kindOf, incarnon, facts: C.ownedFacts(inv), mastered };
@@ -99,7 +103,7 @@ function sfInHours(m, spiral, prefs) {
   return prefs.hours.some(([a, b]) => { const lo = a * 60, hi = (b > a ? b : b + 24) * 60;
     return [-1440, 0, 1440].some(k => st + k < hi && st + k + len > lo); });
 }
-const sfHourName = h => new Date(2000, 0, 1, h % 24).toLocaleTimeString(undefined, { hour: 'numeric' });
+const sfHourName = h => new Date(2000, 0, 1, h % 24).toLocaleTimeString(PantheonFormat.locale(), { hour: 'numeric' });
 // A Spiral's matches up to `upTo` runs: { runs (the fewest with a match, or -1), hits (that roll's), notOwned (in the
 // first roll) }.
 function sfSpiralMatch(m, spiral, prefs) {
@@ -143,7 +147,7 @@ function sfSeenOf(m) {
 }
 
 const sfDayStart = (y, mo, d) => new Date(y, mo, d).getTime();
-const sfClock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+const sfClock = ms => new Date(ms).toLocaleTimeString(PantheonFormat.locale(), { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
 function sfDayKey(ms) { const d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 // The 12 Spirals that start in a local day (a Spiral starting just before midnight belongs to the day before).
 function sfSpiralsOfDay(m, y, mo, d) {
@@ -178,7 +182,7 @@ function sfFilterBar(m, prefs, redraw) {
     prefs.barOpen ? 'Hide filters \u25b4' : 'Show filters \u25be');
   const title = el('div', { class: 'sf-title' }, el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6'), 'Spiral Forecast', el('span', { class: 'sf-orn', 'aria-hidden': 'true' }, '\u25c6'));
   if (!prefs.barOpen) return el('div', { class: 'sf-bar closed no-names', role: 'search', 'aria-label': 'Spiral Forecast filters' },
-    title, el('div', { class: 'sf-summary' }, on ? on + (on === 1 ? ' filter on' : ' filters on') + ' \u00b7 runs up to ' + prefs.upTo : 'No filters on'), toggleBar);
+    title, el('div', { class: 'sf-summary' }, on ? on + PantheonFormat.word(on, ' filter on', ' filters on') + ' \u00b7 runs up to ' + prefs.upTo : 'No filters on'), toggleBar);
   return el('div', { class: 'sf-bar no-names', role: 'search', 'aria-label': 'Spiral Forecast filters' },
     el('div', { class: 'sf-bar-left' },
       title,
@@ -336,7 +340,7 @@ function sfSpiral(m, prefs, now, redraw) {
       it.owned ? el('div', {}, it.name + ' [' + it.rank + ']' + (it.forma ? '   \u2726 ' + it.forma + ' Forma' : '') + (it.mastered ? '' : ' \u00b7 not mastered')) : el('div', { class: 'sf-tip-new' }, 'Not owned: the Cave lends it for the run'),
       it.sure ? null : el('div', { class: 'sf-tip-dim' }, 'You own two of one tier: the Cave may show the other.'),
       el('div', { class: 'sf-tip-head' }, 'Also offered, no runs'),
-      ...(later.length ? later.map(k => el('div', {}, new Date(m.C.spiralStart(k)).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' }) + ' \u00b7 ' + m.C.mood(k))) : [el('div', {}, 'Not in the next six weeks')])].filter(Boolean));
+      ...(later.length ? later.map(k => el('div', {}, new Date(m.C.spiralStart(k)).toLocaleString(PantheonFormat.locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' }) + ' \u00b7 ' + m.C.mood(k))) : [el('div', {}, 'Not in the next six weeks')])].filter(Boolean));
     const sr = scene.getBoundingClientRect(), nr = node.getBoundingClientRect(), z = sr.width / 1389 || 1;
     tip.style.left = Math.min(1389 - 320, (nr.right - sr.left) / z + 6) + 'px';
     tip.style.top = Math.max(10, Math.min(867 - 220, (nr.top - sr.top) / z)) + 'px';
@@ -358,7 +362,7 @@ function sfSpiral(m, prefs, now, redraw) {
   // (Bug hunt 2026-12-17, BH-005) What is not there (no seen note) is left out: append() writes a null as "null".
   scene.append(...[el('div', { class: 'sf-mist', 'aria-hidden': 'true' }), el('div', { class: 'sf-ring', 'aria-hidden': 'true' }), sfThrax(md),
     el('button', { class: 'sf-dvs-back', type: 'button', onclick: () => { sfState.layer = 'day'; sfState.day = [date.getFullYear(), date.getMonth(), date.getDate()]; redraw(); } },
-      '\u25c4 ' + date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()),
+      '\u25c4 ' + date.toLocaleDateString(PantheonFormat.locale(), { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()),
     el('div', { class: 'sf-banner' }, el('span', { class: 'sf-banner-mood' }, md.toUpperCase()), el('span', { class: 'sf-banner-sp' }, 'SPIRAL')),
     el('div', { class: 'sf-banner-when' }, st <= now && now < en ? next + ' ' + kairosIn(en, now) : sfClock(st) + ' \u2013 ' + sfClock(en)),
     seenNow ? el('div', { class: 'sf-seen-note' + (seenNow.same ? '' : ' differs') }, seenNow.same ? '\u2713 Seen in the game' + (seenNow.picks.length ? ': as worked out' : '')
@@ -397,7 +401,7 @@ const SF_THRAX_IMG = '/img/duviri/';
 function sfThrax(md) {
   const th = SF_MOODS[md] && SF_MOODS[md].thrax;
   if (!th) return null;
-  const part = (key, file) => el('img', { class: 'sf-thrax sf-thrax-' + key, src: SF_THRAX_IMG + 'thrax-' + md.toLowerCase() + '-' + file + '.png', alt: '', decoding: 'async',
+  const part = (key, file) => el('img', { class: 'sf-thrax sf-thrax-' + key, src: pictureStamp(SF_THRAX_IMG + 'thrax-' + md.toLowerCase() + '-' + file + '.png'), alt: '', decoding: 'async',
     style: 'left:' + th[key][0] + 'px;top:' + th[key][1] + 'px;width:' + th[key][2] + 'px' });
   return el('div', { class: 'sf-thrax-all', 'aria-hidden': 'true' }, part('left', 'hand-left'), part('right', 'hand-right'), part('head', 'head'));
 }
@@ -416,15 +420,15 @@ function spiralForecastWindow(world, now) {
   // The taskbar names the next Spiral with a match (from now, up to six weeks).
   let next = null;
   if (m.C.filtering(prefs.filters)) for (let s = m.C.spiralAt(now); s < m.C.spiralAt(now) + 12 * 42 && !next; s++) { const r = sfSpiralMatch(m, s, prefs); if (r.runs >= 0) next = { s, r }; }
-  const nextText = next ? [el('div', { class: 'cal-task-name' }, 'Next match: ' + new Date(m.C.spiralStart(next.s)).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' }) + ', ' + m.C.mood(next.s)),
-    el('div', { class: 'cal-task-line' }, next.r.hits.slice(0, 2).map(i => i.name + (i.kind && i.kind !== 'Warframe' ? ' (' + i.kind + ')' : '')).join(', ') + (next.r.runs ? ' after ' + next.r.runs + (next.r.runs === 1 ? ' run' : ' runs') : ', in the first roll'))]
+  const nextText = next ? [el('div', { class: 'cal-task-name' }, 'Next match: ' + new Date(m.C.spiralStart(next.s)).toLocaleString(PantheonFormat.locale(), { weekday: 'short', hour: 'numeric' }) + ', ' + m.C.mood(next.s)),
+    el('div', { class: 'cal-task-line' }, next.r.hits.slice(0, 2).map(i => i.name + (i.kind && i.kind !== 'Warframe' ? ' (' + i.kind + ')' : '')).join(', ') + (next.r.runs ? ' after ' + next.r.runs + PantheonFormat.word(next.r.runs, ' run', ' runs') : ', in the first roll'))]
     : [el('div', { class: 'cal-task-name' }, m.C.filtering(prefs.filters) ? 'No match in six weeks' : 'Choose what to look for'), el('div', { class: 'cal-task-line' }, m.C.filtering(prefs.filters) ? 'Try more runs, or fewer filters.' : 'Filters are above the window.')];
   const here = m.C.spiralAt(now);
   const stage = el('div', { class: 'pom-stage no-names sf-stage' },
     el('div', { class: 'pom-desktop', 'aria-hidden': 'true', style: 'background-image:url(' + CAL_IMG + CAL_WALLPAPERS[calendarWallpaper() - 1] + ')' }),
     el('div', { class: 'pom-titlebar' }, calendarImg('icon-window'), el('span', {}, 'Spiral Forecast')),
     el('div', { class: 'pom-body' + (sfState.layer === 'spiral' ? ' sf-body-dvs' : '') }, ...body),
-    el('div', { class: 'pom-wall' }, el('b', { class: 'cal-wall-date' }, new Date(now).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' \u00b7 ' + m.C.mood(here) + ' Spiral'), calendarImg('icon-date', 'cal-date-pic')),
+    el('div', { class: 'pom-wall' }, el('b', { class: 'cal-wall-date' }, new Date(now).toLocaleDateString(PantheonFormat.locale(), { weekday: 'short', month: 'short', day: 'numeric' }) + ' \u00b7 ' + m.C.mood(here) + ' Spiral'), calendarImg('icon-date', 'cal-date-pic')),
     el('div', { class: 'pom-taskbar' }, ...[['map', 589], ['calendar', 675], ['chat', 757], ['book', 1173], ['tools', 1255], ['power', 1335]].map(([n, x]) => el('span', { class: 'cal-app', style: 'left:' + x + 'px', 'aria-hidden': 'true' }, calendarImg('app-' + n))), ...nextText));
   const fit = el('div', { class: 'pom-fit' }, stage);
   if (calendarFitWatch) calendarFitWatch.observe(fit); else requestAnimationFrame(() => calendarFit(fit));

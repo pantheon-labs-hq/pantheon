@@ -1,0 +1,32 @@
+# Checks of tools/Test-Pantheon.ps1 that are outside every Test-Block, as they were on 2026-12-20: the main run
+# reports them; a -ShardOwn run runs them without a word and records nothing (tools/Test-BlockVars.ps1).
+# A new check goes in a block, not on this list. Take a name off when its check moves into a block.
+# One name a line, as the script writes it (with its quotes).
+'helper starts and serves the page (this run''s own helper, not one already on the port)'
+'page carries a 64-hex session token'
+'page sends nosniff and a content policy'
+'stylesheet and script are served'
+'engine test pages are not served by the helper'
+'status without token is refused (401)'
+'status with a wrong token is refused (401)'
+'status with token answers 200'
+'status reports the fixture game build'
+"status reports the version in version.json ($expectedVersion)"
+"README's version line says $expectedVersion, as version.json does"
+'Suite isolation (-Changed): no check uses a value that only a skipped block would set: every variable set only inside blocks is used only in those blocks, blocks inside them, or blocks that need them (tools\test-map.json); a made-up script with one of each mistake is caught'
+'Suite isolation: the lock is taken before the run makes or removes anything; a request with no answer is status 0, not the end of the run; an error between checks still ends with a summary'
+'stop requires POST'
+'with no game data yet, the file and warning lists are empty lists (s48: they were sent as objects, and two pages failed)'
+'game data reported as missing before the first download'
+'game data update starts (202)'
+'game data update finishes'
+'current data matches the fixture build'
+'both export fixtures downloaded with entry counts'
+'drop tables downloaded with their source date'
+'AlecaFrame file found, decrypted and imported by the watcher'
+'Code rule: no try in the project''s scripts has more than two catch clauses or a catch clause for several types (once it has compiled a function, Windows PowerShell 5.1 gives a failure of the third clause to the second)'
+'Code rule (2026-12-15): no script of the project runs text as code: no Invoke-Expression, no script block made from text and no text handed to the engine to run (security software takes such a script for a loader; a piece of code a check needs is made a function and called)'
+'every file kept under app\ ships (the Focus tree backgrounds and other .jpg pictures included)'
+'walkthrough B1: no helper module clamps a time in seconds or milliseconds with a whole-number Max or Min (the Int32 overload: a fraction lost, a 13-digit time an exception)'
+'stop with token answers 200'
+'helper stops after /api/stop'

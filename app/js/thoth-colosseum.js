@@ -29,11 +29,11 @@ function thothColosseum() {
     parts.push(el('p', { role: 'status' }, 'No finished recording yet. Start the Trainer, record a fight and press Stop: its counts show here.'));
   } else {
     const next = v.all.tasks.find(t => t.current);
-    parts.push(el('p', { role: 'status' }, v.all.done + ' of ' + v.all.of + ' lessons done over ' + v.recordings + ' recording' + (v.recordings === 1 ? '' : 's') + '.'
+    parts.push(el('p', { role: 'status' }, v.all.done + ' of ' + v.all.of + ' lessons done over ' + v.recordings + ' recording' + PantheonFormat.s(v.recordings) + '.'
       + (next ? ' Next: ' + next.title + '.' : ' Every lesson is done.')));
   }
   const cell = t => el('td', {}, el('progress', { max: String(Math.max(1, t.need)), value: String(Math.min(t.have, Math.max(1, t.need))), 'aria-label': t.title + ': ' + t.have + ' of ' + t.need }),
-    ' ' + t.have.toLocaleString('en') + ' / ' + t.need.toLocaleString('en') + (t.done ? ' ✓' : ''));
+    ' ' + t.have.toLocaleString(PantheonFormat.locale()) + ' / ' + t.need.toLocaleString(PantheonFormat.locale()) + (t.done ? ' ✓' : ''));
   const table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Lesson'), el('th', {}, 'All recordings'),
     el('th', {}, 'Newest recording' + (v.lastAt ? ' (' + formatLocal(v.lastAt) + ')' : ''))));
   v.all.tasks.forEach((t, i) => {
@@ -41,7 +41,7 @@ function thothColosseum() {
     table.append(el('tr', {}, el('td', { title: t.how, 'aria-description': t.how }, t.current ? el('b', {}, t.title + ' (next)') : t.title), cell(t), last ? cell(last) : el('td', { class: 'dim' }, '—')));
   });
   parts.push(el('div', { class: 'table-wrap' }, table));
-  if (v.noTally) parts.push(el('p', { class: 'dim' }, v.noTally + ' recording' + (v.noTally === 1 ? ' has' : 's have') + ' no counts saved (stopped without Stop, or unreadable) and ' + (v.noTally === 1 ? 'is' : 'are') + ' not counted here; the Trainer\'s own window can still count ' + (v.noTally === 1 ? 'it from its log.' : 'them from their logs.')));
+  if (v.noTally) parts.push(el('p', { class: 'dim' }, v.noTally + ' recording' + PantheonFormat.word(v.noTally, ' has', 's have') + ' no counts saved (stopped without Stop, or unreadable) and ' + PantheonFormat.word(v.noTally, 'is', 'are') + ' not counted here; the Trainer\'s own window can still count ' + PantheonFormat.word(v.noTally, 'it from its log.', 'them from their logs.')));
   parts.push(el('p', { class: 'dim' }, 'Hover a lesson to see how to do it. A lesson\'s target is what one session should reach; here it is shown against all recordings together and against the newest one.'), again);
   return parts;
 }

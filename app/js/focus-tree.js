@@ -61,8 +61,9 @@ const FOCUS_HEX = ['Mending Unity', 'Mending Soul', 'Enduring Tides', 'Rejuvenat
   'Power Spike', 'Affinity Spike', 'Mind Step', 'Far Sling', 'Energy Pulse', 'Inner Might', 'Void Siphon', 'Void Flow', 'Stone Skin', 'Last Gasp', 'Vengeance'];
 // The waybound ways (four ranks): each can be made universal, and then counts in every school.
 const FOCUS_WAYBOUND = ['Inner Gaze', 'Eternal Gaze', 'Rejuvenating Tides', 'Enduring Tides', 'Mind Step', 'Far Sling', 'Void Siphon', 'Void Flow', 'Last Gasp', 'Vengeance'];
-const FOCUS_SCHOOL_OF_POLARITY = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu' };
-function focusIconUrl(name) { return '/img/focus/' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png'; }
+// (normalise, 2026-12-19) Each school by its ways' polarity, from the shared vocabulary.
+const FOCUS_SCHOOL_OF_POLARITY = Object.fromEntries(PantheonVocab.list('focusSchool').map(s => [s.polarity, s.code]));
+function focusIconUrl(name) { return pictureStamp('/img/focus/' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png'); }
 function focusFrameOf(name) { return /Tauron Strike$/.test(name) ? 'ult' : FOCUS_HEX.includes(name) ? 'hex' : 'ring'; }
 // A way's icon: its frame and its glyph, each a mask the page colours (CSS: .ft-icon), and behind them the hover
 // smoke, eight layers the CSS paints one over another (.ft-smoke).
@@ -243,11 +244,11 @@ function focusPlanPicker(school, name, w, redraw) {
   const pick = r => { const next = focusPlanOf(school); if (r < 0) delete next.want[name]; else next.want[name] = r; if (r < P.TOP) next.unbind = next.unbind.filter(n => n !== name); focusPlanSet(school, next, redraw); };
   const btn = (label, pressed, on, dis) => el('button', { class: 'btn btn-quiet', type: 'button', 'aria-pressed': String(!!pressed), disabled: dis ? 'disabled' : null, onclick: on }, label);
   const ranks = [0, 1, 2, 3].map(r => btn('Rank ' + (r + 1), aim === r, () => pick(r), r <= held));
-  const cost = r => { const c = P.costOf(name, r); return c ? (c.artifact ? 'the Tektolyst Artifact' : c.focus.toLocaleString('en-US') + ' Focus' + Object.entries(c.items).map(([k, v]) => ' + ' + v + ' ' + k).join('')) : ''; };
+  const cost = r => { const c = P.costOf(name, r); return c ? (c.artifact ? 'the Tektolyst Artifact' : c.focus.toLocaleString(PantheonFormat.locale()) + ' Focus' + Object.entries(c.items).map(([k, v]) => ' + ' + v + ' ' + k).join('')) : ''; };
   return el('div', { class: 'ft-plan-pick', 'data-focus-plan-way': name },
     el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'Plan to reach:'), btn('Not planned', aim < 0 && !uni, () => pick(-1)), ...ranks,
       wb ? btn('Made universal', uni, () => { const next = focusPlanOf(school); next.want[name] = P.TOP; if (uni) next.unbind = next.unbind.filter(n => n !== name); else next.unbind.push(name); focusPlanSet(school, next, redraw); }, w && w.universal) : null),
-    el('p', { class: 'dim' }, 'Each rank costs: ' + [0, 1, 2, 3].map(r => (r + 1) + ': ' + cost(r)).join('; ') + (wb ? '; made universal: ' + P.UNBIND.focus.toLocaleString('en-US') + ' Focus + a ' + P.UNBIND.item : '') + '.'));
+    el('p', { class: 'dim' }, 'Each rank costs: ' + [0, 1, 2, 3].map(r => (r + 1) + ': ' + cost(r)).join('; ') + (wb ? '; made universal: ' + P.UNBIND.focus.toLocaleString(PantheonFormat.locale()) + ' Focus + a ' + P.UNBIND.item : '') + '.'));
 }
 // The plan for one school under its tree: what to do in order, what it costs, and the buttons to fill or clear it.
 // redraw: the page's own redraw after a change.
@@ -255,7 +256,7 @@ function focusPlanBox(school, redraw) {
   const P = typeof PantheonFocusPlan !== 'undefined' ? PantheonFocusPlan : null;
   if (!P || !FOCUS_TREES[school]) return null;
   focusPlanFromHelper(redraw);
-  const r = focusPlanResult(school), n = v => Number(v).toLocaleString('en-US');
+  const r = focusPlanResult(school), n = v => Number(v).toLocaleString(PantheonFormat.locale());
   const drawn = (focusTreeLayout(school) || FOCUS_TREES[school]).nodes.map(x => x[0]);
   const kids = [el('h3', {}, 'Plan for ' + school)];
   const tick = el('input', { type: 'checkbox', id: 'focus-plan-count' });
@@ -269,9 +270,9 @@ function focusPlanBox(school, redraw) {
     kids.push(el('p', { class: 'dim', 'data-focus-plan-steps': '0' }, Object.keys(focusPlanOf(school).want).length ? 'Everything in this plan is unlocked already.' : 'No plan yet: click a way on the tree above and pick the rank to reach, or plan every way.'));
   } else {
     const items = Object.entries(r.items).map(([k, v]) => v + ' ' + k);
-    const head = n(r.focus + r.open) + ' Focus' + (items.length ? ' and ' + items.join(', ') : '') + ' in ' + r.steps.length + (r.steps.length === 1 ? ' step.' : ' steps.');
+    const head = n(r.focus + r.open) + ' Focus' + (items.length ? ' and ' + items.join(', ') : '') + ' in ' + r.steps.length + PantheonFormat.word(r.steps.length, ' step.', ' steps.');
     const earn = !r.known ? ' Read your account to see the Focus you have.'
-      : r.short ? ' You have ' + n(r.points) + ' ' + school + ' Focus: ' + n(r.short) + ' more to earn, about ' + r.days + (r.days === 1 ? ' day' : ' days') + ' at the daily cap of ' + n(r.cap) + '.'
+      : r.short ? ' You have ' + n(r.points) + ' ' + school + ' Focus: ' + n(r.short) + ' more to earn, about ' + r.days + PantheonFormat.word(r.days, ' day', ' days') + ' at the daily cap of ' + n(r.cap) + '.'
         : ' You have ' + n(r.points) + ' ' + school + ' Focus: enough.';
     kids.push(el('p', { role: 'status', 'data-focus-plan-steps': String(r.steps.length) }, el('b', {}, head), earn,
       r.open ? ' That includes ' + n(r.open) + ' to open ' + school + ', which your account has not opened.' : '',

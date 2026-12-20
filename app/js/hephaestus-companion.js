@@ -210,7 +210,7 @@ function gearBench(def) {
   // The weapon's part of a companion's bench: for a robot, the weapons it can carry to pick from; then eight slots that
   // take the weapon's mods (PantheonWeapon.modFits), a tray, and its hit worked out with them (PantheonWeapon.computeWeapon).
   function weaponSection(idx, c) {
-    const W = PantheonWeapon, num = n => Math.round(n).toLocaleString('en-US'), beast = isBeast(c);
+    const W = PantheonWeapon, num = n => Math.round(n).toLocaleString(PantheonFormat.locale()), beast = isBeast(c);
     if (!Array.isArray(state.wmods) || state.wmods.length !== 8) state.wmods = Array.from({ length: 8 }, (_, i) => (state.wmods || [])[i] || null);
     const out = [];
     const rec = weaponOf(c);
@@ -392,7 +392,7 @@ function gearBench(def) {
     }
     const f = state.frame, known = def.link && (f.health > 0 || f.shields > 0 || f.armor > 0);
     const r = C().evaluate(c, slots, known ? f : null);
-    const num = n => Math.round(n).toLocaleString('en-US');
+    const num = n => Math.round(n).toLocaleString(PantheonFormat.locale());
 
     // ---- The numbers ----
     const cards = Object.keys(r.stats).map(k => {
@@ -509,7 +509,7 @@ function gearBench(def) {
     // the slot polarities are known.
     parts.push(el('h3', {}, 'Mods'), fit.known && typeof capacityBar === 'function' ? capacityBar(fit) : null, grid, tray, polPick,
       fit.known ? el('p', { class: fit.fits ? 'dim' : 'lo-message', role: 'status', 'data-gear-capacity': fit.fits ? 'fits' : 'over', 'data-gear-held': String(fit.held || 0) }, 'Capacity: ' + fit.used + ' of ' + fit.total + ' used, ' + (fit.fits ? fit.remaining + ' to spare.' : (fit.used - fit.total) + ' too many: lower a rank, take a mod out or add a Forma.')
-          + (heldAny ? ' ' + fit.held + (fit.held === 1 ? ' slot has its polarity' : ' slots have their polarity') + ' set here (Forma), and each mod is counted on its own slot' + (Array.isArray(pols) ? '; its own slot polarities (' + polWords + ') go on the others, where they fit best' : '') + '.'
+          + (heldAny ? ' ' + fit.held + PantheonFormat.word(fit.held, ' slot has its polarity', ' slots have their polarity') + ' set here (Forma), and each mod is counted on its own slot' + (Array.isArray(pols) ? '; its own slot polarities (' + polWords + ') go on the others, where they fit best' : '') + '.'
             : ' Its own slot polarities: ' + polWords + '. Each mod is counted on its best slot.') + (fit.matched ? ' ' + fit.matched + ' on a matching slot' + (fit.mismatched ? ', ' + fit.mismatched + ' on a clashing one' : '') + '.' : '') + ' ' + room + (heldAny ? '' : ' Set your Forma above to count them.'))
         : el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities. ' + room + ' Pantheon has no slot polarities for it' + (kind === 'moa' || kind === 'hound' ? ' (a MOA\'s and a Hound\'s come from its parts, and the wiki\'s table has none)' : '') + ', so it cannot say whether they fit. Set its slot polarities above to count them.'));
 
@@ -550,6 +550,8 @@ function gearBench(def) {
         : '. Its own figure is the one at full rank: the game data\'s, plus what it gains by ranking up (health, shields and 50 energy). An ability stat starts at 100% and the mods\' percents are added. Checked against the game\'s Arsenal for a Voidrig and an Amesha.')),
       el('p', { class: 'dim' }, 'Capacity: the WARFRAME Wiki lists which polarities its slots carry, not which slots, so every mod is counted where it drains least; the game may hold a mod on a worse slot until you move it.'),
       el('p', { class: 'dim' }, 'Not worked out: ' + (def.link ? 'how often it attacks, what its precepts do in numbers, shield recharge (a beast\'s claws are worked out below its mods)' : 'its abilities in numbers, its movement, shield recharge') + '.')));
+    // (Looks, step 1) Your copy's saved looks, its first config open.
+    if (typeof looksSection === 'function') { const look = gearOwnCopy(account && account.arsenal, def.sources, c.uniqueName, C().benchId); parts.push(looksSection(look.own, look.cfg ? look.cfg.config : null)); }
     state.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, nameOf(c)), ...parts);
     return state.wrap;
   }
@@ -579,7 +581,7 @@ function gearSavedSection(onOpen) {
       rows.push(el('tr', {},
         el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', 'data-gear-row': b.id, onclick: () => { bench.openSaved(b); if (onOpen) onOpen(bench.def.id); } }, b.name)),
         el('td', { class: 'no-names' }, item ? bench.nameOf(item) : 'Not in this game data'), el('td', {}, b.kind === 'vehicle' ? 'Archwing or Necramech' : 'Companion'),
-        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocalMinute(b.savedAt))));
+        el('td', {}, (n => n + PantheonFormat.word(n, ' mod', ' mods'))((b.mods || []).filter(Boolean).length)), el('td', {}, formatLocalMinute(b.savedAt))));
     }
     box.replaceChildren(el('h2', {}, 'Companion and vehicle builds (' + rows.length + ')'), rows.length
       ? el('div', { class: 'table-wrap' }, el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Build'), el('th', {}, 'For'), el('th', {}, 'Kind'), el('th', {}, 'Mods'), el('th', {}, 'Saved')), ...rows))
@@ -596,6 +598,10 @@ const vehicleBench = gearBench({ id: 'vehicle', file: 'ExportWarframes', kinds: 
   words: { one: 'Archwing or Necramech', pick: 'pick an Archwing or a Necramech', none: 'Pick an Archwing or a Necramech to fit its mods and see its health, shields, armour, energy and ability stats. K-Drives have no numbers: their mods change speed and tricks.' } });
 // (The names the loadout screen and the forge use.)
 const companionForge = companionBench.state, vehicleForge = vehicleBench.state;
+// (2026-12-19, data convergence step 3; found in steps 1-2) A bench filled from the account (your own copy, or a
+// loadout's) is that account's: emptied when another account is chosen, so B never shows A's companion. A build of
+// your own or a saved one stays.
+if (typeof PantheonAccountStorage !== 'undefined') PantheonAccountStorage.onSwitch(() => { for (const b of [companionBench, vehicleBench]) if (/^(Your |From )/.test(String(b.state.from || ''))) b.clear(); });
 function companionForgeList() { return companionBench.list(); }
 function companionForgeFromConfig(idx, c, cfg, from, weapon, more) { return companionBench.fromConfig(idx, c, cfg, from, weapon, more); }
 function renderCompanionForge() { return companionBench.render(); }
@@ -607,13 +613,13 @@ function beastsSection() {
   const list = (account && account.beasts) || [];
   if (!list.length) return null;
   const traits = t => [t.personality, t.body, t.pattern].filter(Boolean).join(', ') || '-';
-  const state = b => [b.puppy ? 'a pup' + (b.puppyDaysLeft ? ' (' + b.puppyDaysLeft + (b.puppyDaysLeft === 1 ? ' day' : ' days') + ' to grow)' : '') : null,
+  const state = b => [b.puppy ? 'a pup' + (b.puppyDaysLeft ? ' (' + b.puppyDaysLeft + PantheonFormat.word(b.puppyDaysLeft, ' day', ' days') + ' to grow)' : '') : null,
     b.inStasis ? 'in stasis' : null, b.collar ? 'has a collar' : null, b.infested ? 'infested' : null].filter(Boolean).join(', ') || 'awake';
   return el('section', { class: 'section' }, el('h2', {}, 'Your Kubrows and Kavats (' + list.length + ')'),
     el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
       el('tr', {}, el('th', {}, 'Kind'), el('th', {}, 'Sex'), el('th', {}, 'Size'), el('th', {}, 'Shown traits'), el('th', {}, 'Hidden traits'), el('th', {}, 'Imprints left'), el('th', {}, 'Now'), el('th', {}, 'Hatched')),
       ...list.map(b => el('tr', {}, el('td', {}, b.kind || '-'), el('td', {}, b.male ? 'Male' : 'Female'), el('td', {}, b.size == null ? '-' : Math.round(b.size * 100) + '%'),
         el('td', {}, traits(b.dominant || {})), el('td', {}, traits(b.recessive || {})), el('td', {}, b.imprintsLeft == null ? '-' : String(b.imprintsLeft)), el('td', {}, state(b)),
-        el('td', {}, b.hatchedAt ? new Date(b.hatchedAt).toLocaleDateString() : '-'))))),
+        el('td', {}, b.hatchedAt ? new Date(b.hatchedAt).toLocaleDateString(PantheonFormat.locale()) : '-'))))),
     el('p', { class: 'dim' }, 'Shown traits are what the pet looks like and how it behaves; hidden ones can pass to an imprint\'s offspring. A pet in stasis does not lose loyalty.'));
 }

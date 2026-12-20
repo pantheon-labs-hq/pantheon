@@ -93,23 +93,27 @@
   }
 
   // Names for things DE's export leaves unnamed, or knows by more than one (app/data/aliases.json).
-  let aliasById = new Map(), idByAlias = new Map(), listed = [];
+  let aliasById = new Map(), idByAlias = new Map(), listed = [], wikiRows = [];
   function setAliases(t) {
-    const byId = new Map(), byName = new Map(), rows = [], list = t && typeof t === 'object' && t.aliases && typeof t.aliases === 'object' ? t.aliases : {};
+    const byId = new Map(), byName = new Map(), rows = [], wikiList = [], list = t && typeof t === 'object' && t.aliases && typeof t.aliases === 'object' ? t.aliases : {};
     for (const k of Object.keys(list)) {
       const id = idOf(k), v = list[k], names = (v && Array.isArray(v.names) ? v.names : []).map(tidyName).filter(Boolean);
       if (!id || !names.length) continue;
       byId.set(id, names);
       if (typeof v.category === 'string' && v.category.trim() && /^\/Lotus\//.test(id)) rows.push({ id, name: names[0], category: v.category.trim(), about: str(v.about) });
+      if (v.wiki === true && typeof v.productCategory === 'string' && v.productCategory.trim() && /^\/Lotus\//.test(id)) wikiList.push({ id, name: names[0], productCategory: v.productCategory.trim() });
       for (const n of names) { const key = nameKey(n); if (key && !byName.has(key)) byName.set(key, id); }
     }
-    aliasById = byId; idByAlias = byName; listed = rows;
+    aliasById = byId; idByAlias = byName; listed = rows; wikiRows = wikiList;
     return byId.size;
   }
   function aliasesOf(id) { return (aliasById.get(idOf(id)) || aliasById.get(looseIdOf(id)) || []).slice(); }
   function aliasName(id) { const n = aliasById.get(idOf(id)) || aliasById.get(looseIdOf(id)); return n ? n[0] : null; }
   // The things DE's export does not list (the entries with a category): { id, name, category, about } each, a copy.
   function unlisted() { return listed.map(r => Object.assign({}, r)); }
+  // Things a player holds that DE's export does not list but the wiki's tables do (entries marked wiki, with the
+  // inventory list they are kept in): { id, name, productCategory } each, a copy. Hephaestus makes weapons of them.
+  function wikiOnly() { return wikiRows.map(r => Object.assign({}, r)); }
   function idByName(name) { return idByAlias.get(nameKey(name)) || null; }
   if (global.__pantheonAliases) { try { setAliases(typeof global.__pantheonAliases === 'string' ? JSON.parse(global.__pantheonAliases) : global.__pantheonAliases); } catch (e) { /* no aliases: names fall back */ } }
 
@@ -122,7 +126,7 @@
     return { name: 'Unknown item', known: false, raw };
   }
 
-  const api = { idOf, looseIdOf, storeIdOf, sameId, nameKey, sameName, tidyName, baseOf, frameBaseOf, display, compatOf, setAliases, aliasName, aliasesOf, idByName, unlisted };
+  const api = { idOf, looseIdOf, storeIdOf, sameId, nameKey, sameName, tidyName, baseOf, frameBaseOf, display, compatOf, setAliases, aliasName, aliasesOf, idByName, unlisted, wikiOnly };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonCodex = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,7 +9,7 @@
   const key = s => PantheonCodex.nameKey(s);   // (index plan step 4b: the one name key)
   const plain = id => PantheonCodex.idOf(id);   // (index plan step 4b: the one plain id)
   // Monday 00:00 UTC of the week holding `now`.
-  function weekStart(now) { const d = new Date(now), today = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); return today - ((d.getUTCDay() + 6) % 7) * DAY; }
+  const weekStart = now => PantheonTime.weekStart(now);   // (normalise, 2026-12-19) engine/time.js
 
   // Acrithis's weekly picks as players reported them on the wiki: trusted only when seen in the current week.
   // report: { observedAt, items } from the helper. Returns { picks, observedAt } | { stale: observedAt } | null.

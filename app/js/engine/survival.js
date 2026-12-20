@@ -230,7 +230,7 @@
   }
 
   // ---- Words for players (docs/developer/writing-guide.md; plan 20b section 2) ----
-  const n0 = v => Math.round(v).toLocaleString('en-US');
+  const n0 = v => Math.round(v).toLocaleString(PantheonFormat.locale());
   const MAIN = { health: 'health', armour: 'armour', shields: 'shields', reduction: 'damage reduction', overguard: 'Overguard', gating: 'shield gating' };
   const WORD = { health: 'Health tank', armour: 'Takes less damage', shields: 'Shield gating', reduction: 'Takes less damage', overguard: 'Overguard', gating: 'Shield gating' };
   // { headline, lines: [card lines], how: [layer-3 lines] }.

@@ -68,14 +68,17 @@
   const scopeBase = raw => subtle().importKey('raw', unb64(raw), 'HKDF', false, ['deriveKey']);
 
   // ---- device lists, cards, retirement ----
-  async function signDeviceList(dl, recPriv) {
+  // Signed by the recovery key, or (social step 2, guided linking) by a device already on the list: then `by` names
+  // that device and its key signs. Whether that device may make the change is PantheonContacts' rule (add only).
+  async function signDeviceList(dl, priv, by) {
     const out = { p: 'PNDL1', id: dl.id, seq: dl.seq, made: dl.made, devs: dl.devs.map(d => ({ k: d.k, label: String(d.label || '').slice(0, 40), since: d.since })) };
-    out.sig = b64(await sign(recPriv, E.deviceListBytes(out)));
+    if (by) out.by = by;
+    out.sig = b64(await sign(priv, E.deviceListBytes(out)));
     return out;
   }
   async function verifyDeviceList(dl) {
     if (!E.checkDeviceList(dl)) return { ok: false, error: 'the device list is not in the right shape' };
-    return (await verify(dl.id, E.deviceListBytes(dl), dl.sig)) ? { ok: true } : { ok: false, error: 'the device list\'s signature does not check' };
+    return (await verify(dl.by || dl.id, E.deviceListBytes(dl), dl.sig)) ? { ok: true } : { ok: false, error: 'the device list\'s signature does not check' };
   }
   async function signCard(card, devPriv) {
     const out = { p: 'PNKC1', id: card.id, dl: card.dl, dev: card.dev, box: card.box, boxSince: card.boxSince, seq: card.seq, name: String(card.name || '').slice(0, 40),

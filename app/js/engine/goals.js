@@ -189,7 +189,7 @@
     const s = Math.max(0, Math.round(Number(seconds) || 0));
     if (!s) return 'no time';
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-    const part = (n, w) => n ? n + ' ' + w + (n === 1 ? '' : 's') : '';
+    const part = (n, w) => n ? n + ' ' + w + PantheonFormat.s(n) : '';
     if (d) return [part(d, 'day'), part(h, 'hour')].filter(Boolean).join(' ');
     if (h) return [part(h, 'hour'), part(m, 'minute')].filter(Boolean).join(' ');
     return m ? part(m, 'minute') : s + ' seconds';
@@ -201,10 +201,8 @@
   // (2026-12-19) A shop table's currency in its one spelling: standing and credits lowercase, whatever the page wrote
   // (the tools write it so: tools/data/update_vendor_table.py, helper/Pantheon.ShopBuilder.ps1); every other currency
   // as named. purchases.js keeps the same rule.
-  function currencyName(c) {
-    const s = String(c == null ? '' : c).trim();
-    return /^(standing|credits)$/i.test(s) ? s.toLowerCase() : s;
-  }
+  // (normalise) The rule is the shared vocabulary's (spelledAsCode in app/data/vocab.json).
+  const currencyName = c => PantheonVocab.currencyWord(c);
   // Headings a shop page groups its wares under: not a vendor's name.
   const NOT_A_VENDOR = /^(Earlier visits|Rotating weekly|General offerings|Always available|Daily offer|Rotating offer)$/i;
   // table: the file's data ({ shops: { tag: { name } }, wares: [{ s, n, ids, a, p, c, u, r, t, v, o, x, m }] }).
@@ -236,7 +234,7 @@
   function offerText(o) {
     const who = o.vendor ? o.vendor + ' (' + o.shop + ')' : o.shop;
     const rank = o.rankTitle ? ', rank ' + o.rankTitle : o.rank ? ', rank ' + o.rank : '';
-    const price = o.cost == null ? 'a price that varies' : Math.round(o.cost).toLocaleString('en-US') + (o.currency ? ' ' + o.currency : '');
+    const price = o.cost == null ? 'a price that varies' : Math.round(o.cost).toLocaleString(PantheonFormat.locale()) + (o.currency ? ' ' + o.currency : '');
     const when = o.when === 'baro' ? ', when Baro brings it' : o.when === 'event' ? ', during its event' : o.when === 'rotating' ? ', when it is in rotation' : '';
     return 'Sold by ' + who + rank + ' for ' + price + when + (o.set ? ' (as part of ' + o.name + ')' : '') + (o.mastery ? ' (mastery rank ' + o.mastery + ')' : '');
   }
@@ -247,7 +245,7 @@
   function researchText(research, resultName, credits) {
     const row = research && resultName ? research[resultName] : null;
     if (!row || !row.lab) return '';
-    return 'Researched in a clan dojo: ' + row.lab + (row.after ? ', after ' + row.after : '') + '; the blueprint is then bought there for ' + (credits > 0 ? Math.round(credits).toLocaleString('en-US') + ' credits' : 'credits');
+    return 'Researched in a clan dojo: ' + row.lab + (row.after ? ', after ' + row.after : '') + '; the blueprint is then bought there for ' + (credits > 0 ? Math.round(credits).toLocaleString(PantheonFormat.locale()) + ' credits' : 'credits');
   }
 
   // The Market (app/data/wiki/market.json, by the name of what a blueprint builds): its blueprint for credits.
@@ -509,7 +507,7 @@
   }
   // One game-shop offer in plain words: "Sold by Ostrons, rank 3, for 5,000 standing".
   function gameShopText(o, shopNames, nameOf) {
-    const num = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+    const num = n => Math.round(Number(n) || 0).toLocaleString(PantheonFormat.locale());
     const price = [];
     if (o.standing && o.standing.cost > 0) price.push(num(o.standing.cost) + ' standing');
     if (o.credits > 0) price.push(num(o.credits) + ' credits');
@@ -562,7 +560,7 @@
   // nameOf(id) -> name; shopNames: the wiki's shop names by tag.
   function wayText(w, nameOf, shopNames) {
     const nm = id => (nameOf && nameOf(id)) || (typeof PantheonLabels !== 'undefined' ? PantheonLabels.name(id) : String(id).split('/').pop());
-    const num = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+    const num = n => Math.round(Number(n) || 0).toLocaleString(PantheonFormat.locale());
     switch (w && w.kind) {
       case 'with': return 'Comes with ' + w.ids.map(nm).join(' or ') + ': owning ' + (w.ids.length > 1 ? 'any of them' : 'it') + ' finishes this';
       case 'quest': return 'A reward of the quest ' + w.quest;

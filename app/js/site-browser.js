@@ -270,17 +270,35 @@ async function irisBringBack() {
   irisDraw();
 }
 
+// (2026-12-20) "Pop back in", pressed in the separate window: the helper has closed it (its pages kept, the chosen tab
+// too) and brought Pantheon's window forward, then calls this: Iris comes to the front and takes the pages back.
+let irisBackInBusy = false;
+async function irisPopBackIn() {
+  if (irisBackInBusy) return false;
+  irisBackInBusy = true;
+  try {
+    irisWatchStop();
+    show('sites');
+    await irisBringBack();
+  } finally { irisBackInBusy = false; }
+  return true;
+}
+
 // While the pages are in the separate window: every 2 s, whether it is still open. Closed, the pages come back.
+// (0.1.89, performance pass) The look is for this window, where the pages come back: it runs while this window can be
+// seen (also beside the game), sleeps while it is minimised or covered, and looks once when it is seen again. The
+// separate window works on without it (PantheonActive, app/js/active.js).
+function irisWatchStop() { if (irisUi.pollTimer) irisUi.pollTimer.stop(); irisUi.pollTimer = 0; }
 function irisWatchPopped() {
   if (irisUi.pollTimer || !irisUi.popped) return;
-  irisUi.pollTimer = setInterval(async () => {
-    if (!irisUi.popped || !document.querySelector('[data-iris]')) { clearInterval(irisUi.pollTimer); irisUi.pollTimer = 0; return; }
+  irisUi.pollTimer = PantheonActive.every(2000, async () => {
+    if (!irisUi.popped || !document.querySelector('[data-iris]')) { irisWatchStop(); return; }
     try {
       const got = await api('/api/sitebrowser');
       siteUi.status = got.status;
-      if (!got.status.open && irisUi.popped) { clearInterval(irisUi.pollTimer); irisUi.pollTimer = 0; await irisBringBack(); }
+      if (!got.status.open && irisUi.popped && !irisBackInBusy) { irisWatchStop(); await irisBringBack(); }
     } catch (e) { /* the helper is busy: the next look */ }
-  }, 2000);
+  }, { whenAway: 'run', whenHidden: 'pause', page: 'sites' });
 }
 
 // ---- Settings > Data and sites: the list ----
@@ -380,7 +398,7 @@ async function adUpdate(box) {
   }
 }
 
-function adWhen(ms) { return ms > 0 ? new Date(ms).toLocaleString() : 'never'; }
+function adWhen(ms) { return ms > 0 ? PantheonFormat.when(ms, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : 'never'; }
 
 function adSettingsDraw(box) {
   if (!box) return;
@@ -410,9 +428,9 @@ function adSettingsDraw(box) {
       el('button', { type: 'button', class: 'btn', disabled: st.updating || !st.on ? 'disabled' : null, onclick: () => adUpdate(box) }, st.updating ? 'Updating…' : 'Update the lists now'),
       el('span', { class: 'dim' }, 'Last update: ' + adWhen(st.lastUpdateAt))),
     el('p', { class: 'dim' }, st.ready
-      ? (r.network || 0).toLocaleString() + ' blocking rules, ' + (r.exceptions || 0).toLocaleString() + ' exceptions and ' + (r.hiding || 0).toLocaleString() + ' hiding rules in use; ' + (r.skipped || 0).toLocaleString() + ' rules the site browser cannot apply are left out.'
+      ? PantheonFormat.num(r.network || 0) + ' blocking rules, ' + PantheonFormat.num(r.exceptions || 0) + ' exceptions and ' + PantheonFormat.num(r.hiding || 0) + ' hiding rules in use; ' + PantheonFormat.num(r.skipped || 0) + ' rules the site browser cannot apply are left out.'
       : 'The lists are read when the site browser first opens.'),
-    el('p', { class: 'dim' }, 'Since Pantheon started: ' + (c.blocked || 0).toLocaleString() + ' of ' + (c.requests || 0).toLocaleString() + ' requests blocked on ' + (c.pages || 0).toLocaleString() + ' pages' + (c.usPerRequest ? ', ' + c.usPerRequest + ' microseconds a request to check.' : '.')),
+    el('p', { class: 'dim' }, 'Since Pantheon started: ' + PantheonFormat.num(c.blocked || 0) + ' of ' + PantheonFormat.num(c.requests || 0) + ' requests blocked on ' + PantheonFormat.num(c.pages || 0) + ' pages' + (c.usPerRequest ? ', ' + c.usPerRequest + ' microseconds a request to check.' : '.')),
     allow.length ? el('div', {}, el('p', {}, 'Sites where you allow ads:'), el('ul', {}, ...allow)) : null,
     st.problem ? el('p', { class: 'warn' }, st.problem) : null,
     el('p', { class: 'dim', role: 'status' }, adUi.note || '')].filter(Boolean));

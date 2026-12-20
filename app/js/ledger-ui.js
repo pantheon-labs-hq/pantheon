@@ -6,9 +6,11 @@
 
 let ledgerSamples = null; // newest list from the helper
 let ledgerBusy = false;
+let ledgerFailedAt = 0;   // (2026-12-19, robustness walk) when the last read failed: asked again only 15 s later
+const LEDGER_RETRY_MS = 15000;
 
 async function loadLedger() {
-  try { ledgerSamples = (await api('/api/samples')).samples || []; } catch (e) { ledgerSamples = null; }
+  try { ledgerSamples = (await api('/api/samples')).samples || []; ledgerFailedAt = 0; } catch (e) { ledgerSamples = null; ledgerFailedAt = Date.now(); }
   return ledgerSamples;
 }
 
@@ -82,7 +84,7 @@ function ledgerSample(idx, w, saved, id, source, grade) {
 // The learning-set part of the audit: rate this build, the suggested grade, the reference table, bulk collection.
 function drawLedger(wrap, idx, w) {
   if (typeof PantheonLedger === 'undefined') return;
-  if (ledgerSamples === null) { loadLedger().then(() => { if (ledgerSamples) drawLedger(wrap, idx, w); }); }
+  if (ledgerSamples === null && !(ledgerFailedAt && Date.now() - ledgerFailedAt < LEDGER_RETRY_MS)) { loadLedger().then(() => { if (ledgerSamples) drawLedger(wrap, idx, w); }); }
   const samples = ledgerSamples || [];
   const saved = forgeToSaved();
   saved.name = (saved.name || w.name).slice(0, 60) || w.name;
@@ -96,7 +98,7 @@ function drawLedger(wrap, idx, w) {
   const sug = metrics ? PantheonLedger.suggest(metrics, samples.filter(s => s.id !== sampleId), PantheonWeapon.weaponClass(w)) : null;
   // Plain pages (s37): the suggestion in one line; how it was found goes under "How we worked it out".
   const sugText = !sug ? '' : sug.grade ? 'Suggested grade: ' + sug.grade + ' (' + sug.sure + ').'
-    : 'Rate ' + (sug.needed - sug.rated) + ' more build' + (sug.needed - sug.rated === 1 ? '' : 's') + ' to get suggested grades (' + sug.rated + ' rated so far).';
+    : 'Rate ' + (sug.needed - sug.rated) + ' more build' + PantheonFormat.s(sug.needed - sug.rated) + ' to get suggested grades (' + sug.rated + ' rated so far).';
   const sugHow = sug && sug.grade ? 'This build\'s suggested grade comes from the ' + sug.from + ' most similar of your ' + sug.rated + ' rated builds' + (sug.sameClass ? ' (same weapon type)' : '') + '.' : '';
 
   // Rate this build.

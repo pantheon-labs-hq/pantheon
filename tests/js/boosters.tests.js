@@ -49,13 +49,13 @@
     const all = B.active(world, own, NOW), s = B.summary(all);
     return all.map(r => r.source + ':' + (r.kind || r.code)).join(',') === 'own:resource,event:affinity,own:modChance,event:GAMEPLAY_SOMETHING_NEW' &&
       all[0].name === 'Resource Booster' && all[0].gives === 'Double resources picked up' && all[0].left === 3 * HOUR && all[1].gives === 'An event: on for everyone' &&
-      s.count === 4 && s.events === 2 && s.own === 2 && s.first.kind === 'resource' && s.text === '4 boosters running, the first ends in 3h 00m' &&
-      B.summary(B.active(null, own, NOW + 4 * HOUR)).text === '1 booster running, 4d 20h left' && B.summary(B.active(null, [], NOW)).text === 'No boosters running' && B.summary([]).count === 0;
+      s.count === 4 && s.events === 2 && s.own === 2 && s.first.kind === 'resource' && s.text === '4 boosters running, the first ends in 3 h 00 min' &&
+      B.summary(B.active(null, own, NOW + 4 * HOUR)).text === '1 booster running, 4 d 20 h left' && B.summary(B.active(null, [], NOW)).text === 'No boosters running' && B.summary([]).count === 0;
   });
 
   T('the time left reads in days, hours, minutes or seconds; a typed length is minutes, hours or days', () => {
-    return B.leftText(12 * DAY + 4 * HOUR + 5 * MIN) === '12d 4h' && B.leftText(3 * HOUR + 12 * MIN) === '3h 12m' && B.leftText(12 * MIN + 5000) === '12m 05s' && B.leftText(45000) === '45s' &&
-      B.leftText(500) === '1s' && B.leftText(0) === 'ended' && B.leftText(-5) === 'ended' && B.leftText(null) === '' &&
+    return B.leftText(12 * DAY + 4 * HOUR + 5 * MIN) === '12 d 4 h' && B.leftText(3 * HOUR + 12 * MIN) === '3 h 12 min' && B.leftText(12 * MIN + 5000) === '12 min 05 s' && B.leftText(45000) === '45 s' &&
+      B.leftText(500) === '1 s' && B.leftText(0) === 'ended' && B.leftText(-5) === 'ended' && B.leftText(null) === '' &&
       B.lengthMs('3', 'days') === 3 * DAY && B.lengthMs('1,5', 'hours') === 90 * MIN && B.lengthMs(45, 'minutes') === 45 * MIN &&
       B.lengthMs('', 'days') === 0 && B.lengthMs('-2', 'days') === 0 && B.lengthMs('abc', 'hours') === 0 && B.lengthMs('3', 'weeks') === 0 && B.lengthMs('999', 'days') === 0;
   });
@@ -87,8 +87,8 @@
     const all = B.active(null, own, NOW, mine), s = B.summary(all);
     const sources = all.map(r => r.source + ':' + (r.kind || r.code.replace(P, ''))).join(',');
     return sources === 'account:MadeUpNewBlessing,account:damage,account:narin,account:resource,own:resource,account:affinity' &&
-      s.count === 6 && s.blessings === 3 && s.text === '3 boosters and 3 blessings running, the first ends in 1h 00m' &&
-      B.summary(B.active(null, [], NOW, [{ type: P + 'HealthBlessing', to: NOW + HOUR }])).text === '1 blessing running, 1h 00m left' &&
+      s.count === 6 && s.blessings === 3 && s.text === '3 boosters and 3 blessings running, the first ends in 1 h 00 min' &&
+      B.summary(B.active(null, [], NOW, [{ type: P + 'HealthBlessing', to: NOW + HOUR }])).text === '1 blessing running, 1 h 00 min left' &&
       B.nextChange(null, [], NOW, mine) === NOW + HOUR && B.active(world, [], NOW).length === 2;
   });
   T('a mission\'s boosters (s57): the account\'s, an event and one entered by hand, named with their symbols; part of the mission marked; none, and not judged', () => {

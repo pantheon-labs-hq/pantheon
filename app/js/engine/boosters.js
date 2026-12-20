@@ -177,21 +177,16 @@
     if (rows.length) {
       const count = (n, one) => n === 1 ? '1 ' + one : n + ' ' + one + 's';
       text = [boosters ? count(boosters, 'booster') : '', blessings ? count(blessings, 'blessing') : ''].filter(Boolean).join(' and ') + ' running';
-      if (first && first.left != null) text += ', ' + (rows.length === 1 ? '' : 'the first ends in ') + leftText(first.left) + (rows.length === 1 ? ' left' : '');
+      if (first && first.left != null) text += ', ' + PantheonFormat.word(rows.length, '', 'the first ends in ') + leftText(first.left) + PantheonFormat.word(rows.length, ' left', '');
     }
     return { count: rows.length, events, own, blessings, first, text };
   }
 
   // Time left in words: "12d 4h", "3h 12m", "12m 05s", "45s"; "ended" at or under zero; "" when it is not known.
+  // (normalise step 8, 2026-12-19) Written by format.js, as every countdown is: "12 d 4 h", "3 h 12 min", "12 min 05 s".
   function leftText(ms) {
     if (ms == null) return '';
-    if (!(ms > 0)) return 'ended';
-    const s = Math.ceil(ms / 1000);
-    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-    if (d > 0) return d + 'd ' + h + 'h';
-    if (h > 0) return h + 'h ' + String(m).padStart(2, '0') + 'm';
-    if (m > 0) return m + 'm ' + String(sec).padStart(2, '0') + 's';
-    return sec + 's';
+    return ms > 0 ? PantheonFormat.span(ms, { seconds: true }) : 'ended';
   }
 
   // When the list will next change by itself (a booster ends, or a listed event begins): the page wakes then.

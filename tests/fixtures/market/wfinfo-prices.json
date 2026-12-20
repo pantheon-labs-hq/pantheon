@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Frost Prime Set",
+    "yesterday_vol": "57",
+    "today_vol": "27",
+    "custom_avg": "69.6"
+  },
+  {
+    "name": "Zephyr Prime Chassis Blueprint",
+    "yesterday_vol": "28",
+    "custom_avg": "6.2"
+  },
+  {
+    "name": "Bad Prime Part",
+    "yesterday_vol": "3",
+    "custom_avg": "lots"
+  },
+  {
+    "name": "<script>",
+    "custom_avg": "5"
+  },
+  {
+    "name": "Huge Prime Part",
+    "custom_avg": "9999999"
+  }
+]

@@ -146,7 +146,7 @@
   // BH2-014 and BH2-015, read as text in the three bench files.
   T('hephaestus saved builds (BH2-014, BH2-015): one mod is "1 mod", and a nameless Warframe build is refused', () => {
     const frame = read('/js/hephaestus-frame.js') || '', companion = read('/js/hephaestus-companion.js') || '';
-    const plural = [src, frame, companion].every(t => !/\.length \+ ' mods'\)|\bmods \+ ' mods'\)|: 0\) \+ ' mods'\)/.test(t) && /=== 1 \? ' mod' : ' mods'/.test(t));
+    const plural = [src, frame, companion].every(t => !/\.length \+ ' mods'\)|\bmods \+ ' mods'\)|: 0\) \+ ' mods'\)/.test(t) && /PantheonFormat\.word\([^)]*, ' mod', ' mods'\)/.test(t));   // (normalise step 8) plurals through format.js
     return plural && !/' build';/.test(frame) && /Give the build a name\./.test(frame) && /Give the build a name\./.test(companion) && /Give the build a name\./.test(src);
   });
 })(window.PantheonTest);

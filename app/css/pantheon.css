@@ -435,8 +435,15 @@ table.data .btn-quiet { padding: 0; text-align: left; }
 
 /* Ambient layer: one, app-wide, behind everything, never under the pointer. */
 .fx { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.mote { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: var(--mote); animation: pantheon-drift linear infinite; }
-@keyframes pantheon-drift { from { transform: translate3d(0, 0, 0); opacity: 0; } 15% { opacity: var(--mote-o, .45); } 85% { opacity: var(--mote-o, .45); } to { transform: translate3d(var(--dx, 40px), -320px, 0); opacity: 0; } }
+/* (0.1.89, page costs) The motes move in steps of 125 ms (8 a second): each takes 20 s (applyTheme, main.js), begins on
+   the same grid, and its three parts are 24, 112 and 24 steps, so they all change at the same moments and the page
+   draws at most 8 frames a second for them, not 60. They pause after 30 s without input (data-still, active.js). */
+.mote { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: var(--mote); animation: pantheon-drift 20s infinite; }
+@keyframes pantheon-drift { from { transform: translate3d(0, 0, 0); opacity: 0; animation-timing-function: steps(24, end); }
+  15% { transform: translate3d(calc(var(--dx, 40px) * .15), calc(var(--dy, -320px) * .15), 0); opacity: var(--mote-o, .45); animation-timing-function: steps(112, end); }
+  85% { transform: translate3d(calc(var(--dx, 40px) * .85), calc(var(--dy, -320px) * .85), 0); opacity: var(--mote-o, .45); animation-timing-function: steps(24, end); }
+  to { transform: translate3d(var(--dx, 40px), var(--dy, -320px), 0); opacity: 0; } }
+html[data-still] .mote { animation-play-state: paused; }
 @keyframes pantheon-breathe { 0%, 100% { opacity: .35; } 50% { opacity: .8; } }
 @keyframes pantheon-spin { to { transform: rotate(360deg); } }
 @keyframes pantheon-sweep { from { transform: translateX(-60vw) skewX(-18deg); } to { transform: translateX(160vw) skewX(-18deg); } }
@@ -2360,6 +2367,9 @@ button.gh-btn:hover { color: #fff; }
 .gm-tab[aria-selected="true"] .gm-tab-icon { background: rgb(255, 74, 28); }
 .gm-grid { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: max-content; gap: 6px 8px; overflow: auto hidden; padding: 4px 2px 10px; scrollbar-color: rgb(232, 161, 60) rgba(10, 16, 24, 0.6); scrollbar-width: thin; min-height: 120px; }
 .gm-card { position: relative; line-height: 0; border-radius: 6px; cursor: default; }
+/* (2026-12-20, Mods tab pass) Cards scrolled off the grid skip style, layout and paint until near view; their own size
+   is kept once drawn (a compact mod card's size before that). Still in the accessibility tree and still pointable. */
+.gm-card { content-visibility: auto; contain-intrinsic-size: auto 128px auto 88px; }
 .gm-card:focus-visible { outline: rgb(255, 74, 28) solid 2px; outline-offset: 2px; }
 .gm-count { position: absolute; left: 6px; top: 3px; z-index: 2; line-height: 1.3; font-size: 11px; font-weight: 600; color: rgb(255, 255, 255); background: rgba(10, 14, 22, 0.82); border-radius: 3px; padding: 0px 4px; pointer-events: none; }
 .gm-installed { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); z-index: 2; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid rgb(233, 226, 208); background: radial-gradient(circle, rgb(233, 226, 208) 0px, rgb(233, 226, 208) 30%, transparent 36%); box-sizing: border-box; pointer-events: none; }

@@ -4,32 +4,40 @@
 'use strict';
 
 (function (global) {
-  const ROLL_MAX = 0x3FFFFFFF;
+  // (2026-12-19, data convergence) A roll's whole number out of the most it can be, and its fraction, are the reader
+  // layer's (engine/reader.js); the number is taken from there (with the game's own value if that file is not loaded).
+  const READER = global.PantheonReader || null;
+  const ROLL_MAX = READER ? READER.ROLL_MAX : 0x3FFFFFFF;
+  const rollOf = v => (READER ? READER.rollFraction(v) : (Number.isFinite(Number(v)) && v != null ? Math.max(0, Math.min(1, Number(v) / ROLL_MAX)) : null));
   // `x ?? null` written out: the helper runs this file in Windows' own JavaScript engine (R143), which predates `??`.
   function orNull(x) { return x === undefined || x === null ? null : x; }
 
-  const GROUPS = [
-    { key: 'Suits', label: 'Warframes', xp: 1000 },
-    { key: 'LongGuns', label: 'Primary', xp: 500 },
-    { key: 'Pistols', label: 'Secondary', xp: 500 },
-    { key: 'Melee', label: 'Melee', xp: 500 },
-    { key: 'SpaceSuits', label: 'Archwing', xp: 1000 },
-    { key: 'SpaceGuns', label: 'Arch-gun', xp: 500 },
-    { key: 'SpaceMelee', label: 'Arch-melee', xp: 500 },
-    { key: 'MechSuits', label: 'Necramech', xp: 1000 },
-    { key: 'Sentinels', label: 'Companion', xp: 1000 },
-    { key: 'KubrowPets', label: 'Companion', xp: 1000 },
-    { key: 'MoaPets', label: 'Companion', xp: 1000 },
-    { key: 'SentinelWeapons', label: 'Companion weapon', xp: 500 },
-    { key: 'OperatorAmps', label: 'Amp', xp: 500 },
-    // (s57, checked in the game) K-Drive boards are in Hoverboards; Motorcycles holds the Atomicycle (1999's bike), which the
-    // file's K-Drive loadout keeps in its board place ("p", the Kaithe in "m"): the game's K-Drive slot then reads NONE
-    { key: 'Hoverboards', label: 'K-Drive', xp: 1000 },
-    { key: 'Motorcycles', label: 'Atomicycle', xp: 1000 },
-    { key: 'DrifterMelee', label: 'Drifter melee', xp: 500 },
-    // Exalted weapons and a Warframe's other body (Sevagoth's Shadow, Orion): each has mod configs of its own.
-    { key: 'SpecialItems', label: 'Exalted', xp: 500 }
-  ];
+  // The inventory's lists the arsenal reads, in the game's Arsenal order, with the affinity a rank costs (squared).
+  // (2026-12-19, data convergence) Each list's kind is PantheonKinds's (engine/kinds.js: listCategory); the words a
+  // player sees for it are the kind tree's (PantheonKinds.label), except where the arsenal has always said otherwise
+  // (GROUP_WORDS: the lead's ruling of 2026-12-19, the labels players already see stay). Made on first use, since a
+  // page may load kinds.js after this file.
+  // (Motorcycles holds the Atomicycle (1999's bike), which the file's K-Drive loadout keeps in its board place ("p",
+  // the Kaithe in "m"): the game's K-Drive slot then reads NONE. SpecialItems: exalted weapons and a Warframe's other
+  // body (Sevagoth's Shadow, Orion), each with mod configs of its own.)
+  const GROUP_LISTS = [['Suits', 1000], ['LongGuns', 500], ['Pistols', 500], ['Melee', 500], ['SpaceSuits', 1000], ['SpaceGuns', 500],
+    ['SpaceMelee', 500], ['MechSuits', 1000], ['Sentinels', 1000], ['KubrowPets', 1000], ['MoaPets', 1000], ['SentinelWeapons', 500],
+    ['OperatorAmps', 500], ['Hoverboards', 1000], ['Motorcycles', 1000], ['DrifterMelee', 500], ['SpecialItems', 500]];
+  // Kind -> the arsenal's word, only where it differs from PantheonKinds.label (which says "Companions", "Companion
+  // weapons", "Exalted weapons"); listed in the findings note so kinds.js can be brought in line.
+  const GROUP_WORDS = { Companion: 'Companion', 'Companion weapon': 'Companion weapon', Exalted: 'Exalted' };
+  let groupsMade = null;
+  function groups() {
+    if (groupsMade) return groupsMade;
+    const K = global.PantheonKinds;
+    if (!K || typeof K.listCategory !== 'function') throw new Error('engine/kinds.js must be loaded before the arsenal is read');
+    groupsMade = GROUP_LISTS.map(([key, xp]) => {
+      const kind = K.listCategory(key);
+      if (!kind) throw new Error('engine/kinds.js has no kind for the inventory list ' + key);
+      return { key, kind, label: Object.prototype.hasOwnProperty.call(GROUP_WORDS, kind) ? GROUP_WORDS[kind] : K.label(kind), xp };
+    });
+    return groupsMade;
+  }
 
   const FEATURES = [[1, 'Catalyst/Reactor'], [2, 'Exilus'], [4, 'Gravimag'], [8, 'Gilded'], [32, 'Arcane adapter'], [512, 'Incarnon'], [1024, 'Valence swap']];
   const SHARD_COLOURS = { ACC_RED: 'Crimson', ACC_YELLOW: 'Amber', ACC_BLUE: 'Azure', ACC_GREEN: 'Emerald', ACC_ORANGE: 'Topaz', ACC_PURPLE: 'Violet' };
@@ -93,26 +101,12 @@
   function parseJson(text) { try { return typeof text === 'string' ? JSON.parse(text) : (text || {}); } catch (e) { return {}; } }
   function tail(path) { return String(path || '').split('/').pop(); }
 
-  // (s54) Things an account holds that Digital Extremes' item lists give no name: without one they showed under
-  // their internal name ("TnBayonetMeleeWeapon"). The names are the game's own for the thing, with a word in
-  // brackets where two things share one.
-  const EXTRA_NAMES = {
-    // (s57) the Tektolyst Artifacts' arcanes (the wiki's arcane data, InternalName -> name)
-    '/Lotus/Upgrades/CosmeticEnhancers/Antiques/StatusChanceOnUltimateHit': 'Zid-An Asheir', '/Lotus/Upgrades/CosmeticEnhancers/Antiques/AmmoEfficencyDuringUltimate': 'Zid-An Haras',
-    '/Lotus/Upgrades/CosmeticEnhancers/Antiques/VoidSlingsOverguardStrip': 'Zid-An Osbok', '/Lotus/Upgrades/CosmeticEnhancers/Antiques/UltimateInvisibilty': 'Zid-An Sek-Eel',
-    '/Lotus/Upgrades/CosmeticEnhancers/Antiques/HeatStatusProcOnUltimateKill': 'Zid-An Uskos',
-    '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon': 'Vinquibus (melee)',
-    '/Lotus/Powersuits/Yareli/BoardSuit': 'Merulina', '/Lotus/Powersuits/Temple/ExaltedGuitar': 'Lizzie', '/Lotus/Powersuits/Wraith/SevagothShadowPrime': 'Sevagoth Prime\'s Shadow',
-    // (2026-12-19) Plain Sevagoth's Shadow (DE's own skins for it are "Sevagoth's Shadow Helmet" and "Skin" under Wraith/Reaper)
-    // and Laika's Stena-Zix (the wiki's Module:Weapons/data/companion, InternalName, read 2026-12-19), which DE's export leaves out.
-    '/Lotus/Powersuits/Wraith/Reaper': 'Sevagoth\'s Shadow', '/Lotus/Powersuits/Brysko/Hound/BryskoHoundWeapon': 'Stena-Zix',
-    '/Lotus/Types/Vehicles/Motorcycle/MotorcyclePowerSuit': 'Atomicycle',
-    '/Lotus/Weapons/Tenno/Melee/Hammer/DaxDuviriHammer/DaxDuviriHammerPlayerWeapon': 'Sampotes (Drifter)', '/Lotus/Weapons/Tenno/Melee/Swords/DaxDuviriKatana/DaxDuviriKatanaPlayerWeapon': 'Syam (Drifter)',
-    '/Lotus/Weapons/Tenno/Melee/SwordsAndBoards/DaxDuviriMaceShieldPlayerWeapon': 'Argo & Vel (Drifter)', '/Lotus/Weapons/Tenno/Melee/Polearms/DaxDuviriPolearm/DaxDuviriPolearmSpearPlayerWeapon': 'Edun (Drifter)',
-    '/Lotus/Weapons/Tenno/Melee/Swords/DaxDuviriTwoHandedKatana/DaxDuviriTwoHandedKatanaPlayerWeapon': 'Azothane (Drifter)', '/Lotus/Types/Friendly/PlayerControllable/Weapons/DuviriDualSwords': 'Sun & Moon (Drifter)',
-    '/Lotus/Upgrades/Mods/Warframe/AvatarPowerToHealthOnDeathMod': 'Quick Thinking', '/Lotus/Weapons/Tenno/Melee/MeleeTrees/StaffCmbOneMeleeTree': 'Clashing Forest',
-    '/Lotus/Types/Friendly/Pets/BeastWeapons/AdarzaPetWeapon': 'Claws (Adarza Kavat)', '/Lotus/Types/Friendly/Pets/BeastWeapons/SmeetaPetWeapon': 'Claws (Smeeta Kavat)', '/Lotus/Types/Friendly/Pets/BeastWeapons/VascaPetWeapon': 'Claws (Vasca Kavat)', '/Lotus/Types/Friendly/Pets/BeastWeapons/ChesaPetWeapon': 'Claws (Chesa Kubrow)', '/Lotus/Types/Friendly/Pets/BeastWeapons/HurasPetWeapon': 'Claws (Huras Kubrow)', '/Lotus/Types/Friendly/Pets/BeastWeapons/RaksaPetWeapon': 'Claws (Raksa Kubrow)', '/Lotus/Types/Friendly/Pets/BeastWeapons/SahasaPetWeapon': 'Claws (Sahasa Kubrow)', '/Lotus/Types/Friendly/Pets/BeastWeapons/SunikaPetWeapon': 'Claws (Sunika Kubrow)', '/Lotus/Types/Friendly/Pets/BeastWeapons/HelminthPetWeapon': 'Claws (Helminth Charger)', '/Lotus/Types/Friendly/Pets/BeastWeapons/CrescentVulpaphylaPetWeapon': 'Claws (Crescent Vulpaphyla)', '/Lotus/Types/Friendly/Pets/BeastWeapons/PanzerVulpaphylaPetWeapon': 'Claws (Panzer Vulpaphyla)', '/Lotus/Types/Friendly/Pets/BeastWeapons/SlyVulpaphylaPetWeapon': 'Claws (Sly Vulpaphyla)', '/Lotus/Types/Friendly/Pets/BeastWeapons/MedjayPredasitePetWeapon': 'Claws (Medjay Predasite)', '/Lotus/Types/Friendly/Pets/BeastWeapons/PharaohPredasitePetWeapon': 'Claws (Pharaoh Predasite)', '/Lotus/Types/Friendly/Pets/BeastWeapons/VizierPredasitePetWeapon': 'Claws (Vizier Predasite)', '/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPetWeapon': 'Claws (Venari)', '/Lotus/Types/Friendly/Pets/BeastWeapons/VenariPrimePetWeapon': 'Claws (Venari Prime)'
-  };
+  // (Index plan, 2026-12-19) The names DE's item lists leave out (Vinquibus (melee), a beast's claws, the Tektolyst
+  // arcanes, the Drifter's weapons...) are app/data/aliases.json's, through PantheonCodex.aliasName: this file kept a
+  // copy of them until then. An id is looked up as PantheonCodex.idOf makes it (no /StoreItems/).
+  const codexIdOf = id => { const C = global.PantheonCodex; return C ? C.idOf(id) : String(id || '').replace(/^\/Lotus\/StoreItems\//, '/Lotus/'); };
+  const codexLooseIdOf = id => { const C = global.PantheonCodex; return C ? C.looseIdOf(id) : codexIdOf(id).replace(/^\/Lotus\/Types\/StoreItems\//, '/Lotus/Types/'); };
+  const aliasNameOf = id => { const C = global.PantheonCodex; return (C && C.aliasName(id)) || null; };
   // (s57) Each Helminth ability recipe (AbilityOverrides/<key>Blueprint) and the ability it makes, under /Lotus/Powersuits/:
   // Public Export Plus (calamity-inc/warframe-public-export-plus, MIT), ExportRecipes' resultType, read 2026-12-04;
   // 79 recipes, every one an ability DE's ExportWarframes names.
@@ -187,14 +181,14 @@
     // each is named after the ability it makes (HELMINTH_RECIPES), whose name ExportWarframes gives.
     const helminthRecipe = id => { const m = /\/AbilityOverrides\/(.+)Blueprint$/.exec(String(id || '')); const a = m && HELMINTH_RECIPES.get(m[1]); const n = a && abilities.get('/Lotus/Powersuits/' + a); return n ? n + ' (Helminth ability)' : null; };
     return {
-      name: id => (byId.get(id) || byId.get(String(id).replace('/Lotus/StoreItems/', '/Lotus/')) || {}).name || EXTRA_NAMES[id] || helminthRecipe(id) || null,
+      name: id => (byId.get(id) || byId.get(codexIdOf(id)) || {}).name || aliasNameOf(id) || helminthRecipe(id) || null,
       category: id => (byId.get(id) || {}).category || null,
       frameOfBase: base => byParent.get(base) || null,
       act: short => (acts.get(short) || {}).name || null,
       actRequired: short => Number(((acts.get(short) || {}).entry || {}).required) || null,
       ability: id => abilities.get(id) || tail(id).replace(/Ability$/, ''),
       // A name to show: the game's, else a guess marked as one, else the path's last part.
-      label: id => { const n = (byId.get(id) || byId.get(String(id).replace('/Lotus/StoreItems/', '/Lotus/')) || {}).name || EXTRA_NAMES[id] || helminthRecipe(id); if (n) return n; const g = typeof guess === 'function' ? guess(id) : null; return g || tail(id); }
+      label: id => { const n = (byId.get(id) || byId.get(codexIdOf(id)) || {}).name || aliasNameOf(id) || helminthRecipe(id); if (n) return n; const g = typeof guess === 'function' ? guess(id) : null; return g || tail(id); }
     };
   }
 
@@ -210,8 +204,11 @@
     if (!buff) return null;
     const m = /^Innate(.+)Damage$/.exec(buff.Tag || '');
     const element = m ? (ELEMENTS[m[1]] || m[1]) : buff.Tag;
-    // Bonus = 25% + 35% x roll (confirmed by the owner in game on two weapons, research log round 3).
-    return { element, percent: Math.round((25 + 35 * (Number(buff.Value) / ROLL_MAX)) * 10) / 10 };
+    // Bonus = 25% + 35% x roll (confirmed by the owner in game on two weapons, research log round 3). A roll that is
+    // not a number gives no bonus (it showed "NaN%").
+    const roll = rollOf(buff.Value);
+    if (roll == null) return null;
+    return { element, percent: Math.round((25 + 35 * roll) * 10) / 10 };
   }
 
   // The Focus lens fitted to an item: { id, school, kind ('', 'Greater', 'Eidolon', 'Lua'), name } or null.
@@ -327,8 +324,13 @@
   }
 
   // (Bug hunt 2026-12-17, BH-006) XP below 0, which only a damaged file holds, is rank 0, not NaN.
+  // (Index plan, 2026-12-19) The rank is PantheonProgress.rankOf's (engine/progress.js: affinity per rank and the top
+  // rank by kind); given a number for the affinity per rank it takes it as it is. Every place that runs this file loads
+  // progress.js too (the page, the engine tests, the helper's watch since 0.1.89), so there is no copy of the rule here.
   function rankOf(xp, perRank, cap) {
-    return Math.min(cap || 30, Math.floor(Math.sqrt(Math.max(0, Number(xp) || 0) / perRank)));
+    const P = global.PantheonProgress;
+    if (!P || typeof P.rankOf !== 'function') throw new Error('engine/progress.js must be loaded before the arsenal is read');
+    return P.rankOf(xp, perRank, cap || 30);
   }
 
   // Equipped builds: Configs[].Upgrades[] lists ItemIds that resolve through Upgrades (research log, round 4 notes).
@@ -351,18 +353,15 @@
   // are read too, so the loadout screen can show what is fitted. What sits past their eight mods has not been seen:
   // it is kept in order as `extra`, like an exalted item's.
   // (s54) OperatorAmps: an Amp takes no mods, only its two arcanes (told by their path, as everywhere).
-  const EXTRA_LAYOUT = { LongGuns: ['exilus'], Pistols: ['exilus'], SpaceGuns: ['exilus'], Melee: ['stance', 'exilus'], Suits: ['aura', 'exilus'], SpecialItems: [], OperatorAmps: [],
-    Sentinels: [], KubrowPets: [], MoaPets: [], SentinelWeapons: [], SpaceSuits: [], SpaceMelee: [], MechSuits: [], Motorcycles: [], Hoverboards: [], DataKnives: [] };
-  const COMPANION_LISTS = new Set(['Sentinels', 'KubrowPets', 'MoaPets']);
-  // How many mod slots an item has: 10 for a companion (and a Hound or Kavat that is part of a Warframe), 12 for a
-  // Necramech, else 8.
-  function modSlotCount(item, groupKey) {
-    if (COMPANION_LISTS.has(groupKey)) return 10;
-    if (groupKey === 'MechSuits') return 12;
-    const type = String((item && item.ItemType) || '');
-    if (groupKey === 'SpecialItems' && /\/(Hound|Kavat)\//.test(type) && !/Weapon/i.test(tail(type))) return 10;
-    return 8;
+  // The lists whose configs are read. (2026-12-19, data convergence) How many mod slots an item has and its extra
+  // slots are the reader layer's slot table (engine/reader.js, PantheonReader.slotLayout), which capacity.js reads too:
+  // 10 for a companion (and a Hound or Kavat that is part of a Warframe), 12 for a Necramech, else 8.
+  const CONFIG_LISTS = new Set(['LongGuns', 'Pistols', 'SpaceGuns', 'Melee', 'Suits', 'SpecialItems', 'OperatorAmps', 'Sentinels', 'KubrowPets', 'MoaPets', 'SentinelWeapons', 'SpaceSuits', 'SpaceMelee', 'MechSuits', 'Motorcycles', 'Hoverboards', 'DataKnives']);
+  function slotLayoutOf(item, groupKey) {
+    const R = global.PantheonReader;
+    return R ? R.slotLayout(groupKey, { itemType: item && item.ItemType }) : { slots: 8, extra: [] };
   }
+  function modSlotCount(item, groupKey) { return slotLayoutOf(item, groupKey).slots; }
   function upgradeIndex(inv) {
     const map = new Map();
     for (const u of inv.Upgrades || []) {
@@ -374,8 +373,8 @@
     return map;
   }
   function equipped(item, groupKey, index, names) {
-    const layout = EXTRA_LAYOUT[groupKey];
-    if (!layout) return [];
+    if (!CONFIG_LISTS.has(groupKey)) return [];
+    const layout = slotLayoutOf(item, groupKey).extra;
     const out = [];
     (item.Configs || []).forEach((c, ci) => {
       const refs = (c && c.Upgrades) || [];
@@ -421,7 +420,7 @@
     const incarnon = new Map((inv.EvolutionProgress || []).map(e => [e.ItemType, e.Rank]));
     const index = upgradeIndex(inv);
     const out = [];
-    for (const g of GROUPS) {
+    for (const g of groups()) {
       for (const item of Array.isArray(inv[g.key]) ? inv[g.key] : []) {
         // (One item the file holds in a shape nobody expects is left out; the rest of the arsenal is still read.)
         try {
@@ -458,7 +457,9 @@
         const xpBase = Number(item.XP) || 0, xpGain = eeXp ? Number(eeXp[oid(item.ItemId)]) || 0 : 0;
         const xpNow = xpGain > 0 ? Math.max(xpBase, Math.min(xpBase + xpGain, perRank * cap * cap)) : xpBase;
         out.push({
-          group: g.label, source: g.key, type: item.ItemType,
+          // (2026-12-19, walkthrough fixes) A beast's claws (Venari's too) are kept with the exalted items (SpecialItems)
+          // but are a companion's weapon: grouped as one, not as Exalted.
+          group: g.key === 'SpecialItems' && /\/Pets\/BeastWeapons\//.test(String(item.ItemType || '')) ? 'Companion weapon' : g.label, source: g.key, type: item.ItemType,
           name: itemName, maxRank: cap,
           // (a modular weapon's parts by name, main part first; a Predasite's or Vulpaphyla's in file order; [] for any other item)
           parts: mainPart ? [mainPart.name].concat(parts.filter(p => p !== mainPart).map(p => p.name)) : parts.map(p => p.name),
@@ -502,10 +503,10 @@
       }
     }
     // (2026-12-19, polish pass) Kinds in the game's own Arsenal order (Warframes, Primary, Secondary, Melee, then the
-    // rest as GROUPS lists them), names A to Z within each: alphabetical kinds put Melee first and Warframes after it.
+    // rest as GROUP_LISTS lists them), names A to Z within each: alphabetical kinds put Melee first and Warframes after it.
     const kindOrder = new Map();
-    GROUPS.forEach((g, i) => { if (!kindOrder.has(g.label)) kindOrder.set(g.label, i); });
-    const at = g => (kindOrder.has(g) ? kindOrder.get(g) : GROUPS.length);
+    groups().forEach((g, i) => { if (!kindOrder.has(g.label)) kindOrder.set(g.label, i); });
+    const at = g => (kindOrder.has(g) ? kindOrder.get(g) : groups().length);
     return out.sort((a, b) => at(a.group) - at(b.group) || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   }
 
@@ -623,7 +624,7 @@
       const rolls = {};
       for (const b of (fp && fp.buffs) || []) {
         const k = REACTOR_TAG[b.Tag];
-        if (k && Number.isFinite(Number(b.Value))) rolls[k] = Math.max(0, Math.min(1, Number(b.Value) / ROLL_MAX));
+        if (k && rollOf(b.Value) != null) rolls[k] = rollOf(b.Value);
       }
       reactors.push({ id: oid(e.ItemId) || null, itemType: e.ItemType, house: REACTOR_HOUSE[m[1]] || m[1], mark: m[2] ? REACTOR_MARK[m[2]] : 'starter', rolls,
         trait: fp && Number.isFinite(Number(fp.SubroutineIndex)) ? Number(fp.SubroutineIndex) : null });
@@ -641,7 +642,7 @@
       let fp = e.UpgradeFingerprint;
       if (typeof fp === 'string') { try { fp = JSON.parse(fp); } catch (err) { fp = null; } }
       const rolls = {};
-      for (const b of (fp && fp.buffs) || []) if (b && typeof b.Tag === 'string' && Number.isFinite(Number(b.Value))) rolls[b.Tag] = Math.max(0, Math.min(1, Number(b.Value) / ROLL_MAX));
+      for (const b of (fp && fp.buffs) || []) if (b && typeof b.Tag === 'string' && rollOf(b.Value) != null) rolls[b.Tag] = rollOf(b.Value);
       const id = oid(e.ItemId) || null;
       parts.push({ id, part: PART[m[1]], itemType: e.ItemType, house: REACTOR_HOUSE[m[2]] || m[2], mark: m[3] ? REACTOR_MARK[m[3]] : 'starter', rolls, fitted: !!(id && fittedIds.has(id)) });
     }
@@ -653,7 +654,7 @@
       let fp = g.UpgradeFingerprint;
       if (typeof fp === 'string') { try { fp = JSON.parse(fp); } catch (err) { fp = null; } }
       const b = ((fp && fp.buffs) || []).find(x => x && typeof x.Tag === 'string' && Number.isFinite(Number(x.Value)));
-      guns.push({ id: oid(g.ItemId) || null, type: String(g.ItemType || ''), innate: b ? { tag: b.Tag, roll: Math.max(0, Math.min(1, Number(b.Value) / ROLL_MAX)) } : null });
+      guns.push({ id: oid(g.ItemId) || null, type: String(g.ItemType || ''), innate: b && rollOf(b.Value) != null ? { tag: b.Tag, roll: rollOf(b.Value) } : null });
     }
     const seats = {};
     const W = (ship && ship.Weapon) || {};
@@ -721,8 +722,8 @@
       questsDone: (inv.QuestKeys || []).filter(q => q.Completed).length,
       helminth: {
         xp: Number(foundry.XP) || 0,
-        // Secretion counts are tenths of a percent of the tank (310 = 31%, 1000 = full; owner, 2026-11-25).
-        secretions: (foundry.Resources || []).map(r => ({ name: tail(r.ItemType).replace(/^Helminth/, ''), type: r.ItemType, count: Number(r.Count) || 0, percent: (Number(r.Count) || 0) / 10 })),
+        // Secretion counts are tenths of a percent of the tank (the reader layer's secretionPercent).
+        secretions: (foundry.Resources || []).map(r => ({ name: tail(r.ItemType).replace(/^Helminth/, ''), type: r.ItemType, count: Number(r.Count) || 0, percent: READER ? READER.secretionPercent(r.Count) : (Number(r.Count) || 0) / 10 })),
         subsumed: (foundry.ConsumedSuits || []).map(s => names.name(s.s) || tail(s.s)),
         invigorationOffers: (foundry.InvigorationSuitOfferings || []).map(base => names.frameOfBase(base) || tail(base).replace(/BaseSuit$/, '')),
         // s47: the same offers as the game's own ids, for the prediction lookup and its checks (invigorations.js).
@@ -830,6 +831,103 @@
     }
     inv.PeriodicMissionCompletions = periodic;
     return { inv, applied };
+  }
+
+  // (2026-12-19, data convergence step 3) The account record (the helper's Get-PantheonAccountRecord, from
+  // /api/account/record) laid over the copy. The record has already chosen every value by one rule set (the copy as the
+  // base; DE's profile and what EE.log saw since laid over it: a newer higher reading wins, a newer lower one never
+  // lowers, an older higher one is a disagreement, a gap is filled), so this only writes its winners back into the
+  // copy's own shape, the way PantheonDeCheck.fill and withEeLog did apart. A value the copy gave is there already. An
+  // item or node the copy does not have and the catalogue does not know is not added (opts.knownItem, opts.knownNode).
+  // Item XP from EE.log is not written into the item: it comes back as xp (item id -> XP gained), for buildAccount's
+  // eelog.xp, which caps it at the item's rank and marks it as from the game's log. Returns
+  // { inv, laid: { filled, eelog, descent, sorties, periodic, xp, behind }, record }; a record that is missing or not one
+  // leaves the copy as it is (record: null).
+  function fromRecord(inventory, record, opts) {
+    const inv = Object.assign({}, inventory || {}), op = opts || {};
+    const laid = { filled: 0, eelog: 0, descent: [], sorties: 0, periodic: 0, xp: {} };
+    const fields = record && record.fields && typeof record.fields === 'object' && !Array.isArray(record.fields) ? record.fields : null;
+    if (!fields) return { inv, laid, record: null };
+    const knownItem = id => !op.knownItem || op.knownItem(id), knownNode = tag => !op.knownNode || op.knownNode(tag);
+    const copy = record.copy && typeof record.copy === 'object' ? record.copy : {};
+    // A record replayed from an older copy than the one laid here (the log not brought up to date yet) is not used:
+    // its winners were chosen against values this copy has moved past (opts.copyAt: this copy's time).
+    if (Number(op.copyAt) > 0 && !(Number(copy.at) >= Number(op.copyAt))) return { inv, laid: Object.assign(laid, { behind: true }), record: null };
+    const fin = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    const stamp = ms => ({ $date: { $numberLong: String(ms) } });
+    // Lists are copied once, when first written to; an index by key is made then.
+    const lists = {};
+    const listOf = (name, keyOf) => {
+      if (!lists[name]) { inv[name] = (Array.isArray(inv[name]) ? inv[name] : []).slice(); lists[name] = new Map(inv[name].map((x, i) => [x ? keyOf(x) : null, i])); }
+      return { arr: inv[name], at: lists[name] };
+    };
+    const put = (name, keyOf, key, patch, make) => {
+      const l = listOf(name, keyOf);
+      if (l.at.has(key)) { const i = l.at.get(key); l.arr[i] = Object.assign({}, l.arr[i], patch); return true; }
+      if (!make) return false;
+      l.arr.push(make); l.at.set(key, l.arr.length - 1); return true;
+    };
+    let gear = null;   // item id -> the item, over every list whose items carry an id
+    const gearIndex = () => {
+      if (gear) return gear;
+      gear = new Map();
+      for (const k of Object.keys(inv)) if (Array.isArray(inv[k])) for (const it of inv[k]) if (it && it.ItemId) gear.set(oid(it.ItemId), it);
+      return gear;
+    };
+    for (const name of Object.keys(fields)) {
+      const f = fields[name];
+      if (!f || typeof f !== 'object' || f.source == null || f.value == null) continue;
+      if (copy.source && f.source === copy.source && fin(f.at) === fin(copy.at)) continue;   // the copy's own value: there already
+      const bar = name.indexOf('|'), head = bar < 0 ? name : name.slice(0, bar), rest = bar < 0 ? '' : name.slice(bar + 1);
+      const v = fin(f.value), fromLog = f.source === 'eelog';
+      let done = false;
+      if (head.startsWith('cur:') && bar < 0) {
+        const key = head.slice(4);
+        if (v != null && /^[A-Za-z]+$/.test(key)) { inv[key] = v; done = true; }
+      } else if (head === 'xp' && /^[0-9a-f]{24}$/.test(rest) && v != null) {
+        const it = gearIndex().get(rest);
+        if (it && fromLog) { const gain = v - (Number(it.XP) || 0); if (gain > 0) { laid.xp[rest] = gain; done = true; } }
+      } else if (head === 'mxp' && v != null && rest) {
+        done = put('XPInfo', x => x.ItemType, rest, { XP: v }, knownItem(rest) ? { ItemType: rest, XP: v } : null);
+      } else if ((head === 'node' || head === 'tier') && v != null && rest) {
+        const patch = head === 'node' ? { Completes: v } : { Tier: v };
+        done = put('Missions', x => x.Tag, rest, patch, knownNode(rest) ? Object.assign({ Tag: rest }, head === 'node' ? { Completes: v } : { Completes: 0, Tier: v }) : null);
+      } else if ((head === 'standing' || head === 'title') && v != null && rest) {
+        const patch = head === 'standing' ? { Standing: v } : { Title: v };
+        done = put('Affiliations', x => x.Tag, rest, patch, Object.assign({ Tag: rest, Standing: 0, Title: 0 }, patch));
+      } else if (head === 'descent' && v != null) {
+        const m = /^(DM_COH_(?:NORMAL|HARD))\|(\d+)$/.exec(rest);
+        if (m) {
+          const end = Number(m[2]), was = (inv.DescentRewards || []).find(r => r && r.Category === m[1] && dateMs(r.Expiry) === end);
+          done = put('DescentRewards', r => r.Category + '|' + dateMs(r.Expiry), rest, { FloorClaimed: v }, { Category: m[1], Expiry: stamp(end), FloorClaimed: v, PendingRewards: [] });
+          if (done && fromLog) laid.descent.push({ category: m[1], floor: v, from: was ? Number(was.FloorClaimed) || 0 : 0 });
+        }
+      } else if (head === 'sortie' && /^[A-Za-z0-9_]+_[0-9a-f]{24}$/.test(rest)) {
+        const l = Array.isArray(inv.CompletedSorties) ? inv.CompletedSorties : [];
+        if (!l.includes(rest)) { inv.CompletedSorties = l.concat([rest]); done = true; if (fromLog) laid.sorties++; }
+      } else if (head === 'periodic' && v != null && v > 0 && /^[A-Za-z0-9_]{1,40}$/.test(rest)) {
+        done = put('PeriodicMissionCompletions', x => x.tag || x.Tag, rest, { tag: rest, date: stamp(v) }, { tag: rest, date: stamp(v) });
+        if (done && fromLog) laid.periodic++;
+      }
+      if (done) { if (fromLog) laid.eelog++; else laid.filled++; }
+    }
+    return { inv, laid, record };
+  }
+
+  // A fact of the record as people read it: where it came from and how old it is ("DE's profile, 3 hours ago";
+  // "the game's log, worked out"), or null for a fact the record does not have. now: unix ms.
+  function recordSource(record, name, now) {
+    const f = record && record.fields && record.fields[name];
+    if (!f || typeof f !== 'object' || f.source == null) return null;
+    const who = { aleca: 'AlecaFrame\'s copy', json: 'the imported copy', 'de-profile': 'DE\'s profile', eelog: 'the game\'s log', screen: 'a screen reading', manual: 'your entry' }[f.source] || 'another source';
+    const at = Number(f.at), age = Number(now) - at;
+    let when = '';
+    if (Number.isFinite(at) && at > 0 && Number.isFinite(age) && age >= 0) {
+      when = age < 60000 ? 'just now' : global.PantheonFormat.ago(at, Number(now));
+    }
+    const sure = f.sure === 'worked-out' ? 'worked out' : f.sure === 'estimate' ? 'an estimate' : '';
+    const differ = (Array.isArray(f.alternatives) ? f.alternatives : []).filter(a => a && a.kind === 'disagree').length;
+    return { source: f.source, at: Number.isFinite(at) ? at : 0, text: who + (when ? ', ' + when : '') + (sure ? ', ' + sure : '') + (differ ? ' (' + global.PantheonFormat.plural(differ, 'source disagrees', 'sources disagree') + ')' : '') };
   }
 
   function buildAccount(inventory, catalogue, opts) {
@@ -1387,10 +1485,10 @@
   // The market wishlist: the store paths the player marked, and the item each is (the store path without StoreItems).
   function wishlist(inv) {
     return (Array.isArray(inv && inv.Wishlist) ? inv.Wishlist : []).filter(p => typeof p === 'string' && /^\/Lotus\/[A-Za-z0-9_/]{1,200}$/.test(p))
-      .map(p => ({ store: p, id: p.replace('/Lotus/Types/StoreItems/', '/Lotus/Types/').replace('/Lotus/StoreItems/', '/Lotus/') }));
+      .map(p => ({ store: p, id: codexLooseIdOf(p) }));
   }
 
-  const api = { buildAccount, withEeLog, loadoutsWith, adversaries, adversaryExtras, progenitorElement, progressLines, beasts, crew, specters, wishlist, SHARD_BUFFS, shardBuffName, railjack, describeChanges, pickChanges, features, valence, shards, lensOf, fittings, rankOf, gameWeek, invigorationState, invigoration, invigorationOf, invigorationActive, infusions, infusionCosts, INVIGORATIONS, presets, vehicles, parazon, nightwave, nightwaveSeason, syndicateName, actName, buildNames, kairosFacts, slotFor, intrinsicPoints, slotBins };
+  const api = { buildAccount, withEeLog, fromRecord, recordSource, loadoutsWith, adversaries, adversaryExtras, progenitorElement, progressLines, beasts, crew, specters, wishlist, SHARD_BUFFS, shardBuffName, railjack, describeChanges, pickChanges, features, valence, shards, lensOf, fittings, rankOf, gameWeek, invigorationState, invigoration, invigorationOf, invigorationActive, infusions, infusionCosts, INVIGORATIONS, presets, vehicles, parazon, nightwave, nightwaveSeason, syndicateName, actName, buildNames, kairosFacts, slotFor, intrinsicPoints, slotBins };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAccount = api;
 })(typeof window !== 'undefined' ? window : globalThis);

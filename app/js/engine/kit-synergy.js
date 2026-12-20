@@ -13,7 +13,7 @@
 (function (global) {
   const STATS = ['strength', 'duration', 'range', 'efficiency'];
   const LABEL = { strength: 'Strength', duration: 'Duration', range: 'Range', efficiency: 'Efficiency' };
-  const pct = x => (Math.round(x * 1000) / 10).toLocaleString('en-US') + '%';
+  const pct = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
   const signed = x => (x >= 0 ? '+' : '') + pct(x);
   // DE's mod names and the wiki's augment lists differ in case ("Hall Of Malevolence" / "Hall of Malevolence").
   const low = x => String(x || '').toLowerCase();
@@ -142,7 +142,7 @@
         const cost = Math.min(1.75, Math.max(0.25, 2 - total));
         if (total < 1) say('warn', 'conflict', s.name + ': casts cost ' + pct(cost) + ' of their base', 'Its ' + pct(s.value) + ' Efficiency leaves the build at ' + pct(total) + '; every cast of ' + hit + ' costs more. Efficiency mods make it back.');
         else say('info', 'note', s.name + ': Efficiency drawback made back', 'The build is at ' + pct(total) + ' Efficiency with its ' + pct(s.value) + '.');
-      } else if (total < 1) say('warn', 'conflict', s.name + ' lowers ' + LABEL[s.stat] + ' to ' + pct(total), 'It takes ' + pct(-s.value) + ' ' + LABEL[s.stat] + ', and ' + hit + ' follow' + (s.abilities.length === 1 ? 's' : '') + ' it; nothing in the build makes it back.');
+      } else if (total < 1) say('warn', 'conflict', s.name + ' lowers ' + LABEL[s.stat] + ' to ' + pct(total), 'It takes ' + pct(-s.value) + ' ' + LABEL[s.stat] + ', and ' + hit + ' follow' + PantheonFormat.word(s.abilities.length, 's', '') + ' it; nothing in the build makes it back.');
       else say('info', 'note', s.name + ': ' + LABEL[s.stat] + ' drawback made back', 'It takes ' + pct(-s.value) + ', and the build is still at ' + pct(total) + ' ' + LABEL[s.stat] + ' for ' + hit + '.');
     }
     // 3. Efficiency past 175%: no cheaper casts; it still lowers channelled drain.
@@ -153,7 +153,7 @@
       else say('warn', 'conflict', pct(extra) + ' Efficiency past 175% is wasted', 'Cast cost stops at 25% of the base at 175% Efficiency, and no ability here is channelled. ' + (byStat('efficiency').length ? 'An Efficiency slot could go to something else.' : ''));
     }
     // 4. Channelled drain follows Duration as well as Efficiency.
-    if (channelled.length && stats.duration < 1) say('warn', 'conflict', 'Duration ' + pct(stats.duration) + ' with ' + list(channelled), 'Channelled drain is divided by Duration, so ' + list(channelled) + ' drain' + (channelled.length === 1 ? 's' : '') + ' faster below 100%.');
+    if (channelled.length && stats.duration < 1) say('warn', 'conflict', 'Duration ' + pct(stats.duration) + ' with ' + list(channelled), 'Channelled drain is divided by Duration, so ' + list(channelled) + ' drain' + PantheonFormat.word(channelled.length, 's', '') + ' faster below 100%.');
     else if (channelled.length && stats.duration > 1.3) say('good', 'synergy', 'Duration ' + pct(stats.duration) + ' with ' + list(channelled), 'Channelled drain is divided by Duration, so it also lowers the drain of ' + list(channelled) + '.');
     // 5. Numbers held at their cap: the stat past it does nothing more there.
     const capped = full.filter(f => f.row.capped != null && f.row.scalesWith && unc(f.row) !== num(f.row));
@@ -166,8 +166,8 @@
       // (factor: the stat that row was worked out with, a 4th-ability-only bonus included.)
       const reach = rows.map(f => { const per = unc(f.row) / (f.row.factor || stats[st]); return per > 0 ? num(f.row) / per : null; }).filter(x => x != null && isFinite(x));
       const at = reach.length ? ' (reached at about ' + pct(Math.min(...reach)) + ' ' + LABEL[st] + ')' : '';
-      if (moving) say('info', 'note', list(names) + ' held at the cap' + at, 'Your ' + pct(stats[st]) + ' ' + LABEL[st] + ' goes past it there; ' + moving + ' other number' + (moving === 1 ? '' : 's') + ' in the kit still grow with it.');
-      else say('warn', 'conflict', LABEL[st] + ' past every cap it reaches' + at, list(names) + (names.length === 1 ? ' is' : ' are') + ' held at the cap with your ' + pct(stats[st]) + ', and nothing else here follows ' + LABEL[st] + '.');
+      if (moving) say('info', 'note', list(names) + ' held at the cap' + at, 'Your ' + pct(stats[st]) + ' ' + LABEL[st] + ' goes past it there; ' + moving + ' other number' + PantheonFormat.s(moving) + ' in the kit still grow with it.');
+      else say('warn', 'conflict', LABEL[st] + ' past every cap it reaches' + at, list(names) + PantheonFormat.word(names.length, ' is', ' are') + ' held at the cap with your ' + pct(stats[st]) + ', and nothing else here follows ' + LABEL[st] + '.');
     }
     // 6. Sources that move nothing (all their numbers capped) or nearly everything.
     for (const s of counted) if (s.value > 0 && !s.moved && s.capped && !s.onlyKey) say('warn', 'conflict', s.name + ' moves no number past the caps', 'Every ' + LABEL[s.stat] + ' number it touches is already held at its cap: ' + s.cappedRows.slice(0, 4).join('; ') + '.');

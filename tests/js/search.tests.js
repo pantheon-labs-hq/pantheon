@@ -87,4 +87,13 @@
     if (problems.length) throw new Error(problems.slice(0, 6).join('; '));
     return tiles.length >= 12;
   });
+  // (Index plan, the one rule) Given the account, the "Go to" box's owned marks follow PantheonProgress: a built Zaw marks
+  // its strike, and a thing sold after levelling it to the top still reads mastered (its XP). Ids made up.
+  T('search: owned marks from the account follow the one rule (a modular thing under its main part; mastered by its XP)', () => {
+    const acc = { arsenal: [{ type: '/Made/Up/ZawMelee', picture: '/Made/Up/Tip/StrikeA', rank: 12, mastered: false }, { type: '/Made/Up/GunA', rank: 30, mastered: false }],
+      progress: { xp: [{ type: '/Made/Up/GunA', xp: 450000 }] } };
+    const m = F.ownedMap(acc), old = F.ownedMap(acc.arsenal);
+    return m.get('/Made/Up/Tip/StrikeA').rank === 12 && m.get('/Made/Up/ZawMelee').rank === 12 && old.get('/Made/Up/GunA').mastered === false && F.ownedMap(null).size === 0 &&
+      F.items([{ id: '/Made/Up/Tip/StrikeA', name: 'Strike A', category: 'Secondary' }], m, 5, 'strike')[0].owned.rank === 12;
+  });
 })(window.PantheonTest);

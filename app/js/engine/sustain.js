@@ -22,8 +22,8 @@
 
 (function (global) {
   // (s54) Tau's combinations (Bind, Marrow, Rend) join the list from engine/damage.js, so text that names them is read.
-  const STATUS = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Radiation', 'Gas', 'Magnetic', 'Viral', 'Corrosive', 'Void', 'Tau', 'True']
-    .concat(global.PantheonDamage ? global.PantheonDamage.TAU_COMBINED : []);
+  // (normalise, 2026-12-19) The list is engine/damage.js's: every named type, and True.
+  const STATUS = global.PantheonDamage.NAMED.concat(['True']);
   const STATUS_RE = '(' + STATUS.join('|') + ')';
 
   // Triggers. `general` ones happen in any mission whatever the build (kills, pickups, being hit): they always count,
@@ -488,7 +488,7 @@
   const RES_WORD = { energy: 'energy', health: 'health', shield: 'shields', overguard: 'Overguard', overshields: 'Overshields' };
   function giveText(g) {
     const r = g.resource === 'orb' ? (g.orb === 'universal' ? 'Universal Orb' : g.orb === 'mixed' ? 'Health and Energy Orbs' : (g.orb === 'energy' ? 'Energy' : 'Health') + ' Orb') : RES_WORD[g.resource];
-    const extra = (g.count ? ' (' + g.count + ' orbs)' : '') + (g.upTo != null ? ', up to ' + g.upTo.toLocaleString('en-US') : '') + (g.overflow ? ', then ' + (RES_WORD[g.overflow] || g.overflow) : '');
+    const extra = (g.count ? ' (' + g.count + ' orbs)' : '') + (g.upTo != null ? ', up to ' + g.upTo.toLocaleString(PantheonFormat.locale()) : '') + (g.overflow ? ', then ' + (RES_WORD[g.overflow] || g.overflow) : '');
     return baseGive(g, r) + extra;
   }
   function baseGive(g, r) {

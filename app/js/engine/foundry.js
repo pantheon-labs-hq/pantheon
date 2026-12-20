@@ -39,7 +39,7 @@
   function timeText(seconds) {
     const s = Math.max(0, Number(seconds) || 0);
     const [n, unit] = s >= 86400 && s % 86400 === 0 ? [s / 86400, 'DAY'] : s >= 3600 ? [Math.round(s / 3600), 'HOUR'] : s >= 60 ? [Math.round(s / 60), 'MINUTE'] : [s, 'SECOND'];
-    return n + ' ' + unit + (n === 1 ? '' : 'S');
+    return n + ' ' + unit + PantheonFormat.word(n, '', 'S');
   }
 
   // cards(recipes, account, opts) -> the Foundry's cards, one per blueprint owned or being built.
@@ -88,8 +88,11 @@
       const price = Number(r.buildPrice) || 0;
       const b = building.get(id);
       const ready = needs.every(n => n.ok) && credits >= price;
+      // (Index plan, the one rule) OWNED and MASTERED by PantheonProgress.copyOf: copies, resources, blueprints and gear
+      // by the one id rule; mastered by its mastery XP even when sold. The arsenal's own count when progress.js is not loaded.
+      const P = global.PantheonProgress, copy = P && P.copyOf ? P.copyOf(account, result, rr.id ? rr : null) : null;
       const arsenal = arsenalOf.get(result);
-      const ownedCount = arsenal ? arsenal.count : have.get(result) || 0;
+      const ownedCount = copy ? copy.count : arsenal ? arsenal.count : have.get(result) || 0;
       // (seen in the game, s57) A key or quest you already have reads ITEM ALREADY OWNED whatever it lacks.
       const state = b ? (b.doneAt && b.doneAt <= now ? 'claim' : 'building') : tab === 'Keys' && ownedCount > 0 ? 'owned' : ready ? 'ready' : 'short';
       const name = String(rr.name || result.split('/').pop());
@@ -101,7 +104,7 @@
         // (s57) the game data's field is consumeOnUse (false: the blueprint stays after building); consumeOnBuild was
         // read before by mistake, so no card ever showed REUSABLE BLUEPRINT
         reusable: r.consumeOnUse === false || r.consumeOnBuild === false,
-        owned: ownedCount, mastered: !!(arsenal && arsenal.mastered),
+        owned: ownedCount, mastered: copy ? copy.mastered : !!(arsenal && arsenal.mastered),
         needs, state, doneAt: b ? b.doneAt || 0 : 0
       });
     }

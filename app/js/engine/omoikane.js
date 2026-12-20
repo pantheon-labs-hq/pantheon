@@ -88,30 +88,30 @@
     // ("Read the wiki lines too") Gear the Market sells built is bought, not built.
     const market = r => !!r.market;
     for (const r of rows) if (r.stage === 'ready') say('ready', r.goal, market(r) ? 'Buy ' + label(r.goal) + ' built from the Market now' : 'Build ' + label(r.goal) + ' now',
-      market(r) ? 'It costs ' + Math.round(r.credits).toLocaleString('en-US') + ' credits, which you hold; there is nothing to build.' : 'Every part and the credits are in hand' + (r.seconds ? '; the build takes ' + G().duration(r.seconds) + '.' : '.'));
+      market(r) ? 'It costs ' + Math.round(r.credits).toLocaleString(PantheonFormat.locale()) + ' credits, which you hold; there is nothing to build.' : 'Every part and the credits are in hand' + (r.seconds ? '; the build takes ' + G().duration(r.seconds) + '.' : '.'));
     // (BH3-056) A goal the Market sells built is bought, not built.
     for (const r of rows) if (r.stage === 'order') say('order', r.goal, label(r.goal) + (market(r) ? ' could be bought now if it came first' : ' could be built now if it came first'),
       'Goals above it in the list hold what it needs. Moving it up lets you ' + (market(r) ? 'buy' : 'build') + ' it today; those goals then wait for what it took.');
     for (const r of rows) if (r.parts.length && r.stage !== 'ready' && r.stage !== 'have' && r.stage !== 'coming') {
       say('parts', r.goal, 'Start ' + (r.parts.length === 1 ? 'a part' : r.parts.length + ' parts') + ' of ' + label(r.goal) + ': ' + names(r.parts.map(n => n.id), name, 4),
-        'Everything ' + (r.parts.length === 1 ? 'it needs' : 'they need') + ' is in hand, and the Foundry works while you play.' + (r.missingKinds ? ' The goal still needs ' + r.missingKinds + (r.missingKinds === 1 ? ' other thing.' : ' other things.') : ''));
+        'Everything ' + PantheonFormat.word(r.parts.length, 'it needs', 'they need') + ' is in hand, and the Foundry works while you play.' + (r.missingKinds ? ' The goal still needs ' + r.missingKinds + PantheonFormat.word(r.missingKinds, ' other thing.', ' other things.') : ''));
     }
     // Credits the builds of the goals have not claimed: a purchase in credits beyond that eats into them.
     const freeCredits = Math.max(0, plan.credits.held - plan.credits.needed);
     for (const r of rows) for (const b of r.buy) {
       say('buy', r.goal, 'Buy ' + name(b.id) + (b.count > 1 ? ' ×' + b.count : '') + ' for ' + label(r.goal),
-        'It is always sold' + (b.offer.shop ? ' (' + b.offer.shop + ')' : '') + ' for ' + Math.round(b.cost).toLocaleString('en-US') + ' ' + b.offer.currency + ', which you hold.' + (b.offer.currency === 'credits' && b.cost > freeCredits ? ' The builds of your goals want those credits too, so it puts them further short.' : '') + ' It may also drop.');
+        'It is always sold' + (b.offer.shop ? ' (' + b.offer.shop + ')' : '') + ' for ' + Math.round(b.cost).toLocaleString(PantheonFormat.locale()) + ' ' + b.offer.currency + ', which you hold.' + (b.offer.currency === 'credits' && b.cost > freeCredits ? ' The builds of your goals want those credits too, so it puts them further short.' : '') + ' It may also drop.');
     }
     for (const f of opts.found || []) if (f && f.text) say('world', null, f.text, 'It is in the world right now and serves a goal' + (f.to ? '; it ends, so it comes before things that can wait.' : '.'));
     for (const r of rows) if (r.stage === 'credits') {
       const days = opts.creditsPerDay > 0 ? Math.ceil((r.creditsShort / opts.creditsPerDay) * 10) / 10 : null;
-      say('credits', r.goal, label(r.goal) + ' needs ' + Math.round(r.creditsShort).toLocaleString('en-US') + ' more credits', (market(r) ? 'The Market sells it built; only the credits are missing' : 'Every part is in hand; only the credits are missing')
+      say('credits', r.goal, label(r.goal) + ' needs ' + Math.round(r.creditsShort).toLocaleString(PantheonFormat.locale()) + ' more credits', (market(r) ? 'The Market sells it built; only the credits are missing' : 'Every part is in hand; only the credits are missing')
         + (days != null ? ', about ' + (days < 1.5 ? 'a day' : days + ' days') + ' at your pace of the last 7 days.' : '.'));
     }
     const gather = rows.filter(r => r.stage === 'gather').sort((a, b) => a.missingKinds - b.missingKinds || a.seconds - b.seconds);
     if (gather.length) {
       const r = gather[0];
-      const things = r.missingKinds + (r.missingKinds === 1 ? ' thing' : ' things') + ' to get';
+      const things = r.missingKinds + PantheonFormat.word(r.missingKinds, ' thing', ' things') + ' to get';
       say('closest', r.goal, (gather.length > 1 ? 'Closest of the rest: ' + label(r.goal) + ', ' : label(r.goal) + ': ') + things,
         'Still to get: ' + names(r.missing.map(m => m.id), name, 5) + '. Where each comes from is in Ganesha.');
     }
@@ -119,7 +119,7 @@
     for (const r of rows) if (r.stage === 'coming') say('coming', r.goal, label(r.goal) + ' is in the Foundry', 'Nothing to do but claim it when it is done.');
     const unknown = rows.filter(r => r.stage === 'unknown');
     if (unknown.length) say('unknown', unknown.length === 1 ? unknown[0].goal : null, (unknown.length === 1 ? '1 goal' : unknown.length + ' goals') + ' with no known cost: ' + names(unknown.map(r => r.goal), label, 4),
-      'Pantheon has no cost for ' + (unknown.length === 1 ? 'it' : 'them') + ' (Ganesha shows what the wiki says), so ' + (unknown.length === 1 ? 'it is' : 'they are') + ' left out of this advice. Owning ' + (unknown.length === 1 ? 'it finishes the goal.' : 'one finishes its goal.'));
+      'Pantheon has no cost for ' + PantheonFormat.word(unknown.length, 'it', 'them') + ' (Ganesha shows what the wiki says), so ' + PantheonFormat.word(unknown.length, 'it is', 'they are') + ' left out of this advice. Owning ' + PantheonFormat.word(unknown.length, 'it finishes the goal.', 'one finishes its goal.'));
     return { rows, advice, order };
   }
 
@@ -127,7 +127,8 @@
   // What ranking a mod up costs: 10 Endo times the rarity's weight, doubling with every rank already on it, and 48.3
   // credits for each Endo (the wiki's fusion table: a Rare mod to rank 10 is 30,690 Endo, a Primed one 40,920 Endo
   // and 1,976,436 credits).
-  const RARITY_WEIGHT = { COMMON: 1, UNCOMMON: 2, RARE: 3, LEGENDARY: 4 };
+  // (normalise, 2026-12-19) The weight is the rarity's place in the shared vocabulary's order (rarity.order).
+  const RARITY_WEIGHT = PantheonVocab.map('rarity', 'order');
   const CREDITS_PER_ENDO = 48.3;
   function rankCost(rarity, from, to) {
     const w = RARITY_WEIGHT[String(rarity || '').toUpperCase()];
@@ -233,8 +234,9 @@
   // without it. Rules: what the game forbids or wastes, and pairings the codex names (§3, §16), each checked against
   // the build's own numbers. Thoth's audit (each slot alone, damage types against the target, duplicates) is not
   // repeated here.
-  const MERGED_FROM = { Blast: ['Cold', 'Heat'], Radiation: ['Electricity', 'Heat'], Gas: ['Heat', 'Toxin'], Magnetic: ['Cold', 'Electricity'], Viral: ['Cold', 'Toxin'], Corrosive: ['Electricity', 'Toxin'] };
-  const PRIMARIES = ['Heat', 'Cold', 'Electricity', 'Toxin'];
+  // (normalise, 2026-12-19) From engine/damage.js, the one list.
+  const MERGED_FROM = PantheonDamage.COMBINED_FROM;
+  const PRIMARIES = PantheonDamage.PRIMARY;
   // build: the weapon engine's build. evaluate(build) -> { dps, result } (result: computeWeapon's, for the rules).
   // info: { effectsOf(slot) -> { always, conditional } (PantheonWeapon.modEffects), target: { name, faction } | null,
   //   damageTypes, typeMultiplier(damageTypes, type, faction), baneFor(factions, faction), lift (default 1.1: a
@@ -249,7 +251,7 @@
     const full = evaluate(build) || {};
     const base = full && isFinite(full.dps) ? Number(full.dps) || 0 : 0;
     const res = full.result || {};
-    const pct = x => (Math.round(x * 1000) / 10).toLocaleString('en-US') + '%';
+    const pct = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
     const effectsOf = typeof info.effectsOf === 'function' ? info.effectsOf : () => ({ always: [], conditional: [] });
 
     // Everything fitted, each with a way to take it out.
@@ -326,7 +328,7 @@
       for (const t of Object.keys(res.forcedProcs || {})) types.add(t);
       const list = [...types].sort();
       const sc = Number(res.statusChance) || 0;
-      if (list.length < 3) say('warn', 'conflict', names(perStatus) + ' with only ' + list.length + ' status type' + (list.length === 1 ? '' : 's'), 'It adds damage for each status type on the target, and this build applies ' + (list.length ? list.join(', ') : 'none') + ' by itself. More elements, or statuses from your Warframe or squad, raise it.');
+      if (list.length < 3) say('warn', 'conflict', names(perStatus) + ' with only ' + list.length + ' status type' + PantheonFormat.s(list.length), 'It adds damage for each status type on the target, and this build applies ' + (list.length ? list.join(', ') : 'none') + ' by itself. More elements, or statuses from your Warframe or squad, raise it.');
       else if (sc < 0.15) say('warn', 'conflict', names(perStatus) + ' with ' + pct(sc) + ' status chance', 'It needs statuses on the target, and at this chance they land slowly. Status chance mods feed it.');
       else say('good', 'synergy', names(perStatus) + ' with ' + list.length + ' status types', 'This build applies ' + list.join(', ') + ' at ' + pct(sc) + ' status chance, and each type on the target adds its bonus. Under Conditions in Hephaestus, the number of types counted is yours to set.');
     }

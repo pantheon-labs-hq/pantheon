@@ -449,7 +449,7 @@
         if (!l.stat) { unread.push({ name: entry.name, text: l.text }); return; }
         const id = kind + ':' + (entry.uniqueName || entry.name) + ':' + j;
         const times = l.perStatus ? statusCount : 1;
-        add({ id, name: entry.name + boostNote + (l.perStatus ? ' (' + statusCount + (statusCount === 1 ? ' kind' : ' kinds') + ' of status from your abilities)' : ''), kind, stat: l.stat, value: l.value * boost * times, conditional: l.conditional, counted: !l.conditional || !!use[id], onlyKey: l.onlyKey, text: l.text, perStatus: !!l.perStatus, statusCount: l.perStatus ? statusCount : null });
+        add({ id, name: entry.name + boostNote + (l.perStatus ? ' (' + statusCount + PantheonFormat.word(statusCount, ' kind', ' kinds') + ' of status from your abilities)' : ''), kind, stat: l.stat, value: l.value * boost * times, conditional: l.conditional, counted: !l.conditional || !!use[id], onlyKey: l.onlyKey, text: l.text, perStatus: !!l.perStatus, statusCount: l.perStatus ? statusCount : null });
       });
       castLines(levels[r].stats || []).forEach((l, j) => {
         const id = kind + ':' + (entry.uniqueName || entry.name) + ':cast' + j;
@@ -485,7 +485,7 @@
   // Helminth ability's, and its exalted weapons' own damage types (the wiki's attacks). extra: more types the page
   // found (an exalted weapon's modded damage; every kind when it carries Secondary Encumber). True and Finisher
   // damage have no status. Returns the names, sorted.
-  const STATUS_KINDS = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void'];
+  const STATUS_KINDS = global.PantheonDamage.BASIC.concat(['Void']);   // (normalise, 2026-12-19) engine/damage.js
   function kitStatusTypes(table, frameName, helminth, extra) {
     const t = table || {}, entry = (t.frames || {})[frameName] || {}, found = new Set();
     const take = x => { if (STATUS_KINDS.indexOf(x) >= 0) found.add(x); };
@@ -653,7 +653,7 @@
     if (pets.indexOf('Manifold Bond') >= 0 && carriers.length) {
       // Every ability mod on the companion that deals damage or applies a status passes on every damage type on the
       // companion's weapon, the weapon's own as well as the ones its mods add (wiki, Manifold Bond).
-      const how = 'Manifold Bond: your companion\'s ' + (carriers.length === 1 ? 'ability' : 'abilities') + ' (' + carriers.join(', ') + ') ' + (carriers.length === 1 ? 'inflicts' : 'inflict') + ' what ' + (o.companionWeapon || 'its weapon') + ' deals';
+      const how = 'Manifold Bond: your companion\'s ' + PantheonFormat.word(carriers.length, 'ability', 'abilities') + ' (' + carriers.join(', ') + ') ' + PantheonFormat.word(carriers.length, 'inflicts', 'inflict') + ' what ' + (o.companionWeapon || 'its weapon') + ' deals';
       if (Array.isArray(o.companionWeaponTypes) && o.companionWeaponTypes.length) {
         for (const k of o.companionWeaponTypes) add(k, how);
         if (o.companionWeaponOwnOnly) notes.push('Only what ' + (o.companionWeapon || 'your companion\'s weapon') + ' deals by itself is counted for Manifold Bond: its mods could not be read here, and the elements they add would count too.');
@@ -755,8 +755,7 @@
   // it is: Ability Strength does not act on it.
   const EX_CATEGORY = { Primary: 'LongGuns', Secondary: 'Pistols', Melee: 'Melee' };
   // DE's damagePerShot order, from engine/damage.js (PantheonDamage) when it is loaded.
-  const EX_TYPES = global.PantheonDamage ? global.PantheonDamage.SLOTS : ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Radiation', 'Gas',
-    'Magnetic', 'Viral', 'Corrosive', 'Void', 'Tau', 'Cinematic', 'ShieldDrain', 'HealthDrain', 'EnergyDrain', 'True'];
+  const EX_TYPES = global.PantheonDamage.SLOTS;
   const exaltedBaseName = name => String(name || '').split(' ').filter(w => w !== 'Prime' && w !== 'Umbra').join(' ');
   // The ability that gives an exalted weapon (its `exalted` list names the weapon, without Prime or Umbra), or null.
   function exaltedAbility(table, weaponName) {

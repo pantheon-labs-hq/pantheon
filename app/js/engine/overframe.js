@@ -27,7 +27,8 @@
 'use strict';
 
 (function (global) {
-  const POLARITY = ['', 'AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_PRECEPT', '', 'AP_WARD', 'AP_UMBRA', 'AP_ANY'];
+  // (normalise) Overframe's numbers 0-9 from the shared vocabulary (app/data/vocab.json, each polarity's overframe).
+  const POLARITY = Array.from({ length: 10 }, (_, i) => PantheonVocab.polarityOfOverframe(i));
   const MAX_LINK = 12000;   // a whole loadout of twelve items is about 3,000
   // (K: a beast's claws, 8 mods and its Posture mod at 8, seen on a saved Huras Claws build; kept in the Exilus place.)
   const LAYOUT = { F: { size: 12, aura: 8, exilus: 9, arcanes: [10, 11] }, M: { size: 11, stance: 8, exilus: 9, arcanes: [10] }, R: { size: 10, exilus: 8, arcanes: [9] }, K: { size: 9, exilus: 8, arcanes: [] } };

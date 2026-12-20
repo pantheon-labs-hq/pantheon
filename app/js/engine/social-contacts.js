@@ -17,22 +17,36 @@
   const copyList = list => ({ v: 1, list: (list && Array.isArray(list.list) ? list.list : []).map(c => Object.assign({}, c)) });
   const find = (list, id) => (list && list.list ? list.list.find(c => c.id === id) : null) || null;
 
-  // The device list held moves to dl when it may: { status: 'applied' | 'same' | 'older' | 'conflict', note }.
-  function deviceListStep(held, dl, now) {
+  // The device list held moves to dl when it may: { status: 'applied' | 'same' | 'older' | 'conflict' | 'refused', note }.
+  // The relay's rule (social step 2) for a list signed by a device (`by`) rather than the recovery key: the signer is on
+  // the list held, the new list only adds (keeps every device and has more), and it does not come while the last change
+  // is in its 72-hour cooling-off (coolUntil). The recovery key's list is always taken: it is the undo.
+  // With no list held (a first card) there is nothing to check a device's change against, as on the relay: the card's
+  // own list is taken and the friend's code is what the player compares.
+  function deviceListStep(held, dl, now, coolUntil) {
     if (!held) return { status: 'applied', note: null };
     if (dl.seq < held.seq) return { status: 'older' };
     if (dl.seq === held.seq) return { status: dl.sig === held.sig ? 'same' : 'conflict' };
+    if (dl.by) {
+      if (!held.devs.some(d => d.k === dl.by)) return { status: 'refused', reason: 'signer' };
+      if (!held.devs.every(d => dl.devs.some(n => n.k === d.k)) || dl.devs.length <= held.devs.length) return { status: 'refused', reason: 'adds_only' };
+      if (coolUntil && coolUntil > now) return { status: 'refused', reason: 'cooling_off' };
+    }
     const before = new Set(held.devs.map(d => d.k)), after = new Set(dl.devs.map(d => d.k));
     const removed = [...before].some(k => !after.has(k)), added = [...after].some(k => !before.has(k));
     return { status: 'applied', note: removed ? { kind: 'restored', at: now, until: now + NOTE_MS } : added ? { kind: 'added', at: now, until: now + NOTE_MS } : null };
   }
 
-  // A verified device list applied to a contact: { list, status }.
+  // A verified device list applied to a contact: { list, status }. Every change after the first starts a 72-hour
+  // cooling-off (coolUntil) in which only the recovery key may change the list again.
   function applyDeviceList(list, id, dl, now) {
     const out = copyList(list), c = find(out, id);
     if (!c || dl.id !== id) return { list: out, status: 'unknown' };
-    const step = deviceListStep(c.dl, dl, now);
-    if (step.status === 'applied') { c.dl = dl; c.conflict = false; if (step.note) c.note = step.note; if (c.card && !dl.devs.some(d => d.k === c.card.dev)) c.cardStale = true; }
+    const step = deviceListStep(c.dl, dl, now, c.coolUntil);
+    if (step.status === 'applied') {
+      if (c.dl) c.coolUntil = now + NOTE_MS;
+      c.dl = dl; c.conflict = false; if (step.note) c.note = step.note; if (c.card && !dl.devs.some(d => d.k === c.card.dev)) c.cardStale = true;
+    }
     if (step.status === 'conflict') c.conflict = true;
     return { list: out, status: step.status };
   }
@@ -45,6 +59,7 @@
     if (c.state === 'blocked') return { list: out, status: 'blocked' };
     const d = applyDeviceList(out, card.id, card.dl, now);
     out = d.list; c = find(out, card.id);
+    if (d.status === 'refused') return { list: out, status: 'conflict' };
     if (d.status === 'conflict' || (d.status === 'older' && !c.dl.devs.some(x => x.k === card.dev))) return { list: out, status: 'conflict' };
     if (!c.dl.devs.some(x => x.k === card.dev)) return { list: out, status: 'conflict' };
     if (c.card && card.seq <= c.card.seq && !c.cardStale) return { list: out, status: 'older' };

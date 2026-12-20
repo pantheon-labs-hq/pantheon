@@ -53,7 +53,8 @@
   T('Codex aliases: the shipped list reads (every entry a name and a source), with the things DE does not list and the log codes', () => {
     const n = typeof window.PantheonTestAliases === 'function' ? window.PantheonTestAliases() : 0, u = C.unlisted();
     return n >= 80 && u.length >= 30 && u.every(r => /^\/Lotus\//.test(r.id) && r.name && r.category) && u.some(r => r.category === 'Peely Pix') &&
-      C.aliasName('/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon') === 'Vinquibus (melee)' && C.aliasName('TscVulchie') === 'Fornax Vulchie' &&
+      C.aliasName('/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon') === 'Vinquibus (melee)' &&
+      JSON.stringify(C.wikiOnly()) === JSON.stringify([{ id: '/Lotus/Weapons/Tenno/Bayonet/TnBayonetMeleeWeapon', name: 'Vinquibus (melee)', productCategory: 'Melee' }]) && C.aliasName('TscVulchie') === 'Fornax Vulchie' &&
       C.aliasesOf('/Lotus/StoreItems/Types/BoosterPacks/RandomSyndicateProjectionPack')[0] === 'Relic Pack';
   });
   T('Catalogue build (resilience): a null, a number, a list or an entry with an odd id in a game-data list is skipped and counted; the rest is built; odd files give an empty catalogue', () => {

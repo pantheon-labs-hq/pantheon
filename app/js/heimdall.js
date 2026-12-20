@@ -1,7 +1,9 @@
 // Heimdall: the live companion (plan 46, phase C1, s59). What the game is doing right now, read from EE.log as the
 // game writes it (the helper follows the log every half second: helper/Pantheon.Live.psm1). Meant for a second
 // monitor beside the game: the activity, squad, objective, fissure, bosses, Black Rain and a timeline of events.
-// The page asks the helper once a second while it is open and stops asking when another page is shown.
+// The page asks the helper once a second while it is open and stops asking when another page is shown. (0.1.89) It
+// keeps asking while Pantheon is seen beside the game (another program in front, as on a second monitor), and sleeps
+// while Pantheon is minimised or wholly covered, asking once at once when it is seen again (PantheonActive).
 'use strict';
 
 let heimdallData = null, heimdallProblem = null, heimdallTimer = null, heimdallSig = '', heimdallMatch = null;
@@ -12,7 +14,7 @@ function heimdallStart() {
   if (typeof loadWiki === 'function' && (typeof wiki === 'undefined' || !wiki)) loadWiki().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
   // The drop tables, for what the mission's enemies can drop (main.js reads them when a page first needs them).
   if (typeof loadDrops === 'function' && (typeof communityDrops === 'undefined' || !communityDrops)) loadDrops().then(() => { heimdallSig = ''; heimdallMatch = null; }).catch(() => {});
-  heimdallTimer = setInterval(heimdallTick, 1000);
+  heimdallTimer = PantheonActive.every(1000, heimdallTick, { whenAway: 'run', whenHidden: 'pause', page: 'heimdall' });
   heimdallTick();
 }
 // One look at the live mission, once a second while Heimdall is open. (Bug hunt 2026-12-17, BH-001) A look waits for
@@ -26,7 +28,7 @@ let heimdallAsking = false;
 const HEIMDALL_BACKOFF = [5000, 15000, 60000];
 let heimdallMiss = { count: 0, nextAt: 0 };
 async function heimdallTick(ask) {
-  if (current !== 'heimdall') { clearInterval(heimdallTimer); heimdallTimer = null; return; }
+  if (current !== 'heimdall') { if (heimdallTimer) heimdallTimer.stop(); heimdallTimer = null; return; }
   if (heimdallAsking) return;
   if (heimdallMiss.nextAt && Date.now() < heimdallMiss.nextAt) { heimdallClockTick(); return; }
   heimdallAsking = true;
@@ -42,9 +44,18 @@ async function heimdallTick(ask) {
   heimdallData = data; heimdallProblem = problem;
   // (2026-12-18, the owner: "the Heimdall page keeps flashing every second") The page is drawn again only when what the
   // helper said changed; each second in between only the times that run (heimdall-tick) are written again.
-  const sig = JSON.stringify(heimdallData) + '|' + heimdallProblem;
+  const sig = heimdallSigOf(heimdallData) + '|' + heimdallProblem;
   if (sig !== heimdallSig) { heimdallSig = sig; heimdallRedraw(); }
   else heimdallClockTick();
+}
+
+// (0.1.89, page costs C) What tells a change. The time of the log's last line moves with every line the game writes
+// (each second while it runs), but the page shows it only once the game has stopped writing (the end of a stay): while
+// it writes, that time is left out, so a second with nothing new draws nothing again.
+function heimdallSigOf(data) {
+  const live = data && data.live;
+  if (!live || live.writing === false) return JSON.stringify(data);
+  return JSON.stringify(data, function (k, v) { return k === 'lastLineMs' && this === live ? undefined : v; });
 }
 
 // (2026-12-18) A part of the page that runs with the clock: fn(now) gives its text (or a node, or nothing: then it is
@@ -87,22 +98,45 @@ function heimdallSameShell(o, n) {
   return attrs(o) === attrs(n);
 }
 function heimdallMorph(parent, nodes) {
+  if (nodes.length && nodes.every(n => n.heimdallKey != null)) { heimdallMorphKeyed(parent, nodes); return; }
   const old = [...parent.childNodes];
   nodes.forEach((n, i) => {
     const o = old[i];
     if (!o) parent.append(n);
     else if (!heimdallSameShell(o, n)) parent.replaceChild(n, o);
-    else if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
-    else if (typeof n.heimdallAt === 'function') { o.heimdallAt = n.heimdallAt; o.heimdallEmpty = n.heimdallEmpty; heimdallMorph(o, [...n.childNodes]); o.hidden = n.hidden; }
-    else {
-      // A switch or a list keeps what the player set unless the new drawing says otherwise.
-      if ('checked' in n && o.checked !== n.checked) o.checked = n.checked;
-      if (n.tagName === 'SELECT' && o.value !== n.value) o.value = n.value;
-      heimdallMorph(o, [...n.childNodes]);
-    }
+    else heimdallMorphInto(o, n);
   });
   for (let i = nodes.length; i < old.length; i++) old[i].remove();
 }
+// o (already on the page, same tag and attributes as n) takes n's text, values and running times.
+function heimdallMorphInto(o, n) {
+  if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+  else if (typeof n.heimdallAt === 'function') { o.heimdallAt = n.heimdallAt; o.heimdallEmpty = n.heimdallEmpty; heimdallMorph(o, [...n.childNodes]); o.hidden = n.hidden; }
+  else {
+    // A switch or a list keeps what the player set unless the new drawing says otherwise.
+    if ('checked' in n && o.checked !== n.checked) o.checked = n.checked;
+    if (n.tagName === 'SELECT' && o.value !== n.value) o.value = n.value;
+    heimdallMorph(o, [...n.childNodes]);
+  }
+}
+// (0.1.89, page costs C) Rows that carry a key (heimdallKey: an event's id, a trade's time and words) are matched by
+// it, not by their place: a new line at the top of "What happened" is one row put in, and the rows below it stay as
+// they are. Matched by place, each new line wrote every cell below it again (about 2,000 text changes a minute, and the
+// page's style and layout worked out again for each, while the log is read or a mission runs).
+function heimdallMorphKeyed(parent, nodes) {
+  const byKey = new Map();
+  for (const o of parent.childNodes) if (o.heimdallKey != null && !byKey.has(o.heimdallKey)) byKey.set(o.heimdallKey, o);
+  let at = parent.firstChild;
+  for (const n of nodes) {
+    const o = byKey.get(n.heimdallKey);
+    let put = n;
+    if (o && heimdallSameShell(o, n)) { byKey.delete(n.heimdallKey); heimdallMorphInto(o, n); put = o; }
+    if (put === at) at = at.nextSibling;
+    else parent.insertBefore(put, at);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+}
+function heimdallKeyed(node, key) { node.heimdallKey = String(key); return node; }
 
 // (2026-12-12) The enemies the mission made (every creature, by type, from the host's log) and what they can drop,
 // lowest chance first: the drop tables' chance per kill, and if every one of them were killed, how many to expect
@@ -703,7 +737,7 @@ function renderHeimdall() {
     rows.sort((x, y) => y.at - x.at);
     parts.push(el('h2', {}, 'Trades and purchases'),
       el('p', { class: 'dim' }, done.length + (done.length === 1 ? ' trade' : ' trades') + ' with players this game session' + (platIn || platOut ? ': ' + platIn + ' platinum in, ' + platOut + ' out' : '') + '; ' + priced.length + (priced.length === 1 ? ' purchase' : ' purchases') + ' from vendors.'),
-      el('table', { class: 'data' }, ...rows.slice(0, 30).map(r => el('tr', {}, el('td', { class: 'dim' }, heimdallClock(r.at)), el('td', {}, r.text)))));
+      el('table', { class: 'data' }, ...rows.slice(0, 30).map(r => heimdallKeyed(el('tr', {}, el('td', { class: 'dim' }, heimdallClock(r.at)), el('td', {}, r.text)), r.at + '|' + r.text))));
   }
   // (2026-12-19, polish pass 3) Newest first by time, not by when the line was written: a trade is written when it is
   // done, so "10:49 Trade done" stood above "10:54 Mission succeeded". Lines with the same time keep the log's order.
@@ -712,8 +746,8 @@ function renderHeimdall() {
   // Where that table is shown it has every one with more detail, so they are left out here.
   const events = heimdallFeed(live.events, tradeTable);
   if (events.length) {
-    const rows = events.slice(0, 40).map(e => el('tr', { class: e.notify ? 'live-notify' : '' },
-      el('td', { class: 'dim' }, heimdallClock(e.at)), el('td', {}, e.text)));
+    const rows = events.slice(0, 40).map((e, i) => heimdallKeyed(el('tr', { class: e.notify ? 'live-notify' : '' },
+      el('td', { class: 'dim' }, heimdallClock(e.at)), el('td', {}, e.text)), e.id != null ? 'id' + e.id : e.at + '|' + e.text + '|' + i));
     parts.push(el('h2', {}, 'What happened'), el('table', { class: 'data' }, ...rows));
   }
   if (live.previous && live.previous.kind === 'mission' && (!a || a.kind !== 'mission')) {

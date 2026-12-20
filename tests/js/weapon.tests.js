@@ -673,10 +673,11 @@
       w.criticalChance === 0.4 && w.criticalMultiplier === 3.2 && w.procChance === 0.2 && w.heavyAttackDamage === 2600 && w.range === 3 && W.isMelee(w) && W.weaponClass(w) === 'Melee' &&
       W.wikiWeapon(item, null, null) === null && W.wikiWeapon(item, { attacks: [{ damage: {} }] }, null) === null;
     if (!ok) return 'record: ' + JSON.stringify(w);
-    const code = constLine('FORGE_WIKI_ONLY') + '\n' + fn('forgeWikiOnlyWeapons');
-    const listWith = ids => run(code, ['forgeWikiOnlyWeapons'], { wiki: { weaponAttacks: attacks, weaponMelee: melee }, forgeList: () => ids.map(uniqueName => ({ uniqueName })), PantheonWeapon: W }).forgeWikiOnlyWeapons();
+    // The list is the aliases marked wiki (app/data/aliases.json through PantheonCodex.wikiOnly), named as Muninn names it.
+    const code = fn('forgeWikiOnlyWeapons');
+    const listWith = ids => run(code, ['forgeWikiOnlyWeapons'], { wiki: { weaponAttacks: attacks, weaponMelee: melee }, forgeList: () => ids.map(uniqueName => ({ uniqueName })), PantheonWeapon: W, PantheonCodex: window.PantheonCodex }).forgeWikiOnlyWeapons();
     const without = listWith([ID.vinqRifle]), withIt = listWith([ID.vinqRifle, ID.vinqMelee]);
-    return without.length === 1 && without[0].name === 'Vinquibus (Melee)' && without[0].uniqueName === ID.vinqMelee && withIt.length === 0;
+    return without.length === 1 && without[0].name === 'Vinquibus (melee)' && without[0].uniqueName === ID.vinqMelee && withIt.length === 0;
   });
 
   // ---- 6. "Display last used equipment" fills the Arch-gun from the mission history ----

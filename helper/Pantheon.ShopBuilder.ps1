@@ -646,7 +646,9 @@ foreach ($f in $factionList) {
     $wares = @($kept.ToArray())
     # (2026-12-19) Standing and credits are written one way, lowercase, whatever the page wrote ("Standing" at Bird 3,
     # "Credits" at Roathe): the readers (purchases.js, goals.js, Ebisu) compare 'standing' and 'credits'.
-    foreach ($w in $wares) { if ([string]$w.currency -match '^\s*(standing|credits)\s*$') { $w.currency = $Matches[1].ToLowerInvariant() } }
+    # (normalise) The rule is the shared vocabulary's (spelledAsCode in app\data\vocab.json).
+    if (-not (Get-Command ConvertTo-PantheonCurrencyWord -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1') }
+    foreach ($w in $wares) { if ($null -ne $w.currency) { $w.currency = ConvertTo-PantheonCurrencyWord $w.currency } }
     # The same ware sold for one currency or another (Hunhow's Sirius & Orion blueprints: 275 Emerald or
     # 275 Crimson Talent) is one ware with an "or" price, not two wares
     $kept = [System.Collections.Generic.List[object]]::new(); $firstOf = @{}

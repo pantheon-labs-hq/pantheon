@@ -34,7 +34,9 @@ function boosterMark(row, size) {
 // Boosters entered by hand before s57 are cleared from the settings file (no longer shown or entered).
 async function boosterLoad() {
   try {
-    const stored = (await api('/api/settings')).settings.boosters;
+    // (2026-12-20, start requests) the settings main.js's loadSettings asked for at start, when it did (one request)
+    const first = typeof settingsAtStart === 'function' ? settingsAtStart() : null;
+    const stored = (await (first || api('/api/settings'))).settings.boosters;
     if (Array.isArray(stored) && stored.length) {
       await api('/api/settings', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ boosters: [] }) });
       if (typeof userSettings === 'object' && userSettings) userSettings.boosters = [];
@@ -44,7 +46,7 @@ async function boosterLoad() {
   boosterDraw();
 }
 async function boosterLoadWorld() {
-  try { const a = await shared('/api/world', () => api('/api/world')); if (a && a.world) boosterState.world = a.world; } catch (e) { /* keep the last view */ }
+  try { const a = await shared('/api/world', () => api('/api/world'), { keepMs: 5000 }); if (a && a.world) boosterState.world = a.world; } catch (e) { /* keep the last view */ }
   if (typeof worldTabsDraw === 'function') worldTabsDraw();   // the world state tabs beside the icon read the same view
 }
 
@@ -100,10 +102,10 @@ function boosterPanel(rows, claims) {
     claimRow = el('div', { class: 'booster-claim' + (fresh.size ? ' booster-claim-new' : '') },
       el('span', { class: 'booster-claim-mark', 'aria-hidden': 'true' }, '\u2692'),
       el('details', { class: 'booster-what' },
-        el('summary', { class: 'no-names' }, el('b', {}, n + ' Item' + (n === 1 ? '' : 's') + ' Ready To Claim')),
+        el('summary', { class: 'no-names' }, el('b', {}, n + ' Item' + PantheonFormat.s(n) + ' Ready To Claim')),
         el('span', { class: 'booster-more' }, el('span', { class: 'dim' }, 'In the Foundry, as AlecaFrame last saw your account:'),
           el('ul', { class: 'booster-claim-list' }, ...claims.ready.map(r => el('li', {}, boosterClaimName(r.type), fresh.has(r.key) ? el('span', { class: 'booster-new' }, ' new') : null,
-            el('span', { class: 'dim' }, ' \u00b7 done ' + new Date(r.doneAt).toLocaleString())))))));
+            el('span', { class: 'dim' }, ' \u00b7 done ' + new Date(r.doneAt).toLocaleString(PantheonFormat.locale()))))))));
   }
   for (const r of rows) {
     list.append(el('li', { class: 'booster-row booster-from-' + r.source },
@@ -124,7 +126,7 @@ function boosterDraw() {
   spot.dataset.count = String(s.count);
   spot.dataset.claims = String(claims.ready.length) + '/' + claims.fresh.length;
   spot.className = 'booster-spot' + (s.count || claims.ready.length ? ' booster-on' : ' booster-quiet') + (boosterState.pinned ? ' open' : '');
-  const claimText = claims.ready.length ? '. ' + claims.ready.length + ' Foundry item' + (claims.ready.length === 1 ? '' : 's') + ' ready to claim' + (claims.fresh.length ? ' (' + claims.fresh.length + ' new)' : '') : '';
+  const claimText = claims.ready.length ? '. ' + claims.ready.length + ' Foundry item' + PantheonFormat.s(claims.ready.length) + ' ready to claim' + (claims.fresh.length ? ' (' + claims.fresh.length + ' new)' : '') : '';
   const pip = claims.fresh.length ? el('span', { class: 'booster-pip', 'aria-hidden': 'true' }) : null;
   // The icon's face, as the game's notices icon (watched in the game, s57): one notice at a time in the list's order
   // (Foundry items ready to claim first, then each running booster or blessing), each held about 4.4 seconds, then
@@ -146,17 +148,19 @@ function boosterDraw() {
 // system's reduced motion while Pantheon's setting is "auto"), when the first one stays.
 const BOOSTER_TURN_MS = 4800;
 function boosterStill() { return motionStill(); }
+// (0.1.89) The turn, the clock and the world state sleep while Pantheon is not in use (PantheonActive).
+function boosterTurnStop() { if (boosterState.turn) boosterState.turn.stop(); boosterState.turn = null; }
 function boosterCycle(count) {
-  clearInterval(boosterState.turn); boosterState.turn = null;
+  boosterTurnStop();
   if (count < 2 || boosterStill()) return;
-  boosterState.turn = setInterval(() => {
+  boosterState.turn = PantheonActive.every(BOOSTER_TURN_MS, () => {
     const spot = document.getElementById('boosterSpot'), all = spot ? [...spot.querySelectorAll('.booster-layer')] : [];
-    if (all.length < 2) { clearInterval(boosterState.turn); boosterState.turn = null; return; }
+    if (all.length < 2) { boosterTurnStop(); return; }
     // (a11y pass) motion turned down while it turns: it stops on the one in front (it waited for the next redraw)
-    if (boosterStill()) { clearInterval(boosterState.turn); boosterState.turn = null; return; }
+    if (boosterStill()) { boosterTurnStop(); return; }
     boosterState.cycleAt = (boosterState.cycleAt + 1) % all.length;
     all.forEach((l, i) => l.classList.toggle('on', i === boosterState.cycleAt));
-  }, BOOSTER_TURN_MS);
+  });
 }
 
 // Every second: the time-left cells, and a redraw when something ran out.
@@ -187,8 +191,8 @@ function boosterTick() {
 function boosterSchedule() {
   const B = PantheonBoosters, now = Date.now();
   const running = boosterRows().length > 0;
-  if (running && !boosterState.tick) boosterState.tick = setInterval(boosterTick, 1000);
-  if (!running && boosterState.tick) { clearInterval(boosterState.tick); boosterState.tick = null; }
+  if (running && !boosterState.tick) boosterState.tick = PantheonActive.every(1000, boosterTick);
+  if (!running && boosterState.tick) { boosterState.tick.stop(); boosterState.tick = null; }
   clearTimeout(boosterState.wake);
   const nextBuild = boosterClaims().next;
   const at = [B.nextChange(boosterState.world, [], now, boosterAccount()), nextBuild].filter(Boolean).reduce((m, x) => (m && m < x ? m : x), 0);
@@ -204,7 +208,7 @@ function startBoosters() {
   boosterDraw();
   boosterLoad();
   // The world state is read anew by the helper every 20 minutes at most; ask every 5 so a new event shows soon.
-  setInterval(() => boosterLoadWorld().then(boosterDraw), 5 * 60000);
+  PantheonActive.every(5 * 60000, () => boosterLoadWorld().then(boosterDraw));
   // A click elsewhere, or Escape, closes a list that was opened by a click.
   document.addEventListener('click', e => { const spot = document.getElementById('boosterSpot'); if (boosterState.pinned && spot && !spot.contains(e.target) && document.contains(e.target)) { boosterState.pinned = false; boosterDraw(); } });
   document.addEventListener('keydown', e => {

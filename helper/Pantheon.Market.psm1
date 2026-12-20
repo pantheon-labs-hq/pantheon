@@ -15,6 +15,19 @@
 
 Set-StrictMode -Version 2.0
 
+# (normalise, 2026-12-19) The adapter's standard form. Each answer becomes, besides the shape Seshat reads today (price):
+#   form = { id (DE's game id, or ''), slug, variant { rank (0-based mod/arcane rank, or null), set, refinement },
+#            window ('7d' kept figures, '1d' WFCD's daily list), median<window>, low<window>, high<window>, volume<window>,
+#            days, ranks [ { rank, median<window>, low<window>, high<window>, volume<window> } ], source, readAt (unix ms) }
+# Prices are in platinum, as numbers. The id comes from one slug-to-id table made from the kept catalogue (DE's own
+# export, helper\Pantheon.Catalogue.psm1); an item it cannot place is kept aside with the reason (unmatched), never
+# guessed. Order types, platforms and player states, when an answer carries them, are the shared vocabulary's
+# marketOrder, marketPlatform and marketStatus codes.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Catalogue.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1')
+$script:MarketFormVersion = 2
+$script:MarketIds = @{ build = ''; table = $null }
+
 $script:MarketUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MarketMaxBytes = 1MB
 $script:MarketKeepMs = 21600000L
@@ -70,7 +83,8 @@ function Get-PantheonMarketProp {
 function ConvertTo-PantheonMarketPrice {
     # The last seven days of finished trades (the last two days when the longer list is empty), as plain numbers:
     # @{ median (weighted by how many traded); low; high; volume; days }. $null when nothing was traded or the shape is wrong.
-    param($Parsed)
+    # -Rank: the figures of that mod or arcane rank (0-based, as the site counts) instead of the unranked ones.
+    param($Parsed, [int]$Rank = 0)
     $closed = Get-PantheonMarketProp (Get-PantheonMarketProp $Parsed 'payload') 'statistics_closed'
     if ($null -eq $closed) { throw 'The answer is not in the expected shape' }
     $rows = @(Get-PantheonMarketProp $closed '90days')
@@ -79,8 +93,9 @@ function ConvertTo-PantheonMarketPrice {
     foreach ($r in $rows) {
         if ($null -eq $r) { continue }
         # A mod's or arcane's figures come once per rank: only the unranked ones count here.
-        $rank = Get-PantheonMarketProp $r 'mod_rank'
-        if ($null -ne $rank -and [double]$rank -ne 0) { continue }
+        $rowRank = Get-PantheonMarketProp $r 'mod_rank'
+        if ($null -ne $rowRank -and ($rowRank -isnot [ValueType] -or [double]$rowRank -ne $Rank)) { continue }
+        if ($null -eq $rowRank -and $Rank -ne 0) { continue }
         $m = Get-PantheonMarketProp $r 'median'; $v = Get-PantheonMarketProp $r 'volume'
         if ($m -isnot [ValueType] -or $v -isnot [ValueType]) { continue }
         if ([double]$m -le 0 -or [double]$m -gt 1000000 -or [double]$v -le 0 -or [double]$v -gt 10000000) { continue }
@@ -96,12 +111,96 @@ function ConvertTo-PantheonMarketPrice {
     return [ordered]@{ median = [Math]::Round($sum / $vol, 1); low = [Math]::Round($low, 1); high = [Math]::Round($high, 1); volume = [long]$vol; days = $last.Count }
 }
 
+function Get-PantheonMarketRanks {
+    # The mod or arcane ranks an answer gives figures for (0-based, lowest first); @(0) for an item with no ranks.
+    param($Parsed)
+    $closed = Get-PantheonMarketProp (Get-PantheonMarketProp $Parsed 'payload') 'statistics_closed'
+    $seen = @{}
+    foreach ($list in @((Get-PantheonMarketProp $closed '90days'), (Get-PantheonMarketProp $closed '48hours'))) {
+        foreach ($r in @($list)) { $k = Get-PantheonMarketProp $r 'mod_rank'; if ($k -is [ValueType] -and [double]$k -ge 0 -and [double]$k -le 30 -and [double]$k -eq [Math]::Floor([double]$k)) { $seen[[int]$k] = $true } }
+    }
+    if (-not $seen.Count) { return @(0) }
+    return @($seen.Keys | Sort-Object)
+}
+
+function Get-PantheonMarketIdTable {
+    # The one slug-to-id table, made from the kept catalogue of a game build (DE's export): slug -> @{ id; variant } for
+    # each name only one item has; a slug two items share is kept aside as @{ id = ''; reason }. Made once a build.
+    # Relics: the market lists a relic once; its id is the Intact one (refinement Bronze), the others are its variants.
+    param([string]$DataRoot, [string]$Build)
+    if ($script:MarketIds.table -and $script:MarketIds.build -ceq $Build) { return $script:MarketIds.table }
+    $kept = $(if ($Build) { Read-PantheonCatalogueCache -DataRoot $DataRoot -Build $Build } else { $null })
+    if (-not $kept) { return $null }
+    $byslug = @{}
+    foreach ($row in @($kept.catalogue.rows)) {
+        if (-not $row -or -not $row.name -or -not $row.id) { continue }
+        $slug = Get-PantheonMarketUrlName -Name ([string]$row.name)
+        if (-not $slug) { continue }
+        if (-not $byslug.ContainsKey($slug)) { $byslug[$slug] = New-Object System.Collections.ArrayList }
+        [void]$byslug[$slug].Add([string]$row.id)
+    }
+    $table = @{}
+    foreach ($slug in $byslug.Keys) {
+        $ids = @($byslug[$slug] | Select-Object -Unique)
+        if ($ids.Count -gt 1) {
+            $intact = @($ids | Where-Object { $_ -match '/Projections/.*Bronze$' })
+            if ($intact.Count -eq 1) { $table[$slug] = @{ id = $intact[0]; variant = @{ refinement = 'Bronze' } }; continue }
+            $table[$slug] = @{ id = ''; reason = ('more than one item is called this (' + $ids.Count + ')') }; continue
+        }
+        $table[$slug] = @{ id = $ids[0]; variant = @{} }
+    }
+    $script:MarketIds = @{ build = $Build; table = $table }
+    return $table
+}
+
+function Find-PantheonMarketId {
+    # A market slug to the game's id: @{ id; variant @{ set; refinement }; reason } (id '' and the reason when it cannot
+    # be placed). A set is a variant of the item it makes ("rhino_prime_set" is Rhino Prime's set); the site's own
+    # "blueprint" ending is tried both ways, as the price route does.
+    param($Table, [string]$Slug)
+    if ($null -eq $Table) { return @{ id = ''; variant = @{}; reason = 'the game data has not been read yet' } }
+    foreach ($s in @($Slug, $(if ($Slug -match '_blueprint$') { $Slug -replace '_blueprint$', '' } else { $Slug + '_blueprint' }))) {
+        if ($Table.ContainsKey($s)) { $t = $Table[$s]; if ($t.id) { return @{ id = $t.id; variant = $t.variant; reason = '' } } else { return @{ id = ''; variant = @{}; reason = $t.reason } } }
+    }
+    if ($Slug -match '^(.+)_set$' -and $Table.ContainsKey($Matches[1]) -and $Table[$Matches[1]].id) { return @{ id = $Table[$Matches[1]].id; variant = @{ set = $true }; reason = '' } }
+    return @{ id = ''; variant = @{}; reason = 'not in the game data' }
+}
+
+function ConvertTo-PantheonMarketForm {
+    # The standard form of one answer (see the top of this file). Parsed: the site's statistics answer, or $null with
+    # Daily (@{ median; volume } from WFCD's list). Rank: the rank the figures at the top level are for.
+    param($Parsed, $Daily, [string]$Slug, $Place, [long]$ReadAt, [int]$Rank = 0)
+    $w = $(if ($Daily) { '1d' } else { '7d' })
+    $form = [ordered]@{ id = [string]$Place.id; slug = $Slug; variant = [ordered]@{ rank = $null; set = [bool]($Place.variant -and $Place.variant['set']); refinement = $(if ($Place.variant -and $Place.variant['refinement']) { [string]$Place.variant['refinement'] } else { '' }) }
+        window = $w; days = 0; ranks = @(); source = $(if ($Daily) { 'warframe.market, daily list by WFCD' } else { 'warframe.market' }); readAt = $ReadAt; unmatched = [string]$Place.reason }
+    $put = {
+        param($to, $p)
+        $to["median$w"] = $(if ($p) { [double]$p.median } else { $null }); $to["low$w"] = $(if ($p) { [double]$p.low } else { $null })
+        $to["high$w"] = $(if ($p) { [double]$p.high } else { $null }); $to["volume$w"] = $(if ($p) { [long]$p.volume } else { 0 })
+    }
+    if ($Daily) {
+        & $put $form @{ median = $Daily.median; low = $Daily.median; high = $Daily.median; volume = $Daily.volume }; $form.days = 1
+        return $form
+    }
+    $ranks = @(Get-PantheonMarketRanks -Parsed $Parsed)
+    if ($ranks.Count -gt 1 -or $ranks[0] -ne 0) { $form.variant.rank = $Rank }
+    $top = $null
+    foreach ($k in $ranks) {
+        $p = $null; try { $p = ConvertTo-PantheonMarketPrice -Parsed $Parsed -Rank $k } catch { $p = $null }
+        $one = [ordered]@{ rank = $k }; & $put $one $p
+        if ($ranks.Count -gt 1 -or $k -ne 0) { $form.ranks += $one }
+        if ($k -eq $Rank) { $top = $p }
+    }
+    & $put $form $top; $form.days = $(if ($top) { [int]$top.days } else { 0 })
+    return $form
+}
+
 function Get-PantheonMarketAnswer {
     # One request for one item. Returns @{ state = 'ok' | 'none' | 'failed'; price; problem }.
     param($Settings, [string]$Base, [string]$Url, [long]$NowMs)
     $isWeb = ($Base -match '^https?://')
     $source = $(if ($isWeb) { $Base.TrimEnd('/') + '/' + $Url + '/statistics' } else { Join-Path $Base ($Url + '.json') })
-    $problem = ''; $bytes = 0L; $price = $null; $none = $false
+    $problem = ''; $bytes = 0L; $price = $null; $none = $false; $parsed = $null
     try {
         if ($isWeb) {
             $since = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $script:MarketLastAt
@@ -123,13 +222,14 @@ function Get-PantheonMarketAnswer {
         if (-not $none) {
             $bytes = $raw.Length
             if ($bytes -gt $script:MarketMaxBytes) { throw 'The answer is too large' }
-            $price = ConvertTo-PantheonMarketPrice -Parsed ($script:MarketUtf8.GetString($raw) | ConvertFrom-Json)
+            $parsed = $script:MarketUtf8.GetString($raw) | ConvertFrom-Json
+            $price = ConvertTo-PantheonMarketPrice -Parsed $parsed
         }
     } catch { $problem = $_.Exception.Message }
     Write-PantheonMarketLog -Settings $Settings -Url $(if ($isWeb) { $source } else { 'file' }) -Ok (-not $problem) -Bytes $bytes -Problem $(if ($none) { 'no such item' } else { $problem })
-    if ($problem) { return @{ state = 'failed'; price = $null; problem = $problem } }
-    if ($none) { return @{ state = 'none'; price = $null; problem = '' } }
-    return @{ state = 'ok'; price = $price; problem = '' }
+    if ($problem) { return @{ state = 'failed'; price = $null; problem = $problem; parsed = $null } }
+    if ($none) { return @{ state = 'none'; price = $null; problem = ''; parsed = $null } }
+    return @{ state = 'ok'; price = $price; problem = ''; parsed = $parsed }
 }
 
 # s58 (planning note 38): the daily list of Prime prices. WFCD (the community group behind warframestat.us and
@@ -248,21 +348,33 @@ function Get-PantheonMarketPrice {
     # What the page gets for one item name:
     #   @{ ok; setting; name; price (@{ median; low; high; volume; days } or $null = nobody traded it or no such item);
     #      known (the site has the item); fetchedAt; problem; credit; kept (perf pass 3: the price is one kept from before,
-    #      given because the source could not be asked now; problem says why) }
-    param($Settings, [string]$Name, [long]$NowMs, [string]$Setting)
-    $out = [ordered]@{ ok = $true; setting = 'on'; name = ([string]$Name).Trim(); price = $null; known = $false; fetchedAt = 0L; problem = ''; credit = 'warframe.market'; kept = $false }
+    #      given because the source could not be asked now; problem says why);
+    #      (normalise) id and unmatched (the game's id, or '' with the reason), form (the standard form, top of file) }
+    # Build: the game build whose kept catalogue places the item (the helper's current one).
+    param($Settings, [string]$Name, [long]$NowMs, [string]$Setting, [string]$Build = '')
+    $out = [ordered]@{ ok = $true; setting = 'on'; name = ([string]$Name).Trim(); price = $null; known = $false; fetchedAt = 0L; problem = ''; credit = 'warframe.market'; kept = $false; id = ''; unmatched = ''; form = $null }
     if ($Setting -ne 'on') { $out.setting = 'off'; return $out }
     $url = Get-PantheonMarketUrlName -Name $Name
     if (-not $url) { $out.ok = $false; $out.problem = 'Send the plain name of one item'; return $out }
     $root = Join-Path $Settings.DataRoot 'market'
     $path = Join-Path $root ($url + '.json')
+    # Where the item is in the game data: one table a build, from DE's export; never a guess.
+    $place = Find-PantheonMarketId -Table (Get-PantheonMarketIdTable -DataRoot $Settings.DataRoot -Build $Build) -Slug $url
+    $out.id = [string]$place.id; $out.unmatched = [string]$place.reason
+    # The kept answer (a file of any earlier shape is read too); a spoiled file is read from its .prev.
     $kept = $null
-    if (Test-Path -LiteralPath $path) { try { $kept = [System.IO.File]::ReadAllText($path, $script:MarketUtf8) | ConvertFrom-Json } catch { $kept = $null } }
+    foreach ($kp in @($path, ($path + '.prev'))) {
+        if ($kept -or -not (Test-Path -LiteralPath $kp)) { continue }
+        try { $kept = [System.IO.File]::ReadAllText($kp, $script:MarketUtf8) | ConvertFrom-Json } catch { $kept = $null }
+        if ($kept -and -not $kept.PSObject.Properties['fetchedAt']) { $kept = $null }
+    }
     $fill = {
         param($k)
         $out.fetchedAt = [long]$k.fetchedAt; $out.known = [bool]$k.known
         $p = Get-PantheonMarketProp $k 'price'
         if ($p) { $out.price = [ordered]@{ median = [double]$p.median; low = [double]$p.low; high = [double]$p.high; volume = [long]$p.volume; days = [int]$p.days } }
+        $f = Get-PantheonMarketProp $k 'form'
+        if ($f) { $out.form = $f; $out.form.id = $out.id; $out.form.unmatched = $out.unmatched }
     }
     if ($kept) {
         $age = $NowMs - [long]$kept.fetchedAt
@@ -273,6 +385,7 @@ function Get-PantheonMarketPrice {
     if ($daily) {
         $out.known = $true; $out.fetchedAt = [long]$script:PrimeList.fetchedAt; $out.credit = 'warframe.market, daily list by WFCD'
         $out.price = [ordered]@{ median = [double]$daily.median; low = [double]$daily.median; high = [double]$daily.median; volume = [long]$daily.volume; days = 1; from = 'daily' }
+        $out.form = ConvertTo-PantheonMarketForm -Daily @{ median = [double]$daily.median; volume = [long]$daily.volume } -Slug $url -Place $place -ReadAt $out.fetchedAt
         if ($script:PrimeListProblem) { $out.problem = $script:PrimeListProblem; $out.kept = $true }
         return $out
     }
@@ -293,13 +406,15 @@ function Get-PantheonMarketPrice {
         $out.problem = [string]$got.problem; return $out
     }
     $script:MarketFailedAt = 0L
-    $made = [ordered]@{ fetchedAt = $NowMs; known = ($got.state -eq 'ok'); price = $got.price }
+    $form = $(if ($got.state -eq 'ok') { ConvertTo-PantheonMarketForm -Parsed $got.parsed -Slug $url -Place $place -ReadAt $NowMs } else { $null })
+    $made = [ordered]@{ version = $script:MarketFormVersion; fetchedAt = $NowMs; known = ($got.state -eq 'ok'); price = $got.price; form = $form }
     if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
-    [System.IO.File]::WriteAllText($path + '.part', ($made | ConvertTo-Json -Depth 4 -Compress), $script:MarketUtf8)
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath ($path + '.part') -Destination $path
+    # Atomically, the copy it replaces kept as .prev (normalise).
+    [System.IO.File]::WriteAllText($path + '.part', ($made | ConvertTo-Json -Depth 6 -Compress), $script:MarketUtf8)
+    if (Test-Path -LiteralPath $path) { if (Test-Path -LiteralPath ($path + '.prev')) { Remove-Item -LiteralPath ($path + '.prev') -Force }; [System.IO.File]::Replace($path + '.part', $path, $path + '.prev') }
+    else { Move-Item -LiteralPath ($path + '.part') -Destination $path }
     & $fill ([System.IO.File]::ReadAllText($path, $script:MarketUtf8) | ConvertFrom-Json)
     return $out
 }
 
-Export-ModuleMember -Function Get-PantheonMarketPrice, Get-PantheonMarketUrlName, ConvertTo-PantheonMarketPrice, ConvertTo-PantheonPrimeList, Find-PantheonPrimePrice, Get-PantheonPrimeList
+Export-ModuleMember -Function Get-PantheonMarketPrice, Get-PantheonMarketUrlName, ConvertTo-PantheonMarketPrice, ConvertTo-PantheonMarketForm, Get-PantheonMarketIdTable, Find-PantheonMarketId, Get-PantheonMarketRanks, ConvertTo-PantheonPrimeList, Find-PantheonPrimePrice, Get-PantheonPrimeList

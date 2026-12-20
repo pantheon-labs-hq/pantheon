@@ -276,7 +276,9 @@
       for (const x of Array.isArray(inv && inv[LISTS[c]]) ? inv[LISTS[c]] : []) {
         const t = x && x.ItemType;
         if (typeof t !== 'string') continue;
-        const rank = Math.min(40, Math.floor(Math.sqrt((Number(x.XP) || 0) / (c === '3' ? 1000 : 500))));
+        // (the one XP-to-rank rule, PantheonProgress.rankOf; its own formula when progress.js is not loaded)
+        const per = c === '3' ? 1000 : 500, P = global.PantheonProgress;
+        const rank = P && P.rankOf ? P.rankOf(Number(x.XP) || 0, per, 40) : Math.min(40, Math.floor(Math.sqrt((Number(x.XP) || 0) / per)));
         const f = { rank, forma: Math.max(0, Number(x.Polarized) || 0), adapter: (Number(x.Features) & INCARNON) !== 0 };
         const had = out.get(t);
         out.set(t, had ? { rank: Math.max(had.rank, f.rank), forma: Math.max(had.forma, f.forma), adapter: had.adapter || f.adapter } : f);

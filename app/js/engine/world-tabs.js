@@ -75,15 +75,18 @@
     return s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
   }
   // A mission type's name as the game shows it (PantheonKairos.missionType: "MT_INTEL" is Spy), else the code in words.
-  function missionType(code) { const K = typeof window !== 'undefined' ? window.PantheonKairos : null; return K && K.missionType ? K.missionType(code) : plain(code, /^MT_/); }
+  // (normalise, 2026-12-19) Mission types and factions are named by the shared vocabulary (PantheonVocab), which
+  // PantheonKairos reads too; a code it lacks reads as the code in words.
+  const vocabName = (kind, code) => { const V = typeof window !== 'undefined' ? window.PantheonVocab : null, e = V && V.entry(kind, code); return e && e.code === code ? e.name : null; };
+  function missionType(code) { const n = vocabName('missionType', String(code || '')); return n != null ? n : plain(code, /^MT_/); }
   // A mission type given as the code's word ("Territory", "Intel"): the game's name for it, else the word.
   // A faction, a Sortie condition and a boss as the game names them (PantheonKairos), else the code in words.
   const K_ = () => (typeof window !== 'undefined' ? window.PantheonKairos : null);
-  function factionName(code) { const K = K_(); return K && K.factionName ? K.factionName(code) : plain(code, /^FC_/); }
+  function factionName(code) { const n = vocabName('faction', String(code || '')); return n != null ? n : plain(code, /^FC_/); }
   function conditionName(code) { const K = K_(); return K && K.sortieCondition ? K.sortieCondition(code) : plain(code, /^SORTIE_MODIFIER_/); }
   function eventName(code) { const K = K_(); return K && K.eventName ? K.eventName(code) : plain(String(code || '').split('/').pop()); }
   function bossOf(code) { const K = K_(); return K && K.bossName ? K.bossName(code) : plain(code, /^SORTIE_BOSS_/); }
-  function missionWord(word) { const K = typeof window !== 'undefined' ? window.PantheonKairos : null, key = 'MT_' + String(word || '').trim().toUpperCase().replace(/\s+/g, '_'); return K && K.MISSION_TYPES && K.MISSION_TYPES[key] ? K.MISSION_TYPES[key] : word; }
+  function missionWord(word) { const key = 'MT_' + String(word || '').trim().toUpperCase().replace(/\s+/g, '_'); return vocabName('missionType', key) || word; }
   function running(from, to, now) { return !(Number(from) > now) && !(Number(to) > 0 && Number(to) <= now); }
   function clamp01(x) { return x > 1 ? 1 : x < 0 ? 0 : x; }
   function pct(share) { return (Math.round(share * 1000) / 10) + '%'; }
@@ -109,7 +112,7 @@
     const node = code => (o.nodeName && o.nodeName(code)) || plain(code);
     const faction = code => (o.nodeFaction && o.nodeFaction(code)) || '';
     const item = id => (o.itemName && o.itemName(id)) || plain(String(id || '').split('/').pop());
-    const rewards = list => (list || []).map(r => (r.count > 1 ? Number(r.count).toLocaleString('en-US') + ' ' : '') + item(r.item)).join(', ');
+    const rewards = list => (list || []).map(r => (r.count > 1 ? Number(r.count).toLocaleString(PantheonFormat.locale()) + ' ' : '') + item(r.item)).join(', ');
     const tasks = (o.game && o.game.tasks) || {};
     const out = {}, notes = {}, ends = {};
     // The mission history (o.missions: the EE.log ledger's records) says what was done since the account was last

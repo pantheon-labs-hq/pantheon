@@ -95,7 +95,7 @@ function adversariesSection() {
     detail.append(el('div', { class: 'adv-detail-top' }, advEmblem(a), el('div', {}, el('div', { class: 'adv-detail-kind' }, (ADV_KIND_NAME[a.kind] || '').toUpperCase()),
       el('div', { class: 'adv-detail-name' }, (a.progenitor || 'Unknown Warframe').toUpperCase()), a.rank != null ? el('div', { class: 'adv-rank' }, 'RANK ' + a.rank) : null)),
       row('Status', a.status), row('Made by', a.progenitor ? a.progenitor + (a.kind === 'coda' ? '' : ' (its progenitor)') : null), row('Element', a.element),
-      row('Born on', where(a)), row('Met', a.at ? (typeof formatLocal === 'function' ? formatLocal(a.at) : new Date(a.at).toLocaleString()) : null),
+      row('Born on', where(a)), row('Met', a.at ? (typeof formatLocal === 'function' ? formatLocal(a.at) : new Date(a.at).toLocaleString(PantheonFormat.locale())) : null),
       row('Weakened before the end', a.weakened ? 'Yes' : 'No'), row('Earlier owners', a.previousOwners ? String(a.previousOwners) : null),
       el('p', { class: 'adv-note' }, 'Its name, weapon and bonus are in the game\'s Codex: the game makes them from its own tables, which Pantheon cannot read.'));
   }

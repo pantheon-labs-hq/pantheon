@@ -1,20 +1,20 @@
 # Pantheon
 
-Version: 0.1.88 (in development)
+Version: 0.1.89 (in development)
 
 A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress and your missions, and keeps your daily and weekly to-dos in one place. While you play, Heimdall follows the mission live and can put small alerts and gauges over the game.
 
 It never clicks, types or reads the game's memory. Every number traces back to a source.
 
 ## Download
-**[Download the latest Pantheon](https://github.com/scholar-andrew/pantheon/releases/latest)**
+**[Download the latest Pantheon](https://github.com/pantheon-labs-hq/pantheon/releases/latest)**
 
 1. On that page, under **Assets**, download **Pantheon-<version>.zip**.
 2. Right-click the zip, choose **Properties**, tick **Unblock** if it is there, then **OK**.
 3. Right-click the zip, **Extract All…**, and pick a folder you will keep, for example `Documents\Pantheon`.
 4. In that folder, double-click **Start-Pantheon.cmd**. If Windows SmartScreen asks, choose **More info**, then **Run anyway**.
 
-Pantheon needs Windows 10 or 11. It needs no installer and no administrator rights. Every version, with a checksum file to check the zip against, is on the [Releases page](https://github.com/scholar-andrew/pantheon/releases). `INSTALL.md` has the full steps, and how to update or remove it.
+Pantheon needs Windows 10 or 11. It needs no installer and no administrator rights. Every version, with a checksum file to check the zip against, is on the [Releases page](https://github.com/pantheon-labs-hq/pantheon/releases). `INSTALL.md` has the full steps, and how to update or remove it.
 
 ## What it does
 Pantheon is a set of pages, each with one job and named after a mythic figure.

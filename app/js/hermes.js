@@ -11,17 +11,39 @@ async function loadHermes() {
   try { const a = await fetch('/data/wiki/sources.json'); if (a.ok) hermesWiki = await a.json(); } catch (e) { hermesWiki = false; }
   try { hermesStatus = await api('/api/status'); } catch (e) { hermesStatus = false; }
   try { hermesKinds = await api('/api/eelog/kinds'); } catch (e) { hermesKinds = false; }
+  hermesKindsRetry.tries = 0;
+  if (hermesKinds && hermesKinds.counting) hermesKindsAgain();
+}
+// (0.1.89, line kinds off the reading's path) The helper counts the log's kinds of line at a quiet moment, or when this
+// page asks; it answers at once ("counting": the last table counted, or none yet, 202) and the page asks again every
+// 2 s while it counts, at most 10 times, and only while Hermes is shown.
+const hermesKindsRetry = { waitMs: 2000, max: 10, tries: 0, timer: null };
+function hermesShown() { return typeof current !== 'undefined' && current === 'hermes'; }
+function hermesKindsAgain() {
+  if (hermesKindsRetry.timer || hermesKindsRetry.tries >= hermesKindsRetry.max) return;
+  hermesKindsRetry.tries++;
+  hermesKindsRetry.timer = setTimeout(async () => {
+    hermesKindsRetry.timer = null;
+    if (!hermesShown()) return;
+    try { hermesKinds = await api('/api/eelog/kinds'); } catch (e) { hermesKinds = false; }
+    hermesRedraw();
+    if (hermesKinds && hermesKinds.counting) hermesKindsAgain();
+  }, hermesKindsRetry.waitMs);
 }
 // (2026-12-18, update readiness 2) The kinds of line the game's log writes: those new on the newest game version and
-// those no reader of Pantheon's looks for (app/js/engine/linekinds.js). Counted each time Pantheon reads EE.log.
+// those no reader of Pantheon's looks for (app/js/engine/linekinds.js). Counted after Pantheon reads EE.log, at a quiet
+// moment or when this page asks.
 function hermesKindsBox() {
   const k = hermesKinds;
   const body = [];
+  const counted = !!(k && k.doc && k.doc.kinds && Object.keys(k.doc.kinds).length);
   if (!k) body.push(el('p', { class: 'dim' }, k === false ? 'Could not ask the helper.' : 'Looking…'));
+  else if (k.counting && !counted) body.push(el('p', { class: 'dim', 'data-kinds-counting': '' }, 'Counting the kinds of line in the game\u2019s log…'));
   else if (k.setting !== 'on' && !(k.doc && k.doc.kinds && Object.keys(k.doc.kinds).length)) body.push(el('p', { class: 'dim' }, 'Reading the game\'s log is off (Muninn). When it is on, the kinds of line it holds are counted here.'));
   else if (typeof PantheonLineKinds !== 'undefined') {
     const s = PantheonLineKinds.summary(k.doc, { limit: 30 });
-    const row = x => el('li', { 'data-kind': x.key }, el('b', {}, x.key), ' ', el('span', { class: 'dim' }, '× ' + x.count.toLocaleString('en-US') + (x.known ? ', read by Pantheon' : ', not read')),
+    if (k.counting) body.push(el('p', { class: 'dim', 'data-kinds-counting': '' }, 'Counting the newest lines…'));
+    const row = x => el('li', { 'data-kind': x.key }, el('b', {}, x.key), ' ', el('span', { class: 'dim' }, '× ' + x.count.toLocaleString(PantheonFormat.locale()) + (x.known ? ', read by Pantheon' : ', not read')),
       x.sample && x.sample !== x.key ? el('div', { class: 'dim' }, el('code', {}, x.sample)) : null);
     body.push(el('p', { 'data-kinds-line': String(s.freshCount) }, s.line));
     if (s.fresh.length) body.push(el('h4', {}, 'New on game version ' + s.build), el('ul', {}, ...s.fresh.map(row)));
@@ -37,7 +59,7 @@ function hermesRedraw() { if (typeof current !== 'undefined' && current === 'her
 function hermesAge(ms) {
   if (!ms) return 'not known';
   const days = Math.floor((Date.now() - Number(ms)) / 86400000);
-  return formatLocal(Number(ms)) + (days >= 1 ? ' (' + days + ' day' + (days === 1 ? '' : 's') + ' ago)' : ' (today)');
+  return formatLocal(Number(ms)) + (days >= 1 ? ' (' + days + ' day' + PantheonFormat.s(days) + ' ago)' : ' (today)');
 }
 // What each shipped wiki table is for.
 const HERMES_TABLES = {
@@ -112,7 +134,7 @@ function renderHermes() {
     t.append(el('section', { class: 'figure cov-card hm-src hm-' + k },
       el('div', { class: 'figure-name' }, name),
       el('div', { class: 'world-chips' }, el('span', { class: 'th-pill ' + (k === 'good' ? 'th-fine' : k === 'bad' ? 'th-bad' : 'nr-out') }, String(state)),
-        days != null ? el('span', { class: 'world-task hm-age ' + (days < 30 ? 'hm-new' : days < 90 ? 'hm-mid' : 'hm-old') }, days < 1 ? 'today' : days + (days === 1 ? ' day old' : ' days old')) : null),
+        days != null ? el('span', { class: 'world-task hm-age ' + (days < 30 ? 'hm-new' : days < 90 ? 'hm-mid' : 'hm-old') }, days < 1 ? 'today' : days + PantheonFormat.word(days, ' day old', ' days old')) : null),
       el('div', { class: 'figure-note' }, gives),
       el('div', { class: 'figure-note dim' }, fresh)));
   };
@@ -176,7 +198,7 @@ function renderHermes() {
   }
   for (const [key, g] of byTable) {
     const about = HERMES_TABLES[key] || [key, ''];
-    row(t2, about[0], about[1], g.entries.toLocaleString('en-US') + ' entries' + (g.parts > 1 ? ' from ' + g.parts + ' wiki pages' : ''), hermesAge(g.readAt), g.readAt);
+    row(t2, about[0], about[1], g.entries.toLocaleString(PantheonFormat.locale()) + ' entries' + (g.parts > 1 ? ' from ' + g.parts + ' wiki pages' : ''), hermesAge(g.readAt), g.readAt);
   }
   parts.push(el('section', { class: 'section' }, el('h2', {}, 'Tables from the WARFRAME Wiki'), byTable.size ? t2 : el('p', { class: 'dim' }, 'The list of wiki tables could not be read.'),
     el('p', { class: 'dim' }, 'Facts the game\'s export does not carry. Pantheon ships with a copy of each and never contacts the wiki while it runs, so each is as old as its date. A developer refreshes them. Content: WARFRAME Wiki, CC BY-NC-SA 3.0.')));

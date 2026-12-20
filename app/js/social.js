@@ -169,7 +169,7 @@ async function socialRestore(opened, o) {
 // ---- devices ----
 // Remove a device (not this one): the recovery key from an opened kit signs a new list (seq + 1).
 async function socialRemoveDevice(k, opened) {
-  if (socialCooling()) throw new Error('Not until ' + new Date(socialCoolEnds()).toLocaleString() + ' (72 hours after a restore).');
+  if (socialCooling()) throw new Error('Not until ' + new Date(socialCoolEnds()).toLocaleString(PantheonFormat.locale()) + ' (72 hours after a restore).');
   if (k === social.vault.dev.pub) throw new Error('This PC cannot remove itself.');
   if (opened.body.idPub !== social.vault.dl.id) throw new Error('That kit is for another identity.');
   const dl = social.vault.dl;
@@ -450,8 +450,8 @@ async function socialOpenOnce(c, status) {
 // until the player presses Add.
 let socialIncomingTimer = null;
 function socialWatchIncoming(on) {
-  if (on && !socialIncomingTimer) socialIncomingTimer = setInterval(socialCheckIncoming, 3000);
-  if (!on && socialIncomingTimer) { clearInterval(socialIncomingTimer); socialIncomingTimer = null; }
+  if (on && !socialIncomingTimer) socialIncomingTimer = PantheonActive.every(3000, socialCheckIncoming);   // (0.1.89) asleep while not in use
+  if (!on && socialIncomingTimer) { socialIncomingTimer.stop(); socialIncomingTimer = null; }
 }
 async function socialCheckIncoming() {
   if (document.visibilityState !== 'visible') return;

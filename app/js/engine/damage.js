@@ -10,20 +10,23 @@
 'use strict';
 
 (function (global) {
+  // (normalise, 2026-12-19) The lists are data in the shared vocabulary (app/data/vocab.json, "damage"), which the
+  // helper reads too; this file is still the one place the page takes them from.
+  const DD = (global.PantheonVocab || (typeof require === 'function' ? require('./vocab.js') : {})).DATA.damage;
   // DE's damagePerShot order (slots 0-8 and 12 checked against single-element weapons; the rest DE's usual order).
-  const SLOTS = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Radiation', 'Gas',
-    'Magnetic', 'Viral', 'Corrosive', 'Void', 'Tau', 'Cinematic', 'ShieldDrain', 'HealthDrain', 'EnergyDrain', 'True'];
-  const PHYSICAL = ['Impact', 'Puncture', 'Slash'];
-  const PRIMARY = ['Heat', 'Cold', 'Electricity', 'Toxin'];
-  const COMBINED = ['Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral'];
+  const SLOTS = DD.slots.slice();
+  const PHYSICAL = DD.physical.slice();
+  const PRIMARY = DD.primary.slice();
+  const COMBINED = DD.combined.slice();
   // Two primary elements in slot order make one combined element (keys: the two names in alphabetical order).
-  const COMBINE = { 'Cold+Heat': 'Blast', 'Electricity+Heat': 'Radiation', 'Heat+Toxin': 'Gas', 'Cold+Electricity': 'Magnetic', 'Cold+Toxin': 'Viral', 'Electricity+Toxin': 'Corrosive' };
-  const COMBINED_FROM = { Blast: ['Cold', 'Heat'], Radiation: ['Electricity', 'Heat'], Gas: ['Heat', 'Toxin'], Magnetic: ['Cold', 'Electricity'], Viral: ['Cold', 'Toxin'], Corrosive: ['Electricity', 'Toxin'] };
+  const COMBINE = Object.assign({}, DD.combine);
+  const COMBINED_FROM = {};
+  for (const [pair, c] of Object.entries(COMBINE)) COMBINED_FROM[c] = pair.split('+');
 
   // A Tau mod with a physical (IPS) mod on the same weapon (Update 45's notes: Bind = Tau + Impact, Marrow = Tau +
   // Puncture, Rend = Tau + Slash).
-  const TAU_COMBINE = { Impact: 'Bind', Puncture: 'Marrow', Slash: 'Rend' };
-  const TAU_COMBINED = ['Bind', 'Marrow', 'Rend'];
+  const TAU_COMBINE = Object.assign({}, DD.tauCombine);
+  const TAU_COMBINED = Object.values(TAU_COMBINE);
   // The rules of the combination, in one place:
   //   needsMods          from the notes: "You will need to equip both an IPS Mod and a Tau Damage Mod together"; a
   //                      weapon's own physical damage does not set it off
@@ -57,6 +60,14 @@
   const NAMED = PHYSICAL.concat(PRIMARY, COMBINED, ['Void', 'Tau'], TAU_COMBINED);
   // The types a status can come from (the 13 a random status picks among, then Void and Tau and Tau's combinations).
   const STATUS = PHYSICAL.concat(PRIMARY, ['Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void', 'Tau'], TAU_COMBINED);
+  // (normalise, 2026-12-19) The other lists the engine and pages used to keep themselves, built here:
+  //   ELEMENTAL  the four primary elements and the six combined ones (what "elemental" resistances and mods mean)
+  //   BASIC      the 13 a random status picks among (physical, primary, combined)
+  //   ICONED     the types with an icon (app/img/core/damage-<type>.png), in the order lists show them
+  const ELEMENTAL = PRIMARY.concat(COMBINED);
+  const BASIC = PHYSICAL.concat(ELEMENTAL);
+  const ICONED = BASIC.concat(['Void', 'Tau', 'True']);
+  const iconFile = type => (ICONED.includes(type) ? 'damage-' + type.toLowerCase() + '.png' : null);
   const UNKNOWN_RE = /^Unknown damage \d+$/;
 
   // The type a slot of DE's damagePerShot holds. A slot past the named ones keeps its place in the name (counted from 1).
@@ -82,7 +93,7 @@
   }
 
   const api = { SLOTS, PHYSICAL, PRIMARY, COMBINED, COMBINE, COMBINED_FROM, TAU_COMBINE, TAU_COMBINED, TAU_RULE, STATUS_WORDS, NAMED, STATUS,
-    slotType, isUnknown, isKnown, unknownSlots, tauCombination };
+    ELEMENTAL, BASIC, ICONED, iconFile, slotType, isUnknown, isKnown, unknownSlots, tauCombination };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonDamage = api;
 })(typeof window !== 'undefined' ? window : globalThis);

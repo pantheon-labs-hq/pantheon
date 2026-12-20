@@ -11,7 +11,7 @@
     'Mod', 'Arcane', 'Resource', 'Component', 'Gear', 'Relic', 'Helminth ability', 'Railjack weapon', 'Blueprint'];
   // Damage types as Pantheon writes them. The last three are ordinary words too often ("Void fissure", "True"), so
   // they count only when the word damage, status or proc follows.
-  const DAMAGE = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral'];
+  const DAMAGE = global.PantheonDamage.BASIC;   // (normalise, 2026-12-19) engine/damage.js is the one list
   // (s57, ready for the Tau update of 2026-12-09) Bind, Marrow and Rend, the Tau combinations (engine/damage.js), are
   // ordinary words as well, so they too need the word after them. No picture of theirs ships yet.
   const DAMAGE_WITH_WORD = ['Void', 'Tau', 'True', 'Bind', 'Marrow', 'Rend'];

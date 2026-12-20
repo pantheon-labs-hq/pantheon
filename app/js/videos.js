@@ -24,7 +24,7 @@
 // Pure rules: engine/videos.js. Uses the page's shared helpers from main.js (el, api, postJson, show, current).
 'use strict';
 
-const vids = { data: null, loading: null, posting: null, forms: {}, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
+const vids = { data: null, failedAt: 0, loading: null, posting: null, forms: {}, problem: '', message: '', busy: false, playing: null, creator: '', poll: 0,
   page: { all: 1, creator: 1 }, creatorView: 'newest', tabs: null,   // (2026-12-18) the pages shown; the creator's page: newest first or by type
   creatorTab: 'videos', creatorSort: 'latest',   // (2026-12-18) the creator page's tab (videos, shorts, live, type) and order
   filter: { tag: '', creator: '', days: 0, q: '', unwatched: false, chip: '' },
@@ -48,8 +48,8 @@ function videosCreatorsLoad() {
 function videosStore() { const d = vids.data || {}; return { channels: d.channels || [], videos: d.mine || {} }; }
 
 async function videosLoad() {
-  try { vids.data = await api('/api/videos'); vids.problem = ''; }
-  catch (e) { vids.problem = 'Could not read your video list from the helper.'; if (!vids.data) vids.data = false; }
+  try { vids.data = await api('/api/videos'); vids.problem = ''; vids.failedAt = 0; }
+  catch (e) { vids.problem = 'Could not read your video list from the helper.'; vids.failedAt = Date.now(); if (!vids.data) vids.data = false; }
   // While a check runs, look again every 3 s until it is done; while one is due within minutes (the helper starts it
   // within five), every 15 s. (2026-12-18: the owner's first read finished with the page still empty.)
   clearTimeout(vids.poll);
@@ -78,7 +78,7 @@ function videosProgressText(d) {
   if (!j || !j.running) return '';
   const n = Number(j.total) || 0;
   if (!n) return 'Checking the channels you follow\u2026';
-  return 'Reading ' + n + (n === 1 ? ' channel' : ' channels') + '\u2026 (' + Math.min(Number(j.done) || 0, n) + ' of ' + n + ')';
+  return 'Reading ' + n + PantheonFormat.word(n, ' channel', ' channels') + '\u2026 (' + Math.min(Number(j.done) || 0, n) + ' of ' + n + ')';
 }
 
 // Draws the page's lists again in place; the player is never touched, so a playing video keeps playing.
@@ -154,7 +154,11 @@ function videosDetails(form, attrs, ...children) {
 }
 
 // (BH3-009) Read the list again on every visit (the last one stays shown meanwhile), one read at a time.
-function videosRefresh() {
+// (2026-12-19, robustness walk) After a failed read a visit asks again only 15 s later (VIDEOS_RETRY_MS), so a helper
+// that cannot answer is not asked at every drawing; "Try again" (force) asks at once.
+const VIDEOS_RETRY_MS = 15000;
+function videosRefresh(force) {
+  if (!force && vids.failedAt && Date.now() - vids.failedAt < VIDEOS_RETRY_MS) return Promise.resolve();
   if (!vids.loading) vids.loading = videosLoad().then(videosRedraw).finally(() => { vids.loading = null; });
   return vids.loading;
 }
@@ -179,7 +183,7 @@ function videosStatusParts() {
     el('p', {}, el('strong', {}, 'Your saved video list could not be read.'), ' Pantheon kept it as ' + vids.data.damaged + ' in its settings folder and saves nothing over it, so your follows, tags and creators are not lost. Until you choose, the list below is the one Pantheon starts with.'),
     el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosPost('/api/videos/reset-list', {}, 'A fresh list is started. The damaged one is kept as ' + vids.data.damaged + '.') }, 'Start a fresh list')));
   // (2026-12-18) Why a saved key can still leave the page empty, each said plainly with the way on.
-  const d = vids.data, time = ms => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const d = vids.data, time = ms => new Date(ms).toLocaleString(PantheonFormat.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   if (d && d.keyUnreadable) parts.push(el('div', { class: 'card section vid-state vid-state-bad', role: 'alert' },
     el('p', {}, el('strong', {}, 'Your YouTube key could not be read.'), ' A key was saved, but what is kept is not a key Pantheon can use, so no channel is read. Paste the key again under "Your YouTube key" (Follow and add).'),
     el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => vids.tabs && vids.tabs.showTab('follow') }, 'Give your YouTube key')));
@@ -190,7 +194,7 @@ function videosStatusParts() {
     el('p', {}, el('strong', {}, 'The last check of the channels stopped with an error' + (d.job.problem ? ': ' + d.job.problem : '') + '.'), ' Pantheon tries again at the next check.'),
     el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => videosPost('/api/videos/check', {}, videosCheckDone) }, 'Check now')));
   if (vids.problem) parts.push(el('p', {}, el('strong', {}, vids.problem), ' ',
-    el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosRefresh() }, 'Try again')));
+    el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', onclick: () => videosRefresh(true) }, 'Try again')));
   if (vids.message) parts.push(el('p', { role: 'status' }, vids.message));
   return parts;
 }
@@ -484,7 +488,7 @@ function videosChecksLine(onFollowTab) {
   const d = vids.data, parts = [];
   if (d.checks === 'off') parts.push('Hourly checks are off (Follow and add), so the lists are as last read.');
   else if (d.job && d.job.running) parts.push('Checking the channels now…');
-  else if (d.nextAt) parts.push('Next check of the channels: ' + (PantheonVideos.nextCheckSoon(d.nextAt, d.now) || new Date(d.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '.');
+  else if (d.nextAt) parts.push('Next check of the channels: ' + (PantheonVideos.nextCheckSoon(d.nextAt, d.now) || new Date(d.nextAt).toLocaleTimeString(PantheonFormat.locale(), { hour: '2-digit', minute: '2-digit' })) + '.');
   if (!d.keySet) parts.push('Channels are read only with your own YouTube key (see "Your YouTube key" ' + (onFollowTab ? 'above' : 'on Follow and add') + ').');
   parts.push('Each channel\'s latest 25 uploads are read; older ones are read on the creator\'s page ("Your channels", Show older videos), or added by their link.');
   return el('p', { class: 'dim vid-foot' }, parts.join(' '));
@@ -608,7 +612,7 @@ function videosFailedCard() {
   if (!bad.length) return null;
   return el('div', { class: 'card section vid-state vid-state-bad', role: 'alert' },
     el('p', {}, el('strong', {}, bad.length === 1 ? 'One channel could not be read:' : bad.length + ' channels could not be read:'), ' Pantheon tries again later.'),
-    el('ul', {}, ...bad.slice(0, 5).map(c => el('li', {}, (c.title || c.id) + ': ' + c.problem + '.' + (c.backoffUntil > Date.now() ? ' Next try: ' + new Date(c.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.' : '')))),
+    el('ul', {}, ...bad.slice(0, 5).map(c => el('li', {}, (c.title || c.id) + ': ' + c.problem + '.' + (c.backoffUntil > Date.now() ? ' Next try: ' + new Date(c.backoffUntil).toLocaleTimeString(PantheonFormat.locale(), { hour: '2-digit', minute: '2-digit' }) + '.' : '')))),
     el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', disabled: vids.data.job && vids.data.job.running ? '' : null, onclick: () => videosPost('/api/videos/check', {}, videosCheckDone) }, 'Try them again now'),
     bad.length > 5 ? el('p', { class: 'dim' }, '…and ' + (bad.length - 5) + ' more (see "Follow and add").') : null);
 }
@@ -839,7 +843,7 @@ function videosCreatorsTab() {
   const banner = el('div', { class: 'vid-banner' });
   const bUrl = V.bannerUrl(about.banner);
   if (bUrl) { const img = el('img', { class: 'vid-banner-img', src: bUrl, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }); img.addEventListener('error', () => img.remove(), { once: true }); banner.append(img); }
-  const counts = [about.handle || '', V.subscribersText(about.subs), about.videoCount >= 0 ? V.compactCount(about.videoCount) + (about.videoCount === 1 ? ' video' : ' videos') : (ch.count ? ch.count + ' kept here' : '')].filter(Boolean);
+  const counts = [about.handle || '', V.subscribersText(about.subs), about.videoCount >= 0 ? V.compactCount(about.videoCount) + PantheonFormat.word(about.videoCount, ' video', ' videos') : (ch.count ? ch.count + ' kept here' : '')].filter(Boolean);
   const head = el('header', { class: 'vid-chead' }, banner,
     el('div', { class: 'vid-chead-row' },
       el('span', { class: 'vid-chead-avatar' }, videosIcon(ch.id, name)),
@@ -892,9 +896,9 @@ function videosCreatorsTab() {
 function videosOlderLine(ch, atEnd) {
   const V = PantheonVideos, note = V.olderNote(ch, vids.data.keySet);
   if (atEnd && !note.can) return null;
-  return el('p', { class: 'dim vid-older' }, (ch.count ? ch.count + ' video' + (ch.count === 1 ? '' : 's') + ' kept. ' : '') + note.text + ' ',
+  return el('p', { class: 'dim vid-older' }, (ch.count ? ch.count + ' video' + PantheonFormat.s(ch.count) + ' kept. ' : '') + note.text + ' ',
     note.can ? el('button', { class: 'btn btn-tiny btn-secondary', type: 'button', disabled: vids.busy ? '' : null,
-      onclick: () => videosPost('/api/videos/older', { id: ch.id }, r => r.done && !r.added ? 'That is every video on this channel.' : r.added + ' older video' + (r.added === 1 ? '' : 's') + ' read' + (r.done ? '; that is every video on this channel.' : '.')) }, 'Show older videos') : null);
+      onclick: () => videosPost('/api/videos/older', { id: ch.id }, r => r.done && !r.added ? 'That is every video on this channel.' : r.added + ' older video' + PantheonFormat.s(r.added) + ' read' + (r.done ? '; that is every video on this channel.' : '.')) }, 'Show older videos') : null);
 }
 
 // The switch for the hourly checks (the helper's setting "videos", on at first).
@@ -949,8 +953,8 @@ function videosFollowTab() {
   const add = () => videosPost('/api/videos/add', { link: vlink.value }, r => r.listed ? 'That video is already in a followed channel\'s list.' : 'Added to your list.', 'add');
   const rows = (d.channels || []).map(c => el('li', { class: 'vid-chan' },
     el('span', { class: 'vid-creator-head' }, videosIcon(c.id, c.title || ''), el('strong', {}, c.title || 'Not read yet')), c.starter ? el('span', { class: 'dim' }, ' · Digital Extremes\' own channel') : null,
-    el('div', { class: 'dim' }, c.problem ? 'Last check failed: ' + c.problem + (c.backoffUntil ? ' (tries again ' + new Date(c.backoffUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')' : '')
-      : c.okAt ? c.count + (c.count === 1 ? ' video' : ' videos') + ', read ' + PantheonVideos.age(c.okAt) + ' at ' + new Date(c.okAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not read yet.'),
+    el('div', { class: 'dim' }, c.problem ? 'Last check failed: ' + c.problem + (c.backoffUntil ? ' (tries again ' + new Date(c.backoffUntil).toLocaleTimeString(PantheonFormat.locale(), { hour: '2-digit', minute: '2-digit' }) + ')' : '')
+      : c.okAt ? c.count + PantheonFormat.word(c.count, ' video', ' videos') + ', read ' + PantheonVideos.age(c.okAt) + ' at ' + new Date(c.okAt).toLocaleTimeString(PantheonFormat.locale(), { hour: '2-digit', minute: '2-digit' }) : 'Not read yet.'),
     el('div', { class: 'vid-actions' }, videosTagEditor('channel', c.id, c.tags || [], own),
       el('button', { class: 'btn btn-tiny btn-quiet', type: 'button', onclick: () => videosPost('/api/videos/unfollow', { id: c.id }, 'No longer followed.') }, 'Stop following'))));
   return [
@@ -986,7 +990,7 @@ if (typeof PantheonPageContext !== 'undefined') PantheonPageContext.register('vi
     ? [{ what: 'Tag', value: cf.tag === 'own' ? 'Yours' : cf.tag ? V.creatorTagLabel(cf.tag) : '' }, { what: 'Search', value: cf.q }, { what: 'Creator Program only', value: cf.program ? 'yes' : '' }, { what: 'Showing hidden', value: cf.hidden ? 'yes' : '' }]
     : tab === 'all' || !tab
       ? [{ what: 'Tag', value: f.tag ? V.tagLabel(f.tag, own) : '' }, { what: 'Creator', value: f.creator ? ((d.channels || []).find(c => c.id === f.creator) || {}).title || '' : '' },
-        { what: 'Published or added', value: f.days ? 'last ' + f.days + (f.days === 1 ? ' day' : ' days') : '' }, { what: 'Search', value: f.q }, { what: 'Not watched only', value: f.unwatched ? 'yes' : '' },
+        { what: 'Published or added', value: f.days ? 'last ' + f.days + PantheonFormat.word(f.days, ' day', ' days') : '' }, { what: 'Search', value: f.q }, { what: 'Not watched only', value: f.unwatched ? 'yes' : '' },
         { what: 'Showing', value: f.chip ? (V.CHIP_KINDS.find(c => c.id === f.chip) || { label: f.chip }).label : '' }]
       : [];
   const numbers = [{ what: 'Channels followed', value: String((d.channels || []).length) }, { what: 'Videos listed', value: String((d.videos || []).length) }, { what: 'Videos a page', value: String(videosPageSize()) }];

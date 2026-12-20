@@ -10,11 +10,15 @@
 'use strict';
 
 (function (global) {
-  const MAX_TEXT = 60000, SLOTS = 8, SHARD_SLOTS = 5;
+  // (normalise step 6, 2026-12-19) Slots, shards and ranks are the one build schema's (engine/build-schema.js).
+  const LIM = global.PantheonBuildSchema.LIMITS;
+  const MAX_TEXT = 60000, SLOTS = LIM.modSlots, SHARD_SLOTS = LIM.shards;
   const isWord = ch => !!ch && /[A-Za-z0-9]/.test(ch);
   // The polarities by the names people write for them (DE's own codes are what a build keeps).
-  const POLARITY_WORDS = { madurai: 'AP_ATTACK', vazarin: 'AP_DEFENSE', naramon: 'AP_TACTIC', zenurik: 'AP_POWER', unairu: 'AP_WARD', penjaga: 'AP_PRECEPT', umbra: 'AP_UMBRA' };
-  const SHARD_COLOURS = ['Crimson', 'Azure', 'Amber', 'Emerald', 'Topaz', 'Violet'];
+  // (normalise, 2026-12-19) The shared vocabulary's names, lower case; not "any", a word pasted text is full of.
+  const POLARITY_WORDS = {};
+  for (const e of global.PantheonVocab.list('polarity')) if (e.pickable && e.code !== 'AP_ANY') POLARITY_WORDS[e.name.toLowerCase()] = e.code;
+  const SHARD_COLOURS = global.PantheonVocab.codes('shardColour');   // (normalise, 2026-12-19) the shared vocabulary
   // A rank written right after a mod's name, on its line.
   const RANK_AFTER = /^[\s:,\-–]*(?:[\(\[]\s*)?(?:(?:r|rank|lvl|lv|level)\.?\s*(\d{1,2})|(\d{1,2})\s*\/\s*\d{1,2}|(\d{1,2})(?=\s*[\)\]]))/i;
 
@@ -121,7 +125,7 @@
     const item = parsed.item, x = more || {}, placed = [], left = [];
     const holder = () => ({ mods: [], single: { exilus: null, aura: null, stance: null }, pol: { mods: [], exilus: '', aura: '', stance: '' } });
     const own = holder(), extras = (parsed.exalted || []).map(e => Object.assign(holder(), { item: { id: e.id, name: e.name, kind: 'X' } }));
-    const rankFor = (mid, m) => { const top = Math.max(0, Math.min(30, Math.floor(Number(rankOf ? rankOf(mid) : 0)) || 0)); return m.rank != null ? Math.max(0, Math.min(top, Math.floor(m.rank))) : top; };
+    const rankFor = (mid, m) => { const top = Math.max(LIM.rank[0], Math.min(LIM.rank[1], Math.floor(Number(rankOf ? rankOf(mid) : 0)) || 0)); return m.rank != null ? Math.max(0, Math.min(top, Math.floor(m.rank))) : top; };
     // Put one mod on a holder: true when it went on.
     const put = (h, where, mid, m) => {
       const slot = { id: mid, rank: rankFor(mid, m) };

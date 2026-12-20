@@ -92,7 +92,7 @@
     for (const r of rows || []) { c.total++; if (r.state === 'seen') c.seen++; else if (r.state === 'not-in') c.notIn++; else if (r.state === 'dropped') c.dropped++; else c.open++; }
     c.line = !c.total ? 'Nothing written down yet. Add what a devstream or DE\'s news says the next update will change, then check it off when the update lands.'
       : c.open + ' expected' + (c.seen ? ', ' + c.seen + ' seen' : '') + (c.notIn ? ', ' + c.notIn + ' not in the update' : '') + (c.dropped ? ', ' + c.dropped + ' dropped' : '') +
-        (c.found ? '. ' + c.found + (c.found === 1 ? ' expected entry names something' : ' expected entries name something') + ' the game data has now: look and check it off.' : '.');
+        (c.found ? '. ' + c.found + PantheonFormat.word(c.found, ' expected entry names something', ' expected entries name something') + ' the game data has now: look and check it off.' : '.');
     return c;
   }
 

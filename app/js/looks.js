@@ -1,0 +1,361 @@
+// Looks (plan cosmetic-looks, step 1): the Look panel on Hephaestus's Warframe, weapon and companion screens. It shows
+// each saved appearance of your own copy: its parts with their pictures, and its colours as swatches with hex values.
+// It only reads what Pantheon already has (the account's inventory, in memory); nothing is sent anywhere.
+// Uses the page's shared helpers from main.js and blocks.js (el, account, accountInventory, catalogue, catalogueById,
+// loadCatalogue, panelState, plainDetails, itemPicture) and the engines PantheonLooks and PantheonCodex.
+'use strict';
+
+const LOOKS_LETTERS = 'ABCDEFGHIJKLMNOP';
+
+// A game path -> { name, kind } from the game data (the path as given, then in the one id form), or null.
+function looksNameOf(path) {
+  if (typeof catalogueById === 'undefined' || !catalogueById || typeof catalogueById.get !== 'function') return null;
+  const C = typeof PantheonCodex !== 'undefined' ? PantheonCodex : null;
+  const row = catalogueById.get(path) || (C && C.idOf ? catalogueById.get(C.idOf(path)) : null);
+  return row && row.name ? { name: String(row.name), kind: row.category || '' } : null;
+}
+
+// The Look panel for one arsenal item (own: { id (its ItemId), type, name } or null when you don't own it).
+// configIndex: the config the screen is showing (its look is open; the others are folded). Always returns a section.
+// (Looks, step 4) The equipped looks from the public profile Pantheon read for this account (source-de-profile.json's
+// equippedLooks: [{ slot, item, config }], game paths and colours only), read once per account; [] when there are none.
+let looksProfile = { key: null, list: null, asked: null };
+function looksProfileList() {
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (!meta || !meta.key) return Promise.resolve([]);
+  if (looksProfile.key === meta.key && looksProfile.list) return Promise.resolve(looksProfile.list);
+  if (looksProfile.key === meta.key && looksProfile.asked) return looksProfile.asked;
+  looksProfile = { key: meta.key, list: null, asked: null };
+  looksProfile.asked = api('/api/account/file?key=' + encodeURIComponent(meta.key) + '&name=source-de-profile.json')
+    .then(p => PantheonAccountShare.cleanLooks(p && p.equippedLooks), () => [])
+    .then(list => { if (looksProfile.key === meta.key) looksProfile.list = list; return list; });
+  return looksProfile.asked;
+}
+
+// (Looks, steps 4 and 5) What a share adds to the inventory for the looks parts ticked: the public profile's equipped
+// looks ('looks') and the Look panel's pictures ('pictures'; the helper sends them drawn again, stripped, 4 at most).
+// picks: the ticked part ids, or null for every part (a sealed bundle puts each in its own part).
+async function looksShareExtras(picks) {
+  const want = id => !picks || picks.includes(id), out = {};
+  if (want('looks')) { const l = await looksProfileList(); if (l && l.length) out.EquippedLooks = l; }
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (want('pictures') && meta && meta.key) {
+    try {
+      const r = await api('/api/looks/pictures/share?key=' + encodeURIComponent(meta.key));
+      const l = PantheonAccountShare.cleanPictures(r && r.pictures);
+      if (l.length) out.LookPictures = l;
+    } catch (e) { /* no pictures: the part is left empty */ }
+  }
+  return out;
+}
+
+// (Looks, Muninn) The Arsenal tab's Looks: the items of the group shown that have a look of their own, one picked at a time.
+let looksMuninnPick = '';
+function looksMuninnSection(group) {
+  if (typeof PantheonLooks === 'undefined' || typeof account === 'undefined' || !account || !Array.isArray(account.arsenal)) return null;
+  const inv = typeof accountInventory !== 'undefined' ? accountInventory : null;
+  const box = el('div', {});
+  const section = el('section', { class: 'section looks-muninn' }, el('h2', {}, 'Looks'), box);
+  if (!inv) { box.append(panelState({ state: 'loading', text: 'Reading your account…' })); return section; }
+  const L = PantheonLooks, skins = L.skinIndex(inv);
+  const withLook = account.arsenal.filter(a => a.group === group).filter(a => {
+    const item = L.findItem(inv, a.id, a.type);
+    return item && L.ofItem(item, { skins }).saved > 0;
+  }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  if (!withLook.length) { box.append(panelState({ state: 'empty', text: 'Nothing under ' + group + ' has a look of its own yet: every part and colour is the game’s default.' })); return section; }
+  let pick = withLook.find(a => (a.id || a.type) === looksMuninnPick) || withLook[0];
+  const label = a => a.name + (a.customName ? ' “' + a.customName + '”' : '');
+  const select = el('select', { class: 'field', 'aria-label': 'Whose look to show' }, ...withLook.map(a => {
+    const o = el('option', { value: a.id || a.type }, label(a)); if (a === pick) o.selected = true; return o;
+  }));
+  const slot = el('div', {});
+  const draw = () => slot.replaceChildren(looksSection(pick, null));
+  select.addEventListener('change', () => { looksMuninnPick = select.value; pick = withLook.find(a => (a.id || a.type) === select.value) || withLook[0]; draw(); });
+  box.append(el('p', { class: 'dim' }, 'With a look of its own under ' + group + ': ' + PantheonFormat.plural(withLook.length, 'item') + '.'), el('div', { class: 'row-actions' }, select), slot);
+  draw();
+  return section;
+}
+
+// (Looks, step 4) A friend's looks, from their share file (Mitra): the shared arsenal lists keep each item's configs
+// (a skin copy as its game path since 0.1.89). One item picked at a time; its saved configs drawn with the parts you
+// don't have marked. Which config they have equipped isn't in a share file, so every saved one is shown.
+// data: the share file's data (inventory fields); who: their name.
+let looksFriendPick = '';
+function looksFriendTab(data, who) {
+  const L = PantheonLooks, inv = data && typeof data === 'object' ? data : {}, items = [];
+  // (Looks, step 4) Their equipped looks (the "Equipped looks" part, from their public profile) come first.
+  for (const e of PantheonAccountShare.cleanLooks(inv.EquippedLooks)) {
+    const r = L.ofItem({ Configs: [e.config] }, { nameOf: looksNameOf });
+    if (!r.saved) continue;
+    const named = looksNameOf(e.item);
+    items.push({ key: 'equipped:' + e.slot, name: ((named && named.name) || 'An item Pantheon can\u2019t name yet') + ' (equipped)', r, equipped: true });
+  }
+  for (const key of Object.keys(inv)) {
+    if (!Array.isArray(inv[key])) continue;
+    for (const x of inv[key]) {
+      if (!x || typeof x !== 'object' || !Array.isArray(x.Configs) || typeof x.ItemType !== 'string') continue;
+      const r = L.ofItem(x, { nameOf: looksNameOf });
+      if (!r.saved) continue;
+      const named = looksNameOf(x.ItemType);
+      items.push({ key: key + ':' + items.length, name: (named && named.name) || 'An item Pantheon can\u2019t name yet', r });
+    }
+  }
+  // (Looks, step 5) Their pictures (the "Look pictures" part), each named by its item and config.
+  const pics = PantheonAccountShare.cleanPictures(inv.LookPictures).map(p => {
+    const named = looksNameOf(p.item), name = ((named && named.name) || 'An item Pantheon can\u2019t name yet') + ', config ' + (LOOKS_LETTERS[p.config] || String(p.config + 1));
+    return el('figure', { class: 'looks-picture' }, el('img', { src: 'data:image/png;base64,' + p.png, alt: who + '\u2019s ' + name, class: 'looks-picture-img' }), el('figcaption', { class: 'dim' }, name));
+  });
+  const picBlock = pics.length ? el('section', { class: 'section looks' }, el('p', { class: 'dim' }, 'Pictures ' + who + ' took of their looks:'), ...pics) : null;
+  if (!items.length) return picBlock ? [picBlock] : [panelState({ state: 'empty', text: 'Nothing in what ' + who + ' shared has a look of its own, or their file is from before Pantheon shared looks.' })];
+  items.sort((a, b) => (b.equipped ? 1 : 0) - (a.equipped ? 1 : 0) || a.name.localeCompare(b.name));
+  const mine = typeof accountInventory !== 'undefined' && accountInventory ? PantheonLookCode.ownedSkins(accountInventory) : null;
+  let pick = items.find(i => i.key === looksFriendPick) || items[0];
+  const select = el('select', { class: 'field', 'aria-label': 'Whose look to show' }, ...items.map(i => { const o = el('option', { value: i.key }, i.name); if (i === pick) o.selected = true; return o; }));
+  const slot = el('div', {});
+  const draw = () => {
+    const kids = [];
+    for (const c of pick.r.configs) {
+      if (c.empty) continue;
+      const d = el('details', { class: 'looks-config' }, el('summary', {}, pick.equipped ? 'Equipped config' : 'Config ' + (LOOKS_LETTERS[c.index] || String(c.index + 1))), ...looksConfig(c, { owned: mine }));
+      if (!kids.length) d.open = true;
+      kids.push(d);
+    }
+    slot.replaceChildren(...kids);
+  };
+  select.addEventListener('change', () => { looksFriendPick = select.value; pick = items.find(i => i.key === select.value) || items[0]; draw(); });
+  if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(() => { if (slot.isConnected) draw(); }, () => {});
+  draw();
+  return [picBlock, el('section', { class: 'section looks' },
+    el('p', { class: 'dim' }, (items.some(i => i.equipped) ? 'The looks ' + who + ' shared: what they have equipped first (from their public profile), then every saved config on what they shared.'
+      : 'The looks ' + who + ' saved on what they shared: every saved config, since their file doesn\u2019t say which one is equipped.') +
+      (mine ? ' Parts you don\u2019t have are marked.' : ' Load your account in Muninn to see which parts you have.')),
+    el('div', { class: 'row-actions' }, select), slot)].filter(Boolean);
+}
+
+function looksSection(own, configIndex) {
+  const box = el('div', { 'data-looks': '' });
+  const section = el('section', { class: 'section looks' }, el('h2', {}, 'Look'), looksPasteBox(), box);
+  looksDraw(box, own, configIndex);
+  return section;
+}
+
+function looksDraw(box, own, configIndex) {
+  const say = (state, text) => box.replaceChildren(panelState({ state, text }));
+  if (typeof PantheonLooks === 'undefined') { say('error', 'The Look panel isn’t loaded.'); return; }
+  if (typeof account === 'undefined' || !account) { say('empty', 'Load your account in Muninn to see the looks saved on your gear.'); return; }
+  if (typeof accountInventory === 'undefined' || !accountInventory) { say('loading', 'Reading your account…'); return; }
+  if (!own) { say('empty', 'You don’t own this, so it has no saved look.'); return; }
+  if (typeof catalogue === 'undefined' || !catalogue) {
+    say('loading', 'Reading the game data…');
+    if (typeof loadCatalogue === 'function') loadCatalogue().then(() => { if (box.isConnected && typeof catalogue !== 'undefined' && catalogue) looksDraw(box, own, configIndex); }, () => say('error', 'The game data couldn’t be read, so the parts can’t be named.'));
+    return;
+  }
+  const L = PantheonLooks, item = L.findItem(accountInventory, own.id, own.type);
+  const r = item ? L.ofItem(item, { nameOf: looksNameOf, skins: L.skinIndex(accountInventory) }) : { configs: [], saved: 0, none: true };
+  const named = looksNameOf(own.type), title = (named && named.name) || own.name || 'copy';
+  if (r.none || !r.saved) {
+    // (Looks, step 4) An account read from the public profile only has no configs in its inventory: the profile's
+    // equipped look of this item, when it has one.
+    const fromProfile = (list, later) => {
+      const e = (list || []).find(x => x.item === own.type);
+      if (!e || (later && !box.isConnected)) return false;
+      const c = PantheonLooks.readConfig(e.config, 0, { nameOf: looksNameOf, skins: L.skinIndex(accountInventory) });
+      if (c.empty) return false;
+      box.replaceChildren(el('p', { class: 'dim' }, 'The look your public profile shows for your ' + title + ' (its equipped config). Pantheon can’t change it in the game.'),
+        ...looksConfig(c, { share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: e.config } }));
+      return true;
+    };
+    if (looksProfile.list && fromProfile(looksProfile.list)) return;
+    say('empty', r.none ? 'Your ' + title + ' has no configs saved in the game yet.' : 'None of its configs has a look of its own: every part and colour is the game’s default.');
+    if (!looksProfile.list) looksProfileList().then(list => fromProfile(list, true), () => {});
+    return;
+  }
+  const open = typeof configIndex === 'number' && r.configs[configIndex] && !r.configs[configIndex].empty ? configIndex : r.configs.findIndex(c => !c.empty);
+  const kids = [el('p', { class: 'dim' }, 'Each config’s parts and colours, as the game keeps them. Pantheon can’t change them in the game: copy a look by hand in the Arsenal.')];
+  for (const c of r.configs) {
+    if (c.empty) continue;
+    const title = 'Config ' + (LOOKS_LETTERS[c.index] || String(c.index + 1)) + (c.name ? ' (' + c.name + ')' : '');
+    const body = looksConfig(c, { share: { kind: typeof PantheonLookCode !== 'undefined' ? PantheonLookCode.kindOf(own.group) : 'O', item: own.type, config: item.Configs[c.index] },
+      picture: { item: own.type, config: c.index, what: title } });
+    const d = el('details', { class: 'looks-config' }, el('summary', {}, title), ...body);
+    if (c.index === open) d.open = true;
+    kids.push(d);
+  }
+  const blank = r.configs.length - r.saved;
+  if (blank) kids.push(el('p', { class: 'dim' }, blank + (blank === 1 ? ' other config is' : ' other configs are') + ' all defaults.'));
+  box.replaceChildren(...kids);
+}
+
+// Where a colour sits in DE's palettes (engine/looks.js nameColour), as a line: 'Classic, row 3, column 2 (yours)'; up to 3,
+// the player's own palettes first; 'custom' when it is in none. The palette index is built once per catalogue.
+let looksPaletteIndex = null, looksPaletteOf = null;
+function looksPlace(hex, reader) {
+  if (typeof catalogue === 'undefined' || !catalogue) return null;
+  if (looksPaletteOf !== catalogue) { looksPaletteIndex = PantheonLooks.palettes(catalogue); looksPaletteOf = catalogue; }
+  if (!looksPaletteIndex.list.length) return null;
+  const owned = PantheonLooks.ownedPalettes(typeof accountInventory !== 'undefined' ? accountInventory : null);
+  const n = PantheonLooks.nameColour(looksPaletteIndex, hex, owned, 3);
+  if (n.custom) return { text: 'custom' };
+  const more = n.total - n.places.length;
+  const none = reader && owned.size && !n.places.some(p => p.owned) ? ' (not in a palette you have)' : '';
+  return { text: n.places.map(p => PantheonLooks.placeText(p) + (p.owned ? ' (yours)' : '')).join('; ') + (more ? '; ' + more + ' more' : '') + none };
+}
+
+// (Looks, step 3) A config's "Copy look code" button: the look as a PANL1 code (engine/look-code.js), game paths and
+// colours only. share: { kind, item, config }.
+function looksShareRow(share) {
+  const note = el('span', { class: 'dim', role: 'status' }, '');
+  const btn = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
+    const r = PantheonLookCode.encode(share.kind, share.item, share.config, { skins: PantheonLooks.skinIndex(typeof accountInventory !== 'undefined' ? accountInventory : null) });
+    if (!r.ok) { note.textContent = ' ' + r.error; return; }
+    const left = r.unshared ? ' ' + PantheonFormat.plural(r.unshared, 'part') + ' Pantheon can\u2019t name yet stayed out.' : '';
+    try { await navigator.clipboard.writeText(r.code); note.textContent = ' Copied. Send it to a friend in any chat: it holds the parts and colours, nothing about your account.' + left; }
+    catch (e) { note.textContent = ' Copying didn\u2019t work here. The code: ' + r.code; }
+  } }, 'Copy look code');
+  return el('div', { class: 'row-actions' }, btn, note);
+}
+
+// (Looks, step 5) A config's picture: taken of the game window on the Arsenal (the player brings the game to the front
+// during a countdown: Pantheon never does), cropped to the middle, its background cut out on this PC when the setting is
+// on. Kept on this PC per account, item and config (Pantheon.Cutout.psm1). pic: { item, config, what }.
+const LOOKS_COUNTDOWN = 3;
+// (2026-12-20, perf) Each draw asked the helper for a picture of every saved config, folded or not, every time (6
+// requests and about 140 KB at each config switch). They are kept here by account, item and config, a missing one too,
+// the newest 32; Take and Delete ask again for their own. A folded config asks only once it is opened.
+const looksPictureCache = new Map(), LOOKS_PICTURE_KEEP = 32;
+function looksPictureKept(k, value) {
+  looksPictureCache.delete(k); looksPictureCache.set(k, value);
+  while (looksPictureCache.size > LOOKS_PICTURE_KEEP) looksPictureCache.delete(looksPictureCache.keys().next().value);
+}
+function looksPictureRow(pic) {
+  const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
+  if (!meta || !meta.key) return null;
+  const q = 'key=' + encodeURIComponent(meta.key) + '&item=' + encodeURIComponent(pic.item) + '&config=' + pic.config;
+  const frame = el('div', { class: 'looks-picture' });
+  const note = el('span', { class: 'dim', role: 'status' }, '');
+  const del = el('button', { class: 'btn btn-secondary', type: 'button', hidden: '' }, 'Delete picture');
+  const kept = meta.key + '|' + pic.item + '|' + pic.config;
+  const draw = p => {
+    if (p && p.exists) {
+      frame.replaceChildren(el('img', { src: 'data:image/png;base64,' + p.png, alt: 'Your ' + pic.what + ' as you pictured it', class: 'looks-picture-img' }));
+      del.hidden = false;
+    } else { frame.replaceChildren(); del.hidden = true; }
+  };
+  const show = again => {
+    if (!again && looksPictureCache.has(kept)) { draw(looksPictureCache.get(kept)); return Promise.resolve(); }
+    return api('/api/looks/picture?' + q).then(p => { const v = p && p.exists ? { exists: true, png: p.png } : { exists: false }; looksPictureKept(kept, v); draw(v); }, () => {});
+  };
+  let busy = false;
+  const take = el('button', { class: 'btn btn-main', type: 'button', onclick: async () => {
+    if (busy) return;
+    busy = true; take.disabled = true;
+    for (let n = LOOKS_COUNTDOWN; n > 0; n--) {
+      note.textContent = ' Bring Warframe to the front, on the Arsenal showing this look: ' + n + '\u2026';
+      await new Promise(done => setTimeout(done, 1000));
+    }
+    note.textContent = ' Taking the picture\u2026';
+    try {
+      const answer = await fetch('/api/looks/picture/take', { method: 'POST', headers: { 'X-Pantheon-Token': TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: meta.key, item: pic.item, config: pic.config }) });
+      const r = await answer.json().catch(() => ({}));
+      if (!answer.ok) note.textContent = ' ' + (r.error || 'The picture couldn\u2019t be taken.');
+      else { note.textContent = r.mode === 'cutout' ? ' Picture kept, with its background cut out.' : ' Picture kept with its background. ' + (r.reason || ''); await show(true); }
+    } catch (e) { note.textContent = ' The picture couldn\u2019t be taken.'; }
+    busy = false; take.disabled = false;
+  } }, 'Take a picture');
+  del.addEventListener('click', async () => {
+    try { await postJson('/api/looks/picture/delete', { key: meta.key, item: pic.item, config: pic.config }); note.textContent = ' Picture deleted.'; }
+    catch (e) { note.textContent = ' The picture couldn\u2019t be deleted.'; }
+    show(true);
+  });
+  const cutOn = typeof userSettings === 'undefined' || userSettings.lookCutout !== 'off';
+  const cut = el('input', { type: 'checkbox', 'aria-label': 'Cut out the background' });
+  cut.checked = cutOn;
+  cut.addEventListener('change', () => { if (typeof saveSettings === 'function') saveSettings({ lookCutout: cut.checked ? 'on' : 'off' }); });
+  const row = el('div', { class: 'looks-picture-row' }, frame,
+    el('div', { class: 'row-actions' }, take, del, note),
+    el('label', { class: 'dim looks-cut-switch' }, cut, ' Cut out the background (uses a small AI model on this PC; nothing is sent)'));
+  // Kept or open: drawn now. In a folded config: asked for when it is opened (the row is put in it right after this).
+  if (looksPictureCache.has(kept)) show();
+  else queueMicrotask(() => {
+    const d = row.closest('details');
+    if (!d || d.open) { show(); return; }
+    const opened = () => { if (d.open) { d.removeEventListener('toggle', opened); show(); } };
+    d.addEventListener('toggle', opened);
+  });
+  return row;
+}
+
+// (Looks, step 3) "Paste a look code": a friend's look drawn like your own, with what you don't have marked (its name
+// opens its page in Mímir, which says where to get it) and the colours in palettes you don't have.
+let looksPasted = '';
+function looksPasteBox() {
+  if (typeof PantheonLookCode === 'undefined') return null;
+  const result = el('div', { class: 'looks-pasted' });
+  const area = el('textarea', { class: 'field forge-notes', rows: '2', placeholder: 'Paste a look code here (it starts with PANL1.)', 'aria-label': 'A look code from a friend' });
+  area.value = looksPasted;
+  area.addEventListener('input', () => { looksPasted = area.value; });
+  const showIt = () => {
+    const d = PantheonLookCode.decode(area.value);
+    if (!d.ok) { result.replaceChildren(el('p', { class: 'dim', role: 'status' }, d.error)); return; }
+    const inv = typeof accountInventory !== 'undefined' ? accountInventory : null;
+    const c = PantheonLooks.readConfig(PantheonLookCode.toConfig(d), 0, { nameOf: looksNameOf });
+    const named = looksNameOf(d.item), what = named ? named.name : 'a ' + d.thing;
+    const head = el('p', {}, 'A look for ', typeof itemPageName === 'function' && named ? itemPageName(d.item, named.name) : what, '.');
+    const kids = [head];
+    if (!inv) kids.push(el('p', { class: 'dim' }, 'Load your account in Muninn to see which parts and palettes you have.'));
+    if (d.unshared) kids.push(el('p', { class: 'dim' }, PantheonFormat.plural(d.unshared, 'part') + ' of it couldn\u2019t be put in the code.'));
+    kids.push(...looksConfig(c, { owned: inv ? PantheonLookCode.ownedSkins(inv) : null }));
+    kids.push(el('p', { class: 'dim' }, 'Pantheon can\u2019t change your looks in the game: set it by hand in the Arsenal.'));
+    result.replaceChildren(...kids);
+  };
+  const go = el('button', { class: 'btn btn-main', type: 'button', onclick: () => {
+    showIt();
+    if (typeof ganeshaVendors !== 'undefined' && ganeshaVendors === null && typeof loadGaneshaVendors === 'function') loadGaneshaVendors().then(() => { if (result.isConnected) showIt(); }, () => {});
+  } }, 'Show the look');
+  const d = el('details', { class: 'looks-paste' }, el('summary', {}, 'Paste a look code'), area, el('div', { class: 'row-actions' }, go), result);
+  if (looksPasted) { d.open = true; showIt(); }
+  return d;
+}
+
+// (Looks) Where a part you don't have comes from: tags from the wiki's shop table (ganesha.js's vendors, read once),
+// each with the offer in words as its tooltip. null when nothing says.
+function looksTags(id) {
+  if (typeof ganeshaVendors === 'undefined' || !ganeshaVendors || typeof PantheonGoals === 'undefined') return null;
+  const offers = PantheonGoals.offersFor(ganeshaVendors, id), tags = PantheonLooks.sourceTags(offers);
+  if (!tags.length) return null;
+  const tip = offers.slice(0, 4).map(PantheonGoals.offerText).join('\n');
+  return el('span', { class: 'looks-tags' }, ...tags.map(t => el('span', { class: 'looks-tag', title: tip }, t)));
+}
+
+// One config's parts and colours. opts.share: the Copy look code button's look; opts.owned: a reader's skins (a Set),
+// to mark the parts they don't have (a pasted look).
+function looksConfig(c, opts) {
+  const o = opts || {}, out = [];
+  if (o.share && typeof PantheonLookCode !== 'undefined') out.push(looksShareRow(o.share));
+  if (o.picture) out.push(looksPictureRow(o.picture));
+  if (c.parts.length) {
+    out.push(el('h3', {}, 'Parts'), el('ul', { class: 'looks-parts', 'aria-label': 'Parts' }, ...c.parts.map(p => el('li', { class: 'looks-part' },
+      o.owned && typeof itemPageName === 'function' ? itemPageName(p.id, p.name) : typeof itemPicture === 'function' ? itemPicture(p.picture || p.id, 's', p.name) : null,
+      o.owned ? null : ' ', o.owned ? null : el('span', {}, p.name),
+      o.owned && !o.owned.has(p.id) ? el('span', { class: 'looks-missing' }, ' You don\u2019t have this') : null,
+      o.owned && !o.owned.has(p.id) ? looksTags(p.id) : null))));
+  }
+  if (c.unresolved) out.push(el('p', { class: 'dim' }, c.unresolved + (c.unresolved === 1 ? ' part is a skin' : ' parts are skins') + ' you own that Pantheon’s copy of your account doesn’t name yet.'));
+  if (c.unknown) out.push(el('p', { class: 'dim' }, PantheonFormat.plural(c.unknown, 'part') + ' Pantheon can’t name yet (new to the game, or not in its data).'));
+  if (!c.parts.length && !c.unknown && !c.unresolved) out.push(el('p', { class: 'dim' }, 'Default parts.'));
+  if (c.colours.length) {
+    const S = PantheonLooks.SLOTS, used = S.filter(s => c.colours.some(b => b.slots.some(x => x.key === s.key)));
+    const head = el('tr', {}, el('th', {}, ''), ...used.map(s => el('th', { scope: 'col' }, s.label)));
+    const rows = c.colours.map(b => el('tr', {}, el('th', { scope: 'row' }, b.label), ...used.map(s => {
+      const x = b.slots.find(y => y.key === s.key);
+      if (!x) return el('td', { class: 'dim' }, '-');
+      const alpha = x.alpha < 1 ? ' (' + Math.round(x.alpha * 100) + '% opaque)' : '';
+      const where = looksPlace(x.hex, !!o.owned);
+      return el('td', {}, el('span', { class: 'looks-swatch', role: 'img', 'aria-label': b.label + ' ' + s.label + ': ' + x.hex + alpha + (where ? ', ' + where.text : ''), title: x.hex + alpha, style: 'background:' + x.hex }),
+        ' ', el('code', {}, x.hex), where ? el('div', { class: 'looks-where dim' }, where.text) : null);
+    })));
+    out.push(el('h3', {}, 'Colours'), el('div', { class: 'table-wrap' }, el('table', { class: 'data looks-colours' }, head, ...rows)));
+  } else out.push(el('p', { class: 'dim' }, 'Default colours.'));
+  return out;
+}

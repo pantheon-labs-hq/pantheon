@@ -19,10 +19,7 @@
     ['Dera', 'Sybaris', 'Cestra', 'Sicarus', 'Okina'], ['Vectis', 'Stug', 'Ballistica', 'Destreza', 'Obex']];
 
   // The Monday 00:00 UTC that starts the week holding ms.
-  function weekStart(ms) {
-    const d = new Date(Math.floor(ms / DAY) * DAY), back = (d.getUTCDay() + 6) % 7;
-    return d.getTime() - back * DAY;
-  }
+  const weekStart = ms => PantheonTime.weekStart(ms);   // (normalise, 2026-12-19) engine/time.js
   const key = list => (list || []).map(n => String(n).toLowerCase().replace(/[^a-z&]/g, '')).sort().join('|');
   function placeIn(cycle, names) { const k = key(names); return k ? cycle.findIndex(w => key(w) === k) : -1; }
 

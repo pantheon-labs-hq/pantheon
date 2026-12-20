@@ -2272,10 +2272,19 @@ namespace Pantheon
                 }
                 if (cleft < 0) continue;
                 var rb = RankBits(cleft, ctop, (int)(0.1 * h), (int)(0.14 * h));
-                if (rb != null && rb[256] - '0' >= 2) rd.Board[i] = "joker";
+                // (2026-12-20, the coach review) A Jack's J is cyan or red, a Joker's grey: by its colour first when the
+                // corner is a J (a Jack on J counted JOKER's runs in its picture and read as a Joker at the casino's
+                // orange table), the runs when the colour does not say. Only when the corner is a J: there the corner
+                // search landed on the gold of the J, Q and K pictures (nearest a 4 or a 5 at 46-67), whose art counted
+                // as JOKER's letters. The log names every Joker played, and the helper takes its word for the board.
+                if (rb == null) continue;
+                int bd; string bl = NearestRank(rb, out bd);
+                if ((bl != "J" && bl != "JK") || bd > CornerMax) continue;
+                int bInk = JackOrJoker();
+                if (bInk > 0 || (bInk == 0 && rb[256] - '0' >= 2)) rd.Board[i] = "joker";
             }
-            rd.Theirs = Hand(0.17 * h, 0.37 * h, 0.098 * h, 0.97, 2);
-            rd.Mine = Hand(0.63 * h, 0.97 * h, 0.155 * h, 1.27, 3);
+            rd.Theirs = Hand(0.17 * h, 0.37 * h, 0.098 * h, 0.97, 2, false);
+            rd.Mine = Hand(0.63 * h, 0.97 * h, 0.155 * h, 1.27, 3, true);
             px = null;
             return rd;
         }
@@ -2283,13 +2292,21 @@ namespace Pantheon
         // A hand: runs of card face along the band, cut into cards of the known width (the player's own overlap).
         // (s59) Short runs are joined before any is dropped: a Joker's or a picture card's art breaks its face into
         // short runs, and dropping those first lost the card (the owner's game of 2026-12-11: The House's Jokers).
-        static List<PortauCard> Hand(double y0, double y1, double cardW, double shape, int jokerRuns)
+        static List<PortauCard> Hand(double y0, double y1, double cardW, double shape, int jokerRuns, bool own)
         {
             var list = new List<PortauCard>();
             int ya = (int)y0, yb = Math.Min(H - 1, (int)y1), xa = Math.Max(0, (int)(W / 2 - 0.55 * H)), xb = Math.Min(W, (int)(W / 2 + 0.55 * H));
             var cov = new int[W];
             for (int x = xa; x < xb; x++) { int c = 0; for (int y = ya; y < yb; y += 3) if (White(x, y)) c++; cov[x] = c; }
-            int need = Math.Max(2, (yb - ya) / 3 / 8);
+            int edge = Math.Max(2, (yb - ya) / 3 / 8), need = edge;
+            // (2026-12-20, the coach review) Cards are told apart where a column has under 45% of what the band's
+            // well-covered columns have (the 90th centile), not only under an eighth of the band: at the casino's own
+            // table the bright metal between another player's spaced cards passed the eighth (9-16 against 29-43 on the
+            // cards), so the four cards made one run, cut into five boxes that each straddled two cards. Each card's
+            // edges are then found with the eighth as before (the corner rank sits right at the edge).
+            var sorted = new List<int>();
+            for (int x = xa; x < xb; x++) if (cov[x] > 0) sorted.Add(cov[x]);
+            if (sorted.Count > 0) { sorted.Sort(); need = Math.Max(need, (int)(sorted[(int)(sorted.Count * 0.9)] * 0.45)); }
             var runs = new List<int[]>();
             int s = -1;
             for (int x = xa; x <= xb; x++)
@@ -2298,20 +2315,31 @@ namespace Pantheon
                 if (on && s < 0) s = x;
                 if (!on && s >= 0) { runs.Add(new[] { s, x }); s = -1; }
             }
+            // A sliver under a tenth of a card is a glint on the table, not card face (one bridged two gaps and joined
+            // three spaced cards).
+            runs.RemoveAll(r => r[1] - r[0] < cardW * 0.1);
             var merged = new List<int[]>();
             foreach (var r in runs) { if (merged.Count > 0 && r[0] - merged[merged.Count - 1][1] < cardW * 0.35) merged[merged.Count - 1][1] = r[1]; else merged.Add(new[] { r[0], r[1] }); }
             merged.RemoveAll(r => r[1] - r[0] < cardW * 0.45);
+            for (int i = 0; i < merged.Count; i++)
+            {
+                // At most a tenth of a card each way: further, two spaced cards grew over the metal between them until
+                // they touched, and were joined again.
+                int lo = Math.Max(i > 0 ? merged[i - 1][1] : xa, merged[i][0] - (int)(cardW * 0.1)), hi = Math.Min(i + 1 < merged.Count ? merged[i + 1][0] : xb, merged[i][1] + (int)(cardW * 0.1));
+                while (merged[i][0] - 1 > lo && cov[merged[i][0] - 1] >= edge) merged[i][0]--;
+                while (merged[i][1] < hi && cov[merged[i][1]] >= edge) merged[i][1]++;
+            }
             foreach (var run in merged)
             {
                 int len = run[1] - run[0];
                 int n = Math.Max(1, (int)Math.Round((len - cardW) / (cardW * 0.98)) + 1);
                 double step = n > 1 ? (len - cardW) / (n - 1) : 0;
-                for (int i = 0; i < n; i++) { var c = Card((int)(run[0] + i * step), ya, yb, cardW, shape, jokerRuns); if (c != null) list.Add(c); }
+                for (int i = 0; i < n; i++) { var c = Card((int)(run[0] + i * step), ya, yb, cardW, shape, jokerRuns, own); if (c != null) list.Add(c); }
             }
             return list;
         }
 
-        static PortauCard Card(int left, int ya, int yb, double cardW, double shape, int jokerRuns)
+        static PortauCard Card(int left, int ya, int yb, double cardW, double shape, int jokerRuns, bool own)
         {
             // (s59) Its top: the first rows mostly card face across its width (its white border and corner); its height
             // from its width, the cards' shape. One column's first ink cut The House's cards to half their height.
@@ -2326,21 +2354,7 @@ namespace Pantheon
             int ch = Math.Min(H - 1, top + (int)(cardW * shape)) - top;
             if (ch < cardW * 0.5) return null;
             var card = new PortauCard { X = left, Y = top, W = (int)cardW, H = ch };
-            // (s59) The rank in its corner, matched with the taught ones (any card, either hand); a J-shaped rank is a
-            // Joker when JOKER's other letters run down under it.
-            var rb = RankBits(left, top, (int)cardW, ch);
-            if (rb != null && rankBits.Count > 0)
-            {
-                int rd; string rl = NearestRank(rb, out rd);
-                if (rl != null && rd <= 70)
-                {
-                    // (s60) A red J is a Jack whatever runs under it (a Jack's picture counts as letters; the
-                    // House's red Jacks read as Jokers, 2026-12-11): JOKER is printed in navy, never red.
-                    if (rl == "J" || rl == "JK") rl = RedCorner(left, top, (int)cardW, ch) ? "J" : rb[256] - '0' >= jokerRuns ? "JK" : "J";
-                    card.Rank = rl; card.Distance = rd; return card;
-                }
-            }
-            // Otherwise the big number in its middle.
+            // The big number in its middle (a number card's; a picture card has none).
             var box = new Rectangle(left, top, (int)cardW, ch);
             int bd = 999; string bl = null;
             foreach (var k in Blobs(box, (int)(ch * 0.16), (int)(ch * 0.5), 0.45))
@@ -2350,8 +2364,58 @@ namespace Pantheon
                 if (kx < cardW * 0.2 || kx > cardW * 0.8 || ky < ch * 0.15 || ky > ch * 0.75) continue;
                 for (int t = 0; t < numBits.Count; t++) { int dd = Dist(numBits[t], k.Bits); if (dd < bd) { bd = dd; bl = numLabels[t]; } }
             }
-            if (bl != null && bd <= 48) { card.Rank = bl == "0" ? "10" : bl; card.Distance = bd; }
+            string middle = bl != null && bd <= MiddleMax ? (bl == "0" ? "10" : bl) : null;
+            // A clear middle number wins: only a number card has one, and it was never wrong within MiddleMax (the corner
+            // was: a 10 whose corner read as a Q at 29).
+            if (middle != null) { card.Rank = middle; card.Distance = bd; return card; }
+            // (s59) The rank in its corner, matched with the taught ones (any card, either hand).
+            var rb = RankBits(left, top, (int)cardW, ch);
+            int ink = rb == null ? 0 : JackOrJoker();
+            if (rb != null && rankBits.Count > 0)
+            {
+                int rd, next; string rl = NearestRank(rb, out rd, out next, !own);
+                // (2026-12-20, the coach review) A corner is taken only when it is near a taught one and clearly nearer than
+                // any other rank; else the middle number; else "?" (a wrong card misleads the advice, "?" does not).
+                if (rl != null && rd <= CornerMax && next - rd >= CornerMargin)
+                {
+                    // A J-shaped corner: a Jack's J is cyan or red, a Joker's grey (JackOrJoker); when the colour does not
+                    // say, (s60) a red J is a Jack whatever runs under it (JOKER is printed in navy, never red), and a
+                    // J with JOKER's other letters running down under it is a Joker.
+                    if (rl == "J" || rl == "JK") rl = ink > 0 ? "JK" : ink < 0 ? "J" : RedCorner(left, top, (int)cardW, ch) ? "J" : rb[256] - '0' >= jokerRuns ? "JK" : "J";
+                    card.Rank = rl; card.Distance = rd; return card;
+                }
+            }
+            if (middle != null) { card.Rank = middle; card.Distance = bd; }
             return card;
+        }
+
+        // (2026-12-20, the coach review) The cut-offs, from 92 cards in the owner's frames at the casino's own table (made
+        // into made-up checks; no frame is kept). The corner match was taken up to 70 of 256 bits: right reads there were
+        // 0-32 apart, but so were wrong ones whose next rank was 0-5 further (7 at 25 beside J at 25, K at 30 beside 6 at
+        // 31), and every wrong read beyond 32 was wrong. So a corner within 32 whose next other rank is at least 8
+        // further; a J and a Joker are one shape there (the colour tells them apart), and in the own hand a 10's corner is
+        // not taken at all (it reads near a Joker's J; a 10 there always showed its middle number, which is read first).
+        // The middle number was right at 10-36 every time and wrong from 39 (a 2 read as 7 at 47-52): taken up to 36.
+        public static int CornerMax = 32, CornerMargin = 8, MiddleMax = 36;
+
+        // The last corner rank's own ink (RankBits), and whether it is a Jack's or a Joker's: 1 a Joker (grey), -1 a Jack
+        // (cyan or red), 0 when the colour does not say. Measured at the casino's orange table: a Jack's J green 54-61 over
+        // red (cyan), a red Jack's red 86 over green; a Joker's J red 26-30 over green at a hue of 27-34 degrees (grey
+        // letters warmed by the light). Elsewhere (the navy letters of the tables the shapes were taught at) it says
+        // nothing, and the letter runs decide as before.
+        static long glyphR, glyphG, glyphB, glyphN;
+        static int JackOrJoker()
+        {
+            if (glyphN < 6) return 0;
+            int r = (int)(glyphR / glyphN), g = (int)(glyphG / glyphN), b = (int)(glyphB / glyphN);
+            if (g - r >= 25) return -1;
+            if (r - g >= 55) return -1;
+            if (r - g >= 12 && r > b && r - b > 0)
+            {
+                double hue = 60.0 * (g - b) / (r - b);
+                if (hue >= 22) return 1;
+            }
+            return 0;
         }
 
         // (s60) Whether the ink in a card's corner (its rank) is red: the mean of its darker pixels has red at least 8
@@ -2373,8 +2437,26 @@ namespace Pantheon
         // The taught corner rank nearest these bits (null when none is taught), and how many bits differ.
         static string NearestRank(string rb, out int dist)
         {
-            dist = 999; string label = null;
-            for (int t = 0; t < rankBits.Count; t++) { int dd = Dist(rankBits[t], rb); if (dd < dist) { dist = dd; label = rankLabels[t]; } }
+            int next; return NearestRank(rb, out dist, out next, true);
+        }
+        // (2026-12-20) Also how far the nearest other rank is (a J and a Joker count as one: their corner is the same J).
+        // tenOk false: a 10 is left out (the own hand, whose 10s are read by their middle number first).
+        static string NearestRank(string rb, out int dist, out int next, bool tenOk)
+        {
+            var best = new Dictionary<string, int>();
+            for (int t = 0; t < rankBits.Count; t++)
+            {
+                string l = rankLabels[t] == "JK" ? "J" : rankLabels[t];
+                if (l == "10" && !tenOk) continue;
+                int dd = Dist(rankBits[t], rb), was;
+                if (!best.TryGetValue(l, out was) || dd < was) best[l] = dd;
+            }
+            dist = 999; next = 999; string label = null;
+            foreach (var kv in best)
+            {
+                if (kv.Value < dist) { next = dist; dist = kv.Value; label = kv.Key; }
+                else if (kv.Value < next) next = kv.Value;
+            }
             return label;
         }
 
@@ -2432,6 +2514,12 @@ namespace Pantheon
                 int l = lab[y * aw + x]; if (l == 0 || !ids.Contains(l)) continue;
                 int bx2 = (int)((x - ux0 + ox) * 16.0 / side), by2 = (int)((y - uy0 + oy) * 16.0 / side);
                 bits[Math.Min(15, by2) * 16 + Math.Min(15, bx2)] = '1';
+            }
+            glyphR = glyphG = glyphB = glyphN = 0;
+            for (int y = uy0; y <= uy1; y++) for (int x = ux0; x <= ux1; x++)
+            {
+                int l = lab[y * aw + x]; if (l == 0 || !ids.Contains(l)) continue;
+                int pi = (ay + y) * S + (ax + x) * 3; glyphB += px[pi]; glyphG += px[pi + 1]; glyphR += px[pi + 2]; glyphN++;
             }
             int sx0 = ax + ux0, sx1 = ax + ux1, sy0 = ay + uy1 + 2, sy1 = Math.Min(H, top + ch / 2), segs = 0, segLen = 0, rh = uy1 - uy0 + 1;
             for (int y = sy0; y < sy1; y++)

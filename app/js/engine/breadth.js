@@ -54,7 +54,7 @@
       src: src('Drifter Intrinsics', 'Drifter Intrinsics are a skill point system to enhance the Drifter\'s prowess in Duviri.') }
   ];
 
-  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+  const plural = (n, one, many) => PantheonFormat.plural(n, one, many);   // (normalise step 8) format.js
   const has = (it, f) => Array.isArray(it.features) && it.features.includes(f);
 
   // What the account shows, read once: null where the account copy has no such part (an older copy, or none).

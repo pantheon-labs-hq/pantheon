@@ -1,0 +1,41 @@
+{
+  "_what": "Pantheon's one build shape: what a saved build, a loadout slot's build, an Overframe link, a share code, pasted text and an account config all become at their edge. Read by the page (app/js/engine/build-schema.js, PantheonBuildSchema.clean; a copy written by tools/data/Write-Vocab.ps1) and the helper (helper/Pantheon.Builds.psm1, through Get-PantheonBuildSchema). Mods are { id, rank } in the game's slot order (slot 1 top left first). Polarities are the shared vocabulary's codes (vocab.json polarity, pickable) or '' for none; a Valence element is a vocabulary valence code.",
+  "version": 1,
+  "shapes": {
+    "weapon": "{ name, weapon, mods[modSlots], exilus, stance, arcane, valence { element, percent }, polarities { mods[modSlots], exilus, stance }, perks?, use?, riven? }",
+    "frame": "{ name, frame, mods[modSlots], aura, exilus, arcanes[frameArcanes], polarities { mods[modSlots], aura, exilus }, helminth?, extras[extras]? }",
+    "companion": "{ name, kind: companion | vehicle, item, mods[companionSlots], polarities { mods[companionSlots] } }",
+    "ref": "{ id: gamePath, rank } or null"
+  },
+  "patterns": {
+    "gamePath": "^/Lotus/[A-Za-z0-9_/]{1,200}$",
+    "rivenTag": "^[A-Za-z]{1,80}$",
+    "perk": "^[\\w :'.,&()-]{1,79}$",
+    "helminthAbility": "^[\\w :'.,&()-]{1,60}$"
+  },
+  "limits": {
+    "name": 60,
+    "modSlots": 8,
+    "companionSlots": 12,
+    "carriedCompanionSlots": 10,
+    "rank": [0, 30],
+    "rivenRank": [0, 8],
+    "rivenStats": 4,
+    "rivenValue": [-1000, 1000],
+    "rivenRoll": [0, 1],
+    "valencePercent": [0, 60],
+    "valencePercentKept": [0, 100],
+    "frameArcanes": 2,
+    "perks": 6,
+    "shards": 5,
+    "extras": 3,
+    "helminthSlot": [1, 4],
+    "notes": 2000
+  },
+  "_sources": {
+    "rank": "the game's mods rank 0 to 10 (Primed and others), arcanes 0 to 5; 30 is a ceiling kept for the helper's older files",
+    "valencePercent": "a Kuva, Tenet or Coda weapon's bonus element is 25% to 60% of its base damage (the WARFRAME Wiki's Valence Fusion page, read 2026-11-27) [S]; valencePercentKept: what the helper has always accepted in a saved file, then brought to valencePercent's range",
+    "rivenRank": "a riven mod ranks 0 to 8 [V]",
+    "slots": "8 mod slots on Warframes and weapons; companions and vehicles up to 12 (a beast's claws: 10 and a posture mod) [V]; carriedCompanionSlots: a companion a Warframe carries in a build's extras (Brysko's hound Laika), 10 (2026-12-19)"
+  }
+}

@@ -69,13 +69,13 @@ function thothGradeTiles(g) {
   // (2026-12-19, polish pass 3) Seconds under a minute, then minutes, then hours, as Athena gives times to kill: it wrote
   // "2,001 s to kill" and "20,009 s to clear".
   const s1 = x => PantheonThoth.span(x);
-  const n0 = x => Math.round(x).toLocaleString('en');
+  const n0 = x => Math.round(x).toLocaleString(PantheonFormat.locale());
   const tile = (label, grade, big, small, title) => el('div', { class: 'th-grade', title: title || '' },
     el('span', { class: 'th-letter th-l-' + (grade === '—' ? 'none' : grade) }, grade), el('div', {}, el('div', { class: 'figure-name' }, label), el('div', { class: 'th-g-big' }, big), el('div', { class: 'figure-note' }, small)));
   return el('div', { class: 'th-grades' },
     tile('One enemy', g.single.grade, s1(g.single.ttk) + ' to kill', n0(g.single.dps) + ' a second, ramped'),
     tile('A group of ' + Math.round(g.group.size), g.group.grade, s1(g.group.seconds) + ' to clear', s1(g.group.perEnemy) + ' an enemy, ' + n0(g.group.dps) + ' a second'),
-    tile('Reach', g.reach.grade, (Math.round(g.reach.targets * 10) / 10).toLocaleString('en') + ' enemies an attack', '×' + (Math.round(g.reach.gain * 10) / 10).toLocaleString('en') + ' damage in the group', (g.lines || []).join('\n')),
+    tile('Reach', g.reach.grade, (Math.round(g.reach.targets * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' enemies an attack', '×' + (Math.round(g.reach.gain * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' damage in the group', (g.lines || []).join('\n')),
     // (The weapon planner run without status effects has no split: it says so rather than show 0%.)
     g.splitUnknown ? el('div', { class: 'th-grade' }, el('span', { class: 'th-letter th-l-none' }, '—'), el('div', {}, el('div', { class: 'figure-name' }, 'Damage: hits and status'), el('div', { class: 'figure-note' }, 'Status effects are off in the planner\'s fight settings, so the split is not worked out.'))) :
     el('div', { class: 'th-grade' }, el('span', { class: 'th-letter th-l-split', title: 'share of the damage from status effects' }, Math.round(g.split.status * 100) + '%'),
@@ -160,15 +160,15 @@ function thothLevel(r) { return r.bad > 0 ? 'th-bad' : r.warn > 0 ? 'th-warn' : 
 // A Warframe config's measures as figures: what it can take (and against the bare Warframe), the energy uptime as a
 // bar, the four ability stats as chips.
 function thothStrengthFigures(s) {
-  const n = x => Math.round(x).toLocaleString('en-US'), p = x => Math.round(x * 100) + '%';
+  const n = x => Math.round(x).toLocaleString(PantheonFormat.locale()), p = x => Math.round(x * 100) + '%';
   return el('div', { class: 'th-strength', 'data-frame-strength': '1', title: thothStrengthText(s) },
-    el('div', { class: 'hero-num' }, el('b', {}, n(s.survival)), el('span', {}, 'damage taken in a minute under fire' + (s.times != null ? ', ×' + (Math.round(s.times * 10) / 10).toLocaleString('en-US') + ' the bare Warframe' : ''))),
+    el('div', { class: 'hero-num' }, el('b', {}, n(s.survival)), el('span', {}, 'damage taken in a minute under fire' + (s.times != null ? ', ×' + (Math.round(s.times * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' the bare Warframe' : ''))),
     s.uptime != null ? el('div', { class: 'lugh-row th-up' }, el('span', {}, 'Energy made'), el('div', { class: 'cov-meter', role: 'img', 'aria-label': 'the energy it makes covers ' + p(s.uptime) + ' of what its abilities use' }, el('i', { style: 'width:' + (s.uptime * 100).toFixed(1) + '%' })), el('b', {}, p(s.uptime) + ' of use')) : null,
     el('div', { class: 'world-chips' }, ...[['Strength', s.strength], ['Duration', s.duration], ['Range', s.range], ['Efficiency', s.efficiency]].map(([k, v]) => el('span', { class: 'world-task' }, k + ' ' + p(v)))));
 }
 function thothStrengthText(s) {
-  const n = x => Math.round(x).toLocaleString('en-US'), p = x => Math.round(x * 100) + '%';
-  return 'Takes ' + n(s.survival) + ' damage in a minute under fire' + (s.times != null ? ' (\u00d7' + (Math.round(s.times * 10) / 10).toLocaleString('en-US') + ' the bare Warframe)' : '')
+  const n = x => Math.round(x).toLocaleString(PantheonFormat.locale()), p = x => Math.round(x * 100) + '%';
+  return 'Takes ' + n(s.survival) + ' damage in a minute under fire' + (s.times != null ? ' (\u00d7' + (Math.round(s.times * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' the bare Warframe)' : '')
     + (s.uptime != null ? ' \u00b7 the energy it makes on its own covers ' + p(s.uptime) + ' of what its abilities use' : '')
     + ' \u00b7 Strength ' + p(s.strength) + ', Duration ' + p(s.duration) + ', Range ' + p(s.range) + ', Efficiency ' + p(s.efficiency);
 }
@@ -246,7 +246,7 @@ function thothFrames(idx) {
   const rows = (S.rows || []).slice().sort((a, b) => (b.bad - a.bad) || (b.warn - a.warn) || a.label.localeCompare(b.label));
   if (!rows.length) { parts.push(el('p', { role: 'status' }, 'None of your Warframes has a config with mods fitted yet, and no Warframe build is saved in Hephaestus.')); return parts; }
   const toFix = rows.filter(r => r.bad > 0).length, toLook = rows.filter(r => !r.bad && r.warn > 0).length, fine = rows.length - toFix - toLook;
-  parts.push(thothSummary(toFix, toLook, fine, S, rows.length === 1 ? 'Warframe build' : 'Warframe builds'));
+  parts.push(thothSummary(toFix, toLook, fine, S, PantheonFormat.word(rows.length, 'Warframe build')));
   const filter = el('input', { class: 'field', type: 'search', placeholder: 'Filter by Warframe or config name', 'aria-label': 'Filter the Warframe configs', value: S.filter });
   const pick = (id, label) => el('button', { class: 'btn ' + (S.show === id ? 'btn-main' : 'btn-quiet'), type: 'button', 'aria-pressed': String(S.show === id), onclick: () => { S.show = id; S.limit = 0; thothRedraw(); } }, label);
   const listBox = el('div', {}), MARK = { bad: '\u2717', warn: '!', info: 'i' };
@@ -321,13 +321,13 @@ function thothWeapons(idx) {
     : (a, b) => (b.bad - a.bad) || (b.warn - a.warn) || a.label.localeCompare(b.label));
   const toFix = rows.filter(r => r.bad > 0).length, toLook = rows.filter(r => !r.bad && r.warn > 0).length, fine = rows.length - toFix - toLook;
   // The whole at a glance: one bar and three tiles.
-  parts.push(thothSummary(toFix, toLook, fine, thothState, rows.length === 1 ? 'build' : 'builds'));
+  parts.push(thothSummary(toFix, toLook, fine, thothState, PantheonFormat.word(rows.length, 'build')));
   const tSel = el('select', { class: 'field', 'aria-label': 'Enemy to check against' }, ...targets.map(t => el('option', { value: t.name }, t.label)));
   tSel.value = thothState.target;
   tSel.addEventListener('change', () => { thothState.target = tSel.value; thothRedraw(); });
   if (targets.length > 1) parts.push(el('p', {}, 'Check against ', tSel));
   const crowdNow = typeof planner !== 'undefined' && typeof PantheonPlanner !== 'undefined' ? PantheonPlanner.crowdOf(planner.profile) : null;
-  parts.push(el('p', { class: 'dim' }, rows.length + (rows.length === 1 ? ' build' : ' builds') + ' checked and graded against a level ' + THOTH_LEVEL + ' Steel Path ' + thothState.target
+  parts.push(el('p', { class: 'dim' }, rows.length + PantheonFormat.word(rows.length, ' build', ' builds') + ' checked and graded against a level ' + THOTH_LEVEL + ' Steel Path ' + thothState.target
     + (crowdNow ? '; the group is ' + crowdNow.size + ' of them ' + crowdNow.spacing + ' m apart' : '')
     + (typeof plannerStrip === 'function' ? '; ' + (plannerStrip() > 0 ? plannerStrip() + '% of its armour' : 'none of its armour') + ' already stripped' : '')
     + (crowdNow || typeof plannerStrip === 'function' ? ' (both set in Omoikane\'s weapon planner)' : '') + '.'));
@@ -354,7 +354,7 @@ function thothWeapons(idx) {
           el('h3', {}, r.label),
           r.problem ? el('p', { class: 'dim' }, 'Pantheon couldn\'t work this build out (' + r.problem + ').')
             : el('div', {}, el('p', { role: 'status', class: 'th-verdict' }, el('span', { class: 'th-pill ' + thothLevel(r) }, r.verdict), r.mods != null ? thothPips(r.mods) : null),
-              r.grades ? thothGradeTiles(r.grades) : r.dps > 0 ? el('div', { class: 'hero-num' }, el('b', {}, Math.round(r.dps).toLocaleString('en')), el('span', {}, 'damage a second against this enemy')) : null),
+              r.grades ? thothGradeTiles(r.grades) : r.dps > 0 ? el('div', { class: 'hero-num' }, el('b', {}, Math.round(r.dps).toLocaleString(PantheonFormat.locale())), el('span', {}, 'damage a second against this enemy')) : null),
           findings.length ? el('ul', { class: 'plain' }, ...findings.map(f => el('li', {}, el('b', {}, (MARK[f.level] || '') + ' '), f.text))) : null,
           el('div', { class: 'row-actions' },
             el('button', { class: 'btn btn-secondary', type: 'button', onclick: () => thothOpen(idx, r) }, 'Open in Hephaestus'),

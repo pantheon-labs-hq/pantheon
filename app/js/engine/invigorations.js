@@ -167,7 +167,7 @@
       out.trustText = 'Not checked yet: no week your account recorded can be held against it. Pantheon keeps this prediction and checks it when its week comes.';
     } else if (!r.wrong) {
       out.trust = 'proven';
-      out.trustText = 'Matched the game every week your account recorded (' + r.checked + ' week' + (r.checked === 1 ? '' : 's') + (r.kept ? ', ' + r.kept + ' of them predicted before the week came' : ', worked out afterwards; none predicted ahead yet') + ').';
+      out.trustText = 'Matched the game every week your account recorded (' + r.checked + ' week' + PantheonFormat.s(r.checked) + (r.kept ? ', ' + r.kept + ' of them predicted before the week came' : ', worked out afterwards; none predicted ahead yet') + ').';
     } else {
       out.trust = r.last && !r.last.right ? 'broken' : 'mixed';
       out.trustText = r.wrong + ' of ' + r.checked + ' weeks your account recorded did not match' + (r.last && !r.last.right ? ', the latest among them' : '') + '. Treat this as a guess.';

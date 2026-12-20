@@ -71,7 +71,7 @@
       else if (s.share < 0.03) add('warn', s.label + ' adds only ' + pct(s.share) + ' ' + against + '.', { slot: s.label });
     }
     const empty = (build.mods || []).filter(s => !s || !s.mod).length;
-    if (empty) add('warn', empty + ' of the 8 mod slots ' + (empty === 1 ? 'is' : 'are') + ' empty.');
+    if (empty) add('warn', empty + ' of the 8 mod slots ' + PantheonFormat.word(empty, 'is', 'are') + ' empty.');
 
     // 2. Damage types against the target's health class (wiki damage-type table).
     if (info.target && info.damageTypes && full.result) {
@@ -103,7 +103,7 @@
     // 4. How much of the damage rests on things that must be triggered (stacks, arcanes, combo).
     if (info.calm) {
       const calm = evaluate(info.calm(build));
-      if (base > 0 && calm.dps < base * 0.8) add('info', pct(1 - calm.dps / base) + ' of this damage relies on triggered effects (on-kill stacks, arcane stacks, Warframe arcanes, combo). With none up: ' + Math.round(calm.dps).toLocaleString() + ' instead of ' + Math.round(base).toLocaleString() + '.');
+      if (base > 0 && calm.dps < base * 0.8) add('info', pct(1 - calm.dps / base) + ' of this damage relies on triggered effects (on-kill stacks, arcane stacks, Warframe arcanes, combo). With none up: ' + Math.round(calm.dps).toLocaleString(PantheonFormat.locale()) + ' instead of ' + Math.round(base).toLocaleString(PantheonFormat.locale()) + '.');
     }
 
     // 5. The same mod twice (the game does not allow it, codex 10.8).
@@ -112,7 +112,7 @@
     for (const [n, c] of seen) if (c > 1) add('bad', n + ' is equipped ' + c + ' times; the game allows one.');
 
     const bad = findings.filter(f => f.level === 'bad').length, warn = findings.filter(f => f.level === 'warn').length;
-    const verdict = bad ? bad + ' thing' + (bad === 1 ? '' : 's') + ' to fix' + (warn ? ', ' + warn + ' to look at' : '') : warn ? warn + ' thing' + (warn === 1 ? '' : 's') + ' to look at' : 'Nothing found to change ' + against + '.';
+    const verdict = bad ? bad + ' thing' + PantheonFormat.s(bad) + ' to fix' + (warn ? ', ' + warn + ' to look at' : '') : warn ? warn + ' thing' + PantheonFormat.s(warn) + ' to look at' : 'Nothing found to change ' + against + '.';
     return { verdict, findings, slots, dps: base };
   }
 
@@ -131,19 +131,19 @@
     for (const m of fitted.concat([cfg.exilus, cfg.aura].filter(Boolean))) count.set(m.name, (count.get(m.name) || 0) + 1);
     for (const [name, n] of count) if (n > 1) add('bad', name + ' is fitted ' + n + ' times.');
     const missing = Math.max(0, Math.floor(Number(cfg.missing) || 0));
-    if (missing) add('bad', missing + ' mod' + (missing === 1 ? '' : 's') + ' of this config ' + (missing === 1 ? 'is' : 'are') + ' no longer in your inventory.');
+    if (missing) add('bad', missing + ' mod' + PantheonFormat.s(missing) + ' of this config ' + PantheonFormat.word(missing, 'is', 'are') + ' no longer in your inventory.');
     for (const w of cfg.warnings || []) if (w) add('warn', String(w));
     const empty = 8 - fitted.length;
-    if (empty) add('warn', empty + ' of the 8 mod slots ' + (empty === 1 ? 'is' : 'are') + ' empty.');
+    if (empty) add('warn', empty + ' of the 8 mod slots ' + PantheonFormat.word(empty, 'is', 'are') + ' empty.');
     if (!cfg.aura) add('warn', 'No aura: an aura adds mod capacity as well as its effect.');
     const noArc = arcanes.filter(a => !a).length;
     if (noArc) add('warn', noArc === 2 ? 'Both arcane slots are empty.' : 'One arcane slot is empty.');
     if (!cfg.exilus) add('info', 'The Exilus slot is empty.');
     const low = fitted.concat([cfg.exilus, cfg.aura].filter(Boolean), arcanes.filter(Boolean)).filter(m => m.top != null && Number(m.rank) < Number(m.top));
-    if (low.length) add('info', low.length + (low.length === 1 ? ' thing is' : ' things are') + ' below top rank: ' + low.slice(0, 6).map(m => m.name + ' (' + m.rank + ' of ' + m.top + ')').join(', ') + (low.length > 6 ? ', and ' + (low.length - 6) + ' more' : '') + '.');
+    if (low.length) add('info', low.length + PantheonFormat.word(low.length, ' thing is', ' things are') + ' below top rank: ' + low.slice(0, 6).map(m => m.name + ' (' + m.rank + ' of ' + m.top + ')').join(', ') + (low.length > 6 ? ', and ' + (low.length - 6) + ' more' : '') + '.');
     for (const n of cfg.notes || []) if (n) add('info', 'Not read: ' + n + '.');
     const bad = findings.filter(f => f.level === 'bad').length, warn = findings.filter(f => f.level === 'warn').length;
-    const verdict = bad ? bad + ' thing' + (bad === 1 ? '' : 's') + ' to fix' + (warn ? ', ' + warn + ' to look at' : '') : warn ? warn + ' thing' + (warn === 1 ? '' : 's') + ' to look at' : 'Nothing found to change.';
+    const verdict = bad ? bad + ' thing' + PantheonFormat.s(bad) + ' to fix' + (warn ? ', ' + warn + ' to look at' : '') : warn ? warn + ' thing' + PantheonFormat.s(warn) + ' to look at' : 'Nothing found to change.';
     return { verdict, findings, bad, warn, fitted: fitted.length };
   }
 
@@ -191,9 +191,9 @@
   // Thoth's pages wrote "2,001 s to kill" where Athena writes minutes.
   function span(x) {
     if (x == null || !isFinite(x)) return '\u2014';
-    const one = v => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('en');
-    if (x < 10) return (Math.round(x * 100) / 100).toLocaleString('en') + ' s';
-    if (x < 60) return Math.round(x).toLocaleString('en') + ' s';
+    const one = v => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString(PantheonFormat.locale());
+    if (x < 10) return (Math.round(x * 100) / 100).toLocaleString(PantheonFormat.locale()) + ' s';
+    if (x < 60) return Math.round(x).toLocaleString(PantheonFormat.locale()) + ' s';
     if (x < 3600) return one(x / 60) + ' min';
     return one(x / 3600) + ' h';
   }

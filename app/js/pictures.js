@@ -8,9 +8,15 @@
 
 (function () {
   const CORE = '/img/core/';
-  const POLARITY_FILE = { AP_ATTACK: 'madurai', AP_DEFENSE: 'vazarin', AP_TACTIC: 'naramon', AP_POWER: 'zenurik', AP_WARD: 'unairu', AP_PRECEPT: 'penjaga', AP_UMBRA: 'umbra', AP_ANY: 'any' };
+  // (0.1.89, static stamps) The build's stamp, from this script's own address (index.html names it /js/pictures.js?v=<stamp>):
+  // each picture named here carries it, so the browser keeps it a year and a new build (a changed picture) names it anew.
+  // None where the page has no stamp (the engine tests' page, node): the plain address, as before.
+  const V = (() => { try { const s = typeof document !== 'undefined' && document.currentScript && document.currentScript.src; const v = s ? new URL(s).searchParams.get('v') : null; return v ? '?v=' + encodeURIComponent(v) : ''; } catch (e) { return ''; } })();
+  // (normalise, 2026-12-19) Each polarity's symbol file, from the shared vocabulary's pictures (polarity-<word>.svg).
+  const POLARITY_FILE = {};
+  for (const e of PantheonVocab.list('polarity')) if (e.pic) POLARITY_FILE[e.code] = e.pic.replace(/^core\/polarity-|\.svg$/g, '');
   // Damage types with an icon (PantheonWeapon's names).
-  const DAMAGE = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void', 'Tau', 'True'];
+  const DAMAGE = PantheonDamage.ICONED;   // (normalise, 2026-12-19) engine/damage.js is the one list
   // Core item pictures by a short name.
   const ITEMS = {
     forma: 'item-forma.png', auraForma: 'item-forma-aura.png', stanceForma: 'item-forma-stance.png', umbraForma: 'item-forma-umbra.png',
@@ -46,28 +52,33 @@
   // The helper's address for a game thing's picture (or the shipped picture of one DE's list lacks), or null when the
   // id is not a game id.
   function pictureUrl(id) {
-    if (typeof id === 'string' && CORE_PICTURE[id]) return CORE + CORE_PICTURE[id];
+    if (typeof id === 'string' && CORE_PICTURE[id]) return CORE + CORE_PICTURE[id] + V;
     return typeof id === 'string' && /^\/Lotus\/[A-Za-z0-9_/]{1,200}$/.test(id) ? '/picture?id=' + encodeURIComponent(id) : null;
   }
-  function polarityUrl(p) { return POLARITY_FILE[p] ? CORE + 'polarity-' + POLARITY_FILE[p] + '.svg' : null; }
-  function damageUrl(type) { return DAMAGE.includes(type) ? CORE + 'damage-' + type.toLowerCase() + '.png' : null; }
-  function itemUrl(name) { return ITEMS[name] ? CORE + ITEMS[name] : null; }
-  function modPartUrl(look, part) { return MOD_LOOKS[look] && MOD_LOOKS[look].includes(part) ? CORE + 'mod-' + look + '-' + part + '.png' : null; }
-  function modHeaderUrl(name) { return MOD_HEADERS.includes(name) ? CORE + 'mod-header-' + name + '.png' : null; }
-  function starUrl(on) { return CORE + (on ? 'rank-star-on.png' : 'rank-star-off.png'); }
+  function polarityUrl(p) { return POLARITY_FILE[p] ? CORE + 'polarity-' + POLARITY_FILE[p] + '.svg' + V : null; }
+  function damageUrl(type) { return DAMAGE.includes(type) ? CORE + 'damage-' + type.toLowerCase() + '.png' + V : null; }
+  function itemUrl(name) { return ITEMS[name] ? CORE + ITEMS[name] + V : null; }
+  function modPartUrl(look, part) { return MOD_LOOKS[look] && MOD_LOOKS[look].includes(part) ? CORE + 'mod-' + look + '-' + part + '.png' + V : null; }
+  function modHeaderUrl(name) { return MOD_HEADERS.includes(name) ? CORE + 'mod-header-' + name + '.png' + V : null; }
+  function starUrl(on) { return CORE + (on ? 'rank-star-on.png' : 'rank-star-off.png') + V; }
   // The device an arcane's symbol sits on in the game, one per rarity (app/img/core/arcane-<rarity>.png); an arcane
   // with no rarity in the export sits on the common one. And the arcane rank marks.
   const ARCANE_BACKS = ['common', 'uncommon', 'rare', 'legendary'];
   function arcaneBack(rarity) { const r = String(rarity || '').toLowerCase(); return ARCANE_BACKS.includes(r) ? r : 'common'; }
-  function arcaneBackUrl(rarity) { return CORE + 'arcane-' + arcaneBack(rarity) + '.png'; }
-  function arcaneRankUrl(on) { return CORE + (on ? 'arcane-rank-on.png' : 'arcane-rank-off.png'); }
+  function arcaneBackUrl(rarity) { return CORE + 'arcane-' + arcaneBack(rarity) + '.png' + V; }
+  function arcaneRankUrl(on) { return CORE + (on ? 'arcane-rank-on.png' : 'arcane-rank-off.png') + V; }
 
   // (s57) The Tektolyst Artifacts' arcanes shipped whole (device and symbol): app/img/core/arcane-antique-<id tail>.png.
   const ANTIQUE_ARCANES = ['StatusChanceOnUltimateHit', 'AmmoEfficencyDuringUltimate', 'VoidSlingsOverguardStrip', 'UltimateInvisibilty', 'HeatStatusProcOnUltimateKill'];
-  const api = { CORE, ANTIQUE_ARCANES, CORE_PICTURE, POLARITY_FILE, DAMAGE, ITEMS, MOD_LOOKS, MOD_HEADERS, pictureUrl, polarityUrl, damageUrl, itemUrl, modPartUrl, modHeaderUrl, starUrl, ARCANE_BACKS, arcaneBack, arcaneBackUrl, arcaneRankUrl };
+  // A shipped picture's address (/img/...) with the build's stamp; any other address, or one with a query, as it is.
+  function stamp(u) { return V && typeof u === 'string' && u.startsWith('/img/') && u.indexOf('?') < 0 ? u + V : u; }
+  const api = { CORE, V, stamp, ANTIQUE_ARCANES, CORE_PICTURE, POLARITY_FILE, DAMAGE, ITEMS, MOD_LOOKS, MOD_HEADERS, pictureUrl, polarityUrl, damageUrl, itemUrl, modPartUrl, modHeaderUrl, starUrl, ARCANE_BACKS, arcaneBack, arcaneBackUrl, arcaneRankUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonPictures = api;
 })();
+
+// (0.1.89, static stamps) For the page scripts that name a shipped picture themselves: its address with the stamp.
+function pictureStamp(u) { return PantheonPictures.stamp(u); }
 
 // A picture that could not be had (not in DE's list, no connection yet) becomes a quiet blank of the same size.
 function pictureBlank(size, label) {

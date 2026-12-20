@@ -227,7 +227,7 @@ function cephalonFrameValues(item, frameType, parts, where) {
     .filter(p => p.x).map(p => Object.assign(p, { name: p.kind === 'shards' ? (p.x.tauforged ? 'Tauforged ' : '') + p.x.colour + ' shard (' + p.x.stat + ')' : cephalonTypeName(p.x.type) || 'an unknown mod' }));
   const out = cephalonEachOut(list, skip => cephalonFrameNumbers(frameType, { mods: parts.mods.filter(x => skip == null || list[skip].x !== x), arcanes: parts.arcanes.filter(x => skip == null || list[skip].x !== x), shards: parts.shards.filter(x => skip == null || list[skip].x !== x) }),
     (all, without) => {
-      const adds = [], n = v => Math.round(v).toLocaleString('en-US');
+      const adds = [], n = v => Math.round(v).toLocaleString(PantheonFormat.locale());
       let size = 0;
       for (const [k, label, unit] of CEPHALON_FRAME_STATS) {
         const d = all[k] - without[k];
@@ -247,7 +247,7 @@ function cephalonFrameValues(item, frameType, parts, where) {
       return { adds, size };
     });
   if (!out) return { problem: 'Pantheon could not work out the numbers for ' + item + '.' };
-  const a = out.all, n = v => Math.round(v).toLocaleString('en-US');
+  const a = out.all, n = v => Math.round(v).toLocaleString(PantheonFormat.locale());
   return { item, kind: 'Warframe', where, rows: out.rows, nothing: out.nothing,
     measure: 'with everything on, ' + n(a.health) + ' health, ' + n(a.shield) + ' shields, ' + n(a.armor) + ' armor, ' + n(a.energy) + ' energy, ' + a.strength + '% Ability Strength, ' + a.duration + '% Duration, ' + a.efficiency + '% Efficiency and ' + a.range + '% Range. Effects that are not numbers (such as an augment\'s or a set\'s) are not measured here.' };
 }
@@ -260,12 +260,12 @@ function cephalonWeaponValues(item, idx, w, saved, where) {
   for (const k of ['exilus', 'arcane']) if (build[k] && build[k].mod) list.push({ name: build[k].mod.name, without: () => Object.assign({}, build, { [k]: null }) });
   const out = cephalonEachOut(list, skip => dps(skip == null ? build : list[skip].without()), (all, without) => {
     const d = all - without, share = all > 0 ? d / all : 0;
-    return Math.abs(share) < 0.0005 ? { adds: [], size: 0 } : { adds: [(d > 0 ? '+' : '') + Math.round(share * 1000) / 10 + '% of the damage per second (' + (d > 0 ? '+' : '') + Math.round(d).toLocaleString('en-US') + ')'], size: Math.abs(share) };
+    return Math.abs(share) < 0.0005 ? { adds: [], size: 0 } : { adds: [(d > 0 ? '+' : '') + Math.round(share * 1000) / 10 + '% of the damage per second (' + (d > 0 ? '+' : '') + Math.round(d).toLocaleString(PantheonFormat.locale()) + ')'], size: Math.abs(share) };
   });
   if (!out) return { problem: 'Pantheon could not work out the numbers for ' + item + '.' };
   const riven = (saved.mods || []).some(s => s && /\/Randomized\//.test(s.id || '')) && !saved.riven;
   return { item, kind: 'Weapon', where, rows: out.rows, nothing: out.nothing,
-    measure: 'about ' + Math.round(out.all).toLocaleString('en-US') + ' damage per second with direct hits, nothing triggered (as the Arsenal counts it: no stacks, no status damage over time, no enemy armor).' + (riven ? ' Its Riven mod is not measured: its stats are not in your account copy.' : '') };
+    measure: 'about ' + Math.round(out.all).toLocaleString(PantheonFormat.locale()) + ' damage per second with direct hits, nothing triggered (as the Arsenal counts it: no stacks, no status damage over time, no enemy armor).' + (riven ? ' Its Riven mod is not measured: its stats are not in your account copy.' : '') };
 }
 // What each part of a build adds. name '' = the build open on the Hephaestus page.
 function cephalonModValues(name) {
@@ -409,7 +409,7 @@ async function cephalonAsk(question, ctx, onStep, before, about, page) {
       if (!results.length && !nudged) { nudged = true; sentBack.push('lookup'); messages.push({ role: 'user', content: 'Look this up with one of your tools before you answer. Only if no tool can hold it, say that Pantheon has no data for it.' }); continue; }
       // An item the question names that was never looked up (the AI answered from another lookup): ask once more.
       const skipped = T.notLookedUp(question, results, context);
-      if (skipped.length && !nudgedItem) { nudgedItem = true; sentBack.push('item'); messages.push({ role: 'user', content: 'You have not looked up ' + skipped.map(n => '"' + n + '"').join(' and ') + '. Call get_item for ' + (skipped.length === 1 ? 'it' : 'each') + ', then answer again.' }); continue; }
+      if (skipped.length && !nudgedItem) { nudgedItem = true; sentBack.push('item'); messages.push({ role: 'user', content: 'You have not looked up ' + skipped.map(n => '"' + n + '"').join(' and ') + '. Call get_item for ' + PantheonFormat.word(skipped.length, 'it', 'each') + ', then answer again.' }); continue; }
       answer = String(turn.message.content || '').trim(); break;
     }
     for (const c of calls.slice(0, 4)) {
@@ -516,7 +516,7 @@ function cephalonTrailSection() {
   const kids = [el('h3', {}, 'Conversation trail'),
     el('p', { class: 'dim' }, 'Every question you ask Cephalon Metis is kept on this PC with its answer and what Pantheon looked up, so answers can be looked over and improved. Nothing of it is sent anywhere.')];
   if (!T.total) { kids.push(el('p', { class: 'dim' }, 'No questions have been asked yet.')); return el('div', {}, ...kids); }
-  kids.push(el('p', { role: 'status' }, el('b', {}, T.total + (T.total === 1 ? ' question kept. ' : ' questions kept. ')),
+  kids.push(el('p', { role: 'status' }, el('b', {}, T.total + PantheonFormat.word(T.total, ' question kept. ', ' questions kept. ')),
     'Of the ' + s.total + ' shown: ' + s.right + ' marked right, ' + s.wrong + ' marked wrong, ' + s.unmarked + ' not marked. ' + s.flagged + ' worth a look (' + s.warned + ' with a warning, ' + s.failed + ' failed, ' + s.noLookup + ' with no lookup, ' + s.sentBack + ' sent back for a lookup). A usual answer takes ' + s.seconds + ' seconds.'));
   if (s.byLookup.length) kids.push(el('p', { class: 'dim' }, 'Lookups used: ' + s.byLookup.map(l => (CEPHALON_LOOKUP[l.name] ? l.name : l.name) + ' ' + l.count).join(', ') + '.'
     + (s.byModel.length > 1 ? ' By model: ' + s.byModel.map(m => (m.model || 'unknown') + ' ' + m.total + ' (' + m.right + ' right, ' + m.wrong + ' wrong)').join('; ') + '.' : '')));
@@ -524,7 +524,7 @@ function cephalonTrailSection() {
   const shown = T.list.filter(e => (T.show === 'all' ? true : T.show === 'wrong' ? e.mark === 'wrong' : T.show === 'unmarked' ? !e.mark : E.trailFlags(e).length > 0));
   const copy = el('button', { class: 'btn btn-secondary', type: 'button', onclick: async () => {
     const text = E.trailText(shown);
-    try { await navigator.clipboard.writeText(text); T.note = 'Copied ' + shown.length + (shown.length === 1 ? ' exchange' : ' exchanges') + ' as text.'; } catch (e) { T.note = 'Could not copy. The trail is the file named below.'; }
+    try { await navigator.clipboard.writeText(text); T.note = 'Copied ' + shown.length + PantheonFormat.word(shown.length, ' exchange', ' exchanges') + ' as text.'; } catch (e) { T.note = 'Could not copy. The trail is the file named below.'; }
     redraw();
   } }, 'Copy these as text');
   const clear = el('button', { class: 'btn btn-destructive', type: 'button', onclick: async () => {
@@ -558,8 +558,8 @@ function cephalonTrailSection() {
 const cephalonCheck = { state: 'none', frame: '', note: '', until: 0, fadeUntil: 0, fast: null, busy: false };
 function cephalonCheckActive() { return cephalonCheck.state === 'needed' || cephalonCheck.fadeUntil > Date.now(); }
 function cephalonCheckFast(on) {
-  if (on && !cephalonCheck.fast) cephalonCheck.fast = setInterval(cephalonCheckPoll, 500);
-  if (!on && cephalonCheck.fast) { clearInterval(cephalonCheck.fast); cephalonCheck.fast = null; }
+  if (on && !cephalonCheck.fast) cephalonCheck.fast = PantheonActive.every(500, cephalonCheckPoll);
+  if (!on && cephalonCheck.fast) { cephalonCheck.fast.stop(); cephalonCheck.fast = null; }
 }
 async function cephalonCheckPoll() {
   const K = cephalonCheck;
@@ -590,7 +590,8 @@ async function cephalonCheckPoll() {
     if (K.fadeUntil) setTimeout(cephalonMount, 8100);
   }
 }
-setInterval(cephalonCheckPoll, 5000);
+// (0.1.89) Both looks sleep while Pantheon is not in use and look once when it is back (PantheonActive).
+PantheonActive.every(5000, cephalonCheckPoll);
 function cephalonCheckCard() {
   const K = cephalonCheck;
   if (K.state !== 'needed') return el('div', { class: 'ceph-check', role: 'status' }, el('p', {}, K.note));

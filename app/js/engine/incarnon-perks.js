@@ -333,7 +333,7 @@
     if (!c) return '';
     const list = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join(''));
     const out = [];
-    if (c.install.length) out.push('Installing it takes ' + list(c.install.map(x => x.count.toLocaleString('en-US') + ' ' + x.name)) + (c.platinum ? ' (or ' + c.platinum + ' platinum once from Cavalero, with those resources included)' : '') + '.');
+    if (c.install.length) out.push('Installing it takes ' + list(c.install.map(x => x.count.toLocaleString(PantheonFormat.locale()) + ' ' + x.name)) + (c.platinum ? ' (or ' + c.platinum + ' platinum once from Cavalero, with those resources included)' : '') + '.');
     if (c.challenges.length) out.push((c.challenges.length === 1 ? 'Its challenge: ' : 'Its ' + c.challenges.length + ' challenges, one for each step of evolutions: ') + c.challenges.map((t, i) => (c.challenges.length > 1 ? (i + 1) + '. ' : '') + t.replace(/\.\)$/, ')').replace(/\.$/, '')).join('; ') + '.');
     return out.join(' ');
   }
@@ -482,7 +482,7 @@
   // A melee form's record (damage moved between types where it says so).
   function formRecord(rec, form) {
     if (!form || !form.convert || !Array.isArray(rec.damagePerShot)) return rec;
-    const TYPES = ['Impact', 'Puncture', 'Slash'];
+    const TYPES = PantheonDamage.PHYSICAL;   // (normalise, 2026-12-19) engine/damage.js
     const out = Object.assign({}, rec, { damagePerShot: rec.damagePerShot.slice() });
     for (const [from, to] of Object.entries(form.convert)) {
       const a = TYPES.indexOf(from), b = TYPES.indexOf(to);

@@ -283,7 +283,7 @@
         const hit = LINES.find(l => l[0].test(line));
         if (hit) { const v = Number(hit[0].exec(line)[1]); add(hit[1], v, hit[2]); last = hit; counted.push({ from, words: line, what: said(v, hit[2]) }); continue; }
         let m = isMod && last ? EACH_UNIQUE.exec(line) : null;
-        if (m) { const v = Number(m[1]) * unique; add(last[1], v, last[2]); counted.push({ from, words: line, what: said(v, last[2]) + ' (' + unique + (unique === 1 ? ' school' : ' schools') + ')' }); continue; }
+        if (m) { const v = Number(m[1]) * unique; add(last[1], v, last[2]); counted.push({ from, words: line, what: said(v, last[2]) + ' (' + unique + PantheonFormat.word(unique, ' school', ' schools') + ')' }); continue; }
         m = isMod && last ? EACH_SCHOOL.exec(line) : null;
         if (m) { const n = count(m[2]), v = Number(m[1]) * n; add(last[1], v, last[2]); counted.push({ from, words: line, what: said(v, last[2]) + ' (' + n + ' ' + m[2] + ')' }); continue; }
         const named = isMod ? EACH_NAMED.find(e => e[0].test(line)) : null;
@@ -306,7 +306,9 @@
   // levelStats); unlocked: the account's [{ id, level, universal }]; school: the school that is active.
   // A way is on when it is unlocked and either its school is the active one or it is a waybound made universal.
   // Returns [{ id, name, school, universal, level, lines }], the active school's first.
-  const POLARITY_SCHOOL = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu' };
+  // (normalise, 2026-12-19) Each school by its ways' polarity, from the shared vocabulary.
+  const POLARITY_SCHOOL = {};
+  for (const s of PantheonVocab.list('focusSchool')) POLARITY_SCHOOL[s.polarity] = s.code;
   function focusWays(table, unlocked, school) {
     const byId = new Map((table || []).filter(r => r && r.uniqueName).map(r => [r.uniqueName, r])), out = [];
     for (const u of unlocked || []) {

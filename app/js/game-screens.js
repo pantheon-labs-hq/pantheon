@@ -39,7 +39,7 @@ function foundryCard(c) {
   return el('div', { class: 'gsf-card gsf-st-' + c.state, role: 'listitem', tabindex: '0', 'aria-label': c.name + ': ' + right.toLowerCase(), title: 'Open ' + c.plainName + ' in Mímir',
     onclick: openIt, onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); openIt(); } } },
     el('div', { class: 'gsf-pic' }, gameScreenPic(c.result, 'm', c.plainName),
-      c.owned ? el('span', { class: 'gsf-owned' }, '✓ ' + c.owned.toLocaleString() + ' OWNED') : null,
+      c.owned ? el('span', { class: 'gsf-owned' }, '✓ ' + c.owned.toLocaleString(PantheonFormat.locale()) + ' OWNED') : null,
       c.mastered ? el('span', { class: 'gsf-mastered' }, 'MASTERED') : null),
     el('div', { class: 'gsf-body' },
       el('div', { class: 'gsf-name' }, c.name.toUpperCase()),
@@ -51,11 +51,11 @@ function foundryCard(c) {
         el('span', { class: 'gsf-build-pct' }, Math.floor(share * 100) + '%'))
         : el('div', { class: 'gsf-needs' }, ...c.needs.map(n => el('div', { class: 'gsf-need' + (n.ok ? ' ok' : '') },
           gameScreenPic(n.id, 's', n.name),
-          el('span', { class: 'gsf-need-text' }, el('span', { class: 'gsf-need-name' }, n.name), el('span', {}, n.have.toLocaleString() + '/' + n.need.toLocaleString() + (n.ok ? ' ✓' : ''))))))),
+          el('span', { class: 'gsf-need-text' }, el('span', { class: 'gsf-need-name' }, n.name), el('span', {}, n.have.toLocaleString(PantheonFormat.locale()) + '/' + n.need.toLocaleString(PantheonFormat.locale()) + (n.ok ? ' ✓' : ''))))))),
     el('div', { class: 'gsf-bar' },
-      ...(c.state === 'building' ? [el('span', { class: 'gsf-rush', title: 'Rush price in platinum' }, '◈ ' + c.rushPlat.toLocaleString())]
-        : c.state === 'claim' ? [] : [el('span', { class: 'gsf-credits' }, '¤ ' + c.credits.toLocaleString()), el('span', { class: 'gsf-time' }, '◷ ' + c.time)]),
-      c.reusable ? el('span', { class: 'gsf-reusable' }, '∞ REUSABLE BLUEPRINT') : el('span', { class: 'gsf-left' }, c.blueprints + ' BLUEPRINT' + (c.blueprints === 1 ? '' : 'S') + ' LEFT'),
+      ...(c.state === 'building' ? [el('span', { class: 'gsf-rush', title: 'Rush price in platinum' }, '◈ ' + c.rushPlat.toLocaleString(PantheonFormat.locale()))]
+        : c.state === 'claim' ? [] : [el('span', { class: 'gsf-credits' }, '¤ ' + c.credits.toLocaleString(PantheonFormat.locale())), el('span', { class: 'gsf-time' }, '◷ ' + c.time)]),
+      c.reusable ? el('span', { class: 'gsf-reusable' }, '∞ REUSABLE BLUEPRINT') : el('span', { class: 'gsf-left' }, c.blueprints + ' BLUEPRINT' + PantheonFormat.word(c.blueprints, '', 'S') + ' LEFT'),
       el('span', { class: 'gsf-state' }, right)));
 }
 
@@ -86,7 +86,7 @@ function foundryScreen(redraw) {
     Fishing: 'fishing', Mining: 'mining', Miscellaneous: 'misc' };
   const tabs = el('div', { class: 'gsf-tabs', role: 'tablist', 'aria-label': 'Kinds' }, ...['All'].concat(busy ? ['Building'] : [], PantheonFoundry.TABS).map(t => {
     const n = t === 'All' ? all.length : PantheonFoundry.view(all, { tab: t }).length, label = t === 'All' ? 'ALL' : t === 'Building' ? 'IN PROGRESS' : t.toUpperCase();
-    const icon = '/img/foundry/tabs/' + GSF_ICON[t] + '.png';
+    const icon = pictureStamp('/img/foundry/tabs/' + GSF_ICON[t] + '.png');
     return el('button', { class: 'gsf-tab' + (s.tab === t ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), 'aria-label': label + ', ' + n,
       disabled: n || t === 'All' ? null : '', 'aria-description': label + ' (' + n + ')', onclick: () => { s.tab = t; redraw(); } },
       el('span', { class: 'gsf-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }),
@@ -103,7 +103,7 @@ function foundryScreen(redraw) {
     el('div', { class: 'gsf-title' }, 'FOUNDRY'), tabs,
     el('div', { class: 'gsf-tools' }, search, el('span', { class: 'gsf-hint' }, 'ⓘ ACQUIRE MATERIALS AND BUILD NEW ITEMS'), sort),
     list,
-    el('div', { class: 'gsf-foot' }, all.length.toLocaleString() + ' blueprints · ' + building.length + ' building or ready to claim · ' + Number(account.summary.credits || 0).toLocaleString() + ' credits'));
+    el('div', { class: 'gsf-foot' }, all.length.toLocaleString(PantheonFormat.locale()) + ' blueprints · ' + building.length + ' building or ready to claim · ' + Number(account.summary.credits || 0).toLocaleString(PantheonFormat.locale()) + ' credits'));
   return el('div', { class: 'gs-foundry gs-frame no-names' }, inner);
 }
 
@@ -112,7 +112,7 @@ function foundryScreen(redraw) {
 function relicTile(t, selected, pick) {
   return el('button', { class: 'gsr-tile gsr-' + t.refinement.toLowerCase() + (selected ? ' selected' : ''), type: 'button', 'aria-pressed': String(selected),
     'aria-label': t.name + ' ' + t.refinement + ', ' + t.count + ' owned', onclick: pick },
-    el('span', { class: 'gsr-count' }, 'x' + t.count.toLocaleString()),
+    el('span', { class: 'gsr-count' }, 'x' + t.count.toLocaleString(PantheonFormat.locale())),
     t.added > 0 ? el('span', { class: 'gsr-new', 'aria-description': t.added + ' came in recently (' + (t.addedSources || []).map(relicSourceName).join(', ') + ')' }, '+' + t.added + ' NEW') : null,
     gameScreenPic(t.id, 'm', t.name), el('span', { class: 'gsr-name' }, t.name),
     t.refinement !== 'Intact' ? el('span', { class: 'gsr-ref' }, t.refinement) : null,
@@ -124,16 +124,16 @@ function relicSourceName(src) { return { vendor: 'from vendors', mission: 'from 
 // the purchases, whether every pack card is accounted for (three a pack, each a relic or Aya), and the relics.
 function relicAdditionsPanel(batches, seenAt, nameOf, redraw) {
   if (!batches.length) return el('p', { class: 'gsr-none' }, 'Nothing new between AlecaFrame\'s recent copies. Relics show here once a copy after they came in is read.');
-  const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const when = ms => new Date(ms).toLocaleString(PantheonFormat.locale(), { dateStyle: 'medium', timeStyle: 'short' });
   const buyText = p => (Number(p.count) > 1 ? p.count + ' x ' : '') + (p.name || (typeof purchaseName === 'function' && p.item ? purchaseName(PantheonCodex.looseIdOf(p.item)) : null) || PantheonLabels.name(p.item || ''))
     + (typeof PantheonPurchases !== 'undefined' && typeof purchaseShops === 'function' ? (n => n ? ' at ' + n : '')(PantheonPurchases.price(p, purchaseShops(), null, typeof purchaseGame === 'function' ? purchaseGame() : null).shopName) : '');
   const rows = batches.map(b => el('div', { class: 'gsr-batch' + (b.at > seenAt ? ' unseen' : ''), role: 'listitem' },
     el('div', { class: 'gsr-batch-head' }, el('b', {}, when(b.at)), ' · ', relicSourceName(b.source).toUpperCase(),
-      ' · ' + b.relicCount + ' relic' + (b.relicCount === 1 ? '' : 's') + (b.aya ? ', ' + b.aya + ' Aya' : ''),
+      ' · ' + b.relicCount + ' relic' + PantheonFormat.s(b.relicCount) + (b.aya ? ', ' + b.aya + ' Aya' : ''),
       b.at > seenAt ? el('span', { class: 'gsr-batch-new' }, 'NEW') : null),
     b.purchases.length ? el('div', { class: 'gsr-batch-buys' }, 'Bought: ' + b.purchases.map(buyText).join('; ')) : null,
     b.complete !== null ? el('div', { class: 'gsr-batch-check' + (b.complete ? ' ok' : '') }, b.complete
-      ? '✓ All ' + b.cards + ' cards of ' + b.packs + ' pack' + (b.packs === 1 ? '' : 's') + ' accounted for'
+      ? '✓ All ' + b.cards + ' cards of ' + b.packs + ' pack' + PantheonFormat.s(b.packs) + ' accounted for'
       : b.relicCount + b.aya + ' of ' + b.cards + ' pack cards seen (something else may have changed relics, or a pack gave something else)') : null,
     b.source === 'mixed' ? el('div', { class: 'gsr-batch-check' }, 'Missions or trades happened in the same window: not all of these came from one place.') : null,
     el('div', { class: 'gsr-batch-relics' }, ...b.relics.map(x => el('span', { class: 'gsr-batch-relic' },
@@ -157,7 +157,7 @@ function relicPanel(t, s, redraw) {
   const reward = r => el('div', { class: 'gsr-reward gsr-' + r.rarity.toLowerCase(), tabindex: '0', title: 'Open ' + r.name + ' in Mímir', onclick: openIt(r.id, r.name),
     onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(r.id, r.name)(); },
     'aria-description': r.name + (r.owned ? ' · ' + r.owned + ' owned' : '') + (r.ducats ? ' · can be exchanged for ' + r.ducats + ' Ducats' : '') },
-    r.owned ? el('span', { class: 'gsr-have' }, '✓ ' + r.owned.toLocaleString()) : null,
+    r.owned ? el('span', { class: 'gsr-have' }, '✓ ' + r.owned.toLocaleString(PantheonFormat.locale())) : null,
     gameScreenPic(r.id, 'm', r.name), el('span', { class: 'gsr-reward-name' }, (r.count > 1 ? r.count + ' x ' : '') + r.name),
     el('span', { class: 'gsr-chance' }, r.chance + '%'));
   return el('div', { class: 'gsr-panel' },
@@ -168,7 +168,7 @@ function relicPanel(t, s, redraw) {
       class: 'gsr-diamond' + (r === s.refinement ? ' on' : '') + (r === t.refinement ? ' current' : ''), type: 'button', role: 'radio', 'aria-checked': String(r === s.refinement),
       title: r + (PantheonRelics.TRACES[r] ? ' · ' + PantheonRelics.TRACES[r] + ' Void Traces' : '') + (r === t.refinement ? ' (this relic)' : ''),
       onclick: () => { s.refinement = r; redraw(); } }, el('span', {}, r.charAt(0))))),
-    el('div', { class: 'gsr-traces' }, 'Void Traces ' + traces.toLocaleString() + ' / ' + cap.toLocaleString()),
+    el('div', { class: 'gsr-traces' }, 'Void Traces ' + traces.toLocaleString(PantheonFormat.locale()) + ' / ' + cap.toLocaleString(PantheonFormat.locale())),
     el('div', { class: 'gsr-refine' }, s.refinement === 'Intact' ? 'CHANCES AS INTACT' : 'REFINE "' + s.refinement.toUpperCase() + '" (' + PantheonRelics.TRACES[s.refinement] + ' Void Traces, in the game)'));
 }
 
@@ -181,7 +181,8 @@ function relicScreen(redraw) {
   const play = typeof accountPlay !== 'undefined' && accountPlay ? { purchases: accountPlay.purchases || [], sessions: accountPlay.sessions || [] } : null;
   const batches = PantheonRelics.additions(typeof accountHistory !== 'undefined' ? accountHistory : [], play, { row: gameScreenRow });
   const seenAt = relicSeenAt();
-  const owned = id => { const x = (account.resources || []).find(y => y.type === id) || (account.blueprints || []).find(y => y.type === id); return x ? x.count : 0; };
+  // How many the account holds, by the one rule (PantheonProgress.ownedCount: resources, blueprints, gear and copies).
+  const owned = id => PantheonProgress.ownedCount(account, id);
   const mastered = new Set((account.arsenal || []).filter(a => a.mastered).map(a => a.name));
   const onSale = new Set(typeof kairosVarziaRelics === 'function' ? kairosVarziaRelics() : []);
   PantheonRelics.enrich(r.tiles, { row: gameScreenRow, owned, mastered, onSale, added: PantheonRelics.newCounts(batches, seenAt) });
@@ -201,7 +202,7 @@ function relicScreen(redraw) {
   const eraName = e => e === 'All' ? 'ALL' : e === 'Requiem' ? 'REQUIEM' : e === 'New' ? 'RECENTLY ADDED' : e.toUpperCase() + ' ERA';
   const eraLabel = el('div', { class: 'gsr-era-label' }, eraName(s.era));
   const eras = el('div', { class: 'gsr-eras', role: 'tablist', 'aria-label': 'Eras' }, ...['All'].concat(PantheonRelics.ERAS).map(e => {
-    const icon = '/img/relics/eras/' + e.toLowerCase() + '.png';
+    const icon = pictureStamp('/img/relics/eras/' + e.toLowerCase() + '.png');
     const b = el('button', { class: 'gsr-era', type: 'button', role: 'tab', 'aria-selected': String(s.era === e), 'aria-label': eraName(e), onclick: () => { s.era = e; redraw(); } },
       el('span', { class: 'gsr-era-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + icon + ');mask-image:url(' + icon + ')' }));
     b.addEventListener('mouseenter', () => { eraLabel.textContent = eraName(e); });

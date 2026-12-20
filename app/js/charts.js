@@ -9,7 +9,7 @@
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const SERIES = 6;                       // --ch-1 ... --ch-6 in pantheon.css
-  const DAMAGE = ['Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void', 'Tau', 'True'];
+  const DAMAGE = PantheonDamage.ICONED;   // (normalise, 2026-12-19) engine/damage.js is the one list
   const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
 
   // The colour of the n-th series (0-based): one of the six, in order; past them, the quiet "Other" colour.
@@ -21,7 +21,7 @@
   function fmtValue(v, unit) {
     if (v == null || !isFinite(v)) return '—';
     const a = Math.abs(v), d = Number.isInteger(v) ? 0 : a < 1 ? 2 : 1;
-    return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) + (unit || '');
+    return v.toLocaleString(PantheonFormat.locale(), { minimumFractionDigits: d, maximumFractionDigits: d }) + (unit || '');
   }
 
   // Bars: each row's share of the longest (or of opts.max). Negative and missing values draw nothing.

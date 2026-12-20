@@ -17,8 +17,10 @@ Import-Module (Join-Path $PSScriptRoot 'Pantheon.Retry.psm1') -Force   # (2026-1
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The engine files the watch runs, in load order. They must keep to the syntax chakra.dll reads (see watch.js).
 # (s57: owned and shops for the rotating shops' alerts in the list; rotations for them in the round)
-$script:WatchEngineFiles = @('codex', 'kinds', 'gamedata', 'drops', 'account', 'goals', 'kairos', 'owned', 'shops', 'watch')
-$script:RoundEngineFiles = @('codex', 'kairos', 'owned', 'shops', 'rotations', 'watch')
+# (normalise, 2026-12-19) The shared forms first: the vocabulary, time, formatting and damage types the others use.
+$script:SharedEngineFiles = @('vocab', 'time', 'format', 'damage')
+$script:WatchEngineFiles = $script:SharedEngineFiles + @('codex', 'kinds', 'progress', 'gamedata', 'drops', 'reader', 'account', 'goals', 'kairos', 'owned', 'shops', 'watch')
+$script:RoundEngineFiles = $script:SharedEngineFiles + @('codex', 'kairos', 'owned', 'shops', 'rotations', 'watch')
 # The engine's memory cap for the watch list (the game data is tens of megabytes as JSON).
 $script:ListMaxMegabytes = 1536
 
@@ -42,7 +44,7 @@ function Invoke-PantheonEngine {
     $aliasPath = Join-Path $AppRoot 'data\aliases.json'
     if ($Files -contains 'codex' -and (Test-Path -LiteralPath $aliasPath -PathType Leaf)) { $scripts.Add('var __pantheonAliases = ' + [System.IO.File]::ReadAllText($aliasPath, $script:Utf8NoBom) + ';'); $names.Add('aliases.json') }
     foreach ($f in $Files) {
-        if ($f -notmatch '^[a-z]{2,20}$') { throw "Not an engine file: $f" }
+        if ($f -notmatch '^[a-z][a-z0-9-]{1,30}$') { throw "Not an engine file: $f" }
         $scripts.Add([System.IO.File]::ReadAllText((Join-Path $AppRoot "js\engine\$f.js"), $script:Utf8NoBom)); $names.Add("$f.js")
     }
     $scripts.Add($Script); $names.Add('watch step')
@@ -68,9 +70,11 @@ function Update-PantheonWatchList {
     # Works out the watch list from files on disk and writes it (atomically) to OutPath. RawDir: the current game
     # build's raw export folder. InventoryPath: the current account's inventory.json, or ''. GoalsJson: the saved
     # goals as a JSON array. ShopsJson (s57, opt-in): { table, config } as JSON for the rotating shops' part, or ''.
-    # Returns @{ ok; wanted; problem }.
-    param([string]$AppRoot, [string]$RawDir, [string]$InventoryPath, [string]$GoalsJson, [string]$OutPath, [string]$Signature, [long]$NowMs, [string]$ShopsJson = '')
-    $globals = @{ __goals = $GoalsJson; __inventory = ''; __drops = ''; __shops = $ShopsJson; __now = [string]$NowMs }
+    # RecordJson (data convergence, step 3): the account record (Get-PantheonAccountRecord) as JSON, or '': laid over
+    # the inventory as the page lays it (PantheonAccount.fromRecord), so the phone and the page agree. CopyAt: the
+    # copy's time (meta.sourceTime), so a record behind the copy is not used. Returns @{ ok; wanted; problem }.
+    param([string]$AppRoot, [string]$RawDir, [string]$InventoryPath, [string]$GoalsJson, [string]$OutPath, [string]$Signature, [long]$NowMs, [string]$ShopsJson = '', [string]$RecordJson = '', [long]$CopyAt = 0)
+    $globals = @{ __goals = $GoalsJson; __inventory = ''; __drops = ''; __shops = $ShopsJson; __now = [string]$NowMs; __record = $RecordJson; __copyAt = [string]$CopyAt }
     $keys = @()
     foreach ($file in @(Get-ChildItem -LiteralPath $RawDir -Filter 'Export*.json' -File -ErrorAction SilentlyContinue)) {
         $key = $file.BaseName
@@ -92,7 +96,8 @@ function Update-PantheonWatchList {
   var files = {};
   JSON.parse(g.__keys).forEach(function (k) { files[k] = JSON.parse(g['__file_' + k]); g['__file_' + k] = null; });
   var list = PantheonWatch.watchList({ files: files, drops: g.__drops ? JSON.parse(g.__drops) : null, inventory: g.__inventory ? JSON.parse(g.__inventory) : null, goals: JSON.parse(g.__goals || '[]'),
-    shops: g.__shops ? JSON.parse(g.__shops) : null, now: Number(g.__now), acquisition: g.__acquisition ? JSON.parse(g.__acquisition) : null });
+    shops: g.__shops ? JSON.parse(g.__shops) : null, now: Number(g.__now), acquisition: g.__acquisition ? JSON.parse(g.__acquisition) : null,
+    record: g.__record ? JSON.parse(g.__record) : null, copyAt: Number(g.__copyAt) || 0 });
   return JSON.stringify(list);
 })(this);
 '@

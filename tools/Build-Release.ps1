@@ -32,7 +32,9 @@ if ($left.Count) { throw ('These files under app\ would not ship (their type is 
 $pattern = 'C:\\Users\\|C:/Users/|/home/|\b192\.168\.\d+\.\d+|\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|ntfy\.sh/[A-Za-z0-9]|claude\.ai/(code/)?artifact'
 $hits = @()
 foreach ($rel in $files) {
-    if ($rel -like '*.dll') { continue }   # Microsoft's two signed files (plan 25): not text, and unchanged from their package
+    # The binaries named in Pantheon.Release.psm1 (Microsoft's WebView2 files, plan 25; the picture cut-out's runtime and
+    # model, looks step 5): not text, unchanged from their source, their SHA-256 pinned. Any other file is read.
+    if ((Get-PantheonShippingBinaries) -contains $rel) { continue }
     $text = [System.IO.File]::ReadAllText((Join-Path $repoRoot $rel), $utf8)
     foreach ($m in [regex]::Matches($text, $pattern)) { $hits += "${rel}: '$($m.Value)'" }
 }

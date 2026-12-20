@@ -932,7 +932,7 @@
     // (Narin's Sangodae: an extra hit of Cold worth a share of the whole hit.)
     // (s52) An ability's damage of one type: like an elemental mod (a share of the base damage, raised by the damage
     // mods and multipliers as the rest is), then a second hit as a share of the whole hit before any second hit.
-    for (const t of ['Viral', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Corrosive', 'Blast', 'Gas', 'Magnetic']) { const sh = sum['elem' + t]; if (sh > 0 && baseTotal > 0) perType[t] = (perType[t] || 0) + baseTotal * sh * mult * (1 + sum.finalDamage); }
+    for (const t of D.ELEMENTAL) { const sh = sum['elem' + t]; if (sh > 0 && baseTotal > 0) perType[t] = (perType[t] || 0) + baseTotal * sh * mult * (1 + sum.finalDamage); }
     perShot = Object.values(perType).reduce((a, b) => a + b, 0);
     const hitBeforeExtras = perShot;
     if (sum.extraCold && perShot) { perType.Cold = (perType.Cold || 0) + perShot * sum.extraCold; perShot = Object.values(perType).reduce((a, b) => a + b, 0); }
@@ -2019,7 +2019,7 @@
       if (r.magazine) {
         if (Number(aw.arsenalMagazine) > 0 && baseMag > 0) {
           const shots = Math.round(r.magazine);
-          rows.push({ key: 'magazine', label: 'Magazine', unit: '', value: Math.round(Number(aw.arsenalMagazine) * r.magazine / baseMag), counts: r.magazine, note: shots + (shots === 1 ? ' shot' : ' shots') + ' in this fire mode' });
+          rows.push({ key: 'magazine', label: 'Magazine', unit: '', value: Math.round(Number(aw.arsenalMagazine) * r.magazine / baseMag), counts: r.magazine, note: shots + PantheonFormat.word(shots, ' shot', ' shots') + ' in this fire mode' });
         } else rows.push({ key: 'magazine', label: 'Magazine', unit: '', value: r.magazine });
       }
       if (r.reload) {

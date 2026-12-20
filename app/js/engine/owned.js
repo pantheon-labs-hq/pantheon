@@ -105,8 +105,13 @@
       const ids = name ? names.get(name) : null;
       return ids && ids.length <= 3 ? [id].concat(ids.filter(x => x !== id)) : [id];
     };
+    // (Index plan, the one mastery rule) A row's rule from PantheonProgress (top rank from the game data's maxLevelCap,
+    // K-Drive decks and the Plexus); the old table when progress.js is not loaded or does not count the row.
     const mastery = id => {
-      const row = byId.get(id);
+      const row = byId.get(id), P = global.PantheonProgress;
+      let rule = null;
+      try { rule = row && P && P.masteryRule ? P.masteryRule(row) : null; } catch (e) { rule = null; }
+      if (rule) return { max: rule.top, per: rule.per };
       if (!row || !PER_RANK[row.category]) return null;
       const max = row.category === 'Necramech' || /^(Kuva|Tenet|Coda) /.test(row.name || '') || row.name === 'Paracesis' ? 40 : 30;
       return { max, per: PER_RANK[row.category] };
@@ -124,7 +129,8 @@
       const m = tr.mastery(cand);
       if (!m) continue;
       const started = owned.xp.has(cand), xp = owned.xp.get(cand) || 0;
-      const info = { max: m.max, rank: Math.min(m.max, Math.floor(Math.sqrt(xp / m.per))), mastered: xp >= m.per * m.max * m.max, started };
+      const P = global.PantheonProgress, rank = P && P.rankOf ? P.rankOf(xp, m.per, m.max) : Math.min(m.max, Math.floor(Math.sqrt(xp / m.per)));
+      const info = { max: m.max, rank, mastered: P && P.isMastered ? P.isMastered(xp, { per: m.per, top: m.max }) : xp >= m.per * m.max * m.max, started };
       if (!best || (info.mastered && !best.mastered) || (info.mastered === best.mastered && info.rank > best.rank)) best = info;
     }
     return best;

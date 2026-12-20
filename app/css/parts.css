@@ -49,6 +49,12 @@
 
 /* The other figures, in one row of small cards under the three. */
 .figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 0 0 14px; }
+/* (Data convergence, step 6) You, at the top of Muninn's overview: its parts side by side, the sources' ages below. */
+.you .you-id { font-size: 1.1em; margin: 0 0 8px; }
+.you-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.you-part h3 { margin: 0 0 4px; font-size: 1em; }
+.you-part ol { margin: 0; padding-left: 1.4em; }
+.you-fresh { margin: 10px 0 0; font-size: 0.9em; }
 .figure { display: grid; gap: 3px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); min-width: 0; }
 .figure-name { font-size: var(--fs-0); color: var(--text-dim); }
 .figure-value { font-size: var(--fs-2); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -462,3 +468,18 @@ body.has-app-update #menuButton::after, body.has-app-update .side-item[data-page
 @media (prefers-reduced-motion: no-preference) { .gc-box { animation: card-grow 220ms ease-out both; } }
 html[data-motion="reduced"] .gc-box { animation: none; }
 html[data-motion="full"] .gc-box { animation: card-grow 220ms ease-out both; }
+
+/* Looks (plan cosmetic-looks, step 1): a saved appearance's parts and colour swatches. */
+.looks-config { margin: 8px 0; }
+.looks-config > summary { cursor: pointer; font-weight: 600; }
+.looks-parts { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.looks-part { display: inline-flex; align-items: center; gap: 6px; }
+.looks-colours td { white-space: nowrap; }
+.looks-swatch { display: inline-block; width: 18px; height: 18px; vertical-align: middle; border: 1px solid var(--line); border-radius: 3px; }
+.looks-where { font-size: 0.8em; margin-top: 2px; }
+.looks-missing { color: var(--wait); }
+.looks-paste { margin: 0.5em 0 1em; }
+.looks-tag { margin-left: 0.4em; font-size: var(--fs-0); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-dim); }
+.looks-picture-row { margin: 0.6em 0; }
+.looks-picture-img { display: block; max-width: 100%; max-height: 420px; margin-bottom: 0.4em; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.looks-cut-switch { display: block; margin-top: 0.3em; }

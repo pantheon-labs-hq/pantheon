@@ -288,7 +288,7 @@ function athenaFrameSection(idx) {
       c.gap ? el('button', { class: 'btn btn-quiet', type: 'button', 'aria-label': 'Plan a Warframe for ' + ATHENA_ROLE_WORDS[c.role], onclick: toPlanner }, 'Plan a Warframe for this') : null)));
   const gaps = cov.filter(c => c.gap).map(c => ATHENA_ROLE_WORDS[c.role]);
   return el('section', { class: 'section' }, title,
-    el('p', { class: 'dim' }, rows.length + (rows.length === 1 ? ' config' : ' configs') + ' on your own Warframes, measured the way the Warframe planner measures a build. For each role, the config that scores highest.'),
+    el('p', { class: 'dim' }, rows.length + PantheonFormat.word(rows.length, ' config', ' configs') + ' on your own Warframes, measured the way the Warframe planner measures a build. For each role, the config that scores highest.'),
     el('div', { class: 'cards' }, ...tiles),
     game ? el('p', { role: 'status' }, gaps.length ? 'Gaps: no config of yours reaches ' + ATHENA_ROLE_FLOOR + ' / 10 in ' + (gaps.length > 1 ? gaps.slice(0, -1).join(', ') + ' or ' + gaps[gaps.length - 1] : gaps[0]) + '.' : 'No gaps: for every role you have a config that reaches ' + ATHENA_ROLE_FLOOR + ' / 10.')
       : el('p', { class: 'dim' }, 'These are only ranked among your own configs. To score them against the best in the game, and see gaps, run the Warframe planner once: ', el('button', { class: 'btn btn-quiet', type: 'button', onclick: toPlanner }, 'Open the Warframe planner'), ' It keeps what it finds, and this section then uses it.'));
@@ -315,7 +315,7 @@ function renderAthena() {
   exi.addEventListener('change', () => { athenaState.eximus = exi.checked; athenaRedraw(); });
   parts.push(el('p', {}, 'Enemies at level ', lvl, ' ', el('label', {}, sp, ' Steel Path'), ' ', el('label', {}, stat, ' Count status effects (bleeds, burns, Viral and the rest)'), ' ', el('label', {}, exi, ' Eximus (with Overguard)')));
   if (athenaState.eximus && typeof PantheonAthena !== 'undefined') parts.push(el('p', { class: 'dim', 'data-athena-overguard': String(Math.round(PantheonAthena.eximusOverguard(athenaState.level))) },
-    'Each enemy is its Eximus: larger health and shields, and ' + Math.round(PantheonAthena.eximusOverguard(athenaState.level)).toLocaleString('en-US') + ' Overguard at level ' + athenaState.level + ' (the same for every Eximus; the Steel Path does not raise it). The Overguard goes first, worn down by the weapon\'s damage without armour or type modifiers, Void doing half again as much (WARFRAME Wiki, Overguard and Enemy Level Scaling). Not counted: Magnetic\'s extra damage to Overguard and damage over time on it.'));
+    'Each enemy is its Eximus: larger health and shields, and ' + Math.round(PantheonAthena.eximusOverguard(athenaState.level)).toLocaleString(PantheonFormat.locale()) + ' Overguard at level ' + athenaState.level + ' (the same for every Eximus; the Steel Path does not raise it). The Overguard goes first, worn down by the weapon\'s damage without armour or type modifiers, Void doing half again as much (WARFRAME Wiki, Overguard and Enemy Level Scaling). Not counted: Magnetic\'s extra damage to Overguard and damage over time on it.'));
 
   if (!list.length) {
     parts.push(el('p', { role: 'status' }, account ? 'No builds to measure yet. Save a build in Hephaestus, or fit mods on a weapon in the game.' : 'No builds to measure yet. Save a build in Hephaestus, or load your account in Muninn: the configs on your own weapons are measured here.'));

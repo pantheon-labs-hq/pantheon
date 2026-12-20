@@ -222,7 +222,7 @@
     if (perCast) {
       const holds = cats.some(c => /Percentage Based Damage|Enemy Level Based Damage|High Scalability|Exalted Weapon/.test(c));
       add('Ability damage', 'Direct and area damage', perCast * enemies * perMinute / 60 * share, 'damage a second to the crowd',
-        'About ' + Math.round(perCast).toLocaleString('en-US') + ' damage a cast' + (radius ? ', to enemies within ' + Math.round(radius) + ' m' : ''), { perCast, enemies, types: [...types] });
+        'About ' + Math.round(perCast).toLocaleString(PantheonFormat.locale()) + ' damage a cast' + (radius ? ', to enemies within ' + Math.round(radius) + ' m' : ''), { perCast, enemies, types: [...types] });
       if (holds) add('Ability damage', 'Holding up at high level', 1, 'yes', 'Keeps up on Steel Path');
     }
     // Enemy debuffs (counted for weapons too).

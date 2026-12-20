@@ -37,6 +37,7 @@
         "Vinquibus (melee)"
       ],
       "wiki": true,
+      "productCategory": "Melee",
       "source": "The game's own name for a thing an account holds that DE's export leaves unnamed (in brackets where two share one); the wiki files it under the rifle half's id (TnBayonetRifleWeapon), so the wiki tool puts its row under this one"
     },
     "/Lotus/Powersuits/Yareli/BoardSuit": {

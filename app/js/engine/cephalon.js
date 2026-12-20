@@ -48,7 +48,7 @@
         : 'Ollama is the free program that runs AI models on your own PC. Get the Windows installer from ollama.com (its own site) and run it. Pantheon does not download or install it for you. Then press "Check again".' },
       { id: 'start', done: done('start'), title: 'Start Ollama', text: done('start') ? 'Ollama is running' + (s.version ? ' (version ' + s.version + ').' : '.')
         : 'Ollama is installed but does not answer. Start it from the Start menu (search for "Ollama"); a llama icon appears by the clock when it runs. Then press "Check again".' },
-      { id: 'model', done: done('model'), title: 'Get a model', text: done('model') ? 'Ollama has ' + have.length + (have.length === 1 ? ' model that can chat: ' : ' models that can chat: ') + names.join(', ') + '.'
+      { id: 'model', done: done('model'), title: 'Get a model', text: done('model') ? 'Ollama has ' + have.length + PantheonFormat.word(have.length, ' model that can chat: ', ' models that can chat: ') + names.join(', ') + '.'
         : 'Ollama has no model that can chat yet. Pick one below, open a terminal (Start menu, "Terminal" or "PowerShell"), paste its line and press Enter. The download is several GB and runs inside Ollama, not Pantheon. Then press "Check again".' },
       { id: 'choose', done: done('choose'), title: 'Choose the model Pantheon uses', text: done('choose') ? 'Pantheon uses ' + chosen + '.' : 'Pick one of the models you have in the list below.' },
       { id: 'test', done: done('test'), title: 'Ask a test question', text: done('test') ? 'The test question was answered in ' + s.test.seconds + ' seconds.'

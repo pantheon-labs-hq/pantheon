@@ -141,7 +141,8 @@ async function ebisuLoad() {
 function ebisuReport() {
   if (!ebisuConfig || typeof accountInventory === 'undefined' || !accountInventory) return null;
   const meta = typeof currentAccountMeta === 'function' ? currentAccountMeta() : null;
-  return PantheonStanding.report(accountInventory, ebisuConfig, { now: Date.now(), snapshotAt: meta ? (Number(meta.sourceTime) || Number(meta.importedAt) || 0) : 0, name: ebisuName });
+  return PantheonStanding.report(accountInventory, ebisuConfig, { now: Date.now(), snapshotAt: meta ? (Number(meta.sourceTime) || Number(meta.importedAt) || 0) : 0, name: ebisuName,
+    owned: typeof PantheonProgress !== 'undefined' && PantheonProgress.isOwned && typeof account !== 'undefined' && account ? id => PantheonProgress.isOwned(account, id) : null });
 }
 
 function ebisuBar(done, total, label) {
@@ -163,7 +164,7 @@ function ebisuIn(ms) {
 const EBISU_ICONS = { SteelMeridianSyndicate: ['SteelMeridianSyndicate.png', false], ArbitersSyndicate: ['ArbitersSyndicate.png', false], CephalonSudaSyndicate: ['CephalonSudaSyndicate.png', false], PerrinSyndicate: ['PerrinSyndicate.png', false], RedVeilSyndicate: ['RedVeilSyndicate.png', false], NewLokaSyndicate: ['NewLokaSyndicate.png', false], CetusSyndicate: ['CetusSyndicate.png', false], QuillsSyndicate: ['QuillsSyndicate.png', false], SolarisSyndicate: ['SolarisSyndicate.png', false], VoxSyndicate: ['VoxSyndicate.png', true], VentKidsSyndicate: ['VentKidsSyndicate.png', false], EntratiSyndicate: ['EntratiSyndicate.png', false], NecraloidSyndicate: ['NecraloidSyndicate.png', false], ZarimanSyndicate: ['ZarimanSyndicate.png', false], EntratiLabSyndicate: ['EntratiLabSyndicate.png', false], HexSyndicate: ['HexSyndicate.png', false], ConclaveSyndicate: ['ConclaveSyndicate.png', false], LibrarySyndicate: ['LibrarySyndicate.png', false], KahlSyndicate: ['KahlSyndicate.png', false], NightcapJournalSyndicate: ['NightcapJournalSyndicate.png', false], SteelPath: ['SteelPath.png', false], Palladino: ['Palladino.png', true], BaroKiTeer: ['BaroKiTeer.png', true], Varzia: ['Varzia.png', true], Acrithis: ['Acrithis.png', false], CephalonMelica: ['CephalonMelica.png', true], KayaVelasco: ['KayaVelasco.png', false], KoumeiShrine: ['KoumeiShrine.jpg', true], AspirantZorba: ['AspirantZorba.png', true], OrdisVendor: ['OrdisVendor.png', true], DevilsTriad: ['DevilsTriad.png', true], Hunhow: ['Hunhow.png', true], ErgoGlastHolokey: ['ErgoGlastHolokey.png', false], NaberusEvent: ['NaberusEvent.png', true], BellyOfTheBeastEvent: ['BellyOfTheBeastEvent.png', true], EightClawEvent: ['EightClawEvent.png', false], EventSyndicate: ['EventSyndicate.png', false], NightwaveShop: ['Nightwave.png', false] };
 function ebisuEmblem(tag, name, size) {
   const i = EBISU_ICONS[tag];
-  if (i) return el('span', { class: 'syn-emblem syn-emblem-' + (size || 'm') + (i[1] ? ' syn-emblem-dark' : ''), 'aria-hidden': 'true' }, pictureImg('/img/syndicates/' + i[0], size || 'm', ''));
+  if (i) return el('span', { class: 'syn-emblem syn-emblem-' + (size || 'm') + (i[1] ? ' syn-emblem-dark' : ''), 'aria-hidden': 'true' }, pictureImg(pictureStamp('/img/syndicates/' + i[0]), size || 'm', ''));
   const B = typeof PantheonBlocks !== 'undefined' ? PantheonBlocks : null, id = B && B.syndicateEmblemId(name || ebisuShopName(tag));
   return id ? itemPicture(id, size || 'm', '') : null;
 }
@@ -786,9 +787,10 @@ function ebisuCatLabel(key) { const c = EBISU_CATS.find(x => x.key === key); ret
 function ebisuUntil(at, before) {
   return el('span', { class: 'ebisu-until', 'data-until': String(at), 'data-before': before || '' }, (before || '') + ebisuIn(at - Date.now()));
 }
-setInterval(() => {
+// (0.1.89) Not while Pantheon is not in use; once at once when it is back (PantheonActive).
+PantheonActive.every(30000, () => {
   for (const n of document.querySelectorAll('.ebisu-until')) n.textContent = (n.dataset.before || '') + ebisuIn(Number(n.dataset.until) - Date.now());
-}, 30000);
+});
 
 // A drop-down beside the category tabs (the currencies, Accepts): its button and what opens under it.
 // (s57) One open at a time: opening one, or a click anywhere else, closes the others.

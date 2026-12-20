@@ -173,6 +173,18 @@
     return sum / total;
   }
 
+  // (2026-12-20) The chance that one new card can be placed on this board (a Joker anywhere open; a card on its own empty
+  // slot, or on its slot's Joker to take it back), from the cards not yet seen.
+  function playChance(board, mine, theirs) {
+    const { left, total } = unseen(board, mine, theirs);
+    if (!total) return 0;
+    let open = false;
+    for (let s = 0; s < 13; s++) if (!filled(board, s)) open = true;
+    let n = open ? left[JOKER] : 0;
+    for (const r of RANKS) { const s = slotOf(r); if (!filled(board, s) || board[s] === 'joker') n += left[r]; }
+    return n / total;
+  }
+
   function why(board, slot) {
     const { l, r } = neighbours(board, slot);
     if (l < 0 || r < 0) return slot === 0 || slot === 12 ? 'an end slot' : 'one side only';
@@ -322,11 +334,21 @@
     if (safe && dead.length) out.notes.unshift('Your lead is safe whatever comes: no trades needed.');
     else if (dead.length && !out.trades.length && worth < 0.75 && !locked.length) out.notes.push('Keep the dead cards: a new card is worth less than the point a trade costs now.');
 
-    if (out.trades.length) out.lines.push('Trade first: ' + out.trades.map((t) => name(t.card) + ' (' + t.why + ')').join(', ') + '.');
+    // (2026-12-20, the coach review) No card to place: 'Trade all & end turn' is free, so no list of paid trades before it
+    // (it advised "Trade first: J, 10, 2" then "trade all & end turn", three points for nothing). A paid trade only when a
+    // new card could be placed this turn and is worth more than the point: one card at a time, with the chance.
     if (!best) {
-      out.lines.push('No card can be placed: trade all & end turn.');
+      out.trades = [];
+      out.notes = out.notes.filter((n) => /just drawn/.test(n));   // the notes on paid trades are about the list not given
+      const t = dead.find((d) => locked.indexOf(d.card) < 0);
+      const hit = t && budget >= 1 ? playChance(board, mine, theirs) : 0;
+      if (t && hit > 0 && worth > 1) {
+        out.trades.push(t);
+        out.lines.push('No card can be placed. Trade ' + name(t.card) + ' (-1 point) for a ' + Math.round(100 * hit) + '% chance of one to play; else trade all & end turn.');
+      } else out.lines.push('No card can be placed: trade all & end turn.');
       return out;
     }
+    if (out.trades.length) out.lines.push('Trade first: ' + out.trades.map((t) => name(t.card) + ' (' + t.why + ')').join(', ') + '.');
     out.play = { card: best.card, slot: best.slot, points: best.points, capture: best.capture, value: Math.round(best.value * 10) / 10 };
     let line = (out.trades.length ? 'Then play ' : 'Play ') + name(best.card) + ' on ' + RANKS[best.slot] + ': ';
     if (best.capture) line += 'takes back the Joker there (0 now, a Joker for later).';
@@ -363,7 +385,7 @@
     return n > 52 ? JOKER : RANKS[(n - 1) % 13];
   }
 
-  const api = { RANKS, JOKER, points, plays, apply, search, unseen, drawWorth, opens, advise, cardOfId, slotOf, maxTake };
+  const api = { RANKS, JOKER, points, plays, apply, search, unseen, drawWorth, playChance, opens, advise, cardOfId, slotOf, maxTake };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonPortau = api;
 })(typeof window !== 'undefined' ? window : globalThis);

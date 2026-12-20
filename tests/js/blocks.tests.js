@@ -720,7 +720,7 @@
     return chips === 'Owned|Mastered|Needs Mastery Rank 12' && card.querySelector('.cx-fact').textContent === 'Rank 30' && card.querySelector('.cx-kind').textContent === 'Primary' &&
       goal === 1 && opened.join() === 'Braton,Braton' && /Owned, Mastered/.test(card.getAttribute('aria-label')) && none.classList.contains('ars-new') && !card.classList.contains('ars-new') &&
       S.ordered(['spare', 'owned', 'nope', 'owned', 'vaulted']).join() === 'owned,vaulted,spare' && S.chipText('levelling', { rank: 12, max: 30 }) === 'Rank 12 of 30' && S.label('setAside') === 'Set aside' &&
-      S.chipText('resurgence', true) === 'Vaulted \u00b7 at Varzia now' && /^Vaulted \u00b7 at Varzia until \d{1,2} [A-Z][a-z]{2,}/.test(S.chipText('resurgence', 1800000000000)) && S.chipText('resurgence', 'x') === 'Vaulted \u00b7 at Varzia now' &&
+      S.chipText('resurgence', true) === 'Vaulted \u00b7 at Varzia now' && S.chipText('resurgence', 1800000000000) === 'Vaulted \u00b7 at Varzia until ' + PantheonFormat.when(1800000000000, { day: 'numeric', month: 'short' }) && S.chipText('resurgence', 'x') === 'Vaulted \u00b7 at Varzia now' &&
       S.ordered(['resurgence', 'vaulted']).join() === 'vaulted,resurgence';
   });
   T('Codex card (resilience): any input is drawn; no name or a raw path reads "Unknown item" with the raw id in the hover; odd facts, marks, actions and states are left out', () => {

@@ -92,7 +92,8 @@ function Get-PantheonDeCheckPlayedAt {
     return $at
 }
 
-function Get-PantheonLocalDay { param([double]$Ms) return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$Ms).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+# (normalise, 2026-12-19) Get-PantheonLocalDay is helper/Pantheon.Time.psm1's (the helper's one place for days).
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Time.psm1')
 
 function Get-PantheonDeCheckDue {
     # The key of an account with a linked public profile (source-de-profile.json with its account id) that is due for
@@ -207,4 +208,4 @@ function Get-PantheonDeCheck {
     return [ordered]@{ days = $days; report = $report }
 }
 
-Export-ModuleMember -Function Get-PantheonLocalDay, Get-PantheonDeCheckMinutesRange, Test-PantheonDeCheckMinutes, Get-PantheonDeCheckPlayedAt, Get-PantheonDeCheckDue, Register-PantheonDeCheckTry, Save-PantheonDeCheckReport, Get-PantheonDeCheck
+Export-ModuleMember -Function Get-PantheonDeCheckMinutesRange, Test-PantheonDeCheckMinutes, Get-PantheonDeCheckPlayedAt, Get-PantheonDeCheckDue, Register-PantheonDeCheckTry, Save-PantheonDeCheckReport, Get-PantheonDeCheck

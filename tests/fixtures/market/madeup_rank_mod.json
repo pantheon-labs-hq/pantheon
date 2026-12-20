@@ -1,0 +1,5 @@
+{"payload":{"statistics_closed":{"48hours":[],"90days":[
+ {"datetime":"2026-12-10T00:00:00.000+00:00","volume":10,"min_price":8,"max_price":14,"median":10,"mod_rank":0},
+ {"datetime":"2026-12-10T00:00:00.000+00:00","volume":2,"min_price":40,"max_price":60,"median":50,"mod_rank":5},
+ {"datetime":"2026-12-11T00:00:00.000+00:00","volume":30,"min_price":9,"max_price":12,"median":11,"mod_rank":0},
+ {"datetime":"2026-12-11T00:00:00.000+00:00","volume":1,"min_price":55,"max_price":55,"median":55,"mod_rank":5}]}}}

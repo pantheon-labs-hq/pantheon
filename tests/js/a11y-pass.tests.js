@@ -153,7 +153,7 @@
     const main = read('/js/main.js'), blocks = read('/js/blocks.js');
     if (/behavior: 'smooth'/.test(main)) problems.push('main.js still glides with no check');
     if (blocks.indexOf("if (typeof motionStill === 'function' && motionStill()) {") < 0) problems.push('a mod card\'s text still crawls');
-    if (read('/js/boosters.js').indexOf('if (boosterStill()) { clearInterval(boosterState.turn);') < 0) problems.push('the booster icon keeps turning once motion is turned down');
+    if (read('/js/boosters.js').indexOf('if (boosterStill()) { boosterTurnStop();') < 0) problems.push('the booster icon keeps turning once motion is turned down');
     if (problems.length) throw new Error(problems.join('; '));
     return true;
   });

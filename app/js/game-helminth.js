@@ -17,7 +17,7 @@
 const gameHelminthState = { tab: 'helminth', view: 'infuse', words: '', feedWords: '', feedFilter: null, frame: null, unlocks: false, infuseFilter: null, feedSort: 'count' };
 const GH_IMG = '/img/helminth/';
 const GH_SHARD_EMBLEM = { Crimson: 'crimson', Amber: 'amber', Azure: 'azure', Emerald: 'emerald', Topaz: 'topaz', Violet: 'violet' };
-function ghImg(name, cls) { return el('img', { class: cls || '', src: GH_IMG + name + '.png', alt: '', decoding: 'async' }); }
+function ghImg(name, cls) { return el('img', { class: cls || '', src: pictureStamp(GH_IMG + name + '.png'), alt: '', decoding: 'async' }); }
 function ghPos(node, x, y, w, h) {   // a piece placed on the stage (game pixels)
   node.style.left = x + 'px'; node.style.top = y + 'px';
   if (w != null) node.style.width = w + 'px';
@@ -157,7 +157,7 @@ function helminthScreen(redraw) {
     ghPos(el('span', { class: 'gh-box' }), 95, 47, 42, 42), ghPos(el('span', { class: 'gh-box gh-plus' }, '+'), 145, 47, 42, 42),
     ghPos(el('div', { class: 'gh-title' }, el('span', { class: 'gh-title-a' }, 'HELMINTH/'), el('span', { class: 'gh-title-b' }, page)), 192, 40),
     ghPos(el('span', { class: 'gh-rule' }), 0, 100, 910, 2),
-    ghPos(el('div', { class: 'gh-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString()), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString())), 1495, 47, 325, 42));
+    ghPos(el('div', { class: 'gh-money' }, el('span', {}, '¤ ' + Number(account.summary.credits || 0).toLocaleString(PantheonFormat.locale())), el('span', {}, '◈ ' + Number(account.summary.platinum || 0).toLocaleString(PantheonFormat.locale()))), 1495, 47, 325, 42));
   for (const [k, label, x] of [['helminth', 'HELMINTH', 98], ['shards', 'ARCHON SHARDS', 398]]) {
     const on = s.tab === k;
     stage.append(ghPos(el('button', { class: 'gh-tab' + (on ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(on), onclick: () => { s.tab = k; s.view = 'infuse'; redraw(); } },
@@ -253,7 +253,7 @@ function ghRingText(x) {
 function ghRingPlan(plan, x) {
   const p = (plan || []).find(q => PantheonScreens.feedKey(x.name).includes(PantheonScreens.feedKey(q.secretion)));
   if (!p) return '';
-  return p.pick ? '\nFeed ' + p.pick.name + ' x ' + p.feeds + ' (' + Number(p.pick.amount * p.feeds).toLocaleString() + ')' : p.room > 0 ? '\nNearly full: a feed could pass 100%.' : '';
+  return p.pick ? '\nFeed ' + p.pick.name + ' x ' + p.feeds + ' (' + Number(p.pick.amount * p.feeds).toLocaleString(PantheonFormat.locale()) + ')' : p.room > 0 ? '\nNearly full: a feed could pass 100%.' : '';
 }
 // The feed planner under the game's FEED screen (Pantheon's own, not the game's): for each secretion, the resource
 // to feed and how many times, so that no feed can pass 100% (the excess is lost and the Helminth still tires of it).
@@ -268,7 +268,7 @@ function ghFeedPlanner(redraw) {
   const f = ghFeedTable(redraw);
   const box = el('div', { class: 'gh-planner no-names' }, el('h3', {}, 'Feed planner'));
   if (f === null) { box.append(el('p', { class: 'dim' }, gameHelminthFeed === false ? 'The feed table (app/data/wiki/helminth-feed.json) could not be read.' : 'Reading the feed table...')); return box; }
-  const ap = f.table.appetite || {}, plan = ghPlan(), owned = ghOwned(), n = v => Number(v).toLocaleString();
+  const ap = f.table.appetite || {}, plan = ghPlan(), owned = ghOwned(), n = v => Number(v).toLocaleString(PantheonFormat.locale());
   box.append(el('p', { class: 'dim' }, 'One feed takes a set amount of a resource and gives ' + (ap.disliked || 3) + '-' + (ap.liked || 30) + '% of its secretion, by how much the Helminth wants it right now: up to ' + (ap.liked || 30) +
     '% with a green arrow in the game, ' + (ap.neutral || 15) + '% with none, down to ' + (ap.disliked || 3) + '% with a red one (Ganglion, Pustulite and Lucent Teroglobe give twice that). Anything past ' + (ap.cap || 100) +
     '% is lost. Your account file does not say what the Helminth wants, so Pantheon works it out: every resource starts wanted, and when an import shows a secretion rose while a resource that feeds it fell by whole feeds ' +
@@ -280,7 +280,7 @@ function ghFeedPlanner(redraw) {
   const tbody = el('tbody', {});
   for (const p of plan) {
     const pic = o => { const r = owned.get(PantheonScreens.feedKey(o.name)); return r ? gameScreenPic(r.type, 's', '') : null; };
-    const feedText = o => o.name + ': ' + n(o.amount) + ' a feed, ' + n(o.owned) + ' held (' + n(o.feeds) + ' feed' + (o.feeds === 1 ? '' : 's') + ')';
+    const feedText = o => o.name + ': ' + n(o.amount) + ' a feed, ' + n(o.owned) + ' held (' + n(o.feeds) + ' feed' + PantheonFormat.s(o.feeds) + ')';
     let what;
     if (p.percent == null) what = el('td', { class: 'dim' }, 'Not in your account (the Helminth has not been fed it yet).');
     else if (p.pick) {
@@ -304,14 +304,14 @@ function ghFeedPlanner(redraw) {
   box.append(el('p', { class: 'dim' }, 'Sentient Appetite (Metamorphosis rank 8): when the game shows a red arrow, a Sentient feed raises the most disliked resource halfway back to neutral. ' +
     (sentient.length ? 'You hold: ' + sentient.map(x => x.r.name + ' (' + n(x.r.amount) + ' a feed, ' + n(Math.floor(x.have / x.r.amount)) + ' feeds)').join(', ') + '.' : 'You hold none of what it takes.')));
   // What Pantheon found in the feeding log, newest first: the feeds, and the drops it did not count as feeds.
-  const found = ghFound(), day = t => new Date(t).toLocaleString();
+  const found = ghFound(), day = t => new Date(t).toLocaleString(PantheonFormat.locale());
   const feedLines = found ? found.feedings.slice(-8).reverse().map(x => el('li', {}, day(x.at) + ': ' + x.resource + ' × ' + x.feeds + ' to ' + x.secretion +
     (x.share != null ? ', ' + x.share + '% a feed' + (x.weight > 1 ? ' (counted double: ' + x.share * 2 + '%)' : '') : ', at least ' + x.low + '% a feed (something else used ' + x.secretion + ' or it reached 100%)'))) : [];
   const outLines = found ? found.excluded.slice(-4).reverse().map(x => el('li', { class: 'dim' }, day(x.at) + ': ' + x.resource + ' fell, not counted as fed: ' + x.reason + '.')) : [];
   const logLen = typeof accountFeedingLog !== 'undefined' ? accountFeedingLog.length : 0;
   box.append(el('details', {}, el('summary', {}, 'Feedings Pantheon found (' + (found ? found.feedings.length : 0) + ')'),
     feedLines.length || outLines.length ? el('ul', {}, ...feedLines, ...outLines)
-      : el('p', { class: 'dim' }, logLen ? 'None yet in ' + logLen + ' import' + (logLen === 1 ? '' : 's') + ' where a secretion changed.' : 'None yet: Pantheon starts noting them from the next import where a secretion changes.')));
+      : el('p', { class: 'dim' }, logLen ? 'None yet in ' + logLen + ' import' + PantheonFormat.s(logLen) + ' where a secretion changed.' : 'None yet: Pantheon starts noting them from the next import where a secretion changes.')));
   return box;
 }
 
@@ -349,7 +349,7 @@ function ghPanelHead(stage, h, filters) {
   stage.append(ghPos(el('div', { class: 'gh-panel' }), 60, 108, 885, 895),
     ghPos(ghImg('metamorphosis', 'gh-meta-pic'), 98, 203, 110, 110),
     // (s57, as the game: "15TH METAMORPHOSIS" and VIEW UNLOCKS, which opens the ranks' list below it)
-    ghPos(el('div', { class: 'gh-meta', 'aria-description': (h.subsumed || []).length + ' Warframes subsumed · Helminth XP ' + Number(h.xp || 0).toLocaleString() },
+    ghPos(el('div', { class: 'gh-meta', 'aria-description': (h.subsumed || []).length + ' Warframes subsumed · Helminth XP ' + Number(h.xp || 0).toLocaleString(PantheonFormat.locale()) },
       el('div', { class: 'gh-meta-a' }, ghOrdinal(ghRank(h.xp)).toUpperCase() + ' METAMORPHOSIS'),
       el('button', { class: 'gh-meta-b gh-unlocks-btn', type: 'button', 'aria-expanded': String(!!gameHelminthState.unlocks), onclick: () => { gameHelminthState.unlocks = !gameHelminthState.unlocks; ghRedrawHead(); } }, 'VIEW UNLOCKS')), 220, 226),
     ghPos(ghImg('eye', 'gh-eye'), 566, 236, 44, 40),
@@ -365,8 +365,8 @@ function ghInfuse(stage, redraw) {
   // (s57, seen in the game) ALL, and INCOMPLETE: the abilities not unlocked yet (their Warframes not subsumed)
   const infLabel = ghFilterLabel(s.infuseFilter === 'incomplete' ? 'INCOMPLETE' : 'ALL');
   ghPanelHead(stage, h, { labelEl: infLabel, buttons: [
-    ghFilterButton('/img/mods/tabs/all.png', 'All', s.infuseFilter !== 'incomplete', infLabel, () => { s.infuseFilter = null; redraw(); }),
-    ghFilterButton('/img/helminth/filters/incomplete.png', 'Incomplete', s.infuseFilter === 'incomplete', infLabel, () => { s.infuseFilter = 'incomplete'; redraw(); })] });
+    ghFilterButton(pictureStamp('/img/mods/tabs/all.png'), 'All', s.infuseFilter !== 'incomplete', infLabel, () => { s.infuseFilter = null; redraw(); }),
+    ghFilterButton(pictureStamp('/img/helminth/filters/incomplete.png'), 'Incomplete', s.infuseFilter === 'incomplete', infLabel, () => { s.infuseFilter = 'incomplete'; redraw(); })] });
   const list = typeof PantheonAbilities !== 'undefined' && typeof wiki !== 'undefined' && wiki && wiki.abilities ? PantheonAbilities.helminth(wiki.abilities) : [];
   const g = PantheonScreens.helminthGrid(list, h.subsumed, account.arsenal);
   const grid = ghPos(el('div', { class: 'gh-grid', role: 'list', 'aria-label': 'Helminth abilities' }), 98, 450, 790, 530);
@@ -424,7 +424,7 @@ function ghFeed(stage, redraw) {
   for (const p of plan || []) if (p.pick) picks.set(PantheonScreens.feedKey(p.pick.name), p.secretion);
   const kinds = [null].concat(PantheonScreens.FEED_ORDER, ['Sentient Appetite']);
   const feedLabel = ghFilterLabel((s.feedFilter || 'All').toUpperCase());
-  const buttons = kinds.map(k => ghFilterButton(k == null ? '/img/mods/tabs/all.png' : '/img/helminth/filters/' + (k === 'Sentient Appetite' ? 'sentient' : k.toLowerCase()) + '.png',
+  const buttons = kinds.map(k => ghFilterButton(pictureStamp(k == null ? '/img/mods/tabs/all.png' : '/img/helminth/filters/' + (k === 'Sentient Appetite' ? 'sentient' : k.toLowerCase()) + '.png'),
     k || 'All', s.feedFilter === k, feedLabel, () => { s.feedFilter = k; redraw(); }));
   ghPanelHead(stage, h, { labelEl: feedLabel, buttons });
   // What the game lists to feed: with the wiki's table, the resources it names; without it, ordinary resources (its
@@ -443,14 +443,14 @@ function ghFeed(stage, redraw) {
     grid.replaceChildren(...rows.filter(r => { const n = (gameScreenRow(r.type) || {}).name || r.name || ''; return !w || n.toLowerCase().includes(w); }).slice(0, 120).map(r => {
       const name = (gameScreenRow(r.type) || {}).name || r.name || '', f = info(r), key = PantheonScreens.feedKey(name), pickFor = picks.get(key);
       const x = f && f.double ? 2 : 1;
-      const title = name.toUpperCase() + '\n' + (f ? f.secretion + '\nFeed ' + Number(f.amount).toLocaleString() + (f.sentient ? '' : '\nOne feed: ' + (ap.disliked || 3) * x + '-' + (ap.liked || 30) * x + '% (' + (ap.neutral || 15) * x + '% with no arrow)' + (f.double ? ', double' : '')) + '\n' + Math.floor(r.count / f.amount).toLocaleString() + ' feeds held'
-        : '(Which secretion it feeds is not known yet.)') + '\n' + r.count.toLocaleString() + ' owned' + (pickFor ? '\nPantheon\'s pick for ' + pickFor + ' (the planner below)' : '');
+      const title = name.toUpperCase() + '\n' + (f ? f.secretion + '\nFeed ' + Number(f.amount).toLocaleString(PantheonFormat.locale()) + (f.sentient ? '' : '\nOne feed: ' + (ap.disliked || 3) * x + '-' + (ap.liked || 30) * x + '% (' + (ap.neutral || 15) * x + '% with no arrow)' + (f.double ? ', double' : '')) + '\n' + Math.floor(r.count / f.amount).toLocaleString(PantheonFormat.locale()) + ' feeds held'
+        : '(Which secretion it feeds is not known yet.)') + '\n' + r.count.toLocaleString(PantheonFormat.locale()) + ' owned' + (pickFor ? '\nPantheon\'s pick for ' + pickFor + ' (the planner below)' : '');
       return el('div', { class: 'gh-tile gh-res' + (pickFor ? ' gh-picked' : ''), role: 'listitem', tabindex: '0', title },
-        el('span', { class: 'gh-res-count' }, '✓ ' + r.count.toLocaleString()), pickFor ? el('span', { class: 'gh-pick-mark', 'aria-hidden': 'true' }, '★') : null,
+        el('span', { class: 'gh-res-count' }, '✓ ' + r.count.toLocaleString(PantheonFormat.locale())), pickFor ? el('span', { class: 'gh-pick-mark', 'aria-hidden': 'true' }, '★') : null,
         // the game's arrow at the tile's top right, as Pantheon deduces it from the feeds it found (none: wanted)
         // (s57, seen in the game: a wanted resource has a green up arrow by its count)
         (() => { if (!f || f.sentient) return null; const v = wants.get(key) || { state: 'liked' }; const look = GH_APPETITE_LOOK[v.state];
-          const said = look[1] + (v.lastFed ? ', deduced: fed ' + new Date(v.lastFed).toLocaleString() + (v.upAt ? '; a step up ' + ghWhen(v.upAt) : '') : ' (not fed lately, as far as Pantheon has seen)');
+          const said = look[1] + (v.lastFed ? ', deduced: fed ' + new Date(v.lastFed).toLocaleString(PantheonFormat.locale()) + (v.upAt ? '; a step up ' + ghWhen(v.upAt) : '') : ' (not fed lately, as far as Pantheon has seen)');
           return el('span', { class: 'gh-want gh-want-' + v.state, role: 'img', title: said, 'aria-label': said }, look[0]); })(),
         el('span', { class: 'gh-tile-icon' }, gameScreenPic(r.type, 'm', '')), ghTileName(name));
     }));
@@ -536,9 +536,9 @@ function ghShards(stage, redraw) {
     const bonuses = (B.SHARD_GIVES[c.colour] || []).map(r => r[1]).join('\n');
     stage.append(ghPos(ghImg('shard-emblem-' + GH_SHARD_EMBLEM[c.colour], 'gh-emblem'), x + 2, 90, 40, 40),
       ghPos(el('div', { class: 'gh-count', tabindex: '0', title: c.colour.toUpperCase() + ' ARCHON SHARD\nEMBED BONUSES:\n' + bonuses },
-        el('span', { class: 'gh-count-hex' }, c.id ? ghShard(c.colour, false, 's', '') : null), el('b', {}, c.plain.toLocaleString())), x - 14, 133, 100, 42),
-      ghPos(el('div', { class: 'gh-count', tabindex: '0', title: 'TAUFORGED ' + c.colour.toUpperCase() + ' ARCHON SHARD\n' + c.tauforged.toLocaleString() + ' held' },
-        el('span', { class: 'gh-count-hex tau' }, c.id ? ghShard(c.colour, true, 's', '') : null), el('b', {}, c.tauforged.toLocaleString())), x - 14, 182, 100, 42));
+        el('span', { class: 'gh-count-hex' }, c.id ? ghShard(c.colour, false, 's', '') : null), el('b', {}, c.plain.toLocaleString(PantheonFormat.locale()))), x - 14, 133, 100, 42),
+      ghPos(el('div', { class: 'gh-count', tabindex: '0', title: 'TAUFORGED ' + c.colour.toUpperCase() + ' ARCHON SHARD\n' + c.tauforged.toLocaleString(PantheonFormat.locale()) + ' held' },
+        el('span', { class: 'gh-count-hex tau' }, c.id ? ghShard(c.colour, true, 's', '') : null), el('b', {}, c.tauforged.toLocaleString(PantheonFormat.locale()))), x - 14, 182, 100, 42));
   });
   stage.append(ghPos(el('span', { class: 'gh-fusion', tabindex: '0', 'aria-description': 'Coalescent Fusion: 2 different Archon Shards make 1 Coalescent Shard (in the game; FUSE costs 50).' }, ghImg('fusion-coalescent')), 1720, 292, 100, 96),
     ghPos(el('span', { class: 'gh-fusion', tabindex: '0', 'aria-description': 'Ascent Fusion: 3 Archon Shards of the same colour make 1 Tauforged Archon Shard (in the game; FUSE costs 100).' }, ghImg('fusion-ascent')), 1720, 432, 100, 96));
@@ -615,7 +615,7 @@ function ghStats(item) {
     const arcanes = (b.arcanes || []).map(x => ({ arcane: entry(x.type), rank: x.rank })).filter(x => x.arcane);
     const fr = PantheonFrameStats.build(base, { mods, arcanes, shards: item.shards || [], invigorations: [] });
     const ab = PantheonAbilities.buildStats({ mods, arcanes, shards: item.shards || [], invigorations: [], use: {}, statusCount: 0 });
-    const n = v => Math.round(Number(v) || 0).toLocaleString(), p = v => Math.round((Number(v) || 0) * 100) + '%';
+    const n = v => Math.round(Number(v) || 0).toLocaleString(PantheonFormat.locale()), p = v => Math.round((Number(v) || 0) * 100) + '%';
     return { health: n(fr.stats.health), shield: n(fr.stats.shield), armor: n(fr.stats.armor), energy: n(fr.stats.energy), sprint: String(Math.round((Number(fr.stats.sprint) || 0) * 100) / 100),
       duration: p(ab.stats.duration), efficiency: p(ab.stats.efficiency), range: p(ab.stats.range), strength: p(ab.stats.strength) };
   } catch (e) { return null; }

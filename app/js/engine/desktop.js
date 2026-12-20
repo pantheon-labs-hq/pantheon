@@ -175,9 +175,8 @@
     return h24 ? String(h).padStart(2, '0') + ':' + m : ((h % 12) || 12) + ':' + m + (h < 12 ? ' AM' : ' PM');
   }
   function resets(now) {
-    const d = new Date(now), day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
-    const wd = d.getUTCDay(), week = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + ((8 - wd) % 7 || 7));
-    return { day, week };
+    // (normalise, 2026-12-19) The next daily and weekly resets, from engine/time.js.
+    return { day: PantheonTime.nextUtcDay(now), week: PantheonTime.nextWeekStart(now) };
   }
 
   // A month for the clock's calendar: weeks of days (Sunday first), null outside the month, today marked.

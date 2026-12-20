@@ -76,15 +76,23 @@ function socialShareFileBox(status) {
       if (who.value === 'old') {
         text = PantheonAccountShare.exportText(accountInventory, [...sharingState.picks], name, Date.now(), game, null); ext = '.pantheon-account'; desc = 'Pantheon account file';
       } else if (who.value === 'anyone') {
-        text = (await socialMakeOpenBundle({ inventory: accountInventory, picks: [...sharingState.picks], name, game, stats: null })).text;
+        const extras = typeof looksShareExtras === 'function' ? await looksShareExtras([...sharingState.picks]) : {};
+        text = (await socialMakeOpenBundle({ inventory: Object.assign({}, accountInventory, extras), picks: [...sharingState.picks], name, game, stats: null })).text;
       } else {
         const ids = who.value === 'all' ? 'all' : [...sharingState.some];
         if (ids !== 'all' && !ids.length) { status.textContent = 'Tick at least one friend.'; return; }
-        const b = await socialMakeBundle(ids, { inventory: accountInventory, name, game, stats });
+        // (Looks, steps 4 and 5) Equipped looks and Look pictures come from the profile and the helper (looks.js); each
+        // goes only into its own part, for the friends that part is shared with. (2026-12-20, perf) Asked for only for
+        // the parts that have a reader among these friends, as socialMakeBundle seals them: the pictures were drawn
+        // again on every share, about 110 ms, read by no one when nobody had that part.
+        const targets = socialFriends().filter(c => ids === 'all' || ids.includes(c.id)), shareSet = socialSharing();
+        const read = PantheonScopes.labels().filter(l => l.pick && PantheonScopes.readersOf(shareSet, social.contacts, l.label).some(id => targets.some(c => c.id === id))).map(l => l.pick);
+        const extras = typeof looksShareExtras === 'function' ? await looksShareExtras(read) : {};
+        const b = await socialMakeBundle(ids, { inventory: Object.assign({}, accountInventory, extras), name, game, stats });
         if (!b.picks.length) { status.textContent = 'Nothing to share with ' + (ids === 'all' ? 'your friends' : 'them') + ': give them a part in the table above.'; return; }
         try { await socialPost('/api/social/out', b.envs); } catch (e) { }
         text = b.text;
-        note = ' It holds ' + b.picks.length + ' part' + (b.picks.length === 1 ? '' : 's') + ' for ' + b.readers + ' friend' + (b.readers === 1 ? '' : 's') + '.' + (b.skipped.length ? ' Too large to seal, left out: ' + b.skipped.join(', ') + '.' : '');
+        note = ' It holds ' + b.picks.length + ' part' + PantheonFormat.s(b.picks.length) + ' for ' + b.readers + ' friend' + PantheonFormat.s(b.readers) + '.' + (b.skipped.length ? ' Too large to seal, left out: ' + b.skipped.join(', ') + '.' : '');
       }
       const how = await friendsSaveBlob(new Blob([text], { type: 'application/json' }), stem + ext, desc, 'application/json', ext);
       status.textContent = how === 'cancelled' ? '' : (how === 'downloaded' ? 'Saved in your Downloads folder.' : 'Saved.') + note + ' Send it to your friends however you like.';
@@ -114,12 +122,12 @@ function socialFolderBox() {
   const status = el('p', { class: 'share-status', role: 'status' }), info = el('p', { class: 'dim' }, 'Reading\u2026');
   const path = el('input', { class: 'field social-link-field', type: 'text', placeholder: 'D:\\Shared\\Pantheon', 'aria-label': 'The shared folder', spellcheck: 'false' });
   const readNow = el('button', { class: 'btn btn-secondary', type: 'button' }, 'Read my friends\' shares now');
-  const draw = f => { path.value = f.path || ''; readNow.disabled = !f.path; info.textContent = f.path ? 'On. Last read: ' + (f.lastRead ? new Date(f.lastRead).toLocaleString() : 'not yet') + '.' : 'Off.'; };
+  const draw = f => { path.value = f.path || ''; readNow.disabled = !f.path; info.textContent = f.path ? 'On. Last read: ' + (f.lastRead ? new Date(f.lastRead).toLocaleString(PantheonFormat.locale()) : 'not yet') + '.' : 'Off.'; };
   api('/api/social/folder').then(draw).catch(e => { info.textContent = socialErr(e); });
   const act = fn => async () => { status.textContent = ''; try { await fn(); } catch (e) { status.textContent = socialErr(e); } };
   readNow.onclick = act(async () => {
     const r = await socialReadFolder();
-    status.textContent = r.added + ' new piece' + (r.added === 1 ? '' : 's') + ' from ' + r.folders.length + ' folder' + (r.folders.length === 1 ? '' : 's') + (r.skipped ? ' (' + r.skipped + ' skipped: not Pantheon envelopes)' : '') + '.' + (r.friends.length ? ' New from ' + r.friends.join(', ') + '.' : '');
+    status.textContent = r.added + ' new piece' + PantheonFormat.s(r.added) + ' from ' + r.folders.length + ' folder' + PantheonFormat.s(r.folders.length) + (r.skipped ? ' (' + r.skipped + ' skipped: not Pantheon envelopes)' : '') + '.' + (r.friends.length ? ' New from ' + r.friends.join(', ') + '.' : '');
     draw(await api('/api/social/folder'));
   });
   return el('section', { class: 'card section' }, el('h2', {}, 'Shared folder (optional)'),

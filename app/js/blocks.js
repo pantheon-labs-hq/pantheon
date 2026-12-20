@@ -515,7 +515,7 @@ function arcanePicture(arcane, width) {
   const antique = /\/CosmeticEnhancers\/Antiques\/([A-Za-z]+)$/.exec(String((arcane && arcane.uniqueName) || ''));
   if (antique && P.ANTIQUE_ARCANES && P.ANTIQUE_ARCANES.includes(antique[1])) {
     return el('span', { class: 'arcane-pic arcane-pic-antique', style: '--arc-w:' + w + 'px' },
-      el('img', { class: 'arcane-back', src: P.CORE + 'arcane-antique-' + antique[1] + '.png', alt: '', draggable: 'false' }));
+      el('img', { class: 'arcane-back', src: pictureStamp(P.CORE + 'arcane-antique-' + antique[1] + '.png'), alt: '', draggable: 'false' }));
   }
   const box = el('span', { class: 'arcane-pic', style: '--arc-w:' + w + 'px' }, el('img', { class: 'arcane-back', src: P.arcaneBackUrl(a.rarity), alt: '', draggable: 'false' }));
   const src = P.pictureUrl(arcane && arcane.uniqueName);
@@ -1023,9 +1023,9 @@ function modTray(o) {
   if (cards) {
     const P = PantheonPictures, have = new Set();
     for (const x of o.items) for (const k of kindsOf(x)) have.add(k);
-    const FILTERS = [['aura', 'AURA', P.CORE + 'tray-aura.png'], ['augment', 'AUGMENT', P.CORE + 'tray-augment.png'], ['exilus', 'EXILUS', P.CORE + 'tray-exilus.png'],
+    const FILTERS = [['aura', 'AURA', pictureStamp(P.CORE + 'tray-aura.png')], ['augment', 'AUGMENT', pictureStamp(P.CORE + 'tray-augment.png')], ['exilus', 'EXILUS', pictureStamp(P.CORE + 'tray-exilus.png')],
       ...['AP_ATTACK', 'AP_DEFENSE', 'AP_TACTIC', 'AP_POWER', 'AP_WARD', 'AP_PRECEPT', 'AP_UMBRA', 'AP_ANY'].map(p => [p, String(P.POLARITY_FILE[p] || p).toUpperCase(), P.polarityUrl(p)]),
-      ['riven', 'RIVEN', P.CORE + 'tray-riven.png']].filter(f => have.has(f[0]));
+      ['riven', 'RIVEN', pictureStamp(P.CORE + 'tray-riven.png')]].filter(f => have.has(f[0]));
     if (st.filter !== 'all' && !have.has(st.filter)) st.filter = 'all';
     const nameOf = k => k === 'all' ? 'ALL' : (FILTERS.find(f => f[0] === k) || [0, 'ALL'])[1];
     const label = el('div', { class: 'tray-filter-name' }, nameOf(st.filter));
@@ -1041,7 +1041,7 @@ function modTray(o) {
       const opt = el('option', { value: v }, l); if (st.sort === v) opt.selected = true; return opt; }));
     sort.addEventListener('change', () => { st.sort = sort.value; fill(); });
     filterRow = el('div', { class: 'tray-filters' }, el('div', { class: 'tray-filter-box' }, label,
-      el('div', { class: 'tray-filter-icons', role: 'group', 'aria-label': 'Filter the mods' }, btn('all', 'ALL', P.CORE + '../mods/tabs/all.png'), ...FILTERS.map(f => btn(f[0], f[1], f[2])))), sort);
+      el('div', { class: 'tray-filter-icons', role: 'group', 'aria-label': 'Filter the mods' }, btn('all', 'ALL', pictureStamp('/img/mods/tabs/all.png')), ...FILTERS.map(f => btn(f[0], f[1], f[2])))), sort);
   }
   fill();
   // o.onRemoveAll: the game's REMOVE ALL (it asks first); o.removeAllWhat: what it takes off, in words ('mods').

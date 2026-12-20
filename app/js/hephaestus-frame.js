@@ -243,7 +243,7 @@ function frameSavedBuildsSection(onOpen) {
         el('td', {}, el('button', { class: 'btn btn-quiet', type: 'button', onclick: () => { frameForgeOpenSaved(b); if (onOpen) onOpen(b); } }, b.name || 'Build')),
         el('td', { class: 'dim' }, b.notes ? String(b.notes).slice(0, 120) + (String(b.notes).length > 120 ? '…' : '') : ''),
         el('td', {}, el('span', { class: 'saved-frame' }, itemPicture(b.frame, 's', ''), fr ? fr.name : 'Unknown Warframe (not in this game data)')),
-        el('td', {}, (n => n + (n === 1 ? ' mod' : ' mods'))(Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0)),
+        el('td', {}, (n => n + PantheonFormat.word(n, ' mod', ' mods'))(Array.isArray(b.mods) ? b.mods.filter(Boolean).length : 0)),
         el('td', {}, b.savedAt && typeof formatLocalMinute === 'function' ? formatLocalMinute(b.savedAt) : ''),
         el('td', {}, el('button', { class: 'btn btn-destructive', type: 'button', 'aria-label': 'Delete ' + (b.name || 'build'), onclick: async () => {
           if (!confirm('Delete the build "' + (b.name || 'Build') + '"? This cannot be undone.')) return;
@@ -551,7 +551,7 @@ function frameForgeDraw() {
       let r = null;
       try { r = PantheonEconomy.slotShares(econCtx, econBuild, econSlots); } catch (e) { r = null; }
       if (!r) return;
-      const b = r.base, one = v => (Math.round(v * 10) / 10).toLocaleString('en-US');
+      const b = r.base, one = v => (Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale());
       // (Archon shards sit in a tight V: what each adds is said in words under the grid instead of bars under it.)
       const signed = v => (v >= 0 ? '+' : '−') + one(Math.abs(v));
       // (s57, the owner: "Shields and overguard") Shields a second on every slot (Sh); Overguard a second (O) only when the
@@ -569,9 +569,9 @@ function frameForgeDraw() {
         .concat(hasHeld ? [{ key: 'overguardHeldShare', abs: 'overguardHeld', letter: 'Og', name: 'Overguard held', unit: 'Overguard held at once', short: '', digits: 0 }] : [])
         .concat(hasOg ? [{ key: 'overguardShare', abs: 'overguard', letter: 'O/s', name: 'Overguard a second', unit: 'Overguard a second', short: '/s' }] : []),
         x => grid.querySelector('[data-slot="' + x.page + '"]'),
-        'The loadout: survival ' + Math.round(b.survival).toLocaleString('en-US') + ', ' + one(b.energy) + ' energy a second' + (b.runsOn === 'energy' && b.energyNeeded ? ' (its abilities want ' + one(b.energyNeeded) + ')' : '') + ', ' + one(b.health) + ' health a second'
-          + ', ' + one(b.shield) + ' shields a second' + (b.maxShield ? ' (of ' + Math.round(b.maxShield).toLocaleString('en-US') + ')' : '')
-          + (hasOg ? ', ' + one(b.overguard) + ' Overguard a second' : '') + (hasHeld ? ', ' + Math.round(b.overguardHeld).toLocaleString('en-US') + ' Overguard held' : '')
+        'The loadout: survival ' + Math.round(b.survival).toLocaleString(PantheonFormat.locale()) + ', ' + one(b.energy) + ' energy a second' + (b.runsOn === 'energy' && b.energyNeeded ? ' (its abilities want ' + one(b.energyNeeded) + ')' : '') + ', ' + one(b.health) + ' health a second'
+          + ', ' + one(b.shield) + ' shields a second' + (b.maxShield ? ' (of ' + Math.round(b.maxShield).toLocaleString(PantheonFormat.locale()) + ')' : '')
+          + (hasOg ? ', ' + one(b.overguard) + ' Overguard a second' : '') + (hasHeld ? ', ' + Math.round(b.overguardHeld).toLocaleString(PantheonFormat.locale()) + ' Overguard held' : '')
           + (econFocus ? ', with what ' + econFocus + ' gives counted' : '')
           // Each Overguard source: how it is worked out and how it refills.
           + (b.overguardPlan || []).map(s => '. ' + s.name + ': ' + s.how + ' (' + s.refill + (s.multipliers && s.multipliers.length ? '; ' + s.multipliers.join('; ') : '') + ')').join('')
@@ -682,7 +682,7 @@ function frameForgeDraw() {
     frameForge.mods = r.order.map(j => frameForge.mods[j]);
     // Polarities Pantheon placed follow the mods; here the mods are fitted to the polarities as they stand.
     if (FRAME_AUTO_POLARITIES.includes(frameForge.polaritiesFrom)) frameForge.polaritiesFrom = 'changed';
-    frameForge.message = 'Moved ' + r.moved + ' mod' + (r.moved === 1 ? '' : 's') + ': capacity left ' + before + ' → ' + frameForgeCapacity(idx, f).cap.remaining + '.';
+    frameForge.message = 'Moved ' + r.moved + ' mod' + PantheonFormat.s(r.moved) + ': capacity left ' + before + ' → ' + frameForgeCapacity(idx, f).cap.remaining + '.';
     redraw();
   } }, 'Put mods on their best slots');
   if (slotMods.filter(Boolean).length < 2) arrange.disabled = true;
@@ -706,7 +706,7 @@ function frameForgeDraw() {
     const statsBox = el('div', { class: 'bench-stats' });
     if (measured) {
       const d0 = measured.detail, s0 = (d0.frameStats && d0.frameStats.stats) || {}, a0 = (d0.abilityStats && d0.abilityStats.stats) || {};
-      const n0 = v => Math.round(Number(v) || 0).toLocaleString('en'), pc = v => Math.round((Number(v) || 0) * 100) + '%';
+      const n0 = v => Math.round(Number(v) || 0).toLocaleString(PantheonFormat.locale()), pc = v => Math.round((Number(v) || 0) * 100) + '%';
       const table = el('table', { class: 'bench-table' });
       // Every stat has its info card, shown while it is pointed at (infocards.js); the mark beside a name says so.
       const fittedAll = cfg.mods.concat([cfg.exilus]).map(x => { const m = x && idx.modById.get(x.id); return m ? { mod: m, rank: x.rank } : null; }).filter(Boolean);
@@ -786,7 +786,7 @@ function frameForgeDraw() {
       if (typeof updateFrameWarnings !== 'function') return null;
       const names = PantheonAbilities.forFrame(wiki.abilities, shownName || f.name).slice(0, 4).map(a => a.name);
       const w = updateFrameWarnings(shownName || f.name, names);
-      return w.length ? el('p', { role: 'status', 'data-stale-frame': f.name }, '⚠ ' + w.map(x => x.ability).join(', ') + ': changed since Pantheon\'s own maths for ' + (w.length === 1 ? 'it' : 'them') + ' was written, so ' + (w.length === 1 ? 'its' : 'their') + ' numbers here may be out of date. Point at ' + (w.length === 1 ? 'it' : 'one') + ' for more.') : null;
+      return w.length ? el('p', { role: 'status', 'data-stale-frame': f.name }, '⚠ ' + w.map(x => x.ability).join(', ') + ': changed since Pantheon\'s own maths for ' + PantheonFormat.word(w.length, 'it', 'them') + ' was written, so ' + PantheonFormat.word(w.length, 'its', 'their') + ' numbers here may be out of date. Point at ' + PantheonFormat.word(w.length, 'it', 'one') + ' for more.') : null;
     })(),
     second && frameForge.aurab ? el('p', { class: 'dim' }, f.name + ' has two aura slots: both auras are counted.') : null,
     bodies ? el('p', { class: 'dim' }, 'Each brother has his own aura slot, and both benefit from both auras: ' + bodies[0] + '\'s and ' + bodies[1] + '\'s numbers each count the two. They share the Archon shards; arcanes and the Helminth ability are each brother\'s own.') : null,
@@ -895,7 +895,7 @@ function frameForgeDraw() {
         // (s52: with the Warframe's own ability buffs that are ticked under the numbers, as on a loadout's weapon.)
         extraSum: forgeExtraSum(PantheonWeapon.shardSum(frameForge.shards.filter(Boolean), w, { maxEnergy: mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.frameStats && mainStats.measured.detail.frameStats.stats ? mainStats.measured.detail.frameStats.stats.energy : null }).sum, frameForgeAbilityBuffs(idx, f), w),
         conditions: { galvanizedStacks: 0, statusTypes: 0, arcaneStacks: 0, comboMultiplier: 1, setPieces: {}, aiming: false, weakPoint: false, triggered: false } };
-      stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString('en') + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
+      stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
         : ' The weapon\'s own numbers with these mods, as an upgrade screen lists them: ' + f.name + '\'s Ability Strength is not in them.') + ' "All on" also counts ' + f.name + '\'s arcanes and aura that buff it.'
         + (stance ? ' Its stance, ' + stance.name + ', is built in and adds ' + stance.capacity + ' capacity.' : '')]);
       // (2026-12-19, walkthrough B4) The ticks are a row of their own under the numbers and the slots: in the numbers'
@@ -998,7 +998,7 @@ function frameForgeDraw() {
     if (st.open && !overlay) overlay = { title: B.slotLabel(st.open) + ' · ' + x.name, card: g.openCard(st.open, 190), pickers: eds[st.open](), closed: () => { st.open = null; redraw(); } };
     const ev = CP.evaluate(c, st.mods.map(z => { const m = z && idx.modById.get(z.id); return m ? { mod: m, rank: z.rank } : null; }), null);
     const stats = el('div', { class: 'bench-stats' }, el('table', { class: 'bench-table' }, el('tbody', {},
-      ...Object.values(ev.stats).map(v => el('tr', {}, el('td', {}, v.label), el('td', {}, Math.round(v.value).toLocaleString()))))),
+      ...Object.values(ev.stats).map(v => el('tr', {}, el('td', {}, v.label), el('td', {}, Math.round(v.value).toLocaleString(PantheonFormat.locale())))))),
       el('p', { class: 'dim bench-note' }, 'Its own numbers from the game data with these mods' + (ev.needsFrame ? ', without what it takes from ' + f.name : '') + '.'));
     const cfgs = (mine && mine.builds) || [];
     const tabs = cfgs.length ? el('div', { class: 'bench-tabs', role: 'group', 'aria-label': 'Your configs of ' + x.name }, ...cfgs.map(cfg => el('button', { class: 'bench-tab', type: 'button', 'aria-pressed': String(st.config === cfg.config), onclick: () => {
@@ -1026,7 +1026,7 @@ function frameForgeDraw() {
   if (!measured) parts.push(el('section', { class: 'section' }, el('h2', {}, 'What it does'), el('p', { class: 'dim' }, 'Pantheon couldn\'t work this Warframe out.')));
   else {
     const d = measured.detail, st = (d.frameStats && d.frameStats.stats) || {}, ab = (d.abilityStats && d.abilityStats.stats) || {};
-    const n0 = v => Math.round(Number(v) || 0).toLocaleString('en'), pc = v => Math.round((Number(v) || 0) * 100) + '%';
+    const n0 = v => Math.round(Number(v) || 0).toLocaleString(PantheonFormat.locale()), pc = v => Math.round((Number(v) || 0) * 100) + '%';
     // Scores need the best found in the game, which the Warframe planner works out: shown once it has run.
     const bests = typeof framePlanner !== 'undefined' ? framePlanner.bestsShown : null;
     const r = { build, measures: measured.measures };
@@ -1049,6 +1049,8 @@ function frameForgeDraw() {
         el('p', { class: 'dim' }, el('b', {}, 'Abilities: '), (cards.kit.how || []).join(' ')),
         el('p', { class: 'dim' }, 'These are the Warframe planner\'s own measures of this exact build, with its settings (Omoikane, Warframe planner): the squad setting, the kills and hits a minute it assumes, and the estimates listed there.'))));
   }
+  // (Looks, step 1) Your copy's saved looks, the config on the bench open.
+  if (typeof looksSection === 'function') parts.push(looksSection(own || null, frameForge.config));
   wrap.replaceChildren(...parts);
   // The open slot's overlay (only while Hephaestus is the page shown).
   if (overlay && typeof current !== 'undefined' && current === 'hephaestus') slotOverlay.show(slotOverlayContent(overlay.title, overlay.card, overlay.pickers), overlay.closed);

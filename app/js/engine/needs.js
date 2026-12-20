@@ -22,8 +22,8 @@
 (function (global) {
   // (s54) Tau and its combinations (Bind, Marrow, Rend) join the list from engine/damage.js, so a mod or arcane that
   // waits for one of those statuses is checked against the loadout like the rest.
-  const ELEMENTS = ['Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Impact', 'Puncture', 'Slash']
-    .concat(global.PantheonDamage ? ['Tau'].concat(global.PantheonDamage.TAU_COMBINED) : []);
+  // (normalise, 2026-12-19) From engine/damage.js, the one list: the elements, the physical types, Tau and its own.
+  const ELEMENTS = global.PantheonDamage.ELEMENTAL.concat(global.PantheonDamage.PHYSICAL, ['Tau'], global.PantheonDamage.TAU_COMBINED);
   const EL = '(' + ELEMENTS.join('|') + ')';
   // Warframes whose abilities can apply nearly any status: many status effects at once (Citrine, Koumei, Voruna) or an
   // element the player chooses (Lavos, Chroma). Wiki, Arcane Hot Shot and Primary Frostbite notes.
@@ -173,7 +173,7 @@
       // (s53) Something on the Warframe that waits for a status on the enemy can be checked once the loadout is known.
       if (!w && !(g && g.known && !need.own)) return unknown;
       if (w && (Number((w.types || {})[el]) || 0) > 0 && (Number(w.statusChance) || 0) > 0) return yes(w.name);
-      const combined = !['Impact', 'Puncture', 'Slash'].includes(el) ? ' An element that is combined into another (Cold into Viral, say) no longer counts as itself.' : '';
+      const combined = !global.PantheonDamage.PHYSICAL.includes(el) ? ' An element that is combined into another (Cold into Viral, say) no longer counts as itself.' : '';
       if (need.own) return no(name + ' needs ' + el + ' status from this weapon, and this build deals no ' + el + ' damage.' + combined);
       // (Plan 29 step 3) Any other weapon of the loadout, as it is modded.
       const other = gearMine.find(x => (x.types[el] || 0) > 0 && x.status > 0);

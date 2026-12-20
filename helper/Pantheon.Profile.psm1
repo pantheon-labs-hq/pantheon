@@ -108,6 +108,66 @@ function Invoke-PantheonProfileFetch {
     }
 }
 
+# (Looks, step 4; the lead, 2026-12-19) The equipped look of each piece of the equipped loadout: DE's profile carries the
+# preset (LoadOutPreset: s/l/p/m = Warframe, primary, secondary, melee; each its ItemId and `cus`, the config shown)
+# and those items with their Configs (LoadOutInventory). Kept: per slot, the item's game path and that one config's
+# Skins (game paths only; anything else becomes '', the default) and colour blocks (pricol, attcol, syancol, sigcol,
+# eyecol; slots t0-t3, m0, m1, en, e1; whole numbers in 32 bits). No ItemId, no config name, nothing else.
+$script:ProfileLookSlots = [ordered]@{ s = @('frame', 'Suits'); l = @('primary', 'LongGuns'); p = @('secondary', 'Pistols'); m = @('melee', 'Melee') }
+$script:ProfileLookBlocks = @('pricol', 'attcol', 'syancol', 'sigcol', 'eyecol')
+$script:ProfileLookColourSlots = @('t0', 't1', 't2', 't3', 'm0', 'm1', 'en', 'e1')
+function Get-PantheonProfileEquippedLooks {
+    param($Source)
+    $out = New-Object System.Collections.ArrayList
+    if ($Source -isnot [System.Collections.IDictionary]) { return ,$out }
+    $lo = $null; $pre = $null
+    if ($Source.ContainsKey('LoadOutInventory')) { $lo = $Source['LoadOutInventory'] }
+    if ($Source.ContainsKey('LoadOutPreset')) { $pre = $Source['LoadOutPreset'] }
+    if ($lo -isnot [System.Collections.IDictionary]) { return ,$out }
+    $oidOf = { param($v) if ($v -is [System.Collections.IDictionary]) { foreach ($n in @('$oid', '$id')) { if ($v.ContainsKey($n) -and $v[$n] -is [string]) { return $v[$n].ToLowerInvariant() } } } elseif ($v -is [string]) { return $v.ToLowerInvariant() }; return '' }
+    foreach ($k in $script:ProfileLookSlots.Keys) {
+        # (Not $(...): that would unroll a one-item list into its item.)
+        $slot = $script:ProfileLookSlots[$k][0]; $list = $null
+        if ($lo.ContainsKey($script:ProfileLookSlots[$k][1])) { $list = $lo[$script:ProfileLookSlots[$k][1]] }
+        if ($null -eq $list -or $list -is [string] -or $list -isnot [System.Collections.IList] -or $list.Count -lt 1) { continue }
+        $want = ''; $cus = 0
+        if ($pre -is [System.Collections.IDictionary] -and $pre.ContainsKey($k) -and $pre[$k] -is [System.Collections.IDictionary]) {
+            $want = & $oidOf $pre[$k]['ItemId']
+            try { if ($pre[$k].ContainsKey('cus')) { $cus = [int]$pre[$k]['cus'] } } catch { $cus = 0 }
+        }
+        $item = $null
+        foreach ($it in $list) { if ($it -is [System.Collections.IDictionary] -and $want -and (& $oidOf $it['ItemId']) -eq $want) { $item = $it; break } }
+        if ($null -eq $item -and $list.Count -eq 1 -and $list[0] -is [System.Collections.IDictionary]) { $item = $list[0] }
+        if ($null -eq $item -or $item['ItemType'] -isnot [string] -or $item['ItemType'] -notmatch '^/Lotus/[A-Za-z0-9_/]{1,200}$') { continue }
+        $configs = $item['Configs']
+        if ($null -eq $configs -or $configs -is [string] -or $configs -isnot [System.Collections.IList] -or $cus -lt 0 -or $cus -ge $configs.Count) { continue }
+        $c = $configs[$cus]
+        if ($c -isnot [System.Collections.IDictionary]) { continue }
+        $config = [ordered]@{}
+        $skins = $c['Skins']
+        if ($skins -is [System.Collections.IList] -and $skins -isnot [string]) {
+            # (A plain loop: Select-Object would hand back wrapped strings the serializer can't write.)
+            $kept = New-Object 'System.Collections.Generic.List[string]'
+            for ($i = 0; $i -lt [math]::Min($skins.Count, 64); $i++) { $s = $skins[$i]; if ($s -is [string] -and $s -match '^/Lotus/[A-Za-z0-9_/]{1,200}$') { $kept.Add($s) } else { $kept.Add('') } }
+            $config['Skins'] = $kept.ToArray()
+        }
+        foreach ($b in $script:ProfileLookBlocks) {
+            $v = $c[$b]
+            if ($v -isnot [System.Collections.IDictionary]) { continue }
+            $blk = [ordered]@{}
+            foreach ($cs in $script:ProfileLookColourSlots) {
+                if (-not $v.ContainsKey($cs)) { continue }
+                $n = $v[$cs]
+                if (($n -is [int] -or $n -is [long] -or $n -is [decimal] -or $n -is [double]) -and [double]$n -ge -2147483648 -and [double]$n -le 4294967295 -and [double]$n -eq [math]::Floor([double]$n)) { $blk[$cs] = [long]$n }
+            }
+            if ($blk.Count) { $config[$b] = $blk }
+        }
+        if (-not $config.Count -or (($config.Count -eq 1) -and $config.Contains('Skins') -and -not @($config['Skins'] | Where-Object { $_ }).Count)) { continue }
+        [void]$out.Add([ordered]@{ slot = $slot; item = [string]$item['ItemType']; config = $config })
+    }
+    return ,$out
+}
+
 function ConvertFrom-PantheonProfile {
     # Normalizes DE's answer, or throws. Keeps only what Pantheon uses; drops alliance, wishlist, accolades.
     param([string]$Text, [string]$ExpectedId)
@@ -151,8 +211,9 @@ function ConvertFrom-PantheonProfile {
         $missions = @(foreach ($m in $p['Missions']) { if ($m -is [System.Collections.IDictionary] -and $m.ContainsKey('Tag')) { [ordered]@{ tag = [string]$m['Tag']; completes = $(if ($m.ContainsKey('Completes')) { [long]$m['Completes'] } else { 0 }); tier = $(if ($m.ContainsKey('Tier')) { [int]$m['Tier'] } else { 0 }) } } })
     }
 
-    # Lifetime stats: every top-level number goes in the main record. The lists (per weapon, enemy, ability,
-    # scan, mission high score, race, PvP item) stay only in the raw pull, where later features read them.
+    # Lifetime stats: every top-level number goes in the main record. (Data convergence step 4, 2026-12-19) The lists
+    # per weapon, enemy, ability and scan are kept too (lists: ConvertTo-PantheonProfileLists, written to
+    # profile-lists.json); mission high scores, races and PvP items stay only in the raw pull.
     $stats = [ordered]@{}
     if ($root.ContainsKey('Stats') -and $root['Stats'] -is [System.Collections.IDictionary]) {
         $st = $root['Stats']
@@ -168,6 +229,9 @@ function ConvertFrom-PantheonProfile {
         }
     }
 
+    $lists = $null
+    if ($root.ContainsKey('Stats') -and $root['Stats'] -is [System.Collections.IDictionary]) { $lists = ConvertTo-PantheonProfileLists -Stats $root['Stats'] }
+
     $mr = $null
     if ($p.ContainsKey('PlayerLevel')) { try { $mr = [int]$p['PlayerLevel'] } catch { } }
 
@@ -182,7 +246,65 @@ function ConvertFrom-PantheonProfile {
         if ($p.ContainsKey('GuildClass')) { try { $clan.class = [int]$p['GuildClass'] } catch { } }
     }
 
-    return [pscustomobject]@{ key = $key; masteryRank = $mr; displayName = $displayName; platformNames = $platformNames; clan = $clan; loadout = $loadout; mastered = $mastered; standing = $standing; missions = $missions; stats = $stats }
+    $equippedLooks = Get-PantheonProfileEquippedLooks -Source $p
+    return [pscustomobject]@{ key = $key; masteryRank = $mr; displayName = $displayName; platformNames = $platformNames; clan = $clan; loadout = $loadout; mastered = $mastered; standing = $standing; missions = $missions; stats = $stats; lists = $lists; equippedLooks = $equippedLooks }
+}
+
+# (Data convergence step 4, 2026-12-19) DE's lists per weapon, enemy, ability and scan, as the profile gives them
+# (Stats.Weapons [{ type, kills, xp, equipTime, fired, hits, headshots, assists ... }], Stats.Enemies, Stats.Abilities,
+# Stats.Scans): each entry its game path and its numbers, nothing else. An entry with no readable path, or past the
+# cap, is counted in aside with its reason, never a crash. { v; weapons; enemies; abilities; scans; aside }.
+$script:ProfileListNames = [ordered]@{ Weapons = 'weapons'; Enemies = 'enemies'; Abilities = 'abilities'; Scans = 'scans' }
+$script:ProfileListMax = 5000
+$script:ProfileListsKeep = 120
+function ConvertTo-PantheonProfileLists {
+    param($Stats)
+    $out = [ordered]@{ v = 1 }; $aside = New-Object System.Collections.ArrayList
+    foreach ($src in $script:ProfileListNames.Keys) {
+        $name = $script:ProfileListNames[$src]; $list = New-Object System.Collections.ArrayList; $bad = 0; $over = 0
+        if ($Stats -is [System.Collections.IDictionary] -and $null -ne $Stats[$src]) {
+            $raw = $Stats[$src]
+            if ($raw -is [System.Collections.ICollection] -and -not ($raw -is [System.Collections.IDictionary]) -and -not ($raw -is [string])) {
+                foreach ($e in $raw) {
+                    if (-not ($e -is [System.Collections.IDictionary]) -or $null -eq $e['type'] -or [string]$e['type'] -notmatch '^/[A-Za-z0-9_/]{1,200}$') { $bad++; continue }
+                    if ($list.Count -ge $script:ProfileListMax) { $over++; continue }
+                    $row = [ordered]@{ type = [string]$e['type'] }
+                    foreach ($k in @($e.Keys | Sort-Object)) {
+                        if ($k -eq 'type' -or [string]$k -notmatch '^[A-Za-z]{1,30}$') { continue }
+                        $v = $e[$k]
+                        if (($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) -and -not [double]::IsNaN([double]$v) -and -not [double]::IsInfinity([double]$v)) { $row[[string]$k] = $v }
+                    }
+                    [void]$list.Add($row)
+                }
+            } elseif ($null -ne $raw) { [void]$aside.Add([ordered]@{ part = $name; reason = "DE's $src is not a list" }) }
+        }
+        if ($bad) { [void]$aside.Add([ordered]@{ part = $name; reason = "$bad entries of DE's $src had no readable game path" }) }
+        if ($over) { [void]$aside.Add([ordered]@{ part = $name; reason = "$over entries of DE's $src past the first $($script:ProfileListMax) were left out" }) }
+        $out[$name] = @($list)
+    }
+    $out.aside = @($aside)
+    return $out
+}
+
+function Save-PantheonProfileLists {
+    # The lists as last read (profile-lists.json, its last copy kept as .prev) and one copy a day (profile-lists.jsonl,
+    # one JSON line a day, oldest first, the day's later read replacing its earlier one, the newest 120 days kept).
+    param([string]$Dir, [double]$NowMs, $Lists)
+    if (-not ($Lists -is [System.Collections.IDictionary])) { return }
+    $day = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$NowMs).LocalDateTime.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    $ser = New-PantheonSerializer; $ser.MaxJsonLength = 67108864
+    $doc = [ordered]@{ v = 1; at = [long]$NowMs; day = $day }
+    foreach ($k in $Lists.Keys) { if ($k -ne 'v') { $doc[$k] = $Lists[$k] } }
+    $json = $ser.Serialize($doc)
+    Write-PantheonJsonFile -Path (Join-Path $Dir 'profile-lists.json') -Json $json
+    $path = Join-Path $Dir 'profile-lists.jsonl'
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $path) {
+        foreach ($l in [IO.File]::ReadAllLines($path, $script:ProfileUtf8)) { if ($l -and $l -notmatch ('^\{"v":1,"at":\d+,"day":"' + $day + '"')) { $lines.Add($l) } }
+    }
+    $lines.Add($json)
+    $keep = @($lines | Select-Object -Last $script:ProfileListsKeep)
+    Write-PantheonJsonFile -Path $path -Json (($keep -join "`n") + "`n")
 }
 
 # (Plan 51) Asked: "I want a 'your month/year/all time' page with player stats". DE's profile has lifetime totals only,
@@ -373,6 +495,7 @@ function Import-PantheonProfile {
         platformNames = @($norm.platformNames)
         clan        = $norm.clan
         loadout     = $norm.loadout
+        equippedLooks = @($norm.equippedLooks)
         mastered    = @($norm.mastered)
         standing    = @($norm.standing)
         missions    = @($norm.missions)
@@ -391,6 +514,8 @@ function Import-PantheonProfile {
     Write-PantheonJsonFile -Path (Join-Path $dir 'source-de-profile.json') -Json ($serializer.Serialize($record))
     # 3) (Plan 51) One copy a day of the lifetime numbers, for Janus's week, month and year.
     Save-PantheonProfileStatsCopy -Dir $dir -NowMs $now -Stats $norm.stats
+    # 4) (Data convergence step 4) DE's lists per weapon, enemy, ability and scan, and one copy of them a day.
+    if ($norm.lists) { try { Save-PantheonProfileLists -Dir $dir -NowMs $now -Lists $norm.lists } catch { Write-Host ("DE profile: its lists could not be kept (" + $_.Exception.Message + "); the rest of the reading was.") } }
 
     # List the account even with no AlecaFrame snapshot.
     $accounts = @(Get-PantheonAccounts -Settings $Settings)
@@ -418,4 +543,4 @@ function Import-PantheonProfile {
     return (New-PantheonProfileResult -Ok $true -Problem '' -Key $key -MasteryRank $norm.masteryRank -FetchedAt $now -NextAllowedAt ($now + $minAge) -Url $fetched.url -Bytes $bytes -Status 200 -Network $network)
 }
 
-Export-ModuleMember -Function Save-PantheonProfileStatsCopy, Get-PantheonProfileStatsCopies, Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource
+Export-ModuleMember -Function ConvertTo-PantheonProfileLists, Save-PantheonProfileLists, Save-PantheonProfileStatsCopy, Get-PantheonProfileStatsCopies, Import-PantheonProfile, ConvertFrom-PantheonProfile, Invoke-PantheonProfileFetch, Test-PantheonAccountId, Get-PantheonProfilePlatforms, Find-PantheonProfileSource

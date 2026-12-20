@@ -156,7 +156,7 @@ function renderRailjackForge() {
     onRemoveAll: () => { S.build = P.empty(); S.open = null; S.touched = true; railjackForgeKeep(); railjackForgeRedraw(); } }));
   if (fitted) {
     if (r.totals.length) parts.push(el('h3', {}, 'What the Integrated mods and the aura add up to'), el('div', { class: 'comp-cards', 'data-plexus-totals': String(r.totals.length) }, ...r.totals.map(t => el('div', { class: 'card' }, el('h2', {}, t.what), el('div', { class: 'value' }, (t.percent > 0 ? '+' : '') + t.percent + '%')))));
-    parts.push(plainDetails('railjack.lines', 'Every mod in its own words (' + r.lines.length + (r.lines.length === 1 ? ' line)' : ' lines)'), el('ul', { class: 'lo-extra' }, ...r.lines.map(l => el('li', {}, el('b', {}, l.mod + ': '), l.text)))));
+    parts.push(plainDetails('railjack.lines', 'Every mod in its own words (' + r.lines.length + PantheonFormat.word(r.lines.length, ' line)', ' lines)'), el('ul', { class: 'lo-extra' }, ...r.lines.map(l => el('li', {}, el('b', {}, l.mod + ': '), l.text)))));
     parts.push(el('p', { class: 'dim' }, 'The mods take ' + r.drain + ' capacity before slot polarities' + (r.auraGives ? ', and the aura gives ' + r.auraGives + ' back (twice that on a matching slot)' : '') + '. Pantheon does not know your Plexus\'s polarities, so it does not say whether they fit.'));
   } else parts.push(el('p', { class: 'dim' }, 'Drag a mod from the tray onto a slot of its kind, or click a slot to choose a mod for it.'));
   try { const shipBox = railjackShipSection(fitted ? r.lines.filter(l => l.group === 'integrated' || l.group === 'aura').map(l => l.text) : []); if (shipBox) parts.push(shipBox); } catch (e) { parts.push(el('p', { class: 'dim' }, 'The ship\'s numbers could not be worked out (' + ((e && e.message) || e) + ').')); }
@@ -180,7 +180,7 @@ function railjackShipSection(plexusLines) {
   const T = typeof wiki !== 'undefined' && wiki ? wiki.railjack : null, R = typeof PantheonRailship !== 'undefined' ? PantheonRailship : null;
   if (!T || !R) return null;
   const mine = account && account.summary ? account.summary.railjack : null, S = railjackShip.pick;
-  const n0 = v => Math.round(v).toLocaleString('en-US'), n1 = v => (Math.round(v * 10) / 10).toLocaleString('en-US');
+  const n0 = v => Math.round(v).toLocaleString(PantheonFormat.locale()), n1 = v => (Math.round(v * 10) / 10).toLocaleString(PantheonFormat.locale());
   const parts = {}, guns = {}, rows = [];
   const keep = () => { railjackShip.touched = true; railjackForgeKeep(true); railjackForgeRedraw(); };
   // Parts.

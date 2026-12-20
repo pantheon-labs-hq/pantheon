@@ -10,19 +10,15 @@
 
   // ---------- Resets ----------
   // The daily reset is 00:00 UTC; the weekly reset is Monday 00:00 UTC (1 January 1970 was a Thursday).
-  function dayStart(now) { return Math.floor(now / DAY) * DAY; }
-  function weekStart(now) { const d = Math.floor(now / DAY); return (d - (((d - 4) % 7) + 7) % 7) * DAY; }
+  // (normalise, 2026-12-19) engine/time.js is the one place for them.
+  const dayStart = now => PantheonTime.utcDayStart(now);
+  const weekStart = now => PantheonTime.weekStart(now);
   function periodStart(period, now) { return period === 'week' ? weekStart(now) : dayStart(now); }
   function periodEnd(period, now) { return periodStart(period, now) + (period === 'week' ? WEEK : DAY); }
 
   // "2 d 3 h", "4 h 10 min", "25 min", "under a minute"; "" for nothing left.
-  function span(ms) {
-    if (!(ms > 0)) return '';
-    const d = Math.floor(ms / DAY), h = Math.floor((ms % DAY) / HOUR), m = Math.floor((ms % HOUR) / MINUTE);
-    if (d > 0) return d + ' d' + (h ? ' ' + h + ' h' : '');
-    if (h > 0) return h + ' h' + (m ? ' ' + m + ' min' : '');
-    return m > 0 ? m + ' min' : 'under a minute';
-  }
+  // (normalise step 8, 2026-12-19) format.js writes every length of time.
+  const span = ms => PantheonFormat.span(ms);
 
   // ---------- World cycles ----------
   // Returns [{ id, name, state, to, next, measured }]: the state now, when it ends, and what follows.
@@ -91,17 +87,15 @@
   // "Armageddon", "Counter Intel", "Endless Extermination", "Vaults": names from WFHelper's copy of DE's mission-type list,
   // checked against the wiki's ("Netracells" as the wiki writes it). MT_TAU_WAR is The Perita Rebellion's Recall missions
   // (SolNode250-252, the EE.log names each "Recall: <memory>"); MT_SALVAGE is "Ayatan Treasure Hunt" (the owner).
-  const MISSION_TYPES = { MT_ARENA: 'Arena', MT_ARTIFACT: 'Disruption', MT_DISRUPTION: 'Disruption', MT_CORRUPTION: 'Void Flood', MT_EVACUATION: 'Defection',
-    MT_EXCAVATE: 'Excavation', MT_EXTERMINATION: 'Exterminate', MT_INTEL: 'Spy', MT_LANDSCAPE: 'Free Roam', MT_PURIFY: 'Infested Salvage', MT_PVP: 'Conclave',
-    MT_RETRIEVAL: 'Hijack', MT_SECTOR: 'Dark Sector', MT_TERRITORY: 'Interception', MT_VOID_CASCADE: 'Void Cascade', MT_ENDLESS_CAPTURE: 'Legacyte Harvest',
-    MT_RACE: 'Rush', MT_ARMAGEDDON: 'Void Armageddon', MT_COUNTER_INTEL: 'Deception', MT_ENDLESS_EXTERMINATION: 'Sanctuary Onslaught', MT_VAULTS: 'Netracells',
-    MT_TAU_WAR: 'The Perita Rebellion', MT_SALVAGE: 'Ayatan Treasure Hunt',
-    MT_DEFAULT: '' };
+  // (normalise, 2026-12-19) The names above now live in the shared vocabulary (app/data/vocab.json, missionType),
+  // which every page and the helper read; this table is built from it.
+  const MISSION_TYPES = PantheonVocab.map('missionType', 'name');
   function missionType(code) { const c = String(code || ''); return Object.prototype.hasOwnProperty.call(MISSION_TYPES, c) ? MISSION_TYPES[c] : plainCode(c, /^MT_/); }
   // (s57) The game's names for the world state's other codes, from WFCD's warframe-worldstate-data (factionsData.json,
   // sortieData.json, read 2026-12-04); the owner's word for FC_MITW ("The Murmur", as Pantheon names that faction
   // everywhere else). A code not here reads as written.
-  const FACTIONS = { FC_INFESTATION: 'Infested', FC_MITW: 'The Murmur' };
+  // (normalise, 2026-12-19) From the shared vocabulary (faction); codes the world state writes only.
+  const FACTIONS = PantheonVocab.map('faction', 'name', e => e.game !== false);
   function factionName(code) { const c = String(code || ''); return FACTIONS[c] || plainCode(c, /^FC_/); }
   const SORTIE_BOSSES = { SORTIE_BOSS_HYENA: 'Hyena Pack', SORTIE_BOSS_KELA: 'Kela De Thaym', SORTIE_BOSS_VOR: 'Captain Vor', SORTIE_BOSS_RUK: 'General Sargas Ruk',
     SORTIE_BOSS_HEK: 'Councilor Vay Hek', SORTIE_BOSS_KRIL: 'Lech Kril', SORTIE_BOSS_TYL: 'Tyl Regor', SORTIE_BOSS_JACKAL: 'Jackal', SORTIE_BOSS_ALAD: 'Alad V',
@@ -310,7 +304,7 @@
     const w = world || {}, day0 = dayStart(now), week0 = weekStart(now), weekEnd = periodEnd('week', now);
     const set = (id, done, detail, extra) => { out.tasks[id] = Object.assign({ done: !!done, detail: detail || '' }, extra || {}); };
     const today = f.nextRefill === periodEnd('day', now);   // the inventory was read after today's daily reset
-    const nf = n => Math.round(n).toLocaleString('en-US');
+    const nf = n => Math.round(n).toLocaleString(PantheonFormat.locale());
     // Sortie and Archon Hunt: missions done carry the running one's id; the last reward names it.
     const missions = (id, lastId, total) => {
       if (!id) return null;
@@ -438,8 +432,8 @@
     const w = world || {}, list = wanted || [], out = [];
     const o = typeof opts === 'function' ? { nodeName: opts } : (opts || {});
     const at = code => { const n = (o.nodeName && o.nodeName(code)) || ''; return n ? ' at ' + n : ''; };
-    const many = n => (n > 1 ? Math.round(n).toLocaleString('en-US') + ' ' : '');
-    const cover = (x, n) => (x.count > 1 ? ' (' + Math.min(n, x.count).toLocaleString('en-US') + ' of the ' + Math.round(x.count).toLocaleString('en-US') + ' you still need)' : '');
+    const many = n => (n > 1 ? Math.round(n).toLocaleString(PantheonFormat.locale()) + ' ' : '');
+    const cover = (x, n) => (x.count > 1 ? ' (' + Math.min(n, x.count).toLocaleString(PantheonFormat.locale()) + ' of the ' + Math.round(x.count).toLocaleString(PantheonFormat.locale()) + ' you still need)' : '');
     const share = (x, n) => (x.count > 0 ? { gives: Math.min(n, x.count), need: x.count } : {});
     if (!list.length) return out;
     const byKey = new Map(list.map(x => [itemKey(x.id), x]));

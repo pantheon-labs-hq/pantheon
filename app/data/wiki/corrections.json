@@ -184,5 +184,7 @@
  },
  "checked": [
   { "what": "Gammacor Incarnon blast: 660 or 760 Cold", "found": "The page's EVO1 text says 760, but its own patch history (33.6.4) raised it from 620 to 660 (Synoid 760 to 800); the module has 660 and 800. The table is right: no correction.", "readAt": 1795653961800 }
- ]
+ ],
+ "_aboutCatalogue": "Hand-made fixes to the catalogue (normalise B): by DE id, { name?, kind?, hide?, why, at }; they win over the export and the wiki (PantheonGameData.buildCache). An id the export lacks is added only with a kind and a name.",
+ "catalogue": { "version": 1, "entries": {} }
 }

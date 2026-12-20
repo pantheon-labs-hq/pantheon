@@ -72,4 +72,84 @@
     return P.rankOf(undefined, 'Suits') === 0 && P.rankOf(-100, 'Suits') === 0 && P.rankOf('450000', 'LongGuns') === 30 && P.rankOf(Infinity, 'LongGuns') === 0 &&
       P.rankOf(450000, 'Nonsense') === 30 && P.rankOf(450000, 'LongGuns', 12.7) === 12 && P.rankOf(450000, 'LongGuns', -3) === 30 && P.perRankOf(null) === 500 && P.perRankOf(0) === 500;
   });
+  // (Index plan step 1) The one rule for "owned", beside "mastered": a copy in the arsenal or a count above 0 anywhere
+  // the account counts things; ids with or without the shop part; total on broken input. All made up.
+  T('owned: one rule (arsenal copies, resources, blueprints, gear, mods; with or without the shop part); copyOf and statesOf give Your copy and the chips; broken input is not owned', () => {
+    const acc = { summary: { mr: 8 },
+      arsenal: [{ type: '/Lotus/Test/Rifle', source: 'LongGuns', rank: 12, maxRank: 30, forma: 2, mastered: false, customName: 'Old Faithful' }, { type: '/Lotus/Test/Rifle', source: 'LongGuns', rank: 30, maxRank: 30, mastered: true }],
+      resources: [{ type: '/Lotus/StoreItems/Test/Ore', count: 5 }, { type: '/Lotus/Test/None', count: 0 }], blueprints: [{ type: '/Lotus/Test/RifleBlueprint', count: 1 }],
+      consumables: [{ type: '/Lotus/Test/Cipher', count: 3 }], mods: [{ type: '/Lotus/Test/Mod', copies: 2 }, null],
+      progress: { xp: [{ type: '/Lotus/Test/Sold', xp: 450000 }, { type: '/Lotus/Test/Halfway', xp: 72000 }] } };
+    const sold = { id: '/Lotus/Test/Sold', name: 'Sold Rifle', category: 'Primary', file: 'ExportWeapons', entry: { slot: 1, masteryReq: 10 } };
+    const half = { id: '/Lotus/Test/Halfway', name: 'Halfway', category: 'Primary', file: 'ExportWeapons', entry: { slot: 1 } };
+    const rifle = P.copyOf(acc, '/Lotus/Test/Rifle'), gone = P.copyOf(acc, sold.id, sold), part = P.copyOf(acc, half.id, half);
+    const counts = P.ownedCount(acc, '/Lotus/Test/Ore') === 5 && P.ownedCount(acc, '/Lotus/StoreItems/Test/Ore') === 5 && P.ownedCount(acc, '/Lotus/Test/Rifle') === 2 &&
+      P.isOwned(acc, '/Lotus/Test/RifleBlueprint') && P.isOwned(acc, '/Lotus/Test/Cipher') && P.ownedCount(acc, '/Lotus/Test/Mod') === 2 && !P.isOwned(acc, '/Lotus/Test/None');
+    const copy = rifle.owned && rifle.count === 2 && rifle.copies.length === 2 && rifle.copies[0].custom === 'Old Faithful' && rifle.copies[0].forma === 2 && rifle.mastered && rifle.states.owned && !rifle.states.levelling;
+    const before = !gone.owned && gone.builtBefore && gone.mastered && gone.states.notOwned && gone.states.mrLocked === 10 && gone.rank === 30;
+    const levelling = !part.owned && !part.mastered && part.rank === 12 && part.builtBefore && part.states.levelling === null;
+    const odd = [null, undefined, 5, 'x', {}, { arsenal: 'nope', resources: [null, 7] }].every(a => !P.isOwned(a, '/Lotus/Test/Ore') && P.ownedCount(a, '') === 0) &&
+      P.copyOf(null, 'x') === null && JSON.stringify(P.statesOf(null, 'x')) === '{}' && P.copyOf({}, null).owned === false;
+    if (counts && copy && before && levelling && odd) return true;
+    throw new Error(JSON.stringify({ counts, copy, before, levelling, odd }));
+  });
+  // (Index plan step 2) K-Drive boards (one a deck) and the Plexus give mastery, 1,000 a rank; Lugh lists the kinds in
+  // the one kind tree's order. A board counts by its deck's XP or a built board in the arsenal that is mastered. Made up.
+  T('mastery: K-Drive boards (by deck) and the Plexus count, 1,000 a rank, in the kind tree\'s order; a board is owned and mastered through the arsenal\'s K-Drive built on it', () => {
+    const deck = n => ({ id: '/Lotus/Types/Vehicles/Hoverboard/HoverboardParts/PartComponents/Test' + n + '/Test' + n + 'Deck', name: 'Deck ' + n, category: 'Secondary', file: 'ExportWeapons', entry: { name: 'Deck ' + n } });
+    const cat = [deck('A'), deck('B'), deck('C'), { id: '/Lotus/Types/Game/CrewShip/RailJack/DefaultHarness', name: 'Plexus', category: 'Special', entry: {} },
+      { id: '/Lotus/Test/Frame', name: 'Frame', category: 'Warframe', entry: { name: 'Frame' } },
+      { id: '/Lotus/Types/Vehicles/Hoverboard/HoverboardParts/PartComponents/TestA/TestAEngine', name: 'Engine A', category: 'Secondary', file: 'ExportWeapons', entry: { name: 'Engine A' } }];
+    const acc = { arsenal: [{ type: '/Lotus/Types/Vehicles/Hoverboard/HoverboardSuit', picture: deck('B').id, source: 'Hoverboards', rank: 30, xp: 900000, mastered: true },
+      { type: '/Lotus/Types/Vehicles/Hoverboard/HoverboardSuit', picture: deck('C').id, source: 'Hoverboards', rank: 10, xp: 100000, mastered: false }],
+      progress: { xp: [{ type: deck('A').id, xp: 900000 }, { type: '/Lotus/Types/Game/CrewShip/RailJack/DefaultHarness', xp: 400000 }] } };
+    const m = P.mastery(cat, acc), by = n => m.kinds.find(k => k.name === n) || {};
+    const kd = by('K-Drive'), px = by('Plexus');
+    const ok = kd.total === 3 && kd.mastered === 2 && kd.levelling.length === 1 && kd.levelling[0].rank === 10 && px.total === 1 && px.mastered === 0 && px.unowned[0].rank === 20 &&
+      P.masteryRule(deck('A')).per === 1000 && P.masteryRule(cat[3]).per === 1000 && P.masteryKind(cat[5]) === 'Secondary' && !P.masterable(cat[5]) &&
+      m.kinds.map(k => k.name).join() === 'Warframe,K-Drive,Plexus' && P.ORDER.indexOf('Necramech') < P.ORDER.indexOf('K-Drive') && P.ORDER.indexOf('Amp') < P.ORDER.indexOf('Plexus');
+    if (ok) return true;
+    throw new Error(JSON.stringify({ kinds: m.kinds.map(k => [k.name, k.total, k.mastered, k.levelling.length]), order: P.ORDER }));
+  });
+  // (2026-12-19, the lead) Modular gear gives mastery once, for the part that names it: an Amp by its prism (and the
+  // Mote and Sirocco), a Zaw by its strike, a Kitgun by its chamber, a MOA or Hound by its model; never a scaffold,
+  // brace, grip, link, handle, blueprint or the Doppelganger Grimoire. Venari-like companions and Hound weapons count
+  // though DE hides them from its codex. Ids shaped like DE's, made up.
+  T('mastery: modular gear counts once by the part that names it (Amp prism, Zaw strike, Kitgun chamber, MOA and Hound model); scaffolds, braces, handles and blueprints do not', () => {
+    const w = (id, name, category, extra) => ({ id: '/Lotus/' + id, name, category, file: 'ExportWeapons', entry: Object.assign({ name }, extra || {}) });
+    const cat = [
+      w('Weapons/Sentients/OperatorAmplifiers/SetT/Barrel/TestAmpBarrelPartA', 'Test Prism', 'Amp'), w('Weapons/Sentients/OperatorAmplifiers/SetT/Chassis/TestAmpChassisPartA', 'Test Scaffold', 'Amp'),
+      w('Weapons/Sentients/OperatorAmplifiers/SetT/Grip/TestAmpGripPartA', 'Test Brace', 'Amp'), w('Weapons/Sentients/OperatorAmplifiers/SetT/Barrel/TestAmpBarrelPartABlueprint', 'Test Prism Blueprint', 'Amp'),
+      w('Weapons/Operator/Pistols/DrifterPistol/DrifterPistolPlayerWeapon', 'Test Sirocco', 'Amp'),
+      w('Weapons/Ostron/Melee/ModularMelee01/Tip/TipTest', 'Test Strike', 'Secondary'), w('Weapons/Ostron/Melee/ModularMeleeInfested/Tips/InfestedTipTest', 'Test Plague Strike', 'Secondary'),
+      w('Weapons/Ostron/Melee/ModularMelee01/Tip/PvPVariantTipTest', 'Test Strike', 'Secondary', { excludeFromCodex: true }), w('Weapons/Ostron/Melee/ModularMelee01/Handle/HandleTest', 'Test Handle', 'Secondary'),
+      w('Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Barrel/SUTestBarrelPart', 'Test Chamber', 'Secondary'), w('Weapons/SolarisUnited/Secondary/SUModularSecondarySet1/Handles/SUTestHandle', 'Test Grip', 'Secondary'),
+      w('Weapons/Infested/Pistols/InfKitGun/Barrels/InfBarrelTest/InfModularBarrelTestPart', 'Test Infested Chamber', 'Secondary'),
+      w('Types/Friendly/Pets/MoaPets/MoaPetParts/MoaPetHeadTest', 'Test Moa', 'Secondary'), w('Types/Friendly/Pets/MoaPets/MoaPetParts/MoaPetLegTest', 'Test Moa Legs', 'Secondary'),
+      w('Types/Friendly/Pets/ZanukaPets/ZanukaPetParts/ZanukaPetPartHeadT', 'Test Hound', 'Secondary'), w('Types/Friendly/Pets/ZanukaPets/ZanukaPetMeleeWeaponT', 'Test Hound Weapon', 'Companion weapon', { excludeFromCodex: true, slot: 1 }),
+      { id: '/Lotus/Powersuits/TestFrame/Kavat/TestKavatPowerSuit', name: 'Test Venari', category: 'Special', entry: { excludeFromCodex: true } },
+      w('Weapons/Tenno/Grimoire/TnDoppelgangerGrimoire', 'Grimoire', 'Secondary', { slot: 5 }), w('Weapons/Tenno/Grimoire/TnGrimoire', 'Grimoire', 'Secondary', { slot: 0 })];
+    const counted = cat.filter(r => P.masterable(r)).map(r => r.name + '/' + P.masteryKind(r)).join();
+    const want = 'Test Prism/Amp,Test Sirocco/Amp,Test Strike/Melee,Test Plague Strike/Melee,Test Chamber/Secondary,Test Infested Chamber/Secondary,Test Moa/Companion,Test Hound/Companion,Test Hound Weapon/Companion weapon,Test Venari/Companion,Grimoire/Secondary';
+    // A built Zaw in the arsenal (one generic item, its strike the picture) makes the strike owned; mastery from the strike's XP.
+    const acc = { arsenal: [{ type: '/Lotus/Weapons/Ostron/Melee/PlayerMeleeWeapon', picture: cat[5].id, source: 'Melee', rank: 30, xp: 450000, mastered: false }],
+      progress: { xp: [{ type: cat[12].id, xp: 900000 }] } };
+    const m = P.mastery(cat, acc), by = n => m.kinds.find(k => k.name === n) || { levelling: [], unowned: [] };
+    const zawOwned = by('Melee').levelling.some(x => x.name === 'Test Strike'), moaMastered = by('Companion').mastered === 1 && P.masteryRule(cat[12]).per === 1000 && P.masteryRule(cat[5]).per === 500;
+    if (counted === want && zawOwned && moaMastered && P.perRankOf(cat[12].id) === 1000) return true;
+    throw new Error(JSON.stringify({ counted, zawOwned, moaMastered }));
+  });
+  // (2026-12-20, Muninn and Lugh speed pass) The answer is kept per catalogue and account object: asked again it is the
+  // same answer; a new reading of the account (a new object, more XP) or a new catalogue gives a fresh one.
+  T('progress: mastery is kept per catalogue and account, and a changed account or catalogue gives a fresh answer', () => {
+    const acc = JSON.parse(JSON.stringify(account)), first = P.mastery(catalogue, acc), again = P.mastery(catalogue, acc);
+    const more = JSON.parse(JSON.stringify(account)); more.progress.xp.find(x => x.type === '/Lotus/Test/FrameC').xp = 900000;
+    const after = P.mastery(catalogue, more), cat2 = catalogue.slice(0, 3), fewer = P.mastery(cat2, acc);
+    const rows = P.masterableRows(catalogue);
+    const ok = first === again && first.mastered === 3 && after !== first && after.mastered === 4 && P.mastery(catalogue, acc).mastered === 3 &&
+      fewer.total === 3 && P.mastery(catalogue, null) === P.mastery(catalogue, undefined) && P.mastery(catalogue, null).mastered === 0 &&
+      rows === P.masterableRows(catalogue) && rows.length === first.total && P.masterableRows(null).length === 0;
+    if (ok) return true;
+    throw new Error(JSON.stringify({ first: first.mastered, after: after.mastered, fewer: fewer.total, rows: rows.length, total: first.total }));
+  });
 })(window.PantheonTest);

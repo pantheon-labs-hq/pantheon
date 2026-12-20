@@ -188,6 +188,10 @@ function Test-PantheonSiteHostName {
     param([string]$HostName)
     if (-not $HostName -or $HostName.Length -gt 253) { return $false }
     if ($HostName -cnotmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$') { return $false }
+    # (2026-12-20) The test suite's made-up site only, and only while the suite runs (PANTHEON_TEST) with its off-screen
+    # switch and port set (a .test name never resolves outside the test profile's own mapping); every other reserved
+    # name stays refused, and normal use never sets these.
+    if ($HostName -ceq $script:SbTestHost -and $env:PANTHEON_TEST -eq '1' -and (Get-PantheonSiteTestSwitch).port -gt 0) { return $true }
     $tld = ($HostName -split '\.')[-1]
     return ($script:SbReserved -notcontains $tld)
 }
@@ -361,6 +365,32 @@ function Write-PantheonSiteHome {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText((Join-Path $dir 'home.html'), (ConvertTo-PantheonSiteHomeHtml -Sites $Sites), $script:SbUtf8)
     return $dir
+}
+
+# (2026-12-20) The test suite's off-screen switch, PANTHEON_TEST_OFFSCREEN=1, set only by tools\Test-Pantheon.ps1 and
+# read once as a window starts. With it set, a window that shows site pages (the separate window here, and Pantheon's
+# own window, Pantheon.Window.psm1) is made far off screen with no taskbar button and never takes the focus
+# (helper\PantheonOffscreenForm.cs). While the suite runs (PANTHEON_TEST=1) with PANTHEON_TEST_SITE_PORT and
+# PANTHEON_TEST_SITE_SPKI too, the made-up site iris-test.example.test is served by the suite on 127.0.0.1 at that
+# port (a host rule inside the web view only, never the PC's own name lookups), and its self-signed certificate is
+# accepted inside the test profile by its key's hash only (never the Windows certificate store).
+# Unset (every normal start): nothing of this is read or made.
+$script:SbTestHost = 'iris-test.example.test'
+
+function Get-PantheonSiteTestSwitch {
+    if ($env:PANTHEON_TEST_OFFSCREEN -ne '1') { return [ordered]@{ on = $false; host = ''; port = 0; spki = '' } }
+    $port = 0
+    # The made-up site only while the suite runs (PANTHEON_TEST), with a good port and its certificate key's hash.
+    $spki = [string]$env:PANTHEON_TEST_SITE_SPKI
+    if ($env:PANTHEON_TEST -ne '1' -or $spki -cnotmatch '^[A-Za-z0-9+/]{43}=$' -or -not [int]::TryParse([string]$env:PANTHEON_TEST_SITE_PORT, [ref]$port) -or $port -lt 1024 -or $port -gt 65535) { $port = 0; $spki = '' }
+    return [ordered]@{ on = $true; host = $(if ($port) { $script:SbTestHost } else { '' }); port = $port; spki = $spki }
+}
+
+function Initialize-PantheonOffscreenFormType {
+    # The off-screen switch's window kind, compiled once a process, only when the switch is on.
+    if ('Pantheon.OffscreenForm' -as [type]) { return $true }
+    try { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'PantheonOffscreenForm.cs'), $script:SbUtf8)) -ReferencedAssemblies System.Windows.Forms -Language CSharp -ErrorAction Stop -WarningAction SilentlyContinue } catch { }
+    return [bool]('Pantheon.OffscreenForm' -as [type])
 }
 
 function Test-PantheonSiteBrowserDry {
@@ -872,7 +902,9 @@ $script:SiteWindowScript = {
         $seen = @{ noteUntil = [DateTime]::MinValue; clear = $null; env = $null; handoffs = @(); offer = ''; gen = 0
             away = $false; coverAt = [DateTime]::MinValue; coveredSince = [DateTime]::MinValue; awayShot = $null }
 
-        $form = New-Object System.Windows.Forms.Form
+        # (2026-12-20) The test suite's off-screen switch: a window that never takes the focus, or none at all.
+        if ($Box.Offscreen -and -not ('Pantheon.OffscreenForm' -as [type])) { throw 'The off-screen test window could not be made.' }
+        $form = $(if ($Box.Offscreen) { New-Object Pantheon.OffscreenForm } else { New-Object System.Windows.Forms.Form })
         $form.Text = 'Sites - Pantheon'
         $form.BackColor = [System.Drawing.Color]::FromArgb(255, 17, 15, 32)
         $form.MinimumSize = New-Object System.Drawing.Size 520, 360
@@ -881,6 +913,7 @@ $script:SiteWindowScript = {
         $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         $form.Size = New-Object System.Drawing.Size ([Math]::Min(1400, [int]($area.Width * 0.8))), ([Math]::Min(950, [int]($area.Height * 0.85)))
         if ($Box.IconPath -and (Test-Path -LiteralPath ([string]$Box.IconPath) -PathType Leaf)) { try { $form.Icon = New-Object System.Drawing.Icon ([string]$Box.IconPath) } catch { } }
+        if ($Box.Offscreen) { $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual; $form.Location = New-Object System.Drawing.Point -32000, -32000; $form.ShowInTaskbar = $false }
 
         $tabs = New-Object System.Windows.Forms.TabControl
         $tabs.Dock = [System.Windows.Forms.DockStyle]::Fill
@@ -927,6 +960,11 @@ $script:SiteWindowScript = {
         $btnCopy = New-SbButton 'Copy address' 'Copy the page''s address'
         $btnNew = New-SbButton 'New tab' 'New tab (Ctrl+T)'
         $btnClose = New-SbButton 'Close tab' 'Close tab (Ctrl+W)'
+        # (2026-12-20) The owner: "the iris window doesn't have a button to pop the browser back into pantheon". It closes
+        # this window and its tabs (the chosen one too) open in Iris inside Pantheon, which comes to the front; the helper
+        # does it (Update-PantheonSiteBrowserState), or says here why it cannot. Shown only when Iris opens inside Pantheon.
+        $btnBackIn = New-SbButton 'Pop back in' 'Close this window and show these pages in Iris, inside Pantheon'
+        $btnBackIn.Visible = [bool]$Box.CanBackIn
         # (ad blocking) The shield: how many ads and trackers were blocked on this page; a click opens its menu.
         $btnShield = New-SbButton 'Shield' 'Ads and trackers blocked on this page'
         $shieldMenu = New-Object System.Windows.Forms.ContextMenuStrip
@@ -937,7 +975,7 @@ $script:SiteWindowScript = {
         $shieldNote = New-Object System.Windows.Forms.ToolStripMenuItem 'Blocking settings: Pantheon''s Settings > Data and sites'
         $shieldNote.Enabled = $false
         [void]$shieldMenu.Items.Add($shieldCount); [void]$shieldMenu.Items.Add($shieldAllow); [void]$shieldMenu.Items.Add($shieldNote)
-        $cells = @($btnBack, $btnForward, $btnReload, $btnHome, $address, $btnCopy, $btnShield, $btnNew, $btnClose)
+        $cells = @($btnBack, $btnForward, $btnReload, $btnHome, $address, $btnCopy, $btnShield, $btnNew, $btnClose, $btnBackIn)
         $bar.ColumnCount = $cells.Count
         for ($i = 0; $i -lt $cells.Count; $i++) {
             if ($cells[$i] -eq $address) { [void]$bar.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle ([System.Windows.Forms.SizeType]::Percent), 100)) }
@@ -1010,6 +1048,7 @@ $script:SiteWindowScript = {
             # times a second: covered (Test-PantheonWindowCovered: another program in front, or this window wholly
             # behind others) for 5 s in a row, the tab's still picture takes its place and the view is hidden (then
             # suspended); uncovered, the view shows again at once.
+            if ($Box.Offscreen) { return }   # (test switch) off screen by design: its pages are never paused for it
             $now = [DateTime]::UtcNow
             $onScreen = ($form.Visible -and $form.WindowState -ne [System.Windows.Forms.FormWindowState]::Minimized)
             if (($now - $seen.coverAt).TotalMilliseconds -ge 100) {
@@ -1061,6 +1100,8 @@ $script:SiteWindowScript = {
         $btnBack.add_Click({ try { $v = Get-SbCurrent; if ($v) { Invoke-SbHistory $v $true } } catch { } })
         $btnForward.add_Click({ try { $v = Get-SbCurrent; if ($v) { Invoke-SbHistory $v $false } } catch { } })
         $btnReload.add_Click({ try { $v = Get-SbCurrent; if ($v) { $v.Web.Reload() } } catch { } })
+        # (Pop back in) The tabs as they are now, then the helper is asked (it closes this window from its loop).
+        $btnBackIn.add_Click({ try { $Box.Urls = @(Get-SbAddresses); $Box.Trails = @(Get-SbTrails); $Box.SelIndex = [int]$tabs.SelectedIndex; $btnBackIn.Enabled = $false; $Box.BackIn = $true } catch { } })
         $btnHome.add_Click({ try { $v = Get-SbCurrent; if ($v) { Clear-SbNote; $v.Web.Navigate($homeUrl) } } catch { } })
         $btnCopy.add_Click({ if ($address.Text) { try { [System.Windows.Forms.Clipboard]::SetText($address.Text); Show-SbNote 'Address copied.' } catch { } } })
         $btnShield.add_Click({
@@ -1106,7 +1147,7 @@ $script:SiteWindowScript = {
         $form.Show()
         # The web view's environment, on the site browser's own profile folder (not Pantheon's window's), so sign-ins
         # last; Iris's view inside Pantheon's window uses the same folder with the same options, so they are shared.
-        $task = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, (New-PantheonSiteEnvOptions))
+        $task = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync([NullString]::Value, [string]$Box.DataFolder, (New-PantheonSiteEnvOptions -TestPort ([int]$Box.TestPort) -TestSpki ([string]$Box.TestSpki)))
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
         while (-not $task.IsCompleted -and [DateTime]::UtcNow -lt $deadline) { [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(10) }
         if (-not $task.IsCompleted) { throw 'the web view did not answer in time' }
@@ -1123,8 +1164,12 @@ $script:SiteWindowScript = {
                 if ($Box.Show) {
                     $Box.Show = $false
                     if ($form.WindowState -eq [System.Windows.Forms.FormWindowState]::Minimized) { $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal }
-                    $form.Activate()
+                    if (-not $Box.Offscreen) { $form.Activate() }
                 }
+            } catch { }
+            try {
+                # (Pop back in) The helper could not take the pages back (Pantheon's window is not open, say): why, here.
+                if ($Box.BackInNote) { $why = [string]$Box.BackInNote; $Box.BackInNote = ''; $btnBackIn.Enabled = $true; Show-SbNote $why }
             } catch { }
             try { while ($Box.OpenUrls.Count -gt 0) { $u = [string]$Box.OpenUrls[0]; $Box.OpenUrls.RemoveAt(0); [void]$jobs.Add(@{ kind = 'new'; url = $u }) } } catch { }
             try { Update-SbData } catch { }
@@ -1175,10 +1220,14 @@ function Start-PantheonSiteBrowser {
         Sites = @($Sites); FirstUrl = $FirstUrl; OpenUrls = $open; Urls = @()
         Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Closed = $false; HomeChanged = $false
         ClearData = $false; ClearedAt = 0; ClearProblem = ''; Outside = ''; OutsideCount = 0; OutsideDry = ($env:PANTHEON_WINDOW_DRY_LINKS -eq '1')
-        Select = $Select; SelIndex = 0; Trails = @(); StartTrails = [hashtable]::Synchronized(@{}) })
+        Select = $Select; SelIndex = 0; Trails = @(); StartTrails = [hashtable]::Synchronized(@{})
+        CanBackIn = ((Get-PantheonSiteBrowserMode -Settings $Settings) -eq 'inside'); BackIn = $false; BackInNote = '' })
     Add-PantheonSiteStartTrails -Box $box -Trails $Trails -Sites $Sites
     Initialize-PantheonSiteFilters -Settings $Settings -Sites $Sites
     [void](Initialize-PantheonWindowCoverType)   # (Iris check: CPU) a covered window's pages are paused
+    $test = Get-PantheonSiteTestSwitch
+    $box.Offscreen = [bool]$test.on; $box.TestHost = [string]$test.host; $box.TestPort = [int]$test.port; $box.TestSpki = [string]$test.spki
+    if ($test.on) { [void](Initialize-PantheonOffscreenFormType) }
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
     $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
@@ -1496,8 +1545,28 @@ function Update-PantheonSiteBrowserState {
     # kept for Iris to take back).
     param($State)
     try { Update-PantheonSiteFilterWatch -State $State } catch { Write-Host "Ad blocking: $($_.Exception.Message)" }
+    if ($State.SiteBrowser -and $State.SiteBrowser.Box.ContainsKey('BackIn') -and $State.SiteBrowser.Box.BackIn) {
+        # (2026-12-20) "Pop back in" in the separate window: it closes, its pages are kept as when it is closed, and
+        # Pantheon's window comes forward and asks its page to show Iris with them (irisPopBackIn in site-browser.js).
+        $State.SiteBrowser.Box.BackIn = $false
+        $why = ''
+        if (-not (Get-PantheonIrisBox -State $State)) { $why = 'Pantheon''s own window is not open, so the pages stay here. Open Pantheon, then Iris.' }
+        elseif ((Get-PantheonSiteBrowserMode -Settings $State.Settings) -ne 'inside') { $why = 'Iris opens in a window of its own (Settings > Data and sites), so the pages stay here.' }
+        if ($why) { $State.SiteBrowser.Box.BackInNote = $why; return }
+        Stop-PantheonSiteBrowser -Browser $State.SiteBrowser
+        Save-PantheonSiteBrowserMemo -State $State
+        $State.Window.Box.Show = $true
+        $State.Window.Box.IrisBackIn = $true
+        return
+    }
     if (-not $State.SiteBrowser -or -not $State.SiteBrowser.Box.Ended) { return }
     if ($State.SiteBrowser.Box.Error) { $State.SiteBrowserProblem = 'The site browser stopped: ' + [string]$State.SiteBrowser.Box.Error; Write-Host $State.SiteBrowserProblem }
+    Save-PantheonSiteBrowserMemo -State $State
+}
+
+function Save-PantheonSiteBrowserMemo {
+    # The separate window's pages (its tabs, trails and chosen tab) kept for Iris to take back, and the window let go.
+    param($State)
     $memo = Get-PantheonSiteBrowserMemo -State $State
     $memo.backUrls = @(@($State.SiteBrowser.Box.Urls) | Where-Object { $_ -is [string] } | Select-Object -First $script:IrisMaxTabs)
     $memo.backTrails = @($State.SiteBrowser.Box.Trails)
@@ -2133,7 +2202,11 @@ function New-PantheonSiteEnvOptions {
     # The web views' environment options, the same for Iris's view and the pop-out window (they share one profile,
     # and WebView2 wants one set of options per profile): media starts only after the player's click on the page
     # (no autoplay, no sound by itself), and third-party cookies are blocked.
+    # TestPort and TestSpki (the test suite's off-screen switch only, Get-PantheonSiteTestSwitch): the made-up site's name
+    # is sent to the suite's page on 127.0.0.1, and its self-signed certificate is accepted by its key's hash alone.
+    param([int]$TestPort = 0, [string]$TestSpki = '')
     $flags = '--autoplay-policy=user-gesture-required --test-third-party-cookie-phaseout'
+    if ($TestPort -gt 0 -and $TestSpki -cmatch '^[A-Za-z0-9+/]{43}=$') { $flags += ' --host-resolver-rules="MAP ' + $script:SbTestHost + ' 127.0.0.1:' + $TestPort + '" --ignore-certificate-errors-spki-list=' + $TestSpki }
     try { return (New-Object Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions -ArgumentList $flags, ([NullString]::Value), ([NullString]::Value), $false, $null) } catch { return $null }
 }
 
@@ -2155,7 +2228,7 @@ Export-ModuleMember -Function Test-PantheonSiteSharedSuffix, Get-PantheonSiteHan
     Stop-PantheonSiteBrowser, Test-PantheonSiteBrowserOpen, Invoke-PantheonSiteBrowserOpen, Update-PantheonSiteBrowserSites,
     Clear-PantheonSiteBrowserData, Update-PantheonSiteBrowserState, Get-PantheonSiteBrowserStatus, Get-PantheonSiteViewCore, Join-PantheonSiteViewCore,
     Get-PantheonSiteBrowserMode, Set-PantheonSiteBrowserMode, Get-PantheonIrisUrls, ConvertTo-PantheonIrisAsk, Get-PantheonIrisBounds,
-    Get-PantheonIrisBox, Set-PantheonIrisConfig, Get-PantheonSiteBrowserMemo, Invoke-PantheonSiteBrowserPopOut, Invoke-PantheonSiteBrowserBringBack,
+    Get-PantheonSiteTestSwitch, Initialize-PantheonOffscreenFormType, Get-PantheonIrisBox, Set-PantheonIrisConfig, Get-PantheonSiteBrowserMemo, Invoke-PantheonSiteBrowserPopOut, Invoke-PantheonSiteBrowserBringBack,
     Read-PantheonSiteBrowserConfig, Save-PantheonSiteBrowserConfig, Get-PantheonSiteCleanHost, Get-PantheonSiteFilterConfig, Set-PantheonSiteFilterConfig, Initialize-PantheonSiteFilterType,
     Get-PantheonSiteGuard, Get-PantheonSiteFilterHosts, Set-PantheonSiteGuardSites, Initialize-PantheonSiteFilters, Get-PantheonSiteFilterDir, Test-PantheonSiteFilterText,
     Read-PantheonSiteFilterMeta, Save-PantheonSiteFilterMeta, Save-PantheonSiteFilterText, Get-PantheonSiteFilterSource, Invoke-PantheonSiteFilterFetch, Read-PantheonSiteFilterTexts,

@@ -51,6 +51,9 @@ const todayArrange = { on: false, drag: null, focus: null, said: '', pending: nu
 // not answer). (BH3-027) Read again when older than a minute, so a build saved or deleted since shows.
 const todayBuilds = { list: null, at: 0, reading: false, failed: false };
 const TODAY_BUILDS_FRESH_MS = 60000;
+// (2026-12-19, robustness suite) A read that failed is tried again after this, not at the next drawing: each answer
+// draws Home again, so with the helper not answering it asked at once, again and again, and the page never rested.
+const TODAY_BUILDS_RETRY_MS = 15000;
 // (BH3-006, BH3-074) Janus's records: one wait at a time while Janus reads them.
 const todayJanus = { timer: null };
 // (BH3-002) Home's drag carries its own type, so the desktop's icons and taskbar never take a widget for a page.
@@ -263,7 +266,7 @@ const TODAY_WIDGETS = {
     if (close.length) out.push(el('div', { class: 'today-goals' }, ...close.map(x => el('div', { class: 'today-goal-wrap' }, el('button', { class: 'figure today-goal no-names', type: 'button', onclick: () => show('ganesha'), 'aria-label': (typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal') + ': ' + ganeshaHeadline(x) },
       el('span', { class: 'today-tile-pic' }, todayPic(x.goal.item, '')), el('span', { class: 'today-goal-text' }, el('span', { class: 'figure-value' }, typeof ganeshaName === 'function' ? ganeshaName(x.goal.item) : 'Goal'),
         el('span', { class: 'figure-note' }, ganeshaHeadline(x)), todayParts(x.tree))), ask(x)))));
-    if (unknownN) out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + (unknownN === 1 ? 'it is' : 'they are') + ' not counted here.'));
+    if (unknownN) out.push(el('p', { class: 'dim', 'data-goal-unknown': String(unknownN) }, ganeshaUnknownNote(unknownN) + ': ' + PantheonFormat.word(unknownN, 'it is', 'they are') + ' not counted here.'));
     return el('div', { class: 'today-closest' }, ...out);
   },
   // How Pantheon is doing, in one quiet row.
@@ -307,8 +310,8 @@ const TODAY_WIDGETS = {
     return el('section', { class: 'hero-card today-click today-mastery', onclick: () => show('lugh') }, el('div', { class: 'hero-kicker' }, 'Mastery progress'),
       el('div', { class: 'today-mastery-row' }, PantheonCharts.scoreRing(m.mastered, m.total, { label: 'things mastered', size: 84, text: share, colour: 'var(--ok)' }),
         el('div', {}, mr != null ? el('div', { class: 'hero-num' }, el('b', {}, String(mr)), el('span', {}, 'Mastery Rank')) : null,
-          el('div', { class: 'hero-sub' }, m.mastered.toLocaleString() + ' of about ' + m.total.toLocaleString() + ' mastered'),
-          el('div', { class: 'hero-sub' }, levelling ? levelling.toLocaleString() + ' you own are still levelling' : 'Nothing you own is waiting to be levelled'))));
+          el('div', { class: 'hero-sub' }, m.mastered.toLocaleString(PantheonFormat.locale()) + ' of about ' + m.total.toLocaleString(PantheonFormat.locale()) + ' mastered'),
+          el('div', { class: 'hero-sub' }, levelling ? levelling.toLocaleString(PantheonFormat.locale()) + ' you own are still levelling' : 'Nothing you own is waiting to be levelled'))));
   },
   // The Spiral Forecast's next Spiral that meets the player's saved filters (spiral-forecast.js's own match).
   spiral: d => {
@@ -330,7 +333,7 @@ const TODAY_WIDGETS = {
     d.facts.spiral = { in: from <= now ? 'now' : 'in ' + PantheonKairos.span(from - now), mood: m.C.mood(hit.s) };
     const c = card(el('div', { class: 'hero-num' }, el('b', {}, from <= now ? 'Now' : PantheonKairos.span(from - now)), el('span', {}, m.C.mood(hit.s))),
       el('div', { class: 'hero-sub' }, (names.slice(0, 3).join(', ') || 'A match') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '')),
-      el('div', { class: 'hero-sub' }, hit.r.runs ? 'after ' + hit.r.runs + (hit.r.runs === 1 ? ' run' : ' runs') : 'on the first run'));
+      el('div', { class: 'hero-sub' }, hit.r.runs ? 'after ' + hit.r.runs + PantheonFormat.word(hit.r.runs, ' run', ' runs') : 'on the first run'));
     c.addEventListener('click', () => open(hit.s, hit.r.runs));
     return c;
   },
@@ -357,13 +360,14 @@ const TODAY_WIDGETS = {
   // One of the player's saved builds, a different one each day.
   'build-day': (d, again) => {
     const B = todayBuilds;
-    if (!B.reading && typeof goToReadBuilds === 'function' && (B.list === null || B.failed || d.now - B.at > TODAY_BUILDS_FRESH_MS)) {
+    if (!B.reading && typeof goToReadBuilds === 'function' && (B.list === null || (B.failed && d.now - B.at > TODAY_BUILDS_RETRY_MS) || d.now - B.at > TODAY_BUILDS_FRESH_MS)) {
       B.reading = true;
       goToReadBuilds().then(list => {
         // (goToReadBuilds answers [] for a source it could not read: with the helper not answering, it was not read.)
         B.failed = !list.length && (typeof lastStatus === 'undefined' || !lastStatus);
         B.list = list.slice().sort((a, b) => (a.kind + a.id < b.kind + b.id ? -1 : 1)); B.at = Date.now(); B.reading = false; again();
-      }, () => { B.failed = true; B.list = B.list || []; B.at = Date.now(); B.reading = false; again(); });
+        if (B.failed) setTimeout(again, TODAY_BUILDS_RETRY_MS + 50);
+      }, () => { B.failed = true; B.list = B.list || []; B.at = Date.now(); B.reading = false; again(); setTimeout(again, TODAY_BUILDS_RETRY_MS + 50); });
     }
     const card = text => el('section', { class: 'hero-card' }, el('div', { class: 'hero-kicker' }, 'Build of the day'), el('div', { class: 'hero-sub' }, text));
     if (B.list === null || (B.failed && !B.list.length)) return card(B.failed ? 'Your builds could not be read: the helper did not answer. Home tries again shortly.' : 'Reading your builds…');
@@ -445,7 +449,7 @@ function renderToday() {
   // The lead: one sentence on the day, from Kairos when a shown widget already reads it.
   const usesKairos = shown.some(i => i.id === 'done' || i.id === 'next' || i.id === 'cycles');
   const k = usesKairos ? d.kairos() : null, list = k && k.list, next = k && k.timeline[0];
-  const lead = list ? (list.left.day ? list.left.day + (list.left.day === 1 ? ' thing' : ' things') + ' left today' : 'Everything on today’s list is done')
+  const lead = list ? (list.left.day ? list.left.day + PantheonFormat.word(list.left.day, ' thing', ' things') + ' left today' : 'Everything on today’s list is done')
     + (next ? '. ' + next.name + ' ' + kairosIn(next.to, d.now) + '.' : '.') : 'Your Warframe planner: what you own, what to do today, and builds that fit how you play.';
   out.push(el('div', { class: 'home-head' }, el('p', { class: 'lead' }, lead),
     editing ? el('span', { class: 'home-head-tools' },

@@ -77,6 +77,9 @@ function Update-PantheonSchedule {
             $answer = Invoke-WebRequest -Uri $source -UseBasicParsing -TimeoutSec $script:SchedTimeoutSec -UserAgent 'Pantheon'
             $raw = $answer.RawContentStream.ToArray()
         } else {
+            # (2026-12-20, soak) A file source that is not there is said so plainly (Get-Item wrote its own error to the
+            # helper's error output, then the read failed anyway).
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'The schedule file is not there' }
             if ((Get-Item -LiteralPath $source).Length -gt $script:SchedMaxBytes) { throw 'The file is too large' }
             $raw = [System.IO.File]::ReadAllBytes($source)
         }

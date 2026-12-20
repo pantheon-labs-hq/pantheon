@@ -7,12 +7,9 @@
 (function (global) {
   const PERIODS = { all: 0, '1': 1, '7': 7, '30': 30, '90': 90 };
   const pad = n => String(n).padStart(2, '0');
-  const dayOf = ms => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
-  function weekOf(ms) {   // ISO week, local time: "2026-W48"
-    const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
-    const y = d.getFullYear(), jan4 = new Date(y, 0, 4);
-    return y + '-W' + pad(1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7));
-  }
+  // (normalise, 2026-12-19) The local day and ISO week ("2026-W48") from engine/time.js, the one place for them.
+  const dayOf = ms => PantheonTime.localDay(ms);
+  const weekOf = ms => PantheonTime.localIsoWeek(ms);
   const titleCase = s => String(s).toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
   // (2026-12-15) A planet's name as names are written. The game wrote one region's name all in capitals until its
   // update of that day ("FORNAX", then "Fornax"), and the missions recorded before keep what the log said: left as

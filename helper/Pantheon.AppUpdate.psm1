@@ -12,7 +12,7 @@
 # (a local JSON file shaped like GitHub's release) and PANTHEON_INSTALL_ROOT are for tests.
 Set-StrictMode -Version 2.0
 
-$script:AppUpdateRepo = 'scholar-andrew/pantheon'
+$script:AppUpdateRepo = 'pantheon-labs-hq/pantheon'
 $script:AppUpdateEveryMs = 6 * 3600000
 $script:AppUpdateUtf8 = New-Object System.Text.UTF8Encoding($false)
 

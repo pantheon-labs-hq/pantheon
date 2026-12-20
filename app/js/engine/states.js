@@ -39,7 +39,9 @@
     if (id === 'mrLocked' && Number(value) > 0) return 'Needs Mastery Rank ' + Number(value);
     if (id === 'resurgence' && typeof value === 'number' && value > 0) {
       const d = new Date(Number(value));
-      if (!isNaN(d.getTime())) return 'Vaulted \u00b7 at Varzia until ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      // (PantheonFormat: the one locale; without it, the day and the month's short English name.)
+      const F = global.PantheonFormat, MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      if (!isNaN(d.getTime())) return 'Vaulted \u00b7 at Varzia until ' + (F && F.when ? F.when(d.getTime(), { day: 'numeric', month: 'short' }) : d.getDate() + ' ' + MON[d.getMonth()]);
     }
     if (id === 'levelling' && value && value.rank != null) return 'Rank ' + value.rank + (value.max ? ' of ' + value.max : '');
     return label(id);

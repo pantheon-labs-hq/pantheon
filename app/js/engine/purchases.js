@@ -68,15 +68,15 @@
     [/^(?:InfestedLichWeapon|HexScaldranWeapons|HexFurniture|Temple1999|Nova1999Conquest|AmirNightwave)/, 'HexSyndicate']
   ];
   // Currencies the game data names by id, where the page's names may not have them.
-  const CURRENCY = { DistillPoints: 'Vosfor', SteelEssence: 'Steel Essence' };
+  // (normalise, 2026-12-19) A currency's name by the word its path ends in (DistillPoints, SteelEssence), from the
+  // shared vocabulary (currency aliases); null when it is not a currency there.
+  const currencyWord = w => PantheonVocab.name('currency', w);
 
   // (2026-12-19) A currency in its one spelling: standing and credits lowercase, whatever the shop table, the game's
   // log or this file wrote (goals.js keeps the same rule); every other currency as named. Shown capitalised.
-  function currencyName(c) {
-    const s = String(c == null ? '' : c).trim();
-    return /^(standing|credits)$/i.test(s) ? s.toLowerCase() : s;
-  }
-  const currencyLabel = c => (c === 'credits' ? 'Credits' : c);
+  // (normalise) The rule and the shown name are the shared vocabulary's (spelledAsCode in app/data/vocab.json).
+  const currencyName = c => PantheonVocab.currencyWord(c);
+  const currencyLabel = c => (c === 'credits' ? PantheonVocab.name('currency', 'credits') : c);
   function words(s) { return String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2'); }
   function shopOf(via, shops) {
     for (const [re, tag] of VIA) { const m = re.exec(String(via || '')); if (m) { const t = tag(m); return shops && shops[t] ? t : null; } }
@@ -90,12 +90,12 @@
     return null;
   }
   const isRange = x => x != null && typeof x === 'object';
-  const amount = x => isRange(x) ? Number(x.min).toLocaleString('en-US') + '–' + Number(x.max).toLocaleString('en-US') : Number(x).toLocaleString('en-US');
+  const amount = x => isRange(x) ? Number(x.min).toLocaleString(PantheonFormat.locale()) + '–' + Number(x.max).toLocaleString(PantheonFormat.locale()) : Number(x).toLocaleString(PantheonFormat.locale());
   // An offer of the game data as price parts [{ currency, cost, shopName }] (cost may be { min, max }), or null for a
   // price the vendor picks (random).
   function offerParts(o, shops, nameOf) {
     if (o.random) return null;
-    const cur = t => (nameOf && nameOf(t)) || CURRENCY[String(t).split('/').pop()] || words(String(t).split('/').pop());
+    const cur = t => (nameOf && nameOf(t)) || currencyWord(String(t).split('/').pop()) || words(String(t).split('/').pop());
     const out = [];
     if (o.standing) out.push({ currency: 'standing', cost: o.standing.cost, shopName: shops[o.standing.tag] ? shops[o.standing.tag].name || o.standing.tag : words(o.standing.tag.replace(/Syndicate$/, '')), key: 'standing|' + o.standing.tag });
     if (o.platinum != null) out.push({ currency: 'Platinum', cost: o.platinum, key: 'cur:PremiumCredits' });
@@ -162,7 +162,7 @@
       const first = look(shop)[0] || null;
       let extra = null;
       if (g.offer.random) {
-        const n = g.offer.random.pick, list = g.offer.random.from.map(x => (x.min === x.max ? amount(x.min) : amount(x)) + ' ' + ((nameOf && nameOf(x.type)) || CURRENCY[x.type.split('/').pop()] || words(x.type.split('/').pop())));
+        const n = g.offer.random.pick, list = g.offer.random.from.map(x => (x.min === x.max ? amount(x.min) : amount(x)) + ' ' + ((nameOf && nameOf(x.type)) || currencyWord(x.type.split('/').pop()) || words(x.type.split('/').pop())));
         extra = (n === 1 ? 'One' : n === 2 ? 'Two' : String(n)) + ' of ' + list.join(', ') + ' (the vendor picks again every ' + (g.offer.hours || '?') + ' hours)';
       }
       return finish({ name: nameIt(first), fromGame: true, sure: true, vendor: known && known.x.vendor || null, extra }, g.parts, shop, shopName);
@@ -276,17 +276,17 @@
 
   // What checkInventory found, in words for the page ('' when nothing): "Your inventory agrees", or what it lost
   // ("Your inventory lost 60 Lastbloom Signet, 15 Hydraulystic Fluid between two reads, with 4 other purchases").
-  const INVENTORY_CURRENCY = { 'cur:RegularCredits': 'Credits', 'cur:PremiumCredits': 'Platinum', 'cur:FusionPoints': 'Endo' };
+  // (normalise, 2026-12-19) The account's currency keys (cur:RegularCredits) are aliases in the shared vocabulary.
   function inventoryKeyName(key, nameOf, shops) {
-    if (INVENTORY_CURRENCY[key]) return INVENTORY_CURRENCY[key];
+    if (/^cur:/.test(key) && PantheonVocab.name('currency', key)) return PantheonVocab.name('currency', key);
     if (key.startsWith('standing|')) { const t = key.slice(9); return ((shops && shops[t] && shops[t].name) || words(t.replace(/Syndicate$/, ''))) + ' standing'; }
     const id = key.replace(/^[A-Za-z]+\|/, '');
-    return (nameOf && nameOf(id)) || CURRENCY[id.split('/').pop()] || words(id.split('/').pop());
+    return (nameOf && nameOf(id)) || currencyWord(id.split('/').pop()) || words(id.split('/').pop());
   }
   function inventoryText(r, nameOf, table) {
     const i = r && r.inventory, shops = (table && table.shops) || {};
     if (!i) return '';
-    const list = xs => xs.map(x => Number(x.cost).toLocaleString('en-US') + ' ' + inventoryKeyName(x.key, nameOf, shops)).join(', ');
+    const list = xs => xs.map(x => Number(x.cost).toLocaleString(PantheonFormat.locale()) + ' ' + inventoryKeyName(x.key, nameOf, shops)).join(', ');
     if (i.seen && i.seen.length) {
       return 'Your inventory lost ' + list(i.seen) + ' between two reads' + (i.shared ? ', with ' + (i.together - 1) + ' other purchase' + (i.together === 2 ? '' : 's') + ' (the total)' : '') + (i.rough ? '; a mission was in between, so roughly' : '');
     }

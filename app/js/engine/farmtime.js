@@ -247,8 +247,8 @@
   // Short words for a time: "40 minutes", "3.5 hours", "2 days".
   function duration(ms) {
     const v = Number(ms) || 0;
-    if (v < HOUR) { const m = Math.max(1, Math.round(v / MIN)); return m + (m === 1 ? ' minute' : ' minutes'); }
-    if (v < 2 * DAY) { const h = Math.round(v / HOUR * 10) / 10; return h + (h === 1 ? ' hour' : ' hours'); }
+    if (v < HOUR) { const m = Math.max(1, Math.round(v / MIN)); return m + PantheonFormat.word(m, ' minute', ' minutes'); }
+    if (v < 2 * DAY) { const h = Math.round(v / HOUR * 10) / 10; return h + PantheonFormat.word(h, ' hour', ' hours'); }
     const d = v < 20 * DAY ? Math.round(v / DAY * 10) / 10 : Math.round(v / DAY);
     return d + ' days';
   }

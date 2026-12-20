@@ -179,7 +179,7 @@ function framePlannerImpetusBox(idx, f) {
   const groups = {};
   for (const k of m.kinds) (groups[m.by[k]] = groups[m.by[k]] || []).push(k);
   return el('div', { class: 'needs-box lo-gifts', role: 'note', 'data-impetus': String(m.count) },
-    el('b', {}, 'Arcane Impetus: ' + (m.count ? m.count + (m.count === 1 ? ' kind' : ' kinds') + ' of status from your abilities' : 'no status from your abilities, so it gives nothing here')),
+    el('b', {}, 'Arcane Impetus: ' + (m.count ? m.count + PantheonFormat.word(m.count, ' kind', ' kinds') + ' of status from your abilities' : 'no status from your abilities, so it gives nothing here')),
     m.kinds.length ? el('ul', { class: 'needs-list' }, ...Object.keys(groups).map(why => el('li', {}, groups[why].join(', ') + ': ', el('span', { class: 'dim no-names' }, why)))) : null,
     el('p', { class: 'dim' }, 'Each kind adds its stack the moment your abilities first inflict it. The stacks last ' + m.seconds + ' seconds, and any damage from an ability starts the ' + m.seconds + ' seconds again. If they run out, every stack is lost. The "all on" column counts every kind listed here' + (m.kinds.length > m.count ? ', up to the most there can be (' + m.count + ')' : '') + '.'),
     ...m.notes.map(n => el('p', { class: 'dim' }, n)));
@@ -441,7 +441,7 @@ function framePlannerExaltedBestKey() {
 function framePlannerWithExalted(r, bests, xb) {
   const top = (r.exalted || []).slice().sort((a, b) => b.dps - a.dps)[0];
   if (!top || !r.measures.abilityDamage) return bests;
-  const share = r.detail.share == null ? 1 : r.detail.share, n = v => Math.round(v).toLocaleString('en');
+  const share = r.detail.share == null ? 1 : r.detail.share, n = v => Math.round(v).toLocaleString(PantheonFormat.locale());
   r.measures.abilityDamage.parts[FRAME_EXALTED_KEY] = { part: 'Exalted weapon', unit: 'damage a second to the target', value: top.dps * share, raw: top.dps,
     lines: [top.weapon.name + ' with its own mods: ' + n(top.dps) + ' damage a second'] };
   const add = (b, v) => { const out = Object.assign({}, b || {}, { parts: Object.assign({}, (b && b.parts) || {}) }); out.parts.abilityDamage = Object.assign({}, out.parts.abilityDamage || {}, { [FRAME_EXALTED_KEY]: Math.max(v || 0, 1) }); return out; };
@@ -680,7 +680,7 @@ function framePlannerCard(r, i, prof) {
     r.exalted && r.exalted.length ? el('p', { class: 'dim' }, el('b', {}, 'Exalted weapons: '), 'each gets the mods that do the most damage against the weapon planner\'s target (' + planner.target + ' level ' + planner.level + (planner.steelPath ? ', Steel Path' : '')
       + '), worked out on the wiki\'s damage at the ability\'s top rank times this build\'s Ability Strength. The strongest counts in Ability damage as "Exalted weapon", for the share of the time the build can keep it going, against the best exalted weapon found in the game at 100% Strength. The Warframe\'s mods are chosen first without the weapon, then once more with it counted (its damage follows the build\'s Ability Strength); the build that fits better is shown. The close-call check does not count this part; the energy the weapon drains is in Energy and uptime.') : '',
     r.together ? el('p', { role: 'status' }, 'Chosen with the exalted weapon counted: Ability Strength ' + Math.round(r.together.from.strength * 100) + '% \u2192 ' + (r.together.to ? Math.round(r.together.to.strength * 100) + '%' : 'changed')
-      + (r.together.to ? ', the weapon\'s damage a second ' + Math.round(r.together.from.dps).toLocaleString('en') + ' \u2192 ' + Math.round(r.together.to.dps).toLocaleString('en') : '') + (r.together.rounds > 1 ? ' (the Warframe and the weapon searched in turn, ' + r.together.rounds + ' rounds)' : '') + '.') : '',
+      + (r.together.to ? ', the weapon\'s damage a second ' + Math.round(r.together.from.dps).toLocaleString(PantheonFormat.locale()) + ' \u2192 ' + Math.round(r.together.to.dps).toLocaleString(PantheonFormat.locale()) : '') + (r.together.rounds > 1 ? ' (the Warframe and the weapon searched in turn, ' + r.together.rounds + ' rounds)' : '') + '.') : '',
     el('p', { class: 'dim' }, 'Capacity: ' + (r.forma ? r.forma + ' Forma (for the mods, aura or Exilus the Warframe has no slot of their polarity for).' : 'fits without Forma.') + ' Slot polarities: '
       + (r.polFrom === 'saved' ? 'your correction saved in Hephaestus.' : r.polFrom === 'account' ? 'your Forma from your account and the Warframe\'s own (wiki).' : r.polFrom === 'wiki' ? 'the Warframe\'s own (wiki).' : 'none known, every slot taken as blank.')),
     el('p', { class: 'dim' }, 'Match with what you asked for: ' + plannerScoreText(r.fitGame.fit) + ' against the best in the game, ' + plannerScoreText(r.fitAccount.fit) + ' against your own best. Per spoke against your own best: ' + scoreLine(r.account) + '.'),
@@ -706,7 +706,7 @@ function framePlannerCard(r, i, prof) {
       sens,
       framePlannerBuildGrid(r),
       el('ul', { class: 'dim' }, ...cards.build.map(t => el('li', {}, t))),
-      (r.bodiesUnknown || []).length ? el('p', { class: 'dim' }, r.bodiesUnknown.join(' and ') + (r.bodiesUnknown.length === 1 ? ' has' : ' have') + ' mods of its own, but your game data has no base stats for it, so it isn\'t planned here. Newer game data (M\u00edmir) should bring them.') : null,
+      (r.bodiesUnknown || []).length ? el('p', { class: 'dim' }, r.bodiesUnknown.join(' and ') + PantheonFormat.word(r.bodiesUnknown.length, ' has', ' have') + ' mods of its own, but your game data has no base stats for it, so it isn\'t planned here. Newer game data (M\u00edmir) should bring them.') : null,
       // Its other body with mods of its own (plan 23 step 6), scored on its own.
       ...(r.bodies || []).map(b => el('div', {},
         el('p', {}, el('b', {}, b.frame.name + ': '), 'its own mods for the same wishes (it shares ' + r.frame.name + '\'s Archon shards and invigorations). On its own it fits what you asked for ' + plannerScoreText((framePlanner.rankBy === 'account' ? b.fitAccount : b.fitGame).fit)
@@ -717,14 +717,14 @@ function framePlannerCard(r, i, prof) {
       framePlannerBodiesTogether(r),
       // Its exalted weapons with the mods fitted for this build (plan 23 step 5).
       ...(r.exalted || []).map(x => el('div', {},
-        el('p', {}, el('b', {}, x.weapon.name + ': '), Math.round(x.dps).toLocaleString('en') + ' damage a second against a level ' + planner.level + ' ' + planner.target + (planner.steelPath ? ' (Steel Path)' : '') + ' with these mods'
-          + (x.bare > 0 ? ' (' + Math.round(x.bare).toLocaleString('en') + ' with none)' : '') + (x.weapon.exalted.plain ? '' : ', at this build\'s ' + Math.round(x.strength * 100) + '% Ability Strength') + (x.forma ? ' \u00b7 ' + x.forma + ' Forma' : '') + '.'),
+        el('p', {}, el('b', {}, x.weapon.name + ': '), Math.round(x.dps).toLocaleString(PantheonFormat.locale()) + ' damage a second against a level ' + planner.level + ' ' + planner.target + (planner.steelPath ? ' (Steel Path)' : '') + ' with these mods'
+          + (x.bare > 0 ? ' (' + Math.round(x.bare).toLocaleString(PantheonFormat.locale()) + ' with none)' : '') + (x.weapon.exalted.plain ? '' : ', at this build\'s ' + Math.round(x.strength * 100) + '% Ability Strength') + (x.forma ? ' \u00b7 ' + x.forma + ' Forma' : '') + '.'),
         plannerBuildGrid({ weapon: x.weapon, build: x.build }))),
       el('p', {}, cards.survival.lines.slice(0, 2).join(' · ')),
       el('p', {}, cards.uptime.lines.slice(0, 2).join(' · ')),
       ...kitLines,
       el('p', { class: 'dim' }, 'Based on the game files and the wiki. ' + src.judgement.length + ' numbers are estimates (listed under "How we worked it out").'),
-      r.folded && r.folded.length ? el('p', { class: 'dim' }, r.folded.length + ' almost the same build' + (r.folded.length === 1 ? '' : 's') + ' (one change away) left out.') : '',
+      r.folded && r.folded.length ? el('p', { class: 'dim' }, r.folded.length + ' almost the same build' + PantheonFormat.s(r.folded.length) + ' (one change away) left out.') : '',
       typeof frameForgeFromPlanner === 'function' ? el('p', {}, el('button', { class: 'btn btn-secondary', type: 'button', 'aria-description': 'Open this build on Hephaestus\'s Warframe tab, to change it and save it.', onclick: () => {
         frameForgeFromPlanner(r.frame, r.build, framePlannerRoom(r.frame, r.ownedOnly).grid(r.build));
         // Its exalted weapons' builds go into their own configs there.

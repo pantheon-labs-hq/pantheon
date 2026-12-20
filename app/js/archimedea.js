@@ -25,7 +25,7 @@ function arWorld() { return typeof kairosWorld !== 'undefined' && kairosWorld &&
 const arSvg = (markup, cls) => ghSvg(markup, cls);
 const arDiamond = (cls) => arSvg('<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2 L22 12 L12 22 L2 12z" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="ar-dia-fill" d="M12 7 L17 12 L12 17 L7 12z"/></svg>', 'ar-dia ' + (cls || ''));
 const AR_IMG = '/img/archimedea/';
-const arImg = (name, cls) => el('img', { class: 'ar-img ' + (cls || ''), src: AR_IMG + name + '.png', alt: '', draggable: 'false' });
+const arImg = (name, cls) => el('img', { class: 'ar-img ' + (cls || ''), src: pictureStamp(AR_IMG + name + '.png'), alt: '', draggable: 'false' });
 const arClock = () => arImg('clock', 'ar-clock');
 const arInfo = () => arImg('info', 'ar-info');
 
@@ -80,7 +80,7 @@ function archimedeaScreen(redraw) {
   const kindTab = (k, label) => el('button', { class: 'ar-kind' + (s.kind === k ? ' on' : ''), type: 'button', 'aria-pressed': String(s.kind === k),
     onclick: () => { if (s.kind !== k) { s.kind = k; s.open = true; s.note = null; again(); } } }, label);
   stage.append(ghPos(el('div', { class: 'ar-kinds' }, kindTab('CT_LAB', 'DEEP'), kindTab('CT_HEX', 'TEMPORAL')), 980, 34, 300, 36));
-  stage.append(ghPos(el('div', { class: 'gh-money ar-money' }, el('span', {}, '¤ ' + Number((typeof account !== 'undefined' && account && account.summary.credits) || 0).toLocaleString()), el('span', {}, '◈ ' + Number((typeof account !== 'undefined' && account && account.summary.platinum) || 0).toLocaleString())), 1500, 40, 380, 42));
+  stage.append(ghPos(el('div', { class: 'gh-money ar-money' }, el('span', {}, '¤ ' + Number((typeof account !== 'undefined' && account && account.summary.credits) || 0).toLocaleString(PantheonFormat.locale())), el('span', {}, '◈ ' + Number((typeof account !== 'undefined' && account && account.summary.platinum) || 0).toLocaleString(PantheonFormat.locale()))), 1500, 40, 380, 42));
 
   arParameters(stage, v, again);
   arMissions(stage, v, temporal, again);

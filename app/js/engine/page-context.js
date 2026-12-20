@@ -42,7 +42,7 @@
   }
   // A number said as people read it (12,345 or 3.5), a string kept as it is.
   function value(v) {
-    if (typeof v === 'number') return isFinite(v) ? (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : String(Math.round(v * 100) / 100)) : '';
+    if (typeof v === 'number') return isFinite(v) ? (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString(PantheonFormat.locale()) : String(Math.round(v * 100) / 100)) : '';
     if (typeof v === 'boolean') return v ? 'yes' : 'no';
     return listText(v);
   }

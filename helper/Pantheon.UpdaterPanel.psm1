@@ -14,26 +14,42 @@
 
 Set-StrictMode -Version 2.0
 
+# The window's kind: shown without being made the active window and never made active by a click either (WS_EX_NOACTIVATE:
+# its buttons and X still work, the program in front keeps the keyboard), on top (WS_EX_TOPMOST), no taskbar button
+# (WS_EX_TOOLWINDOW). (2026-12-20) Its own name: it was Pantheon.QuietForm, a name a test window also used, and
+# whichever was compiled first in a process was used by both; and without no-activate a click on Not now took the
+# keyboard from the game.
+$script:PanelFormSource = @'
+// The update window's kind (helper/Pantheon.UpdaterPanel.psm1): never the active window, on top, no taskbar button.
+namespace Pantheon {
+    public class UpdaterPanelForm : System.Windows.Forms.Form {
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override System.Windows.Forms.CreateParams CreateParams {
+            get { System.Windows.Forms.CreateParams p = base.CreateParams; p.ExStyle |= 0x08 | 0x80 | 0x08000000; return p; }
+        }
+    }
+}
+'@
+
+function Initialize-PantheonUpdaterPanelFormType {
+    # Compiles the window's kind once a process (before its thread starts); returns whether it is there.
+    if ('Pantheon.UpdaterPanelForm' -as [type]) { return $true }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $script:PanelFormSource -ErrorAction Stop -WarningAction SilentlyContinue
+    } catch { }
+    return [bool]('Pantheon.UpdaterPanelForm' -as [type])
+}
+
 $script:PanelScript = {
     param($Box)
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
-        if (-not ('Pantheon.QuietForm' -as [type])) {
-            # A form that is shown without being made the active window, on top, and with no button on the taskbar.
-            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
-namespace Pantheon {
-    public class QuietForm : System.Windows.Forms.Form {
-        protected override bool ShowWithoutActivation { get { return true; } }
-        protected override System.Windows.Forms.CreateParams CreateParams {
-            get { System.Windows.Forms.CreateParams p = base.CreateParams; p.ExStyle |= 0x08 | 0x80; return p; }
-        }
-    }
-}
-'@
-        }
+        # (Compiled by Start-PantheonUpdaterPanel before this thread: Initialize-PantheonUpdaterPanelFormType.)
+        if (-not ('Pantheon.UpdaterPanelForm' -as [type])) { throw 'its window kind could not be made' }
         [System.Windows.Forms.Application]::EnableVisualStyles()
-        $form = New-Object Pantheon.QuietForm
+        $form = New-Object Pantheon.UpdaterPanelForm
         $form.Text = 'Pantheon: Warframe update'
         $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow
         $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -124,6 +140,7 @@ function Start-PantheonUpdaterPanel {
     # @{ Box; Shell; Runspace; Handle } or throws when it did not come up.
     $box = [hashtable]::Synchronized(@{ Ready = $false; Ended = $false; Error = ''; Stop = $false; Show = $false; Visible = $false
         Step = ''; Line = ''; CountdownTo = 0L; StopPressed = $false; StayPressed = $false; GoPressed = $false; LaterPressed = $false })
+    if (-not (Initialize-PantheonUpdaterPanelFormType)) { throw 'The update window could not start: its window kind could not be made' }
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
     $runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
@@ -152,4 +169,4 @@ function Stop-PantheonUpdaterPanel {
     try { $Panel.Shell.Dispose(); $Panel.Runspace.Dispose() } catch { }
 }
 
-Export-ModuleMember -Function Start-PantheonUpdaterPanel, Stop-PantheonUpdaterPanel
+Export-ModuleMember -Function Start-PantheonUpdaterPanel, Stop-PantheonUpdaterPanel, Initialize-PantheonUpdaterPanelFormType

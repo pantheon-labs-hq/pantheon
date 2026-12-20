@@ -88,7 +88,8 @@ function renderAppUpdate() {
   return el('section', { class: 'section' }, ...kids.filter(Boolean));
 }
 
-// Asked once the page is up, then every 10 minutes (the helper itself looks at GitHub at most every 6 hours).
+// Asked once the page is up, then every 10 minutes (the helper itself looks at GitHub at most every 6 hours); (0.1.89)
+// not while Pantheon is not in use (PantheonActive).
 if (typeof window !== 'undefined') {
-  window.addEventListener('load', () => { setTimeout(appUpdateLoad, 1500); setInterval(appUpdateLoad, 10 * 60000); });
+  window.addEventListener('load', () => { setTimeout(appUpdateLoad, 1500); PantheonActive.every(10 * 60000, appUpdateLoad); });
 }

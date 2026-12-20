@@ -7,7 +7,9 @@
 # Never reads the game's memory, never touches the game.
 Set-StrictMode -Off
 
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1')   # (normalise, 2026-12-19) the shared vocabulary (app/data/vocab.json)
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1') -DisableNameChecking   # (s59) the trade and purchase readers, shared with the saved sessions
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Time.psm1')   # (normalise A, 2026-12-19) the shared days and resets (as app/js/engine/time.js)
 
 $script:LiveMaxEvents = 200
 $script:LiveTradeTextMax = 400000   # the trade and shop lines kept for this game session, at most this many characters
@@ -511,10 +513,11 @@ function Close-PantheonLiveActivity {
 }
 
 function ConvertTo-PantheonLiveFactionName {
-    # A faction as the game codes it (FC_ taken off), in words.
+    # A faction as the game codes it (FC_ taken off), in words: the shared vocabulary's name (normalise A, 2026-12-19:
+    # was its own list); a code it does not know yet in words of its own.
     param([string]$Code)
-    $names = @{ GRINEER = 'Grineer'; CORPUS = 'Corpus'; INFESTATION = 'Infested'; OROKIN = 'Corrupted'; SENTIENT = 'Sentient'; NARMER = 'Narmer'; MITW = 'The Murmur'; SCALDRA = 'Scaldra'; TECHROT = 'Techrot' }
-    if ($names.ContainsKey($Code)) { return $names[$Code] }
+    $name = [string](Get-PantheonVocabName faction ('FC_' + $Code))
+    if ($name) { return $name }
     return (Get-Culture).TextInfo.ToTitleCase(($Code -replace '_', ' ').ToLower())
 }
 
@@ -1455,7 +1458,8 @@ $script:LiveBossWarnings = @{
 $script:LiveFissureBonusOrder = @('Affinity', 'Credit', 'Resource', 'Resource Drop Chance')
 # (2026-12-15) Interception's code is MT_TERRITORY (Pantheon's own table, from DE's data; MT_INTERCEPTION was a guess and
 # is kept only in case). Convoy (MT_CONVOY_DEFENSE, Tau) goes on after each delivery with a relic round: seen 12-15.
-$script:LiveEndlessTypes = @('MT_SURVIVAL', 'MT_DEFENSE', 'MT_EXCAVATE', 'MT_TERRITORY', 'MT_INTERCEPTION', 'MT_CONVOY_DEFENSE', 'MT_ARTIFACT', 'MT_VOID_CASCADE', 'MT_ALCHEMY', 'MT_DISRUPTION', 'MT_ENDLESS_CAPTURE', 'MT_CORRUPTION')
+# (normalise, 2026-12-19) The endless types are marked in the shared vocabulary (missionType, endless: true).
+$script:LiveEndlessTypes = @(Get-PantheonVocabCodes -Kind 'missionType' -Where { $_.PSObject.Properties['endless'] -and $_.endless })
 # (2026-12-15, asked: "the active boosters (mod, resource, resource drop chance, affinity, etc) displayed on the
 # right side of the screen's overlay in a vertical orientation, each in their own circles with their timers under them.
 # This is for when I'm in a mission. This should include the relic boosters when doing an endless fissure mission")
@@ -1504,14 +1508,20 @@ function Get-PantheonLiveBoosterColumn {
         foreach ($s in @($best.Values)) {
             $src = [string]$s.source; $type = [string]$s.type; $leaf = ($type -split '/')[-1]
             if ($src -eq 'account' -and $kd.account -and $leaf -eq $kd.account) {
-                [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = '2x'; to = [long]$s.to; ring = 'booster'; order = 0 }); $accountKinds[$kd.id] = $true
+                [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = '2x'; to = [long]$s.to; ring = 'booster'; order = 0 })
+                if (-not $accountKinds.ContainsKey($kd.id) -or [long]$s.to -gt $accountKinds[$kd.id]) { $accountKinds[$kd.id] = [long]$s.to }
             }
         }
     }
     foreach ($kd in $script:LiveBoostKinds) {
         foreach ($s in @($best.Values)) {
             $src = [string]$s.source; $type = [string]$s.type
-            if ($src -eq 'own' -and $script:LiveBoostOwnKinds[$type] -eq $kd.id -and -not $accountKinds.ContainsKey($kd.id)) {
+            # (normalise A, 2026-12-19) As PantheonBoosters.active: one entered by hand is left out only when the account
+            # shows that kind running as long or longer (it covers a booster started since AlecaFrame last read the account).
+            # The column has one booster circle a kind: one that outlasts the account's gives that circle its later end.
+            if ($src -eq 'own' -and $script:LiveBoostOwnKinds[$type] -eq $kd.id -and -not ($accountKinds.ContainsKey($kd.id) -and $accountKinds[$kd.id] -ge [long]$s.to)) {
+                $was = @($items | Where-Object { $_.ring -eq 'booster' -and $_.kind -eq $kd.id })
+                if ($was.Count) { foreach ($w in $was) { $w.to = [long]$s.to }; $accountKinds[$kd.id] = [long]$s.to; continue }
                 [void]$items.Add(@{ kind = $kd.id; icon = "booster-$($kd.id).png"; short = $kd.short; mult = '2x'; to = [long]$s.to; ring = 'booster'; order = 0 })
             }
         }
@@ -1583,7 +1593,7 @@ $script:LiveAcolyteNames = @{ Striker = 'Angst'; Heavy = 'Malice'; Rogue = 'Mani
 $script:LiveWaveGiveNames = @{ '1999ResourceDefense' = 'Beating Heartstrings' }
 
 $script:LiveConditionNames = @{ Chaos = 'Chaotic Vitoplast'; RiotMoas = 'Riot Moas'; Damaging = 'Hazardous Vitoplast' }
-$script:LiveElements = @('Heat', 'Cold', 'Electricity', 'Toxin', 'Radiation', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Viral', 'Void')
+$script:LiveElements = @((Get-PantheonDamageTypes).elemental) + @('Void')   # (normalise, 2026-12-19) the shared damage list
 
 function Get-PantheonLiveDuviriEncounterName {
     # (2026-12-16) A Duviri story encounter's name as the game shows it, from its type.
@@ -2694,7 +2704,12 @@ function Add-PantheonLiveLines {
                 switch ($rule.what) { 'mt' { $ci['mt'] = $m.Groups['mt'].Value } 'kp' { $ci['kp'] = $m.Groups['t'].Value } 'meta' { $ci['meta'] = $m.Groups['j'].Value } 'faction' { $ci.faction = $m.Groups['f'].Value } 'min' { $ci.min = [int]$m.Groups['n'].Value } 'max' { $ci.max = [int]$m.Groups['n'].Value } }
             }
             'enemySpec' {
-                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('faction') -and $a.faction)) { $a.faction = (Get-Culture).TextInfo.ToTitleCase($m.Groups['f'].Value.ToLowerInvariant()) }
+                # (normalise A) The spec's word to the shared vocabulary's faction (Corrupted is FC_OROKIN, Murmur FC_MITW);
+                # a word it does not know (Anarch) in words of its own.
+                if ($a -and $a.kind -eq 'mission' -and -not ($a.Contains('faction') -and $a.faction)) {
+                    $fw = $m.Groups['f'].Value; $fc = [string](ConvertTo-PantheonVocabCode faction $fw)
+                    $a.faction = $(if ($fc) { [string](Get-PantheonVocabName faction $fc) } else { (Get-Culture).TextInfo.ToTitleCase($fw.ToLowerInvariant()) })
+                }
             }
             'clientJob' {
                 if ($a -and $a.kind -eq 'mission') {
@@ -3262,11 +3277,12 @@ function Add-PantheonLiveLines {
             }
             'relicRefine' {
                 # The chosen relic loads within a few seconds of the choice; a later load is another player's.
-                # The era must match too (T1 Lith .. T4 Axi): the others' relics load at the same time.
+                # The era must match too (T1 Lith .. T6 Omnia, the shared vocabulary's relicEra): the others' relics load at
+                # the same time. (normalise A, 2026-12-19: was its own list of four, so Requiem gave none and Omnia "Lith".)
                 $e = $Live.relicEvent
-                $era = @('', 'Lith', 'Meso', 'Neo', 'Axi')[[int]$m.Groups['tier'].Value % 5]
+                $era = [string](Get-PantheonVocabName relicEra ('T' + $m.Groups['tier'].Value))
                 if ($e -and ($at - $e.at) -lt 15000 -and $e.text -notmatch '\)$' -and $era -and $e.text -like "Relic chosen: $era *") {
-                    $e.text += ' (' + @{ Bronze = 'Intact'; Silver = 'Exceptional'; Gold = 'Flawless'; Platinum = 'Radiant' }[$m.Groups['ref'].Value] + ')'
+                    $e.text += ' (' + (Get-PantheonVocabName relicRefinement $m.Groups['ref'].Value) + ')'
                 }
             }
             'rankAsk' { $Live['rankAsk'] = @{ title = $m.Groups['title'].Value.Trim(); syn = $m.Groups['syn'].Value.Trim(); cost = $m.Groups['cost'].Value; at = $at } }
@@ -3289,8 +3305,8 @@ function Add-PantheonLiveLines {
                 else {
                 $wait = ''
                 if ($at -gt 0) {
-                    $now = [DateTimeOffset]::FromUnixTimeMilliseconds($at).UtcDateTime
-                    $left = $now.Date.AddDays(1) - $now
+                    # (normalise A) The reset from the shared time module (as the page's PantheonTime.nextUtcDay).
+                    $left = [TimeSpan]::FromMilliseconds((Get-PantheonNextUtcDay $at) - $at)
                     $wait = ' (in {0} h {1} min)' -f [int][math]::Floor($left.TotalHours), $left.Minutes
                     if ($mk) { if (-not $Live.Contains('accuseLock')) { $Live['accuseLock'] = @{} }; $Live['accuseLock'][$mk] = [long]($at + $left.TotalMilliseconds) }
                 }
@@ -3759,8 +3775,9 @@ function Add-PantheonLivePanelSample {
 function ConvertTo-PantheonSyndicateName {
     # The syndicates' names as the game's paths write them (NewLoka, ArbitersOfHexis, Perrin...) in words.
     param([string]$Key)
-    $known = @{ NewLoka = 'New Loka'; ArbitersOfHexis = 'Arbiters of Hexis'; Arbiters = 'Arbiters of Hexis'; SteelMeridian = 'Steel Meridian'; CephalonSuda = 'Cephalon Suda'; Suda = 'Cephalon Suda'; RedVeil = 'Red Veil'; Perrin = 'The Perrin Sequence'; PerrinSequence = 'The Perrin Sequence' }
-    if ($known.ContainsKey($Key)) { return $known[$Key] }
+    # (normalise, 2026-12-19) The shared vocabulary's syndicates know these words as aliases.
+    $named = Get-PantheonVocabName -Kind 'syndicate' -Word $Key
+    if ($named) { return $named }
     return ($Key -creplace '(?<=[a-z])(?=[A-Z])', ' ')
 }
 

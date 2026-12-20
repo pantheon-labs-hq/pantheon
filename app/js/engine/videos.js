@@ -172,7 +172,7 @@
     if (d <= 0) return 'today';
     if (d === 1) return 'yesterday';
     if (d < 30) return d + ' days ago';
-    return new Date(ms).toLocaleDateString();
+    return new Date(ms).toLocaleDateString(PantheonFormat.locale());
   }
 
   // ---------- The creators to browse (app/data/creators.json, asked: "Yes, use the 22") ----------
@@ -290,7 +290,7 @@
     const c = ch || {}, n = Number(c.count) || 0;
     if (!keySet) return { can: false, text: 'Older videos are not available: Pantheon lists a channel\'s videos only with your YouTube key. "Watch uploads" plays all of them in YouTube\'s player.' };
     if (!c.okAt) return { can: false, text: 'Not read yet, so older videos are not available yet.' };
-    if (c.older === 'none') return { can: false, text: 'These are all of this channel\'s ' + n + ' public video' + (n === 1 ? '' : 's') + '.' };
+    if (c.older === 'none') return { can: false, text: 'These are all of this channel\'s ' + n + ' public video' + PantheonFormat.s(n) + '.' };
     if (c.older === 'full') return { can: false, text: 'Pantheon keeps at most 500 videos a channel, so older videos are not available here. "Watch uploads" plays all of them in YouTube\'s player.' };
     if (c.older === 'more') return { can: true, text: 'YouTube has older videos from this channel. "Show older videos" reads the next 50 (2 of your key\'s 10,000 daily units: the list, then their lengths and views). Older videos read are kept 30 days.' };
     return { can: false, text: 'Older videos are not available yet: Pantheon reads where they start at the next check.' };
@@ -328,21 +328,8 @@
   }
   // How long ago, as YouTube says it: "5 seconds ago", "1 minute ago", "3 hours ago", "6 days ago", "2 weeks ago",
   // "4 months ago", "1 year ago". '' for no date; a date in the future (a clock off) is "just now".
-  function agoText(ms, now) {
-    const t = Number(ms);
-    if (!(t > 0)) return '';
-    const s = Math.floor(((Number(now) || Date.now()) - t) / 1000);
-    const say = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's') + ' ago';
-    if (s < 1) return 'just now';
-    if (s < 60) return say(s, 'second');
-    if (s < 3600) return say(Math.floor(s / 60), 'minute');
-    if (s < 86400) return say(Math.floor(s / 3600), 'hour');
-    const d = Math.floor(s / 86400);
-    if (d < 7) return say(d, 'day');
-    if (d < 30) return say(Math.floor(d / 7), 'week');
-    if (d < 365) return say(Math.max(1, Math.floor(d / 30)), 'month');
-    return say(Math.floor(d / 365), 'year');
-  }
+  // (normalise step 8, 2026-12-19) format.js's ago, the one way Pantheon says it.
+  const agoText = (ms, now) => PantheonFormat.ago(ms, now);
   // What a video is: 'live' (streaming now), 'upcoming' (a stream or a premiere not started), 'stream' (a past
   // stream), 'short' or 'video'. YouTube's data service has no mark for Shorts: a video of a minute or less is one,
   // and one of up to three minutes that says #shorts in its title or description.
@@ -372,7 +359,7 @@
   function metaText(v, now) {
     const live = String((v && v.live) || ''), ago = agoText(v && v.publishedAt, now), views = viewsText(v && v.views);
     if (live === 'live') return 'Live now';
-    if ((live === 'upcoming' || live === 'premiere') && Number(v.startsAt) > 0) return (live === 'premiere' ? 'Premieres ' : 'Scheduled for ') + new Date(Number(v.startsAt)).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    if ((live === 'upcoming' || live === 'premiere') && Number(v.startsAt) > 0) return (live === 'premiere' ? 'Premieres ' : 'Scheduled for ') + new Date(Number(v.startsAt)).toLocaleString(PantheonFormat.locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     if (live === 'upcoming' || live === 'premiere') return 'Waiting to start';
     const when = v && v.added ? (ago ? 'Added ' + ago : '') : live === 'stream' ? (ago ? 'Streamed ' + ago : '') : ago;
     return [views, when].filter(Boolean).join(' \u00b7 ');

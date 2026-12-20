@@ -10,7 +10,18 @@ let omoikaneMessage = '';
 let omoikaneBuild = '';        // the build the upgrade ladder is shown for ('' = none picked): 's|<saved id>' or 'e|<item id>|<config>'
 let omoikaneBench = 'sp';      // what the ladder measures: 'burst' (burst damage, no enemy), 'sp' (a Steel Path Heavy Gunner) or 'sps' (the same with status effects)
 const omoikaneBenchOf = key => key === 'sp' || key === 'sps' ? { name: 'Heavy Gunner', level: 200, steelPath: true, status: key === 'sps' } : null;
-let omoikaneWikiAsked = false, omoikaneBuildsAsked = false;
+let omoikaneWikiAsked = false;
+// (2026-12-19, robustness walk) When the saved builds were last asked for: asked again only 15 s after a read that
+// failed (it leaves forgeBuilds null). Asked at every drawing, each answer drew the page again, so with the helper not
+// answering it never rested.
+let omoikaneBuildsAskedAt = 0;
+const OMOIKANE_BUILDS_RETRY_MS = 15000;
+function omoikaneAskBuilds() {
+  if (typeof forgeBuilds === 'undefined' || forgeBuilds !== null || typeof loadForgeBuilds !== 'function') return;
+  if (omoikaneBuildsAskedAt && Date.now() - omoikaneBuildsAskedAt < OMOIKANE_BUILDS_RETRY_MS) return;
+  omoikaneBuildsAskedAt = Date.now();
+  loadForgeBuilds().then(() => { if (forgeBuilds !== null) omoikaneRedraw(); else setTimeout(omoikaneRedraw, OMOIKANE_BUILDS_RETRY_MS + 50); });
+}
 const OMOIKANE_PAGE = { have: 'ganesha', ready: 'ganesha', order: 'ganesha', parts: 'ganesha', buy: 'ganesha', world: 'kairos', credits: 'seshat', closest: 'ganesha', mastery: 'lugh', coming: 'ganesha' };
 const OMOIKANE_PAGE_NAME = { ganesha: 'Ganesha', kairos: 'Kairos', seshat: 'Seshat', lugh: 'Lugh' };
 
@@ -70,7 +81,7 @@ function omoikaneLadderSection() {
   const lead = 'For one weapon build: which mod to rank up next, in order of damage gained for each Endo spent.';
   if (typeof buildForgeIndex !== 'function' || typeof ledgerTools !== 'function') return el('section', { class: 'section' }, ...kids, el('p', { class: 'dim' }, 'The build engine is not loaded.'));
   if (!wiki) { if (!omoikaneWikiAsked) { omoikaneWikiAsked = true; loadWiki().then(omoikaneRedraw); } return el('section', { class: 'section' }, ...kids, el('p', { class: 'dim' }, 'Reading the tables\u2026')); }
-  if (typeof forgeBuilds !== 'undefined' && forgeBuilds === null && !omoikaneBuildsAsked) { omoikaneBuildsAsked = true; loadForgeBuilds().then(omoikaneRedraw); }
+  omoikaneAskBuilds();
   const idx = buildForgeIndex();
   const list = omoikaneBuildList(idx);
   kids.push(el('p', { class: 'dim' }, lead));
@@ -99,7 +110,7 @@ function omoikaneLadderSection() {
   } catch (e) { problem = { text: 'Couldn\'t work out this build.', detail: e && e.message ? e.message : String(e) }; }
   if (problem) { kids.push(plainStatus(problem)); return el('section', { class: 'section' }, ...kids); }
 
-  const share = x => (Math.round(x * 1000) / 10).toLocaleString('en-US') + '%';
+  const share = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
   const where = l => (l.slot === 'exilus' ? 'Exilus' : 'slot ' + (l.index + 1));
   const endoHeld = account && account.summary ? account.summary.endo : null;
   if (cap && result.capacity.start != null) {
@@ -119,14 +130,14 @@ function omoikaneLadderSection() {
     // yet are dimmed. The totals as figures; the table under a box.
     if (typeof PantheonCharts !== 'undefined') {
       kids.push(el('div', { class: 'figures' },
-        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'All of it'), el('div', { class: 'figure-value' }, '+' + share(last.totalGain)), el('div', { class: 'figure-note' }, result.lines.length + (result.lines.length === 1 ? ' step' : ' steps'))),
+        el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'All of it'), el('div', { class: 'figure-value' }, '+' + share(last.totalGain)), el('div', { class: 'figure-note' }, result.lines.length + PantheonFormat.word(result.lines.length, ' step', ' steps'))),
         el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Endo'), el('div', { class: 'figure-value' }, ganeshaNumber(last.totalEndo)), el('div', { class: 'figure-note' }, ganeshaNumber(last.totalCredits) + ' credits')),
         endoHeld == null ? null : el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'You hold'), el('div', { class: 'figure-value' }, ganeshaNumber(endoHeld)), el('div', { class: 'figure-note' }, can === result.lines.length ? 'pays for every step' : can ? 'pays for the first ' + can : 'pays for none yet'))),
         PantheonCharts.bars(result.lines.map((l, i) => ({ label: (i + 1) + '. ' + l.mod.name + ' ' + l.from + '→' + l.to, value: l.gain, text: '+' + share(l.gain) + ' · ' + ganeshaNumber(l.endo) + ' Endo' + (l.affordable === false ? ' (not yet)' : ''), colour: l.affordable === false ? 'var(--track)' : undefined })), { label: 'What each rank-up gains, in the order to spend' }),
         plainDetails('omoikane.ladderTable', 'As a table, with credits and the running totals', el('div', { class: 'table-wrap' }, t)));
     } else kids.push(el('div', { class: 'table-wrap' }, t));
     kids.push(el('p', {}, 'All of it: +' + share(last.totalGain) + ' for ' + ganeshaNumber(last.totalEndo) + ' Endo and ' + ganeshaNumber(last.totalCredits) + ' credits.'
-      + (endoHeld == null ? '' : ' You hold ' + ganeshaNumber(endoHeld) + ' Endo, which pays for ' + (can === result.lines.length ? 'every step.' : can ? 'the first ' + can + (can === 1 ? ' step.' : ' steps.') : 'none of the steps yet.'))));
+      + (endoHeld == null ? '' : ' You hold ' + ganeshaNumber(endoHeld) + ' Endo, which pays for ' + (can === result.lines.length ? 'every step.' : can ? 'the first ' + can + PantheonFormat.word(can, ' step.', ' steps.') : 'none of the steps yet.'))));
   }
   if (result.blocked.length) kids.push(el('p', {}, el('b', {}, 'Would gain, but does not fit: '), result.blocked.map(b => b.mod.name + ' ' + b.from + ' \u2192 ' + (b.from + 1) + ' (+' + share(b.gain) + ', ' + b.short + ' capacity short)').join(', ')
     + '. A Forma of the mod\'s polarity on its slot, or on another slot, makes the room.'));
@@ -161,14 +172,14 @@ function omoikaneInterplaySection() {
       statusCounted: !!(bench && bench.status && typeof PantheonStatus !== 'undefined')
     });
   } catch (e) { kids.push(plainStatus({ text: 'Couldn\'t work out this build.', detail: e && e.message ? e.message : String(e) })); return wrap(); }
-  const share = x => (Math.round(x * 1000) / 10).toLocaleString('en-US') + '%';
+  const share = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
   const against = bench ? 'against a Steel Path Heavy Gunner' + (bench.status ? ', with status effects' : '') : 'in burst damage';
   const mark = { bad: '✗', warn: '!', good: '✓', info: 'i' };
   const lifts = r.pairs.filter(p => p.kind === 'lift'), overlaps = r.pairs.filter(p => p.kind === 'overlap');
   const bad = r.findings.filter(f => f.level === 'bad').length, warn = r.findings.filter(f => f.level === 'warn').length + overlaps.length;
   const good = r.findings.filter(f => f.level === 'good').length + lifts.length;
   // (Redesign, s57) The verdict as a pill and the counts as tiles; the findings as rows edged by their level.
-  kids.push(el('p', { class: 'th-verdict' }, el('span', { class: 'th-pill ' + (bad ? 'th-bad' : warn ? 'th-warn' : 'th-fine') }, bad ? bad + ' conflict' + (bad === 1 ? '' : 's') + ' to fix' : warn ? warn + ' thing' + (warn === 1 ? '' : 's') + ' working against each other' : 'No conflicts found'),
+  kids.push(el('p', { class: 'th-verdict' }, el('span', { class: 'th-pill ' + (bad ? 'th-bad' : warn ? 'th-warn' : 'th-fine') }, bad ? bad + ' conflict' + PantheonFormat.s(bad) + ' to fix' : warn ? warn + ' thing' + PantheonFormat.s(warn) + ' working against each other' : 'No conflicts found'),
     el('span', { class: 'dim' }, entry.label + ', ' + against + '.')));
   kids.push(el('div', { class: 'figures th-tiles' },
     el('div', { class: 'figure th-tile th-bad' }, el('div', { class: 'figure-name' }, 'Conflicts'), el('div', { class: 'figure-value' }, String(bad))),
@@ -219,7 +230,7 @@ function omoikaneCompareSection() {
   const wrap = () => el('section', { class: 'section' }, ...kids);
   if (typeof ledgerTools !== 'function' || typeof PantheonOmoikane === 'undefined' || !PantheonOmoikane.compare || !wiki || !wiki.enemies) { kids.push(el('p', { class: 'dim' }, 'The build measures are not loaded.')); return wrap(); }
   const idx = buildForgeIndex(), list = omoikaneBuildList(idx), C = omoikaneCompare;
-  if (typeof forgeBuilds !== 'undefined' && forgeBuilds === null && typeof loadForgeBuilds === 'function') loadForgeBuilds().then(omoikaneRedraw);
+  omoikaneAskBuilds();
   kids.push(el('p', { class: 'dim' }, 'Put two to four of your weapon builds side by side: builds saved in Hephaestus and the configs on your own weapons. The best number of each row is marked.'));
   if (list.length < 2) { kids.push(el('p', { role: 'status' }, 'You need at least two builds to compare. Save builds in Hephaestus, or load your account in Muninn.')); return wrap(); }
   C.picks = C.picks.filter(k => list.some(e => e.key === k)).slice(0, OMOIKANE_COMPARE_MAX);
@@ -237,11 +248,11 @@ function omoikaneCompareSection() {
   const targets = PLANNER_TARGETS.filter(t => wiki.enemies[t.name]);
   const key = [catalogueBuild, C.picks.join(','), C.level, C.steelPath, account ? account.mods.length : 0].join('|');
   if (C.key !== key) { C.key = key; C.cols = C.picks.map(k => omoikaneCompareMeasure(idx, list.find(e => e.key === k), targets)); }
-  const n0 = x => Math.round(x).toLocaleString('en-US'), p1 = x => (Math.round(x * 1000) / 10).toLocaleString('en-US') + '%';
+  const n0 = x => Math.round(x).toLocaleString(PantheonFormat.locale()), p1 = x => (Math.round(x * 1000) / 10).toLocaleString(PantheonFormat.locale()) + '%';
   const time = s => (s < 10 ? Math.round(s * 10) / 10 + ' s' : s < 60 ? Math.round(s) + ' s' : s < 600 ? Math.round(s / 6) / 10 + ' min' : 'over 10 min');
   const metrics = [
     { key: 'burst', label: 'Damage a second, magazine full', better: 'high', show: n0 }, { key: 'sustained', label: 'Damage a second, reloads counted', better: 'high', show: n0 },
-    { key: 'gain', label: 'What the mods multiply the bare weapon by', better: 'high', show: x => '\u00d7' + (Math.round(x * 10) / 10).toLocaleString('en-US') },
+    { key: 'gain', label: 'What the mods multiply the bare weapon by', better: 'high', show: x => '\u00d7' + (Math.round(x * 10) / 10).toLocaleString(PantheonFormat.locale()) },
     { key: 'crit', label: 'Critical chance', better: 'high', show: p1 }, { key: 'critMult', label: 'Critical multiplier', better: 'high', show: x => (Math.round(x * 10) / 10) + '\u00d7' }, { key: 'status', label: 'Status chance', better: 'high', show: p1 }
   ].concat(targets.map((t, i) => ({ key: 'ttk' + i, label: 'Time to kill a level ' + C.level + (C.steelPath ? ' Steel Path ' : ' ') + t.name, better: 'low', show: time })));
   const rows = PantheonOmoikane.compare(C.cols, metrics);
@@ -308,7 +319,7 @@ function omoikaneFrameCompareSection() {
   if (C.picks.length < 2) { kids.push(el('p', { role: 'status' }, C.picks.length ? 'Add one more build to compare with ' + list.find(e => e.key === C.picks[0]).label + '.' : 'Pick two builds to start.')); return wrap(); }
   const key = [catalogueBuild, C.picks.join(','), JSON.stringify(C.picks.map(k => list.find(e => e.key === k).build.savedAt || 0))].join('|');
   if (C.key !== key) { C.key = key; C.cols = C.picks.map(k => { const e = list.find(x => x.key === k); return omoikaneFrameMeasure(idx, e.frame, e.build); }); }
-  const n0 = x => Math.round(x).toLocaleString('en-US'), p0 = x => Math.round(x * 100).toLocaleString('en-US') + '%';
+  const n0 = x => Math.round(x).toLocaleString(PantheonFormat.locale()), p0 = x => Math.round(x * 100).toLocaleString(PantheonFormat.locale()) + '%';
   const metrics = [
     { key: 'health', label: 'Health', better: 'high', show: n0 }, { key: 'shield', label: 'Shields', better: 'high', show: n0 }, { key: 'armor', label: 'Armour', better: 'high', show: n0 }, { key: 'energy', label: 'Energy', better: 'high', show: n0 },
     { key: 'strength', label: 'Ability Strength', better: 'high', show: p0 }, { key: 'duration', label: 'Ability Duration', better: 'high', show: p0 }, { key: 'range', label: 'Ability Range', better: 'high', show: p0 }, { key: 'efficiency', label: 'Ability Efficiency', better: 'high', show: p0 },
@@ -434,7 +445,7 @@ function renderOmoikane() {
       el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Buildable now, your order'), el('div', { class: 'figure-value' }, String(c.order.readyNow))),
       c.order.changed ? el('div', { class: 'figure om-better' }, el('div', { class: 'figure-name' }, 'Buildable now, suggested order'), el('div', { class: 'figure-value' }, String(c.order.readyThen))) : null),
     c.order.changed
-      ? el('p', {}, 'In the order above, ' + c.order.readyThen + (c.order.readyThen === 1 ? ' goal' : ' goals') + ' could be built now, against ' + c.order.readyNow + ' in your order: goals higher in your list are holding things that nearer goals need. ',
+      ? el('p', {}, 'In the order above, ' + c.order.readyThen + PantheonFormat.word(c.order.readyThen, ' goal', ' goals') + ' could be built now, against ' + c.order.readyNow + ' in your order: goals higher in your list are holding things that nearer goals need. ',
           el('button', { class: 'btn', type: 'button', onclick: useOrder }, 'Use this order'))
       : el('p', { class: 'dim' }, 'No other order would let you build more now' + (c.order.readyNow ? ' than the ' + c.order.readyNow + ' you can already build.' : '.')),
     el('p', { class: 'dim' }, 'The top goal gets your resources first. Changing the order here is the same as Up and Down in Ganesha.')));

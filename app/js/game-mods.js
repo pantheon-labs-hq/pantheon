@@ -42,8 +42,10 @@ function gmModeFits(x, mode) { const c = gmConclave(x); return !mode || mode ===
 // sold) counts as Rare, as the game's PRICE sort places one (the Grimoire Riven among the rank-0 Rare Canticles).
 const GM_PRICE = { COMMON: [200, 483], UNCOMMON: [500, 966], RARE: [1000, 1449], RIVEN: [1000, 1449], LEGENDARY: [3000, 1932] };
 function gmPrice(x) { const p = GM_PRICE[x.rarity] || GM_PRICE.COMMON; return Math.round(p[0] + 0.75 * p[1] * (Math.pow(2, x.rank || 0) - 1)); }
-const GM_RARITY = { COMMON: 1, UNCOMMON: 2, RARE: 3, LEGENDARY: 4 };
-const GM_POLARITY = { AP_ATTACK: 'Madurai', AP_DEFENSE: 'Vazarin', AP_TACTIC: 'Naramon', AP_POWER: 'Zenurik', AP_WARD: 'Unairu', AP_PRECEPT: 'Penjaga', AP_UMBRA: 'Umbra', AP_ANY: 'Aura' };
+// (normalise, 2026-12-19) Rarity order and polarity names from the shared vocabulary (PantheonVocab). This list's
+// filter has always read "Aura" for AP_ANY (the polarity aura mods carry); the vocabulary's name is "Any".
+const GM_RARITY = PantheonVocab.map('rarity', 'order');
+const GM_POLARITY = Object.assign(PantheonVocab.map('polarity', 'name', e => e.pickable), { AP_ANY: 'Aura' });
 
 // The kinds a mod is listed under (the game's tabs): the engine's one rule (PantheonKinds.modTabs, engine/kinds.js).
 function gmKinds(e, type) { return PantheonKinds.modTabs(e, type); }
@@ -99,10 +101,23 @@ function gmGuard(mods) {
   if (!rows.length) return null;
   const last = rows.filter(x => x.m.copies <= 1).sort((a, b) => a.name.localeCompare(b.name));
   return el('p', { class: last.length ? 'lo-message guard-note gm-guard' : 'dim guard-note gm-guard', role: 'note', 'data-guard-mods': String(last.length) },
-    (last.length ? '⚠ Before you sell or dissolve: ' + last.length + ' mod' + (last.length === 1 ? '' : 's') + ' your saved builds use ' + (last.length === 1 ? 'is' : 'are') + ' held only once (' + last.slice(0, 8).map(x => x.name).join(', ') + (last.length > 8 ? ' and more' : '') + '). ' : '')
-      + rows.length + (rows.length === 1 ? ' of your mods is' : ' of your mods are') + ' in saved builds; keep at least one copy of each. ' + PantheonGuard.step('dissolve').loses);
+    (last.length ? '⚠ Before you sell or dissolve: ' + last.length + ' mod' + PantheonFormat.s(last.length) + ' your saved builds use ' + PantheonFormat.word(last.length, 'is', 'are') + ' held only once (' + last.slice(0, 8).map(x => x.name).join(', ') + (last.length > 8 ? ' and more' : '') + '). ' : '')
+      + rows.length + PantheonFormat.word(rows.length, ' of your mods is', ' of your mods are') + ' in saved builds; keep at least one copy of each. ' + PantheonGuard.step('dissolve').loses);
 }
+// (2026-12-20, Mods tab pass) The cards' list is kept per account and catalogue (both are made anew when read again,
+// never changed in place), so a redraw, a tab click or a filter only filters it. Shared and read-only: gmView sorts a
+// copy.
+const GM_ITEMS_KEPT = new WeakMap();
 function gmItems() {
+  if (!account || typeof account !== 'object') return gmItemsNow();
+  const cat = typeof catalogueById !== 'undefined' && catalogueById && typeof catalogueById === 'object' ? catalogueById : null;
+  const kept = GM_ITEMS_KEPT.get(account);
+  if (kept && kept.cat === cat) return kept.items;
+  const items = gmItemsNow();
+  GM_ITEMS_KEPT.set(account, { cat, items });
+  return items;
+}
+function gmItemsNow() {
   const out = [];
   for (const m of (account && account.mods) || []) {
     if (m.kind !== 'Mod' || /\/Upgrades\/Stickers\//.test(String(m.type))) continue;
@@ -152,17 +167,29 @@ function gmRivenCards(out) {
 }
 
 // What the open tab, the search, the filter and the sort leave, in order.
-function gmView(items, s) {
+// The open tab's test and the rest (the search, the filter panel, the game mode) apart, so the tabs' counts take one pass.
+function gmFilter(s) {
   const words = String(s.words || '').toLowerCase().split(/\s+/).filter(Boolean);
   // (DUPLICATES: every card of a mod with more than one copy, a lone card of 1 too; INCOMPLETE: every card of a mod with
   // no copy at its top rank, as the game's tabs, 2026-12-06)
-  const fit = x => (s.tab === 'ALL' || (s.tab === 'DUPLICATES' ? (x.kind === 'mod' || x.kind === 'plain') && (x.total || x.copies) > 1
-      : s.tab === 'INCOMPLETE' ? x.kind === 'mod' && (x.best == null ? x.rank : x.best) < x.max : x.kinds.has(s.tab)))
-    && (s.showMaxed !== false || x.kind !== 'mod' || x.rank < x.max)
+  const tabFit = (x, tab) => tab === 'ALL' || (tab === 'DUPLICATES' ? (x.kind === 'mod' || x.kind === 'plain') && (x.total || x.copies) > 1
+    : tab === 'INCOMPLETE' ? x.kind === 'mod' && (x.best == null ? x.rank : x.best) < x.max : x.kinds.has(tab));
+  const rest = x => (s.showMaxed !== false || x.kind !== 'mod' || x.rank < x.max)
     && (!s.rarity || s.rarity === 'all' || x.rarity === s.rarity)
     && (!s.polarity || s.polarity === 'all' || x.polarity === s.polarity)
     && gmModeFits(x, s.mode)
     && words.every(w => x.name.toLowerCase().includes(w) || (x.stats || []).some(t => t.text.toLowerCase().includes(w)));
+  return { tabFit, rest };
+}
+// How many cards each kind tab holds under the filter panel and game mode (not the search), as gmView counts them.
+function gmTabCounts(items, s) {
+  const f = gmFilter(Object.assign({}, s, { words: '' })), n = {};
+  for (const t of GM_TABS) n[t] = 0;
+  for (const x of items) if (f.rest(x)) for (const t of GM_TABS) if (f.tabFit(x, t)) n[t]++;
+  return n;
+}
+function gmView(items, s) {
+  const f = gmFilter(s), fit = x => f.tabFit(x, s.tab) && f.rest(x);
   const by = {
     recent: (a, b) => (b.added || 0) - (a.added || 0),
     price: (a, b) => gmPrice(a) - gmPrice(b),
@@ -179,7 +206,7 @@ function gmView(items, s) {
 // A compact card: the mod's card at its best rank with the count over it; a Riven's own face (its name, rank, MR);
 // pointed at, the open card.
 function gmCard(x) {
-  const count = el('span', { class: 'gm-count', title: x.copies.toLocaleString() + ' owned' }, '⧉ ' + x.copies.toLocaleString());
+  const count = el('span', { class: 'gm-count', title: x.copies.toLocaleString(PantheonFormat.locale()) + ' owned' }, '⧉ ' + x.copies.toLocaleString(PantheonFormat.locale()));
   let face;
   // (a Conclave mod's name has the game's mark before it: a diamond, or crossed swords for Conclave only)
   const shownName = (GM_MARK[gmConclave(x)] || '') + x.name;
@@ -194,7 +221,7 @@ function gmCard(x) {
     x.installed ? el('span', { class: 'gm-installed', title: 'Installed in a build', 'aria-hidden': 'true' }) : null);
   cardFloat.attach(node, () => {
     if (x.kind === 'mod') return modCard(x.entry, x.rank, { width: 200, name: shownName });
-    if (x.kind === 'plain') return el('div', { class: 'gm-riven-open gm-plain-open' }, el('div', { class: 'gm-riven-open-name' }, x.name), el('div', { class: 'gm-riven-line' }, x.copies.toLocaleString() + ' owned'),
+    if (x.kind === 'plain') return el('div', { class: 'gm-riven-open gm-plain-open' }, el('div', { class: 'gm-riven-open-name' }, x.name), el('div', { class: 'gm-riven-line' }, x.copies.toLocaleString(PantheonFormat.locale()) + ' owned'),
       el('div', { class: 'gm-riven-foot' }, 'Not in DE\'s game data: its card cannot be drawn.'));
     return gmRivenCard(x, spliced, false);
   });
@@ -212,7 +239,7 @@ function gmRivenCard(x, spliced, compact) {
   const img = (cls, file) => el('img', { class: cls, src: '/img/core/' + file, alt: '', draggable: 'false' });
   const art = typeof PantheonPictures !== 'undefined' && x.entry ? PantheonPictures.pictureUrl(x.entry.uniqueName) : null;
   const lines = veiled
-    ? [el('div', { class: 'gm-rc-line' }, x.challenges.length ? 'Challenge: ' + (x.challenges[0].progress || 0) + ' / ' + (x.challenges[0].required || '?') + (x.challenges[0].progress >= x.challenges[0].required ? ' · ready to unveil' : '') : x.copies.toLocaleString() + ' veiled, no challenge taken on yet')]
+    ? [el('div', { class: 'gm-rc-line' }, x.challenges.length ? 'Challenge: ' + (x.challenges[0].progress || 0) + ' / ' + (x.challenges[0].required || '?') + (x.challenges[0].progress >= x.challenges[0].required ? ' · ready to unveil' : '') : x.copies.toLocaleString(PantheonFormat.locale()) + ' veiled, no challenge taken on yet')]
     : (x.stats || []).map(t => el('div', { class: 'gm-rc-line' + (t.curse ? ' curse' : '') + (t.spliced ? ' spliced' : ''), title: t.spliced ? 'Spliced: a stat only a Riven Splicer gives (locked)' + (t.confirm ? '. ' + t.confirm : '') : (t.confirm || null) },
       // (s57, the owner: "Add the padlock") the spliced stat with a padlock before it, as the wiki's spliced Riven shows it
       t.spliced ? el('span', { class: 'gm-stat-lock', 'aria-label': 'Locked, spliced: ' }) : null, t.text));
@@ -243,16 +270,23 @@ function modsScreen(redraw) {
   const total = mods.reduce((t, m) => t + m.copies, 0) + rivens, dupes = mods.reduce((t, m) => t + Math.max(0, m.copies - 1), 0);
   // three rows of cards that scroll sideways, more drawn as they are scrolled (the game's way)
   const grid = el('div', { class: 'gm-grid', role: 'list', 'aria-label': 'Mods' });
-  let shown = [], drawn = 0;
-  const more = () => { const next = shown.slice(drawn, drawn + 90); drawn += next.length; grid.append(...next.map(gmCard)); };
-  const draw = () => { shown = gmView(items, s); drawn = 0; grid.replaceChildren(); if (!shown.length) grid.append(el('p', { class: 'gsf-none' }, 'Nothing here.')); else more(); grid.scrollLeft = 0; };
+  // (2026-12-20, Mods tab pass) A draw puts the first 30 cards (more than the 24 a wide grid shows) on the page at once
+  // and the rest of the first 90 when the browser is next idle: they go on at the grid's far end, so the scroll and
+  // the focused card stay where they are. The search and the filters go by the whole list, drawn or not.
+  const FIRST = 30, BATCH = 90;
+  let shown = [], drawn = 0, fills = 0;
+  const more = (n = BATCH) => { const next = shown.slice(drawn, drawn + n); drawn += next.length; grid.append(...next.map(gmCard)); };
+  const idle = f => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
+  const fill = () => { const mine = ++fills; idle(() => { if (mine === fills && drawn < BATCH) more(BATCH - drawn); }); };
+  const draw = () => { shown = gmView(items, s); drawn = 0; grid.replaceChildren(); if (!shown.length) grid.append(el('p', { class: 'gsf-none' }, 'Nothing here.')); else { more(FIRST); fill(); } grid.scrollLeft = 0; };
   grid.addEventListener('scroll', () => { if (drawn < shown.length && grid.scrollLeft + grid.clientWidth > grid.scrollWidth - 400) more(); });
   grid.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { grid.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   const tabName = el('div', { class: 'gm-tab-name' }, s.tab);
   // (under ONLY COOPERATIVE or ONLY CONCLAVE the game shows only the tabs that have mods)
-  if (s.mode && s.mode !== 'universal' && s.tab !== 'ALL' && !gmView(items, Object.assign({}, s, { words: '' })).length) s.tab = 'ALL';
+  const counts = gmTabCounts(items, s);
+  if (s.mode && s.mode !== 'universal' && s.tab !== 'ALL' && !counts[s.tab]) s.tab = 'ALL';
   const tabs = el('div', { class: 'gm-tabs', role: 'tablist', 'aria-label': 'Kinds' }, ...GM_TABS.map(t => {
-    const n = gmView(items, Object.assign({}, s, { tab: t, words: '' })).length;
+    const n = counts[t];
     if (!n && t !== 'ALL' && s.mode && s.mode !== 'universal') return null;
     const b = el('button', { class: 'gm-tab', type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), 'aria-label': t + ', ' + n,
       onclick: () => { s.tab = t; redraw(); } }, el('span', { class: 'gm-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png);mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png)' }));
@@ -288,7 +322,7 @@ function modsScreen(redraw) {
     el('div', { class: 'gm-panels', 'aria-hidden': 'true' }, panel('FUSION', 'Select Only 1 Mod'), panel('TRANSMUTE', 'Select 4 More Mods'), panel('SELL', 'Select Mods to Preview Value'),
       panel('DISSOLVE', 'Select Mods to Preview Value'), panel('AYATAN TREASURES', 'Socket Stars into Treasures', true)),
     gmGuard(mods),
-    el('div', { class: 'gm-counts' }, 'TOTAL: ', el('b', {}, total.toLocaleString()), '   DUPLICATES: ', el('b', {}, dupes.toLocaleString()), '   ▼ ', ...(cap ? ['RIVEN CAPACITY: ', el('b', { 'aria-description': 'Rivens held of the most the account may hold' }, held.toLocaleString() + '/' + cap.toLocaleString())] : ['RIVENS: ', el('b', {}, held.toLocaleString())])),
+    el('div', { class: 'gm-counts' }, 'TOTAL: ', el('b', {}, total.toLocaleString(PantheonFormat.locale())), '   DUPLICATES: ', el('b', {}, dupes.toLocaleString(PantheonFormat.locale())), '   ▼ ', ...(cap ? ['RIVEN CAPACITY: ', el('b', { 'aria-description': 'Rivens held of the most the account may hold' }, held.toLocaleString(PantheonFormat.locale()) + '/' + cap.toLocaleString(PantheonFormat.locale()))] : ['RIVENS: ', el('b', {}, held.toLocaleString(PantheonFormat.locale()))])),
     el('div', { class: 'gm-tools' }, search, el('div', { class: 'gm-tabs-box' }, tabName, tabs), sort),
     grid, filter,
     el('div', { class: 'gm-foot' }, el('span', { class: 'dim' }, 'Pantheon fuses, transmutes, sells and dissolves nothing: the game does.'), filterBtn));

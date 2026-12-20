@@ -1,41 +1,88 @@
-# Pantheon mastery rule, helper side (data convergence step 1b, 2026-12-19). Windows PowerShell 5.1.
+# Pantheon mastery rule, helper side (data convergence step 1b, 2026-12-19; the engine's own rule since 0.1.89).
+# Windows PowerShell 5.1.
 #
-# One definition of "mastered" for the whole of Pantheon: a thing is mastered once its mastery XP reaches the XP of
-# the rank that gives its full mastery. The reference is Lugh's rule in app/js/engine/progress.js
-# (PantheonProgress.masteryRule / isMastered); this module is the same rule for the helper, so the merge's mastered
-# count (Pantheon.Merge.psm1) counts what the page counts:
-#   XP per rank squared: 1,000 for Warframes, Archwings, Necramechs and companions; 500 for every weapon and amp.
-#   Top rank: the game data's maxLevelCap when it gives one (40 for Kuva, Tenet, Coda weapons and Paracesis); 40 for
-#   Necramechs; else 30.
-#   Mastered: XP >= per rank x top rank x top rank.
-# The game data names each thing's kind; a thing it lists that Lugh does not count (hidden from the codex, an arena
-# copy, a modular part) is never mastered here either. A thing the game data does not list (a newer game, or no game data yet) is
-# judged by its path: /Powersuits/, sentinels and pets 1,000 a rank, the rest 500; rank 40 for the Necramech, Kuva,
-# Tenet and Coda folders and Paracesis; else 30.
+# One definition of "mastered" for the whole of Pantheon: Lugh's, in app/js/engine/progress.js (PantheonProgress:
+# masterable, masteryKind, masteryRule, topRank, ampCounts, modularPart). The helper no longer keeps a copy of it: the
+# rule table is made by that code itself, run in Windows' own JavaScript engine (Invoke-PantheonEngine) over the
+# page's catalogue of the current game build (PantheonGameData.buildCatalogue over the build's raw Export*.json). So
+# the helper counts what the page counts, modular gear included: Amps by their prism, Zaws by their strike, Kitguns by
+# their chamber, MOAs and Hounds by their model, K-Drives by their deck, and the Plexus.
+#   Mastered: XP >= per rank x top rank x top rank (PantheonProgress.isMastered).
+# A thing the game data does not list (a newer game, or no game data yet) is judged by the engine's rule for a thing
+# with no catalogue row (perRankOf and topRank of its id), after the engine's id rule (PantheonCodex.idOf) is tried.
 #
-# Reads: <data>\gamedata\current.json and that build's raw ExportWarframes, ExportWeapons, ExportSentinels (kept in
-#        memory per build). Writes nothing, sends nothing.
+# Reads: <data>\gamedata\current.json and that build's raw Export*.json; app\js\engine (the rule's code).
+# Writes: <data>\gamedata\<build>\mastery-rule.json, the table made (atomically, the old one kept as .prev), so a
+#         restart does not make it again. Sends nothing.
 
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Pantheon.Account.psm1') -Force   # New-PantheonSerializer
+# (Not -Force: the helper has it loaded already; this makes Invoke-PantheonEngine known here.)
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Watch.psm1')
 
 $script:MasteryRuleCache = @{ stamp = ''; rule = $null }
-$script:MasteryPerByProduct = @{ Suits = 1000; SpaceSuits = 1000; MechSuits = 1000; Sentinels = 1000; KubrowPets = 1000
-    LongGuns = 500; Pistols = 500; Melee = 500; SpaceGuns = 500; SpaceMelee = 500; OperatorAmps = 500; SentinelWeapons = 500 }
+$script:MasteryLooseCache = @{}
+$script:MasteryRuleVersion = 2
+$script:MasteryEngineFiles = @('codex', 'vocab', 'time', 'format', 'damage', 'kinds', 'labels', 'gamedata', 'progress')
+$script:MasteryUtf8 = New-Object System.Text.UTF8Encoding($false)
+$script:MasteryNotes = New-Object System.Collections.ArrayList
+
+function Get-PantheonMasteryAppRoot {
+    param($Settings)
+    if ($Settings -and $null -ne $Settings.PSObject.Properties['AppRoot'] -and $Settings.AppRoot) { return [string]$Settings.AppRoot }
+    return (Join-Path (Split-Path -Parent $PSScriptRoot) 'app')
+}
+
+function Get-PantheonMasteryEngineFiles {
+    # The engine files the rule needs, those there are on this copy, in order.
+    param([string]$AppRoot)
+    return @($script:MasteryEngineFiles | Where-Object { Test-Path -LiteralPath (Join-Path $AppRoot "js\engine\$_.js") -PathType Leaf })
+}
+
+function Add-PantheonMasteryNote {
+    # A problem making the rule: told on the helper's console once per text and kept for Get-PantheonMasteryNotes.
+    param([string]$Text)
+    if ($script:MasteryNotes -contains $Text) { return }
+    [void]$script:MasteryNotes.Add($Text)
+    while ($script:MasteryNotes.Count -gt 20) { $script:MasteryNotes.RemoveAt(0) }
+    Write-Warning ('Mastery rule: ' + $Text)
+}
+
+function Get-PantheonMasteryNotes { return @($script:MasteryNotes) }
 
 function Get-PantheonMasteryBuildFiles {
-    # The current game data's three files that list masterable things, with a stamp of them ('' with no game data).
+    # The current game build's raw export files, with a stamp of them and of the rule's code ($null with no game data).
     param($Settings)
     $root = $(if ($Settings -and $null -ne $Settings.PSObject.Properties['DataRoot'] -and $Settings.DataRoot) { [string]$Settings.DataRoot } else { $null })
     if (-not $root) { return $null }
     $pointer = Join-Path (Join-Path $root 'gamedata') 'current.json'
     if (-not (Test-Path -LiteralPath $pointer -PathType Leaf)) { return $null }
-    try { $cur = [IO.File]::ReadAllText($pointer) | ConvertFrom-Json } catch { return $null }
-    if (-not $cur -or -not $cur.build -or [string]$cur.build -notmatch '^[A-Za-z0-9._-]+$') { return $null }
-    $raw = Join-Path (Join-Path (Join-Path $root 'gamedata') ([string]$cur.build)) 'raw'
-    $files = @(foreach ($n in 'ExportWarframes', 'ExportWeapons', 'ExportSentinels') { $p = Join-Path $raw ($n + '.json'); if (Test-Path -LiteralPath $p -PathType Leaf) { [pscustomobject]@{ name = $n; path = $p } } })
-    $stamp = [string]$cur.build + '|' + (($files | ForEach-Object { $i = Get-Item -LiteralPath $_.path; $_.name + ':' + $i.Length + ':' + $i.LastWriteTimeUtc.Ticks }) -join '|')
-    return [pscustomobject]@{ build = [string]$cur.build; files = $files; stamp = $stamp }
+    try { $cur = [IO.File]::ReadAllText($pointer) | ConvertFrom-Json } catch { Add-PantheonMasteryNote ('the game data''s current.json could not be read: ' + $_.Exception.Message); return $null }
+    if (-not $cur -or $null -eq $cur.PSObject.Properties['build'] -or [string]$cur.build -notmatch '^[A-Za-z0-9._-]{1,80}$' -or [string]$cur.build -match '^\.|\.\.') { return $null }
+    $dir = Join-Path (Join-Path $root 'gamedata') ([string]$cur.build)
+    # (0.1.89, the stamps at start) One listing of the folder and a FileInfo for each engine file, in plain loops: the
+    # same files in the same order (Sort-Object's: the current culture, case not counted) and the same text as the
+    # Get-ChildItem, Where-Object, Sort-Object and Get-Item pipelines it replaces, which took ~23 ms on each baseline
+    # asked for (~75 ms the first time); now ~5 ms.
+    $rawDir = New-Object IO.DirectoryInfo (Join-Path $dir 'raw')
+    $listed = @(); if ($rawDir.Exists) { try { $listed = $rawDir.GetFiles('Export*.json') } catch { $listed = @() } }
+    $kept = New-Object System.Collections.Generic.List[System.IO.FileInfo]
+    foreach ($f in $listed) { if ([IO.Path]::GetFileNameWithoutExtension($f.Name) -match '^Export[A-Za-z]{1,40}$') { $kept.Add($f) } }
+    if (-not $kept.Count) { return $null }
+    $names = New-Object string[] $kept.Count; $fileArr = $kept.ToArray()
+    for ($i = 0; $i -lt $fileArr.Length; $i++) { $names[$i] = $fileArr[$i].Name }
+    [Array]::Sort($names, $fileArr, [StringComparer]::CurrentCultureIgnoreCase)
+    $files = @($fileArr)
+    $app = Get-PantheonMasteryAppRoot -Settings $Settings
+    $code = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $script:MasteryEngineFiles) {
+        $fi = New-Object IO.FileInfo (Join-Path $app "js\engine\$e.js")
+        if ($fi.Exists) { $code.Add($e + ':' + $fi.Length + ':' + $fi.LastWriteTimeUtc.Ticks) }
+    }
+    $sb = [System.Text.StringBuilder]::new()
+    foreach ($f in $files) { if ($sb.Length) { [void]$sb.Append('|') }; [void]$sb.Append([IO.Path]::GetFileNameWithoutExtension($f.Name)).Append(':').Append($f.Length).Append(':').Append($f.LastWriteTimeUtc.Ticks) }
+    $stamp = 'v' + $script:MasteryRuleVersion + '|' + [string]$cur.build + '|' + $sb.ToString() + '|' + ($code -join '|')
+    return [pscustomobject]@{ build = [string]$cur.build; dir = $dir; files = $files; stamp = $stamp; appRoot = $app }
 }
 
 function Get-PantheonMasteryRuleStamp {
@@ -46,66 +93,175 @@ function Get-PantheonMasteryRuleStamp {
     return $b.stamp
 }
 
-function Get-PantheonMasteryRule {
-    # A table game id -> @{ per; top } of every masterable thing the current game data lists (the same things Lugh
-    # counts: not hidden from the codex, no arena copies, no modular parts), or an empty table with no game data.
-    param($Settings)
-    $b = Get-PantheonMasteryBuildFiles -Settings $Settings
-    if (-not $b) { return @{} }
-    if ($script:MasteryRuleCache.stamp -eq $b.stamp -and $null -ne $script:MasteryRuleCache.rule) { return $script:MasteryRuleCache.rule }
+function ConvertFrom-PantheonMasteryRuleJson {
+    # The engine's table { id: [per, top] | 0 } as a hashtable id -> @{ per; top } | $null.
+    param([string]$Json)
+    $doc = (New-PantheonSerializer).DeserializeObject($Json)
+    if (-not ($doc -is [System.Collections.IDictionary])) { throw 'the rule table is not an object' }
     $rule = @{}
-    $ser = New-PantheonSerializer
-    foreach ($f in $b.files) {
-        try { $doc = $ser.DeserializeObject([IO.File]::ReadAllText($f.path, [Text.Encoding]::UTF8)) } catch { continue }
-        if (-not ($doc -is [System.Collections.IDictionary]) -or -not $doc.ContainsKey($f.name)) { continue }
-        foreach ($e in @($doc[$f.name])) {
-            if (-not ($e -is [System.Collections.IDictionary]) -or -not $e.ContainsKey('uniqueName') -or -not $e.ContainsKey('name')) { continue }
-            $id = [string]$e['uniqueName']; $cat = $(if ($e.ContainsKey('productCategory')) { [string]$e['productCategory'] } else { '' })
-            if ($id -match '/OperatorAmplifiers/') { $cat = 'OperatorAmps' }
-            elseif ($f.name -eq 'ExportSentinels' -and -not $script:MasteryPerByProduct.ContainsKey($cat)) { $cat = 'Sentinels' }
-            # A thing the game data lists but Lugh does not count (hidden, an arena copy, a modular part, not gear) is
-            # kept as not masterable ($null), so the path rule below never counts it.
-            if (-not $script:MasteryPerByProduct.ContainsKey($cat)) { $rule[$id] = $null; continue }
-            if ($e.ContainsKey('excludeFromCodex') -and $e['excludeFromCodex']) { $rule[$id] = $null; continue }
-            if ($id -match '(?i)/PvP|PvPVariant|/Conclave/') { $rule[$id] = $null; continue }
-            if ($f.name -eq 'ExportWeapons' -and @('LongGuns', 'Pistols', 'Melee') -contains $cat -and ((-not $e.ContainsKey('slot')) -or $null -eq $e['slot'])) { $rule[$id] = $null; continue }
-            $name = [string]$e['name']
-            $top = 30
-            if ($e.ContainsKey('maxLevelCap') -and $e['maxLevelCap'] -and [int]$e['maxLevelCap'] -gt 30) { $top = [int]$e['maxLevelCap'] }
-            elseif ($cat -eq 'MechSuits' -or $name -match '^(Kuva|Tenet|Coda|Dual Coda) ' -or $name -match 'Paracesis') { $top = 40 }
-            $rule[$id] = @{ per = $script:MasteryPerByProduct[$cat]; top = $top }
-        }
+    foreach ($k in $doc.Keys) {
+        $v = $doc[$k]
+        if ($v -is [System.Array] -and $v.Count -eq 2) { $rule[[string]$k] = @{ per = [double]$v[0]; top = [int]$v[1] } } else { $rule[[string]$k] = $null }
     }
-    $script:MasteryRuleCache = @{ stamp = $b.stamp; rule = $rule }
     return $rule
 }
 
+function Read-PantheonMasteryRuleFile {
+    # The kept table when it was made from the same files and code; else $null.
+    param([string]$Path, [string]$Stamp)
+    foreach ($p in $Path, ($Path + '.prev')) {
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+        try {
+            $doc = (New-PantheonSerializer).DeserializeObject([IO.File]::ReadAllText($p, $script:MasteryUtf8))
+            if ($doc -is [System.Collections.IDictionary] -and [string]$doc['stamp'] -ceq $Stamp -and $null -ne $doc['rules']) { return (ConvertFrom-PantheonMasteryRuleJson -Json ((New-PantheonSerializer).Serialize($doc['rules']))) }
+        } catch { Add-PantheonMasteryNote ("the kept rule table $([IO.Path]::GetFileName($p)) could not be read and is made again: " + $_.Exception.Message) }
+    }
+    return $null
+}
+
+function Get-PantheonMasteryRule {
+    # A table game id -> @{ per; top } of every thing the current game data lists ($null: listed, nothing to master),
+    # made by the engine's rule; an empty table with no game data. Kept in memory and on disk per build and code.
+    param($Settings)
+    $b = Get-PantheonMasteryBuildFiles -Settings $Settings
+    if (-not $b) { return @{} }
+    if ($script:MasteryRuleCache.stamp -ceq $b.stamp -and $null -ne $script:MasteryRuleCache.rule) { return $script:MasteryRuleCache.rule }
+    $path = Join-Path $b.dir 'mastery-rule.json'
+    $rule = Read-PantheonMasteryRuleFile -Path $path -Stamp $b.stamp
+    if ($null -eq $rule) {
+        $globals = @{}; $keys = @()
+        foreach ($f in $b.files) { $globals['__file_' + $f.BaseName] = [IO.File]::ReadAllText($f.FullName, $script:MasteryUtf8); $keys += $f.BaseName }
+        $globals.__keys = ConvertTo-Json -InputObject @($keys) -Compress
+        $step = @'
+(function (g) {
+  var files = {}, bad = [];
+  JSON.parse(g.__keys).forEach(function (k) { try { files[k] = JSON.parse(g['__file_' + k]); } catch (e) { bad.push(k); } g['__file_' + k] = null; });
+  var rows = PantheonGameData.buildCatalogue(files), P = PantheonProgress, out = {};
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r || typeof r.id !== 'string' || !r.id) continue;
+    var m = P.masteryRule(r);
+    if (m) out[r.id] = [m.per, m.top]; else if (!(r.id in out)) out[r.id] = 0;
+  }
+  return JSON.stringify({ rules: out, bad: bad });
+})(this);
+'@
+        try {
+            $json = Invoke-PantheonEngine -AppRoot $b.appRoot -Files (Get-PantheonMasteryEngineFiles -AppRoot $b.appRoot) -Globals $globals -Script $step -MaxMegabytes 512
+        } catch {
+            Add-PantheonMasteryNote ('the engine could not make the rule table for build ' + $b.build + ' (things are judged by their path until it can): ' + $_.Exception.Message)
+            return @{}
+        } finally { $globals = $null }
+        $got = (New-PantheonSerializer).DeserializeObject($json)
+        foreach ($k in @($got['bad'])) { if ($k) { Add-PantheonMasteryNote ("the game data's $k.json could not be read; what it lists is judged by its path") } }
+        $rulesJson = (New-PantheonSerializer).Serialize($got['rules'])
+        $rule = ConvertFrom-PantheonMasteryRuleJson -Json $rulesJson
+        try {
+            $text = '{"v":' + $script:MasteryRuleVersion + ',"stamp":' + (ConvertTo-Json -InputObject $b.stamp -Compress) + ',"rules":' + $rulesJson + '}'
+            $part = $path + '.part'
+            [IO.File]::WriteAllText($part, $text, $script:MasteryUtf8)
+            if (Test-Path -LiteralPath $path -PathType Leaf) { [IO.File]::Replace($part, $path, $path + '.prev') } else { [IO.File]::Move($part, $path) }
+        } catch { Add-PantheonMasteryNote ('the rule table could not be kept on disk (it is made again after a restart): ' + $_.Exception.Message) }
+    }
+    $script:MasteryRuleCache = @{ stamp = $b.stamp; rule = $rule }
+    $script:MasteryLooseCache = @{}
+    return $rule
+}
+
+$script:MasteryLooseFailRuns = 0   # (0.1.89) the checks set it: that many engine runs here fail, as an engine that could not judge would
+
+function Get-PantheonMasteryLooseRules {
+    # The engine's rule for ids the table does not hold: the id the engine's id rule (PantheonCodex.idOf) gives when the
+    # table holds that, else the rule for a thing with no catalogue row (perRankOf, topRank). id -> @{ key; per; top }.
+    param($Rule, [string[]]$Ids, [string]$AppRoot)
+    $want = @($Ids | Where-Object { $_ -and -not $script:MasteryLooseCache.ContainsKey($_) } | Select-Object -Unique)
+    if ($want.Count) {
+        $step = @'
+(function (g) {
+  var ids = JSON.parse(g.__ids), P = PantheonProgress, C = typeof PantheonCodex !== 'undefined' ? PantheonCodex : null, out = {};
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i], key = C && C.idOf ? C.idOf(id) : id;
+    out[id] = { key: key, per: P.perRankOf({ id: id }), top: P.topRank({ id: id, name: '' }) };
+  }
+  return JSON.stringify(out);
+})(this);
+'@
+        try {
+            if ($script:MasteryLooseFailRuns -gt 0) { $script:MasteryLooseFailRuns--; throw 'a run made to fail (the checks)' }
+            $json = Invoke-PantheonEngine -AppRoot $AppRoot -Files @(@('codex', 'vocab', 'time', 'format', 'damage', 'kinds', 'progress') | Where-Object { Test-Path -LiteralPath (Join-Path $AppRoot "js\engine\$_.js") -PathType Leaf }) -Globals @{ __ids = (ConvertTo-Json -InputObject @($want) -Compress) } -Script $step -MaxMegabytes 64
+            $doc = (New-PantheonSerializer).DeserializeObject($json)
+            foreach ($id in $want) { $e = $doc[$id]; if ($e) { $script:MasteryLooseCache[$id] = @{ key = [string]$e['key']; per = [double]$e['per']; top = [int]$e['top'] } } }
+        } catch { Add-PantheonMasteryNote ('the engine could not judge ' + $want.Count + ' things the game data does not list; they are not counted: ' + $_.Exception.Message) }
+    }
+    $out = @{}
+    foreach ($id in $Ids) { if ($id -and $script:MasteryLooseCache.ContainsKey($id)) { $out[$id] = $script:MasteryLooseCache[$id] } }
+    return $out
+}
+
 function Get-PantheonMasteryRuleFor {
-    # The rule for one game id: the game data's when it lists the thing ($null: listed, but nothing to master), else
-    # the path rule.
-    param($Rule, [string]$Id)
+    # The rule for one game id: the table's when it lists the thing ($null: listed, nothing to master), else the
+    # engine's for a thing it does not list ($null when the engine could not say).
+    param($Rule, [string]$Id, [string]$AppRoot = '')
     if ($Rule -and $Rule.ContainsKey($Id)) { return $Rule[$Id] }
-    $per = $(if ($Id -match '/Powersuits/|/Sentinels/|/Pets/|/Types/Friendly/') { 1000 } else { 500 })
-    $top = $(if ($Id -match '/EntratiMech/|/KuvaLich/|/GrnKuvaLich|/BoardExec/|/InfestedLich/|/BallasSword/|Tenet') { 40 } else { 30 })
-    return @{ per = $per; top = $top }
+    if (-not $AppRoot) { $AppRoot = Get-PantheonMasteryAppRoot -Settings $null }
+    $l = (Get-PantheonMasteryLooseRules -Rule $Rule -Ids @($Id) -AppRoot $AppRoot)[$Id]
+    if (-not $l) { return $null }
+    if ($Rule -and $l.key -cne $Id -and $Rule.ContainsKey($l.key)) { return $Rule[$l.key] }
+    return @{ per = $l.per; top = $l.top }
 }
 
 function Test-PantheonMastered {
     # Is this XP the full mastery of that thing?
-    param($Rule, [string]$Id, [double]$Xp)
-    $r = Get-PantheonMasteryRuleFor -Rule $Rule -Id $Id
+    param($Rule, [string]$Id, [double]$Xp, [string]$AppRoot = '')
+    $r = Get-PantheonMasteryRuleFor -Rule $Rule -Id $Id -AppRoot $AppRoot
     if ($null -eq $r) { return $false }
     return ($Xp -ge ([double]$r.per * $r.top * $r.top))
 }
 
 function Get-PantheonMasteredCount {
-    # How many of these { id, xp } readings are mastered (each game id once, at its highest XP).
-    param($Rule, $Readings)
+    # How many of these { id, xp } readings are mastered (each game id once, at its highest XP). The ids the table does
+    # not hold are judged by the engine in one go.
+    # (0.1.89, the baseline at start) One loop, each rule looked up here as Get-PantheonMasteryRuleFor does it (the
+    # table's; else the engine's for an unlisted id, by the id it maps to when the table holds that): a function call
+    # per reading took ~0.4 ms and ~88 KB each, 0.25-0.4 s for a large account. The same counts as
+    # Get-PantheonMasteredCountOneByOne, the way it was counted before (a check compares them).
+    param($Rule, $Readings, [string]$AppRoot = '')
+    if (-not $AppRoot) { $AppRoot = Get-PantheonMasteryAppRoot -Settings $null }
+    $hasRule = ($null -ne $Rule)
     $best = @{}
     foreach ($x in @($Readings)) { if ($x -and $x.id) { $k = [string]$x.id; $v = [double]$x.xp; if (-not $best.ContainsKey($k) -or $v -gt $best[$k]) { $best[$k] = $v } } }
+    $loose = New-Object System.Collections.ArrayList
+    foreach ($k in $best.Keys) { if (-not ($hasRule -and $Rule.ContainsKey($k))) { [void]$loose.Add($k) } }
+    $looseRules = $(if ($loose.Count) { Get-PantheonMasteryLooseRules -Rule $Rule -Ids @($loose) -AppRoot $AppRoot } else { @{} })
+    # The ids the engine could not judge are asked once more, together (the count one at a time asked again for each).
+    $again = @(foreach ($k in $loose) { if (-not $looseRules.ContainsKey($k)) { $k } })
+    if ($again.Count) { $more = Get-PantheonMasteryLooseRules -Rule $Rule -Ids $again -AppRoot $AppRoot; foreach ($k in @($more.Keys)) { $looseRules[$k] = $more[$k] } }
     $n = 0
-    foreach ($k in $best.Keys) { if (Test-PantheonMastered -Rule $Rule -Id $k -Xp $best[$k]) { $n++ } }
+    foreach ($k in $best.Keys) {
+        if ($hasRule -and $Rule.ContainsKey($k)) { $r = $Rule[$k] }
+        else {
+            $l = $looseRules[$k]
+            if (-not $l) { continue }
+            if ($hasRule -and $l.key -cne $k -and $Rule.ContainsKey($l.key)) { $r = $Rule[$l.key] } else { $r = @{ per = $l.per; top = $l.top } }
+        }
+        if ($null -eq $r) { continue }   # listed, nothing to master
+        if ($best[$k] -ge ([double]$r.per * $r.top * $r.top)) { $n++ }
+    }
     return $n
 }
 
-Export-ModuleMember -Function Get-PantheonMasteryRule, Get-PantheonMasteryRuleStamp, Get-PantheonMasteryRuleFor, Test-PantheonMastered, Get-PantheonMasteredCount
+function Get-PantheonMasteredCountOneByOne {
+    # The count as it was made before 0.1.89's single loop (Test-PantheonMastered for each reading), kept for the check
+    # that the two give the same counts.
+    param($Rule, $Readings, [string]$AppRoot = '')
+    if (-not $AppRoot) { $AppRoot = Get-PantheonMasteryAppRoot -Settings $null }
+    $best = @{}
+    foreach ($x in @($Readings)) { if ($x -and $x.id) { $k = [string]$x.id; $v = [double]$x.xp; if (-not $best.ContainsKey($k) -or $v -gt $best[$k]) { $best[$k] = $v } } }
+    $loose = @($best.Keys | Where-Object { -not ($Rule -and $Rule.ContainsKey($_)) })
+    if ($loose.Count) { [void](Get-PantheonMasteryLooseRules -Rule $Rule -Ids $loose -AppRoot $AppRoot) }
+    $n = 0
+    foreach ($k in $best.Keys) { if (Test-PantheonMastered -Rule $Rule -Id $k -Xp $best[$k] -AppRoot $AppRoot) { $n++ } }
+    return $n
+}
+
+Export-ModuleMember -Function Get-PantheonMasteryRule, Get-PantheonMasteryRuleStamp, Get-PantheonMasteryRuleFor, Test-PantheonMastered, Get-PantheonMasteredCount, Get-PantheonMasteredCountOneByOne, Get-PantheonMasteryNotes

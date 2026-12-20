@@ -20,6 +20,62 @@
     MiscItems: [{ ItemType: '/Made/Up/ResA', ItemCount: 40 }]
   });
 
+  // (Looks; the lead, 2026-12-19) ItemIds are the account's own identifiers: the kept skin-copy map is never shared, and
+  // a config's skin copy goes out as its game path ('' when the map does not know it). Ids made up.
+  T('share (Looks): the kept skin-copy ids never go in; a config\'s skin copy is written as its game path, or the default when unknown', () => {
+    const inv = Object.assign(inventory(), { WeaponSkinIds: { aaaaaaaaaaaaaaaaaaaaaaaa: '/Lotus/Upgrades/Skins/MadeUp/SkinA', cccccccccccccccccccccccc: '/Lotus/Upgrades/Skins/MadeUp/SkinC' } });
+    inv.Suits[0].Configs = [{ Name: 'Made-up config name', Skins: ['AAAAAAAAAAAAAAAAAAAAAAAA', 'dddddddddddddddddddddddd', '/Lotus/Upgrades/Skins/MadeUp/Path', ''] }, {}];
+    const text = S.exportText(inv, ['arsenal', 'quests', 'standing', 'credits', 'mods', 'resources', 'helminth'], 'Kestrel', NOW, 'v1'), f = JSON.parse(text);
+    const back = S.readAccountFile(text);
+    return !/Made-up config name/.test(text) && inv.Suits[0].Configs[0].Name === 'Made-up config name' && !/WeaponSkinIds|aaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccc|dddddddddddddddddddddddd/i.test(text) &&
+      JSON.stringify(f.data.Suits[0].Configs[0].Skins) === '["/Lotus/Upgrades/Skins/MadeUp/SkinA","","/Lotus/Upgrades/Skins/MadeUp/Path",""]' &&
+      JSON.stringify(inv.Suits[0].Configs[0].Skins[0]) === '"AAAAAAAAAAAAAAAAAAAAAAAA"' && back.ok;
+  });
+
+  // (Looks, step 4) The "Equipped looks" part: off at first; written and read back by a strict shape, so no ItemId, no
+  // config name and nothing unknown can travel in it. The sealed parts (exportPart) treat skins and names as files do.
+  T('share (Looks): equipped looks are off at first; they carry game paths and colours only, in files and sealed parts alike', () => {
+    const inv = Object.assign(inventory(), { WeaponSkinIds: { aaaaaaaaaaaaaaaaaaaaaaaa: '/Lotus/Upgrades/Skins/MadeUp/SkinA' },
+      EquippedLooks: [{ slot: 'frame', item: '/Lotus/MadeUp/Frame', ItemId: 'bbbbbbbbbbbbbbbbbbbbbbbb', config: { Name: 'Made-up config name', Skins: ['/Lotus/Upgrades/Skins/MadeUp/Helmet', 'cccccccccccccccccccccccc', ''], pricol: { t0: -1, t1: 1.5, zz: 3 }, ugly: { t0: 1 } } },
+        { slot: 'nope', item: '/Lotus/MadeUp/Other', config: { pricol: { t0: 1 } } }, { slot: 'melee', item: 'not a path', config: { pricol: { t0: 1 } } }] });
+    inv.Suits[0].Configs = [{ Name: 'Made-up config name', Skins: ['aaaaaaaaaaaaaaaaaaaaaaaa'] }];
+    const off = S.PICKS.find(p => p.id === 'looks');
+    const text = S.exportText(inv, ['arsenal', 'looks'], 'Kestrel', NOW, 'v1'), f = JSON.parse(text), back = S.readAccountFile(text);
+    const part = S.exportPart(inv, 'looks', 'Kestrel', NOW, 'v1'), arsenal = S.exportPart(inv, 'arsenal', 'Kestrel', NOW, 'v1');
+    const forged = S.readPart({ pick: 'looks', data: { EquippedLooks: [{ slot: 'frame', item: '/Lotus/X', config: { Skins: ['dddddddddddddddddddddddd'], pricol: { t0: 2 }, extra: 'x' }, more: 'y' }] } });
+    const looksJson = JSON.stringify(f.data.EquippedLooks) + JSON.stringify(part.data) + JSON.stringify(arsenal.data);
+    return off && off.on === false && f.data.EquippedLooks.length === 1 && f.data.EquippedLooks[0].config.Skins.join('|') === '/Lotus/Upgrades/Skins/MadeUp/Helmet||' &&
+      JSON.stringify(f.data.EquippedLooks[0].config.pricol) === '{"t0":-1}' && !('ugly' in f.data.EquippedLooks[0].config) &&
+      !/[0-9a-f]{24}/i.test(looksJson.replace(/"\/Lotus\/[^"]*"/g, '')) && !/Made-up config name/.test(looksJson + text) &&
+      arsenal.data.Suits[0].Configs[0].Skins[0] === '/Lotus/Upgrades/Skins/MadeUp/SkinA' && back.ok && back.file.data.EquippedLooks.length === 1 &&
+      JSON.stringify(forged.data.EquippedLooks) === '[{"slot":"frame","item":"/Lotus/X","config":{"Skins":[""],"pricol":{"t0":2}}}]' &&
+      !S.exportAccount(inv, ['arsenal'], 'K', NOW, 'v1').data.EquippedLooks;
+  });
+
+  T('share (Looks, step 5): Look pictures are off at first; at most 4, each a clean PNG of at most 100 KB for a game path and config; a picture with text, time or EXIF chunks, too big, or not a PNG is left out', () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const bin = atob(png), chunk = (type, body) => { const n = body.length; return String.fromCharCode(n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255) + type + body + '\0\0\0\0'; };
+    const withChunk = type => btoa(bin.slice(0, 33) + chunk(type, 'Author\0Made-up person') + bin.slice(33));
+    const big = btoa(bin.slice(0, 33) + chunk('IDAT', 'x'.repeat(110000)) + bin.slice(33));
+    const pic = (item, config, p) => ({ item, config, png: p });
+    const inv = Object.assign(inventory(), { LookPictures: [pic('/Lotus/MadeUp/Frame', 0, png), pic('/Lotus/MadeUp/Frame', 1, withChunk('tEXt')), pic('/Lotus/MadeUp/Frame', 2, withChunk('tIME')),
+      pic('/Lotus/MadeUp/Frame', 3, withChunk('eXIf')), pic('/Lotus/MadeUp/Frame', 4, big), pic('not a path', 5, png), pic('/Lotus/MadeUp/Frame', 16, png), pic('/Lotus/MadeUp/Frame', 6, 'R0lGODlh'),
+      pic('/Lotus/MadeUp/Gun', 0, png), pic('/Lotus/MadeUp/Gun', 1, png), pic('/Lotus/MadeUp/Gun', 2, png), pic('/Lotus/MadeUp/Gun', 3, png)] });
+    const off = S.PICKS.find(p => p.id === 'pictures');
+    const text = S.exportText(inv, ['arsenal', 'pictures'], 'Kestrel', NOW, 'v1'), f = JSON.parse(text), back = S.readAccountFile(text);
+    const part = S.exportPart(inv, 'pictures', 'Kestrel', NOW, 'v1'), read = S.readPart(part);
+    const list = f.data.LookPictures || [];
+    return off && off.on === false && list.length === 4 && list.map(p => p.item + ':' + p.config).join('|') === '/Lotus/MadeUp/Frame:0|/Lotus/MadeUp/Gun:0|/Lotus/MadeUp/Gun:1|/Lotus/MadeUp/Gun:2' &&
+      !/Made-up person/.test(text) && back.ok && back.file.data.LookPictures.length === 4 && read.data.LookPictures.length === 4 &&
+      !S.exportAccount(inv, ['arsenal'], 'K', NOW, 'v1').data.LookPictures && S.cleanPictures([pic('/Lotus/X', 0, withChunk('zTXt'))]).length === 0 &&
+      S.cleanPictures([pic('/Lotus/X', 0, withChunk('PLTE'))]).length === 1 &&
+      // (2026-12-20) As strict as the regex it replaced, and stricter on the length: whitespace anywhere, padding
+      // missing, too much or in the middle, and a character not of base64 are all refused.
+      [png.slice(0, 20) + ' ' + png.slice(20), png.slice(0, 20) + '\n' + png.slice(20), png + '\n', png.replace(/=+$/, ''), png.replace(/=+$/, '') + '===',
+        png.slice(0, 8) + '=' + png.slice(9), png.slice(0, 8) + '-' + png.slice(9), png.slice(0, 8) + '_' + png.slice(9), png.slice(0, 8) + '\u00e9' + png.slice(9), '====', '']
+        .every(b => S.cleanPictures([pic('/Lotus/X', 0, b)]).length === 0);
+  });
+
   T('share (plan 50): the import file holds the in-game name and only the parts ticked; ids of the account, clan and trades never go in', () => {
     const f = S.exportAccount(inventory(), ['arsenal', 'quests', 'nope'], 'Kestrel#123\uE000 ', NOW, '2026.12.17/abc');
     const text = JSON.stringify(f);

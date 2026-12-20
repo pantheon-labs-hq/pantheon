@@ -129,7 +129,9 @@ function Get-PantheonWikiStock {
 # edit times (one request), then each page's raw text. Only checked rows are kept: a weapon name, a damage type,
 # a percent.
 $script:WikiValenceMaxAgeMs = 120 * 60 * 1000
-$script:WikiElements = @('Impact', 'Puncture', 'Slash', 'Heat', 'Cold', 'Electricity', 'Toxin', 'Blast', 'Corrosive', 'Gas', 'Magnetic', 'Radiation', 'Viral', 'Void', 'Tau')
+# (normalise, 2026-12-19) The shared damage list (app/data/vocab.json, as engine/damage.js has it): the 13, Void and Tau.
+Import-Module (Join-Path $PSScriptRoot 'Pantheon.Vocab.psm1')
+$script:WikiElements = @((Get-PantheonDamageTypes).basic) + @('Void', 'Tau')
 
 function ConvertFrom-PantheonValenceTable {
     # The rows of a wiki table of element bonuses: @(@{ name; element; pct }); bad rows are dropped.
