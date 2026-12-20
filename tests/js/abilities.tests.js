@@ -921,6 +921,19 @@
       !names.includes('Arquebex') && !names.includes('Ironbride') && names.includes('Dex Pixia') && names.includes('Whipclaw') &&
       B.exaltedWeapon(t, exExport, { name: 'No Such Blade', id: '/x', slot: 'Melee' }) === null;
   });
+  // (2026-12-20, weapon-coded abilities B2) https://wiki.warframe.com/w/Glory, read 2026-12-20: the alternate fire "Is
+  // not affected by: Base Damage (Hornet Strike, Secondary Merciless, Deathbringer's weapon damage bonus)", nor Multishot
+  // or Fire Rate; it is affected by elemental mods. Golden numbers: 1,500 Heat at the top rank and 100% Strength.
+  T('exalted Glory: the alternate fire (1,500 Heat) takes no Hornet Strike, Barrel Diffusion or Lethal Torrent (nor a base damage buff) but takes Heated Charge: 1,500 x 1.9 = 2,850, 2,859.375 once the game rounds each type to 1/16 of the base (93.75), 1 shot, 1.67 a second; the primary fire takes them all (150 x 3.2 = 480)', () => {
+    const W = window.PantheonWeapon, t = real();
+    const m = (name, text) => ({ mod: { name, uniqueName: '/T/' + name, levelStats: [{ stats: [text] }] }, rank: 0 });
+    const mods = [m('Hornet Strike', '+220% Damage'), m('Barrel Diffusion', '+120% Multishot'), m('Lethal Torrent', '+60% Fire Rate'), m('Heated Charge', '+90% <DT_FIRE_COLOR>Heat')];
+    const alt = B.exaltedWeapon(t, [], { name: 'Glory', slot: 'Secondary' }, { attack: 1 }), pri = B.exaltedWeapon(t, [], { name: 'Glory', slot: 'Secondary' }, {});
+    const a = W.computeWeapon({ weapon: alt.weapon, mods, conditions: {}, extraSum: { damage: 1 } });
+    const p = W.computeWeapon({ weapon: pri.weapon, mods: [mods[0]], conditions: {} });
+    return close(a.perShot, 2859.375) && close(a.multishot, 1) && close(a.fireRate, 1.67) && alt.weapon.exalted.attack === 'Alternate Fire' &&
+      alt.sources.some(s => s.kind === 'wiki' && /no base damage/.test(s.what)) && !pri.weapon.unaffected && close(p.perShot, 480) || [a.perShot, a.multishot, a.fireRate, p.perShot].join(' ');
+  });
   T('exalted weapons refuse: Riven Mods; heavy attack and block mods and an Exilus slot on Whipclaw, Shattered Lash, Landslide Fists and Shadow Clones; Melee Crescendo on the first three; Tennokai on Diwata; "when aiming" on Regulators (not Aim Glide); Energizing Shot on Glory', () => {
     const mod = (name, text, id) => ({ name, uniqueName: id || '/T/' + name, levelStats: [{ stats: ['x'] }, { stats: [text] }] });
     const heavy = mod('Killing Blow', '+120% Melee Damage on Heavy Attack'), plain = mod('Pressure Point', '+120% Melee Damage');

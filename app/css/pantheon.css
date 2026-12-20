@@ -2073,6 +2073,8 @@ button.cal-app { cursor: pointer; } button.cal-app:focus-visible { outline: 3px 
 .gsr-diamond.on { border-color: #fd3501; background: #2a3242; box-shadow: 0 0 8px rgba(253, 53, 1, .6); }
 .gsr-diamond.current::after { content: '\2713'; position: absolute; transform: rotate(-45deg); left: 26px; top: 26px; color: #fd3501; font-size: 14px; }
 .gsr-traces { color: #fff; font-size: 15px; }
+/* (Social step 3, piece 9, help.js) Friends who have the selected relic, or need a part from it. */
+.gsr-friends { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #9fe7f0; font-size: 13px; max-width: 560px; text-align: center; justify-content: center; }
 .gsr-refine { color: #f5a52a; font-weight: 700; font-size: 14px; border: 1px solid #f5a52a; padding: 6px 12px; text-align: center; }
 @media (max-width: 1000px) { .gs-relics { grid-template-columns: 1fr; } .gsr-panel { border-left: 0; } .gsf-list { grid-template-columns: 1fr; } }
 

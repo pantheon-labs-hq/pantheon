@@ -122,6 +122,9 @@ function relaySyncEnded(ok) {
 // One mail check: open a session when none is held, send and fetch through the helper, open what came.
 // manual: the player pressed "Check now". Returns the helper's summary, or null when not connected.
 async function relaySync(manual) {
+  // (2026-12-20) Asked for while a check is under way (presence, a help part, a squad): one more check runs right after
+  // it, so what waits in social\out goes out within seconds, not at the next due check (15 minutes while live).
+  if (relayOn() && relay.syncing) { relay.again = true; return null; }
   if (!relayOn() || relay.syncing) return null;
   relay.syncing = true;
   try {
@@ -135,7 +138,17 @@ async function relaySync(manual) {
     if (r.added > 0 && typeof socialReadStore === 'function') {
       const s = await socialReadStore();
       if (s && s.friends && s.friends.length && typeof friendView !== 'undefined') friendView.message = 'New from ' + s.friends.join(', ') + '.';
+      // (Step 2, piece 3, requests.js) Requests and answers from players who are not friends yet; a new friend's own
+      // envelopes are then read as a friend's.
+      if (typeof requestsRead === 'function') {
+        const q = await requestsRead();
+        if (q.accepted.length) await socialReadStore();
+        const said = [q.asked.length ? 'Friend request from ' + q.asked.join(', ') + '.' : '', q.accepted.length ? q.accepted.join(', ') + ' accepted your request.' : ''].filter(Boolean).join(' ');
+        if (said && typeof friendView !== 'undefined') friendView.message = said;
+      }
     }
+    if (typeof requestsRefuseSync === 'function') { try { await requestsRefuseSync(); } catch (e) { } }   // (piece 2) blocks to the relay
+    if (typeof relayNameSync === 'function') { try { await relayNameSync(false); } catch (e) { } }   // (2026-12-20) relay-account.js: the name listing
     const st = await relayHelper('/api/social/relay');
     relayKeepMail(st.mail);
     Object.assign(relay, { session: st.session, sessionExp: st.sessionExp });
@@ -145,7 +158,12 @@ async function relaySync(manual) {
     relaySyncEnded(false);
     if (manual) throw e;
     return null;
-  } finally { relay.syncing = false; relaySchedule(); }
+  } finally {
+    relay.syncing = false; relaySchedule();
+    if (relay.again) { relay.again = false; setTimeout(() => { relaySync(false).catch(() => null); }, 1000); }
+    // (Step 2, piece 3) A new friend gets my keys with a share once this check is done.
+    if (relay.shareSoon) { relay.shareSoon = false; setTimeout(() => { relayShare(false).catch(() => null); }, 1000); }
+  }
 }
 // The mail loop (PantheonActive): a look each minute while Pantheon is in use, every 5 minutes while it is seen
 // behind another program, every 15 while hidden. A look checks mail only once the relay's polling interval has passed
@@ -297,10 +315,12 @@ function relayYouSection() {
       relayMailText() ? el('p', { class: 'dim' }, relayMailText()) : null,
       notices.length ? el('div', { class: 'relay-notices' }, el('h3', {}, 'From the relay'), el('ul', {}, ...notices.map(t => el('li', {}, t)))) : null,
       el('div', { class: 'row-actions' }, check, share, reconnect, off,
-        el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: relayPairOldWindow }, 'Link a new PC')), relayAutoBox(), relayFindBox());   // (piece 5)
+        el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: relayPairOldWindow }, 'Link a new PC')), relayAutoBox(), relayFindBox(),   // (piece 5)
+      typeof relayAccountBox === 'function' ? relayAccountBox() : null);   // (2026-12-20) relay-account.js: name search, export, forget
   }
   parts.push(status);
-  return el('section', { class: 'card section', 'data-card': 'relay' }, ...parts);
+  const section = el('section', { class: 'card section', 'data-card': 'relay' }, ...parts);
+  return typeof requestsConductBox === 'function' && social.me ? el('div', {}, section, requestsConductBox()) : section;   // (step 2, piece 1) requests.js
 }
 
 // (piece 2) At Pantheon start: one call to this PC's helper for the relay switch (me.json's relay.on, read there).
@@ -366,12 +386,21 @@ async function relayShare(manual) {
     if (!cur) continue;
     const readers = PantheonScopes.readersOf(s, social.contacts, l.label).map(id => friends.find(c => c.id === id)).filter(Boolean);
     acl.push({ scope: cur.sid, readers: await Promise.all(readers.map(c => relayFp(c.id))) });
-    if (!readers.length || (!l.pick && !stats)) continue;
-    let packed;
-    try { packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', l.pick ? S.exportPart(inventory, l.pick, name, now, game) : { stats }, { compress: true }); } catch (e) { continue; }
-    const rk = ring.scopes[cur.sid].find(e => e.epoch === cur.ep.epoch);
-    envs.push(await X.scopeSeal({ padded: packed.padded, z: packed.z, from: v.dl.id, scopeId: cur.sid, epoch: cur.ep.epoch, scopeKey: rk.key, sender: rk.sk, t: now, slot: await relaySlot(cur.sid) }));
-    parts++;
+    if (!readers.length || (!l.live && !l.pick && !l.help && !stats)) continue;
+    if (!l.live) {   // (step 2, piece 7) presence is published by presence.js; here only its key goes to its readers
+      let packed = null, exp = 0;
+      if (l.help) {   // (step 3) a help part, made by help.js; none yet: only its key goes
+        const hp = typeof helpPart === 'function' ? await helpPart(l.label) : null;
+        try { if (hp) { packed = await X.packContent(hp.kind, hp.data, { compress: true }); exp = hp.exp || 0; } } catch (e) { packed = null; }
+      } else {
+        try { packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', l.pick ? S.exportPart(inventory, l.pick, name, now, game) : { stats }, { compress: true }); } catch (e) { continue; }
+      }
+      if (packed) {
+        const rk = ring.scopes[cur.sid].find(e => e.epoch === cur.ep.epoch);
+        envs.push(await X.scopeSeal(Object.assign({ padded: packed.padded, z: packed.z, from: v.dl.id, scopeId: cur.sid, epoch: cur.ep.epoch, scopeKey: rk.key, sender: rk.sk, t: now, slot: await relaySlot(cur.sid) }, exp ? { exp } : {})));
+        parts++;
+      }
+    }
     for (const c of readers) {
       const tag = c.id.slice(0, 11) + '|' + cur.sid + '|' + cur.ep.epoch;
       if (sent.has(tag)) continue;
@@ -411,7 +440,8 @@ async function relayFindCode(text, status) {
   for (const c of (r.body && r.body.cards) || []) {
     if (!c || !c.card || !c.card.id) continue;
     if (!PantheonSocialCodes.codeMatches(code.code, await X.fingerprint(c.card.id))) continue;   // the relay's answer must match the code
-    await socialCheckWindow(c.card, 'relay', status);
+    if (typeof requestsAskWindow === 'function') await requestsAskWindow(c.card, status);   // (step 2, piece 3) a request, requests.js
+    else await socialCheckWindow(c.card, 'relay', status);
     return true;
   }
   throw new Error('The relay\'s answer did not match that code.');

@@ -830,6 +830,10 @@
     if (sum.platedRound && w.magazineSize) sum.damage += sum.platedRound * 0.15 * Math.sqrt(5 * Math.max(1, Math.round(Number(w.magazineSize) * (1 + sum.magazine))));
     // An Acuity mod sets multishot back to the weapon's own, whatever else is fitted (wiki Primary Acuity).
     if (sum.multishotLocked) sum.multishot = 0;
+    // (2026-12-20, weapon-coded abilities B2) An attack the game keeps out of some bonuses: w.unaffected names the sums
+    // it does not take, whatever raised them (mods, arcanes, the buffs in extraSum). Glory's alternate fire takes no
+    // base damage, multishot or fire rate (wiki Glory; PantheonAbilities.EXALTED_UNAFFECTED).
+    for (const k of Array.isArray(w.unaffected) ? w.unaffected : []) if (k in sum) sum[k] = 0;
     // (s57) Condition Overload-style bonus: per status type on the target, applied by this attack's rule (adding beside
     // the damage mods, multiplying, or none; conditionOverloadRule). It was added to the damage mods for every attack.
     // It is the game's "Direct Damage": status damage over time is worked out without it (damageBonus below).

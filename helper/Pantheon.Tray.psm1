@@ -23,6 +23,9 @@ $script:TrayScript = {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
+        # (2026-12-20) First, before any window: an error in a handler (above all once this thread's pipeline is stopped)
+        # is noted in Box and never shows Windows Forms' "Unhandled exception" box (helper\PantheonFormThreadGuard.cs).
+        if ('Pantheon.FormThreadGuard' -as [type]) { [Pantheon.FormThreadGuard]::Install($Box) }
         [System.Windows.Forms.Application]::EnableVisualStyles()
         # The icon: the style chosen in Settings (app\icons\pantheon-<style>.ico, at the tray's size); a gold disc
         # with a P, drawn here, when the file cannot be read.
@@ -121,6 +124,7 @@ function Start-PantheonTray {
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
     [void]$shell.AddScript($script:TrayScript.ToString()).AddArgument($box)
+    if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
@@ -142,10 +146,13 @@ function Stop-PantheonTray {
     param($Tray)
     if (-not $Tray) { return }
     $Tray.Box.Stop = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    # (2026-12-20) Up to 15 s for its thread to leave its message loop and end (3 s was too short for a busy PC or Idle
+    # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Tray.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     try { if (-not $Tray.Handle.IsCompleted) { $Tray.Shell.Stop() } } catch { }
     try { $Tray.Shell.Dispose(); $Tray.Runspace.Dispose() } catch { }
+    if ($Tray.Box['ThreadErrors']) { Write-Host ("The tray icon: {0} error(s) on its thread were caught, the last: {1}" -f $Tray.Box['ThreadErrors'], $Tray.Box['ThreadError']) }
 }
 
 Export-ModuleMember -Function Start-PantheonTray, Stop-PantheonTray, Initialize-PantheonHelperWindow

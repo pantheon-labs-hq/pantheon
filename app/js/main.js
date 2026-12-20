@@ -1258,7 +1258,7 @@ const WIKI_FILES = ['damage-types.json', 'enemies.json', 'sources.json', 'weapon
   'gear.json', 'modular.json', 'corrections.json', 'abilities.json', 'weapon-extras.json', 'stances.json', 'incarnon-icons.json',
   'acquisition.json', 'mod-incompatible.json', 'arcanes.json', 'weapon-melee.json', 'finishers.json', 'weapon-rates.json',
   'nightwave-acts.json', 'condition-overload.json', 'conclave.json', 'changes.json', 'weapon-traits.json', 'railjack.json',
-  'unlocks.json', 'unlock-gates.json'];
+  'unlocks.json', 'unlock-gates.json', 'weapon-coded.json'];
 let wikiLoading = null;
 function loadWiki() {
   if (wiki) return Promise.resolve(wiki);
@@ -1347,7 +1347,11 @@ async function loadWikiNow() {
     let unlockGates = null;
     try { unlockGates = await get('unlock-gates.json'); } catch (e) { unlockGates = null; }
     if (unlocks && unlockGates && typeof PantheonUnlocks !== 'undefined') { try { unlocks = PantheonUnlocks.withKeys(unlocks, unlockGates); } catch (e) { /* the wiki's own keys only */ } }
-    wiki = { changes, weaponMelee, weaponTraits, railjack, unlocks, unlockGates, damage: damage.data, enemies: PantheonDrops.applyEnemyCorrections(enemies.data, corrections), weaponAttacks, weaponSlots, frameSlots, gear, modular, weaponExtras, stances, corrections, sources, abilities, incarnonIcons, acquisition };
+    // (2026-12-20, weapon-coded abilities A) Which abilities take weapon mods, stats or buffs, each with its source
+    // (weapon-coded.json, by hand from the wiki's pages); optional.
+    let weaponCoded = null;
+    try { weaponCoded = await get('weapon-coded.json'); } catch (e) { weaponCoded = null; }
+    wiki = { weaponCoded, changes, weaponMelee, weaponTraits, railjack, unlocks, unlockGates, damage: damage.data, enemies: PantheonDrops.applyEnemyCorrections(enemies.data, corrections), weaponAttacks, weaponSlots, frameSlots, gear, modular, weaponExtras, stances, corrections, sources, abilities, incarnonIcons, acquisition };
   } catch (e) { wiki = { damage: {}, enemies: {}, sources: { sources: [], warnings: [] }, failed: true }; }
   // Weapons the wiki files under another internal name get their rows (hephaestus.js).
   try { if (typeof forgeWikiAlias === 'function') forgeWikiAlias(); } catch (e) { /* those few weapons go without */ }

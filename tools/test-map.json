@@ -46,6 +46,7 @@
     { "files": ["helper/Pantheon.RelicScreen.psm1", "trainer/**", "tools/Read-HealthBar.ps1"], "tags": ["vision", "live", "convergence"] },
     { "files": ["helper/Pantheon.SiteBrowser.psm1", "helper/PantheonCover.cs", "helper/webview2/**"], "tags": ["sitebrowser"] },
     { "files": ["helper/PantheonOffscreenForm.cs"], "tags": ["sitebrowser"] },
+    { "files": ["helper/PantheonFormThreadGuard.cs", "helper/Pantheon.UpdaterPanel.psm1", "helper/Pantheon.Tray.psm1", "helper/Pantheon.Overlay.psm1"], "tags": ["sitebrowser"] },
     { "files": ["helper/Pantheon.Window.psm1", "helper/PantheonWindow.cs"], "tags": ["sitebrowser", "install", "vision"] },
     { "files": ["helper/Pantheon.Videos.psm1"], "tags": ["videos"] },
     { "files": ["helper/Pantheon.Watch.psm1"], "tags": ["watch", "retry", "install"] },
@@ -94,6 +95,7 @@
     { "files": ["helper/Pantheon.Kairos.psm1"], "tags": ["shops"] },
     { "files": ["helper/Open-PantheonLink.ps1"], "tags": ["social"] },
     { "files": ["helper/Pantheon.Relay.psm1", "app/js/relay.js", "app/js/engine/social-relay.js"], "tags": ["relay"] },
+    { "files": ["app/js/requests.js", "app/js/engine/social-requests.js", "app/js/presence.js", "app/js/engine/social-presence.js", "app/js/help.js", "app/js/engine/social-relics.js", "app/js/squads.js", "app/js/engine/social-squads.js", "app/js/help-goals.js", "app/js/engine/social-goals.js", "app/js/help-trades.js", "app/js/engine/social-trades.js", "app/js/played.js", "app/js/engine/social-played.js", "app/js/live-share.js", "app/js/relay-account.js", "app/js/groups.js", "app/js/engine/social-report.js", "app/js/engine/social-docs.js"], "tags": ["relay", "social"] },
     { "files": ["helper/PantheonWindow.cs"], "tags": ["watch"] },
     { "files": ["app/js/engine/weapon.js"], "tags": ["vision"] },
     { "files": ["app/js/vendor/**", "tools/Pantheon.Release.psm1"], "tags": ["sitebrowser", "social"] }

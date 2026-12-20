@@ -123,6 +123,9 @@ $script:WindowScript = {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
+        # (2026-12-20) First, before any window: an error in a handler (above all once this thread's pipeline is stopped)
+        # is noted in Box and never shows Windows Forms' "Unhandled exception" box (helper\PantheonFormThreadGuard.cs).
+        if ('Pantheon.FormThreadGuard' -as [type]) { [Pantheon.FormThreadGuard]::Install($Box) }
         [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
         # The site browser's hand-off checks (Get-PantheonWindowHandOff: the same rules its window uses, and the tests check).
         Import-Module (Join-Path ([string]$Box.ModuleFolder) 'Pantheon.SiteBrowser.psm1')
@@ -695,6 +698,7 @@ function Start-PantheonWindow {
     [void](Initialize-PantheonWindowCoverType)   # (Iris check: CPU) Iris's pages are paused while Pantheon is covered
     if ($box.Offscreen) { [void](Initialize-PantheonOffscreenFormType) }   # (2026-12-20) the test suite's off-screen switch only
     [void]$shell.AddScript((Join-PantheonSiteViewCore -Script $script:WindowScript.ToString())).AddArgument($box)
+    if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
@@ -712,10 +716,13 @@ function Stop-PantheonWindow {
     param($Window)
     if (-not $Window) { return }
     $Window.Box.Stop = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    # (2026-12-20) Up to 15 s for its thread to leave its message loop and end (3 s was too short for a busy PC or Idle
+    # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Window.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     try { if (-not $Window.Handle.IsCompleted) { $Window.Shell.Stop() } } catch { }
     try { $Window.Shell.Dispose(); $Window.Runspace.Dispose() } catch { }
+    if ($Window.Box['ThreadErrors']) { Write-Host ("Pantheon's window: {0} error(s) on its thread were caught, the last: {1}" -f $Window.Box['ThreadErrors'], $Window.Box['ThreadError']) }
 }
 
 Export-ModuleMember -Function Test-PantheonWindowSeen, Get-PantheonWindowFiles, Get-PantheonWebViewRuntime, Get-PantheonWindowPlan, Get-PantheonCloseAction, ConvertTo-PantheonWindowPlace,

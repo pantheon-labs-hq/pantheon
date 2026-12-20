@@ -170,6 +170,7 @@ html[data-game-look="theme"] .gsr-diamond { background: var(--panel-solid); colo
 html[data-game-look="theme"] .gsr-diamond.on { border-color: var(--accent); background: var(--panel-solid); }
 html[data-game-look="theme"] .gsr-diamond.current::after { color: var(--accent); }
 html[data-game-look="theme"] .gsr-traces { color: var(--text); }
+html[data-game-look="theme"] .gsr-friends { color: var(--accent-hot); }
 html[data-game-look="theme"] .gsr-refine { color: var(--accent-hot); border: 1px solid var(--accent); }
 html[data-game-look="theme"] .gsf-build-bar { background: var(--panel-solid); border: 1px solid var(--accent); }
 html[data-game-look="theme"] .gsf-build-bar i { background: var(--accent-hot); }

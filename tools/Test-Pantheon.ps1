@@ -9463,6 +9463,45 @@ public static class PortauTestGlyphs {
         (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 0 -EndedAt 0 -EveryMs 600000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and
         (Test-PantheonEeLogReadNow -NowMs 125000 -ReadAt 40000 -EndedAt 95000 -EveryMs 30000) -and -not (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 90000 -EndedAt 0 -EveryMs 30000) -and
         (Test-PantheonEeLogReadNow -NowMs 100000 -ReadAt 40000 -EndedAt 95000 -EveryMs 600000 -Due $true) }
+    # (after 0.1.89, the ledger's cost) The mission ledger after an AlecaFrame import is worked out in the readings'
+    # kept runspace (Start-PantheonLedgerJob), not in the import's own new runspace: a second import's working-out
+    # finds the session digests the first made, and the helper's stop closes that runspace.
+    Test-Check 'ledger after an import (after 0.1.89, J): the ledger is worked out in the readings'' kept runspace, below normal priority; a second import''s working-out finds the digests the first made, in the same runspace; the helper''s stop closes it' {
+        $ljKeep = [Environment]::GetEnvironmentVariable('PANTHEON_ALECA_FILE')
+        try {
+            $ljSet = [pscustomobject]@{ DataRoot = (Join-Path $scratch 'ledger-job'); ConfigRoot = (Join-Path $scratch 'ledger-job-config') }
+            New-Item -ItemType Directory -Path $ljSet.DataRoot, $ljSet.ConfigRoot -Force | Out-Null
+            $env:PANTHEON_ALECA_FILE = Join-Path $scratch 'ledger-job-aleca\lastData.dat'
+            New-Item -ItemType Directory -Path (Split-Path $env:PANTHEON_ALECA_FILE) -Force | Out-Null
+            $ljState = [pscustomobject]@{ Settings = $ljSet; AccountJob = $null; LedgerJob = $null; EeJob = $null; EeKindsJob = $null; EeRunspace = $null; EeHung = (New-Object System.Collections.ArrayList) }
+            # a made-up session of the made-up EE.log, kept for the only account
+            if (-not (Get-Command Update-PantheonEeLogRead -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $repoRoot 'helper\Pantheon.EeLog.psm1') }
+            $ljRead = Update-PantheonEeLogRead -Settings $ljSet
+            $ljRuns = @()
+            foreach ($ljI in 1, 2) {
+                Set-TestAlecaFile -Json (New-TestInventoryJson -Created ([string](1700000000000 + $ljI))) -Wrapped
+                [void](Start-PantheonAccountJob -State $ljState)
+                [void]$ljState.AccountJob.Handle.AsyncWaitHandle.WaitOne(120000)
+                $ljAsked = [bool]$ljState.AccountJob.Box['ledgerDue']
+                $ljStarted = Start-PantheonLedgerJob -State $ljState
+                if ($ljStarted) { [void]$ljState.LedgerJob.Handle.AsyncWaitHandle.WaitOne(180000) }
+                $ljBox = $(if ($ljStarted) { $ljState.LedgerJob.Box } else { @{} })
+                $ljRuns += [pscustomobject]@{ imported = [bool]$ljState.AccountJob.Box.result.ok; asked = $ljAsked; started = $ljStarted; again = (Start-PantheonLedgerJob -State $ljState)
+                    state = [string]$ljBox['state']; problem = [string]$ljBox['ledgerProblem']; digests = [int]$ljBox['digestsAtStart']; missions = $ljBox['result']; rs = $ljState.EeRunspace }
+            }
+            $ljPrio = $null
+            $ljAsk = [powershell]::Create(); $ljAsk.Runspace = $ljState.EeRunspace
+            try { $ljPrio = [string]($ljAsk.AddScript('[string][Threading.Thread]::CurrentThread.Priority').Invoke()[0]) } finally { $ljAsk.Dispose() }
+            $ljRs = $ljState.EeRunspace
+            Stop-PantheonEeReaderAtStop -State $ljState
+            foreach ($r in $ljRuns) { Write-Host "      import $($r.imported), asked $($r.asked), started $($r.started), again $($r.again): $($r.state) $($r.problem); digests at start $($r.digests); missions $($r.missions)" }
+            Write-Host "      reading: $($ljRead.ok) $($ljRead.missions) missions; thread $ljPrio; after stop: $([bool]$ljState.EeRunspace) $($ljRs.RunspaceStateInfo.State)"
+            $ljRead.ok -and $ljRead.missions -gt 0 -and
+                @($ljRuns | Where-Object { $_.imported -and $_.asked -and $_.started -and -not $_.again -and $_.state -eq 'done' -and [int]$_.missions -gt 0 }).Count -eq 2 -and
+                $ljRuns[0].digests -eq 0 -and $ljRuns[1].digests -gt 0 -and [object]::ReferenceEquals($ljRuns[0].rs, $ljRuns[1].rs) -and
+                $ljPrio -eq 'BelowNormal' -and $null -eq $ljState.EeRunspace -and $ljRs.RunspaceStateInfo.State -ne 'Opened'
+        } finally { [Environment]::SetEnvironmentVariable('PANTHEON_ALECA_FILE', $ljKeep) }
+    }
     # (2026-12-18, wave C [67] [68] [71]) The readings of EE.log for the session records run in one kept runspace, the
     # module imported there once (and again only when a module file changes); a reading that does not end is stopped
     # after a time without waiting for it, and the next one starts in a new runspace. A picture the helper is done with
@@ -13271,11 +13310,103 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             $second.ok -and $second.published -eq 0 -and $second.feedsUnchanged -eq 1 -and $second.feedParts -eq 0 -and
             (& $kept 0xE5) -and (& $kept 0xE6) -and -not (& $kept 0xE7) -and -not (& $kept 0xE9) -and
             $leftOut.Count -eq 1 -and $leftOut[0] -eq (& $hexOf 16 0xF2) -and
-            $lines.Count -eq 7 -and $lines[0] -like 'POST /v1/session *' -and $lines[1] -like 'GET /v1/inbox *' -and
+            $lines.Count -eq 8 -and $lines[0] -like 'POST /v1/session *' -and $lines[1] -like 'GET /v1/inbox *' -and
             $lines[2] -eq ('POST /v1/publish inm= bearer=True envs=scope:' + (& $b64u 16 0xF1) + ':' + (& $b64u 16 0x51)) -and
-            $lines[3] -eq ('GET /v1/feed/' + $friendFp + ' inm= bearer=True') -and $lines[4] -eq ('GET /v1/blob/' + $h2 + ' inm= bearer=True') -and
-            $lines[5] -eq 'GET /v1/inbox inm="m2" bearer=True' -and $lines[6] -eq ('GET /v1/feed/' + $friendFp + ' inm="f1" bearer=True')
-    }    # (Piece 4, live updates) Made-up token and fingerprint only.
+            $lines[3] -eq 'POST /v1/feeds inm= bearer=True' -and   # (cost pass) this made-up relay is an older one: 404, then one GET a feed
+            $lines[4] -eq ('GET /v1/feed/' + $friendFp + ' inm= bearer=True') -and $lines[5] -eq ('GET /v1/blob/' + $h2 + ' inm= bearer=True') -and
+            $lines[6] -eq 'GET /v1/inbox inm="m2" bearer=True' -and $lines[7] -eq ('GET /v1/feed/' + $friendFp + ' inm="f1" bearer=True') -and   # not asked again within 6 hours
+            ([IO.File]::ReadAllText((Join-Path $socialDir 'relay-feeds.json'))).Contains('"batchOff"')
+    }
+    # (Cost pass, 2026-12-20) Made-up keys and parts only: a relay with POST /v1/feeds.
+    Test-Check 'relay (cost pass, feeds in one call): one POST /v1/feeds names every friend with the tag held; a changed feed''s first page comes in its answer (a body by its hash, the next page by GET with its cursor), a feed the relay leaves for later is read by GET, and the next check with nothing new is that one call' {
+        $b64u = { param([int]$n, [int]$fill) [Convert]::ToBase64String([byte[]](@($fill) * $n)).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+        $sha = { param([byte[]]$bytes) $s = [System.Security.Cryptography.SHA256]::Create(); try { (($s.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $s.Dispose() } }
+        $hexOf = { param([int]$n, [int]$fill) ((@($fill) * $n | ForEach-Object { ([byte]$_).ToString('x2') }) -join '') }
+        $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $part = { param([int]$id, [int]$from) $o = [ordered]@{ p = 'PNV1'; id = (& $b64u 16 $id); from = (& $b64u 32 $from); cls = 'scope'; to = (& $b64u 16 3); sk = (& $b64u 8 4); ep = 1 }
+            $o.t = $nowMs - 60000; $o.iv = (& $b64u 12 7); $o.ct = (& $b64u 528 6); $o.sig = (& $b64u 64 5); ConvertTo-Json -Compress -InputObject $o }
+        $socialDir = Join-Path $env:PANTHEON_HOME 'social'; $outDir = Join-Path $socialDir 'out'
+        $outKeep = $outDir + '.keep-feeds2'; if (Test-Path -LiteralPath $outDir) { Move-Item -LiteralPath $outDir -Destination $outKeep -Force }
+        New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+        Remove-Item -LiteralPath (Join-Path $socialDir 'relay-feeds.json') -Force -ErrorAction SilentlyContinue   # no tags, and no "older relay" memory
+        $friendFp = & $sha ([byte[]](@(0x55) * 32)); $friend2 = & $sha ([byte[]](@(0x58) * 32))
+        $folder = Join-Path (Join-Path $socialDir 'store') $friendFp.Substring(0, 16)
+        foreach ($f in 0xB5, 0xB6, 0xB8) { Remove-Item -LiteralPath (Join-Path $folder ((& $hexOf 16 $f) + '.pnv')) -Force -ErrorAction SilentlyContinue }
+        $g1 = & $part 0xB5 0x55; $g2 = & $part 0xB6 0x55; $g3 = & $part 0xB8 0x55
+        $h2 = & $sha ([Text.Encoding]::UTF8.GetBytes($g2))
+        $cursor = '6.' + (& $b64u 16 0xB6)
+        $item = { param([int]$id, [int]$rt, [string]$what) '{"id":"' + (& $b64u 16 $id) + '","rt":' + $rt + ',"scope":"AwMDAwMDAwMDAwMDAwMDAw","ep":1,"slot":null,"size":700,' + $what + '}' }
+        $filled = '{"etag":"\"f1\"","items":[' + (& $item 0xB5 5 ('"env":' + $g1)) + ',' + (& $item 0xB6 6 ('"blob":"' + $h2 + '"')) + '],"next":"' + $cursor + '"}'
+        $answers = @{
+            'filled' = $filled; 'friend' = $friendFp; 'friend2' = $friend2
+            ('/v1/feed/' + $friendFp + '?after=' + $cursor) = '{"owner":"' + $friendFp + '","items":[' + (& $item 0xB8 7 ('"env":' + $g3)) + '],"next":null}'
+            ('/v1/feed/' + $friend2) = '{"owner":"' + $friend2 + '","items":[],"next":null}'
+            ('/v1/blob/' + $h2) = $g2
+        }
+        $fakeToken = 'tok' + ('G' * 40)
+        $fake = [powershell]::Create()
+        [void]$fake.AddScript({
+            param($port, $token, $answers)
+            $seen = New-Object System.Collections.ArrayList
+            $l = New-Object System.Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:$port/"); $l.Start()
+            try {
+                for ($i = 0; $i -lt 40; $i++) {
+                    $c = $l.GetContext(); $p = $c.Request.Url.AbsolutePath; $pq = $c.Request.Url.PathAndQuery; $code = 200; $etag = ''
+                    $in = ''; if ($c.Request.HasEntityBody) { $in = (New-Object System.IO.StreamReader($c.Request.InputStream)).ReadToEnd() }
+                    $inm = [string]$c.Request.Headers['If-None-Match']; $bearerOk = $c.Request.Headers['Authorization'] -eq ('Bearer ' + $token)
+                    $line = $c.Request.HttpMethod + ' ' + $pq + ' inm=' + $inm + ' bearer=' + $bearerOk
+                    $body = '{}'
+                    if ($p -eq '/v1/session') { $body = '{"token":"' + $token + '","exp":4102444800000,"fp":"00"}' }
+                    elseif ($p -eq '/stop') { $body = ($seen -join "`n") }
+                    elseif (-not $bearerOk) { $code = 401; $body = '{"error":"auth_session"}' }
+                    elseif ($p -eq '/v1/inbox') { if ($inm -eq '"m2"') { $code = 304; $body = '' } else { $body = '{"items":[],"next":null}' }; $etag = '"m2"' }
+                    elseif ($p -eq '/v1/feeds') {
+                        $have = ($in | ConvertFrom-Json).have
+                        $line += ' have=' + ((@($have.PSObject.Properties) | ForEach-Object { $_.Name.Substring(0, 4) + ':' + $_.Value } | Sort-Object) -join ',')
+                        $f1 = $(if ($have.($answers['friend']) -eq '"f1"') { '{"etag":"\"f1\"","unchanged":true}' } else { $answers['filled'] })
+                        $f2 = $(if ($have.($answers['friend2']) -eq '"f9"') { '{"etag":"\"f9\"","unchanged":true}' } else { '{"more":true}' })
+                        $body = '{"feeds":{"' + $answers['friend'] + '":' + $f1 + ',"' + $answers['friend2'] + '":' + $f2 + '}}'
+                    }
+                    elseif ($answers.ContainsKey($pq)) { $body = $answers[$pq]; if ($pq -eq ('/v1/feed/' + $answers['friend2'])) { $etag = '"f9"' } }
+                    else { $code = 404; $body = '{"error":"not_found"}' }
+                    [void]$seen.Add($line)
+                    $c.Response.StatusCode = $code; if ($etag) { $c.Response.Headers.Add('ETag', $etag) }
+                    if ($body) { $bytes = [System.Text.Encoding]::UTF8.GetBytes($body); $c.Response.ContentType = 'application/json'; $c.Response.ContentLength64 = $bytes.Length; $c.Response.OutputStream.Write($bytes, 0, $bytes.Length) }
+                    $c.Response.Close()
+                    if ($p -eq '/stop') { break }
+                }
+            } finally { $l.Stop() }
+        }).AddArgument($relayPort).AddArgument($fakeToken).AddArgument($answers)
+        $handle = $fake.BeginInvoke()
+        for ($i = 0; $i -lt 100 -and -not (Test-TestPortBusy -Port $relayPort); $i++) { Start-Sleep -Milliseconds 50 }
+        $syncBody = '{"feeds":["' + $friendFp + '","' + $friend2 + '"]}'
+        $sync = { $o = (Invoke-TestRequest -Path '/api/social/relay/sync' -Method 'POST' -Headers $auth -Body $syncBody).Body | ConvertFrom-Json; for ($w = 0; $o.state -eq 'running' -and $w -lt 600; $w++) { Start-Sleep -Milliseconds 100; $o = (Invoke-TestRequest -Path '/api/social/relay/sync' -Headers $auth).Body | ConvertFrom-Json }; $o }
+        try {
+            Invoke-TestRequest -Path '/api/social/relay/address' -Method 'POST' -Headers $auth -Body '{"url":""}' | Out-Null
+            [IO.File]::WriteAllText((Join-Path (Join-Path $env:PANTHEON_HOME 'social') 'me.json'), '{"relay":{"on":true}}', (New-Object System.Text.UTF8Encoding($false)))
+            $sess = (Invoke-TestRequest -Path '/api/social/relay' -Method 'POST' -Headers $auth -Body '{"method":"POST","path":"/v1/session","body":"{}","auth":"1.AAAA.BBBB.1766000000000.CCCC.DDDD"}').Body | ConvertFrom-Json
+            $first = & $sync
+            $second = & $sync
+        } finally {
+            $log = ''
+            try { $stopReq = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:$relayPort/stop"); $stopReq.Proxy = $null; $stopReq.Timeout = 5000; $stopAns = $stopReq.GetResponse(); try { $log = (New-Object System.IO.StreamReader($stopAns.GetResponseStream())).ReadToEnd() } finally { $stopAns.Close() } } catch { }
+            [void]$fake.EndInvoke($handle); $fake.Dispose()
+            Remove-Item -LiteralPath $outDir -Recurse -Force; if (Test-Path -LiteralPath $outKeep) { Move-Item -LiteralPath $outKeep -Destination $outDir }
+        }
+        $lines = @($log -split "`n")
+        $kept = { param([int]$fill) Test-Path -LiteralPath (Join-Path $folder ((& $hexOf 16 $fill) + '.pnv')) }
+        $both = { param([string]$a, [string]$b) ((@(($friendFp.Substring(0, 4) + ':' + $a), ($friend2.Substring(0, 4) + ':' + $b)) | Sort-Object) -join ',') }
+        $sess.ok -and $first.ok -and $first.feedParts -eq 3 -and $second.ok -and $second.feedsUnchanged -eq 2 -and $second.feedParts -eq 0 -and
+            (& $kept 0xB5) -and (& $kept 0xB6) -and (& $kept 0xB8) -and
+            $lines.Count -eq 8 -and $lines[0] -like 'POST /v1/session *' -and $lines[1] -like 'GET /v1/inbox *' -and
+            $lines[2] -eq ('POST /v1/feeds inm= bearer=True have=' + (& $both '' '')) -and
+            $lines[3] -eq ('GET /v1/blob/' + $h2 + ' inm= bearer=True') -and
+            $lines[4] -eq ('GET /v1/feed/' + $friendFp + '?after=' + $cursor + ' inm= bearer=True') -and
+            $lines[5] -eq ('GET /v1/feed/' + $friend2 + ' inm= bearer=True') -and
+            $lines[6] -eq 'GET /v1/inbox inm="m2" bearer=True' -and
+            $lines[7] -eq ('POST /v1/feeds inm= bearer=True have=' + (& $both '"f1"' '"f9"'))
+    }
+    # (Piece 4, live updates) Made-up token and fingerprint only.
     Test-Check 'relay (step 2, live): with the relay switched on and a session held, the helper opens one live link with the session (never before), sends ping, counts the relay''s hello, mail and a feed note (a note naming no fingerprint is dropped), and when the relay closes it as signed out the link stops, the session is dropped, no new link is opened without one, and the link is one line in the helper''s log' {
         $socialDir = Join-Path $env:PANTHEON_HOME 'social'; New-Item -ItemType Directory -Force -Path $socialDir | Out-Null
         $meFile = Join-Path $socialDir 'me.json'; Remove-Item -LiteralPath $meFile, ($meFile + '.prev') -Force -ErrorAction SilentlyContinue
@@ -16407,6 +16538,133 @@ namespace PantheonTest {
             -not $win.Box.IrisBackIn -and $left -eq 0
         if (-not $ok) { throw ("own window: quiet {0}; in front {1}; ready {2}; set {3}; after {4}; left {5}; why '{6}'" -f $quiet, $inFront, ($ready | ConvertTo-Json -Compress), ($set | ConvertTo-Json -Compress), ($after | ConvertTo-Json -Compress), $left, $why) }
         $ok
+    }
+    # (2026-12-20) A window thread whose pipeline is stopped while its window is open (the helper quitting, or giving
+    # up on a slow thread) shows no Windows Forms "Unhandled exception" box any more: it is caught (helper\
+    # PantheonFormThreadGuard.cs), noted, the thread ends, and the Stop function says so in the log. Run for real, in a
+    # child process on a desktop of its own that is never shown (so even a box, if one came back, is never seen): the
+    # update window and Pantheon's own window (off screen too). Before the fix both showed the box and never stopped.
+    Test-Check 'Window threads: a pipeline stopped with the window open shows no "Unhandled exception" box (update window and Pantheon''s window, on a desktop never shown); the error is noted, the thread ends and its Stop says so; every window thread puts the guard in first' {
+        if (-not ('PantheonTest.Desk' -as [type])) {
+            Add-Type -TypeDefinition @'
+// The suite's hidden desktop: a child process on a desktop of its own (never switched to, so never seen), its
+// visible windows listed from outside, stopped by PID.
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace PantheonTest {
+public static class Desk {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags; public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr dev, IntPtr mode, int flags, uint access, IntPtr sa);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    public static IntPtr Make(string name) { return CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000u, IntPtr.Zero); }
+    public static void Close(IntPtr d) { CloseDesktop(d); }
+    // CREATE_NO_WINDOW: no console either.
+    public static int Run(string desk, string cmd) {
+        STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.lpDesktop = desk;
+        PROCESS_INFORMATION pi;
+        if (!CreateProcess(null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x08000000u, IntPtr.Zero, null, ref si, out pi)) return -Marshal.GetLastWin32Error();
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return pi.dwProcessId;
+    }
+    public static string[] Titles(IntPtr desk, int pid) {
+        List<string> o = new List<string>();
+        EnumDesktopWindows(desk, delegate(IntPtr h, IntPtr l) {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p == pid && IsWindowVisible(h)) { StringBuilder t = new StringBuilder(256); GetWindowText(h, t, 256); o.Add(t.ToString()); }
+            return true; }, IntPtr.Zero);
+        return o.ToArray();
+    }
+} }
+'@
+        }
+        $gDir = Join-Path $scratch ('formguard-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path $gDir -Force | Out-Null
+        $gLog = Join-Path $gDir 'child.log'; $gData = Join-Path $gDir 'window-data'; $gChild = Join-Path $gDir 'child.ps1'
+        # The child: each window opened, its pipeline stopped with the window in its message loop, then its Stop function.
+        $childText = @'
+# Test child (Test-Pantheon.ps1, window threads check): runs on a desktop never shown; one result line per window.
+param([string]$Repo, [string]$Log, [string]$Data)
+$ErrorActionPreference = 'Stop'
+$env:PANTHEON_TEST = '1'; $env:PANTHEON_TEST_OFFSCREEN = '1'; $env:PANTHEON_WINDOW_DRY_LINKS = '1'
+Import-Module (Join-Path $Repo 'helper\Pantheon.UpdaterPanel.psm1')
+Import-Module (Join-Path $Repo 'helper\Pantheon.Window.psm1')
+$one = {
+    param([string]$Name, $W)
+    Start-Sleep -Seconds 1
+    $open = $(if ($Name -eq 'panel') { [bool]$W.Box.Visible } else { [bool]$W.Box.Ready -and -not $W.Box.Ended })
+    $done = $W.Shell.BeginStop($null, $null).AsyncWaitHandle.WaitOne(15000)
+    $said = ''
+    if ($done) { $said = $(if ($Name -eq 'panel') { Stop-PantheonUpdaterPanel -Panel $W 6>&1 } else { Stop-PantheonWindow -Window $W 6>&1 }) | Out-String }
+    [pscustomobject]@{ name = $Name; open = $open; stopped = $done; ended = [bool]$W.Box.Ended; errors = [int]$W.Box.ThreadErrors; error = [string]$W.Box.ThreadError; said = ($said -replace '\s+', ' ').Trim() } |
+        ConvertTo-Json -Compress | Add-Content -LiteralPath $Log -Encoding ASCII
+}
+try {
+    $p = Start-PantheonUpdaterPanel
+    $p.Box.Step = 'fetching'; $p.Box.Line = 'test'; $p.Box.Show = $true
+    & $one 'panel' $p
+    $w = Start-PantheonWindow -Url 'about:blank' -Origin 'http://127.0.0.1:9' -DataFolder $Data -Name 'Pantheon test window'
+    & $one 'window' $w
+} catch { ('{"problem":' + (ConvertTo-Json ([string]$_.Exception.Message)) + '}') | Add-Content -LiteralPath $Log -Encoding ASCII }
+'done' | Add-Content -LiteralPath $Log -Encoding ASCII
+Start-Sleep -Seconds 120
+'@
+        [IO.File]::WriteAllText($gChild, $childText, (New-Object System.Text.UTF8Encoding $false))
+        $deskName = 'pantheon-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $desk = [PantheonTest.Desk]::Make($deskName)
+        $childPid = 0; $titles = @(); $lines = @()
+        try {
+            if ($desk -eq [IntPtr]::Zero) { throw 'the hidden desktop could not be made' }
+            $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $childPid = [PantheonTest.Desk]::Run($deskName, ('"{0}" -NoProfile -ExecutionPolicy Bypass -File "{1}" -Repo "{2}" -Log "{3}" -Data "{4}"' -f $psExe, $gChild, $repoRoot, $gLog, $gData))
+            if ($childPid -le 0) { throw "the child could not start ($childPid)" }
+            try { (Get-Process -Id $childPid).PriorityClass = 'Idle' } catch { }
+            $until = [DateTime]::UtcNow.AddSeconds(120)
+            while ([DateTime]::UtcNow -lt $until -and -not ((Test-Path -LiteralPath $gLog) -and (Get-Content -LiteralPath $gLog) -contains 'done')) { Start-Sleep -Milliseconds 250 }
+            Start-Sleep -Milliseconds 500
+            $titles = @([PantheonTest.Desk]::Titles($desk, $childPid))
+            if (Test-Path -LiteralPath $gLog) { $lines = @(Get-Content -LiteralPath $gLog) }
+        } finally {
+            if ($childPid -gt 0) { try { Stop-Process -Id $childPid -Force -ErrorAction Stop } catch { } }
+            $until = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                $leftWv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($gDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+                foreach ($x in $leftWv) { try { Stop-Process -Id $x.ProcessId -Force -ErrorAction Stop } catch { } }
+                if (-not $leftWv.Count) { break }; Start-Sleep -Milliseconds 500
+            } while ([DateTime]::UtcNow -lt $until)
+            if ($desk -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 300; [PantheonTest.Desk]::Close($desk) }
+        }
+        $res = @{}
+        foreach ($l in $lines) { if ($l -like '{*') { $o = $l | ConvertFrom-Json; if ($o.PSObject.Properties['name']) { $res[[string]$o.name] = $o } else { $res['problem'] = $o } } }
+        $okOne = {
+            param($o, [string]$Label)
+            [bool]($o -and $o.open -and $o.stopped -and $o.ended -and [int]$o.errors -ge 1 -and [string]$o.error -match '^PipelineStoppedException' -and
+                [string]$o.said -match ('^' + [regex]::Escape($Label) + ': \d+ error\(s\) on its thread were caught, the last: PipelineStoppedException'))
+        }
+        $guardText = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\PantheonFormThreadGuard.cs'))
+        $mods = @('Window', 'SiteBrowser', 'UpdaterPanel', 'Tray', 'Overlay')
+        $modsOk = @($mods | Where-Object {
+            $t = [IO.File]::ReadAllText((Join-Path $repoRoot ('helper\Pantheon.' + $_ + '.psm1')))
+            $t -match "if \('Pantheon\.FormThreadGuard' -as \[type\]\) \{ \[Pantheon\.FormThreadGuard\]::Install\(\`$Box\) \}" -and $t -match "Add-Type -Path \(Join-Path \`$PSScriptRoot 'PantheonFormThreadGuard\.cs'\)" -and $t -match 'AddSeconds\(15\)'
+        })
+        $bad = @(@(
+            @(0, [bool]($childPid -gt 0)), @(1, [bool]($lines -contains 'done')), @(2, [bool](-not $res.ContainsKey('problem'))),
+            @(3, (& $okOne $res['panel'] 'The update window')), @(4, (& $okOne $res['window'] "Pantheon's window")),
+            @(5, [bool](@($titles | Where-Object { $_ -match '\.NET Framework|Unhandled exception' }).Count -eq 0)),
+            @(6, [bool]($modsOk.Count -eq $mods.Count)),
+            @(7, [bool]($guardText -match 'SetUnhandledExceptionMode\(UnhandledExceptionMode\.CatchException, true\)' -and $guardText -match 'Application\.ExitThread\(\)' -and -not ($guardText -match 'MessageBox|\.Show\(')))
+        ) | Where-Object { -not $_[1] } | ForEach-Object { $_[0] })
+        if ($bad.Count) { throw ('conditions not met: ' + ($bad -join ', ') + '; child: ' + ($lines -join ' / ') + '; its windows: ' + ($titles -join ' / ') + '; modules with the guard: ' + ($modsOk -join ', ')) }
+        $true
     }
     Test-Check 'Iris inside: both views run one set of handlers (the same lock, sign-in, hand-off, download and permission code); Iris''s view never takes focus, keeps web messages and host objects off, and the main window''s page still cannot send anything by itself' {
         $sb = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.SiteBrowser.psm1'))

@@ -290,6 +290,72 @@ function frameForgeAbilityBuffs(idx, f) {
   const keyOf = b => b.id || b.ability + '|' + b.kind;
   return frameForgeBuffCache.list.concat(focus).map(b => Object.assign({}, b, { on: !!on[keyOf(b)] }, b.points && points[keyOf(b)] ? { point: points[keyOf(b)] } : {}));
 }
+// (2026-12-20, weapon-coded abilities C) What the wiki says reaches an exalted weapon: its rows in weapon-coded.json
+// (wiki.weaponCoded), by the weapon's name (a Prime or Umbra one as the plain one) or the ability that gives it, with
+// the abilities that borrow it (Slash Dash and Exalted Blade). -> [{ kind, takes (words), notes, source, read, tag }].
+const WEAPON_CODED_KIND = { exalted: 'An exalted weapon with its own mods', pseudoExalted: 'An ability with its own melee mods', borrowsEquipped: 'An ability that uses this weapon',
+  weaponDamageAbility: 'Ability damage that takes weapon bonuses', notWeaponDamage: 'Takes no weapon bonuses', buffsWeapons: 'Buffs your weapons' };
+function frameWeaponCodedReach(weaponName, abilityName) {
+  const data = wiki && wiki.weaponCoded;
+  if (!data || !Array.isArray(data.rows)) return [];
+  const plain = String(weaponName || '').replace(/\b(Prime|Umbra) /g, '').replace(/ Prime$/, '');
+  const cls = data.classes || {};
+  return data.rows.filter(r => r && ((plain && r.weapon === plain) || (abilityName && r.ability === abilityName && r.kind !== 'weaponDamageAbility')))
+    .map(r => ({ ability: r.ability, kind: WEAPON_CODED_KIND[r.kind] || r.kind, takes: (r.takes || []).map(c => cls[c] || c), notes: r.notes, source: r.source, read: r.read, tag: r.tag }));
+}
+function frameWeaponCodedBox(weaponName, abilityName, frameName) {
+  const rows = frameWeaponCodedReach(weaponName, abilityName);
+  if (!rows.length) return null;
+  return el('div', { class: 'extra-reach', role: 'group', 'aria-label': 'What reaches ' + weaponName },
+    el('div', { class: 'bg-more-title' }, 'Buffs that reach this'),
+    el('ul', { class: 'dim lo-buff-notes' }, ...rows.map(r => el('li', {}, r.ability + ' \u00b7 ' + r.kind + (r.takes.length ? ': ' + r.takes.join('; ') : '') + '. ' + r.notes + ' ',
+      el('a', { href: r.source, target: '_blank', rel: 'noopener noreferrer' }, 'The wiki, read ' + r.read + (r.tag === 'V' ? '' : ' (' + r.tag + ')'))))),
+    el('p', { class: 'dim bench-note' }, 'Counted here: its own mods and arcane, and ' + (frameName || 'the Warframe') + '\'s own arcanes, aura, shards, Focus school and the ability buffs ticked below. Another Warframe\'s buffs (an ally\'s Roar or Eclipse) are not counted.'));
+}
+// (2026-12-20, weapon-coded abilities B3) Slash Dash with the Exalted Blade on the bench: its average hit with these
+// mods (PantheonWeapon.computeWeapon on the weapon's build wb), times Slash Dash's combo multiplier at its rule's
+// default combo (PantheonAbilityMeasures.borrowedHit, measure's borrowed). stats: the Warframe's ability stats.
+function frameSlashDashLine(wb, stats) {
+  const ab = wiki && wiki.abilities && wiki.abilities.abilities ? wiki.abilities.abilities['Slash Dash'] : null;
+  if (!ab || typeof PantheonAbilityMeasures === 'undefined' || !PantheonAbilityMeasures.borrowedHit) return null;
+  let line = null;
+  try {
+    const hit = PantheonAbilityMeasures.borrowedHit(PantheonWeapon.computeWeapon(wb), 'Exalted Blade');
+    const m = hit && PantheonAbilityMeasures.measure(Object.assign({ name: 'Slash Dash' }, ab), stats || {}, { share: 1, borrowed: { 'Slash Dash': hit } });
+    const p = m && m.parts.find(q => q.spoke === 'Ability damage' && q.part === 'Direct and area damage');
+    if (p) line = 'Slash Dash strikes with this Exalted Blade: its average hit ' + Math.round(hit.avgHit).toLocaleString(PantheonFormat.locale()) + ' (with these mods and its critical hits) x its combo multiplier (2.75 at 12x combo): about ' + Math.round(p.perCast).toLocaleString(PantheonFormat.locale()) + ' a strike. ';
+  } catch (e) { line = null; }
+  return line ? el('p', { class: 'dim bench-note', 'data-slash-dash': '' }, line, el('a', { href: 'https://wiki.warframe.com/w/Slash_Dash', target: '_blank', rel: 'noopener noreferrer' }, 'The wiki, read 2026-12-20')) : null;
+}
+// (2026-12-20, weapon-coded abilities B5) This kit's ability damage with the ability buffs that reach it (Roar on all
+// ability damage, Vex Armor on Chroma's own, Eclipse on the abilities that take weapon damage bonuses, ...:
+// PantheonLoadout.ABILITY_DAMAGE_REACH): the same ticks as on the exalted weapons (frameForge.buffsOn). kit: the four
+// abilities as on the bench ([{ ability, helminth }]); stats: the build's ability stats. null when no buff of the
+// kit reaches ability damage.
+function frameAbilityDamageBox(idx, f, kit, stats, redraw) {
+  if (typeof PantheonLoadout === 'undefined' || !PantheonLoadout.abilityDamageBuffs || typeof PantheonAbilityMeasures === 'undefined' || !PantheonAbilityMeasures.withDamageBuffs) return null;
+  const buffs = frameForgeAbilityBuffs(idx, f).filter(b => PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability]);
+  if (!buffs.length) return null;
+  const hitOf = m => (m && m.parts || []).find(p => p.spoke === 'Ability damage' && p.part === 'Direct and area damage');
+  const n0 = v => Math.round(v).toLocaleString(PantheonFormat.locale());
+  const lines = [];
+  for (const k of kit || []) {
+    const ab = k && k.ability;
+    if (!ab || ab.missing) continue;
+    let m = null, r = null;
+    try { m = PantheonAbilityMeasures.measure(ab, stats, { helminth: !!k.helminth, share: 1 }); r = PantheonAbilityMeasures.withDamageBuffs(m, ab, buffs, wiki.weaponCoded, !!k.helminth); } catch (e) { r = null; }
+    const d = r && r.damageBuffs, h0 = hitOf(m), h1 = hitOf(r);
+    if (!d) continue;
+    if (h0 && d.used.length) lines.push(ab.name + ': about ' + n0(h0.perCast) + ' \u2192 ' + n0(h1.perCast) + ' damage a cast (' + d.used.map(u => u.ability + ' x' + (Math.round(u.factor * 100) / 100) + (u.assumed ? ', assumed' : '')).join(', ') + ')');
+    for (const x of d.listed) lines.push(ab.name + ': ' + x.ability + ' reaches it (' + x.words + ')');
+  }
+  const ticks = buffs.map(b => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: b.on ? 'checked' : null, 'aria-label': 'Count ' + b.ability + ' on ability damage',
+    onchange: () => { const k = b.id || b.ability + '|' + b.kind; frameForge.buffsOn = Object.assign({}, frameForge.buffsOn || {}); frameForge.buffsOn[k] = !frameForge.buffsOn[k]; redraw(); } }),
+    ' ' + b.ability + ' (' + PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability].words + ')'));
+  return el('div', { class: 'dim bench-note', role: 'group', 'aria-label': 'Ability damage with ' + f.name + '\'s buffs', 'data-ability-damage-buffs': '' },
+    el('div', {}, 'Ability damage with ' + f.name + '\'s own buffs, counted only while ticked (the same ticks count them on its exalted weapons): ', ...ticks),
+    lines.length ? el('ul', { class: 'lo-buff-notes' }, ...lines.map(t => el('li', {}, t))) : null);
+}
 // (2026-12-19, walkthrough B5) The stance slot of an exalted melee weapon whose stance is built in (Valkyr's Talons):
 // the built-in stance at its rank, on the polarity Forma (or a saved build) gave the slot, else the stance's own. The
 // stance's own polarity used to win over the account's Forma. stance: PantheonCapacity.builtInStance's answer; held:
@@ -299,8 +365,15 @@ function frameBuiltInStanceSlot(stance, held) {
   const p = typeof held === 'string' && /^AP_[A-Z]+$/.test(held) && held !== 'AP_UNIVERSAL' ? held : '';
   return { mod: stance.mod, rank: stance.rank, polarity: p || stance.polarity || '' };
 }
-function frameForgeBuffTicks(idx, f, redraw) {
-  const buffs = frameForgeAbilityBuffs(idx, f);
+// (2026-12-20, weapon-coded abilities B4) The buffs that reach one exalted weapon: an augment for named exalted
+// weapons (Primal Rage: Iron Staff) only on those, handed on as any buff (PantheonLoadout.buffSum leaves out a buff
+// with an exalted list unless told the weapon).
+function frameForgeBuffsFor(idx, f, weaponName) {
+  const all = frameForgeAbilityBuffs(idx, f), L = typeof PantheonLoadout !== 'undefined' ? PantheonLoadout : null;
+  return all.filter(b => !L || !L.exaltedFits || L.exaltedFits(b, weaponName)).map(b => (Array.isArray(b.exalted) ? Object.assign({}, b, { exalted: null }) : b));
+}
+function frameForgeBuffTicks(idx, f, redraw, weaponName) {
+  const buffs = weaponName ? frameForgeBuffsFor(idx, f, weaponName) : frameForgeAbilityBuffs(idx, f);
   if (!buffs.length) return null;
   return el('div', { class: 'dim bench-note' }, 'Ability buffs, counted only while ticked: ', ...buffs.map(b => el('label', { class: 'lo-buff' }, el('input', { type: 'checkbox', checked: b.on ? 'checked' : null, 'aria-label': 'Count ' + b.ability,
     onchange: () => { const k = b.id || b.ability + '|' + b.kind; frameForge.buffsOn = Object.assign({}, frameForge.buffsOn || {}); frameForge.buffsOn[k] = !frameForge.buffsOn[k]; redraw(); } }),
@@ -765,7 +838,9 @@ function frameForgeDraw() {
             el('span', { class: 'bench-kit-mark', 'aria-hidden': 'true' }, String(i + 1)), pic), () => (ab.missing ? { title: String(ab.name).toUpperCase(), pages: [[el('p', {}, 'The wiki table has no numbers for this ability.')]] }
               : abilityInfo({ ability: ab, stats: a0, statsOn: on && on.turnedOn.length ? a1 : null, augments, helminth: k.helminth })));
         }));
-      statsBox.append(el('div', { class: 'bench-heading' }, opt.heading || 'WARFRAME'), table, rankRow, icons,
+      // (2026-12-20, B5) The kit's damage with its own buffs that reach ability damage, on the bench's main body.
+      const dmgBox = fr.name === f.name || opt.kit ? frameAbilityDamageBox(idx, f, kit, a0, () => frameForgeDraw()) : null;
+      statsBox.append(el('div', { class: 'bench-heading' }, opt.heading || 'WARFRAME'), table, rankRow, icons, ...(dmgBox ? [dmgBox] : []),
         el('p', { class: 'dim bench-note' }, (opt.own ? 'Rank ' + opt.own.rank + ' (from your arsenal).' : 'Rank 30.') + ' With this build\'s mods, arcanes, shards and invigorations.' + onNote + ' Point at a number, the rank bonuses or an ability for its card.'));
     } else statsBox.append(el('p', { class: 'dim bench-note' }, 'Pantheon couldn\'t work this Warframe out.'));
     return { box: statsBox, measured };
@@ -893,14 +968,20 @@ function frameForgeDraw() {
         frameArcanes: frameForge.arcanes.map(a => { const d = a && idx.arcaneById.get(a.id); return d && PantheonWeapon.frameArcaneFits(d, w) ? { mod: d, rank: a.rank, active: true } : null; }),
         aura: auraDef && PantheonWeapon.auraFits(auraDef, w) ? { mod: auraDef, rank: frameForge.aura.rank } : null,
         // (s52: with the Warframe's own ability buffs that are ticked under the numbers, as on a loadout's weapon.)
-        extraSum: forgeExtraSum(PantheonWeapon.shardSum(frameForge.shards.filter(Boolean), w, { maxEnergy: mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.frameStats && mainStats.measured.detail.frameStats.stats ? mainStats.measured.detail.frameStats.stats.energy : null }).sum, frameForgeAbilityBuffs(idx, f), w),
+        extraSum: forgeExtraSum(PantheonWeapon.shardSum(frameForge.shards.filter(Boolean), w, { maxEnergy: mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.frameStats && mainStats.measured.detail.frameStats.stats ? mainStats.measured.detail.frameStats.stats.energy : null }).sum, frameForgeBuffsFor(idx, f, w.name), w),
         conditions: { galvanizedStacks: 0, statusTypes: 0, arcaneStacks: 0, comboMultiplier: 1, setPieces: {}, aiming: false, weakPoint: false, triggered: false } };
       stats = weaponStatsBox(w, wb, st, redraw, [(mine ? 'Rank ' + mine.rank + ' (from your arsenal).' : 'Rank 30.') + (w.exalted && !w.exalted.plain ? ' Its damage is the ability\'s at its top rank (' + (Math.round(w.exalted.base * 10) / 10).toLocaleString(PantheonFormat.locale()) + ' a hit) times ' + f.name + '\'s Ability Strength in this build (' + Math.round(w.exalted.strength * 100) + '%), then these mods.'
         : ' The weapon\'s own numbers with these mods, as an upgrade screen lists them: ' + f.name + '\'s Ability Strength is not in them.') + ' "All on" also counts ' + f.name + '\'s arcanes and aura that buff it.'
         + (stance ? ' Its stance, ' + stance.name + ', is built in and adds ' + stance.capacity + ' capacity.' : '')]);
       // (2026-12-19, walkthrough B4) The ticks are a row of their own under the numbers and the slots: in the numbers'
       // column a long tick ran on under the taller melee grid's slots 5 to 8 (Stena-Zix, Venari's claws).
-      extraTicks = frameForgeBuffTicks(idx, f, redraw);
+      extraTicks = frameForgeBuffTicks(idx, f, redraw, w.name);
+      // (2026-12-20, weapon-coded abilities C) What the wiki says reaches it, with sources.
+      const reach = frameWeaponCodedBox(x.name, x.ability || x.from || '', f.name);
+      if (reach) extraTicks = extraTicks ? el('div', {}, reach, extraTicks) : reach;
+      // (2026-12-20, weapon-coded abilities B3) Slash Dash strikes with this Exalted Blade as built.
+      const dash = (x.ability || x.from) === 'Exalted Blade' ? frameSlashDashLine(wb, mainStats && mainStats.measured && mainStats.measured.detail && mainStats.measured.detail.abilityStats && mainStats.measured.detail.abilityStats.stats) : null;
+      if (dash) extraTicks = extraTicks ? el('div', {}, dash, extraTicks) : dash;
     }
     if (!Array.isArray(st.arcanes)) st.arcanes = [null, null];
     const mineIds = new Set([st.aura, st.exilus, st.arcane].concat(st.mods, body ? st.arcanes : []).filter(Boolean).map(s => s.id));

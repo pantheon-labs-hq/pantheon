@@ -162,6 +162,44 @@
     'id.retire': { fields: ['notice'], ok: d => OBJ(d.notice) },
     'part': { fields: ['set', 'i', 'n', 'b'], ok: d => B64(d.set, 16) && INT(d.i) && INT(d.n, 1) && d.i < d.n && d.n <= 64 && B64(d.b) }
   };
+  // (Social step 2, piece 3, engine/social-requests.js) Friend requests: a request with the sender's card and a short
+  // note, the accepter's answer with their card, and the sender taking a request back.
+  Object.assign(KINDS, {
+    'req': { fields: ['card', 'note', 'check'], ok: d => OBJ(d.card) && (d.note === undefined || STR(d.note, 140)) && (d.check === undefined || (OBJ(d.check) && B64(d.check.id, 16) && B64(d.check.commit, 32))) },
+    'req.ok': { fields: ['card'], ok: d => OBJ(d.card) },
+    'req.cancel': { fields: [], ok: () => true },
+    // (Piece 5) The whispered name check: a commitment to a 6-digit code, and the checker's answer.
+    'name.check': { fields: ['id', 'commit'], ok: d => B64(d.id, 16) && B64(d.commit, 32) },
+    'name.checked': { fields: ['id', 'ok'], ok: d => B64(d.id, 16) && typeof d.ok === 'boolean' },
+    // (Piece 7, engine/social-presence.js) What a friend is doing now, in the presence scope.
+    // (Social step 3, piece 9) Relic matching: the relics held ({ relic, ref, n }) and the Prime parts still needed.
+    'relics': { fields: ['owned', 'needs', 'updated'], ok: d => Array.isArray(d.owned) && d.owned.length <= 1500 && Array.isArray(d.needs) && d.needs.length <= 1500 && INT(d.updated) },
+    // (piece 10) Squad posts: the post (published again as friends join), and a friend's "I'm in" or "I'm out" (sealed).
+    'squad': { fields: ['id', 'what', 'relic', 'slots', 'at', 'note', 'joined', 'state', 'made'], ok: d => STR(d.id, 40) && d.id.length > 0 && STR(d.what, 60) && STR(d.relic, 60)
+      && INT(d.slots, 1) && d.slots <= 3 && INT(d.at, 1) && STR(d.note, 80) && Array.isArray(d.joined) && d.joined.length <= 3 && ['open', 'closed', 'cancelled'].includes(d.state) && INT(d.made) },
+    'squad.join': { fields: ['post', 'leave'], ok: d => STR(d.post, 40) && d.post.length > 0 && (d.leave === undefined || d.leave === true) },
+    // (piece 11) Goal help: what each open goal still misses, by name.
+    'goals': { fields: ['goals', 'updated'], ok: d => Array.isArray(d.goals) && d.goals.length <= 40 && INT(d.updated) },
+    // (piece 12) Trades: what a player wants and what they can trade away ({ item, n, rank? }); no prices.
+    'wishlist': { fields: ['items', 'updated'], ok: d => Array.isArray(d.items) && d.items.length <= 300 && INT(d.updated) },
+    'tradeables': { fields: ['items', 'updated'], ok: d => Array.isArray(d.items) && d.items.length <= 300 && INT(d.updated) },
+    'presence': { fields: ['state', 'since', 'where', 'type', 'sp'], ok: d => ['pantheon', 'playing', 'hub', 'mission', 'offline'].includes(d.state) && INT(d.since)
+      && (d.where === undefined || STR(d.where, 60)) && (d.type === undefined || STR(d.type, 60)) && (d.sp === undefined || d.sp === true) }
+  });
+  // (2026-12-20, pieces 13 and 14, engine/social-docs.js and groups.js) Group goals and squad plans: the owner's list of
+  // members, a member leaving, an edit of the shared document (a Yjs update), its whole state, and "send me what I lack"
+  // (a Yjs state vector). All sealed mail between friends; the bytes are base64url text. got: the members an edit was
+  // already sent to (so a member passing it on skips them).
+  const GROUP_ID = v => typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v), DOC_TEXT = v => typeof v === 'string' && v.length > 0 && v.length <= 131072 && /^[A-Za-z0-9_-]+$/.test(v);
+  const GOT = v => v === undefined || (Array.isArray(v) && v.length <= 12 && v.every(m => STR(m, 64)));
+  Object.assign(KINDS, {
+    'group': { fields: ['id', 'kind', 'name', 'owner', 'members', 'v', 'made'], ok: d => GROUP_ID(d.id) && ['goals', 'plan'].includes(d.kind) && STR(d.name, 40) && STR(d.owner, 64)
+      && Array.isArray(d.members) && d.members.length >= 1 && d.members.length <= 12 && d.members.every(m => STR(m, 64)) && INT(d.v, 1) && INT(d.made) },
+    'group.leave': { fields: ['group'], ok: d => GROUP_ID(d.group) },
+    'doc.update': { fields: ['group', 'u', 'got'], ok: d => GROUP_ID(d.group) && DOC_TEXT(d.u) && GOT(d.got) },
+    'doc.snapshot': { fields: ['group', 's', 'got'], ok: d => GROUP_ID(d.group) && DOC_TEXT(d.s) && GOT(d.got) },
+    'doc.again': { fields: ['group', 'sv'], ok: d => GROUP_ID(d.group) && DOC_TEXT(d.sv) }
+  });
   // Content bytes for a kind and its data.
   function contentBytes(kind, data, re) {
     const o = { k: kind, kv: 1, d: data || {} };

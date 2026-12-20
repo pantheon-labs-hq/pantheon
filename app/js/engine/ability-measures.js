@@ -105,7 +105,15 @@
     // 10 s it averages 10 + 2 x 7 x 5 = 80 a second.
     Spores: { perCast: rows => (rowVal(rows, /^initial damage/i) + rowVal(rows, /damage growth per enemy/i) * 7 * 5) * 10, note: 'seven infected enemies for 10 s (a judgement)' },
     // Slash Dash strikes with Exalted Blade's damage (wiki): 250 at rank 3, times Strength, chaining through about four.
-    'Slash Dash': { perCast: (rows, s) => 250 * ((s && s.strength) || 1), enemies: 4, note: 'Exalted Blade\'s 250 a strike, about four enemies chained (a judgement)' },
+    // (2026-12-20, weapon-coded abilities B3) With the modded Exalted Blade given (opts.borrowed['Slash Dash'], from
+    // borrowedHit): its average hit with its mods, crits and arcanes, times Slash Dash's combo multiplier (its rule's
+    // row: 2.75x at 12x combo); W Slash_Dash, read 2026-12-20: it takes Exalted Blade's stats, melee mods and arcanes.
+    // Without it, 250 x Strength as before.
+    'Slash Dash': { perCast: (rows, s, x) => {
+      const b = x && x.borrowed;
+      if (b && b.avgHit > 0) { const combo = (x.extra || []).find(r => /^Combo damage multiplier/i.test(r.label || '')); return b.avgHit * ((combo && Number(combo.value)) || 1); }
+      return 250 * ((s && s.strength) || 1);
+    }, enemies: 4, note: 'Exalted Blade\'s 250 a strike, about four enemies chained (a judgement)' },
     // Thread contact and star bounces deal 25 x the dice roll (wiki); three dice average 10.5.
     Kumihimo: { perCast: rows => rowVal(rows, /thread contact damage/i) * 10.5, enemies: 4, note: 'an average dice roll of 10.5 (a judgement)' },
     // Projectiles redirected or dodged.
@@ -218,11 +226,12 @@
     // (The larger of the two: Artemis Bow's row is one arrow's 240, its weapon the whole volley; Blade Storm's clones
     // are its finisher rows, hand.noExalted.)
     if (!hand.noExalted && o.exalted && o.exalted.total > 0) perCast = Math.max(perCast, o.exalted.total * (o.exalted.perSecond || 1) * (duration || B.exaltedSeconds));
-    if (hand.perCast != null) perCast = typeof hand.perCast === 'function' ? hand.perCast(rows, stats) : hand.perCast;
+    const borrowed = o.borrowed && o.borrowed[a.name] ? o.borrowed[a.name] : null;
+    if (hand.perCast != null) perCast = typeof hand.perCast === 'function' ? hand.perCast(rows, stats, { extra, borrowed }) : hand.perCast;
     if (perCast) {
       const holds = cats.some(c => /Percentage Based Damage|Enemy Level Based Damage|High Scalability|Exalted Weapon/.test(c));
       add('Ability damage', 'Direct and area damage', perCast * enemies * perMinute / 60 * share, 'damage a second to the crowd',
-        'About ' + Math.round(perCast).toLocaleString(PantheonFormat.locale()) + ' damage a cast' + (radius ? ', to enemies within ' + Math.round(radius) + ' m' : ''), { perCast, enemies, types: [...types] });
+        'About ' + Math.round(perCast).toLocaleString(PantheonFormat.locale()) + ' damage a cast' + (radius ? ', to enemies within ' + Math.round(radius) + ' m' : '') + (borrowed && borrowed.from ? ' (with ' + borrowed.from + ' as built)' : ''), { perCast, enemies, types: [...types] });
       if (holds) add('Ability damage', 'Holding up at high level', 1, 'yes', 'Keeps up on Steel Path');
     }
     // Enemy debuffs (counted for weapons too).
@@ -323,6 +332,34 @@
   // A whole kit. b: { table, frame, abilityStats, byKey (buildStats' bonuses for one ability slot), helminth: { ability, slot }, uptime (PantheonUptime.evaluate result,
   // optional), entries (the sustain sweep's, for heals and energy to allies), squad (count Support; default true) }.
   // Returns { abilities: [measure()], spokes: { name: { parts: { part: { value, unit, lines, from } }, best } } }.
+  // (2026-12-20, weapon-coded abilities B5) A measure with the ability buffs that reach its damage (Roar on all ability
+  // damage, Vex Armor on Chroma's own, ...: PantheonLoadout.abilityDamageBuffs, only those switched on): its "Direct
+  // and area damage" part and damage a cast multiplied, its line saying by what. buffs: PantheonLoadout.abilityBuffs'
+  // list with on; wcData: weapon-coded.json's content (wiki.weaponCoded). -> a new measure with damageBuffs { factor,
+  // used, listed }; the measure itself when nothing reaches it.
+  function withDamageBuffs(m, ability, buffs, wcData, helminth) {
+    const L = global.PantheonLoadout, Ab = global.PantheonAbilities;
+    if (!m || !L || !L.abilityDamageBuffs) return m;
+    const a = ability || {}, hit = (m.parts || []).find(p => p.spoke === 'Ability damage' && p.part === 'Direct and area damage');
+    const wc = Ab && Ab.weaponCoded ? Ab.weaponCoded(wcData, a.name) : null;
+    const r = L.abilityDamageBuffs(buffs, { name: a.name, frame: a.frame, helminth: !!helminth, area: !!(hit && hit.enemies > 1) }, wc);
+    if (!r.used.length && !r.listed.length) return m;
+    const out = Object.assign({}, m, { damageBuffs: r });
+    if (hit && r.factor !== 1) {
+      const f = r.factor, by = ' (x' + (Math.round(f * 100) / 100) + ' with ' + r.used.map(u => u.ability + (u.assumed ? ', assumed' : '')).join(' and ') + ')';
+      out.parts = m.parts.map(p => (p === hit ? Object.assign({}, p, { value: p.value * f, perCast: p.perCast * f, line: p.line + by }) : p));
+    }
+    return out;
+  }
+  // (B3) b.borrowed: { abilityName: borrowedHit(...) }, an ability that strikes with a weapon as built (Slash Dash).
+  // (2026-12-20, B5) b.damageBuffs (PantheonLoadout.abilityBuffs' list with on) and b.weaponCoded (wiki.weaponCoded):
+  // each ability's damage with the switched-on buffs that reach it (withDamageBuffs); without them, as before.
+  // (B3) What an ability that strikes with a weapon's stats borrows from that weapon as built: its average hit (a
+  // PantheonWeapon.computeWeapon result's damage a hit with crits: perShot x avgCrit). from: the weapon's name.
+  function borrowedHit(computed, from) {
+    if (!computed || !(Number(computed.perShot) > 0)) return null;
+    return { avgHit: Number(computed.perShot) * (Number(computed.avgCrit) || 1), perShot: Number(computed.perShot), critChance: Number(computed.critChance) || 0, critMultiplier: Number(computed.critMultiplier) || 1, from: from || '' };
+  }
   function forKit(b) {
     const o = b || {}, table = o.table || {}, A = table.abilities || {}, F = (table.frames || {})[o.frame] || {};
     const names = (F.abilities || []).slice();
@@ -346,7 +383,8 @@
           if (w && w.weapon) exalted = { total: (Number(w.weapon.totalDamage) || 0) * (Number(w.weapon.multishot) || 1), perSecond: Number(w.weapon.fireRate) || 1 };
         } catch (e) { exalted = null; }
       }
-      list.push(Object.assign(measure(Object.assign({ name: n }, a), stats, { exalted, helminth: !!(o.helminth && o.helminth.ability === n && a.frame !== o.frame), share, castsPerMinute: cpm, entries: o.entries, rates: o.rates }), { helminth: !!(o.helminth && o.helminth.ability === n) }));
+      const m0 = Object.assign(measure(Object.assign({ name: n }, a), stats, { exalted, helminth: !!(o.helminth && o.helminth.ability === n && a.frame !== o.frame), share, castsPerMinute: cpm, entries: o.entries, rates: o.rates, borrowed: o.borrowed }), { helminth: !!(o.helminth && o.helminth.ability === n) });
+      list.push(o.damageBuffs ? withDamageBuffs(m0, Object.assign({ name: n }, a), o.damageBuffs, o.weaponCoded, m0.helminth) : m0);
     }
     // Per spoke and part: the best ability with a smaller share of the rest (plan 20 section 7: one strong way is
     // enough; a second way still helps).
@@ -392,7 +430,7 @@
     return out;
   }
 
-  const api = { BASELINE, LOOT, HAND, CC_WEIGHTS, ccWeight, damageRows, measure, forKit, card };
+  const api = { BASELINE, LOOT, HAND, CC_WEIGHTS, ccWeight, damageRows, measure, withDamageBuffs, borrowedHit, forKit, card };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilityMeasures = api;
 })(typeof window !== 'undefined' ? window : globalThis);

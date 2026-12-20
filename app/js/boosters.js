@@ -21,7 +21,7 @@ const boosterState = {
 function boosterMark(row, size) {
   const fallback = () => el('span', { class: 'booster-mark booster-mark-' + size + ' booster-k-' + (row.blessing ? 'blessing' : row.kind || 'event'), 'aria-hidden': 'true' }, row.short || '2×');
   const market = row.picture ? PantheonPictures.pictureUrl(row.picture) : null;
-  const src = row.icon || market;
+  const src = row.icon ? pictureStamp(row.icon) : market;   // (0.1.89, static stamps) engine/boosters.js names it before pictures.js loads
   if (!src) return fallback();
   const img = el('img', { class: 'booster-pic booster-pic-' + size + (row.blessing ? ' booster-blessing' : ''), src, alt: '', decoding: 'async' });
   img.addEventListener('error', () => {
@@ -131,7 +131,7 @@ function boosterDraw() {
   // The icon's face, as the game's notices icon (watched in the game, s57): one notice at a time in the list's order
   // (Foundry items ready to claim first, then each running booster or blessing), each held about 4.4 seconds, then
   // faded out and the next faded in (about 0.35 seconds each), the frame still; with one notice it stays.
-  const layers = (claims.ready.length ? [el('img', { class: 'booster-pic booster-pic-s booster-claim-pic', src: '/img/core/foundry-ready.png', alt: '', decoding: 'async' })] : [])
+  const layers = (claims.ready.length ? [el('img', { class: 'booster-pic booster-pic-s booster-claim-pic', src: pictureStamp('/img/core/foundry-ready.png'), alt: '', decoding: 'async' })] : [])
     .concat(rows.map(r => boosterMark(r, 's')));
   const face = layers.length > 1
     ? [el('span', { class: 'booster-cycle', 'aria-hidden': 'true' }, ...layers.map((m, i) => el('span', { class: 'booster-layer' + (i === boosterState.cycleAt % layers.length ? ' on' : '') }, m)))]

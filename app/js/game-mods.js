@@ -236,7 +236,7 @@ function gmCard(x) {
 // of its walls and its bottom, as the game's grid shows it. The frame is drawn at 310 x 400 and zoomed to size.
 function gmRivenCard(x, spliced, compact) {
   const r = x.riven || {}, veiled = x.kind === 'veiled';
-  const img = (cls, file) => el('img', { class: cls, src: '/img/core/' + file, alt: '', draggable: 'false' });
+  const img = (cls, file) => el('img', { class: cls, src: pictureStamp('/img/core/' + file), alt: '', draggable: 'false' });
   const art = typeof PantheonPictures !== 'undefined' && x.entry ? PantheonPictures.pictureUrl(x.entry.uniqueName) : null;
   const lines = veiled
     ? [el('div', { class: 'gm-rc-line' }, x.challenges.length ? 'Challenge: ' + (x.challenges[0].progress || 0) + ' / ' + (x.challenges[0].required || '?') + (x.challenges[0].progress >= x.challenges[0].required ? ' · ready to unveil' : '') : x.copies.toLocaleString(PantheonFormat.locale()) + ' veiled, no challenge taken on yet')]
@@ -288,8 +288,9 @@ function modsScreen(redraw) {
   const tabs = el('div', { class: 'gm-tabs', role: 'tablist', 'aria-label': 'Kinds' }, ...GM_TABS.map(t => {
     const n = counts[t];
     if (!n && t !== 'ALL' && s.mode && s.mode !== 'universal') return null;
+    const tabPic = pictureStamp('/img/mods/tabs/' + t.toLowerCase() + '.png');   // (0.1.89, static stamps)
     const b = el('button', { class: 'gm-tab', type: 'button', role: 'tab', 'aria-selected': String(s.tab === t), 'aria-label': t + ', ' + n,
-      onclick: () => { s.tab = t; redraw(); } }, el('span', { class: 'gm-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png);mask-image:url(/img/mods/tabs/' + t.toLowerCase() + '.png)' }));
+      onclick: () => { s.tab = t; redraw(); } }, el('span', { class: 'gm-tab-icon', 'aria-hidden': 'true', style: '-webkit-mask-image:url(' + tabPic + ');mask-image:url(' + tabPic + ')' }));
     b.addEventListener('mouseenter', () => { tabName.textContent = t; });
     b.addEventListener('mouseleave', () => { tabName.textContent = s.tab; });
     return b;

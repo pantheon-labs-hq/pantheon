@@ -46,6 +46,9 @@ $script:PanelScript = {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
+        # (2026-12-20) First, before any window: an error in a handler (above all once this thread's pipeline is stopped)
+        # is noted in Box and never shows Windows Forms' "Unhandled exception" box (helper\PantheonFormThreadGuard.cs).
+        if ('Pantheon.FormThreadGuard' -as [type]) { [Pantheon.FormThreadGuard]::Install($Box) }
         # (Compiled by Start-PantheonUpdaterPanel before this thread: Initialize-PantheonUpdaterPanelFormType.)
         if (-not ('Pantheon.UpdaterPanelForm' -as [type])) { throw 'its window kind could not be made' }
         [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -148,6 +151,7 @@ function Start-PantheonUpdaterPanel {
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
     [void]$shell.AddScript($script:PanelScript.ToString()).AddArgument($box)
+    if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
     $handle = $shell.BeginInvoke()
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $box.Ready -and -not $box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
@@ -163,10 +167,13 @@ function Stop-PantheonUpdaterPanel {
     param($Panel)
     if (-not $Panel) { return }
     $Panel.Box.Stop = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    # (2026-12-20) Up to 15 s for its thread to leave its message loop and end (3 s was too short for a busy PC or Idle
+    # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Panel.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     try { if (-not $Panel.Handle.IsCompleted) { $Panel.Shell.Stop() } } catch { }
     try { $Panel.Shell.Dispose(); $Panel.Runspace.Dispose() } catch { }
+    if ($Panel.Box['ThreadErrors']) { Write-Host ("The update window: {0} error(s) on its thread were caught, the last: {1}" -f $Panel.Box['ThreadErrors'], $Panel.Box['ThreadError']) }
 }
 
 Export-ModuleMember -Function Start-PantheonUpdaterPanel, Stop-PantheonUpdaterPanel, Initialize-PantheonUpdaterPanelFormType

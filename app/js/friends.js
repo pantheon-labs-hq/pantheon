@@ -468,10 +468,11 @@ function renderFriends() {
   if (friendView.list === null) { friendsLoadList(); parts.push(el('p', { class: 'dim', role: 'status' }, 'Reading your friends\' files\u2026')); return parts; }
   if (friendView.open) { parts.push(...friendsAccountView(friendView.open)); return parts; }
   if (social.state === 'unread') socialLoad();
-  const asks = social.state === 'ready' ? socialPendingList().length + socialBlockedList().length : 0;
+  const asks = social.state === 'ready' ? socialPendingList().length + socialBlockedList().length + (typeof requestsCount === 'function' ? requestsCount() : 0) : 0;   // (step 2, piece 3) requests.js
   const tabs = [{ id: 'friends', label: 'Friends', draw: friendsListTab }, { id: 'you', label: 'You', draw: socialYouTab }];
   // The Requests tab is there when something is in it (a share file from someone not a friend yet, or a block).
-  if (asks) tabs.push({ id: 'requests', label: 'Requests', count: socialPendingList().length || null, draw: socialRequestsTab });
+  if (asks) tabs.push({ id: 'requests', label: 'Requests', count: (socialPendingList().length + (typeof requestsCount === 'function' ? requestsLists().in.length : 0)) || null, draw: socialRequestsTab });
+  if (typeof helpTab === 'function' && social.state === 'ready') tabs.push({ id: 'help', label: 'Help', draw: helpTab });   // (social step 3) help.js
   tabs.push({ id: 'sharing', label: 'Sharing', draw: socialSharingTab });
   parts.push(subTabs('mitra', tabs));
   return parts;

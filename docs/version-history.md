@@ -1,5 +1,20 @@
 # Version history
 
+## 0.1.90
+- Friends in Mitra: send and answer friend requests (by friend code, with the whispered name check so you know it is really them), block or mute anyone, and choose who may ask you for things. Before your first request you agree once to the friends rules: be decent, no sexual content or risk to children, no scams or real-money trades, no sharing others' details, keep it about Warframe.
+- See which friends are online and where (in a mission, in a hub, in Warframe or only in Pantheon), with /invite and /w lines to copy; off until you choose who sees yours.
+- Help from friends: relic matching (who has the relics you want to crack together), squad posts, help with goals ("4 of 6 have Lavos"), and trades between friends without prices.
+- Squad plans and group goals on the Help tab: a plan has a time, a mission and roles with who brings what, friends answer it, and a quiet line reminds you 10 minutes before. Edits made close together go as one, and a group change is sent to each member once.
+- People you played with: the Friends tab lists the players from your squads over the last 30 days, read from the game's log and kept on this PC only, with a /w line to copy; untick it to keep none.
+- Report a friend, a request or a squad post (with a reason and a note, and block in the same step), choose "Don't list my name", export what the relay holds about you as a file, or ask the relay to forget you.
+- No more ".NET Framework" error box when you quit, pop Iris back in or update while the PC is busy: Pantheon's windows note such errors in the log instead, and are given time to close.
+- An account import (AlecaFrame or a file) works out the mission ledger in about a tenth of the time and memory it took: about 6 to 11 seconds instead of over a minute, with the same ledger written.
+- Weapon-coded abilities: a table of 61 abilities and exalted weapons says which weapon bonuses reach each, with its wiki source. Each exalted weapon in Hephaestus lists the buffs that reach it.
+- Ability damage on the Warframe tab counts the frame's own buffs that reach it (Roar, Vex Armor, Eclipse and others), e.g. "Stomp: about 800 → 1,200 damage a cast (Roar ×1.5)".
+- Slash Dash strikes with your modded Exalted Blade's average hit and its combo; Primal Rage, Enraged, Razorwing Blitz and Chromatic Blade count on their exalted weapons and on no other.
+- Glory's alternate fire no longer takes base damage, multishot or fire rate mods, as in the game.
+- Pantheon asks its helper about the game less often while the friends features are on: one shared check instead of up to three. A mail check asks the relay about all your friends' feeds in one call instead of one call each.
+
 ## 0.1.89
 - Mitra can connect to Pantheon's relay (relay.pantheon-labs-hq.com) when you choose to: sealed mail with your friends, their shared feeds, live updates while Pantheon is in view, and linking a second PC of yours with a QR picture and a 6-digit code shown on both screens. Nothing is sent until you press Connect.
 - A relay that is down or slow no longer holds Pantheon up: the mail check runs in the background, gives up on a call after 5 s, stops at its first failure and waits longer each time before trying again (Check now still works at once); a failed share no longer stops mail, and linking a PC stays within the relay's limits.

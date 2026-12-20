@@ -24,13 +24,23 @@ function lughViewRead(index) {
 // (2026-12-20, Muninn and Lugh speed pass) What the "What is left" section was last drawn from (renderLugh): a view or
 // kind button draws that section again in place, and marks which kind is open on the cards and the table's buttons
 // (their data-lugh-sub), instead of the whole page.
+// (2026-12-20, page open/close soak) It keeps the index only: the goal check and the goal button are module functions,
+// not closures of renderLugh(), whose shared context also held the drawn page, so a closed window's page (~1,500 nodes,
+// 70 listeners) stayed reachable until Lugh was drawn again.
 let lughViewDrawn = null;
+let lughRecipes = null;   // the recipe index the last draw used
+function lughCanBeGoal(id) { return !!(lughRecipes && lughRecipes.byResult.has(PantheonGoals.plainId(id))); }
+async function lughSetGoal(item) {
+  try { await postJson('/api/goals/save', { id: lughNewId(), item: PantheonGoals.plainId(item.id), count: 1 }); lughMessage = item.name + ' is now a goal in Ganesha.'; if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null; }
+  catch (e) { lughMessage = plainProblem('Couldn\'t save the goal.', e); }
+  lughRedraw();
+}
 function lughSetView(next) {
   lughView = { view: next.view, sub: next.sub || null };
   try { localStorage.setItem(lughViewKey(), JSON.stringify(lughView)); } catch (e) { /* this visit only */ }
   const box = typeof document !== 'undefined' ? document.querySelector('[data-lugh-view]') : null;
   if (!box || !lughViewDrawn || typeof current === 'undefined' || current !== 'lugh') { lughRedraw(); return; }
-  box.replaceWith(lughViewSection(lughViewDrawn.index, lughViewDrawn.canBeGoal, lughViewDrawn.setGoal));
+  box.replaceWith(lughViewSection(lughViewDrawn.index, lughCanBeGoal, lughSetGoal));
   for (const n of document.querySelectorAll('[data-lugh-sub]')) {
     const open = n.getAttribute('data-lugh-sub') === String(lughView.sub);
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(open)); else n.classList.toggle('lugh-open', open);
@@ -91,14 +101,9 @@ function renderLugh() {
   // ---------- Mastery ----------
   const m = PantheonProgress.mastery(catalogue, account);
   const recipes = gameFiles.ExportRecipes && typeof PantheonGoals !== 'undefined' ? PantheonGoals.recipeIndex(gameFiles.ExportRecipes.ExportRecipes || []) : null;
-  const canBeGoal = id => !!(recipes && recipes.byResult.has(PantheonGoals.plainId(id)));
+  lughRecipes = recipes;
   // (Index plan step 7) The one index of things that give mastery: "what is left" is a view of it (lughViewSection).
   const index = typeof PantheonIndex !== 'undefined' ? PantheonIndex.build(catalogue, account, { recipes: (gameFiles.ExportRecipes && gameFiles.ExportRecipes.ExportRecipes) || [] }) : [];
-  const setGoal = async item => {
-    try { await postJson('/api/goals/save', { id: lughNewId(), item: PantheonGoals.plainId(item.id), count: 1 }); lughMessage = item.name + ' is now a goal in Ganesha.'; if (typeof ganeshaGoals !== 'undefined') ganeshaGoals = null; }
-    catch (e) { lughMessage = plainProblem('Couldn\'t save the goal.', e); }
-    lughRedraw();
-  };
   const table = el('table', { class: 'data' }, el('tr', {}, el('th', {}, 'Kind'), el('th', {}, 'Mastered'), el('th', {}, ''), el('th', {}, 'Owned, still levelling'), el('th', {}, 'Not owned yet'), el('th', {}, '')));
   for (const k of m.kinds) {
     const open = lughView.sub === lughSubOf(k.name);
@@ -132,7 +137,7 @@ function renderLugh() {
       el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Owned, still levelling'), el('div', { class: 'figure-value' }, PantheonFormat.num(levellingAll)), el('div', { class: 'figure-note' }, 'the quickest mastery: you have them')),
       el('div', { class: 'figure' }, el('div', { class: 'figure-name' }, 'Not owned yet'), el('div', { class: 'figure-value' }, PantheonFormat.num(unownedAll)))),
     el('div', { class: 'lugh-key dim' }, el('i', { class: 'lugh-done' }), 'Mastered', el('i', { class: 'lugh-lev' }), 'Owned, levelling', el('i', {}), 'Not owned'),
-    kindCards, (lughViewDrawn = { index, canBeGoal, setGoal }, lughViewSection(index, canBeGoal, setGoal)),
+    kindCards, (lughViewDrawn = { index }, lughViewSection(index, lughCanBeGoal, lughSetGoal)),
     plainDetails('lugh.masteryTable', 'As a table', el('div', { class: 'table-wrap' }, table)),
     plainDetails('lugh.mastery', 'How we worked it out', el('p', { class: 'dim' }, 'A thing counts as mastered once its mastery XP reaches its top rank, whether or not you still own it. The totals come from the game data and are about right: a few entries there are parts or variants the game does not count.'))));
 

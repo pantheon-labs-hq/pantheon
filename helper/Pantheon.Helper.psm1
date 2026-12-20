@@ -102,7 +102,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.89'
+$script:PantheonVersion = '0.1.90'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -957,9 +957,11 @@ function Start-PantheonAccountJob {
             $Box.result = Import-PantheonAlecaFile -Settings $Settings
             $Box.state = $(if ($Box.result.ok) { 'done' } else { 'refused' })
             # P2: a new snapshot can be a mission's "after"; work the ledger out again (rewards, loadout).
-            if ($Box.result.ok -and $EeLogPath) {
-                try { Import-Module $EeLogPath -Force; [void](Update-PantheonMissionLedger -Settings $Settings) } catch { $Box.ledgerProblem = $_.Exception.Message }
-            }
+            # (after 0.1.89, the ledger's cost) Not here any more: this runspace is new for each import, so the ledger was
+            # worked out with nothing kept (each session's digest made again: on made-up data of 2,400 missions in 10
+            # sessions, 58-78 s and 9.2 GB an import). Start-PantheonLedgerJob works it out in the readings' kept
+            # runspace, where the digests and rows the EE.log readings keep are (~13-15 s and ~2.3 GB there).
+            if ($Box.result.ok -and $EeLogPath) { $Box.ledgerDue = $true }
         } catch { $Box.state = 'failed'; $Box.result = [pscustomobject]@{ ok = $false; problem = $_.Exception.Message } }
         $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     }
@@ -1161,6 +1163,7 @@ function Update-PantheonAlecaWatch {
             if (-not $user.account) { Save-PantheonUserSettings -Settings $State.Settings -Changes @{ account = $res.key } }
         }
     }
+    try { [void](Start-PantheonLedgerJob -State $State) } catch { Write-Host "Mission ledger after an import: $($_.Exception.Message)" }
     if ((Get-PantheonUserSettings -Settings $State.Settings).alecaframe -ne 'on') { return }
     $path = Get-PantheonAlecaPath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $State.AlecaWatch.found = $false; return }
@@ -1171,6 +1174,75 @@ function Update-PantheonAlecaWatch {
     if ($State.AlecaWatch.importedStamp -ne $stamp -and ($now - $State.AlecaWatch.changedAt) -ge 1500) {
         if (Start-PantheonAccountJob -State $State) { $State.AlecaWatch.importedStamp = $stamp; $State.AlecaWatch.handled = $false }
     }
+}
+
+function Test-PantheonLedgerJobRunning {
+    # (after 0.1.89) Whether the mission ledger's working-out after an import runs (Start-PantheonLedgerJob).
+    param($State)
+    return [bool]($State.PSObject.Properties['LedgerJob'] -and $State.LedgerJob -and -not $State.LedgerJob.Handle.IsCompleted)
+}
+
+function Start-PantheonLedgerJob {
+    # (after 0.1.89, the ledger's cost) The mission ledger worked out again after an AlecaFrame import (the import's
+    # snapshot can be a mission's "after"), in the readings' kept runspace (Get-PantheonEeReader), below normal priority,
+    # when nothing else runs there: the session digests, ledger rows and kept answers the readings keep are used, not
+    # made again in a runspace of its own. Bounded as that runspace is (at most 120 digests and 20,000 records, and
+    # the whole runspace let go after a quiet spell: Clear-PantheonEeIdleMemory) and closed at the helper's stop
+    # (Stop-PantheonEeReaderAtStop). Once for each import that asked for it. $true when started.
+    param($State)
+    if (-not $State.PSObject.Properties['LedgerJob']) { $State | Add-Member -NotePropertyName 'LedgerJob' -NotePropertyValue $null }
+    $acc = $State.AccountJob
+    if (-not $acc -or -not $acc.Handle.IsCompleted -or -not $acc.Box['ledgerDue'] -or $acc.Box['ledgerStarted']) { return $false }
+    if (Test-PantheonLedgerJobRunning -State $State) { return $false }
+    if ($State.PSObject.Properties['EeJob'] -and $State.EeJob -and -not $State.EeJob.Handle.IsCompleted) { return $false }
+    if (Test-PantheonEeKindsJobRunning -State $State) { return $false }
+    if ($State.LedgerJob) { try { $State.LedgerJob.Shell.Dispose() } catch { }; $State.LedgerJob = $null }
+    $acc.Box['ledgerStarted'] = $true
+    $box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = (Get-PantheonNowMs); result = $null })
+    $shell = [powershell]::Create()
+    $shell.Runspace = Get-PantheonEeReader -State $State
+    $job = {
+        param($ModulePath, $Settings, $Box, $Stamp)
+        try { [Threading.Thread]::CurrentThread.Priority = [Threading.ThreadPriority]::BelowNormal } catch { }
+        try {
+            if ($global:PantheonEeReaderStamp -cne $Stamp -or -not (Get-Command 'Update-PantheonMissionLedger' -ErrorAction SilentlyContinue)) {
+                $global:PantheonEeReaderStamp = $null
+                Import-Module $ModulePath -Force
+                $global:PantheonEeReaderStamp = $Stamp
+            }
+            $ee = Get-Module Pantheon.EeLog
+            $Box.digestsAtStart = $(if ($ee) { & $ee { $script:EeSessionDigests.Count } } else { 0 })
+            $Box.result = Update-PantheonMissionLedger -Settings $Settings
+            $Box.state = 'done'
+        } catch { $Box.state = 'failed'; $Box.ledgerProblem = $_.Exception.Message }
+        $Box.finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
+    [void]$shell.AddScript($job.ToString()).AddArgument((Join-Path $PSScriptRoot 'Pantheon.EeLog.psm1')).AddArgument($State.Settings).AddArgument($box).AddArgument((Get-PantheonModuleFilesStamp))
+    $State.LedgerJob = [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Box = $box; Runspace = $shell.Runspace }
+    return $true
+}
+
+function Stop-PantheonEeReaderAtStop {
+    # The helper's stop for what runs in the readings' runspace: the ledger's working-out and a reading still running
+    # are told to stop and given 3 s each; one that does not end then (a hung one) is left behind rather than holding
+    # the stop, which Stop() would. The runspace is closed when nothing runs in it any more.
+    param($State)
+    $busy = $false
+    if ($State.PSObject.Properties['LedgerJob'] -and $State.LedgerJob) {
+        try {
+            if (-not $State.LedgerJob.Handle.IsCompleted) { [void]$State.LedgerJob.Shell.BeginStop($null, $null); [void]$State.LedgerJob.Handle.AsyncWaitHandle.WaitOne(3000) }
+            if ($State.LedgerJob.Handle.IsCompleted) { $State.LedgerJob.Shell.Dispose() } else { $busy = $true }
+        } catch { }
+    }
+    # (2026-12-18, wave C [68]) A reading still running is told to stop and given 3 s; one that does not end then
+    # (a hung one) is left behind rather than holding the helper's stop, which Stop() would.
+    if ($State.PSObject.Properties['EeJob'] -and $State.EeJob) {
+        try {
+            if (-not $State.EeJob.Handle.IsCompleted) { [void]$State.EeJob.Shell.BeginStop($null, $null); [void]$State.EeJob.Handle.AsyncWaitHandle.WaitOne(3000) }
+            if ($State.EeJob.Handle.IsCompleted) { $State.EeJob.Shell.Dispose() } else { $busy = $true }
+        } catch { }
+    }
+    if (-not $busy -and $State.PSObject.Properties['EeRunspace'] -and $State.EeRunspace) { try { $State.EeRunspace.Dispose() } catch { }; $State.EeRunspace = $null }
 }
 
 function Get-PantheonModuleFilesStamp {
@@ -1207,6 +1279,7 @@ function Start-PantheonEeJob {
     param($State)
     if ($State.EeJob -and -not $State.EeJob.Handle.IsCompleted) { return $false }
     if ((Test-PantheonEeKindsJobRunning -State $State)) { return $false }   # (0.1.89) a count of the line kinds runs in the same runspace
+    if ((Test-PantheonLedgerJobRunning -State $State)) { return $false }   # (after 0.1.89) so does the ledger after an import
     if ($State.EeJob) { try { $State.EeJob.Shell.Dispose() } catch { } }
     $box = [hashtable]::Synchronized(@{ state = 'running'; startedAt = (Get-PantheonNowMs); result = $null })
     $shell = [powershell]::Create()
@@ -2323,6 +2396,7 @@ function Clear-PantheonEeIdleMemory {
     if ($Stamp -and $Stamp -cne $w.grewStamp) { $w.grewStamp = $Stamp; $w.grewAt = $NowMs }
     if ($State.PSObject.Properties['EeJob'] -and $State.EeJob -and -not $State.EeJob.Handle.IsCompleted) { return $false }
     if ((Test-PantheonEeKindsJobRunning -State $State)) { return $false }   # (0.1.89) nor while the line kinds are counted
+    if ((Test-PantheonLedgerJobRunning -State $State)) { return $false }   # (after 0.1.89) nor while the ledger is worked out after an import
     $live = $(if ($State.PSObject.Properties['Live']) { $State.Live } else { $null })
     $a = $(if ($live) { $live.activity } else { $null })
     if ($a -and $a.kind -eq 'mission' -and -not $a.outcome) { return $false }
@@ -2353,6 +2427,7 @@ function Start-PantheonEeKindsJob {
     param($State)
     if (-not $State.PSObject.Properties['EeKindsJob']) { $State | Add-Member -NotePropertyName 'EeKindsJob' -NotePropertyValue $null }
     if (Test-PantheonEeKindsJobRunning -State $State) { return $false }
+    if (Test-PantheonLedgerJobRunning -State $State) { return $false }   # (after 0.1.89) the ledger after an import runs there
     if ($State.EeKindsJob) { try { $State.EeKindsJob.Shell.Dispose() } catch { }; $State.EeKindsJob = $null }
     if ($State.PSObject.Properties['EeJob'] -and $State.EeJob -and -not $State.EeJob.Handle.IsCompleted) { return $false }
     if (-not (Get-PantheonEeLineKindsDue -Settings $State.Settings)) { return $false }
@@ -5019,6 +5094,7 @@ function Start-PantheonHelper {
         Running   = $true
         DataJob   = $null
         AccountJob = $null
+        LedgerJob  = $null   # (after 0.1.89) the mission ledger after an AlecaFrame import, in the readings' runspace (Start-PantheonLedgerJob)
         Connect    = $null
         EeJob      = $null
         EeKindsJob = $null   # (0.1.89) the line kinds' count, in the readings' runspace (Start-PantheonEeKindsJob)
@@ -5254,14 +5330,7 @@ function Start-PantheonHelper {
         if ($state.DataJob) { try { if (-not $state.DataJob.Handle.IsCompleted) { $state.DataJob.Shell.Stop() }; $state.DataJob.Shell.Dispose() } catch { } }
         if ($state.AccountJob) { try { if (-not $state.AccountJob.Handle.IsCompleted) { $state.AccountJob.Shell.Stop() }; $state.AccountJob.Shell.Dispose() } catch { } }
         if ($state.Connect) { try { Stop-PantheonConnect -Settings $state.Settings -State $state } catch { } }  # close an open login, wipe its throwaway profile
-        # (2026-12-18, wave C [68]) A reading still running is told to stop and given 3 s; one that does not end then
-        # (a hung one) is left behind rather than holding the helper's stop, which Stop() would.
-        if ($state.EeJob) {
-            try {
-                if (-not $state.EeJob.Handle.IsCompleted) { [void]$state.EeJob.Shell.BeginStop($null, $null); [void]$state.EeJob.Handle.AsyncWaitHandle.WaitOne(3000) }
-                if ($state.EeJob.Handle.IsCompleted) { $state.EeJob.Shell.Dispose(); if ($state.PSObject.Properties['EeRunspace'] -and $state.EeRunspace) { $state.EeRunspace.Dispose() } }
-            } catch { }
-        } elseif ($state.PSObject.Properties['EeRunspace'] -and $state.EeRunspace) { try { $state.EeRunspace.Dispose() } catch { } }
+        Stop-PantheonEeReaderAtStop -State $state   # the ledger's working-out and a reading (each given 3 s), then the readings' runspace
         if ($state.PSObject.Properties['EeHung']) { foreach ($h in @($state.EeHung)) { try { if ($h.Handle.IsCompleted) { $h.Shell.Dispose(); if ($h.Runspace) { $h.Runspace.Dispose() } } } catch { } } }
         if ($state.NewsJob) { try { if (-not $state.NewsJob.Handle.IsCompleted) { $state.NewsJob.Shell.Stop() }; $state.NewsJob.Shell.Dispose() } catch { } }
         if ($state.VideosJob) { try { if (-not $state.VideosJob.Handle.IsCompleted) { $state.VideosJob.Shell.Stop() }; $state.VideosJob.Shell.Dispose() } catch { } }
@@ -5280,4 +5349,4 @@ function Start-PantheonHelper {
     }
 }
 
-Export-ModuleMember -Function Set-PantheonGcDue, Invoke-PantheonGcAfterImport, Test-PantheonEeKindsJobRunning, Start-PantheonEeKindsJob, Update-PantheonEeKindsWatch, Request-PantheonEeKindsCount, Clear-PantheonEeIdleMemory, Get-PantheonEeIdleMs, Update-PantheonRelicScreen, Save-PantheonDuviriSeen, Start-PantheonEeJob, Test-PantheonEeJobHung, Get-PantheonEeReadMaxMs, Get-PantheonEeReader, Get-PantheonModuleFilesStamp, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning
+Export-ModuleMember -Function Start-PantheonAccountJob, Test-PantheonLedgerJobRunning, Start-PantheonLedgerJob, Stop-PantheonEeReaderAtStop, Set-PantheonGcDue, Invoke-PantheonGcAfterImport, Test-PantheonEeKindsJobRunning, Start-PantheonEeKindsJob, Update-PantheonEeKindsWatch, Request-PantheonEeKindsCount, Clear-PantheonEeIdleMemory, Get-PantheonEeIdleMs, Update-PantheonRelicScreen, Save-PantheonDuviriSeen, Start-PantheonEeJob, Test-PantheonEeJobHung, Get-PantheonEeReadMaxMs, Get-PantheonEeReader, Get-PantheonModuleFilesStamp, Get-PantheonDuviriSeen, Start-PantheonHelper, Get-PantheonSettings, Update-PantheonWorldState, Get-PantheonWorldStateWait, Get-PantheonEeLogReadEvery, Get-PantheonEeLogReadMoment, Test-PantheonEeLogReadNow, Get-PantheonEeLogReadPlan, Set-PantheonEeLogReadStarted, Update-PantheonBackgroundWatch, Invoke-PantheonWatchRound, Update-PantheonTrayState, Update-PantheonWindowState, Open-PantheonPage, Get-PantheonWindowStatus, Get-PantheonUserSettings, Save-PantheonUserSettings, Invoke-PantheonFirstShortcuts, Test-PantheonFirstShortcutsAllowed, Test-PantheonAlreadyRunning

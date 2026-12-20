@@ -2755,10 +2755,28 @@ function Test-PantheonMissionCredits {
     # less means a mission, its window or its reward was read wrong. Flags every mission of such a window.
     param($Missions)
     $byWindow = @{}
+    # (after 0.1.89, the ledger's cost) A mission's field read in place when it is no dictionary (what
+    # Get-PantheonEeField does then), and Set-PantheonMissionCheck called only when taking the credits check off changes
+    # what the list holds: no checks yet (an empty list is set), a credits check, or an empty entry (dropped). Otherwise
+    # the list is only laid on again last, as Set-PantheonMissionCheck's Add-Member did (the field goes to the end of the
+    # line written), by two plain calls: it was called for every mission of the ledger at each working-out (made-up
+    # ledger of 2,400 missions: ~2 s, ~390 MB).
+    $field = { param($o, [string]$n) if ($null -eq $o) { $null } elseif ($o -is [System.Collections.IDictionary]) { Get-PantheonEeField $o $n } else { $fp = $o.PSObject.Properties[$n]; if ($fp) { $fp.Value } else { $null } } }
     foreach ($m in @($Missions)) {
         # (2026-12-18) a stand-in of the ledger's rows left as they were holds no check (Update-PantheonMissionLedger)
-        if (-not $m.PSObject.Properties['pantheonStill']) { Set-PantheonMissionCheck -Mission $m -Rule 'credits' }
-        $conf = [string](Get-PantheonEeField $m 'confidence'); $snap = Get-PantheonEeField $m 'snapshots'
+        if (-not $m.PSObject.Properties['pantheonStill']) {
+            $takeOff = $true
+            if (-not ($m -is [System.Collections.IDictionary])) {
+                $cp = $m.PSObject.Properties['checks']
+                if ($cp -and $null -ne $cp.Value) {
+                    $takeOff = $false
+                    foreach ($c in @($cp.Value)) { if (-not $c -or $c.rule -eq 'credits') { $takeOff = $true; break } }
+                }
+            }
+            if ($takeOff) { Set-PantheonMissionCheck -Mission $m -Rule 'credits' }
+            else { $m.PSObject.Properties.Remove('checks'); $m.PSObject.Properties.Add([System.Management.Automation.PSNoteProperty]::new('checks', @($cp.Value))) }
+        }
+        $conf = [string](& $field $m 'confidence'); $snap = & $field $m 'snapshots'
         if (@('full', 'shared-window') -notcontains $conf -or -not $snap) { continue }
         $k = [string]$snap.before + '|' + [string]$snap.after
         if (-not $byWindow.ContainsKey($k)) { $byWindow[$k] = [System.Collections.ArrayList]::new() }
@@ -2767,7 +2785,7 @@ function Test-PantheonMissionCredits {
     foreach ($k in @($byWindow.Keys)) {
         $ms = @($byWindow[$k])
         $paid = [long]0
-        foreach ($m in $ms) { if ((Get-PantheonEeField $m 'outcome') -eq 'succeeded' -and $null -ne (Get-PantheonEeField $m 'creditsReward')) { $paid += [long]$m.creditsReward } }
+        foreach ($m in $ms) { if ((& $field $m 'outcome') -eq 'succeeded' -and $null -ne (& $field $m 'creditsReward')) { $paid += [long]$m.creditsReward } }
         $ch = Get-PantheonEeField $ms[0] 'changes'
         $pair = Get-PantheonEeField $ch 'cur:RegularCredits'
         if ($paid -le 0 -or $null -eq $pair -or @($pair).Count -lt 2 -or $null -eq $pair[0]) { continue }
@@ -3811,7 +3829,28 @@ function Get-PantheonSnapshotTimeline {
     $out = [System.Collections.ArrayList]::new()
     $fromHas = $false
     for ($i = $from; $i -lt $files.Count; $i++) {
-        $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly
+        # (after 0.1.89, the ledger's cost) A history record is written once and named by its time, so one read before
+        # with the same size and time of writing is given as it was taken apart then, and told with the mark its bytes
+        # had (made-up ledger of 600 snapshots: every file read and taken apart again at each working-out, ~2.7 s and
+        # ~310 MB). Only for a reading that is told (the ledger's) and gives records back; kept in this runspace, at
+        # most 4,000 files.
+        $r = $null
+        if ($null -ne $Told -and -not $TellOnly) {
+            $hf = $files[$i]; $hStamp = [string]$hf.Length + ':' + [string]$hf.LastWriteTimeUtc.Ticks
+            $hKept = $script:EeHistoryKept[$hf.FullName]
+            if ($hKept -and $hKept.stamp -ceq $hStamp) {
+                $r = $hKept.rec
+                [void]$Told.Add(@{ path = $hf.FullName; mark = $hKept.mark; bytes = $null; data = $null })
+            } else {
+                $hOne = [System.Collections.ArrayList]::new()
+                $r = Read-PantheonJsonFile -Path $hf.FullName -Told $hOne
+                foreach ($e in $hOne) { [void]$Told.Add($e) }
+                if ($r -and $hOne.Count -eq 1 -and -not ([string]$hOne[0].mark).StartsWith('unread:') -and [string]$hOne[0].mark -cne 'none') {
+                    if ($script:EeHistoryKept.Count -ge 4000) { $script:EeHistoryKept.Clear() }
+                    $script:EeHistoryKept[$hf.FullName] = @{ stamp = $hStamp; rec = $r; mark = [string]$hOne[0].mark }
+                }
+            }
+        } else { $r = Read-PantheonJsonFile -Path $files[$i].FullName -Told $Told -TellOnly:$TellOnly }
         if (-not $r) { continue }
         $t = $(if ($r.PSObject.Properties['sourceTime'] -and [long]$r.sourceTime -gt 0) { [long]$r.sourceTime } else { [long]$r.at })
         $own = $(if ($r.PSObject.Properties['loadout']) { $r.loadout } else { $null })
@@ -3962,6 +4001,7 @@ function Set-PantheonMissionAttribution {
     if ($boostLog['read'] -eq 'prev') { Add-PantheonMissionLedgerNote -Text ("The booster log could not be read ($($boostLog['problem'])); the copy kept before its last save was used.") }
     elseif ($boostKeepHad) { Add-PantheonMissionLedgerNote -Text ("The booster log could not be read ($($boostLog['problem'])), nor the copy before it; the missions judged now kept the boosters they had.") }
     $windowCounts = @{}; $windowStarts = $null; $windowEnds = $null
+    $windowGains = @{}   # (after 0.1.89) each window's changes and XP gained, worked out once (see below)
     foreach ($m in $todo) {
         $start = [long]$m.startedAt; $end = & $endOf $m
         # (2026-12-18) The snapshots around it found by loops, not pipelines (the same tests, the same one kept): this
@@ -4007,22 +4047,33 @@ function Set-PantheonMissionAttribution {
             $inWindow = $windowCounts[$windowKey]
             & $set 'confidence' $(if ($inWindow -gt 1) { 'shared-window' } else { 'full' })
             & $set 'windowMissions' $inWindow
-            $first = @{}; $last = @{}
-            foreach ($s in @($marks | Where-Object { $_.t -gt $b -and $_.t -le $e -and -not $_.first })) {
-                if (-not $s.changes) { continue }
-                foreach ($p in $s.changes.PSObject.Properties) {
-                    $pair = @($p.Value)
-                    if (-not $first.ContainsKey($p.Name)) { $first[$p.Name] = $pair[0] }
-                    $last[$p.Name] = $pair[1]
+            # (after 0.1.89, the ledger's cost) Worked out once for each window, like its count above: the snapshots
+            # between its ends are found by a loop (the same tests the pipeline had) and their changes added up the same
+            # way; each mission of the window gets its own copy (made-up ledger of 2,400 missions and 600 snapshots:
+            # ~3.6 s and ~800 MB a working-out, each mission judged going through every snapshot).
+            if (-not $windowGains.ContainsKey($windowKey)) {
+                $first = @{}; $last = @{}
+                foreach ($s in $marks) {
+                    if (-not ($s.t -gt $b -and $s.t -le $e -and -not $s.first)) { continue }
+                    if (-not $s.changes) { continue }
+                    foreach ($p in $s.changes.PSObject.Properties) {
+                        $pair = @($p.Value)
+                        if (-not $first.ContainsKey($p.Name)) { $first[$p.Name] = $pair[0] }
+                        $last[$p.Name] = $pair[1]
+                    }
                 }
+                $wChanges = [ordered]@{}; $wXp = [ordered]@{}
+                foreach ($k in @($first.Keys | Sort-Object)) {
+                    $o = $first[$k]; $n = $last[$k]
+                    if ($k -like 'xp|*') { if ($null -ne $o -and [long]$n -ne [long]$o) { $wXp[$k.Substring(3)] = [long]$n - [long]$o } ; continue }
+                    if (($null -eq $o -and [long]$n -eq 0) -or ($null -ne $o -and [long]$o -eq [long]$n)) { continue }
+                    $wChanges[$k] = @($o, $n)
+                }
+                $windowGains[$windowKey] = @($wChanges, $wXp)
             }
             $changes = [ordered]@{}; $xp = [ordered]@{}
-            foreach ($k in @($first.Keys | Sort-Object)) {
-                $o = $first[$k]; $n = $last[$k]
-                if ($k -like 'xp|*') { if ($null -ne $o -and [long]$n -ne [long]$o) { $xp[$k.Substring(3)] = [long]$n - [long]$o } ; continue }
-                if (($null -eq $o -and [long]$n -eq 0) -or ($null -ne $o -and [long]$o -eq [long]$n)) { continue }
-                $changes[$k] = @($o, $n)
-            }
+            foreach ($kv in $windowGains[$windowKey][0].GetEnumerator()) { $changes[$kv.Key] = @($kv.Value[0], $kv.Value[1]) }
+            foreach ($kv in $windowGains[$windowKey][1].GetEnumerator()) { $xp[$kv.Key] = $kv.Value }
             & $set 'changes' $changes; & $set 'xpGained' $xp
         }
         # The loadout in effect at the mission's end (presets can't change mid-mission), from the newest
@@ -4199,6 +4250,9 @@ function Get-PantheonEeSessionMark {
 # was about 40 s of the 90 s a working-out took, after every mission. A file whose bytes were met before is now not
 # taken apart again. Kept in this runspace only (the helper's kept reader), at most 120 files; strings only.
 $script:EeSessionDigests = @{}
+# (after 0.1.89) History records as Get-PantheonSnapshotTimeline took them apart, by path, with their size and time of
+# writing and the mark of their bytes (see there).
+$script:EeHistoryKept = @{}
 # (2026-12-19, the reading after a mission) Each mission's record and its JSON, by a mark of what they are made from:
 # the session's start and build as the file has them (ConvertTo-PantheonMissionRecord reads those of the session) and
 # the mission's own text in the file, letter for letter (helper/PantheonSlice.cs finds it). The running session's file

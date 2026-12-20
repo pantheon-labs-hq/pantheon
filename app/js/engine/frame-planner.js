@@ -200,8 +200,13 @@
     };
     // The other spokes, from the abilities.
     const squad = c.squad != null ? !!c.squad : sc.squad !== false;
-    const kit = kept(c, 'kit', [statKey, up.runsOn, up.ratio, (up.needs || []).map(x => x.name + ':' + x.how + ':' + x.duration + ':' + x.cost).join(','), squad ? 1 : 0, JSON.stringify(R)].join('|'),
-      () => AM().forKit({ table: c.table, frame: c.frame, abilityStats: ab.stats, byKey: ab.byKey, helminth: b.helminth, uptime: up, entries: c.entries, squad, rates: R }));
+    // (2026-12-20, weapon-coded abilities B5) c.damageBuffs (PantheonLoadout.abilityBuffs' list with on) and
+    // c.weaponCoded (wiki.weaponCoded): the switched-on ability buffs that reach ability damage (Roar ...) count in the
+    // ability damage measure; kept apart by which are on and how much.
+    const dmgKey = Array.isArray(c.damageBuffs) ? c.damageBuffs.filter(x => x && x.on !== false).map(x => (x.id || x.ability) + ':' + x.amount + ':' + (x.point || '')).join(',') : '';
+    const kit = kept(c, 'kit', [statKey, up.runsOn, up.ratio, (up.needs || []).map(x => x.name + ':' + x.how + ':' + x.duration + ':' + x.cost).join(','), squad ? 1 : 0, JSON.stringify(R), dmgKey].join('|'),
+      () => AM().forKit({ table: c.table, frame: c.frame, abilityStats: ab.stats, byKey: ab.byKey, helminth: b.helminth, uptime: up, entries: c.entries, squad, rates: R,
+        damageBuffs: dmgKey ? c.damageBuffs : null, weaponCoded: c.weaponCoded || null }));
     for (const s of SPOKES.slice(1)) measures[s] = { parts: {} };
     for (const [label, s] of Object.entries(kit.spokes || {})) {
       const key = SPOKE_OF[label];

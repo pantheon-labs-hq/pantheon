@@ -228,9 +228,11 @@
     const b = L.augmentBuffs([{ name: 'Shock Trooper', text: SHOCK }], { strengthOf: n => (n === 'Shock' ? 1.6 : 1) });
     return near(b[0].amount, 1.6) && b[0].of === 'Shock' && b[0].augment === true;
   });
-  T('the augment table: 26 rules, each a way the weapon maths knows; 12 more said in words', () => {
-    const ways = ['faction', 'base', 'final', 'instance', 'element', 'vulnerable', 'headshot', 'weakPoint', 'critFlat', 'critMod', 'critDmgMod', 'critDmgFinal', 'critMultFlat', 'speed', 'multishot', 'statusFlat', 'reload'];
-    return Object.keys(L.AUGMENT_RULES).length === 26 && Object.values(L.AUGMENT_RULES).every(r => r.every(e => ways.includes(e.how))) && Object.keys(L.AUGMENT_NOTES).length === 12 &&
+  // (2026-12-20, weapon-coded abilities B4: the four exalted augments became rules, 26 -> 30, and their two "later"
+  // notes left, 12 -> 10; Chromatic Blade adds status chance beside the mods, the way statusMod.)
+  T('the augment table: 30 rules, each a way the weapon maths knows; 10 more said in words', () => {
+    const ways = ['faction', 'base', 'final', 'instance', 'element', 'vulnerable', 'headshot', 'weakPoint', 'critFlat', 'critMod', 'critDmgMod', 'critDmgFinal', 'critMultFlat', 'speed', 'multishot', 'statusFlat', 'statusMod', 'reload'];
+    return Object.keys(L.AUGMENT_RULES).length === 30 && Object.values(L.AUGMENT_RULES).every(r => r.every(e => ways.includes(e.how))) && Object.keys(L.AUGMENT_NOTES).length === 10 &&
       L.abilityNotes(['Radiant Finish', 'Roar']).map(x => x.ability).join() === 'Radiant Finish';
   });
 })(window.PantheonTest);

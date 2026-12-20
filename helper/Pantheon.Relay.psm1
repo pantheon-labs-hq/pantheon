@@ -594,25 +594,34 @@ function Confirm-PantheonRelayMail {
 $script:RelayFeedMax = 200
 
 function Get-PantheonRelayFeedFile { param($Settings) return (Join-Path (Join-Path $Settings.DataRoot 'social') 'relay-feeds.json') }
-function Read-PantheonRelayFeeds {
+function Read-PantheonRelayFeedFile {
+    # relay-feeds.json: { tags: { owner: etag }, batchOff: { url, until } } (batchOff: cost pass, 2026-12-20).
     param($Settings)
-    $tags = @{}
+    $out = @{ tags = @{}; batchOff = $null }
     $file = Get-PantheonRelayFeedFile -Settings $Settings
     if (Test-Path -LiteralPath $file -PathType Leaf) {
         try {
             $o = (New-PantheonRelayJson).DeserializeObject([System.IO.File]::ReadAllText($file, $script:RelayUtf8))
-            if ($o -is [System.Collections.Generic.Dictionary[string, object]] -and $o['tags'] -is [System.Collections.Generic.Dictionary[string, object]]) { foreach ($k in $o['tags'].Keys) { $tags[$k] = [string]$o['tags'][$k] } }
+            if ($o -is [System.Collections.Generic.Dictionary[string, object]] -and $o['tags'] -is [System.Collections.Generic.Dictionary[string, object]]) { foreach ($k in $o['tags'].Keys) { $out.tags[$k] = [string]$o['tags'][$k] } }
+            if ($o -is [System.Collections.Generic.Dictionary[string, object]] -and $o['batchOff'] -is [System.Collections.Generic.Dictionary[string, object]]) { $out.batchOff = @{ url = [string]$o['batchOff']['url']; until = [long]$o['batchOff']['until'] } }
         } catch { Add-PantheonRelayNote ('relay-feeds.json could not be read; every feed is read again: ' + $_.Exception.Message) }
     }
-    return $tags
+    return $out
+}
+function Read-PantheonRelayFeeds {
+    param($Settings)
+    return (Read-PantheonRelayFeedFile -Settings $Settings).tags
 }
 function Save-PantheonRelayFeeds {
-    param($Settings, $Tags)
+    # The tags; BatchOff 'keep' leaves the file's batchOff as it is, $null clears it.
+    param($Settings, $Tags, $BatchOff = 'keep')
     $file = Get-PantheonRelayFeedFile -Settings $Settings
+    if ($BatchOff -is [string] -and $BatchOff -eq 'keep') { $BatchOff = (Read-PantheonRelayFeedFile -Settings $Settings).batchOff }
     try {
         $dir = Split-Path -Parent $file
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-        [System.IO.File]::WriteAllText($file + '.tmp', (New-PantheonRelayJson).Serialize(@{ tags = $Tags }), $script:RelayUtf8)
+        $o = @{ tags = $Tags }; if ($BatchOff) { $o.batchOff = $BatchOff }
+        [System.IO.File]::WriteAllText($file + '.tmp', (New-PantheonRelayJson).Serialize($o), $script:RelayUtf8)
         Move-Item -LiteralPath ($file + '.tmp') -Destination $file -Force
     } catch { Add-PantheonRelayNote ('relay-feeds.json could not be written: ' + $_.Exception.Message) }
 }
@@ -655,52 +664,110 @@ function Send-PantheonRelayFeed {
     return $result
 }
 
+# (Cost pass, 2026-12-20, asked by the lead) One check asked the relay for each friend's feed in turn: with 50 friends,
+# 51 requests a check even when nothing had changed, which held the relay's free plan to a few dozen players a day.
+# Now one POST /v1/feeds names every friend with the tag held and gets back which feeds changed (their first page in
+# the same answer); only a feed with more pages, or one the relay leaves for later ("more"), is read with GET. A relay
+# without POST /v1/feeds (404, an older relay) gets one GET a feed as before, and is asked again 6 hours later.
+$script:RelayFeedsBatchOffMs = 6 * 3600000   # (kept in relay-feeds.json as batchOff: { url; until })
+
+function Add-PantheonRelayFeedItems {
+    # One page of a friend's feed: its parts into Keep, deleted ids into Gone. False when a body could not be read
+    # (the feed's tag is then not kept, so it is read again next time).
+    param($Settings, [long]$NowMs, [string]$Owner, $Items, $Result, $Keep, $Gone, $Js)
+    $ok = $true
+    foreach ($it in $Items) {
+        if (-not ($it -is [System.Collections.Generic.Dictionary[string, object]])) { $Result.skipped++; continue }
+        $id = [string]$it['id']
+        if ($id -notmatch '^[A-Za-z0-9_-]{22}$') { $Result.skipped++; continue }
+        if ($it['deleted'] -eq $true) { $b = ConvertFrom-PantheonRelayB64u $id; if ($b) { [void]$Gone.Add((ConvertTo-PantheonRelayHex $b)) }; continue }
+        $env = $null
+        if ($it['env'] -is [System.Collections.Generic.Dictionary[string, object]]) { $env = $it['env'] }
+        elseif ([string]$it['blob'] -match '^[0-9a-f]{64}$') {
+            $hash = [string]$it['blob']
+            $bl = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'GET'; path = '/v1/blob/' + $hash; session = $true })
+            if ($bl.status -ne 200) { $Result.skipped++; $ok = $false; continue }   # read again next time
+            if ((Get-PantheonRelaySha256Hex $script:RelayUtf8.GetBytes([string]$bl.body)) -ne $hash) { $Result.skipped++; Add-PantheonRelayNote 'a feed body from the relay did not match its hash; it was dropped'; continue }
+            try { $env = $Js.DeserializeObject([string]$bl.body) } catch { $env = $null }
+        }
+        if (-not ($env -is [System.Collections.Generic.Dictionary[string, object]]) -or [string]$env['cls'] -ne 'scope' -or [string]$env['id'] -ne $id) { $Result.skipped++; continue }
+        $fromBytes = ConvertFrom-PantheonRelayB64u ([string]$env['from'])
+        if (-not $fromBytes -or $fromBytes.Length -ne 32 -or (Get-PantheonRelaySha256Hex $fromBytes) -ne $Owner) { $Result.skipped++; continue }   # only this friend's own parts
+        [void]$Keep.Add($env); $Result.read++
+    }
+    return $ok
+}
+function Read-PantheonRelayFeedPages {
+    # GET /v1/feed/<owner> page by page, from the start (with the tag held) or from a cursor. @{ tag; ok; auth }:
+    # tag is the feed's tag when read from the start; ok false when something was left to read again.
+    param($Settings, [long]$NowMs, [string]$Owner, [string]$After, [string]$Held, $Result, $Keep, $Gone, $Js)
+    $tag = ''; $ok = $true; $fromStart = -not $After
+    for ($page = 0; $page -lt $script:RelayMailPages; $page++) {
+        $path = '/v1/feed/' + $Owner; if ($After) { $path += '?after=' + $After }
+        $inm = ''; if ($page -eq 0 -and $fromStart) { $inm = $Held }
+        $r = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'GET'; path = $path; session = $true; ifNoneMatch = $inm })
+        if ($r.status -eq 304) { $Result.notModified++; break }
+        if ($r.status -eq 401) { return @{ tag = ''; ok = $false; auth = $true } }
+        if ($r.status -ne 200) { if (-not $Result.problem) { $Result.problem = $(if ($r.problem) { $r.problem } else { 'the relay answered ' + $r.status }) }; $ok = $false; break }
+        if ($page -eq 0 -and $fromStart) { $tag = [string]$r.etag }
+        try { $o = $Js.DeserializeObject([string]$r.body) } catch { $o = $null }
+        if (-not ($o -is [System.Collections.Generic.Dictionary[string, object]]) -or -not ($o['items'] -is [object[]])) { $ok = $false; Add-PantheonRelayNote 'an answer to GET /v1/feed is not a feed'; break }
+        if (-not (Add-PantheonRelayFeedItems -Settings $Settings -NowMs $NowMs -Owner $Owner -Items $o['items'] -Result $Result -Keep $Keep -Gone $Gone -Js $Js)) { $ok = $false }
+        $After = [string]$o['next']
+        if (-not $After) { break }
+    }
+    if (-not $ok) { $tag = '' }
+    return @{ tag = $tag; ok = $ok; auth = $false }
+}
 function Receive-PantheonRelayFeeds {
-    # Reads the named friends' feeds. @{ bundle; envs; deleted (hex ids); read; notModified; skipped; tags; problem }.
+    # Reads the named friends' feeds. @{ bundle; envs; deleted (hex ids); read; notModified; skipped; tags; batched; problem }.
     # The version tags are only kept once the caller has stored the envelopes (Save-PantheonRelayFeedTags).
     param($Settings, [long]$NowMs, $Owners)
-    $result = [ordered]@{ bundle = ''; envs = 0; deleted = @(); read = 0; notModified = 0; skipped = 0; tags = @{}; problem = '' }
+    $result = [ordered]@{ bundle = ''; envs = 0; deleted = @(); read = 0; notModified = 0; skipped = 0; tags = @{}; batched = $false; problem = '' }
     if (-not (Test-PantheonRelaySession -Settings $Settings -NowMs $NowMs)) { $result.problem = 'auth_session'; return $result }
     $owners = @(@($Owners) | ForEach-Object { ([string]$_).ToLowerInvariant() } | Where-Object { $_ -match '^[0-9a-f]{64}$' } | Select-Object -Unique)
     if ($owners.Count -gt $script:RelayFeedMax) { $owners = $owners[0..($script:RelayFeedMax - 1)] }
-    $tags = Read-PantheonRelayFeeds -Settings $Settings
+    $held = Read-PantheonRelayFeedFile -Settings $Settings; $tags = $held.tags
     $js = New-PantheonRelayJson
     $keep = New-Object System.Collections.ArrayList; $gone = New-Object System.Collections.ArrayList
-    foreach ($owner in $owners) {
-        $after = ''; $tag = ''
-        for ($page = 0; $page -lt $script:RelayMailPages; $page++) {
-            $path = '/v1/feed/' + $owner; if ($after) { $path += '?after=' + $after }
-            $held = ''; if ($page -eq 0 -and $tags.ContainsKey($owner)) { $held = $tags[$owner] }
-            $r = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'GET'; path = $path; session = $true; ifNoneMatch = $held })
-            if ($r.status -eq 304) { $result.notModified++; break }
-            if ($r.status -eq 401) { $result.problem = 'auth_session'; return $result }
-            if ($r.status -ne 200) { if (-not $result.problem) { $result.problem = $(if ($r.problem) { $r.problem } else { 'the relay answered ' + $r.status }) }; $tag = ''; break }
-            if ($page -eq 0) { $tag = [string]$r.etag }
+    $rest = $owners
+    $url = Get-PantheonRelayUrl -Settings $Settings; $off = $held.batchOff
+    if ($owners.Count -and -not ($off -and $off.url -eq $url -and $off.until -gt $NowMs)) {
+        $have = @{}; foreach ($owner in $owners) { $have[$owner] = $(if ($tags.ContainsKey($owner)) { [string]$tags[$owner] } else { '' }) }
+        $r = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'POST'; path = '/v1/feeds'; body = $js.Serialize(@{ have = $have }); session = $true })
+        if ($r.status -eq 401) { $result.problem = 'auth_session'; return $result }
+        if ($r.status -eq 404) { Save-PantheonRelayFeeds -Settings $Settings -Tags $tags -BatchOff @{ url = $url; until = $NowMs + $script:RelayFeedsBatchOffMs } }
+        elseif ($r.status -eq 200) {
             try { $o = $js.DeserializeObject([string]$r.body) } catch { $o = $null }
-            if (-not ($o -is [System.Collections.Generic.Dictionary[string, object]]) -or -not ($o['items'] -is [object[]])) { $tag = ''; Add-PantheonRelayNote 'an answer to GET /v1/feed is not a feed'; break }
-            foreach ($it in $o['items']) {
-                if (-not ($it -is [System.Collections.Generic.Dictionary[string, object]])) { $result.skipped++; continue }
-                $id = [string]$it['id']
-                if ($id -notmatch '^[A-Za-z0-9_-]{22}$') { $result.skipped++; continue }
-                if ($it['deleted'] -eq $true) { $b = ConvertFrom-PantheonRelayB64u $id; if ($b) { [void]$gone.Add((ConvertTo-PantheonRelayHex $b)) }; continue }
-                $env = $null
-                if ($it['env'] -is [System.Collections.Generic.Dictionary[string, object]]) { $env = $it['env'] }
-                elseif ([string]$it['blob'] -match '^[0-9a-f]{64}$') {
-                    $hash = [string]$it['blob']
-                    $bl = Invoke-PantheonRelayCall -Settings $Settings -NowMs $NowMs -Call ([pscustomobject]@{ method = 'GET'; path = '/v1/blob/' + $hash; session = $true })
-                    if ($bl.status -ne 200) { $result.skipped++; $tag = ''; continue }   # read again next time
-                    if ((Get-PantheonRelaySha256Hex $script:RelayUtf8.GetBytes([string]$bl.body)) -ne $hash) { $result.skipped++; Add-PantheonRelayNote 'a feed body from the relay did not match its hash; it was dropped'; continue }
-                    try { $env = $js.DeserializeObject([string]$bl.body) } catch { $env = $null }
+            $feeds = $null; if ($o -is [System.Collections.Generic.Dictionary[string, object]] -and $o['feeds'] -is [System.Collections.Generic.Dictionary[string, object]]) { $feeds = $o['feeds'] }
+            if (-not $feeds) { Add-PantheonRelayNote 'an answer to POST /v1/feeds is not a list of feeds; each feed is read on its own' }
+            else {
+                $result.batched = $true
+                $later = New-Object System.Collections.ArrayList
+                foreach ($owner in $owners) {
+                    $f = $null; if ($feeds.ContainsKey($owner) -and $feeds[$owner] -is [System.Collections.Generic.Dictionary[string, object]]) { $f = $feeds[$owner] }
+                    if ($f -and $f['unchanged'] -eq $true) { $result.notModified++; continue }
+                    if (-not ($f -and $f['items'] -is [object[]])) { [void]$later.Add($owner); continue }   # "more", or not answered: read with GET
+                    $tag = [string]$f['etag']
+                    if (-not (Add-PantheonRelayFeedItems -Settings $Settings -NowMs $NowMs -Owner $owner -Items $f['items'] -Result $result -Keep $keep -Gone $gone -Js $js)) { $tag = '' }
+                    $next = [string]$f['next']
+                    if ($next) {
+                        $p = Read-PantheonRelayFeedPages -Settings $Settings -NowMs $NowMs -Owner $owner -After $next -Held '' -Result $result -Keep $keep -Gone $gone -Js $js
+                        if ($p.auth) { $result.problem = 'auth_session'; return $result }
+                        if (-not $p.ok) { $tag = '' }
+                    }
+                    if ($tag) { $result.tags[$owner] = $tag }
                 }
-                if (-not ($env -is [System.Collections.Generic.Dictionary[string, object]]) -or [string]$env['cls'] -ne 'scope' -or [string]$env['id'] -ne $id) { $result.skipped++; continue }
-                $fromBytes = ConvertFrom-PantheonRelayB64u ([string]$env['from'])
-                if (-not $fromBytes -or $fromBytes.Length -ne 32 -or (Get-PantheonRelaySha256Hex $fromBytes) -ne $owner) { $result.skipped++; continue }   # only this friend's own parts
-                [void]$keep.Add($env); $result.read++
+                $rest = @($later)
             }
-            $after = [string]$o['next']
-            if (-not $after) { break }
         }
-        if ($tag) { $result.tags[$owner] = $tag }
+        # any other answer: each feed is read on its own this time (a relay that is down stops those calls at once)
+    }
+    foreach ($owner in $rest) {
+        $held = ''; if ($tags.ContainsKey($owner)) { $held = [string]$tags[$owner] }
+        $p = Read-PantheonRelayFeedPages -Settings $Settings -NowMs $NowMs -Owner $owner -After '' -Held $held -Result $result -Keep $keep -Gone $gone -Js $js
+        if ($p.auth) { $result.problem = 'auth_session'; return $result }
+        if ($p.tag) { $result.tags[$owner] = $p.tag }
     }
     $result.envs = $keep.Count; $result.deleted = @($gone)
     if ($keep.Count) { $result.bundle = $js.Serialize(@{ p = 'PNB1'; envs = @($keep) }) }

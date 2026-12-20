@@ -886,6 +886,9 @@ $script:SiteWindowScript = {
     try {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
+        # (2026-12-20) First, before any window: an error in a handler (above all once this thread's pipeline is stopped)
+        # is noted in Box and never shows Windows Forms' "Unhandled exception" box (helper\PantheonFormThreadGuard.cs).
+        if ('Pantheon.FormThreadGuard' -as [type]) { [Pantheon.FormThreadGuard]::Install($Box) }
         [void][System.Reflection.Assembly]::LoadFrom([string]$Box.CoreDll)
         # WebView2 lets its loader folder be set only before its first use in a process: when the other window (Pantheon's
         # own or the site browser) came first, it already loaded the same loader from the same folder, so a refusal here is fine.
@@ -1235,6 +1238,7 @@ function Start-PantheonSiteBrowser {
     $shell = [powershell]::Create()
     $shell.Runspace = $runspace
     [void]$shell.AddScript((Join-PantheonSiteViewCore -Script $script:SiteWindowScript.ToString())).AddArgument($box)
+    if (-not ('Pantheon.FormThreadGuard' -as [type])) { try { Add-Type -Path (Join-Path $PSScriptRoot 'PantheonFormThreadGuard.cs') -ReferencedAssemblies System.Windows.Forms -ErrorAction Stop -WarningAction SilentlyContinue } catch { } }   # (2026-12-20) its errors never show a box
     $handle = $shell.BeginInvoke()
     return [pscustomobject]@{ Box = $box; Shell = $shell; Runspace = $runspace; Handle = $handle }
 }
@@ -1243,10 +1247,13 @@ function Stop-PantheonSiteBrowser {
     param($Browser)
     if (-not $Browser) { return }
     $Browser.Box.Stop = $true
-    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    # (2026-12-20) Up to 15 s for its thread to leave its message loop and end (3 s was too short for a busy PC or Idle
+    # priority, and a pipeline stopped while its windows still ran scripts showed Windows Forms' "Unhandled exception" box).
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not $Browser.Box.Ended -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     try { if (-not $Browser.Handle.IsCompleted) { $Browser.Shell.Stop() } } catch { }
     try { $Browser.Shell.Dispose(); $Browser.Runspace.Dispose() } catch { }
+    if ($Browser.Box['ThreadErrors']) { Write-Host ("The site browser: {0} error(s) on its thread were caught, the last: {1}" -f $Browser.Box['ThreadErrors'], $Browser.Box['ThreadError']) }
 }
 
 function Test-PantheonSiteBrowserOpen {

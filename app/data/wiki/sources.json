@@ -948,6 +948,13 @@
    "readAt": 1797703840776,
    "entries": 4,
    "sha256": "26a00d358295f51577092f97ba5ef424b8e391f835663eddc4b39f00ce91e3dd"
+  },
+  {
+   "table": "weapon-coded",
+   "page": "Universal Weapon Bonuses and the ability and weapon pages each row names (by hand)",
+   "url": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "readAt": 1797724800000,
+   "entries": 61
   }
  ],
  "warnings": [

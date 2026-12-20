@@ -188,6 +188,7 @@
       { id: 'friends', label: 'Friends', words: 'friends list add friend link qr picture share file', key: 'mitra' },
       { id: 'you', label: 'You', words: 'identity friend code my link my qr recovery kit restore devices key backup', key: 'mitra' },
       { id: 'requests', label: 'Requests', words: 'friend requests share file not a friend block ignore', key: 'mitra' },
+      { id: 'help', label: 'Help', words: 'help friends relics radshare squad goals farm together trades wishlist', key: 'mitra' },   // (social step 3) help.js
       { id: 'sharing', label: 'Sharing', words: 'sharing who reads what share file seal parts friends anyone old format shared folder', key: 'mitra' },
       { id: 'with', label: 'Sharing with them', words: 'stop sharing with friend parts' },
       { id: 'overview', label: 'Overview', words: 'friend summary mastery rank' },

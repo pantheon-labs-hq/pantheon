@@ -1,0 +1,865 @@
+{
+ "_licence": "WARFRAME Wiki (wiki.warframe.com), CC BY-NC-SA 3.0: facts read from the pages each row names, by hand (2026-12-20). See sources.json.",
+ "_about": "Abilities that take weapon mods, stats or buffs (planning note weapon-coded-abilities.md). kind: exalted (a weapon with its own mod config), pseudoExalted (an ability with its own melee config), borrowsEquipped (uses the equipped weapon or its stats), weaponDamageAbility (the Universal Weapon Bonuses page's 'Weapon Damage Abilities': base damage buffs and multipliers, universal elemental bonuses and flat crit reach it), notWeaponDamage (checked: none of these), buffsWeapons. takes: the classes of bonus that reach it. tag (rule C6): V the page says it, S summarised. The Universal Weapon Bonuses page says it holds unofficial, community findings.",
+ "readAt": "2026-12-20",
+ "classes": {
+  "ownMods": "its own weapon mod config",
+  "abilityStrength": "its damage scales with Ability Strength",
+  "equippedWeapon": "the equipped weapon's modded stats",
+  "meleeCombo": "the melee combo counter",
+  "frameArcanes": "Warframe arcanes",
+  "universalDamage": "universal base damage buffs and multipliers (Arcane Arachne, Vigorous Swap, Eclipse, Vex Armor, Deathbringer...)",
+  "universalElemental": "universal elemental bonuses (Nourish, Plunder, Valence Formation, Arcane Thermodynamic)",
+  "flatCrit": "flat critical chance (Arcane Avenger, Covenant, Smeeta Charm)"
+ },
+ "allAbilities": {
+  "note": "Roar applies to all ability damage, even outside the abilities that take universal bonuses.",
+  "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+  "read": "2026-12-20",
+  "tag": "V"
+ },
+ "rows": [
+  {
+   "ability": "Exalted Blade",
+   "frame": "Excalibur",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Melee; waves build combo and trigger Tennokai; the heavy attack fires a + wave; Chromatic Blade changes its type.",
+   "source": "https://wiki.warframe.com/w/Exalted_Blade_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Exalted Blade"
+  },
+  {
+   "ability": "Hysteria",
+   "frame": "Valkyr",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Valkyr Talons: innate 100 lifesteal a hit; Carnis, Jugulus and Saxum sets fit (Update 29.5); heavy attack 1,250.",
+   "source": "https://wiki.warframe.com/w/Valkyr_Talons",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Valkyr Talons"
+  },
+  {
+   "ability": "Primal Fury",
+   "frame": "Wukong",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Iron Staff: +0.5 m range a combo tier, to +5.5 m at 12x; heavy attack since Update 26.",
+   "source": "https://wiki.warframe.com/w/Iron_Staff",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Iron Staff"
+  },
+  {
+   "ability": "Serene Storm",
+   "frame": "Baruuk",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Desert Wind: costs Restraint, not energy; waves 20 m with unlimited punch-through build combo; Reach does not lengthen them.",
+   "source": "https://wiki.warframe.com/w/Desert_Wind",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Desert Wind"
+  },
+  {
+   "ability": "Razorwing",
+   "frame": "Titania",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Diwata (melee, no heavy attack; Exilus back since Hotfix 38.5.3) and Dex Pixia (hitscan secondary: Lethal Momentum does nothing).",
+   "source": "https://wiki.warframe.com/w/Diwata",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Diwata"
+  },
+  {
+   "ability": "Artemis Bow",
+   "frame": "Ivara",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Primary charge bow; no Split Flights; energy per shot, no drain.",
+   "source": "https://wiki.warframe.com/w/Artemis_Bow_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Artemis Bow"
+  },
+  {
+   "ability": "Peacemaker",
+   "frame": "Mesa",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Regulators: innate +150% x Strength, additive with damage mods (the page); hitscan, no zoom, no ammo mods; damage ramps +7.5% to +150% over 20 bursts.",
+   "source": "https://wiki.warframe.com/w/Regulators",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Regulators"
+  },
+  {
+   "ability": "Balefire",
+   "frame": "Hildryn",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Balefire Charger: costs shields (450 at full charge); radius by rank, not Strength; punch-through does nothing; Energizing Shot cannot be fitted.",
+   "source": "https://wiki.warframe.com/w/Balefire_Charger",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Balefire Charger"
+  },
+  {
+   "ability": "Glory on High",
+   "frame": "Jade",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Glory: the alternate fire takes no base damage (Hornet Strike, Secondary Merciless, Deathbringer), multishot or fire rate; Galvanized Shot does nothing; Energizing Shot cannot be fitted.",
+   "source": "https://wiki.warframe.com/w/Glory",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Glory"
+  },
+  {
+   "ability": "Exalted Solo",
+   "frame": "Temple",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Lizzie: Rifle mods; ammo from timed Backbeat casts.",
+   "source": "https://wiki.warframe.com/w/Lizzie",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Lizzie"
+  },
+  {
+   "ability": "Noctua",
+   "frame": "Dante",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Tome mods; +50% status chance on fully scanned enemies; Energizing Shot cannot be fitted.",
+   "source": "https://wiki.warframe.com/w/Noctua_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Noctua"
+  },
+  {
+   "ability": "Neutralize",
+   "frame": "Cyte-09",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Neutralizer: Rifle and Sniper mods; alt fire forced Cold; energy and ammo.",
+   "source": "https://wiki.warframe.com/w/Neutralizer",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Neutralizer"
+  },
+  {
+   "ability": "Corecracker",
+   "frame": "Brysko",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Pistol mods; catalyst built in; energy and ammo; alt fire empties the magazine.",
+   "source": "https://wiki.warframe.com/w/Corecracker_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Corecracker"
+  },
+  {
+   "ability": "Exalted Shadow",
+   "frame": "Sevagoth",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Shadow Claws: base damage x Sevagoth's Strength; Steel Charge only if fitted on the Shadow.",
+   "source": "https://wiki.warframe.com/w/Shadow_Claws",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Shadow Claws"
+  },
+  {
+   "ability": "Exalted Ironbride",
+   "frame": "Bonewidow",
+   "kind": "exalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength"
+   ],
+   "notes": "Ironbride is archmelee with Necramech mods; Necramech Intensify and Power Donation raise both the ability and the weapon.",
+   "source": "https://wiki.warframe.com/w/Ironbride",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Ironbride"
+  },
+  {
+   "ability": "Whipclaw",
+   "frame": "Khora",
+   "kind": "pseudoExalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "No block, heavy attack or Exilus; no Melee Animosity, Melee Crescendo, Finishing Touch or Fury; casting adds combo (to 12x).",
+   "source": "https://wiki.warframe.com/w/Whipclaw_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Whipclaw"
+  },
+  {
+   "ability": "Shattered Lash",
+   "frame": "Gara",
+   "kind": "pseudoExalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Tap is Puncture only, hold is Slash; no finishers; Melee Crescendo cannot be fitted.",
+   "source": "https://wiki.warframe.com/w/Shattered_Lash_(Weapon)",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Shattered Lash"
+  },
+  {
+   "ability": "Landslide",
+   "frame": "Atlas",
+   "kind": "pseudoExalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo",
+    "frameArcanes"
+   ],
+   "notes": "Strength multiplies the melee base damage bonuses; counts as a melee strike (mods and Warframe arcanes); 35% crit, 2x, 15% status; ability combo 1.0x a counter to 12x; Melee Careen gives nothing (Update 45).",
+   "source": "https://wiki.warframe.com/w/Landslide",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Landslide Fists"
+  },
+  {
+   "ability": "Blade Storm",
+   "frame": "Ash",
+   "kind": "pseudoExalted",
+   "takes": [
+    "ownMods",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Shadow Clones: all Finisher damage; the bleed scales with Finisher only and ignores elemental mods; +3 combo an enemy hit.",
+   "source": "https://wiki.warframe.com/w/Shadow_Clones",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Shadow Clones"
+  },
+  {
+   "ability": "Hall of Mirrors",
+   "frame": "Mirage",
+   "kind": "borrowsEquipped",
+   "takes": [
+    "equippedWeapon",
+    "abilityStrength"
+   ],
+   "notes": "The active weapon's modded stats: 5-20% each in melee, 40% from 2 holograms with a gun (the Arsenal says 20%, a bug); no combo, arcanes or Galvanized stacks; crit and status chance fall with the share.",
+   "source": "https://wiki.warframe.com/w/Hall_of_Mirrors",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Celestial Twin",
+   "frame": "Wukong",
+   "kind": "borrowsEquipped",
+   "takes": [
+    "equippedWeapon"
+   ],
+   "notes": "Wukong's weapons and mods (his last gun while he holds melee); x0.5 damage, x3 on the marked target; default stance combo only; no Galvanized kill bonuses; weapon arcanes can trigger.",
+   "source": "https://wiki.warframe.com/w/Celestial_Twin",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Slash Dash",
+   "frame": "Excalibur",
+   "kind": "borrowsEquipped",
+   "takes": [
+    "equippedWeapon",
+    "abilityStrength",
+    "meleeCombo"
+   ],
+   "notes": "Exalted Blade's stats, melee mods and arcanes, its base from Exalted Blade's Strength at cast; +25% a combo step (2.75x at 12x); not Condition Overload; Blood Rush only with Exalted Blade active or initial combo.",
+   "source": "https://wiki.warframe.com/w/Slash_Dash",
+   "read": "2026-12-20",
+   "tag": "V",
+   "weapon": "Exalted Blade"
+  },
+  {
+   "ability": "Wrathful Advance",
+   "frame": "Kullervo",
+   "kind": "borrowsEquipped",
+   "takes": [
+    "equippedWeapon",
+    "abilityStrength"
+   ],
+   "notes": "The equipped melee charges a heavy attack; +50-200% melee crit, flat after mods, also on exalted weapons such as Landslide and Slash Dash; the page also gives 225% at rank 3 against its +150%.",
+   "source": "https://wiki.warframe.com/w/Wrathful_Advance",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Collective Curse",
+   "frame": "Kullervo",
+   "kind": "borrowsEquipped",
+   "takes": [
+    "equippedWeapon"
+   ],
+   "notes": "Spreads 20-50% of any weapon or ability hit Kullervo deals to a cursed enemy; ignores armour; not status; once per melee attack.",
+   "source": "https://wiki.warframe.com/w/Collective_Curse",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Lycath's Hunt",
+   "frame": "Voruna",
+   "kind": "buffsWeapons",
+   "takes": [],
+   "notes": "Hold: +100% heavy attack efficiency on her melee (capped at 90%); no damage.",
+   "source": "https://wiki.warframe.com/w/Lycath%27s_Hunt",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Shuriken",
+   "frame": "Ash",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Affected by base damage buffs and multipliers.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Desolate Hands",
+   "frame": "Baruuk",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Affected.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Deadman's Hand",
+   "frame": "Brysko",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The card hit (7 cards a cast) and the lightning area.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Spectral Scream",
+   "frame": "Chroma",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Not affected by elemental damage bonuses like Nourish (the sole exception).",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Noctua",
+   "frame": "Dante",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Noctua Swarm.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V",
+   "part": "Noctua Swarm"
+  },
+  {
+   "ability": "Fireball",
+   "frame": "Ember",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "abilityStrength"
+   ],
+   "notes": "The hit and the area; cannot crit even with flat bonuses.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Radial Javelin",
+   "frame": "Excalibur",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "0% crit, 1x; takes Arcane Arachne, Vigorous Swap and Nourish; not Exalted Blade mods.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Dread Mirror",
+   "frame": "Garuda",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The explosion: 100% of the stored damage.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Seeking Talons",
+   "frame": "Garuda",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "0% crit, 1.0x, 100% status; Roar and Vigorous Swap raise its base; Rifle Elementalist raises its Slash proc; forced Slash procs cannot trigger on the same hit.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Redline",
+   "frame": "Gauss",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The bolts, and Redline Barrage's.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Kumihimo",
+   "frame": "Koumei",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The threads.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Polarize",
+   "frame": "Mag",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The shards.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Nurinarim",
+   "frame": "Narin",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The ice aura.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Soul Punch",
+   "frame": "Nekros",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The 50 hit (not raised by Strength) and the 200 area.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Warding Halo",
+   "frame": "Nezha",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The area.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Null Star",
+   "frame": "Nova",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Null Star, and Neutron Star (an extra Blast instance, marked a bug).",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Widow's Brood",
+   "frame": "Oraxia",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The darts.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Enthrall",
+   "frame": "Revenant",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The homing projectiles: 3% crit, 1.5x.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Axios Javelin",
+   "frame": "Styanax",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "Only the direct hit; universal bonuses, not class ones such as Steel Charge.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Final Stand",
+   "frame": "Styanax",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "abilityStrength"
+   ],
+   "notes": "The hit and the area; cannot crit.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Pyrotechnics",
+   "frame": "Temple",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "abilityStrength"
+   ],
+   "notes": "\"Damage is treated as weapon damage\"; 0% crit, flat crit cannot help.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Minelayer",
+   "frame": "Vauban",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The orb direct hits of all four of Vauban's abilities, and the Tether-Flechette Orb.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Breach Surge",
+   "frame": "Wisp",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The sparks: 2.0x the proccing hit; no Arcane Hot Shot or Tenacious Bond.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Airburst",
+   "frame": "Zephyr",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The direct hits.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Infernum",
+   "frame": "Uriel",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The hit and the area; buffs must be on Uriel.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V",
+   "notInSnapshot": true
+  },
+  {
+   "ability": "Gulphagor",
+   "frame": "Uriel",
+   "kind": "weaponDamageAbility",
+   "takes": [
+    "universalDamage",
+    "universalElemental",
+    "flatCrit",
+    "abilityStrength"
+   ],
+   "notes": "The latch's circle of fire; buffs on Gulphagor have no effect.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V",
+   "notInSnapshot": true
+  },
+  {
+   "ability": "Sandstorm",
+   "frame": "Inaros",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Not affected; nor Elemental Sandstorm.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Blazing Chakram",
+   "frame": "Nezha",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Not affected (charged to 1,000 base).",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Jade Stars",
+   "frame": "Sirius",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Not affected.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Bastille",
+   "frame": "Vauban",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Vortex: not affected.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V",
+   "part": "Vortex"
+  },
+  {
+   "ability": "Tornado",
+   "frame": "Zephyr",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Not affected; tornadoes take the type of weapon attacks they absorb.",
+   "source": "https://wiki.warframe.com/w/Universal_Weapon_Bonuses",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Grasp of Lohk",
+   "frame": "Xaku",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Its damage grows with enemy level, not weapons.",
+   "source": "https://wiki.warframe.com/w/Grasp_of_Lohk",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Lethal Progeny",
+   "frame": "Caliban",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Summons scale with Strength; ally element buffs reach them.",
+   "source": "https://wiki.warframe.com/w/Lethal_Progeny",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Rumblers",
+   "frame": "Atlas",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "\"Not affected by melee mods or Attack Speed buffs.\"",
+   "source": "https://wiki.warframe.com/w/Rumblers",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Storm of Ukko",
+   "frame": "Kullervo",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "Ability damage; each knife hit adds 1 combo.",
+   "source": "https://wiki.warframe.com/w/Storm_of_Ukko",
+   "read": "2026-12-20",
+   "tag": "V"
+  },
+  {
+   "ability": "Ulfrun's Descent",
+   "frame": "Voruna",
+   "kind": "notWeaponDamage",
+   "takes": [],
+   "notes": "\"not a melee weapon\"; no melee bonuses.",
+   "source": "https://wiki.warframe.com/w/Ulfrun%27s_Descent",
+   "read": "2026-12-20",
+   "tag": "V"
+  }
+ ]
+}

@@ -490,6 +490,7 @@ function renderGanesha() {
       !g.done && g.tree && g.tree.market && g.tree.market.text ? ganeshaWikiLine('From the wiki', g.tree.market.text) : null,
       noWay && ganeshaHowTo(goal.item) ? ganeshaWikiLine('How to get it', ganeshaHowTo(goal.item).text) : null,
       shopLine,
+      !g.done && !noWay && typeof helpGoalLine === 'function' ? helpGoalLine(g.missing) : null,   // (social step 3, piece 11, help-goals.js) friends who can help
       ...(!g.done && ganeshaMarket && ganeshaMarket[name] && ganeshaMarket[name].plat ? [el('p', { class: 'dim' }, 'Or buy it ready-made in the Market: ' + ganeshaNumber(ganeshaMarket[name].plat * goal.count) + ' platinum.')] : []),
       el('div', { class: 'row-actions' }, el('span', { class: 'dim' }, 'How many'), count, toggle,
         // (BH2-016) The first goal cannot go up, nor the last down.

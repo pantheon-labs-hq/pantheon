@@ -1,0 +1,136 @@
+// Tests for app/data/wiki/weapon-coded.json (2026-12-20, weapon-coded abilities A): which abilities take weapon mods,
+// stats or buffs, by hand from the wiki. Every row carries its source (rule C6: the page, the day read, a tag); every
+// kind and class it names is one the file explains; every ability is one the wiki snapshot (abilities.json) knows,
+// unless the row says the snapshot does not have it yet; every exalted weapon is in the snapshot's weapons; and every
+// ability the snapshot files under "Exalted Weapon" has a row.
+'use strict';
+
+(function (T) {
+  const read = path => { const x = new XMLHttpRequest(); x.open('GET', '../../app' + path, false); x.send(); try { return x.status === 200 || x.status === 0 ? JSON.parse(x.responseText) : null; } catch (e) { return null; } };
+  const wc = read('/data/wiki/weapon-coded.json'), ab = read('/data/wiki/abilities.json');
+  const KINDS = ['exalted', 'pseudoExalted', 'borrowsEquipped', 'weaponDamageAbility', 'notWeaponDamage', 'buffsWeapons'];
+
+  T('weapon-coded table: every row has a wiki page, the day it was read and a C6 tag; its kind and classes are explained', () => {
+    if (!wc || !Array.isArray(wc.rows) || !wc.rows.length) return 'weapon-coded.json not read';
+    const bad = wc.rows.filter(r => !/^https:\/\/wiki\.warframe\.com\/w\/\S+$/.test(r.source || '') || !/^\d{4}-\d{2}-\d{2}$/.test(r.read || '') || ['V', 'S', 'K', '?'].indexOf(r.tag) < 0 ||
+      KINDS.indexOf(r.kind) < 0 || !Array.isArray(r.takes) || r.takes.some(c => !(c in wc.classes)) || !r.notes || !r.frame);
+    return bad.length ? 'rows without a full source or with an unknown kind/class: ' + bad.map(r => r.ability).join(', ') : wc.rows.length >= 60 && !!wc.allAbilities && /^https:/.test(wc.allAbilities.source);
+  });
+
+  T('weapon-coded table: every ability is in the wiki snapshot (or marked as not yet), every weapon is a snapshot weapon, and each "Exalted Weapon" ability has a row', () => {
+    if (!wc || !ab) return 'tables not read';
+    const missing = wc.rows.filter(r => !r.notInSnapshot && !(ab.abilities || {})[r.ability]).map(r => r.ability);
+    const noWeapon = wc.rows.filter(r => r.weapon && !(ab.weapons || {})[r.weapon]).map(r => r.weapon);
+    const named = new Set(wc.rows.map(r => r.ability));
+    const uncovered = Object.keys(ab.abilities || {}).filter(n => ((ab.abilities[n].categories || []).indexOf('Exalted Weapon') >= 0) && !named.has(n));
+    return missing.length || noWeapon.length || uncovered.length ? 'not in the snapshot: ' + missing.join(', ') + '; weapons: ' + noWeapon.join(', ') + '; exalted without a row: ' + uncovered.join(', ') : true;
+  });
+
+  T('weapon-coded lookup: Radial Javelin takes universal damage and elemental bonuses and flat crit; Fireball and Final Stand take no flat crit (they cannot crit); Spectral Scream no universal element; an ability not named takes nothing', () => {
+    const A = window.PantheonAbilities;
+    if (!wc || !A || !A.weaponCoded) return 'not loaded';
+    const rj = A.weaponCoded(wc, 'Radial Javelin'), fb = A.weaponCoded(wc, 'Fireball'), fs = A.weaponCoded(wc, 'Final Stand'), ss = A.weaponCoded(wc, 'Spectral Scream'), none = A.weaponCoded(wc, 'Roar');
+    return rj.takes('universalDamage') && rj.takes('universalElemental') && rj.takes('flatCrit') && rj.kinds.join() === 'weaponDamageAbility' &&
+      !fb.takes('flatCrit') && fb.takes('universalDamage') && !fs.takes('flatCrit') && !ss.takes('universalElemental') && ss.takes('universalDamage') &&
+      none.rows.length === 0 && !none.takes('universalDamage') && none.roar === true &&
+      A.weaponCoded(wc, 'Slash Dash').rows[0].weapon === 'Exalted Blade' && A.weaponCoded(wc, 'Exalted Blade').kinds.join() === 'exalted';
+  });
+
+  // ---- (B5) Ability buffs that reach ability damage (made-up buff numbers) ----
+  const buff = (ability, how, amount, extra) => Object.assign({ id: ability + '|damage', ability, kind: 'damage', how, amount, on: true }, extra || {});
+  const lookup = n => (window.PantheonAbilities && wc ? window.PantheonAbilities.weaponCoded(wc, n) : null);
+
+  T('ability damage buffs: Roar (+50%, faction) and Vex Armor (+275%, base) multiply Spectral Scream (Chroma\'s own) by 1.5 x 3.75, and Eclipse (+200%) by 3 more as it takes weapon bonuses: 16.875; Rhino Stomp gets Roar only (x1.5); Eclipse (+200%) reaches Radial Javelin (x3) but not Rhino Stomp; an unticked buff counts nothing', () => {
+    const L = window.PantheonLoadout;
+    if (!L || !L.abilityDamageBuffs || !wc) return 'not loaded';
+    const on = [buff('Roar', 'faction', 0.5), buff('Vex Armor', 'base', 2.75), buff('Eclipse', 'final', 2)];
+    const ss = L.abilityDamageBuffs(on, { name: 'Spectral Scream', frame: 'Chroma' }, lookup('Spectral Scream'));
+    const rs = L.abilityDamageBuffs(on, { name: 'Rhino Stomp', frame: 'Rhino' }, lookup('Rhino Stomp'));
+    const rj = L.abilityDamageBuffs([buff('Eclipse', 'final', 2)], { name: 'Radial Javelin', frame: 'Excalibur' }, lookup('Radial Javelin'));
+    const off = L.abilityDamageBuffs([buff('Roar', 'faction', 0.5, { on: false })], { name: 'Rhino Stomp', frame: 'Rhino' }, lookup('Rhino Stomp'));
+    // (Spectral Scream is on the Universal Weapon Bonuses list too, so Eclipse reaches it: x3 more.)
+    const close = (a, b) => Math.abs(a - b) < 1e-9;
+    return close(ss.factor, 1.5 * 3.75 * 3) && close(rs.factor, 1.5) && rs.used.map(u => u.ability).join() === 'Roar' && close(rj.factor, 3) && off.factor === 1 && !off.used.length
+      ? true : [ss.factor, rs.factor, rj.factor, off.factor].join(' ');
+  });
+
+  T('ability damage buffs: Vex Armor does not reach a Chroma ability cast through Helminth on another Warframe unless it takes weapon bonuses; Plunder (assumed) skips Helminth abilities; Sonar (assumed) only area hits; Covenant reaches Radial Javelin but is listed, not counted', () => {
+    const L = window.PantheonLoadout;
+    if (!L || !L.abilityDamageBuffs || !wc) return 'not loaded';
+    const vex = [buff('Vex Armor', 'base', 1)];
+    const elementalWard = L.abilityDamageBuffs(vex, { name: 'Elemental Ward', frame: 'Chroma', helminth: true }, lookup('Elemental Ward'));
+    const plunderHel = L.abilityDamageBuffs([buff('Plunder', 'element', 0.5)], { name: 'Roar', frame: 'Rhino', helminth: true }, lookup('Roar'));
+    const plunderOwn = L.abilityDamageBuffs([buff('Plunder', 'element', 0.5)], { name: 'Tempest Barrage', frame: 'Hydroid' }, lookup('Tempest Barrage'));
+    const sonarOne = L.abilityDamageBuffs([buff('Sonar', 'vulnerable', 1)], { name: 'X', frame: 'Y', area: false }, null);
+    const sonarArea = L.abilityDamageBuffs([buff('Sonar', 'vulnerable', 1)], { name: 'X', frame: 'Y', area: true }, null);
+    const cov = L.abilityDamageBuffs([{ id: 'Covenant|critChance', ability: 'Covenant', kind: 'critChance', how: 'critFlat', amount: 0.5, on: true }], { name: 'Radial Javelin', frame: 'Excalibur' }, lookup('Radial Javelin'));
+    return elementalWard.factor === 1 && plunderHel.factor === 1 && plunderOwn.factor === 1.5 && plunderOwn.used[0].assumed === true &&
+      sonarOne.factor === 1 && sonarArea.factor === 2 && cov.factor === 1 && cov.listed.length === 1 && cov.listed[0].ability === 'Covenant'
+      ? true : [elementalWard.factor, plunderHel.factor, plunderOwn.factor, sonarOne.factor, sonarArea.factor, cov.factor, cov.listed.length].join(' ');
+  });
+
+  T('ability damage buffs on a measure: Roar x1.5 raises the "Direct and area damage" part and its damage a cast (800 -> 1,200) and says so on its line; the measure given is not changed; with nothing reaching it the same measure comes back', () => {
+    const M = window.PantheonAbilityMeasures;
+    if (!M || !M.withDamageBuffs || !wc) return 'not loaded';
+    const m = { name: 'Rhino Stomp', parts: [{ spoke: 'Ability damage', part: 'Direct and area damage', value: 10, perCast: 800, enemies: 5, line: 'About 800 damage a cast' }, { spoke: 'Control', part: 'Holding enemies still', value: 3, line: 'x' }] };
+    const r = M.withDamageBuffs(m, { name: 'Rhino Stomp', frame: 'Rhino' }, [buff('Roar', 'faction', 0.5)], wc, false);
+    const same = M.withDamageBuffs(m, { name: 'Rhino Stomp', frame: 'Rhino' }, [buff('Roar', 'faction', 0.5, { on: false })], wc, false);
+    const h = r.parts[0];
+    return h.value === 15 && h.perCast === 1200 && /x1\.5 with Roar/.test(h.line) && r.parts[1] === m.parts[1] && m.parts[0].perCast === 800 && same === m && r.damageBuffs.factor === 1.5;
+  });
+
+  T('planner score: a ticked Roar (+50%, made up) raises Rhino\'s ability damage measure by x1.5 (Roar reaches all ability damage); unticked, or with no buffs given, it is as before', () => {
+    const F = window.PantheonFramePlanner;
+    if (!F || !ab || !wc) return 'not loaded';
+    const frameRow = { name: 'Rhino', rank30: { health: 300, shield: 300, armor: 300, energy: 150, sprint: 1 } };
+    const dmg = extra => { const m = F.measure(Object.assign({ table: ab, frame: 'Rhino', frameRow, entries: [], weaponCoded: wc }, extra), {}).measures.abilityDamage;
+      const p = Object.values((m && m.parts) || {}).find(x => x.part === 'Direct and area damage'); return p ? p.raw : null; };
+    const plain = dmg({}), roar = dmg({ damageBuffs: [buff('Roar', 'faction', 0.5)] }), off = dmg({ damageBuffs: [buff('Roar', 'faction', 0.5, { on: false })] });
+    return plain > 0 && Math.abs(roar / plain - 1.5) < 1e-9 && off === plain ? true : [plain, roar, off].join(' ');
+  });
+
+  T('Slash Dash (B3) strikes with Exalted Blade as built: 250 Slash with +100% melee damage is 500, with +100% critical chance 30% at 2x, an average hit of 650, times its combo multiplier 2.75 at 12x: about 1,787.5 a strike; with no weapon given, 250 x Strength as before', () => {
+    const A = window.PantheonAbilities, W = window.PantheonWeapon, M = window.PantheonAbilityMeasures;
+    if (!A || !W || !M || !M.borrowedHit || !ab) return 'not loaded';
+    const m = (name, text) => ({ mod: { name, uniqueName: '/T/' + name, levelStats: [{ stats: [text] }] }, rank: 0 });
+    const blade = A.exaltedWeapon(ab, [], { name: 'Exalted Blade' }, {});
+    const c = W.computeWeapon({ weapon: blade.weapon, mods: [m('Made-up Pressure', '+100% Melee Damage'), m('Made-up Crit', '+100% Critical Chance')], conditions: {} });
+    const dash = Object.assign({ name: 'Slash Dash' }, ab.abilities['Slash Dash']), stats = { strength: 1, duration: 1, range: 1, efficiency: 1 };
+    const hitOf = r => r.parts.find(p => p.part === 'Direct and area damage');
+    const built = hitOf(M.measure(dash, stats, { share: 1, borrowed: { 'Slash Dash': M.borrowedHit(c, 'Exalted Blade') } }));
+    const plain = hitOf(M.measure(dash, stats, { share: 1 }));
+    // (DE's data gives Exalted Blade a 2.0005x critical multiplier, so 1,787.7.)
+    return Math.abs(c.perShot - 500) < 1e-6 && Math.abs(built.perCast - 1787.5) < 0.5 && /Exalted Blade as built/.test(built.line) && plain.perCast === 250 ? true : [c.perShot, built.perCast, plain.perCast].join(' ');
+  });
+
+  T('exalted augments (B4), from their words at rank 3 (wiki, read 2026-12-20): Primal Rage +15% a kill x130% Strength, capped at +150% (its cap point), Iron Staff only; Enraged +350% damage and critical chance on Valkyr Talons; Razorwing Blitz +25% x4 stacks on Dex Pixia and Diwata; Chromatic Blade +300% x130% status chance beside the mods on Exalted Blade; none reaches any other weapon', () => {
+    const L = window.PantheonLoadout;
+    if (!L || !L.augmentBuffs || !L.exaltedFits) return 'not loaded';
+    const mods = [{ name: 'Primal Rage', text: 'Primal Fury Augment: Killing an enemy increases Critical Chance by 15%. The increase decays by 1%/s' },
+      { name: 'Enraged', text: 'Hysteria Augment: Damage increased by 350%, Critical Chance increased by 350%. Hysteria lasts for 15s, and receives a matching cooldown.' },
+      { name: 'Razorwing Blitz', text: 'Razorwing Augment: Flight Speed increased by 25% and Fire Rate increased by 25% for 8s when using abilities. Stacks up to 4x.' },
+      { name: 'Chromatic Blade', text: 'Exalted Blade Augment: Exalted Blade\'s Damage Type changes depending on Excalibur\'s Emissive Color, and Status Chance is increased by 300%.' }];
+    const list = L.augmentBuffs(mods, { strength: 1.3 }).map(b => Object.assign({}, b, { on: true }));
+    const at = (name, kind) => list.find(b => b.ability === name && b.kind === kind);
+    const close = (a, b) => Math.abs(a - b) < 1e-9;
+    const pr = at('Primal Rage', 'critChance'), enD = at('Enraged', 'damage'), enC = at('Enraged', 'critChance'), rb = at('Razorwing Blitz', 'fireRate'), cb = at('Chromatic Blade', 'status');
+    const strip = (bs, w) => bs.filter(b => L.exaltedFits(b, w)).map(b => Object.assign({}, b, { exalted: null }));
+    const staff = L.buffSum(strip(list, 'Iron Staff Prime'), { melee: true }), talons = L.buffSum(strip(list, 'Valkyr Talons'), { melee: true });
+    const blade = L.buffSum(strip(list, 'Exalted Umbra Blade'), { melee: true }), pixia = L.buffSum(strip(list, 'Dex Pixia'), {});
+    const other = L.buffSum(list, { melee: true }), braton = strip(list, 'Braton');
+    const ok = pr && close(pr.amount, 1.5) && close(pr.points.find(p => p.id === 'one').amount, 0.195) && enD && close(enD.amount, 3.5) && enC && close(enC.amount, 3.5) &&
+      rb && close(rb.amount, 1.3) && cb && close(cb.amount, 3.9) && close(staff.critChance, 1.5) && close(talons.critChance, 3.5) && close(talons.damage, 3.5) &&
+      close(blade.statusChance, 3.9) && !blade.statusChanceFlat && close(pixia.fireRate || 0, 1.3) && Object.keys(other).length === 0 && braton.length === 0;
+    return ok ? true : JSON.stringify({ pr: pr && pr.amount, rb: rb && rb.amount, cb: cb && cb.amount, staff, talons, blade, pixia, other, braton: braton.length });
+  });
+
+  T('Hephaestus: an exalted weapon (Exalted Umbra Blade, from Exalted Blade) lists what reaches it from the table: the exalted row and Slash Dash that uses it, each with its wiki page; a weapon the table lacks lists nothing', () => {
+    if (typeof frameWeaponCodedReach !== 'function' || !wc) return 'not loaded';
+    const keep = window.wiki;
+    try {
+      window.wiki = Object.assign({}, keep || {}, { weaponCoded: wc });
+      const rows = frameWeaponCodedReach('Exalted Umbra Blade', 'Exalted Blade'), none = frameWeaponCodedReach('Braton', '');
+      return rows.map(r => r.ability).sort().join() === 'Exalted Blade,Slash Dash' && rows.every(r => /^https:\/\/wiki\.warframe\.com\/w\//.test(r.source)) && none.length === 0 ? true : rows.map(r => r.ability).join();
+    } finally { window.wiki = keep; }
+  });
+})(window.PantheonTest);

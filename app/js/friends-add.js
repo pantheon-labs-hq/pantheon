@@ -132,7 +132,11 @@ function socialFriendRows() {
     return el('li', { class: 'friend-row' },
       file ? el('button', { class: 'btn btn-main btn-small', type: 'button', onclick: () => friendsOpen(file.id) }, 'Open') : null,
       el('b', { class: 'no-names' }, c.name || 'A friend'), socialMark(c.conflict ? 'conflict' : 'signed'), note ? socialMark(note.kind) : null,
+      c.muted ? el('span', { class: 'social-mark social-mark-dim' }, 'muted') : null,   // (step 2, piece 2) requests.js
       el('span', { class: 'dim no-names' }, el('span', { 'data-code-of': c.id }, '…'), file ? ' · shared ' + formatFriendDate(file.madeAt) : ' · nothing shared with you yet'),
+      typeof requestsFriendExtras === 'function' ? requestsFriendExtras(c) : null,   // (step 2, piece 5) requests.js
+      typeof requestsMuteButton === 'function' ? requestsMuteButton(c) : null,   // (step 2, piece 2) requests.js
+      typeof reportButton === 'function' ? reportButton({ id: c.id, name: c.name, what: 'friend' }) : null,   // (2026-12-20) relay-account.js
       el('button', { class: 'btn btn-secondary btn-small', type: 'button', onclick: () => socialRemoveFriendAsk(c) }, 'Remove'));
   });
   for (const f of files.filter(f => !linked.has(f.id))) {

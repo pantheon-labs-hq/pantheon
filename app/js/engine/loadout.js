@@ -342,6 +342,7 @@
     speed: 'adds to fire rate and attack speed mods',
     multishot: 'adds to multishot mods',
     statusFlat: 'status chance added after the mods',
+    statusMod: 'status chance added beside the mods, like Rifle Aptitude',
     reload: 'adds to reload speed mods'
   };
   // A row of an ability (its wiki entry's stats, or its Helminth numbers) by a label pattern or a finder.
@@ -489,7 +490,24 @@
         points: [{ id: 'max', label: 'six stacks', x: 6 }, { id: 'one', label: 'one stack', x: 1 }] }],
     'Rift Torrent': [{ kind: 'damage', how: 'base', re: new RegExp('deals ' + P + '% Extra Damage for each enemy', 'i'), str: true, words: 'for each enemy under Rift Surge, while Limbo is in the rift',
       points: [{ id: 'three', label: 'three enemies', x: 3 }, { id: 'one', label: 'one enemy', x: 1 }, { id: 'six', label: 'six enemies', x: 6 }] }],
-    'Conductive Sphere': [{ kind: 'damage', how: 'element', type: 'Electricity', only: 'gun', re: new RegExp('\\+' + P + '% Electricity Damage', 'i'), str: true, assumed: true, words: 'shots that pass through Arcsphere only; their sure Electricity status is not counted' }]
+    'Conductive Sphere': [{ kind: 'damage', how: 'element', type: 'Electricity', only: 'gun', re: new RegExp('\\+' + P + '% Electricity Damage', 'i'), str: true, assumed: true, words: 'shots that pass through Arcsphere only; their sure Electricity status is not counted' }],
+    // (2026-12-20, weapon-coded abilities B4) The augments for an exalted weapon: exalted names the weapons (a Prime
+    // one counts as its plain one) and buffSum leaves them out of every other weapon. Each page read 2026-12-20.
+    // (Primal Rage: +15% a kill, raised by Ability Strength, added to the crit mods, the bonus capped at +150%, which
+    // mods do not raise; it decays 1% a second after 5 s without a kill.)
+    'Primal Rage': [{ kind: 'critChance', how: 'critMod', exalted: ['Iron Staff'], re: new RegExp('Critical Chance by \\+?' + P + '%', 'i'), str: true, cap: 1.5, words: 'a kill each, capped at +150%; Iron Staff only',
+      points: [{ id: 'cap', label: 'its cap (+150%)', x: 1000 }, { id: 'five', label: 'five kills', x: 5 }, { id: 'one', label: 'one kill', x: 1 }] }],
+    // (Enraged: +350% damage and critical chance, added to Pressure Point and True Steel; mods do not raise them;
+    // Hysteria is fixed at 15 s with a matching cooldown.)
+    'Enraged': [{ key: 'damage', kind: 'damage', how: 'base', exalted: ['Valkyr Talons'], re: new RegExp('Damage increased by \\+?' + P + '%', 'i'), words: 'while Hysteria is out (15 s, then as long a cooldown); Valkyr Talons only' },
+      { key: 'crit', kind: 'critChance', how: 'critMod', exalted: ['Valkyr Talons'], re: new RegExp('Critical Chance increased by \\+?' + P + '%', 'i'), words: 'while Hysteria is out; Valkyr Talons only' }],
+    // (Razorwing Blitz: +25% a cast, raised by Ability Strength at the cast, to four stacks; Dex Pixia's fire rate and
+    // Diwata's attack speed, added to Gunslinger and Fury.)
+    'Razorwing Blitz': [{ kind: 'fireRate', how: 'speed', exalted: ['Dex Pixia', 'Diwata'], re: new RegExp('Fire Rate increased by \\+?' + P + '%', 'i'), str: true, words: 'a stack for each ability cast while in Razorwing, to four',
+      points: [{ id: 'four', label: 'four stacks (its most)', x: 4 }, { id: 'one', label: 'one stack', x: 1 }] }],
+    // (Chromatic Blade: +300% status chance, raised by Ability Strength, added to the status mods. Its element change
+    // is in AUGMENT_NOTES.)
+    'Chromatic Blade': [{ kind: 'status', how: 'statusMod', exalted: ['Exalted Blade'], re: new RegExp('Status Chance is increased by \\+?' + P + '%', 'i'), str: true, words: 'Exalted Blade only' }]
   };
   // Augments that change a weapon in some other way, in words.
   const AUGMENT_NOTES = {
@@ -501,10 +519,8 @@
     'Savage Silence': 'Savage Silence: silenced enemies take +300% finisher damage, multiplying other finisher bonuses; not counted.',
     'Spectral Spirit': 'Spectral Spirit lets weapons apply Doom, which stores part of each hit and lets it out later; the hit itself is not raised.',
     'Ballistic Bullseye': 'Ballistic Bullseye adds final critical chance to Ballistic Battery\'s shot; not counted.',
-    'Primal Rage': 'Primal Rage is for the Iron Staff (an exalted weapon), counted with exalted weapons later.',
-    'Enraged': 'Enraged is for Hysteria\'s claws (an exalted weapon), counted with exalted weapons later.',
-    'Razorwing Blitz': 'Razorwing Blitz is for Razorwing\'s weapons (exalted), counted with exalted weapons later.',
-    'Chromatic Blade': 'Chromatic Blade is for Exalted Blade, counted with exalted weapons later.'
+    'Razorwing Blitz': 'Razorwing Blitz also raises Titania\'s flight and sprint speed in Razorwing by the same 25% a stack.',
+    'Chromatic Blade': 'Chromatic Blade also turns Exalted Blade\'s damage into one element by Excalibur\'s primary emissive colour (Cold, Electricity, Heat or Toxin), and physical damage mods stop counting on it; not counted.'
   };
   // mods: the Warframe's fitted mods, [{ name, text (its words at the rank fitted) }]; strengthOf(ability name) -> the
   // build's Ability Strength for that ability (1 = 100%), or ctx.strength for all. -> buffs shaped as abilityBuffs's.
@@ -527,10 +543,18 @@
           amount: first ? first.amount : clip(one), type: first ? first.type : eff.type || '', only: eff.only || '', assumed: !!eff.assumed, enemy: !!eff.enemy,
           words: HOW_WORDS[eff.how] + (eff.words ? '; ' + eff.words : '') + (eff.str ? '' : '; not raised by Ability Strength'), src: WIKI + encodeURIComponent(name.replace(/ /g, '_')).replace(/%27/g, "'") };
         if (points.length > 1) { b.points = points; b.point = first.id; }
+        if (eff.exalted) b.exalted = eff.exalted.slice();
         out.push(b);
       }
     }
     return out;
+  }
+  // (B4) Whether a buff reaches a weapon by name: a buff with no exalted list reaches any; one with a list only the
+  // weapons named (a Prime or Umbra one as its plain one).
+  function exaltedFits(b, weaponName) {
+    if (!b || !Array.isArray(b.exalted)) return true;
+    const plain = String(weaponName || '').replace(/\b(Prime|Umbra) /g, '').replace(/ Prime$/, '');
+    return !!plain && b.exalted.indexOf(plain) >= 0;
   }
   // A buff's amount and type at the point chosen, for melee or not.
   function buffAt(b, melee) {
@@ -543,10 +567,12 @@
   // another, and all multiply; base ones add to the damage mods; speed, multishot and reload add up like their mods.
   function buffSum(buffs, opts) {
     const melee = !!(opts && opts.melee), slot = (opts && opts.slot) || '';
-    let faction = 0, mult = 1, rate = 0, base = 0, crit = 0, critMod = 0, critDmg = 0, critDmgFinal = 1, physical = 0, multishot = 0, status = 0, reload = 0, critFlat = 0, head = 0, weak = 0;
+    let statusMod = 0, faction = 0, mult = 1, rate = 0, base = 0, crit = 0, critMod = 0, critDmg = 0, critDmgFinal = 1, physical = 0, multishot = 0, status = 0, reload = 0, critFlat = 0, head = 0, weak = 0;
     const extra = {};
     for (const b of buffs || []) {
       if (!b || !b.on) continue;
+      // (B4) A buff for named exalted weapons only (opts.weapon: the weapon's name).
+      if (!exaltedFits(b, opts && opts.weapon)) continue;
       if (b.only === 'melee' && !melee) continue;
       if (b.only === 'gun' && melee) continue;
       // (Wave E round 2) An augment for one kind of gun: opts.slot 'primary' or 'secondary' (left out when not given).
@@ -555,7 +581,7 @@
       if (!(a > 0)) continue;
       if (b.kind === 'fireRate') rate += a;
       else if (b.kind === 'multishot') multishot += a;
-      else if (b.kind === 'status') status += a;
+      else if (b.kind === 'status') { if (b.how === 'statusMod') statusMod += a; else status += a; }
       else if (b.kind === 'reload') reload += a;
       else if (b.kind === 'critChance') { if (b.how === 'critMod') critMod += a; else crit += a; }
       else if (b.kind === 'critDamage') { if (b.how === 'critDmgFinal') critDmgFinal *= 1 + a; else if (b.how === 'critMultFlat') critFlat += a; else critDmg += a; }
@@ -576,6 +602,7 @@
     if (rate > 0) out.fireRate = rate;
     if (multishot > 0) out.multishot = multishot;
     if (status > 0) out.statusChanceFlat = status;
+    if (statusMod > 0) out.statusChance = statusMod;
     if (reload > 0) out.reloadSpeed = reload;
     if (crit > 0) out.critChanceFlat = crit;
     if (critMod > 0) out.critChance = critMod;
@@ -610,7 +637,42 @@
 
   // (2026-12-19) The slot polarities and their check are the build schema's (from the shared vocabulary).
   const POLARITIES = PantheonBuildSchema.POLARITIES, cleanPol = PantheonBuildSchema.polarity;
-  const api = { POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  // ---- (2026-12-20, weapon-coded abilities B5) Ability buffs that reach ability damage ----
+  // Which of the buffs above also raise the damage of abilities, and whose (pantheon-notes planning\weapon-coded-
+  // abilities.md section 4; each page read 2026-12-20). reach(target, wc): target { name, frame, helminth, area };
+  // wc: PantheonAbilities.weaponCoded's answer for the target (its row in weapon-coded.json). count: false for a buff
+  // that reaches it but is not counted (critical chance: the ability tables give no critical chance for most
+  // abilities). Faction-type bonuses add with one another; all other sources multiply (W Universal_Weapon_Bonuses).
+  const UWB = WIKI + 'Universal_Weapon_Bonuses';
+  const ABILITY_DAMAGE_REACH = {
+    'Roar': { reach: () => true, src: WIKI + 'Roar', words: 'all ability damage, as a faction-type bonus' },
+    'Vex Armor': { reach: (t, wc) => (t.frame === 'Chroma' && !t.helminth) || wc.takes('universalDamage'), src: WIKI + 'Vex_Armor', words: 'Chroma\'s own abilities and the abilities that take weapon damage bonuses' },
+    'Eclipse': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the abilities that take weapon damage bonuses (the Universal Weapon Bonuses list)' },
+    'Sonar': { reach: t => !!t.area, assumed: true, src: WIKI + 'Sonar', words: 'area abilities hitting a Sonar spot (the page: many area abilities; which ones is not listed)' },
+    'Plunder': { reach: t => !t.helminth, assumed: true, src: WIKI + 'Plunder', words: 'Corrosive on ability damage too, not on Helminth abilities; added like an elemental bonus' },
+    'Covenant': { reach: (t, wc) => wc.takes('flatCrit'), count: false, src: WIKI + 'Covenant', words: 'its critical chance reaches the abilities that can take flat critical chance; not counted (their critical numbers are not in the tables)' },
+    'Cathode Grace': { reach: t => t.frame === 'Gyre' && !t.helminth, count: false, src: WIKI + 'Cathode_Grace', words: 'critical chance on Gyre\'s abilities; not counted (their critical numbers are not in the tables)' }
+  };
+  // buffs: abilityBuffs' list (only those switched on count); target: { name, frame, helminth, area (it hits an
+  // area) }; wc: PantheonAbilities.weaponCoded's answer for target.name (or null). -> { factor, used: [{ id, ability,
+  // factor, words, assumed, src }], listed: [{ id, ability, words, src }] (reaching, not counted) }.
+  function abilityDamageBuffs(buffs, target, wc) {
+    const t = target || {}, w = wc && typeof wc.takes === 'function' ? wc : { takes: () => false };
+    const used = [], listed = [];
+    let faction = 0, mult = 1;
+    for (const b of buffs || []) {
+      const r = b && b.on !== false ? ABILITY_DAMAGE_REACH[b.ability] : null;
+      if (!r || !r.reach(t, w)) continue;
+      if (r.count === false) { if (!listed.some(x => x.ability === b.ability)) listed.push({ id: b.id, ability: b.ability, words: r.words, src: r.src }); continue; }
+      if (b.kind !== 'damage') continue;
+      const amount = buffAt(b, false).amount;
+      if (!(amount > 0)) continue;
+      if (b.how === 'faction') faction += amount; else mult *= 1 + amount;
+      used.push({ id: b.id, ability: b.ability, factor: 1 + amount, words: r.words, assumed: !!(r.assumed || b.assumed), src: r.src });
+    }
+    return { factor: (1 + faction) * mult, used, listed };
+  }
+  const api = { exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

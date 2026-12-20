@@ -164,6 +164,7 @@ function relicPanel(t, s, redraw) {
     el('div', { class: 'gsr-big' }, gameScreenPic(t.id, 'l', t.name)),
     el('div', { class: 'gsr-title' }, el('b', {}, t.name), ' - Possible Rewards', typeof itemPageButton === 'function' ? itemPageButton(t.id, t.name) : null),
     el('div', { class: 'gsr-rewards' }, ...rewards.map(reward)),
+    typeof helpRelicLine === 'function' ? helpRelicLine(t) : null,   // (social step 3, piece 9, help.js) which friends have it, who needs a part
     el('div', { class: 'gsr-refs', role: 'radiogroup', 'aria-label': 'Refinement' }, ...PantheonRelics.REFINEMENTS.map(r => el('button', {
       class: 'gsr-diamond' + (r === s.refinement ? ' on' : '') + (r === t.refinement ? ' current' : ''), type: 'button', role: 'radio', 'aria-checked': String(r === s.refinement),
       title: r + (PantheonRelics.TRACES[r] ? ' · ' + PantheonRelics.TRACES[r] + ' Void Traces' : '') + (r === t.refinement ? ' (this relic)' : ''),

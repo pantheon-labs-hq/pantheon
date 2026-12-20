@@ -51,7 +51,7 @@
   T('social envelope: content keeps only its kind\'s fields; a bad shape is refused; an unknown kind is kept but not shown', () => {
     const k = E.readContent(E.contentBytes('scope.key', { scope: C.b64u(new Uint8Array(16)), label: 'acct.arsenal', epoch: 2, key: C.b64u(new Uint8Array(32)), skPub: C.b64u(new Uint8Array(32)), from: 5, extra: 'x' }));
     const bad = E.readContent(E.contentBytes('scope.key', { scope: 'x', label: 'acct.arsenal', epoch: 2 }));
-    const unknown = E.readContent(E.contentBytes('presence', { where: 'Mot' }));
+    const unknown = E.readContent(E.contentBytes('future.kind', { where: 'Mot' }));   // (step 2: "presence" is a kind now)
     const notJson = E.readContent(E.utf8('{nope'));
     return k.ok && k.known && k.data.epoch === 2 && !('extra' in k.data) && !bad.ok && unknown.ok && !unknown.known && unknown.data === null && !notJson.ok;
   });

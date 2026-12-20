@@ -329,14 +329,21 @@ async function socialMakeBundle(who, o) {
   const targets = socialFriends().filter(c => who === 'all' || who.includes(c.id));
   const envs = [], picks = [], skipped = [];
   for (const l of PantheonScopes.labels()) {
+    if (l.live) continue;   // (social step 2, piece 7) presence goes through the relay only, never in a file
     const readers = PantheonScopes.readersOf(s, social.contacts, l.label).filter(id => targets.some(c => c.id === id));
     const cur = socialCurrent(l.label);
     if (!readers.length || !cur) continue;
+    // (Social step 3, help.js) A help part (relics...) is made by help.js; with none, nothing for it goes in the file.
+    let hp = null;
+    if (l.help) { try { hp = typeof helpPart === 'function' ? await helpPart(l.label) : null; } catch (e) { hp = null; } if (!hp) continue; }
     let packed;
     try {
-      const data = l.pick ? S.exportPart(o.inventory, l.pick, o.name, now, o.game) : { stats: o.stats || {} };
-      if (!l.pick && !o.stats) continue;
-      packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', data, { compress: true });
+      if (hp) packed = await X.packContent(hp.kind, hp.data, { compress: true });
+      else {
+        const data = l.pick ? S.exportPart(o.inventory, l.pick, o.name, now, o.game) : { stats: o.stats || {} };
+        if (!l.pick && !o.stats) continue;
+        packed = await X.packContent(l.pick ? 'acct.part' : 'acct.stats', data, { compress: true });
+      }
     } catch (e) { skipped.push(l.name); continue; }
     const rk = ring.scopes[cur.sid].find(e => e.epoch === cur.ep.epoch);
     envs.push(await X.scopeSeal({ padded: packed.padded, z: packed.z, from: v.dl.id, scopeId: cur.sid, epoch: cur.ep.epoch, scopeKey: rk.key, sender: rk.sk, t: now }));
@@ -396,7 +403,11 @@ async function socialReadStore() {
       social.contacts = PantheonContacts.retire(social.contacts, r.from, now); contactsChanged = true;
       const held = Object.assign({}, social.vault.held || {}); delete held[r.from]; social.vault = Object.assign({}, social.vault, { held }); vaultChanged = true;
       seen.add(g.m.id); drop.push(g.m.id);
-    } else { seen.add(g.m.id); drop.push(g.m.id); }
+    } else {
+      // (Social step 2, pieces 5 and 7, requests.js) A friend's whispered name check, its answer, presence: handled there.
+      if (typeof requestsOnFriendContent === 'function') { try { if (await requestsOnFriendContent(r, now)) contactsChanged = true; } catch (e) { } }
+      seen.add(g.m.id); drop.push(g.m.id);
+    }
   }
   if (vaultChanged) await socialSaveVault();
   const names = [];

@@ -780,6 +780,16 @@
   // alternate fire; default the first) }. Returns { weapon (a DE-shaped record with `exalted`: { frame, ability, rank, strength, listed,
   // base, follows, attacks (how many the wiki lists) }), rows (exaltedRows), sources } or null when neither the wiki
   // nor DE has it.
+  // (2026-12-20, weapon-coded abilities B2) Attacks of an exalted weapon that the game keeps out of some bonuses, by the
+  // weapon's name (its Prime shares it) and the wiki's attack name: the weapon engine's sums they do not take
+  // (PantheonWeapon.computeWeapon reads weapon.unaffected).
+  //   Glory's Alternate Fire (the Judgment detonation): "Is not affected by: Base Damage (Hornet Strike, Secondary
+  //   Merciless, Deathbringer's weapon damage bonus)", nor Multishot or Fire Rate; it is affected by critical, elemental,
+  //   faction and status mods (https://wiki.warframe.com/w/Glory, read 2026-12-20, [V]). Glory on High's Kit
+  //   Interactions says Deathbringer enhances Glory: the Glory page's list for this attack is kept.
+  const EXALTED_UNAFFECTED = {
+    Glory: { 'Alternate Fire': { stats: ['damage', 'multishot', 'fireRate'], words: 'takes no base damage, multishot or fire rate bonus', page: 'Glory' } }
+  };
   function exaltedWeapon(table, exported, item, o) {
     const opt = o || {}, S = opt.strength == null || !Number.isFinite(Number(opt.strength)) ? 1 : Math.max(0, Number(opt.strength));
     const name = item && item.name, wikiW = name && ((table && table.weapons) || {})[name];
@@ -808,11 +818,14 @@
     // A melee weapon's heavy, slide and slam numbers: the weapon engine reads them as DE's multiple of a normal hit, so
     // they keep DE's own ratio to the new base (Exalted Blade's heavy attack: 175 / 35 = 5 times a swing).
     const deTotal = e ? Number(e.totalDamage) || 0 : 0;
+    const keptOut = (EXALTED_UNAFFECTED[String(name).replace(/ Prime$/, '')] || {})[main.name];
+    if (keptOut) { weapon.unaffected = keptOut.stats.slice(); weapon.exalted.unaffected = keptOut.words; }
     if (category === 'Melee' && deTotal > 0) for (const f of ['slamAttack', 'slamRadialDamage', 'slideAttack', 'heavyAttackDamage', 'heavySlamAttack', 'heavySlamRadialDamage']) if (Number(e[f]) > 0) weapon[f] = Number(e[f]) * total / deTotal;
     const how = !main.follows ? 'its listed damage times Ability Strength' : main.follows.kind === 'bonus' ? 'its base damage times (1 + the ability\'s damage bonus times Ability Strength)'
       : main.follows.kind === 'multiply' ? 'its base damage times the ability\'s damage multiplier, times Ability Strength' : 'the ability\'s damage at its rank, times Ability Strength';
     const sources = [{ kind: 'wiki', what: name + '\'s ' + main.name + ': ' + (+main.total.toFixed(2)) + ' damage at the ability\'s ' + (opt.rank == null ? 'top rank' : 'rank ' + weapon.exalted.rank), page: 'Module:Weapons/data' },
       { kind: 'rule', what: 'damage with Ability Strength: ' + how, page: ab ? ab.page || ab.name : name }];
+    if (keptOut) sources.push({ kind: 'wiki', what: name + '\'s ' + main.name + ' ' + keptOut.words, page: keptOut.page });
     if (rows.length > 1) sources.push({ kind: 'judgement', what: 'only ' + name + '\'s ' + main.name + ' is counted (' + (rows.length - 1) + ' other attack' + (rows.length === 2 ? '' : 's') + ' not: ' + rows.filter((r, i) => i !== ai).map(r => r.name).join(', ') + ')' });
     return { weapon, rows, sources };
   }
@@ -917,7 +930,16 @@
     };
   }
 
-  const api = { kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, carriedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
+  // (2026-12-20, weapon-coded abilities A) What app/data/wiki/weapon-coded.json says of one ability: its rows (an ability
+  // can have more than one: an exalted weapon and a borrowing part), each { ability, frame, kind, takes, notes, source,
+  // read, tag, weapon?, part? }, and whether a class of bonus reaches it. data: the file's content (wiki.weaponCoded).
+  // An ability the table does not name: { rows: [], kinds: [], takes() false }.
+  function weaponCoded(data, abilityName) {
+    const rows = ((data && data.rows) || []).filter(r => r && r.ability === abilityName);
+    const takes = cls => rows.some(r => (r.takes || []).indexOf(cls) >= 0);
+    return { rows, kinds: [...new Set(rows.map(r => r.kind))], takes, roar: !!(data && data.allAbilities) };
+  }
+  const api = { EXALTED_UNAFFECTED, weaponCoded, kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, carriedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilities = api;
 })(typeof window !== 'undefined' ? window : globalThis);
