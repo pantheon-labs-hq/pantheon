@@ -948,8 +948,10 @@ try {
     # (s54) Getting through a game update: the one list of damage types, the update check and what the wiki changed.
     Test-Check 'the damage types, the update check and the wiki changes file are served' { (Invoke-TestRequest -Path '/js/engine/damage.js').Status -eq 200 -and (Invoke-TestRequest -Path '/js/engine/update.js').Status -eq 200 -and (Invoke-TestRequest -Path '/js/update-check.js').Status -eq 200 -and (Invoke-TestRequest -Path '/data/wiki/changes.json').Status -eq 200 }
     Test-Check 'the page loads the damage types before the weapon engine, and the update check before the page starts' {
-        $iDamage = $page.Body.IndexOf('/js/engine/damage.js'); $iWeapon = $page.Body.IndexOf('/js/engine/weapon.js'); $iCheck = $page.Body.IndexOf('/js/update-check.js'); $iMain = $page.Body.IndexOf('/js/main.js')
-        $iDamage -gt 0 -and $iDamage -lt $iWeapon -and $iCheck -gt 0 -and $iCheck -lt $iMain -and $page.Body.IndexOf('/js/engine/update.js') -gt 0
+        # (0.1.89, script bundles) index.html as written: the page is served with its scripts in bundles, in this order.
+        $ixHtml = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html'))
+        $iDamage = $ixHtml.IndexOf('/js/engine/damage.js'); $iWeapon = $ixHtml.IndexOf('/js/engine/weapon.js'); $iCheck = $ixHtml.IndexOf('/js/update-check.js'); $iMain = $ixHtml.IndexOf('/js/main.js')
+        $iDamage -gt 0 -and $iDamage -lt $iWeapon -and $iCheck -gt 0 -and $iCheck -lt $iMain -and $ixHtml.IndexOf('/js/engine/update.js') -gt 0
     }
     } # Test-Block end
     if (Test-Block 'shops') {
@@ -2157,11 +2159,18 @@ Test-Check "README's version line says $expectedVersion, as version.json does" {
     $vv4 = Invoke-TestRequest -Path '/videoview?v=Fixture0001' -Headers @{ 'Sec-Fetch-Site' = 'cross-site' }
     Test-Check 'video player route (plan 58): only YouTube''s own embedded player (youtube-nocookie.com) for one video, never starting by itself, no script, framed by Pantheon only, sending its origin as referrer (YouTube''s player needs it); bad ids, POST and other sites refused; the page may show YouTube thumbnails' {
         $csp = [string]$vv1.Headers['Content-Security-Policy']
-        $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0&amp;enablejsapi=1&amp;origin=http%3A%2F%2F127.0.0.1%3A') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
+        # (0.1.91, script bundles) The served page names its scripts in bundles: the two scripts are looked for in index.html as written.
+        $vvIndex = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html'))
+        $vvOk = $vv1.Status -eq 200 -and $vv1.Body.Contains('src="https://www.youtube-nocookie.com/embed/Fixture0001?rel=0&amp;autoplay=0&amp;enablejsapi=1&amp;origin=http%3A%2F%2F127.0.0.1%3A') -and $vv1.Body -notmatch '<script|autoplay=1|allow="[^"]*autoplay' -and
             $csp.StartsWith("default-src 'none';") -and $csp -match 'frame-src https://www\.youtube-nocookie\.com;' -and $csp -match "frame-ancestors 'self'" -and $csp -notmatch 'script-src' -and
             [string]$vv1.Headers['Referrer-Policy'] -eq 'strict-origin-when-cross-origin' -and $vv2.Status -eq 404 -and $vv3.Status -eq 405 -and $vv4.Status -eq 403 -and
             [string]$page.Headers['Content-Security-Policy'] -match "img-src 'self' data: https://i\.ytimg\.com https://yt3\.ggpht\.com https://yt3\.googleusercontent\.com;" -and [string]$page.Headers['Referrer-Policy'] -eq 'no-referrer' -and
-            $page.Body.Contains('/js/engine/videos.js') -and $page.Body.Contains('/js/videos.js') -and $page.Body.Contains('/css/videos.css')
+            $vvIndex.Contains('/js/engine/videos.js') -and $vvIndex.Contains('/js/videos.js') -and $page.Body.Contains('/css/videos.css')
+        if (-not $vvOk) {
+            Write-Host ('      player page: ' + $vv1.Status + ', CSP ' + $csp + ', Referrer-Policy ' + $vv1.Headers['Referrer-Policy'] + ', script or autoplay in it ' + ($vv1.Body -match '<script|autoplay=1|allow="[^"]*autoplay'))
+            Write-Host ('      bad id ' + $vv2.Status + ', POST ' + $vv3.Status + ', cross-site ' + $vv4.Status + '; main page Referrer-Policy ' + $page.Headers['Referrer-Policy'] + ', videos scripts in index.html ' + $vvIndex.Contains('/js/engine/videos.js') + '/' + $vvIndex.Contains('/js/videos.js') + ', videos.css served ' + $page.Body.Contains('/css/videos.css'))
+        }
+        $vvOk
     }
     # (2026-12-18, perf: DOM soak) A password box outside any form makes Chromium (WebView2 too) log "Password field is
     # not contained in a form" with the box itself; while the console is recorded (the developer tools, a driven test)
@@ -6719,7 +6728,7 @@ info={
     # changed version, or a changed file, gives a new stamp: worked out here on a made-up app folder of its own.
     $vjVersion = [string]([IO.File]::ReadAllText((Join-Path $repoRoot 'version.json')) | ConvertFrom-Json).version
     $svPage = [string](Invoke-TestRequest -Path '/').Body
-    $svStamp = [regex]::Match($svPage, '<script src="/js/main\.js\?v=([^"]+)"').Groups[1].Value
+    $svStamp = [regex]::Match($svPage, '<script src="/js/[^"?]+\?v=([^"]+)"').Groups[1].Value   # (script bundles) main.js is in a bundle now
     $svLocal = @([regex]::Matches($svPage, '<script\b[^>]*\bsrc="(/js/[^"]+)"|<link\b[^>]*rel="stylesheet"[^>]*href="(/css/[^"]+)"') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
     $svBare = @($svLocal | Where-Object { $_ -notlike ('*?v=' + $svStamp) })
     $svKeep = Invoke-TestRequest -Path ('/js/main.js?v=' + $svStamp)
@@ -6727,6 +6736,23 @@ info={
     $svOld = Invoke-TestRequest -Path '/js/main.js?v=0.0.1-00000000'
     # (0.1.89, static stamps) The stylesheet's pictures and fonts carry the stamp too, and are kept a year when asked with it.
     $svCssBody = [string]$svCss.Body
+    # (0.1.89, script bundles) The served page's scripts are bundles (runs of next-to-each-other files, each run all strict
+    # or all not) and the files between them: in order they are index.html's scripts, every one once. A bundle and its
+    # source map are kept a year; one asked with another stamp is not there.
+    $svDisk = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $repoRoot 'app\index.html')), '<script src="(/js/[^"?]+)"') | ForEach-Object { $_.Groups[1].Value })
+    $svScripts = @($svLocal | Where-Object { $_ -like '/js/*' })
+    $svBundleTags = @($svScripts | Where-Object { $_ -like '/js/_bundle/*' })
+    $svRunOrder = New-Object System.Collections.ArrayList; $svBundleLists = @(); $svMaps = @(); $svBundle1 = $null
+    foreach ($s in $svScripts) {
+        if ($s -like '/js/_bundle/*') {
+            $bjs = Invoke-TestRequest -Path $s; if (-not $svBundle1) { $svBundle1 = $bjs }
+            $bmap = Invoke-TestRequest -Path ($s -replace '\.js\?', '.js.map?'); $svMaps += $bmap
+            $bsrc = @(([string]$bmap.Body | ConvertFrom-Json).sections | ForEach-Object { [string]$_.map.sources[0] })
+            $svBundleLists += , $bsrc; foreach ($x in $bsrc) { [void]$svRunOrder.Add($x) }
+        } else { [void]$svRunOrder.Add(($s -replace '\?.*$', '')) }
+    }
+    $svMixed = @(& (Get-Module Pantheon.Helper) { param($lists, $root) foreach ($l in $lists) { $k = @($l | ForEach-Object { Test-PantheonStrictScript -Text ([IO.File]::ReadAllText((Join-Path $root ('app' + $_.Replace('/', '\'))))) } | Sort-Object -Unique); if ($k.Count -ne 1) { $l[0] } } } $svBundleLists $repoRoot)
+    $svBundleOld = Invoke-TestRequest -Path '/js/_bundle/1.js?v=0.0.1-00000000'
     $svUrls = @([regex]::Matches($svCssBody, 'url\(\s*[''"]?(/(?:img|fonts)/[^''")\s]+)') | ForEach-Object { $_.Groups[1].Value })
     $svImg = @($svUrls | Where-Object { $_ -like '/img/*' })[0]; $svFont = @($svUrls | Where-Object { $_ -like '/fonts/*' })[0]
     $svImgKeep = Invoke-TestRequest -Path $svImg; $svFontKeep = Invoke-TestRequest -Path $svFont
@@ -6761,7 +6787,7 @@ info={
     Remove-Item -LiteralPath $svApp -Recurse -Force -ErrorAction SilentlyContinue
     Test-Check 'Page costs (0.1.89): every local script and style of index.html carries this build''s stamp (version.json''s version), kept a year without asking (immutable); another stamp is asked again; a changed version or file gives a new stamp' {
         if ($svBare.Count) { Write-Host ('      without the stamp: ' + (($svBare | Select-Object -First 5) -join ', ')) }
-        $svStamp -match ('^' + [regex]::Escape($vjVersion) + '-[0-9a-f]{8}$') -and $svLocal.Count -ge 150 -and $svBare.Count -eq 0 -and
+        $svStamp -match ('^' + [regex]::Escape($vjVersion) + '-[0-9a-f]{8}$') -and $svDisk.Count -ge 150 -and $svLocal.Count -ge 9 -and $svBare.Count -eq 0 -and
             @($svLocal | Where-Object { $_ -like '/css/*' }).Count -ge 5 -and
             $svKeep.Status -eq 200 -and $svKeep.Headers['Cache-Control'] -eq 'private, max-age=31536000, immutable' -and $svCss.Headers['Cache-Control'] -eq 'private, max-age=31536000, immutable' -and
             $svOld.Status -eq 200 -and $svOld.Headers['Cache-Control'] -eq 'private, no-cache' -and
@@ -6777,6 +6803,16 @@ info={
             $svImgOld.Status -eq 200 -and $svImgOld.Headers['Cache-Control'] -eq 'private, no-cache' -and
             $svStamps[5] -ne $svStamps[3] -and $svStamps[7] -eq $svStamps[5] -and $svStamps[8] -eq $svStamps[7] -and $svStamps[9] -match '^1\.2\.5-' -and $svStamps[10] -ne $svStamps[9] -and $svStamps[10] -eq $svStamps[11] -and
             $svStamps[6] -eq ('a{background:url(/img/c.svg?v=' + $svStamps[0] + ')}b{src:url(''/fonts/f.woff2?v=' + $svStamps[0] + ''')}c{background:url(/img/d.png?x=1)}')
+    }
+    Test-Check 'Script bundles (0.1.89): the page''s scripts come as a few bundles (each all strict or all not) and the files between them, in index.html''s order, every file once; a bundle and its source map are kept a year; another stamp''s bundle is not there' {
+        $svBodyJs = [string]$svBundle1.Body
+        if (($svRunOrder -join ',') -ne ($svDisk -join ',')) { Write-Host ('      order differs: ' + $svRunOrder.Count + ' run, ' + $svDisk.Count + ' in index.html') }
+        if ($svMixed.Count) { Write-Host ('      bundles mixing strict and not: ' + ($svMixed -join ', ')) }
+        $svDisk.Count -ge 150 -and ($svRunOrder -join ',') -eq ($svDisk -join ',') -and $svScripts.Count -le 20 -and $svBundleTags.Count -ge 3 -and $svMixed.Count -eq 0 -and
+            $svBundle1.Status -eq 200 -and $svBundle1.Headers['Cache-Control'] -eq 'private, max-age=31536000, immutable' -and $svBundle1.Headers['Content-Type'] -match 'javascript' -and
+            $svBodyJs -match ('//# sourceMappingURL=/js/_bundle/1\.js\.map\?v=' + [regex]::Escape([uri]::EscapeDataString($svStamp)) + '\s*$') -and
+            @($svMaps | Where-Object { $_.Status -ne 200 -or $_.Headers['Cache-Control'] -ne 'private, max-age=31536000, immutable' }).Count -eq 0 -and
+            $svBundleOld.Status -eq 404
     }
     } # Test-Block end
     if (Test-Block 'live') {
@@ -7324,7 +7360,7 @@ info={
             '240.000 Script [Info]: LotusGameRules.lua: persistent enemy was killed!')
         $f2 = Get-PantheonLiveForecast -Activity $fc.activity
         $after = $f2.boss.after -eq 'kill' -and $f2.boss.from -eq (& $ms 460) -and $f2.boss.likely -eq (& $ms 552) -and $f2.boss.likelyFrom -eq (& $ms 522) -and $f2.boss.likelyTo -eq (& $ms 582) -and $f2.boss.base -eq (& $ms 240) -and @($f2.boss.gaps).Count -eq 32 -and @($f1.boss.gaps).Count -eq 5 -and $f2.rain.after -eq 'start' -and $f2.rain.from -eq (& $ms 420)
-        $lines = @($fc.events | Where-Object { $_.kind -eq 'forecast' }).text; $h = [char]0x00BD   # ½ (this file is read as ANSI)
+        $lines = @($fc.events | Where-Object { $_.kind -eq 'forecast' }).text; $h = [char]0x00BD   # Â½ (this file is read as ANSI)
         $told = ($lines -contains ('Next boss most likely in 4{0} min to 5{0} min (it can be 3{0} min to 9 min)' -f $h)) -and ($lines -contains ('Next Black Rain usually in about 6{0} min (4{0} min to 8{0} min)' -f $h))
         Update-PantheonLiveForecast -Live $fc -NowMs (& $ms 400)
         $early = @($fc.events | Where-Object { $_.notify -and $_.kind -eq 'forecast' }).Count -eq 0
@@ -12788,6 +12824,62 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
             (Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body '[1,2]').Status -eq 400 -and (Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body 'nope').Status -eq 400 -and
             (Invoke-TestRequest -Path '/api/social/vault').Status -eq 401 -and (Invoke-TestRequest -Path '/api/social/vault' -Headers ($auth + @{ Origin = 'http://evil.example' })).Status -eq 403
     }
+    # (0.1.91, 2026-12-20) Windows refused DPAPI for the user on a player's PC after a restart ("Access is denied", any
+    # program). A vault that will not open is "locked" (423, plain words), never "no identity" (404, which offered a new
+    # identity over it); nothing is written over it, and the files stay byte for byte. Made to fail here with
+    # PANTHEON_TEST_DPAPI (test runs only).
+    Test-Check 'social (0.1.91, DPAPI refused): a vault Windows will not open is answered 423 in plain words (not 404), a save is refused (423) and both files stay byte for byte; with only sealing refused it is read but not written; a main file that will not open is set aside and the .prev that does is kept' {
+        $vaultFile = Join-Path $env:PANTHEON_HOME 'social\vault.bin'
+        # On a PC where Windows refuses DPAPI for real, the check above made no vault: made-up bytes stand in for one,
+        # and the parts that need a vault that opens are left out (and said).
+        $dpapiOk = $true; try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2, 3), $null, 'CurrentUser') } catch { $dpapiOk = $false }
+        $seeded = -not (Test-Path -LiteralPath $vaultFile)
+        if ($seeded) { [void](New-Item -ItemType Directory -Force -Path (Split-Path $vaultFile)); [IO.File]::WriteAllBytes($vaultFile, [byte[]](11..90)); [IO.File]::WriteAllBytes($vaultFile + '.prev', [byte[]](21..80)) }
+        $opens = $dpapiOk -and -not $seeded
+        if (-not $opens) { Write-Host '      (DPAPI refused on this PC, or no vault was made: the parts that need a vault that opens are left out)' }
+        $main0 = [IO.File]::ReadAllBytes($vaultFile); $prev0 = [IO.File]::ReadAllBytes($vaultFile + '.prev')
+        $same = { ([Convert]::ToBase64String([IO.File]::ReadAllBytes($vaultFile)) -eq [Convert]::ToBase64String($main0)) -and ([Convert]::ToBase64String([IO.File]::ReadAllBytes($vaultFile + '.prev')) -eq [Convert]::ToBase64String($prev0)) }
+        $newVault = '{"v":1,"marker":"made-up-vault-text-new"}'
+        $parts = [ordered]@{}
+        try {
+            $env:PANTHEON_TEST_DPAPI = 'fail'
+            $get = Invoke-TestRequest -Path '/api/social/vault' -Headers $auth; $getBody = $get.Body | ConvertFrom-Json
+            $parts['locked: 423, plain words'] = ($get.Status -eq 423 -and $getBody.error -eq 'vault_locked' -and $getBody.message -like '*Windows can''t unlock your friends identity*' -and $getBody.message -like '*Access is denied*')
+            $parts['locked: still has an identity'] = [bool](((Invoke-TestRequest -Path '/api/social/state' -Headers $auth).Body | ConvertFrom-Json).hasIdentity)
+            $post = Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $newVault
+            $parts['locked: a save is refused'] = ($post.Status -eq 423 -and (($post.Body | ConvertFrom-Json).error -like '*nothing is written over it*'))
+            $parts['locked: files kept'] = (& $same) -and -not (Test-Path -LiteralPath ($vaultFile + '.part'))
+            if ($opens) {
+            $env:PANTHEON_TEST_DPAPI = 'protect'
+            $read = (Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Body | ConvertFrom-Json
+            $post2 = Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $newVault
+            $parts['seal refused: read, not written'] = ($read.vault.marker -eq 'made-up-vault-text-2' -and $post2.Status -eq 423 -and (& $same))
+            $env:PANTHEON_TEST_DPAPI = ''
+            $parts['opens again'] = (((Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Body | ConvertFrom-Json).vault.marker -eq 'made-up-vault-text-2')
+            # A main file that does not open (damaged) while .prev does: read from .prev; a save sets the main file aside
+            # and keeps the .prev that opened.
+            [IO.File]::WriteAllBytes($vaultFile, [byte[]](1..64))
+            $fromPrev = (Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Body | ConvertFrom-Json
+            $post3 = Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $newVault
+            $aside = @(Get-ChildItem -LiteralPath (Split-Path $vaultFile) -Filter 'vault.bin.unread-*')
+            $parts['damaged main: .prev kept'] = ($fromPrev.vault.marker -eq 'made-up-vault-text-1' -and $post3.Status -eq 200 -and $aside.Count -eq 1 -and
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($vaultFile + '.prev')) -eq [Convert]::ToBase64String($prev0) -and
+                (((Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Body | ConvertFrom-Json).vault.marker -eq 'made-up-vault-text-new'))
+            } else {
+                # Nothing forced: the vault does not open (made-up bytes, or Windows refusing for real): still 423, still kept.
+                $env:PANTHEON_TEST_DPAPI = ''
+                $parts['unforced: 423, kept'] = ((Invoke-TestRequest -Path '/api/social/vault' -Headers $auth).Status -eq 423 -and (Invoke-TestRequest -Path '/api/social/vault' -Method 'POST' -Headers $auth -Body $newVault).Status -eq 423 -and (& $same))
+            }
+        } finally {
+            $env:PANTHEON_TEST_DPAPI = ''
+            if ($seeded) { Remove-Item -LiteralPath $vaultFile, ($vaultFile + '.prev') -Force -ErrorAction SilentlyContinue }
+            else { [IO.File]::WriteAllBytes($vaultFile, $main0); [IO.File]::WriteAllBytes($vaultFile + '.prev', $prev0) }
+            Get-ChildItem -LiteralPath (Split-Path $vaultFile) -Filter 'vault.bin.unread-*' | Remove-Item -Force
+        }
+        $failed = @($parts.Keys | Where-Object { -not $parts[$_] })
+        if ($failed) { Write-Host ('      failed: ' + ($failed -join '; ')) }
+        $failed.Count -eq 0
+    }
     Test-Check 'social (step 1): me, contacts and seen are kept as sent; not an object, too large or another name is refused' {
         $me = '{"card":{"name":"Kai#123"},"tick13":1766000000000}'
         $ok1 = Invoke-TestRequest -Path '/api/social/me' -Method 'POST' -Headers $auth -Body $me
@@ -14550,9 +14642,17 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
         $engUrl = 'file:///' + ($engPage -replace '\\', '/')
         # --virtual-time-budget: the browser keeps the page until the WebCrypto tests (social step 1) have settled.
         # --js-flags=--expose-gc (2026-12-18): the page-memory tests collect garbage to see a closed page let go.
-        $engArgs = @('--js-flags=--expose-gc', '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files', '--virtual-time-budget=60000',
+        # (2026-12-21) No extensions, default apps or component updates on the throwaway profile: a new profile fetched
+        # them into %TEMP% (Cr24 .tmp files, 0.4-60 MB a run, never removed). Get-PantheonBrowserQuietFlags, as Pantheon's own browsers.
+        $engArgs = @(Get-PantheonBrowserQuietFlags) + @('--disable-background-networking', '--js-flags=--expose-gc', '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files', '--virtual-time-budget=60000',
             "--user-data-dir=`"$engProfile`"", '--dump-dom', "`"$engUrl`"")
-        $engProc = Start-Process -FilePath $engBrowser.exe -ArgumentList $engArgs -RedirectStandardOutput $engOut -RedirectStandardError (Join-Path $scratch 'engine-tests-err.txt') -PassThru -NoNewWindow
+        # (2026-12-21) Its TEMP is a folder of its own under the run's scratch, so what it would leave there is seen (and
+        # goes with the run): the check after the engine tests counts the extension downloads (Cr24) in it.
+        $engTemp = Join-Path $scratch 'engine-temp'
+        New-Item -ItemType Directory -Path $engTemp -Force | Out-Null
+        $engOldTemp = $env:TEMP; $engOldTmp = $env:TMP
+        $env:TEMP = $engTemp; $env:TMP = $engTemp
+        try { $engProc = Start-Process -FilePath $engBrowser.exe -ArgumentList $engArgs -RedirectStandardOutput $engOut -RedirectStandardError (Join-Path $scratch 'engine-tests-err.txt') -PassThru -NoNewWindow } finally { $env:TEMP = $engOldTemp; $env:TMP = $engOldTmp }
         if (-not $engProc.WaitForExit(120000)) { try { $engProc.Kill() } catch { } }
         # The browser's own helper processes keep the output file open a moment after it ends: read it shared.
         $engDom = ''
@@ -14569,6 +14669,32 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     } catch { Write-Host ('      engine tests could not be run: ' + $_.Exception.Message) } } else { Write-Host '      engine tests not run: no Chromium browser on this PC, or PANTHEON_TEST_ENGINE=off' }
     Test-Check 'engine tests: every test file the page names is there, and in the browser every test passes (no file failed to load)' {
         $engMissing.Count -eq 0 -and (-not $engBrowser -or ($engTitle -match '^PASS \d+$' -and [int]($engTitle -replace '\D', '') -ge 1000))
+    }
+    # (2026-12-21) A new browser profile fetched the browser's default and pre-installed extensions into %TEMP% and left
+    # them there (Cr24 .tmp files, 22 GB on one PC): every browser Pantheon starts on a profile of its own now carries
+    # Get-PantheonBrowserQuietFlags, and the engine tests' browser, run above with its own TEMP, left none.
+    Test-Check 'Browser downloads: the engine tests'' throwaway browser left no extension download (Cr24 file) in its TEMP; Connect, the news browser (both starts), the engine tests and Test-Robust all start the browser with extensions, default apps and component updates off' {
+        $qFlags = @(Get-PantheonBrowserQuietFlags)
+        $qLeft = @()
+        $qDir = Join-Path $scratch 'engine-temp'
+        if ($engBrowser -and (Test-Path -LiteralPath $qDir)) {
+            $qLeft = @(Get-ChildItem -LiteralPath $qDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+                try { $fs = [IO.File]::OpenRead($_.FullName); try { $b = New-Object byte[] 4; [void]$fs.Read($b, 0, 4) } finally { $fs.Dispose() }; [Text.Encoding]::ASCII.GetString($b) -eq 'Cr24' } catch { $false } })
+        }
+        $qConnect = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.Connect.psm1'))
+        $qNews = [IO.File]::ReadAllText((Join-Path $repoRoot 'helper\Pantheon.NewsBrowser.psm1'))
+        $qRobust = [IO.File]::ReadAllText((Join-Path $repoRoot 'tools\Test-Robust.ps1'))
+        $qSelf = [IO.File]::ReadAllText((Join-Path $repoRoot 'tools\Test-Pantheon.ps1'))
+        $bad = @(@(
+            @(0, [bool]($qFlags -contains '--disable-extensions' -and $qFlags -contains '--disable-default-apps' -and $qFlags -contains '--disable-component-update')),
+            @(1, [bool]($qLeft.Count -eq 0)),
+            @(2, [bool]($qConnect -match '\$browserArgs = @\(Get-PantheonBrowserQuietFlags\) \+ @\(')),
+            @(3, [bool]([regex]::Matches($qNews, '\$procArgs = @\(Get-PantheonBrowserQuietFlags\) \+ @\("--user-data-dir').Count -eq 2 -and [regex]::Matches($qNews, '--user-data-dir').Count -eq 2)),
+            @(4, [bool]($qSelf -match '\$engArgs = @\(Get-PantheonBrowserQuietFlags\) \+ @\(')),
+            @(5, [bool](@($qFlags | Where-Object { $qRobust -notmatch [regex]::Escape("'" + $_ + "'") }).Count -eq 0))
+        ) | Where-Object { -not $_[1] } | ForEach-Object { $_[0] })
+        if ($bad.Count) { throw ('conditions not met: ' + ($bad -join ', ') + '; Cr24 files left: ' + (($qLeft | ForEach-Object { $_.Name + ' ' + $_.Length }) -join ', ')) }
+        $true
     }
     } # Test-Block end
     if (Test-Block 'page') {
@@ -14597,6 +14723,30 @@ $d = @($mrOut.digests | Where-Object { $null -ne $_ })
     Test-Check 'display audit 7: the Archimedea screen moves each tip inside the 1920 x 1080 stage before it shows, so a tip low on the screen is not cut off at its foot' {
         $daAr = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\archimedea.js'))
         $daAr.Contains('function arTipKeep(') -and $daAr.Contains('arTipsKeptIn(stage);')
+    }
+    # (Looks, 2026-12-20) An item's appearance configs are a list of their own (a loadout picks one, apart from its mod config); its parts are laid out where they attach.
+    Test-Check 'Looks (2026-12-20): the body grid''s areas are each one rectangle in every template, every area the engine names has its cell, and a narrow window gets a list' {
+        $lkCss = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\css\parts.css'))
+        $lkEng = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\engine\looks.js'))
+        $lkAreas = @([regex]::Matches(([regex]::Match($lkEng, "const AREAS = \[([^\]]*)\]")).Groups[1].Value, "'(\w+)'") | ForEach-Object { $_.Groups[1].Value })
+        $lkOk = $lkAreas.Count -ge 10
+        foreach ($tpl in [regex]::Matches($lkCss, '\.looks-body-[\w, .-]+\{ grid-template-areas: ((?:"[^"]*" ?)+); \}')) {
+            $rows = @([regex]::Matches($tpl.Groups[1].Value, '"([^"]*)"') | ForEach-Object { , @($_.Groups[1].Value -split ' ') })
+            foreach ($name in @($rows | ForEach-Object { $_ } | Where-Object { $_ -ne '.' } | Select-Object -Unique)) {
+                $cells = @(for ($r = 0; $r -lt $rows.Count; $r++) { for ($c = 0; $c -lt $rows[$r].Count; $c++) { if ($rows[$r][$c] -eq $name) { , @($r, $c) } } })
+                $r0 = ($cells | ForEach-Object { $_[0] } | Measure-Object -Minimum -Maximum); $c0 = ($cells | ForEach-Object { $_[1] } | Measure-Object -Minimum -Maximum)
+                if ($cells.Count -ne ($r0.Maximum - $r0.Minimum + 1) * ($c0.Maximum - $c0.Minimum + 1)) { $lkOk = $false; Write-Host "    $name is not one rectangle" }
+            }
+        }
+        foreach ($a in $lkAreas) { if ($lkCss -notmatch "\.looks-area-$a \{ grid-area: $a;") { $lkOk = $false; Write-Host "    no cell for $a" } }
+        $lkOk -and ([regex]::Matches($lkCss, 'grid-template-areas:')).Count -ge 2 -and $lkCss -match '@media \(max-width: 720px\) \{\s*\.looks-body, [^{]*\{ display: block; \}'
+    }
+    Test-Check 'Looks (2026-12-20): the Look panel opens the appearance config the loadout on now wears (the presets'' cus), never a caller''s mod config: looksSection has one argument, the companion and weapon screens give none, each config says which loadouts wear it' {
+        $lkPage = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\looks.js')) -replace '(?m)^\s*//.*$', ''
+        $lkComp = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\hephaestus-companion.js')); $lkWeap = [IO.File]::ReadAllText((Join-Path $repoRoot 'app\js\hephaestus.js'))
+        $lkPage.Contains('function looksSection(own) {') -and $lkPage.Contains('function looksDraw(box, own) {') -and -not $lkPage.Contains('configIndex') -and
+            $lkPage.Contains('L.wornBy(account.presets, account.vehicles, own.id)') -and $lkPage.Contains('L.wornText(worn.by[c.index])') -and $lkPage.Contains("'Appearance config ' + letter(c.index)") -and
+            $lkComp.Contains('looksSection(look.own))') -and $lkWeap.Contains('looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null))')
     }
     # (bug hunt 6) measured on the section the grid is in (a container), not the screen
     Test-Check 'display audit 8: in a narrow window the four-column mod grids (Plexus, Archwing, Necramech, a weapon''s) go to two columns, as the others do' {

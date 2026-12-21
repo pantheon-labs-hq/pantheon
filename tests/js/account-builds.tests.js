@@ -166,6 +166,19 @@
       names('B1', 2) === 'Three,Two,One' && names('b1', null) === 'Two,One,Three' && names('B1', 0) === 'One,Two,Three' && names('M1', 0) === 'One' && names('F1', 0) === '' && names('', 0) === '' &&
       first.frameId === 'f3' && first.frameConfig === 1 && first.itemConfig === 2 && first.slot === 'primary' && A2.loadoutsWith(p, 'M1', null)[0].itemConfig === null;
   });
+  // (2026-12-20) A loadout slot's appearance config (`cus`) is its own, apart from its mod config (`mod`). Made-up presets.
+  T('account: a loadout says which appearance config (cus) each item wears, apart from its mod config, for the Warframe, its companion and Archwing, the Necramech and a K-Drive; a bad or missing cus is left out', () => {
+    const A2 = window.PantheonAccount, z = '000000000000000000000000';
+    const lp = { NORMAL: [{ ItemId: { $oid: 'AAA1' }, n: 'One', s: { ItemId: { $oid: 'F1' }, mod: 2, cus: 0 }, l: { ItemId: { $oid: 'B1' }, mod: 1, cus: 2 }, p: { ItemId: { $oid: 'P1' }, mod: 0 },
+        m: { ItemId: { $oid: 'M1' }, cus: -1 }, h: { ItemId: { $oid: 'H1' }, cus: 1.5 }, a: { ItemId: { $oid: z }, cus: 1 } }],
+      SENTINEL: [{ ItemId: { $oid: 'AAA1' }, s: { ItemId: { $oid: 'C1' }, mod: 0, cus: 1 }, l: { ItemId: { $oid: 'CW1' }, cus: 2 } }],
+      ARCHWING: [{ ItemId: { $oid: 'AAA1' }, s: { ItemId: { $oid: 'W1' }, cus: 3 } }],
+      MECH: [{ s: { ItemId: { $oid: 'N1' }, mod: 1, cus: 2 } }], KDRIVE: [{ p: { ItemId: { $oid: 'K1' }, cus: 1 } }] };
+    const p = A2.presets({ LoadOutPresets: lp })[0], v = A2.vehicles({ Hoverboards: [{ ItemId: { $oid: 'K1' } }], LoadOutPresets: lp });
+    return p.looks.frame === 0 && p.configs.frame === 2 && p.looks.primary === 2 && p.configs.primary === 1 && !('secondary' in p.looks) && p.configs.secondary === 0 &&
+      !('melee' in p.looks) && !('archgun' in p.looks) && !('exalted' in p.looks) && p.more.looks.companion === 1 && p.more.looks.companionWeapon === 2 && p.more.looks.archwing === 3 &&
+      v.looks.necramech === 2 && v.configs.necramech === 1 && v.looks.kdrive === 1 && v.looks.archwing === 3 && !('kdrive' in A2.vehicles({ LoadOutPresets: lp }).looks);
+  });
   T('account: Nightwave standing is named by its season; unknown syndicates are cleaned up, never shown raw (R147)', () => {
     const A2 = window.PantheonAccount, d = r => A2.describeChanges({ changes: r }, [])[0].label;
     return A2.nightwaveSeason('RadioLegionIntermission16Syndicate') === 'Intermission 16' && A2.nightwaveSeason('RadioLegionIntermissionSyndicate') === 'Intermission 1' &&

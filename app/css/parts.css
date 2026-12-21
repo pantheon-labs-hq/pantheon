@@ -474,6 +474,26 @@ html[data-motion="full"] .gc-box { animation: card-grow 220ms ease-out both; }
 .looks-config > summary { cursor: pointer; font-weight: 600; }
 .looks-parts { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .looks-part { display: inline-flex; align-items: center; gap: 6px; }
+/* (2026-12-20) A look's parts where they attach: a body-shaped grid (app/js/looks.js looksBody); an area with no part
+   isn't drawn, so its cell stays empty (rows have no gap of their own: an empty row takes no room). On a narrow window it
+   is a list, in the same order. */
+.looks-body { display: grid; gap: 0 12px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); margin: 4px 0 10px; }
+.looks-body-frame, .looks-body-companion { grid-template-areas: "marks head back" "larm chest rarm" ". skin ." "lleg . rleg" "feet feet feet" "holster attach ." "other other other"; }
+.looks-body-weapon { grid-template-areas: "holster skin attach" "other other other" "marks head back" "larm chest rarm" "lleg feet rleg"; }
+.looks-area { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; min-width: 0; background: var(--panel-2); }
+.looks-area-head { grid-area: head; } .looks-area-back { grid-area: back; } .looks-area-larm { grid-area: larm; }
+.looks-area-chest { grid-area: chest; } .looks-area-rarm { grid-area: rarm; } .looks-area-marks { grid-area: marks; }
+.looks-area-skin { grid-area: skin; } .looks-area-lleg { grid-area: lleg; } .looks-area-rleg { grid-area: rleg; }
+.looks-area-feet { grid-area: feet; justify-self: center; } .looks-area-holster { grid-area: holster; }
+.looks-area-attach { grid-area: attach; } .looks-area-other { grid-area: other; }
+.looks-area-name { font-size: var(--fs-0); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+.looks-area .looks-parts { flex-direction: column; flex-wrap: nowrap; gap: 4px; margin: 0; }
+.looks-part-text { display: inline-flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.looks-slot { font-size: var(--fs-0); }
+@media (max-width: 720px) {
+  .looks-body, .looks-body-frame, .looks-body-companion, .looks-body-weapon { display: block; }
+  .looks-area-feet { justify-self: auto; }
+}
 .looks-colours td { white-space: nowrap; }
 .looks-swatch { display: inline-block; width: 18px; height: 18px; vertical-align: middle; border: 1px solid var(--line); border-radius: 3px; }
 .looks-where { font-size: 0.8em; margin-top: 2px; }

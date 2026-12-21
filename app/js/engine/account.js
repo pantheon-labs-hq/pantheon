@@ -979,7 +979,8 @@
 
   // The saved Warframe presets (LoadOutPresets.NORMAL): [{ id, name, items: { frame, primary, secondary, melee,
   // archgun, exalted }, configs: { frame: 1, ... } (which config of the item the loadout uses, counted from 0, where
-  // the file says), active (the loadout you have on: CurrentLoadOutIds[0]) }], item ids as in the arsenal. Slots as
+  // the file says), looks: { frame: 2, ... } (which appearance config it wears: the slot's `cus`, apart from its mod
+  // config `mod`; 2026-12-20, the owner: "not all fashions are correlated to a loadout config"), active (the loadout you have on: CurrentLoadOutIds[0]) }], item ids as in the arsenal. Slots as
   // the helper reads them (Pantheon.Account.psm1).
   // (a, b, c: the Warframe's first, second and third exalted item: Titania's Dex Pixia and Diwata; Khora's Venari,
   // Venari's claws and Whipclaw; Sevagoth's Shadow and its claws. Seen on the owner's file, 2026-11-26.)
@@ -991,50 +992,55 @@
     const out = [];
     for (const p of Array.isArray(list) ? list : []) {
       if (!p || typeof p !== 'object') continue;
-      const items = {}, configs = {};
-      for (const [k, slot] of Object.entries(PRESET_SLOTS)) {
-        const id = p[k] ? oid(p[k].ItemId || p[k]).toLowerCase() : '';
-        if (id && !/^0+$/.test(id)) { items[slot] = id; if (Number.isInteger(p[k].mod) && p[k].mod >= 0) configs[slot] = p[k].mod; }
-      }
+      const items = {}, configs = {}, looks = {};
+      presetSlots(p, PRESET_SLOTS, items, configs, looks);
       const id = oid(p.ItemId || p._id).toLowerCase();
       // Plan 28 step 2: what else the loadout carries. Its companion, the companion's weapon and its Parazon are in
       // lists of their own under the same loadout id (seen on a real account's file, 2026-11-27, read only: every loadout pairs
       // that way), and so is its Archwing set where it has one; its Focus school is on the loadout itself.
-      const more = { items: {}, configs: {} };
+      const more = { items: {}, configs: {}, looks: {} };
       for (const [cat, slots] of Object.entries(PRESET_MORE)) {
         const q = id ? (Array.isArray(all[cat]) ? all[cat] : []).find(x => x && typeof x === 'object' && oid(x.ItemId || x._id).toLowerCase() === id) : null;
-        if (q) presetSlots(q, slots, more.items, more.configs);
+        if (q) presetSlots(q, slots, more.items, more.configs, more.looks);
       }
-      out.push({ id, name: String(p.n || ''), items, configs, active: !!id && id === active, more, focus: FOCUS[p.FocusSchool] || '' });
+      out.push({ id, name: String(p.n || ''), items, configs, looks, active: !!id && id === active, more, focus: FOCUS[p.FocusSchool] || '' });
     }
     return out.filter(p => p.name);
   }
   const PRESET_MORE = { SENTINEL: { s: 'companion', l: 'companionWeapon', b: 'companionClaws' }, DATAKNIFE: { s: 'parazon' }, ARCHWING: { s: 'archwing', l: 'archwingGun', m: 'archwingMelee' } };
-  function presetSlots(p, slots, items, configs) {
+  // looks (optional): each slot's appearance config (`cus`), read like its mod config.
+  function presetSlots(p, slots, items, configs, looks) {
     for (const [k, slot] of Object.entries(slots)) {
       const id = p[k] ? oid(p[k].ItemId || p[k]).toLowerCase() : '';
-      if (id && !/^0+$/.test(id)) { items[slot] = id; if (Number.isInteger(p[k].mod) && p[k].mod >= 0) configs[slot] = p[k].mod; }
+      if (!id || /^0+$/.test(id)) continue;
+      items[slot] = id;
+      if (Number.isInteger(p[k].mod) && p[k].mod >= 0) configs[slot] = p[k].mod;
+      if (looks && Number.isInteger(p[k].cus) && p[k].cus >= 0) looks[slot] = p[k].cus;
     }
   }
   // The Necramech set and the K-Drive: one of each for the whole account (the owner's file holds one preset in each
   // list), and the Archwing set that is on, for a loadout with none of its own.
-  // { items: { necramech, necramechGun, necramechExalted, kdrive, archwing, archwingGun, archwingMelee }, configs }.
+  // { items: { necramech, necramechGun, necramechExalted, kdrive, archwing, archwingGun, archwingMelee }, configs, looks }.
   function vehicles(inv) {
-    const all = (inv && inv.LoadOutPresets) || {}, out = { items: {}, configs: {} };
+    const all = (inv && inv.LoadOutPresets) || {}, out = { items: {}, configs: {}, looks: {} };
     const first = cat => (Array.isArray(all[cat]) ? all[cat] : []).find(x => x && typeof x === 'object') || null;
     const mech = first('MECH'), kd = first('KDRIVE');
-    if (mech) presetSlots(mech, { s: 'necramech', h: 'necramechGun', a: 'necramechExalted' }, out.items, out.configs);
+    if (mech) presetSlots(mech, { s: 'necramech', h: 'necramechGun', a: 'necramechExalted' }, out.items, out.configs, out.looks);
     if (kd) {
       // only a real K-Drive board fills the K-Drive slot (the Atomicycle sits in the same place; s57, checked in the game)
       const boards = new Set((Array.isArray(inv && inv.Hoverboards) ? inv.Hoverboards : []).map(b => oid(b && (b.ItemId || b._id)).toLowerCase()).filter(Boolean));
-      const got = { items: {}, configs: {} };
-      presetSlots(kd, { p: 'kdrive' }, got.items, got.configs);
-      if (got.items.kdrive && boards.has(got.items.kdrive)) { out.items.kdrive = got.items.kdrive; if (got.configs.kdrive != null) out.configs.kdrive = got.configs.kdrive; }
+      const got = { items: {}, configs: {}, looks: {} };
+      presetSlots(kd, { p: 'kdrive' }, got.items, got.configs, got.looks);
+      if (got.items.kdrive && boards.has(got.items.kdrive)) {
+        out.items.kdrive = got.items.kdrive;
+        if (got.configs.kdrive != null) out.configs.kdrive = got.configs.kdrive;
+        if (got.looks.kdrive != null) out.looks.kdrive = got.looks.kdrive;
+      }
     }
     const cur = inv && Array.isArray(inv.CurrentLoadOutIds) ? inv.CurrentLoadOutIds[2] : null, want = cur ? oid(cur.ItemId || cur).toLowerCase() : '';
     const wings = Array.isArray(all.ARCHWING) ? all.ARCHWING.filter(x => x && typeof x === 'object') : [];
     const wing = (want && wings.find(x => oid(x.ItemId || x._id).toLowerCase() === want)) || wings[0] || null;
-    if (wing) presetSlots(wing, PRESET_MORE.ARCHWING, out.items, out.configs);
+    if (wing) presetSlots(wing, PRESET_MORE.ARCHWING, out.items, out.configs, out.looks);
     return out;
   }
   // The Parazon: one item with configs of its own, shaped like an arsenal entry (null when the inventory has none,

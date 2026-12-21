@@ -939,7 +939,27 @@
     const takes = cls => rows.some(r => (r.takes || []).indexOf(cls) >= 0);
     return { rows, kinds: [...new Set(rows.map(r => r.kind))], takes, roar: !!(data && data.allAbilities) };
   }
-  const api = { EXALTED_UNAFFECTED, weaponCoded, kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, carriedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
+  // (2026-12-20, weapon-coded abilities B7) Bonewidow's Ironbride with the Necramech's Ability Strength. W Ironbride
+  // (read 2026-12-20, [V]): "Necramech Intensify and Power Donation affect both the ability damage from Exalted
+  // Ironbride, and the damage from Ironbride itself as a weapon"; Power Donation on the Warframe gives +30% Strength,
+  // added to Necramech Intensify's. How Strength meets the hit is not said: taken as a multiplier on its base damage,
+  // as an exalted weapon's (assumed). The sword's hit is its own (Impact 225, Puncture 225, Slash 1,050 in the wiki
+  // table); Exalted Ironbride's "800 / 1000 / 1250 / 1500 (Blast & Heat damage)" row is kept apart, as the pages do
+  // not say how it meets the sword's hit. table: the wiki ability table; strength: the Necramech's Ability Strength
+  // (1 = 100%, its mods'); o.powerDonation: Power Donation fitted on the Warframe. -> { strength, types, total,
+  // critChance, critMultiplier, statusChance, assumed, words, source } or null with no Ironbride in the table.
+  function ironbrideHit(table, strength, o) {
+    const w = table && table.weapons && table.weapons.Ironbride, a = w && (w.attacks || [])[0];
+    if (!a || !a.damage) return null;
+    const s = (Number(strength) > 0 ? Number(strength) : 1) + (o && o.powerDonation ? 0.3 : 0);
+    const types = {};
+    let total = 0;
+    for (const [t, v] of Object.entries(a.damage)) { types[t] = Number(v) * s; total += types[t]; }
+    return { strength: s, types, total, critChance: a.critChance, critMultiplier: a.critMultiplier, statusChance: a.statusChance, assumed: true,
+      words: 'the sword\'s hit times the Necramech\'s Ability Strength (Necramech Intensify, and Power Donation on the Warframe, added together); the wiki says they raise it, not how, so it is taken as a multiplier on its base damage. The Arsenal shows 300 base where it is 1,500, and its status chance 15% where the page finds about 60% (both on the page).',
+      source: 'https://wiki.warframe.com/w/Ironbride' };
+  }
+  const api = { ironbrideHit, EXALTED_UNAFFECTED, weaponCoded, kitStatusTypes, impetus, IMPETUS, syndicateEffects, SYNDICATE_EFFECTS, exaltedInUse, exaltedUsable, STATUS_KINDS, valueAt, valuesAt, rankCount, exportCheck, railjackStats, modifiers, scaled, forFrame, frameOf, byId, helminth, associated, summary, withRules, ruleCoverage, capRow, exaltedFor, exaltedRanks, exaltedRows, exaltedAbility, exaltedList, exaltedWeapon, carriedWeapon, exaltedSlots, exaltedRefuses, statLines, buildStats, statsForKey, INVIGORATIONS, tags, frameTags, framesWithTag, TAGS, RULES, STATS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.PantheonAbilities = api;
 })(typeof window !== 'undefined' ? window : globalThis);

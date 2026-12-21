@@ -406,6 +406,14 @@ function gearBench(def) {
       cards.push(el('div', { class: 'card' }, el('h2', {}, 'Ability ' + k), el('div', { class: 'value' }, Math.round(r.ability.values[k] * 100) + '%'),
         el('div', { class: 'note' }, r.ability.lines[k].length ? r.ability.lines[k].join(', ') : 'no mod changes it')));
     }
+    // (2026-12-20, weapon-coded abilities B7) Bonewidow's Ironbride with this build's Ability Strength
+    // (PantheonAbilities.ironbrideHit), and with Power Donation on the Warframe besides.
+    if (r.ability && /^Bonewidow/.test(String(c.name || '')) && typeof PantheonAbilities !== 'undefined' && PantheonAbilities.ironbrideHit && typeof wiki !== 'undefined' && wiki && wiki.abilities) {
+      const ib = PantheonAbilities.ironbrideHit(wiki.abilities, r.ability.values.strength), ibPd = PantheonAbilities.ironbrideHit(wiki.abilities, r.ability.values.strength, { powerDonation: true });
+      if (ib) cards.push(el('div', { class: 'card', 'data-ironbride': '' }, el('h2', {}, 'Ironbride a hit'), el('div', { class: 'value' }, num(ib.total)),
+        el('div', { class: 'note' }, Object.entries(ib.types).map(([t, v]) => num(v) + ' ' + t).join(', ') + ' at ' + Math.round(ib.strength * 100) + '% Strength; ' + num(ibPd.total) + ' with Power Donation on your Warframe (+30%). Assumed: ' + ib.words + ' ',
+          el('a', { href: ib.source, target: '_blank', rel: 'noopener noreferrer' }, 'The wiki, read 2026-12-20'))));
+    }
     if (c.noNumbers) parts.push(el('p', { class: 'lo-message', role: 'status' }, kind === 'hound' ? 'Choose the core of your Hound above to see its health, shields and armour. Its mods can be fitted and saved either way.' : 'Pantheon has no numbers for this one.'));
     else parts.push(el('div', { class: 'comp-cards' }, ...cards));
     // ---- A beast's own attacks (the wiki's list) ----
@@ -551,7 +559,7 @@ function gearBench(def) {
       el('p', { class: 'dim' }, 'Capacity: the WARFRAME Wiki lists which polarities its slots carry, not which slots, so every mod is counted where it drains least; the game may hold a mod on a worse slot until you move it.'),
       el('p', { class: 'dim' }, 'Not worked out: ' + (def.link ? 'how often it attacks, what its precepts do in numbers, shield recharge (a beast\'s claws are worked out below its mods)' : 'its abilities in numbers, its movement, shield recharge') + '.')));
     // (Looks, step 1) Your copy's saved looks, its first config open.
-    if (typeof looksSection === 'function') { const look = gearOwnCopy(account && account.arsenal, def.sources, c.uniqueName, C().benchId); parts.push(looksSection(look.own, look.cfg ? look.cfg.config : null)); }
+    if (typeof looksSection === 'function') { const look = gearOwnCopy(account && account.arsenal, def.sources, c.uniqueName, C().benchId); parts.push(looksSection(look.own)); }
     state.wrap = el('section', { class: 'section comp-forge' }, el('h2', {}, nameOf(c)), ...parts);
     return state.wrap;
   }

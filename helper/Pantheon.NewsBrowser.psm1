@@ -235,7 +235,7 @@ function Invoke-PantheonNewsBrowserRead {
     try { $listener.Start(); $port = [int]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
     # Off the screen from the start; the occlusion flags keep an off-screen window drawing, so the pictures and
     # Cloudflare's script run as in a window on screen.
-    $procArgs = @("--user-data-dir=`"$dir`"", "--remote-debugging-port=$port", '--remote-allow-origins=http://127.0.0.1',
+    $procArgs = @(Get-PantheonBrowserQuietFlags) + @("--user-data-dir=`"$dir`"", "--remote-debugging-port=$port", '--remote-allow-origins=http://127.0.0.1',
         '--no-first-run', '--no-default-browser-check', '--no-service-autorun', '--disable-sync',
         '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion',
         '--window-size=900,700', "--window-position=$($script:NbHiddenAt),$($script:NbHiddenAt)", [string]$feedList[0].url)
@@ -334,7 +334,7 @@ function Invoke-PantheonBrowserPageRead {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
     try { $listener.Start(); $port = [int]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
-    $procArgs = @("--user-data-dir=`"$dir`"", "--remote-debugging-port=$port", '--remote-allow-origins=http://127.0.0.1',
+    $procArgs = @(Get-PantheonBrowserQuietFlags) + @("--user-data-dir=`"$dir`"", "--remote-debugging-port=$port", '--remote-allow-origins=http://127.0.0.1',
         '--no-first-run', '--no-default-browser-check', '--no-service-autorun', '--disable-sync',
         '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion',
         '--mute-audio', '--window-size=900,700', "--window-position=$($script:NbHiddenAt),$($script:NbHiddenAt)", $Url)

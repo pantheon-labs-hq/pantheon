@@ -89,7 +89,7 @@
     return plain > 0 && Math.abs(roar / plain - 1.5) < 1e-9 && off === plain ? true : [plain, roar, off].join(' ');
   });
 
-  T('Slash Dash (B3) strikes with Exalted Blade as built: 250 Slash with +100% melee damage is 500, with +100% critical chance 30% at 2x, an average hit of 650, times its combo multiplier 2.75 at 12x: about 1,787.5 a strike; with no weapon given, 250 x Strength as before', () => {
+  T('Slash Dash (B3) strikes with Exalted Blade as built: 250 Slash with +100% melee damage is 500, with +100% critical chance 30% at 2x, an average hit of 650, times its combo multiplier 2.75 at 12x: about 1,787.5 a strike; with no weapon given, an unmodded blade, 250 x Strength x 2.75 = 687.5 (the page: every strike takes the combo multiplier)', () => {
     const A = window.PantheonAbilities, W = window.PantheonWeapon, M = window.PantheonAbilityMeasures;
     if (!A || !W || !M || !M.borrowedHit || !ab) return 'not loaded';
     const m = (name, text) => ({ mod: { name, uniqueName: '/T/' + name, levelStats: [{ stats: [text] }] }, rank: 0 });
@@ -100,7 +100,7 @@
     const built = hitOf(M.measure(dash, stats, { share: 1, borrowed: { 'Slash Dash': M.borrowedHit(c, 'Exalted Blade') } }));
     const plain = hitOf(M.measure(dash, stats, { share: 1 }));
     // (DE's data gives Exalted Blade a 2.0005x critical multiplier, so 1,787.7.)
-    return Math.abs(c.perShot - 500) < 1e-6 && Math.abs(built.perCast - 1787.5) < 0.5 && /Exalted Blade as built/.test(built.line) && plain.perCast === 250 ? true : [c.perShot, built.perCast, plain.perCast].join(' ');
+    return Math.abs(c.perShot - 500) < 1e-6 && Math.abs(built.perCast - 1787.5) < 0.5 && /Exalted Blade as built/.test(built.line) && Math.abs(plain.perCast - 687.5) < 1e-9 ? true : [c.perShot, built.perCast, plain.perCast].join(' ');
   });
 
   T('exalted augments (B4), from their words at rank 3 (wiki, read 2026-12-20): Primal Rage +15% a kill x130% Strength, capped at +150% (its cap point), Iron Staff only; Enraged +350% damage and critical chance on Valkyr Talons; Razorwing Blitz +25% x4 stacks on Dex Pixia and Diwata; Chromatic Blade +300% x130% status chance beside the mods on Exalted Blade; none reaches any other weapon', () => {
@@ -122,6 +122,47 @@
       rb && close(rb.amount, 1.3) && cb && close(cb.amount, 3.9) && close(staff.critChance, 1.5) && close(talons.critChance, 3.5) && close(talons.damage, 3.5) &&
       close(blade.statusChance, 3.9) && !blade.statusChanceFlat && close(pixia.fireRate || 0, 1.3) && Object.keys(other).length === 0 && braton.length === 0;
     return ok ? true : JSON.stringify({ pr: pr && pr.amount, rb: rb && rb.amount, cb: cb && cb.amount, staff, talons, blade, pixia, other, braton: braton.length });
+  });
+
+  T('planner context (B5): the bench\'s ticked Roar reaches the planner\'s ability damage for the bench\'s Warframe only; nothing ticked, another Warframe or a buff that reaches no ability damage gives none', () => {
+    if (typeof framePlannerDamageBuffs !== 'function' || typeof frameForge === 'undefined') return 'not loaded';
+    const keep = { id: frameForge.frameId, on: frameForge.buffsOn, fn: window.frameForgeAbilityBuffs, idx: window.buildForgeIndex };
+    try {
+      window.buildForgeIndex = () => ({});
+      window.frameForgeAbilityBuffs = () => [buff('Roar', 'faction', 0.5), buff('Eclipse', 'final', 2, { on: false }), buff('Warcry', 'base', 1)];
+      frameForge.frameId = '/T/Rhino'; frameForge.buffsOn = { 'Roar|damage': true };
+      const mine = framePlannerDamageBuffs({ id: '/T/Rhino', name: 'Rhino' }), other = framePlannerDamageBuffs({ id: '/T/Excal', name: 'Excalibur' });
+      frameForge.buffsOn = {};
+      const none = framePlannerDamageBuffs({ id: '/T/Rhino', name: 'Rhino' });
+      return mine && mine.map(b => b.ability).join() === 'Roar' && other === null && none === null ? true : JSON.stringify([mine, other, none]);
+    } finally { frameForge.frameId = keep.id; frameForge.buffsOn = keep.on; window.frameForgeAbilityBuffs = keep.fn; window.buildForgeIndex = keep.idx; }
+  });
+
+  T('Loadout tab: an exalted augment\'s buff (Primal Rage) is kept apart from the buffs offered to a loadout\'s primary, secondary, melee or arch-gun (splitExalted), in order', () => {
+    const L = window.PantheonLoadout;
+    if (!L || !L.splitExalted) return 'not loaded';
+    const roar = buff('Roar', 'faction', 0.5), rage = Object.assign(buff('Primal Rage', 'critMod', 1.5), { exalted: ['Iron Staff'] }), eclipse = buff('Eclipse', 'final', 2);
+    const s = L.splitExalted([roar, rage, eclipse]);
+    return s.rest.length === 2 && s.rest[0] === roar && s.rest[1] === eclipse && s.exalted.length === 1 && s.exalted[0] === rage && L.splitExalted(null).rest.length === 0;
+  });
+
+  T('Universal Weapon Bonuses (B6): Nourish (+75% Viral) reaches Radial Javelin (x1.75) and not Spectral Scream (the sole exception) nor Rhino Stomp; Shooting Gallery (+25%) and Vex Armor (+275%) multiply each other on Radial Javelin (x1.25 x 3.75), not on Rhino Stomp; Parasitic Link reaches Fireball', () => {
+    const L = window.PantheonLoadout;
+    if (!L || !L.abilityDamageBuffs || !wc) return 'not loaded';
+    const f = (buffs, name, frame) => L.abilityDamageBuffs(buffs, { name, frame }, lookup(name)).factor;
+    const nourish = [buff('Nourish', 'element', 0.75, { type: 'Viral' })], two = [buff('Shooting Gallery', 'base', 0.25), buff('Vex Armor', 'base', 2.75)];
+    const close = (a, b) => Math.abs(a - b) < 1e-9;
+    const r = [f(nourish, 'Radial Javelin', 'Excalibur'), f(nourish, 'Spectral Scream', 'Chroma'), f(nourish, 'Rhino Stomp', 'Rhino'), f(two, 'Radial Javelin', 'Excalibur'), f(two, 'Rhino Stomp', 'Rhino'), f([buff('Parasitic Link', 'final', 0.5)], 'Fireball', 'Ember')];
+    return close(r[0], 1.75) && r[1] === 1 && r[2] === 1 && close(r[3], 1.25 * 3.75) && r[4] === 1 && close(r[5], 1.5) ? true : r.join(' ');
+  });
+
+  T('Ironbride (B7) with the Necramech\'s Ability Strength: 1,500 (Impact 225, Puncture 225, Slash 1,050) x 130% = 1,950 (Slash 1,365); Power Donation on the Warframe adds +30%, added to the mods: x160% = 2,400; marked assumed and sourced; the Exalted Ironbride Blast & Heat row is not added', () => {
+    const A = window.PantheonAbilities;
+    if (!A || !A.ironbrideHit || !ab) return 'not loaded';
+    const a = A.ironbrideHit(ab, 1.3), b = A.ironbrideHit(ab, 1.3, { powerDonation: true }), none = A.ironbrideHit({ weapons: {} }, 1.3);
+    const close = (x, y) => Math.abs(x - y) < 1e-9;
+    return a && close(a.total, 1950) && close(a.types.Slash, 1365) && !('Blast' in a.types) && !('Heat' in a.types) && close(b.strength, 1.6) && close(b.total, 2400) &&
+      a.assumed === true && /wiki\.warframe\.com\/w\/Ironbride$/.test(a.source) && a.critChance === 0.45 && none === null ? true : JSON.stringify([a, b]);
   });
 
   T('Hephaestus: an exalted weapon (Exalted Umbra Blade, from Exalted Blade) lists what reaches it from the table: the exalted row and Slash Dash that uses it, each with its wiki page; a weapon the table lacks lists nothing', () => {

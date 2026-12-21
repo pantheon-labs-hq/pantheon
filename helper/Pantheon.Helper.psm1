@@ -102,7 +102,7 @@ foreach ($lateF in $script:LateModules) {
     foreach ($lateN in (Get-PantheonLateCommands -File $lateF)) { $script:LateFile[$lateN] = $lateF; Set-Item -Path "function:script:$lateN" -Value $script:LateStandIn }
 }
 
-$script:PantheonVersion = '0.1.90'
+$script:PantheonVersion = '0.1.91'
 $script:MaxBodyBytes = 1048576
 $script:WorldStateMaxAgeMs = 20 * 60 * 1000
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -4060,11 +4060,15 @@ function Invoke-PantheonApi {
             if ($request.HttpMethod -eq 'POST') {
                 try { $text = Read-PantheonTextBody -Request $request } catch { Send-PantheonJson -Response $response -Status 413 -Data @{ ok = $false; error = 'Request body too large' }; return }
                 $result = Save-PantheonSocialVault -Settings $State.Settings -Text $text
-                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } else { 400 }) -Data $result; return
+                # (0.1.91) 423: Windows will not open or seal the vault now; nothing was written.
+                Send-PantheonJson -Response $response -Status $(if ($result.ok) { 200 } elseif ($result.Contains('locked') -and $result.locked) { 423 } else { 400 }) -Data $result; return
             }
-            $vault = Read-PantheonSocialVault -Settings $State.Settings
-            if (-not $vault) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No identity on this PC yet' }; return }
-            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"vault":' + $vault + '}'))
+            # (0.1.91) A vault that is there but will not open is "locked" (423), never "no identity" (404): the page must
+            # not offer to make a new identity over it.
+            $vs = Get-PantheonSocialVaultState -Settings $State.Settings
+            if ($vs.state -eq 'locked') { Send-PantheonJson -Response $response -Status 423 -Data ([ordered]@{ error = 'vault_locked'; message = $vs.words }); return }
+            if ($vs.state -ne 'ok') { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'No identity on this PC yet' }; return }
+            Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body ($script:Utf8NoBom.GetBytes('{"vault":' + $vs.text + '}'))
         }
         { @('/api/social/me', '/api/social/contacts', '/api/social/seen') -contains $_ } {
             # The player's own card and settings, the friend list, and the ids already handled: JSON objects kept as sent.
@@ -4919,12 +4923,106 @@ function Set-PantheonCssStamp {
     return [regex]::Replace($Css, '(url\(\s*([''"]?))(/(?:img|fonts)/[^''")?#\s]+)(\2\s*\))', { param($m) $m.Groups[1].Value + $m.Groups[3].Value + '?v=' + $v + $m.Groups[4].Value })
 }
 
+# (0.1.89, page costs: script bundles) A cold start asked for 190 scripts, and the helper answers one request at a time:
+# the last came at ~2.5 s. index.html as served now names each run of its scripts that stand next to each other (only
+# space or comments between) as one script, /js/_bundle/<n>.js?v=<stamp>: the run's files one after another, in the
+# same order, as the same globals (a page's top-level let/const are shared by all its classic scripts anyway). Kept:
+# - a file is strict when its first statement is 'use strict', and a bundle is strict when its first file is: so a
+#   bundle is a run of strict files or a run of files that are not (whose 'use strict' is inside a function, if any);
+# - each file is followed by a line with ";" (a file that ends without one cannot run on into the next);
+# - document.currentScript is the bundle's tag, whose address carries the stamp (pictures.js reads ?v from it);
+# - each bundle ends with //# sourceMappingURL: an index source map (one section a file) that names each file and its
+#   lines in the browser's tools (a //# sourceURL can name only a whole script).
+# Not the same: a file that throws while it is first run stops the rest of its bundle (alone, only itself). index.html
+# on disk, the files and the engine tests' page are unchanged. PANTHEON_STATIC_BUNDLES=off serves the tags as they are.
+$script:StaticBundlePlan = $null   # @{ Stamp; Source (index.html as stamped); Html (with the bundles); Lists (n -> files) }
+$script:StaticBundleBody = @{}     # "<stamp>|<n>" -> @{ Js = bytes; Map = bytes }
+
+function Test-PantheonStrictScript {
+    # $true when the script's first statement is 'use strict' (comments and space before it).
+    param([string]$Text)
+    $t = $Text.TrimStart([char]0xFEFF)
+    return [regex]::IsMatch($t, '^(?:\s+|//[^\n]*\n|/\*[\s\S]*?\*/)*([''"])use strict\1')
+}
+
+function Set-PantheonStaticBundles {
+    # index.html (already stamped): each run of two or more next-to-each-other strict local scripts as one bundle tag.
+    param([string]$Html, [string]$Stamp, [string]$AppRoot)
+    if ($env:PANTHEON_STATIC_BUNDLES -eq 'off' -or -not $Stamp) { return $Html }
+    $plan = $script:StaticBundlePlan
+    if ($plan -and $plan.Stamp -ceq $Stamp -and $plan.Source -ceq $Html) { return $plan.Html }
+    $v = [uri]::EscapeDataString($Stamp)
+    $tags = @([regex]::Matches($Html, '<script src="/js/([^"?#]+)\?v=' + [regex]::Escape($v) + '"></script>'))
+    $runs = New-Object System.Collections.ArrayList; $run = $null; $prevEnd = -1
+    foreach ($m in $tags) {
+        $rel = $m.Groups[1].Value
+        $file = Join-Path (Join-Path $AppRoot 'js') ($rel.Replace('/', '\'))
+        $ok = $rel -notmatch '(^|/)\.\.(/|$)' -and [System.IO.File]::Exists($file)
+        $strict = $ok -and (Test-PantheonStrictScript -Text ([System.IO.File]::ReadAllText($file)))
+        $between = $(if ($prevEnd -ge 0) { $Html.Substring($prevEnd, $m.Index - $prevEnd) } else { '' })
+        $next = $run -and $ok -and $runStrict -eq $strict -and [regex]::IsMatch($between, '^(?:\s|<!--[\s\S]*?-->)*$')
+        if ($next) { [void]$run.Add($m) }
+        else { if ($run -and $run.Count -ge 2) { [void]$runs.Add($run) }; $run = $(if ($ok) { New-Object System.Collections.ArrayList(, @($m)) } else { $null }); $runStrict = $strict }
+        $prevEnd = $m.Index + $m.Length
+    }
+    if ($run -and $run.Count -ge 2) { [void]$runs.Add($run) }
+    $lists = @{}; $sb = New-Object System.Text.StringBuilder; $at = 0; $n = 0
+    foreach ($r in $runs) {
+        $n++
+        $lists[$n] = @($r | ForEach-Object { $_.Groups[1].Value })
+        $first = $r[0]
+        [void]$sb.Append($Html, $at, $first.Index - $at).Append('<script src="/js/_bundle/' + $n + '.js?v=' + $v + '"></script>')
+        $at = $first.Index + $first.Length
+        for ($i = 1; $i -lt $r.Count; $i++) { [void]$sb.Append($Html, $at, $r[$i].Index - $at); $at = $r[$i].Index + $r[$i].Length }
+    }
+    [void]$sb.Append($Html, $at, $Html.Length - $at)
+    $script:StaticBundlePlan = @{ Stamp = $Stamp; Source = $Html; Html = $sb.ToString(); Lists = $lists }
+    $script:StaticBundleBody = @{}
+    return $script:StaticBundlePlan.Html
+}
+
+function Get-PantheonStaticBundle {
+    # Bundle n of the current plan, made once a stamp: @{ Js; Map } (bytes), or $null.
+    param([int]$Number, [string]$Stamp, [string]$AppRoot)
+    $plan = $script:StaticBundlePlan
+    if (-not $plan -or $plan.Stamp -cne $Stamp -or -not $plan.Lists.ContainsKey($Number)) { return $null }
+    $key = $Stamp + '|' + $Number
+    if ($script:StaticBundleBody.ContainsKey($key)) { return $script:StaticBundleBody[$key] }
+    $v = [uri]::EscapeDataString($Stamp)
+    $js = New-Object System.Text.StringBuilder; $sections = New-Object System.Collections.ArrayList; $line = 0
+    foreach ($rel in $plan.Lists[$Number]) {
+        $text = [System.IO.File]::ReadAllText((Join-Path (Join-Path $AppRoot 'js') ($rel.Replace('/', '\'))), $script:Utf8NoBom).TrimStart([char]0xFEFF).Replace("`r`n", "`n")
+        if (-not $text.EndsWith("`n")) { $text += "`n" }
+        $lines = $text.Split([char]10).Length - 1
+        # Each line of the file is the same line of /js/<file>, from its start.
+        $map = 'AAAA' + (';AACA' * [Math]::Max(0, $lines - 1))
+        [void]$sections.Add([ordered]@{ offset = [ordered]@{ line = $line; column = 0 }; map = [ordered]@{ version = 3; sources = @('/js/' + $rel); names = @(); mappings = $map } })
+        [void]$js.Append($text).Append(";`n")
+        $line += $lines + 1
+    }
+    [void]$js.Append('//# sourceMappingURL=/js/_bundle/' + $Number + '.js.map?v=' + $v + "`n")
+    $mapJson = ([ordered]@{ version = 3; file = '/js/_bundle/' + $Number + '.js'; sections = @($sections) } | ConvertTo-Json -Depth 6 -Compress)
+    $body = @{ Js = $script:Utf8NoBom.GetBytes($js.ToString()); Map = $script:Utf8NoBom.GetBytes($mapJson) }
+    $script:StaticBundleBody[$key] = $body
+    return $body
+}
+
 function Invoke-PantheonStatic {
     param($Context, $State, [string]$Path)
     $response = $Context.Response
     if ($Context.Request.HttpMethod -ne 'GET') { Send-PantheonJson -Response $response -Status 405 -Data @{ error = 'Use GET' }; return }
     if ($Path -eq '/') { $Path = '/index.html' }
     $relative = $Path.TrimStart('/').Replace('/', '\')
+    # (script bundles) A bundle of this build's scripts, or its source map; kept a year like the files.
+    $bm = [regex]::Match($relative, '^js\\_bundle\\(\d{1,3})\.js(\.map)?$')
+    if ($bm.Success) {
+        $askedV = [string](Get-PantheonQuery -RawUrl $Context.Request.RawUrl)['v']
+        $bundle = $(if ($askedV -and $askedV -ceq $script:StaticStamp) { Get-PantheonStaticBundle -Number ([int]$bm.Groups[1].Value) -Stamp $script:StaticStamp -AppRoot $State.Settings.AppRoot } else { $null })
+        if (-not $bundle) { Send-PantheonJson -Response $response -Status 404 -Data @{ error = 'Not found' }; return }
+        if ($bm.Groups[2].Success) { Send-PantheonResponse -Response $response -Status 200 -ContentType 'application/json; charset=utf-8' -Body $bundle.Map -CacheSeconds 31536000 -Immutable }
+        else { Send-PantheonResponse -Response $response -Status 200 -ContentType (Get-PantheonContentType -Extension '.js') -Body $bundle.Js -CacheSeconds 31536000 -Immutable }
+        return
+    }
     $full = [System.IO.Path]::GetFullPath((Join-Path $State.Settings.AppRoot $relative))
     $appRootFull = [System.IO.Path]::GetFullPath($State.Settings.AppRoot).TrimEnd('\') + '\'
     if (-not $full.StartsWith($appRootFull, [System.StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $full -PathType Leaf)) {
@@ -4937,6 +5035,7 @@ function Invoke-PantheonStatic {
         $html = [System.IO.File]::ReadAllText($full, $script:Utf8NoBom).Replace('{{PANTHEON_TOKEN}}', $State.Token)
         $script:StaticStamp = Get-PantheonStaticStamp -AppRoot $State.Settings.AppRoot -Cached
         $html = Set-PantheonStaticStamp -Html $html -Stamp $script:StaticStamp
+        $html = Set-PantheonStaticBundles -Html $html -Stamp $script:StaticStamp -AppRoot $State.Settings.AppRoot
         Send-PantheonResponse -Response $response -Status 200 -ContentType $type -Body ($script:Utf8NoBom.GetBytes($html))
     } else {
         # (2026-12-18) The page's own files: kept by the browser, which asks each time whether they changed (an update

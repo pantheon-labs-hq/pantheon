@@ -556,6 +556,12 @@
     const plain = String(weaponName || '').replace(/\b(Prime|Umbra) /g, '').replace(/ Prime$/, '');
     return !!plain && b.exalted.indexOf(plain) >= 0;
   }
+  // (B4) A buff list split: rest (for any weapon) and exalted (for named exalted weapons only), as given.
+  function splitExalted(list) {
+    const rest = [], exalted = [];
+    for (const b of list || []) (b && Array.isArray(b.exalted) ? exalted : rest).push(b);
+    return { rest, exalted };
+  }
   // A buff's amount and type at the point chosen, for melee or not.
   function buffAt(b, melee) {
     const p = b && Array.isArray(b.points) ? b.points.find(x => x.id === b.point) || b.points[0] : null;
@@ -651,6 +657,21 @@
     'Sonar': { reach: t => !!t.area, assumed: true, src: WIKI + 'Sonar', words: 'area abilities hitting a Sonar spot (the page: many area abilities; which ones is not listed)' },
     'Plunder': { reach: t => !t.helminth, assumed: true, src: WIKI + 'Plunder', words: 'Corrosive on ability damage too, not on Helminth abilities; added like an elemental bonus' },
     'Covenant': { reach: (t, wc) => wc.takes('flatCrit'), count: false, src: WIKI + 'Covenant', words: 'its critical chance reaches the abilities that can take flat critical chance; not counted (their critical numbers are not in the tables)' },
+    // (2026-12-20, weapon-coded abilities B6) The kit buffs the Universal Weapon Bonuses page lists as reaching its
+    // "Weapon Damage Abilities" (weapon-coded.json: universalDamage, universalElemental), each by its group there:
+    // base damage (Elemental Ward's Toxin ward, Metamorphosis, Deathbringer, Shooting Gallery, Absorb, Octavia's Amp,
+    // Rift Torrent), a multiplier (Parasitic Link), and elemental (Nourish, Valence Formation; not Spectral Scream).
+    // How an elemental bonus raises a hit of one element is counted like an elemental mod: x(1 + bonus).
+    'Elemental Ward': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the Toxin ward\'s damage bonus on the abilities that take weapon damage bonuses' },
+    'Metamorphosis': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the abilities that take weapon damage bonuses (it decays)' },
+    'Symphony of Mercy': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'Deathbringer, on the abilities that take weapon damage bonuses' },
+    'Shooting Gallery': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the abilities that take weapon damage bonuses, of the ally who has it' },
+    'Absorb': { reach: (t, wc) => wc.takes('universalDamage'), assumed: true, src: UWB, words: 'the abilities that take weapon damage bonuses' },
+    'Amp': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'Octavia\'s Amp on the abilities that take weapon damage bonuses' },
+    'Rift Torrent': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'the abilities that take weapon damage bonuses, an enemy in Rift Surge each' },
+    'Parasitic Link': { reach: (t, wc) => wc.takes('universalDamage'), src: UWB, words: 'a multiplier on the abilities that take weapon damage bonuses' },
+    'Nourish': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'Viral on the abilities that take elemental weapon bonuses (not Spectral Scream)' },
+    'Valence Formation': { reach: (t, wc) => wc.takes('universalElemental'), src: UWB, words: 'its element on the abilities that take elemental weapon bonuses' },
     'Cathode Grace': { reach: t => t.frame === 'Gyre' && !t.helminth, count: false, src: WIKI + 'Cathode_Grace', words: 'critical chance on Gyre\'s abilities; not counted (their critical numbers are not in the tables)' }
   };
   // buffs: abilityBuffs' list (only those switched on count); target: { name, frame, helminth, area (it hits an
@@ -672,7 +693,7 @@
     }
     return { factor: (1 + faction) * mult, used, listed };
   }
-  const api = { exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
+  const api = { splitExalted: splitExalted, exaltedFits: exaltedFits, ABILITY_DAMAGE_REACH: ABILITY_DAMAGE_REACH, abilityDamageBuffs: abilityDamageBuffs, POLARITIES: POLARITIES, cleanPol: cleanPol, cleanBuild: cleanBuild, configOf: configOf, PICK_SORTS: PICK_SORTS, pickOrder: pickOrder, SET_SLOTS: SET_SLOTS, setPieces: setPieces, abilityBuffs: abilityBuffs, abilityNotes: abilityNotes, augmentBuffs: augmentBuffs, AUGMENT_RULES: AUGMENT_RULES, AUGMENT_NOTES: AUGMENT_NOTES, buffAt: buffAt, buffSum: buffSum, BUFF_RULES: BUFF_RULES, ABILITY_NOTES: ABILITY_NOTES, GIVEN: GIVEN, MORE_SLOTS: MORE_SLOTS, VEHICLE_SLOTS: VEHICLE_SLOTS, TABS: TABS, SLOT_LABEL: SLOT_LABEL, ITEM_SLOTS: ITEM_SLOTS, LOG_SLOT: LOG_SLOT, EXALTED: EXALTED, ALL_SLOTS: ALL_SLOTS, empty: empty, filled: filled, tabOf: tabOf,
     fromPreset: fromPreset, configFor: configFor, bestPreset: bestPreset, lastUsed: lastUsed, put: put, toSaved: toSaved, fromSaved: fromSaved };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.PantheonLoadout = api;

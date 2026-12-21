@@ -2994,7 +2994,7 @@ function renderHephaestus() {
       { id: 'hits', label: 'Hit check', draw: () => [hitWrap] },
       { id: 'notes', label: 'Patch notes', draw: () => [historyWrap] },
       // (Looks, step 1) Your copy's saved looks: drawn each time the tab is shown, for the weapon on the bench now.
-      { id: 'look', label: 'Look', draw: () => [typeof looksSection === 'function' ? looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null), null) : null] }
+      { id: 'look', label: 'Look', draw: () => [typeof looksSection === 'function' ? looksSection(forgeOwnedFor(idx.byId.get(forge.weaponId) || null)) : null] }
     ], { open: weaponOpen || undefined });
     weaponOpen = null;
     weaponArea.replaceChildren(weaponStrip, weaponViews);

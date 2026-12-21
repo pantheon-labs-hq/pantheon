@@ -52,6 +52,9 @@ foreach ($s in $Scenario) {
     # Every host name fails at once (no network, and nothing waits on it), and the browser's own background traffic is off.
     $args2 = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--allow-file-access-from-files',
         '--host-resolver-rules="MAP * ~NOTFOUND"', '--disable-background-networking', '--disable-component-update', '--disable-sync',
+        # (2026-12-21) No extensions or default apps on the new profile: they were fetched into %TEMP% and left there
+        # (as Get-PantheonBrowserQuietFlags in helper\Pantheon.Connect.psm1).
+        '--disable-extensions', '--disable-default-apps', '--disable-component-extensions-with-background-pages',
         '--enable-logging=stderr', '--v=0',
         "--virtual-time-budget=$BudgetMs", "--user-data-dir=`"$(Join-Path $OutDir ('profile-' + $s))`"", '--dump-dom', "`"$url`"")
     $proc = Start-Process -FilePath $browser -ArgumentList $args2 -RedirectStandardOutput $out -RedirectStandardError (Join-Path $OutDir "err-$s.txt") -PassThru -NoNewWindow

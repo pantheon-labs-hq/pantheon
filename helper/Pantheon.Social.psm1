@@ -64,28 +64,61 @@ function Test-PantheonSocialJsonObject {
 }
 
 # ---- the vault ----
-function Read-PantheonSocialVault {
-    # The vault's JSON text, or $null when there is none (or neither copy opens for this Windows user).
+# (0.1.91, 2026-12-20) Windows can refuse DPAPI for the user (seen on a PC after a restart: "Access is denied" for
+# CurrentUser, in any program). A vault this PC cannot open is never taken for no vault: it is "locked", the page says
+# so, and nothing is written over it until it opens again. A new seal is opened again before it replaces the file.
+# Tests make DPAPI fail with PANTHEON_TEST_DPAPI = 'fail' (both ways), 'unprotect' or 'protect' (PANTHEON_TEST=1 only).
+function Invoke-PantheonVaultDpapi {
+    param([byte[]]$Bytes, [switch]$Protect)
+    $fail = $(if ($env:PANTHEON_TEST -eq '1') { [string]$env:PANTHEON_TEST_DPAPI } else { '' })
+    if ($fail -eq 'fail' -or ($Protect -and $fail -eq 'protect') -or (-not $Protect -and $fail -eq 'unprotect')) { throw (New-Object System.Security.Cryptography.CryptographicException('Access is denied. (test)')) }
+    if ($Protect) { return [System.Security.Cryptography.ProtectedData]::Protect($Bytes, $script:VaultEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
+    return [System.Security.Cryptography.ProtectedData]::Unprotect($Bytes, $script:VaultEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+}
+$script:VaultLockedWords = 'Windows can''t unlock your friends identity right now (it refused: {0}). Your identity file is kept as it is and nothing is written over it. Restart Windows or sign out and in again, then press Try again.'
+
+function Get-PantheonSocialVaultState {
+    # @{ state = 'none' (no vault file) | 'ok' (text; from = 'main' or 'prev') | 'locked' (a file is there and none opens:
+    # problem says why; words, for the player) }.
     param($Settings)
     $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'vault.bin'
+    $problem = ''; $any = $false
     foreach ($candidate in @($path, ($path + '.prev'))) {
         if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $any = $true
         try {
-            $plain = [System.Security.Cryptography.ProtectedData]::Unprotect([System.IO.File]::ReadAllBytes($candidate), $script:VaultEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
-            $text = $script:SocialUtf8.GetString($plain)
-            if (Test-PantheonSocialJsonObject -Text $text) { return $text }
-        } catch { continue }
+            $text = $script:SocialUtf8.GetString((Invoke-PantheonVaultDpapi -Bytes ([System.IO.File]::ReadAllBytes($candidate))))
+            if (Test-PantheonSocialJsonObject -Text $text) { return [ordered]@{ state = 'ok'; text = $text; from = $(if ($candidate -eq $path) { 'main' } else { 'prev' }); problem = ''; words = '' } }
+            if (-not $problem) { $problem = 'the file opened but holds no identity' }
+        } catch { if (-not $problem) { $problem = [string]$_.Exception.Message.Trim().TrimEnd('.') } }
     }
-    return $null
+    if (-not $any) { return [ordered]@{ state = 'none'; text = $null; from = ''; problem = ''; words = '' } }
+    return [ordered]@{ state = 'locked'; text = $null; from = ''; problem = $problem; words = ($script:VaultLockedWords -f $problem) }
+}
+
+function Read-PantheonSocialVault {
+    # The vault's JSON text, or $null when there is none or it cannot be opened (Get-PantheonSocialVaultState says which).
+    param($Settings)
+    return (Get-PantheonSocialVaultState -Settings $Settings).text
 }
 
 function Save-PantheonSocialVault {
-    # Keeps the page's vault JSON, DPAPI-protected. Returns @{ ok } or @{ ok = $false; error }.
+    # Keeps the page's vault JSON, DPAPI-protected. Returns @{ ok } or @{ ok = $false; error; locked }. Never writes over
+    # a vault this PC cannot open, and never replaces the file with a seal that does not open again.
     param($Settings, [string]$Text)
     if (-not $Text -or $Text.Length -gt 1048576) { return [ordered]@{ ok = $false; error = 'The vault is empty or too large.' } }
     if (-not (Test-PantheonSocialJsonObject -Text $Text)) { return [ordered]@{ ok = $false; error = 'The vault is not a JSON object.' } }
-    $sealed = [System.Security.Cryptography.ProtectedData]::Protect($script:SocialUtf8.GetBytes($Text), $script:VaultEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
-    Write-PantheonSocialFile -Path (Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'vault.bin') -Bytes $sealed -KeepPrev
+    $now = Get-PantheonSocialVaultState -Settings $Settings
+    if ($now.state -eq 'locked') { return [ordered]@{ ok = $false; locked = $true; error = ($script:VaultLockedWords -f $now.problem) } }
+    try {
+        $sealed = Invoke-PantheonVaultDpapi -Bytes ($script:SocialUtf8.GetBytes($Text)) -Protect
+        $again = $script:SocialUtf8.GetString((Invoke-PantheonVaultDpapi -Bytes $sealed))
+        if ($again -ne $Text) { throw 'the sealed identity did not open again the same' }
+    } catch { return [ordered]@{ ok = $false; locked = $true; error = ($script:VaultLockedWords -f ([string]$_.Exception.Message).Trim().TrimEnd('.')) } }
+    $path = Join-Path (Get-PantheonSocialRoot -Settings $Settings) 'vault.bin'
+    # Read from .prev (the main file would not open): the main file is set aside, so the copy that opened stays as .prev.
+    if ($now.state -eq 'ok' -and $now.from -eq 'prev' -and (Test-Path -LiteralPath $path)) { Move-Item -LiteralPath $path -Destination ($path + '.unread-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) }
+    Write-PantheonSocialFile -Path $path -Bytes $sealed -KeepPrev
     return [ordered]@{ ok = $true }
 }
 
@@ -405,5 +438,5 @@ function Read-PantheonSocialFolder {
 
 Export-ModuleMember -Function Test-PantheonSocialDrivePath, Get-PantheonLinkSwitch, Set-PantheonLinkSwitch, Read-PantheonIncomingLink, Get-PantheonSocialFolder, Set-PantheonSocialFolder,
     Sync-PantheonSocialFolderOut, Read-PantheonSocialFolder
-Export-ModuleMember -Function Get-PantheonSocialRoot, Read-PantheonSocialVault, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
+Export-ModuleMember -Function Get-PantheonSocialRoot, Get-PantheonSocialVaultState, Read-PantheonSocialVault, Save-PantheonSocialVault, Read-PantheonSocialDoc, Save-PantheonSocialDoc, Test-PantheonEnvelopeShape,
     Import-PantheonSocialBundle, Get-PantheonSocialStore, Get-PantheonSocialEnvelopePath, Remove-PantheonSocialEnvelopes, Save-PantheonSocialOut, Get-PantheonSocialState

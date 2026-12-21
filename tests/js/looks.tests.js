@@ -92,4 +92,59 @@
       two.places.length === 2 && two.total === 3 && none.custom && none.places.length === 0 &&
       L.placeText(first.places[0]) === 'Bravo, row 1, column 1' && raw.has('/Lotus/MadeUp/Tones') && L.ownedPalettes(null).size === 0 && L.nameColour(null, '#123456').custom;
   });
+
+  // (2026-12-20) Where a part sits, from its game path's folders and its English name (made-up paths in the game's folders).
+  const S = '/Lotus/Upgrades/Skins/';
+  T('Looks: a part is placed by its own path and name: armour by "Chest"/"Leg"/"Arm" or a set\'s last letter C/L/A, its side by "Left"/"Right" or by place 1/9 for arms; legs never called left or right without a name saying so', () => {
+    const at = (p, place, kind, name) => { const r = L.placeOf(S + p, place, kind, name); return r.area + ':' + r.label; };
+    return at('Armor/MadeUpSet/MadeUpSetC', 8, 'F') === 'chest:Chest armour' &&
+      at('Armor/MadeUpSet/MadeUpSetCArmor', 8, 'F') === 'chest:Chest armour' &&
+      at('Armor/MadeUpSet/MadeUpSetL', 2, 'F') === 'lleg:Leg armour' && at('Armor/MadeUpSet/MadeUpSetL', 10, 'F') === 'rleg:Leg armour' &&
+      at('Armor/MadeUpSet/MadeUpSetA', 1, 'F') === 'larm:Left arm armour' && at('Armor/MadeUpSet/MadeUpSetA', 9, 'F') === 'rarm:Right arm armour' &&
+      at('Armor/Defaults/MadeUpPrimeArmArmor', 9, 'F') === 'rarm:Right arm armour' &&
+      at('Armor/Defaults/MadeUpArmLeftArmor', 9, 'F') === 'larm:Left arm armour' &&
+      at('Armor/MadeUpSet/MadeUpSetLegRightArmor', 2, 'F') === 'rleg:Right leg armour' &&
+      at('Armor/MadeUpSet/Oddly', 0, 'F', 'Left Made-up Shoulder Guard') === 'larm:Left arm armour' &&
+      at('Armor/MadeUpSet/Oddly', 0, 'F', 'Made-up Knee Plates') === 'lleg:Leg armour' &&
+      at('Armor/MadeUpSet/Oddly', 0, 'F', 'Made-up Chest Plate') === 'chest:Chest armour' &&
+      at('Armor/MadeUpSet/Oddly', 3, 'F') === 'other:Armour' && at('Armor/MadeUpSet/Oddly', 11, 'F') === 'back:Back attachment';
+  });
+
+  T('Looks: helmets, signas and masks go on the head, syandanas and tails at the back, a pair of wings on the two sides, sigils and emblems together, ephemeras at the feet, a skin in the middle; weapons\' holster, sugatra and projectile; anything else is "Other parts", never guessed', () => {
+    const at = (p, place, kind, name) => L.placeOf(S + p, place, kind, name).area;
+    return at('MadeUp/MadeUpHelmet', 0, 'F') === 'head' && at('Crowns/MadeUpCrown', 25, 'F') === 'head' && at('Sentinels/Masks/MadeUpMask', 0, 'C') === 'head' &&
+      at('Scarves/MadeUpScarf', 6, 'F') === 'back' && at('MadeUp/MadeUpCape', 11, 'F', 'Made-up Syandana') === 'back' && at('Sentinels/Tails/MadeUpTail', 2, 'C') === 'back' &&
+      at('Sentinels/Wings/MadeUpWings', 1, 'C') === 'larm' && at('Sentinels/Wings/MadeUpWings', 9, 'C') === 'rarm' &&
+      at('Sigils/MadeUpSigil', 12, 'F') === 'marks' && at('Clan/MadeUpBadgeItem', 3, 'F') === 'marks' &&
+      at('Effects/MadeUpEphemera', 16, 'F') === 'feet' && at('MadeUp/MadeUpSkin', 7, 'F') === 'skin' && at('Kubrows/Collars/MadeUpCollar', 6, 'C') === 'chest' &&
+      at('HolsterCustomizations/MadeUpUpperBack', 2, 'W') === 'holster' && at('MeleeDangles/MadeUpDangle', 6, 'W') === 'attach' &&
+      at('Weapons/MadeUp/MadeUpProjectileSkin', 1, 'W') === 'attach' && at('MadeUp/MadeUpNobleAnims', 5, 'F') === 'other' && at('Voices/MadeUpVoice', 26, 'F') === 'other' &&
+      L.placeOf(S + 'Voices/MadeUpVoice', 26, 'F').label === '' && L.placeOf('', 0).area === 'other';
+  });
+
+  T('Looks: a config\'s layout groups its parts by area in body order (head, back, sides, chest, sigils, skin, legs, feet, then holster, attachments, others), each part keeping its own slot name and place order; empty areas are left out', () => {
+    const names = {};
+    const parts = [[16, 'Effects/MadeUpEphemera'], [9, 'Armor/MadeUpSet/MadeUpSetA'], [0, 'MadeUp/MadeUpHelmet'], [13, 'Sigils/MadeUpSigilB'], [12, 'Sigils/MadeUpSigilA'],
+      [1, 'Armor/MadeUpSet/MadeUpSetA'], [7, 'MadeUp/MadeUpSkin'], [26, 'Voices/MadeUpVoice']].map(([place, p]) => ({ place, id: S + p, name: 'Made-up ' + place }));
+    const out = L.layout(parts.concat([null]), 'F');
+    const areas = out.map(a => a.area).join(',');
+    const marks = out.find(a => a.area === 'marks'), larm = out.find(a => a.area === 'larm');
+    const none = L.layout([], 'F'), weapon = L.layout([{ place: 0, id: S + 'MadeUp/MadeUpGunSkin', name: 'Made-up gun skin' }, { place: 2, id: S + 'HolsterCustomizations/RifleUpperBack', name: 'Made-up holster' }], 'W');
+    return areas === 'head,larm,rarm,marks,skin,feet,other' && marks.parts.map(p => p.place).join(',') === '12,13' && marks.label === 'Sigils and emblems' &&
+      larm.parts[0].slot === 'Left arm armour' && larm.parts[0].name === 'Made-up 1' && out.every(a => L.AREAS.includes(a.area)) &&
+      !parts[0].slot && none.length === 0 && weapon.map(a => a.area).join(',') === 'skin,holster';
+  });
+
+  T('Looks: which loadouts wear which appearance config (cus), apart from the mod config; the one on now is opened, else the vehicles\' one; none when nothing wears the item', () => {
+    const presets = [
+      { name: 'Made-up Eidolon', items: { frame: 'f1', primary: 'b1' }, configs: { frame: 0 }, looks: { frame: 2, primary: 1 }, more: { items: { companion: 'c1' }, looks: { companion: 0 } } },
+      { name: 'Made-up Steel', items: { frame: 'f1' }, configs: { frame: 2 }, looks: { frame: 2 }, active: true, more: { items: {}, looks: {} } },
+      { name: 'Made-up Spy', items: { frame: 'F1' }, configs: { frame: 2 }, looks: { frame: 0 }, more: {} },
+      { name: 'No look', items: { frame: 'f1' }, configs: { frame: 1 } }, null, { name: '', items: { frame: 'f1' }, looks: { frame: 'x' } }];
+    const w = L.wornBy(presets, null, 'F1'), pet = L.wornBy(presets, null, 'c1'), mech = L.wornBy([], { items: { necramech: 'n1' }, looks: { necramech: 3 } }, 'n1');
+    return JSON.stringify(w.by) === '{"0":["Made-up Spy"],"2":["Made-up Eidolon","Made-up Steel"]}' && w.active === 2 &&
+      JSON.stringify(pet.by) === '{"0":["Made-up Eidolon"]}' && pet.active === null && mech.active === 3 && JSON.stringify(mech.by) === '{}' &&
+      L.wornBy(presets, null, '').active === null && JSON.stringify(L.wornBy(null, null, 'zz').by) === '{}' &&
+      L.wornText(w.by[2]) === 'Worn by loadouts Made-up Eidolon, Made-up Steel' && L.wornText(['Made-up Spy']) === 'Worn by loadout Made-up Spy' && L.wornText([]) === '' && L.wornText(null) === '';
+  });
 })(window.PantheonTest);

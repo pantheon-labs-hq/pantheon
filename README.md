@@ -1,6 +1,6 @@
 # Pantheon
 
-Version: 0.1.90 (in development)
+Version: 0.1.91 (in development)
 
 A free companion planner for Warframe on Windows. Pantheon reads what you own, shows how strong your builds are against each enemy faction, works out what any build or goal would cost and how long it would take, tracks your account's progress and your missions, and keeps your daily and weekly to-dos in one place. While you play, Heimdall follows the mission live and can put small alerts and gauges over the game.
 

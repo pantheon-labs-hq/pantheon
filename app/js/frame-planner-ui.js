@@ -186,7 +186,21 @@ function framePlannerImpetusBox(idx, f) {
 }
 function framePlannerCtx(f) {
   return { table: wiki.abilities, frame: f.name, frameRow: f.base, entries: framePlannerEntries(), squad: framePlanner.squad, scoring: framePlanner.scoring, statusCount: Math.max(1, framePlannerStatusTypes(f).length),
-    focusEffects: frameFocus().effects };
+    focusEffects: frameFocus().effects, damageBuffs: framePlannerDamageBuffs(f), weaponCoded: wiki.weaponCoded || null };
+}
+// (2026-12-20, weapon-coded abilities B5) The ability buffs ticked on Hephaestus's Warframe bench that reach ability
+// damage (Roar on all of it ...: PantheonLoadout.ABILITY_DAMAGE_REACH), for the Warframe on the bench only: the
+// planner's ability damage measure counts them (PantheonFramePlanner.measure's damageBuffs). null with none ticked,
+// for another Warframe, or while the bench is working its buffs out (that work measures the Warframe itself).
+let framePlannerDmgBusy = false;
+function framePlannerDamageBuffs(f) {
+  if (framePlannerDmgBusy || !f || typeof frameForge === 'undefined' || frameForge.frameId !== f.id || typeof frameForgeAbilityBuffs !== 'function' ||
+    typeof PantheonLoadout === 'undefined' || !PantheonLoadout.ABILITY_DAMAGE_REACH || !Object.values(frameForge.buffsOn || {}).some(Boolean)) return null;
+  framePlannerDmgBusy = true;
+  try {
+    const list = frameForgeAbilityBuffs(buildForgeIndex(), f).filter(b => b.on && PantheonLoadout.ABILITY_DAMAGE_REACH[b.ability]);
+    return list.length ? list : null;
+  } catch (e) { return null; } finally { framePlannerDmgBusy = false; }
 }
 // (s57) The planner's search, scores and results: with the Focus school's ways counted while its box is ticked.
 function framePlannerScoreCtx(f) { return Object.assign(framePlannerCtx(f), { focusOn: !!framePlanner.focusOn }); }

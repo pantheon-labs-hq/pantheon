@@ -34,6 +34,9 @@ function socialLoad(force) {
       const has = (await api('/api/social/state')).hasIdentity;
       const answer = has ? await fetch('/api/social/vault', { headers: { 'X-Pantheon-Token': TOKEN }, cache: 'no-store' }) : { status: 404 };
       if (answer.status === 404) social.vault = null;
+      // (0.1.91) 423: the vault is there but Windows will not open it now. Said in the helper's words, with Try again;
+      // never taken for no identity (which would offer to make a new one over it).
+      else if (answer.status === 423) { const b = await answer.json().catch(() => ({})); const e = new Error(b.message || 'Windows can\'t unlock your friends identity right now. Your identity file is kept as it is.'); e.locked = true; throw e; }
       else if (!answer.ok) throw new Error('HTTP ' + answer.status);
       else social.vault = (await answer.json()).vault || null;
       social.ring = social.vault && social.supported ? await X.keyring(social.vault) : null;
@@ -42,7 +45,7 @@ function socialLoad(force) {
       if (social.ring && typeof socialReadStore === 'function') { try { const r = await socialReadStore(); if (r.friends.length) friendView.message = 'New from ' + r.friends.join(', ') + '.'; } catch (e) { } }
     } catch (e) {
       social.state = 'error';
-      social.message = 'Could not read your Pantheon identity: ' + ((e && e.message) || e);
+      social.message = e && e.locked ? e.message : 'Could not read your Pantheon identity: ' + ((e && e.message) || e);
     }
     if (typeof current !== 'undefined' && current === 'friends' && typeof show === 'function') show('friends');
   })();

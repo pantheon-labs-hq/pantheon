@@ -405,12 +405,17 @@ function forgeLoadoutFocusGives() {
 // (s57) What the loadout's Focus school gives its weapons (Naramon's Killer's Rush and Void Stalker: melee critical
 // chance, as a mod's percent), as buffs to tick like the Warframe's ability buffs (off at first).
 function forgeLoadoutFocusBuffs() { return typeof frameFocusWeaponBuffs === 'function' ? frameFocusWeaponBuffs() : []; }
+// (2026-12-20, weapon-coded abilities B4) The buffs a loadout's weapon can get: an augment for an exalted weapon
+// (Primal Rage: Iron Staff; PantheonLoadout.exaltedFits) counts on that weapon only, on the Warframe tab, so it is not
+// offered here. forgeLoadoutExaltedOnly: those left out, to say so.
+function forgeLoadoutWeaponBuffs(list) { return PantheonLoadout.splitExalted(list).rest; }
+function forgeLoadoutExaltedOnly(list) { return PantheonLoadout.splitExalted(list).exalted; }
 // Puts the loadout's set pieces and ability buffs on the weapon bench (after the Warframe's own parts are there).
 // buffs: false for a weapon the Warframe does not hold itself (the companion's): its ability buffs are not offered.
 function forgeLoadoutGiveTo(idx, slot, buffs) {
   const sp = PantheonLoadout.setPieces(forgeLoadoutGear(idx), slot);
   forge.conditions = Object.assign({}, forge.conditions, { setPieces: sp.pieces });
-  forge.abilityBuffs = buffs === false ? [] : forgeLoadoutAbilityBuffs(idx).map(b => Object.assign({ on: false }, b)).concat(forgeLoadoutFocusBuffs());
+  forge.abilityBuffs = buffs === false ? [] : forgeLoadoutWeaponBuffs(forgeLoadoutAbilityBuffs(idx)).map(b => Object.assign({ on: false }, b)).concat(forgeLoadoutFocusBuffs());
   forge.loadoutGave = { loadout: forgeLoadout.lo.name || '', slot, sets: sp.from };
   // (Plan 29 step 8) The Warframe's own armour and energy on the config the loadout uses, for the weapon arcanes that
   // read them (Primary Bulwark, Primary Overcharge).
@@ -440,13 +445,15 @@ function forgeLoadoutGaveBox(idx) {
 // On the Loadout tab: what a weapon's mod screen will count from the rest of the loadout.
 function forgeLoadoutSummary(idx) {
   if (!PantheonLoadout.filled(forgeLoadout.lo)) return null;
-  const all = PantheonLoadout.setPieces(forgeLoadoutGear(idx), null), sets = Object.keys(all.from), buffs = forgeLoadoutAbilityBuffs(idx);
+  const all = PantheonLoadout.setPieces(forgeLoadoutGear(idx), null), sets = Object.keys(all.from), allBuffs = forgeLoadoutAbilityBuffs(idx), buffs = forgeLoadoutWeaponBuffs(allBuffs), exOnly = forgeLoadoutExaltedOnly(allBuffs);
   const fr = forgeLoadoutThing('frame');
   const bits = [];
   if (fr && fr.own) bits.push('the aura, arcanes and Archon shards of ' + fr.name + ' that act on the weapon');
   bits.push(sets.length ? 'set mods across the loadout (' + sets.map(s => forgeLoadoutSetName(s) + ' ' + all.pieces[s] + ': ' + all.from[s].map(x => x.name + ' ' + x.n).join(', ')).join('; ') + ')' : 'set mods on the other gear (none fitted now)');
   if (buffs.length) bits.push('and, when you tick them there, its ability buffs (' + buffs.map(forgeLoadoutBuffText).join('; ') + ')');
-  return el('p', { class: 'dim lo-counted no-names' }, 'A weapon opened from here is worked out as this loadout carries it: ' + bits.join(', ') + '.');
+  const exNames = [...new Set(exOnly.map(b => b.ability + ' (' + b.exalted.join(', ') + ')'))];
+  return el('p', { class: 'dim lo-counted no-names' }, 'A weapon opened from here is worked out as this loadout carries it: ' + bits.join(', ') + '.' +
+    (exNames.length ? ' ' + exNames.join(', ') + (exNames.length > 1 ? ' count' : ' counts') + ' on its exalted weapon only, on the Warframe tab.' : ''));
 }
 
 async function forgeLoadoutOpen(slot) {

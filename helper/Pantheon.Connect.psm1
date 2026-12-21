@@ -70,6 +70,14 @@ function Select-PantheonBrowserByName {
     return $null
 }
 
+# (2026-12-21) Flags every browser Pantheon starts on a profile of its own carries: a new profile otherwise fetches the
+# browser's default and pre-installed extensions (Docs Offline, Drive, the PC's Acrobat or anti-virus add-ons) and left
+# their downloads in %TEMP% as Cr24 .tmp files when the browser was closed (22 GB found on one PC, mostly test runs).
+# Pantheon's browsers need none of them.
+function Get-PantheonBrowserQuietFlags {
+    return @('--disable-extensions', '--disable-default-apps', '--disable-component-update', '--disable-component-extensions-with-background-pages')
+}
+
 function Find-PantheonBrowser {
     # The best installed Chromium browser for this task, or $null. Lowest rank wins.
     foreach ($b in $script:BrowserCatalog) {
@@ -218,7 +226,7 @@ function Start-PantheonConnect {
     Remove-PantheonConnectProfile -Dir $dir
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $port = Get-PantheonFreePort
-    $browserArgs = @(   # (helper review H7) not $args, PowerShell's own automatic variable
+    $browserArgs = @(Get-PantheonBrowserQuietFlags) + @(   # (helper review H7) not $args, PowerShell's own automatic variable
         "--user-data-dir=$dir",
         "--remote-debugging-port=$port",
         '--remote-allow-origins=http://127.0.0.1',
@@ -273,4 +281,4 @@ function Stop-PantheonConnect {
     return [pscustomobject]@{ ok = $true }
 }
 
-Export-ModuleMember -Function Start-PantheonConnect, Complete-PantheonConnect, Stop-PantheonConnect, ConvertFrom-PantheonUserInfoCookie, Find-PantheonBrowser, Select-PantheonBrowserByName, Get-PantheonBrowserNames, Test-PantheonLikelyAccountId
+Export-ModuleMember -Function Get-PantheonBrowserQuietFlags, Start-PantheonConnect, Complete-PantheonConnect, Stop-PantheonConnect, ConvertFrom-PantheonUserInfoCookie, Find-PantheonBrowser, Select-PantheonBrowserByName, Get-PantheonBrowserNames, Test-PantheonLikelyAccountId

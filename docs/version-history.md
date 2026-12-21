@@ -1,5 +1,12 @@
 # Version history
 
+## 0.1.91
+- Your friends identity is kept safe when Windows can't unlock it: Pantheon says so, with a Try again button, and never offers to make a new one or writes over the old one. Before, it showed the "make your identity" screen, and making one could later lose your old identity.
+- Pantheon opens about three times faster from a cold start: the page now fetches its scripts in a few bundles instead of 190 separate files.
+- Looks: each part sits where it attaches on the body (with weapon and companion layouts), and every appearance config is listed with the loadouts that wear it; the one your current loadout wears opens first. Loadouts now read their appearance separately from their mods.
+- Connect and the news browser no longer leave Chrome's extension downloads (Acrobat, Docs Offline and others) in your Temp folder each time they open.
+- Weapon-coded abilities: the Warframe planner counts the buffs ticked on the bench, augments count only on their exalted weapons, Slash Dash counts its combo even without a build, weapon-damage abilities take the Universal Weapon Bonuses, and Ironbride scales with the Necramech's Ability Strength.
+
 ## 0.1.90
 - Friends in Mitra: send and answer friend requests (by friend code, with the whispered name check so you know it is really them), block or mute anyone, and choose who may ask you for things. Before your first request you agree once to the friends rules: be decent, no sexual content or risk to children, no scams or real-money trades, no sharing others' details, keep it about Warframe.
 - See which friends are online and where (in a mission, in a hub, in Warframe or only in Pantheon), with /invite and /w lines to copy; off until you choose who sees yours.

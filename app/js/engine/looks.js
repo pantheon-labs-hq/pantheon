@@ -184,7 +184,112 @@
     return out;
   }
 
-  const api = { BLOCKS, SLOTS, colour, toSigned, skinIndex, readConfig, ofItem, findItem, palettes, ownedPalettes, nameColour, placeText, sourceTags };
+  // (Looks, 2026-12-20) Where each part goes on the body. No published list names the Skins places (DE's exports, the
+  // wiki and the open-source server code were read, 2026-12-20: none does), so a part is placed by its own game path,
+  // whose folders and names in DE's ExportCustoms (https://content.warframe.com/PublicExport/Manifest/, read
+  // 2026-12-20) say what it is: Skins/Armor/... "Arm"/"Chest"/"Leg" or a set's last letter A/C/L ("Lodestar Leg Plates" is
+  // .../SundialL, "Tannukai Chest Plate" .../TnShinaiArmorC), Scarves (syandanas), Sigils, Clan (emblems), Effects
+  // (ephemeras), Crowns (signas), Sentinels/Masks, /Wings, /Tails, Kubrows/Collars, HolsterCustomizations, MeleeDangles.
+  // [S] from the export's names. The place only says the side of a pair: a Warframe's arm armour at place 1 is the
+  // left (Banshee's own arm armour, .../BansheeArmLeftArmor, is kept there), at place 9 the right; legs at 2 and 10 are
+  // drawn on the same sides by that pairing [?] (no leg part names its side there), so they are not called left or right.
+  // A part none of this places goes under "Other parts" with its own name: nothing is guessed.
+  // AREAS: the body's cells, in reading order (the narrow-window list keeps this order).
+  const AREAS = ['head', 'back', 'larm', 'chest', 'rarm', 'marks', 'skin', 'lleg', 'rleg', 'feet', 'holster', 'attach', 'other'];
+  const AREA_LABEL = {
+    head: 'Head', back: 'Back', larm: 'Left side', chest: 'Chest', rarm: 'Right side', marks: 'Sigils and emblems', skin: 'Skin',
+    lleg: 'Left leg', rleg: 'Right leg', feet: 'At the feet', holster: 'Holster', attach: 'Attachments', other: 'Other parts'
+  };
+  // A part's game path, Skins place and English name -> { area, label }; kind: 'F' Warframe, 'W' weapon, 'C' companion, else 'O'.
+  function placeOf(path, place, kind, name) {
+    const p = String(path || ''), last = p.split('/').pop() || '', k = String(kind || 'O');
+    const side = (a, l, r) => (place === 9 || place === 10 ? r : place === 1 || place === 2 ? l : a);
+    if (/\bSyandana$/.test(String(name || ''))) return { area: 'back', label: 'Syandana' };
+    if (/\/Skins\/Armor\//.test(p)) {
+      // The part's English name says it first ("... Chest Plate", "... Leg Plates", "Left ... Shoulder Guard"); else its path's
+      // name without the trailing "Armor" ("Dex2020ArmorCArmor" -> "Dex2020ArmorC"). A "Left"/"Right" in either wins.
+      const t = String(name || ''), n = last.replace(/Armou?r$/, ''), n2 = n.replace(/(Left|Right)$/, '');
+      const named = /^Left\b/.test(t) || /Left$/.test(n) ? 'l' : /^Right\b/.test(t) || /Right$/.test(n) ? 'r' : '';
+      const what = /Chest|Torso/i.test(t) ? 'c' : /\b(Legs?|Knee)\b/i.test(t) ? 'l' : /\b(Shoulders?|Arms?)\b/i.test(t) ? 'a'
+        : /Chest/.test(n2) || /C$/.test(n2) ? 'c' : /Leg$/.test(n2) || /L$/.test(n2) ? 'l' : /Arm$/.test(n2) || /A$/.test(n2) ? 'a' : '';
+      if (what === 'c') return { area: 'chest', label: 'Chest armour' };
+      if (what === 'l') return { area: named === 'l' ? 'lleg' : named === 'r' ? 'rleg' : side('lleg', 'lleg', 'rleg'), label: named === 'l' ? 'Left leg armour' : named === 'r' ? 'Right leg armour' : 'Leg armour' };
+      if (what === 'a') {
+        const s = named || (place === 1 ? 'l' : place === 9 ? 'r' : '');
+        return { area: s === 'r' ? 'rarm' : 'larm', label: s === 'l' ? 'Left arm armour' : s === 'r' ? 'Right arm armour' : 'Arm armour' };
+      }
+      return { area: k === 'F' && place === 11 ? 'back' : 'other', label: k === 'F' && place === 11 ? 'Back attachment' : 'Armour' };
+    }
+    if (/\/Scarves\//.test(p)) return { area: 'back', label: 'Syandana' };
+    if (/\/Sigils\//.test(p)) return { area: 'marks', label: 'Sigil' };
+    if (/\/Skins\/Clan\//.test(p)) return { area: 'marks', label: 'Emblem' };
+    if (/\/Skins\/Effects\//.test(p)) return { area: 'feet', label: 'Ephemera' };
+    if (/\/Crowns\//.test(p)) return { area: 'head', label: 'Signa' };
+    if (/\/Masks\//.test(p)) return { area: 'head', label: 'Mask' };
+    if (/\/Heads\//.test(p)) return { area: 'head', label: 'Head' };
+    if (/Helmet/i.test(last)) return { area: 'head', label: 'Helmet' };
+    if (/\/Wings\//.test(p)) return { area: side('back', 'larm', 'rarm'), label: 'Wings' };
+    if (/\/Tails\//.test(p)) return { area: 'back', label: 'Tail' };
+    if (/\/Collars\//.test(p)) return { area: 'chest', label: 'Collar' };
+    if (/\/(Kubrows|Catbrows)\/Armor\//.test(p)) return { area: 'chest', label: 'Armour' };
+    if (/\/HolsterCustomizations\//.test(p)) return { area: 'holster', label: 'Holster style' };
+    if (/\/MeleeDangles\//.test(p)) return { area: 'attach', label: 'Sugatra' };
+    if (/Projectile/i.test(last)) return { area: 'attach', label: 'Projectile' };
+    if (/\/BodyTypes\//.test(p)) return { area: 'skin', label: 'Body' };
+    if (/\/Patterns\//.test(p)) return { area: 'skin', label: 'Pattern' };
+    if (/Skin$/i.test(last)) return { area: 'skin', label: 'Skin' };
+    if (k === 'F' && place === 11) return { area: 'back', label: 'Back attachment' };
+    return { area: 'other', label: '' };
+  }
+  // A config's parts (readConfig's) -> [{ area, label (the area's), parts: [part + { slot: its own label }] }], only the
+  // areas that hold a part, in AREAS order; a part's own order (its place) is kept inside an area.
+  function layout(parts, kind) {
+    const by = new Map();
+    for (const part of Array.isArray(parts) ? parts : []) {
+      if (!part) continue;
+      const at = placeOf(part.id, part.place, kind, part.name);
+      if (!by.has(at.area)) by.set(at.area, []);
+      by.get(at.area).push(Object.assign({}, part, { slot: at.label }));
+    }
+    return AREAS.filter(a => by.has(a)).map(a => ({ area: a, label: AREA_LABEL[a], parts: by.get(a).sort((x, y) => x.place - y.place) }));
+  }
+
+  // (2026-12-20) Which loadouts wear which of an item's appearance configs. A loadout slot keeps its appearance config
+  // (`cus`, PantheonAccount.presets()'s looks) apart from its mod config (`mod`): the owner, "not all fashions are
+  // correlated to a loadout config". presets: PantheonAccount.presets() (looks, and more.looks for the companion and
+  // Archwing); vehicles: PantheonAccount.vehicles() (the Necramech and K-Drive, no loadout of their own); itemId: the
+  // item's ItemId. -> { by: { <config index>: [loadout names, in the presets' order] }, active: the index the loadout
+  // that is on wears (else the one the vehicles wear), or null }.
+  function wornBy(presets, vehicles, itemId) {
+    const want = String(itemId || '').toLowerCase(), by = {};
+    let active = null, vehicle = null;
+    if (!want) return { by, active };
+    const hit = (items, looks) => {
+      const out = [];
+      if (!items || !looks) return out;
+      for (const slot of Object.keys(items)) if (String(items[slot]).toLowerCase() === want && Number.isInteger(looks[slot]) && looks[slot] >= 0 && !out.includes(looks[slot])) out.push(looks[slot]);
+      return out;
+    };
+    for (const p of Array.isArray(presets) ? presets : []) {
+      if (!p || typeof p !== 'object') continue;
+      const name = String(p.name || '').trim() || 'Unnamed loadout';
+      const got = hit(p.items, p.looks).concat(hit(p.more && p.more.items, p.more && p.more.looks));
+      for (const n of got) {
+        if (!by[n]) by[n] = [];
+        if (!by[n].includes(name)) by[n].push(name);
+        if (p.active && active === null) active = n;
+      }
+    }
+    if (vehicles && typeof vehicles === 'object') { const v = hit(vehicles.items, vehicles.looks); if (v.length) vehicle = v[0]; }
+    return { by, active: active !== null ? active : vehicle };
+  }
+  // "Worn by loadout Eidolon" / "Worn by loadouts Eidolon, Steel Path"; '' when none.
+  function wornText(names) {
+    const l = Array.isArray(names) ? names.filter(Boolean) : [];
+    return l.length ? 'Worn by loadout' + (l.length > 1 ? 's ' : ' ') + l.join(', ') : '';
+  }
+
+  const api = { BLOCKS, SLOTS, AREAS, colour, toSigned, skinIndex, readConfig, ofItem, findItem, palettes, ownedPalettes, nameColour, placeText, sourceTags, placeOf, layout, wornBy, wornText };
   global.PantheonLooks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

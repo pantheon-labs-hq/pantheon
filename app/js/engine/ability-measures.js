@@ -108,12 +108,12 @@
     // (2026-12-20, weapon-coded abilities B3) With the modded Exalted Blade given (opts.borrowed['Slash Dash'], from
     // borrowedHit): its average hit with its mods, crits and arcanes, times Slash Dash's combo multiplier (its rule's
     // row: 2.75x at 12x combo); W Slash_Dash, read 2026-12-20: it takes Exalted Blade's stats, melee mods and arcanes.
-    // Without it, 250 x Strength as before.
+    // Without it, an unmodded Exalted Blade: 250 x Strength, times the same combo multiplier (the page: every strike
+    // is multiplied by it, +25% a combo step; since 2026-12-20, it was 250 x Strength alone).
     'Slash Dash': { perCast: (rows, s, x) => {
-      const b = x && x.borrowed;
-      if (b && b.avgHit > 0) { const combo = (x.extra || []).find(r => /^Combo damage multiplier/i.test(r.label || '')); return b.avgHit * ((combo && Number(combo.value)) || 1); }
-      return 250 * ((s && s.strength) || 1);
-    }, enemies: 4, note: 'Exalted Blade\'s 250 a strike, about four enemies chained (a judgement)' },
+      const b = x && x.borrowed, combo = ((x && x.extra) || []).find(r => /^Combo damage multiplier/i.test(r.label || '')), by = (combo && Number(combo.value)) || 1;
+      return (b && b.avgHit > 0 ? b.avgHit : 250 * ((s && s.strength) || 1)) * by;
+    }, enemies: 4, note: 'Exalted Blade\'s 250 a strike at the combo multiplier, about four enemies chained (a judgement)' },
     // Thread contact and star bounces deal 25 x the dice roll (wiki); three dice average 10.5.
     Kumihimo: { perCast: rows => rowVal(rows, /thread contact damage/i) * 10.5, enemies: 4, note: 'an average dice roll of 10.5 (a judgement)' },
     // Projectiles redirected or dodged.
